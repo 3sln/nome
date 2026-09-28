@@ -53,8 +53,18 @@ pseudo_value   and its COMPUTED value, which is that plus the one sentence that
 # names, the element's own image, and the faces. `Resources.cs` is already here
 # and `bb resources` compiles it, so this slice is an API over a port that
 # exists.
-resolve        the phase itself, answering how many resources it loaded
-resolver       a scheme's resolver on the config
+# THE SHEET WALK HAS ARRIVED (D792): `resolve` and `resolver` are not listed any
+# more -- the `<link>` fetched and built IN PLACE, every `@import` spliced in
+# FRONT of the sheet that named it, the layer an import declares, the cycle a
+# chain refuses, the `supports()` that is static, the media list that is a MARK
+# and not a prune, and the base a reference inside a sheet resolves against.
+#
+# AND THE CORPUS'S `resource` CASES ARE IN THE C# ARM NOW, which is what verifies
+# it: 84 cases to 100, because a sheet the walk fetched and spliced changes what
+# `Value` answers. WHAT IS NOT COMPARED YET is `resolve`'s own COUNT, and one case
+# says why on its own -- `a-resource-that-is-not-an-image` answers `resolved 1` in
+# Go, where this arm has no image walk to fetch it with. The count arrives when
+# the phase is whole.
 image_in       the intrinsic size of the nth image a computed value names
 image_of       the element's own image, by HTML's `select an image source`
 image_bytes    and its bytes

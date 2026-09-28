@@ -1038,3 +1038,45 @@ case a-media-condition-on-a-keyword-feature
 # is dropped and the sheet's `4px` stands.
 case an-invalid-declaration-in-a-style-attribute
 <style>p { width: 4px }</style><p style="width: 1s">hi</p>
+
+# AND `rel` IS A LIST AND EVERY LINK TYPE IS CASE-INSENSITIVE, which HTML says in
+# as many words -- so `rel="Stylesheet alternate"` names two types and one of them
+# is this one. No other case spells it any way but `rel=stylesheet`, so a host that
+# compared the whole attribute to that one string answered every case here right.
+resource https://example.org/d/a.css p { color: teal }
+case a-rel-that-is-a-list-and-not-lowercase
+<html><head><link rel="Stylesheet alternate" href=a.css></head><body><p>hi</p></body></html>
+
+# AND A DOCUMENT'S OWN `<base href>` IS WHAT A RELATIVE REFERENCE RESOLVES
+# AGAINST, which no other case here says: every one of them relies on the
+# config's base alone, so a host that ignored `<base>` answered them all right.
+# This sheet is only reachable through it.
+resource https://example.org/d/sub/a.css p { color: teal }
+case a-document-with-a-base-href
+<html><head><base href="sub/"><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# AND A CYCLE TWO SHEETS LONG, which the self-import above cannot say: that one is
+# caught by the URL the import itself adds, where this one needs the CHAIN the
+# importing sheet was reached THROUGH to travel into what it imports.
+resource https://example.org/d/a.css @import url(b.css); p { color: teal }
+resource https://example.org/d/b.css @import url(a.css); p { width: 9px }
+case an-indirect-import-cycle-is-ignored
+<html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# AND A LAYER IS ONLY WHAT DECIDES WHEN ORDER WOULD HAVE DECIDED OTHERWISE: an
+# `@import` is spliced in FRONT of the sheet that named it, so an imported sheet's
+# rules are always EARLIER -- and an earlier rule loses on order anyway. The
+# unlayered rule has to come first for the layer to be the reason: here the
+# document's `<style>` is before the `<link>`, so the layered `red` is LATER and
+# still loses, which only a layer can do.
+resource https://example.org/d/a.css @import url(b.css) layer(x);
+resource https://example.org/d/b.css p { color: red }
+case a-named-import-layer-loses-to-an-earlier-unlayered-rule
+<html><head><style>p { color: navy }</style><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# AND AN ANONYMOUS ONE IS A LAYER TOO, on the same terms -- `layer` with no
+# parentheses is a fresh anonymous layer and not `no layer at all`.
+resource https://example.org/d/a.css @import url(b.css) layer;
+resource https://example.org/d/b.css p { color: red }
+case an-anonymous-import-layer-loses-to-an-earlier-unlayered-rule
+<html><head><style>p { color: navy }</style><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>

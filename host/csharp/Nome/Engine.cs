@@ -41,6 +41,22 @@ public sealed class Engine {
 
         internal Config() { }
 
+        // THE RESOLVERS, by scheme -- which is what the resolve phase fetches
+        // through. SPEC §5.3: a scheme nothing registered does not resolve, so a
+        // document that names one loads nothing rather than reaching the network.
+        internal readonly System.Collections.Generic.List<string>
+            ResolverScheme = new System.Collections.Generic.List<string>();
+        internal readonly System.Collections.Generic.List<
+            nome.Resources.Resolution> ResolverFn =
+            new System.Collections.Generic.List<nome.Resources.Resolution>();
+
+        // One scheme's resolver.
+        public Config Resolver(string scheme, nome.Resources.Resolution f) {
+            ResolverScheme.Add(scheme);
+            ResolverFn.Add(f);
+            return this;
+        }
+
         // A stylesheet at an origin -- 0 for a user-agent sheet, 1 for a user
         // sheet. An author sheet comes from the document.
         //

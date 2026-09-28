@@ -513,7 +513,321 @@ public sealed class Document {
         return c;
     }
 
-    // THE CASCADE: the style arena filled for every element and every property
+    // --- THE RESOLVE PHASE (P7.2 slice 3) -----------------------------------
+    //
+    // SPEC §2.1's stage between expansion and layout: what a document REFERS to,
+    // fetched and parsed. The sheet walk is the half everything else waits for,
+    // which is why it lands first (D782's order).
+
+    // Resolves what the document refers to, and answers how many resources it
+    // loaded.
+    //
+    // A STAGE AND NOT AN EDIT, which is why it ends with the cascade: the sheets
+    // this brings in are sheets the expansion did not have.
+    public int Resolve(nome.Engine e) {
+        var res = new nome.Resources(BaseURL());
+        for (int i = 0; i < Cfg.ResolverScheme.Count; i++) {
+            res.Resolver(Cfg.ResolverScheme[i], Cfg.ResolverFn[i]);
+        }
+        // THE PARSED FORM, KEYED BY THE RESOLVED URL -- SPEC §5.3 rule 7. A
+        // component vocabulary links its stylesheet from every instance, so a
+        // document with four hundred `<x-card>`s reaches the same sheet four
+        // hundred times; caching only the BYTES would make that four hundred
+        // parses of identical bytes producing four hundred identical arenas.
+        var parsed =
+            new System.Collections.Generic.Dictionary<string, nome.StyleSheet>();
+        int loaded = 0;
+        // A BOUNDED WALK RATHER THAN A RECURSION, because an imported sheet may
+        // import: ONE PASS AND NO ROUNDS, because an import is spliced in FRONT
+        // of the sheet that named it, so the walk has not reached those positions
+        // yet and meets them next.
+        for (int i = 0; i < Sheets.Count; i++) {
+            nome.StyleSheet s = Sheets[i];
+            if (s.Href.Length > 0 && !s.Loaded) {
+                string[] pair = res.ResolveAgainst(HrefBase(s), s.Href);
+                if (pair == null) {
+                    s.Loaded = true;
+                    s.Scanned = true;
+                    continue;
+                }
+                string u = pair[0];
+                if (parsed.ContainsKey(u)) {
+                    var again = new nome.StyleSheet(parsed[u]);
+                    again.Chain.AddRange(s.Chain);
+                    again.Scanned = false;
+                    again.Url = u;
+                    Sheets[i] = again;
+                    s = again;
+                    loaded++;
+                } else if (s.Layer == -2) {
+                    // A MALFORMED `@import` IS DROPPED, not imported unlayered:
+                    // `layer()` with no name is not a layer, and CSS drops the
+                    // rule rather than guessing at it.
+                    s.Loaded = true;
+                    s.Scanned = true;
+                    continue;
+                } else {
+                    nome.Resources.Outcome outc = res.Get(u);
+                    if (outc.Kind == nome.Resources.FOUND) {
+                        s.Src = outc.Bytes;
+                        s.Url = u;
+                        BuildSheet(s);
+                        s.Loaded = true;
+                        parsed[u] = s;
+                        loaded++;
+                    } else {
+                        // MARKED LOADED EVEN THOUGH IT IS NOT, so that a fetch
+                        // that failed is not tried again. The placeholder stays
+                        // empty and contributes nothing.
+                        s.Loaded = true;
+                        s.Scanned = true;
+                        continue;
+                    }
+                }
+            }
+            if (s.Loaded && !s.Scanned) {
+                s.Scanned = true;
+                // AND WHAT IT IMPORTS GOES BEFORE IT. CSS says an `@import`'s
+                // rules act as though written where the `@import` is, so the
+                // imported sheet's rules come before every rule of the sheet that
+                // named it -- which in this model is a position in the list. AND
+                // THE WALK STAYS WHERE IT IS, because what was just put in front
+                // of `i` is what it should look at next.
+                if (SpliceImports(res, i, s) > 0) {
+                    i--;
+                }
+            }
+        }
+        // AND THE CASCADE AT THE END, because a stage ends with the document
+        // consistent. The images and the faces are the slices after this one.
+        if (loaded > 0) {
+            Cascade(e);
+        }
+        return loaded;
+    }
+
+    // What `Href` resolves against, and what a reference written INSIDE the sheet
+    // resolves against. They are different questions -- `css/a.css` names
+    // `b.css`, so the import's href resolves against `css/a.css` while a `url()`
+    // in the fetched `css/b.css` resolves against `css/b.css` -- and both fall
+    // back to the document's base.
+    private string HrefBase(nome.StyleSheet s) {
+        if (s == null || s.Base.Length == 0) {
+            return BaseURL();
+        }
+        return s.Base;
+    }
+
+    internal string InnerBase(nome.StyleSheet s) {
+        if (s == null || s.Url.Length == 0) {
+            return BaseURL();
+        }
+        return s.Url;
+    }
+
+    // The document's own base, which is `<base href>` resolved against the
+    // config's -- `nome.docurl`'s answer, because which `<base>` counts and what
+    // happens to an invalid one are HTML's rules and not a host's.
+    internal string BaseURL() {
+        string cfgBase = Cfg.BaseURL == null ? "" : Cfg.BaseURL;
+        var outc = nome.Port.NewCells();
+        var recs = nome.Port.NewCells();
+        var tmp = nome.Port.NewCells();
+        var inb = nome.Port.NewCells();
+        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin cannot
+        // allocate for itself.
+        var i1 = nome.Port.NewCells();
+        var i2 = nome.Port.NewCells();
+        var i3 = nome.Port.NewCells();
+        var i4 = nome.Port.NewCells();
+        var i5 = nome.Port.NewCells();
+        int cfgRec = -1;
+        if (cfgBase.Length > 0) {
+            byte[] b = System.Text.Encoding.UTF8.GetBytes(cfgBase);
+            for (int i = 0; i < b.Length; i++) {
+                nome.Port.CellsPush(inb, b[i] & 0xff);
+            }
+            cfgRec = nome.Url.Parse(outc, recs, tmp, inb, 0,
+                                    nome.Port.CellsLen(inb), -1,
+                                    i1, i2, i3, i4, i5);
+            if (nome.Port.CellsAt(recs, cfgRec + nome.Url.UfValid()) != 1) {
+                cfgRec = -1;
+            }
+        }
+        int r = nome.Docurl.DocumentBase(outc, recs, tmp, inb, Nodes, Attrs,
+                                         Text, Root, cfgRec, i1, i2, i3, i4,
+                                         i5);
+        if (r < 0 || nome.Port.CellsAt(recs, r + nome.Url.UfValid()) != 1) {
+            return cfgBase;
+        }
+        var sink = nome.Port.NewCells();
+        nome.Url.Serialize(sink, outc, recs, r);
+        var bs = new byte[nome.Port.CellsLen(sink)];
+        for (int i = 0; i < bs.Length; i++) {
+            bs[i] = (byte) nome.Port.CellsAt(sink, i);
+        }
+        return System.Text.Encoding.UTF8.GetString(bs);
+    }
+
+    // Every `@import` in a sheet, as PLACEHOLDERS put in front of it.
+    private int SpliceImports(nome.Resources res, int at, nome.StyleSheet s) {
+        var made = new System.Collections.Generic.List<nome.StyleSheet>();
+        int rules = nome.Sheet.RuleCount(s.Rules);
+        for (int r = 0; r < rules; r++) {
+            if (nome.Sheet.RuleAt(s.Rules, r, nome.Sheet.RfKind())
+                    != nome.Sheet.RkAt()) {
+                continue;
+            }
+            if (nome.Sheet.AtIsImport(s.Src, s.Toks,
+                    nome.Sheet.RuleAt(s.Rules, r, nome.Sheet.RfName())) != 1) {
+                continue;
+            }
+            int t = nome.Sheet.ImportRef(s.Src, s.Toks, s.Rules, r);
+            if (t < 0) {
+                continue;
+            }
+            int span = nome.Sheet.RefSpan(s.Src, s.Toks, t);
+            if (span <= 0) {
+                continue;
+            }
+            // `supports()` IS STATIC, so a false one means the import is never
+            // PERFORMED -- there is nothing to fetch and nothing to keep. A
+            // condition that does not parse invalidates the whole rule, which is
+            // the same action for a different reason.
+            int sat = nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
+                                            nome.Sheet.IpSupportsAt());
+            if (sat >= 0) {
+                int send = nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
+                                                 nome.Sheet.IpSupportsEnd());
+                if (SupportsOK(s.Src, s.Toks, sat, send) != 1) {
+                    continue;
+                }
+            }
+            string reference = RefText(s.Src,
+                nome.Sheet.RefAt(s.Src, s.Toks, t), span);
+            // A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own rule: an
+            // `@import` naming a sheet already in the chain this one was reached
+            // through is not performed. `a.css` importing itself is legal CSS to
+            // WRITE.
+            string b = InnerBase(s);
+            string[] pair = res.ResolveAgainst(b, reference);
+            if (pair != null && s.Chain.Contains(pair[0])) {
+                continue;
+            }
+            var made1 = new nome.StyleSheet(new byte[0], s.Origin, s.Ctx,
+                                            false);
+            made1.Href = reference;
+            made1.Base = b;
+            made1.Layer = ImportLayer(s, r);
+            made1.Media = TokenText(s.Src, s.Toks,
+                nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
+                                      nome.Sheet.IpMediaAt()),
+                nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
+                                      nome.Sheet.IpMediaEnd()));
+            made1.Chain.AddRange(s.Chain);
+            if (pair != null) {
+                made1.Chain.Add(pair[0]);
+            }
+            made.Add(made1);
+        }
+        if (made.Count == 0) {
+            return 0;
+        }
+        Sheets.InsertRange(at, made);
+        return made.Count;
+    }
+
+    // The layer an `@import` brings its sheet into: -1 for none, a fresh
+    // anonymous one for `layer`, and the named path for `layer(a.b)`.
+    //
+    // DECLARED IN THE IMPORTING SHEET'S ORIGIN, under the layer the `@import`
+    // itself is in -- which for a top-level `@import` is the sheet's own, and a
+    // sheet that is nobody's import has none.
+    private int ImportLayer(nome.StyleSheet s, int r) {
+        int kind = nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
+                                         nome.Sheet.IpLayerKind());
+        if (kind == 0) {
+            return -1;
+        }
+        LayerArenas(s.Origin);
+        int parent = s.Layer;
+        if (kind == 1) {
+            return nome.Layers.LyAnon(Lys[s.Origin], LyText[s.Origin], s.Src,
+                                      parent);
+        }
+        int from = nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
+                                        nome.Sheet.IpLayerAt());
+        int to = nome.Sheet.ImportPart(s.Src, s.Toks, s.Rules, r,
+                                       nome.Sheet.IpLayerEnd());
+        if (from < 0 || to <= from) {
+            // `layer()` WITH NOTHING IN IT IS NOT A LAYER. The grammar wants a
+            // name, so this is a malformed `@import` -- and CSS drops one of
+            // those entirely rather than importing it unlayered.
+            return -2;
+        }
+        return nome.Layers.LyPath(Lys[s.Origin], LyText[s.Origin], s.Src,
+                                  s.Toks, from, to, parent);
+    }
+
+    // An `@import`'s `supports()`: 1, 0, or -1 for one that does not parse.
+    //
+    // TWO GRAMMARS AND NOT ONE. css-cascade writes it
+    // `supports( [ <supports-condition> | <declaration> ] )`, so
+    // `supports(display: flex)` is a BARE declaration where
+    // `@supports (display: flex)` is a parenthesised condition.
+    private static int SupportsOK(byte[] src, nome.Port.Cells toks, int from,
+                                  int to) {
+        int got = nome.Supports.SupportsCondition(nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), src, toks, from, to);
+        if (got >= 0) {
+            return got;
+        }
+        return nome.Supports.DeclValue(nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            src, toks, from, to);
+    }
+
+    // The source a token range covers, or "".
+    private static string TokenText(byte[] src, nome.Port.Cells toks, int from,
+                                    int to) {
+        if (from < 0 || to <= from) {
+            return "";
+        }
+        int start = nome.Port.CellsAt(toks, from + 1);
+        int end = start;
+        for (int i = from; i < to; i += 3) {
+            int e = nome.Port.CellsAt(toks, i + 1)
+                  + nome.Port.CellsAt(toks, i + 2);
+            if (e > end) {
+                end = e;
+            }
+        }
+        return System.Text.Encoding.UTF8.GetString(src, start, end - start)
+                   .Trim();
+    }
+
+    // What a `url()` or a string REFERS TO -- its CSS escapes decoded -- rather
+    // than the bytes as written. CSS Syntax decodes an escape when it tokenises,
+    // so `url(a\.css)` refers to `a.css`.
+    private static string RefText(byte[] src, int from, int span) {
+        if (span <= 0) {
+            return "";
+        }
+        var outc = nome.Port.NewCells();
+        int n = nome.Csstokens.TextDecode(src, from, from + span, outc);
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < n; i++) {
+            sb.Append(char.ConvertFromUtf32(nome.Port.CellsAt(outc, i)));
+        }
+        return sb.ToString();
+    }
+
+        // THE CASCADE: the style arena filled for every element and every property
     // any sheet declares.
     //
     // EVERY ELEMENT, because inheritance reads across them, and every custom

@@ -1358,6 +1358,24 @@ static class CascCheck {
         return sb.Append('"').ToString();
     }
 
+    // The schemes a resource table names, which is what a resolver is registered
+    // per: `https` for `https://example.org/...`, and whatever else a case
+    // invents.
+    static List<string> Schemes(Dictionary<string, string> table) {
+        var outp = new List<string>();
+        foreach (string u in table.Keys) {
+            int c = u.IndexOf(':');
+            if (c <= 0) {
+                continue;
+            }
+            string sc = u.Substring(0, c);
+            if (!outp.Contains(sc)) {
+                outp.Add(sc);
+            }
+        }
+        return outp;
+    }
+
     static int Main(string[] args) {
         // WRITTEN PER CASE AND NOT BUFFERED TO THE END, which is what the Go arm
         // does: a buffer means a case that throws takes every answer before it
@@ -1367,11 +1385,12 @@ static class CascCheck {
         // arm reads the config lines for: a case stage 0 rewrote is not a tree
         // the parser produced, so it is left out rather than answered wrongly.
         bool expanded = false;
-        // AND WHETHER IT NEEDS A FETCH, which is the second exclusion and has
-        // the same cause: a `<link>` is a PLACEHOLDER until the resolve phase
-        // fills it, so a case whose answers depend on a fetched sheet would be
-        // compared against values this host cannot have yet. Slice 3 takes it.
-        bool fetches = false;
+        // AND THE RESOURCE TABLE, which slice 3 made readable: a `resource` line
+        // is what the resolve phase finds, so those cases are no longer excluded
+        // -- only the ones whose bytes are HEX or a FILE, which are the images and
+        // the faces and wait for their own slice.
+        var res = new Dictionary<string, string>();
+        bool binary = false;
         var props = new List<string>();
         var config = new List<string[]>();
         string name = null;
@@ -1403,9 +1422,19 @@ static class CascCheck {
                 }
                 continue;
             }
-            if (t.StartsWith("resource ") || t.StartsWith("resource-bytes ")
+            if (t.StartsWith("resource ")) {
+                string rest = t.Substring(9).Trim();
+                int sp = rest.IndexOf(' ');
+                if (sp > 0) {
+                    res[rest.Substring(0, sp)] = rest.Substring(sp + 1);
+                }
+                continue;
+            }
+            if (t.StartsWith("resource-bytes ")
                     || t.StartsWith("resource-file ")) {
-                fetches = true;
+                // A PICTURE OR A FONT, which the images and the faces read --
+                // both later slices, so a case that names one is still left out.
+                binary = true;
                 continue;
             }
             if (t.StartsWith("provider ")) {
@@ -1414,11 +1443,12 @@ static class CascCheck {
             if (name == null) {
                 continue;
             }
-            if (expanded || fetches) {
+            if (expanded || binary) {
                 name = null;
                 expanded = false;
-                fetches = false;
+                binary = false;
                 config.Clear();
+                res.Clear();
                 continue;
             }
             var cfg = nome.Engine.NewConfig();
@@ -1427,6 +1457,19 @@ static class CascCheck {
                 cfg = cfg.Sheet(c[1], int.Parse(c[0]));
             }
             config.Clear();
+            // ONE RESOLVER PER SCHEME THE TABLE NAMES, answering from the table
+            // -- which is what makes a corpus line a fetch.
+            var table = new Dictionary<string, string>(res);
+            res.Clear();
+            foreach (string scheme in Schemes(table)) {
+                cfg = cfg.Resolver(scheme, (string u) => {
+                    if (!table.ContainsKey(u)) {
+                        return nome.Resources.Outcome.Absent();
+                    }
+                    return nome.Resources.Outcome.Found(
+                        Encoding.UTF8.GetBytes(table[u]));
+                });
+            }
             var eng = new nome.Engine(cfg);
             nome.Document doc = eng.Expand(raw);
             outp.Append("case ").Append(name).Append('\n');
@@ -1439,6 +1482,14 @@ static class CascCheck {
                 .Append('\n');
             outp.Append("  registry-comment ")
                 .Append(Quoted(doc.RegistryComment())).Append('\n');
+            // AND `Resolve` IS CALLED AND ITS COUNT IS NOT PRINTED YET, which
+            // is the honest scope of this slice: the walk's effect IS compared,
+            // because a sheet it fetched and spliced changes what `Value`
+            // answers for every case below -- but the COUNT also counts the
+            // images and the faces, and those are later slices. One case says so
+            // on its own: `a-resource-that-is-not-an-image` answers `resolved 1`
+            // in Go, where this arm has nothing to fetch it with.
+            doc.Resolve(eng);
             var els = doc.Elements();
             for (int i = 0; i < els.Count; i++) {
                 int el = els[i];
