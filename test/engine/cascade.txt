@@ -554,3 +554,86 @@ case two-faces-over-one-file
 resource https://example.org/d/face.ttf these bytes are not a font
 case a-face-whose-bytes-are-not-a-font
 <style>@font-face { font-family: Acme; src: url(face.ttf) }</style><p>hi</p>
+
+# --- STAGE 0, THE EXPANSION FIXPOINT (P7.1 slice 5) -------------------------
+#
+# An `expander <tag> <part> <text>` line registers one, and what the answers
+# below show is the EXPANDED document's cascade: a shadow root's own `<style>`
+# at its own encapsulation context, a `:defined` that matches because the tag is
+# registered, and a second round when one expansion produces another.
+
+expander x-card shadow <style>i { color: olive }</style><i>in the shadow</i><slot></slot>
+case an-expander-with-a-shadow-root
+<x-card>light</x-card>
+
+# AND A SHADOW SHEET IS AT ITS OWN CONTEXT, which is the one thing that makes it
+# a shadow sheet: a document rule of the same specificity does not reach into it
+# and its own does.
+expander x-card shadow <style>i { color: olive }</style><i>s</i>
+case a-shadow-sheet-beats-a-document-rule-of-the-same-specificity
+<style>i { color: navy }</style><x-card></x-card>
+
+# `:defined` MATCHES A REGISTERED TAG, which is SPEC §2.0.1's union: what this
+# engine registers and what the document records.
+expander x-card decline
+case defined-matches-a-registered-tag
+<style>x-card:defined { color: red } x-other:defined { color: navy }</style><x-card></x-card><x-other></x-other>
+
+# AND EACH HALF OF THE UNION NEEDS ITS OWN CASE, which two surviving mutations
+# said: by the time the cascade runs, the RUN has rewritten the document's record
+# to name every tag it expanded -- so a tag that was both registered and expanded
+# is in both halves, and dropping either one changes nothing.
+#
+# THE ENGINE'S HALF ALONE NEEDS AN ELEMENT THE RUN DID NOT RECORD, which is
+# harder than it looks: `:defined` is a selector on an ELEMENT, so a registered
+# tag the document does not contain is never tested at all -- and every element
+# the run DOES expand is recorded, which puts it in the other half. What is left
+# is an element inside a SHADOW ROOT another expansion wrote: `elements` walks
+# into shadow trees and so the cascade tests it.
+expander x-card shadow <x-inner></x-inner>
+expander x-inner decline
+case defined-inside-a-shadow-root
+<style>x-inner:defined { color: red }</style><x-card></x-card>
+
+# AND THE DOCUMENT'S HALF ALONE: `x-old` is in the comment the document arrived
+# with and this engine has no expander for it -- and it stays defined, because
+# absence is meaningful and a second pass must not un-define what a first one did.
+expander x-card decline
+case defined-from-the-documents-half-alone
+<!--nome:registry x-old--><style>x-old:defined { color: red }</style><x-old></x-old><x-card></x-card>
+
+# AND A DECLINED EXPANDER IS STILL AN EXPANSION: the element is annotated, so the
+# fixpoint offers it once and not for ever -- which is what the expansion budget
+# catches when it is wrong.
+expander x-card decline
+case a-declined-expander-is-still-an-expansion
+<x-card>light</x-card>
+
+# CHILDREN REPLACE THE LIGHT ONES, which is the second of SPEC §2.0's three
+# parts.
+expander x-card children <b>made</b>
+case an-expander-that-replaces-children
+<x-card>light</x-card>
+
+# AND ONE EXPANSION MAY PRODUCE ANOTHER, which is what makes this a FIXPOINT
+# rather than a pass: the `<x-inner>` the outer one wrote is expanded in its
+# turn, and outermost first is what stops an expansion landing inside a parent
+# that has not run.
+expander x-outer children <x-inner></x-inner>
+expander x-inner children <b>deep</b>
+case an-expansion-that-produces-another
+<x-outer></x-outer>
+
+# AND STATE IS RECORDED IN THE ANNOTATION, which is what a second engine reads
+# to decide whether the element is still expanded under the same registry.
+expander x-card shadow <i>s</i>
+expander x-card state {"v":1}
+case an-expander-that-records-state
+<x-card></x-card>
+
+# A REGISTRY COMMENT TRAVELS WITH THE DOCUMENT, and a document that already
+# carries one is not expanded again for the tags it names -- which is the
+# staleness rule, and is why the record is read before this engine's is written.
+expander x-card children <b>made</b>
+case a-document-that-already-records-the-tag
+<!--nome:registry x-card--><x-card>light</x-card>

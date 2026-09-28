@@ -2035,17 +2035,119 @@ public final class Document {
     /// What `:defined` is asked against: what this engine has registered,
     /// UNIONED with what the document records (SPEC §2.0.1).
     ///
-    /// BOTH HALVES MATTER AND IN OPPOSITE DIRECTIONS -- and the first half is
-    /// empty here until slice 5, because an engine with no registry has nothing
-    /// to register. The document's half is not, and a tag some earlier pass
-    /// defined stays defined.
+    /// BOTH HALVES ARE SPEC §2.0.1's, AND ONLY ONE OF THEM IS REACHABLE IN ONE
+    /// PASS -- which a surviving mutation said and is worth writing down.
+    /// Without the DOCUMENT's half, a tag some earlier pass defined stops being
+    /// defined when a second engine that has no expander for it reads the
+    /// document, and absence is meaningful (`x-card:not(:defined)`), so that is
+    /// a visible change in rendering and not a detail: red.
+    ///
+    /// The ENGINE's half is a different matter. `:defined` is a selector on an
+    /// ELEMENT, so a registered tag the document does not contain is never
+    /// tested at all; and every element of a registered tag that the cascade CAN
+    /// test has either been expanded by this run -- which RECORDS it, putting it
+    /// in the document's half -- or was skipped because the document already
+    /// recorded it, which puts it there too. Even an element inside a shadow root
+    /// another expansion wrote is reached, because the fixpoint walks in. So
+    /// dropping this half changes no answer in one pass, and the Go half's own
+    /// comment (`without the engine's, a tag it registered and expanded still
+    /// reads undefined`) is what recording made false.
+    ///
+    /// IT STAYS BECAUSE THE UNION IS THE SPECIFICATION'S and because the same
+    /// `registryFor` drives the FIXPOINT, where it is very much reachable -- a
+    /// registry interned into an arena of its own matches nothing there, which is
+    /// red.
     private nome.Port.Cells definedRegistry(nome.Engine e) {
-        nome.Port.Cells reg = nome.Port.newCells();
+        nome.Port.Cells reg = e.registryFor(this);
         nome.Registry.regUnion(reg, text, recordedRegistry());
         return reg;
     }
 
-    private nome.Port.Cells recordedRegistry() {
+    /// WHAT THE DOCUMENT ARRIVED WITH, taken once and then replaced (P7.1
+    /// slice 5). Everything the staleness rule does depends on this being the
+    /// comment the DOCUMENT carried and not the one the engine just prepended --
+    /// and re-reading later would answer with the engine's own registry, which
+    /// is the bug this exists to have fixed.
+    private nome.Port.Cells was;
+
+    /// Reads the document's own record and, when the engine prepended one,
+    /// DETACHES it -- so the document carries exactly one registry comment and
+    /// it is the one this run wrote.
+    ///
+    /// AND TWO OF THEM IS AN ERROR, which SPEC §2.0.1 says in as many words:
+    /// two are two engines disagreeing about what the document was expanded
+    /// under, and nome refuses rather than taking whichever was written first.
+    void takeRecord(boolean prepended) {
+        java.util.List<Integer> own = registryComments();
+        if (prepended && !own.isEmpty()) {
+            own = own.subList(1, own.size());
+        }
+        if (own.size() > 1) {
+            StringBuilder found = new StringBuilder();
+            for (int c : own) {
+                if (found.length() > 0) {
+                    found.append(" and ");
+                }
+                found.append("<!--")
+                     .append(textAt(nome.Annot.commentAt(nodes, c),
+                                    nome.Annot.commentLen(nodes, c)))
+                     .append("-->");
+            }
+            throw new IllegalStateException("this document carries "
+                + own.size() + " registry comments and a document may carry"
+                + " one: " + found + ". Two of them is two engines disagreeing"
+                + " about what the document was expanded under, and nome"
+                + " refuses rather than taking whichever was written first.");
+        }
+        was = nome.Port.newCells();
+        if (own.isEmpty()) {
+            return;
+        }
+        int c = own.get(0);
+        int at = nome.Annot.commentAt(nodes, c);
+        int span = nome.Annot.commentLen(nodes, c);
+        nome.Annot.readRegistry(was, nome.Port.newCells(), text,
+            nome.Annot.payloadAt(text, at, span),
+            nome.Annot.payloadLen(span));
+        if (prepended) {
+            nome.Dom.detach(nodes, c);
+        }
+    }
+
+    /// Every `nome:registry` comment UNDER THE ROOT, in document order -- which
+    /// is where the engine prepends one and where a document carries its own.
+    private java.util.List<Integer> registryComments() {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        for (int c = nome.Dom.firstChild(nodes, root); c >= 0;
+             c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
+            if (nome.Annot.registryComment(nodes, text, c) == 1) {
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
+    /// Whether a node is still in the tree -- which an expansion may change,
+    /// because replacing a subtree orphans everything under it.
+    boolean isLive(int n) {
+        return nome.Expand.live(nodes, n, root) == 1;
+    }
+
+    /// How many registry comments the document carries. One is the only right
+    /// answer for a document nome produced; SPEC §2.0.1 makes two an error.
+    /// Exposed so a caller can check rather than trust.
+    public int registryCount() {
+        return nome.Annot.countRegistry(nodes, text, root);
+    }
+
+    /// PACKAGE-VISIBLE BECAUSE THE FIXPOINT IS THE ENGINE'S. `xd-next` is given
+    /// what the document RECORDS as well as what the engine registers, and the
+    /// loop that calls it lives in `Engine` -- which is the same split the Go
+    /// half has, where the method is unexported and the package is one.
+    nome.Port.Cells recordedRegistry() {
+        if (was != null) {
+            return was;
+        }
         nome.Port.Cells was = nome.Port.newCells();
         nome.Port.Cells tmp = nome.Port.newCells();
         int rc = nome.Annot.firstRegistry(nodes, text, root);

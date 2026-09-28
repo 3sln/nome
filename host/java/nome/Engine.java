@@ -83,6 +83,49 @@ public final class Engine {
             resolverFn.add(fn);
             return this;
         }
+
+        /// THE REGISTRY, WHICH DOES NOT CHANGE AFTER CONSTRUCTION (P7.1 slice
+        /// 5): an engine is a VALUE, and that is what keeps expansion a pure
+        /// function of (source, config). An engine with no registry has nothing
+        /// to expand, which is why `expand` was an honest name for the parse
+        /// before this arrived.
+        final java.util.List<String> expanderName =
+            new java.util.ArrayList<>();
+        final java.util.List<String> expanderToken =
+            new java.util.ArrayList<>();
+        final java.util.List<Boolean> expanderHasToken =
+            new java.util.ArrayList<>();
+        final java.util.List<nome.Expander> expanderFn =
+            new java.util.ArrayList<>();
+
+        /// An expander for a tag name.
+        ///
+        /// AND IT IS `expander` AND NOT `register`, because the Go half's is:
+        /// the two surfaces are compared name for name (`bb embedders`), and a
+        /// method that meant the same thing under another spelling is exactly
+        /// the drift that gate exists to catch.
+        public Config expander(String tag, nome.Expander fn) {
+            expanderName.add(tag);
+            expanderToken.add("");
+            expanderHasToken.add(false);
+            expanderFn.add(fn);
+            return this;
+        }
+
+        /// The same, with a TOKEN -- the version marker SPEC §2.0.1 lets a
+        /// registration carry, which is what makes a document's record say
+        /// which build expanded it.
+        ///
+        /// A NEGATIVE SPAN IS NO TOKEN, which is not the same as an empty one:
+        /// `register(tag, fn)` records no token and `register(tag, "", fn)`
+        /// records an empty one, and the document's comment tells them apart.
+        public Config expander(String tag, String token, nome.Expander fn) {
+            expanderName.add(tag);
+            expanderToken.add(token);
+            expanderHasToken.add(true);
+            expanderFn.add(fn);
+            return this;
+        }
     }
 
     private final Config cfg;
@@ -179,7 +222,14 @@ public final class Engine {
     /// `build` a fresh arena and dropped it on the floor is why five blocks of
     /// HTML's rendering section had nothing to ask (D-note in the Go half).
     public Document expand(String source) {
-        byte[] b = source.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced
+        // into the tree (P7.1 slice 5), because a comment is a NODE and building
+        // one by hand is DOM surgery the parser already does correctly -- and
+        // because the comment then travels with the document, which is the whole
+        // reason it is a comment and not a field.
+        String withRecord = registryComment() + source;
+        byte[] b = withRecord.getBytes(
+            java.nio.charset.StandardCharsets.UTF_8);
         nome.Port.Cells nodes = nome.Port.newCells();
         nome.Port.Cells attrs = nome.Port.newCells();
         nome.Port.Cells text = nome.Port.newCells();
@@ -193,6 +243,16 @@ public final class Engine {
             nome.Port.cellsAt(st, nome.Tree.stDocQuirks()) == 1;
         Document d = new Document(nodes, attrs, text, slotOf, root, quirks,
                                   cfg);
+        // THE DOCUMENT'S OWN RECORD, READ AND THEN REPLACED. Everything the
+        // staleness rule does depends on this being the comment the DOCUMENT
+        // arrived with and not the one this engine just prepended -- so it is
+        // taken now, before anything asks.
+        d.takeRecord(!registryComment().isEmpty());
+        // AND STAGE 0, which is the expansion fixpoint: kin owns the ORDER
+        // (`xd-next` answers which element is next) and the host owns the LOOP,
+        // because an expander's answer is HTML and `nome.lang` has no way to
+        // build a `Blob` from an arena (D190).
+        runFixpoint(d);
         // THE SLOTS ARE ASSIGNED BEFORE THE CASCADE, because `cc-collect` is
         // given the assignment: `::slotted` and every selector that crosses a
         // shadow boundary reads it, and an unassigned arena makes each of them
@@ -228,6 +288,196 @@ public final class Engine {
         d.collectSheets(this);
         d.cascade(this);
         return d;
+    }
+
+    /// Stage 0: every registered custom element expanded to a FIXPOINT.
+    ///
+    /// KIN OWNS THE ORDER AND THE HOST OWNS THE LOOP (D190). `xd-next` answers
+    /// which element is waiting -- outermost first, and never one that is
+    /// already annotated -- and `xd-apply` writes the answer into the tree; what
+    /// the host does between them is call the embedder's code, which is the one
+    /// thing kin cannot do.
+    ///
+    /// AND AN ENGINE WITH NO REGISTRY DOES NOTHING HERE, which is not the same
+    /// as an engine that expanded and found nothing: the walk is not started at
+    /// all, so a document with no custom elements pays for none of it.
+    void runFixpoint(Document d) {
+        if (cfg.expanderFn.isEmpty()) {
+            return;
+        }
+        nome.Port.Cells reg = registryFor(d);
+        // WHAT THE DOCUMENT SAYS IT WAS EXPANDED UNDER, read back out of the
+        // comment `takeRecord` took -- or out of one a previous run left, which
+        // is the case staleness exists for.
+        nome.Port.Cells was = d.recordedRegistry();
+        nome.Port.Cells state = nome.Port.newCells();
+        nome.Expand.xdInit(state, d.root);
+        java.util.Set<String> recorded = new java.util.HashSet<>();
+        while (true) {
+            int el = nome.Expand.xdNext(state, reg, was, d.nodes, d.text);
+            if (el < 0) {
+                return;
+            }
+            step(d, state, el);
+            record(d, reg, was, recorded, el);
+        }
+    }
+
+    /// Says that this run has expanded a TAG, so the document's record of what
+    /// it was expanded under now names that tag with THIS engine's token.
+    ///
+    /// WITHOUT THIS THE FIXPOINT NEVER ENDS, which is not a guess: the Go half's
+    /// comment says the expansion budget caught it there at 100,001 expansions
+    /// of one element, and leaving it out of this port was caught by the NODES
+    /// limit at 1,000,001 -- the same runaway through a different bound.
+    /// `xd-next` compares the document's recorded token against the registered
+    /// one, the token is document-global rather than per element (SPEC §2.0.1
+    /// says why), and an element this run has just expanded is indistinguishable
+    /// from one an older run left. So the run REWRITES the record as it goes,
+    /// which is what it means for this engine to be the one that expanded the
+    /// document.
+    private void record(Document d, nome.Port.Cells reg, nome.Port.Cells was,
+                        java.util.Set<String> recorded, int el) {
+        String tag = d.tagName(el);
+        // AND ONCE PER TAG IS A COST GUARD AND NOT A RULE, which is worth
+        // saying because a mutation that drops it survives: `register-at`
+        // DEDUPES the row -- it finds the name and updates the token rather than
+        // appending a second row -- so the record is the same either way. What
+        // the set saves is one COPY of the tag name into the text arena per
+        // expanded element, which a page with four hundred `<x-card>`s would
+        // otherwise pay four hundred times.
+        if (!recorded.add(tag)) {
+            return;
+        }
+        int at = nome.Dom.nodeAt(d.nodes, el, nome.Dom.nfStart());
+        int span = nome.Dom.nodeAt(d.nodes, el, nome.Dom.nfSpan());
+        int row = nome.Registry.regFind(reg, d.text, at, span);
+        if (row < 0) {
+            return;
+        }
+        nome.Registry.registerAt(was, d.text,
+            nome.Registry.regAt(reg, row, nome.Registry.gfName()),
+            nome.Registry.regAt(reg, row, nome.Registry.gfNameLen()),
+            nome.Registry.regAt(reg, row, nome.Registry.gfToken()),
+            nome.Registry.regAt(reg, row, nome.Registry.gfTokenLen()));
+    }
+
+    /// One element expanded: the embedder's code called, and its answer applied.
+    ///
+    /// A DEAD EXPANDER'S ANSWER IS DROPPED, which is SPEC §2.0.2's rule and not
+    /// a courtesy: another expansion may have replaced the subtree this element
+    /// was inside, and anything computed after that is discarded.
+    ///
+    /// AND A DECLINED ANSWER IS STILL AN EXPANSION: the element is annotated
+    /// either way, because an element that stayed un-annotated would be offered
+    /// again for ever -- which is what the expansion budget catches and what the
+    /// annotation is for.
+    private void step(Document d, nome.Port.Cells state, int el) {
+        nome.Context ctx = new nome.Context(d, el);
+        nome.Expander fn = null;
+        String tag = ctx.tagName();
+        for (int i = 0; i < cfg.expanderName.size(); i++) {
+            if (cfg.expanderName.get(i).equals(tag)) {
+                fn = cfg.expanderFn.get(i);
+            }
+        }
+        nome.Answer a = fn == null ? nome.Answer.declined() : fn.expand(ctx);
+        // AND A DEAD EXPANDER'S ANSWER IS DROPPED -- which NOTHING IN THIS ARM
+        // CAN REACH YET, and that is the honest state of it: an element becomes
+        // dead when another expansion replaces a subtree it was inside, and the
+        // only way to cause one from inside an expander is `ctx.expand`, which
+        // is the slice after this one. The Go half's own comment says
+        // disconnection is `nearly unreachable rather than common` even there,
+        // because forcing goes outermost-first. So a mutation that drops this
+        // survives here; the line stays because the rule is SPEC §2.0.2's and
+        // the day `ctx.expand` lands it is reachable.
+        if (!ctx.live()) {
+            a = nome.Answer.declined();
+        }
+        int flags = 0;
+        if (!a.shadow.isEmpty()) {
+            flags |= nome.Expand.xaShadow();
+        }
+        if (!a.children.isEmpty()) {
+            flags |= nome.Expand.xaChildren();
+        }
+        // AND THE STATE PAYLOAD HAS NO READER IN EITHER ARM'S PUBLIC SURFACE,
+        // which is why a mutation that stops writing it survives: it goes into
+        // the element's `nome:expanded` annotation, which TRAVELS WITH THE
+        // DOCUMENT and is read by a LATER pass -- through `ctx.expand`'s result
+        // (SPEC §2.0.2), which is the slice after this one. It is written anyway
+        // because the annotation is the document's record and not this run's
+        // convenience.
+        if (!a.state.isEmpty()) {
+            flags |= nome.Expand.xaState();
+        }
+        nome.Expand.xdApply(state, d.nodes, d.attrs, d.text,
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), el, flags,
+            utf8(a.shadow), utf8(a.children), utf8(a.state));
+    }
+
+    private static byte[] utf8(String s) {
+        return s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /// The engine's registrations interned into a DOCUMENT'S text arena.
+    ///
+    /// PER DOCUMENT, NOT PER ENGINE, and the reason is `nome.registry`'s own: a
+    /// registry row is a RUN IN THE CALLER'S TEXT ARENA -- the same one the DOM
+    /// interns tag names into -- so that comparing a registration against an
+    /// element is comparing two runs and nothing is copied twice. A registry
+    /// interned into an arena of its own compares against nothing, which is what
+    /// the first version of the Go half did: every expander registered and none
+    /// ever reached.
+    nome.Port.Cells registryFor(Document d) {
+        return internRegistry(d.text);
+    }
+
+    /// The `<!--nome:registry …-->` that records what this engine's registry is,
+    /// or "" when there is nothing registered.
+    ///
+    /// BUILT THROUGH `annot/write-registry` rather than by joining strings,
+    /// because a name or a token may need escaping and the rule for that is SPEC
+    /// §2.0.1's closed list (D183, D184). A host that spelled the comment itself
+    /// would be a second implementation of it.
+    String registryComment() {
+        if (cfg.expanderFn.isEmpty()) {
+            return "";
+        }
+        nome.Port.Cells text = nome.Port.newCells();
+        nome.Port.Cells reg = internRegistry(text);
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Annot.writeRegistry(out, reg, text);
+        StringBuilder sb = new StringBuilder("<!--");
+        for (int i = 0; i < nome.Port.cellsLen(out); i++) {
+            sb.appendCodePoint(nome.Port.cellsAt(out, i));
+        }
+        return sb.append("-->").toString();
+    }
+
+    /// Every registration interned into one text arena, which is the one thing
+    /// `registryFor` and `registryComment` share -- and they must, or a document
+    /// would be expanded under one registry and record another.
+    private nome.Port.Cells internRegistry(nome.Port.Cells text) {
+        nome.Port.Cells reg = nome.Port.newCells();
+        for (int i = 0; i < cfg.expanderName.size(); i++) {
+            byte[] nb = utf8(cfg.expanderName.get(i));
+            int tat = 0;
+            int tspan = -1;
+            if (cfg.expanderHasToken.get(i)) {
+                byte[] tb = utf8(cfg.expanderToken.get(i));
+                byte[] both = new byte[nb.length + tb.length];
+                System.arraycopy(nb, 0, both, 0, nb.length);
+                System.arraycopy(tb, 0, both, nb.length, tb.length);
+                tat = nb.length;
+                tspan = tb.length;
+                nb = both;
+            }
+            nome.Registry.register(reg, text, nb, 0,
+                utf8(cfg.expanderName.get(i)).length, tat, tspan);
+        }
+        return reg;
     }
 
     /// Whether an encoding name is ISO-8859-8 -- visual-order Hebrew.
