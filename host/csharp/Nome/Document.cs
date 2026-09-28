@@ -603,10 +603,277 @@ public sealed class Document {
         if (loaded > 0) {
             Cascade(e);
         }
+        loaded += ResolveFonts(res);
         return loaded;
     }
 
-    // What `Href` resolves against, and what a reference written INSIDE the sheet
+    // --- THE FACES (P7.2 slice 3b) ------------------------------------------
+
+    // Every `@font-face` this document reached, by resolved URL -- SPEC §5.3
+    // rule 7 for a parsed font: one file unwrapped once, however many rules name
+    // it.
+    private readonly System.Collections.Generic.Dictionary<string, nome.Face>
+        faceByURL =
+        new System.Collections.Generic.Dictionary<string, nome.Face>();
+    // Every `@font-face` the resolve phase filled, in the order the document
+    // declared them.
+    private readonly System.Collections.Generic.List<nome.Face> faces =
+        new System.Collections.Generic.List<nome.Face>();
+
+    // Every `@font-face` the document declares, fetched and unwrapped, in the
+    // order it declared them.
+    private int ResolveFonts(nome.Resources res) {
+        int got = 0;
+        foreach (nome.StyleSheet sh in Sheets) {
+            // AND AN UNFETCHED PLACEHOLDER IS SKIPPED, which is a FAST PATH and
+            // not a rule: its arenas are empty, so the walk below finds no rules
+            // and no `@font-face` in it either way.
+            if (!sh.Loaded || sh.Src == null) {
+                continue;
+            }
+            string b = InnerBase(sh);
+            int n = nome.Sheet.RuleCount(sh.Rules);
+            for (int r = 0; r < n; r++) {
+                // AND THE AT-RULE TEST IS A FAST PATH, which a mutation says: the
+                // font-face test below reads the rule's NAME, and only an at-rule
+                // has one -- so `name < 0` already rejects a style rule. The line
+                // stays because the other hosts have it and because reading a
+                // style rule's name at all is a question with no meaning.
+                if (nome.Sheet.RuleAt(sh.Rules, r, nome.Sheet.RfKind())
+                        != nome.Sheet.RkAt()) {
+                    continue;
+                }
+                int name = nome.Sheet.RuleAt(sh.Rules, r, nome.Sheet.RfName());
+                if (name < 0
+                        || nome.Sheet.AtIsFontFace(sh.Src, sh.Toks, name) != 1) {
+                    continue;
+                }
+                nome.Face f = FaceFrom(res, sh, r, b);
+                if (f != null) {
+                    faces.Add(f);
+                    got++;
+                }
+            }
+        }
+        return got;
+    }
+
+    // One `@font-face` rule's face, or null -- the FIRST `src` entry this build
+    // can fetch and read, which is what the list is for.
+    private nome.Face FaceFrom(nome.Resources res, nome.StyleSheet sh, int r,
+                               string b) {
+        int sd = DescriptorOf(sh, r, nome.Sheet.DsSrc());
+        if (sd < 0) {
+            return null;
+        }
+        string family = "";
+        int fd = DescriptorOf(sh, r, nome.Sheet.DsFamily());
+        if (fd >= 0) {
+            family = System.Text.Encoding.UTF8.GetString(
+                DeclText(SheetIndexOf(sh), fd));
+        }
+        var list = nome.Port.NewCells();
+        int count = nome.Fontface.FfSrc(list, sh.Src, sh.Toks,
+            nome.Sheet.DeclAt(sh.Decls, sd, nome.Sheet.DfValue()),
+            nome.Sheet.DeclAt(sh.Decls, sd, nome.Sheet.DfValueEnd()));
+        for (int i = 0; i < count; i++) {
+            // AND THE `ok` TEST OVERLAPS THE KIND TEST, which is why a mutation
+            // that drops it survives: an entry that did not parse has no KIND
+            // either, so the `url()` test two lines down rejects it as well. Both
+            // stay because `ff-src` answers both questions and a reader should see
+            // the one it is asking.
+            if (nome.Fontface.SrcAt(list, i, nome.Fontface.SfOk()) != 1) {
+                continue;
+            }
+            // A `local()` IS NOT A FETCH AND IS NOT DONE, and skipping it is the
+            // honest answer rather than the convenient one: it names a face the
+            // SYSTEM has, and nome has no system font source yet (P2.23). A page
+            // that writes `local(X), url(y)` gets `y`, which is the fallback it
+            // wrote.
+            if (nome.Fontface.SrcAt(list, i, nome.Fontface.SfKind())
+                    != nome.Fontface.SkUrl()) {
+                continue;
+            }
+            if (!Decodes(nome.Fontface.SrcAt(list, i,
+                                             nome.Fontface.SfFormat()))) {
+                continue;
+            }
+            int t = nome.Fontface.SrcAt(list, i, nome.Fontface.SfAt());
+            if (t < 0) {
+                continue;
+            }
+            int at = nome.Fontface.TextAt(sh.Toks, t);
+            int span = nome.Fontface.TextSpan(sh.Toks, t);
+            if (span <= 0) {
+                continue;
+            }
+            string[] pair = res.ResolveAgainst(b, RefText(sh.Src, at, span));
+            if (pair == null) {
+                continue;
+            }
+            string u = pair[0];
+            // AND THE SHARED-FILE CACHE IS INVISIBLE THROUGH THE CORPUS, which
+            // is an equivalence and not a gap: unwrapping the same bytes twice
+            // answers the same family, units per em, container and length, so two
+            // faces made separately print identically. What would tell them apart
+            // is IDENTITY -- `same_image` asks that of images and nothing asks it
+            // of faces -- or the count of resources the phase loaded, which this
+            // arm does not compare yet. The cache stays because SPEC §5.3 rule 7
+            // is about one file parsed once and not about equal answers.
+            if (faceByURL.ContainsKey(u)) {
+                nome.Face hit = faceByURL[u];
+                if (hit.Kind.Length == 0) {
+                    continue;
+                }
+                // THE FAMILY IS THIS RULE'S AND THE FONT IS SHARED, which is
+                // SPEC §5.3 rule 7 with one exception: two `@font-face` rules may
+                // name one file under two families, so the bytes are shared and
+                // the descriptor is not.
+                var again = new nome.Face();
+                again.Family = family;
+                again.Sfnt = hit.Sfnt;
+                again.Kind = hit.Kind;
+                again.UnitsPerEm = hit.UnitsPerEm;
+                return again;
+            }
+            nome.Resources.Outcome outc = res.Get(u);
+            if (outc.Kind != nome.Resources.FOUND) {
+                continue;
+            }
+            var f = new nome.Face();
+            f.Family = family;
+            byte[][] sk = SfntOf(outc.Bytes);
+            f.Sfnt = sk[0];
+            f.Kind = System.Text.Encoding.UTF8.GetString(sk[1]);
+            if (f.Kind.Length > 0) {
+                f.UnitsPerEm = nome.Metrics.UnitsPerEm(f.Sfnt);
+            }
+            faceByURL[u] = f;
+            if (f.Kind.Length == 0) {
+                continue;
+            }
+            return f;
+        }
+        return null;
+    }
+
+    // Which of a rule's declarations is one particular DESCRIPTOR, by name.
+    private int DescriptorOf(nome.StyleSheet sh, int rule, int which) {
+        for (int d = nome.Sheet.RuleAt(sh.Rules, rule,
+                                       nome.Sheet.RfFirstDecl());
+             d >= 0;
+             d = nome.Sheet.DeclAt(sh.Decls, d, nome.Sheet.DfNext())) {
+            int t = nome.Sheet.DeclAt(sh.Decls, d, nome.Sheet.DfName());
+            if (t < 0) {
+                continue;
+            }
+            int at = nome.Port.CellsAt(sh.Toks, t + 1);
+            int end = at + nome.Port.CellsAt(sh.Toks, t + 2);
+            int size = which == nome.Sheet.DsFamily() ? 11 : 3;
+            if (nome.Sheet.SpanWord(sh.Src, at, end, size, which) == 1) {
+                return d;
+            }
+        }
+        return -1;
+    }
+
+    // Which index a sheet sits at, because `DeclText` takes one -- and a face's
+    // family descriptor is read through the same door every declaration is.
+    private int SheetIndexOf(nome.StyleSheet sh) {
+        for (int i = 0; i < Sheets.Count; i++) {
+            if (object.ReferenceEquals(Sheets[i], sh)) {
+                return i;
+            }
+        }
+        for (int i = 0; i < Inline.Count; i++) {
+            if (object.ReferenceEquals(Inline[i], sh)) {
+                return Sheets.Count + i;
+            }
+        }
+        return -1;
+    }
+
+    // Whether this build can turn a `format()` code into an sfnt.
+    //
+    // AND AN UNRECOGNISED FORMAT IS SKIPPED RATHER THAN TRIED, which is CSS
+    // Fonts' own rule: a `format()` naming something the engine does not know
+    // makes that source invalid. woff2, collection, embedded and svg land here.
+    private static bool Decodes(int code) {
+        return code == nome.Fontface.FmtNone()
+            || code == nome.Fontface.FmtTruetype()
+            || code == nome.Fontface.FmtOpentype()
+            || code == nome.Fontface.FmtWoff();
+    }
+
+    // The sfnt inside whatever container these bytes are, as `{sfnt, kind}` --
+    // and an empty kind for bytes that are not a font this build reads.
+    //
+    // AN sfnt IS ITS VERSION TAG: `\0\1\0\0` for TrueType outlines, `OTTO` for
+    // CFF ones, `true` for the old Apple spelling. Anything else is not one,
+    // which is the same answer `pngread` gives for bytes that are not a PNG.
+    private static byte[][] SfntOf(byte[] b) {
+        var none = new byte[0];
+        if (b.Length >= 4 && b[0] == 'w' && b[1] == 'O' && b[2] == 'F'
+                && b[3] == 'F') {
+            var src = nome.Port.NewCells();
+            for (int i = 0; i < b.Length; i++) {
+                nome.Port.CellsPush(src, b[i] & 0xff);
+            }
+            var outc = nome.Port.NewCells();
+            if (nome.Woff.WoUnwrap(src, outc, nome.Port.NewCells(),
+                    nome.Port.NewCells(), nome.Port.NewCells(),
+                    nome.Port.NewCells(), nome.Port.NewCells(),
+                    nome.Port.NewCells(), nome.Port.NewCells(),
+                    nome.Port.NewCells(), nome.Port.NewCells(),
+                    nome.Port.NewCells()) != nome.Woff.WoOk()) {
+                return new byte[][] { none, none };
+            }
+            int n = nome.Port.CellsLen(outc);
+            var sfnt = new byte[n];
+            for (int i = 0; i < n; i++) {
+                sfnt[i] = (byte) nome.Port.CellsAt(outc, i);
+            }
+            return new byte[][] { sfnt,
+                System.Text.Encoding.UTF8.GetBytes("woff") };
+        }
+        if (b.Length >= 4) {
+            bool tt = b[0] == 0 && b[1] == 1 && b[2] == 0 && b[3] == 0;
+            bool otto = b[0] == 'O' && b[1] == 'T' && b[2] == 'T'
+                     && b[3] == 'O';
+            bool apple = b[0] == 't' && b[1] == 'r' && b[2] == 'u'
+                      && b[3] == 'e';
+            if (tt || otto || apple) {
+                return new byte[][] { b,
+                    System.Text.Encoding.UTF8.GetBytes("sfnt") };
+            }
+        }
+        return new byte[][] { none, none };
+    }
+
+    // How many `@font-face` faces the resolve phase filled.
+    public int FaceCount() {
+        return faces.Count;
+    }
+
+    // One of them, in the order the document declared them, as
+    // `{family, unitsPerEm, kind}`.
+    public string[] FaceAt(int i) {
+        if (i < 0 || i >= faces.Count) {
+            return new string[] {"", "0", ""};
+        }
+        nome.Face f = faces[i];
+        return new string[] { f.Family, f.UnitsPerEm.ToString(), f.Kind };
+    }
+
+    // The sfnt of the ith face, which is what stage 2 shapes with.
+    public byte[] FaceBytes(int i) {
+        if (i < 0 || i >= faces.Count) {
+            return new byte[0];
+        }
+        return faces[i].Sfnt;
+    }
+
+        // What `Href` resolves against, and what a reference written INSIDE the sheet
     // resolves against. They are different questions -- `css/a.css` names
     // `b.css`, so the import's href resolves against `css/a.css` while a `url()`
     // in the fetched `css/b.css` resolves against `css/b.css` -- and both fall

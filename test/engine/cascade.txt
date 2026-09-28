@@ -1080,3 +1080,21 @@ resource https://example.org/d/a.css @import url(b.css) layer;
 resource https://example.org/d/b.css p { color: red }
 case an-anonymous-import-layer-loses-to-an-earlier-unlayered-rule
 <html><head><style>p { color: navy }</style><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# AND A `src` DESCRIPTOR OUTSIDE `@font-face` IS NOT A FACE, which is the only way
+# to say that the walk asks WHICH at-rule it is: `DescriptorOf` matches a
+# declaration by NAME, so a `src` written anywhere the walk looked would answer the
+# same as a real one. `@page` is an at-rule with descriptors of its own, and a
+# style rule is not an at-rule at all -- neither declares a face.
+resource-file https://example.org/d/face.ttf ../driver/identity/face.ttf
+case a-src-descriptor-outside-an-at-font-face
+<style>@page { src: url(face.ttf) } p { src: url(face.ttf) }</style><p>hi</p>
+
+# AND A FACE'S REFERENCE RESOLVES AGAINST THE SHEET THAT DECLARED IT, which no
+# other face case can say: every one of them writes `@font-face` in the document's
+# own `<style>`, whose base IS the document's. This one is in a sheet a directory
+# down, so the font is only reachable through the SHEET's URL.
+resource https://example.org/d/css/a.css @font-face { font-family: Deep; src: url(w.woff) }
+resource-file https://example.org/d/css/w.woff ../woff/SubsetLatin.woff
+case a-face-inside-a-fetched-sheet
+<html><head><link rel=stylesheet href=css/a.css></head><body><p>hi</p></body></html>

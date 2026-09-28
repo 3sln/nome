@@ -70,9 +70,17 @@ image_of       the element's own image, by HTML's `select an image source`
 image_bytes    and its bytes
 same_image     whether two elements were given the SAME image -- SPEC §5.3
                rule 7 asked directly, which no comparison of sizes can answer
-face_count     how many `@font-face` rules the document reached
-face_at        one face's family, units per em and container
-face_bytes     and its sfnt
+# AND THE FACES HAVE ARRIVED (D793): `face_count`, `face_at` and `face_bytes` are
+# not listed any more -- every `@font-face` the document declares, the FIRST `src`
+# entry this build can fetch and read, a `local()` skipped because nome has no
+# system font source yet (P2.23), a `format()` it does not know skipped because
+# CSS Fonts makes that source invalid, a WOFF unwrapped through `wo-unwrap`, the
+# `head` table's units per em, and one file unwrapped ONCE however many rules name
+# it (SPEC §5.3 rule 7) with the FAMILY still each rule's own.
+#
+# AND THE ARM READS HEX AND FILE BYTES NOW, which is what verifies them: a corpus
+# is a text file, so a picture is hex and a font is a path. The only cases it still
+# leaves out are the EXPANDER ones, which wait for stage 0.
 
 # --- slice 4: the bundle -----------------------------------------------------
 #

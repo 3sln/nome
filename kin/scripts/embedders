@@ -1358,6 +1358,30 @@ static class CascCheck {
         return sb.Append('"').ToString();
     }
 
+    // The markers a hex or a file entry carries, neither of which is a URL or
+    // CSS.
+    const string HEX = "\u0000hex:";
+    const string FILE = "\u0000file:";
+
+    // What a table entry's bytes are: CSS as written, a PNG as hex, or a font
+    // read from the corpus's own directory.
+    static byte[] BytesOf(string entry, string corpus) {
+        if (entry.StartsWith(HEX)) {
+            string h = entry.Substring(HEX.Length);
+            var outb = new byte[h.Length / 2];
+            for (int i = 0; i < outb.Length; i++) {
+                outb[i] = (byte) Convert.ToInt32(h.Substring(i * 2, 2), 16);
+            }
+            return outb;
+        }
+        if (entry.StartsWith(FILE)) {
+            string rel = entry.Substring(FILE.Length);
+            string dir = Path.GetDirectoryName(Path.GetFullPath(corpus));
+            return File.ReadAllBytes(Path.Combine(dir, rel));
+        }
+        return Encoding.UTF8.GetBytes(entry);
+    }
+
     // The schemes a resource table names, which is what a resolver is registered
     // per: `https` for `https://example.org/...`, and whatever else a case
     // invents.
@@ -1386,11 +1410,12 @@ static class CascCheck {
         // the parser produced, so it is left out rather than answered wrongly.
         bool expanded = false;
         // AND THE RESOURCE TABLE, which slice 3 made readable: a `resource` line
-        // is what the resolve phase finds, so those cases are no longer excluded
-        // -- only the ones whose bytes are HEX or a FILE, which are the images and
-        // the faces and wait for their own slice.
+        // is what the resolve phase finds, and a `resource-bytes` or a
+        // `resource-file` line is the same thing with BYTES -- a picture written
+        // as hex, because a corpus is a text file, or a font read from disk,
+        // because a WOFF is seventeen kilobytes. WHAT IS LEFT OUT IS NOW ONLY THE
+        // EXPANDER CASES.
         var res = new Dictionary<string, string>();
-        bool binary = false;
         var props = new List<string>();
         var config = new List<string[]>();
         string name = null;
@@ -1430,11 +1455,22 @@ static class CascCheck {
                 }
                 continue;
             }
-            if (t.StartsWith("resource-bytes ")
-                    || t.StartsWith("resource-file ")) {
-                // A PICTURE OR A FONT, which the images and the faces read --
-                // both later slices, so a case that names one is still left out.
-                binary = true;
+            if (t.StartsWith("resource-bytes ")) {
+                string rest = t.Substring(15).Trim();
+                int sp = rest.IndexOf(' ');
+                if (sp > 0) {
+                    res[rest.Substring(0, sp)] =
+                        HEX + rest.Substring(sp + 1);
+                }
+                continue;
+            }
+            if (t.StartsWith("resource-file ")) {
+                string rest = t.Substring(14).Trim();
+                int sp = rest.IndexOf(' ');
+                if (sp > 0) {
+                    res[rest.Substring(0, sp)] =
+                        FILE + rest.Substring(sp + 1);
+                }
                 continue;
             }
             if (t.StartsWith("provider ")) {
@@ -1443,10 +1479,9 @@ static class CascCheck {
             if (name == null) {
                 continue;
             }
-            if (expanded || binary) {
+            if (expanded) {
                 name = null;
                 expanded = false;
-                binary = false;
                 config.Clear();
                 res.Clear();
                 continue;
@@ -1466,8 +1501,8 @@ static class CascCheck {
                     if (!table.ContainsKey(u)) {
                         return nome.Resources.Outcome.Absent();
                     }
-                    return nome.Resources.Outcome.Found(
-                        Encoding.UTF8.GetBytes(table[u]));
+                    return nome.Resources.Outcome.Found(BytesOf(table[u],
+                        args[0]));
                 });
             }
             var eng = new nome.Engine(cfg);
@@ -1490,6 +1525,15 @@ static class CascCheck {
             // on its own: `a-resource-that-is-not-an-image` answers `resolved 1`
             // in Go, where this arm has nothing to fetch it with.
             doc.Resolve(eng);
+            // AND THE FACES, in the order the document declared them: the
+            // family as written, the units per em the `head` table says, which
+            // CONTAINER the bytes arrived in, and how many bytes the sfnt is.
+            for (int i = 0; i < doc.FaceCount(); i++) {
+                string[] f = doc.FaceAt(i);
+                outp.Append("  face ").Append(i).Append(' ').Append(f[0])
+                    .Append(' ').Append(f[1]).Append(' ').Append(f[2])
+                    .Append(' ').Append(doc.FaceBytes(i).Length).Append('\n');
+            }
             var els = doc.Elements();
             for (int i = 0; i < els.Count; i++) {
                 int el = els[i];
@@ -1542,7 +1586,7 @@ if [ -n "$cascGo" ] && [ -n "$cascCs" ]; then
   awk 'NR==FNR { if ($1 == "case") want[$2] = 1; next }
        /^case / { on = ($2 in want) }
        on && (/^case / || /^  quirks / || /^  doc-element / \
-              || /^  registry-comment / || /^  [0-9]+ / \
+              || /^  registry-comment / || /^  face / || /^  [0-9]+ / \
               || /^    attr / || /^    text = / \
               || /^    shadow = / \
               || (/^    [a-z-]+ = / && $1 != "image-of")) { print }' \
