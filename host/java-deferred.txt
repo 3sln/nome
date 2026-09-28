@@ -35,17 +35,16 @@
 
 # --- P3.19's caller, which arrived in Go and Rust first ---------------------
 #
-# AND A LIST MAY GROW WITH A SENTENCE, which is this one. `pseudo_winner` is
-# what the cascade decided for one of an element's PSEUDO-ELEMENTS, over
-# `cc-collect-as` -- and it landed in the two arms `bb driverdocs` compares,
-# because the eight corpus rows it makes green are compared between those two
-# and Java is not in that gate. The Java half is the same twenty lines over the
-# same kin function and is worth having for its own sake; it is listed here so
-# that the absence is a deferral with a cause rather than a silence.
-pseudo_winner  the cascade's answer for (element, pseudo-element, property)
-pseudo_value   and its COMPUTED value, which is the same answer plus the one
-               sentence that makes a pseudo-element inherit from its
-               originating element (D776)
+# AND A LIST MAY GROW WITH A SENTENCE, which is what happened here -- and then
+# SHRINK BY TWO. `pseudo_winner` and `pseudo_value` are not listed any more
+# (D788): the cascade runs per element AND per pseudo-element, `cc-collect-as`
+# takes which one, and a pseudo-element's cascade is its own arena built on
+# demand and dropped whenever the element cascade runs again. THE GATE WAS THE
+# REASON THEY WERE DEFERRED and the gate is what took them off: they had landed
+# in the two arms `bb driverdocs` compares because Java is not in that gate, and
+# `bb embedders` asks both arms for the winner AND the value of every property on
+# all five pseudo-elements of every element instead -- 12,914 answers to 62,809,
+# and the two halves agreed on the first run.
 display        the computed `display` of every node as `disp`, the other arena
                the box tree takes -- D777, and it arrives where `generated`
                does, since the gate that checks either is `bb driverboxtree`

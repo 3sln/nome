@@ -1726,7 +1726,40 @@ public final class Document {
     ///
     /// EVERY ELEMENT, because inheritance reads across them, and every custom
     /// property, because a `var()` in any declaration may read one.
+    /// Fills the style arena for every element and every property any sheet
+    /// declares -- AND DROPS THE PSEUDO-ELEMENTS' ARENAS, which is what keeps a
+    /// cascaded answer from outliving the cascade that made it. `pseudoStyle`
+    /// KEEPS what it built (D773) and the resolve phase runs the cascade AGAIN
+    /// when a `<link>` brought sheets, so a `::before` asked about before that
+    /// would be answered from the arena the first cascade made -- the staleness
+    /// nothing would notice. The element arena is rebuilt in place by
+    /// `cascadeAs`; these are the ones that have to be forgotten.
     void cascade(nome.Engine e) {
+        pstyle.clear();
+        cascadeAs(e, -1, null);
+    }
+
+    /// That, for an ELEMENT or for one of its PSEUDO-ELEMENTS.
+    ///
+    /// `want` IS -1 FOR THE ELEMENT and a pseudo-element code otherwise, which
+    /// is `cc-collect-as`'s own parameter and the only thing that changes about
+    /// the collect. css-cascade says the cascade runs per element AND per
+    /// pseudo-element (D773).
+    ///
+    /// THREE THINGS DIFFER AND EACH SAYS WHY. A `style` ATTRIBUTE IS THE
+    /// ELEMENT'S, so a pseudo pass collects no inline declarations:
+    /// `style="color: red"` on a `<p>` says nothing about that `<p>`'s
+    /// `::before`. THE WRITING MODE IS THE ELEMENT'S TOO -- a pseudo-element
+    /// inherits it, and the logical fold needs a mode before any winner is asked
+    /// for, so a pseudo pass reads what the element pass recorded rather than
+    /// resolving one of its own. And the rows go to the arena the caller names,
+    /// because a pseudo-element's cascade is its own: a candidate arena holding
+    /// both would have no way to say which was which.
+    void cascadeAs(nome.Engine e, int want, nome.Port.Cells into) {
+        nome.Port.Cells target = want >= 0 ? into : style;
+        if (want >= 0) {
+            nome.Port.cellsDrop(target, 0);
+        }
         // THE ARENA IS EMPTIED FIRST, because the cascade can RUN TWICE: the
         // resolve phase brings sheets the expansion did not have and ends by
         // cascading again. Appending to what was there left every earlier
@@ -1735,11 +1768,17 @@ public final class Document {
         // seen) while losing every property the old run had already decided
         // (and be invisible). That is the worst shape a staleness bug has: it
         // half works.
-        nome.Port.cellsDrop(style, 0);
-        nome.Port.cellsDrop(styleIndex, 0);
-        // AND THE INLINE STORE WITH THEM, for the same reason: the indices in
-        // the style arena point into it.
-        inline.clear();
+        //
+        // AND A PSEUDO PASS CLEARS NEITHER, because it is not a re-cascade: it
+        // reads the element pass's inline store by index (a candidate's `which`
+        // may name one) and writes into an arena of its own.
+        if (want < 0) {
+            nome.Port.cellsDrop(style, 0);
+            nome.Port.cellsDrop(styleIndex, 0);
+            // AND THE INLINE STORE WITH THEM, for the same reason: the indices
+            // in the style arena point into it.
+            inline.clear();
+        }
         for (java.util.Map.Entry<Integer, nome.Port.Cells> en : lys.entrySet()) {
             nome.Layers.lyOrder(en.getValue(), ords.get(en.getKey()));
         }
@@ -1756,7 +1795,11 @@ public final class Document {
         // FOR, and that ordering is the whole of D577: the walk only asks about
         // properties something DECLARES, and an attribute declares.
         java.util.Map<Integer, Integer> inlineOf = new java.util.HashMap<>();
-        for (int el : elements()) {
+        for (int el : want >= 0
+                     ? java.util.List.<Integer>of() : elements()) {
+            // A PSEUDO PASS COLLECTS NO INLINE DECLARATIONS, so it builds none:
+            // building the sheets again would append a second copy to the store
+            // the element pass filled.
             String v = attr(el, "style");
             if (v.trim().isEmpty()) {
                 continue;
@@ -1818,15 +1861,21 @@ public final class Document {
         int dirRow = nome.Propname.propertyRow(dirName, 0, dirName.length);
         java.util.Map<Integer, Integer> wmOf = new java.util.HashMap<>();
         java.util.Map<Integer, Integer> dirOf = new java.util.HashMap<>();
+        if (want >= 0) {
+            // THE ELEMENT PASS'S ANSWERS, because a pseudo-element inherits the
+            // two and the fold needs them before any winner is asked for.
+            wmOf = wmOfEl;
+            dirOf = dirOfEl;
+        }
         for (int el : elements()) {
             nome.Port.Cells cand = nome.Port.newCells();
             for (int i = 0; i < sheets.size(); i++) {
                 nome.StyleSheet sh = sheets.get(i);
                 layerArenas(sh.origin);
-                nome.Cascade.ccCollect(cand, sh.rules, sh.decls, sh.sels,
+                nome.Cascade.ccCollectAs(cand, sh.rules, sh.decls, sh.sels,
                     nodes, attrs, text, sh.src, sh.toks, nome.Port.newCells(),
                     sh.owner, ords.get(sh.origin), sh.applies, el, docEl,
-                    slotOf, reg, -1, i, sh.origin, sh.ctx);
+                    slotOf, reg, -1, i, sh.origin, sh.ctx, want);
             }
             // THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
             // says something: an inline declaration wins its tier on the style
@@ -1837,6 +1886,21 @@ public final class Document {
                 nome.StyleSheet is = inline.get(k);
                 nome.Cascade.ccInline(cand, is.rules, is.decls, is.at,
                                       sheets.size() + k, 0);
+            }
+            if (want >= 0) {
+                // THE MODE AND THE DIRECTION ARE THE ELEMENT'S, and the fold
+                // below is the only thing that reads them here.
+                nome.Cascade.ccFoldLogical(cand,
+                    wmOf.containsKey(el) ? wmOf.get(el) : 0,
+                    dirOf.containsKey(el) ? dirOf.get(el) : 0);
+                for (int row : props) {
+                    int win = nome.Cascade.ccWinner(cand, row);
+                    if (win >= 0) {
+                        addTo(target, el, row, nome.Cascade.candAt(cand, win,
+                            nome.Cascade.cfOrigin()), 1, win, cand);
+                    }
+                }
+                continue;
             }
             // A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY WINNER
             // IS ASKED FOR, which is what lets `cc-beats` compare the two by
@@ -1856,6 +1920,8 @@ public final class Document {
             }
             wmOf.put(el, mode);
             dirOf.put(el, dir);
+            wmOfEl = wmOf;
+            dirOfEl = dirOf;
             nome.Cascade.ccFoldLogical(cand, mode, dir);
             for (int row : props) {
                 int win = nome.Cascade.ccWinner(cand, row);
@@ -1887,7 +1953,19 @@ public final class Document {
                 }
             }
         }
-        nome.Computed.svIndex(style, styleIndex);
+        // A PSEUDO ARENA GETS NO INDEX, because nothing walks it: the index is
+        // a chain for `cv-specified`'s inheritance walk, and what reads this
+        // arena is `sv-find` with an empty index -- the scan, which is the same
+        // answer by `sv-agree`'s own law.
+        //
+        // AND THE GUARD IS A COST GUARD AND NOT A CORRECTNESS ONE, which a
+        // mutation said and is worth writing down: the line names the ELEMENT
+        // arena and not `target`, so running it after a pseudo pass would
+        // re-index the same rows and answer the same. What the guard saves is
+        // the walk.
+        if (want < 0) {
+            nome.Computed.svIndex(style, styleIndex);
+        }
     }
 
     /// A candidate's declaration text, which is what the two logical keywords
@@ -1981,9 +2059,16 @@ public final class Document {
 
     private void add(int el, int row, int origin, int overall, int w,
                      nome.Port.Cells cand) {
+        addTo(style, el, row, origin, overall, w, cand);
+    }
+
+    /// That, into the arena a caller names -- the document's own for the element
+    /// cascade and a pseudo-element's for one of those.
+    private void addTo(nome.Port.Cells into, int el, int row, int origin,
+                       int overall, int w, nome.Port.Cells cand) {
         int which = nome.Cascade.candAt(cand, w, nome.Cascade.cfSheet());
         int decl = nome.Cascade.candAt(cand, w, nome.Cascade.cfDecl());
-        nome.Computed.svAdd(style, el, row, origin, overall, which, decl,
+        nome.Computed.svAdd(into, el, row, origin, overall, which, decl,
                             wideOf(which, decl),
                             nome.Cascade.candAt(cand, w,
                                                 nome.Cascade.cfRank()));
@@ -2080,6 +2165,18 @@ public final class Document {
 
     private final java.util.List<Acquisition> acquired =
         new java.util.ArrayList<>();
+
+    /// A PSEUDO-ELEMENT'S CASCADE IS ITS OWN ARENA, one per code, built on
+    /// demand and kept (D773).
+    private final java.util.Map<Integer, nome.Port.Cells> pstyle =
+        new java.util.HashMap<>();
+
+    /// The writing mode and the direction the ELEMENT pass resolved, which a
+    /// pseudo pass reads rather than resolving its own: a pseudo-element
+    /// inherits both, and the logical fold needs them before any winner.
+    private java.util.Map<Integer, Integer> wmOfEl = new java.util.HashMap<>();
+    private java.util.Map<Integer, Integer> dirOfEl =
+        new java.util.HashMap<>();
 
     /// Where `ctx.resource` fetches, made on first use.
     private nome.Resources expandRes;
@@ -2307,6 +2404,246 @@ public final class Document {
     public static boolean hasVar(String src) {
         return nome.Resolver.hasVar(
             src.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /// The code `nome.selectors` gives a pseudo-element's name, and -1 for a
+    /// name that is not one of the five it has.
+    ///
+    /// THE HOST SPELLS THE KEYWORD AND kin OWNS THE CODE, which is D518's
+    /// division for a medium and D561's for a writing mode: a number typed here
+    /// would drift the moment the table was reordered, and a name does not.
+    private static int pseudoCode(String name) {
+        switch (name.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "before": return nome.Selectors.psBefore();
+            case "after": return nome.Selectors.psAfter();
+            case "first-line": return nome.Selectors.psFirstLine();
+            case "first-letter": return nome.Selectors.psFirstLetter();
+            case "marker": return nome.Selectors.psMarker();
+            default: return -1;
+        }
+    }
+
+    /// The cascade's answer for one of an element's pseudo-elements, cascaded ON
+    /// DEMAND and kept.
+    ///
+    /// NOT PUBLIC, because the arena is not the API: what an embedder asks is
+    /// `pseudoWinner`, which is the one name the Go and Rust halves expose too.
+    ///
+    /// ON DEMAND, because which pseudo-elements a document has is not a question
+    /// anything asks until something asks for one: a pass per code per document
+    /// would be five cascades for the documents that use none.
+    private nome.Port.Cells pseudoStyle(nome.Engine e, String pseudo) {
+        int code = pseudoCode(pseudo);
+        if (code < 0) {
+            return null;
+        }
+        nome.Port.Cells kept = pstyle.get(code);
+        if (kept != null) {
+            return kept;
+        }
+        nome.Port.Cells made = nome.Port.newCells();
+        cascadeAs(e, code, made);
+        pstyle.put(code, made);
+        return made;
+    }
+
+    /// WHAT THE CASCADE DECIDED for a property on one of an element's
+    /// pseudo-elements: the winning declaration's own text, and "" when nothing
+    /// declared it.
+    ///
+    /// THE CASCADE AND NOT THE VALUE, which is the difference `pseudoValue`
+    /// carries one sentence of CSS further -- so `p { color: red }` contributes
+    /// NOTHING here for that `p`'s `::before`. D776.
+    public String pseudoWinner(nome.Engine e, int el, String pseudo,
+                               String property) {
+        nome.Port.Cells st = pseudoStyle(e, pseudo);
+        if (st == null) {
+            return "";
+        }
+        int row = propRow(property);
+        if (row == NO_ROW) {
+            return "";
+        }
+        int r = nome.Computed.svFind(st, nome.Port.newCells(), el, row, 0, 1);
+        if (r < 0) {
+            return "";
+        }
+        return new String(declText(
+            nome.Computed.svAt(st, r, nome.Computed.vfSheet()),
+            nome.Computed.svAt(st, r, nome.Computed.vfDecl())),
+            java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /// The COMPUTED value of a property on one of an element's pseudo-elements
+    /// -- what the box that pseudo-element generates renders with.
+    ///
+    /// WHERE `pseudoWinner` ANSWERS THE CASCADE, THIS ANSWERS THE VALUE, and the
+    /// difference is one sentence of CSS: a pseudo-element INHERITS FROM ITS
+    /// ORIGINATING ELEMENT. So `p { color: red }` contributes nothing to that
+    /// `p`'s `::before` cascade and the `::before` box still renders in red,
+    /// because inheritance is the computed-value stage's and not the cascade's.
+    /// D776.
+    ///
+    /// THE INHERITANCE IS ONE HOP INTO ANOTHER ARENA, which is the whole shape
+    /// of this: what it inherits is not the parent's pseudo-element but the
+    /// ELEMENT's own computed value. So the walk is not `cv-specified`'s -- that
+    /// one walks `nodes` and would read an ANCESTOR's `::before` where this must
+    /// read the element -- it is the pseudo's own row and then a hand-over.
+    public String pseudoValue(nome.Engine e, int el, String pseudo,
+                              String property) {
+        int row = propRow(property);
+        if (row == NO_ROW) {
+            return "";
+        }
+        String[] r = pseudoResolve(e, el, pseudo, row, 0);
+        if (r != null) {
+            return r[0];
+        }
+        // THE GUARANTEED-INVALID VALUE IS EMPTY FOR A CUSTOM PROPERTY and the
+        // initial value for every other, which is `value`'s own rule.
+        if (nome.Custom.cpIsCustom(row) == 1) {
+            return "";
+        }
+        return initialText(row);
+    }
+
+    /// That as the substitution sees it: the text, or null for no answer.
+    ///
+    /// FIVE ANSWERS AND EACH IS A SENTENCE. A pseudo-element's own winning
+    /// declaration is its value; `initial` is the initial value; `inherit` is
+    /// the ELEMENT's computed value; `unset` is one or the other by whether the
+    /// property inherits; and `revert` rolls back within the pseudo-element's
+    /// own arena, which `cv-specified` does -- with the answer FILTERED to rows
+    /// of this element, because a row belonging to an ancestor is that
+    /// ancestor's pseudo-element and not an origin below this one.
+    ///
+    /// AND NOTHING DECLARED IS THE SIXTH, which is the common case and the
+    /// reason this exists: the property inherits or it does not.
+    private String[] pseudoResolve(nome.Engine e, int el, String pseudo,
+                                   int row, int depth) {
+        if (depth > 32) {
+            return null;
+        }
+        nome.Port.Cells st = pseudoStyle(e, pseudo);
+        if (st == null) {
+            return null;
+        }
+        int own = nome.Computed.svFind(st, nome.Port.newCells(), el, row, 0, 1);
+        if (own < 0) {
+            return inheritedInto(el, row, depth);
+        }
+        int wide = nome.Computed.svAt(st, own, nome.Computed.vfWide());
+        if (wide == nome.Values.wkInitial()) {
+            return initialInto(row);
+        }
+        if (wide == nome.Values.wkInherit()) {
+            return outerValue(el, row, depth);
+        }
+        if (wide == nome.Values.wkUnset()) {
+            return inheritedInto(el, row, depth);
+        }
+        if (wide == nome.Values.wkRevert()
+                || wide == nome.Values.wkRevertLayer()) {
+            // ROLLED BACK IN THE PSEUDO-ELEMENT'S OWN ARENA, and `cv-specified`
+            // is that loop -- the origins, the layers and the order they fall
+            // in.
+            int r = nome.Computed.cvSpecified(st, nome.Port.newCells(), cnames,
+                                              nodes, el, row);
+            if (r >= 0 && nome.Computed.svAt(st, r, nome.Computed.vfEl()) == el
+                    && r != own) {
+                return pseudoText(e, el, pseudo, st, r, depth);
+            }
+            return inheritedInto(el, row, depth);
+        }
+        return pseudoText(e, el, pseudo, st, own, depth);
+    }
+
+    /// One row of a pseudo-element's arena as text, with every `var()` replaced.
+    ///
+    /// AND THE SUBSTITUTION READS THE PSEUDO-ELEMENT'S OWN CUSTOM PROPERTIES,
+    /// which inherit from the element's: `--x` declared on the `::before` wins
+    /// there, and one declared only on the element reaches it by the same
+    /// hand-over every other inherited property takes. That is why the resolver
+    /// this hands the substituter recurses HERE and not into `value`.
+    private String[] pseudoText(nome.Engine e, int el, String pseudo,
+                                nome.Port.Cells st, int r, int depth) {
+        int prop = nome.Computed.svAt(st, r, nome.Computed.vfProp());
+        byte[] raw = declText(nome.Computed.svAt(st, r, nome.Computed.vfSheet()),
+                              nome.Computed.svAt(st, r, nome.Computed.vfDecl()));
+        if (!nome.Resolver.hasVar(raw)) {
+            return new String[] { new String(raw,
+                java.nio.charset.StandardCharsets.UTF_8) };
+        }
+        nome.Resolver sub = resolverFor(st, nome.Port.newCells(), nodes, cnames,
+            ctext, (which, decl) -> declText(which, decl), null);
+        byte[] out = sub.substituteFor(el, raw, depth, (rw, dp) -> {
+            String[] v = pseudoResolve(e, el, pseudo, rw, dp);
+            return v == null ? null
+                : v[0].getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        });
+        if (out == null) {
+            // AN INVALID SUBSTITUTION IS `unset`, which CSS Variables says in so
+            // many words -- and `unset` on a pseudo-element is the HAND-OVER,
+            // not the initial value: `p { color: red }` with
+            // `p::before { color: var(--nope) }` renders the `::before` in RED.
+            return inheritedInto(el, prop, depth);
+        }
+        // A SUBSTITUTED VALUE IS RE-CHECKED against its property's grammar,
+        // which CSS Variables asks for in so many words -- and an invalid one is
+        // `unset`, which for a pseudo-element is the hand-over.
+        if (nome.Custom.cpIsCustom(prop) != 1
+                && nome.Resolver.checkText(prop, out)
+                   == nome.Values.vrInvalid()) {
+            return inheritedInto(el, prop, depth);
+        }
+        return new String[] { new String(out,
+            java.nio.charset.StandardCharsets.UTF_8) };
+    }
+
+    /// The hand-over: the ELEMENT's computed value where the property inherits,
+    /// and the initial value where it does not.
+    private String[] inheritedInto(int el, int prop, int depth) {
+        if (nome.Custom.cpIsCustom(prop) == 1
+                || nome.Propname.inherits(prop) == 1) {
+            return outerValue(el, prop, depth);
+        }
+        return initialInto(prop);
+    }
+
+    /// The originating element's own computed value, which is what a
+    /// pseudo-element inherits.
+    private String[] outerValue(int el, int prop, int depth) {
+        nome.Resolver.Resolved v = resolver().value(el, prop, depth);
+        if (v.initial) {
+            return initialInto(prop);
+        }
+        return new String[] { new String(v.text,
+            java.nio.charset.StandardCharsets.UTF_8) };
+    }
+
+    /// A property's initial value, and the guaranteed-invalid one for a custom
+    /// property nothing registered.
+    private String[] initialInto(int prop) {
+        if (nome.Custom.cpIsCustom(prop) == 1) {
+            byte[] t = resolver().registeredInitial(prop);
+            if (t == null) {
+                return null;
+            }
+            return new String[] { new String(t,
+                java.nio.charset.StandardCharsets.UTF_8) };
+        }
+        return new String[] { initialText(prop) };
+    }
+
+    /// The property table's own initial value, as text.
+    private static String initialText(int prop) {
+        int at = nome.Propname.initialAt(prop);
+        int span = nome.Propname.initialLen(prop);
+        byte[] b = new byte[span];
+        for (int i = 0; i < span; i++) {
+            b[i] = (byte) nome.Propname.initialChar(at + i);
+        }
+        return new String(b, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /// The computed value of a property on an element, as CSS text -- or the

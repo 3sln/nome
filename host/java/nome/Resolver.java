@@ -70,6 +70,19 @@ public final class Resolver {
     private final nome.Port.Cells nodes;
     private final nome.Port.Cells cnames;
     private final nome.Port.Cells ctext;
+    /// WHAT A `var()` READS, when a caller wants the substitution over a
+    /// resolution that is not this resolver's own -- which a PSEUDO-ELEMENT's
+    /// cascade needs (D776): `--x` declared on the `::before` wins there, and one
+    /// declared only on the element reaches it by the hand-over rather than by
+    /// this arena. The Go half parameterises `substituter` with the same
+    /// callback, which is why it is a callback at all.
+    public interface Outer {
+        /// The custom property's computed value, or null for none -- which is
+        /// the guaranteed-invalid value, so a `var()` reading it takes its
+        /// fallback.
+        byte[] of(int row, int depth);
+    }
+
     private final Text text;
     private final Coerce coerce;
 
@@ -177,6 +190,17 @@ public final class Resolver {
     /// THE DEPTH IS BOUNDED, because `--a: var(--b)` and `--b: var(--a)` is
     /// legal CSS to write and must answer invalid rather than run forever.
     private byte[] substitute(int el, byte[] src, int depth) {
+        return substitute(el, src, depth, null);
+    }
+
+    /// That, with a `var()` read through `o` rather than through this
+    /// resolver's own `value` -- PASSED DOWN THE RECURSION rather than kept in a
+    /// field, so one resolver can serve two resolutions at once.
+    public byte[] substituteFor(int el, byte[] src, int depth, Outer o) {
+        return substitute(el, src, depth, o);
+    }
+
+    private byte[] substitute(int el, byte[] src, int depth, Outer o) {
         if (depth > 16) {
             return null;
         }
@@ -200,7 +224,9 @@ public final class Resolver {
                 byte[] nb = slice(cur, at,
                                   at + nome.Port.cellsAt(toks, arg + 2));
                 int i = nome.Custom.cnFind(cnames, ctext, nb, 0, nb.length);
-                if (i >= 0) {
+                if (i >= 0 && o != null) {
+                    rep = o.of(nome.Custom.cpKey(i), depth + 1);
+                } else if (i >= 0) {
                     Resolved v = value(el, nome.Custom.cpKey(i), depth + 1);
                     // THE GUARANTEED-INVALID VALUE, which is what an
                     // unregistered custom property's initial value is -- so a
@@ -218,7 +244,7 @@ public final class Resolver {
                 byte[] inner = trim(slice(cur,
                                           nome.Port.cellsAt(toks, fb + 1),
                                           nome.Port.cellsAt(toks, shut + 1)));
-                byte[] r2 = substitute(el, inner, depth + 1);
+                byte[] r2 = substitute(el, inner, depth + 1, o);
                 if (r2 == null) {
                     return null;
                 }
@@ -253,7 +279,7 @@ public final class Resolver {
     /// GUARANTEED-INVALID ONE, which CSS Variables says and which is what null
     /// means here: a `var()` reading it takes its fallback, or the declaration
     /// is invalid at computed-value time.
-    private byte[] registeredInitial(int row) {
+    byte[] registeredInitial(int row) {
         int i = nome.Custom.cpIndex(row);
         if (i < 0 || i >= nome.Custom.cnCount(cnames)) {
             return null;
@@ -292,7 +318,7 @@ public final class Resolver {
     /// computed-value time instead. ONLY a declaration that had a `var()` is
     /// re-checked -- every other one was checked at parse time by the same
     /// function, and asking twice could only disagree with itself.
-    private static int checkText(int row, byte[] src) {
+    static int checkText(int row, byte[] src) {
         nome.Port.Cells toks = nome.Port.newCells();
         nome.Csstokens.cssTokenize(toks, src);
         return nome.Values.checkValue(nome.Port.newCells(),

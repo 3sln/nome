@@ -366,6 +366,11 @@ func thingText(v any) string {
 	return fmt.Sprintf("%v", v)
 }
 
+// THE FIVE PSEUDO-ELEMENTS `nome.selectors` HAS, asked by NAME because the host
+// spells the keyword and kin owns the code.
+var pseudos = []string{"before", "after", "first-line", "first-letter",
+	"marker"}
+
 func resourceOf(ctx *nome.Context, ref string) []byte {
 	b, _ := ctx.Resource(ref)
 	return b
@@ -577,6 +582,14 @@ func main() {
 		eng := nome.New(cfg)
 		doc := eng.Expand(line)
 		fmt.Printf("case %s\n", name)
+		// ASKED BEFORE THE RESOLVE PHASE, which is the only way a corpus can
+		// see that the cascade DROPS the pseudo-elements' arenas: a
+		// pseudo-element's cascade is built on demand and KEPT (D773), and
+		// the resolve phase cascades AGAIN when a `<link>` brought sheets --
+		// so an arena built from this question would answer every later one
+		// from the sheets the document did not have yet.
+		fmt.Printf("  pseudo-before-resolve %q\n",
+			doc.PseudoWinner(eng, doc.Elements()[0], "before", "color"))
 		fmt.Printf("  resolved %d\n", doc.Resolve(eng))
 		// AND WHAT THE DOCUMENT RECORDS IT WAS EXPANDED UNDER: one comment is
 		// the only right answer for a document nome produced, and zero is the
@@ -627,6 +640,28 @@ func main() {
 			fmt.Printf("    shadow = %q\n", doc.ShadowText(el))
 			for _, p := range props {
 				fmt.Printf("    %s = %q\n", p, doc.Value(el, p))
+			}
+			// AND WHAT THE CASCADE DECIDED FOR ITS PSEUDO-ELEMENTS, which
+			// is a SECOND ARENA per code (D773) and a different answer
+			// from the element's: the WINNER is what a rule declared,
+			// where the VALUE is that plus the one sentence that makes a
+			// pseudo-element inherit from its originating element (D776).
+			// So `p { color: red }` shows up in the value and NOT in the
+			// winner, and a corpus that printed one of the two could not
+			// tell the sentence was there.
+			// AND A NAME THAT IS NOT ONE OF THE FIVE ANSWERS NOTHING, which
+			// is `pseudoCode`'s -1: one property is enough to say it, and
+			// asking every property of a sixth name would be ten thousand
+			// answers that cannot differ.
+			fmt.Printf("    not-a-pseudo color = %q %q\n",
+				doc.PseudoWinner(eng, el, "nope", "color"),
+				doc.PseudoValue(eng, el, "nope", "color"))
+			for _, ps := range pseudos {
+				for _, p := range props {
+					fmt.Printf("    %s %s = %q %q\n", ps, p,
+						doc.PseudoWinner(eng, el, ps, p),
+						doc.PseudoValue(eng, el, ps, p))
+				}
 			}
 			// AND THE IMAGES A VALUE NAMES, which is the other half of the
 			// resolve phase: the ANSWER is the intrinsic size at the
@@ -733,6 +768,10 @@ public class CascCheck {
         return s.replace("&", "&amp;").replace("<", "&lt;")
                 .replace(">", "&gt;");
     }
+
+    /// The five pseudo-elements `nome.selectors` has, asked by NAME.
+    static final String[] PSEUDOS = {"before", "after", "first-line",
+        "first-letter", "marker"};
 
     static String thingText(Object v) {
         return v == null ? "" : String.valueOf(v);
@@ -969,6 +1008,12 @@ public class CascCheck {
             nome.Engine eng = new nome.Engine(cfg);
             nome.Document doc = eng.expand(line);
             out.append("case ").append(name).append('\n');
+            // ASKED BEFORE THE RESOLVE PHASE, which is the only way a corpus
+            // can see that the cascade DROPS the pseudo-elements' arenas.
+            out.append("  pseudo-before-resolve ")
+               .append(quoted(doc.pseudoWinner(eng, doc.elements().get(0),
+                                               "before", "color")))
+               .append('\n');
             out.append("  resolved ").append(doc.resolve(eng)).append('\n');
             // AND WHAT THE DOCUMENT RECORDS IT WAS EXPANDED UNDER.
             out.append("  registry ").append(doc.registryCount()).append(' ')
@@ -1016,6 +1061,27 @@ public class CascCheck {
                 for (String p : props) {
                     out.append("    ").append(p).append(" = ")
                        .append(quoted(doc.value(el, p))).append('\n');
+                }
+                // AND WHAT THE CASCADE DECIDED FOR ITS PSEUDO-ELEMENTS, which
+                // is a second arena per code (D773): the WINNER is what a rule
+                // declared and the VALUE is that plus the sentence that makes a
+                // pseudo-element inherit from its originating element (D776).
+                // AND A NAME THAT IS NOT ONE OF THE FIVE ANSWERS NOTHING,
+                // which is `pseudoCode`'s -1.
+                out.append("    not-a-pseudo color = ")
+                   .append(quoted(doc.pseudoWinner(eng, el, "nope", "color")))
+                   .append(' ')
+                   .append(quoted(doc.pseudoValue(eng, el, "nope", "color")))
+                   .append('\n');
+                for (String ps : PSEUDOS) {
+                    for (String pr : props) {
+                        out.append("    ").append(ps).append(' ').append(pr)
+                           .append(" = ")
+                           .append(quoted(doc.pseudoWinner(eng, el, ps, pr)))
+                           .append(' ')
+                           .append(quoted(doc.pseudoValue(eng, el, ps, pr)))
+                           .append('\n');
+                    }
                 }
                 // AND THE IMAGES A VALUE NAMES, which is the other half of the
                 // resolve phase: the answer is the intrinsic size at the

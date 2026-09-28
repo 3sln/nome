@@ -739,3 +739,91 @@ expander x-a ask x-b
 expander x-b children plain
 case forcing-one-that-records-nothing
 <x-a></x-a><x-b></x-b>
+
+# --- A PSEUDO-ELEMENT'S CASCADE (P7.1 slice 6a) -----------------------------
+#
+# Every case above prints the WINNER and the VALUE of every property on all five
+# pseudo-elements of every element. These are the ones where the two differ, and
+# the difference is one sentence of CSS: the cascade runs per pseudo-element
+# (css-cascade, `cc-collect-as`) and a pseudo-element INHERITS FROM ITS
+# ORIGINATING ELEMENT (D776) -- so a rule the element declared is in the value
+# and never in the winner.
+case a-pseudo-element-declares-a-property
+<style>p::before { color: blue; --c: mine }</style><p>x</p>
+
+# AND THE ELEMENT'S OWN DECLARATION IS THE VALUE AND NOT THE WINNER, which is
+# the sentence: `p { color: red }` contributes NOTHING to that `p`'s `::before`
+# cascade, and the `::before` box still renders in red.
+case the-element-s-declaration-is-the-value-and-not-the-winner
+<style>p { color: red } p::before { font-size: 20px }</style><p>x</p>
+
+# AND A `style` ATTRIBUTE IS THE ELEMENT'S TOO, so a pseudo pass collects no
+# inline declarations at all.
+case a-style-attribute-is-not-the-pseudo-s
+<style>p::before { color: blue }</style><p style="color: red">x</p>
+
+# AND A LOGICAL NAME ON A PSEUDO-ELEMENT FOLDS THROUGH THE ELEMENT'S MODE,
+# because the pseudo-element inherits the mode and the fold needs one before any
+# winner is asked for: `margin-inline-start` in `vertical-rl` is `margin-top`.
+case a-logical-name-on-a-pseudo-folds-through-the-element-s-mode
+<style>p { writing-mode: vertical-rl } p::before { margin-inline-start: 5px }</style><p>x</p>
+
+# THE FOUR WIDE KEYWORDS ON A PSEUDO-ELEMENT, each a different answer: `inherit`
+# is the element's computed value, `initial` is the initial value, `unset` is one
+# or the other by whether the property inherits, and `revert` rolls back inside
+# the pseudo-element's OWN arena.
+case inherit-on-a-pseudo-is-the-element-s-value
+<style>p { color: red } p::before { color: inherit }</style><p>x</p>
+
+case initial-on-a-pseudo-is-the-initial-value
+<style>p { color: red } p::before { color: initial }</style><p>x</p>
+
+# `color` INHERITS AND `width` DOES NOT, which is what makes `unset` two answers
+# in one case rather than one.
+case unset-on-a-pseudo-is-inherit-or-initial-by-the-property
+<style>p { color: red; width: 5px } p::before { color: unset; width: unset }</style><p>x</p>
+
+# AND THE ROLL-BACK IS WITHIN THE PSEUDO-ELEMENT'S OWN ARENA, so it needs a
+# LOWER ORIGIN that declared one: `config 1` is the user origin, and the author's
+# `revert` falls back to it rather than to the element or to the initial value.
+config 1 p::before { color: green }
+case revert-on-a-pseudo-rolls-back-in-the-pseudo-s-own-arena
+<style>p::before { color: revert }</style><p>x</p>
+
+# AND A SUBSTITUTED VALUE IS RE-CHECKED against its property's grammar, which
+# CSS Variables asks for in so many words -- and an invalid one is `unset`, which
+# for a pseudo-element is the HAND-OVER: this `::before` renders in red.
+case a-substituted-value-on-a-pseudo-is-re-checked
+<style>p { color: red; --c: notacolor } p::before { color: var(--c) }</style><p>x</p>
+
+# A `var()` ON A PSEUDO-ELEMENT READS THE PSEUDO-ELEMENT'S OWN CUSTOM
+# PROPERTIES: `--c` declared on the `::before` wins there.
+case a-var-on-a-pseudo-reads-the-pseudo-s-own-custom-property
+<style>p { --c: red } p::before { --c: blue; color: var(--c) }</style><p>x</p>
+
+# AND ONE DECLARED ONLY ON THE ELEMENT REACHES IT BY THE SAME HAND-OVER every
+# other inherited property takes.
+case a-pseudo-s-var-falls-back-to-the-element-s
+<style>p { --c: red } p::before { color: var(--c) }</style><p>x</p>
+
+# AND A `var()` INSIDE A FALLBACK TAKES THE HAND-OVER TOO, which is the only
+# place the substitution's own RECURSION can be seen: the fallback is substituted
+# by a second pass, and a pass that forgot which resolution it was running would
+# find no `--c` in the pseudo-element's arena, call the whole declaration invalid
+# and hand `color` over -- answering RED. Blue is the pass remembering.
+case a-fallback-on-a-pseudo-takes-the-hand-over
+<style>p { --c: blue; color: red } p::before { color: var(--nope, var(--c)) }</style><p>x</p>
+
+# AND AN INVALID SUBSTITUTION IS `unset`, WHICH FOR A PSEUDO-ELEMENT IS THE
+# HAND-OVER and not the initial value: this `::before` renders in RED.
+case an-invalid-substitution-on-a-pseudo-is-the-hand-over
+<style>p { color: red } p::before { color: var(--nope) }</style><p>x</p>
+
+# AND A LINKED SHEET MAY DECLARE ONE, which is what the arena drop exists for: a
+# pseudo-element's cascade is built ON DEMAND and KEPT (D773), and the resolve
+# phase cascades AGAIN with the sheets the `<link>` brought -- so an arena built
+# before it must be forgotten. `pseudo-before-resolve` is that question asked
+# early, and the `::before` winner below is the same question asked after.
+resource https://example.org/d/a.css p::before { color: blue }
+case a-linked-sheet-declares-a-pseudo-element
+<html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
