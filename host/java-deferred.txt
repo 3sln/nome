@@ -76,17 +76,18 @@ generated      the `content` value resolved into `pgen`, the box tree's arena
 # asks the sheets: a `resource-bytes <url> <hex>` line is the picture, and both
 # arms print the intrinsic size they read.
 #
-# WHAT REMAINS IS THE ELEMENT'S IMAGE AND THE FACES, and each has a cause. An
-# `<img>`'s picture is HTML's `select an image source` -- `srcset`, `sizes` and
-# the `<picture>` walk -- which is a slice of its own rather than the value
-# walk's tail. A face wants the font readers (`woff`, `metrics`) and answers a
-# different shape. And a PSEUDO-ELEMENT's image (D778) waits on `pseudo_winner`
-# above: reaching `p::before { content: url() }` needs a pseudo-element's
-# CASCADE, and a walk over an arena nobody built would fetch nothing and say it
-# had looked.
-image_of     what the resolve phase reached for an `<img>`
-image_bytes  an image's encoded bytes
-same_image   SPEC §5.3 rule 7, asked directly
+# AND THE ELEMENT'S OWN IMAGE WITH THEM (D784): `image_of`, `image_bytes` and
+# `same_image` are not listed any more -- HTML's `select an image source`, which
+# is `srcset`'s descriptors, `sizes`' conditions, the `<picture>` walk that
+# takes the first `<source>` whose `type` and `media` both accept, and the rule
+# that adds `src` as a one-times candidate only when the set has no width
+# descriptor and nothing already at one times.
+#
+# WHAT REMAINS IS THE FACES, which want the font readers (`woff`, `metrics`) and
+# answer a different shape. And a PSEUDO-ELEMENT's image (D778) waits on
+# `pseudo_winner` above: reaching `p::before { content: url() }` needs a
+# pseudo-element's CASCADE, and a walk over an arena nobody built would fetch
+# nothing and say it had looked.
 face_count   how many `@font-face` faces resolved
 face_at      a face's family, units per em and kind
 face_bytes   a face's bytes

@@ -382,6 +382,26 @@ func main() {
 		doc := eng.Expand(line)
 		fmt.Printf("case %s\n", name)
 		fmt.Printf("  resolved %d\n", doc.Resolve(eng))
+		// AND WHETHER TWO ELEMENTS WERE GIVEN ONE IMAGE, which is SPEC §5.3
+		// rule 7 asked directly: two fetches of one file hold the same
+		// numbers, so numbers cannot tell them apart.
+		//
+		// AND IT ASKS ABOUT THE TWO THAT HAVE ONE, which the first version
+		// of this line did not: every document begins `html`, `head`,
+		// `body`, so `elements[0]` and `elements[1]` have no image in any
+		// case and the answer was `false` however the host was broken.
+		var withImg []int32
+		for _, el := range doc.Elements() {
+			if _, _, ok := doc.ImageOf(el); ok {
+				withImg = append(withImg, el)
+			}
+		}
+		if len(withImg) > 1 {
+			fmt.Printf("  same-image %v\n",
+				doc.SameImage(withImg[0], withImg[1]))
+		} else {
+			fmt.Printf("  same-image none %d\n", len(withImg))
+		}
 		for i, el := range doc.Elements() {
 			fmt.Printf("  %d %s\n", i, doc.TagName(el))
 			for _, p := range props {
@@ -396,6 +416,12 @@ func main() {
 				w, h, ok := doc.ImageIn(el, p, 0)
 				fmt.Printf("    image-in %s = %d %d %v\n", p, w, h, ok)
 			}
+			// AND THE ELEMENT'S OWN, which is HTML's `select an image
+			// source`: the reference chosen, the density it was offered
+			// at, and the bytes that came back.
+			iw, ih, iok := doc.ImageOf(el)
+			fmt.Printf("    image-of = %d %d %v %d\n", iw, ih, iok,
+				len(doc.ImageBytes(el)))
 		}
 	}
 }
@@ -555,6 +581,24 @@ public class CascCheck {
             nome.Document doc = eng.expand(line);
             out.append("case ").append(name).append('\n');
             out.append("  resolved ").append(doc.resolve(eng)).append('\n');
+            // AND WHETHER TWO ELEMENTS WERE GIVEN ONE IMAGE -- SPEC §5.3 rule
+            // 7 asked directly, which no comparison of sizes can answer. It
+            // asks about the two that HAVE one, because every document begins
+            // `html`, `head`, `body`.
+            List<Integer> withImg = new ArrayList<>();
+            for (int el0 : doc.elements()) {
+                if (doc.imageOf(el0)[2] == 1) {
+                    withImg.add(el0);
+                }
+            }
+            if (withImg.size() > 1) {
+                out.append("  same-image ")
+                   .append(doc.sameImage(withImg.get(0), withImg.get(1)))
+                   .append('\n');
+            } else {
+                out.append("  same-image none ").append(withImg.size())
+                   .append('\n');
+            }
             List<Integer> els = doc.elements();
             for (int i = 0; i < els.size(); i++) {
                 int el = els.get(i);
@@ -574,6 +618,12 @@ public class CascCheck {
                        .append(a[0]).append(' ').append(a[1]).append(' ')
                        .append(a[2] == 1).append('\n');
                 }
+                // AND THE ELEMENT'S OWN, which is HTML's `select an image
+                // source`.
+                int[] io = doc.imageOf(el);
+                out.append("    image-of = ").append(io[0]).append(' ')
+                   .append(io[1]).append(' ').append(io[2] == 1).append(' ')
+                   .append(doc.imageBytes(el).length).append('\n');
             }
         }
         System.out.print(out);

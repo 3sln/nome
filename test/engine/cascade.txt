@@ -370,3 +370,86 @@ case an-image-that-does-not-resolve
 resource https://example.org/d/notapic.png these bytes are not a picture
 case a-resource-that-is-not-an-image
 <style>p { background-image: url(notapic.png) }</style><p>hi</p>
+
+# --- THE ELEMENT'S OWN IMAGE (P7.1 slice 3, third half) ---------------------
+#
+# HTML's `select an image source`, which is not the cascade's: the reference
+# comes from `src`, from `srcset`'s descriptors, or from the first `<source>` of
+# a `<picture>` that offers one -- and the DENSITY it was offered at divides the
+# header's size, so the same file answers different numbers in different cases.
+
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case an-img-with-a-src
+<img src=pic.png>
+
+# AND THE `src` IS A CANDIDATE AT ONE TIMES, which is what stops `srcset="b 2x"`
+# quietly preferring the two-times picture on a one-times device: the set has no
+# one-times candidate, so `src` is appended as one and wins.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+resource-bytes https://example.org/d/two.png 89504e470d0a1a0a0000000d49484452000000080000000c080000000096fbc874
+case an-img-whose-src-is-the-one-times-candidate
+<img src=pic.png srcset="two.png 2x">
+
+# AND WITHOUT A `src` THERE IS NO SUCH CANDIDATE, so the two-times picture is
+# taken and its size is DIVIDED by two -- an eight by twelve file is four by six
+# CSS pixels.
+resource-bytes https://example.org/d/two.png 89504e470d0a1a0a0000000d49484452000000080000000c080000000096fbc874
+case an-img-with-only-a-two-times-candidate
+<img srcset="two.png 2x">
+
+# A `<picture>` OFFERS ITS OWN SET, and the first `<source>` that offers one and
+# whose `type` this build reads is the one taken -- the `<img>`'s own `src` is
+# the fallback and not the answer.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+resource-bytes https://example.org/d/two.png 89504e470d0a1a0a0000000d49484452000000080000000c080000000096fbc874
+case a-picture-source-wins
+<picture><source srcset="two.png" type="image/png"><img src=pic.png></picture>
+
+# AND A TYPE THIS BUILD CANNOT READ IS SKIPPED, which is the same question
+# `image-set()`'s `type()` asks and the same answer: the walk goes on to the
+# next `<source>` and then to the `<img>`.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-picture-source-of-a-type-we-cannot-read
+<picture><source srcset="gone.avif" type="image/avif"><img src=pic.png></picture>
+
+# AND A `media` THAT DOES NOT MATCH IS SKIPPED TOO. The medium here is PRINT,
+# which is what a print engine's is, so a screen-only `<source>` is not the one.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+resource-bytes https://example.org/d/two.png 89504e470d0a1a0a0000000d49484452000000080000000c080000000096fbc874
+case a-picture-source-for-another-medium
+<picture><source srcset="two.png" media="screen"><img src=pic.png></picture>
+
+# A WIDTH DESCRIPTOR NEEDS A SOURCE SIZE, which is what `sizes` is for: the
+# first entry whose condition matches gives the width, and the candidate's
+# density is its width divided by that -- so the picture comes back smaller.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case an-img-with-a-width-descriptor-and-sizes
+<img srcset="pic.png 100w" sizes="(min-width: 100px) 20px, 400px">
+
+# AND A `sizes` WHOSE FIRST CONDITION DOES NOT MATCH FALLS TO THE NEXT ENTRY,
+# which is the one with no condition at all.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case an-img-whose-first-sizes-entry-does-not-match
+<img srcset="pic.png 100w" sizes="(min-width: 9999px) 20px, 400px">
+
+# AND A WIDTH DESCRIPTOR MEANS THE SET ALREADY HAS ITS ONE-TIMES CANDIDATE, so
+# `src` is NOT appended: a `100w` picture at a four-hundred-pixel source size is
+# a quarter-density one and is what the page asked for, where `src` at one times
+# would win the pick and be the wrong file. This is the case that tells the two
+# halves of that rule apart -- the sizes entry and the `src` both exist.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+resource-bytes https://example.org/d/two.png 89504e470d0a1a0a0000000d49484452000000080000000c080000000096fbc874
+case an-img-with-a-width-descriptor-and-a-src
+<img src=two.png srcset="pic.png 100w" sizes="400px">
+
+# AND TWO ELEMENTS THAT NAME ONE FILE WERE GIVEN ONE IMAGE, which is SPEC §5.3
+# rule 7 and is what `same_image` answers -- two fetches of one file hold the
+# same numbers, so numbers cannot tell them apart.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case two-imgs-that-name-one-file
+<img src=pic.png><img src=pic.png>
+
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+resource-bytes https://example.org/d/two.png 89504e470d0a1a0a0000000d49484452000000080000000c080000000096fbc874
+case two-imgs-that-name-two-files
+<img src=pic.png><img src=two.png>

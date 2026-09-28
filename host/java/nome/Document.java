@@ -517,6 +517,7 @@ public final class Document {
         if (loaded > 0) {
             cascade(e);
         }
+        loaded += resolveImages(res);
         loaded += resolveCSSImages(res);
         return loaded;
     }
@@ -725,6 +726,313 @@ public final class Document {
         }
         return new String(src, start, end - start,
                           java.nio.charset.StandardCharsets.UTF_8).trim();
+    }
+
+    // --- THE ELEMENT'S OWN IMAGE (P7.1 slice 3, third half) ----------------
+
+    /// Every `<img>`'s picture, fetched -- HTML's `select an image source` for
+    /// the reference and this phase for the bytes.
+    private int resolveImages(nome.Resources res) {
+        int got = 0;
+        for (int el : elements()) {
+            if (!tagName(el).equals("img")) {
+                continue;
+            }
+            String[] pick = pickSource(el);
+            if (pick[0].isEmpty()) {
+                continue;
+            }
+            // AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves against
+            // the document's base and not against any stylesheet.
+            nome.Image im = imageAt(res, baseURL(), pick[0]);
+            if (im != null) {
+                images.put(el, im);
+                imgDensity.put(el, Integer.parseInt(pick[1]));
+                got++;
+            }
+        }
+        return got;
+    }
+
+    /// HTML's "select an image source" for one `<img>`: which reference to
+    /// fetch, and how dense the picture it names is, as `{ref, density}`.
+    private String[] pickSource(int el) {
+        String one = Integer.toString(nome.Srcset.ssOne());
+        String[] set = sourceSetFor(el);
+        String text = set[0];
+        String sizes = set[1];
+        boolean fromSource = set[2].equals("1");
+        String src = attr(el, "src").trim();
+        if (text.trim().isEmpty()) {
+            return new String[] { fromSource ? "" : src, one };
+        }
+        int size = sourceSize();
+        int v = sizesValue(sizes);
+        if (v > 0) {
+            size = v;
+        }
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Port.Cells work = nome.Port.newCells();
+        byte[] b = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int n = nome.Srcset.ssParse(out, work, b, 0, b.length);
+        // AND THE `src` IS A CANDIDATE TOO, at one times -- but only when the
+        // set has no width descriptor and nothing already at one times, which is
+        // HTML's own rule and is what stops `srcset="a 2x"` quietly preferring
+        // `src` on a one-times device. It is APPENDED AS TEXT because that is
+        // the one spelling `ss-parse` will read it back from, and a `src` with a
+        // space in it has no such spelling -- so one is left out rather than cut
+        // in half.
+        if (!fromSource && !src.isEmpty() && src.split("\\s+").length == 1
+                && !hasOneTimes(out, n)) {
+            b = (text + ", " + src).getBytes(
+                java.nio.charset.StandardCharsets.UTF_8);
+            n = nome.Srcset.ssParse(out, work, b, 0, b.length);
+        }
+        if (n == 0) {
+            return new String[] { fromSource ? "" : src, one };
+        }
+        int i = nome.Srcset.ssPick(out, cfg.devicePixelRatio, size);
+        if (i < 0) {
+            return new String[] { "", one };
+        }
+        int at = nome.Srcset.ssAt(out, i, nome.Srcset.sfUrlAt());
+        int span = nome.Srcset.ssAt(out, i, nome.Srcset.sfUrlSpan());
+        return new String[] {
+            new String(b, at, span, java.nio.charset.StandardCharsets.UTF_8),
+            Integer.toString(nome.Srcset.ssDensityOf(out, i, size)) };
+    }
+
+    /// Whether a parsed source set already offers a one-times candidate, or a
+    /// WIDTH descriptor -- either of which means HTML does not add `src`.
+    private static boolean hasOneTimes(nome.Port.Cells out, int n) {
+        for (int i = 0; i < n; i++) {
+            if (nome.Srcset.ssAt(out, i, nome.Srcset.sfKind())
+                    == nome.Srcset.ssWidth()) {
+                return true;
+            }
+            if (nome.Srcset.ssAt(out, i, nome.Srcset.sfValue())
+                    == nome.Srcset.ssOne()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// The source set that applies to this `<img>`, as `{srcset, sizes,
+    /// fromSource}` -- its own, or the first `<source>` of a `<picture>` that
+    /// offers one and whose `type` and `media` both accept.
+    ///
+    /// AND THE `sizes` COMES WITH IT. It belongs to whichever element provided
+    /// the source set, because the two are one statement: a `<source>` that
+    /// offers different pictures offers them at a different width too.
+    private String[] sourceSetFor(int el) {
+        int p = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
+        if (p < 0 || !tagName(p).equals("picture")) {
+            return new String[] { attr(el, "srcset"), attr(el, "sizes"), "0" };
+        }
+        for (int c = nome.Dom.nodeAt(nodes, p, nome.Dom.nfFirst());
+             c >= 0 && c != el;
+             c = nome.Dom.nodeAt(nodes, c, nome.Dom.nfNext())) {
+            if (nome.Dom.nodeAt(nodes, c, nome.Dom.nfKind())
+                    != nome.Dom.nkElement()) {
+                continue;
+            }
+            if (!tagName(c).equals("source")) {
+                continue;
+            }
+            String ss = attr(c, "srcset");
+            if (ss.trim().isEmpty()) {
+                continue;
+            }
+            String t = attr(c, "type");
+            if (!t.trim().isEmpty() && !readsType(t)) {
+                continue;
+            }
+            String m = attr(c, "media");
+            if (!m.trim().isEmpty() && !mediaMatches(m)) {
+                continue;
+            }
+            return new String[] { ss, attr(c, "sizes"), "1" };
+        }
+        return new String[] { attr(el, "srcset"), attr(el, "sizes"), "0" };
+    }
+
+    /// The default source size, which is the viewport's width in CSS pixels --
+    /// `100vw`, which is what HTML says a missing `sizes` means.
+    private int sourceSize() {
+        int px = cfg.viewportWidth / 64;
+        return px <= 0 ? 1 : px;
+    }
+
+    /// The first entry of a `sizes` attribute whose condition matches, as a
+    /// length in CSS pixels, and -1 for none.
+    private int sizesValue(String text) {
+        if (text.trim().isEmpty()) {
+            return -1;
+        }
+        byte[] b = text.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, b);
+        int n = nome.Port.cellsLen(toks);
+        nome.Port.Cells ctx = lengthContext();
+        nome.Port.Cells prog = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        int from = 0;
+        int depth = 0;
+        for (int i = 0; i <= n; i += 3) {
+            if (i < n) {
+                int k = nome.Port.cellsAt(toks, i);
+                if (k == nome.Csstokens.ctFunction()
+                        || k == nome.Csstokens.ctLparen()) {
+                    depth++;
+                    continue;
+                }
+                if (k == nome.Csstokens.ctRparen()) {
+                    if (depth > 0) {
+                        depth--;
+                    }
+                    continue;
+                }
+                if (k != nome.Csstokens.ctComma() || depth > 0) {
+                    continue;
+                }
+            }
+            // THE SPLIT IS AT A TOP-LEVEL COMMA, and the depth is why: a
+            // `clamp(1px, 2vw, 3px)` holds two commas that separate nothing.
+            int at = sizeStart(toks, from, i);
+            if (at >= 0 && conditionMatches(b, toks, from, at)) {
+                if (nome.Cssvalues.absLength(prog, ops, stack, ctx, b, toks, at,
+                                             i) == nome.Cssvalues.evLength()) {
+                    int v = nome.Cssvalues.mathValue(stack) / 64;
+                    if (v > 0) {
+                        return v;
+                    }
+                }
+            }
+            from = i + 3;
+        }
+        return -1;
+    }
+
+    /// Where the SIZE starts in one `sizes` entry, or -1 when the entry ends in
+    /// something that cannot be one.
+    ///
+    /// KIND 25 AND UP IS NOT A COMPONENT VALUE but a note the tokenizer left
+    /// about the one in FRONT of it -- a dimension's unit, a number's integer
+    /// flag, a hash's id flag -- so `400px` is three tokens and only the first
+    /// of them is the value.
+    private static int sizeStart(nome.Port.Cells toks, int from, int to) {
+        int i = to - 3;
+        while (i >= from) {
+            int k = nome.Port.cellsAt(toks, i);
+            if (k != nome.Csstokens.ctWhitespace()
+                    && k != nome.Csstokens.ctComment() && k < 25) {
+                break;
+            }
+            i -= 3;
+        }
+        if (i < from) {
+            return -1;
+        }
+        int k = nome.Port.cellsAt(toks, i);
+        if (k == nome.Csstokens.ctDimension()
+                || k == nome.Csstokens.ctPercentage()) {
+            return i;
+        }
+        if (k == nome.Csstokens.ctRparen()) {
+            // A `)` IS EITHER A FUNCTION OR A CONDITION, and they are opposite
+            // answers: `calc(…)` is the size and `(max-width: 600px)` is the
+            // condition with no size after it.
+            int depth = 0;
+            for (int j = i; j >= from; j -= 3) {
+                int kj = nome.Port.cellsAt(toks, j);
+                if (kj == nome.Csstokens.ctRparen()) {
+                    depth++;
+                } else if (kj == nome.Csstokens.ctLparen()) {
+                    depth--;
+                    if (depth == 0) {
+                        return -1;
+                    }
+                } else if (kj == nome.Csstokens.ctFunction()) {
+                    depth--;
+                    if (depth == 0) {
+                        return j;
+                    }
+                }
+            }
+            return -1;
+        }
+        if (k == nome.Csstokens.ctNumber()) {
+            // A BARE NUMBER IS NOT A LENGTH, and `sizes="0"` is the one place
+            // CSS would let it be -- `abs-length` answers `ev-number` for it and
+            // the caller refuses it there, so nothing is decided here.
+            return i;
+        }
+        return -1;
+    }
+
+    /// Whether the media condition in front of a `sizes` entry's length
+    /// matches. An entry with no condition matches.
+    private boolean conditionMatches(byte[] b, nome.Port.Cells toks, int from,
+                                     int to) {
+        int start = -1;
+        int end = -1;
+        for (int i = from; i < to; i += 3) {
+            int k = nome.Port.cellsAt(toks, i);
+            if (k == nome.Csstokens.ctWhitespace()
+                    || k == nome.Csstokens.ctComment()) {
+                continue;
+            }
+            if (start < 0) {
+                start = nome.Port.cellsAt(toks, i + 1);
+            }
+            int e = nome.Port.cellsAt(toks, i + 1)
+                  + nome.Port.cellsAt(toks, i + 2);
+            if (e > end) {
+                end = e;
+            }
+        }
+        if (start < 0) {
+            return true;
+        }
+        return mediaMatches(new String(b, start, end - start,
+                                       java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    /// An element's intrinsic image size, as `{width, height, 1}` -- and
+    /// `{0, 0, 0}` when the element is not an `<img>`, or its `src` did not
+    /// resolve, or what came back was not an image this build reads.
+    ///
+    /// AND DIVIDED BY ITS DENSITY, which is what a `2x` descriptor MEANS: a
+    /// two-hundred pixel picture offered at `2x` is a hundred CSS pixels across,
+    /// and a caller that sized a box from the header alone would draw every
+    /// high-density image at twice the size the page asked for.
+    public int[] imageOf(int el) {
+        nome.Image im = images.get(el);
+        if (im == null || im.kind.isEmpty()) {
+            return new int[] {0, 0, 0};
+        }
+        Integer den = imgDensity.get(el);
+        int d = den == null || den <= 0 ? nome.Srcset.ssOne() : den;
+        return new int[] {atDensity(im.width, d), atDensity(im.height, d), 1};
+    }
+
+    /// An element's image as it was fetched, ENCODED -- an empty array when the
+    /// element has none. SPEC §9.1 carries these so that painting a bundled
+    /// document needs no fetch.
+    public byte[] imageBytes(int el) {
+        nome.Image im = images.get(el);
+        return im == null ? new byte[0] : im.bytes;
+    }
+
+    /// Whether two elements were given ONE image, which is SPEC §5.3 rule 7's
+    /// answer and not a comparison of sizes: two separate fetches of one file
+    /// hold the same numbers, so numbers cannot tell the two apart. It exists so
+    /// a round trip can be asked whether the sharing survived.
+    public boolean sameImage(int a, int b) {
+        nome.Image ia = images.get(a);
+        return ia != null && ia == images.get(b);
     }
 
     // --- THE IMAGES A VALUE NAMES (P7.1 slice 3, second half) --------------
