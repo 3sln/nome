@@ -10523,7 +10523,35 @@ have it.
       vocabulary that links its sheet from every instance. The two image claims
       queued on the count — a custom property excluded from the url walk, and
       bytes that are not an image still being an ENTRY — DID go red with it.
-  - [ ] **Slice 4 — the bundle**, which puts C# in `bb identity`.
+  - [x] **Slice 5 — the BUNDLE** (D796) — `marshal` and `unmarshal`, and C# is in
+    `bb identity` now: the same two documents expanded and serialized, **370,929
+    bytes compared byte for byte against Go**, a round trip in this arm, what four
+    inputs that are not bundles answer, and the Go arm's RESOLVED bundle read and
+    written back (187,985 bytes). **It agreed on the first run.** C# is **32 → 34
+    of Go's 39 names**.
+    **THE GATE'S CLAIM HELD A SECOND TIME**: `adding an arm is adding a line` was
+    written when `bb identity` had two arms and tested when it got a third.
+    **AND THE `reread` MODE MEANS SOMETHING DIFFERENT NOW**, which is worth saying
+    rather than leaving the comment stale: for Java it was the ONLY way an image or
+    a face became reachable, because that host had no resolve phase when it joined
+    (D772). This one has one, so handing it Go's resolved bundle is a comparison of
+    READERS rather than a way in — and D778's `2 + code` row kind is still what it
+    checks, since a reader that took every non-zero kind for the element's own
+    would file a `::before`'s image under the element.
+    **AND THE MUTATIONS RUN `bb identity` FIRST**, which is where the bundle's
+    claims live: a section written in the wrong order or a head packed wrongly is
+    differing BYTES there, not a differing cascade answer.
+    TWENTY-THREE MUTATIONS, SEVENTEEN RED, and the six survivors are TWO
+    ARGUMENTS AND TWO GATE GAPS rather than six excuses. The arguments: the
+    element rows are SORTED because a `Dictionary`'s order is unspecified — the
+    keys happen to arrive in `Elements()` order so this corpus cannot tell, and
+    D786 is the precedent for why that is not good enough — and a field that is
+    not an integer is refused by a guard `bn-ok` happens to make redundant against
+    the four inputs the gate tries. The gaps are parked: **nothing asks a COMPUTED
+    VALUE after a round trip**, so the re-derived style index is unobserved, and
+    **the bad inputs are four crude strings**, so three refusals in every reader —
+    a face head that is not one, a row count that is not a multiple of six, and an
+    image index past the end — are unproved in all four arms.
   - [ ] **Slice 5 — stage 0**, the registry and the expansion loop — and the
     slice that lets the C# arm answer the corpus cases it leaves out today.
   - [ ] **Slice 6 — `display` and `generated`**, the two arenas the box tree
@@ -11830,6 +11858,25 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 * **Speaker notes, transitions, slide animations.** No HTML/CSS source exists for
   them in this model; they would arrive through custom elements or data
   attributes, which is an extension rather than a backend.
+
+* **A ROUND TRIP NEVER ASKS A VALUE, AND A BAD BUNDLE IS ONLY EVER CRUDE** — two
+  gaps in `bb identity` that P7.2's slice 5 mutations named, and they are the
+  gate's rather than any host's, so all four arms have them.
+  - **NOTHING ASKS A COMPUTED VALUE AFTER `unmarshal`.** The gate compares what
+    `marshal` writes and the TREE accessors, and the style INDEX is in neither: it
+    is a chain over the style arena, re-derived on load because SPEC §5 says a
+    host port's own structures are re-derived rather than carried. So a reader
+    that skipped `sv-index` serializes identically and answers `Value` wrongly,
+    and the mutation that drops it SURVIVES. One line in each arm's identity
+    harness — a `Value` for one element, printed in `reread` mode — would close
+    it, and the four arms would have to agree about it.
+  - **AND THE BAD INPUTS ARE FOUR CRUDE STRINGS**: `""`, `not a bundle`, `1 2 3`
+    and a valid bundle with `99` appended. None of them is well-formed enough to
+    pass `bn-ok` and be wrong INSIDE, so three refusals in every reader are
+    unproved — a face head that is not one, an image-at section whose row count
+    is not a multiple of six, and an image index past the end. What would prove
+    them is a CRAFTED bundle: take a valid one and change one cell. Doing that
+    identically in four arms is the work, and it is what the leaf is for.
 
 * **A SHADOW SHEET'S RULES ARE NOT SCOPED TO ITS TREE**, found by P7.2 slice 2's
   mutations and present in every arm, so it is a defect and not a port's mistake.

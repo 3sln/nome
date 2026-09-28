@@ -106,9 +106,17 @@
 # SPEC §9.1: a serialized `Document` carries parsed resources and not just
 # markup, which is what makes the cross-target identity gate a comparison of
 # bytes.
-marshal        the document as bundle bytes
-unmarshal      and back, including the faces and images a reader must restore
-               whether or not this host could have fetched them
+# AND THE BUNDLE HAS ARRIVED (D796): `marshal` and `unmarshal` are not listed any
+# more, and C# is in `bb identity` -- the same two documents expanded and
+# serialized, **370,929 bytes compared byte for byte against Go**, a round trip in
+# this arm, what four inputs that are not bundles answer, and the Go arm's RESOLVED
+# bundle read and written back (187,985 bytes). The gate said `adding an arm is
+# adding a line` when it had two and again when it had three, and that was the
+# line.
+#
+# AND THIS ARM HAS A RESOLVE PHASE, unlike the Java one when it joined, so the
+# `reread` mode is a comparison of READERS rather than the only way an image or a
+# face becomes reachable at all.
 
 # --- slice 5: stage 0, the expansion loop ------------------------------------
 #

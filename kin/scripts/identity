@@ -517,6 +517,149 @@ else
   echo "  SKIP java -- no JDK"
 fi
 
+# --- C# ---------------------------------------------------------------------
+#
+# AND THE THIRD ARM, on the same line the second one was: P7.2's slice 5 brought
+# `marshal` and `unmarshal`, so the claim `adding an arm is adding a line` gets
+# tested a second time. The same two documents, expanded and serialized, compared
+# byte for byte against GO -- and the Go arm's RESOLVED bundle read and written
+# back, which is the only way this host's reader sees an image or a face it did
+# not fetch itself.
+if command -v dotnet > /dev/null 2>&1; then
+  mkdir -p "$work/cs"
+  cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cs/"
+  cat > "$work/cs/cs.csproj" <<'PROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>csid</AssemblyName>
+    <RootNamespace>csid</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>
+PROJ
+  cat > "$work/cs/Program.cs" <<'CSMAIN'
+static class Main_ {
+    // The same flattening the other arms do, for the same reason: a gate that
+    // compared two quoting rules would be comparing two quoting rules.
+    static string Flat(string s) {
+        return s.Replace("\n", "|").Replace("\r", "~");
+    }
+
+    static int Main(string[] args) {
+        string src = System.IO.File.ReadAllText(args[0]);
+        // A BUNDLE READ AND WRITTEN AGAIN, which is the one mode whose input is
+        // not a document: handing this arm the GO arm's resolved bundle is what
+        // makes the image and face sections reachable when the bundle it writes
+        // itself would carry neither -- except that this host HAS a resolve
+        // phase now, so the mode is a comparison of readers rather than a way in.
+        if (args.Length > 1 && args[1] == "reread") {
+            nome.Document read = nome.Document.Unmarshal(src);
+            System.Console.Write(read == null ? "refused\n" : read.Marshal());
+            return 0;
+        }
+        var eng = new nome.Engine(nome.Engine.NewConfig());
+        nome.Document d = eng.Expand(src);
+        if (args.Length > 1 && args[1] == "bundle") {
+            string b = d.Marshal();
+            System.Console.Write(b);
+            nome.Document again = nome.Document.Unmarshal(b);
+            if (again == null) {
+                System.Console.Write("roundtrip refused: not a bundle\n");
+                return 0;
+            }
+            System.Console.Write(again.Marshal() == b
+                                 ? "roundtrip same\n" : "roundtrip DIFFERS\n");
+            // AND WHAT A NON-BUNDLE ANSWERS, for the reason the Go arm gives.
+            foreach (string bad in new[] {"", "not a bundle", "1 2 3",
+                                          b + " 99"}) {
+                System.Console.Write("refused "
+                    + (nome.Document.Unmarshal(bad) == null ? "true" : "false")
+                    + "\n");
+            }
+            return 0;
+        }
+        var outp = new System.Text.StringBuilder();
+        outp.Append("root ").Append(d.Root).Append("\n");
+        outp.Append("documentElement ").Append(d.DocumentElement()).Append("\n");
+        outp.Append("quirks ").Append(d.Quirks() ? "true" : "false")
+            .Append("\n");
+        outp.Append("registryComment ").Append(Flat(d.RegistryComment()))
+            .Append("\n");
+        foreach (int el in d.Elements()) {
+            outp.Append("el ").Append(el).Append(" ").Append(d.TagName(el))
+                .Append(" id=").Append(d.Attr(el, "id"))
+                .Append(" class=").Append(d.Attr(el, "class"))
+                .Append(" text=").Append(Flat(d.ChildText(el)))
+                .Append(" shadow=").Append(Flat(d.ShadowText(el)))
+                .Append("\n");
+        }
+        System.Console.Write(outp);
+        return 0;
+    }
+}
+CSMAIN
+  (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet build -v q -o out \
+     > "$work/csbuild.log" 2>&1 \
+     || { echo "  FAIL csharp refused the host layer:"
+          grep -E "error" "$work/csbuild.log" | sed 's/^/    /' | head -20
+          exit 1; })
+  : > "$work/cs.tree"
+  : > "$work/cs.cbundle"
+  : > "$work/go.cbundle"
+  for doc in doc.html doc2.html; do
+    (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/$doc" \
+       > "$work/cs.$doc.tree")
+    cat "$work/cs.$doc.tree" >> "$work/cs.tree"
+    (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/$doc" bundle \
+       > "$work/cs.$doc.bundle")
+    cat "$work/go.$doc.bundle" >> "$work/go.cbundle"
+    cat "$work/cs.$doc.bundle" >> "$work/cs.cbundle"
+  done
+  if cmp -s "$work/go.tree" "$work/cs.tree"; then
+    echo "  ok   go and csharp agree on the tree --" \
+         "$(wc -l < "$work/cs.tree" | tr -d ' ') lines"
+  else
+    echo "  FAIL go and csharp answer different trees"
+    diff "$work/go.tree" "$work/cs.tree" | head -12 | sed 's/^/    /'
+    exit 1
+  fi
+  if cmp -s "$work/go.cbundle" "$work/cs.cbundle"; then
+    echo "  ok   go and csharp agree on an expanded Document --" \
+         "$(wc -c < "$work/cs.cbundle" | tr -d ' ') bytes over two documents"
+  else
+    echo "  FAIL go and csharp serialize different Documents"
+    tr ' ' '\n' < "$work/go.cbundle" > "$work/go.cb.lines"
+    tr ' ' '\n' < "$work/cs.cbundle" > "$work/cs.cb.lines"
+    diff "$work/go.cb.lines" "$work/cs.cb.lines" | head -14 | sed 's/^/    /'
+    exit 1
+  fi
+  if [ "$(grep -c 'roundtrip same' "$work/cs.cbundle")" = 2 ]; then
+    echo "  ok   and a bundle read back and written again is the same bytes"
+  else
+    echo "  FAIL a csharp bundle did not survive a round trip:"
+    grep -h roundtrip "$work/cs.cbundle" | sed 's/^/    /' | head -4
+    exit 1
+  fi
+  (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/go.resolved" \
+     reread > "$work/cs.resolved")
+  if cmp -s "$work/go.resolved" "$work/cs.resolved"; then
+    echo "  ok   csharp reads go's RESOLVED bundle and writes it back --" \
+         "$(wc -c < "$work/cs.resolved" | tr -d ' ') bytes"
+  else
+    echo "  FAIL csharp did not write back the bundle go handed it"
+    tr ' ' '\n' < "$work/go.resolved" > "$work/go.cs.lines"
+    tr ' ' '\n' < "$work/cs.resolved" > "$work/cs.rs.lines"
+    diff "$work/go.cs.lines" "$work/cs.rs.lines" | head -14 | sed 's/^/    /'
+    exit 1
+  fi
+else
+  echo "  SKIP csharp -- no dotnet"
+fi
+
 # --- compare
 # AND THE ROUND TRIP IS ASSERTED AND NOT ONLY COMPARED: two arms that both lost
 # the same section agree with each other, so the word has to be checked as well

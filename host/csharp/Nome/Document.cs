@@ -2597,7 +2597,352 @@ public sealed class Document {
         return quirks;
     }
 
-    // The `nome:registry` comment the document carries, without its markers, or
+    // --- THE BUNDLE (P7.2 slice 5) ------------------------------------------
+    //
+    // SPEC §9.1: a serialized `Document` carries PARSED RESOURCES and not just
+    // markup, which is what makes the cross-target identity gate a comparison of
+    // bytes rather than four resolvers agreeing.
+
+    // The document as bundle text.
+    public string Marshal() {
+        var sb = new System.Text.StringBuilder();
+        // THE ROWS ARE BUILT BEFORE THE HEADER, because the header states how many
+        // sections follow and the images are not countable until they have been
+        // deduplicated.
+        var imgs = new System.Collections.Generic.List<nome.Image>();
+        nome.Port.Cells imgAt = ImageRows(imgs);
+        int sections = 4 + 5 * (Sheets.Count + Inline.Count)
+                       + 2 * faces.Count + 2 * imgs.Count + 1;
+        nome.Bundle.BnBegin(sb, sections);
+        nome.Bundle.BnSection(sb, nome.Bundle.ScNodes(), Nodes);
+        nome.Bundle.BnSection(sb, nome.Bundle.ScAttrs(), Attrs);
+        nome.Bundle.BnSection(sb, nome.Bundle.ScText(), Text);
+        nome.Bundle.BnSection(sb, nome.Bundle.ScStyle(), Style);
+        // EACH SHEET'S SECTIONS TOGETHER AND IN THIS ORDER, because they are told
+        // apart by order and nothing else -- and THE INLINE SHEETS AFTER THEM, in
+        // the order `SheetAt` reads them, so that a style row's `vf-sheet` indexes
+        // the bundle the way it indexes the engine. An attribute is not a
+        // stylesheet, but the bundle is not the API: it is a self-contained value,
+        // and a `which` that indexes nothing is a bundle a reader cannot resolve.
+        // D576.
+        var all = new System.Collections.Generic.List<nome.StyleSheet>();
+        all.AddRange(Sheets);
+        all.AddRange(Inline);
+        foreach (nome.StyleSheet sh in all) {
+            var src = nome.Port.NewCells();
+            for (int i = 0; i < sh.Src.Length; i++) {
+                nome.Port.CellsPush(src, sh.Src[i] & 0xff);
+            }
+            nome.Bundle.BnSection(sb, nome.Bundle.ScSource(), src);
+            nome.Bundle.BnSection(sb, nome.Bundle.ScToks(), sh.Toks);
+            nome.Bundle.BnSection(sb, nome.Bundle.ScRules(), sh.Rules);
+            nome.Bundle.BnSection(sb, nome.Bundle.ScDecls(), sh.Decls);
+            nome.Bundle.BnSection(sb, nome.Bundle.ScSels(), sh.Sels);
+        }
+        // AND EACH FACE'S TWO, together and in order for the same reason. What the
+        // RULE said travels beside the bytes because neither half is in the other:
+        // a font names itself in `name` and a page may declare it under any family
+        // it likes.
+        foreach (nome.Face f in faces) {
+            nome.Bundle.BnSection(sb, nome.Bundle.ScFace(), FaceHead(f));
+            var fb = nome.Port.NewCells();
+            for (int i = 0; i < f.Sfnt.Length; i++) {
+                nome.Port.CellsPush(fb, f.Sfnt[i] & 0xff);
+            }
+            nome.Bundle.BnSection(sb, nome.Bundle.ScFont(), fb);
+        }
+        // THE IMAGES ONCE EACH AND THE PLACES POINTING AT THEM, because SPEC §5.3
+        // rule 7 makes two elements at one URL ONE image -- a bundle that inlined
+        // an image per place would quietly undo the rule the resolve phase exists
+        // to keep.
+        foreach (nome.Image im in imgs) {
+            nome.Bundle.BnSection(sb, nome.Bundle.ScImage(), ImageHead(im));
+            var ib = nome.Port.NewCells();
+            for (int i = 0; i < im.Bytes.Length; i++) {
+                nome.Port.CellsPush(ib, im.Bytes[i] & 0xff);
+            }
+            nome.Bundle.BnSection(sb, nome.Bundle.ScImagebytes(), ib);
+        }
+        nome.Bundle.BnSection(sb, nome.Bundle.ScImageat(), imgAt);
+        return sb.ToString();
+    }
+
+    // Every distinct image the resolve phase reached, and the places that name
+    // them as rows of six cells: which kind of place, the element, the property
+    // and index for a value, the image, the density.
+    //
+    // DISTINCT BY IDENTITY AND NOT BY URL, because identity is what rule 7
+    // actually made equal -- two places share an image or they do not, and the URL
+    // that produced it is not kept on the image to be compared.
+    private nome.Port.Cells ImageRows(
+            System.Collections.Generic.List<nome.Image> imgs) {
+        var idx = new System.Collections.Generic.Dictionary<nome.Image, int>(
+            System.Collections.Generic.ReferenceEqualityComparer.Instance
+                as System.Collections.Generic.IEqualityComparer<nome.Image>);
+        var at = nome.Port.NewCells();
+        var els = new System.Collections.Generic.List<int>(images.Keys);
+        // SORTED BECAUSE A DICTIONARY'S ORDER IS UNSPECIFIED, which is the one
+        // reason that matters even though a mutation dropping it survives: the
+        // keys happen to be inserted in `Elements()` order, which is already
+        // ascending, so this corpus cannot tell the two apart. D786 is the
+        // precedent for why that is not good enough -- both harnesses registered
+        // expanders from a MAP, the two arms disagreed about a document's own
+        // record, and the Go arm would have disagreed with ITSELF run to run. A
+        // bundle is bytes that must be identical across four languages; an
+        // unspecified enumeration order has no place in one.
+        els.Sort();
+        foreach (int el in els) {
+            nome.Image im = images[el];
+            int ix = -1;
+            if (im != null) {
+                if (!idx.ContainsKey(im)) {
+                    idx[im] = imgs.Count;
+                    imgs.Add(im);
+                }
+                ix = idx[im];
+            }
+            nome.Port.CellsPush(at, 0);
+            nome.Port.CellsPush(at, el);
+            nome.Port.CellsPush(at, 0);
+            nome.Port.CellsPush(at, 0);
+            nome.Port.CellsPush(at, ix);
+            nome.Port.CellsPush(at,
+                imgDensity.ContainsKey(el) ? imgDensity[el] : 0);
+        }
+        foreach (var en in cssImages) {
+            string[] k = en.Key.Split(':');
+            nome.Image im = en.Value;
+            int ix = -1;
+            if (im != null) {
+                if (!idx.ContainsKey(im)) {
+                    idx[im] = imgs.Count;
+                    imgs.Add(im);
+                }
+                ix = idx[im];
+            }
+            // 0 IS AN `<img>` ELEMENT, 1 IS A VALUE OF THE ELEMENT'S OWN, AND
+            // `2 + code` IS ONE OF ITS PSEUDO-ELEMENTS' (D778): the kind cell is
+            // where the fourth number travels, so a bundle carries an image a
+            // `::before` named without the section growing a column.
+            int pseudo = int.Parse(k[3]);
+            nome.Port.CellsPush(at, pseudo == 0 ? 1 : 2 + pseudo);
+            nome.Port.CellsPush(at, int.Parse(k[0]));
+            nome.Port.CellsPush(at, int.Parse(k[1]));
+            nome.Port.CellsPush(at, int.Parse(k[2]));
+            nome.Port.CellsPush(at, ix);
+            nome.Port.CellsPush(at,
+                cssDensity.ContainsKey(en.Key) ? cssDensity[en.Key] : 0);
+        }
+        return at;
+    }
+
+    // A face's family and container as one arena: each string a length and then
+    // its bytes, so the section describes itself.
+    private static nome.Port.Cells FaceHead(nome.Face f) {
+        var c = nome.Port.NewCells();
+        foreach (string str in new[] { f.Family, f.Kind }) {
+            byte[] b = System.Text.Encoding.UTF8.GetBytes(str);
+            nome.Port.CellsPush(c, b.Length);
+            for (int i = 0; i < b.Length; i++) {
+                nome.Port.CellsPush(c, b[i] & 0xff);
+            }
+        }
+        nome.Port.CellsPush(c, f.UnitsPerEm);
+        return c;
+    }
+
+    private static nome.Face FaceFromHead(nome.Port.Cells c) {
+        var outs = new string[2];
+        int at = 0;
+        for (int k = 0; k < 2; k++) {
+            if (at >= nome.Port.CellsLen(c)) {
+                return null;
+            }
+            int n = nome.Port.CellsAt(c, at);
+            at++;
+            if (n < 0 || at + n > nome.Port.CellsLen(c)) {
+                return null;
+            }
+            var b = new byte[n];
+            for (int i = 0; i < n; i++) {
+                b[i] = (byte) nome.Port.CellsAt(c, at + i);
+            }
+            at += n;
+            outs[k] = System.Text.Encoding.UTF8.GetString(b);
+        }
+        if (at >= nome.Port.CellsLen(c)) {
+            return null;
+        }
+        var f = new nome.Face();
+        f.Family = outs[0];
+        f.Kind = outs[1];
+        f.UnitsPerEm = nome.Port.CellsAt(c, at);
+        return f;
+    }
+
+    private static nome.Port.Cells ImageHead(nome.Image im) {
+        var c = nome.Port.NewCells();
+        nome.Port.CellsPush(c, im.Width);
+        nome.Port.CellsPush(c, im.Height);
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(im.Kind);
+        nome.Port.CellsPush(c, b.Length);
+        for (int i = 0; i < b.Length; i++) {
+            nome.Port.CellsPush(c, b[i] & 0xff);
+        }
+        return c;
+    }
+
+    private static nome.Image ImageFromHead(nome.Port.Cells c) {
+        if (nome.Port.CellsLen(c) < 3) {
+            return null;
+        }
+        int n = nome.Port.CellsAt(c, 2);
+        if (n < 0 || 3 + n > nome.Port.CellsLen(c)) {
+            return null;
+        }
+        var b = new byte[n];
+        for (int i = 0; i < n; i++) {
+            b[i] = (byte) nome.Port.CellsAt(c, 3 + i);
+        }
+        var im = new nome.Image();
+        im.Width = nome.Port.CellsAt(c, 0);
+        im.Height = nome.Port.CellsAt(c, 1);
+        im.Kind = System.Text.Encoding.UTF8.GetString(b);
+        return im;
+    }
+
+    // A bundle read back, or null when the text is not one.
+    //
+    // THE ARENAS ARE RESTORED EXACTLY; what a host port owns is re-derived, which
+    // is SPEC §5's line -- and the only thing re-derived here is the style INDEX,
+    // which is a chain over the style arena and not a fact about the document.
+    //
+    // NULL AND NOT AN EXCEPTION, because a bundle that is not one is an ANSWER:
+    // the other halves answer the same way, and a caller that wants to know asks.
+    public static Document Unmarshal(string text) {
+        var inb = nome.Port.NewCells();
+        foreach (string f in text.Trim().Split((char[]) null,
+                     System.StringSplitOptions.RemoveEmptyEntries)) {
+            int v;
+            // AND A FIELD THAT IS NOT AN INTEGER REFUSES THE BUNDLE. A mutation
+            // that made it a zero instead survives, because `bn-ok` then refuses
+            // the arena anyway for every input this gate hands it -- the guard is
+            // not redundant in principle (a crafted stream of zeros that passed
+            // the door would reach the walks) but it is redundant against the four
+            // inputs the gate tries.
+            if (!int.TryParse(f, out v)) {
+                return null;
+            }
+            nome.Port.CellsPush(inb, v);
+        }
+        if (nome.Bundle.BnOk(inb) != 1) {
+            return null;
+        }
+        var d = new Document(nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), 0, false,
+            nome.Engine.NewConfig());
+        nome.Bundle.BnLoad(d.Nodes, inb, nome.Bundle.ScNodes(), 0);
+        nome.Bundle.BnLoad(d.Attrs, inb, nome.Bundle.ScAttrs(), 0);
+        nome.Bundle.BnLoad(d.Text, inb, nome.Bundle.ScText(), 0);
+        nome.Bundle.BnLoad(d.Style, inb, nome.Bundle.ScStyle(), 0);
+        // AND THE INDEX IS RE-DERIVED AND NOT CARRIED, which is SPEC §5's line:
+        // it is a chain OVER the style arena rather than a fact about the
+        // document. A mutation that drops it survives, and the reason is a GAP IN
+        // THE GATE and not an equivalence -- nothing in `bb identity` asks a
+        // COMPUTED VALUE after a round trip, so a document whose index is missing
+        // serializes identically and answers `Value` wrongly. Parked in the
+        // roadmap with the three refusals below.
+        nome.Computed.SvIndex(d.Style, d.StyleIndex);
+        for (int n = 0; n < nome.Bundle.BnCount(inb, nome.Bundle.ScSource());
+             n++) {
+            var src = nome.Port.NewCells();
+            nome.Bundle.BnLoad(src, inb, nome.Bundle.ScSource(), n);
+            var bytes = new byte[nome.Port.CellsLen(src)];
+            for (int i = 0; i < bytes.Length; i++) {
+                bytes[i] = (byte) nome.Port.CellsAt(src, i);
+            }
+            var sh = new nome.StyleSheet(bytes, 0, 0, false);
+            nome.Bundle.BnLoad(sh.Toks, inb, nome.Bundle.ScToks(), n);
+            nome.Bundle.BnLoad(sh.Rules, inb, nome.Bundle.ScRules(), n);
+            nome.Bundle.BnLoad(sh.Decls, inb, nome.Bundle.ScDecls(), n);
+            nome.Bundle.BnLoad(sh.Sels, inb, nome.Bundle.ScSels(), n);
+            d.Sheets.Add(sh);
+        }
+        // THE FACES ARE RESTORED RATHER THAN RE-DERIVED, which is SPEC §5's line
+        // read the other way: re-deriving one would mean FETCHING its `src` again,
+        // and the whole point of carrying the bytes is that the machine reading the
+        // bundle may not be able to.
+        for (int n = 0; n < nome.Bundle.BnCount(inb, nome.Bundle.ScFace()); n++) {
+            var head = nome.Port.NewCells();
+            nome.Bundle.BnLoad(head, inb, nome.Bundle.ScFace(), n);
+            nome.Face f = FaceFromHead(head);
+            if (f == null) {
+                return null;
+            }
+            var fb = nome.Port.NewCells();
+            nome.Bundle.BnLoad(fb, inb, nome.Bundle.ScFont(), n);
+            f.Sfnt = new byte[nome.Port.CellsLen(fb)];
+            for (int i = 0; i < f.Sfnt.Length; i++) {
+                f.Sfnt[i] = (byte) nome.Port.CellsAt(fb, i);
+            }
+            d.faces.Add(f);
+        }
+        // AND THE IMAGES, SHARING RESTORED: every place that pointed at one image
+        // before the round trip points at ONE image after it, which is SPEC §5.3
+        // rule 7 surviving the bundle rather than being re-derived by a second
+        // fetch a self-contained document cannot make.
+        var imgs = new System.Collections.Generic.List<nome.Image>();
+        for (int n = 0; n < nome.Bundle.BnCount(inb, nome.Bundle.ScImage()); n++) {
+            var head = nome.Port.NewCells();
+            nome.Bundle.BnLoad(head, inb, nome.Bundle.ScImage(), n);
+            nome.Image im = ImageFromHead(head);
+            if (im == null) {
+                return null;
+            }
+            var ib = nome.Port.NewCells();
+            nome.Bundle.BnLoad(ib, inb, nome.Bundle.ScImagebytes(), n);
+            im.Bytes = new byte[nome.Port.CellsLen(ib)];
+            for (int i = 0; i < im.Bytes.Length; i++) {
+                im.Bytes[i] = (byte) nome.Port.CellsAt(ib, i);
+            }
+            imgs.Add(im);
+        }
+        var at2 = nome.Port.NewCells();
+        nome.Bundle.BnLoad(at2, inb, nome.Bundle.ScImageat(), 0);
+        if (nome.Port.CellsLen(at2) % 6 != 0) {
+            return null;
+        }
+        for (int i = 0; i < nome.Port.CellsLen(at2); i += 6) {
+            int which = nome.Port.CellsAt(at2, i);
+            int el = nome.Port.CellsAt(at2, i + 1);
+            int prop = nome.Port.CellsAt(at2, i + 2);
+            int n = nome.Port.CellsAt(at2, i + 3);
+            int ix = nome.Port.CellsAt(at2, i + 4);
+            int dens = nome.Port.CellsAt(at2, i + 5);
+            nome.Image im = null;
+            if (ix >= 0) {
+                if (ix >= imgs.Count) {
+                    return null;
+                }
+                im = imgs[ix];
+            }
+            if (which == 0) {
+                d.images[el] = im;
+                d.imgDensity[el] = dens;
+                continue;
+            }
+            // AND `2 + code` IS A PSEUDO-ELEMENT'S VALUE (D778). A reader that took
+            // every non-zero kind for the element's own would file it under the
+            // element and hand the `::before` nothing.
+            int pseudo = which >= 2 ? which - 2 : 0;
+            string k = el + ":" + prop + ":" + n + ":" + pseudo;
+            d.cssImages[k] = im;
+            d.cssDensity[k] = dens;
+        }
+        return d;
+    }
+
+        // The `nome:registry` comment the document carries, without its markers, or
     // "" -- which is what SPEC §2.0.1 says a document expanded by nome records.
     public string RegistryComment() {
         int rc = nome.Annot.FirstRegistry(Nodes, Text, Root);
