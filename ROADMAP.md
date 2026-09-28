@@ -10429,9 +10429,29 @@ have it.
       OVERLAPS the kind test (an entry that did not parse has no kind either),
       and the shared-file cache answers identically either way — what would tell
       two faces apart is IDENTITY, which nothing asks of a face, or the count.
-    - [ ] **The images**, which are the rest of it: `image_in`, `image_of`,
-      `image_bytes` and `same_image` — and `resolve`'s count with them, which two
-      of slice 3a's survivors wait for.
+    - [x] **The IMAGES** (D794) — `image_in`, `image_of`, `image_bytes` and
+      `same_image`, which completes the phase but for one walk. The element's own
+      picture by HTML's `select an image source`: `srcset`'s descriptors, `sizes`'
+      conditions split at TOP-LEVEL commas (a `clamp()` holds commas that separate
+      nothing), the `<picture>` walk that takes the first `<source>` whose `type`
+      and `media` both accept, and the rule that adds `src` as a one-times
+      candidate ONLY when the set has no width descriptor and nothing already at
+      one times. The images a VALUE names in TWO PASSES, because a declaration
+      with no `url(` and no `var()` can name none whoever inherits it.
+      `image-set()`'s `type()` filter applied BEFORE the choice, its density
+      dividing the header's size, and the by-URL sharing that is SPEC §5.3 rule 7
+      — which `same_image` asks DIRECTLY, because two fetches of one file hold
+      equal numbers and numbers cannot tell them apart. **`bb embedders` 143 cases
+      and 18,475 answers → 143 and 20,692**; C# is **26 → 30 of Go's 39 names**.
+    - [ ] **`resolve`'s COUNT**, which is all that is left of the phase — and its
+      reason narrowed from half a phase to FOUR NAMED CASES:
+      `a-pseudo-element-s-content-names-an-image`,
+      `a-marker-declares-its-own-image`, `a-before-whose-content-is-a-chain` and
+      `content-does-not-inherit-into-a-pseudo-element` each answer `resolved 1`
+      in Go where this arm answers 0, because a PSEUDO-ELEMENT's image (D778)
+      needs the pseudo-element cascade. It lands with that slice, and slice 3a's
+      two survivors — the failed fetch not retried, and one URL parsed once — go
+      red with it.
       **AND TWO OF SLICE 3a's SURVIVORS WAIT FOR THAT COUNT**, which is the same
       disposition the `<link>` pair had one slice earlier: *a fetch that failed is
       not tried again* and *one URL is parsed once however many sheets name it*

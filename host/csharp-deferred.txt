@@ -65,11 +65,23 @@ pseudo_value   and its COMPUTED value, which is that plus the one sentence that
 # says why on its own -- `a-resource-that-is-not-an-image` answers `resolved 1` in
 # Go, where this arm has no image walk to fetch it with. The count arrives when
 # the phase is whole.
-image_in       the intrinsic size of the nth image a computed value names
-image_of       the element's own image, by HTML's `select an image source`
-image_bytes    and its bytes
-same_image     whether two elements were given the SAME image -- SPEC §5.3
-               rule 7 asked directly, which no comparison of sizes can answer
+# AND THE IMAGES HAVE ARRIVED (D794), which completes the phase but for one walk:
+# `image_in`, `image_of`, `image_bytes` and `same_image` are not listed any more.
+# The element's own picture by HTML's `select an image source` -- `srcset`'s
+# descriptors, `sizes`' conditions split at TOP-LEVEL commas, the `<picture>` walk
+# that takes the first `<source>` whose `type` and `media` both accept, and the
+# rule that adds `src` as a one-times candidate only when the set has no width
+# descriptor and nothing already at one times. The images a VALUE names in two
+# passes, because a declaration with no `url(` and no `var()` can name none
+# whoever inherits it. `image-set()`'s `type()` filter applied BEFORE the choice,
+# its density dividing the header's size, and the by-URL sharing that is SPEC §5.3
+# rule 7 -- which `same_image` asks DIRECTLY, because two fetches of one file hold
+# equal numbers and numbers cannot tell them apart.
+#
+# WHAT IS LEFT OF THE PHASE IS `resolve`'s COUNT, and the reason is now FOUR CASES
+# wide rather than half a phase: a PSEUDO-ELEMENT's image (D778) needs the
+# pseudo-element cascade below, so four cases answer `resolved 1` in Go where this
+# arm answers 0. The count is compared when that walk lands.
 # AND THE FACES HAVE ARRIVED (D793): `face_count`, `face_at` and `face_bytes` are
 # not listed any more -- every `@font-face` the document declares, the FIRST `src`
 # entry this build can fetch and read, a `local()` skipped because nome has no

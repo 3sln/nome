@@ -603,11 +603,629 @@ public sealed class Document {
         if (loaded > 0) {
             Cascade(e);
         }
+        loaded += ResolveImages(res);
+        loaded += ResolveCSSImages(res);
         loaded += ResolveFonts(res);
         return loaded;
     }
 
-    // --- THE FACES (P7.2 slice 3b) ------------------------------------------
+    // --- THE IMAGES (P7.2 slice 3c) -----------------------------------------
+
+    // Every `<img>` the resolve phase reached, by element, and how dense the
+    // picture it ended up with is.
+    private readonly System.Collections.Generic.Dictionary<int, nome.Image>
+        images = new System.Collections.Generic.Dictionary<int, nome.Image>();
+    private readonly System.Collections.Generic.Dictionary<int, int>
+        imgDensity = new System.Collections.Generic.Dictionary<int, int>();
+    // The same answers for an image a VALUE names, keyed by the element, the
+    // property row, WHICH image -- because `background-image` takes a list -- and
+    // WHICH PSEUDO-ELEMENT, 0 being the element's own value (D778).
+    private readonly System.Collections.Generic.Dictionary<string, nome.Image>
+        cssImages =
+        new System.Collections.Generic.Dictionary<string, nome.Image>();
+    private readonly System.Collections.Generic.Dictionary<string, int>
+        cssDensity = new System.Collections.Generic.Dictionary<string, int>();
+    // The same answers BY RESOLVED URL -- SPEC §5.3 rule 7: a document that names
+    // one picture in forty places holds it once, and two places that name it hold
+    // the SAME `Image` rather than two with equal numbers.
+    private readonly System.Collections.Generic.Dictionary<string, nome.Image>
+        imgByURL =
+        new System.Collections.Generic.Dictionary<string, nome.Image>();
+
+    private static string Key(int el, int prop, int n, int code) {
+        return el + ":" + prop + ":" + n + ":" + code;
+    }
+
+    // Every `<img>`'s picture, fetched -- HTML's `select an image source` for the
+    // reference and this phase for the bytes.
+    private int ResolveImages(nome.Resources res) {
+        int got = 0;
+        foreach (int el in Elements()) {
+            if (TagName(el) != "img") {
+                continue;
+            }
+            string[] pick = PickSource(el);
+            if (pick[0].Length == 0) {
+                continue;
+            }
+            // AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves against
+            // the document's base and not against any stylesheet.
+            nome.Image im = ImageAt(res, BaseURL(), pick[0]);
+            if (im != null) {
+                images[el] = im;
+                imgDensity[el] = int.Parse(pick[1]);
+                got++;
+            }
+        }
+        return got;
+    }
+
+    // HTML's "select an image source" for one `<img>`: which reference to fetch,
+    // and how dense the picture it names is, as `{ref, density}`.
+    private string[] PickSource(int el) {
+        string one = nome.Srcset.SsOne().ToString();
+        string[] set = SourceSetFor(el);
+        string text = set[0];
+        string sizes = set[1];
+        bool fromSource = set[2] == "1";
+        string src = Attr(el, "src").Trim();
+        if (text.Trim().Length == 0) {
+            // AND `fromSource` CANNOT BE TRUE HERE, which a mutation says: a
+            // `<source>` with an empty `srcset` is SKIPPED by the walk above, so a
+            // set that came from one is never empty. The ternary stays because
+            // the branch below -- a set that is non-empty and parses to NOTHING --
+            // is reachable with a source in play, and the two lines should read
+            // the same.
+            return new string[] { fromSource ? "" : src, one };
+        }
+        int size = SourceSize();
+        int v = SizesValue(sizes);
+        if (v > 0) {
+            size = v;
+        }
+        var outc = nome.Port.NewCells();
+        var work = nome.Port.NewCells();
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(text);
+        int n = nome.Srcset.SsParse(outc, work, b, 0, b.Length);
+        // AND THE `src` IS A CANDIDATE TOO, at one times -- but only when the set
+        // has no width descriptor and nothing already at one times, which is
+        // HTML's own rule and is what stops `srcset="a 2x"` quietly preferring
+        // `src` on a one-times device. It is APPENDED AS TEXT because that is the
+        // one spelling `ss-parse` will read it back from, and a `src` with a space
+        // in it has no such spelling -- so one is left out rather than cut in half.
+        if (!fromSource && src.Length > 0
+                && src.Split((char[]) null,
+                       System.StringSplitOptions.RemoveEmptyEntries).Length == 1
+                && !HasOneTimes(outc, n)) {
+            b = System.Text.Encoding.UTF8.GetBytes(text + ", " + src);
+            n = nome.Srcset.SsParse(outc, work, b, 0, b.Length);
+        }
+        if (n == 0) {
+            return new string[] { fromSource ? "" : src, one };
+        }
+        int i = nome.Srcset.SsPick(outc, Cfg.DevicePixelRatio, size);
+        if (i < 0) {
+            return new string[] { "", one };
+        }
+        int at = nome.Srcset.SsAt(outc, i, nome.Srcset.SfUrlAt());
+        int span = nome.Srcset.SsAt(outc, i, nome.Srcset.SfUrlSpan());
+        return new string[] {
+            System.Text.Encoding.UTF8.GetString(b, at, span),
+            nome.Srcset.SsDensityOf(outc, i, size).ToString() };
+    }
+
+    // Whether a parsed source set already offers a one-times candidate, or a
+    // WIDTH descriptor -- either of which means HTML does not add `src`.
+    private static bool HasOneTimes(nome.Port.Cells outc, int n) {
+        for (int i = 0; i < n; i++) {
+            if (nome.Srcset.SsAt(outc, i, nome.Srcset.SfKind())
+                    == nome.Srcset.SsWidth()) {
+                return true;
+            }
+            if (nome.Srcset.SsAt(outc, i, nome.Srcset.SfValue())
+                    == nome.Srcset.SsOne()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // The source set that applies to this `<img>`, as `{srcset, sizes,
+    // fromSource}` -- its own, or the first `<source>` of a `<picture>` that
+    // offers one and whose `type` and `media` both accept.
+    //
+    // AND THE `sizes` COMES WITH IT. It belongs to whichever element provided the
+    // source set, because the two are one statement: a `<source>` that offers
+    // different pictures offers them at a different width too.
+    private string[] SourceSetFor(int el) {
+        int p = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
+        if (p < 0 || TagName(p) != "picture") {
+            return new string[] { Attr(el, "srcset"), Attr(el, "sizes"), "0" };
+        }
+        for (int c = nome.Dom.NodeAt(Nodes, p, nome.Dom.NfFirst());
+             c >= 0 && c != el;
+             c = nome.Dom.NodeAt(Nodes, c, nome.Dom.NfNext())) {
+            if (nome.Dom.NodeAt(Nodes, c, nome.Dom.NfKind())
+                    != nome.Dom.NkElement()) {
+                continue;
+            }
+            if (TagName(c) != "source") {
+                continue;
+            }
+            string ss = Attr(c, "srcset");
+            if (ss.Trim().Length == 0) {
+                continue;
+            }
+            string t = Attr(c, "type");
+            if (t.Trim().Length > 0 && !ReadsType(t)) {
+                continue;
+            }
+            string m = Attr(c, "media");
+            if (m.Trim().Length > 0 && !MediaMatches(m)) {
+                continue;
+            }
+            return new string[] { ss, Attr(c, "sizes"), "1" };
+        }
+        return new string[] { Attr(el, "srcset"), Attr(el, "sizes"), "0" };
+    }
+
+    // The default source size, which is the viewport's width in CSS pixels --
+    // `100vw`, which is what HTML says a missing `sizes` means.
+    private int SourceSize() {
+        int px = Cfg.ViewportWidth / 64;
+        return px <= 0 ? 1 : px;
+    }
+
+    // The first entry of a `sizes` attribute whose condition matches, as a length
+    // in CSS pixels, and -1 for none.
+    private int SizesValue(string text) {
+        if (text.Trim().Length == 0) {
+            return -1;
+        }
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(text);
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, b);
+        int n = nome.Port.CellsLen(toks);
+        var ctx = LengthContext();
+        var prog = nome.Port.NewCells();
+        var ops = nome.Port.NewCells();
+        var stack = nome.Port.NewCells();
+        int from = 0;
+        int depth = 0;
+        for (int i = 0; i <= n; i += 3) {
+            if (i < n) {
+                int k = nome.Port.CellsAt(toks, i);
+                if (k == nome.Csstokens.CtFunction()
+                        || k == nome.Csstokens.CtLparen()) {
+                    depth++;
+                    continue;
+                }
+                if (k == nome.Csstokens.CtRparen()) {
+                    if (depth > 0) {
+                        depth--;
+                    }
+                    continue;
+                }
+                if (k != nome.Csstokens.CtComma() || depth > 0) {
+                    continue;
+                }
+            }
+            // THE SPLIT IS AT A TOP-LEVEL COMMA, and the depth is why: a
+            // `clamp(1px, 2vw, 3px)` holds two commas that separate nothing.
+            int at = SizeStart(toks, from, i);
+            if (at >= 0 && ConditionMatches(b, toks, from, at)) {
+                if (nome.Cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, at,
+                                             i) == nome.Cssvalues.EvLength()) {
+                    int v = nome.Cssvalues.MathValue(stack) / 64;
+                    if (v > 0) {
+                        return v;
+                    }
+                }
+            }
+            from = i + 3;
+        }
+        return -1;
+    }
+
+    // Where the SIZE starts in one `sizes` entry, or -1 when the entry ends in
+    // something that cannot be one.
+    //
+    // KIND 25 AND UP IS NOT A COMPONENT VALUE but a note the tokenizer left about
+    // the one in FRONT of it -- a dimension's unit, a number's integer flag, a
+    // hash's id flag -- so `400px` is three tokens and only the first is the
+    // value.
+    private static int SizeStart(nome.Port.Cells toks, int from, int to) {
+        int i = to - 3;
+        while (i >= from) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k != nome.Csstokens.CtWhitespace()
+                    && k != nome.Csstokens.CtComment() && k < 25) {
+                break;
+            }
+            i -= 3;
+        }
+        if (i < from) {
+            return -1;
+        }
+        int kk = nome.Port.CellsAt(toks, i);
+        if (kk == nome.Csstokens.CtDimension()
+                || kk == nome.Csstokens.CtPercentage()) {
+            return i;
+        }
+        if (kk == nome.Csstokens.CtRparen()) {
+            // A `)` IS EITHER A FUNCTION OR A CONDITION, and they are opposite
+            // answers: `calc(…)` is the size and `(max-width: 600px)` is the
+            // condition with no size after it.
+            int depth = 0;
+            for (int j = i; j >= from; j -= 3) {
+                int kj = nome.Port.CellsAt(toks, j);
+                if (kj == nome.Csstokens.CtRparen()) {
+                    depth++;
+                } else if (kj == nome.Csstokens.CtLparen()) {
+                    depth--;
+                    if (depth == 0) {
+                        return -1;
+                    }
+                } else if (kj == nome.Csstokens.CtFunction()) {
+                    depth--;
+                    if (depth == 0) {
+                        return j;
+                    }
+                }
+            }
+            return -1;
+        }
+        if (kk == nome.Csstokens.CtNumber()) {
+            // A BARE NUMBER IS NOT A LENGTH, and `sizes="0"` is the one place CSS
+            // would let it be -- `abs-length` answers `ev-number` for it and the
+            // caller refuses it there, so nothing is decided here.
+            //
+            // AND THAT IS WHY A MUTATION DROPPING THIS BRANCH SURVIVES: answering
+            // -1 skips the entry and answering the number has it refused one line
+            // later, and both end with no size. The branch stays because the two
+            // reach that answer for different reasons and only one of them is
+            // about this function.
+            return i;
+        }
+        return -1;
+    }
+
+    // Whether the media condition in front of a `sizes` entry's length matches.
+    // An entry with no condition matches.
+    private bool ConditionMatches(byte[] b, nome.Port.Cells toks, int from,
+                                 int to) {
+        int start = -1;
+        int end = -1;
+        for (int i = from; i < to; i += 3) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k == nome.Csstokens.CtWhitespace()
+                    || k == nome.Csstokens.CtComment()) {
+                continue;
+            }
+            if (start < 0) {
+                start = nome.Port.CellsAt(toks, i + 1);
+            }
+            int e = nome.Port.CellsAt(toks, i + 1)
+                  + nome.Port.CellsAt(toks, i + 2);
+            if (e > end) {
+                end = e;
+            }
+        }
+        if (start < 0) {
+            return true;
+        }
+        return MediaMatches(
+            System.Text.Encoding.UTF8.GetString(b, start, end - start));
+    }
+
+    // An element's intrinsic image size, as `{width, height, 1}` -- and
+    // `{0, 0, 0}` when the element is not an `<img>`, or its `src` did not
+    // resolve, or what came back was not an image this build reads.
+    //
+    // AND DIVIDED BY ITS DENSITY, which is what a `2x` descriptor MEANS: a
+    // two-hundred pixel picture offered at `2x` is a hundred CSS pixels across,
+    // and a caller that sized a box from the header alone would draw every
+    // high-density image at twice the size the page asked for.
+    public int[] ImageOf(int el) {
+        if (!images.ContainsKey(el)) {
+            return new int[] {0, 0, 0};
+        }
+        nome.Image im = images[el];
+        if (im.Kind.Length == 0) {
+            return new int[] {0, 0, 0};
+        }
+        int d = imgDensity.ContainsKey(el) && imgDensity[el] > 0
+            ? imgDensity[el] : nome.Srcset.SsOne();
+        return new int[] { AtDensity(im.Width, d), AtDensity(im.Height, d), 1 };
+    }
+
+    // An element's image as it was fetched, ENCODED -- an empty array when the
+    // element has none. SPEC §9.1 carries these so that painting a bundled
+    // document needs no fetch.
+    public byte[] ImageBytes(int el) {
+        return images.ContainsKey(el) ? images[el].Bytes : new byte[0];
+    }
+
+    // Whether two elements were given ONE image, which is SPEC §5.3 rule 7's
+    // answer and not a comparison of sizes: two separate fetches of one file hold
+    // the same numbers, so numbers cannot tell the two apart.
+    public bool SameImage(int a, int b) {
+        if (!images.ContainsKey(a) || !images.ContainsKey(b)) {
+            return false;
+        }
+        return object.ReferenceEquals(images[a], images[b]);
+    }
+
+    // A length in image pixels as a length in CSS pixels, rounded to nearest. In
+    // sixty-four bits, because a picture's width times a million leaves an i32 at
+    // three thousand pixels across.
+    private static int AtDensity(int px, int den) {
+        if (den <= 0) {
+            return px;
+        }
+        long one = nome.Srcset.SsOne();
+        return (int) (((long) px * one + den / 2) / den);
+    }
+
+    // The intrinsic size of the nth image a computed value names --
+    // `background-image: url(cat.png)` is n = 0 -- and false when there is no nth
+    // image, or its URL did not resolve, or what came back was not an image this
+    // build reads.
+    //
+    // AN INHERITED ONE COUNTS. `list-style-image` inherits, so a child that
+    // declares nothing still has the image its parent's declaration named; the
+    // walk asks the resolver, and the resolver is what already knows that.
+    public int[] ImageIn(int el, string property, int n) {
+        int row = PropRow(property);
+        if (row == NO_ROW) {
+            return new int[] {0, 0, 0};
+        }
+        string k = Key(el, row, n, 0);
+        if (!cssImages.ContainsKey(k)) {
+            return new int[] {0, 0, 0};
+        }
+        nome.Image im = cssImages[k];
+        if (im.Kind.Length == 0) {
+            return new int[] {0, 0, 0};
+        }
+        int d = cssDensity.ContainsKey(k) && cssDensity[k] > 0
+            ? cssDensity[k] : nome.Srcset.SsOne();
+        return new int[] { AtDensity(im.Width, d), AtDensity(im.Height, d), 1 };
+    }
+
+    // Every image a computed VALUE names, fetched.
+    //
+    // TWO PASSES AND NOT ONE, and the reason is INHERITANCE: a declaration whose
+    // text holds no `url(` and no `var()` can name no image, whoever inherits it.
+    // So the first pass reads the DECLARATIONS and collects the properties, and
+    // the second asks the resolver for those properties on every element -- which
+    // is what makes an inherited `list-style-image` an answer and not a gap.
+    private int ResolveCSSImages(nome.Resources res) {
+        int got = 0;
+        nome.Resolver r = Resolver_();
+        foreach (int prop in UrlProperties()) {
+            foreach (int el in Elements()) {
+                nome.Resolver.Resolved v = r.Value(el, prop, 0);
+                if (v.Initial || v.Text.Length == 0) {
+                    continue;
+                }
+                // WHICH SHEET IT WAS WRITTEN IN is what the reference resolves
+                // against (css-values §4.2), and the winning row is what says.
+                string b = BaseURL();
+                if (v.Row >= 0) {
+                    b = InnerBase(SheetAt(nome.Computed.SvAt(Style, v.Row,
+                                              nome.Computed.VfSheet())));
+                }
+                got += FetchValueImages(res, el, prop, 0, v.Text, b);
+            }
+        }
+        return got;
+    }
+
+    // Every non-custom property some declaration in the document gives a value
+    // that could name a URL -- a `url()` outright, or a `var()` that might
+    // substitute one.
+    //
+    // A CUSTOM PROPERTY IS NOT ONE OF THEM. `--bg: url(cat.png)` is a URL nothing
+    // has referenced yet; whatever reads it through `var()` is what references it.
+    private System.Collections.Generic.List<int> UrlProperties() {
+        var seen = new System.Collections.Generic.List<int>();
+        int rows = nome.Computed.SvCount(Style);
+        for (int r = 0; r < rows; r++) {
+            if (nome.Computed.SvAt(Style, r, nome.Computed.VfOverall()) != 1) {
+                continue;
+            }
+            int prop = nome.Computed.SvAt(Style, r, nome.Computed.VfProp());
+            // AND A CUSTOM PROPERTY IS EXCLUDED, which is invisible until
+            // `resolve`'s COUNT is compared: `--bg: url(cat.png)` is a URL nothing
+            // has REFERENCED yet, and whatever reads it through `var()` is what
+            // references it. Fetching it anyway files a picture under a key
+            // `image_in` never asks about, so only the count of what the phase
+            // loaded can tell the two apart.
+            if (seen.Contains(prop) || nome.Custom.CpIsCustom(prop) == 1) {
+                continue;
+            }
+            byte[] raw = DeclText(
+                nome.Computed.SvAt(Style, r, nome.Computed.VfSheet()),
+                nome.Computed.SvAt(Style, r, nome.Computed.VfDecl()));
+            if (raw.Length == 0) {
+                continue;
+            }
+            if (!nome.Resolver.HasVar(raw)) {
+                var toks = nome.Port.NewCells();
+                nome.Csstokens.CssTokenize(toks, raw);
+                int n = nome.Port.CellsLen(toks);
+                // AND AN `image-set()` COUNTS EVEN WITH NO `url()` IN IT, because
+                // its options may be bare strings -- which is the one spelling of
+                // an image that holds no url token anywhere.
+                // AND THIS IS A COST GUARD, which is why a mutation dropping it
+                // survives: a property whose declarations hold no `url(` and no
+                // `image-set()` names no image, so asking the resolver for it on
+                // every element finds exactly the same pictures and takes longer.
+                // What the guard buys is a phase the size of the STYLESHEETS
+                // rather than the property table times the document.
+                if (nome.Sheet.UrlRef(raw, toks, 0, n) < 0
+                        && nome.Imageset.IsFind(raw, toks, 0, n) < 0) {
+                    continue;
+                }
+            }
+            seen.Add(prop);
+        }
+        return seen;
+    }
+
+    // Every image ONE computed value names, fetched and filed under
+    // (element, property, index, pseudo-element).
+    private int FetchValueImages(nome.Resources res, int el, int prop, int code,
+                                byte[] src, string b) {
+        int got = 0;
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, src);
+        int end = nome.Port.CellsLen(toks);
+        int n = 0;
+        int i = 0;
+        while (i < end) {
+            // AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF, which is the whole
+            // reason it exists: the walk steps OVER the whole function rather than
+            // into it, so the urls it did not choose are never fetched.
+            if (nome.Imageset.IsAt(src, toks, i) == 1) {
+                int j = nome.Imageset.IsEnd(toks, i, end);
+                string[] pick = PickImageSet(src, toks, i, end);
+                if (pick != null) {
+                    nome.Image im = ImageAt(res, b, pick[0]);
+                    if (im != null) {
+                        string k = Key(el, prop, n, code);
+                        cssImages[k] = im;
+                        cssDensity[k] = int.Parse(pick[1]);
+                        got++;
+                    }
+                }
+                n++;
+                i = j;
+                continue;
+            }
+            int t = nome.Sheet.UrlHere(src, toks, i, end);
+            if (t < 0) {
+                i += 3;
+                continue;
+            }
+            int at = nome.Sheet.RefAt(src, toks, t);
+            int span = nome.Sheet.RefSpan(src, toks, t);
+            if (span > 0) {
+                nome.Image im = ImageAt(res, b, RefText(src, at, span));
+                if (im != null) {
+                    cssImages[Key(el, prop, n, code)] = im;
+                    got++;
+                }
+            }
+            n++;
+            i = t + 3;
+        }
+        return got;
+    }
+
+    // Which option an `image-set()` chooses, as `{ref, density}`, or null.
+    //
+    // THE `type()` FILTER IS APPLIED BEFORE THE CHOICE, which is what makes it a
+    // filter: an option this build cannot read is not an option.
+    private string[] PickImageSet(byte[] src, nome.Port.Cells toks, int at,
+                                 int end) {
+        var outc = nome.Port.NewCells();
+        var types = nome.Port.NewCells();
+        int n = nome.Imageset.IsParse(outc, types, src, toks, at, end);
+        if (n == 0) {
+            return null;
+        }
+        var keep = new System.Collections.Generic.List<int>();
+        var filtered = nome.Port.NewCells();
+        for (int k = 0; k < n; k++) {
+            int ta = nome.Port.CellsAt(types,
+                k * nome.Imageset.IsStride() + nome.Imageset.IfTypeAt());
+            if (ta >= 0) {
+                int ts = nome.Port.CellsAt(types,
+                    k * nome.Imageset.IsStride() + nome.Imageset.IfTypeSpan());
+                if (!ReadsType(RefText(src, ta, ts))) {
+                    continue;
+                }
+            }
+            for (int f = 0; f < nome.Srcset.SsStride(); f++) {
+                nome.Port.CellsPush(filtered, nome.Srcset.SsAt(outc, k, f));
+            }
+            keep.Add(k);
+        }
+        if (keep.Count == 0) {
+            return null;
+        }
+        // THE SOURCE SIZE MEANS NOTHING HERE: an `image-set()` has no width
+        // descriptors, so no option needs one.
+        int idx = nome.Srcset.SsPick(filtered, Cfg.DevicePixelRatio, 0);
+        if (idx < 0) {
+            return null;
+        }
+        int kk = keep[idx];
+        int u = nome.Srcset.SsAt(outc, kk, nome.Srcset.SfUrlAt());
+        int span = nome.Srcset.SsAt(outc, kk, nome.Srcset.SfUrlSpan());
+        if (span <= 0) {
+            return null;
+        }
+        return new string[] { RefText(src, u, span),
+            nome.Srcset.SsAt(outc, kk, nome.Srcset.SfValue()).ToString() };
+    }
+
+    // Whether this build reads a MIME type an `image-set()` or a `<source>`
+    // names.
+    private static bool ReadsType(string t) {
+        string v = t.Trim().ToLower(System.Globalization.CultureInfo
+                                        .InvariantCulture);
+        int i = v.IndexOf(';');
+        if (i >= 0) {
+            v = v.Substring(0, i).Trim();
+        }
+        return v == "image/png" || v == "image/jpeg";
+    }
+
+    // One reference fetched and read, or null -- and the SAME `Image` for the
+    // same resolved URL, which is SPEC §5.3 rule 7: a document that names one
+    // picture in forty places holds it once.
+    private nome.Image ImageAt(nome.Resources res, string b, string reference) {
+        string[] pair = res.ResolveAgainst(b, reference);
+        if (pair == null) {
+            return null;
+        }
+        string u = pair[0];
+        // AND THE BY-URL CACHE IS A COST GUARD IN THIS ARM, like the sheet cache
+        // one slice up: `Resources` already caches the bytes, and reading the same
+        // header twice answers the same numbers -- so two `Image`s made from them
+        // are indistinguishable through `image_in`. What tells them apart is
+        // `same_image`, which is SPEC §5.3 rule 7 asked DIRECTLY, and that is why
+        // the element images have a case for it and the value images do not.
+        if (imgByURL.ContainsKey(u)) {
+            return imgByURL[u];
+        }
+        nome.Resources.Outcome outc = res.Get(u);
+        if (outc.Kind != nome.Resources.FOUND) {
+            return null;
+        }
+        var im = new nome.Image();
+        im.Bytes = outc.Bytes;
+        if (nome.Pngread.PrSignature(outc.Bytes) == 1) {
+            im.Kind = "png";
+            im.Width = nome.Pngread.PrWidth(outc.Bytes);
+            im.Height = nome.Pngread.PrHeight(outc.Bytes);
+        } else if (nome.Jpeg.JgStart(outc.Bytes) >= 0) {
+            im.Kind = "jpeg";
+            im.Width = nome.Jpeg.JgWidth(outc.Bytes);
+            im.Height = nome.Jpeg.JgHeight(outc.Bytes);
+        }
+        // AND BYTES THAT ARE NOT AN IMAGE ARE STILL AN ENTRY, which is a
+        // different answer from one that was never fetched -- and one more thing
+        // only the COUNT can see, because an entry with an empty kind answers
+        // `image_in` exactly as no entry does.
+        imgByURL[u] = im;
+        return im;
+    }
+
+        // --- THE FACES (P7.2 slice 3b) ------------------------------------------
 
     // Every `@font-face` this document reached, by resolved URL -- SPEC §5.3
     // rule 7 for a parsed font: one file unwrapped once, however many rules name

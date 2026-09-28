@@ -1098,3 +1098,46 @@ resource https://example.org/d/css/a.css @font-face { font-family: Deep; src: ur
 resource-file https://example.org/d/css/w.woff ../woff/SubsetLatin.woff
 case a-face-inside-a-fetched-sheet
 <html><head><link rel=stylesheet href=css/a.css></head><body><p>hi</p></body></html>
+
+# AND A WIDTH DESCRIPTOR WITH NO `sizes` USES THE VIEWPORT'S WIDTH, which is what
+# HTML says a missing `sizes` means (`100vw`) and what every other width case here
+# hides: each of them names a `sizes` of its own, so the default is never reached.
+# The picture is seven pixels wide at `100w` over an eight-hundred-pixel source
+# size, and the size a caller gets is that divided by the density.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-width-descriptor-with-no-sizes
+<img srcset="pic.png 100w">
+
+# AND A `<picture>`'s `<img>` DOES NOT FALL BACK TO ITS OWN `src` when a
+# `<source>` provided the set: HTML's rule is that the source set came from the
+# `<source>`, so an `<img src>` is not a candidate. A `srcset` of one comma is
+# non-empty and parses to NOTHING, which is the only way to reach that branch with
+# a source in play.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-picture-whose-source-set-parses-to-nothing
+<picture><source srcset=","><img src=pic.png></picture>
+
+# AND A `sizes` ENTRY'S SPLIT IS AT A TOP-LEVEL COMMA, which only a FUNCTION can
+# say: every other case here separates entries with commas that separate, where a
+# `clamp()` holds two that separate nothing. Split inside it and neither half is a
+# length.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-sizes-whose-length-is-a-function
+<img srcset="pic.png 100w" sizes="clamp(100px, 50vw, 300px)">
+
+# AND AN `image-set()` COUNTS AS ONE IMAGE IN THE INDEX, which needs a SECOND url
+# after it in the same value: the store is keyed by WHICH image the value names, so
+# a walk that stepped over the function without counting it would file the url
+# under the index the `image-set()` owns. The two pictures are different sizes,
+# which is what makes the collision visible.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+resource-bytes https://example.org/d/small.png 89504e470d0a1a0a0000000d494844520000000300000005080000000096fbc874
+case an-image-set-followed-by-a-url
+<style>p { background-image: image-set("small.png" 1x), url(pic.png) }</style><p>hi</p>
+
+# AND A JPEG IS READ BY ITS START MARKER, which no case here had: every picture in
+# this corpus is a PNG, so the second reader was never asked. Seven by eleven, as
+# the PNG is, so only the KIND differs.
+resource-bytes https://example.org/d/photo.jpg ffd8ffc0001108000b000703012200021101031101ffd9
+case a-jpeg-is-read-by-its-start-marker
+<img src=photo.jpg>

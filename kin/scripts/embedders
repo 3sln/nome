@@ -1517,13 +1517,16 @@ static class CascCheck {
                 .Append('\n');
             outp.Append("  registry-comment ")
                 .Append(Quoted(doc.RegistryComment())).Append('\n');
-            // AND `Resolve` IS CALLED AND ITS COUNT IS NOT PRINTED YET, which
-            // is the honest scope of this slice: the walk's effect IS compared,
-            // because a sheet it fetched and spliced changes what `Value`
-            // answers for every case below -- but the COUNT also counts the
-            // images and the faces, and those are later slices. One case says so
-            // on its own: `a-resource-that-is-not-an-image` answers `resolved 1`
-            // in Go, where this arm has nothing to fetch it with.
+            // AND THE COUNT STILL WAITS, for a reason that is now FOUR CASES
+            // wide rather than a whole half of the phase: the sheets, the
+            // element images, the value images and the faces are all counted
+            // here, and what is left is a PSEUDO-ELEMENT's image (D778) --
+            // `a-pseudo-element-s-content-names-an-image`,
+            // `a-marker-declares-its-own-image`,
+            // `a-before-whose-content-is-a-chain` and
+            // `content-does-not-inherit-into-a-pseudo-element` each answer
+            // `resolved 1` in Go where this arm answers 0. That walk needs the
+            // pseudo-element CASCADE, which is the slice after this one.
             doc.Resolve(eng);
             // AND THE FACES, in the order the document declared them: the
             // family as written, the units per em the `head` table says, which
@@ -1533,6 +1536,25 @@ static class CascCheck {
                 outp.Append("  face ").Append(i).Append(' ').Append(f[0])
                     .Append(' ').Append(f[1]).Append(' ').Append(f[2])
                     .Append(' ').Append(doc.FaceBytes(i).Length).Append('\n');
+            }
+            // AND WHETHER TWO ELEMENTS WERE GIVEN ONE IMAGE, which is SPEC §5.3
+            // rule 7 asked DIRECTLY: two fetches of one file hold the same
+            // numbers, so numbers cannot tell them apart. It asks about the two
+            // that HAVE one, because every document begins `html`, `head`,
+            // `body`.
+            var withImg = new List<int>();
+            foreach (int el in doc.Elements()) {
+                if (doc.ImageOf(el)[2] == 1) {
+                    withImg.Add(el);
+                }
+            }
+            if (withImg.Count > 1) {
+                outp.Append("  same-image ")
+                    .Append(doc.SameImage(withImg[0], withImg[1])
+                        ? "true" : "false").Append('\n');
+            } else {
+                outp.Append("  same-image none ").Append(withImg.Count)
+                    .Append('\n');
             }
             var els = doc.Elements();
             for (int i = 0; i < els.Count; i++) {
@@ -1558,6 +1580,24 @@ static class CascCheck {
                     outp.Append("    ").Append(pr).Append(" = ")
                         .Append(Quoted(doc.Value(el, pr))).Append('\n');
                 }
+                // AND THE IMAGES A VALUE NAMES, which is the other half of the
+                // resolve phase: the ANSWER is the intrinsic size at the
+                // picture's density, so a header read wrongly or a density
+                // forgotten is a number that differs.
+                foreach (string pr in new[] {"background-image",
+                                             "list-style-image"}) {
+                    int[] ii = doc.ImageIn(el, pr, 0);
+                    outp.Append("    image-in ").Append(pr).Append(" = ")
+                        .Append(ii[0]).Append(' ').Append(ii[1]).Append(' ')
+                        .Append(ii[2] == 1 ? "true" : "false").Append('\n');
+                }
+                // AND THE ELEMENT'S OWN, which is HTML's `select an image
+                // source`: the size, whether there is one, and the bytes.
+                int[] io = doc.ImageOf(el);
+                outp.Append("    image-of = ").Append(io[0]).Append(' ')
+                    .Append(io[1]).Append(' ')
+                    .Append(io[2] == 1 ? "true" : "false").Append(' ')
+                    .Append(doc.ImageBytes(el).Length).Append('\n');
             }
             Console.Write(outp);
             outp.Clear();
@@ -1586,10 +1626,11 @@ if [ -n "$cascGo" ] && [ -n "$cascCs" ]; then
   awk 'NR==FNR { if ($1 == "case") want[$2] = 1; next }
        /^case / { on = ($2 in want) }
        on && (/^case / || /^  quirks / || /^  doc-element / \
-              || /^  registry-comment / || /^  face / || /^  [0-9]+ / \
+              || /^  registry-comment / || /^  face / \
+              || /^  same-image / || /^  [0-9]+ / \
               || /^    attr / || /^    text = / \
               || /^    shadow = / \
-              || (/^    [a-z-]+ = / && $1 != "image-of")) { print }' \
+              || /^    image-in / || /^    [a-z-]+ = /) { print }' \
     "$work/casc.cs.txt" "$work/casc.go.txt" > "$work/casc.go.tree.txt"
   if cmp -s "$work/casc.go.tree.txt" "$work/casc.cs.txt"; then
     echo "  ok   the tree answers the same in Go and C# --" \
