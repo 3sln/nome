@@ -827,3 +827,129 @@ case an-invalid-substitution-on-a-pseudo-is-the-hand-over
 resource https://example.org/d/a.css p::before { color: blue }
 case a-linked-sheet-declares-a-pseudo-element
 <html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# --- A PSEUDO-ELEMENT'S IMAGE (P7.1 slice 6b, D778) --------------------------
+#
+# `p::before { content: url(pic.png) }` names an image NO ELEMENT DECLARES and no
+# element inherits, so a walk over the element arena alone fetched nothing. What
+# says the pseudo arm ran is `resolved`, which counts what the phase fetched --
+# the box that draws it is the box tree's and comes with `generated`.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-pseudo-element-s-content-names-an-image
+<style>p::before { content: url(pic.png) }</style><p>x</p>
+
+# AND A `::marker`'s OWN `list-style-image` IS ITS OWN KEY, which is the case the
+# inherited one cannot reach: the element's is fetched under the ELEMENT's key
+# and `imageOfRow` falls back to it, so only a declaration the pseudo-element
+# MADE is found here.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-marker-declares-its-own-image
+<style>li::marker { list-style-image: url(pic.png) } li { display: list-item }</style><ul><li>x</li></ul>
+
+# AND AN INHERITED ONE IS FETCHED ONCE, under the element's key -- so this is one
+# image and not two, which is what `resolved` says.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case an-inherited-marker-image-is-the-element-s-one-fetch
+<style>li { list-style-image: url(pic.png); display: list-item }</style><ul><li>x</li></ul>
+
+# AND `content` DOES NOT INHERIT, so a `::after` whose own content names a
+# picture that does not resolve gets NOTHING -- not the element's.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case content-does-not-inherit-into-a-pseudo-element
+<style>div { content: url(pic.png) } div::after { content: url(gone.png) }</style><div>x</div>
+
+# --- THE GENERATED CONTENT AND THE DISPLAY ARENA (P7.1 slice 6b) -------------
+#
+# `pgen` is four slots per element -- `::before`, `::after`, the element's own
+# `content`, and the `::marker` -- and the third cell of each names a NODE, plus
+# one, so an empty arena reads as nothing. `pgen-node` prints the characters
+# under it, because two arms could agree about an index and disagree about the
+# text. `disp` is four cells per NODE, which is why it is longer than the element
+# list: the content pass makes nodes too.
+case a-before-with-characters
+<style>p::before { content: "hi" }</style><p>x</p>
+
+# AND A LIST IS A CHAIN OF NODES (D779): consecutive strings are ONE text run, and
+# an item that is not a string BREAKS it -- so this is three nodes and three
+# boxes, the middle one an ELEMENT node named `img` (D737).
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-before-whose-content-is-a-chain
+<style>p::before { content: "a" url(pic.png) "b" }</style><p>x</p>
+
+# AND AN ITEM THIS BUILD CANNOT RESOLVE CONTRIBUTES NOTHING AND BREAKS NOTHING,
+# so this is ONE text node holding `ab` -- the same answer as `content: "a" "b"`.
+case an-unresolvable-item-does-not-break-the-run
+<style>p::before { content: "a" url(gone.png) "b" }</style><p>x</p>
+
+# AND A GRADIENT IS AN IMAGE ITEM WITH NO KEY, so it must not consume the index
+# the `url()` after it owns: the picture is image 0 and not image 1.
+#
+# AND THE STRINGS AROUND IT ARE WHAT SAYS SO, which the first version of this case
+# did not have: with the gradient counted, the picture lands where the GRADIENT
+# was written and the `url()` gets nothing -- one `img` node either way, and the
+# only difference is WHERE. So the runs on both sides are the answer: `ab`, the
+# image, `c` -- not `a`, the image, `bc`.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-gradient-does-not-consume-an-image-index
+<style>p::before { content: "a" linear-gradient(red, blue) "b" url(pic.png) "c" }</style><p>x</p>
+
+# `none` AND `normal` ARE BOTH NO BOX on a pseudo-element, which css-content-3 §2
+# says in as many words -- and nothing declared is `normal`.
+case a-before-declared-none-has-no-box
+<style>p::before { content: none }</style><p>x</p>
+
+# AND THE DISPLAY IS THE PSEUDO-ELEMENT'S OWN, with `inline` where nothing said.
+case a-before-with-a-display-of-its-own
+<style>p::before { content: "x"; display: block }</style><p>x</p>
+
+# THE ELEMENT'S OWN `content` IS THE THIRD SLOT: `none` is an empty box and a
+# list is characters, where `normal` and `contents` are the descendants it
+# already had.
+case an-element-whose-own-content-is-none
+<style>p { content: none }</style><p>x</p>
+
+case an-element-whose-own-content-is-characters
+<style>p { content: "x" }</style><p>y</p>
+
+# AND `contents` WRITTEN OUT IS THE SAME ANSWER AS `normal`, which is the branch
+# nothing else reaches: every other case gets there by declaring nothing, so a
+# pass that read the item and made a text box out of it would look right
+# everywhere else.
+case an-element-whose-own-content-is-contents
+<style>p { content: contents }</style><p>x</p>
+
+# AND `contents` MAY BE USED ONCE PER ELEMENT (D780), in the order element,
+# `::before`, `::after` -- and the ELEMENT IS FIRST, so an element whose own
+# `content` is `normal` has already kept its descendants and NEITHER
+# pseudo-element may have them: both have a box and neither has a -1.
+case contents-is-claimed-once-per-element
+<style>p::before { content: contents } p::after { content: contents }</style><p>x</p>
+
+# AND WHEN THE ELEMENT GIVES THEM UP, THE FIRST PSEUDO-ELEMENT TO ASK GETS THEM
+# and the second does not: the `::before` holds -1 and the `::after` treats the
+# item the way it treats a counter, as one this build cannot resolve.
+case the-first-pseudo-element-to-ask-gets-the-descendants
+<style>p { content: none } p::before { content: contents } p::after { content: contents }</style><p>x</p>
+
+# AND AN ELEMENT THAT GAVE ITS DESCENDANTS AWAY CANNOT ALSO KEEP THEM: with
+# `content: none` on the element, the `::after` may have them, which is
+# css-content-3 §2's own example.
+case an-element-with-none-lets-its-after-have-the-descendants
+<style>p { content: none } p::after { content: contents }</style><p>x</p>
+
+# THE `::marker`'s CONTENT IS §3.2's FIRST CONDITION, and its IMAGE is the second
+# -- reached only when the first is false. The image is followed by A SECOND NODE
+# holding one space (D749), chained to it (D779).
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-marker-with-an-inherited-image-and-its-space
+<style>li { list-style-image: url(pic.png); display: list-item }</style><ul><li>x</li></ul>
+
+case a-marker-with-content-of-its-own
+<style>li::marker { content: "-" } li { display: list-item }</style><ul><li>x</li></ul>
+
+# AND `content: none` ON A ::marker STOPS AT CONDITION ONE: a marker box with no
+# contents is a different answer from the image, so the fill stays unsaid rather
+# than falling through.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case a-marker-with-content-none-does-not-fall-through-to-the-image
+<style>li::marker { content: none } li { list-style-image: url(pic.png); display: list-item }</style><ul><li>x</li></ul>

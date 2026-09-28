@@ -523,7 +523,7 @@ public final class Document {
             cascade(e);
         }
         loaded += resolveImages(res);
-        loaded += resolveCSSImages(res);
+        loaded += resolveCSSImages(e, res);
         loaded += resolveFonts(res);
         return loaded;
     }
@@ -1299,13 +1299,12 @@ public final class Document {
     /// is every REFERENCED URL, so `url()` anywhere is fetched and the header
     /// decides what it is.
     ///
-    /// AND THE PSEUDO-ELEMENTS ARE NOT HERE, which is a deferral with a cause:
-    /// `p::before { content: url(pic.png) }` is fetched in the Go and Rust arms
-    /// under a fourth key (D778), and reaching it needs a pseudo-element's
-    /// CASCADE -- which this host has not got yet (`pseudo_winner` is listed in
-    /// `host/java-deferred.txt`). A walk over an arena nobody built would fetch
-    /// nothing and say it had looked.
-    private int resolveCSSImages(nome.Resources res) {
+    /// AND THE PSEUDO-ELEMENTS THAT GENERATE ARE THE OTHER HALF (D778).
+    /// `p::before { content: url(pic.png) }` names an image no element declares
+    /// and no element inherits, so a walk over the element arena alone fetched
+    /// nothing and the box tree had a `content` list with an image item it had
+    /// to drop.
+    private int resolveCSSImages(nome.Engine e, nome.Resources res) {
         int got = 0;
         nome.Resolver r = resolver();
         for (int prop : urlProperties()) {
@@ -1324,7 +1323,108 @@ public final class Document {
                 got += fetchValueImages(res, el, prop, 0, v.text, base);
             }
         }
+        // THE THREE THAT CAN HOLD ONE, and the list is not arbitrary: an image
+        // reaches a box through `content` on a `::before` or an `::after`, or
+        // through a `::marker`'s content, and `::first-line` and
+        // `::first-letter` are restricted to properties that take no `<image>`.
+        // A fourth arena cascaded to fetch nothing is three cascades this phase
+        // would pay for every document.
+        for (String name : new String[] {"before", "after", "marker"}) {
+            int code = pseudoCode(name);
+            if (!declaresPseudo(code)) {
+                continue;
+            }
+            nome.Port.Cells st = pseudoStyle(e, name);
+            if (st == null) {
+                continue;
+            }
+            for (int prop : urlPropertiesOf(st)) {
+                for (int el : elements()) {
+                    String[] own = pseudoOwn(e, el, name, prop);
+                    if (own == null) {
+                        continue;
+                    }
+                    got += fetchValueImages(res, el, prop, code,
+                        own[0].getBytes(
+                            java.nio.charset.StandardCharsets.UTF_8),
+                        own[1]);
+                }
+            }
+        }
         return got;
+    }
+
+    /// Whether any stylesheet has a rule about one particular generated
+    /// pseudo-element.
+    ///
+    /// ASKED BEFORE THE ARENA IS BUILT, because building one is a cascade: a
+    /// document with no `::before` rule anywhere would otherwise pay for three
+    /// cascades to fetch nothing.
+    ///
+    /// A `style` ATTRIBUTE CANNOT NAME ONE, which is why this reads `sheets` and
+    /// not `sheetAt`: an attribute has no selector.
+    ///
+    /// AND ONLY ONE OF ITS TWO ANSWERS IS A RULE. Saying NO when a rule names
+    /// one loses an image. Saying YES when none does costs a cascade over an
+    /// arena that ends up empty and changes no answer -- `urlPropertiesOf` names
+    /// no property in it and the walk fetches nothing. So a mutation that makes
+    /// this over-eager SURVIVES, and that is the equivalence argument rather
+    /// than a gap: it guards against work, and the work is invisible from
+    /// outside.
+    private boolean declaresPseudo(int code) {
+        nome.Port.Cells bounds = nome.Port.newCells();
+        for (nome.StyleSheet sh : sheets) {
+            if (sh == null || sh.rules == null) {
+                continue;
+            }
+            for (int r = 0; r < nome.Sheet.ruleCount(sh.rules); r++) {
+                int base = nome.Sheet.ruleAt(sh.rules, r, nome.Sheet.rfSel());
+                int span = nome.Sheet.ruleAt(sh.rules, r,
+                                             nome.Sheet.rfSelLen());
+                if (base < 0 || span <= 0) {
+                    continue;
+                }
+                int stop = base + span;
+                int n = nome.Selectors.selectorCount(sh.sels, base);
+                for (int k = 0; k < n; k++) {
+                    int at = nome.Selectors.selectorAt(sh.sels, base, k);
+                    if (at < 0) {
+                        continue;
+                    }
+                    if (nome.Cascade.ccMemberPseudo(sh.sels, bounds, at, stop)
+                            == code) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    /// What a PSEUDO-ELEMENT declared FOR ITSELF: the winning declaration's
+    /// text with every `var()` gone, and the sheet a reference in it resolves
+    /// against -- or null.
+    ///
+    /// ITS OWN AND NOT THE INHERITED ONE, which is the bound that keeps the
+    /// image store from holding the same picture four times over: a
+    /// pseudo-element inherits from its originating element (D776), so
+    /// `ul { list-style-image: url(x) }` is already fetched under the element's
+    /// key and `imageOfRow` falls back to it.
+    private String[] pseudoOwn(nome.Engine e, int el, String pseudo, int prop) {
+        nome.Port.Cells st = pseudoStyle(e, pseudo);
+        if (st == null) {
+            return null;
+        }
+        int own = nome.Computed.svFind(st, nome.Port.newCells(), el, prop, 0, 1);
+        if (own < 0) {
+            return null;
+        }
+        String[] t = pseudoText(e, el, pseudo, st, own, 0);
+        if (t == null || t[0].isEmpty()) {
+            return null;
+        }
+        return new String[] { t[0], innerBase(sheetAt(
+            nome.Computed.svAt(st, own, nome.Computed.vfSheet()))) };
     }
 
     /// Every non-custom property some declaration in the document gives a value
@@ -1335,6 +1435,15 @@ public final class Document {
     /// nothing has referenced yet; whatever reads it through `var()` is what
     /// references it, and the resolver puts the text there.
     private java.util.List<Integer> urlProperties() {
+        return urlPropertiesOf(style);
+    }
+
+    /// That over ONE arena, because a PSEUDO-ELEMENT's cascade is an arena of
+    /// its own (D773) and a property no element declares may still be declared
+    /// on one: `p::before { background-image: url(x) }` puts nothing in the
+    /// element arena at all, so a walk that only read `style` would never name
+    /// the property and never fetch the image. D778.
+    private java.util.List<Integer> urlPropertiesOf(nome.Port.Cells style) {
         java.util.LinkedHashSet<Integer> seen =
             new java.util.LinkedHashSet<>();
         int rows = nome.Computed.svCount(style);
@@ -1560,6 +1669,529 @@ public final class Document {
         Integer den = cssDensity.get(k);
         int d = den == null || den <= 0 ? nome.Srcset.ssOne() : den;
         return new int[] {atDensity(im.width, d), atDensity(im.height, d), 1};
+    }
+
+    /// THE `disp` AND `pgen` ARENAS, made on demand and kept.
+    private nome.Port.Cells disp;
+    private nome.Port.Cells pgen;
+
+    /// The `pgen` arena the box tree takes: what the cascade decided is in each
+    /// element's `::before` and `::after`, and the text nodes that content is in.
+    ///
+    /// WHO FILLS `pgen` OUTSIDE A GATE, which is what this is: `bb boxtree`'s
+    /// corpus states the resolved content in fields of its own because that
+    /// harness has no cascade, and every other caller had nothing. `bt-build`
+    /// takes the arena and a module cannot make one (D208: the walk over elements
+    /// is the host's), so the host is where the content value becomes a box.
+    /// D774.
+    ///
+    /// THREE PIECES AND EACH ALREADY EXISTED. `pseudoWinner` (D773) is the
+    /// pseudo-element's own cascade, `cl-read` (D730) says which of §1's eleven
+    /// alternatives each item is, and `new-node` (D735) makes the text node a
+    /// generated box's characters live in. What was missing was the loop.
+    ///
+    /// ON DEMAND AND KEPT, like the pseudo arenas it reads: a document that is
+    /// never asked for a box tree resolves no content, and the nodes it would
+    /// have made are not in its text arena -- which is what keeps `marshal` the
+    /// same bytes for a document nobody asked.
+    ///
+    /// AND KEPT ACROSS A RE-CASCADE, where the pseudo arenas are DROPPED, which
+    /// is a difference worth stating rather than leaving to be noticed: this is
+    /// asked AFTER the resolve phase because a box tree is stage 2 and resolving
+    /// is stage 1 (SPEC §2.1, §2.2), so there is no second cascade behind it.
+    /// Dropping it instead would not be free -- the nodes the first pass made
+    /// stay in the text arena whatever happens to the arena that names them, so
+    /// a drop would leak them rather than undo them. The staging is the answer
+    /// and the Go and Rust halves rely on it silently.
+    public nome.Port.Cells generated(nome.Engine e) {
+        if (pgen != null) {
+            return pgen;
+        }
+        nome.Port.Cells out = nome.Port.newCells();
+        java.util.List<Integer> els = elements();
+        int max = 0;
+        for (int el : els) {
+            if (el > max) {
+                max = el;
+            }
+        }
+        // ONE ROW PER NODE UP TO THE LAST ELEMENT, and `ot-none` in every cell
+        // -- which is what a node past the end reads, so a row nobody filled is
+        // a node with no generated content rather than one with an empty box.
+        for (int i = 0; i <= max; i++) {
+            for (int f = 0; f < nome.Boxtree.pgStride(); f++) {
+                nome.Port.cellsPush(out, nome.Display.otNone());
+            }
+        }
+        for (int el : els) {
+            // THE ELEMENT'S OWN CONTENT FIRST, although its slot is the third
+            // (D780): `contents` may be used once per element and the order the
+            // section gives is element, `::before`, `::after`, so whether a
+            // pseudo-element MAY claim the descendants is an answer both of them
+            // need before either is asked. The slots are written in whatever
+            // order the answers arrive; only the ASKING is ordered.
+            boolean free = !generateSelf(e, out, el);
+            if (generate(e, out, el, nome.Boxtree.pgBefore(), "before", free)) {
+                free = false;
+            }
+            generate(e, out, el, nome.Boxtree.pgAfter(), "after", free);
+            // AND THE MARKER, whose content is the FIRST of §3.2's four ordered
+            // conditions. The other three want a marker image and a counter
+            // style, which the driver answers from `list-style-type`.
+            generateMarker(e, out, el);
+        }
+        pgen = out;
+        return out;
+    }
+
+    /// An element's own `content`, which is one of three answers: its
+    /// descendants, nothing at all, or the characters it names. AND IT ANSWERS
+    /// WHETHER THE ELEMENT KEPT ITS DESCENDANTS, which is what a pseudo-element
+    /// has to know before it may claim them (D780).
+    private boolean generateSelf(nome.Engine e, nome.Port.Cells pg, int el) {
+        // AND NOTHING DECLARED IS `normal` AND NOT THE EMPTY STRING, which is
+        // why there is no guard for one: `value` answers the INITIAL value when
+        // nothing declared the property, and `content`'s initial value is
+        // `normal` -- so a branch for "" was a branch no document could reach,
+        // and a mutation turning its answer around left every gate green (D780).
+        byte[] tb = value(el, "content").trim().getBytes(
+            java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, tb);
+        int n = nome.Port.cellsLen(toks);
+        int base = el * nome.Boxtree.pgStride()
+                 + nome.Boxtree.pgSelf() * nome.Boxtree.pgSize();
+        int kind = nome.Contentlist.clValue(tb, toks, 0, n);
+        if (kind == nome.Contentlist.clNone()) {
+            nome.Port.cellsSet(pg, base, nome.Boxtree.pgEmpty());
+            return false;
+        }
+        if (kind == nome.Contentlist.clList()) {
+            // AND `contents` IS THE DESCENDANTS, which is `pg-keeps` and not a
+            // text box with no characters in it: css-content-3 gives an
+            // element's own `content` three answers and `contents` is the one
+            // that means `what it already had`.
+            if (holdsContents(tb, toks, n)) {
+                return true;
+            }
+            // AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN `content`
+            // (D736): the third slot is the element itself, so the image it
+            // names is filed under the element's key like every other value of
+            // its own.
+            int node = contentNode(tb, toks, n, el, contentRow(), 0);
+            nome.Port.cellsSet(pg, base, nome.Boxtree.pgText());
+            nome.Port.cellsSet(pg, base + 2, node + 1);
+            return false;
+        }
+        // `normal` ON AN ELEMENT IS `contents`, which is the default and is
+        // zero: nothing to write, and a caller that wrote it anyway would be
+        // saying the same thing twice.
+        return true;
+    }
+
+    /// One pseudo-element of one element: its content value read, its characters
+    /// put in a node, and its row written.
+    ///
+    /// NOTHING DECLARED IS NO BOX, and so is `normal` -- css-content-3 §2 says
+    /// `normal` computes to `none` on the `::before` and `::after`
+    /// pseudo-elements, which is the whole reason an element with no rule for one
+    /// has no box for it. A declaration of `none` is the same answer said out
+    /// loud.
+    private boolean generate(nome.Engine e, nome.Port.Cells pg, int el, int slot,
+                             String name, boolean free) {
+        String txt = pseudoWinner(e, el, name, "content");
+        if (txt.trim().isEmpty()) {
+            return false;
+        }
+        byte[] tb = txt.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, tb);
+        int n = nome.Port.cellsLen(toks);
+        if (nome.Contentlist.clValue(tb, toks, 0, n)
+                != nome.Contentlist.clList()) {
+            return false;
+        }
+        // THE ITEMS THIS BUILD CAN RESOLVE ARE STRINGS, and the rest are other
+        // modules' answers: a counter is `nome.counters`', a quote is
+        // `nome.quotes`', an `attr()` is the DOM's, a `leader()` is
+        // `nome.leader`'s, and an image is a resource the resolve phase fetches.
+        // An item this does not resolve CONTRIBUTES NOTHING rather than stopping
+        // the box, which is what a browser does with a counter it cannot number.
+        int node = contentNode(tb, toks, n, el, contentRow(), pseudoCode(name));
+        // AND THE DISPLAY IS THE PSEUDO-ELEMENT'S OWN, with `inline` where
+        // nothing said -- which is `display`'s initial value and what every case
+        // in `test/boxtree` states for a generated box.
+        int outer = nome.Display.otInline();
+        int inner = nome.Display.itFlow();
+        String dv = pseudoWinner(e, el, name, "display").trim();
+        if (!dv.isEmpty()) {
+            byte[] vb = dv.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            nome.Port.Cells dtoks = nome.Port.newCells();
+            nome.Csstokens.cssTokenize(dtoks, vb);
+            nome.Port.Cells parsed = nome.Port.newCells();
+            if (nome.Display.dpParse(parsed, vb, dtoks, 0,
+                    nome.Port.cellsLen(dtoks)) == 1) {
+                outer = nome.Port.cellsAt(parsed, 0);
+                inner = nome.Port.cellsAt(parsed, 1);
+            }
+        }
+        int base = el * nome.Boxtree.pgStride() + slot * nome.Boxtree.pgSize();
+        nome.Port.cellsSet(pg, base, outer);
+        nome.Port.cellsSet(pg, base + 1, inner);
+        // AND `contents` IS THE ELEMENT'S DESCENDANTS, WHICH IS -1 (D780) -- AND
+        // ONLY IF THEY ARE STILL FREE, which is the section's `once per
+        // element`: the order is element, `::before`, `::after`, so a
+        // pseudo-element that may not have them treats the item the way it
+        // treats a counter.
+        if (free && holdsContents(tb, toks, n)) {
+            nome.Port.cellsSet(pg, base + 2, -1);
+            return true;
+        }
+        // PLUS ONE, because 0 is a real node and an empty arena has to read as
+        // nothing -- `pg-text-node`'s own arithmetic.
+        nome.Port.cellsSet(pg, base + 2, node + 1);
+        return false;
+    }
+
+    /// The `::marker`'s own `content`, which is §3.2's first condition -- and the
+    /// only one of the four a cascade can settle on its own.
+    private void generateMarker(nome.Engine e, nome.Port.Cells pg, int el) {
+        int base = el * nome.Boxtree.pgStride()
+                 + nome.Boxtree.pgMarker() * nome.Boxtree.pgSize();
+        String txt = pseudoWinner(e, el, "marker", "content").trim();
+        byte[] tb = txt.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, tb);
+        int n = nome.Port.cellsLen(toks);
+        int kind = nome.Contentlist.clNormal();
+        if (!txt.isEmpty()) {
+            kind = nome.Contentlist.clValue(tb, toks, 0, n);
+        }
+        if (kind == nome.Contentlist.clList()) {
+            int node = contentNode(tb, toks, n, el, contentRow(),
+                                   nome.Selectors.psMarker());
+            // PLUS ONE, and `mk-content` is zero -- so an empty arena reads as
+            // `mk-unsaid` and a caller that says this says something.
+            nome.Port.cellsSet(pg, base, nome.Marker.mkContent() + 1);
+            nome.Port.cellsSet(pg, base + 2, node + 1);
+            return;
+        }
+        // AND §3.2'S SECOND CONDITION IS THE MARKER IMAGE (D778), reached only
+        // when the first is false. `none` IS NOT `normal` AND STOPS HERE:
+        // `content: none` on a ::marker is still condition ONE and means a marker
+        // box with no contents, so nothing is written, the fill stays
+        // `mk-unsaid`, and falling through to the image would settle P3.19's leaf
+        // wrongly and silently.
+        if (kind != nome.Contentlist.clNormal()) {
+            return;
+        }
+        // THE ::marker'S OWN `list-style-image`, WHICH IS THE ELEMENT'S. §3.3
+        // asks about `the element` and the ::marker INHERITS the property
+        // (D776), so the two are the same value unless the ::marker declared one
+        // -- and `imageOfRow` falls back to the element's key, which is where the
+        // resolve phase filed an inherited value.
+        int node = imageNode(el, nome.Propname.rowListStyleImage(),
+                             nome.Selectors.psMarker(), 0);
+        if (node < 0) {
+            return;
+        }
+        nome.Port.cellsSet(pg, base, nome.Marker.mkImage() + 1);
+        nome.Port.cellsSet(pg, base + 2, node + 1);
+        // AND THE SPACE IS A SECOND NODE (D749), which is §3.2's own `followed
+        // by a text run consisting of a single space (U+0020 SPACE)` -- the part
+        // most implementations forget until a test notices the image and the text
+        // touching. `mk-space-cp` is the code point, so the character is kin's.
+        // AND IT IS CHAINED TO THE IMAGE (D779), which is the same list every
+        // other slot holds.
+        int at = nome.Port.cellsLen(text);
+        nome.Port.cellsPush(text, nome.Marker.mkSpaceCp());
+        int space = nome.Dom.newNode(nodes, nome.Dom.nkText(), at,
+                                     nome.Port.cellsLen(text) - at);
+        nome.Dom.nodePut(nodes, node, nome.Dom.nfNext(), space);
+    }
+
+    /// The `disp` arena the box tree takes: `dp-size` cells per NODE, holding the
+    /// outer and inner display type, the list-item flag, and which kind of
+    /// unusual element it is.
+    ///
+    /// WHO FILLS `disp` OUTSIDE A GATE, which was the same question `pgen`'s leaf
+    /// asked (D774) and had the same answer: a computed value is TEXT until
+    /// something parses it, and kin cannot hold a collection of stylesheets
+    /// (D208) -- so the display arena is the host's. It had been written three
+    /// times instead: in the driver's boxtree stage, in `bb boxtree`'s harness,
+    /// and in `bb driverboxtree`'s comparison of the two. D777.
+    ///
+    /// ONE ROW PER NODE AND NOT PER ELEMENT, because `generated` makes nodes -- a
+    /// text node for a `::before`'s characters and an ELEMENT node for an image
+    /// (D737) -- and an image node's row is what says it is replaced.
+    ///
+    /// AND `block flow` IS THE DEFAULT ROW rather than `display`'s initial
+    /// `inline`: every element in a document has a computed `display`, so a row
+    /// nobody filled belongs to a node that is NOT an element, and the box tree
+    /// reads such a node as a text box without asking its row.
+    public nome.Port.Cells display(nome.Engine e) {
+        if (disp != null) {
+            return disp;
+        }
+        // THE GENERATED CONTENT FIRST, because it makes the nodes this has to
+        // cover -- and it is resolved on demand, so asking for it here is what
+        // makes a box tree one question and not two.
+        generated(e);
+        nome.Port.Cells out = nome.Port.newCells();
+        int count = nome.Port.cellsLen(nodes) / nome.Dom.nodeStride();
+        for (int i = 0; i < count; i++) {
+            nome.Port.cellsPush(out, nome.Display.otBlock());
+            nome.Port.cellsPush(out, nome.Display.itFlow());
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, nome.Tags.unNone());
+        }
+        nome.Port.Cells parsed = nome.Port.newCells();
+        for (int el : elements()) {
+            String v = value(el, "display");
+            if (v.isEmpty()) {
+                continue;
+            }
+            byte[] vb = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            nome.Port.Cells toks = nome.Port.newCells();
+            nome.Csstokens.cssTokenize(toks, vb);
+            if (nome.Display.dpParse(parsed, vb, toks, 0,
+                    nome.Port.cellsLen(toks)) != 1) {
+                continue;
+            }
+            for (int f = 0; f < nome.Display.dpSize(); f++) {
+                nome.Port.cellsSet(out, el * nome.Display.dpSize() + f,
+                                   nome.Port.cellsAt(parsed, f));
+            }
+            // WHICH KIND OF UNUSUAL ELEMENT, which is the host's to say because
+            // it is about the ELEMENT and `dp-parse` is handed a token range.
+            //
+            // AND THE NAME IS NOT THE WHOLE ANSWER (D745): HTML §15.4 says eight
+            // elements CAN BE replaced and four of them only when they represent
+            // their resource. THIS SAYS `rp-unsaid` AND DOES NOT ASK THE RESOLVE
+            // PHASE, which is a bound rather than an oversight: that phase
+            // answers for an `<img>` and nothing else, so asking it would settle
+            // one of the four and leave `<object>`, `<embed>` and `<iframe>`
+            // where they are -- and it would make a box tree depend on whether a
+            // fetch succeeded.
+            byte[] nb = tagName(el).getBytes(
+                java.nio.charset.StandardCharsets.UTF_8);
+            nome.Port.Cells nt = nome.Port.newCells();
+            for (byte c : nb) {
+                nome.Port.cellsPush(nt, c & 0xff);
+            }
+            nome.Port.cellsSet(out,
+                el * nome.Display.dpSize() + nome.Display.dpReplaced(),
+                nome.Tags.unEffective(
+                    nome.Tags.unusualOf(nt, 0, nb.length),
+                    nome.Tags.unusualCond(nt, 0, nb.length),
+                    nome.Tags.rpUnsaid()));
+        }
+        // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
+        // D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no
+        // descent into it, where a text row would put no object in the run at
+        // all.
+        for (int node : pimg) {
+            nome.Port.cellsSet(out, node * nome.Display.dpSize(),
+                               nome.Display.otInline());
+            nome.Port.cellsSet(out, node * nome.Display.dpSize() + 1,
+                               nome.Display.itFlowRoot());
+            // AND IT IS REPLACED WITHOUT ASKING A NAME, which is the one place
+            // this arena does not go through `unusual-of`: the node is not in the
+            // document and its name is a label this pass chose, so the answer is
+            // `un-replaced` directly -- and the condition is `cn-resource` with
+            // the resource RESOLVED, which it is, because an image that did not
+            // resolve never became a node.
+            nome.Port.cellsSet(out,
+                node * nome.Display.dpSize() + nome.Display.dpReplaced(),
+                nome.Tags.unEffective(nome.Tags.unReplaced(),
+                    nome.Tags.cnResource(), nome.Tags.rpResource()));
+        }
+        disp = out;
+        return out;
+    }
+
+    /// `imageIn` by property ROW rather than by name, which is what the
+    /// generated-content pass has in hand -- and for one of the element's
+    /// PSEUDO-ELEMENTS where `pseudo` is one of `selectors`' codes.
+    ///
+    /// THE PSEUDO-ELEMENT'S OWN ANSWER, THEN THE ELEMENT'S, which is D776's
+    /// hand-over said in the image store: a pseudo-element inherits from its
+    /// originating element, so `ul { list-style-image: url(x) }` is fetched once
+    /// -- under the element's key -- and every `::marker` that inherits it finds
+    /// it there. The resolve phase files a pseudo key only for a declaration the
+    /// pseudo-element MADE (`pseudoOwn`), which is why this is two lookups and
+    /// not four copies of one picture. D778.
+    ///
+    /// AND THE SECOND LOOKUP IS `inherits`' AND NOT EVERY PROPERTY'S, which is
+    /// the same test `inheritedInto` makes and has to be: `content` DOES NOT
+    /// INHERIT, so `div { content: url(pic.png) }` with
+    /// `div::after { content: url(gone.png) }` must leave the `::after` with no
+    /// image at all.
+    private boolean imageOfRow(int el, int prop, int nth, int pseudo) {
+        nome.Image im = cssImages.get(key(el, prop, nth, pseudo));
+        if ((im == null || im.kind.isEmpty()) && pseudo != 0
+                && nome.Propname.inherits(prop) == 1) {
+            im = cssImages.get(key(el, prop, nth, 0));
+        }
+        return im != null && !im.kind.isEmpty();
+    }
+
+    /// `content`'s own property row, asked for by name once rather than spelled
+    /// anywhere.
+    private static int contentRow() {
+        byte[] nb = "content".getBytes(
+            java.nio.charset.StandardCharsets.UTF_8);
+        return nome.Propname.propertyRow(nb, 0, nb.length);
+    }
+
+    /// Whether a content list names `contents` at all.
+    ///
+    /// THE ITEM AND NOT THE WHOLE VALUE, because `contents` is one alternative
+    /// of a `<content-list>` and may be written beside others -- and
+    /// css-content-3 marks what that means as an open question. nome's answer is
+    /// D736's: the DESCENDANTS WIN and the rest of the list is dropped, because
+    /// the descendants are a subtree and the other items are characters.
+    private static boolean holdsContents(byte[] tb, nome.Port.Cells toks,
+                                         int n) {
+        nome.Port.Cells items = nome.Port.newCells();
+        nome.Contentlist.clRead(tb, toks, 0, n, items);
+        for (int i = 0; i < nome.Contentlist.clCount(items); i++) {
+            if (nome.Contentlist.clKind(items, i)
+                    == nome.Contentlist.ciContents()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Whether an `<image>` written at this token NAMES A URL, which is the one
+    /// question that decides whether the resolve phase gave it an index. A
+    /// gradient does not -- so it is an image item the store has nothing for,
+    /// and it must not consume a key some other item owns.
+    private static boolean urlBearing(byte[] tb, nome.Port.Cells toks, int t,
+                                      int end) {
+        if (nome.Imageset.isAt(tb, toks, t) == 1) {
+            return true;
+        }
+        return nome.Sheet.urlHere(tb, toks, t, end) >= 0;
+    }
+
+    /// The nodes an image `content` item made, so `display` can say they are
+    /// replaced.
+    private final java.util.Set<Integer> pimg = new java.util.HashSet<>();
+
+    /// An `<img>` ELEMENT node for an image a `content` value named, or -1 where
+    /// the resolve phase did not reach one.
+    ///
+    /// AN ELEMENT NODE AND NOT A TEXT ONE, which is D737's answer: a replaced
+    /// box takes its own `display` from `disp`, and `display` gives this node the
+    /// row that says `inline flow-root` and replaced -- so the box tree has one
+    /// branch and learns nothing about images.
+    ///
+    /// AND IT IS NAMED `img`, because the notation shows a box's NODE and a
+    /// reader of `before[img[]]` should see what it is. Nothing appends it to the
+    /// tree, so no selector can match it and no walk reaches it.
+    private int imageNode(int el, int prop, int pseudo, int nth) {
+        if (!imageOfRow(el, prop, nth, pseudo)) {
+            return -1;
+        }
+        int at = nome.Port.cellsLen(text);
+        for (char c : "img".toCharArray()) {
+            nome.Port.cellsPush(text, c);
+        }
+        int node = nome.Dom.newElement(nodes, at,
+            nome.Port.cellsLen(text) - at, 0, 0);
+        pimg.add(node);
+        return node;
+    }
+
+    /// A content list resolved into NODES, answering the FIRST of them -- the
+    /// rest follow it by `nf-next`, which is the chain `pgen`'s cell names
+    /// (D779).
+    ///
+    /// ONE NODE PER RUN OF STRINGS AND ONE PER IMAGE. css-content-3 puts
+    /// `content: "a" "b"` in one text run, so consecutive strings are
+    /// concatenated into one text node -- and an item that is not a string
+    /// BREAKS the run, which is what makes `content: "a" url(x) "b"` three nodes
+    /// and three boxes.
+    ///
+    /// AND AN ITEM THIS BUILD CANNOT RESOLVE CONTRIBUTES NOTHING AND BREAKS
+    /// NOTHING: a counter is `nome.counters`', a quote is `nome.quotes`', an
+    /// `attr()` is the DOM's -- and an image the resolve phase did not reach is
+    /// not an image item at all. It does not close the run either, so
+    /// `content: "a" url(gone.png) "b"` is ONE text node holding `ab`.
+    ///
+    /// AND THE IMAGE INDEX IS THE RESOLVE PHASE'S, not the item's: the store is
+    /// keyed by WHICH IMAGE the value names and the walk that filled it counted
+    /// url-bearing images, so a gradient item is an image item with no key and
+    /// counting items here would put the second picture of
+    /// `content: url(a.png) url(b.png)` under the wrong one.
+    private int contentNode(byte[] tb, nome.Port.Cells toks, int n, int el,
+                            int prop, int pseudo) {
+        int end = n;
+        int alt = nome.Contentlist.clAltAt(tb, toks, 0, n);
+        if (alt >= 0) {
+            end = alt;
+        }
+        nome.Port.Cells items = nome.Port.newCells();
+        nome.Contentlist.clRead(tb, toks, 0, end, items);
+        int[] chain = new int[] {-1, -1};
+        // THE TEXT NODE UNDER CONSTRUCTION, as a start in the text arena and -1
+        // for none -- and ITS END IS REMEMBERED AND NOT MEASURED AT THE CLOSE,
+        // because an image node puts its own characters (`img`) on the same
+        // arena, so a span taken as `len - start` read the run as `aimg`. The
+        // arena is shared by design (D735); what is not shared is where each
+        // node's characters end.
+        int open = -1;
+        int openEnd = 0;
+        int nth = 0;
+        for (int i = 0; i < nome.Contentlist.clCount(items); i++) {
+            int t = nome.Contentlist.clToken(items, i);
+            int kind = nome.Contentlist.clKind(items, i);
+            if (kind == nome.Contentlist.ciString()) {
+                if (open < 0) {
+                    open = nome.Port.cellsLen(text);
+                }
+                String str = refText(tb, nome.Sheet.refAt(tb, toks, t),
+                                     nome.Sheet.refSpan(tb, toks, t));
+                str.codePoints().forEach(cp -> nome.Port.cellsPush(text, cp));
+                openEnd = nome.Port.cellsLen(text);
+            } else if (kind == nome.Contentlist.ciImage()) {
+                if (!urlBearing(tb, toks, t, end)) {
+                    continue;
+                }
+                int node = imageNode(el, prop, pseudo, nth);
+                if (node >= 0) {
+                    open = flush(chain, open, openEnd);
+                    link(chain, node);
+                }
+                nth++;
+            }
+        }
+        flush(chain, open, openEnd);
+        return chain[0];
+    }
+
+    /// The open text run closed, if there is one -- and -1 for the new state of
+    /// `open`, so the caller reads as prose the way the Go half's closure does.
+    private int flush(int[] chain, int open, int openEnd) {
+        if (open < 0) {
+            return -1;
+        }
+        link(chain, nome.Dom.newNode(nodes, nome.Dom.nkText(), open,
+                                     openEnd - open));
+        return -1;
+    }
+
+    /// One node onto the chain: the first is remembered and every later one is
+    /// the previous one's `nf-next`.
+    private void link(int[] chain, int node) {
+        if (chain[0] < 0) {
+            chain[0] = node;
+        } else {
+            nome.Dom.nodePut(nodes, chain[1], nome.Dom.nfNext(), node);
+        }
+        chain[1] = node;
     }
 
     /// A length in image pixels as a length in CSS pixels, rounded to nearest.

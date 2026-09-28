@@ -294,7 +294,11 @@ import (
 	"sort"
 	"strings"
 
+	"nome/boxtree"
+	"nome/display"
+	"nome/dom"
 	"nome/nome"
+	"nome/port"
 	"nome/resources"
 )
 
@@ -678,6 +682,47 @@ func main() {
 			iw, ih, iok := doc.ImageOf(el)
 			fmt.Printf("    image-of = %d %d %v %d\n", iw, ih, iok,
 				len(doc.ImageBytes(el)))
+		}
+		// AND THE TWO ARENAS THE BOX TREE TAKES, cell by cell -- which is
+		// what takes `display` and `generated` off the deferral list: a
+		// `disp` row is numbers and a `pgen` cell is numbers, so the gate
+		// that compares two arms can compare them the way it compares
+		// everything else. ASKED LAST, because asking makes the nodes a
+		// `::before` needs and a document nobody asked has none of them.
+		disp := doc.Display(eng)
+		for i := int32(0); i*display.DpSize() < port.CellsLen(disp); i++ {
+			row := ""
+			for f := int32(0); f < display.DpSize(); f++ {
+				row += fmt.Sprintf(" %d",
+					port.CellsAt(disp, i*display.DpSize()+f))
+			}
+			fmt.Printf("  disp %d%s\n", i, row)
+		}
+		pgen := doc.Generated(eng)
+		for i := int32(0); i*boxtree.PgStride() < port.CellsLen(pgen); i++ {
+			row := ""
+			for f := int32(0); f < boxtree.PgStride(); f++ {
+				row += fmt.Sprintf(" %d",
+					port.CellsAt(pgen, i*boxtree.PgStride()+f))
+			}
+			fmt.Printf("  pgen %d%s\n", i, row)
+		}
+		// AND THE NODES THOSE TWO MADE, as text -- because a `pgen` cell is
+		// a node INDEX and two arms could agree about the index while
+		// disagreeing about the characters under it.
+		for i := int32(0); i*boxtree.PgStride() < port.CellsLen(pgen); i++ {
+			for slot := int32(0); slot < 4; slot++ {
+				c := port.CellsAt(pgen,
+					i*boxtree.PgStride()+slot*boxtree.PgSize()+2)
+				if c <= 0 {
+					continue
+				}
+				for n := c - 1; n >= 0; n = dom.NodeAt(doc.Nodes, n,
+					dom.NfNext()) {
+					fmt.Printf("  pgen-node %d %d %d %q\n", i, slot, n,
+						doc.ChildTextOf(n))
+				}
+			}
 		}
 	}
 }
@@ -1099,6 +1144,49 @@ public class CascCheck {
                 out.append("    image-of = ").append(io[0]).append(' ')
                    .append(io[1]).append(' ').append(io[2] == 1).append(' ')
                    .append(doc.imageBytes(el).length).append('\n');
+            }
+            // AND THE TWO ARENAS THE BOX TREE TAKES, cell by cell -- ASKED
+            // LAST, because asking makes the nodes a `::before` needs and a
+            // document nobody asked has none of them.
+            nome.Port.Cells disp = doc.display(eng);
+            for (int i = 0; i * nome.Display.dpSize()
+                            < nome.Port.cellsLen(disp); i++) {
+                StringBuilder row = new StringBuilder();
+                for (int f = 0; f < nome.Display.dpSize(); f++) {
+                    row.append(' ').append(nome.Port.cellsAt(disp,
+                        i * nome.Display.dpSize() + f));
+                }
+                out.append("  disp ").append(i).append(row).append('\n');
+            }
+            nome.Port.Cells pg = doc.generated(eng);
+            for (int i = 0; i * nome.Boxtree.pgStride()
+                            < nome.Port.cellsLen(pg); i++) {
+                StringBuilder row = new StringBuilder();
+                for (int f = 0; f < nome.Boxtree.pgStride(); f++) {
+                    row.append(' ').append(nome.Port.cellsAt(pg,
+                        i * nome.Boxtree.pgStride() + f));
+                }
+                out.append("  pgen ").append(i).append(row).append('\n');
+            }
+            // AND THE NODES THOSE TWO MADE, as text -- because a `pgen` cell is
+            // a node INDEX and two arms could agree about the index while
+            // disagreeing about the characters under it.
+            for (int i = 0; i * nome.Boxtree.pgStride()
+                            < nome.Port.cellsLen(pg); i++) {
+                for (int slot = 0; slot < 4; slot++) {
+                    int c = nome.Port.cellsAt(pg, i * nome.Boxtree.pgStride()
+                        + slot * nome.Boxtree.pgSize() + 2);
+                    if (c <= 0) {
+                        continue;
+                    }
+                    for (int n = c - 1; n >= 0;
+                         n = nome.Dom.nodeAt(doc.nodes, n,
+                                             nome.Dom.nfNext())) {
+                        out.append("  pgen-node ").append(i).append(' ')
+                           .append(slot).append(' ').append(n).append(' ')
+                           .append(quoted(doc.childTextOf(n))).append('\n');
+                    }
+                }
             }
         }
         System.out.print(out);
