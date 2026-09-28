@@ -303,3 +303,70 @@ case import-whose-media-matches
 resource https://example.org/d/a.css p { color: red }
 case the-same-sheet-linked-twice
 <html><head><link rel=stylesheet href=a.css><style>p { color: navy }</style><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# --- THE IMAGES A VALUE NAMES (P7.1 slice 3, second half) -------------------
+#
+# The picture is the smallest PNG with a readable header -- a signature and an
+# IHDR -- written as hex, because the corpus is a text file. Nothing here
+# decodes it: what the phase reads is the intrinsic size, and the bytes travel
+# with it so that painting a bundled document needs no fetch (SPEC §9.1).
+
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case an-image-a-value-names
+<style>p { background-image: url(pic.png) }</style><p>hi</p>
+
+# AN INHERITED ONE COUNTS, because `list-style-image` inherits: the child
+# declares nothing and still has the picture its parent's declaration named,
+# which the resolver already knows and the walk asks it about.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case an-inherited-image
+<style>ul { list-style-image: url(pic.png) }</style><ul><li>a</li></ul>
+
+# AND A DENSITY DIVIDES THE HEADER'S SIZE, which is what `2x` MEANS: a
+# seven-pixel picture offered at two times is three and a half CSS pixels across
+# and rounds to four. `image-set()` is where a value says so.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case an-image-set-at-two-times
+<style>p { background-image: image-set(url(pic.png) 2x) }</style><p>hi</p>
+
+# AND THE OPTION THIS BUILD CANNOT READ IS DROPPED BEFORE THE CHOICE, so a page
+# that offers an AVIF first and a PNG second gets the PNG rather than nothing.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case an-image-set-whose-first-option-is-unreadable
+<style>p { background-image: image-set(url(gone.avif) type("image/avif"), url(pic.png) type("image/png")) }</style><p>hi</p>
+
+# AND AN `image-set()` WHOSE OPTIONS ARE BARE STRINGS HOLDS NO `url()` TOKEN AT
+# ALL, which is the one spelling of an image a `url()` scan cannot see: the first
+# pass has to count `image-set(` itself, or the property is never collected and
+# the picture is never fetched.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case an-image-set-of-bare-strings
+<style>p { background-image: image-set("pic.png" 1x) }</style><p>hi</p>
+
+# A `url()` IN A FETCHED SHEET RESOLVES AGAINST THAT SHEET (css-values §4.2),
+# which is the same rule the `@import` cases state and is the one thing a value
+# written in a linked stylesheet gets wrong most easily.
+resource https://example.org/d/css/s.css p { background-image: url(pic.png) }
+resource-bytes https://example.org/d/css/pic.png 89504e470d0a1a0a0000000d494844520000000300000005080000000096fbc874
+case an-image-a-linked-sheet-names
+<html><head><link rel=stylesheet href=css/s.css></head><body><p>hi</p></body></html>
+
+# AND A `var()` THAT SUBSTITUTES A URL IS STILL A REFERENCE, which is why the
+# first pass collects a property whose declaration holds `var(` at all: the
+# resolver puts the text there and the walk finds the `url()` in the ANSWER.
+resource-bytes https://example.org/d/pic.png 89504e470d0a1a0a0000000d49484452000000070000000b080000000096fbc874
+case an-image-behind-a-var
+<style>p { --bg: url(pic.png); background-image: var(--bg) }</style><p>hi</p>
+
+# AND A URL THAT DOES NOT RESOLVE IS NOT AN IMAGE, which is a different answer
+# from a picture this build cannot read -- the first has no entry at all.
+case an-image-that-does-not-resolve
+<style>p { background-image: url(missing.png) }</style><p>hi</p>
+
+# AND A RESOURCE THAT IS NOT AN IMAGE IS THE THIRD ANSWER: it was FETCHED, so
+# there is an entry and it carries the bytes -- and its KIND is empty, because
+# neither reader recognised them. A caller that asked only whether there was an
+# entry would size a box from a text file.
+resource https://example.org/d/notapic.png these bytes are not a picture
+case a-resource-that-is-not-an-image
+<style>p { background-image: url(notapic.png) }</style><p>hi</p>

@@ -249,11 +249,18 @@ fi
 # layered wrongly changes what `value` answers, and the two arms print the same
 # answers or they do not.
 #
-# THE TABLE IS STYLESHEETS AND NOT IMAGES, which is a bound rather than an
-# oversight: `resolve` in the Go arm also fetches the images and the faces, and
-# the Java arm's does not yet -- so a corpus case that named an image would be
-# comparing a phase one arm has not got, and the gate would report a difference
-# that is already written down in `host/java-deferred.txt`.
+# AND A `resource-bytes <url> <hex>` LINE IS THE SAME FOR BYTES THAT ARE NOT
+# TEXT, which an image is: a corpus is a text file and a PNG is not, so the
+# bytes are written as hex and both arms decode them the same way. What it is
+# for is the images a VALUE names -- `background-image: url(pic.png)` -- which
+# the Go arm has fetched since the phase existed and the Java arm fetches now.
+#
+# THE FACES ARE STILL NOT IN THE TABLE, which is a bound rather than an
+# oversight: `resolve` in the Go arm also reaches `@font-face`, and the Java
+# arm's does not yet -- so a case that named a font file would be comparing a
+# phase one arm has not got, and that absence is written down in
+# `host/java-deferred.txt`. An `<img src>` is the same: the element's image is
+# HTML's `select an image source` and is its own slice.
 cascGo=""
 cascJava=""
 if command -v go > /dev/null && [ -d "$work/go" ]; then
@@ -276,6 +283,18 @@ import (
 // wrote absolute URLs everywhere could not state the one thing a base is for --
 // that `css/a.css` naming `b.css` means `css/b.css`.
 const corpusBase = "https://example.org/d/"
+
+// Bytes written as hex, which is how a corpus that is a TEXT FILE carries a
+// PNG: two arms decode the same way or the gate says so.
+func unhex(h string) []byte {
+	var out []byte
+	for i := 0; i+1 < len(h); i += 2 {
+		var v int
+		fmt.Sscanf(h[i:i+2], "%02x", &v)
+		out = append(out, byte(v))
+	}
+	return out
+}
 
 // The schemes a resource table names, sorted, because a resolver is registered
 // per scheme and two arms must register the same ones.
@@ -333,6 +352,13 @@ func main() {
 			}
 			continue
 		}
+		if strings.HasPrefix(t, "resource-bytes ") {
+			f := strings.SplitN(strings.TrimSpace(t[15:]), " ", 2)
+			if len(f) == 2 {
+				res[f[0]] = string(unhex(f[1]))
+			}
+			continue
+		}
 		cfg := nome.NewConfig()
 		cfg.BaseURL = corpusBase
 		for _, e := range extra {
@@ -360,6 +386,15 @@ func main() {
 			fmt.Printf("  %d %s\n", i, doc.TagName(el))
 			for _, p := range props {
 				fmt.Printf("    %s = %q\n", p, doc.Value(el, p))
+			}
+			// AND THE IMAGES A VALUE NAMES, which is the other half of the
+			// resolve phase: the ANSWER is the intrinsic size at the
+			// picture's density, so a header read wrongly or a density
+			// forgotten is a number that differs.
+			for _, p := range []string{"background-image",
+				"list-style-image"} {
+				w, h, ok := doc.ImageIn(el, p, 0)
+				fmt.Printf("    image-in %s = %d %d %v\n", p, w, h, ok)
 			}
 		}
 	}
@@ -415,6 +450,19 @@ public class CascCheck {
     /// What a relative href resolves against, the same in both arms.
     static final String CORPUS_BASE = "https://example.org/d/";
 
+    /// The marker a hex entry carries, which is not a URL and not CSS.
+    static final String HEX = "\u0000hex:";
+
+    /// Bytes written as hex, which is how a corpus that is a TEXT FILE carries
+    /// a PNG: two arms decode the same way or the gate says so.
+    static byte[] unhex(String h) {
+        byte[] out = new byte[h.length() / 2];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (byte) Integer.parseInt(h.substring(i * 2, i * 2 + 2), 16);
+        }
+        return out;
+    }
+
     /// The schemes a resource table names, sorted, because a resolver is
     /// registered per scheme and two arms must register the same ones.
     static List<String> schemes(java.util.Map<String, String> table) {
@@ -469,6 +517,15 @@ public class CascCheck {
                 }
                 continue;
             }
+            if (t.startsWith("resource-bytes ")) {
+                String rest = t.substring(15).trim();
+                int sp = rest.indexOf(' ');
+                if (sp > 0) {
+                    res.put(rest.substring(0, sp),
+                            HEX + rest.substring(sp + 1));
+                }
+                continue;
+            }
             nome.Engine.Config cfg = nome.Engine.newConfig();
             cfg.baseURL = CORPUS_BASE;
             for (String[] e : extra) {
@@ -481,6 +538,12 @@ public class CascCheck {
                     String b = table.get(u);
                     if (b == null) {
                         return nome.Resources.Outcome.absent();
+                    }
+                    // AND A HEX-MARKED ENTRY IS BYTES AND NOT TEXT, which is
+                    // how a text corpus carries a PNG.
+                    if (b.startsWith(HEX)) {
+                        return nome.Resources.Outcome.found(
+                            unhex(b.substring(HEX.length())));
                     }
                     return nome.Resources.Outcome.found(
                         b.getBytes(StandardCharsets.UTF_8));
@@ -500,6 +563,16 @@ public class CascCheck {
                 for (String p : props) {
                     out.append("    ").append(p).append(" = ")
                        .append(quoted(doc.value(el, p))).append('\n');
+                }
+                // AND THE IMAGES A VALUE NAMES, which is the other half of the
+                // resolve phase: the answer is the intrinsic size at the
+                // picture's density.
+                for (String p : new String[] {"background-image",
+                                              "list-style-image"}) {
+                    int[] a = doc.imageIn(el, p, 0);
+                    out.append("    image-in ").append(p).append(" = ")
+                       .append(a[0]).append(' ').append(a[1]).append(' ')
+                       .append(a[2] == 1).append('\n');
                 }
             }
         }

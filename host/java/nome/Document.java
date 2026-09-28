@@ -76,6 +76,11 @@ public final class Document {
         new java.util.LinkedHashMap<>();
     final java.util.Map<String, Integer> cssDensity =
         new java.util.LinkedHashMap<>();
+    /// The same answers BY RESOLVED URL -- SPEC §5.3 rule 7: a document that
+    /// names one picture in forty places holds it once, and two places that
+    /// name it hold the SAME `Image` rather than two with equal numbers.
+    final java.util.Map<String, nome.Image> imgByURL =
+        new java.util.HashMap<>();
     /// Every `@font-face` the resolve phase filled, in the order the document
     /// declared them.
     final java.util.List<nome.Face> faces = new java.util.ArrayList<>();
@@ -503,9 +508,16 @@ public final class Document {
                 }
             }
         }
+        // AND THE CASCADE BEFORE THE IMAGES, not after. A stage ends with the
+        // document consistent, which is why it runs at all -- but a CSS image
+        // is named by a COMPUTED VALUE, so the walk that finds one needs the
+        // cascade to have already taken the sheets this phase fetched into
+        // account. An image changes no computed value, so nothing has to run
+        // again behind it.
         if (loaded > 0) {
             cascade(e);
         }
+        loaded += resolveCSSImages(res);
         return loaded;
     }
 
@@ -713,6 +725,296 @@ public final class Document {
         }
         return new String(src, start, end - start,
                           java.nio.charset.StandardCharsets.UTF_8).trim();
+    }
+
+    // --- THE IMAGES A VALUE NAMES (P7.1 slice 3, second half) --------------
+
+    /// Every image a computed VALUE names, fetched.
+    ///
+    /// TWO PASSES AND NOT ONE, and the reason is INHERITANCE: a declaration
+    /// whose text holds no `url(` and no `var()` can name no image, whoever
+    /// inherits it. So the first pass reads the DECLARATIONS and collects the
+    /// properties, and the second asks the resolver for those properties on
+    /// every element -- which is what makes an inherited `list-style-image` an
+    /// answer and not a gap.
+    ///
+    /// NOT RESTRICTED TO THE PROPERTIES THAT TAKE `<image>`, which would be a
+    /// second hand-kept table of what the grammar already says: the phase's job
+    /// is every REFERENCED URL, so `url()` anywhere is fetched and the header
+    /// decides what it is.
+    ///
+    /// AND THE PSEUDO-ELEMENTS ARE NOT HERE, which is a deferral with a cause:
+    /// `p::before { content: url(pic.png) }` is fetched in the Go and Rust arms
+    /// under a fourth key (D778), and reaching it needs a pseudo-element's
+    /// CASCADE -- which this host has not got yet (`pseudo_winner` is listed in
+    /// `host/java-deferred.txt`). A walk over an arena nobody built would fetch
+    /// nothing and say it had looked.
+    private int resolveCSSImages(nome.Resources res) {
+        int got = 0;
+        nome.Resolver r = resolver();
+        for (int prop : urlProperties()) {
+            for (int el : elements()) {
+                nome.Resolver.Resolved v = r.value(el, prop, 0);
+                if (v.initial || v.text.length == 0) {
+                    continue;
+                }
+                // WHICH SHEET IT WAS WRITTEN IN is what the reference resolves
+                // against (css-values §4.2), and the winning row is what says.
+                String base = baseURL();
+                if (v.row >= 0) {
+                    base = innerBase(sheetAt(nome.Computed.svAt(style, v.row,
+                                                 nome.Computed.vfSheet())));
+                }
+                got += fetchValueImages(res, el, prop, 0, v.text, base);
+            }
+        }
+        return got;
+    }
+
+    /// Every non-custom property some declaration in the document gives a value
+    /// that could name a URL -- a `url()` outright, or a `var()` that might
+    /// substitute one.
+    ///
+    /// A CUSTOM PROPERTY IS NOT ONE OF THEM. `--bg: url(cat.png)` is a URL
+    /// nothing has referenced yet; whatever reads it through `var()` is what
+    /// references it, and the resolver puts the text there.
+    private java.util.List<Integer> urlProperties() {
+        java.util.LinkedHashSet<Integer> seen =
+            new java.util.LinkedHashSet<>();
+        int rows = nome.Computed.svCount(style);
+        for (int r = 0; r < rows; r++) {
+            if (nome.Computed.svAt(style, r, nome.Computed.vfOverall()) != 1) {
+                continue;
+            }
+            int prop = nome.Computed.svAt(style, r, nome.Computed.vfProp());
+            if (seen.contains(prop) || nome.Custom.cpIsCustom(prop) == 1) {
+                continue;
+            }
+            byte[] raw = declText(
+                nome.Computed.svAt(style, r, nome.Computed.vfSheet()),
+                nome.Computed.svAt(style, r, nome.Computed.vfDecl()));
+            if (raw.length == 0) {
+                continue;
+            }
+            if (!hasVar(new String(raw,
+                    java.nio.charset.StandardCharsets.UTF_8))) {
+                nome.Port.Cells toks = nome.Port.newCells();
+                nome.Csstokens.cssTokenize(toks, raw);
+                int n = nome.Port.cellsLen(toks);
+                // AND AN `image-set()` COUNTS EVEN WITH NO `url()` IN IT,
+                // because its options may be bare strings -- which is the one
+                // spelling of an image that holds no url token anywhere.
+                if (nome.Sheet.urlRef(raw, toks, 0, n) < 0
+                        && nome.Imageset.isFind(raw, toks, 0, n) < 0) {
+                    continue;
+                }
+            }
+            seen.add(prop);
+        }
+        return new java.util.ArrayList<>(seen);
+    }
+
+    /// Every image ONE computed value names, fetched and filed under
+    /// (element, property, index, pseudo-element).
+    private int fetchValueImages(nome.Resources res, int el, int prop, int code,
+                                 byte[] src, String base) {
+        int got = 0;
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, src);
+        int end = nome.Port.cellsLen(toks);
+        int n = 0;
+        int i = 0;
+        while (i < end) {
+            // AN `image-set()` IS ONE IMAGE AND CHOOSES ITSELF, which is the
+            // whole reason it exists: the walk steps OVER the whole function
+            // rather than into it, so the urls it did not choose are never
+            // fetched. A page that wrote them as plain urls would have every
+            // one.
+            if (nome.Imageset.isAt(src, toks, i) == 1) {
+                int j = nome.Imageset.isEnd(toks, i, end);
+                String[] pick = pickImageSet(src, toks, i, end);
+                if (pick != null) {
+                    nome.Image im = imageAt(res, base, pick[0]);
+                    if (im != null) {
+                        String k = key(el, prop, n, code);
+                        cssImages.put(k, im);
+                        cssDensity.put(k, Integer.parseInt(pick[1]));
+                        got++;
+                    }
+                }
+                n++;
+                i = j;
+                continue;
+            }
+            int t = nome.Sheet.urlHere(src, toks, i, end);
+            if (t < 0) {
+                i += 3;
+                continue;
+            }
+            int at = nome.Sheet.refAt(src, toks, t);
+            int span = nome.Sheet.refSpan(src, toks, t);
+            if (span > 0) {
+                nome.Image im = imageAt(res, base, refText(src, at, span));
+                if (im != null) {
+                    cssImages.put(key(el, prop, n, code), im);
+                    got++;
+                }
+            }
+            n++;
+            i = t + 3;
+        }
+        return got;
+    }
+
+    /// The image store's key, which is four numbers because the question has
+    /// four dimensions: the element, the property, WHICH image of that value,
+    /// and which PSEUDO-ELEMENT (D778) -- 0 being the element's own.
+    private static String key(int el, int prop, int n, int code) {
+        return el + ":" + prop + ":" + n + ":" + code;
+    }
+
+    /// Which option of an `image-set()` this build takes, and how dense it is:
+    /// `{url, density}` or null.
+    ///
+    /// THE `type()` FILTER IS THE HOST'S, because which MIME types can be read
+    /// is a property of this BUILD -- its decoders -- and kin has none. What
+    /// cannot be read is dropped BEFORE choosing, so a page that offers an AVIF
+    /// first and a PNG second gets the PNG rather than nothing.
+    private String[] pickImageSet(byte[] src, nome.Port.Cells toks, int at,
+                                  int end) {
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Port.Cells types = nome.Port.newCells();
+        int n = nome.Imageset.isParse(out, types, src, toks, at, end);
+        if (n == 0) {
+            return null;
+        }
+        java.util.List<Integer> keep = new java.util.ArrayList<>();
+        nome.Port.Cells filtered = nome.Port.newCells();
+        for (int k = 0; k < n; k++) {
+            int ta = nome.Port.cellsAt(types,
+                k * nome.Imageset.isStride() + nome.Imageset.ifTypeAt());
+            if (ta >= 0) {
+                int ts = nome.Port.cellsAt(types,
+                    k * nome.Imageset.isStride() + nome.Imageset.ifTypeSpan());
+                if (!readsType(refText(src, ta, ts))) {
+                    continue;
+                }
+            }
+            for (int f = 0; f < nome.Srcset.ssStride(); f++) {
+                nome.Port.cellsPush(filtered, nome.Srcset.ssAt(out, k, f));
+            }
+            keep.add(k);
+        }
+        if (keep.isEmpty()) {
+            return null;
+        }
+        // THE SOURCE SIZE MEANS NOTHING HERE: an `image-set()` has no width
+        // descriptors, so no option needs one.
+        int i = nome.Srcset.ssPick(filtered, cfg.devicePixelRatio, 0);
+        if (i < 0) {
+            return null;
+        }
+        int k = keep.get(i);
+        int u = nome.Srcset.ssAt(out, k, nome.Srcset.sfUrlAt());
+        int span = nome.Srcset.ssAt(out, k, nome.Srcset.sfUrlSpan());
+        if (span <= 0) {
+            return null;
+        }
+        return new String[] { refText(src, u, span),
+            Integer.toString(nome.Srcset.ssAt(out, k,
+                                              nome.Srcset.sfValue())) };
+    }
+
+    /// Whether this build reads a MIME type, which is what an `image-set()`'s
+    /// `type()` is asked.
+    private static boolean readsType(String t) {
+        String v = t.trim().toLowerCase();
+        int i = v.indexOf(';');
+        if (i >= 0) {
+            v = v.substring(0, i).trim();
+        }
+        return v.equals("image/png") || v.equals("image/jpeg");
+    }
+
+    /// One reference fetched and read, or null -- and the SAME `Image` for the
+    /// same resolved URL, which is SPEC §5.3 rule 7: a document that names one
+    /// picture in forty places holds it once.
+    ///
+    /// AND THE SHARING IS NOT VISIBLE IN AN ANSWER IN THIS ARM, which is worth
+    /// saying rather than leaving to be rediscovered: `Resources` already caches
+    /// by URL, so a second lookup reads the same bytes and the header read is
+    /// deterministic -- two `Image`s made from them hold equal numbers, and
+    /// nothing `image_in` answers can tell them apart. What tells them apart is
+    /// `same_image`, which is rule 7 asked DIRECTLY and is deferred with the
+    /// element's image. So a mutation that drops this cache survives here, and
+    /// the line stays because the Go half's does and a bundle writer that
+    /// serialized one picture twice would grow.
+    ///
+    /// NOTHING HERE DECODES. The header is read for the intrinsic size and the
+    /// bytes are kept as they came, because a decoded surface is a host port's
+    /// (SPEC §5.2) and a bundle carries the ENCODED bytes.
+    private nome.Image imageAt(nome.Resources res, String base, String ref) {
+        String[] pair = res.resolveAgainst(base, ref);
+        if (pair == null) {
+            return null;
+        }
+        String u = pair[0];
+        nome.Image hit = imgByURL.get(u);
+        if (hit != null) {
+            return hit;
+        }
+        nome.Resources.Outcome out = res.get(u);
+        if (out.kind != nome.Resources.FOUND) {
+            return null;
+        }
+        nome.Image im = new nome.Image();
+        im.bytes = out.bytes;
+        if (nome.Pngread.prSignature(out.bytes) == 1) {
+            im.kind = "png";
+            im.width = nome.Pngread.prWidth(out.bytes);
+            im.height = nome.Pngread.prHeight(out.bytes);
+        } else if (nome.Jpeg.jgStart(out.bytes) >= 0) {
+            im.kind = "jpeg";
+            im.width = nome.Jpeg.jgWidth(out.bytes);
+            im.height = nome.Jpeg.jgHeight(out.bytes);
+        }
+        imgByURL.put(u, im);
+        return im;
+    }
+
+    /// The intrinsic size of the nth image a computed value names --
+    /// `background-image: url(cat.png)` is n = 0 -- and false when there is no
+    /// nth image, or its URL did not resolve, or what came back was not an
+    /// image this build reads. The answer is `{width, height, 1}` or
+    /// `{0, 0, 0}`.
+    ///
+    /// AN INHERITED ONE COUNTS. `list-style-image` inherits, so a child that
+    /// declares nothing still has the image its parent's declaration named; the
+    /// walk asks the resolver, and the resolver is what already knows that.
+    public int[] imageIn(int el, String property, int n) {
+        int row = propRow(property);
+        if (row == NO_ROW) {
+            return new int[] {0, 0, 0};
+        }
+        String k = key(el, row, n, 0);
+        nome.Image im = cssImages.get(k);
+        if (im == null || im.kind.isEmpty()) {
+            return new int[] {0, 0, 0};
+        }
+        Integer den = cssDensity.get(k);
+        int d = den == null || den <= 0 ? nome.Srcset.ssOne() : den;
+        return new int[] {atDensity(im.width, d), atDensity(im.height, d), 1};
+    }
+
+    /// A length in image pixels as a length in CSS pixels, rounded to nearest.
+    /// In sixty-four bits, because a picture's width times a million leaves an
+    /// i32 at three thousand pixels across.
+    private static int atDensity(int px, int den) {
+        if (den <= 0) {
+            return px;
+        }
+        long one = nome.Srcset.ssOne();
+        return (int) (((long) px * one + den / 2) / den);
     }
 
     /// What a `url()` or a string REFERS TO -- its CSS escapes decoded --
