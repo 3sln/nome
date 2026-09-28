@@ -54,14 +54,24 @@ generated      the `content` value resolved into `pgen`, the box tree's arena
                that checks it is `bb driverboxtree`, whose two arms are Go and
                Rust
 
-# --- slice 3: the resolve phase --------------------------------------------
+# --- slice 3: the resolve phase -- THE SHEETS HAVE ARRIVED ------------------
 #
-# SPEC §2.1's stage between expansion and layout. It needs the `Resources`
-# port's Java half to be reachable from an API -- `Resources.java` exists and
-# `bb resources` compiles it -- and the sheet walk above, since a `<link
-# rel=stylesheet>` becomes a sheet.
-resolve      the phase itself, answering how many sheets it loaded
-resolver     registering a scheme resolver on the config
+# SPEC §2.1's stage between expansion and layout. `resolve` and `resolver` are
+# not listed any more: the sheet walk landed (D782) -- the `<link>` fetch, the
+# `@import` splice in front of the sheet that named it, the layer an import
+# declares, the cycle a chain refuses, the base a reference inside a sheet
+# resolves against, and the re-cascade a stage ends with.
+#
+# AND THE CORPUS IS WHERE IT IS CHECKED, not a new gate: a `resource <url> <css>`
+# line in `test/engine/cascade.txt` is what the resolve phase finds, both arms
+# register a resolver over it and call `resolve` before asking for a value, so a
+# sheet the walk did not fetch or spliced in the wrong place changes what
+# `value` answers. One corpus, two arms, no program changed.
+#
+# WHAT REMAINS IS THE IMAGES AND THE FACES, which are the other half of the same
+# phase and are listed here rather than left to be rediscovered. They come after
+# the sheets for a reason: every one of them is named by a value the CASCADE
+# decided, and the cascade is not final until the sheets are in.
 image_of     what the resolve phase reached for an `<img>`
 image_in     the same for an image a VALUE names
 image_bytes  an image's encoded bytes

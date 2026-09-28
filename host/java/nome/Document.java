@@ -286,11 +286,39 @@ public final class Document {
         layerArenas(s.origin);
         nome.Layers.lyScan(lys.get(s.origin), lyText.get(s.origin), s.owner,
                            s.rules, s.src, s.toks, s.layer);
+        // AN `@import`'s MEDIA LIST IS A MARK AND NOT A PRUNE, which is D216's
+        // rule one level up: the medium is not a property of a SHEET either, so
+        // a sheet whose list does not match is still parsed, still in the list
+        // and still in the cascade's order -- it simply applies nothing. The
+        // same parsed stylesheet asked about a page and a screen is the case
+        // this protects.
+        if (!s.media.isEmpty() && !mediaMatches(s.media)) {
+            for (int i = 0; i < nome.Port.cellsLen(s.applies); i++) {
+                nome.Port.cellsSet(s.applies, i, 0);
+            }
+        }
+    }
+
+    /// Whether a media query LIST matches this document's medium, which is what
+    /// an `@import`'s list is asked.
+    private boolean mediaMatches(String list) {
+        byte[] mb = list.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, mb);
+        nome.Port.Cells prog = nome.Port.newCells();
+        nome.Media.parseMedia(prog, nome.Port.newCells(), nome.Port.newCells(),
+                              mb, toks, 0, nome.Port.cellsLen(toks));
+        return nome.Media.matches(nome.Port.newCells(), prog, medium(),
+                                  lengthContext()) == 1;
     }
 
     /// One sheet's bytes, parsed and kept at an origin.
     nome.StyleSheet addSheetAt(byte[] src, int origin, int ctx) {
         nome.StyleSheet s = new nome.StyleSheet(src, origin, ctx, false);
+        // AND IT IS LOADED THE MOMENT IT EXISTS, because the document already
+        // had its bytes: `loaded` is what the resolve phase's walk asks, and a
+        // sheet nobody has to fetch is one it must not try to (P7.1 slice 3).
+        s.loaded = true;
         buildSheet(s);
         sheets.add(s);
         return s;
@@ -356,8 +384,13 @@ public final class Document {
                 if (attr(el, "href").trim().isEmpty()) {
                     continue;
                 }
+                // AND ITS REFERENCE IS KEPT, which is the whole point of the
+                // placeholder: the resolve phase fetches it and fills these
+                // arenas IN PLACE, so the sheet keeps the position the document
+                // gave it (P7.1 slice 3).
                 nome.StyleSheet s = new nome.StyleSheet(new byte[0],
                     nome.Cascade.orAuthor(), 0, false);
+                s.href = attr(el, "href");
                 sheets.add(s);
             }
         }
@@ -371,6 +404,332 @@ public final class Document {
             }
         }
         return false;
+    }
+
+    // --- THE RESOLVE PHASE (P7.1 slice 3) -----------------------------------
+
+    /// SPEC §2.1's stage between expansion and layout: every URL the document
+    /// references is fetched, and what comes back is parsed. `expand`
+    /// deliberately does none of it -- stage 1 opens nothing and reads nothing
+    /// -- so this is where a `<link rel=stylesheet>` becomes a stylesheet.
+    ///
+    /// AND THE CASCADE RUNS AGAIN AT THE END, which is the opposite of what
+    /// `addSheet` does and is right for the same reason `addSheet` is: a STAGE
+    /// ends with the document consistent, and a lone sheet handed to a finished
+    /// document does not. Resolving is a stage; adding a sheet is an edit.
+    ///
+    /// IT ANSWERS HOW MANY SHEETS IT LOADED, so that a caller can tell "nothing
+    /// to do" from "nothing worked" -- a fetch that fails leaves the
+    /// placeholder empty and the document renders without it, which is the safe
+    /// direction for a print engine and is not something to discover silently.
+    ///
+    /// WHAT IS NOT HERE YET is the images and the faces, which are the other
+    /// half of the phase: `host/java-deferred.txt` names them with the slice
+    /// that brings them. The sheets come first because everything else the
+    /// phase fetches is named by a value the CASCADE decided, and the cascade
+    /// is not final until the sheets are in.
+    public int resolve(nome.Engine e) {
+        nome.Resources res = new nome.Resources(baseURL());
+        for (int i = 0; i < cfg.resolverScheme.size(); i++) {
+            res.resolver(cfg.resolverScheme.get(i), cfg.resolverFn.get(i));
+        }
+        // THE PARSED FORM, KEYED BY THE RESOLVED URL -- SPEC §5.3 rule 7. A
+        // component vocabulary links its stylesheet from every instance, so a
+        // document with four hundred `<x-card>`s reaches the same sheet four
+        // hundred times; caching only the BYTES would make that four hundred
+        // parses of identical bytes producing four hundred identical arenas.
+        java.util.Map<String, nome.StyleSheet> parsed =
+            new java.util.HashMap<>();
+        int loaded = 0;
+        // A BOUNDED WALK RATHER THAN A RECURSION, because an imported sheet may
+        // import: ONE PASS AND NO ROUNDS, because an import is spliced in FRONT
+        // of the sheet that named it, so the walk has not reached those
+        // positions yet and meets them next.
+        for (int i = 0; i < sheets.size(); i++) {
+            nome.StyleSheet s = sheets.get(i);
+            if (!s.href.isEmpty() && !s.loaded) {
+                String[] pair = res.resolveAgainst(hrefBase(s), s.href);
+                if (pair == null) {
+                    s.loaded = true;
+                    s.scanned = true;
+                    continue;
+                }
+                String u = pair[0];
+                nome.StyleSheet hit = parsed.get(u);
+                if (hit != null) {
+                    nome.StyleSheet again = new nome.StyleSheet(hit);
+                    again.chain.addAll(s.chain);
+                    again.scanned = false;
+                    again.url = u;
+                    sheets.set(i, again);
+                    s = again;
+                    loaded++;
+                } else if (s.layer == -2) {
+                    // A MALFORMED `@import` IS DROPPED, not imported
+                    // unlayered: `layer()` with no name is not a layer, and CSS
+                    // drops the rule rather than guessing at it.
+                    s.loaded = true;
+                    s.scanned = true;
+                    continue;
+                } else {
+                    nome.Resources.Outcome out = res.get(u);
+                    if (out.kind == nome.Resources.FOUND) {
+                        s.src = out.bytes;
+                        s.url = u;
+                        buildSheet(s);
+                        s.loaded = true;
+                        parsed.put(u, s);
+                        loaded++;
+                    } else {
+                        // MARKED LOADED EVEN THOUGH IT IS NOT, so that a fetch
+                        // that failed is not tried again. The placeholder stays
+                        // empty and contributes nothing.
+                        s.loaded = true;
+                        s.scanned = true;
+                        continue;
+                    }
+                }
+            }
+            if (s.loaded && !s.scanned) {
+                s.scanned = true;
+                // AND WHAT IT IMPORTS GOES BEFORE IT. CSS says an `@import`'s
+                // rules act as though written where the `@import` is, so the
+                // imported sheet's rules come before every rule of the sheet
+                // that named it -- which in this model is a position in the
+                // list. AND THE WALK STAYS WHERE IT IS, because what was just
+                // put in front of `i` is what it should look at next.
+                if (spliceImports(res, i, s) > 0) {
+                    i--;
+                }
+            }
+        }
+        if (loaded > 0) {
+            cascade(e);
+        }
+        return loaded;
+    }
+
+    /// What `href` resolves against, and what a reference written INSIDE the
+    /// sheet resolves against. They are different questions -- `css/a.css`
+    /// names `b.css`, so the import's href resolves against `css/a.css` while a
+    /// `url()` in the fetched `css/b.css` resolves against `css/b.css` -- and
+    /// both fall back to the document's base.
+    private String hrefBase(nome.StyleSheet s) {
+        if (s == null || s.base.isEmpty()) {
+            return baseURL();
+        }
+        return s.base;
+    }
+
+    String innerBase(nome.StyleSheet s) {
+        if (s == null || s.url.isEmpty()) {
+            return baseURL();
+        }
+        return s.url;
+    }
+
+    /// The document's base URL: `<base href>` against the config's, which is
+    /// `nome.docurl`'s answer and not a string join.
+    String baseURL() {
+        String cfgBase = cfg.baseURL == null ? "" : cfg.baseURL;
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Port.Cells recs = nome.Port.newCells();
+        nome.Port.Cells tmp = nome.Port.newCells();
+        nome.Port.Cells in = nome.Port.newCells();
+        // AND FIVE FOR UTS #46, which `domain to ASCII` needs and kin cannot
+        // allocate for itself.
+        nome.Port.Cells i1 = nome.Port.newCells();
+        nome.Port.Cells i2 = nome.Port.newCells();
+        nome.Port.Cells i3 = nome.Port.newCells();
+        nome.Port.Cells i4 = nome.Port.newCells();
+        nome.Port.Cells i5 = nome.Port.newCells();
+        int cfgRec = -1;
+        if (!cfgBase.isEmpty()) {
+            byte[] b = cfgBase.getBytes(
+                java.nio.charset.StandardCharsets.UTF_8);
+            for (int i = 0; i < b.length; i++) {
+                nome.Port.cellsPush(in, b[i] & 0xff);
+            }
+            cfgRec = nome.Url.parse(out, recs, tmp, in, 0,
+                                    nome.Port.cellsLen(in), -1,
+                                    i1, i2, i3, i4, i5);
+            if (nome.Port.cellsAt(recs, cfgRec + nome.Url.ufValid()) != 1) {
+                cfgRec = -1;
+            }
+        }
+        int r = nome.Docurl.documentBase(out, recs, tmp, in, nodes, attrs, text,
+                                        root, cfgRec, i1, i2, i3, i4, i5);
+        if (r < 0 || nome.Port.cellsAt(recs, r + nome.Url.ufValid()) != 1) {
+            return cfgBase;
+        }
+        nome.Port.Cells sink = nome.Port.newCells();
+        nome.Url.serialize(sink, out, recs, r);
+        byte[] bs = new byte[nome.Port.cellsLen(sink)];
+        for (int i = 0; i < bs.length; i++) {
+            bs[i] = (byte) nome.Port.cellsAt(sink, i);
+        }
+        return new String(bs, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /// Puts a placeholder in front of `at` for every `@import` the sheet there
+    /// names, in the order it named them. Answers how many.
+    private int spliceImports(nome.Resources res, int at, nome.StyleSheet s) {
+        java.util.List<nome.StyleSheet> made = new java.util.ArrayList<>();
+        int rules = nome.Sheet.ruleCount(s.rules);
+        for (int r = 0; r < rules; r++) {
+            if (nome.Sheet.ruleAt(s.rules, r, nome.Sheet.rfKind())
+                    != nome.Sheet.rkAt()) {
+                continue;
+            }
+            if (nome.Sheet.atIsImport(s.src, s.toks,
+                    nome.Sheet.ruleAt(s.rules, r, nome.Sheet.rfName())) != 1) {
+                continue;
+            }
+            int t = nome.Sheet.importRef(s.src, s.toks, s.rules, r);
+            if (t < 0) {
+                continue;
+            }
+            int span = nome.Sheet.refSpan(s.src, s.toks, t);
+            if (span <= 0) {
+                continue;
+            }
+            // `supports()` IS STATIC, so a false one means the import is never
+            // PERFORMED -- there is nothing to fetch and nothing to keep. A
+            // condition that does not parse invalidates the whole rule, which
+            // is the same action for a different reason.
+            int sat = nome.Sheet.importPart(s.src, s.toks, s.rules, r,
+                                           nome.Sheet.ipSupportsAt());
+            if (sat >= 0) {
+                int send = nome.Sheet.importPart(s.src, s.toks, s.rules, r,
+                                                nome.Sheet.ipSupportsEnd());
+                if (supportsOK(s.src, s.toks, sat, send) != 1) {
+                    continue;
+                }
+            }
+            String ref = refText(s.src, nome.Sheet.refAt(s.src, s.toks, t),
+                                 span);
+            // A CYCLE IS IGNORED AND NOT FOLLOWED, which is CSS's own rule: an
+            // `@import` naming a sheet already in the chain this one was
+            // reached through is not performed. `a.css` importing itself is
+            // legal CSS to WRITE.
+            String base = innerBase(s);
+            String[] pair = res.resolveAgainst(base, ref);
+            if (pair != null && s.chain.contains(pair[0])) {
+                continue;
+            }
+            nome.StyleSheet made1 = new nome.StyleSheet(new byte[0], s.origin,
+                                                        s.ctx, false);
+            made1.href = ref;
+            made1.base = base;
+            made1.layer = importLayer(s, r);
+            made1.media = tokenText(s.src, s.toks,
+                nome.Sheet.importPart(s.src, s.toks, s.rules, r,
+                                      nome.Sheet.ipMediaAt()),
+                nome.Sheet.importPart(s.src, s.toks, s.rules, r,
+                                      nome.Sheet.ipMediaEnd()));
+            made1.chain.addAll(s.chain);
+            if (pair != null) {
+                made1.chain.add(pair[0]);
+            }
+            made.add(made1);
+        }
+        if (made.isEmpty()) {
+            return 0;
+        }
+        sheets.addAll(at, made);
+        return made.size();
+    }
+
+    /// The layer an `@import` brings its sheet into: -1 for none, a fresh
+    /// anonymous one for `layer`, and the named path for `layer(a.b)`.
+    ///
+    /// DECLARED IN THE IMPORTING SHEET'S ORIGIN, under the layer the `@import`
+    /// itself is in -- which for a top-level `@import` is the sheet's own, and a
+    /// sheet that is nobody's import has none.
+    private int importLayer(nome.StyleSheet s, int r) {
+        int kind = nome.Sheet.importPart(s.src, s.toks, s.rules, r,
+                                         nome.Sheet.ipLayerKind());
+        if (kind == 0) {
+            return -1;
+        }
+        layerArenas(s.origin);
+        int parent = s.layer;
+        if (kind == 1) {
+            return nome.Layers.lyAnon(lys.get(s.origin), lyText.get(s.origin),
+                                      s.src, parent);
+        }
+        int from = nome.Sheet.importPart(s.src, s.toks, s.rules, r,
+                                         nome.Sheet.ipLayerAt());
+        int to = nome.Sheet.importPart(s.src, s.toks, s.rules, r,
+                                       nome.Sheet.ipLayerEnd());
+        if (from < 0 || to <= from) {
+            // `layer()` WITH NOTHING IN IT IS NOT A LAYER. The grammar wants a
+            // name, so this is a malformed `@import` -- and CSS drops one of
+            // those entirely rather than importing it unlayered.
+            return -2;
+        }
+        return nome.Layers.lyPath(lys.get(s.origin), lyText.get(s.origin),
+                                  s.src, s.toks, from, to, parent);
+    }
+
+    /// An `@import`'s `supports()`: 1, 0, or -1 for one that does not parse.
+    ///
+    /// TWO GRAMMARS AND NOT ONE. css-cascade writes it
+    /// `supports( [ <supports-condition> | <declaration> ] )`, so
+    /// `supports(display: flex)` is a BARE declaration where
+    /// `@supports (display: flex)` is a parenthesised condition -- and the
+    /// condition parser refuses the bare form, correctly.
+    private static int supportsOK(byte[] src, nome.Port.Cells toks, int from,
+                                  int to) {
+        int got = nome.Supports.supportsCondition(nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), src, toks, from, to);
+        if (got >= 0) {
+            return got;
+        }
+        return nome.Supports.declValue(nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            src, toks, from, to);
+    }
+
+    /// The source a token range covers, or "".
+    private static String tokenText(byte[] src, nome.Port.Cells toks, int from,
+                                    int to) {
+        if (from < 0 || to <= from) {
+            return "";
+        }
+        int start = nome.Port.cellsAt(toks, from + 1);
+        int end = start;
+        for (int i = from; i < to; i += 3) {
+            int e = nome.Port.cellsAt(toks, i + 1)
+                  + nome.Port.cellsAt(toks, i + 2);
+            if (e > end) {
+                end = e;
+            }
+        }
+        return new String(src, start, end - start,
+                          java.nio.charset.StandardCharsets.UTF_8).trim();
+    }
+
+    /// What a `url()` or a string REFERS TO -- its CSS escapes decoded --
+    /// rather than the bytes as written. CSS Syntax decodes an escape when it
+    /// tokenises, so `url(a\.css)` refers to `a.css`; slicing the source hands
+    /// the backslash to the URL parser, which then percent-encodes it (D556).
+    private static String refText(byte[] src, int from, int span) {
+        if (span <= 0) {
+            return "";
+        }
+        nome.Port.Cells out = nome.Port.newCells();
+        int n = nome.Csstokens.textDecode(src, from, from + span, out);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) {
+            sb.appendCodePoint(nome.Port.cellsAt(out, i));
+        }
+        return sb.toString();
     }
 
     /// What an `@media` condition is asked against.

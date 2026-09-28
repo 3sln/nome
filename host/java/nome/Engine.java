@@ -66,6 +66,23 @@ public final class Engine {
             sheetOrigin.add(origin);
             return this;
         }
+
+        /// THE RESOLVERS, BY SCHEME, which is what the resolve phase fetches
+        /// through (P7.1 slice 3). An engine with none reaches nothing, which
+        /// is the honest default for a print engine: SPEC §5.1 says every
+        /// scheme is the EMBEDDER's to provide, so `https` is not built in and
+        /// a document that references one gets the `no resolver` outcome
+        /// rather than a network call nobody asked for.
+        final java.util.List<String> resolverScheme =
+            new java.util.ArrayList<>();
+        final java.util.List<nome.Resources.Resolver> resolverFn =
+            new java.util.ArrayList<>();
+
+        public Config resolver(String scheme, nome.Resources.Resolver fn) {
+            resolverScheme.add(scheme);
+            resolverFn.add(fn);
+            return this;
+        }
     }
 
     private final Config cfg;

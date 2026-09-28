@@ -10,6 +10,18 @@
 # sheet supplied by the EMBEDDER rather than by the document gets into the
 # comparison: the config's sheets come before the document's, so a tie at one
 # origin goes to the document's and nothing else would show the order.
+
+# AND A `resource <url> <css>` LINE IS WHAT THE RESOLVE PHASE FINDS THERE, for
+# the next case only (P7.1 slice 3): both arms register a resolver over the
+# table, call `resolve` before asking for a value, and print how many sheets it
+# loaded. A relative href resolves against `https://example.org/d/`, which both
+# arms set as the config's base -- so `css/a.css` naming `b.css` means
+# `css/b.css` and a case can say so.
+#
+# THE TABLE IS STYLESHEETS AND NOT IMAGES, which is a bound and not an
+# oversight: the Go arm's `resolve` also fetches the images and the faces and
+# the Java arm's does not yet, so a case naming an image would compare a phase
+# one arm has not got. `host/java-deferred.txt` names the slice that closes it.
 #
 # THE PROPERTY LIST IS THE FIRST LINE, and it is what both arms ask of every
 # element of every case: the answers are compared, not the questions, so a
@@ -192,3 +204,102 @@ case config-author-sheet
 config 2 p { color: fuchsia; width: 11px }
 case config-author-sheet-alone
 <p>hi</p>
+
+# --- THE RESOLVE PHASE (P7.1 slice 3) ---------------------------------------
+#
+# Every case below needs a sheet FETCHED, which is the one thing `expand` does
+# not do: stage 1 opens nothing and reads nothing, so a `<link>` is a
+# placeholder until `resolve` fills it IN PLACE -- and the place is what most of
+# these cases are about.
+
+resource https://example.org/d/a.css p { color: red; width: 5px }
+case link-is-fetched
+<html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# AND THE PLACEHOLDER KEEPS ITS POSITION, which is why the walk puts one there
+# during stage 1: the `<link>` comes first in the document, so the `<style>`
+# after it wins the tie at the same origin and the same specificity.
+resource https://example.org/d/a.css p { color: red }
+case link-before-style-loses-the-tie
+<html><head><link rel=stylesheet href=a.css><style>p { color: navy }</style></head><body><p>hi</p></body></html>
+
+resource https://example.org/d/a.css p { color: red }
+case style-before-link-loses-the-tie
+<html><head><style>p { color: navy }</style><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# A FETCH THAT FAILS LEAVES THE DOCUMENT WITHOUT IT, and says so by answering a
+# lower count: the placeholder stays empty and contributes nothing, which is the
+# safe direction for a print engine.
+case link-that-does-not-resolve
+<html><head><link rel=stylesheet href=missing.css><style>p { color: navy }</style></head><body><p>hi</p></body></html>
+
+# AN `@import`'s RULES ACT AS THOUGH WRITTEN WHERE THE `@import` IS, so the
+# imported sheet's rules come BEFORE every rule of the sheet that named it --
+# and a tie between the two goes to the importing sheet.
+resource https://example.org/d/a.css @import url(b.css); p { color: navy }
+resource https://example.org/d/b.css p { color: red; width: 7px }
+case import-comes-before-its-importer
+<html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# AND A REFERENCE INSIDE A FETCHED SHEET RESOLVES AGAINST THAT SHEET, which is
+# css-values §4.2: `css/a.css` naming `b.css` means `css/b.css` and not `b.css`
+# at the document's base -- so the table declares the first and not the second.
+resource https://example.org/d/css/a.css @import url(b.css);
+resource https://example.org/d/css/b.css p { color: olive; width: 9px }
+case import-resolves-against-the-sheet
+<html><head><link rel=stylesheet href=css/a.css></head><body><p>hi</p></body></html>
+
+# A CYCLE IS IGNORED AND NOT FOLLOWED: `a.css` importing itself is legal CSS to
+# write, and what makes it terminate is the CHAIN and not a bound on sheets.
+resource https://example.org/d/a.css @import url(a.css); p { color: teal }
+case import-cycle-is-ignored
+<html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# `@import ... layer(x)` DECLARES A LAYER IN THE IMPORTING SHEET, and an
+# unlayered rule beats a layered one at the same origin -- which is the whole
+# point of a layer and the only way to see that the import went into one.
+resource https://example.org/d/a.css @import url(b.css) layer(x); p { color: navy }
+resource https://example.org/d/b.css p { color: red; width: 3px }
+case import-into-a-layer-loses-to-unlayered
+<html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# AND `layer()` WITH NOTHING IN IT IS NOT A LAYER: the grammar wants a name, so
+# the `@import` is MALFORMED and CSS drops it rather than importing it
+# unlayered.
+resource https://example.org/d/a.css @import url(b.css) layer();
+resource https://example.org/d/b.css p { color: red }
+case import-with-an-empty-layer-is-dropped
+<html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# `supports()` IS STATIC, so a false one means the import is never PERFORMED --
+# there is nothing to fetch and nothing to keep.
+resource https://example.org/d/a.css @import url(b.css) supports(display: flex);
+resource https://example.org/d/b.css p { color: red; width: 4px }
+case import-with-a-true-supports
+<html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+resource https://example.org/d/a.css @import url(b.css) supports(display: nonesuch-value);
+resource https://example.org/d/b.css p { color: red; width: 4px }
+case import-with-a-false-supports
+<html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# AN `@import`'s MEDIA LIST IS A MARK AND NOT A PRUNE (D216 one level up): the
+# sheet is still fetched, still parsed and still in the cascade's ORDER, and it
+# applies nothing -- so the count says it loaded and the answers say it did not
+# apply. The medium here is PRINT, which is what a print engine's is.
+resource https://example.org/d/a.css @import url(b.css) screen; p { color: navy }
+resource https://example.org/d/b.css p { width: 8px }
+case import-whose-media-does-not-match
+<html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+resource https://example.org/d/a.css @import url(b.css) print; p { color: navy }
+resource https://example.org/d/b.css p { width: 8px }
+case import-whose-media-matches
+<html><head><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>
+
+# AND TWO `<link>`s TO ONE URL ARE TWO POSITIONS OVER ONE PARSED SHEET, which
+# is SPEC §5.3 rule 7: the count says two loaded and the answers say the rules
+# are in the cascade twice, which for a tie is the same answer twice.
+resource https://example.org/d/a.css p { color: red }
+case the-same-sheet-linked-twice
+<html><head><link rel=stylesheet href=a.css><style>p { color: navy }</style><link rel=stylesheet href=a.css></head><body><p>hi</p></body></html>

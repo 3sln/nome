@@ -240,6 +240,20 @@ fi
 # corpus: a case added to the file is asked of both arms with no program
 # changed, and a case only one arm can answer is a difference the gate reports
 # rather than a case the file quietly stops carrying.
+#
+# AND A `resource` LINE IS WHAT THE RESOLVE PHASE FETCHES (P7.1 slice 3): both
+# arms register a resolver over the table the corpus declares and call `resolve`
+# before asking for a value, so a `<link rel=stylesheet>` and every `@import`
+# behind it are IN the cascade the answers come from. That is the whole of the
+# verification: a sheet the walk did not fetch, spliced in the wrong place, or
+# layered wrongly changes what `value` answers, and the two arms print the same
+# answers or they do not.
+#
+# THE TABLE IS STYLESHEETS AND NOT IMAGES, which is a bound rather than an
+# oversight: `resolve` in the Go arm also fetches the images and the faces, and
+# the Java arm's does not yet -- so a corpus case that named an image would be
+# comparing a phase one arm has not got, and the gate would report a difference
+# that is already written down in `host/java-deferred.txt`.
 cascGo=""
 cascJava=""
 if command -v go > /dev/null && [ -d "$work/go" ]; then
@@ -251,10 +265,32 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"nome/nome"
+	"nome/resources"
 )
+
+// WHAT A RELATIVE HREF RESOLVES AGAINST, the same in both arms: a corpus that
+// wrote absolute URLs everywhere could not state the one thing a base is for --
+// that `css/a.css` naming `b.css` means `css/b.css`.
+const corpusBase = "https://example.org/d/"
+
+// The schemes a resource table names, sorted, because a resolver is registered
+// per scheme and two arms must register the same ones.
+func schemes(table map[string]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for u := range table {
+		if i := strings.Index(u, ":"); i > 0 && !seen[u[:i]] {
+			seen[u[:i]] = true
+			out = append(out, u[:i])
+		}
+	}
+	sort.Strings(out)
+	return out
+}
 
 func main() {
 	fh, err := os.Open(os.Args[1])
@@ -265,6 +301,7 @@ func main() {
 	defer fh.Close()
 	var props []string
 	var extra [][]string
+	res := map[string]string{}
 	name := ""
 	sc := bufio.NewScanner(fh)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
@@ -289,16 +326,36 @@ func main() {
 			}
 			continue
 		}
+		if strings.HasPrefix(t, "resource ") {
+			f := strings.SplitN(strings.TrimSpace(t[9:]), " ", 2)
+			if len(f) == 2 {
+				res[f[0]] = f[1]
+			}
+			continue
+		}
 		cfg := nome.NewConfig()
+		cfg.BaseURL = corpusBase
 		for _, e := range extra {
 			o := int32(0)
 			fmt.Sscanf(e[0], "%d", &o)
 			cfg = cfg.Sheet(e[1], o)
 		}
+		table := res
+		for _, sch := range schemes(table) {
+			cfg.Resolver(sch, func(u string) resources.Outcome {
+				if b, ok := table[u]; ok {
+					return resources.Outcome{Kind: resources.Found,
+						Bytes: []byte(b)}
+				}
+				return resources.Outcome{Kind: resources.Absent}
+			})
+		}
 		extra = nil
+		res = map[string]string{}
 		eng := nome.New(cfg)
 		doc := eng.Expand(line)
 		fmt.Printf("case %s\n", name)
+		fmt.Printf("  resolved %d\n", doc.Resolve(eng))
 		for i, el := range doc.Elements() {
 			fmt.Printf("  %d %s\n", i, doc.TagName(el))
 			for _, p := range props {
@@ -355,11 +412,28 @@ public class CascCheck {
         return sb.append('"').toString();
     }
 
+    /// What a relative href resolves against, the same in both arms.
+    static final String CORPUS_BASE = "https://example.org/d/";
+
+    /// The schemes a resource table names, sorted, because a resolver is
+    /// registered per scheme and two arms must register the same ones.
+    static List<String> schemes(java.util.Map<String, String> table) {
+        java.util.TreeSet<String> out = new java.util.TreeSet<>();
+        for (String u : table.keySet()) {
+            int i = u.indexOf(':');
+            if (i > 0) {
+                out.add(u.substring(0, i));
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
     public static void main(String[] args) throws Exception {
         List<String> lines = Files.readAllLines(Paths.get(args[0]),
                                                 StandardCharsets.UTF_8);
         List<String> props = new ArrayList<>();
         List<String[]> extra = new ArrayList<>();
+        final java.util.Map<String, String> res = new java.util.HashMap<>();
         String name = "";
         StringBuilder out = new StringBuilder();
         for (String line : lines) {
@@ -387,14 +461,37 @@ public class CascCheck {
                 }
                 continue;
             }
+            if (t.startsWith("resource ")) {
+                String rest = t.substring(9).trim();
+                int sp = rest.indexOf(' ');
+                if (sp > 0) {
+                    res.put(rest.substring(0, sp), rest.substring(sp + 1));
+                }
+                continue;
+            }
             nome.Engine.Config cfg = nome.Engine.newConfig();
+            cfg.baseURL = CORPUS_BASE;
             for (String[] e : extra) {
                 cfg = cfg.sheet(e[1], Integer.parseInt(e[0]));
             }
+            final java.util.Map<String, String> table =
+                new java.util.HashMap<>(res);
+            for (String sch : schemes(table)) {
+                cfg = cfg.resolver(sch, (String u) -> {
+                    String b = table.get(u);
+                    if (b == null) {
+                        return nome.Resources.Outcome.absent();
+                    }
+                    return nome.Resources.Outcome.found(
+                        b.getBytes(StandardCharsets.UTF_8));
+                });
+            }
             extra.clear();
+            res.clear();
             nome.Engine eng = new nome.Engine(cfg);
             nome.Document doc = eng.expand(line);
             out.append("case ").append(name).append('\n');
+            out.append("  resolved ").append(doc.resolve(eng)).append('\n');
             List<Integer> els = doc.elements();
             for (int i = 0; i < els.size(); i++) {
                 int el = els.get(i);
