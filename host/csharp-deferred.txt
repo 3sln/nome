@@ -21,25 +21,26 @@
 # line of it -- and the C# arm answers the lines it has rather than a corpus of
 # its own.
 
-# --- slice 2: the stylesheet walk and the cascade ---------------------------
+# --- slice 2: the stylesheet walk and the cascade -- DONE -------------------
 #
 # D208: a collection of per-sheet arenas is the one thing kin cannot hold, so
-# the walk is the host's. `new_config` is listed WITH them and not above,
-# because what makes a config carry the user-agent sheet is having a walk to put
-# it in -- a `NewConfig` that carried the bytes and no walk would be a config
-# whose sheet nothing reads.
-value          the cascade's answer for (element, property), as CSS text
-has_var        whether a declaration's text holds a `var()` at all
-add_sheet      a stylesheet the embedder supplies, at an origin
-sheet          the same on the config, before the document's own
-resolver_for   the substitution over arenas a caller already has
-user_agent_sheet   HTML's rendering section as CSS text -- the bytes `nome.ua`
-               holds, which is a kin arena turned into a string and needs
-               neither the walk nor the cascade, but arrives with them because
-               `new_config` is what puts it anywhere
-quirks_sheet   the quirks-mode sheet, on the same terms
-hints_sheet    the presentational-hints sheet, at the author origin
-encoding_sheet the ISO-8859-8 block HTML makes conditional on the encoding
+# the walk is the host's -- and it arrived (D791). `value`, `has_var`,
+# `add_sheet`, `sheet`, `resolver_for` and the four built-in sheets are not
+# listed here any more: the `<style>` walk at its own encapsulation context, the
+# `<link>` PLACEHOLDER that keeps a fetched sheet's position, the `style`
+# attributes built before the property list is asked for (D577), the
+# writing-mode pre-pass, the logical fold, and the substitution as a class
+# because its three functions are mutually recursive.
+#
+# AND IT IS CHECKED BY THE SAME CORPUS, which is what this port is verified by:
+# `test/engine/cascade.txt`'s property list, asked of every element, compared
+# against the GO arm -- 75 cases and 8,514 answers. The cases it leaves out name
+# themselves: one with an `expander` is a document stage 0 rewrote, and one with
+# a `resource` needs the resolve phase, so both wait for their slice.
+#
+# WHAT IS LEFT OF THIS SLICE is a PSEUDO-ELEMENT's cascade, which is its own
+# arena per code (D773) and its own hand-over (D776) -- Java took it as a slice
+# of its own (D788) and so does this.
 pseudo_winner  the cascade's answer for (element, pseudo-element, property)
 pseudo_value   and its COMPUTED value, which is that plus the one sentence that
                makes a pseudo-element inherit from its originating element

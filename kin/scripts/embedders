@@ -210,6 +210,74 @@ JMAIN
     bad=1
   fi
 fi
+sheetsCs=""
+if command -v dotnet > /dev/null 2>&1; then
+  mkdir -p "$work/cssheets"
+  cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cssheets/"
+  cat > "$work/cssheets/cs.csproj" <<'PROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>cssheets</AssemblyName>
+    <RootNamespace>cssheets</RootNamespace>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>
+PROJ
+  cat > "$work/cssheets/Program.cs" <<'CSMAIN'
+// The C# arm of the four built-in sheets, which is the one place
+// `EncodingSheet` has a reader at all: no corpus case sets the encoding to
+// ISO-8859-8, so a host could have had that sheet wrong with every other gate
+// green.
+static class SheetCheck {
+    static int Hash(string s) {
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(s);
+        int h = 17;
+        for (int i = 0; i < b.Length; i++) {
+            h = unchecked(h * 31 + (int) (sbyte) b[i]);
+        }
+        return h;
+    }
+
+    static void One(string name, string s) {
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(s);
+        System.Console.WriteLine($"{name} {b.Length} {Hash(s)}");
+    }
+
+    static int Main(string[] args) {
+        One("user-agent", nome.Engine.UserAgentSheet());
+        One("quirks", nome.Engine.QuirksSheet());
+        One("hints", nome.Engine.HintsSheet());
+        One("encoding", nome.Engine.EncodingSheet());
+        return 0;
+    }
+}
+CSMAIN
+  if (cd "$work/cssheets" && DOTNET_NOLOGO=1 dotnet build -v q -o out \
+        > "$work/sheets.cs.err" 2>&1 \
+      && DOTNET_NOLOGO=1 dotnet out/cssheets.dll > "$work/sheets.cs.txt" \
+        2>> "$work/sheets.cs.err"); then
+    sheetsCs=1
+  else
+    echo "  FAIL the C# built-in sheets do not run:"
+    grep -E "error|Exception" < "$work/sheets.cs.err" | sed 's/^/    /' \
+      | head -8
+    bad=1
+  fi
+fi
+if [ -n "$sheetsGo" ] && [ -n "$sheetsCs" ]; then
+  if cmp -s "$work/sheets.go.txt" "$work/sheets.cs.txt"; then
+    echo "  ok   and the same bytes in C# too"
+  else
+    echo "  FAIL the four built-in sheets differ between Go and C#:"
+    diff "$work/sheets.go.txt" "$work/sheets.cs.txt" | sed 's/^/    /' \
+      | head -12
+    bad=1
+  fi
+fi
 if [ -n "$sheetsGo" ] && [ -n "$sheetsJava" ]; then
   if cmp -s "$work/sheets.go.txt" "$work/sheets.java.txt"; then
     echo "  ok   the four built-in sheets are the same bytes in Go and Java" \
@@ -1291,11 +1359,21 @@ static class CascCheck {
     }
 
     static int Main(string[] args) {
+        // WRITTEN PER CASE AND NOT BUFFERED TO THE END, which is what the Go arm
+        // does: a buffer means a case that throws takes every answer before it
+        // with it, and the first thing a reader needs is WHICH case.
         var outp = new StringBuilder();
         // WHETHER THE CASE AHEAD HAS AN EXPANDER, which is the one thing this
         // arm reads the config lines for: a case stage 0 rewrote is not a tree
         // the parser produced, so it is left out rather than answered wrongly.
         bool expanded = false;
+        // AND WHETHER IT NEEDS A FETCH, which is the second exclusion and has
+        // the same cause: a `<link>` is a PLACEHOLDER until the resolve phase
+        // fills it, so a case whose answers depend on a fetched sheet would be
+        // compared against values this host cannot have yet. Slice 3 takes it.
+        bool fetches = false;
+        var props = new List<string>();
+        var config = new List<string[]>();
         string name = null;
         foreach (string raw in File.ReadLines(args[0])) {
             string t = raw.Trim();
@@ -1303,6 +1381,9 @@ static class CascCheck {
                 continue;
             }
             if (t.StartsWith("props ")) {
+                props.Clear();
+                props.AddRange(t.Substring(6).Trim().Split(' ',
+                    StringSplitOptions.RemoveEmptyEntries));
                 continue;
             }
             if (t.StartsWith("case ")) {
@@ -1313,22 +1394,39 @@ static class CascCheck {
                 expanded = true;
                 continue;
             }
-            if (t.StartsWith("config ") || t.StartsWith("resource ")
-                    || t.StartsWith("resource-bytes ")
-                    || t.StartsWith("resource-file ")
-                    || t.StartsWith("provider ")) {
+            if (t.StartsWith("config ")) {
+                string rest = t.Substring(7).Trim();
+                int sp = rest.IndexOf(' ');
+                if (sp > 0) {
+                    config.Add(new[] { rest.Substring(0, sp),
+                                       rest.Substring(sp + 1) });
+                }
+                continue;
+            }
+            if (t.StartsWith("resource ") || t.StartsWith("resource-bytes ")
+                    || t.StartsWith("resource-file ")) {
+                fetches = true;
+                continue;
+            }
+            if (t.StartsWith("provider ")) {
                 continue;
             }
             if (name == null) {
                 continue;
             }
-            if (expanded) {
+            if (expanded || fetches) {
                 name = null;
                 expanded = false;
+                fetches = false;
+                config.Clear();
                 continue;
             }
             var cfg = nome.Engine.NewConfig();
             cfg.BaseURL = "https://example.org/d/x.html";
+            foreach (string[] c in config) {
+                cfg = cfg.Sheet(c[1], int.Parse(c[0]));
+            }
+            config.Clear();
             var eng = new nome.Engine(cfg);
             nome.Document doc = eng.Expand(raw);
             outp.Append("case ").Append(name).Append('\n');
@@ -1357,10 +1455,19 @@ static class CascCheck {
                     .Append('\n');
                 outp.Append("    shadow = ")
                     .Append(Quoted(doc.ShadowText(el))).Append('\n');
+                // AND THE CASCADE'S ANSWER FOR EVERY PROPERTY IN THE LIST,
+                // which is what slice 2 added: the walk, the cascade and the
+                // substitution are one answer per (element, property) and the
+                // corpus is a property list for exactly that reason.
+                foreach (string pr in props) {
+                    outp.Append("    ").Append(pr).Append(" = ")
+                        .Append(Quoted(doc.Value(el, pr))).Append('\n');
+                }
             }
+            Console.Write(outp);
+            outp.Clear();
             name = null;
         }
-        Console.Write(outp);
         return 0;
     }
 }
@@ -1386,7 +1493,8 @@ if [ -n "$cascGo" ] && [ -n "$cascCs" ]; then
        on && (/^case / || /^  quirks / || /^  doc-element / \
               || /^  registry-comment / || /^  [0-9]+ / \
               || /^    attr / || /^    text = / \
-              || /^    shadow = /) { print }' \
+              || /^    shadow = / \
+              || (/^    [a-z-]+ = / && $1 != "image-of")) { print }' \
     "$work/casc.cs.txt" "$work/casc.go.txt" > "$work/casc.go.tree.txt"
   if cmp -s "$work/casc.go.tree.txt" "$work/casc.cs.txt"; then
     echo "  ok   the tree answers the same in Go and C# --" \

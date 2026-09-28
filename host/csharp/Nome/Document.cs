@@ -34,15 +34,52 @@ public sealed class Document {
 
     private readonly bool quirks;
 
+    // The config this document was expanded under. The medium an `@media`
+    // condition is asked against comes out of it, which is why a document keeps
+    // it: a condition is marked at parse time and the medium is fixed for a
+    // render (D216).
+    internal readonly nome.Engine.Config Cfg;
+
+    // The stylesheets, in the order the cascade reads them: the config's first,
+    // then the document's own.
+    internal readonly System.Collections.Generic.List<nome.StyleSheet> Sheets =
+        new System.Collections.Generic.List<nome.StyleSheet>();
+    // One per element carrying a `style` attribute, indexed PAST the end of
+    // `Sheets`. Rebuilt every cascade, because the cascade can run twice and an
+    // attribute that stopped applying must stop existing.
+    internal readonly System.Collections.Generic.List<nome.StyleSheet> Inline =
+        new System.Collections.Generic.List<nome.StyleSheet>();
+    // The cascade's answer per (element, property, origin). ONE ARENA FOR THE
+    // WHOLE DOCUMENT, because `computed/cv-specified` reads across elements.
+    internal readonly nome.Port.Cells Style = nome.Port.NewCells();
+    // A chain per (element, property) over `Style`, built once the arena is
+    // finished.
+    internal readonly nome.Port.Cells StyleIndex = nome.Port.NewCells();
+    internal readonly nome.Port.Cells Cnames = nome.Port.NewCells();
+    internal readonly nome.Port.Cells Ctext = nome.Port.NewCells();
+    // The layer rows, their names and their order, PER ORIGIN -- `@layer a` in
+    // two sheets of one origin is ONE layer (D199), so a fresh arena per sheet
+    // would make them two.
+    internal readonly System.Collections.Generic.Dictionary<int,
+        nome.Port.Cells> Lys =
+        new System.Collections.Generic.Dictionary<int, nome.Port.Cells>();
+    internal readonly System.Collections.Generic.Dictionary<int,
+        nome.Port.Cells> LyText =
+        new System.Collections.Generic.Dictionary<int, nome.Port.Cells>();
+    internal readonly System.Collections.Generic.Dictionary<int,
+        nome.Port.Cells> Ords =
+        new System.Collections.Generic.Dictionary<int, nome.Port.Cells>();
+
     internal Document(nome.Port.Cells nodes, nome.Port.Cells attrs,
                       nome.Port.Cells text, nome.Port.Cells slotOf, int root,
-                      bool quirks) {
+                      bool quirks, nome.Engine.Config cfg) {
         Nodes = nodes;
         Attrs = attrs;
         Text = text;
         SlotOf = slotOf;
         Root = root;
         this.quirks = quirks;
+        Cfg = cfg;
     }
 
     // A run of the text arena, as text. Every accessor below is this plus an
@@ -169,7 +206,723 @@ public sealed class Document {
         }
     }
 
-    // Whether the parser put the document in quirks mode. KEPT FROM THE PARSER
+    // ------------------------------------------------------------------
+    // P7.2's SLICE 2: the stylesheet walk and the cascade.
+    //
+    // THE WALK IS THE HOST'S AND NOT kin's (D208): a document's sheets are found
+    // by walking it for `<style>`, and a collection of per-sheet arenas is the
+    // one thing kin cannot hold. Everything below is
+    // `host/go/nome/document.go`'s, in C#'s spelling and in the same order.
+    // ------------------------------------------------------------------
+
+    // One sheet's bytes through every pass, in the order they have to run.
+    //
+    // SPLIT OUT FROM `AddSheet` because the resolve phase does it to a
+    // placeholder that is ALREADY in the list -- appending it there would put a
+    // linked sheet after every inline one and lose the order the document wrote.
+    internal void BuildSheet(nome.StyleSheet s) {
+        nome.Csstokens.CssTokenize(s.Toks, s.Src);
+        // THE LEXICON, AND IT GOES ON AFTER TOKENIZING. `nome.shorthand` needs
+        // bytes for text a shorthand's longhands require and the sheet may not
+        // contain -- `flex: 1` wants `flex-basis: 0%`. Appending cannot move what
+        // is already there, so every offset the tokenizer just wrote is still the
+        // byte it was, and nothing tokenizes the bytes that arrive afterwards.
+        if (nome.Shorthand.SynBase(s.Src) < 0) {
+            var grown = new byte[s.Src.Length + nome.Shorthand.SynText.Length];
+            System.Array.Copy(s.Src, 0, grown, 0, s.Src.Length);
+            for (int i = 0; i < nome.Shorthand.SynText.Length; i++) {
+                grown[s.Src.Length + i] = (byte) nome.Shorthand.SynText[i];
+            }
+            s.Src = grown;
+        }
+        nome.Sheet.Build(s.Rules, s.Decls, s.Sels, nome.Port.NewCells(),
+                         nome.Port.NewCells(), nome.Port.NewCells(),
+                         s.Src, s.Toks);
+        // `@property` FIRST, BEFORE THE PRUNE, which is the one of these five
+        // that does not want to come after it: a descriptor is not a property, so
+        // the prune drops `syntax`, `initial-value` and `inherits` as unknown
+        // properties -- right for a style rule, and it would leave nothing to
+        // register.
+        nome.Custom.CpRegister(Cnames, Ctext, s.Rules, s.Decls, s.Src, s.Toks);
+        // THE ORDER OF THESE FOUR IS LOAD-BEARING and each one says why in its
+        // own file: prune first so a dropped declaration never gets a custom key
+        // (D214) nor gets spread over four longhands (D175), then key the custom
+        // properties, then expand the shorthands, then mark the conditions.
+        nome.Values.CheckSheet(nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), s.Rules, s.Decls, s.Src, s.Toks);
+        nome.Custom.CpScan(Cnames, Ctext, s.Decls, s.Rules, s.Src, s.Toks);
+        nome.Shorthand.ShExpand(s.Rules, s.Decls, nome.Port.NewCells(), s.Toks,
+            s.Src, nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        // THE MEDIUM AND THE LENGTH CONTEXT SIT IN THE MIDDLE of the arena list
+        // -- `mctx` and `vctx` -- which is the one place in this file where an
+        // argument's POSITION carries meaning a reader cannot see from the call.
+        // Four scratch arenas before them, eleven after.
+        nome.Conds.CdMark(s.Applies, s.Rules, s.Src, s.Toks,
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(),
+            Medium(), LengthContext(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells());
+        LayerArenas(s.Origin);
+        nome.Layers.LyScan(Lys[s.Origin], LyText[s.Origin], s.Owner,
+                           s.Rules, s.Src, s.Toks, s.Layer);
+        // AN `@import`'s MEDIA LIST IS A MARK AND NOT A PRUNE, which is D216's
+        // rule one level up: the medium is not a property of a SHEET either, so a
+        // sheet whose list does not match is still parsed, still in the list and
+        // still in the cascade's order -- it simply applies nothing.
+        if (s.Media.Length > 0 && !MediaMatches(s.Media)) {
+            for (int i = 0; i < nome.Port.CellsLen(s.Applies); i++) {
+                nome.Port.CellsSet(s.Applies, i, 0);
+            }
+        }
+    }
+
+    // Whether a media query LIST matches this document's medium, which is what
+    // an `@import`'s list is asked.
+    private bool MediaMatches(string list) {
+        byte[] mb = System.Text.Encoding.UTF8.GetBytes(list);
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, mb);
+        var prog = nome.Port.NewCells();
+        nome.Media.ParseMedia(prog, nome.Port.NewCells(), nome.Port.NewCells(),
+                              mb, toks, 0, nome.Port.CellsLen(toks));
+        return nome.Media.Matches(nome.Port.NewCells(), prog, Medium(),
+                                  LengthContext()) == 1;
+    }
+
+    // One sheet's bytes, parsed and kept at an origin.
+    internal nome.StyleSheet AddSheetAt(byte[] src, int origin, int ctx) {
+        var s = new nome.StyleSheet(src, origin, ctx, false);
+        // AND IT IS LOADED THE MOMENT IT EXISTS, because the document already had
+        // its bytes: `Loaded` is what the resolve phase's walk asks, and a sheet
+        // nobody has to fetch is one it must not try to.
+        s.Loaded = true;
+        BuildSheet(s);
+        Sheets.Add(s);
+        return s;
+    }
+
+    // One sheet into a FINISHED document -- an edit rather than a stage.
+    //
+    // AND IT RE-CASCADES, which is the opposite of what the resolve phase does
+    // and is right for the same reason: a STAGE ends with the document
+    // consistent, and a lone sheet handed to a finished document does not.
+    public nome.StyleSheet AddSheet(nome.Engine e, string src, int origin) {
+        nome.StyleSheet s = AddSheetAt(
+            System.Text.Encoding.UTF8.GetBytes(src), origin, 0);
+        Cascade(e);
+        return s;
+    }
+
+    // The layer arenas for an origin, made on first use.
+    private void LayerArenas(int origin) {
+        if (!Lys.ContainsKey(origin)) {
+            Lys[origin] = nome.Port.NewCells();
+            LyText[origin] = nome.Port.NewCells();
+            Ords[origin] = nome.Port.NewCells();
+        }
+    }
+
+    // The document's `<style>` and `<link rel=stylesheet>` elements, in document
+    // order.
+    //
+    // AT ITS OWN ENCAPSULATION CONTEXT: `Elements` walks into shadow trees, so a
+    // `<style>` inside one arrives here exactly like a document `<style>` -- and
+    // the depth is the one thing that makes a shadow sheet a shadow sheet.
+    //
+    // A `<link>` IS A PLACEHOLDER AND STILL A SHEET, which is what keeps the
+    // cascade's order right: a `<link>` before a `<style>` has to come first, and
+    // once expansion is over there is nothing left that says where it would have
+    // gone. Its arenas stay empty until the resolve phase fills them, which is
+    // also the right answer when a fetch fails.
+    internal void CollectSheets(nome.Engine e) {
+        foreach (int el in Elements()) {
+            string tag = TagName(el);
+            if (tag == "style") {
+                var sb = new System.Text.StringBuilder();
+                for (int c = nome.Dom.FirstChild(Nodes, el); c >= 0;
+                     c = nome.Dom.NodeAt(Nodes, c, nome.Dom.NfNext())) {
+                    if (nome.Dom.NodeAt(Nodes, c, nome.Dom.NfKind())
+                            == nome.Dom.NkText()) {
+                        sb.Append(ChildTextOf(c));
+                    }
+                }
+                AddSheetAt(System.Text.Encoding.UTF8.GetBytes(sb.ToString()),
+                           nome.Cascade.OrAuthor(),
+                           nome.Dom.ShadowDepth(Nodes, el));
+            } else if (tag == "link") {
+                // AND THE TWO CLAIMS BELOW WAIT FOR SLICE 3 rather than being
+                // untested: a placeholder's POSITION and the `rel` list are only
+                // observable once something FETCHES the sheet, and every corpus
+                // case with a `resource` line is one this arm leaves out. Both
+                // mutations survive today and go red when the resolve phase
+                // lands.
+                // `rel` IS A LIST AND IT IS CASE-INSENSITIVE, which HTML says of
+                // every link type -- `rel="Stylesheet alternate"` names two.
+                if (!HasToken(Attr(el, "rel"), "stylesheet")) {
+                    continue;
+                }
+                if (Attr(el, "href").Trim().Length == 0) {
+                    continue;
+                }
+                var s = new nome.StyleSheet(new byte[0],
+                    nome.Cascade.OrAuthor(), 0, false);
+                s.Href = Attr(el, "href");
+                Sheets.Add(s);
+            }
+        }
+    }
+
+    // HTML's "is this in the space-separated list", ASCII-folded.
+    private static bool HasToken(string list, string want) {
+        foreach (string t in list.Trim().Split((char[]) null,
+                     System.StringSplitOptions.RemoveEmptyEntries)) {
+            if (string.Equals(t, want,
+                    System.StringComparison.OrdinalIgnoreCase)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+        // The medium an `@media` condition is asked about -- SPEC §2.2's, which is
+    // fixed for a render (D216).
+    internal nome.Port.Cells Medium() {
+        var c = nome.Port.NewCells();
+        for (int i = 0; i < nome.Media.MediaSize(); i++) {
+            nome.Port.CellsPush(c, -1);
+        }
+        int w = Cfg.ViewportWidth;
+        int h = Cfg.ViewportHeight;
+        MediumSet(c, "width", w);
+        MediumSet(c, "height", h);
+        MediumSet(c, "device-width", w);
+        MediumSet(c, "device-height", h);
+        // DERIVED FROM THE TWO ABOVE, because they are the same fact asked a
+        // different way -- an engine that answered `portrait` for an 800x600 page
+        // while answering 800 for its width would be disagreeing with itself.
+        MediumRatio(c, "aspect-ratio", w, h);
+        MediumRatio(c, "device-aspect-ratio", w, h);
+        if (w > h) {
+            MediumKey(c, "orientation", "landscape");
+        } else {
+            MediumKey(c, "orientation", "portrait");
+        }
+        // THE RESOLUTION IS THE CONFIG'S DEVICE PIXEL RATIO, and THE TWO COUNT IT
+        // DIFFERENTLY: `srcset` holds a density at a MILLIONTH and `media/res-dppx`
+        // reads one in 1024ths of a dot per pixel.
+        int dpr = Cfg.DevicePixelRatio;
+        if (dpr <= 0) {
+            dpr = nome.Srcset.SsOne();
+        }
+        MediumSet(c, "resolution",
+                  (int) ((long) dpr * 1024L / (long) nome.Srcset.SsOne()));
+        // WHAT NOME IS: a colour engine that paints pages and runs no script.
+        // Each of these is a fact about the engine rather than a default, and
+        // every one of them is wrong as zero.
+        MediumSet(c, "color", 8);
+        MediumSet(c, "color-index", 0);
+        MediumSet(c, "monochrome", 0);
+        MediumSet(c, "grid", 0);
+        MediumSet(c, "horizontal-viewport-segments", 1);
+        MediumSet(c, "vertical-viewport-segments", 1);
+        MediumKey(c, "update", "none");
+        MediumKey(c, "overflow-block", "paged");
+        MediumKey(c, "overflow-inline", "none");
+        MediumKey(c, "scripting", "none");
+        MediumKey(c, "hover", "none");
+        MediumKey(c, "any-hover", "none");
+        MediumKey(c, "pointer", "none");
+        MediumKey(c, "any-pointer", "none");
+        MediumKey(c, "color-gamut", "srgb");
+        MediumKey(c, "video-color-gamut", "srgb");
+        MediumKey(c, "dynamic-range", "standard");
+        MediumKey(c, "video-dynamic-range", "standard");
+        MediumKey(c, "forced-colors", "none");
+        MediumKey(c, "inverted-colors", "none");
+        MediumKey(c, "environment-blending", "opaque");
+        MediumKey(c, "nav-controls", "none");
+        MediumKey(c, "prefers-color-scheme", "light");
+        MediumKey(c, "ua-color-scheme", "light");
+        MediumKey(c, "prefers-contrast", "no-preference");
+        MediumKey(c, "prefers-reduced-data", "no-preference");
+        MediumKey(c, "prefers-reduced-motion", "no-preference");
+        MediumKey(c, "prefers-reduced-transparency", "no-preference");
+        // AND `scan` AND `display-mode` ARE LEFT ABSENT, deliberately: `scan`
+        // applies to tv and nome is not one, `display-mode` is a web app
+        // manifest's answer. Every test against them is false.
+        nome.Port.CellsSet(c, nome.Media.MediaTypeSlot(),
+                           nome.Media.McPrint());
+        return c;
+    }
+
+    private static void MediumSet(nome.Port.Cells c, string name, int v) {
+        byte[] nb = System.Text.Encoding.UTF8.GetBytes(name);
+        int r = nome.Media.FeatureRow(nb, 0, nb.Length);
+        if (r >= 0) {
+            nome.Port.CellsSet(c, r * nome.Media.McStride(), v);
+        }
+    }
+
+    // A KEYWORD IS NAMED, NOT NUMBERED. A medium supplies a keyword by its
+    // POSITION in the spec's own list, which is what keeps the word from being
+    // spelled on both sides -- but a position typed here would drift the moment
+    // webref reordered an alternative, silently.
+    private static void MediumKey(nome.Port.Cells c, string name, string word) {
+        byte[] nb = System.Text.Encoding.UTF8.GetBytes(name);
+        int r = nome.Media.FeatureRow(nb, 0, nb.Length);
+        if (r < 0) {
+            return;
+        }
+        byte[] wb = System.Text.Encoding.UTF8.GetBytes(word);
+        int k = nome.Media.KeywordCode(wb, 0, wb.Length, r);
+        if (k < 0) {
+            return;
+        }
+        nome.Port.CellsSet(c, r * nome.Media.McStride(), k);
+    }
+
+    // A RATIO IS A QUOTIENT AND NOT A PAIR, at a millionth, for the reason
+    // `ratio-at` gives: cross-multiplying two ratios at any useful scale does not
+    // fit an i32.
+    private static void MediumRatio(nome.Port.Cells c, string name, int w,
+                                    int h) {
+        if (h <= 0) {
+            return;
+        }
+        byte[] nb = System.Text.Encoding.UTF8.GetBytes(name);
+        int r = nome.Media.FeatureRow(nb, 0, nb.Length);
+        if (r >= 0) {
+            long q = (long) w * 1000000L / (long) h;
+            nome.Port.CellsSet(c, r * nome.Media.McStride(), (int) q);
+        }
+    }
+
+    // What a relative length in a CONDITION resolves against.
+    internal nome.Port.Cells LengthContext() {
+        var c = nome.Port.NewCells();
+        nome.Cssvalues.CtxFill(c, Cfg.RootFontSize, Cfg.RootFontSize,
+                               0, 0, 0, 0, Cfg.ViewportWidth,
+                               Cfg.ViewportHeight, 0);
+        return c;
+    }
+
+    // THE CASCADE: the style arena filled for every element and every property
+    // any sheet declares.
+    //
+    // EVERY ELEMENT, because inheritance reads across them, and every custom
+    // property, because a `var()` in any declaration may read one.
+    internal void Cascade(nome.Engine e) {
+        // THE ARENA IS EMPTIED FIRST, because the cascade can RUN TWICE: the
+        // resolve phase brings sheets the expansion did not have and ends by
+        // cascading again. Appending to what was there left every earlier winner
+        // in place, and `sv-find` answers the FIRST row it matches -- so a linked
+        // sheet could add a property nothing had declared (and be seen) while
+        // losing every property the old run had already decided (and be
+        // invisible). That is the worst shape a staleness bug has: it half works.
+        nome.Port.CellsDrop(Style, 0);
+        nome.Port.CellsDrop(StyleIndex, 0);
+        // AND THE INLINE STORE WITH THEM, for the same reason: the indices in the
+        // style arena point into it.
+        Inline.Clear();
+        foreach (var kv in Lys) {
+            nome.Layers.LyOrder(kv.Value, Ords[kv.Key]);
+        }
+        int docEl = Root;
+        for (int c = nome.Dom.FirstChild(Nodes, Root); c >= 0;
+             c = nome.Dom.NodeAt(Nodes, c, nome.Dom.NfNext())) {
+            if (nome.Dom.NodeAt(Nodes, c, nome.Dom.NfKind())
+                    == nome.Dom.NkElement()) {
+                docEl = c;
+                break;
+            }
+        }
+        // THE `style` ATTRIBUTES ARE BUILT BEFORE THE PROPERTY LIST IS ASKED FOR,
+        // and that ordering is the whole of D577: the walk only asks about
+        // properties something DECLARES, and an attribute declares.
+        var inlineOf = new System.Collections.Generic.Dictionary<int, int>();
+        foreach (int el in Elements()) {
+            string v = Attr(el, "style");
+            if (v.Trim().Length == 0) {
+                continue;
+            }
+            byte[] ab = System.Text.Encoding.UTF8.GetBytes(v);
+            var istyle = new nome.StyleSheet(ab, nome.Cascade.OrAuthor(), 0,
+                                             true);
+            nome.Csstokens.CssTokenize(istyle.Toks, ab);
+            // THE LEXICON, exactly as `BuildSheet` gives it to a sheet's bytes
+            // (D608): an attribute is a sheet for this purpose too, and a
+            // shorthand expanded below reads text the attribute may not contain.
+            if (nome.Shorthand.SynBase(ab) < 0) {
+                var grown = new byte[ab.Length
+                                     + nome.Shorthand.SynText.Length];
+                System.Array.Copy(ab, 0, grown, 0, ab.Length);
+                for (int i = 0; i < nome.Shorthand.SynText.Length; i++) {
+                    grown[ab.Length + i] = (byte) nome.Shorthand.SynText[i];
+                }
+                ab = grown;
+                istyle.Src = ab;
+            }
+            istyle.At = nome.Sheet.BuildStyle(istyle.Rules, istyle.Decls,
+                istyle.Sels, nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), ab, istyle.Toks);
+            // THE SAME VALIDITY PASS EVERY SHEET GETS. An attribute is not a
+            // place where an invalid declaration becomes valid, and skipping it
+            // would let `style="width: 1s"` reach the cascade where
+            // `p { width: 1s }` cannot (D564).
+            nome.Values.CheckSheet(nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), istyle.Rules, istyle.Decls, ab,
+                istyle.Toks);
+            // AND THE SHORTHANDS, AFTER the prune, for the reason `BuildSheet`'s
+            // own order is in that order: a declaration whose value its property
+            // cannot take is dropped before it can be spread over four longhands
+            // (D175).
+            nome.Shorthand.ShExpand(istyle.Rules, istyle.Decls,
+                nome.Port.NewCells(), istyle.Toks, ab, nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells());
+            inlineOf[el] = Inline.Count;
+            Inline.Add(istyle);
+        }
+        System.Collections.Generic.List<int> props = DeclaredProperties();
+        // THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH. Both
+        // properties INHERIT, so this is a walk in document order with the
+        // parent's answer standing when the element declares nothing.
+        byte[] wmName = System.Text.Encoding.UTF8.GetBytes("writing-mode");
+        byte[] dirName = System.Text.Encoding.UTF8.GetBytes("direction");
+        int wmRow = nome.Propname.PropertyRow(wmName, 0, wmName.Length);
+        int dirRow = nome.Propname.PropertyRow(dirName, 0, dirName.Length);
+        var wmOf = new System.Collections.Generic.Dictionary<int, int>();
+        var dirOf = new System.Collections.Generic.Dictionary<int, int>();
+        foreach (int el in Elements()) {
+            var cand = nome.Port.NewCells();
+            for (int i = 0; i < Sheets.Count; i++) {
+                nome.StyleSheet sh = Sheets[i];
+                LayerArenas(sh.Origin);
+                nome.Cascade.CcCollect(cand, sh.Rules, sh.Decls, sh.Sels,
+                    Nodes, Attrs, Text, sh.Src, sh.Toks, nome.Port.NewCells(),
+                    sh.Owner, Ords[sh.Origin], sh.Applies, el, docEl,
+                    SlotOf, nome.Port.NewCells(), -1, i, sh.Origin, sh.Ctx);
+            }
+            // THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
+            // says something: an inline declaration wins its tier on the style
+            // BIT rather than on the row index, so putting it where the index
+            // most favours it is the arrangement that would hide a missing bit.
+            // D569.
+            if (inlineOf.ContainsKey(el)) {
+                int k = inlineOf[el];
+                nome.StyleSheet istyle = Inline[k];
+                nome.Cascade.CcInline(cand, istyle.Rules, istyle.Decls,
+                                      istyle.At, Sheets.Count + k, 0);
+            }
+            // A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY WINNER IS
+            // ASKED FOR, which is what lets `cc-beats` compare the two by
+            // declaration order -- CSS Logical 4.1's rule, got for nothing. It
+            // cannot run inside the cascade that produces `writing-mode`, so it
+            // runs between the collect and the winners. D561.
+            int parent = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
+            int mode = wmOf.ContainsKey(parent) ? wmOf[parent] : 0;
+            int dir = dirOf.ContainsKey(parent) ? dirOf[parent] : 0;
+            int w = nome.Cascade.CcWinner(cand, wmRow);
+            if (w >= 0) {
+                mode = WmCode(CandText(cand, w));
+            }
+            w = nome.Cascade.CcWinner(cand, dirRow);
+            if (w >= 0) {
+                dir = DirCode(CandText(cand, w));
+            }
+            wmOf[el] = mode;
+            dirOf[el] = dir;
+            nome.Cascade.CcFoldLogical(cand, mode, dir);
+            foreach (int row in props) {
+                int win = nome.Cascade.CcWinner(cand, row);
+                if (win >= 0) {
+                    Add(el, row, nome.Cascade.CandAt(cand, win,
+                        nome.Cascade.CfOrigin()), 1, win, cand);
+                }
+                for (int o = 0; o <= nome.Cascade.OrAuthor(); o++) {
+                    int wo = nome.Cascade.CcWinnerIn(cand, row, o);
+                    if (wo >= 0) {
+                        Add(el, row, o, 0, wo, cand);
+                    }
+                }
+                // AND EACH LAYER'S OWN WINNER, which is `revert-layer`'s the way
+                // the origin's own winner is `revert`'s. A layer is a RANK, so one
+                // row per layer is one row per distinct rank.
+                for (int i = 0; i < nome.Cascade.CandCount(cand); i++) {
+                    if (nome.Cascade.CandAt(cand, i, nome.Cascade.CfProp())
+                            != row) {
+                        continue;
+                    }
+                    int rank = nome.Cascade.CandAt(cand, i,
+                                                   nome.Cascade.CfRank());
+                    if (nome.Cascade.CcWinnerAt(cand, row, rank) != i) {
+                        continue;
+                    }
+                    Add(el, row, nome.Cascade.CandAt(cand, i,
+                        nome.Cascade.CfOrigin()), 2, i, cand);
+                }
+            }
+        }
+        nome.Computed.SvIndex(Style, StyleIndex);
+    }
+
+    // A candidate's declaration text, which is what the two logical keywords are
+    // read from.
+    private string CandText(nome.Port.Cells cand, int w) {
+        int which = nome.Cascade.CandAt(cand, w, nome.Cascade.CfSheet());
+        int decl = nome.Cascade.CandAt(cand, w, nome.Cascade.CfDecl());
+        return System.Text.Encoding.UTF8.GetString(DeclText(which, decl));
+    }
+
+    private static int WmCode(string v) {
+        string t = v.Trim();
+        if (t == "vertical-rl") {
+            return nome.Wm.WmVerticalRl();
+        }
+        if (t == "vertical-lr") {
+            return nome.Wm.WmVerticalLr();
+        }
+        if (t == "sideways-rl") {
+            return nome.Wm.WmSidewaysRl();
+        }
+        if (t == "sideways-lr") {
+            return nome.Wm.WmSidewaysLr();
+        }
+        return nome.Wm.WmHorizontalTb();
+    }
+
+    private static int DirCode(string v) {
+        if (v.Trim() == "rtl") {
+            return nome.Wm.WmRtl();
+        }
+        return nome.Wm.WmLtr();
+    }
+
+    // Every property key any sheet mentions, AND the `style` attributes -- which
+    // is why they are built before this is asked (D577). Collecting only what is
+    // declared keeps the style arena the size of the stylesheets rather than the
+    // size of the property table times the document.
+    private System.Collections.Generic.List<int> DeclaredProperties() {
+        var seen = new System.Collections.Generic.HashSet<int>();
+        var outp = new System.Collections.Generic.List<int>();
+        var all = new System.Collections.Generic.List<nome.StyleSheet>();
+        all.AddRange(Sheets);
+        all.AddRange(Inline);
+        foreach (nome.StyleSheet s in all) {
+            int n = nome.Sheet.DeclCount(s.Decls);
+            for (int i = 0; i < n; i++) {
+                int p = nome.Sheet.DeclAt(s.Decls, i, nome.Sheet.DfProp());
+                if (p == -1 || seen.Contains(p)) {
+                    continue;
+                }
+                seen.Add(p);
+                outp.Add(p);
+            }
+        }
+        // AND EVERY PHYSICAL PROPERTY A DECLARED LOGICAL ONE CAN BECOME.
+        //
+        // `cc-fold-logical` rewrites a logical candidate onto its PHYSICAL row
+        // before any winner is asked for, so `#c { margin-block-start: 5px }`
+        // produces a candidate for `margin-top` -- and this list is what the walk
+        // asks for. A sheet that declared only the logical name therefore declared
+        // `margin-top` nowhere and the walk never asked. D598.
+        //
+        // ALL TEN COMBINATIONS AND NOT THE ELEMENT'S OWN, because this list is
+        // built once for the whole document and the mode and direction are per
+        // ELEMENT.
+        //
+        // AND A MUTATION THAT DROPS THIS LOOP SURVIVES THE CORPUS, which is an
+        // equivalence with evidence rather than a gap: three logical spellings
+        // were tried -- `margin-block-start`, `padding-block-start` and
+        // `inset-inline-start` -- and in every one the PHYSICAL row is already in
+        // the decl arena, because the expansion that runs while the sheet is
+        // built writes it there. What this loop is for is D598's narrower case, a
+        // logical name that reaches the cascade UNEXPANDED, and
+        // `test/engine/cascade.txt` cannot write one with the properties nome
+        // knows. It stays because the Go half has it and because the case it
+        // guards is real even where the corpus cannot state it.
+        foreach (int p in new System.Collections.Generic.List<int>(outp)) {
+            int lg = nome.Logical.LgOfRow(p);
+            if (lg < 0) {
+                continue;
+            }
+            for (int mode = 0; mode < 5; mode++) {
+                for (int dir = 0; dir < 2; dir++) {
+                    int q = nome.Logical.LgPhysicalRow(lg, mode, dir);
+                    if (q < 0 || seen.Contains(q)) {
+                        continue;
+                    }
+                    seen.Add(q);
+                    outp.Add(q);
+                }
+            }
+        }
+        return outp;
+    }
+
+    private void Add(int el, int row, int origin, int overall, int w,
+                     nome.Port.Cells cand) {
+        int which = nome.Cascade.CandAt(cand, w, nome.Cascade.CfSheet());
+        int decl = nome.Cascade.CandAt(cand, w, nome.Cascade.CfDecl());
+        nome.Computed.SvAdd(Style, el, row, origin, overall, which, decl,
+                            WideOf(which, decl),
+                            nome.Cascade.CandAt(cand, w,
+                                                nome.Cascade.CfRank()));
+    }
+
+    // The sheet a candidate names, WHICH MAY BE A `style` ATTRIBUTE rather than a
+    // stylesheet: the candidates carry an index PAST THE END of the sheet list and
+    // this answers from the inline store. One number space, two kinds of thing,
+    // and one place that knows. D569.
+    private nome.StyleSheet SheetAt(int which) {
+        if (which < Sheets.Count) {
+            return Sheets[which];
+        }
+        return Inline[which - Sheets.Count];
+    }
+
+    private int WideOf(int which, int decl) {
+        nome.StyleSheet s = SheetAt(which);
+        return nome.Values.DeclWide(s.Src, s.Toks,
+            nome.Sheet.DeclAt(s.Decls, decl, nome.Sheet.DfValue()),
+            nome.Sheet.DeclAt(s.Decls, decl, nome.Sheet.DfValueEnd()),
+            nome.Sheet.DeclAt(s.Decls, decl, nome.Sheet.DfProp()));
+    }
+
+    // One declaration's text, in BYTES -- which is what the substitution needs,
+    // since every offset kin gives back is a byte offset.
+    //
+    // AND `df-value` IS A TOKEN INDEX AND NOT A BYTE OFFSET, which is the whole
+    // of this function and cost a debugging session to rediscover: the field
+    // names the first and last TOKEN of the value, so the byte span is the first
+    // token's start to the furthest token's end -- and a synthesized declaration
+    // (a shorthand's longhand, whose value lives in the appended lexicon) has
+    // token indices that look like byte offsets PAST THE END of the blob.
+    // Slicing the source with them read off the end of the array, which is
+    // exactly what the other three hosts do not do.
+    //
+    // AND A TOKEN KIND OF 25 OR MORE IS SKIPPED, because those are the kinds
+    // that carry no source span of their own -- `ct-hash-id`, `ct-integer` and
+    // `ct-unit`, which are FLAGS riding after the token they describe. A mutation
+    // that stops skipping them survives, and the argument is the numbering
+    // itself: a flag's span is either nothing or a sub-range of the token before
+    // it (`px` of `10px`), so it can never push the furthest end past where the
+    // real tokens already put it. The skip stays because the other three hosts
+    // have it and a walk spelled four ways is how a difference hides.
+    internal byte[] DeclText(int which, int decl) {
+        nome.StyleSheet s = SheetAt(which);
+        int from = nome.Sheet.DeclAt(s.Decls, decl, nome.Sheet.DfValue());
+        int to = nome.Sheet.DeclAt(s.Decls, decl, nome.Sheet.DfValueEnd());
+        if (from >= to) {
+            return new byte[0];
+        }
+        int start = nome.Port.CellsAt(s.Toks, from + 1);
+        int end = start;
+        for (int i = from; i < to; i += 3) {
+            if (nome.Port.CellsAt(s.Toks, i) >= 25) {
+                continue;
+            }
+            int e = nome.Port.CellsAt(s.Toks, i + 1)
+                    + nome.Port.CellsAt(s.Toks, i + 2);
+            if (e > end) {
+                end = e;
+            }
+        }
+        return nome.Resolver.Trim(nome.Resolver.Slice(s.Src, start, end));
+    }
+
+    // The substitution bound to this document's arenas.
+    //
+    // BUILT PER CALL rather than kept, because it closes over the style arena and
+    // the arena is rebuilt whenever the cascade runs. A kept one would answer
+    // against a document that no longer exists.
+    private nome.Resolver Resolver_() {
+        return new nome.Resolver(Style, StyleIndex, Nodes, Cnames, Ctext,
+                                 DeclText, null);
+    }
+
+    // A resolver over arenas a caller already has -- what a harness with its own
+    // stylesheet pipeline hands the cascade.
+    public static nome.Resolver ResolverFor(nome.Port.Cells style,
+                                            nome.Port.Cells styleIndex,
+                                            nome.Port.Cells nodes,
+                                            nome.Port.Cells cnames,
+                                            nome.Port.Cells ctext,
+                                            nome.Resolver.TextOf text,
+                                            nome.Resolver.CoerceOf coerce) {
+        return new nome.Resolver(style, styleIndex, nodes, cnames, ctext, text,
+                                 coerce);
+    }
+
+    // Whether a declaration's text contains a `var()` at all.
+    public static bool HasVar(string src) {
+        return nome.Resolver.HasVar(System.Text.Encoding.UTF8.GetBytes(src));
+    }
+
+    // What `PropRow` answers for a name nothing knows. AND IT CANNOT BE -1: a
+    // CUSTOM property's row is itself negative -- `custom/cp-key` packs the index
+    // into the sign -- so `row < 0` is true for every one of them.
+    private const int NO_ROW = -1 << 31;
+
+    private int PropRow(string property) {
+        byte[] nb = System.Text.Encoding.UTF8.GetBytes(property);
+        if (property.StartsWith("--")) {
+            int i = nome.Custom.CnFind(Cnames, Ctext, nb, 0, nb.Length);
+            if (i < 0) {
+                return NO_ROW;
+            }
+            return nome.Custom.CpKey(i);
+        }
+        int r = nome.Propname.PropertyRow(nb, 0, nb.Length);
+        if (r >= 0) {
+            return r;
+        }
+        return NO_ROW;
+    }
+
+    // The computed value of a property on an element, as CSS text -- or the
+    // property's initial value when nothing declared it.
+    //
+    // A STRING, because a computed value is not one thing: a length is a number,
+    // a colour is four, a keyword is itself. Answering it as text is what every
+    // stage before layout actually wants.
+    //
+    // WITH `var()` GONE, which is what makes it a COMPUTED value rather than a
+    // declared one -- and no length coercion, for the reason `bb computed` gives.
+    public string Value(int el, string property) {
+        int row = PropRow(property);
+        if (row == NO_ROW) {
+            return "";
+        }
+        nome.Resolver.Resolved v = Resolver_().Value(el, row, 0);
+        if (!v.Initial) {
+            return System.Text.Encoding.UTF8.GetString(v.Text);
+        }
+        if (nome.Custom.CpIsCustom(row) == 1) {
+            return "";
+        }
+        int at = nome.Propname.InitialAt(row);
+        int span = nome.Propname.InitialLen(row);
+        var b = new byte[span];
+        for (int i = 0; i < span; i++) {
+            b[i] = (byte) nome.Propname.InitialChar(at + i);
+        }
+        return System.Text.Encoding.UTF8.GetString(b);
+    }
+
+        // Whether the parser put the document in quirks mode. KEPT FROM THE PARSER
     // STATE and not re-derived: `nome.tree` decides it while parsing and writes
     // it into `st-doc-quirks`, and a host that handed `build` a fresh state arena
     // and dropped it would have nothing to ask.

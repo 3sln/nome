@@ -27,7 +27,7 @@
 # element of every case: the answers are compared, not the questions, so a
 # property that no case declares still tests something -- the initial value and
 # the inheritance walk that reaches it.
-props display color width margin-top margin-block-start writing-mode direction float list-style-type list-style-position box-sizing margin-right font-size background-color --w --c --l
+props display color width margin-top margin-block-start writing-mode direction float list-style-type list-style-position box-sizing margin-right font-size background-color --w --c --l padding-top left flex-basis
 
 # The user-agent sheet alone: `display` is where it shows, because the initial
 # value of `display` is `inline` and every block in the document comes from
@@ -143,6 +143,24 @@ case hint-loses-to-author
 case shadow-sheet
 <div><template shadowrootmode=open><style>span { color: red }</style><slot></slot></template><span>x</span></div>
 
+# AND IT DOES NOT REACH OUTSIDE ITS TREE, which is what the depth is FOR and the
+# case above cannot say: the `<span>` in the div is SLOTTED into the shadow tree,
+# so a shadow sheet reaches it either way -- the one outside is the element that
+# says whether the sheet is encapsulated at all. Red inside, canvastext outside.
+case a-shadow-sheet-does-not-reach-outside-its-tree
+<div><template shadowrootmode=open><style>span { color: red }</style><slot></slot></template><span>x</span></div><span>y</span>
+
+# AND A PRESENTATIONAL HINT IS AN AUTHOR-LEVEL RULE, which HTML says in as many
+# words -- so it BEATS a user sheet and loses to an author one, and a USER SHEET
+# is what says which: at the user-agent origin the hint would lose to `config 1`
+# and answer `square`, and at the author origin it wins and answers `decimal`.
+# The hint is `:where(li[type="1"]) { list-style-type: decimal }`, which is one of
+# the rules the sheet actually carries -- `bgcolor` is not among them, because a
+# hint whose value comes from the ATTRIBUTE is not something CSS can express.
+config 1 li { list-style-type: square }
+case a-presentational-hint-beats-a-user-sheet
+<ul><li type="1">x</li></ul>
+
 # A selector that has to walk the tree, and one that reads an attribute.
 case structural
 <style>div > p:first-child { color: lime } p:last-child { color: navy }</style><div><p>a</p><p>b</p></div>
@@ -154,6 +172,13 @@ case attribute-selector
 # time -- so the earlier valid one wins.
 case invalid-declaration
 <style>p { width: 1s } p { width: 4px }</style><p>hi</p>
+
+# AND IT HAS TO BE THE DECLARATION THAT WOULD OTHERWISE HAVE WON, which is
+# D785's shape one more time: the case above writes the invalid one FIRST, so
+# order decides it and the prune is never tested. Written LAST, `1s` wins unless
+# something drops it.
+case an-invalid-declaration-written-last-is-still-dropped
+<style>p { width: 4px } p { width: 1s }</style><p>hi</p>
 
 # A list, where `list-style-type` comes from the user-agent sheet -- and in
 # QUIRKS MODE a `list-style-position` comes from the quirks blocks, which is
@@ -973,3 +998,43 @@ case an-attribute-whose-name-is-a-prefix-of-another-s
 # arena and two units in a C# or Java string.
 case text-outside-the-basic-plane
 <p>a&#128512;b</p>
+
+# AND A KEYWORD FEATURE IS ASKED BY NAME, which no other case does: every other
+# `@media` condition here tests a LENGTH. 800x600 is `landscape`, so the first
+# rule applies and the second does not -- and a medium that answered code 0 for
+# every keyword would get exactly one of the two wrong.
+# AND A LOGICAL NAME WHOSE PHYSICAL ONE NOTHING ELSE DECLARES, which is what
+# D598 is about and what every other logical case here cannot say: the user-agent
+# sheet gives a `<p>` a `margin-top`, so that row is in the property list however
+# the fold behaves. NOTHING declares `padding-top`, so this case is the only one
+# where the ten combinations are what put it there.
+case a-logical-name-whose-physical-one-nothing-else-declares
+<style>p { padding-block-start: 7px }</style><p>hi</p>
+
+# AND `left` IS THE ONE NO SHEET HERE DECLARES, which is what the case above
+# could not say: the user-agent sheet gives `<td>` and `<ul>` a `padding`
+# shorthand, so `padding-top` is in the property list however the fold behaves.
+case a-logical-inset-whose-physical-name-nothing-declares
+<style>p { position: relative; inset-inline-start: 3px }</style><p>hi</p>
+
+# AND A SHORTHAND WHOSE LONGHAND NEEDS TEXT THE SHEET NEVER WROTE is what the
+# LEXICON is for: `flex: 1` sets `flex-basis: 0%`, and `0%` appears nowhere in
+# this document -- so a blob that did not carry the lexicon would have nothing to
+# point the synthesized declaration at.
+case a-shorthand-whose-longhand-needs-the-lexicon
+<style>p { flex: 1 }</style><p>hi</p>
+
+# AND EACH LAYER'S OWN WINNER IS WHAT `revert-layer` ROLLS BACK TO, which needs
+# the keyword to be written: the `@layer` case above says the ORDER is the
+# declaration's, and says nothing about the rows a roll-back reads.
+case revert-layer-rolls-back-to-the-layer-below
+<style>@layer a, b; @layer a { p { color: red } } @layer b { p { color: revert-layer } }</style><p>hi</p>
+
+case a-media-condition-on-a-keyword-feature
+<style>@media (orientation: landscape) { p { color: red } } @media (orientation: portrait) { p { color: teal } }</style><p>x</p>
+
+# AND A `style` ATTRIBUTE GETS THE SAME VALIDITY PASS A SHEET DOES (D564): an
+# attribute is not a place where an invalid declaration becomes valid, so `1s`
+# is dropped and the sheet's `4px` stands.
+case an-invalid-declaration-in-a-style-attribute
+<style>p { width: 4px }</style><p style="width: 1s">hi</p>
