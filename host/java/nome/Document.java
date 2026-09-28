@@ -2063,6 +2063,27 @@ public final class Document {
         return reg;
     }
 
+    /// THE RUN THIS DOCUMENT IS BEING EXPANDED BY, or null outside one --
+    /// which `ctx.expand` needs, because forcing an element means pushing it
+    /// onto the SAME path the fixpoint is walking.
+    nome.Engine.Run run;
+
+    /// One outstanding thing, in the order it was acquired.
+    private static final class Acquisition {
+        final Object thing;
+        boolean released;
+
+        Acquisition(Object thing) {
+            this.thing = thing;
+        }
+    }
+
+    private final java.util.List<Acquisition> acquired =
+        new java.util.ArrayList<>();
+
+    /// Where `ctx.resource` fetches, made on first use.
+    private nome.Resources expandRes;
+
     /// WHAT THE DOCUMENT ARRIVED WITH, taken once and then replaced (P7.1
     /// slice 5). Everything the staleness rule does depends on this being the
     /// comment the DOCUMENT carried and not the one the engine just prepended --
@@ -2131,6 +2152,101 @@ public final class Document {
     /// because replacing a subtree orphans everything under it.
     boolean isLive(int n) {
         return nome.Expand.live(nodes, n, root) == 1;
+    }
+
+    /// Something from the provider. Null when none is registered.
+    Object acquire(String key, Object options) {
+        if (cfg.provider == null) {
+            return null;
+        }
+        Object thing = cfg.provider.acquire(key, options);
+        acquired.add(new Acquisition(thing));
+        return thing;
+    }
+
+    /// One given back early, and a second release is a NO-OP.
+    ///
+    /// THE LAST MATCHING ACQUISITION, not the first: acquiring one key twice and
+    /// releasing once should give back the later one, so that what is left
+    /// outstanding is the one that was held longest.
+    ///
+    /// AND `same` IS IDENTITY AND NOT `equals`, because a thing is OPAQUE: two
+    /// handles an embedder considers equal are still two acquisitions, and
+    /// releasing one must not give back the other. Identity is the only answer
+    /// that cannot be wrong here.
+    void release(Object thing) {
+        for (int i = acquired.size() - 1; i >= 0; i--) {
+            Acquisition a = acquired.get(i);
+            if (a.released || a.thing != thing) {
+                continue;
+            }
+            a.released = true;
+            cfg.provider.release(thing);
+            return;
+        }
+    }
+
+    /// Everything still outstanding, given back IN REVERSE ORDER -- SPEC
+    /// §2.0.2, so an expander that forgets does not leak. Reverse because an
+    /// acquisition made while another was held may depend on it, exactly as a
+    /// stack of `finally`s does.
+    void releaseAll() {
+        for (int i = acquired.size() - 1; i >= 0; i--) {
+            Acquisition a = acquired.get(i);
+            if (a.released) {
+                continue;
+            }
+            a.released = true;
+            if (cfg.provider != null) {
+                cfg.provider.release(a.thing);
+            }
+        }
+        acquired.clear();
+    }
+
+    /// What an expander recorded on an element, out of the `nome:expanded`
+    /// annotation where `apply-answer` put it -- as `{state, "1"}` or
+    /// `{"", "0"}`.
+    ///
+    /// ABSENT IS NOT EMPTY, and the LENGTH cannot say which: a payload of length
+    /// zero is exactly what an expander that recorded the empty string wrote.
+    /// The span is where the difference lives.
+    String[] recordedState(int el) {
+        String[] none = new String[] {"", "0"};
+        int n = nome.Annot.expandedAt(nodes, text, el);
+        if (n < 0) {
+            return none;
+        }
+        int at = nome.Annot.commentAt(nodes, n);
+        int span = nome.Annot.commentLen(nodes, n);
+        if (nome.Annot.hasPayload(span) != 1) {
+            return none;
+        }
+        nome.Port.Cells out = nome.Port.newCells();
+        if (nome.Annot.readPayload(out, text,
+                nome.Annot.payloadAt(text, at, span),
+                nome.Annot.payloadLen(span)) != 1) {
+            return none;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < nome.Port.cellsLen(out); i++) {
+            sb.appendCodePoint(nome.Port.cellsAt(out, i));
+        }
+        return new String[] { sb.toString(), "1" };
+    }
+
+    /// Where `ctx.resource` fetches: the config's resolvers over the document's
+    /// base, made once.
+    nome.Resources expandResources() {
+        if (expandRes != null) {
+            return expandRes;
+        }
+        nome.Resources res = new nome.Resources(baseURL());
+        for (int i = 0; i < cfg.resolverScheme.size(); i++) {
+            res.resolver(cfg.resolverScheme.get(i), cfg.resolverFn.get(i));
+        }
+        expandRes = res;
+        return res;
     }
 
     /// How many registry comments the document carries. One is the only right

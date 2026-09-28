@@ -258,7 +258,17 @@ fi
 # AND AN `expander <tag> <part> <text>` LINE IS A CUSTOM ELEMENT (P7.1 slice 5),
 # where the part is `shadow`, `children`, `state` or `decline`: both arms
 # register an expander for that tag which answers exactly that, so a corpus that
-# cannot hold code can still state what stage 0 DOES. What the answers then show
+# cannot hold code can still state what stage 0 DOES.
+#
+# AND THREE MORE PARTS ARE WHAT AN EXPANDER MAY ASK FOR (D787): `ask <tag>` calls
+# `ctx.expand` on the first element with that tag and writes the outcome, the
+# state and the liveness into its own children; `fetch <url>` calls
+# `ctx.resource` and writes how many bytes came back; and `acquire <key>` calls
+# `ctx.acquire` and writes what the provider answered. A `provider <key> <value>`
+# line registers one, and both arms print how many acquisitions were made and
+# RELEASED and in what order -- which is how §2.0.2's lifecycle becomes an answer
+# rather than a promise. A cycle is caught and its message printed, because the
+# message is the whole of what the specification asks a cycle to report. What the answers then show
 # is the expanded tree's cascade -- a `<style>` inside a shadow root at its own
 # encapsulation context, a `:defined` that matches because the tag is registered,
 # and a second round when one expansion produces another.
@@ -292,6 +302,74 @@ import (
 // wrote absolute URLs everywhere could not state the one thing a base is for --
 // that `css/a.css` naming `b.css` means `css/b.css`.
 const corpusBase = "https://example.org/d/"
+
+// A provider that answers from the corpus's table and LOGS, because the
+// lifecycle -- every acquisition released, in reverse order, even when the run
+// ends in an error -- is otherwise invisible from outside.
+type providerLog struct {
+	answers    map[string]string
+	got, gave  int
+	order      []string
+}
+
+func (p *providerLog) Acquire(key string, options any) any {
+	p.got++
+	return p.answers[key]
+}
+
+func (p *providerLog) Release(thing any) {
+	p.gave++
+	p.order = append(p.order, thingText(thing))
+}
+
+// `ctx.expand` on the first element with a tag, as text -- and a CYCLE caught,
+// because a refusal is what the specification asks for and its message is the
+// whole of what it asks a cycle to report.
+func askOf(ctx *nome.Context, tag string) (out string) {
+	defer func() {
+		if r := recover(); r != nil {
+			out = fmt.Sprintf("[cycle: %v]", r)
+		}
+	}()
+	d := ctx.Document()
+	for _, el := range d.Elements() {
+		if d.TagName(el) != tag {
+			continue
+		}
+		r := ctx.Expand(el)
+		return fmt.Sprintf("[%s|%s|%v|%v]", r.Outcome, r.State, r.HasState,
+			r.Live)
+	}
+	return "[no such element]"
+}
+
+// An acquisition as TEXT, and NOTHING is the empty string rather than the word
+// a language happens to print for it: Go's `%v` of a nil interface is `<nil>`,
+// which the parser then reads as an ELEMENT named `nil`, and Java's is `null`,
+// which is text -- so the two arms grew different trees for the same document
+// until this said what nothing looks like.
+// AND AN ANSWER IS ESCAPED BEFORE IT BECOMES CHILDREN, because children are
+// HTML: the cycle refusal NAMES ELEMENTS, so `<x-a>` in it was parsed as an
+// element, the rest of the sentence went with it, and the new element was
+// CUSTOM and got expanded in its turn. One mutation survived on that -- the
+// path the message promises was not in the text at all.
+func asText(s string) string {
+	s = strings.ReplaceAll(s, "&", "&amp;")
+	s = strings.ReplaceAll(s, "<", "&lt;")
+	return strings.ReplaceAll(s, ">", "&gt;")
+}
+
+func thingText(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprintf("%v", v)
+}
+
+func resourceOf(ctx *nome.Context, ref string) []byte {
+	b, _ := ctx.Resource(ref)
+	return b
+}
 
 // Bytes written as hex, which is how a corpus that is a TEXT FILE carries a
 // PNG: two arms decode the same way or the gate says so.
@@ -334,9 +412,11 @@ func main() {
 	// the registrations in the order they were made, and a map's iteration
 	// order is unspecified in both languages -- so the two arms would disagree
 	// about a document's own record, and one of them at random.
-	exp := map[string][3]string{}
+	// shadow, children, state, ask, fetch, acquire -- in that order.
+	exp := map[string][7]string{}
 	var expOrder []string
 	decl := map[string]bool{}
+	prov := map[string]string{}
 	name := ""
 	sc := bufio.NewScanner(fh)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
@@ -358,6 +438,13 @@ func main() {
 			f := strings.SplitN(strings.TrimSpace(t[7:]), " ", 2)
 			if len(f) == 2 {
 				extra = append(extra, f)
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "provider ") {
+			f := strings.SplitN(strings.TrimSpace(t[9:]), " ", 2)
+			if len(f) == 2 {
+				prov[f[0]] = f[1]
 			}
 			continue
 		}
@@ -393,6 +480,14 @@ func main() {
 					a[1] = body
 				case "state":
 					a[2] = body
+				case "ask":
+					a[3] = body
+				case "fetch":
+					a[4] = body
+				case "acquire":
+					a[5] = body
+				case "give":
+					a[6] = body
 				case "decline":
 					decl[f[0]] = true
 				}
@@ -430,6 +525,10 @@ func main() {
 				return resources.Outcome{Kind: resources.Absent}
 			})
 		}
+		log := &providerLog{answers: prov}
+		if len(prov) > 0 {
+			cfg = cfg.Provider(log)
+		}
 		for _, tag := range expOrder {
 			if decl[tag] {
 				cfg = cfg.Expander(tag, func(ctx *nome.Context) nome.Answer {
@@ -439,15 +538,42 @@ func main() {
 			}
 			part := exp[tag]
 			cfg = cfg.Expander(tag, func(ctx *nome.Context) nome.Answer {
-				return nome.Answer{Shadow: part[0], Children: part[1],
+				kids := part[1]
+				// AND WHAT THE EXPANDER ASKS FOR GOES INTO ITS CHILDREN, which
+				// is the only place a corpus can see it: the answers below are
+				// text in the document, so a host that answered differently
+				// prints a different tree.
+				if part[3] != "" {
+					kids += asText(askOf(ctx, part[3]))
+				}
+				if part[4] != "" {
+					kids += fmt.Sprintf("[%d bytes]",
+						len(resourceOf(ctx, part[4])))
+				}
+				if part[5] != "" {
+					kids += asText("[" +
+						thingText(ctx.Acquire(part[5], nil)) + "]")
+				}
+				// AND ONE GIVEN BACK EARLY, TWICE -- because a second
+				// release is a NO-OP and the only way to see that is to
+				// ask for it: `gave` counts the PROVIDER's calls, so a
+				// host that gave one back twice would print 2.
+				if part[6] != "" {
+					thing := ctx.Acquire(part[6], nil)
+					ctx.Release(thing)
+					ctx.Release(thing)
+					kids += asText("[gave " + thingText(thing) + "]")
+				}
+				return nome.Answer{Shadow: part[0], Children: kids,
 					State: part[2]}
 			})
 		}
 		extra = nil
 		res = map[string]string{}
-		exp = map[string][3]string{}
+		exp = map[string][7]string{}
 		expOrder = nil
 		decl = map[string]bool{}
+		prov = map[string]string{}
 		eng := nome.New(cfg)
 		doc := eng.Expand(line)
 		fmt.Printf("case %s\n", name)
@@ -457,6 +583,10 @@ func main() {
 		// right answer for an engine with no registry.
 		fmt.Printf("  registry %d %s\n", doc.RegistryCount(),
 			doc.RegistryComment())
+		// AND THE LIFECYCLE: every acquisition released, in reverse order, by
+		// the time the run has ended.
+		fmt.Printf("  provider got=%d gave=%d order=%s\n", log.got, log.gave,
+			strings.Join(log.order, ","))
 		// AND WHETHER TWO ELEMENTS WERE GIVEN ONE IMAGE, which is SPEC §5.3
 		// rule 7 asked directly: two fetches of one file hold the same
 		// numbers, so numbers cannot tell them apart.
@@ -487,6 +617,14 @@ func main() {
 		}
 		for i, el := range doc.Elements() {
 			fmt.Printf("  %d %s\n", i, doc.TagName(el))
+			// AND THE TEXT UNDER IT, AND ITS SHADOW'S -- which is where
+			// EVERYTHING AN EXPANDER ANSWERED lives. Without these two
+			// lines a corpus that prints properties can only see an
+			// expansion that changed the ELEMENT list: six mutations on
+			// `ctx.expand` survived a run of this gate because the answer
+			// they broke was written into a text node nothing printed.
+			fmt.Printf("    text = %q\n", doc.ChildText(el))
+			fmt.Printf("    shadow = %q\n", doc.ShadowText(el))
 			for _, p := range props {
 				fmt.Printf("    %s = %q\n", p, doc.Value(el, p))
 			}
@@ -559,6 +697,67 @@ public class CascCheck {
     /// What a relative href resolves against, the same in both arms.
     static final String CORPUS_BASE = "https://example.org/d/";
 
+    /// A provider that answers from the corpus's table and LOGS, because the
+    /// lifecycle is otherwise invisible from outside.
+    static final class ProviderLog implements nome.Provider {
+        private final java.util.Map<String, String> answers;
+        int got;
+        int gave;
+        final List<String> order = new ArrayList<>();
+
+        ProviderLog(java.util.Map<String, String> answers) {
+            this.answers = answers;
+        }
+
+        @Override
+        public Object acquire(String key, Object options) {
+            got++;
+            // AND A KEY THE TABLE LACKS ANSWERS THE EMPTY STRING, because Go's
+            // map miss is the zero value and this one must agree with it.
+            return answers.getOrDefault(key, "");
+        }
+
+        @Override
+        public void release(Object thing) {
+            gave++;
+            order.add(thingText(thing));
+        }
+    }
+
+    /// An acquisition as TEXT, and NOTHING is the empty string rather than the
+    /// word a language prints for it -- Go's `%v` of nil is `<nil>`, which the
+    /// parser reads as an ELEMENT.
+    /// An answer ESCAPED before it becomes children, because children are HTML
+    /// and the cycle refusal NAMES ELEMENTS.
+    static String asText(String s) {
+        return s.replace("&", "&amp;").replace("<", "&lt;")
+                .replace(">", "&gt;");
+    }
+
+    static String thingText(Object v) {
+        return v == null ? "" : String.valueOf(v);
+    }
+
+    /// `ctx.expand` on the first element with a tag, as text -- and a CYCLE
+    /// caught, because a refusal is what the specification asks for and its
+    /// message is the whole of what it asks a cycle to report.
+    static String askOf(nome.Context ctx, String tag) {
+        try {
+            nome.Document d = ctx.document();
+            for (int el : d.elements()) {
+                if (!d.tagName(el).equals(tag)) {
+                    continue;
+                }
+                nome.Result r = ctx.expand(el);
+                return "[" + r.outcome + "|" + r.state + "|" + r.hasState
+                     + "|" + r.live + "]";
+            }
+            return "[no such element]";
+        } catch (RuntimeException e) {
+            return "[cycle: " + e.getMessage() + "]";
+        }
+    }
+
     /// The markers a hex or a file entry carries, neither of which is a URL or
     /// CSS.
     static final String HEX = "\u0000hex:";
@@ -599,6 +798,7 @@ public class CascCheck {
         final java.util.Map<String, String[]> exp =
             new java.util.LinkedHashMap<>();
         final java.util.Set<String> decl = new java.util.HashSet<>();
+        final java.util.Map<String, String> prov = new java.util.HashMap<>();
         String name = "";
         StringBuilder out = new StringBuilder();
         for (String line : lines) {
@@ -626,6 +826,14 @@ public class CascCheck {
                 }
                 continue;
             }
+            if (t.startsWith("provider ")) {
+                String rest = t.substring(9).trim();
+                int sp = rest.indexOf(' ');
+                if (sp > 0) {
+                    prov.put(rest.substring(0, sp), rest.substring(sp + 1));
+                }
+                continue;
+            }
             if (t.startsWith("resource ")) {
                 String rest = t.substring(9).trim();
                 int sp = rest.indexOf(' ');
@@ -647,7 +855,7 @@ public class CascCheck {
                 String[] f = t.substring(9).trim().split(" ", 3);
                 if (f.length >= 2) {
                     String[] a = exp.getOrDefault(f[0],
-                        new String[] {"", "", ""});
+                        new String[] {"", "", "", "", "", "", ""});
                     String body = f.length == 3 ? f[2] : "";
                     if (f[1].equals("shadow")) {
                         a[0] = body;
@@ -655,6 +863,14 @@ public class CascCheck {
                         a[1] = body;
                     } else if (f[1].equals("state")) {
                         a[2] = body;
+                    } else if (f[1].equals("ask")) {
+                        a[3] = body;
+                    } else if (f[1].equals("fetch")) {
+                        a[4] = body;
+                    } else if (f[1].equals("acquire")) {
+                        a[5] = body;
+                    } else if (f[1].equals("give")) {
+                        a[6] = body;
                     } else if (f[1].equals("decline")) {
                         decl.add(f[0]);
                     }
@@ -705,6 +921,11 @@ public class CascCheck {
                         b.getBytes(StandardCharsets.UTF_8));
                 });
             }
+            final ProviderLog log = new ProviderLog(
+                new java.util.HashMap<>(prov));
+            if (!prov.isEmpty()) {
+                cfg = cfg.provider(log);
+            }
             for (java.util.Map.Entry<String, String[]> en : exp.entrySet()) {
                 if (decl.contains(en.getKey())) {
                     cfg = cfg.expander(en.getKey(),
@@ -712,15 +933,39 @@ public class CascCheck {
                     continue;
                 }
                 final String[] part = en.getValue();
-                cfg = cfg.expander(en.getKey(), (nome.Context ctx) ->
-                    new nome.Answer().withShadow(part[0])
-                                     .withChildren(part[1])
-                                     .withState(part[2]));
+                cfg = cfg.expander(en.getKey(), (nome.Context ctx) -> {
+                    String kids = part[1];
+                    // AND WHAT THE EXPANDER ASKS FOR GOES INTO ITS CHILDREN,
+                    // which is the only place a corpus can see it.
+                    if (!part[3].isEmpty()) {
+                        kids += asText(askOf(ctx, part[3]));
+                    }
+                    if (!part[4].isEmpty()) {
+                        kids += "[" + ctx.resource(part[4]).length + " bytes]";
+                    }
+                    if (!part[5].isEmpty()) {
+                        kids += asText("["
+                              + thingText(ctx.acquire(part[5], null)) + "]");
+                    }
+                    // AND ONE GIVEN BACK EARLY, TWICE -- because a second
+                    // release is a NO-OP and the only way to see that is to
+                    // ask for it.
+                    if (!part[6].isEmpty()) {
+                        Object thing = ctx.acquire(part[6], null);
+                        ctx.release(thing);
+                        ctx.release(thing);
+                        kids += asText("[gave " + thingText(thing) + "]");
+                    }
+                    return new nome.Answer().withShadow(part[0])
+                                            .withChildren(kids)
+                                            .withState(part[2]);
+                });
             }
             extra.clear();
             res.clear();
             exp.clear();
             decl.clear();
+            prov.clear();
             nome.Engine eng = new nome.Engine(cfg);
             nome.Document doc = eng.expand(line);
             out.append("case ").append(name).append('\n');
@@ -728,6 +973,10 @@ public class CascCheck {
             // AND WHAT THE DOCUMENT RECORDS IT WAS EXPANDED UNDER.
             out.append("  registry ").append(doc.registryCount()).append(' ')
                .append(doc.registryComment()).append('\n');
+            // AND THE LIFECYCLE: every acquisition released, in reverse order.
+            out.append("  provider got=").append(log.got).append(" gave=")
+               .append(log.gave).append(" order=")
+               .append(String.join(",", log.order)).append('\n');
             // AND WHETHER TWO ELEMENTS WERE GIVEN ONE IMAGE -- SPEC §5.3 rule
             // 7 asked directly, which no comparison of sizes can answer. It
             // asks about the two that HAVE one, because every document begins
@@ -758,6 +1007,12 @@ public class CascCheck {
                 int el = els.get(i);
                 out.append("  ").append(i).append(' ')
                    .append(doc.tagName(el)).append('\n');
+                // AND THE TEXT UNDER IT, AND ITS SHADOW'S -- which is where
+                // everything an expander answered lives.
+                out.append("    text = ").append(quoted(doc.childText(el)))
+                   .append('\n');
+                out.append("    shadow = ").append(quoted(doc.shadowText(el)))
+                   .append('\n');
                 for (String p : props) {
                     out.append("    ").append(p).append(" = ")
                        .append(quoted(doc.value(el, p))).append('\n');

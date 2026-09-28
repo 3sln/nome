@@ -125,20 +125,13 @@ generated      the `content` value resolved into `pgen`, the box tree's arena
 # staleness record, the fixpoint over `xd-next` and `xd-apply`, and `:defined`
 # asked against the engine's registry UNIONED with the document's.
 #
-# WHAT REMAINS OF SLICE 5 IS WHAT AN EXPANDER MAY ASK FOR, and each is a slice
-# with its own shape: `ctx.expand` is SPEC §2.0.2's forced expansion, with four
-# outcomes and a cycle refused by naming every element on the path;
-# `acquire`/`release` and the `provider` are §2.0.2's lifecycle, where every
-# acquisition is released when the run ends INCLUDING when it ends in an error;
-# and `ctx.resource` reaches the resolve phase from inside stage 0. A `Context`
-# that offered them and always answered the same would be worse than one that
-# does not offer them, which is this file's whole rule.
-# AND THE NAMES BELOW ARE THE ONES THE GATE DERIVES FROM GO, which is what makes
-# a list checkable: `acquire`, `release`, `expand` and `resource` are `Context`'s
-# methods there, and a `Context` is not one of the types the surfaces are
-# compared over -- so what is listed is the config's `provider`, and the rest of
-# §2.0.2 is named in this sentence rather than in a column the gate would refuse.
-provider        an expansion provider on the config -- and with it `acquire`,
-                `release`, `ctx.expand` (four outcomes and a cycle refused by
-                naming every element on the path) and `ctx.resource`, which are
-                `Context`'s and not compared by name
+# AND WHAT AN EXPANDER MAY ASK FOR IS IN WITH IT (D787), which was the rest of
+# SPEC §2.0.2 and is why this paragraph replaced a list rather than shortening
+# one: `provider` on the config, `ctx.acquire`/`ctx.release` with the lifecycle
+# that releases every acquisition when the run ends INCLUDING when it ends in an
+# error, `ctx.expand`'s forced expansion with its four outcomes and a cycle
+# refused by naming every element on the path, `ctx.state`, and `ctx.resource`
+# reaching the resolve phase from inside stage 0. NOTHING FROM SLICE 5 IS LISTED
+# HERE ANY MORE. A `Context` that offered them and always answered the same
+# would have been worse than one that does not offer them, which is this file's
+# whole rule -- so the corpus asks each of them for an answer that would change.

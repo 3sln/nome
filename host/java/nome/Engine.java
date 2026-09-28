@@ -98,6 +98,16 @@ public final class Engine {
         final java.util.List<nome.Expander> expanderFn =
             new java.util.ArrayList<>();
 
+        /// WHERE AN EXPANDER'S `acquire` GOES -- SPEC §2.0.2. None registered
+        /// is not an error: it is a component asking for something this embedder
+        /// does not supply, and `acquire` answers null.
+        nome.Provider provider;
+
+        public Config provider(nome.Provider p) {
+            this.provider = p;
+            return this;
+        }
+
         /// An expander for a tag name.
         ///
         /// AND IT IS `expander` AND NOT `register`, because the Go half's is:
@@ -252,7 +262,16 @@ public final class Engine {
         // (`xd-next` answers which element is next) and the host owns the LOOP,
         // because an expander's answer is HTML and `nome.lang` has no way to
         // build a `Blob` from an arena (D190).
-        runFixpoint(d);
+        //
+        // EVERY ACQUISITION IS RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT
+        // ENDS IN AN ERROR -- SPEC §2.0.2. A `finally` rather than a line after
+        // the loop, because "including in an error" is the half that makes it a
+        // lifecycle rather than a convention.
+        try {
+            runFixpoint(d);
+        } finally {
+            d.releaseAll();
+        }
         // THE SLOTS ARE ASSIGNED BEFORE THE CASCADE, because `cc-collect` is
         // given the assignment: `::slotted` and every selector that crosses a
         // shadow boundary reads it, and an unassigned arena makes each of them
@@ -305,21 +324,50 @@ public final class Engine {
         if (cfg.expanderFn.isEmpty()) {
             return;
         }
-        nome.Port.Cells reg = registryFor(d);
         // WHAT THE DOCUMENT SAYS IT WAS EXPANDED UNDER, read back out of the
         // comment `takeRecord` took -- or out of one a previous run left, which
         // is the case staleness exists for.
-        nome.Port.Cells was = d.recordedRegistry();
-        nome.Port.Cells state = nome.Port.newCells();
-        nome.Expand.xdInit(state, d.root);
-        java.util.Set<String> recorded = new java.util.HashSet<>();
-        while (true) {
-            int el = nome.Expand.xdNext(state, reg, was, d.nodes, d.text);
-            if (el < 0) {
-                return;
+        Run r = new Run(this, registryFor(d), d.recordedRegistry());
+        nome.Expand.xdInit(r.state, d.root);
+        // A RUN IS THE DRIVER'S STATE FOR ONE EXPANSION, and `ctx.expand` needs
+        // to reach it: forcing an element means pushing it onto the SAME path
+        // the fixpoint is walking, or the cycle check would have nothing to
+        // check against.
+        d.run = r;
+        try {
+            while (true) {
+                int el = nome.Expand.xdNext(r.state, r.reg, r.was, d.nodes,
+                                            d.text);
+                if (el < 0) {
+                    return;
+                }
+                r.step(d, el);
             }
-            step(d, state, el);
-            record(d, reg, was, recorded, el);
+        } finally {
+            d.run = null;
+        }
+    }
+
+    /// The driver's state for one expansion -- Go's `run`, which this is a port
+    /// of name for name.
+    static final class Run {
+        final Engine e;
+        final nome.Port.Cells reg;
+        final nome.Port.Cells was;
+        final nome.Port.Cells state = nome.Port.newCells();
+        /// The tags this run has already written into `was`.
+        private final java.util.Set<String> recorded =
+            new java.util.HashSet<>();
+
+        Run(Engine e, nome.Port.Cells reg, nome.Port.Cells was) {
+            this.e = e;
+            this.reg = reg;
+            this.was = was;
+        }
+
+        void step(Document d, int el) {
+            e.step(d, this, el);
+            e.record(d, this, el);
         }
     }
 
@@ -336,8 +384,7 @@ public final class Engine {
     /// from one an older run left. So the run REWRITES the record as it goes,
     /// which is what it means for this engine to be the one that expanded the
     /// document.
-    private void record(Document d, nome.Port.Cells reg, nome.Port.Cells was,
-                        java.util.Set<String> recorded, int el) {
+    private void record(Document d, Run r, int el) {
         String tag = d.tagName(el);
         // AND ONCE PER TAG IS A COST GUARD AND NOT A RULE, which is worth
         // saying because a mutation that drops it survives: `register-at`
@@ -346,20 +393,20 @@ public final class Engine {
         // the set saves is one COPY of the tag name into the text arena per
         // expanded element, which a page with four hundred `<x-card>`s would
         // otherwise pay four hundred times.
-        if (!recorded.add(tag)) {
+        if (!r.recorded.add(tag)) {
             return;
         }
         int at = nome.Dom.nodeAt(d.nodes, el, nome.Dom.nfStart());
         int span = nome.Dom.nodeAt(d.nodes, el, nome.Dom.nfSpan());
-        int row = nome.Registry.regFind(reg, d.text, at, span);
+        int row = nome.Registry.regFind(r.reg, d.text, at, span);
         if (row < 0) {
             return;
         }
-        nome.Registry.registerAt(was, d.text,
-            nome.Registry.regAt(reg, row, nome.Registry.gfName()),
-            nome.Registry.regAt(reg, row, nome.Registry.gfNameLen()),
-            nome.Registry.regAt(reg, row, nome.Registry.gfToken()),
-            nome.Registry.regAt(reg, row, nome.Registry.gfTokenLen()));
+        nome.Registry.registerAt(r.was, d.text,
+            nome.Registry.regAt(r.reg, row, nome.Registry.gfName()),
+            nome.Registry.regAt(r.reg, row, nome.Registry.gfNameLen()),
+            nome.Registry.regAt(r.reg, row, nome.Registry.gfToken()),
+            nome.Registry.regAt(r.reg, row, nome.Registry.gfTokenLen()));
     }
 
     /// One element expanded: the embedder's code called, and its answer applied.
@@ -372,8 +419,8 @@ public final class Engine {
     /// either way, because an element that stayed un-annotated would be offered
     /// again for ever -- which is what the expansion budget catches and what the
     /// annotation is for.
-    private void step(Document d, nome.Port.Cells state, int el) {
-        nome.Context ctx = new nome.Context(d, el);
+    private void step(Document d, Run r, int el) {
+        nome.Context ctx = new nome.Context(d, el, r);
         nome.Expander fn = null;
         String tag = ctx.tagName();
         for (int i = 0; i < cfg.expanderName.size(); i++) {
@@ -411,7 +458,7 @@ public final class Engine {
         if (!a.state.isEmpty()) {
             flags |= nome.Expand.xaState();
         }
-        nome.Expand.xdApply(state, d.nodes, d.attrs, d.text,
+        nome.Expand.xdApply(r.state, d.nodes, d.attrs, d.text,
             nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
             nome.Port.newCells(), nome.Port.newCells(), el, flags,
             utf8(a.shadow), utf8(a.children), utf8(a.state));

@@ -10100,8 +10100,11 @@ have it.
       every other arm. Fixed at the door (the tiling and the section count) with
       the two-cell guard kept in the walks, four laws in `kin/bundletest.kin`,
       `bb unit` **357 → 358**.
-  - [~] **Slice 5 — stage 0**: the registry, the expansion loop and
+  - [x] **Slice 5 — stage 0**: the registry, the expansion loop and
     `Expander`. D190 says why the loop is the host's and the order is kin's.
+    Both halves are in — the fixpoint (D786) and what an expander may ask for
+    (D787) — and the corpus that checks them is **114 cases and 12,914 answers**
+    both arms read.
     - [x] **The registry and the FIXPOINT** (D786) — `Expander`, `Answer`, a
       `Context` (the element, its tag, its attributes, whether it is still
       LIVE), `Config.expander` with and without a version token, the registry
@@ -10137,13 +10140,46 @@ have it.
       undefined` is what recording made false; the half stays because the union
       is SPEC §2.0.1's and because the same `registryFor` drives the fixpoint,
       where it is red.
-    - [ ] **What an expander may ASK FOR**, which is the rest of SPEC §2.0.2 and
-      three shapes: `ctx.expand`'s forced expansion (four outcomes, and a cycle
-      refused by naming every element on the path), the `provider` with
-      `acquire`/`release` and their release-on-error lifecycle, and
-      `ctx.resource` reaching the resolve phase from inside stage 0. A `Context`
-      that offered them and always answered the same would be worse than one
-      that does not.
+    - [x] **What an expander may ASK FOR** (D787) — the rest of SPEC §2.0.2, in
+      three shapes: `ctx.expand`'s forced expansion with its four outcomes
+      (`not-custom`, `no-expander`, `already-expanded`, `expanded`) and a CYCLE
+      REFUSED by naming every element on the path, `ctx.state` — which expands
+      before it answers, because a component asking a sibling what it decided
+      wants the decision and not whichever of the two the walk reached first —
+      `ctx.resource` reaching the resolve phase from inside stage 0, and
+      `Config.provider` with `ctx.acquire`/`ctx.release`: every acquisition given
+      back in REVERSE order when the run ends, including when it ends in an
+      error, and a second release a NO-OP. **`bb embedders` 101 cases and 10,560
+      answers → 114 and 12,914**; Java is **34 → 35 of Go's 39 names**, and
+      nothing from slice 5 is on `host/java-deferred.txt` any more.
+      **AND TWICE OVER, THE CORPUS COULD NOT SEE WHAT IT WAS COLLECTING** — which
+      is D784's lesson twice more and the real finding of the slice. Every answer
+      an expander gives is TEXT, and the dump printed each element's tag, its
+      properties and its images and never its text: **six mutations on
+      `ctx.expand` survived a full run of the gate** because the answer they
+      broke went into a text node nothing printed. Both arms print `text` and
+      `shadow` per element now (**11,760 → 12,936 answers**) and five of the six
+      went red on the spot. The sixth was the same fault one layer down: the
+      cycle refusal NAMES ELEMENTS and children are HTML, so `<x-a>` inside the
+      message was parsed as an element, the rest of the sentence went with it,
+      and the new element was itself CUSTOM and got expanded in its turn — all
+      the corpus could see was `[cycle: expanding [already-expanded||false|true]`.
+      An answer is escaped before it becomes children now, and the path claim is
+      red. TWENTY-ONE MUTATIONS, TWENTY RED, and the one equivalence is argued
+      beside the code: the liveness re-check after a forced expansion cannot be
+      reached, because `xd-force` expands the OUTERMOST element still waiting, so
+      by the time a requester runs, every ancestor that could replace the subtree
+      it sits in has already been expanded.
+      **AND THE TWO ARMS HAD TO AGREE ABOUT WHAT NOTHING IS**: an acquisition the
+      provider has no answer for is Go's `%v` of a nil interface, `<nil>`, which
+      the parser reads as an ELEMENT NAMED `nil` — and Java's `null`, which is
+      text. One document grew an element the other did not, and the gate said so.
+      Both answer the empty string, and a key the table lacks answers it too,
+      because Go's map miss is the zero value and Java's `get` is not.
+      A `give <key>` corpus verb acquires and then releases TWICE, which is the
+      only way a corpus can see that the second release is a no-op: `got=1
+      gave=1` is the whole claim, and both the early release and the end-of-run
+      sweep's guard are red against it.
 - [ ] **P7.2 — C# host layer** and bindings.
 - [ ] **P7.3 — Identity gate across all four.**
 - [ ] **P7.4 — WASM build** and the JS/TS SDK, including the continuation path
@@ -10909,6 +10945,7 @@ would rather kin stayed still).
 | [ ] | D784 | A COMPARISON THAT CAN ONLY PRINT ONE ANSWER IS NOT A COMPARISON | P7.1's slice 3 in Java, third half: the ELEMENT's own image. HTML's `select an image source` is not the cascade's -- `srcset`'s descriptors, `sizes`' conditions, and the `<picture>` walk that takes the first `<source>` offering a set whose `type` this build reads and whose `media` matches -- so it is a slice of its own rather than the value walk's tail. THE `src` IS A CANDIDATE AT ONE TIMES, and only when the set has no width descriptor and nothing already at one times, which is HTML's own rule and is what stops `srcset="b 2x"` quietly preferring the two-times picture on a one-times device; it is appended AS TEXT because that is the one spelling `ss-parse` reads it back from, so a `src` with a space in it is left out rather than cut in half. `sizes` is split at TOP-LEVEL commas, because a `clamp(1px, 2vw, 3px)` holds two that separate nothing, and the first entry whose condition matches gives the source size. The density divides the header's size, which is what `2x` means. **`bb embedders` 67 cases and 6,726 answers -> 78 and 8,120**, identical in both arms; Java is **26 -> 29 of Go's 39 names**. AND THE FIRST GREEN RUN MEANT NOTHING, which is the finding: the corpus had no `<img>` with a real source set, so the two arms agreed by both answering `no image` -- eleven cases now state a plain `src`, `src` beating a two-times set, a two-times-only set divided, a `<picture>` source winning, a type this build cannot read, a `media` for another medium, a width descriptor with `sizes` matching and not matching, a width descriptor BESIDE a `src`, and two pairs for the sharing. TWELVE MUTATIONS, NINE RED AT FIRST, and ALL THREE SURVIVORS WERE FIXTURE FAULTS rather than equivalences: two wanted the width-descriptor-beside-a-`src` case, and the third was the GATE's OWN QUESTION -- `same_image` was asked about `elements[0]` and `elements[1]`, which are `html` and `head` in every document, so it answered `false` however the host was broken. A question whose answer cannot change is not a check, and it read as one for as long as it took a mutation to survive. Both arms ask about the two elements that HAVE an image now |
 | [ ] | D785 | A RULE THAT SKIPS A SOURCE IS ONLY TESTED WHEN THE SKIPPED SOURCE WOULD OTHERWISE HAVE WORKED | P7.1's slice 3 in Java, the last half: the FACES. Every `@font-face` the document declares, the first `src` entry this build can fetch and read, a `local()` skipped because nome has no system font source yet (P2.23), a `format()` it does not know skipped because CSS Fonts makes that source invalid, a WOFF unwrapped through `wo-unwrap`, an sfnt recognised by its VERSION TAG (`\\0\\1\\0\\0`, `OTTO` or `true` -- anything else is not one, which is the same answer `pngread` gives for bytes that are not a PNG), and the `head` table's units per em. TWO RULES OVER ONE FILE UNWRAP IT ONCE and each keeps its OWN family, which is SPEC §5.3 rule 7 with the one exception a page may write. AND THE CORPUS LEARNED TO READ A FILE: `resource-file <url> <path>`, because a WOFF is seventeen kilobytes and a hex line for it would be a corpus nobody reads -- both arms read the same bytes off the disk, so a real WOFF is unwrapped in each. **`bb embedders` 78 cases and 8,120 answers -> 91 and 9,420**; Java is **29 -> 32 of Go's 39 names**, and `host/java-deferred.txt` is down to seven, of which slice 3 owns one. THIRTEEN MUTATIONS, EIGHT RED AT FIRST, AND THE FIVE SURVIVORS SHARED ONE SHAPE: a rule that SKIPS a source is only tested when the skipped source would otherwise have WORKED. Every case had pointed the skipped source at a MISSING file -- `local(Missing)`, `url(gone.woff2)` -- so the fetch failed and the fallback was taken whether the skip was there or not, and four mutations passed through a corpus that looked like it covered them. The fixtures now make the skipped source resolve: a `local()` naming a font that IS in the table, an unknown `format()` on a real WOFF, an explicit `format("woff")` (a source with no `format()` is accepted whatever the known list holds, so it cannot tell the list's members apart), and a `src`-less rule beside a real font `url()` so that reading declaration ZERO would answer a face. The fifth is an equivalence written beside the code: an unfetched placeholder's arenas are empty, so the walk finds no rules in it either way. This is D784's finding one layer down -- there the gate's question could only print one answer, here the corpus's inputs could only produce one -- and both were found by a mutation rather than by reading. AND ONE FIXTURE TOOK TWO TRIES, which is the same lesson a third time: `local(w.woff)` is an IDENT, a DELIMITER and an IDENT, so a host treating it as a reference builds one from `w` alone -- the fetch failed for the wrong reason and the mutation walked through a case written to catch it. `local(wof)` is one token and one key in the table, and it is red |
 | [ ] | D786 | THE FIXPOINT NEVER ENDS WITHOUT THE RECORD, AND THE NODE LIMIT IS WHAT SAID SO | P7.1's slice 5 in Java, first half: stage 0. `Expander`, `Answer`, a `Context` (the element, its tag, its attributes, whether it is still LIVE), `Config.expander` with and without a version token, the registry comment PREPENDED TO THE SOURCE rather than spliced into the tree -- because a comment is a node and building one by hand is DOM surgery the parser already does correctly, and because the comment then travels with the document -- `take_record` reading the document's own record and refusing TWO of them (two engines disagreeing about what the document was expanded under), `registry_count`, and the loop itself: kin owns the ORDER (`xd-next` answers which element is waiting, outermost first) and the host owns the LOOP, because an expander's answer is HTML and `nome.lang` cannot build a blob from an arena (D190). `:defined` unions the engine's registry with the document's record, so both halves of SPEC §2.0.1 are in. AND THE CORPUS CAUGHT THE PORT'S BUG BEFORE ANY MUTATION DID: the Java arm hit the NODES limit at 1,000,001 on the first run with cases, because `run.record` was missing -- the run must REWRITE the document's record as it goes, since `xd-next` compares the recorded token against the registered one and an element this run just expanded is otherwise indistinguishable from one an older run left. The Go half's comment says the expansion budget caught the same runaway there at 100,001 expansions of one element; here it was a different bound and the same lesson. AND A SECOND DIFFERENCE WAS THE GATE'S OWN: the registry comment records registrations IN ORDER, and both harnesses registered from a MAP -- whose iteration order is unspecified in either language, so the two arms disagreed about a document's own record and the Go arm would have disagreed with itself run to run. Both register in the corpus's order now. An `expander <tag> <part> <text>` line is how a corpus that cannot hold code states what stage 0 does, and nine cases state it: a shadow root's own `<style>` at its own encapsulation context, children replaced, state recorded, a declined expander that is still an expansion, an expansion that produces another, and a document that already records the tag. **`bb embedders` 91 cases and 9,420 answers -> 101 and 10,560**; Java is **32 -> 34 of Go's 39 names**. FOURTEEN MUTATIONS, NINE RED AT FIRST, and the five survivors split three ways: two wanted a case per HALF of `:defined`'s union -- by the time the cascade runs, the run has recorded every tag it expanded, so a registered-and-expanded tag sits in BOTH halves and dropping either changes nothing, and the document's half is red against a tag the document records that this engine does not register -- while THE ENGINE'S HALF TURNED OUT TO BE UNREACHABLE IN ONE PASS, which took three cases to establish: `:defined` is a selector on an ELEMENT, so a registered tag the document does not contain is never tested at all, and every element the cascade CAN test was either expanded by this run (which RECORDS it) or skipped because the document already recorded it -- including one inside a SHADOW ROOT another expansion wrote, because the fixpoint walks in. So the Go half's own comment, `without the engine's, a tag it registered and expanded still reads undefined`, is what recording made false; the half stays because the union is the specification's and because the same `registryFor` drives the FIXPOINT, where it is red. Four equivalences then, each argued beside the code: the once-per-tag guard is a COST guard, because `register-at` already finds the name and updates the token rather than appending a row, and what the set saves is one copy of the tag name in the text arena per element; the `live()` check cannot be reached until `ctx.expand` exists, since only a forced expansion can orphan the element being expanded; and the state payload has no reader in EITHER arm's public surface, because `ctx.state` is `Context`'s and travels with the deferred slice |
+| [ ] | D787 | THE CORPUS COULD NOT SEE WHAT IT WAS COLLECTING, TWICE, AND SIX MUTATIONS LIVED IN THE GAP | P7.1's slice 5 in Java, second half: what an expander may ASK FOR, which is the rest of SPEC §2.0.2. `ctx.expand` forces another element's expansion and answers one of four outcomes -- `not-custom` for a name that is not a custom element at all (HTML's `PCENChar`, not a registry question), `no-expander` for a custom name this engine does not know, `already-expanded` for one the run has finished, `expanded` for one it just ran -- plus whether the REQUESTER survived it. OUTERMOST FIRST, which `xd-force` owns: forcing a deep element expands the chain above it rather than reaching under it, so an expansion never lands inside a parent that has not run, and the loop is a LOOP because `xd-force` names ONE element at a time. A CYCLE IS REFUSED AND NOT BROKEN, and the refusal names every element on the path -- kin detects and the host words it, the way `limit-breach` is worded, because a sentence is not something four languages should have to agree about character for character. `ctx.state` answers a node's recorded state and EXPANDS IT FIRST, since a component asking a sibling what it decided wants the decision rather than whichever of the two the walk reached first; absent is not empty, and the SPAN says which, because a payload of length zero is what an expander that recorded the empty string wrote. `ctx.resource` reaches the resolve phase from inside stage 0, because §2.0.2's fourth point says everything an expander needs comes through the CONTEXT so that caching and determinism hold -- an expander that opened a file itself would be outside both. And `Config.provider` with `ctx.acquire`/`ctx.release`: every acquisition given back in REVERSE order when the run ends, because one made while another was held may depend on it, INCLUDING when the run ends in an error (a `finally` and not a line after the loop), and a second release a NO-OP so an expander that releases and is then swept does not see its provider called twice. **`bb embedders` 101 cases and 10,560 answers -> 114 and 12,914**; Java is **34 -> 35 of Go's 39 names**, and NOTHING FROM SLICE 5 IS ON `host/java-deferred.txt` ANY MORE. THE FINDING IS THE GATE'S AND NOT THE PORT'S, and it arrived twice. Every answer an expander gives is TEXT, and the cascade dump printed each element's tag, its properties, its images and its faces and never its TEXT -- so the four outcomes, the fetched byte count and the acquisition were all invisible unless an answer happened to create an ELEMENT, and SIX MUTATIONS ON `ctx.expand` SURVIVED A FULL RUN OF THE GATE. Both arms print `text` and `shadow` per element now (11,760 -> 12,936 answers, and `child_text`/`shadow_text` had been in the API since slice 1), and five of the six went red immediately. The sixth was the same fault one layer down: the cycle refusal NAMES ELEMENTS and children are HTML, so `<x-a>` in the message was parsed as an element, everything after it in the sentence went with it, and the new element was itself CUSTOM and got expanded in its turn -- `[cycle: expanding [already-expanded||false|true]` was the whole of what the corpus could see of a two-hundred-character refusal. An answer is escaped before it becomes children now, and the path claim is red. TWENTY-ONE MUTATIONS, TWENTY RED, one equivalence argued beside the code: the liveness re-check after a forced expansion is unreachable, because `xd-force` expands the OUTERMOST element still waiting, so by the time a requester runs, every ancestor that could replace the subtree it sits in has already been expanded -- which is why disconnection is nearly unreachable rather than common. AND THE TWO ARMS HAD TO AGREE ABOUT WHAT NOTHING IS: an acquisition with no provider is Go's `%v` of a nil interface, `<nil>`, which the parser reads as AN ELEMENT NAMED `nil`, and Java's `null`, which is text -- so one arm's document grew an element the other's did not, and a missing key differed too because Go's map miss is the zero value where Java's `get` is not. Both answer the empty string now, which is the harness's decision to make and not the host's. A `give <key>` verb acquires and then releases TWICE, which is the only way a corpus can see a no-op: `got=1 gave=1` is the whole claim |
 | [ ] | -- | AND A SCRIPTED EDIT THAT DOES NOT ASSERT ITS ANCHOR IS A NO-OP THAT LOOKS LIKE WORK | The `rd-fixed` block above was written into `round.kin` by a script whose anchor did not match -- the probe's header rule is a different length in that file -- and `str.replace` answered the string unchanged. `bb unit` then passed 307 laws, the emit cache reported `gen/ is current`, and the module compiled in four languages, all because nothing had changed. It cost a cycle to notice that the function was not there. Every scripted edit in this session asserts `s.count(old) == 1` before replacing for exactly this reason; the one that skipped it is the one that failed silently, which is the same argument kin's `if` arity check is about (D713) one level up |
 | [ ] | -- | AND kin's `if` NOW REFUSES AN ARM IT WOULD DROP | Found the hard way while writing D713: `(if test (comment "a") (comment "b") (let ...))` rendered the two COMMENTS as the two arms and dropped the `let`. Four languages compiled it, the function ran, and it returned its fallback answer -- so the corpus failed with no hint of where, and the generated code looked like something a careless author had written. `comment` is a form like any other, which is the sharp edge. kin's `call` already makes exactly this argument about a TEMPLATE's arity (`too many and the extras are never referenced: that one produces code that compiles and does the wrong thing, and had nothing looking for it`), and a special form was not checked the same way. `if-body` now refuses anything but three or four forms and says to wrap an arm in `do`; `test/arity.clj` holds eleven assertions, including that an `else if` chain still renders as one chain. Nothing else in nome was standing on the hole -- the whole tree emits unchanged -- which is the other half of what the check was worth finding out |
 | [ ] | -- | AND `bb limits` HAD BEEN RED SINCE `rd-break` GREW TWO ARENAS | Found by running the gate a kin change can reach (the memory rule: `bb limits` is the only gate that compiles every module in four languages, so every `kin/*.kin` change reaches it). D691's `pages` scenario calls `rd-break` in four languages and the signature gained `pages` and `state` after it was written, so all four arms passed twenty-two arguments to a twenty-four argument function. Two empty arenas per arm. The lesson is about the gate and not the fix: a harness that only the rust arm reports first hides three identical breakages behind one error |
@@ -11437,3 +11474,53 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
 * **Speaker notes, transitions, slide animations.** No HTML/CSS source exists for
   them in this model; they would arrive through custom elements or data
   attributes, which is an extension rather than a backend.
+
+* **A LAST-RESORT FACE IN THE LIBRARY**, which is an open decision and not a
+  refusal. SPEC §2.1 sends an unmatched family to `FontSource` — system
+  enumeration — so an embedder that registers none and a document that names no
+  webfont have nothing to lay out with. PDF's own answer does not help: the
+  **standard 14** are guaranteed in every reader, but the spec this repo vendors
+  deprecates them (`test/pdf/iso32000-extract.txt:2548` — *"the special treatment
+  given to the standard 14 fonts is deprecated. Conforming writers should
+  represent all fonts using a complete font descriptor"*), their metrics live in
+  external AFM files rather than the specification, PDF/A requires embedding, and
+  `nome.pdffont` emits **a Type 0 font and never a simple one** (P5.5), which is
+  the only kind a standard-14 reference can be. A width table would not be enough
+  either: nome SHAPES, so it needs a font program.
+  - The stronger argument is DETERMINISM and not blankness. §2.1's first bullet
+    says a `Document` "opens nothing, reads nothing", and the identity gate's
+    claim is that a difference can only be a difference in nome. A face carried
+    by the library makes *no `FontSource` at all* a valid configuration and lets
+    four arms typeset the same text without depending on which machine ran them.
+  - **THREE FACES AND NOT ONE**, because `serif`, `sans-serif` and `monospace`
+    all have to resolve. The candidate is the **Liberation trio**, not Noto: it is
+    OFL, `test/fonts/LiberationSansBold.ttf` already settles provenance here, and
+    it is the only candidate that is METRIC-COMPATIBLE with Arial, Times New
+    Roman and Courier New — so a document naming Arial keeps its advances instead
+    of reflowing, which a print engine cares about more than script breadth.
+    Breadth is the one property no bundle can buy: Noto is the right answer to
+    what an embedder should INSTALL.
+  - **WHAT IT WOULD COVER IS MEASURED AND NOT ESTIMATED**, off the file already
+    here: `test/fonts/LiberationSansBold.ttf` is Liberation Sans **2.00.5**,
+    OFL 1.1, 406,112 bytes, **2,592 glyphs and 2,299 code points**. Latin
+    Extended-A and Extended-B COMPLETE (128 and 208) with Extended Additional at
+    247 of 256, IPA and Phonetic Extensions (224), the combining marks (112),
+    **Greek and Coptic (127) with Greek Extended (233), so polytonic works**,
+    **Cyrillic complete (256)** plus 24 of the Supplement, **Hebrew (87)**,
+    punctuation, 23 currency signs, box drawing and 48 presentation forms. NO
+    Arabic, Devanagari, Thai, CJK, Armenian or Georgian, and only 18 of 256
+    mathematical operators. Europe and the Americas, in other words — and
+    everything else stays §2.1's NAMED CLOSURE GAP, because a library that
+    silently ships tofu is worse than one that says the closure has a hole.
+  - **AND IT IS NOT SUBSET AT BUILD TIME**, which was the first answer and is the
+    wrong one: P5.5 ALREADY prunes per document. `kin/fontsubset.kin`,
+    `kin/cffsubset.kin` and `nome.pdffont` embed a Type 0 Identity-H subset
+    carrying the glyphs the document used and no `cmap` at all, compared against
+    fontTools by `bb pdffont` over four fonts. So the full face is a LIBRARY cost
+    and never a per-PDF one, and a build-time subset would buy binary size once
+    while costing coverage permanently.
+  - Two costs to answer first: whether the bytes are COMPILED IN, as the four
+    built-in sheets already are, or loaded — compiled-in is what makes "opens
+    nothing" literally true, and three whole faces is about 1.2 MB, which means
+    chunking, because Java caps a string constant and a method at 64K and C# is
+    not much better. And OFL ships its licence text with the font.

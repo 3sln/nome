@@ -637,3 +637,105 @@ case an-expander-that-records-state
 expander x-card children <b>made</b>
 case a-document-that-already-records-the-tag
 <!--nome:registry x-card--><x-card>light</x-card>
+
+# --- WHAT AN EXPANDER MAY ASK FOR (P7.1 slice 5, second half) ---------------
+#
+# `ask <tag>` is `ctx.expand` on the first element with that tag, written into
+# the asking element's own children as `[outcome|state|hasState|live]`; `fetch`
+# is `ctx.resource`; `acquire` is the provider and `give`
+# acquires and RELEASES. A `provider <key> <value>` line
+# registers one, and every case prints how many acquisitions were made, how many
+# were RELEASED, and in what order.
+
+expander x-a ask x-b
+expander x-b state {"b":1}
+case an-expander-that-forces-another
+<x-a></x-a><x-b></x-b>
+
+# AND FORCING ONE THAT HAS ALREADY RUN IS A DIFFERENT OUTCOME, which is why
+# there are four and not two: the walk reaches `x-b` first here, so by the time
+# `x-a` asks, the answer is `already-expanded` -- and the STATE is the same
+# either way, which is the point of forcing.
+expander x-b state {"b":1}
+expander x-a ask x-b
+case forcing-one-that-has-already-run
+<x-b></x-b><x-a></x-a>
+
+# AND A TAG WITH NOTHING REGISTERED IS `no-expander`, not `not-custom`: it is a
+# custom element NAME, and the difference is whether this engine knows it.
+expander x-a ask x-none
+case forcing-a-tag-with-no-expander
+<x-a></x-a><x-none></x-none>
+
+# AND A NAME THAT IS NOT A CUSTOM ELEMENT AT ALL IS `not-custom`, which is
+# HTML's `PCENChar` and not a registry question.
+expander x-a ask p
+case forcing-something-that-is-not-custom
+<x-a></x-a><p>plain</p>
+
+# A CYCLE IS REFUSED AND NOT BROKEN, and the message names every element on the
+# path -- which is the whole of what SPEC §2.0.2 asks a cycle to report, and is
+# why the path is left on the stack rather than unwound.
+expander x-a ask x-b
+expander x-b ask x-a
+case a-cycle-is-refused
+<x-a></x-a><x-b></x-b>
+
+# `ctx.resource` FETCHES THROUGH THE CONTEXT, because SPEC §2.0.2 says anything
+# an expander needs comes that way -- so that caching and determinism hold.
+resource https://example.org/d/thing.txt twelve bytes
+expander x-a fetch thing.txt
+case an-expander-that-fetches-a-resource
+<x-a></x-a>
+
+# AND A REFERENCE THAT DOES NOT RESOLVE IS NO BYTES, which is a different answer
+# from an empty resource only in that nothing was found.
+expander x-a fetch missing.txt
+case an-expander-whose-resource-is-missing
+<x-a></x-a>
+
+# `ctx.acquire` GOES TO THE PROVIDER, and every acquisition is RELEASED when the
+# run ends -- SPEC §2.0.2 -- which is what the counts say.
+provider clock 12:00
+expander x-a acquire clock
+case an-expander-that-acquires
+<x-a></x-a>
+
+# AND TWO ACQUISITIONS ARE GIVEN BACK IN REVERSE ORDER, because one made while
+# another was held may depend on it.
+provider first one
+provider second two
+expander x-a acquire first
+expander x-b acquire second
+case two-acquisitions-are-released-in-reverse
+<x-a></x-a><x-b></x-b>
+
+# AND ASKING FOR A KEY THE PROVIDER DOES NOT HAVE IS NOT AN ERROR: it answers
+# nothing, and the acquisition is still one the run has to give back.
+provider clock 12:00
+expander x-a acquire missing-key
+case an-expander-that-acquires-what-is-not-there
+<x-a></x-a>
+
+# AND AN ENGINE WITH NO PROVIDER ANSWERS NOTHING, which is a component asking
+# for something this embedder does not supply.
+expander x-a acquire clock
+case an-expander-that-acquires-with-no-provider
+<x-a></x-a>
+
+# AND ONE GIVEN BACK EARLY IS GIVEN BACK ONCE: `give` releases twice, and a
+# SECOND RELEASE IS A NO-OP rather than an error -- SPEC §2.0.2 -- so an
+# expander that releases and is then swept at the end of the run does not see
+# its provider called twice. `gave=1` is the whole claim.
+provider conn socket
+expander x-a give conn
+case an-expander-that-gives-one-back-early
+<x-a></x-a>
+
+# AND FORCING ONE THAT RECORDS NOTHING IS `expanded` WITH NO STATE, which is the
+# other half of ABSENT IS NOT EMPTY: the expansion happened, and `hasState` is
+# what says the state is missing rather than blank.
+expander x-a ask x-b
+expander x-b children plain
+case forcing-one-that-records-nothing
+<x-a></x-a><x-b></x-b>
