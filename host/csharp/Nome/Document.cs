@@ -728,8 +728,36 @@ public sealed class Document {
 
     // Every `<img>`'s picture, fetched -- HTML's `select an image source` for the
     // reference and this phase for the bytes.
+    /// <summary>Fetches every `&lt;img src&gt;` and reads its header.</summary>
+    ///
+    /// THE FIRST CALLER OF THE `Task` PORT, and it is three steps because SPEC 6's
+    /// first rule demands it: a task is a pure function of IMMUTABLE INPUTS to owned
+    /// output. So the phase splits into what can be a task and what cannot.
+    ///
+    /// 1. FETCH, SERIALLY. A resolver is the EMBEDDER'S code and nome does not know
+    ///    whether it may be called from two threads -- the WASM and pod bindings'
+    ///    resolvers read per-thread tables, and a C one takes a `void *user` nobody
+    ///    promised was shared. So fetching stays on one thread. This is the honest
+    ///    boundary: the parallelisable part of image resolution is the DECODE, not
+    ///    the fetch.
+    /// 2. DECODE, THROUGH THE PORT. `DecodeImage` is a pure function of bytes, which
+    ///    is what rule 1 asks for and what makes it safe to hand to four memory
+    ///    models.
+    /// 3. PAIR EACH RESULT WITH ITS OWN SUBMISSION, which is rule 3 -- and the
+    ///    pairing is the WHOLE of rule 3 here. I first wrote that the intern INDEX
+    ///    was what made the order matter, because rule 7 hands the index out. A
+    ///    mutation said otherwise: fetching in REVERSE mention order renumbers every
+    ///    image and changes nothing, because the bundle's rows renumber again by
+    ///    first reference in element order, on purpose. WHAT IS OBSERVABLE IS WHICH
+    ///    BYTES A DECODED HEADER BELONGS TO.
+    ///
+    /// AND THE ORDER OF EVERY ANSWER IS UNCHANGED FROM THE SERIAL VERSION, which is
+    /// the point: `bb repeat`'s fifth pass runs the corpus under both runners and
+    /// wants one hash.
     private int ResolveImages(nome.Resources res) {
-        int got = 0;
+        string baseUrl = BaseURL();
+        // STEP 1a: which elements name what, in document order.
+        var plan = new System.Collections.Generic.List<(int El, int Den, string Url)>();
         foreach (int el in Elements()) {
             if (TagName(el) != "img") {
                 continue;
@@ -740,14 +768,86 @@ public sealed class Document {
             }
             // AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves against
             // the document's base and not against any stylesheet.
-            nome.Image im = ImageAt(res, BaseURL(), pick[0]);
-            if (im != null) {
-                images[el] = im;
-                imgDensity[el] = int.Parse(pick[1]);
+            string[] pair = res.ResolveAgainst(baseUrl, pick[0]);
+            if (pair == null) {
+                continue;
+            }
+            plan.Add((el, int.Parse(pick[1]), pair[0]));
+        }
+        // STEP 1b: FETCH, serially, the URLs not already interned -- in FIRST-MENTION
+        // order, which is the order the serial version interned them in.
+        var fetched = new System.Collections.Generic.List<string>();
+        var bytes = new System.Collections.Generic.List<byte[]>();
+        foreach (var w in plan) {
+            // AND THE SAME URL TWICE IS FETCHED ONCE -- `fetched.Contains`. A COST
+            // GUARD AND NOT A CORRECTNESS ONE, and a mutation proved which: without
+            // it the bytes are interned twice, the second write wins, and both
+            // elements still share one image. What it costs is a second copy of a
+            // possibly large image and a second decode task, which no gate sees.
+            if (imgByURL.ContainsKey(w.Url) || fetched.Contains(w.Url)) {
+                continue;
+            }
+            nome.Resources.Outcome outc = res.Get(w.Url);
+            // NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
+            // counted. Interning an absent image would be indistinguishable from an
+            // image that was fetched and is not one, which is a real answer this
+            // document does not have yet.
+            if (outc.Kind == nome.Resources.DEFERRED) {
+                deferredCount++;
+                continue;
+            }
+            if (outc.Kind != nome.Resources.FOUND) {
+                continue;
+            }
+            fetched.Add(w.Url);
+            bytes.Add(outc.Bytes);
+        }
+        // STEP 2: DECODE, through the port.
+        var decoded = nome.Port.TaskRun(bytes.Count, i => (object) DecodeImage(bytes[i]));
+        // STEP 3: INTERN IN SUBMISSION ORDER.
+        for (int i = 0; i < fetched.Count; i++) {
+            var im = (nome.Image) decoded[i];
+            im.Bytes = bytes[i];
+            imgByURL[fetched[i]] = im;
+        }
+        int got = 0;
+        foreach (var w in plan) {
+            if (imgByURL.ContainsKey(w.Url)) {
+                images[w.El] = imgByURL[w.Url];
+                imgDensity[w.El] = w.Den;
                 got++;
             }
         }
         return got;
+    }
+
+    /// <summary>What an image's HEADER says: its kind, its width and its
+    /// height.</summary>
+    ///
+    /// A STATIC METHOD AND A PURE ONE, which is what lets it be a task (SPEC 6
+    /// rule 1): bytes in, owned answer out, nothing captured and nothing shared. Both
+    /// the serial `ImageAt` and the parallel step in `ResolveImages` call it, so the
+    /// two cannot disagree about what a header says.
+    ///
+    /// AND BYTES THAT ARE NOT AN IMAGE ANSWER AN EMPTY KIND rather than null, because
+    /// "fetched and not an image" is a different fact from "not fetched" -- the caller
+    /// interns the first and counts the second as absent.
+    ///
+    /// IT DOES NOT SET `Bytes`, and that is the rule 1 discipline showing through: the
+    /// task's output is OWNED, and handing it the array to keep would make two owners
+    /// of one array. The caller attaches the bytes when it interns.
+    private static nome.Image DecodeImage(byte[] b) {
+        var im = new nome.Image();
+        if (nome.Pngread.PrSignature(b) == 1) {
+            im.Kind = "png";
+            im.Width = nome.Pngread.PrWidth(b);
+            im.Height = nome.Pngread.PrHeight(b);
+        } else if (nome.Jpeg.JgStart(b) >= 0) {
+            im.Kind = "jpeg";
+            im.Width = nome.Jpeg.JgWidth(b);
+            im.Height = nome.Jpeg.JgHeight(b);
+        }
+        return im;
     }
 
     // HTML's "select an image source" for one `<img>`: which reference to fetch,
@@ -1333,17 +1433,11 @@ public sealed class Document {
         if (outc.Kind != nome.Resources.FOUND) {
             return null;
         }
-        var im = new nome.Image();
+        // THE SAME PURE FUNCTION THE TASK PATH USES, so the two cannot disagree
+        // about what a header says -- which is the only reason one of them being
+        // parallel is safe.
+        nome.Image im = DecodeImage(outc.Bytes);
         im.Bytes = outc.Bytes;
-        if (nome.Pngread.PrSignature(outc.Bytes) == 1) {
-            im.Kind = "png";
-            im.Width = nome.Pngread.PrWidth(outc.Bytes);
-            im.Height = nome.Pngread.PrHeight(outc.Bytes);
-        } else if (nome.Jpeg.JgStart(outc.Bytes) >= 0) {
-            im.Kind = "jpeg";
-            im.Width = nome.Jpeg.JgWidth(outc.Bytes);
-            im.Height = nome.Jpeg.JgHeight(outc.Bytes);
-        }
         // AND BYTES THAT ARE NOT AN IMAGE ARE STILL AN ENTRY, which is a
         // different answer from one that was never fetched -- and one more thing
         // only the COUNT can see, because an entry with an empty kind answers

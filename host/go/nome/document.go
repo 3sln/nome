@@ -1301,16 +1301,11 @@ func (d *Document) imageAt(res *resources.Resources, base, ref string) *Image {
 	if out.Kind != resources.Found {
 		return nil
 	}
-	im := &Image{Bytes: out.Bytes}
-	if pngread.PrSignature(out.Bytes) == 1 {
-		im.Kind = "png"
-		im.Width = pngread.PrWidth(out.Bytes)
-		im.Height = pngread.PrHeight(out.Bytes)
-	} else if jpeg.JgStart(out.Bytes) >= 0 {
-		im.Kind = "jpeg"
-		im.Width = jpeg.JgWidth(out.Bytes)
-		im.Height = jpeg.JgHeight(out.Bytes)
-	}
+	// THE SAME PURE FUNCTION THE TASK PATH USES, so the two cannot disagree
+	// about what a header says -- which is the only reason one of them being
+	// parallel is safe.
+	im := decodeImage(out.Bytes)
+	im.Bytes = out.Bytes
 	d.imgByURL[u] = im
 	return im
 }
@@ -1827,8 +1822,40 @@ func (d *Document) faceFrom(res *resources.Resources, s *Sheet, r int32, base st
 }
 
 // resolveImages fetches every `<img src>` and reads its header.
+// Fetches every `<img src>` and reads its header.
+//
+// THE FIRST CALLER OF THE `Task` PORT, and it is three steps because SPEC 6's
+// first rule demands it: a task is a pure function of IMMUTABLE INPUTS to owned
+// output. So the phase splits into what can be a task and what cannot.
+//
+//  1. FETCH, SERIALLY. A resolver is the EMBEDDER'S code and nome does not know
+//     whether it may be called from two goroutines -- the WASM and pod bindings'
+//     resolvers read per-thread tables, and a C one takes a `void *user` nobody
+//     promised was shared. So fetching stays on one goroutine. This is the honest
+//     boundary: the parallelisable part of image resolution is the DECODE, not the
+//     fetch.
+//  2. DECODE, THROUGH THE PORT. `decodeImage` is a pure function of bytes, which is
+//     what rule 1 asks for and what makes it safe to hand to four memory models.
+//  3. PAIR EACH RESULT WITH ITS OWN SUBMISSION, which is rule 3 -- and the pairing
+//     is the WHOLE of rule 3 here. I first wrote that the intern INDEX was what made
+//     the order matter, because rule 7 hands the index out. A mutation said
+//     otherwise: fetching in REVERSE mention order renumbers every image and changes
+//     nothing, because the bundle's rows renumber again by first reference in element
+//     order, on purpose, so a bundle never carries an interning accident. WHAT IS
+//     OBSERVABLE IS WHICH BYTES A DECODED HEADER BELONGS TO.
+//
+// AND THE ORDER OF EVERY ANSWER IS UNCHANGED FROM THE SERIAL VERSION, which is the
+// point: `bb repeat`'s fifth pass runs the corpus under both runners and requires one
+// hash.
 func (d *Document) resolveImages(res *resources.Resources) int {
-	got := 0
+	base := d.baseURL()
+	// STEP 1a: which elements name what, in document order.
+	type want struct {
+		el  int32
+		den int32
+		url string
+	}
+	var plan []want
 	for _, el := range d.Elements() {
 		if d.tagOf(el) != "img" {
 			continue
@@ -1839,13 +1866,98 @@ func (d *Document) resolveImages(res *resources.Resources) int {
 		}
 		// AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves
 		// against the document's base and not against any stylesheet.
-		if im := d.imageAt(res, d.baseURL(), ref); im != nil {
-			d.images[el] = im
-			d.imgDensity[el] = den
-			got++
+		u, _, ok := res.ResolveAgainst(base, ref)
+		if !ok {
+			continue
+		}
+		plan = append(plan, want{el, den, u})
+	}
+	// STEP 1b: FETCH, serially, the URLs not already interned -- in FIRST-MENTION
+	// order, which is the order the serial version interned them in.
+	type got struct {
+		url   string
+		bytes []byte
+	}
+	var fetch []got
+	for _, w := range plan {
+		if _, seen := d.imgByURL[w.url]; seen {
+			continue
+		}
+		// AND THE SAME URL TWICE IS FETCHED ONCE. A COST GUARD AND NOT A
+		// CORRECTNESS ONE, and a mutation proved which: without it the bytes are
+		// interned twice, the second write wins, and both elements still share one
+		// image -- so the bundle is identical. What it costs is a second copy of a
+		// possibly large image and a second decode task, which no gate can see.
+		dup := false
+		for _, f := range fetch {
+			if f.url == w.url {
+				dup = true
+			}
+		}
+		if dup {
+			continue
+		}
+		out := res.Get(w.url)
+		// NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
+		// counted. Interning an absent image would be indistinguishable from an
+		// image that was fetched and is not one, which is a real answer this
+		// document does not have yet.
+		if out.Kind == resources.Deferred {
+			d.deferred++
+			continue
+		}
+		if out.Kind != resources.Found {
+			continue
+		}
+		fetch = append(fetch, got{w.url, out.Bytes})
+	}
+	// STEP 2: DECODE, through the port.
+	decoded := port.TaskRun(len(fetch), func(i int) any {
+		return decodeImage(fetch[i].bytes)
+	})
+	// STEP 3: INTERN IN SUBMISSION ORDER.
+	for i, f := range fetch {
+		im := decoded[i].(*Image)
+		im.Bytes = f.bytes
+		d.imgByURL[f.url] = im
+	}
+	n := 0
+	for _, w := range plan {
+		if im, seen := d.imgByURL[w.url]; seen {
+			d.images[w.el] = im
+			d.imgDensity[w.el] = w.den
+			n++
 		}
 	}
-	return got
+	return n
+}
+
+// What an image's HEADER says: its kind, its width and its height.
+//
+// A FREE FUNCTION AND A PURE ONE, which is what lets it be a task (SPEC 6 rule 1):
+// bytes in, owned answer out, nothing captured and nothing shared. Both the serial
+// `imageAt` and the parallel step in `resolveImages` call it, so the two cannot
+// disagree about what a header says.
+//
+// AND BYTES THAT ARE NOT AN IMAGE ANSWER AN EMPTY KIND rather than nothing, because
+// "fetched and not an image" is a different fact from "not fetched" -- the caller
+// interns the first and counts the second as absent.
+//
+// IT DOES NOT SET `Bytes`, and that is the rule 1 discipline showing through: the
+// task's output is OWNED, and handing it the slice to keep would make two owners of
+// one array. The caller attaches the bytes when it interns.
+func decodeImage(b []byte) *Image {
+	im := &Image{}
+	if pngread.PrSignature(b) == 1 {
+		im.Kind = "png"
+		im.Width = pngread.PrWidth(b)
+		im.Height = pngread.PrHeight(b)
+	} else if jpeg.JgStart(b) >= 0 {
+		im.Kind = "jpeg"
+		im.Width = jpeg.JgWidth(b)
+		im.Height = jpeg.JgHeight(b)
+	}
+	return im
 }
 
 // spliceImports puts a placeholder in front of `at` for every `@import` the

@@ -1387,6 +1387,20 @@ Three rules make this safe to generate into four memory models:
 Rule 3 is what makes the output deterministic regardless of scheduling, and it
 gives the gate: `--serial` and `--parallel` must produce byte-identical PDFs.
 
+**And the gate's subject is whatever the target's OUTPUT is**, not the PDF in
+particular. A PDF is the last artefact and the last one to exist; a document's
+serialized bundle is the same promise asked earlier, and a target that has no
+PDF writer yet is still bound by this rule through the bundle. Naming only the
+PDF would have let every earlier phase run unparallelised-but-ungated, which is
+the opposite of what §7 asks for.
+
+**What rule 3 buys the caller is a PAIRING and not a numbering.** The submission
+index is how a result finds the input it came from; it is not itself part of the
+answer, and a caller may renumber its own tables afterwards — nome's bundle
+does, by first reference in element order. So a caller satisfies rule 3 by
+reading each result at its own submission index, and a caller that renumbers
+after doing so has not broken it.
+
 **The serial runner is written first and is the correctness reference.** A
 parallel runner is added for a target only when a benchmark shows a win on a
 real document, and the win is recorded in `ROADMAP.md` with the number.

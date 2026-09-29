@@ -1029,8 +1029,40 @@ public final class Document {
 
     /// Every `<img>`'s picture, fetched -- HTML's `select an image source` for
     /// the reference and this phase for the bytes.
+    /**
+     * Fetches every `<img src>` and reads its header.
+     *
+     * THE FIRST CALLER OF THE `Task` PORT, and it is three steps because SPEC 6's
+     * first rule demands it: a task is a pure function of IMMUTABLE INPUTS to owned
+     * output. So the phase splits into what can be a task and what cannot.
+     *
+     * <ol>
+     * <li>FETCH, SERIALLY. A resolver is the EMBEDDER'S code and nome does not know
+     * whether it may be called from two threads -- the WASM and pod bindings'
+     * resolvers read per-thread tables, and a C one takes a `void *user` nobody
+     * promised was shared. So fetching stays on one thread. This is the honest
+     * boundary: the parallelisable part of image resolution is the DECODE, not the
+     * fetch.
+     * <li>DECODE, THROUGH THE PORT. `decodeImage` is a pure function of bytes, which
+     * is what rule 1 asks for and what makes it safe to hand to four memory models.
+     * <li>PAIR EACH RESULT WITH ITS OWN SUBMISSION, which is rule 3 -- and the
+     * pairing is the WHOLE of rule 3 here. I first wrote that the intern INDEX was
+     * what made the order matter, because rule 7 hands the index out. A mutation said
+     * otherwise: fetching in REVERSE mention order renumbers every image and changes
+     * nothing, because the bundle's rows renumber again by first reference in element
+     * order, on purpose. WHAT IS OBSERVABLE IS WHICH BYTES A DECODED HEADER BELONGS
+     * TO.
+     * </ol>
+     *
+     * AND THE ORDER OF EVERY ANSWER IS UNCHANGED FROM THE SERIAL VERSION, which is
+     * the point: `bb repeat`'s fifth pass runs the corpus under both runners and
+     * requires one hash.
+     */
     private int resolveImages(nome.Resources res) {
-        int got = 0;
+        String base = baseURL();
+        // STEP 1a: which elements name what, in document order.
+        java.util.List<int[]> plan = new java.util.ArrayList<>();
+        java.util.List<String> urls = new java.util.ArrayList<>();
         for (int el : elements()) {
             if (!tagName(el).equals("img")) {
                 continue;
@@ -1041,14 +1073,90 @@ public final class Document {
             }
             // AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves against
             // the document's base and not against any stylesheet.
-            nome.Image im = imageAt(res, baseURL(), pick[0]);
+            String[] pair = res.resolveAgainst(base, pick[0]);
+            if (pair == null) {
+                continue;
+            }
+            plan.add(new int[] { el, Integer.parseInt(pick[1]) });
+            urls.add(pair[0]);
+        }
+        // STEP 1b: FETCH, serially, the URLs not already interned -- in FIRST-MENTION
+        // order, which is the order the serial version interned them in.
+        java.util.List<String> fetched = new java.util.ArrayList<>();
+        java.util.List<byte[]> bytes = new java.util.ArrayList<>();
+        for (String u : urls) {
+            // AND THE SAME URL TWICE IS FETCHED ONCE -- `fetched.contains`. A COST
+            // GUARD AND NOT A CORRECTNESS ONE, and a mutation proved which: without
+            // it the bytes are interned twice, the second `put` wins, and both
+            // elements still share one image. What it costs is a second copy of a
+            // possibly large image and a second decode task, which no gate sees.
+            if (imgByURL.containsKey(u) || fetched.contains(u)) {
+                continue;
+            }
+            nome.Resources.Outcome out = res.get(u);
+            // NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
+            // counted. Interning an absent image would be indistinguishable from an
+            // image that was fetched and is not one, which is a real answer this
+            // document does not have yet.
+            if (out.kind == nome.Resources.DEFERRED) {
+                deferredCount++;
+                continue;
+            }
+            if (out.kind != nome.Resources.FOUND) {
+                continue;
+            }
+            fetched.add(u);
+            bytes.add(out.bytes);
+        }
+        // STEP 2: DECODE, through the port.
+        java.util.List<Object> decoded =
+            nome.Port.taskRun(bytes.size(), i -> decodeImage(bytes.get(i)));
+        // STEP 3: INTERN IN SUBMISSION ORDER.
+        for (int i = 0; i < fetched.size(); i++) {
+            nome.Image im = (nome.Image) decoded.get(i);
+            im.bytes = bytes.get(i);
+            imgByURL.put(fetched.get(i), im);
+        }
+        int got = 0;
+        for (int i = 0; i < plan.size(); i++) {
+            nome.Image im = imgByURL.get(urls.get(i));
             if (im != null) {
-                images.put(el, im);
-                imgDensity.put(el, Integer.parseInt(pick[1]));
+                images.put(plan.get(i)[0], im);
+                imgDensity.put(plan.get(i)[0], plan.get(i)[1]);
                 got++;
             }
         }
         return got;
+    }
+
+    /**
+     * What an image's HEADER says: its kind, its width and its height.
+     *
+     * A STATIC METHOD AND A PURE ONE, which is what lets it be a task (SPEC 6
+     * rule 1): bytes in, owned answer out, nothing captured and nothing shared. Both
+     * the serial `imageAt` and the parallel step in `resolveImages` call it, so the
+     * two cannot disagree about what a header says.
+     *
+     * AND BYTES THAT ARE NOT AN IMAGE ANSWER AN EMPTY KIND rather than null, because
+     * "fetched and not an image" is a different fact from "not fetched" -- the caller
+     * interns the first and counts the second as absent.
+     *
+     * IT DOES NOT SET `bytes`, and that is the rule 1 discipline showing through: the
+     * task's output is OWNED, and handing it the array to keep would make two owners
+     * of one array. The caller attaches the bytes when it interns.
+     */
+    private static nome.Image decodeImage(byte[] b) {
+        nome.Image im = new nome.Image();
+        if (nome.Pngread.prSignature(b) == 1) {
+            im.kind = "png";
+            im.width = nome.Pngread.prWidth(b);
+            im.height = nome.Pngread.prHeight(b);
+        } else if (nome.Jpeg.jgStart(b) >= 0) {
+            im.kind = "jpeg";
+            im.width = nome.Jpeg.jgWidth(b);
+            im.height = nome.Jpeg.jgHeight(b);
+        }
+        return im;
     }
 
     /// HTML's "select an image source" for one `<img>`: which reference to
@@ -1689,17 +1797,11 @@ public final class Document {
         if (out.kind != nome.Resources.FOUND) {
             return null;
         }
-        nome.Image im = new nome.Image();
+        // THE SAME PURE FUNCTION THE TASK PATH USES, so the two cannot disagree
+        // about what a header says -- which is the only reason one of them being
+        // parallel is safe.
+        nome.Image im = decodeImage(out.bytes);
         im.bytes = out.bytes;
-        if (nome.Pngread.prSignature(out.bytes) == 1) {
-            im.kind = "png";
-            im.width = nome.Pngread.prWidth(out.bytes);
-            im.height = nome.Pngread.prHeight(out.bytes);
-        } else if (nome.Jpeg.jgStart(out.bytes) >= 0) {
-            im.kind = "jpeg";
-            im.width = nome.Jpeg.jgWidth(out.bytes);
-            im.height = nome.Jpeg.jgHeight(out.bytes);
-        }
         imgByURL.put(u, im);
         return im;
     }

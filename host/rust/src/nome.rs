@@ -779,6 +779,26 @@ pub struct Sheet {
 }
 
 /// Stage 1's value: the DOM, the stylesheets, and the cascade's answers.
+/// What an image's HEADER says: its kind, its width and its height.
+///
+/// A FREE FUNCTION AND A PURE ONE, which is what lets it be a task (SPEC §6 rule 1):
+/// bytes in, owned answer out, nothing captured and nothing shared. Both the serial
+/// `image_at` and the parallel step in `resolve_images` call it, so the two cannot
+/// disagree about what a header says.
+///
+/// AND BYTES THAT ARE NOT AN IMAGE ANSWER AN EMPTY KIND rather than nothing, because
+/// "fetched and not an image" is a different fact from "not fetched" -- the caller
+/// interns the first and counts the second as absent.
+fn decode_image(bytes: &[u8]) -> (String, i32, i32) {
+    if pngread::pr_signature(bytes) == 1 {
+        ("png".to_string(), pngread::pr_width(bytes), pngread::pr_height(bytes))
+    } else if jpeg::jg_start(bytes) >= 0 {
+        ("jpeg".to_string(), jpeg::jg_width(bytes), jpeg::jg_height(bytes))
+    } else {
+        (String::new(), 0, 0)
+    }
+}
+
 /// SPEC §2.0.2's "released even when the run ends in an error", as a Drop.
 ///
 /// A GUARD AND NOT A CALL AFTER THE LOOP, because "including in an error" is the half
@@ -3422,17 +3442,11 @@ impl Document {
             }
             _ => return None,
         };
-        let mut im = Image { width: 0, height: 0, bytes: bytes.clone(),
-                             kind: String::new() };
-        if pngread::pr_signature(&bytes) == 1 {
-            im.kind = "png".to_string();
-            im.width = pngread::pr_width(&bytes);
-            im.height = pngread::pr_height(&bytes);
-        } else if jpeg::jg_start(&bytes) >= 0 {
-            im.kind = "jpeg".to_string();
-            im.width = jpeg::jg_width(&bytes);
-            im.height = jpeg::jg_height(&bytes);
-        }
+        // THE SAME PURE FUNCTION THE TASK PATH USES, so the two cannot disagree
+        // about what a header says -- which is the only reason one of them being
+        // parallel is safe.
+        let (kind, width, height) = decode_image(&bytes);
+        let im = Image { width, height, bytes, kind };
         // INTERNED ONCE, and the index is what rule 7 hands out: a second
         // place naming this URL gets the same number and the bundle carries
         // the bytes once.
@@ -3622,9 +3636,38 @@ impl Document {
     }
 
     /// Fetches every `<img src>` and reads its header.
+    /// Fetches every `<img src>` and reads its header.
+    ///
+    /// THE FIRST CALLER OF THE `Task` PORT, and it is three steps because SPEC §6's
+    /// first rule demands it: a task is a pure function of IMMUTABLE INPUTS to owned
+    /// output. So the phase splits into what can be a task and what cannot.
+    ///
+    ///   1. FETCH, SERIALLY. A resolver is the EMBEDDER'S code and nome does not
+    ///      know whether it may be called from two threads -- the WASM and pod
+    ///      bindings' resolvers read thread-local tables, and a C one takes a
+    ///      `void *user` nobody promised was shared. So fetching stays on one
+    ///      thread. This is the honest boundary: the parallelisable part of image
+    ///      resolution is the DECODE, not the fetch.
+    ///   2. DECODE, THROUGH THE PORT. `decode_image` is a pure function of bytes,
+    ///      which is what rule 1 asks for and what makes it safe to hand to four
+    ///      different memory models.
+    ///   3. PAIR EACH RESULT WITH ITS OWN SUBMISSION, which is rule 3 -- and the
+    ///      pairing is the WHOLE of rule 3 here. I first wrote that the intern INDEX
+    ///      was what made the order matter, because rule 7 hands the index out. That
+    ///      is false, and a mutation said so: fetching in REVERSE mention order
+    ///      renumbers every image and changes nothing, because `image_rows`
+    ///      renumbers again by first reference in element order, on purpose, so a
+    ///      bundle never carries an interning accident. WHAT IS OBSERVABLE IS WHICH
+    ///      BYTES A DECODED HEADER BELONGS TO: reading `decoded` by any other index
+    ///      than its submission gives one image another's size, and that is red.
+    ///
+    /// AND THE ORDER OF EVERY ANSWER IS UNCHANGED FROM THE SERIAL VERSION, which is
+    /// the point of the exercise: `bb repeat`'s fifth pass runs the 180-document
+    /// corpus under both runners and requires one hash.
     fn resolve_images(&mut self, res: &mut resources::Resources) -> i32 {
-        let mut got = 0;
         let base = self.base_url();
+        // STEP 1a: which elements name what, in document order.
+        let mut plan: Vec<(i32, i32, String)> = Vec::new();
         for el in self.elements() {
             if self.tag_name(el) != "img" {
                 continue;
@@ -3633,10 +3676,50 @@ impl Document {
             if reference.is_empty() {
                 continue;
             }
-            // AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves
-            // against the document's base and not against any stylesheet.
-            if let Some(im) = self.image_at(res, &base, &reference) {
-                self.images.insert(el, im);
+            // AN `<img src>` IS WRITTEN IN THE DOCUMENT, so it resolves against the
+            // document's base and not against any stylesheet.
+            if let Some((u, _)) = res.resolve_against(&base, &reference) {
+                plan.push((el, den, u));
+            }
+        }
+        // STEP 1b: FETCH, serially, the URLs not already interned -- in FIRST-MENTION
+        // order, which is the order the serial version interned them in.
+        let mut fetch: Vec<(String, Vec<u8>)> = Vec::new();
+        for (_, _, u) in plan.iter() {
+            if self.img_by_url.contains_key(u) {
+                continue;
+            }
+            // AND THE SAME URL TWICE IS FETCHED ONCE. A COST GUARD AND NOT A
+            // CORRECTNESS ONE, and a mutation proved which: dropping this line
+            // interns the bytes twice, the second `insert` wins, and both elements
+            // still share one image -- so the bundle is identical. What it costs is
+            // a second copy of a possibly large image and a second decode task,
+            // which no gate can see. SPEC §5.3 rule 7 is kept by `img_by_url`
+            // either way.
+            if fetch.iter().any(|(k, _)| k == u) {
+                continue;
+            }
+            match res.get(u) {
+                resources::Outcome::Found(b) => fetch.push((u.clone(), b)),
+                // NOT YET (SPEC §5.3 rule 8): nothing is interned and the deferral
+                // is counted, so a later round asks again.
+                resources::Outcome::Deferred => self.deferred += 1,
+                _ => {}
+            }
+        }
+        // STEP 2: DECODE, through the port.
+        let decoded = port::task_run(fetch.len(), |i| decode_image(&fetch[i].1));
+        // STEP 3: INTERN IN SUBMISSION ORDER.
+        for (i, (u, bytes)) in fetch.into_iter().enumerate() {
+            let (kind, width, height) = decoded[i].clone();
+            let ix = self.imgs.len();
+            self.imgs.push(Image { width, height, bytes, kind });
+            self.img_by_url.insert(u, ix);
+        }
+        let mut got = 0;
+        for (el, den, u) in plan {
+            if let Some(&ix) = self.img_by_url.get(&u) {
+                self.images.insert(el, ix);
                 self.img_density.insert(el, den);
                 got += 1;
             }

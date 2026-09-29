@@ -22,12 +22,18 @@
 #      deterministic. Writing this gate is what showed me the first three were not
 #      enough for the thing I had named them after.
 #
+#   5. UNDER THE PARALLEL TASK RUNNER, which is P8.4's other half and was blocked
+#      until P8.7 gave `resolveImages` the port. It is SPEC §6's own promise asked
+#      about a REAL document rather than a harness: the serial runner is the
+#      correctness reference, and what `--parallel` must reproduce is its answer. And
+#      it is asked of the whole DUMP HASH and not of a count, because rule 3's
+#      failure mode is an ORDER: merge in completion order and every image is still
+#      decoded correctly, every count still matches, and the intern numbers differ.
+#
 # AND THE ARMS ARE COMPARED TOO, because a host that is consistently wrong is
 # consistent: three identical passes prove determinism and not correctness, so the
 # gate also requires the two languages to have run the same number of cases.
 #
-# WHAT IS NOT HERE IS SERIAL-VERSUS-PARALLEL, which is P8.4's other half and waits on
-# P8.7's `Task` port: there is no parallel runner to disagree with yet.
 set -e
 repo=$(pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-repeat.XXXXXX")
@@ -58,6 +64,16 @@ if command -v go > /dev/null; then
     d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
     if [ "$d1" = "$d2" ]; then
       d_go=$d1
+      # PASS 5: THE PARALLEL RUNNER, over the same corpus.
+      p3=$((cd "$work/go" && NOME_TASKS=parallel go run ./repeat "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
+      d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
+      if [ "$d3" = "$d1" ]; then
+        echo "  ok   and go answers the same under the PARALLEL task runner"
+      else
+        echo "  FAIL go answers differently under the parallel runner:" \
+             "serial $d1, parallel $d3"
+        bad=1
+      fi
       echo "  ok   go answers the same three times AND in a second process --" \
            "$ran_go cases, dump $d1"
     else
@@ -98,6 +114,16 @@ if command -v rustc > /dev/null; then
     d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
     if [ "$d1" = "$d2" ]; then
       d_rs=$d1
+      # PASS 5: THE PARALLEL RUNNER, over the same corpus.
+      p3=$((cd "$work/rust" && NOME_TASKS=parallel ./prog "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
+      d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
+      if [ "$d3" = "$d1" ]; then
+        echo "  ok   and rust answers the same under the PARALLEL task runner"
+      else
+        echo "  FAIL rust answers differently under the parallel runner:" \
+             "serial $d1, parallel $d3"
+        bad=1
+      fi
       echo "  ok   rust answers the same three times AND in a second process --" \
            "$ran_rs cases, dump $d1"
     else
@@ -132,6 +158,16 @@ if [ -x "$JDK/bin/javac" ]; then
     d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
     if [ "$d1" = "$d2" ]; then
       d_java=$d1
+      # PASS 5: THE PARALLEL RUNNER, over the same corpus.
+      p3=$((cd "$work/java" && NOME_TASKS=parallel "$JDK/bin/java" Main "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
+      d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
+      if [ "$d3" = "$d1" ]; then
+        echo "  ok   and java answers the same under the PARALLEL task runner"
+      else
+        echo "  FAIL java answers differently under the parallel runner:" \
+             "serial $d1, parallel $d3"
+        bad=1
+      fi
       echo "  ok   java answers the same three times AND in a second process --" \
            "$ran_java cases, dump $d1"
     else
@@ -173,6 +209,16 @@ PROJ
     d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
     if [ "$d1" = "$d2" ]; then
       d_cs=$d1
+      # PASS 5: THE PARALLEL RUNNER, over the same corpus.
+      p3=$((cd "$work/cs" && DOTNET_NOLOGO=1 NOME_TASKS=parallel dotnet out/rep.dll "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
+      d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
+      if [ "$d3" = "$d1" ]; then
+        echo "  ok   and csharp answers the same under the PARALLEL task runner"
+      else
+        echo "  FAIL csharp answers differently under the parallel runner:" \
+             "serial $d1, parallel $d3"
+        bad=1
+      fi
       echo "  ok   csharp answers the same three times AND in a second process --" \
            "$ran_cs cases, dump $d1"
     else
