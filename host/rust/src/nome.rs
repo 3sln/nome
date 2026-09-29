@@ -902,6 +902,14 @@ pub struct Document {
     pimg: Vec<i32>,
     /// The display arena the box tree takes, built on demand -- see `display`.
     disp: Option<port::Cells>,
+    /// The box tree, made on demand and kept, like `disp` and `pgen`.
+    ///
+    /// IT IS A `Document`'s AND NOT A `Projection`'s, which SPEC §2.2.1 decides:
+    /// `the box tree does not change: it is built from the Document and the
+    /// computed display values, neither of which a page number can move`. SPEC §8
+    /// says a `Document` answers about the document and its cascade and NOTHING
+    /// THAT NEEDS A MEDIUM, and a box tree needs none.
+    boxes: Option<(port::Cells, port::Cells, i32)>,
     /// Whether the resolve phase has RUN on this document, which is a different
     /// fact from whether it found anything.
     ///
@@ -1146,6 +1154,7 @@ impl Document {
             pgen: None,
             pimg: Vec::new(),
             disp: None,
+            boxes: None,
             resolved: false,
             wm_of: HashMap::new(),
             dir_of: HashMap::new(),
@@ -3082,6 +3091,12 @@ impl Document {
         // outlived the fact it was computed from would make `display()` before
         // `resolve()` permanent.
         self.disp = None;
+        // AND THE BOX TREE WITH IT: the tree is built FROM `disp`, so a cache
+        // outliving that arena would outlive the facts underneath it. An
+        // `<object>` whose data did not arrive becomes an ORDINARY element here,
+        // and an ordinary element's children are visited where a replaced
+        // element's are not -- so the tree's shape changes across this line.
+        self.boxes = None;
         self.resolved = true;
         // AND WRITTEN BACK, so the next round starts where this one stopped -- and
         // the registry goes back too, cache and all.
@@ -4600,6 +4615,65 @@ impl Document {
     /// IT ANSWERS A COPY, where Go answers a pointer -- which is the borrow
     /// checker and not a difference in shape: a caller needs the arena AND the
     /// document's nodes at once, and the arena is a `Vec<i32>`.
+    /// Builds the box tree and answers its ROOT box, or -1 for a document that
+    /// makes none.
+    ///
+    /// FIRST CALLER OUTSIDE A GATE. `bt-build` has been right since D235 and its
+    /// only callers were `bb boxtree` and `bb driver` -- which D824 measured, and
+    /// is why the projection loop had nowhere to start.
+    ///
+    /// AND THE CACHE IS A COST GUARD AND NOT A CORRECTNESS ONE: rebuilding gives
+    /// the same tree, because `bt_build` is a deterministic function of inputs
+    /// that do not move between two calls. The correctness half is the
+    /// INVALIDATION, in `resolve`.
+    pub fn box_tree(&mut self, e: &Engine) -> i32 {
+        if let Some((_, _, root)) = &self.boxes {
+            return *root;
+        }
+        let mut disp = self.display(e);
+        let mut pgen = self.generated(e);
+        let mut boxes = port::Cells::new();
+        let mut kids = port::Cells::new();
+        let doc_el = self.document_element();
+        let root = boxtree::bt_build(&mut boxes, &mut kids,
+                                     &mut port::Cells::new(),
+                                     &mut port::Cells::new(),
+                                     &mut port::Cells::new(),
+                                     &mut self.nodes, &mut self.slot_of,
+                                     &mut self.text, &mut disp, &mut pgen,
+                                     doc_el);
+        self.boxes = Some((boxes, kids, root));
+        root
+    }
+
+    /// How many boxes the tree has.
+    pub fn box_count(&mut self, e: &Engine) -> i32 {
+        self.box_tree(e);
+        let (mut boxes, kids, root) = self.boxes.take().unwrap();
+        let n = boxtree::bx_count(&mut boxes);
+        self.boxes = Some((boxes, kids, root));
+        n
+    }
+
+    /// One field of one box -- `boxtree::bf_*` names them. A box's children are a
+    /// CONTIGUOUS RUN in the kid arena, which `bf_first` and `bf_count` address.
+    pub fn box_at(&mut self, e: &Engine, box_: i32, field: i32) -> i32 {
+        self.box_tree(e);
+        let (mut boxes, kids, root) = self.boxes.take().unwrap();
+        let v = boxtree::bx_at(&mut boxes, box_, field);
+        self.boxes = Some((boxes, kids, root));
+        v
+    }
+
+    /// The `i`th child of a box, by its position in that run.
+    pub fn box_kid(&mut self, e: &Engine, box_: i32, i: i32) -> i32 {
+        let first = self.box_at(e, box_, boxtree::bf_first());
+        let (boxes, mut kids, root) = self.boxes.take().unwrap();
+        let v = port::cells_at(&mut kids, first + i);
+        self.boxes = Some((boxes, kids, root));
+        v
+    }
+
     pub fn generated(&mut self, e: &Engine) -> port::Cells {
         if let Some(p) = &self.pgen {
             return p.clone();

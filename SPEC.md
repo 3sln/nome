@@ -1621,7 +1621,11 @@ months, and nothing could report it until `bb embedders` was taught to compare
 the two (§9's gate list, and `host/api-differences.txt`).
 
 A `Document` answers about **the document and its cascade**, and nothing that
-needs a medium:
+needs a medium — **which is why the BOX TREE is here** and not on a `Projection`.
+§2.2.1 settles it: `the box tree does not change: it is built from the Document
+and the computed display values, neither of which a page number can move`. A
+`Projection` is what a medium makes of a box tree; the tree itself predates the
+medium, and the arenas it is built from were already on this list:
 
     .elements() / .document_element() / .tag_name(el) / .attr(el, name)
     .child_text(el) / .child_text_of(n) / .shadow_text(el)
@@ -1632,6 +1636,9 @@ needs a medium:
     .pseudo_value(el, pseudo, property)   and its COMPUTED value, which
                                           inherits from the originating element
     .generated(engine) / .display(engine) the two arenas a box tree takes
+    .box_tree(engine) / .box_count(engine)
+    .box_at(engine, box, field) / .box_kid(engine, box, i)
+                                          and the tree BUILT from them
     .face_count() / .face_at(i) / .face_bytes(i)
     .image_of(el) / .image_in(el, prop, n) / .image_bytes(el)
                                           what the resolve phase reached

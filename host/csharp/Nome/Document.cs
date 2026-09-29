@@ -777,6 +777,9 @@ public sealed class Document {
         // outlived the fact it was computed from would make `Display()` before
         // `Resolve()` permanent.
         disp = null;
+        // AND THE BOX TREE WITH IT: an `<object>` whose data did not arrive
+        // becomes an ORDINARY element here, whose children ARE visited.
+        boxBuilt = false;
         resolved = true;
         // AND WRITTEN BACK, so a later round starts where this one stopped.
         resBytes = res.Charged();
@@ -1554,6 +1557,45 @@ public sealed class Document {
     // order it declared them.
     /// <summary>Fetches every `&lt;object data&gt;` and keeps only WHETHER it
     /// arrived.</summary>
+    /// <summary>Builds the box tree and answers its ROOT box, or -1.</summary>
+    ///
+    /// FIRST CALLER OUTSIDE A GATE (D824). And the cache is a COST guard and not
+    /// a correctness one -- rebuilding gives the same tree; the correctness half
+    /// is the invalidation, in `Resolve`.
+    public int BoxTree(nome.Engine e) {
+        if (boxBuilt) {
+            return boxRoot;
+        }
+        nome.Port.Cells d = Display(e);
+        nome.Port.Cells g = Generated(e);
+        boxes = nome.Port.NewCells();
+        boxKids = nome.Port.NewCells();
+        boxRoot = nome.Boxtree.BtBuild(boxes, boxKids, nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), Nodes, SlotOf, Text,
+            d, g, DocumentElement());
+        boxBuilt = true;
+        return boxRoot;
+    }
+
+    /// <summary>How many boxes the tree has.</summary>
+    public int BoxCount(nome.Engine e) {
+        BoxTree(e);
+        return nome.Boxtree.BxCount(boxes);
+    }
+
+    /// <summary>One field of one box -- `Boxtree.Bf*` names them.</summary>
+    public int BoxAt(nome.Engine e, int box, int field) {
+        BoxTree(e);
+        return nome.Boxtree.BxAt(boxes, box, field);
+    }
+
+    /// <summary>The `i`th child of a box, by its place in that run.</summary>
+    public int BoxKid(nome.Engine e, int box, int i) {
+        BoxTree(e);
+        return nome.Port.CellsAt(boxKids,
+            nome.Boxtree.BxAt(boxes, box, nome.Boxtree.BfFirst()) + i);
+    }
+
     private int ResolveObjects(nome.Resources res) {
         string baseUrl = BaseURL();
         int got = 0;
@@ -2927,6 +2969,16 @@ public sealed class Document {
     // --- THE TWO ARENAS THE BOX TREE TAKES (P7.2 slice 7) -------------------
 
     private nome.Port.Cells disp;
+    /// <summary>The box tree, made on demand and kept.</summary>
+    ///
+    /// IT IS A `Document`'s AND NOT A `Projection`'s, which SPEC 2.2.1 decides:
+    /// the box tree is built from the Document and the computed display values,
+    /// neither of which a page number can move -- and SPEC 8 says a `Document`
+    /// answers nothing that needs a medium.
+    private nome.Port.Cells boxes;
+    private nome.Port.Cells boxKids;
+    private int boxRoot = -1;
+    private bool boxBuilt = false;
     /// Whether the resolve phase has RUN on this document, which is a different
     /// fact from whether it found anything.
     ///

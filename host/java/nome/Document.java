@@ -655,6 +655,10 @@ public final class Document {
         // outlived the fact it was computed from would make `display()` before
         // `resolve()` permanent.
         disp = null;
+        // AND THE BOX TREE WITH IT: it is built FROM `disp`, and an `<object>`
+        // whose data did not arrive becomes an ORDINARY element here -- whose
+        // children ARE visited, where a replaced element's are not.
+        boxBuilt = false;
         resolved = true;
         // AND WRITTEN BACK, so a later round starts where this one stopped.
         resBytes = res.charged();
@@ -872,6 +876,49 @@ public final class Document {
     /// Every `@font-face` the document declares, fetched and unwrapped, in the
     /// order it declared them.
     /** Fetches every `<object data>` and keeps only WHETHER it arrived. */
+    /**
+     * Builds the box tree and answers its ROOT box, or -1 for a document that
+     * makes none. FIRST CALLER OUTSIDE A GATE: `bt-build` has been right since
+     * D235 and its only callers were two gates, which is why the projection loop
+     * had nowhere to start (D824).
+     *
+     * AND THE CACHE IS A COST GUARD AND NOT A CORRECTNESS ONE -- rebuilding gives
+     * the same tree. The correctness half is the INVALIDATION, in `resolve`.
+     */
+    public int boxTree(nome.Engine e) {
+        if (boxBuilt) {
+            return boxRoot;
+        }
+        nome.Port.Cells d = display(e);
+        nome.Port.Cells g = generated(e);
+        boxes = nome.Port.newCells();
+        boxKids = nome.Port.newCells();
+        boxRoot = nome.Boxtree.btBuild(boxes, boxKids, nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nodes, slotOf, text,
+            d, g, documentElement());
+        boxBuilt = true;
+        return boxRoot;
+    }
+
+    /** How many boxes the tree has. */
+    public int boxCount(nome.Engine e) {
+        boxTree(e);
+        return nome.Boxtree.bxCount(boxes);
+    }
+
+    /** One field of one box -- `Boxtree.bf*` names them. */
+    public int boxAt(nome.Engine e, int box, int field) {
+        boxTree(e);
+        return nome.Boxtree.bxAt(boxes, box, field);
+    }
+
+    /** The `i`th child of a box, by its position in that contiguous run. */
+    public int boxKid(nome.Engine e, int box, int i) {
+        boxTree(e);
+        return nome.Port.cellsAt(boxKids,
+            nome.Boxtree.bxAt(boxes, box, nome.Boxtree.bfFirst()) + i);
+    }
+
     private int resolveObjects(nome.Resources res) {
         String base = baseURL();
         int got = 0;
@@ -1980,6 +2027,18 @@ public final class Document {
 
     /// THE `disp` AND `pgen` ARENAS, made on demand and kept.
     private nome.Port.Cells disp;
+    /**
+     * The box tree, made on demand and kept, like `disp` and `pgen`.
+     *
+     * IT IS A `Document`'s AND NOT A `Projection`'s, which SPEC 2.2.1 decides:
+     * the box tree is built from the Document and the computed display values,
+     * neither of which a page number can move -- and SPEC 8 says a `Document`
+     * answers nothing that needs a medium. A box tree needs none.
+     */
+    private nome.Port.Cells boxes;
+    private nome.Port.Cells boxKids;
+    private int boxRoot = -1;
+    private boolean boxBuilt = false;
     /**
      * Whether the resolve phase has RUN on this document, which is a different
      * fact from whether it found anything.

@@ -113,6 +113,18 @@ type Document struct {
 	// see `Generated`. Nil until something asks, which is what keeps a
 	// document nobody asked for a box tree from growing text nodes.
 	pgen *port.Cells
+	// THE BOX TREE, made on demand and kept, like `disp` and `pgen` above it.
+	//
+	// IT IS A `Document`'s AND NOT A `Projection`'s, which SPEC 2.2.1 decides
+	// rather than convenience: `the box tree does not change: it is built from
+	// the Document and the computed display values, neither of which a page
+	// number can move`. SPEC 8 says a `Document` answers about the document and
+	// its cascade and NOTHING THAT NEEDS A MEDIUM, and a box tree needs none --
+	// so this is where it belongs, beside the two arenas it is built from.
+	boxes    *port.Cells
+	boxKids  *port.Cells
+	boxRoot  int32
+	boxBuilt bool
 	// wmOf and dirOf are what the element pass resolved for each element,
 	// kept because a PSEUDO pass needs them: a pseudo-element inherits the
 	// writing mode and the direction, and the logical fold wants them before
@@ -852,6 +864,14 @@ func (d *Document) Resolve(e *Engine) int {
 	// did not depend on the phase. It does now, and a cache that outlived the fact
 	// it was computed from would make `Display()` before `Resolve()` permanent.
 	d.disp = nil
+	// AND THE BOX TREE WITH IT, for the same reason and one step further on: the
+	// tree is built FROM `disp`, so a cache that outlived the arena it was built
+	// from would outlive the facts underneath it too. An `<object>` whose data
+	// did not arrive becomes an ordinary element HERE, and an ordinary element's
+	// children are visited where a replaced element's are not -- so the very
+	// tree shape changes across this line. A mutation that rebuilt the tree
+	// every time survived until this was found, which is what pointed at it.
+	d.boxBuilt = false
 	d.resolved = true
 	return loaded
 }
@@ -3198,6 +3218,57 @@ func (d *Document) Display(e *Engine) *port.Cells {
 // made are not in its text arena -- which is what keeps `marshal` the same
 // bytes for a document nobody asked. A caller that wants both asks for this
 // first.
+// BoxTree builds the box tree and answers its ROOT box, or -1 for a document
+// that makes none. The arenas are `d.boxes` and `d.boxKids`; an embedder reads
+// them through the accessors below and the projection driver will take them
+// whole.
+//
+// FIRST CALLER OUTSIDE A GATE. `bt-build` has been right since D235 and its only
+// callers were `bb boxtree` and `bb driver` -- which is what D824 measured and
+// is why the projection loop has nowhere to start. This is the first of that
+// item's three prerequisites.
+// AND THE CACHE IS A COST GUARD AND NOT A CORRECTNESS ONE, which a surviving
+// mutation established: rebuilding on every call answers the SAME tree, because
+// `bt-build` is a deterministic function of the two arenas and the document and
+// none of them moves between two calls. What it costs is the whole build, per
+// call, on a document that may have thousands of boxes. The correctness half is
+// the INVALIDATION -- `Resolve` drops it -- and that one is red.
+func (d *Document) BoxTree(e *Engine) int32 {
+	if d.boxBuilt {
+		return d.boxRoot
+	}
+	disp := d.Display(e)
+	pgen := d.Generated(e)
+	d.boxes = port.NewCells()
+	d.boxKids = port.NewCells()
+	d.boxRoot = boxtree.BtBuild(d.boxes, d.boxKids, port.NewCells(),
+		port.NewCells(), port.NewCells(), d.Nodes, d.SlotOf, d.Text,
+		disp, pgen, d.DocumentElement())
+	d.boxBuilt = true
+	return d.boxRoot
+}
+
+// BoxCount is how many boxes the tree has.
+func (d *Document) BoxCount(e *Engine) int32 {
+	d.BoxTree(e)
+	return boxtree.BxCount(d.boxes)
+}
+
+// BoxAt is one field of one box -- `boxtree.Bf*` names them. A box's children
+// are a CONTIGUOUS RUN in the kid arena, which is what `BfFirst` and `BfCount`
+// address, so an embedder walks the tree without the arena being a tree.
+func (d *Document) BoxAt(e *Engine, box, field int32) int32 {
+	d.BoxTree(e)
+	return boxtree.BxAt(d.boxes, box, field)
+}
+
+// BoxKid is the `i`th child of a box, by its position in that run.
+func (d *Document) BoxKid(e *Engine, box, i int32) int32 {
+	d.BoxTree(e)
+	return port.CellsAt(d.boxKids,
+		boxtree.BxAt(d.boxes, box, boxtree.BfFirst())+i)
+}
+
 func (d *Document) Generated(e *Engine) *port.Cells {
 	if d.pgen != nil {
 		return d.pgen

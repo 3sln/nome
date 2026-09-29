@@ -447,6 +447,61 @@ func main() {
 	check("a boolean attribute is present though its value is empty",
 		shape(d, engM, "t"), "replaced")
 
+	// THE BOX TREE, which a `Document` answers because it needs no medium --
+	// SPEC 2.2.1: `it is built from the Document and the computed display
+	// values, neither of which a page number can move`.
+	//
+	// AND THESE ROWS EXIST BECAUSE `bt-build` HAD NO CALLER OUTSIDE A GATE
+	// (D824): it has been right since D235 and nothing in a host had ever asked
+	// it for a tree, which is why the projection loop had nowhere to start.
+	cfgBT := nomeapi.NewConfig()
+	engBT := nomeapi.New(cfgBT)
+	dBT := engBT.Expand(`<html><body><div id=a><p>x</p><p>y</p></div></body></html>`)
+	check("a document has a box tree with a root",
+		fmt.Sprint(dBT.BoxTree(engBT) >= 0), "true")
+	// THE ROOT IS A BLOCK, which CSS Display 3 2.8 forces whatever the root
+	// element's own `display` says.
+	check("and the root box is a block",
+		fmt.Sprint(dBT.BoxAt(engBT, dBT.BoxTree(engBT), boxtree.BfOuter()) ==
+			display.OtBlock()), "true")
+	// AND A BOX'S CHILDREN ARE A CONTIGUOUS RUN, which is what `BfFirst` and
+	// `BfCount` address -- the arena is flat and the tree is the run.
+	bodyBox := dBT.BoxKid(engBT, dBT.BoxTree(engBT), 0)
+	divBox := dBT.BoxKid(engBT, bodyBox, 0)
+	check("and the div box has the two paragraphs as its children",
+		fmt.Sprint(dBT.BoxAt(engBT, divBox, boxtree.BfCount())), "2")
+	// AND `display: none` MAKES NO BOX AT ALL, which is the one answer a box
+	// tree gives that the element tree cannot.
+	dBT2 := engBT.Expand(`<html><head><style>p{display:none}</style></head>` +
+		`<body><div id=a><p>x</p><p>y</p></div></body></html>`)
+	bodyBox2 := dBT2.BoxKid(engBT, dBT2.BoxTree(engBT), 0)
+	divBox2 := dBT2.BoxKid(engBT, bodyBox2, 0)
+	check("and a display:none child makes no box",
+		fmt.Sprint(dBT2.BoxAt(engBT, divBox2, boxtree.BfCount())), "0")
+	// AND THE TREE IS KEPT, not rebuilt -- the same root twice, which is the
+	// cache `disp` and `pgen` beside it also keep.
+	check("and the tree is built once and kept",
+		fmt.Sprint(dBT.BoxTree(engBT) == dBT.BoxTree(engBT)), "true")
+
+	// AND THE RESOLVE PHASE DROPS IT, which is the row a surviving mutation
+	// asked for. The tree is built FROM the display arena, and `Resolve` already
+	// dropped that -- so a box tree cached across the phase would outlive the
+	// facts underneath it. THE SHAPE ITSELF CHANGES: an `<object>` whose data
+	// did not arrive becomes an ordinary element, and an ordinary element's
+	// children are VISITED where a replaced element's are not. So this row is
+	// also where `<object>`'s fallback content reaches the box tree at last.
+	dFB := engM.Expand(`<html><body><object id=t data=gone.png>` +
+		`<p>fallback</p></object></body></html>`)
+	fbBody := dFB.BoxKid(engM, dFB.BoxTree(engM), 0)
+	fbObj := dFB.BoxKid(engM, fbBody, 0)
+	check("before the resolve phase an object is replaced, so its fallback makes no box",
+		fmt.Sprint(dFB.BoxAt(engM, fbObj, boxtree.BfCount())), "0")
+	dFB.Resolve(engM)
+	fbBody2 := dFB.BoxKid(engM, dFB.BoxTree(engM), 0)
+	fbObj2 := dFB.BoxKid(engM, fbBody2, 0)
+	check("and after it the fallback is a box, which is the whole point of a fallback",
+		fmt.Sprint(dFB.BoxAt(engM, fbObj2, boxtree.BfCount())), "1")
+
 	// 15.4's `object` CONDITION, the last of the four a name cannot answer.
 	// `An object element that represents an image, plugin, or its content
 	// navigable` is a replaced element and `Other object elements are expected to
