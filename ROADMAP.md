@@ -6021,8 +6021,9 @@ is worth looking at.
     its inner display type is ignored, a layout-internal one is used as
     `inline`, and `display: contents` computes to `none` for every element
     in Appendix B's row. `bb boxtree` — 52 of 52. See D239, D240.
-    - [~] **Whether an element actually IS replaced** (D745), which HTML
-      makes a question about a RESOURCE: §15.4 says eight elements *can be*
+    - [x] **Whether an element actually IS replaced** (D745) — **all four
+      conditions answered**, one settled in kin and three by the hosts.
+      D816, D822. HTML makes it a question about a RESOURCE: §15.4 says eight elements *can be*
       replaced elements, and four of them are one only when they represent
       theirs. The conditions are `nome.tags`' now — one value per sentence
       shape in the specification, read off the vendored copy by the
@@ -6030,6 +6031,15 @@ is worth looking at.
       element's. A caller that resolved nothing says `rp-unsaid` and gets the
       answer it got before there was a question, which is what keeps the
       corpus that predates the question.
+      - **AND THE FOUR NEEDED THREE DIFFERENT KINDS OF ANSWER**, which is why
+        this took three decisions rather than one. `canvas` needed NO host —
+        a bitmap's only source is script and nome runs none. `audio` needed an
+        ATTRIBUTE, and a boolean one, which is what `HasAttr` exists for.
+        `img` and `object` needed a RESOURCE, and each of those needed the
+        distinction between a fetch that FAILED and one not yet attempted —
+        §15.4.2's second branch for the one, SPEC §5.3 rule 8 for the other.
+      - **What is left is not this item**: the CONTENT of an `img`'s alt text
+        is generated text on a node and has P3.19's shape.
       - [x] **`canvas`**, the one condition no host settles: its contents are
         `the element's bitmap`, a bitmap has one source and that source is
         script, and nome runs none. So every canvas in a nome document is an
