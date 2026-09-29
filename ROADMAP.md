@@ -11254,11 +11254,18 @@ All fourteen were then asked through `bb scores` one at a time and all fourteen
 agree, so the table is a floor that holds rather than fourteen numbers typed in.
 **126 gates are checked now where 112 were.**
 
-The other 28 print no `N of N` total at all, so there is nothing to record: each
-answers in its own shape, and giving `bb scores` a fifth format to read would be
-the wrong direction. **What would be the right direction is a gate printing its
-total the way the other 112 do**, which is a change to those gates rather than to
-the checker — parked rather than done, because 28 reports is not a slice.
+The other 28 print no `N of N` total at all, and **most of them should not**,
+which is the correction to make before anyone treats this as 28 items of work.
+`bb drift` answers `no drift`; `bb check` answers `one source, four languages, one
+answer`; `bb emit` answers whether `gen/` is current. Those are BOOLEAN gates and
+a score would be a number invented to satisfy a checker. Others carry a count
+inside prose — `bb capi`'s `44 cases`, `bb driverrows`' `1944 rows` — where the
+count is real but the shape is not the one `bb scores` reads.
+
+So the honest split is: a gate that COUNTS ASSERTIONS should report `label: N of
+N` and be recorded, and a gate that answers yes or no should not be asked to
+pretend otherwise. Which of the 28 are which has not been sorted, and giving
+`bb scores` more formats to read is the wrong direction either way. Parked.
 
 ---
 
@@ -12227,6 +12234,16 @@ issues if nome ever needs them.
   The task is not in `bb check` and is meant to be run rarely and whole; the
   discipline of running the gates a change can REACH is right, and a gate's own
   health is the one thing it leaves unreached.
+  - **AND IT COSTS ABOUT TWENTY MINUTES, because it contains a second sweep.**
+    `bb gates` runs 150 tasks and one of them is `bb scores`, which runs the 126
+    with a recorded number — so a whole run is nearer 280 gate invocations than
+    150. THAT IS NOT WASTE AND THE TWO ARE NOT REDUNDANT: `bb gates` asks whether
+    every gate still RUNS, over all 150; `bb scores` asks whether each still
+    answers as much as this file claims, over the 126 that make a claim. Neither
+    subsumes the other — a gate with no claim is not even invoked by `scores`, and
+    a gate that runs and has shrunk passes `gates`. Excluding `scores` would halve
+    the run and drop the one gate that was itself broken, which is the trade, and
+    it is not worth taking.
 
 * **`bb check`'s box tree is seven boxes from eighteen nodes**, which D748
   measured while wiring the marker's fill into the probe: the made-up displays
