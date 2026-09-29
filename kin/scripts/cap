@@ -38,8 +38,22 @@ fi
 secs=$1
 shift
 
+# THE JOB GETS A PROCESS GROUP OF ITS OWN, and the watchdog signals the GROUP.
+# That is the difference between capping a command and capping what it started:
+# `go run` builds a binary and runs it as a CHILD, so signalling `go run` alone
+# leaves the binary running -- and one did, for eleven and a half hours at forty
+# per cent of a core, after its parent was killed. A `dotnet out/x.dll` is its
+# own process and would not have needed this; everything that compiles and then
+# execs does.
+#
+# `set -m` IS POSIX JOB CONTROL, which in a non-interactive shell is what puts a
+# background job in its own group -- `setsid(1)` would say it more plainly and is
+# not on this machine either. It is switched off again at once so the watchdog
+# below stays in THIS shell's group and is not a target of its own signal.
+set -m
 "$@" &
 job=$!
+set +m
 
 # THE WATCHDOG POLLS RATHER THAN SLEEPING THE WHOLE CAP, so that a command which
 # finishes early does not leave a `sleep 600` behind it: `kill -0` asks whether
@@ -51,9 +65,11 @@ job=$!
     sleep 1
     waited=$((waited + 1))
   done
-  kill -TERM "$job" 2>/dev/null || true
+  # A NEGATIVE PID IS A PROCESS GROUP, so these reach every process the job
+  # started and not only the job itself.
+  kill -TERM -- "-$job" 2>/dev/null || true
   sleep 2
-  kill -KILL "$job" 2>/dev/null || true
+  kill -KILL -- "-$job" 2>/dev/null || true
 ) &
 watchdog=$!
 
