@@ -1654,12 +1654,21 @@ TREE NEEDS PER NODE, not about which property the fact came from, and a reader
 deciding whether something belongs here should ask that question rather than the
 narrower one this sentence used to ask.
 
-`list-style-position` is the next thing that will sit there and is NOT THERE YET:
-it is a cascade answer of a property that is not `display`, which is a third
-provenance again, and the box tree needs it per node because §3.5 makes an
-`inside` marker part of the content the anonymous-block pass groups where an
-`outside` one is not. Until it is, nothing reads the property and a quirks-mode
-list item is marked as though it said `outside`.
+`list-style-position` sits there too, and is a THIRD PROVENANCE again: a cascade
+answer, of a property that is not `display`. The box tree needs it per node
+because css-lists-3 §3.5 makes an `inside` marker part of the content the
+anonymous-block pass groups where an `outside` one is not — and the two differ in
+what the box IS as well as where it goes, since an outside marker is block-level
+and an inside one is an inline box at the start of the contents.
+
+**So the arena has three provenances and one rule.** A value parsed from
+`display`; an answer from `nome.tags` and from what the element represents, which
+is no declaration at all; and the computed value of a different property. What
+they have in common is the only thing that decides membership: the box tree needs
+the fact PER NODE and cannot derive it. A cell whose meaning depended on who wrote
+it would be the conflation `dp-replaced` exists to avoid, which is why each is its
+own cell and why `dp-row` writes the whole row in one place — the row's shape is
+one fact, and it was four before a field was added to three of them.
 
 **A NAME NOTHING DECLARED ANSWERS THE EMPTY STRING**, and that is a rule
 rather than an accident of the implementation.
