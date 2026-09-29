@@ -900,6 +900,117 @@ public final class Document {
         return boxRoot;
     }
 
+    /**
+     * Fills the two arenas `rd-run` reads -- `nome.adjoin`'s facts and
+     * `nome.blocklayout`'s box model -- one row per box in box order. Answers how
+     * many rows it wrote. THE SECOND OF THE PROJECTION DRIVER'S THREE
+     * PREREQUISITES (D824).
+     *
+     * AND THE LOGICAL-TO-PHYSICAL MAPPING IS ASKED, NOT COPIED: `wm-physical`
+     * turns a logical term plus a mode into a side, because writing §6.4's table
+     * out here would be a fifth copy of a table kin owns.
+     */
+    public int layoutFacts(nome.Engine e, nome.Port.Cells facts,
+                           nome.Port.Cells model) {
+        boxTree(e);
+        int n = boxCount(e);
+        for (int b = 0; b < n; b++) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            int root = (b == boxRoot) ? 1 : 0;
+            if (el < 0) {
+                nome.Blocklayout.bmPush(model, 0, 0, 0, 0, 0, 0, 0, 0,
+                    nome.Sizing.szAuto(), nome.Sizing.szAuto());
+                nome.Adjoin.afPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0);
+                continue;
+            }
+            int mode = wmOfEl.containsKey(el) ? wmOfEl.get(el) : 0;
+            int dir = dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0;
+            int used = nome.Wm.wmUsedDir(mode, dir, nome.Wm.wmMixed());
+            int mbs = edgeLu(el, "margin", nome.Wm.lgBlockStart(), mode, used);
+            int mbe = edgeLu(el, "margin", nome.Wm.lgBlockEnd(), mode, used);
+            int mis = edgeLu(el, "margin", nome.Wm.lgInlineStart(), mode, used);
+            int mie = edgeLu(el, "margin", nome.Wm.lgInlineEnd(), mode, used);
+            int ebs = edgeLu(el, "border", nome.Wm.lgBlockStart(), mode, used)
+                + edgeLu(el, "padding", nome.Wm.lgBlockStart(), mode, used);
+            int ebe = edgeLu(el, "border", nome.Wm.lgBlockEnd(), mode, used)
+                + edgeLu(el, "padding", nome.Wm.lgBlockEnd(), mode, used);
+            int eis = edgeLu(el, "border", nome.Wm.lgInlineStart(), mode, used)
+                + edgeLu(el, "padding", nome.Wm.lgInlineStart(), mode, used);
+            int eie = edgeLu(el, "border", nome.Wm.lgInlineEnd(), mode, used)
+                + edgeLu(el, "padding", nome.Wm.lgInlineEnd(), mode, used);
+            int wv = sizeLu(el, "width");
+            int hv = sizeLu(el, "height");
+            int bsize = nome.Geom.gmBlockSize(wv, hv, mode);
+            int isize = nome.Geom.gmInlineSize(wv, hv, mode);
+            nome.Blocklayout.bmPush(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie,
+                bsize, isize);
+            int block = boxAt(e, b, nome.Boxtree.bfOuter())
+                == nome.Display.otBlock() ? 1 : 0;
+            int heightAuto = (bsize == nome.Sizing.szAuto()) ? 1 : 0;
+            int heightZero = (bsize == 0) ? 1 : 0;
+            String pos = value(el, "position").trim();
+            int flow = (pos.equals("absolute") || pos.equals("fixed")) ? 0 : 1;
+            // `af-top-edge` AGREES WITH `bm-edges-block-start` BY CONSTRUCTION,
+            // which `nome.blocklayout`'s comment asks for: keeping the two
+            // consistent is the host's job.
+            int topEdge = (ebs > 0) ? 1 : 0;
+            int bottomEdge = (ebe > 0) ? 1 : 0;
+            nome.Adjoin.afPush(facts, flow, block, 0, topEdge, bottomEdge,
+                heightAuto, heightZero, 1, 0, 0, root, 0);
+        }
+        return n;
+    }
+
+    private static String sideName(int px) {
+        if (px == nome.Wm.pxTop()) return "top";
+        if (px == nome.Wm.pxRight()) return "right";
+        if (px == nome.Wm.pxBottom()) return "bottom";
+        return "left";
+    }
+
+    /**
+     * One side of `margin`, `border` or `padding` in LayoutUnits. `border` is
+     * `border-<side>-width`, the one whose longhand is not the property plus the
+     * side -- reading `border-<side>` would read a shorthand that is not a length.
+     */
+    private int edgeLu(int el, String which, int term, int mode, int used) {
+        String side = sideName(nome.Wm.wmPhysical(term, mode, used));
+        String prop = which.equals("border")
+            ? "border-" + side + "-width" : which + "-" + side;
+        return lengthLu(value(el, prop));
+    }
+
+    /**
+     * `width` or `height` in LayoutUnits, or `sz-auto`. AND A PERCENTAGE IS
+     * `sz-auto` HERE, a STATED GAP: a percentage resolves against the containing
+     * block's size, which is layout's to know and not the cascade's.
+     */
+    private int sizeLu(int el, String prop) {
+        String v = value(el, prop).trim();
+        if (v.isEmpty() || v.equals("auto") || v.endsWith("%")) {
+            return nome.Sizing.szAuto();
+        }
+        return lengthLu(v);
+    }
+
+    private int lengthLu(String text) {
+        String t = text.trim();
+        if (t.isEmpty()) {
+            return 0;
+        }
+        byte[] b = t.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, b);
+        nome.Port.Cells prog = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        if (nome.Cssvalues.absLength(prog, ops, stack, lengthContext(), b, toks,
+                0, nome.Port.cellsLen(toks)) != nome.Cssvalues.evLength()) {
+            return 0;
+        }
+        return nome.Cssvalues.mathValue(stack);
+    }
+
     /** How many boxes the tree has. */
     public int boxCount(nome.Engine e) {
         boxTree(e);

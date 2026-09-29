@@ -13,6 +13,8 @@ import (
 	"os"
 	"strings"
 
+	"nome/adjoin"
+	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/cascade"
 	"nome/display"
@@ -21,6 +23,7 @@ import (
 	nomeapi "nome/nome"
 	"nome/port"
 	"nome/resources"
+	"nome/sizing"
 	"nome/srcset"
 	"nome/tags"
 )
@@ -501,6 +504,120 @@ func main() {
 	fbObj2 := dFB.BoxKid(engM, fbBody2, 0)
 	check("and after it the fallback is a box, which is the whole point of a fallback",
 		fmt.Sprint(dFB.BoxAt(engM, fbObj2, boxtree.BfCount())), "1")
+
+	// THE LAYOUT FACTS, which is `who fills it` answered at last: the arenas
+	// `rd-run` reads, filled from the cascade instead of by hand. D688 asked the
+	// question and D824 measured that nothing anywhere answered it.
+	//
+	// THE ROWS ASK THE MAPPING AND NOT THE ARITHMETIC, which is where the bugs
+	// are: whether a margin lands in the BLOCK slot or the INLINE one is a
+	// question about the writing mode, and it is the only part of this pass that
+	// a host could get wrong on its own -- the lengths come from `abs-length` and
+	// the swap comes from `nome.geom`.
+	// AND THE BOX IS FOUND BY WALKING and not by taking the last row, which is
+	// what this did first: box order runs past the `<p>` to the INLINE box its
+	// text makes, so `n-1` read a box with no element and every margin came back
+	// nought. A row that asks about a box has to say WHICH box.
+	lf := func(html string) (*port.Cells, *port.Cells, int32) {
+		cfg := nomeapi.NewConfig()
+		g := nomeapi.New(cfg)
+		doc := g.Expand(html)
+		facts, model := port.NewCells(), port.NewCells()
+		doc.LayoutFacts(g, facts, model)
+		// html > body > p
+		root := doc.BoxTree(g)
+		return facts, model, doc.BoxKid(g, doc.BoxKid(g, root, 0), 0)
+	}
+	// AND THE ROW IS READ THROUGH `bm-at` AND NOT A STRIDE OF MY OWN, which is
+	// D823's lesson one gate along: `bm-push` delegates to the BOUNDED form and a
+	// row is 16 cells, not the 10 its parameters suggest. A harness computing
+	// `row*10+field` read every row after the first at the wrong offset, and the
+	// failure looked like the mapping being wrong rather than the arithmetic.
+	bmAt := blocklayout.BmAt
+	// ONE BOX WITH FOUR DIFFERENT MARGINS, in the default mode: block-start is
+	// the top and inline-start is the left.
+	_, model1, n1 := lf(`<html><head><style>body{margin:0}` +
+		`p{margin:1px 2px 3px 4px;height:10px}</style></head>` +
+		`<body><p>x</p></body></html>`)
+	check("the layout facts have a row per box",
+		fmt.Sprint(n1 >= 0), "true")
+	pRow := n1
+	check("a margin lands in the block slot the writing mode says",
+		fmt.Sprintf("%d %d %d %d", bmAt(model1, pRow, blocklayout.BmMarginBlockStart()),
+			bmAt(model1, pRow, blocklayout.BmMarginBlockEnd()),
+			bmAt(model1, pRow, blocklayout.BmMarginInlineStart()),
+			bmAt(model1, pRow, blocklayout.BmMarginInlineEnd())),
+		"64 192 256 128")
+	// AND IN A VERTICAL MODE THE SAME DECLARATIONS LAND ELSEWHERE, which is the
+	// row that proves the mapping is asked rather than assumed: `vertical-rl`
+	// makes block-start the RIGHT and inline-start the TOP, so the same
+	// `margin: 1px 2px 3px 4px` comes out in a different order.
+	_, model2, n2 := lf(`<html><head><style>body{margin:0}` +
+		`p{margin:1px 2px 3px 4px;height:10px;writing-mode:vertical-rl}` +
+		`</style></head><body><p>x</p></body></html>`)
+	pRow2 := n2
+	check("and a vertical mode puts them somewhere else",
+		fmt.Sprintf("%d %d %d %d", bmAt(model2, pRow2, blocklayout.BmMarginBlockStart()),
+			bmAt(model2, pRow2, blocklayout.BmMarginBlockEnd()),
+			bmAt(model2, pRow2, blocklayout.BmMarginInlineStart()),
+			bmAt(model2, pRow2, blocklayout.BmMarginInlineEnd())),
+		"128 256 64 192")
+	// AN EDGE IS BORDER PLUS PADDING, added rather than kept apart.
+	_, model3, n3 := lf(`<html><head><style>body{margin:0}` +
+		`p{border-top:2px solid;padding-top:3px;height:10px}</style></head>` +
+		`<body><p>x</p></body></html>`)
+	check("an edge is the border and the padding together",
+		fmt.Sprint(bmAt(model3, n3, blocklayout.BmEdgesBlockStart())), "320")
+	// AND `height: auto` IS `sz-auto` IN THE BLOCK SLOT, not a zero -- the two
+	// are different documents and `af-push` carries a flag for the difference.
+	_, model4, n4 := lf(`<html><head><style>body{margin:0}</style></head>` +
+		`<body><p>x</p></body></html>`)
+	check("and an auto height is auto and not zero",
+		fmt.Sprint(bmAt(model4, n4, blocklayout.BmBlockSize()) == sizing.SzAuto()), "true")
+
+	// AND THE FACTS ARENA IS READ TOO, which a surviving mutation asked for: every
+	// row above reads the MODEL, so a host that filled the facts with nothing at
+	// all would have passed. `nome.blocklayout`'s own comment is the reason this
+	// matters more than coverage: `af-top-edge` is true exactly when
+	// `bm-edges-block-start` is non-zero, `keeping them consistent is the host's
+	// job`, and a host that let them disagree would get a box whose margins
+	// collapse by one rule and whose size is computed by another.
+	facts5, model5, p5 := lf(`<html><head><style>body{margin:0}` +
+		`p{border-top:2px solid;padding-top:3px;height:10px}</style></head>` +
+		`<body><p>x</p></body></html>`)
+	check("the top-edge fact agrees with the block-start edge",
+		fmt.Sprintf("%d %d", adjoin.AfAt(facts5, p5, adjoin.AfTopEdge()),
+			bmAt(model5, p5, blocklayout.BmEdgesBlockStart())),
+		"1 320")
+	// AND A BOX WITH NO EDGE SAYS SO, which is the other half of the same
+	// agreement -- one row asserting `1` could be a constant.
+	facts6, model6, p6 := lf(`<html><head><style>body{margin:0}` +
+		`p{height:10px}</style></head><body><p>x</p></body></html>`)
+	check("and a box with no block-start edge says so in both arenas",
+		fmt.Sprintf("%d %d", adjoin.AfAt(facts6, p6, adjoin.AfTopEdge()),
+			bmAt(model6, p6, blocklayout.BmEdgesBlockStart())),
+		"0 0")
+	// AND `height-auto` IS A FACT AS WELL AS A SIZE, and the two must agree for
+	// the same reason.
+	facts7, _, p7 := lf(`<html><head><style>body{margin:0}</style></head>` +
+		`<body><p>x</p></body></html>`)
+	check("and an auto block size is a fact too",
+		fmt.Sprint(adjoin.AfAt(facts7, p7, adjoin.AfHeightAuto())), "1")
+	// AND THE ROOT BOX IS THE ONE `af-root` NAMES, which block layout needs
+	// because the root's margins do not collapse out of the document.
+	gR := nomeapi.New(nomeapi.NewConfig())
+	dR := gR.Expand(`<html><body><p>x</p></body></html>`)
+	factsR := port.NewCells()
+	dR.LayoutFacts(gR, factsR, port.NewCells())
+	check("and exactly the root box is marked as the root",
+		fmt.Sprint(adjoin.AfAt(factsR, dR.BoxTree(gR), adjoin.AfRoot())), "1")
+	// AND NO OTHER BOX IS, which is the half a surviving mutation asked for: a row
+	// asserting `1` for the root passes just as well when EVERY box says 1, and I
+	// had written the same warning two rows above about the edge and then not
+	// taken it here.
+	check("and no other box is",
+		fmt.Sprint(adjoin.AfAt(factsR,
+			dR.BoxKid(gR, dR.BoxTree(gR), 0), adjoin.AfRoot())), "0")
 
 	// 15.4's `object` CONDITION, the last of the four a name cannot answer.
 	// `An object element that represents an image, plugin, or its content

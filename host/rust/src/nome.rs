@@ -18,6 +18,10 @@ use std::rc::Rc;
 use crate::nome::annot;
 use crate::nome::bundle;
 use crate::nome::boxtree;
+use crate::nome::adjoin;
+use crate::nome::blocklayout;
+use crate::nome::sizing;
+use crate::nome::geom;
 use crate::nome::cascade;
 use crate::nome::computed;
 use crate::nome::contentlist;
@@ -4644,6 +4648,142 @@ impl Document {
                                      doc_el);
         self.boxes = Some((boxes, kids, root));
         root
+    }
+
+    /// Fills the two arenas `rd_run` reads -- `nome.adjoin`'s facts and
+    /// `nome.blocklayout`'s box model -- one row per box in box order. Answers how
+    /// many rows it wrote.
+    ///
+    /// THE SECOND OF THE PROJECTION DRIVER'S THREE PREREQUISITES (D824). The laws
+    /// in `roundtest` fill these by hand with `af-push` and `bm-push`; this reads
+    /// them out of the cascade, which is what the roadmap has called `who fills it`
+    /// since D688.
+    ///
+    /// AND THE LOGICAL-TO-PHYSICAL MAPPING IS ASKED, NOT COPIED: `bm_push` takes
+    /// BLOCK and INLINE values and the cascade answers PHYSICAL ones, so
+    /// `wm_physical` is asked which side a logical term names in this box's mode.
+    /// A host that wrote §6.4's table out would be a fifth copy of a table kin
+    /// owns, which is what D593 removed from `bb logical`.
+    pub fn layout_facts(&mut self, e: &Engine, facts: &mut port::Cells,
+                        model: &mut port::Cells) -> i32 {
+        self.box_tree(e);
+        let n = self.box_count(e);
+        let root_box = self.boxes.as_ref().map(|(_, _, r)| *r).unwrap_or(-1);
+        for b in 0..n {
+            let el = self.box_at(e, b, boxtree::bf_el());
+            let root = if b == root_box { 1 } else { 0 };
+            if el < 0 {
+                // AN ANONYMOUS BOX HAS NO ELEMENT and so no declarations: zero
+                // edges and an AUTO block size, which is the right answer rather
+                // than a placeholder -- its size is entirely its contents'.
+                blocklayout::bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0,
+                                     sizing::sz_auto(), sizing::sz_auto());
+                adjoin::af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0);
+                continue;
+            }
+            let mode = *self.wm_of.get(&el).unwrap_or(&0);
+            let dir = *self.dir_of.get(&el).unwrap_or(&0);
+            let used = wm::wm_used_dir(mode, dir, wm::wm_mixed());
+            let mbs = self.edge_lu(el, "margin", wm::lg_block_start(), mode, used);
+            let mbe = self.edge_lu(el, "margin", wm::lg_block_end(), mode, used);
+            let mis = self.edge_lu(el, "margin", wm::lg_inline_start(), mode, used);
+            let mie = self.edge_lu(el, "margin", wm::lg_inline_end(), mode, used);
+            // AN EDGE IS BORDER PLUS PADDING, which is what `bm_push` means by
+            // one: block layout never tells the two apart, only painting does.
+            let ebs = self.edge_lu(el, "border", wm::lg_block_start(), mode, used)
+                + self.edge_lu(el, "padding", wm::lg_block_start(), mode, used);
+            let ebe = self.edge_lu(el, "border", wm::lg_block_end(), mode, used)
+                + self.edge_lu(el, "padding", wm::lg_block_end(), mode, used);
+            let eis = self.edge_lu(el, "border", wm::lg_inline_start(), mode, used)
+                + self.edge_lu(el, "padding", wm::lg_inline_start(), mode, used);
+            let eie = self.edge_lu(el, "border", wm::lg_inline_end(), mode, used)
+                + self.edge_lu(el, "padding", wm::lg_inline_end(), mode, used);
+            // AND THE TWO SIZES GO THROUGH `nome.geom`, §6.4's other half.
+            let wv = self.size_lu(el, "width");
+            let hv = self.size_lu(el, "height");
+            let bsize = geom::gm_block_size(wv, hv, mode);
+            let isize = geom::gm_inline_size(wv, hv, mode);
+            blocklayout::bm_push(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie,
+                                 bsize, isize);
+            let block = if self.box_at(e, b, boxtree::bf_outer())
+                == display::ot_block() { 1 } else { 0 };
+            // `height-auto` IS ABOUT THE BLOCK SIZE and not about `height`: in a
+            // vertical mode the property that decides it is `width`.
+            let height_auto = if bsize == sizing::sz_auto() { 1 } else { 0 };
+            let height_zero = if bsize == 0 { 1 } else { 0 };
+            let pos = self.value(el, "position").trim().to_string();
+            let flow = if pos == "absolute" || pos == "fixed" { 0 } else { 1 };
+            // AND `af-top-edge` AGREES WITH `bm-edges-block-start` BY
+            // CONSTRUCTION, which `nome.blocklayout`'s own comment asks for:
+            // keeping the two consistent is the host's job, and a host that let
+            // them disagree would get a box whose margins collapse by one rule
+            // and whose size is computed by another.
+            let top_edge = if ebs > 0 { 1 } else { 0 };
+            let bottom_edge = if ebe > 0 { 1 } else { 0 };
+            adjoin::af_push(facts, flow, block, 0, top_edge, bottom_edge,
+                            height_auto, height_zero, 1, 0, 0, root, 0);
+        }
+        n
+    }
+
+    /// One side of `margin`, `border` or `padding` in LayoutUnits, asked for by the
+    /// physical side the logical term names in this box's writing mode.
+    ///
+    /// `border` IS `border-<side>-width`, the one of the three whose longhand is
+    /// not the property plus the side -- reading `border-<side>` would read a
+    /// shorthand whose computed value is not a length at all.
+    fn edge_lu(&mut self, el: i32, which: &str, term: i32, mode: i32,
+               used: i32) -> i32 {
+        let side = match wm::wm_physical(term, mode, used) {
+            s if s == wm::px_top() => "top",
+            s if s == wm::px_right() => "right",
+            s if s == wm::px_bottom() => "bottom",
+            _ => "left",
+        };
+        let prop = if which == "border" {
+            format!("border-{}-width", side)
+        } else {
+            format!("{}-{}", which, side)
+        };
+        let v = self.value(el, &prop);
+        self.length_lu(&v)
+    }
+
+    /// `width` or `height` in LayoutUnits, or `sz-auto`.
+    ///
+    /// AND A PERCENTAGE IS `sz-auto` HERE, which is a STATED GAP: a percentage
+    /// resolves against the containing block's size, which is layout's to know and
+    /// not the cascade's (§7.2's dimensional mapping, and the roadmap's own open
+    /// leaf). Treating one as auto sizes the box by its contents, which is wrong
+    /// and is visibly wrong rather than quietly so.
+    fn size_lu(&mut self, el: i32, prop: &str) -> i32 {
+        let v = self.value(el, prop).trim().to_string();
+        if v.is_empty() || v == "auto" || v.ends_with('%') {
+            return sizing::sz_auto();
+        }
+        self.length_lu(&v)
+    }
+
+    /// One computed length in LayoutUnits, or 0. The same door a `calc()` goes
+    /// through, because `abs_length` resolves both.
+    fn length_lu(&mut self, text: &str) -> i32 {
+        let t = text.trim();
+        if t.is_empty() {
+            return 0;
+        }
+        let b = t.as_bytes().to_vec();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &b);
+        let n = port::cells_len(&mut toks);
+        let mut ctx = self.length_context();
+        let mut prog = port::Cells::new();
+        let mut ops = port::Cells::new();
+        let mut stack = port::Cells::new();
+        if cssvalues::abs_length(&mut prog, &mut ops, &mut stack, &mut ctx,
+                                 &b, &mut toks, 0, n) != cssvalues::ev_length() {
+            return 0;
+        }
+        cssvalues::math_value(&mut stack)
     }
 
     /// How many boxes the tree has.

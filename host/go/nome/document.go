@@ -5,40 +5,44 @@ import (
 	"strconv"
 	"strings"
 
+	"nome/adjoin"
 	"nome/annot"
+	"nome/blocklayout"
+	"nome/boxtree"
 	"nome/bundle"
 	"nome/cascade"
-	"nome/display"
-	"nome/contentlist"
-	"nome/boxtree"
 	"nome/computed"
 	"nome/conds"
+	"nome/contentlist"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/custom"
+	"nome/display"
 	"nome/docurl"
 	"nome/dom"
-	"nome/marker"
 	"nome/expand"
 	"nome/fontface"
+	"nome/geom"
 	"nome/imageset"
 	"nome/jpeg"
 	"nome/layers"
 	"nome/logical"
+	"nome/marker"
 	"nome/media"
 	"nome/metrics"
 	"nome/pngread"
 	"nome/port"
 	"nome/propname"
-	"nome/selectors"
 	"nome/registry"
 	"nome/resources"
-	"nome/tags"
+	"nome/selectors"
 	"nome/sheet"
 	"nome/shorthand"
+	"nome/sizing"
 	"nome/slots"
 	"nome/srcset"
 	"nome/supports"
+	"nome/tags"
 	"nome/tree"
 	"nome/url"
 	"nome/values"
@@ -723,7 +727,7 @@ func hasToken(list, want string) bool {
 // empty and the document renders without it, which is the safe direction for
 // a print engine and is not something to discover silently.
 // ResourceBytes is how many resource bytes this document has charged against SPEC 5.5's total.
-// 
+//
 // WORTH EXPOSING for two reasons. An embedder reporting progress or accounting for
 // a budget wants it, and it is the only way a gate can SEE that the total is the
 // document's: a bound is enforced by a panic, so a test that the total is carried
@@ -3246,6 +3250,166 @@ func (d *Document) BoxTree(e *Engine) int32 {
 		disp, pgen, d.DocumentElement())
 	d.boxBuilt = true
 	return d.boxRoot
+}
+
+// LayoutFacts fills the two arenas `rd-run` reads -- `nome.adjoin`'s facts and
+// `nome.blocklayout`'s box model -- one row per box in box order. Answers how many
+// rows it wrote.
+//
+// THE SECOND OF THE PROJECTION DRIVER'S THREE PREREQUISITES (D824). The laws in
+// `roundtest` fill these arenas by hand with `af-push` and `bm-push`; this reads
+// them out of the cascade instead, which is what this roadmap has called `who
+// fills it` since D688 and answered with `the host's own layout loop`.
+//
+// AND THE LOGICAL-TO-PHYSICAL MAPPING IS ASKED, NOT COPIED. `bm-push` takes BLOCK
+// and INLINE values and the cascade answers PHYSICAL ones, so something has to know
+// that block-start is the top in `horizontal-tb` and the right in `vertical-rl`.
+// That is §6.4's table and it is `nome.wm`'s: `wm-physical` turns a logical term
+// plus a mode and a used direction into a side. A host that wrote the mapping out
+// would be a fifth copy of a table kin owns, which is what D593 removed from
+// `bb logical` for the same reason.
+//
+// AN ANONYMOUS BOX HAS NO ELEMENT and so has no declarations: `bf-el` is -1 for
+// one, and it gets zero edges and an AUTO block size -- the right answer rather
+// than a placeholder, because an anonymous box's size is entirely its contents'.
+func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
+	d.BoxTree(e)
+	n := boxtree.BxCount(d.boxes)
+	for b := int32(0); b < n; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		root := int32(0)
+		if b == d.boxRoot {
+			root = 1
+		}
+		if el < 0 {
+			blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0,
+				sizing.SzAuto(), sizing.SzAuto())
+			adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0)
+			continue
+		}
+		mode := d.wmOf[el]
+		used := wm.WmUsedDir(mode, d.dirOf[el], wm.WmMixed())
+		mbs := d.edgeLen(el, "margin", wm.LgBlockStart(), mode, used)
+		mbe := d.edgeLen(el, "margin", wm.LgBlockEnd(), mode, used)
+		mis := d.edgeLen(el, "margin", wm.LgInlineStart(), mode, used)
+		mie := d.edgeLen(el, "margin", wm.LgInlineEnd(), mode, used)
+		// AN EDGE IS BORDER PLUS PADDING, which is what `bm-push` means by one:
+		// block layout never tells the two apart, only painting does.
+		ebs := d.edgeLen(el, "border", wm.LgBlockStart(), mode, used) +
+			d.edgeLen(el, "padding", wm.LgBlockStart(), mode, used)
+		ebe := d.edgeLen(el, "border", wm.LgBlockEnd(), mode, used) +
+			d.edgeLen(el, "padding", wm.LgBlockEnd(), mode, used)
+		eis := d.edgeLen(el, "border", wm.LgInlineStart(), mode, used) +
+			d.edgeLen(el, "padding", wm.LgInlineStart(), mode, used)
+		eie := d.edgeLen(el, "border", wm.LgInlineEnd(), mode, used) +
+			d.edgeLen(el, "padding", wm.LgInlineEnd(), mode, used)
+		// AND THE TWO SIZES GO THROUGH `nome.geom`, §6.4's other half: `width`
+		// and `height` are physical, and which one is the BLOCK size is the
+		// writing mode's business. `sz-auto` travels through the swap like any
+		// other value, so `auto` needs no case of its own here.
+		wv := d.sizeLen(el, "width")
+		hv := d.sizeLen(el, "height")
+		bsize := geom.GmBlockSize(wv, hv, mode)
+		isize := geom.GmInlineSize(wv, hv, mode)
+		blocklayout.BmPush(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie,
+			bsize, isize)
+		// THE FACTS, and each is one question about the cascade.
+		block := int32(0)
+		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtBlock() {
+			block = 1
+		}
+		// AND `height-auto` IS ABOUT THE BLOCK SIZE AND NOT ABOUT `height`,
+		// which is the same distinction one line up: in a vertical mode the
+		// property that decides it is `width`.
+		heightAuto := int32(0)
+		if bsize == sizing.SzAuto() {
+			heightAuto = 1
+		}
+		heightZero := int32(0)
+		if bsize == 0 {
+			heightZero = 1
+		}
+		pos := strings.TrimSpace(d.Value(el, "position"))
+		flow := int32(1)
+		if pos == "absolute" || pos == "fixed" {
+			flow = 0
+		}
+		topEdge := int32(0)
+		if ebs > 0 {
+			topEdge = 1
+		}
+		bottomEdge := int32(0)
+		if ebe > 0 {
+			bottomEdge = 1
+		}
+		adjoin.AfPush(facts, flow, block, 0, topEdge, bottomEdge,
+			heightAuto, heightZero, 1, 0, 0, root, 0)
+	}
+	return n
+}
+
+// sideName is the physical side `wm-physical` answered, as CSS spells it.
+func sideName(px int32) string {
+	switch px {
+	case wm.PxTop():
+		return "top"
+	case wm.PxRight():
+		return "right"
+	case wm.PxBottom():
+		return "bottom"
+	}
+	return "left"
+}
+
+// edgeLen is one side of `margin`, `border` or `padding` in LayoutUnits, asked for
+// by the physical side the logical term names in this box's writing mode.
+//
+// `border` IS `border-<side>-width`, which is the one of the three whose longhand
+// is not the property plus the side -- and reading `border-<side>` instead would
+// read a shorthand whose computed value is not a length at all.
+func (d *Document) edgeLen(el int32, which string, term, mode, used int32) int32 {
+	side := sideName(wm.WmPhysical(term, mode, used))
+	prop := which + "-" + side
+	if which == "border" {
+		prop = "border-" + side + "-width"
+	}
+	return d.lengthLu(d.Value(el, prop))
+}
+
+// sizeLen is `width` or `height` in LayoutUnits, or `sz-auto` for the keyword and
+// for anything this does not resolve.
+//
+// AND A PERCENTAGE IS `sz-auto` HERE, which is a STATED GAP and not a rounding: a
+// percentage resolves against the containing block's size, which is layout's to
+// know and not the cascade's -- §7.2's dimensional mapping, and the roadmap's own
+// open leaf for it. Treating one as auto means a percentage-sized box is sized by
+// its contents, which is wrong and is visibly wrong rather than quietly so.
+func (d *Document) sizeLen(el int32, prop string) int32 {
+	v := strings.TrimSpace(d.Value(el, prop))
+	if v == "" || v == "auto" || strings.HasSuffix(v, "%") {
+		return sizing.SzAuto()
+	}
+	return d.lengthLu(v)
+}
+
+// lengthLu turns one computed length into LayoutUnits, or 0.
+//
+// THE SAME DOOR A `calc()` GOES THROUGH, because `abs-length` resolves both -- so
+// `margin-top: calc(1em + 2px)` costs nothing extra here.
+func (d *Document) lengthLu(text string) int32 {
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return 0
+	}
+	b := []byte(t)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	prog, ops, stack := port.NewCells(), port.NewCells(), port.NewCells()
+	if cssvalues.AbsLength(prog, ops, stack, d.lengthContext(), b, toks, 0,
+		port.CellsLen(toks)) != cssvalues.EvLength() {
+		return 0
+	}
+	return cssvalues.MathValue(stack)
 }
 
 // BoxCount is how many boxes the tree has.

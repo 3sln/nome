@@ -1577,6 +1577,108 @@ public sealed class Document {
         return boxRoot;
     }
 
+    /// <summary>Fills the two arenas `rd-run` reads -- `nome.adjoin`'s facts and
+    /// `nome.blocklayout`'s box model -- one row per box in box order.</summary>
+    ///
+    /// THE SECOND OF THE PROJECTION DRIVER'S THREE PREREQUISITES (D824). And the
+    /// logical-to-physical mapping is ASKED, not copied: `wm-physical` turns a
+    /// logical term plus a mode into a side, because writing 6.4's table out here
+    /// would be a fifth copy of a table kin owns.
+    public int LayoutFacts(nome.Engine e, nome.Port.Cells facts,
+                           nome.Port.Cells model) {
+        BoxTree(e);
+        int n = BoxCount(e);
+        for (int b = 0; b < n; b++) {
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            int root = (b == boxRoot) ? 1 : 0;
+            if (el < 0) {
+                nome.Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0,
+                    nome.Sizing.SzAuto(), nome.Sizing.SzAuto());
+                nome.Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, root, 0);
+                continue;
+            }
+            int mode = wmOfEl.ContainsKey(el) ? wmOfEl[el] : 0;
+            int dir = dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0;
+            int used = nome.Wm.WmUsedDir(mode, dir, nome.Wm.WmMixed());
+            int mbs = EdgeLu(el, "margin", nome.Wm.LgBlockStart(), mode, used);
+            int mbe = EdgeLu(el, "margin", nome.Wm.LgBlockEnd(), mode, used);
+            int mis = EdgeLu(el, "margin", nome.Wm.LgInlineStart(), mode, used);
+            int mie = EdgeLu(el, "margin", nome.Wm.LgInlineEnd(), mode, used);
+            int ebs = EdgeLu(el, "border", nome.Wm.LgBlockStart(), mode, used)
+                + EdgeLu(el, "padding", nome.Wm.LgBlockStart(), mode, used);
+            int ebe = EdgeLu(el, "border", nome.Wm.LgBlockEnd(), mode, used)
+                + EdgeLu(el, "padding", nome.Wm.LgBlockEnd(), mode, used);
+            int eis = EdgeLu(el, "border", nome.Wm.LgInlineStart(), mode, used)
+                + EdgeLu(el, "padding", nome.Wm.LgInlineStart(), mode, used);
+            int eie = EdgeLu(el, "border", nome.Wm.LgInlineEnd(), mode, used)
+                + EdgeLu(el, "padding", nome.Wm.LgInlineEnd(), mode, used);
+            int wv = SizeLu(el, "width");
+            int hv = SizeLu(el, "height");
+            int bsize = nome.Geom.GmBlockSize(wv, hv, mode);
+            int isize = nome.Geom.GmInlineSize(wv, hv, mode);
+            nome.Blocklayout.BmPush(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie,
+                bsize, isize);
+            int block = BoxAt(e, b, nome.Boxtree.BfOuter())
+                == nome.Display.OtBlock() ? 1 : 0;
+            int heightAuto = (bsize == nome.Sizing.SzAuto()) ? 1 : 0;
+            int heightZero = (bsize == 0) ? 1 : 0;
+            string pos = Value(el, "position").Trim();
+            int flow = (pos == "absolute" || pos == "fixed") ? 0 : 1;
+            // `af-top-edge` AGREES WITH `bm-edges-block-start` BY CONSTRUCTION.
+            int topEdge = (ebs > 0) ? 1 : 0;
+            int bottomEdge = (ebe > 0) ? 1 : 0;
+            nome.Adjoin.AfPush(facts, flow, block, 0, topEdge, bottomEdge,
+                heightAuto, heightZero, 1, 0, 0, root, 0);
+        }
+        return n;
+    }
+
+    private static string SideName(int px) {
+        if (px == nome.Wm.PxTop()) return "top";
+        if (px == nome.Wm.PxRight()) return "right";
+        if (px == nome.Wm.PxBottom()) return "bottom";
+        return "left";
+    }
+
+    /// <summary>One side of margin, border or padding in LayoutUnits. `border` is
+    /// `border-&lt;side&gt;-width`, the one whose longhand is not the property plus
+    /// the side.</summary>
+    private int EdgeLu(int el, string which, int term, int mode, int used) {
+        string side = SideName(nome.Wm.WmPhysical(term, mode, used));
+        string prop = which == "border"
+            ? "border-" + side + "-width" : which + "-" + side;
+        return LengthLu(Value(el, prop));
+    }
+
+    /// <summary>`width` or `height` in LayoutUnits, or `sz-auto`. A PERCENTAGE IS
+    /// `sz-auto` HERE, a stated gap: it resolves against the containing block's
+    /// size, which is layout's to know and not the cascade's.</summary>
+    private int SizeLu(int el, string prop) {
+        string v = Value(el, prop).Trim();
+        if (v.Length == 0 || v == "auto" || v.EndsWith("%")) {
+            return nome.Sizing.SzAuto();
+        }
+        return LengthLu(v);
+    }
+
+    private int LengthLu(string text) {
+        string t = text.Trim();
+        if (t.Length == 0) {
+            return 0;
+        }
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(t);
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, b);
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        if (nome.Cssvalues.AbsLength(prog, ops, stack, LengthContext(), b, toks,
+                0, nome.Port.CellsLen(toks)) != nome.Cssvalues.EvLength()) {
+            return 0;
+        }
+        return nome.Cssvalues.MathValue(stack);
+    }
+
     /// <summary>How many boxes the tree has.</summary>
     public int BoxCount(nome.Engine e) {
         BoxTree(e);
