@@ -213,10 +213,19 @@ func main() {
 	// difference and not a silence.
 	if again, err := nomeapi.Unmarshal(b); err != nil {
 		fmt.Printf("resolved roundtrip refused: %v\n", err)
-	} else if again.Marshal() == b {
-		fmt.Print("resolved roundtrip same\n")
 	} else {
-		fmt.Print("resolved roundtrip DIFFERS\n")
+		if again.Marshal() == b {
+			fmt.Print("resolved roundtrip same\n")
+		} else {
+			fmt.Print("resolved roundtrip DIFFERS\n")
+		}
+		// AND A COMPUTED VALUE AFTER THE ROUND TRIP, which is the gap D796
+		// parked: the bundle carries the ARENAS and the style INDEX is
+		// re-derived on load, so a reader that skipped `sv-index`
+		// serializes identically and answers `Value` wrongly. Nothing in
+		// this gate asked one until now, in any arm.
+		fmt.Printf("reread color %s\n",
+			again.Value(again.DocumentElement(), "color"))
 	}
 	// AND EVERY ELEMENT'S COMPUTED VALUES, because the bundle is the
 	// ARENAS and `Value` is a rule written twice -- once in each host
@@ -297,8 +306,15 @@ fn main() {
     // gives: an expanded document has no images and no faces to lose.
     match nome_api::unmarshal(&b) {
         None => println!("resolved roundtrip refused"),
-        Some(mut again) => println!("resolved roundtrip {}",
-            if again.marshal() == b { "same" } else { "DIFFERS" }),
+        Some(mut again) => {
+            println!("resolved roundtrip {}",
+                if again.marshal() == b { "same" } else { "DIFFERS" });
+            // AND A COMPUTED VALUE AFTER THE ROUND TRIP, which is D796's parked
+            // gap: the style INDEX is re-derived on load, so a reader that
+            // skipped it serializes identically and answers wrongly.
+            let root = again.document_element();
+            println!("reread color {}", again.value(root, "color"));
+        }
     }
     for i in 0..d.face_count() {
         let (fam, upem, kind) = d.face_at(i);
@@ -349,6 +365,18 @@ if [ -x "$JDK/bin/javac" ]; then
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
   cat > "$work/java/Main.java" <<'JV'
 public class Main {
+    static byte[] bytes(String s) {
+        return s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    // The fixture font the other arms carry, as the same bytes.
+    static final byte[] FACE = new byte[] {
+        0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, 104, 101, 97, 100, 0, 0, 0,
+        0, 0, 0, 0, 28, 0, 0, 0, 54, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 3, (byte) 232, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0};
+
     // The same flattening the Go arm does, for the same reason: a gate that
     // compared two quoting rules would be comparing two quoting rules.
     static String flat(String s) {
@@ -370,8 +398,83 @@ public class Main {
             System.out.print(read == null ? "refused\n" : read.marshal());
             return;
         }
-        nome.Engine eng = new nome.Engine(nome.Engine.newConfig());
+        // AND THE SAME FIXTURE RESOLVERS THE GO AND RUST ARMS REGISTER, which is
+        // what makes this arm PRODUCE a resolved document rather than only read
+        // one (P7.3): four arms answering one comparison is the gate's whole
+        // claim, and three producers and one reader was three quarters of it.
+        nome.Engine.Config cfg0 = nome.Engine.newConfig();
+        cfg0.baseURL = "https://example.org/d/doc.html";
+        cfg0 = cfg0.resolver("https", (String u) -> {
+            switch (u) {
+                case "https://example.org/d/css/extra.css":
+                    return nome.Resources.Outcome.found(bytes(
+                        "@import url(more.css) layer(brought)"
+                        + " supports(display: flex) screen;"
+                        + " p{width:7px;list-style-image:url(dot.png)}"
+                        + "i{color:olive}"));
+                case "https://example.org/d/css/more.css":
+                    return nome.Resources.Outcome.found(
+                        bytes("b{color:navy;letter-spacing:2px}"));
+                case "https://example.org/d/css/dot.png":
+                    return nome.Resources.Outcome.found(new byte[] {
+                        (byte) 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13,
+                        73, 72, 68, 82, 0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0,
+                        (byte) 150, (byte) 251, (byte) 200, 116});
+                case "https://example.org/d/face.ttf":
+                    return nome.Resources.Outcome.found(FACE);
+                case "https://example.org/d/pic.png":
+                    return nome.Resources.Outcome.found(new byte[] {
+                        (byte) 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13,
+                        73, 72, 68, 82, 0, 0, 0, 7, 0, 0, 0, 11, 8, 0, 0, 0, 0,
+                        (byte) 150, (byte) 251, (byte) 200, 116});
+            }
+            return nome.Resources.Outcome.absent();
+        });
+        nome.Engine eng = new nome.Engine(cfg0);
         nome.Document d = eng.expand(src);
+        if (args.length > 1 && args[1].equals("resolved")) {
+            int n = d.resolve(eng);
+            System.out.printf("resolved %d%n", n);
+            String rb = d.marshal();
+            System.out.print(rb);
+            nome.Document again2 = nome.Document.unmarshal(rb);
+            if (again2 == null) {
+                System.out.print("resolved roundtrip refused\n");
+            } else {
+                System.out.print(again2.marshal().equals(rb)
+                    ? "resolved roundtrip same\n"
+                    : "resolved roundtrip DIFFERS\n");
+                // AND A COMPUTED VALUE AFTER THE ROUND TRIP, which closes D796's
+                // parked gap: the bundle carries the arenas and the style INDEX is
+                // re-derived on load, so a reader that skipped it serializes
+                // identically and answers `Value` wrongly.
+                System.out.printf("reread color %s%n",
+                                  again2.value(again2.documentElement(),
+                                               "color"));
+            }
+            for (int i = 0; i < d.faceCount(); i++) {
+                String[] f = d.faceAt(i);
+                System.out.printf("face %d %s %s %s %d%n", i, f[0], f[1], f[2],
+                                  d.faceBytes(i).length);
+            }
+            for (int el : d.elements()) {
+                for (String pr : new String[] {"width", "color", "margin-top",
+                        "--k", "--gone", "font-size", "letter-spacing"}) {
+                    System.out.printf("%d %s = \"%s\"%n", el, pr,
+                                      d.value(el, pr));
+                }
+                int[] io = d.imageOf(el);
+                System.out.printf("%d image %d %d %s%n", el, io[0], io[1],
+                                  io[2] == 1 ? "true" : "false");
+                for (String pr : new String[] {"background-image",
+                                               "list-style-image"}) {
+                    int[] ii = d.imageIn(el, pr, 0);
+                    System.out.printf("%d %s image %d %d %s%n", el, pr, ii[0],
+                                      ii[1], ii[2] == 1 ? "true" : "false");
+                }
+            }
+            return;
+        }
         if (args.length > 1 && args[1].equals("bundle")) {
             String b = d.marshal();
             System.out.print(b);
@@ -543,6 +646,17 @@ if command -v dotnet > /dev/null 2>&1; then
 PROJ
   cat > "$work/cs/Program.cs" <<'CSMAIN'
 static class Main_ {
+    static byte[] Bytes(string s) {
+        return System.Text.Encoding.UTF8.GetBytes(s);
+    }
+
+    // The fixture font the other arms carry, as the same bytes.
+    static readonly byte[] FACE = new byte[] {
+        0, 1, 0, 0, 0, 1, 0, 16, 0, 0, 0, 0, 104, 101, 97, 100, 0, 0, 0,
+        0, 0, 0, 0, 28, 0, 0, 0, 54, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 3, 232, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+
     // The same flattening the other arms do, for the same reason: a gate that
     // compared two quoting rules would be comparing two quoting rules.
     static string Flat(string s) {
@@ -561,8 +675,77 @@ static class Main_ {
             System.Console.Write(read == null ? "refused\n" : read.Marshal());
             return 0;
         }
-        var eng = new nome.Engine(nome.Engine.NewConfig());
+        // AND THE SAME FIXTURE RESOLVERS THE OTHER THREE ARMS REGISTER (P7.3).
+        var cfg0 = nome.Engine.NewConfig();
+        cfg0.BaseURL = "https://example.org/d/doc.html";
+        cfg0 = cfg0.Resolver("https", (string u) => {
+            switch (u) {
+                case "https://example.org/d/css/extra.css":
+                    return nome.Resources.Outcome.Found(Bytes(
+                        "@import url(more.css) layer(brought)"
+                        + " supports(display: flex) screen;"
+                        + " p{width:7px;list-style-image:url(dot.png)}"
+                        + "i{color:olive}"));
+                case "https://example.org/d/css/more.css":
+                    return nome.Resources.Outcome.Found(
+                        Bytes("b{color:navy;letter-spacing:2px}"));
+                case "https://example.org/d/css/dot.png":
+                    return nome.Resources.Outcome.Found(new byte[] {
+                        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72,
+                        68, 82, 0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0, 150,
+                        251, 200, 116});
+                case "https://example.org/d/face.ttf":
+                    return nome.Resources.Outcome.Found(FACE);
+                case "https://example.org/d/pic.png":
+                    return nome.Resources.Outcome.Found(new byte[] {
+                        137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72,
+                        68, 82, 0, 0, 0, 7, 0, 0, 0, 11, 8, 0, 0, 0, 0, 150,
+                        251, 200, 116});
+            }
+            return nome.Resources.Outcome.Absent();
+        });
+        var eng = new nome.Engine(cfg0);
         nome.Document d = eng.Expand(src);
+        if (args.Length > 1 && args[1] == "resolved") {
+            int n = d.Resolve(eng);
+            System.Console.Write("resolved " + n + "\n");
+            string rb = d.Marshal();
+            System.Console.Write(rb);
+            nome.Document again2 = nome.Document.Unmarshal(rb);
+            if (again2 == null) {
+                System.Console.Write("resolved roundtrip refused\n");
+            } else {
+                System.Console.Write(again2.Marshal() == rb
+                    ? "resolved roundtrip same\n"
+                    : "resolved roundtrip DIFFERS\n");
+                // AND A COMPUTED VALUE AFTER THE ROUND TRIP, which closes D796's
+                // parked gap.
+                System.Console.Write("reread color "
+                    + again2.Value(again2.DocumentElement(), "color") + "\n");
+            }
+            for (int i = 0; i < d.FaceCount(); i++) {
+                string[] f = d.FaceAt(i);
+                System.Console.Write("face " + i + " " + f[0] + " " + f[1]
+                    + " " + f[2] + " " + d.FaceBytes(i).Length + "\n");
+            }
+            foreach (int el in d.Elements()) {
+                foreach (string pr in new[] {"width", "color", "margin-top",
+                        "--k", "--gone", "font-size", "letter-spacing"}) {
+                    System.Console.Write(el + " " + pr + " = \""
+                        + d.Value(el, pr) + "\"\n");
+                }
+                int[] io = d.ImageOf(el);
+                System.Console.Write(el + " image " + io[0] + " " + io[1] + " "
+                    + (io[2] == 1 ? "true" : "false") + "\n");
+                foreach (string pr in new[] {"background-image",
+                                             "list-style-image"}) {
+                    int[] ii = d.ImageIn(el, pr, 0);
+                    System.Console.Write(el + " " + pr + " image " + ii[0] + " "
+                        + ii[1] + " " + (ii[2] == 1 ? "true" : "false") + "\n");
+                }
+            }
+            return 0;
+        }
         if (args.Length > 1 && args[1] == "bundle") {
             string b = d.Marshal();
             System.Console.Write(b);
@@ -646,6 +829,15 @@ CSMAIN
   fi
   (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/go.resolved" \
      reread > "$work/cs.resolved")
+  # AND THE FOUR-ARM COMPARISON, which is P7.3: every arm now PRODUCES a resolved
+  # document rather than three producing and one reading, so one `cmp` stands for
+  # the claim SPEC §9.1 makes -- ship one document to four targets and compare the
+  # bytes. The Java and C# arms register the same fixture resolvers the Go and Rust
+  # arms do, which is the only way their output can be the same bytes at all.
+  (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/doc.html" \
+     resolved > "$work/cs.rbundle")
+  (cd "$work/java" && "$JDK/bin/java" Main "$work/doc.html" resolved \
+     > "$work/java.rbundle")
   if cmp -s "$work/go.resolved" "$work/cs.resolved"; then
     echo "  ok   csharp reads go's RESOLVED bundle and writes it back --" \
          "$(wc -c < "$work/cs.resolved" | tr -d ' ') bytes"
@@ -671,7 +863,35 @@ for arm in go rust; do
     exit 1
   fi
 done
+# AND THE ROUND TRIP IS ASSERTED IN THE OTHER TWO ARMS TOO, on the same terms.
+for arm in java cs; do
+  if [ -f "$work/$arm.rbundle" ] \
+     && [ "$(grep -c 'resolved roundtrip same' "$work/$arm.rbundle")" != 1 ]; then
+    echo "  FAIL $arm did not survive a round trip over a RESOLVED bundle:"
+    grep -h 'resolved roundtrip' "$work/$arm.rbundle" | sed 's/^/    /' | head -3
+    exit 1
+  fi
+done
 echo "  ok   a RESOLVED bundle survives a round trip in both arms"
+# AND THE FOUR ARMS ARE COMPARED OVER A RESOLVED DOCUMENT, which is the gate's
+# name: `identity`. Three of them are compared against the Go arm's whole output
+# here and the Rust one below, so a difference names WHICH arm rather than saying
+# the four disagree.
+for arm in java cs; do
+  if [ ! -f "$work/$arm.rbundle" ]; then
+    continue
+  fi
+  if cmp -s "$work/go.bundle" "$work/$arm.rbundle"; then
+    echo "  ok   $arm agrees with go on a RESOLVED Document --" \
+         "$(wc -c < "$work/$arm.rbundle" | tr -d ' ') bytes"
+  else
+    echo "  FAIL $arm and go answer different RESOLVED Documents"
+    tr ' ' '\n' < "$work/go.bundle" > "$work/go.r4.lines"
+    tr ' ' '\n' < "$work/$arm.rbundle" > "$work/$arm.r4.lines"
+    diff "$work/go.r4.lines" "$work/$arm.r4.lines" | head -14 | sed 's/^/    /'
+    exit 1
+  fi
+done
 gosz=$(wc -c < "$work/go.bundle" | tr -d ' ')
 rssz=$(wc -c < "$work/rust.bundle" | tr -d ' ')
 if cmp -s "$work/go.bundle" "$work/rust.bundle"; then

@@ -3439,8 +3439,31 @@ public final class Document {
             Integer dens = imgDensity.get(el);
             nome.Port.cellsPush(at, dens == null ? 0 : dens);
         }
-        for (java.util.Map.Entry<String, nome.Image> en
-                 : cssImages.entrySet()) {
+        // AND THE VALUE ROWS ARE SORTED BY (element, property, index,
+        // pseudo-element), which the Go half does and this did not until
+        // `bb identity` compared all four arms over a RESOLVED document (P7.3):
+        // iterating the store gave MAP ORDER, so two hosts wrote the same six rows
+        // in two orders and the bundles differed. D786's lesson one layer down --
+        // a bundle is bytes that must be identical across four languages, and an
+        // insertion order is not an order.
+        java.util.List<String> ckeys =
+            new java.util.ArrayList<>(cssImages.keySet());
+        ckeys.sort((x, y) -> {
+            String[] a = x.split(":");
+            String[] b = y.split(":");
+            for (int f = 0; f < 4; f++) {
+                int c = Integer.compare(Integer.parseInt(a[f]),
+                                        Integer.parseInt(b[f]));
+                if (c != 0) {
+                    return c;
+                }
+            }
+            return 0;
+        });
+        for (String ckey : ckeys) {
+            java.util.Map.Entry<String, nome.Image> en =
+                new java.util.AbstractMap.SimpleEntry<>(ckey,
+                    cssImages.get(ckey));
             String[] k = en.getKey().split(":");
             nome.Image im = en.getValue();
             int ix = -1;

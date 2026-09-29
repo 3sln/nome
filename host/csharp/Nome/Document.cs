@@ -3411,7 +3411,26 @@ public sealed class Document {
             nome.Port.CellsPush(at,
                 imgDensity.ContainsKey(el) ? imgDensity[el] : 0);
         }
-        foreach (var en in cssImages) {
+        // AND THE VALUE ROWS ARE SORTED BY (element, property, index,
+        // pseudo-element), which the Go half does and this did not until
+        // `bb identity` compared all four arms over a RESOLVED document (P7.3):
+        // iterating the store gave DICTIONARY ORDER, so two hosts wrote the same
+        // rows in two orders. D786's lesson one layer down.
+        var ckeys = new System.Collections.Generic.List<string>(cssImages.Keys);
+        ckeys.Sort((x, y) => {
+            string[] a = x.Split(':');
+            string[] b = y.Split(':');
+            for (int f = 0; f < 4; f++) {
+                int c = int.Parse(a[f]).CompareTo(int.Parse(b[f]));
+                if (c != 0) {
+                    return c;
+                }
+            }
+            return 0;
+        });
+        foreach (string ckey in ckeys) {
+            var en = new System.Collections.Generic.KeyValuePair<string,
+                nome.Image>(ckey, cssImages[ckey]);
             string[] k = en.Key.Split(':');
             nome.Image im = en.Value;
             int ix = -1;
