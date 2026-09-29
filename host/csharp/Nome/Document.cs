@@ -2570,6 +2570,15 @@ public sealed class Document {
         if (row == NO_ROW) {
             return "";
         }
+        // A PSEUDO-ELEMENT THIS BUILD DOES NOT HAVE HAS NO VALUE TO ANSWER,
+        // which is SPEC's rule for a name that is not a property applied to a
+        // name that is not a pseudo-element: the answer for "there is no value"
+        // is no text, and a sentinel would be a value. Without it `PseudoCode`
+        // maps an unknown name to -1, which already means THE ELEMENT ITSELF,
+        // and `::placeholder`'s `content` answered `normal`.
+        if (PseudoCode(pseudo) < 0) {
+            return "";
+        }
         string[] r = PseudoResolve(e, el, pseudo, row, 0);
         if (r != null) {
             return r[0];

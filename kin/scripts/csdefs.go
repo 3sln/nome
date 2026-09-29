@@ -239,7 +239,20 @@ var systemCode = map[string]int32{
 // THE TABLE IS READ AS DATA, not through the accessors: those are kin-level
 // and inline into whatever module refers to them, so a Go reader sees the
 // flat arrays -- which is the right thing for a second opinion anyway.
-func styles(i, field int32) int32 { return csdefs.CdStyles[i*13+field] }
+// THE ROW WIDTH OF `cd-styles`, IN ONE PLACE, and it is 14 rather than 13
+// because the table gained a field and this harness was not told. The generator
+// knows the stride -- it inlines `csdefs.CdStyles[row*14+13]` at
+// `counterstyle`'s call site -- and this file GUESSED it, so the day the row grew
+// the gate began reading every row at an offset and reported `the table has 52
+// styles and the specification 49`. 49 rows of 14 divided by 13 IS 52.
+//
+// THE GATE MIS-REPORTED, WHICH ITS OWN HEADER CALLS THE WORST OUTCOME: the
+// failure named the TABLE and the fault was the arithmetic, so it sent a reader
+// to count styles in a specification that was right all along. The check below
+// is what makes that impossible to repeat.
+const stride = 14
+
+func styles(i, field int32) int32 { return csdefs.CdStyles[i*stride+field] }
 func rows(i, field int32) int32   { return csdefs.CdRows[i*3+field] }
 func ranges(i, field int32) int32 { return csdefs.CdRanges[i*4+field] }
 
@@ -309,7 +322,19 @@ func main() {
 		os.Exit(1)
 	}
 
-	n := int32(len(csdefs.CdStyles) / 13)
+	// THE STRIDE IS CHECKED BEFORE ANYTHING IS READ THROUGH IT, because a
+	// wrong stride cannot produce a right answer and the failure it produces
+	// looks like a failure of the data. A table of whole rows divides evenly;
+	// one that does not means this file's `stride` no longer matches
+	// `cd-styles`, and saying so is a different sentence from saying the
+	// specification and the table disagree.
+	if len(csdefs.CdStyles)%stride != 0 {
+		fmt.Printf("  FAIL cd-styles is %d cells, which is not whole rows of "+
+			"%d -- this harness's `stride` no longer matches the table\n",
+			len(csdefs.CdStyles), stride)
+		os.Exit(1)
+	}
+	n := int32(len(csdefs.CdStyles) / stride)
 	if int(n) != len(spec) {
 		fmt.Printf("  FAIL the table has %d styles and the specification "+
 			"%d\n", n, len(spec))

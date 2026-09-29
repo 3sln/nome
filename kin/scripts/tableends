@@ -46,10 +46,21 @@ printf 'module nome\n\ngo 1.21\n' > "$work/go.mod"
   echo 'func main() {'
   echo '	bad, n := 0, 0'
   for m in $mods; do
-    pre=$(printf '%s' "$m" | sed 's/table$//')
-    Pre=$(printf '%s' "$pre" | awk '{print toupper(substr($0,1,1)) substr($0,2)}')
+    # THE NAME IS READ AND NOT GUESSED. This stripped `table` from the module name
+    # and capitalised what was left, which is right for five of the six -- and
+    # `mirrortable` publishes `mr-selfcheck`, not `mirror-selfcheck`. So the
+    # generated main called `mirrortable.MirrorSelfcheck`, which does not exist,
+    # and THE WHOLE GATE HAD BEEN FAILING TO COMPILE since that module arrived:
+    # not one table was checked, including the five whose names the guess got
+    # right. A prefix is a fact about the kin source, so it is taken from the
+    # generated code that already holds it.
+    fn=$(grep -oE '[A-Z][A-Za-z0-9]*Selfcheck\(\)' "gen/go/$m/$m.go" | head -1)
+    if [ -z "$fn" ]; then
+      echo "  FAIL $m matched Selfcheck() and then had no such function" >&2
+      exit 1
+    fi
     echo "	n++"
-    echo "	if $m.${Pre}Selfcheck() != 1 {"
+    echo "	if $m.${fn%()}() != 1 {"
     echo '		bad++'
     echo "		fmt.Println(\"  FAIL $m: the search does not reach both ends,\","
     echo '			"or answers something other than the default outside Unicode")'

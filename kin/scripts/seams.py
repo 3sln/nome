@@ -90,6 +90,45 @@ def bodies(src):
         yield src[:s].count("\n") + 1, src[s:e]
 
 
+# WHERE AN EMPTY ARENA IS THE POINT.
+#
+# The rule this checker enforces -- a non-`^:mut` parameter is one the caller
+# must have filled -- has one documented exception, and `bb seams` reported it as
+# a seam: `computed/cv-specified`'s `index`. THE INDEX IS AN OPTIMISATION AND THE
+# SCAN IS THE DEFINITION. `kin/computed.kin` says so where the arena is defined:
+# an empty index arena means "scan", every reader goes through the same loop
+# either way, and `sv-agree` asserts the two answer the same for every key the
+# arena holds. Both hosts pass a fresh one at the pseudo-element rollback site,
+# and both are right.
+#
+# AND THE EXEMPTION IS NOT TAKEN ON TRUST. Each entry carries the sentence that
+# justifies it, and the sentence must still be in the kin source or the exemption
+# LAPSES and the seam is reported again. That is the difference between an
+# exemption and a silencing: a list of names would be a second place holding a
+# fact that kin already states, and it would outlive the reason.
+EXCUSED = {
+    ("computed.kin", "cv-specified", "index"):
+        'An empty index arena\n;; means "scan"',
+}
+
+
+def excused(kfile, kname, pname):
+    """Whether kin still documents this parameter as meaningfully empty."""
+    want = EXCUSED.get((kfile, kname, pname))
+    if want is None:
+        return False
+    try:
+        src = open(os.path.join("kin", kfile)).read()
+    except OSError:
+        return False
+    if want in src:
+        return True
+    print("  NOTE the exemption for %s/%s's `%s` has lapsed: kin no longer says"
+          % (kfile, kname, pname))
+    print("       %r" % (want,))
+    return False
+
+
 def main():
     params = kin_params()
     found = []
@@ -120,6 +159,8 @@ def main():
                 kfile, kname, ps = params[fn]
                 for i, a in enumerate(args_at(body, m.end())):
                     if i >= len(ps) or ps[i][1] or a not in suspect:
+                        continue
+                    if excused(kfile, kname, ps[i][0]):
                         continue
                     found.append((path, base + body[:m.start()].count("\n"),
                                   a, fn, i, ps[i][0], kfile, kname))

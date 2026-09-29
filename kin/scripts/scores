@@ -44,7 +44,13 @@ missing=0
 grown=0
 
 # Every gate bb.edn names, in the order it names them.
-gates=$(sed -n 's/^  \([a-z][a-z0-9]*\) {:doc .*/\1/p' bb.edn)
+# ONE SPACE OR SEVERAL, AND HYPHENS TOO. This took one space and no hyphen, so
+# `emit`, `wasm`, `capi`, `pod`, `repeat`, `fuzz` and `bench-tasks` were invisible
+# -- 148 of 155 -- and five of those have numbers in this roadmap that nothing was
+# checking. `bb harnesses` had the identical bug in the identical place; at two
+# occurrences it is a pattern, so the rule is: `bb.edn` COLUMN-ALIGNS ITS ENTRIES
+# and a hand-written pattern must not assume otherwise.
+gates=$(sed -n 's/^  \([a-z][a-z0-9-]*\)  *{:doc .*/\1/p' bb.edn)
 
 for g in $gates; do
   [ -n "$only" ] && [ "$only" != "$g" ] && continue
@@ -77,16 +83,34 @@ for g in $gates; do
              # sentence around it may hold other counts -- `bb roles` is
              # followed by `18 of 18` and then by `21 of 44 elements
              # agreeing with Chrome`, and taking the larger reads the
-             # prose as the score. The maximum is still taken ACROSS
-             # occurrences, because the roadmap records one per sub-item
-             # as it lands and the highest of those is the claim about
-             # the present.
+             # prose as the score. WITHIN a window, then, the FIRST score.
+             # ACROSS windows this took the maximum and now takes the LAST,
+             # which the block below argues -- the sentence that used to be
+             # here said the highest was the claim about the present, and
+             # that was true only while coverage never moved.
              if (match($0, /[0-9]+ of [0-9]+/)) {
                v = substr($0, RSTART, RLENGTH)
                split(v, p, " of ")
-               if (p[2] + 0 > m) { m = p[2] + 0; line = v }
+               # THE LAST MENTION AND NOT THE LARGEST, which is a correction.
+               # Taking the maximum assumed that coverage for a gate only ever
+               # GROWS, and the header above argues that case well -- a shared
+               # module gaining laws lifts every gate that stages it. What it did
+               # not consider is coverage that MOVES. `bb logical` was 2350 -- 38
+               # worked cases and 2312 laws -- and the law half was carried to
+               # the driver, so the gate answers 63 now and this roadmap records
+               # both numbers. The larger one is HISTORY and correct English;
+               # comparing against it called a finished refactor a regression.
+               # The last mention is the claim about the present.
+               #
+               # NO APOSTROPHES IN THIS BLOCK: awk reads it inside a single-quoted
+               # shell word, so one would end the program mid-comment.
+               line = v
+               if (p[2] + 0 > m) { m = p[2] + 0; was = v }
              }
-           } END { print line }')
+           } END { print line; print was }')
+  # `want` is two lines now: the current claim and the highest ever recorded.
+  wasline=$(printf '%s\n' "$want" | sed -n 2p)
+  want=$(printf '%s\n' "$want" | sed -n 1p)
   if [ -z "$want" ]; then
     missing=$((missing + 1))
     continue
@@ -96,14 +120,45 @@ for g in $gates; do
   # `treeconf` prints `wpt tree construction:`, and a grep keyed on the
   # task name finds nothing and calls it a missing score. The last
   # `something: N of N` line a gate prints is its own total.
-  got=$("./kin/scripts/$g" "" 2>&1 \
-        | grep -oE '[a-z][a-z ]*: [0-9]+ of [0-9]+' | tail -1 \
-        | sed 's/^[a-z][a-z ]*: //')
+  # AND THE LABEL MAY HOLD A DIGIT OR A HYPHEN, which `[a-z][a-z ]*` did not
+  # allow: `bb jp2` prints `jp2: 125 of 125` and this pattern could not read it,
+  # so a gate that agreed exactly with its line was reported as having lost all
+  # of it. THE THIRD PATTERN IN THIS REPOSITORY TO ASSUME TASK NAMES ARE PLAIN
+  # LOWERCASE LETTERS.
+  #
+  # AND THE DRIVER ARMS DO NOT USE A COLON: `bb driverua` and `bb driverboxtree`
+  # report `identical   22 of 22 cases byte-identical across arms`, which is a
+  # total in a different shape rather than no total. Both shapes are read here
+  # because teaching the checker two formats is smaller than rewriting two gates'
+  # reports, and a checker that cannot read a gate's answer reports the opposite
+  # of the truth -- which is what this one did for four gates at once.
+  out=$("./kin/scripts/$g" "" 2>&1)
+  got=$(printf '%s\n' "$out" \
+        | grep -oE '([a-z][a-z0-9 -]*: |identical +)[0-9]+ of [0-9]+' | tail -1 \
+        | sed -E 's/^([a-z][a-z0-9 -]*: |identical +)//')
+  # AND A SKIP IS NOT A LOSS. `bb hyphen` prints `SKIP pyphen not installed` when
+  # an OPTIONAL dependency is absent, which is the gate declining to answer and
+  # not the gate answering less. Failing on it would make this check depend on
+  # what happens to be installed.
+  if [ -z "$got" ] && printf '%s\n' "$out" | grep -q '^ *SKIP'; then
+    printf '  skip %-12s the roadmap says %s and the gate skipped itself\n' \
+      "$g" "$want"
+    continue
+  fi
   checked=$((checked + 1))
   gotn=${got% of *}; gotn=${gotn##* }
   wantn=${want#* of }
   if [ "$got" = "$want" ]; then
-    printf '  ok   %-12s %s\n' "$g" "$got"
+    if [ -n "$wasline" ] && [ "$wasline" != "$want" ]; then
+      # HISTORY, STATED RATHER THAN SILENT: an earlier line records more than
+      # this gate answers now, which is what coverage moving looks like. It is
+      # not a failure and it is worth printing, because the other thing it could
+      # be is a regression nobody wrote down.
+      printf '  ok   %-12s %s, and an earlier line records %s\n' \
+        "$g" "$got" "$wasline"
+    else
+      printf '  ok   %-12s %s\n' "$g" "$got"
+    fi
   elif [ -n "$got" ] && [ "${got#* of }" -ge "$wantn" ] 2>/dev/null; then
     grown=$((grown + 1))
     printf '  grew %-12s %s, and its line records %s\n' "$g" "$got" "$want"

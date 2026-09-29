@@ -37,6 +37,7 @@ import (
 	"nome/slots"
 	"nome/tree"
 	"nome/values"
+	"nome/wm"
 )
 
 type corpus struct {
@@ -58,6 +59,30 @@ type corpus struct {
 		// `p::before`'s declarations are.
 		Pseudo string `json:"pseudo"`
 	} `json:"cases"`
+}
+
+// wmCode and dirCode are the host halves' two decoders, and they are here for
+// the same division: THE HOST SPELLS THE KEYWORD AND kin OWNS THE CODE (D518,
+// D561). A harness driving `nome.cascade` directly is a host for this purpose.
+func wmCode(v string) int32 {
+	switch strings.TrimSpace(v) {
+	case "vertical-rl":
+		return wm.WmVerticalRl()
+	case "vertical-lr":
+		return wm.WmVerticalLr()
+	case "sideways-rl":
+		return wm.WmSidewaysRl()
+	case "sideways-lr":
+		return wm.WmSidewaysLr()
+	}
+	return wm.WmHorizontalTb()
+}
+
+func dirCode(v string) int32 {
+	if strings.TrimSpace(v) == "rtl" {
+		return wm.WmRtl()
+	}
+	return wm.WmLtr()
 }
 
 // pseudoCode maps a case's `pseudo` name to `nome.selectors`' code, or -1 for
@@ -609,12 +634,72 @@ func main() {
 		// most favours it is the arrangement that would hide a missing bit.
 		// `an inline style loses to an important rule` is the case that then
 		// has to pass anyway.
-		if is := inlineStyleOf(nodes, attrs, text, el); is != nil {
-			sheets = append(sheets, built{is.Src, is.Rules, is.Decls,
-				is.Sels, is.Toks, is.Owner, is.Applies})
-			cascade.CcInline(cand, is.Rules, is.Decls, is.At,
-				int32(len(sheets)-1), 0)
+		//
+		// AND NOT AT ALL WHEN THE CASCADE IS A PSEUDO-ELEMENT'S, which this
+		// did unconditionally. `cc-inline` has no pseudo parameter and cannot
+		// have one -- its own comment says "THERE IS NOTHING TO MATCH", because
+		// an inline style applies from WHERE IT IS WRITTEN and there is nowhere
+		// to write one on a `::before`. So not calling it is the caller's job,
+		// and the harness was calling it, which put `style="color: red"` into
+		// the `::before`'s candidate set where it outranked
+		// `p::before { color: blue }` on the style bit. The case that says so
+		// was never reached: it sits after the `placeholder` case this gate
+		// used to exit on.
+		if cs.Pseudo == "" {
+			if is := inlineStyleOf(nodes, attrs, text, el); is != nil {
+				sheets = append(sheets, built{is.Src, is.Rules, is.Decls,
+					is.Sels, is.Toks, is.Owner, is.Applies})
+				cascade.CcInline(cand, is.Rules, is.Decls, is.At,
+					int32(len(sheets)-1), 0)
+			}
 		}
+
+		// A LOGICAL NAME IS FOLDED ONTO ITS PHYSICAL ONE BEFORE ANY WINNER IS
+		// ASKED FOR -- CSS Logical 4.1, and it is what lets `cc-beats` compare
+		// the two by declaration order. IT CANNOT RUN INSIDE THE CASCADE THAT
+		// PRODUCES `writing-mode`, so it runs here, between the collect and the
+		// winners, exactly as both host halves do it.
+		//
+		// AND THIS HARNESS DID NOT FOLD AT ALL, which nothing could report: one
+		// case in 255 asks, and it sits after the `placeholder` case this gate
+		// used to exit on. So `margin-block-start` on a `::before` answered
+		// nothing where the corpus says `margin-right: 5px`.
+		//
+		// THE MODE IS THE ELEMENT'S WHEN THE CASCADE IS A PSEUDO-ELEMENT'S,
+		// because a pseudo-element has no writing mode of its own to declare --
+		// the same reason the host reads the element's there and the PARENT'S
+		// for an element, since `writing-mode` is inherited and the fold has to
+		// happen before the value that decides it is computed.
+		wmRow := propname.PropertyRow([]byte("writing-mode"), 0, 12)
+		dirRow := propname.PropertyRow([]byte("direction"), 0, 9)
+		winnerText := func(c *port.Cells, row int32) string {
+			if w := cascade.CcWinner(c, row); w >= 0 {
+				which := cascade.CandAt(c, w, cascade.CfSheet())
+				return sheets[which].value(cascade.CandAt(c, w, cascade.CfDecl()))
+			}
+			return ""
+		}
+		mode, dir := wm.WmHorizontalTb(), wm.WmLtr()
+		if pseudoCode(cs.Pseudo) >= 0 {
+			// THE ELEMENT'S OWN CASCADE, run again with no pseudo, because that
+			// is where a `writing-mode` declaration can be.
+			ecand := port.NewCells()
+			ereg := port.NewCells()
+			for i, sh := range ins {
+				o := originOf(sh.origin)
+				b := sheets[i]
+				cascade.CcCollectAs(ecand, b.rules, b.decls, b.sels, nodes,
+					attrs, text, b.src, b.toks, port.NewCells(), b.owner,
+					ords[o], b.applies, el, docEl, slotof, ereg, -1,
+					int32(i), o, sh.ctx, -1)
+			}
+			mode = wmCode(winnerText(ecand, wmRow))
+			dir = dirCode(winnerText(ecand, dirRow))
+		} else {
+			mode = wmCode(winnerText(cand, wmRow))
+			dir = dirCode(winnerText(cand, dirRow))
+		}
+		cascade.CcFoldLogical(cand, mode, dir)
 
 		var names []string
 		for k := range cs.Want {

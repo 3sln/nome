@@ -19,6 +19,8 @@
          :task (shell "kin/scripts/check")}
   harnesses {:doc "Does every gate's harness still compile against its modules?"
              :task (shell "kin/scripts/harnesses")}
+  gates {:doc "Does every gate still RUN? Run rarely and whole; not in bb check."
+         :task (shell "kin/scripts/gates")}
   driver {:doc "One CLI, built twice: do the two arms answer the same bytes?"
           :task (apply shell "kin/scripts/driver" *command-line-args*)}
   driverdocs {:doc "A document corpus through the driver, in two languages"

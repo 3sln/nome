@@ -2805,6 +2805,20 @@ func (d *Document) PseudoValue(e *Engine, el int32, pseudo, property string) str
 	if row == noRow {
 		return ""
 	}
+	// A PSEUDO-ELEMENT THIS BUILD DOES NOT HAVE HAS NO VALUE TO ANSWER, which
+	// is SPEC's rule for a name that is not a property, applied to a name that
+	// is not a pseudo-element: `value` answers TEXT, so the answer for "there
+	// is no value" is no text, and a sentinel would be a value.
+	//
+	// WITHOUT THIS, `pseudoCode` MAPS AN UNKNOWN NAME TO -1 AND -1 ALREADY
+	// MEANS THE ELEMENT ITSELF, so the call fell through to `initialText(row)`
+	// and `::placeholder`'s `content` answered `normal` -- a fact about a box
+	// that cannot exist. THREE HOSTS DID THIS AND RUST DID NOT, and no gate
+	// asked: agreement between three arms is not correctness, which is the
+	// lesson of this session twice over.
+	if pseudoCode(pseudo) < 0 {
+		return ""
+	}
 	text, ok := d.pseudoResolve(e, el, pseudo, row, 0)
 	if ok {
 		return text

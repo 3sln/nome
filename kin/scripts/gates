@@ -1,0 +1,85 @@
+#!/bin/sh
+# `bb gates` -- DOES EVERY GATE STILL RUN?
+#
+# D817's parking-lot entry, closed. There was no gate over whether a GATE still
+# runs, and two were found dead in one afternoon: `bb engine` had been panicking on
+# `New(nil)` since P7.7's settings loop went in above the nil check, and
+# `bb harnesses` had been failing on a `sed` anchored at column 0. Neither failure
+# was about nome. Both were found by accident.
+#
+# THE CLAIM IT MAKES IS NARROW AND IS THE ONE THAT WAS MISSING: every registered
+# task exits 0. Not that nome is right -- each gate says that about its own subject
+# -- but that each gate is still ASKING. A gate that cannot run is worse than a
+# gate that does not exist, because the roadmap cites it as evidence.
+#
+# WHY NOTHING CAUGHT THEM IS WORTH WRITING DOWN: the discipline everywhere else in
+# this repository is to run the gates a change can REACH, which is right and is why
+# a sweep is not the default. But a gate's own health is reached by nothing. So this
+# is the one task meant to be run rarely and whole, and it is why it is not part of
+# `bb check`.
+#
+# BENCHMARKS ARE NOT GATES and are excluded by name, with the reason: `bench`,
+# `throwcost` and `bench-tasks` MEASURE. Each exits 0 whatever the number says --
+# `bb bench-tasks` prints `verdict SERIAL WINS` and succeeds -- so including them
+# would add minutes and assert nothing.
+#
+# AND IT EXCLUDES ITSELF, which is not a nicety: `bb gates` running `bb gates`
+# recurses until something gives out.
+set -e
+repo=$(pwd)
+
+python3 - "$repo" <<'PY'
+import os, re, subprocess, sys, time
+
+repo = sys.argv[1]
+os.chdir(repo)
+# THE SAME PATTERN `bb harnesses` USES, and for the same reason it was widened:
+# `bb.edn` column-aligns some of its `{:doc`s.
+tasks = re.findall(r"\n  ([a-z][a-z0-9-]*) +\{:doc", open("bb.edn").read())
+# `emit` IS A UTILITY AND NOT A GATE -- it writes `gen/`, and `bb drift` is the
+# gate over whether what it writes is what is committed.
+skip = {"gates", "bench", "throwcost", "bench-tasks", "emit"}
+
+# AND A FEW GATES CANNOT BE RUN WITHOUT AN ARGUMENT, which a sweep has to know
+# because the failure looks exactly like a broken gate: `bb driverdocs` with no
+# kind prints `FAIL driverdocs wants a kind` and exits 2, correctly. So each one
+# is named here with the arguments to run it under, and `driverdocs` gets BOTH
+# kinds rather than a representative one -- a table that ran half of a gate would
+# be the same fault as a pattern that saw half of `bb.edn`.
+args = {"driverdocs": [["cascade"], ["computed"]]}
+
+run = [(t, a) for t in tasks if t not in skip
+       for a in args.get(t, [[]])]
+
+# SEQUENTIALLY, BECAUSE THEY SHARE `gen/`. Two gates emitting at once would each
+# read the other's half-written tree, and the failure would look like nome.
+bad, slow = [], []
+for i, (t, extra) in enumerate(run):
+    name = " ".join([t] + extra)
+    at = time.time()
+    try:
+        r = subprocess.run(["bb", t] + extra, capture_output=True, text=True,
+                           timeout=600)
+        code = r.returncode
+        tail = (r.stdout + r.stderr).strip().split("\n")[-4:]
+    except subprocess.TimeoutExpired:
+        code, tail = "TIMEOUT", []
+    took = time.time() - at
+    if code != 0:
+        bad.append((name, code, tail))
+        print("  FAIL %s (%s)" % (name, code))
+        for l in tail:
+            print("    " + l[:160])
+    if took > 60:
+        slow.append((name, took))
+    sys.stdout.flush()
+
+print("  %d tasks ran, %d of them over a minute" % (len(run), len(slow)))
+if slow:
+    print("    " + ", ".join("%s %.0fs" % (t, s) for t, s in
+                             sorted(slow, key=lambda x: -x[1])[:8]))
+if bad:
+    print("  FAIL %d of %d gates do not run" % (len(bad), len(run)))
+    sys.exit(1)
+print("  ok   every registered gate still runs -- %d tasks, all exit 0" % len(run))
+PY

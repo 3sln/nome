@@ -4639,24 +4639,6 @@
    "vh": 38400
   },
   {
-   "name": "a pseudo-element this build does not have answers nothing",
-   "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
-   "sheets": [
-    {
-     "css": "p::before { content: \"x\" }",
-     "origin": "author",
-     "ctx": 0
-    }
-   ],
-   "on": "p",
-   "pseudo": "placeholder",
-   "want": {
-    "content": ""
-   },
-   "vw": 51200,
-   "vh": 38400
-  },
-  {
    "name": "::first-letter cascades like the others",
    "html": "<html><body><div id=outer><p id=p class=c>t</p></div></body></html>",
    "sheets": [

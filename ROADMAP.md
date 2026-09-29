@@ -5958,9 +5958,39 @@ is worth looking at.
         hint under either model, so that row cannot tell them apart; normal
         author beats normal user beats normal UA, so a user sheet is the
         one place a UA-origin hint would differ.
-    - [ ] **The user-agent SHADOW sheets**, seven blocks: `<details>`'s
-      default summary and `<select>`'s six appearance-conditional ones. nome
-      attaches no user-agent shadow trees and has no `appearance`.
+    - **The user-agent SHADOW sheets**, seven blocks — and they are two
+      different items wearing one box, which is why this stayed open with
+      nothing happening. Split, and measured rather than assumed:
+      - [ ] **`<details>`'s default summary sheet** is NOT blocked on a
+        property. It is `:host summary { display: list-item;
+        counter-increment: list-item 0; list-style: disclosure-closed
+        inside }` plus `:host([open]) summary { list-style-type:
+        disclosure-open }`, and every selector and value in it is already
+        nome's: `:host` and `:host(…)` are in `kin/expand.kin` and
+        `kin/selectors.kin`, `counter-increment` is `kin/counters.kin`'s,
+        `disclosure-closed` and `disclosure-open` are
+        `kin/counterstyle.kin`'s, and `list-style-position` is
+        `kin/boxtree.kin`'s. **What is missing is the MECHANISM: nome
+        attaches no user-agent shadow tree.** The parser builds one from
+        `<template shadowrootmode>`; nothing builds one because a sheet
+        said so.
+        - **AND THIS IS THE FAR END OF THE CHAIN `list-style-position:
+          inside` IS WAITING ON.** That leaf says every list item in nome
+          is `outside` because the initial value is `outside` and the only
+          rule setting `inside` lives in HTML's quirks-mode block, which
+          the sheet declines — "one deferral chained to another". This
+          sheet is the other rule, and it is not quirks-mode. Doing this
+          one unblocks that one.
+        - **`content-visibility` IS NOT PART OF THIS.** It belongs to the
+          SLOT element's `style` attribute, which is a different half of
+          `<details>` rendering, and nome has no `content-visibility` at
+          all. The sheet this leaf names does not use it.
+      - [!] **`<select>`'s six** are blocked on `appearance`, and properly:
+        the specification conditions every one of them on the element
+        having a base appearance, and `appearance` is not in nome's
+        property table at all — nought hits across `kin/`. A sheet whose
+        every block is guarded by a property that does not exist would
+        contribute nothing and could not be told from an absent sheet.
     - [x] **The ISO-8859-8 sheet**, one block — 519 bytes, on
       `Config.Encoding`. `bb engine` — **152 of 152**, four new rows and
       four mutations, all red. See D521.
@@ -6072,6 +6102,73 @@ is worth looking at.
       `inside` is in HTML's QUIRKS-MODE block, which the sheet declines
       because the quirks flag does not survive parsing. One deferral chained
       to another.
+      - [~] **AND IT IS NOT A DEFERRAL. IT IS A LIVE DEFECT IN QUIRKS MODE**,
+        which is what looking for the far end of the chain found. Both halves
+        of this leaf's stated reason are stale:
+        - **The quirks sheet EXISTS** (D519, 578 bytes, gated) and its second
+          block is `li { list-style-position: inside; }`, with
+          `li :is(dir, menu, ol, ul)` put back to `outside`. Decoded straight
+          out of `quirks-sheet-bytes` in `kin/uasheet.kin`.
+        - **And the quirks flag DOES survive parsing** — `st-doc-quirks` is
+          kept in the parser state arena, which is the whole of what D519
+          fixed, and `Document.Quirks()` reads it in all four hosts.
+        So a quirks-mode `<li>` computes `list-style-position: inside`
+        TODAY. What happens then is that **nothing reads the property**:
+        `list-style-position` appears nowhere in `kin/` outside comments, so
+        `push-marker` makes an outside marker unconditionally and the
+        computed value is silently ignored.
+        - **THE COMMENT IN `kin/boxtree.kin` SAYS THE SAME STALE THING** —
+          "the only rule that sets it is in HTML's QUIRKS-MODE block, which
+          the sheet declines because the quirks flag does not survive
+          parsing" — and that is how a defect stayed invisible: the code
+          explains why the branch is unnecessary, and the explanation was
+          true when written. A comment that justifies an absence has to be
+          re-read when the absence ends.
+        - **And `<details>`'s default summary sheet is a SECOND rule that
+          sets it**, so the leaf above is not a prerequisite for this one
+          after all — it is a second caller for the same missing branch.
+        - **THE SHAPE OF THE FIX, measured rather than guessed**: the display
+          arena has no home for the position. `dp-size` is 4 — outer, inner,
+          the `list-item` FLAG (`dp-marker`, which is not the position), and
+          `dp-replaced`. So a fifth cell, filled by the HOST beside the
+          triple, which is the precedent `dp-replaced`'s own comment states:
+          "the HOST fills it beside the triple, because the box tree needs it
+          in the same place and at the same time".
+          - [ ] `kin/display.kin`: a `dp-position` cell and `lp-outside` /
+            `lp-inside`, with `dp-size` 4 → 5.
+          - [ ] `kin/boxtree.kin`: today `marker-box` makes an `ot-block` box
+            and `push-marker` pushes it into `kids` BEFORE the grouped run,
+            which is `outside` by construction. An `inside` marker is an
+            INLINE box inside the grouped content, so it wants `ot-inline`
+            and a push into `scratch` at `mark` — where `wrap-run` will put
+            it in the same anonymous block as the inlines that follow it.
+          - [ ] The four hosts fill the new cell from the computed value.
+          - [ ] `bb boxtree` rows and `bb engine` rows, and the mutations.
+          - **AND `dp-size` 4 → 5 IS THE WIDE PART**: every reader of the
+            arena strides by it, in kin and in four hosts, and the bundle
+            carries it. That is the blast radius, not the marker.
+          - **AND THE CHEAPER ROUTE WAS CONSIDERED AND REJECTED WITH A
+            REASON.** `dp-marker` could have carried three values — not a
+            list item, an outside item, an inside item — and no arena would
+            have had to change width. Two things say no. `dp-marker` is
+            tested for EQUALITY at `kin/boxtree.kin:1172` (`(!= (marker-of
+            disp node) 1)`) rather than for truth, so a third value is not a
+            widening but an edit to every reader anyway; and, decisively,
+            `dp-replaced`'s own comment is the precedent: it is a cell of its
+            own because it "is not part of the `display` value and is not
+            parsed from one — the HOST fills it beside the triple".
+            `list-style-position` is a different property from `display`, so
+            a cell that meant one thing when `dp-parse` wrote it and another
+            when a host did would be the conflation that comment exists to
+            prevent.
+          - **AND THE CORPUS NEVER ASKED, WHICH IS THE GOOD CASE.**
+            `test/boxtree/boxtree.json` has 110 cases, eleven of them with an
+            `<li>`, and NOUGHT mentioning quirks mode. So the bug is unobserved
+            rather than recorded — no expected value has to be overturned, and
+            the existing case named `an outside marker is not part of the
+            content the anonymous pass groups` stays true, because it is the
+            standards-mode half. A corpus that had recorded the wrong answer
+            would make this a much worse slice than it is.
     - [~] **What is IN the marker** (D747). §3.2's FOUR ORDERED CONDITIONS
       are `nome.marker`'s: `content` on the ::marker when it is not `normal`,
       then a marker image, then a marker string, then nothing — and the
@@ -11797,6 +11894,8 @@ would rather kin stayed still).
 | [ ] | D815 | THE BENCHMARK STRUCK A CANDIDATE OFF SPEC §6'S OWN LIST, AND THE CALLER STAYS ANYWAY | P8.7's last leaf and P8.6's first number: `bb bench-tasks`, which asks whether the parallel runner wins on a real document, because SPEC §6 says a parallel runner becomes a target's DEFAULT only when a benchmark shows a win and the number is recorded here. IT DOES NOT WIN, AND NOT NARROWLY: 8 units 0.86x, 64 units 0.77x, 512 units 0.76x, 4096 units 0.49x -- slower at every scale and worse as the count grows. SO SERIAL STAYS THE DEFAULT, which is the answer SPEC's sentence was written to get. AND THE REASON IS A FACT ABOUT NOME AND NOT ABOUT THREADS. SPEC §6's candidate list names image decoding, and that was written from what an engine usually does: nome does not decompress pixels, it reads an intrinsic size, and `pr_find` reaches IHDR on the FIRST chunk -- so the work per unit is O(1) in the file's size and there is no unit count that can pay for a join. ENLARGING THE IMAGES DOES NOT HELP AND IS THE CLEAREST STATEMENT OF WHY: bytes lengthen the SERIAL part, where the resolver copies them, and leave the parallel part exactly as it was. That is the shape of the mistake -- I reached for the phase SPEC named instead of asking what the phase actually costs. §6 has the entry struck through rather than deleted, so nobody reads the list and tries it again. AND THE GENERAL RULE UNDERNEATH IT IS NOW IN SPEC: a unit must be coarser than the port's own cost, and the port grants no chunking. Every implementation joins once per unit, so the port's cost is linear in the NUMBER of units -- which makes granularity the CALLER's to choose, and is why the surviving candidates are the coarse ones, per-page emission and font parsing. THE CALLER STAYS THOUGH, and not out of sunk cost: serial is the default, so `task_run` there is a plain map and costs nothing, and it is the only thing that makes `bb repeat`'s fifth pass ask about REAL DOCUMENTS rather than a harness. Deleting it would make that pass vacuous, which is a worse trade than a call that is a map -- and the code says so in all four hosts rather than leaving a later reader to wonder why a losing call is still there. THE BENCHMARK STATES ITS MARGIN BEFORE IT RUNS: a win is a win at ten per cent, written in the code, because a benchmark that decides what counts as a win after seeing the number is not a benchmark. Median and not mean, the two runners alternated so a busy machine hits both, one untimed pass thrown away, and `-O` because a debug build measures the bounds checks. AND IT RAISES `NOME_LIMIT_BYTES` OUT LOUD rather than shrinking the document until the number stopped meaning anything -- SPEC §5.5's 64 MiB is a bound on nome and not a statement about a document, so a benchmark that chooses its own document may choose its own bound |
 | [ ] | D816 | THE BLOCKER THE ROADMAP RECORDED WAS STALE AND ALSO WRONG ABOUT WHICH READER WAS MISSING | P2.20's two open leaves under `whether an element actually IS replaced` (D745): `audio`'s `controls` and `img`'s alt text, in all four hosts, with thirteen rows in `bb engine` -- 208 of 208 -- and six mutations, all red. BOTH LEAVES SAID THEY WAITED ON THE SAME THING AND THE THING WAS WRONG: `the alt attribute is not exposed by any of the four host trees`. `Attr(el, name)` has been on all four all along. What was actually missing is `HasAttr`, and it was the NEIGHBOURING leaf that needed it -- HTML's BOOLEAN attributes make presence a different question from value, so `<audio controls>` carries a `controls` whose value is the empty string and `Attr` cannot tell that from an `<audio>` with none. A host testing the value would force `display: none` on both. THE SECOND AND THIRD BRANCHES OF §15.4.2 ARE TOLD APART BY WHETHER THE FETCH WAS ATTEMPTED, which is what nearly made this wrong. `an img element that is a key part of the content but ... the image is not available` is STILL REPLACED; only text the UA does not expect to change is not. Same markup, two answers, and what separates them is the phase having RUN -- so `Document` carries a `resolved` flag and an unresolved document still says `rp-unsaid`. Without it `<div><img src=x alt=y>` in `test/boxtree/boxtree.json` would have changed answer for the wrong reason, and I would have called the change correct because a gate went green. AND AN EMPTY `alt` IS NOT SOME TEXT, which HTML means literally: `alt=""` is how a page says an image is decorative, and a decorative image that failed is not a paragraph of nothing. AND THE DISPLAY ARENA IS A CACHE NOTHING CLEARED, which was safe only while `rp-unsaid` was the only answer -- the arena did not depend on the resolve phase, so it could outlive it. It does now, and `Resolve` drops it in all four hosts; the mutation that removes the drop is red. THE BOUND THE CODE STATED IS LIFTED AND THE REASON IT WAS A BOUND IS KEPT: `asking the resolve phase would make a box tree depend on whether a fetch succeeded`. It does now, because that is what §15.4 says -- four of its eight conditions are questions about a resource -- and what kept the old corpus is that an `<img>` with no src is §15.4.2's FOURTH branch and still a replaced box. AND `Display()` WAS CALLED BY NO GATE AT ALL, which is why kin's half has had a gate since D745 and the host's had none: the arena the box tree takes was the one part of the embedder API nothing read, so a host could have written anything into it. ONE DEFECT FOUND ON THE WAY AND IT WAS NOT MINE TO FIND HERE: Go's `New(nil)` -- a documented entry point and the FIRST LINE of `bb engine` -- panicked, because P7.7's settings loop was added ABOVE the nil check that supplies the default. `bb engine` had been failing before this slice touched anything, which is its own lesson about a gate nobody ran. A default is only a default if nothing reads the argument before it is supplied. WHAT IS STILL OPEN IS `<object>`'s FALLBACK, and it is honestly blocked: it needs `<object data>` resolved, which is the resource table growing a third kind beside images and faces |
 | [ ] | D817 | TWO GATES WERE BROKEN AND NEITHER FAILURE WAS ABOUT NOME | Found on the way out of D816, and both are the same shape: a gate that stops reporting. `bb engine` PANICKED AND HAD BEEN PANICKING -- Go's `New(nil)` dereferenced the config before the nil check that supplies the default, because P7.7's settings loop went in ABOVE it. `New(nil)` is a documented entry point and the literal first line of the gate's own harness, so the gate had been dead rather than green, and I only noticed because I added rows to it. A default is only a default if nothing reads the argument before it is supplied. `bb harnesses` FAILED FOR THE SHAPE OF A SCRIPT AND NOT FOR ANYTHING IT SAID: it discovers a gate's Go arm with `sed -n 's|^cp kin/scripts/...'`, anchored at column 0, and `bb taskport` copies its arm INSIDE AN `if` because it builds each language only when that toolchain is on PATH. So nothing was copied and the `mv` that follows failed. The anchor allows leading whitespace now. AND FIXING THAT REVEALED THE SECOND HALF, which is the better finding: the roadmap-item check builds its set of task names with `([a-z][a-z0-9-]*) \{:doc`, one space exactly, and `bb.edn` COLUMN-ALIGNS some of its entries -- so `emit`, `wasm`, `capi`, `pod`, `repeat` and `fuzz` were invisible to it, which is to say the six most recently added. A roadmap item naming any of them would have been reported as naming a task that is GONE: A CHECK THAT CANNOT SEE A NAME IT IS CHECKING FOR REPORTS THE OPPOSITE OF THE TRUTH. It did not fail only because the `mv` aborted the gate before it ran, so one broken gate was hiding another inside itself. BOTH ARE GATES ABOUT GATES, and that is why nothing caught them: there is no gate over whether a gate still runs, and `bb check` does not aggregate the twelve. Parked, because the fix is a decision rather than a patch -- a runner that requires every registered task to exit 0 would take minutes and would be the right thing anyway |
+| [ ] | D818 | SIX OF A HUNDRED AND FIFTY-FOUR GATES DID NOT RUN, AND ONE BROKEN GATE WAS HIDING TWO REAL FAILURES INSIDE ITSELF | D817's parking-lot entry, closed: `bb gates` runs every registered task and requires each to exit 0. The claim is narrow and is the one that was missing -- not that nome is right, which each gate says about its own subject, but that each gate is still ASKING. A GATE THAT CANNOT RUN IS WORSE THAN A GATE THAT DOES NOT EXIST, because the roadmap cites it as evidence. SIX FAILED OUT OF 154, and only one of the six was what I went looking for. `bb driverdocs` wants a kind and exits 2 without one, which looks exactly like a dead gate -- so the runner carries an argument table, and gives it BOTH kinds rather than a representative one, because a table that ran half a gate would repeat the fault it was built to find. `bb csdefs` reported `the table has 52 styles and the specification 49` and BOTH were right: rows are 14 cells wide, the harness divided by a hardcoded 13, and 49 times 14 over 13 is 52 exactly. The generator knows the stride -- it inlines `CdStyles[row*14+13]` -- and the harness GUESSED it, so the stride is in one place now and is checked for whole rows BEFORE anything is read through it: the failure named the TABLE when the fault was the arithmetic, which this script's own header calls the worst outcome. `bb tableends` did not compile: it strips `table` off a module name and capitalises the rest, which is right for five of six, and `mirrortable` publishes `mr-selfcheck` -- so the generated main called `MirrorSelfcheck`, which does not exist, and NOT ONE TABLE HAD BEEN CHECKED since that module arrived, including the five whose names the guess got right. It reads the name out of the generated code now. 6 of 6. `bb seams` was a FALSE POSITIVE and the right answer was to teach the checker, not the code: `computed/cv-specified`'s `index` is documented in kin as meaningfully empty -- the index is an optimisation and THE SCAN IS THE DEFINITION -- and both hosts pass a fresh one at the pseudo-element rollback site. The exemption is not taken on trust: it carries the sentence from `kin/computed.kin` that justifies it and LAPSES if kin stops saying it, which is red-proved. `bb scores` FAILED, AND IT IS THE FINDING INSIDE THE FINDING: the gate-of-gates already existed, would have caught D817's panicking `bb engine` -- a panic prints no total -- and had never been run, because its own header says it is too slow for `bb check`. A check too slow to run is a check that does not run. When run it said `8 have LOST coverage they once recorded`, and FOUR OF THOSE WERE ITS OWN EXTRACTION FAILING: `[a-z][a-z ]*:` cannot read `jp2:` because of the digit, so a gate agreeing exactly with its line was reported as having lost all of it; the driver arms report `identical 22 of 22` with no colon at all; and `bb hyphen` prints SKIP when an OPTIONAL dependency is absent, which is declining to answer and not answering less. The fifth is better still: taking the MAXIMUM across mentions assumed coverage only ever GROWS, and `bb logical` was 2350 -- 38 worked cases and 2312 laws -- whose law half was carried to the driver, so it answers 63 now and this file records both numbers. The larger one is HISTORY and correct English, and comparing against it called a finished refactor a regression. It takes the LAST mention now and prints the earlier one as history. AND IT COULD NOT SEE SEVEN OF THE TASKS IT CHECKS, one space and no hyphen, which is D817's defect for the THIRD time in three scripts: `bb.edn` column-aligns its entries and hand-written patterns keep assuming it does not. `bb cascade` EXITED on a corpus case naming `::placeholder`, which its own rule calls a typo -- and the case was deliberate, asking what an unimplemented pseudo-element answers. That question is the HOST's and unaskable in a corpus that passes pseudo CODES, because kin refuses `::placeholder` on purpose. So the case moved to `bb engine`, and WITH THE EARLY EXIT GONE THE GATE REVEALED TWO REAL FAILURES IT HAD BEEN HIDING, both after that case in file order: the harness collected the element's `style` attribute into a PSEUDO-ELEMENT's cascade, where it outranked `p::before { color: blue }` on the style bit -- `cc-inline` has no pseudo parameter and cannot have one, since an inline style applies from WHERE IT IS WRITTEN and there is nowhere to write one on a `::before`, so not calling it is the caller's job; and the harness NEVER FOLDED A LOGICAL NAME at all, so `margin-block-start` on a `::before` answered nothing where the corpus says `margin-right: 5px`. One case in 255 asks, and it sat behind the exit. 682 of 682 now. WHAT THE WHOLE SWEEP SAYS is that the discipline of running the gates a change can REACH is right and leaves one thing unreached: a gate's own health. That is why this task exists, why it is not in `bb check`, and why it is meant to be run rarely and whole |
+| [ ] | D819 | THREE HOSTS AGREED AND WERE WRONG, ABOUT A BOX THAT CANNOT EXIST | Found by moving D818's `::placeholder` case from `test/cascade/cascade.json` into `bb engine`, which is the gate that can actually ask it: `pseudoValue(el, "placeholder", "content")` answered `normal` in Go, Java and C# and `""` in Rust. THE MINORITY WAS RIGHT, and this is the third time this session that two or more arms agreeing has failed to catch a bug they share. `pseudoCode` maps an unknown name to -1, AND -1 ALREADY MEANS THE ELEMENT ITSELF, so three hosts fell through to the initial value and asserted that `::placeholder` has `content: normal` -- a fact about a box that cannot exist, since `kin/selectors.kin` refuses the selector on purpose because a pseudo-element that parses and generates nothing would be a selector that silently keeps declarations nobody applies. SPEC SETTLED IT AND IS AMENDED FOR SAYING IT TOO NARROWLY: it already ruled that `value` answers TEXT, so the answer for `there is no value` is no text, and named two cases -- an unregistered custom property and a name that is not a property at all. A name that is not a PSEUDO-ELEMENT is the same rule, and the sentinel three hosts returned would be a value. Three rows in `bb engine` now: the refused pseudo-element, a name that is not one at all, and `::before` still answering, because the first two would also pass if the whole call answered nothing. 211 of 211, and `bb identity`, `bb embedders` and `bb fuzz` green over the four-host change |
 | [ ] | -- | AND A SCRIPTED EDIT THAT DOES NOT ASSERT ITS ANCHOR IS A NO-OP THAT LOOKS LIKE WORK | The `rd-fixed` block above was written into `round.kin` by a script whose anchor did not match -- the probe's header rule is a different length in that file -- and `str.replace` answered the string unchanged. `bb unit` then passed 307 laws, the emit cache reported `gen/ is current`, and the module compiled in four languages, all because nothing had changed. It cost a cycle to notice that the function was not there. Every scripted edit in this session asserts `s.count(old) == 1` before replacing for exactly this reason; the one that skipped it is the one that failed silently, which is the same argument kin's `if` arity check is about (D713) one level up |
 | [ ] | -- | AND kin's `if` NOW REFUSES AN ARM IT WOULD DROP | Found the hard way while writing D713: `(if test (comment "a") (comment "b") (let ...))` rendered the two COMMENTS as the two arms and dropped the `let`. Four languages compiled it, the function ran, and it returned its fallback answer -- so the corpus failed with no hint of where, and the generated code looked like something a careless author had written. `comment` is a form like any other, which is the sharp edge. kin's `call` already makes exactly this argument about a TEMPLATE's arity (`too many and the extras are never referenced: that one produces code that compiles and does the wrong thing, and had nothing looking for it`), and a special form was not checked the same way. `if-body` now refuses anything but three or four forms and says to wrap an arm in `do`; `test/arity.clj` holds eleven assertions, including that an `else if` chain still renders as one chain. Nothing else in nome was standing on the hole -- the whole tree emits unchanged -- which is the other half of what the check was worth finding out |
 | [ ] | -- | AND `bb limits` HAD BEEN RED SINCE `rd-break` GREW TWO ARENAS | Found by running the gate a kin change can reach (the memory rule: `bb limits` is the only gate that compiles every module in four languages, so every `kin/*.kin` change reaches it). D691's `pages` scenario calls `rd-break` in four languages and the signature gained `pages` and `state` after it was written, so all four arms passed twenty-two arguments to a twenty-four argument function. Two empty arenas per arm. The lesson is about the gate and not the fix: a harness that only the rust arm reports first hides three identical breakages behind one error |
@@ -12029,7 +12128,41 @@ issues if nome ever needs them.
 
 ## Parking lot
 
-- **Nothing gates whether a GATE still runs.** `bb engine` had been panicking and `bb harnesses` had been failing, each for a reason that was not about nome, and neither was noticed because the twelve gates are only ever run one at a time against a blast radius. `bb check` compiles and runs the targets; it does not require every registered task to exit 0. A runner that did would take minutes, which is the trade — and D817 is the argument that the minutes are worth it.
+- **AND THE GATE-OF-GATES ALREADY EXISTED. It had not been run.** `bb scores`
+  runs EVERY gate and compares each one's printed total against the highest
+  number the roadmap claims for it; a gate that prints no score at all is
+  reported `??` and fails. So it would have caught the panicking `bb engine`
+  of D817 — a panic prints no `engine: N of N`. Its own header says why it did
+  not: "It is slow: every gate runs. That is the price of the only check that
+  cannot itself go stale, and it is why this is not in `bb check`." A check
+  that is too slow to run is a check that does not run, and this one has the
+  strongest claim of any in the repository to being worth the minutes.
+  - **AND WHEN IT WAS FINALLY RUN IT FAILED: `8 have LOST coverage they once
+    recorded`**, out of `112 gates checked, 18 grown since their line, 35 with
+    no claim`. That is the answer to whether the minutes are worth it. Eight
+    lines in this file claim a number the gate no longer reaches, and each is
+    either the roadmap overstating what was done — which sends a reader to fix
+    what is not broken, D426's own words — or a real coverage regression, which
+    is worse. **AND FOUR OF THEM WERE THE CHECK ITSELF** (D818): `[a-z][a-z ]*:`
+    cannot read `jp2:` because of the digit, the driver arms report `identical 22
+    of 22` with no colon at all, and `bb hyphen` prints SKIP when an optional
+    dependency is absent — which is declining to answer, not answering less. A
+    fifth was `bb logical`, whose 2312 laws MOVED to the driver: taking the
+    maximum across mentions assumed coverage only ever grows, so a finished
+    refactor read as a regression. It takes the last mention now and prints the
+    earlier one as history. Only `bb csdefs` was a gate genuinely failing.
+  - **AND IT COULD NOT SEE SEVEN OF THE TASKS IT CHECKS** — one space and no
+    hyphen, so `emit`, `wasm`, `capi`, `pod`, `repeat`, `fuzz` and `bench-tasks`
+    were invisible, 148 of 155, five of them with numbers in this file that
+    nothing was checking. THREE SCRIPTS HAVE NOW HAD THE SAME BUG, which stops
+    being a coincidence: `bb.edn`'s entries are column-aligned and hand-written
+    patterns keep assuming they are not. Fixed in all three.
+
+- **~~Nothing gates whether a GATE still runs.~~ CLOSED by `bb gates` (D818).**
+  Six of 154 did not exit 0, and only one was the panicking gate that prompted it.
+  The task is not in `bb check` and is meant to be run rarely and whole; the
+  discipline of running the gates a change can REACH is right, and a gate's own
+  health is the one thing it leaves unreached.
 
 * **`bb check`'s box tree is seven boxes from eighteen nodes**, which D748
   measured while wiring the marker's fill into the probe: the made-up displays

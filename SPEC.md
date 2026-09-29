@@ -1642,8 +1642,33 @@ is also why filling them is a host layer's job in each language rather than a
 module's. `generated` covers the two generated pseudo-elements, the element's
 own `content`, and the `::marker`'s first two conditions (css-lists §3.2).
 
+**AND THE FIRST ARENA CARRIES MORE THAN `display`, WHICH THIS SENTENCE DID NOT
+SAY.** It holds every PER-NODE FACT the box tree cannot derive for itself, and
+only one of them is the `display` value: the outer and inner types and the
+`list-item` flag are parsed from it, and beside them sits the UNUSUAL-ELEMENT
+answer, which comes from `nome.tags` and from what the element represents (HTML
+§15.4) rather than from any declaration. That one is host-filled for the reason
+the paragraph above gives — the walk is the host's — and not because it is
+a cascade answer, because it is not one. `list-style-position` belongs in the same
+arena on the same grounds and for a third reason again: it IS a cascade answer,
+of a property that is not `display`. The rule is therefore about WHAT THE BOX TREE
+NEEDS PER NODE, not about which property it came from, and a reader deciding
+whether something belongs here should ask that question rather than the narrower
+one this sentence used to ask.
+
 **A NAME NOTHING DECLARED ANSWERS THE EMPTY STRING**, and that is a rule
-rather than an accident of the implementation. `value` answers TEXT, so the
+rather than an accident of the implementation.
+
+**AND THE NAME MAY BE A PSEUDO-ELEMENT'S, WHICH THIS SAID ONLY OF PROPERTIES.**
+`pseudo_value(el, "placeholder", "content")` names a pseudo-element nome does
+not implement — css-pseudo defines `::placeholder`, and `kin/selectors.kin`
+refuses it on purpose, because a pseudo-element that parses and generates
+nothing would be a selector that silently keeps declarations nobody applies. So
+there is no box, there is no value, and the answer is no text. THREE OF THE FOUR
+HOSTS ANSWERED THE INITIAL VALUE instead — `content: normal`, a fact about a box
+that cannot exist — because an unknown name maps to the code -1 and -1 already
+means the element itself. The rule is the same rule: the answer for "there is no
+value" is no text, and a sentinel would be a value. `value` answers TEXT, so the
 answer for "there is no value" is no text: an unregistered custom property
 nothing has declared, and a name that is not a property at all, both come back
 `""`. A SENTINEL WOULD BE A VALUE, and one the engine would then have to

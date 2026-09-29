@@ -20,9 +20,9 @@ import (
 	"nome/marker"
 	nomeapi "nome/nome"
 	"nome/port"
-	"nome/tags"
 	"nome/resources"
 	"nome/srcset"
+	"nome/tags"
 )
 
 func main() {
@@ -2202,6 +2202,41 @@ func main() {
 	}
 	check("and it is asked again when the resolve phase brings a sheet",
 		staleAsk(), `"" then "\"x\""`)
+
+	// A PSEUDO-ELEMENT THIS BUILD DOES NOT HAVE ANSWERS NOTHING, and this row
+	// used to be a case in `test/cascade/cascade.json` -- where it could not be
+	// asked. That corpus hands `cc-collect-as` a pseudo CODE, and there is no
+	// code for `::placeholder`: `kin/selectors.kin` refuses it on purpose,
+	// because "a pseudo-element that parses and generates nothing would be a
+	// selector that silently keeps declarations nobody applies". So the harness
+	// had to either invent a number or treat the name as a typo, and it chose
+	// typo and exited -- `bb cascade` had been failing outright.
+	//
+	// THE CLAIM IS THE HOST'S, which is why it belongs here: `pseudoCode` maps a
+	// name it does not know to -1, and -1 already means THE ELEMENT ITSELF, so
+	// the guard that answers "" rather than the element's own value is the whole
+	// of the behaviour. Without it `::placeholder` would quietly answer about the
+	// `p`, which is a wrong answer dressed as a right one.
+	cfgNP := nomeapi.NewConfig()
+	engNP := nomeapi.New(cfgNP)
+	dNP := engNP.Expand(
+		`<html><body><p id=t style="content: 'e'">t</p></body></html>`)
+	elNP := byID(dNP, "t")
+	check("a pseudo-element this build does not have answers nothing",
+		dNP.PseudoValue(engNP, elNP, "placeholder", "content"), "")
+	// AND A NAME THAT IS NOT A PSEUDO-ELEMENT AT ALL answers the same, which is
+	// the row that says the guard is about the CODE and not about a list of
+	// spellings somebody has to keep.
+	check("and so does a name that is not a pseudo-element at all",
+		dNP.PseudoValue(engNP, elNP, "zznotathing", "content"), "")
+	// AND `::before` STILL ANSWERS, so the two rows above are not passing
+	// because the whole call answers nothing.
+	engNQ := nomeapi.New(nomeapi.NewConfig())
+	dNQ := engNQ.Expand(
+		`<html><head><style>p::before{content:"x"}</style></head>` +
+			`<body><p id=t>t</p></body></html>`)
+	check("and a pseudo-element it does have still answers",
+		dNQ.PseudoValue(engNQ, byID(dNQ, "t"), "before", "content"), `"x"`)
 	// --- AND §3.2'S SECOND CONDITION, the marker image: `list-style-image`
 	// naming a valid image is a marker box holding an anonymous inline replaced
 	// element AND a text run of a single space, in that order -- which is a
