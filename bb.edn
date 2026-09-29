@@ -329,6 +329,8 @@
           :task (apply shell "kin/scripts/script" (concat *command-line-args* ["" ""]))}
   identity {:doc "Do Rust and Go produce byte-identical Documents?"
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
+  wasm     {:doc "Does the WASM module build, and does the JS SDK agree with Go?"
+            :task (shell "kin/scripts/wasm")}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
           :task (apply shell "kin/scripts/engine" (concat *command-line-args* ["" ""]))}
   fontmatch {:doc "Does nome choose the face CSS Fonts 4 5.2 says?"

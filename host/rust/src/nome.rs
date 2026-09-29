@@ -565,6 +565,58 @@ impl Document {
         self.str_at(at, span)
     }
 
+    /// The text of an element's light children, FLATTENED -- every text node
+    /// under it, in order.
+    ///
+    /// ADDED FOR THE WASM ARM (P7.4), which is the first consumer this host has
+    /// that is not a gate: the JavaScript SDK sits on this layer, so a name the
+    /// Go half exposed and this one kept private was a name the SDK could not
+    /// offer. `host/api-differences.txt` got shorter by three lines rather than
+    /// the SDK getting smaller by three names.
+    pub fn child_text(&mut self, el: i32) -> String {
+        self.text_under(el)
+    }
+
+    /// The text of an element's shadow root, flattened, or "" for an element with
+    /// no shadow root.
+    pub fn shadow_text(&mut self, el: i32) -> String {
+        let sh = dom::node_at(&mut self.nodes, el, dom::nf_shadow());
+        if sh < 0 {
+            return String::new();
+        }
+        self.text_under(sh)
+    }
+
+    /// Whether the parser put the document in quirks mode. KEPT FROM THE PARSER
+    /// STATE and not re-derived: `nome.tree` decides it while parsing and writes
+    /// it into `st-doc-quirks`.
+    pub fn quirks(&self) -> bool {
+        self.quirks
+    }
+
+    fn text_under(&mut self, n: i32) -> String {
+        let mut out = String::new();
+        let mut c = dom::first_child(&mut self.nodes, n);
+        while c >= 0 {
+            self.text_into(c, &mut out);
+            c = dom::node_at(&mut self.nodes, c, dom::nf_next());
+        }
+        out
+    }
+
+    fn text_into(&mut self, x: i32, out: &mut String) {
+        if dom::node_at(&mut self.nodes, x, dom::nf_kind()) == dom::nk_text() {
+            let at = dom::node_at(&mut self.nodes, x, dom::nf_start());
+            let span = dom::node_at(&mut self.nodes, x, dom::nf_span());
+            out.push_str(&self.str_at(at, span));
+        }
+        let mut c = dom::first_child(&mut self.nodes, x);
+        while c >= 0 {
+            self.text_into(c, out);
+            c = dom::node_at(&mut self.nodes, c, dom::nf_next());
+        }
+    }
+
     pub fn tag_name(&mut self, el: i32) -> String {
         // BOUND FIRST, because both arguments borrow `nodes` mutably and
         // Rust will not have two at once. The same shape the generated code

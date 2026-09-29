@@ -1,0 +1,423 @@
+#!/bin/sh
+# `bb wasm` -- THE WEBASSEMBLY ARM.
+#
+# P7.4. The module is the RUST host compiled for `wasm32-unknown-unknown`, and the
+# SDK is hand-written JavaScript over its C ABI. So this gate has two jobs: that the
+# module BUILDS, and that what the SDK answers through it is what the Go arm answers
+# directly.
+#
+# AND IT IS THE FIRST GATE WHOSE ARM IS AN EMBEDDER AND NOT A HARNESS. `bb
+# embedders` compiles the four host layers and runs three of them over the corpus;
+# every one of those arms is a file this repository wrote against a Rust, Go, Java or
+# C# API in the same process. The JavaScript arm crosses a process boundary and a
+# language boundary and reads bytes out of linear memory, which is why three names --
+# `child_text`, `shadow_text` and `quirks` -- left `host/api-differences.txt` when it
+# arrived: the deferral's own reason was that no embedder had asked.
+set -e
+repo=$(pwd)
+work="${TMPDIR:-/tmp}/nome-wasm"
+bad=
+
+# --- the toolchain -----------------------------------------------------------
+#
+# AND THE wasm32 TARGET LIVES IN THE RUSTUP TOOLCHAIN AND NOT IN HOMEBREW'S rustc,
+# which is why this runs `rustup run` rather than `rustc`: a Homebrew `rustc` has no
+# `wasm32-unknown-unknown` std and fails with `can't find crate for 'core'`. A gate
+# that cannot build is SKIPPED and not failed, on `bb embedders`'s terms.
+RUSTUP=$(command -v rustup || true)
+NODE=$(command -v node || true)
+if [ -z "$RUSTUP" ] || [ -z "$NODE" ]; then
+  echo "  SKIP no rustup or no node, so the WASM arm cannot be built"
+  exit 0
+fi
+TC=
+for t in nightly stable; do
+  if "$RUSTUP" run "$t" rustc --print target-list 2>/dev/null \
+       | grep -qx wasm32-unknown-unknown \
+     && "$RUSTUP" run "$t" rustc --target wasm32-unknown-unknown --print \
+          target-libdir >/dev/null 2>&1; then
+    TC=$t
+    break
+  fi
+done
+if [ -z "$TC" ]; then
+  echo "  SKIP no rustup toolchain has the wasm32-unknown-unknown std"
+  exit 0
+fi
+
+# --- the module --------------------------------------------------------------
+#
+# ASSEMBLED THE WAY `bb identity` ASSEMBLES THE RUST ARM: the generated modules, the
+# port, the resources shim and the host layer, with the module declarations written
+# rather than kept in a checked-in file. There is no Cargo.toml for the same reason
+# there is no `wasm-bindgen`: every other arm here is one `rustc` call.
+rm -rf "$work"
+mkdir -p "$work/wasm/nome"
+cp gen/rust/nome/*.rs "$work/wasm/nome/"
+cp host/rust/src/port.rs "$work/wasm/port.rs"
+cp host/rust/src/resources.rs "$work/wasm/resources.rs"
+cp host/rust/src/nome.rs "$work/wasm/nome_api.rs"
+{ echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
+  echo "pub mod port;"
+  echo "pub mod resources;"
+  echo "pub mod nome_api;"
+  echo "pub mod nome {"
+  for f in gen/rust/nome/*.rs; do echo "  pub mod $(basename "$f" .rs);"; done
+  echo "}"
+  cat host/wasm/src/lib.rs
+} > "$work/wasm/lib.rs"
+if (cd "$work/wasm" && "$RUSTUP" run "$TC" rustc \
+      --target wasm32-unknown-unknown --crate-type cdylib --edition 2021 -O \
+      -o nome.wasm lib.rs > "$work/build.err" 2>&1); then
+  echo "  ok   the WASM module builds -- $(wc -c < "$work/wasm/nome.wasm" \
+    | tr -d ' ') bytes, $TC rustc"
+else
+  echo "  FAIL the WASM module does not build:"
+  grep -E "^error" -A4 < "$work/build.err" | sed 's/^/    /' | head -30
+  exit 1
+fi
+
+# --- the SDK loads it --------------------------------------------------------
+#
+# THE SMOKE TEST IS SEPARATE FROM THE CORPUS ARM because a module that does not
+# INSTANTIATE and a module that answers wrongly are different failures, and a gate
+# that prints one line for both says less than a gate that prints two.
+cat > "$work/smoke.mjs" <<'JS'
+import { load } from process.env.SDK;
+JS
+cat > "$work/smoke.mjs" <<JS
+import { load } from "$repo/sdk/js/nome.mjs";
+const nome = await load("$work/wasm/nome.wasm");
+const doc = nome.engine().expand("<p id=x>hi</p>");
+const els = doc.elements();
+const out = [els.length, doc.tagName(els[els.length - 1]),
+             doc.childText(els[els.length - 1]),
+             doc.attr(els[els.length - 1], "id"),
+             doc.value(els[els.length - 1], "display"), doc.quirks()];
+doc.drop();
+console.log(out.join(" "));
+JS
+if smoke=$("$NODE" "$work/smoke.mjs" 2>"$work/smoke.err"); then
+  case "$smoke" in
+    "4 p hi x block true")
+      echo "  ok   the JavaScript SDK instantiates the module and reads it --" \
+           "$smoke" ;;
+    *)
+      echo "  FAIL the JavaScript SDK answered '$smoke' and not" \
+           "'4 p hi x block true'"
+      bad=1 ;;
+  esac
+else
+  echo "  FAIL the JavaScript SDK cannot load the module:"
+  sed 's/^/    /' < "$work/smoke.err" | head -20
+  bad=1
+fi
+
+# --- the corpus, through the SDK and through Go -------------------------------
+#
+# AND WHAT IT RUNS IS THE CORPUS'S PREFIX, which is a boundary and not a sample.
+# `test/engine/cascade.txt` is STATEFUL: a `config`, `resource`, `expander` or
+# `provider` line joins a table that every LATER case is then run with, so a case
+# after the first `resource` line cannot be run by a host that has no resolver. The
+# JS SDK carries sheets and a base URL and no callbacks, so the cases it can answer
+# are exactly those up to the first line that needs one -- and BOTH ARMS FIND THAT
+# LINE BY THE SAME RULE and print how many cases they ran, so a prefix that silently
+# shrank is a number that differs.
+#
+# AND THE PROPERTY LIST IS THE CORPUS'S OWN, read from its `props` line by both
+# arms, because a list written twice is a list that drifts.
+#
+# WHAT THIS ARM CANNOT REACH, stated rather than left to be noticed: the BASE URL.
+# A mutation that made `nome_config_base` write nothing survived, and the reason is
+# structural and not a missing fixture -- a base is read only when a RELATIVE URL is
+# resolved, a URL is resolved only through a RESOLVER, and the prefix ends at the
+# first line that needs one. So the name is here for parity with the four hosts and
+# for the slice that adds callbacks, and the first case that can prove it is the
+# first case that arm will run. D800.
+if command -v go > /dev/null; then
+  for m in $(ls gen/go); do
+    mkdir -p "$work/go/$m"
+    cp "gen/go/$m/$m.go" "$work/go/$m/"
+  done
+  for h in host/go/*/; do
+    m=$(basename "$h")
+    mkdir -p "$work/go/$m"
+    cp "$h"*.go "$work/go/$m/"
+  done
+  printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+  mkdir -p "$work/go/wasmcheck"
+  cat > "$work/go/wasmcheck/main.go" <<'GOMAIN'
+package main
+
+// THE GO SIDE OF `bb wasm`: the same questions the JavaScript arm asks, asked of
+// the Go host directly. It is a SECOND, SMALLER program and not `bb embedders`'
+// corpus arm because what it prints is the subset a callback-less embedder can
+// answer -- and because a gate that had to build the 500-line arm to compare 9
+// answers per element would be a gate that fails for reasons of its own.
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+
+	"nome/nome"
+)
+
+const corpusBase = "https://example.org/d/"
+
+// WHERE THE PREFIX ENDS: the first line that asks for a host callback. Shared
+// with the JavaScript arm as a RULE and not as a number.
+func needsCallback(t string) bool {
+	return strings.HasPrefix(t, "resource") ||
+		strings.HasPrefix(t, "expander ") ||
+		strings.HasPrefix(t, "provider ")
+}
+
+func main() {
+	fh, err := os.Open(os.Args[1])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer fh.Close()
+	var props []string
+	var extra [][]string
+	name := ""
+	cases := 0
+	sc := bufio.NewScanner(fh)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		t := strings.TrimSpace(sc.Text())
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		if needsCallback(t) {
+			break
+		}
+		if strings.HasPrefix(t, "props ") {
+			props = strings.Fields(t[6:])
+			continue
+		}
+		if strings.HasPrefix(t, "case ") {
+			name = strings.TrimSpace(t[5:])
+			continue
+		}
+		if strings.HasPrefix(t, "config ") {
+			f := strings.SplitN(strings.TrimSpace(t[7:]), " ", 2)
+			if len(f) == 2 {
+				extra = append(extra, f)
+			}
+			continue
+		}
+		cfg := nome.NewConfig()
+		cfg.BaseURL = corpusBase
+		for _, e := range extra {
+			o := int32(0)
+			fmt.Sscanf(e[0], "%d", &o)
+			cfg = cfg.Sheet(e[1], o)
+		}
+		eng := nome.New(cfg)
+		doc := eng.Expand(t)
+		cases++
+		fmt.Printf("case %s\n", name)
+		fmt.Printf("  quirks %v\n", doc.Quirks())
+		fmt.Printf("  doc-element %d\n", doc.DocumentElement())
+		fmt.Printf("  registry-comment %q\n", doc.RegistryComment())
+		for i, el := range doc.Elements() {
+			fmt.Printf("  %d %s\n", i, doc.TagName(el))
+			for _, a := range []string{"id", "class", "data-a"} {
+				fmt.Printf("    attr %s = %q\n", a, doc.Attr(el, a))
+			}
+			fmt.Printf("    text = %q\n", doc.ChildText(el))
+			fmt.Printf("    shadow = %q\n", doc.ShadowText(el))
+			for _, p := range props {
+				fmt.Printf("    %s = %q\n", p, doc.Value(el, p))
+			}
+		}
+	}
+	fmt.Printf("ran %d\n", cases)
+}
+GOMAIN
+  if (cd "$work/go" && go run ./wasmcheck "$repo/test/engine/cascade.txt" \
+        > "$work/corpus.go.txt" 2> "$work/corpus.go.err"); then
+    goArm=1
+  else
+    echo "  FAIL the Go arm does not run the corpus prefix:"
+    sed 's/^/    /' < "$work/corpus.go.err" | head -10
+    bad=1
+  fi
+else
+  echo "  SKIP go not on PATH, so there is nothing to compare the SDK with"
+fi
+
+cat > "$work/corpus.mjs" <<JS
+import { load } from "$repo/sdk/js/nome.mjs";
+import { readFileSync } from "node:fs";
+
+const nome = await load("$work/wasm/nome.wasm");
+const CORPUS = "$repo/test/engine/cascade.txt";
+JS
+cat >> "$work/corpus.mjs" <<'JS'
+const BASE = "https://example.org/d/";
+
+// Go's `%q`, which is what the other three arms each reimplemented: the answers are
+// compared as BYTES, so a quoting that differs is a gate that fails on a case where
+// nothing else did.
+function quoted(s) {
+  let out = '"';
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (ch === '"') { out += '\\"'; }
+    else if (ch === "\\") { out += "\\\\"; }
+    else if (ch === "\n") { out += "\\n"; }
+    else if (ch === "\t") { out += "\\t"; }
+    else if (ch === "\r") { out += "\\r"; }
+    else if (c < 0x20 || c === 0x7f) {
+      out += "\\x" + c.toString(16).padStart(2, "0");
+    } else { out += ch; }
+  }
+  return out + '"';
+}
+
+const needsCallback = (t) =>
+  t.startsWith("resource") || t.startsWith("expander ") ||
+  t.startsWith("provider ");
+
+let props = [];
+const extra = [];
+let name = "";
+let cases = 0;
+const out = [];
+for (const raw of readFileSync(CORPUS, "utf8").split("\n")) {
+  const t = raw.trim();
+  if (t === "" || t.startsWith("#")) continue;
+  if (needsCallback(t)) break;
+  if (t.startsWith("props ")) { props = t.slice(6).trim().split(/\s+/); continue; }
+  if (t.startsWith("case ")) { name = t.slice(5).trim(); continue; }
+  if (t.startsWith("config ")) {
+    const i = t.slice(7).trim().indexOf(" ");
+    if (i > 0) extra.push([t.slice(7).trim().slice(0, i),
+                           t.slice(7).trim().slice(i + 1)]);
+    continue;
+  }
+  const cfg = nome.config().baseURL(BASE);
+  for (const [o, css] of extra) cfg.sheet(css, Number(o));
+  const doc = cfg.build().expand(t);
+  cases++;
+  out.push(`case ${name}`);
+  out.push(`  quirks ${doc.quirks()}`);
+  out.push(`  doc-element ${doc.documentElement()}`);
+  out.push(`  registry-comment ${quoted(doc.registryComment())}`);
+  const els = doc.elements();
+  for (let i = 0; i < els.length; i++) {
+    const el = els[i];
+    out.push(`  ${i} ${doc.tagName(el)}`);
+    for (const a of ["id", "class", "data-a"]) {
+      out.push(`    attr ${a} = ${quoted(doc.attr(el, a))}`);
+    }
+    out.push(`    text = ${quoted(doc.childText(el))}`);
+    out.push(`    shadow = ${quoted(doc.shadowText(el))}`);
+    for (const p of props) {
+      out.push(`    ${p} = ${quoted(doc.value(el, p))}`);
+    }
+  }
+  doc.drop();
+}
+out.push(`ran ${cases}`);
+process.stdout.write(out.join("\n") + "\n");
+JS
+if "$NODE" "$work/corpus.mjs" > "$work/corpus.js.txt" 2> "$work/corpus.js.err"
+then
+  jsArm=1
+else
+  echo "  FAIL the JavaScript arm does not run the corpus prefix:"
+  sed 's/^/    /' < "$work/corpus.js.err" | head -20
+  bad=1
+fi
+
+if [ -n "$goArm" ] && [ -n "$jsArm" ]; then
+  if cmp -s "$work/corpus.go.txt" "$work/corpus.js.txt"; then
+    echo "  ok   the JS SDK and Go agree over the corpus prefix --" \
+         "$(grep -c '^case ' "$work/corpus.js.txt") cases," \
+         "$(grep -c ' = ' "$work/corpus.js.txt") answers"
+  else
+    echo "  FAIL the JS SDK and Go disagree over the corpus prefix:"
+    diff "$work/corpus.go.txt" "$work/corpus.js.txt" | sed 's/^/    /' | head -20
+    bad=1
+  fi
+fi
+
+# --- the TypeScript surface ---------------------------------------------------
+#
+# `sdk/js/nome.d.ts` IS A SECOND STATEMENT OF THE SAME SHAPE, which is the only kind
+# of file that drifts silently: nothing loads it at run time, so a method renamed in
+# the `.mjs` and not in the `.d.ts` is a typed SDK that types a method that is gone.
+# There is no `tsc` on this machine and `npx tsc` would be a download a gate must not
+# make, so what this checks is what a compiler could not check anyway -- that the two
+# name the SAME THINGS. `bb embedders`'s argument, one language further out.
+if out=$(python3 - "$repo/sdk/js/nome.mjs" "$repo/sdk/js/nome.d.ts" <<'PY'
+import re, sys
+
+mjs = open(sys.argv[1]).read()
+dts = open(sys.argv[2]).read()
+
+# WHAT COUNTS AS THE SURFACE: an exported function, an exported class, and a class's
+# methods that are neither `#private` nor `_`-prefixed. The underscore ones are the
+# seam between the classes in one file and are not the SDK's -- the same reason the
+# C# extractor takes `public sealed class` and not `internal`.
+def methods(text, cls):
+    m = re.search(r"^export (?:declare )?class %s \{(.*?)^\}" % cls, text,
+                  re.S | re.M)
+    if not m:
+        return None
+    out = set()
+    for line in m.group(1).split("\n"):
+        t = line.strip()
+        g = re.match(r"^(?:get |set )?([A-Za-z][A-Za-z0-9]*)\s*\(", t)
+        if g and g.group(1) not in ("if", "for", "while", "return", "constructor",
+                                    "catch", "switch"):
+            out.add(g.group(1))
+    return out
+
+def classes(text):
+    return set(re.findall(r"^export (?:declare )?class ([A-Za-z]+) \{", text, re.M))
+
+def funcs(text):
+    return set(re.findall(r"^export (?:async )?function ([A-Za-z]+)", text, re.M)) \
+        | set(re.findall(r"^export function ([A-Za-z]+)", text, re.M))
+
+bad = []
+if funcs(mjs) != funcs(dts):
+    bad.append("the exported functions differ: mjs %s, d.ts %s"
+               % (sorted(funcs(mjs)), sorted(funcs(dts))))
+if classes(mjs) != classes(dts):
+    bad.append("the exported classes differ: mjs %s, d.ts %s"
+               % (sorted(classes(mjs)), sorted(classes(dts))))
+n = 0
+for c in sorted(classes(mjs) & classes(dts)):
+    a, b = methods(mjs, c), methods(dts, c)
+    # `_`-prefixed and `#`-private are the seam between the classes in the module and
+    # not the SDK's surface, so they are not expected in the declarations.
+    a = {x for x in a if not x.startswith("_")}
+    for x in sorted(a - b):
+        bad.append("%s.%s is in the module and not declared" % (c, x))
+    for x in sorted(b - a):
+        bad.append("%s.%s is declared and not in the module" % (c, x))
+    n += len(a)
+if bad:
+    print("\n".join(bad))
+    sys.exit(1)
+print("%d names over %d classes and %d functions"
+      % (n, len(classes(mjs)), len(funcs(mjs))))
+PY
+); then
+  echo "  ok   the TypeScript declarations name what the module does -- $out"
+else
+  echo "  FAIL the TypeScript declarations and the module have drifted:"
+  echo "$out" | sed 's/^/    /' | head -12
+  bad=1
+fi
+
+[ -n "$bad" ] && exit 1
+exit 0
