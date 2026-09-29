@@ -213,11 +213,17 @@ export class Engine {
 // on anything. The element, its tag and its attributes -- read out of the document
 // mid-expansion, which is exactly where the other four hosts read them.
 //
-// AND `resource` AND `acquire` ARE NOT HERE, which is P7.4's remaining leaf rather
-// than an oversight: an expander in THIS binding is JavaScript, so it can fetch and
-// await on its own without the module being involved at all. What is missing is the
-// document-side half -- the resolver table stage 1 reads a `<link>` through, which
-// runs inside `nome_settle` and would need its own ask-and-answer split.
+// AND `resource` AND `acquire` ARE NOT HERE, which is P7.4's remaining leaf. The
+// nearby fact is that an expander in THIS binding is JavaScript and can therefore
+// fetch and await on its own, with the module not involved -- but that is the problem
+// rather than the answer: SPEC §2.0.2 says resources go through the context "so that
+// caching and determinism hold", and an expander reaching for `fetch` is outside the
+// cache, outside the deterministic replay and outside the acquisition lifecycle the
+// engine owns. The document-side half is the RESOLVE PHASE and not stage 1 -- SPEC
+// §2.1 says stage 1 opens nothing, so a `<link>` is a reserved place until
+// `Document::resolve` fetches it through the config's resolver closures. That is the
+// call this SDK does not expose at all yet, and exposing it means turning it into a
+// machine the way the fixpoint became one.
 export class ExpandContext {
   constructor(doc, el) {
     this._doc = doc;

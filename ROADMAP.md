@@ -10709,9 +10709,13 @@ have it.
       minutes; `timeout` is not on macOS, so `bb wasm` carries its own guard. A
       gate that hangs says less than a gate that fails.
   - **What is left is the RESOLVER, in two halves, and the second one matters
-    more than it looks.** The DOCUMENT side is the mechanical half: the resolver
-    table stage 1 reads a `<link>` through runs inside `nome_settle`,
-    synchronously, so `settle` has to become a machine the way the fixpoint did.
+    more than it looks.** The DOCUMENT side is the mechanical half, and it is
+    the RESOLVE PHASE rather than stage 1: SPEC §2.1 says stage 1 opens nothing
+    and reads nothing, so `settle` leaves a `<link>` as a reserved place and
+    `Document::resolve` is what fetches it, through the config's resolver
+    closures. So the SDK's missing call is `resolve`, and exposing it means
+    turning it into a machine the way the fixpoint became one — ask for a URL,
+    await, hand back the bytes.
     - **The CONTEXT side is a correctness question and not a convenience.** A JS
       expander needs nothing from the module to fetch — it is JavaScript, it can
       `await` — so `ctx.resource` and `acquire` are *absent* rather than
