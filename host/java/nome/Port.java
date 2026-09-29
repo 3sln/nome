@@ -159,6 +159,64 @@ public final class Port {
     // is called and what it is when nobody said.
     //
     // @kin:link:form:setting-of: {:template "nome.Port.settingOf({0})" :arity 1}
+
+    // ------------------------------------------------------------ the Task port
+    //
+    // SPEC 6: STRUCTURED FORK/JOIN and not a dependency-graph scheduler, and it is
+    // the HOST's and not kin's -- the core never spawns and holds no closures, so
+    // there is nothing for kin to submit. What kin does is make the independent
+    // units NAMEABLE; the host submits them.
+    //
+    // THREE RULES, AND THE THIRD IS WHAT THIS SIGNATURE ENFORCES: results are merged
+    // IN SUBMISSION ORDER and not completion order, so a caller cannot see
+    // completion order even if it wanted to. That is what makes the output
+    // independent of scheduling.
+
+    /** Which runner taskRun uses. SERIAL IS THE DEFAULT (SPEC 6). */
+    public static boolean tasksParallel() {
+        return "parallel".equals(System.getenv("NOME_TASKS"));
+    }
+
+    /**
+     * Runs `n` independent units and answers their results IN SUBMISSION ORDER.
+     *
+     * PLAIN THREADS AND A JOIN PER UNIT, not an executor: an executor is a pool with
+     * a lifetime, and a pool outliving a scope is the thing structured fork/join
+     * exists to rule out. `StructuredTaskScope` is the right primitive and is still
+     * a preview API, so this is the shape it will become rather than a dependency on
+     * a flag.
+     */
+    public static java.util.List<Object> taskRun(
+            int n, java.util.function.IntFunction<Object> f) {
+        java.util.List<Object> out = new java.util.ArrayList<>(
+            java.util.Collections.nCopies(n, null));
+        if (n == 0) return out;
+        // ONE UNIT IS NOT WORTH A THREAD.
+        if (n == 1 || !tasksParallel()) {
+            for (int i = 0; i < n; i++) out.set(i, f.apply(i));
+            return out;
+        }
+        Thread[] ts = new Thread[n];
+        Object[] got = new Object[n];
+        for (int i = 0; i < n; i++) {
+            final int k = i;
+            ts[k] = new Thread(() -> { got[k] = f.apply(k); });
+            ts[k].start();
+        }
+        // JOINED IN SUBMISSION ORDER, which is rule 3 structurally: each task writes
+        // its own slot and nothing reads another's.
+        for (int i = 0; i < n; i++) {
+            try {
+                ts[i].join();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException("a task was interrupted", e);
+            }
+        }
+        for (int i = 0; i < n; i++) out.set(i, got[i]);
+        return out;
+    }
+
     /**
      * The settings a host has put in force -- see settingOf.
      *

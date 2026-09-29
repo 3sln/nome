@@ -1391,6 +1391,22 @@ gives the gate: `--serial` and `--parallel` must produce byte-identical PDFs.
 parallel runner is added for a target only when a benchmark shows a win on a
 real document, and the win is recorded in `ROADMAP.md` with the number.
 
+**Those two sentences pull against each other, and this is how.** The gate
+above needs two runners to compare, so a parallel runner cannot wait for the
+benchmark that would justify making it the DEFAULT. So the rule is about the
+default and not about the code: a target may carry a parallel runner as soon as
+there is a gate comparing it, and **the serial runner stays the default until a
+benchmark on a real document says otherwise**, with the number recorded. A
+runner nothing selects costs a reader one file and buys the ordering rule a way
+to be wrong.
+
+**And the port is the HOST's, not kin's.** The core never spawns (above), and it
+holds no closures (§2.0.3) — so there is nothing for kin to submit. What kin
+does is make the independent units NAMEABLE: how many faces a document has, how
+many pages, how many images. The host layer submits those, and rule 3 is the
+host layer's to keep. That is why `Task` is in §5's list of ports and has no
+kin-side form.
+
 Candidate units, to be confirmed by measurement and not before: per-page
 emission, intrinsic sizing of independent formatting contexts, image decoding,
 font parsing and subsetting.

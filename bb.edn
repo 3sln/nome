@@ -339,6 +339,8 @@
             :task (shell "kin/scripts/repeat")}
   fuzz     {:doc "Do the hosts agree on documents nobody chose? (P8.5)"
             :task (shell "kin/scripts/fuzz")}
+  taskport {:doc "Does the Task port merge in submission order? (SPEC 6)"
+            :task (shell "kin/scripts/tasks")}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
           :task (apply shell "kin/scripts/engine" (concat *command-line-args* ["" ""]))}
   fontmatch {:doc "Does nome choose the face CSS Fonts 4 5.2 says?"

@@ -9,6 +9,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -176,6 +177,58 @@ func SettingOf(kind int32) int32 {
 		}
 	}
 	return def
+}
+
+// ---------------------------------------------------------------- the Task port
+//
+// SPEC 6: STRUCTURED FORK/JOIN and not a dependency-graph scheduler. Submit work
+// within a scope, join before the scope closes, and let the caller's own structure
+// express dependencies.
+//
+// AND IT IS THE HOST'S AND NOT KIN'S. The core never spawns and holds no closures, so
+// there is nothing for kin to submit; what kin does is make the independent units
+// NAMEABLE. The host submits them.
+//
+// THREE RULES, AND THE THIRD IS THE ONE THIS SIGNATURE ENFORCES: results are merged
+// IN SUBMISSION ORDER, not completion order. `TaskRun` answers a slice indexed by
+// submission, so a caller cannot see completion order even if it wanted to -- which
+// is what makes the output independent of scheduling.
+//
+// TasksParallel is which runner TaskRun uses. SERIAL IS THE DEFAULT AND STAYS THE
+// DEFAULT until a benchmark on a real document says otherwise (SPEC 6).
+func TasksParallel() bool {
+	return os.Getenv("NOME_TASKS") == "parallel"
+}
+
+// TaskRun runs n independent units and answers their results IN SUBMISSION ORDER.
+//
+// A `WaitGroup` AND NOT A CHANNEL, which is rule 3 made structural: a channel would
+// deliver in completion order and the merge would have to sort it back, and a merge
+// that CAN see completion order is a merge that can be got wrong. Each task writes
+// its own slot and nothing reads another's.
+func TaskRun(n int, f func(int) any) []any {
+	out := make([]any, n)
+	if n == 0 {
+		return out
+	}
+	// ONE UNIT IS NOT WORTH A GOROUTINE, and saying so here rather than at every
+	// call site is the point of having one runner.
+	if n == 1 || !TasksParallel() {
+		for i := 0; i < n; i++ {
+			out[i] = f(i)
+		}
+		return out
+	}
+	var wg sync.WaitGroup
+	wg.Add(n)
+	for i := 0; i < n; i++ {
+		go func(i int) {
+			defer wg.Done()
+			out[i] = f(i)
+		}(i)
+	}
+	wg.Wait()
+	return out
 }
 
 // installed is the settings a host has put in force -- see SettingOf.

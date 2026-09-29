@@ -152,6 +152,44 @@ public static class Port {
     // is called and what it is when nobody said.
     //
     // @kin:link:form:setting-of: {:template "nome.Port.SettingOf({0})" :arity 1}
+
+    // ------------------------------------------------------------- the Task port
+    //
+    // SPEC 6: STRUCTURED FORK/JOIN and not a dependency-graph scheduler, and it is the
+    // HOST's and not kin's -- the core never spawns and holds no closures. What kin
+    // does is make the independent units NAMEABLE; the host submits them.
+    //
+    // THREE RULES, AND THE THIRD IS WHAT THIS SIGNATURE ENFORCES: results are merged IN
+    // SUBMISSION ORDER and not completion order.
+
+    /// Which runner TaskRun uses. SERIAL IS THE DEFAULT (SPEC 6).
+    public static bool TasksParallel() {
+        return System.Environment.GetEnvironmentVariable("NOME_TASKS") == "parallel";
+    }
+
+    /// Runs `n` independent units and answers their results IN SUBMISSION ORDER.
+    ///
+    /// `Parallel.For` AND NOT `Task.WhenAll`, because the port is fork/JOIN: this
+    /// returns when every unit has finished and there is no continuation to schedule.
+    /// Each unit writes its own slot, which is rule 2, and the slot index IS the
+    /// submission index, which is rule 3.
+    public static System.Collections.Generic.IList<object> TaskRun(
+            int n, System.Func<int, object> f) {
+        var outp = new object[n];
+        if (n == 0) {
+            return outp;
+        }
+        // ONE UNIT IS NOT WORTH A THREAD.
+        if (n == 1 || !TasksParallel()) {
+            for (int i = 0; i < n; i++) {
+                outp[i] = f(i);
+            }
+            return outp;
+        }
+        System.Threading.Tasks.Parallel.For(0, n, i => { outp[i] = f(i); });
+        return outp;
+    }
+
     /// The settings a host has put in force -- see SettingOf.
     ///
     /// STATIC, because there is nowhere else: SPEC 6 makes the core pure and

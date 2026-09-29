@@ -276,6 +276,79 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
+// ---------------------------------------------------------------- the Task port
+//
+// SPEC §6: STRUCTURED FORK/JOIN and not a dependency-graph scheduler. Submit work
+// within a scope, join before the scope closes, and let the caller's own structure
+// express dependencies -- layout's parallelism is tree-shaped, so a DAG scheduler
+// would be machinery built and then only ever used as fork/join.
+//
+// AND IT IS THE HOST'S AND NOT KIN'S. The core never spawns and holds no closures, so
+// there is nothing for kin to submit; what kin does is make the independent units
+// NAMEABLE -- how many faces, how many pages, how many images. The host submits them.
+//
+// THREE RULES, AND THE THIRD IS THE ONE THAT NEEDS ENFORCING HERE:
+//
+//   1. A task is a pure function of immutable inputs to owned output.
+//   2. No task reads another task's data. Results are returned, never shared.
+//   3. Results are merged IN SUBMISSION ORDER, not completion order.
+//
+// Rules 1 and 2 are what a caller writes; rule 3 is what this signature makes
+// unavoidable. `task_run` answers a `Vec` indexed by SUBMISSION, so a caller cannot
+// see completion order even if it wanted to -- which is what makes the output
+// independent of scheduling, and is the whole reason `--serial` and `--parallel` can
+// be required to produce the same bytes.
+
+/// Which runner `task_run` uses. `NOME_TASKS=parallel` selects the parallel one.
+///
+/// SERIAL IS THE DEFAULT AND STAYS THE DEFAULT until a benchmark on a real document
+/// says otherwise (SPEC §6). The environment is the poke, as it is for a limit and a
+/// setting.
+pub fn tasks_parallel() -> bool {
+    matches!(std::env::var("NOME_TASKS").as_deref(), Ok("parallel"))
+}
+
+/// Runs `n` independent units and answers their results IN SUBMISSION ORDER.
+///
+/// `f` MUST BE A PURE FUNCTION OF `i`, which the type says as far as Rust can: it is
+/// `Fn` and `Sync`, so it cannot mutate what it captures and the compiler checks that
+/// two threads may read it at once. Rules 1 and 2 are not fully expressible -- a
+/// caller can still capture an `AtomicUsize` -- so they remain the caller's, and rule
+/// 3 is this function's.
+///
+/// NO CRATE. `std::thread::scope` IS structured fork/join: the scope cannot close
+/// before its threads have joined, which is the shape the port asks for and the same
+/// shape `errgroup`, `StructuredTaskScope` and the TPL give the other three.
+pub fn task_run<T, F>(n: usize, f: F) -> Vec<T>
+where
+    T: Send,
+    F: Fn(usize) -> T + Sync,
+{
+    if n == 0 {
+        return Vec::new();
+    }
+    // ONE UNIT IS NOT WORTH A THREAD, and saying so here rather than at every call
+    // site is the point of having one runner.
+    if n == 1 || !tasks_parallel() {
+        return (0..n).map(&f).collect();
+    }
+    let mut out: Vec<Option<T>> = (0..n).map(|_| None).collect();
+    std::thread::scope(|scope| {
+        let mut handles = Vec::with_capacity(n);
+        for i in 0..n {
+            let g = &f;
+            handles.push(scope.spawn(move || g(i)));
+        }
+        // JOINED IN SUBMISSION ORDER, which is rule 3 and is not merely how this
+        // happens to be written: a `join` in completion order would need a channel,
+        // and a channel is the thing that would let scheduling reach the answer.
+        for (i, h) in handles.into_iter().enumerate() {
+            out[i] = Some(h.join().expect("a task panicked"));
+        }
+    });
+    out.into_iter().map(|x| x.expect("every task answered")).collect()
+}
+
 /// Installs a setting for this thread, or clears it with `None`.
 ///
 /// NOT AN `unsafe` DOOR AND NOT A SECRET: this is the mechanism SPEC §5.5
