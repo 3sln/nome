@@ -218,6 +218,18 @@ func tryExpand(eng *nome.Engine, src string) (d *nome.Document, refused bool) {
 
 func main() {
 	props, cases := read(os.Args[1])
+	// AND A DUMP MODE, which `bb fuzz` uses: the same reader and the same questions,
+	// printed rather than compared with themselves. ONE PROGRAM FOR BOTH GATES for
+	// D808's reason -- a reference that differs per gate is not a reference, and
+	// `bb fuzz` comparing two hosts needs exactly the answers `bb repeat` compares
+	// against each other.
+	if len(os.Args) > 2 && os.Args[2] == "dump" {
+		for _, k := range cases {
+			fmt.Printf("case %s\n%s", k.name, answer(props, k))
+		}
+		fmt.Printf("ran %d\n", len(cases))
+		return
+	}
 	forward := map[string]string{}
 	for _, k := range cases {
 		forward[k.name] = answer(props, k)

@@ -167,6 +167,14 @@ fn main() {
     std::panic::set_hook(Box::new(|_| {}));
     let path = std::env::args().nth(1).expect("corpus path");
     let (props, cases) = read(&path);
+    // AND A DUMP MODE, which `bb fuzz` uses -- see the Go arm's note.
+    if std::env::args().nth(2).as_deref() == Some("dump") {
+        for k in cases.iter() {
+            print!("case {}\n{}", k.name, answer(&props, k));
+        }
+        println!("ran {}", cases.len());
+        return;
+    }
     let mut forward: HashMap<String, String> = HashMap::new();
     for k in cases.iter() {
         forward.insert(k.name.clone(), answer(&props, k));

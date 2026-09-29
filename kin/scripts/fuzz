@@ -1,0 +1,122 @@
+#!/bin/sh
+# `bb fuzz` -- P8.5's PROPERTY TEST: documents nobody chose, and the hosts must agree.
+#
+# WHAT P8.5 ASKED FOR AND WHAT WAS ACTUALLY MISSING. The item says "generate
+# documents, assert the four agree", and the obvious reading is a generator per
+# language. That measures the GENERATORS: four random streams that drifted would fail
+# with nothing wrong in nome, and four that drifted identically would pass while
+# testing less than they claim.
+#
+# So the generator is ONE program writing a FILE in the format
+# `test/engine/cascade.txt` already uses -- which means the comparison P8.5 asks for
+# is one that already exists. What was missing was never the assertion; it was
+# documents nobody chose.
+#
+# THE CORPUS IS GENERATED AND NOT COMMITTED, and that is deliberate both ways. It is
+# not committed because two hundred cases of machine-written HTML is noise a reader
+# cannot review. It is DETERMINISTIC because the generator's PRNG is written out
+# rather than taken from the standard library: the same seed range gives the same file
+# on every machine and every Python, so the gate is hermetic and a failing case is
+# reproducible from its SEED alone.
+#
+# AND WHAT THIS GATE CANNOT FIND, which is worth saying because almost every gate
+# here has the same shape: it compares two HOSTS, so a bug in kin -- which both hosts
+# generate from -- is invisible to it. Four arms agreeing about a wrong answer is
+# still agreement. What catches a core bug is kin's own law files (`bb check`,
+# `bb unit`) and the corpus cases whose answers a human chose. The value here is
+# HOST-LAYER divergence over documents nobody chose, which is a real and narrow thing.
+#
+# `NOME_FUZZ_SEEDS=1-5000 bb fuzz` widens the range. The default is fixed so that CI
+# asks the same question every time -- a gate whose corpus moves under it reports
+# yesterday's bug as today's.
+set -e
+repo=$(pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-fuzz.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+bad=
+
+command -v python3 > /dev/null || { echo "  SKIP no python3"; exit 0; }
+
+range=${NOME_FUZZ_SEEDS:-1-200}
+lo=$(printf '%s' "$range" | cut -d- -f1)
+hi=$(printf '%s' "$range" | cut -d- -f2)
+
+./kin/scripts/emit > /dev/null
+
+python3 kin/scripts/fuzzcorpus.py "$lo" "$hi" > "$work/generated.txt"
+cases=$(grep -c '^case ' "$work/generated.txt")
+echo "  ok   the generator wrote $cases documents from seeds $lo to $hi"
+
+ran_go=""
+if command -v go > /dev/null; then
+  for m in $(ls gen/go); do
+    mkdir -p "$work/go/$m"
+    cp "gen/go/$m/$m.go" "$work/go/$m/"
+  done
+  for h in host/go/*/; do
+    m=$(basename "$h")
+    mkdir -p "$work/go/$m"
+    cp "$h"*.go "$work/go/$m/"
+  done
+  printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+  mkdir -p "$work/go/dump"
+  cp kin/scripts/repeat.go "$work/go/dump/main.go"
+  if (cd "$work/go" && go run ./dump "$work/generated.txt" dump \
+        > "$work/go.txt" 2> "$work/go.err"); then
+    ran_go=1
+  else
+    echo "  FAIL the Go arm does not run the generated corpus:"
+    sed 's/^/    /' < "$work/go.err" | head -12
+    bad=1
+  fi
+else
+  echo "  SKIP go not on PATH"
+fi
+
+ran_rs=""
+if command -v rustc > /dev/null; then
+  mkdir -p "$work/rust/nome"
+  cp gen/rust/nome/*.rs "$work/rust/nome/"
+  cp host/rust/src/port.rs "$work/rust/port.rs"
+  cp host/rust/src/resources.rs "$work/rust/resources.rs"
+  cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
+  ( echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
+    echo "mod port;"
+    echo "mod resources;"
+    echo "mod nome_api;"
+    echo "mod nome {"
+    for f in gen/rust/nome/*.rs; do echo "  pub mod $(basename "$f" .rs);"; done
+    echo "}"
+    cat kin/scripts/repeat.rs
+  ) > "$work/rust/prog.rs"
+  if (cd "$work/rust" && rustc --edition 2021 -A warnings -o prog prog.rs \
+        > "$work/rs.build" 2>&1 \
+      && ./prog "$work/generated.txt" dump > "$work/rs.txt" 2> "$work/rs.err"); then
+    ran_rs=1
+  else
+    echo "  FAIL the Rust arm does not run the generated corpus:"
+    cat "$work/rs.build" "$work/rs.err" 2>/dev/null | sed 's/^/    /' | head -14
+    bad=1
+  fi
+else
+  echo "  SKIP rustc not on PATH"
+fi
+
+if [ -n "$ran_go" ] && [ -n "$ran_rs" ]; then
+  if cmp -s "$work/go.txt" "$work/rs.txt"; then
+    echo "  ok   go and rust agree on every generated document --" \
+         "$cases cases, $(grep -c ' = ' "$work/go.txt") answers"
+  else
+    echo "  FAIL go and rust disagree on a generated document:"
+    # THE SEED IS WHAT A READER NEEDS, so the first differing case is named before
+    # the diff: `fuzzcorpus.py N N` gives that one document back.
+    first=$(diff "$work/go.txt" "$work/rs.txt" | grep -m1 'seed-[0-9]*' || true)
+    echo "    first difference near: $first"
+    echo "    reproduce with: python3 kin/scripts/fuzzcorpus.py N N"
+    diff "$work/go.txt" "$work/rs.txt" | sed 's/^/    /' | head -20
+    bad=1
+  fi
+fi
+
+[ -n "$bad" ] && exit 1
+exit 0
