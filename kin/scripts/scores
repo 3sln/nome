@@ -141,9 +141,24 @@ for g in $gates; do
   # reports, and a checker that cannot read a gate's answer reports the opposite
   # of the truth -- which is what this one did for four gates at once.
   out=$("./kin/scripts/$g" "" 2>&1)
+  # AND THE GATE'S OWN LABEL WINS WHEN IT HAS ONE, which `tail -1` alone got
+  # wrong. `bb selectors` prints TWO totals -- `selectors: 392 of 392` and then
+  # `specificity: 13 of 13` for a second section -- so the last line is a
+  # SUBTOTAL and this reported that the gate had lost 379 assertions. The
+  # comment above says the last line "is its own total", which was an assumption
+  # rather than a rule.
+  #
+  # SO: A LINE LABELLED WITH THE TASK NAME IS THE TOTAL, and `tail -1` is the
+  # fallback for the gates whose label is something else -- which the comment
+  # above is right about and is why the fallback stays.
   got=$(printf '%s\n' "$out" \
-        | grep -oE '([a-z][a-z0-9 -]*: |identical +)[0-9]+ of [0-9]+' | tail -1 \
-        | sed -E 's/^([a-z][a-z0-9 -]*: |identical +)//')
+        | grep -oE "^ *$g: [0-9]+ of [0-9]+" | tail -1 \
+        | sed -E "s/^ *$g: //")
+  if [ -z "$got" ]; then
+    got=$(printf '%s\n' "$out" \
+          | grep -oE '([a-z][a-z0-9 -]*: |identical +)[0-9]+ of [0-9]+' | tail -1 \
+          | sed -E 's/^([a-z][a-z0-9 -]*: |identical +)//')
+  fi
   # AND A SKIP IS NOT A LOSS. `bb hyphen` prints `SKIP pyphen not installed` when
   # an OPTIONAL dependency is absent, which is the gate declining to answer and
   # not the gate answering less. Failing on it would make this check depend on
