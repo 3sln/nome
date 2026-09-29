@@ -111,6 +111,43 @@ func pdRgb(out *port.Cells, word int32) int32 {
 	return 0
 }
 
+func PdAlpha(word int32) int32 {
+	// The alpha byte of a `0xAARRGGBB` word, from nought to 255 --
+	// PEELED like the channels, because the alpha is the byte that makes
+	// an opaque word negative (D843).
+	return pdLow(pdShifted(pdShifted(pdShifted(word))))
+}
+
+func pdStateName(out *port.Cells, alpha int32) int32 {
+	// `/A128`.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 65)
+	pdfwrite.PwInt(out, alpha)
+	return 0
+}
+
+func pdTranslucentOpen(out *port.Cells, word int32) int32 {
+	// `q /A128 gs` before a command whose colour is not opaque, and
+	// nothing before one that is. Answers 1 when it opened a bracket, so
+	// the caller knows to close it.
+	var a int32 = PdAlpha(word)
+	if a >= 255 {
+		return 0
+	}
+	pdOp1(out, 113)
+	pdStateName(out, a)
+	pdSp(out)
+	pdOp2(out, 103, 115)
+	return 1
+}
+
+func pdTranslucentClose(out *port.Cells, opened int32) int32 {
+	if opened == 1 {
+		pdOp1(out, 81)
+	}
+	return 0
+}
+
 func pdPoint(out *port.Cells, x int32, y int32, height int32, op int32) int32 {
 	// One point, with the Y FLIPPED: `height - y`, because §8.3.2.3 puts
 	// the origin at the page's LOWER-LEFT corner and SPEC §7 puts the
@@ -211,6 +248,12 @@ func pdText(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 	// and §8.6 requires: a colour is graphics state, and `BT` does not
 	// reset it. Setting it inside would work and setting it once
 	// before is where every other painting operator has it.
+	//
+	// AND A TRANSLUCENT RUN IS BRACKETED LIKE A TRANSLUCENT FILL, `q
+	// /A128 gs` before and `Q` after the whole text object -- which is
+	// outside `BT ... ET`, because §9.4 lists `q` and `Q` among the
+	// operators NOT permitted inside a text object.
+	var opened int32 = pdTranslucentOpen(out, displaylist.DlGlyphColour(tape, at))
 	pdRgb(out, displaylist.DlGlyphColour(tape, at))
 	port.CellsPush(out, 66)
 	port.CellsPush(out, 84)
@@ -246,6 +289,7 @@ func pdText(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 	port.CellsPush(out, 69)
 	port.CellsPush(out, 84)
 	pdNl(out)
+	pdTranslucentClose(out, opened)
 	return 1
 }
 
@@ -271,18 +315,20 @@ func PdOps(tape *port.Cells, height int32, out *port.Cells) int32 {
 	var wrote int32 = 0
 	for at < n {
 		if displaylist.DlOp(tape, at) == displaylist.DlFill() {
+			var opened int32 = pdTranslucentOpen(out, displaylist.DlFillColour(tape, at))
 			pdRgb(out, displaylist.DlFillColour(tape, at))
 			var from int32 = displaylist.DlFillPathAt(tape, at)
 			pdRing(out, tape, from, height)
-			// §8.5.3.1: `f` fills with the NONZERO winding number
-			// rule and `f*` with the EVEN-ODD rule. The display
-			// list carries the rule per command because
-			// `nome.raster` does, and the two modules agree here.
+			// §8.5.3.1: `f` fills with the NONZERO winding
+			// number rule and `f*` with the EVEN-ODD rule. The
+			// display list carries the rule per command because
+			// `nome.raster` does, and the two modules agree.
 			if displaylist.DlFillRule(tape, at) == raster.RaEvenodd() {
 				pdOp2(out, 102, 42)
 			} else {
 				pdOp1(out, 102)
 			}
+			pdTranslucentClose(out, opened)
 			wrote += 1
 		}
 		if displaylist.DlOp(tape, at) == displaylist.DlGlyphs() {
@@ -514,6 +560,29 @@ func pdNFont(out *port.Cells) int32 {
 	return 0
 }
 
+func pdNExtgstate(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 69)
+	port.CellsPush(out, 120)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 71)
+	port.CellsPush(out, 83)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 101)
+	return 0
+}
+
+func pdNCa(out *port.Cells) int32 {
+	// `/ca` -- lower case, which is §11.6.4.4's NON-STROKING alpha. `/CA`
+	// is the stroking one, and nothing here strokes yet.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 99)
+	port.CellsPush(out, 97)
+	return 0
+}
+
 func pdNLength(out *port.Cells) int32 {
 	port.CellsPush(out, 47)
 	port.CellsPush(out, 76)
@@ -569,42 +638,79 @@ func pdCopy(buf *port.Cells, streams *port.Cells, at int32, many int32) int32 {
 	return many
 }
 
-func pdResources(out *port.Cells, font int32) int32 {
+func pdResources(out *port.Cells, font int32, alphas *port.Cells) int32 {
 	// A page's `/Resources`, §7.8.3's `a dictionary containing any
 	// resources required by the page`. AN INLINE DICTIONARY AND NOT AN
 	// INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
 	// and not `stream` -- and which is one object fewer to number.
 	//
-	// AND A PAGE WITH NO FONT GETS NO `/Resources` AT ALL. §7.7.3.3 makes
-	// the key `required; inheritable`, and a document of nothing but
+	// AND A PAGE THAT NEEDS NOTHING GETS NO `/Resources` AT ALL. §7.7.3.3
+	// makes the key `required; inheritable`, and a document of opaque
 	// backgrounds needs no resource -- so an empty dictionary would be a
 	// key written to say nothing. A reader that inherits finds none in an
 	// ancestor either, which is what `no resources` means.
+	//
+	// `alphas` IS EVERY DISTINCT ALPHA BELOW 255 THE DOCUMENT USES, and
+	// the same dictionary goes on every page: a page that declares a state
+	// it does not use costs a few bytes, and one that fails to declare a
+	// state it does use is a page a reader refuses. The per-page set is an
+	// optimisation with a walk behind it and is not taken.
+	var states int32 = port.CellsLen(alphas)
 	if font < 0 {
-		return 0
+		if states == 0 {
+			return 0
+		}
 	}
 	pdNResources(out)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
-	pdNFont(out)
-	pdfwrite.PwSpace(out)
-	pdfwrite.PwDictOpen(out)
-	pdfwrite.PwSpace(out)
-	// `/F0 n 0 R` -- one font a document, which the TEXT stage's
-	// ONE-FONT boundary already decided.
-	pdFontName(out, 0)
-	pdfwrite.PwSpace(out)
-	pdfwrite.PwRef(out, font)
-	pdfwrite.PwSpace(out)
-	pdfwrite.PwDictClose(out)
-	pdfwrite.PwSpace(out)
+	if font >= 0 {
+		pdNFont(out)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwDictOpen(out)
+		pdfwrite.PwSpace(out)
+		// `/F0 n 0 R` -- one font a document, which the TEXT
+		// stage's ONE-FONT boundary already decided.
+		pdFontName(out, 0)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwRef(out, font)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwDictClose(out)
+		pdfwrite.PwSpace(out)
+	}
+	if states > 0 {
+		pdNExtgstate(out)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwDictOpen(out)
+		pdfwrite.PwSpace(out)
+		var i int32 = 0
+		for i < states {
+			var a int32 = port.CellsAt(alphas, i)
+			pdStateName(out, a)
+			pdfwrite.PwSpace(out)
+			// `/A128 << /ca 0.5 >>` -- the alpha over 256, by
+			// the same exact-decimal rule as a colour channel
+			// (D842), so 128 is `0.5` exactly.
+			pdfwrite.PwDictOpen(out)
+			pdfwrite.PwSpace(out)
+			pdNCa(out)
+			pdfwrite.PwSpace(out)
+			pdChannel(out, a)
+			pdfwrite.PwSpace(out)
+			pdfwrite.PwDictClose(out)
+			pdfwrite.PwSpace(out)
+			i += 1
+		}
+		pdfwrite.PwDictClose(out)
+		pdfwrite.PwSpace(out)
+	}
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwSpace(out)
 	return 1
 }
 
-func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells) int32 {
+func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells) int32 {
 	// A whole PDF from one content stream a page. Answers the CATALOG's
 	// object number, which is what `/Root` in the trailer points at and
 	// what a law can check the numbering against.
@@ -718,7 +824,7 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 		pdfwrite.PwLu(out, port.CellsAt(sizes, (q*PdSizeStride())+1))
 		pdfwrite.PwArrayClose(out)
 		pdfwrite.PwSpace(out)
-		pdResources(out, font)
+		pdResources(out, font, alphas)
 		pdNContents(out)
 		pdfwrite.PwSpace(out)
 		// A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

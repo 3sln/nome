@@ -153,6 +153,55 @@
   (pd-op2 out 114 103)
   (return 0))
 
+;; ------------------------------------------------------------- the alpha
+;;
+;; §11.6.4.4's CONSTANT ALPHA is graphics state, set by an `/ExtGState` resource
+;; with a `/ca` entry and applied with `gs`. It is not an operand of `rg` -- DeviceRGB
+;; has three components and no fourth -- so a colour's alpha travels by a DIFFERENT
+;; ROUTE from its red, green and blue, and needs a resource the page names.
+;;
+;; A COMMAND THAT IS NOT OPAQUE IS BRACKETED BY `q` AND `Q`, which is §8.4.2's save
+;; and restore. `gs` changes the graphics state for everything after it, so without
+;; the bracket every later fill on the page would inherit the alpha of the last
+;; translucent one. And AN OPAQUE COMMAND GETS NO BRACKET AT ALL, which keeps every
+;; stream written before this unchanged: alpha 255 is the case with nothing to say,
+;; and most commands are that case.
+;;
+;; THE STATE'S NAME IS ITS ALPHA -- `/A128` -- which means the operators need no
+;; table: a page's `/ExtGState` dictionary declares one entry per distinct alpha,
+;; and an operator names the one it wants from the number it already has.
+
+(defn ^:pub ^I32 pd-alpha [^I32 word]
+  (comment "The alpha byte of a `0xAARRGGBB` word, from nought to 255 --")
+  (comment "PEELED like the channels, because the alpha is the byte that makes")
+  (comment "an opaque word negative (D843).")
+  (return (pd-low (pd-shifted (pd-shifted (pd-shifted word))))))
+
+(defn ^I32 pd-state-name [^:mut ^Cells out ^I32 alpha]
+  (comment "`/A128`.")
+  (cells-push out 47)
+  (cells-push out 65)
+  (pw-int out alpha)
+  (return 0))
+
+(defn ^I32 pd-translucent-open [^:mut ^Cells out ^I32 word]
+  (comment "`q /A128 gs` before a command whose colour is not opaque, and")
+  (comment "nothing before one that is. Answers 1 when it opened a bracket, so")
+  (comment "the caller knows to close it.")
+  (let [^I32 a (pd-alpha word)]
+    (if (>= a 255)
+      (return 0))
+    (pd-op1 out 113)
+    (pd-state-name out a)
+    (pd-sp out)
+    (pd-op2 out 103 115)
+    (return 1)))
+
+(defn ^I32 pd-translucent-close [^:mut ^Cells out ^I32 opened]
+  (if (== opened 1)
+    (pd-op1 out 81))
+  (return 0))
+
 ;; --------------------------------------------------------------- the path
 ;;
 ;; §8.5.2's path construction operators: `m` begins a subpath at a point, `l`
@@ -282,6 +331,12 @@
     (comment "and §8.6 requires: a colour is graphics state, and `BT` does not")
     (comment "reset it. Setting it inside would work and setting it once")
     (comment "before is where every other painting operator has it.")
+    (comment "")
+    (comment "AND A TRANSLUCENT RUN IS BRACKETED LIKE A TRANSLUCENT FILL, `q")
+    (comment "/A128 gs` before and `Q` after the whole text object -- which is")
+    (comment "outside `BT ... ET`, because §9.4 lists `q` and `Q` among the")
+    (comment "operators NOT permitted inside a text object.")
+    (let [^I32 opened (pd-translucent-open out (dl-glyph-colour tape at))]
     (pd-rgb out (dl-glyph-colour tape at))
     (cells-push out 66) (cells-push out 84)
     (pd-nl out)
@@ -314,6 +369,7 @@
             (set i (+ i 1)))))
     (cells-push out 69) (cells-push out 84)
     (pd-nl out)
+    (pd-translucent-close out opened))
     (return 1)))
 
 ;; ---------------------------------------------------------------- the page
@@ -340,16 +396,19 @@
         ^:mut ^I32 wrote 0]
     (while (< at n)
       (do (if (== (dl-op tape at) (dl-fill))
-            (do (pd-rgb out (dl-fill-colour tape at))
-                (let [^I32 from (dl-fill-path-at tape at)]
-                  (pd-ring out tape from height))
-                (comment "§8.5.3.1: `f` fills with the NONZERO winding number")
-                (comment "rule and `f*` with the EVEN-ODD rule. The display")
-                (comment "list carries the rule per command because")
-                (comment "`nome.raster` does, and the two modules agree here.")
-                (if (== (dl-fill-rule tape at) (ra-evenodd))
-                  (pd-op2 out 102 42)
-                  (pd-op1 out 102))
+            (do (let [^I32 opened (pd-translucent-open
+                                    out (dl-fill-colour tape at))]
+                  (pd-rgb out (dl-fill-colour tape at))
+                  (let [^I32 from (dl-fill-path-at tape at)]
+                    (pd-ring out tape from height))
+                  (comment "§8.5.3.1: `f` fills with the NONZERO winding")
+                  (comment "number rule and `f*` with the EVEN-ODD rule. The")
+                  (comment "display list carries the rule per command because")
+                  (comment "`nome.raster` does, and the two modules agree.")
+                  (if (== (dl-fill-rule tape at) (ra-evenodd))
+                    (pd-op2 out 102 42)
+                    (pd-op1 out 102))
+                  (pd-translucent-close out opened))
                 (set wrote (+ wrote 1))))
           (if (== (dl-op tape at) (dl-glyphs))
             (set wrote (+ wrote (pd-text tape at height out))))
@@ -525,6 +584,20 @@
   (cells-push out 116)
   (return 0))
 
+(defn ^I32 pd-n-extgstate [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 69) (cells-push out 120) (cells-push out 116)
+  (cells-push out 71) (cells-push out 83) (cells-push out 116)
+  (cells-push out 97) (cells-push out 116) (cells-push out 101)
+  (return 0))
+
+(defn ^I32 pd-n-ca [^:mut ^Cells out]
+  (comment "`/ca` -- lower case, which is §11.6.4.4's NON-STROKING alpha. `/CA`")
+  (comment "is the stroking one, and nothing here strokes yet.")
+  (cells-push out 47)
+  (cells-push out 99) (cells-push out 97)
+  (return 0))
+
 (defn ^I32 pd-n-length [^:mut ^Cells out]
   (cells-push out 47)
   (cells-push out 76) (cells-push out 101) (cells-push out 110)
@@ -576,42 +649,75 @@
 
 ;; ---------------------------------------------------------------- the file
 
-(defn ^I32 pd-resources [^:mut ^Cells out ^I32 font]
+(defn ^I32 pd-resources [^:mut ^Cells out ^I32 font ^Cells alphas]
   (comment "A page's `/Resources`, §7.8.3's `a dictionary containing any")
   (comment "resources required by the page`. AN INLINE DICTIONARY AND NOT AN")
   (comment "INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`")
   (comment "and not `stream` -- and which is one object fewer to number.")
   (comment "")
-  (comment "AND A PAGE WITH NO FONT GETS NO `/Resources` AT ALL. §7.7.3.3 makes")
-  (comment "the key `required; inheritable`, and a document of nothing but")
+  (comment "AND A PAGE THAT NEEDS NOTHING GETS NO `/Resources` AT ALL. §7.7.3.3")
+  (comment "makes the key `required; inheritable`, and a document of opaque")
   (comment "backgrounds needs no resource -- so an empty dictionary would be a")
   (comment "key written to say nothing. A reader that inherits finds none in an")
   (comment "ancestor either, which is what `no resources` means.")
-  (if (< font 0)
-    (return 0))
-  (pd-n-resources out)
-  (pw-space out)
-  (pw-dict-open out)
-  (pw-space out)
-  (pd-n-font out)
-  (pw-space out)
-  (pw-dict-open out)
-  (pw-space out)
-  (comment "`/F0 n 0 R` -- one font a document, which the TEXT stage's")
-  (comment "ONE-FONT boundary already decided.")
-  (pd-font-name out 0)
-  (pw-space out)
-  (pw-ref out font)
-  (pw-space out)
-  (pw-dict-close out)
-  (pw-space out)
-  (pw-dict-close out)
-  (pw-space out)
-  (return 1))
+  (comment "")
+  (comment "`alphas` IS EVERY DISTINCT ALPHA BELOW 255 THE DOCUMENT USES, and")
+  (comment "the same dictionary goes on every page: a page that declares a state")
+  (comment "it does not use costs a few bytes, and one that fails to declare a")
+  (comment "state it does use is a page a reader refuses. The per-page set is an")
+  (comment "optimisation with a walk behind it and is not taken.")
+  (let [^I32 states (cells-len alphas)]
+    (if (< font 0)
+      (if (== states 0)
+        (return 0)))
+    (pd-n-resources out)
+    (pw-space out)
+    (pw-dict-open out)
+    (pw-space out)
+    (if (>= font 0)
+      (do (pd-n-font out)
+          (pw-space out)
+          (pw-dict-open out)
+          (pw-space out)
+          (comment "`/F0 n 0 R` -- one font a document, which the TEXT")
+          (comment "stage's ONE-FONT boundary already decided.")
+          (pd-font-name out 0)
+          (pw-space out)
+          (pw-ref out font)
+          (pw-space out)
+          (pw-dict-close out)
+          (pw-space out)))
+    (if (> states 0)
+      (do (pd-n-extgstate out)
+          (pw-space out)
+          (pw-dict-open out)
+          (pw-space out)
+          (let [^:mut ^I32 i 0]
+            (while (< i states)
+              (do (let [^I32 a (cells-at alphas i)]
+                    (pd-state-name out a)
+                    (pw-space out)
+                    (comment "`/A128 << /ca 0.5 >>` -- the alpha over 256, by")
+                    (comment "the same exact-decimal rule as a colour channel")
+                    (comment "(D842), so 128 is `0.5` exactly.")
+                    (pw-dict-open out)
+                    (pw-space out)
+                    (pd-n-ca out)
+                    (pw-space out)
+                    (pd-channel out a)
+                    (pw-space out)
+                    (pw-dict-close out)
+                    (pw-space out))
+                  (set i (+ i 1)))))
+          (pw-dict-close out)
+          (pw-space out)))
+    (pw-dict-close out)
+    (pw-space out)
+    (return 1)))
 
 (defn ^:pub ^I32 pd-file [^Cells streams ^Cells index ^Cells sizes
                           ^Blob face ^Cells sub ^Cells keep ^Cells fname
-                          ^Cells uni
+                          ^Cells uni ^Cells alphas
                           ^:mut ^Cells buf ^:mut ^Cells out
                           ^:mut ^Cells xref ^:mut ^Cells base
                           ^:mut ^Cells tmp]
@@ -722,7 +828,7 @@
               (pw-lu out (cells-at sizes (+ (* q (pd-size-stride)) 1)))
               (pw-array-close out)
               (pw-space out)
-              (pd-resources out font)
+              (pd-resources out font alphas)
               (pd-n-contents out)
               (pw-space out)
               (comment "A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from")

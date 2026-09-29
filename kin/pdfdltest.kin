@@ -11,7 +11,7 @@
             [nome.test :refer [deftest assert-eq assert-that new-cells
                               text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
-            [nome.pdfdl :refer [pd-ops pd-byte-shift pd-file pd-pages
+            [nome.pdfdl :refer [pd-ops pd-byte-shift pd-file pd-pages pd-alpha
                                 pd-index-stride pd-size-stride]]
             [nome.pdfwrite :refer [pw-objects]]
             [nome.displaylist :refer [dl-fill dl-glyphs dl-image dl-tile
@@ -26,6 +26,17 @@
 ;; A CONTENT STREAM IS COMPARED AS TEXT, so a law needs to say what text it
 ;; expects. There is no string type, so an expectation is a run of ASCII codes
 ;; pushed into an arena -- and `same-bytes` is the comparison.
+
+(defn ^I32 opaque [^I32 rgb]
+  (comment "An OPAQUE colour from its `0xRRGGBB` -- `0xFF000000` added, which as")
+  (comment "a signed word is subtracting 2^24.")
+  (comment "")
+  (comment "THIS EXISTS BECAUSE EVERY COLOUR IN THIS FILE WAS TRANSPARENT and")
+  (comment "nothing could tell until the alpha travelled (D846). `0` was written")
+  (comment "to mean black and IS transparent black under `0xAARRGGBB`, and so was")
+  (comment "every small number a hand writes -- which is D843's blind spot in a")
+  (comment "different field. A fixture that means opaque now says so.")
+  (return (- rgb 16777216)))
 
 (defn ^I32 push-ascii [^:mut ^Cells want ^I32 c]
   (cells-push want c)
@@ -90,7 +101,7 @@
     (comment "a page 128 units tall. 64 layout units is 0.75 PDF units and 128")
     (comment "is 1.5, so every number here is exact and short.")
     (push-rect path 0 0 64 64)
-    (dl-put-fill tape (ra-nonzero) 0 0 path)
+    (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
     (assert-eq (pd-ops tape 128 out) 1 "one fill is one command")
     (comment "`0 0 0 rg` then the four corners then `h` then `f`. The Y IS")
     (comment "FLIPPED: the tape's top edge at 0 is the page's 1.5, and its")
@@ -132,11 +143,11 @@
         ^Cells out (new-cells)
         ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
     (push-rect path 64 128 64 64)
-    (dl-put-fill tape (ra-nonzero) 0 0 path)
+    (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
     (pd-ops tape 1280 out)
     (comment "AND THE SAME BOX ON A TALLER PAGE, which moves every y and no x.")
     (push-rect path 64 128 64 64)
-    (dl-put-fill tape2 (ra-nonzero) 0 0 path)
+    (dl-put-fill tape2 (ra-nonzero) 0 (opaque 0) path)
     (pd-ops tape2 2560 out2)
     (assert-eq (cells-len out) (cells-len out2)
                "the two streams are the same length, since only numbers moved")
@@ -157,10 +168,10 @@
         ^Cells out (new-cells)
         ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
     (push-rect path 0 0 64 64)
-    (dl-put-fill tape (ra-nonzero) 0 0 path)
+    (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
     (pd-ops tape 128 out)
     (push-rect path 0 0 64 64)
-    (dl-put-fill tape2 (ra-evenodd) 0 0 path)
+    (dl-put-fill tape2 (ra-evenodd) 0 (opaque 0) path)
     (pd-ops tape2 128 out2)
     (assert-eq (+ (cells-len out) 1) (cells-len out2)
                "`f*` is one byte longer than `f`")
@@ -176,7 +187,7 @@
         ^Cells out (new-cells) ^Cells want (new-cells)]
     (push-rect path 0 0 64 64)
     (comment "Red at half, green at nought, blue whole: 0x80_00_FF.")
-    (dl-put-fill tape (ra-nonzero) 0 8388863 path)
+    (dl-put-fill tape (ra-nonzero) 0 (opaque 8388863) path)
     (pd-ops tape 128 out)
     (comment "`0.5 0 0.99609375 rg`")
     (push-ascii want 48) (push-ascii want 46) (push-ascii want 53)
@@ -214,7 +225,7 @@
     (cells-push path 640) (cells-push path 320)
     (cells-push path 320) (cells-push path 448)
     (cells-push path 0) (cells-push path 320)
-    (dl-put-fill tape (ra-nonzero) 0 0 path)
+    (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
     (assert-eq (pd-ops tape 1280 out) 1 "one fill")
     (comment "ONE `m`, FOUR `l`s AND ONE `h`, counted rather than spelled: the")
     (comment "point count is what varies and the operators are what follow it.")
@@ -252,7 +263,7 @@
     (cells-push path 480) (cells-push path 160)
     (cells-push path 480) (cells-push path 480)
     (cells-push path 160) (cells-push path 480)
-    (dl-put-fill tape (ra-evenodd) 0 0 path)
+    (dl-put-fill tape (ra-evenodd) 0 (opaque 0) path)
     (pd-ops tape 1280 out)
     (let [^:mut ^I32 i 0
           ^I32 n (cells-len out)
@@ -288,7 +299,7 @@
     (comment "AND THE COLOUR IS NOT BLACK, which a surviving mutation asked")
     (comment "for: a law whose text is `0 0 0` cannot tell the run's colour")
     (comment "from a nought written in its place. Half green: `0x0080FF00`.")
-    (dl-put-glyphs tape 0 1024 0 8453888 run)
+    (dl-put-glyphs tape 0 1024 0 (opaque 8453888) run)
     (assert-eq (pd-ops tape 128 out) 1 "one run is one text object")
     (comment "`0.5 0.99609375 0 rg` then `BT` then `/F0 12 Tf` -- 1024 layout")
     (comment "units is sixteen pixels and twelve PDF units.")
@@ -341,9 +352,9 @@
         ^Cells out (new-cells)
         ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
     (cells-push run 40) (cells-push run 0) (cells-push run 64)
-    (dl-put-glyphs tape 0 1024 0 0 run)
+    (dl-put-glyphs tape 0 1024 0 (opaque 0) run)
     (pd-ops tape 128 out)
-    (dl-put-glyphs tape2 0 1024 0 0 run)
+    (dl-put-glyphs tape2 0 1024 0 (opaque 0) run)
     (pd-ops tape2 256 out2)
     (assert-that (!= (same-bytes out out2) -1)
                  "the same run on a taller page is a different stream")))
@@ -354,7 +365,7 @@
 (deftest test-a-run-with-no-glyphs-is-no-text-object
   (let [^Cells run (new-cells) ^Cells tape (new-cells)
         ^Cells out (new-cells)]
-    (dl-put-glyphs tape 0 1024 0 0 run)
+    (dl-put-glyphs tape 0 1024 0 (opaque 0) run)
     (assert-eq (pd-ops tape 128 out) 0 "no glyphs is no command")
     (assert-eq (cells-len out) 0 "and no byte")))
 
@@ -381,7 +392,7 @@
     (cells-push tape 3)
     (cells-push tape 1) (cells-push tape 2) (cells-push tape 3)
     (push-rect path 0 0 64 64)
-    (dl-put-fill tape (ra-nonzero) 0 0 path)
+    (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
     (assert-eq (dl-count tape) 2 "the tape holds two commands")
     (assert-eq (pd-ops tape 128 out) 1
                "and one of them becomes operators")
@@ -426,11 +437,12 @@
         ^Cells out (new-cells) ^Cells xref (new-cells)
         ^Cells sub (new-cells) ^Cells keep (new-cells)
         ^Cells fname (new-cells) ^Cells uni (new-cells)
-        ^Cells base (new-cells) ^Cells tmp (new-cells)]
+        ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells alphas (new-cells)]
     (push-page streams index sizes 65 10 40800 52800)
     (assert-eq (pd-pages index) 1 "one page")
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          buf out xref base tmp) 4
+                          alphas buf out xref base tmp) 4
                "and the catalog is object four")
     (comment "1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the")
     (comment "xref counts object zero too, so `pw-objects` answers five.")
@@ -447,13 +459,14 @@
         ^Cells out (new-cells) ^Cells xref (new-cells)
         ^Cells sub (new-cells) ^Cells keep (new-cells)
         ^Cells fname (new-cells) ^Cells uni (new-cells)
-        ^Cells base (new-cells) ^Cells tmp (new-cells)]
+        ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells alphas (new-cells)]
     (push-page streams index sizes 65 4 40800 52800)
     (push-page streams index sizes 66 4 40800 52800)
     (push-page streams index sizes 67 4 40800 52800)
     (assert-eq (pd-pages index) 3 "three pages")
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          buf out xref base tmp) 8
+                          alphas buf out xref base tmp) 8
                "and the catalog is object 2n+2")
     (assert-eq (pw-objects xref) 9 "nine entries including the free one")))
 
@@ -467,11 +480,12 @@
         ^Cells sub (new-cells) ^Cells keep (new-cells)
         ^Cells fname (new-cells) ^Cells uni (new-cells)
         ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells alphas (new-cells)
         ^Cells aaa (new-cells) ^Cells bbb (new-cells)]
     (push-page streams index sizes 65 3 40800 52800)
     (push-page streams index sizes 66 5 40800 52800)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          buf out xref base tmp)
+                          alphas buf out xref base tmp)
     (comment "`AAA` appears and so does `BBBBB`, which is only true if each")
     (comment "stream was copied from its own offset for its own length.")
     (cells-push aaa 65) (cells-push aaa 65) (cells-push aaa 65)
@@ -495,10 +509,11 @@
         ^Cells out (new-cells) ^Cells xref (new-cells)
         ^Cells sub (new-cells) ^Cells keep (new-cells)
         ^Cells fname (new-cells) ^Cells uni (new-cells)
-        ^Cells base (new-cells) ^Cells tmp (new-cells)]
+        ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells alphas (new-cells)]
     (assert-eq (pd-pages index) 0 "no pages")
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          buf out xref base tmp) -1 "and no file")
+                          alphas buf out xref base tmp) -1 "and no file")
     (assert-eq (cells-len out) 0 "not even a header")))
 
 ;; AND THE PAGE SIZE REACHES THE `/MediaBox`, which is the one number in these
@@ -512,12 +527,13 @@
         ^Cells sub (new-cells) ^Cells keep (new-cells)
         ^Cells fname (new-cells) ^Cells uni (new-cells)
         ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells alphas (new-cells)
         ^Cells want (new-cells)]
     (comment "A5 at 64 layout units to the pixel: 420 by 595 CSS pixels, which")
     (comment "is 26880 by 38080 units and 315 by 446.25 PDF units.")
     (push-page streams index sizes 65 4 26880 38080)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          buf out xref base tmp)
+                          alphas buf out xref base tmp)
     (comment "`[0 0 315 446.25]`")
     (cells-push want 91)
     (cells-push want 48) (cells-push want 32)
@@ -543,11 +559,12 @@
         ^Cells sub (new-cells) ^Cells keep (new-cells)
         ^Cells fname (new-cells) ^Cells uni (new-cells)
         ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells alphas (new-cells)
         ^Cells count-key (new-cells) ^Cells media-key (new-cells)]
     (push-page streams index sizes 65 4 40800 52800)
     (push-page streams index sizes 66 4 40800 52800)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          buf out xref base tmp)
+                          alphas buf out xref base tmp)
     (cells-push count-key 47)
     (cells-push count-key 67) (cells-push count-key 111)
     (cells-push count-key 117) (cells-push count-key 110)
@@ -642,13 +659,14 @@
         ^Cells sub (new-cells) ^Cells keep (new-cells)
         ^Cells fname (new-cells) ^Cells uni (new-cells)
         ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells alphas (new-cells)
         ^Cells want (new-cells)]
     (comment "Page 0 is 64 by 128 units, page 1 is 192 by 256 -- 0.75 by 1.5")
     (comment "and 2.25 by 3 in PDF units, all four exact and all four short.")
     (push-page streams index sizes 65 3 64 128)
     (push-page streams index sizes 66 5 192 256)
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          buf out xref base tmp) 6
+                          alphas buf out xref base tmp) 6
                "two pages make the catalog object six")
     (comment "`/Count 2`, which a tree that counted one would not have.")
     (cells-drop want 0)
@@ -692,3 +710,123 @@
     (cells-push want 93)
     (assert-that (>= (find-bytes out want 0) 0)
                  "and the second is 2.25 by 3")))
+
+;; ------------------------------------------------------------- the alpha
+;;
+;; §11.6.4.4's constant alpha is GRAPHICS STATE, set by an `/ExtGState` with a
+;; `/ca` and applied with `gs` -- not an operand of `rg`, since DeviceRGB has three
+;; components and no fourth. So a colour's alpha travels by a different route from
+;; its channels, and until D846 it did not travel at all: a half-transparent
+;; background painted OPAQUE, which is wrong and visible.
+
+(deftest test-the-alpha-is-the-top-byte-of-a-word
+  (comment "PEELED like the channels, because the alpha is exactly the byte")
+  (comment "that makes an opaque word negative (D843).")
+  (assert-eq (pd-alpha (- 0 65536)) 255 "opaque red is alpha 255")
+  (assert-eq (pd-alpha 16711680) 0 "a word with no alpha byte is nought")
+  (comment "0x80FF0000 is -2130771968 -- half-transparent red.")
+  (assert-eq (pd-alpha (- 0 2130771968)) 128 "and half-transparent is 128")
+  (assert-eq (pd-alpha (- 0 1)) 255 "and every bit set is opaque white"))
+
+;; A TRANSLUCENT FILL IS BRACKETED BY `q` AND `Q`, which is §8.4.2's save and
+;; restore: `gs` changes the state for everything after it, so without the bracket
+;; every later fill on the page would inherit the alpha of the last translucent
+;; one. And the state is named for its alpha, so no table stands between the
+;; operator and the resource.
+(deftest test-a-translucent-fill-is-bracketed
+  (let [^Cells path (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells) ^Cells want (new-cells)]
+    (push-rect path 0 0 64 64)
+    (dl-put-fill tape (ra-nonzero) 0 (- 0 2130771968) path)
+    (assert-eq (pd-ops tape 128 out) 1 "one fill")
+    (comment "`q` then `/A128 gs`")
+    (cells-push want 113) (cells-push want 10)
+    (cells-push want 47) (cells-push want 65)
+    (cells-push want 49) (cells-push want 50) (cells-push want 56)
+    (cells-push want 32)
+    (cells-push want 103) (cells-push want 115) (cells-push want 10)
+    (let [^:mut ^I32 i 0
+          ^I32 m (cells-len want)
+          ^Cells head (new-cells)]
+      (while (< i m)
+        (do (cells-push head (cells-at out i))
+            (set i (+ i 1))))
+      (assert-eq (same-bytes head want) -1
+                 "the stream opens with `q` and the alpha's state"))
+    (assert-eq (cells-at out (- (cells-len out) 2)) 81
+               "and closes with `Q`")))
+
+;; AND AN OPAQUE FILL GETS NO BRACKET AT ALL, which is what keeps every stream
+;; written before this unchanged: alpha 255 is the case with nothing to say. A
+;; writer that bracketed everything would be correct and would move every byte of
+;; every existing page.
+(deftest test-an-opaque-fill-gets-no-bracket
+  (let [^Cells path (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (push-rect path 0 0 64 64)
+    (dl-put-fill tape (ra-nonzero) 0 (- 0 65536) path)
+    (pd-ops tape 128 out)
+    (assert-that (!= (cells-at out 0) 113) "it does not open with `q`")
+    (assert-that (!= (cells-at out (- (cells-len out) 2)) 81)
+                 "and does not close with `Q`")))
+
+;; AND A TRANSLUCENT RUN IS BRACKETED OUTSIDE `BT ... ET`, because §9.4 lists `q`
+;; and `Q` among the operators NOT permitted inside a text object. A writer that
+;; put the bracket inside would write a stream a strict reader refuses.
+(deftest test-a-translucent-run-is-bracketed-outside-the-text-object
+  (let [^Cells run (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells) ^Cells bt (new-cells)]
+    (cells-push run 40) (cells-push run 0) (cells-push run 64)
+    (dl-put-glyphs tape 0 1024 0 (- 0 2130771968) run)
+    (pd-ops tape 128 out)
+    (cells-push bt 66) (cells-push bt 84) (cells-push bt 10)
+    (assert-eq (cells-at out 0) 113 "`q` comes first")
+    (assert-that (> (find-bytes out bt 0) 0) "and `BT` after it")
+    (assert-eq (cells-at out (- (cells-len out) 2)) 81
+               "and `Q` is last, after `ET`")))
+
+;; AND THE PAGE DECLARES THE STATE IT USES, which is what makes `/A128 gs` resolve:
+;; `/ExtGState << /A128 << /ca 0.5 >> >>` in the page's `/Resources`. A page that
+;; named a state it did not declare is a page a reader refuses.
+(deftest test-the-page-declares-its-states
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells sub (new-cells) ^Cells keep (new-cells)
+        ^Cells fname (new-cells) ^Cells uni (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells alphas (new-cells) ^Cells want (new-cells)]
+    (push-page streams index sizes 65 3 64 128)
+    (cells-push alphas 128)
+    (pd-file streams index sizes (text-blob "") sub keep fname uni
+             alphas buf out xref base tmp)
+    (comment "`/A128 << /ca 0.5 >>`")
+    (cells-push want 47) (cells-push want 65)
+    (cells-push want 49) (cells-push want 50) (cells-push want 56)
+    (cells-push want 32) (cells-push want 60) (cells-push want 60)
+    (cells-push want 32)
+    (cells-push want 47) (cells-push want 99) (cells-push want 97)
+    (cells-push want 32)
+    (cells-push want 48) (cells-push want 46) (cells-push want 53)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "the page declares /A128 with an alpha of one half")))
+
+;; AND A DOCUMENT WITH NO FONT AND NO TRANSLUCENCY STILL GETS NO `/Resources`,
+;; which is D844's rule with a second condition: the dictionary is written when
+;; there is something to put in it and not otherwise.
+(deftest test-nothing-to-declare-is-no-resources
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells sub (new-cells) ^Cells keep (new-cells)
+        ^Cells fname (new-cells) ^Cells uni (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells alphas (new-cells) ^Cells key (new-cells)]
+    (push-page streams index sizes 65 3 64 128)
+    (pd-file streams index sizes (text-blob "") sub keep fname uni
+             alphas buf out xref base tmp)
+    (cells-push key 47)
+    (cells-push key 82) (cells-push key 101) (cells-push key 115)
+    (cells-push key 111) (cells-push key 117) (cells-push key 114)
+    (cells-push key 99) (cells-push key 101) (cells-push key 115)
+    (assert-eq (find-bytes out key 0) -1 "no `/Resources` at all")))

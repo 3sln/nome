@@ -97,6 +97,39 @@ pub(crate) fn pd_rgb(mut out: &mut crate::port::Cells, word: i32) -> i32 {
     pd_op2(out, 114, 103);
     return 0;
 }
+pub fn pd_alpha(word: i32) -> i32 {
+    // The alpha byte of a `0xAARRGGBB` word, from nought to 255 --
+    // PEELED like the channels, because the alpha is the byte that makes
+    // an opaque word negative (D843).
+    return pd_low(pd_shifted(pd_shifted(pd_shifted(word))));
+}
+pub(crate) fn pd_state_name(mut out: &mut crate::port::Cells, alpha: i32) -> i32 {
+    // `/A128`.
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 65);
+    pw_int(out, alpha);
+    return 0;
+}
+pub(crate) fn pd_translucent_open(mut out: &mut crate::port::Cells, word: i32) -> i32 {
+    // `q /A128 gs` before a command whose colour is not opaque, and
+    // nothing before one that is. Answers 1 when it opened a bracket, so
+    // the caller knows to close it.
+    let a: i32 = pd_alpha(word);
+    if a >= 255 {
+        return 0;
+    }
+    pd_op1(out, 113);
+    pd_state_name(out, a);
+    pd_sp(out);
+    pd_op2(out, 103, 115);
+    return 1;
+}
+pub(crate) fn pd_translucent_close(mut out: &mut crate::port::Cells, opened: i32) -> i32 {
+    if opened == 1 {
+        pd_op1(out, 81);
+    }
+    return 0;
+}
 pub(crate) fn pd_point(mut out: &mut crate::port::Cells, x: i32, y: i32, height: i32, op: i32) -> i32 {
     // One point, with the Y FLIPPED: `height - y`, because §8.3.2.3 puts
     // the origin at the page's LOWER-LEFT corner and SPEC §7 puts the
@@ -192,6 +225,12 @@ pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, mut o
     // and §8.6 requires: a colour is graphics state, and `BT` does not
     // reset it. Setting it inside would work and setting it once
     // before is where every other painting operator has it.
+    // 
+    // AND A TRANSLUCENT RUN IS BRACKETED LIKE A TRANSLUCENT FILL, `q
+    // /A128 gs` before and `Q` after the whole text object -- which is
+    // outside `BT ... ET`, because §9.4 lists `q` and `Q` among the
+    // operators NOT permitted inside a text object.
+    let opened: i32 = pd_translucent_open(out, dl_glyph_colour(tape, at));
     pd_rgb(out, dl_glyph_colour(tape, at));
     crate::port::cells_push(out, 66);
     crate::port::cells_push(out, 84);
@@ -227,6 +266,7 @@ pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, mut o
     crate::port::cells_push(out, 69);
     crate::port::cells_push(out, 84);
     pd_nl(out);
+    pd_translucent_close(out, opened);
     return 1;
 }
 pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, mut out: &mut crate::port::Cells) -> i32 {
@@ -251,18 +291,20 @@ pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, mut out: &mut crate::p
     let mut wrote: i32 = 0;
     while at < n {
         if dl_op(tape, at) == dl_fill() {
+            let opened: i32 = pd_translucent_open(out, dl_fill_colour(tape, at));
             pd_rgb(out, dl_fill_colour(tape, at));
             let from: i32 = dl_fill_path_at(tape, at);
             pd_ring(out, tape, from, height);
-            // §8.5.3.1: `f` fills with the NONZERO winding number
-            // rule and `f*` with the EVEN-ODD rule. The display
-            // list carries the rule per command because
-            // `nome.raster` does, and the two modules agree here.
+            // §8.5.3.1: `f` fills with the NONZERO winding
+            // number rule and `f*` with the EVEN-ODD rule. The
+            // display list carries the rule per command because
+            // `nome.raster` does, and the two modules agree.
             if dl_fill_rule(tape, at) == ra_evenodd() {
                 pd_op2(out, 102, 42);
             } else {
                 pd_op1(out, 102);
             }
+            pd_translucent_close(out, opened);
             wrote += 1;
         }
         if dl_op(tape, at) == dl_glyphs() {
@@ -481,6 +523,27 @@ pub(crate) fn pd_n_font(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 116);
     return 0;
 }
+pub(crate) fn pd_n_extgstate(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 69);
+    crate::port::cells_push(out, 120);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 71);
+    crate::port::cells_push(out, 83);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 101);
+    return 0;
+}
+pub(crate) fn pd_n_ca(mut out: &mut crate::port::Cells) -> i32 {
+    // `/ca` -- lower case, which is §11.6.4.4's NON-STROKING alpha. `/CA`
+    // is the stroking one, and nothing here strokes yet.
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 99);
+    crate::port::cells_push(out, 97);
+    return 0;
+}
 pub(crate) fn pd_n_length(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 47);
     crate::port::cells_push(out, 76);
@@ -530,41 +593,78 @@ pub(crate) fn pd_copy(mut buf: &mut crate::port::Cells, streams: &mut crate::por
     }
     return many;
 }
-pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32) -> i32 {
+pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: &mut crate::port::Cells) -> i32 {
     // A page's `/Resources`, §7.8.3's `a dictionary containing any
     // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
     // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
     // and not `stream` -- and which is one object fewer to number.
     // 
-    // AND A PAGE WITH NO FONT GETS NO `/Resources` AT ALL. §7.7.3.3 makes
-    // the key `required; inheritable`, and a document of nothing but
+    // AND A PAGE THAT NEEDS NOTHING GETS NO `/Resources` AT ALL. §7.7.3.3
+    // makes the key `required; inheritable`, and a document of opaque
     // backgrounds needs no resource -- so an empty dictionary would be a
     // key written to say nothing. A reader that inherits finds none in an
     // ancestor either, which is what `no resources` means.
+    // 
+    // `alphas` IS EVERY DISTINCT ALPHA BELOW 255 THE DOCUMENT USES, and
+    // the same dictionary goes on every page: a page that declares a state
+    // it does not use costs a few bytes, and one that fails to declare a
+    // state it does use is a page a reader refuses. The per-page set is an
+    // optimisation with a walk behind it and is not taken.
+    let states: i32 = crate::port::cells_len(alphas);
     if font < 0 {
-        return 0;
+        if states == 0 {
+            return 0;
+        }
     }
     pd_n_resources(out);
     pw_space(out);
     pw_dict_open(out);
     pw_space(out);
-    pd_n_font(out);
-    pw_space(out);
-    pw_dict_open(out);
-    pw_space(out);
-    // `/F0 n 0 R` -- one font a document, which the TEXT stage's
-    // ONE-FONT boundary already decided.
-    pd_font_name(out, 0);
-    pw_space(out);
-    pw_ref(out, font);
-    pw_space(out);
-    pw_dict_close(out);
-    pw_space(out);
+    if font >= 0 {
+        pd_n_font(out);
+        pw_space(out);
+        pw_dict_open(out);
+        pw_space(out);
+        // `/F0 n 0 R` -- one font a document, which the TEXT
+        // stage's ONE-FONT boundary already decided.
+        pd_font_name(out, 0);
+        pw_space(out);
+        pw_ref(out, font);
+        pw_space(out);
+        pw_dict_close(out);
+        pw_space(out);
+    }
+    if states > 0 {
+        pd_n_extgstate(out);
+        pw_space(out);
+        pw_dict_open(out);
+        pw_space(out);
+        let mut i: i32 = 0;
+        while i < states {
+            let a: i32 = crate::port::cells_at(alphas, i);
+            pd_state_name(out, a);
+            pw_space(out);
+            // `/A128 << /ca 0.5 >>` -- the alpha over 256, by
+            // the same exact-decimal rule as a colour channel
+            // (D842), so 128 is `0.5` exactly.
+            pw_dict_open(out);
+            pw_space(out);
+            pd_n_ca(out);
+            pw_space(out);
+            pd_channel(out, a);
+            pw_space(out);
+            pw_dict_close(out);
+            pw_space(out);
+            i += 1;
+        }
+        pw_dict_close(out);
+        pw_space(out);
+    }
     pw_dict_close(out);
     pw_space(out);
     return 1;
 }
-pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
+pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
     // A whole PDF from one content stream a page. Answers the CATALOG's
     // object number, which is what `/Root` in the trailer points at and
     // what a law can check the numbering against.
@@ -678,7 +778,7 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
         pw_lu(out, crate::port::cells_at(sizes, (q * pd_size_stride()) + 1));
         pw_array_close(out);
         pw_space(out);
-        pd_resources(out, font);
+        pd_resources(out, font, alphas);
         pd_n_contents(out);
         pw_space(out);
         // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

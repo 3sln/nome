@@ -670,12 +670,27 @@ public sealed class Engine {
         nome.Port.Cells keep = nome.Port.NewCells();
         nome.Port.Cells uni = nome.Port.NewCells();
         var seen = new System.Collections.Generic.HashSet<int>();
+        // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
+        // to declare so that `PdOps`' `/A128 gs` resolves.
+        nome.Port.Cells alphas = nome.Port.NewCells();
+        var seenAlpha = new System.Collections.Generic.HashSet<int>();
         for (int pg = 0; pg < p.Pages(); pg++) {
             nome.Port.Cells tape = nome.Port.NewCells();
             p.DisplayList(this, d, pg, tape);
             int at = 0;
             int len = nome.Port.CellsLen(tape);
             while (at < len) {
+                int op = nome.Displaylist.DlOp(tape, at);
+                if (op == nome.Displaylist.DlFill()
+                        || op == nome.Displaylist.DlGlyphs()) {
+                    int word = op == nome.Displaylist.DlFill()
+                        ? nome.Displaylist.DlFillColour(tape, at)
+                        : nome.Displaylist.DlGlyphColour(tape, at);
+                    int a = nome.Pdfdl.PdAlpha(word);
+                    if (a < 255 && seenAlpha.Add(a)) {
+                        nome.Port.CellsPush(alphas, a);
+                    }
+                }
                 if (nome.Displaylist.DlOp(tape, at) ==
                         nome.Displaylist.DlGlyphs()) {
                     int g = nome.Displaylist.DlGlyphCount(tape, at);
@@ -707,7 +722,7 @@ public sealed class Engine {
         nome.Port.Cells outp = nome.Port.NewCells();
         nome.Port.Cells xref = nome.Port.NewCells();
         if (nome.Pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
-                buf, outp, xref, fbase, ftmp) < 0) {
+                alphas, buf, outp, xref, fbase, ftmp) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.CellsLen(outp)];

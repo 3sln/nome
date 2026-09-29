@@ -1843,12 +1843,31 @@ impl Engine {
         let mut keep = port::Cells::new();
         let mut uni = port::Cells::new();
         let mut seen: Vec<i32> = Vec::new();
+        // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
+        // to declare so that `pd_ops`' `/A128 gs` resolves.
+        let mut alphas = port::Cells::new();
+        let mut seen_alpha: Vec<i32> = Vec::new();
         for pg in 0..pages {
             let mut tape = port::Cells::new();
             p.display_list(self, d, pg, &mut tape);
             let mut at = 0;
             let n = port::cells_len(&mut tape);
             while at < n {
+                let op = displaylist::dl_op(&mut tape, at);
+                let word = if op == displaylist::dl_fill() {
+                    Some(displaylist::dl_fill_colour(&mut tape, at))
+                } else if op == displaylist::dl_glyphs() {
+                    Some(displaylist::dl_glyph_colour(&mut tape, at))
+                } else {
+                    None
+                };
+                if let Some(w) = word {
+                    let a = pdfdl::pd_alpha(w);
+                    if a < 255 && !seen_alpha.contains(&a) {
+                        seen_alpha.push(a);
+                        port::cells_push(&mut alphas, a);
+                    }
+                }
                 if displaylist::dl_op(&mut tape, at) == displaylist::dl_glyphs() {
                     let g = displaylist::dl_glyph_count(&mut tape, at);
                     for k in 0..g {
@@ -1882,7 +1901,8 @@ impl Engine {
         let mut base = port::Cells::new();
         let mut tmp = port::Cells::new();
         if pdfdl::pd_file(&mut streams, &mut index, &mut sizes, &face, &mut sub,
-                          &mut keep, &mut fname, &mut uni, &mut buf,
+                          &mut keep, &mut fname, &mut uni, &mut alphas,
+                          &mut buf,
                           &mut out, &mut xref, &mut base, &mut tmp) < 0 {
             return Vec::new();
         }

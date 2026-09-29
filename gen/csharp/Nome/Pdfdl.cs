@@ -96,6 +96,39 @@ public static class Pdfdl {
         PdOp2(@out, 114, 103);
         return 0;
     }
+    public static int PdAlpha(int word) {
+        // The alpha byte of a `0xAARRGGBB` word, from nought to 255 --
+        // PEELED like the channels, because the alpha is the byte that makes
+        // an opaque word negative (D843).
+        return PdLow(PdShifted(PdShifted(PdShifted(word))));
+    }
+    internal static int PdStateName(nome.Port.Cells @out, int alpha) {
+        // `/A128`.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 65);
+        Pdfwrite.PwInt(@out, alpha);
+        return 0;
+    }
+    internal static int PdTranslucentOpen(nome.Port.Cells @out, int word) {
+        // `q /A128 gs` before a command whose colour is not opaque, and
+        // nothing before one that is. Answers 1 when it opened a bracket, so
+        // the caller knows to close it.
+        int a = PdAlpha(word);
+        if (a >= 255) {
+            return 0;
+        }
+        PdOp1(@out, 113);
+        PdStateName(@out, a);
+        PdSp(@out);
+        PdOp2(@out, 103, 115);
+        return 1;
+    }
+    internal static int PdTranslucentClose(nome.Port.Cells @out, int opened) {
+        if (opened == 1) {
+            PdOp1(@out, 81);
+        }
+        return 0;
+    }
     internal static int PdPoint(nome.Port.Cells @out, int x, int y, int height, int op) {
         // One point, with the Y FLIPPED: `height - y`, because §8.3.2.3 puts
         // the origin at the page's LOWER-LEFT corner and SPEC §7 puts the
@@ -191,6 +224,12 @@ public static class Pdfdl {
         // and §8.6 requires: a colour is graphics state, and `BT` does not
         // reset it. Setting it inside would work and setting it once
         // before is where every other painting operator has it.
+        // 
+        // AND A TRANSLUCENT RUN IS BRACKETED LIKE A TRANSLUCENT FILL, `q
+        // /A128 gs` before and `Q` after the whole text object -- which is
+        // outside `BT ... ET`, because §9.4 lists `q` and `Q` among the
+        // operators NOT permitted inside a text object.
+        int opened = PdTranslucentOpen(@out, Displaylist.DlGlyphColour(tape, at));
         PdRgb(@out, Displaylist.DlGlyphColour(tape, at));
         nome.Port.CellsPush(@out, 66);
         nome.Port.CellsPush(@out, 84);
@@ -226,6 +265,7 @@ public static class Pdfdl {
         nome.Port.CellsPush(@out, 69);
         nome.Port.CellsPush(@out, 84);
         PdNl(@out);
+        PdTranslucentClose(@out, opened);
         return 1;
     }
     public static int PdOps(nome.Port.Cells tape, int height, nome.Port.Cells @out) {
@@ -250,18 +290,20 @@ public static class Pdfdl {
         int wrote = 0;
         while (at < n) {
             if (Displaylist.DlOp(tape, at) == Displaylist.DlFill()) {
+                int opened = PdTranslucentOpen(@out, Displaylist.DlFillColour(tape, at));
                 PdRgb(@out, Displaylist.DlFillColour(tape, at));
                 int from = Displaylist.DlFillPathAt(tape, at);
                 PdRing(@out, tape, from, height);
-                // §8.5.3.1: `f` fills with the NONZERO winding number
-                // rule and `f*` with the EVEN-ODD rule. The display
-                // list carries the rule per command because
-                // `nome.raster` does, and the two modules agree here.
+                // §8.5.3.1: `f` fills with the NONZERO winding
+                // number rule and `f*` with the EVEN-ODD rule. The
+                // display list carries the rule per command because
+                // `nome.raster` does, and the two modules agree.
                 if (Displaylist.DlFillRule(tape, at) == Raster.RaEvenodd()) {
                     PdOp2(@out, 102, 42);
                 } else {
                     PdOp1(@out, 102);
                 }
+                PdTranslucentClose(@out, opened);
                 wrote += 1;
             }
             if (Displaylist.DlOp(tape, at) == Displaylist.DlGlyphs()) {
@@ -480,6 +522,27 @@ public static class Pdfdl {
         nome.Port.CellsPush(@out, 116);
         return 0;
     }
+    internal static int PdNExtgstate(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 69);
+        nome.Port.CellsPush(@out, 120);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 71);
+        nome.Port.CellsPush(@out, 83);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 101);
+        return 0;
+    }
+    internal static int PdNCa(nome.Port.Cells @out) {
+        // `/ca` -- lower case, which is §11.6.4.4's NON-STROKING alpha. `/CA`
+        // is the stroking one, and nothing here strokes yet.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 99);
+        nome.Port.CellsPush(@out, 97);
+        return 0;
+    }
     internal static int PdNLength(nome.Port.Cells @out) {
         nome.Port.CellsPush(@out, 47);
         nome.Port.CellsPush(@out, 76);
@@ -529,41 +592,78 @@ public static class Pdfdl {
         }
         return many;
     }
-    internal static int PdResources(nome.Port.Cells @out, int font) {
+    internal static int PdResources(nome.Port.Cells @out, int font, nome.Port.Cells alphas) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
         // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
         // and not `stream` -- and which is one object fewer to number.
         // 
-        // AND A PAGE WITH NO FONT GETS NO `/Resources` AT ALL. §7.7.3.3 makes
-        // the key `required; inheritable`, and a document of nothing but
+        // AND A PAGE THAT NEEDS NOTHING GETS NO `/Resources` AT ALL. §7.7.3.3
+        // makes the key `required; inheritable`, and a document of opaque
         // backgrounds needs no resource -- so an empty dictionary would be a
         // key written to say nothing. A reader that inherits finds none in an
         // ancestor either, which is what `no resources` means.
+        // 
+        // `alphas` IS EVERY DISTINCT ALPHA BELOW 255 THE DOCUMENT USES, and
+        // the same dictionary goes on every page: a page that declares a state
+        // it does not use costs a few bytes, and one that fails to declare a
+        // state it does use is a page a reader refuses. The per-page set is an
+        // optimisation with a walk behind it and is not taken.
+        int states = nome.Port.CellsLen(alphas);
         if (font < 0) {
-            return 0;
+            if (states == 0) {
+                return 0;
+            }
         }
         PdNResources(@out);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
-        PdNFont(@out);
-        Pdfwrite.PwSpace(@out);
-        Pdfwrite.PwDictOpen(@out);
-        Pdfwrite.PwSpace(@out);
-        // `/F0 n 0 R` -- one font a document, which the TEXT stage's
-        // ONE-FONT boundary already decided.
-        PdFontName(@out, 0);
-        Pdfwrite.PwSpace(@out);
-        Pdfwrite.PwRef(@out, font);
-        Pdfwrite.PwSpace(@out);
-        Pdfwrite.PwDictClose(@out);
-        Pdfwrite.PwSpace(@out);
+        if (font >= 0) {
+            PdNFont(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictOpen(@out);
+            Pdfwrite.PwSpace(@out);
+            // `/F0 n 0 R` -- one font a document, which the TEXT
+            // stage's ONE-FONT boundary already decided.
+            PdFontName(@out, 0);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwRef(@out, font);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictClose(@out);
+            Pdfwrite.PwSpace(@out);
+        }
+        if (states > 0) {
+            PdNExtgstate(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictOpen(@out);
+            Pdfwrite.PwSpace(@out);
+            int i = 0;
+            while (i < states) {
+                int a = nome.Port.CellsAt(alphas, i);
+                PdStateName(@out, a);
+                Pdfwrite.PwSpace(@out);
+                // `/A128 << /ca 0.5 >>` -- the alpha over 256, by
+                // the same exact-decimal rule as a colour channel
+                // (D842), so 128 is `0.5` exactly.
+                Pdfwrite.PwDictOpen(@out);
+                Pdfwrite.PwSpace(@out);
+                PdNCa(@out);
+                Pdfwrite.PwSpace(@out);
+                PdChannel(@out, a);
+                Pdfwrite.PwSpace(@out);
+                Pdfwrite.PwDictClose(@out);
+                Pdfwrite.PwSpace(@out);
+                i += 1;
+            }
+            Pdfwrite.PwDictClose(@out);
+            Pdfwrite.PwSpace(@out);
+        }
         Pdfwrite.PwDictClose(@out);
         Pdfwrite.PwSpace(@out);
         return 1;
     }
-    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp) {
+    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -677,7 +777,7 @@ public static class Pdfdl {
             Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (q * PdSizeStride()) + 1));
             Pdfwrite.PwArrayClose(@out);
             Pdfwrite.PwSpace(@out);
-            PdResources(@out, font);
+            PdResources(@out, font, alphas);
             PdNContents(@out);
             Pdfwrite.PwSpace(@out);
             // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

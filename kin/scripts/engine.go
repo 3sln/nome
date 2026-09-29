@@ -1506,6 +1506,31 @@ func main() {
 	check("and no resource dictionary either",
 		fmt.Sprint(bytes.Contains(pdf, []byte("/Resources"))), "false")
 
+	// AND A TRANSLUCENT BACKGROUND IS TRANSLUCENT, which until D846 it was not: an
+	// `rgba(…, 0.5)` background painted OPAQUE, wrong and visible, because
+	// DeviceRGB's `rg` has three operands and the alpha had nowhere to go. It goes
+	// to an `/ExtGState` now, applied with `gs` inside a `q`/`Q` bracket.
+	halfPDF := render(`<html><head><style>body{margin:0;display:contents}` +
+		`p{height:100px;width:200px;margin:0;` +
+		`background-color:rgba(255,0,0,0.5)}` +
+		`</style></head><body><p>a</p></body></html>`)
+	// `rgba(…, 0.5)` is an alpha of 127 or 128 depending on how the parser rounds
+	// a half -- so the row asks for a state and for its `/ca`, and not for a name.
+	check("a translucent background is drawn under a graphics state",
+		fmt.Sprint(bytes.Contains(halfPDF, []byte(" gs\n"))), "true")
+	check("inside a save and a restore",
+		fmt.Sprint(bytes.Contains(halfPDF, []byte("q\n/A")) &&
+			bytes.Contains(halfPDF, []byte("\nQ\n"))), "true")
+	check("and the page declares the state it names",
+		fmt.Sprint(bytes.Contains(halfPDF, []byte("/ExtGState << /A"))), "true")
+	check("with an alpha of about one half",
+		fmt.Sprint(bytes.Contains(halfPDF, []byte("/ca 0.49609375")) ||
+			bytes.Contains(halfPDF, []byte("/ca 0.5 "))), "true")
+	// AND AN OPAQUE BACKGROUND IS UNTOUCHED -- no bracket, no state -- which is
+	// the half that says existing pages did not move.
+	check("and an opaque background gets no graphics state",
+		fmt.Sprint(bytes.Contains(pdf, []byte(" gs\n"))), "false")
+
 	// 15.4's `object` CONDITION, the last of the four a name cannot answer.
 	// `An object element that represents an image, plugin, or its content
 	// navigable` is a replaced element and `Other object elements are expected to

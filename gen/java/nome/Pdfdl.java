@@ -96,6 +96,39 @@ public final class Pdfdl {
         pdOp2(out, 114, 103);
         return 0;
     }
+    public static int pdAlpha(int word) {
+        // The alpha byte of a `0xAARRGGBB` word, from nought to 255 --
+        // PEELED like the channels, because the alpha is the byte that makes
+        // an opaque word negative (D843).
+        return pdLow(pdShifted(pdShifted(pdShifted(word))));
+    }
+    public static int pdStateName(nome.Port.Cells out, int alpha) {
+        // `/A128`.
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 65);
+        Pdfwrite.pwInt(out, alpha);
+        return 0;
+    }
+    public static int pdTranslucentOpen(nome.Port.Cells out, int word) {
+        // `q /A128 gs` before a command whose colour is not opaque, and
+        // nothing before one that is. Answers 1 when it opened a bracket, so
+        // the caller knows to close it.
+        int a = pdAlpha(word);
+        if (a >= 255) {
+            return 0;
+        }
+        pdOp1(out, 113);
+        pdStateName(out, a);
+        pdSp(out);
+        pdOp2(out, 103, 115);
+        return 1;
+    }
+    public static int pdTranslucentClose(nome.Port.Cells out, int opened) {
+        if (opened == 1) {
+            pdOp1(out, 81);
+        }
+        return 0;
+    }
     public static int pdPoint(nome.Port.Cells out, int x, int y, int height, int op) {
         // One point, with the Y FLIPPED: `height - y`, because §8.3.2.3 puts
         // the origin at the page's LOWER-LEFT corner and SPEC §7 puts the
@@ -191,6 +224,12 @@ public final class Pdfdl {
         // and §8.6 requires: a colour is graphics state, and `BT` does not
         // reset it. Setting it inside would work and setting it once
         // before is where every other painting operator has it.
+        // 
+        // AND A TRANSLUCENT RUN IS BRACKETED LIKE A TRANSLUCENT FILL, `q
+        // /A128 gs` before and `Q` after the whole text object -- which is
+        // outside `BT ... ET`, because §9.4 lists `q` and `Q` among the
+        // operators NOT permitted inside a text object.
+        int opened = pdTranslucentOpen(out, Displaylist.dlGlyphColour(tape, at));
         pdRgb(out, Displaylist.dlGlyphColour(tape, at));
         nome.Port.cellsPush(out, 66);
         nome.Port.cellsPush(out, 84);
@@ -226,6 +265,7 @@ public final class Pdfdl {
         nome.Port.cellsPush(out, 69);
         nome.Port.cellsPush(out, 84);
         pdNl(out);
+        pdTranslucentClose(out, opened);
         return 1;
     }
     public static int pdOps(nome.Port.Cells tape, int height, nome.Port.Cells out) {
@@ -250,18 +290,20 @@ public final class Pdfdl {
         int wrote = 0;
         while (at < n) {
             if (Displaylist.dlOp(tape, at) == Displaylist.dlFill()) {
+                int opened = pdTranslucentOpen(out, Displaylist.dlFillColour(tape, at));
                 pdRgb(out, Displaylist.dlFillColour(tape, at));
                 int from = Displaylist.dlFillPathAt(tape, at);
                 pdRing(out, tape, from, height);
-                // §8.5.3.1: `f` fills with the NONZERO winding number
-                // rule and `f*` with the EVEN-ODD rule. The display
-                // list carries the rule per command because
-                // `nome.raster` does, and the two modules agree here.
+                // §8.5.3.1: `f` fills with the NONZERO winding
+                // number rule and `f*` with the EVEN-ODD rule. The
+                // display list carries the rule per command because
+                // `nome.raster` does, and the two modules agree.
                 if (Displaylist.dlFillRule(tape, at) == Raster.raEvenodd()) {
                     pdOp2(out, 102, 42);
                 } else {
                     pdOp1(out, 102);
                 }
+                pdTranslucentClose(out, opened);
                 wrote += 1;
             }
             if (Displaylist.dlOp(tape, at) == Displaylist.dlGlyphs()) {
@@ -480,6 +522,27 @@ public final class Pdfdl {
         nome.Port.cellsPush(out, 116);
         return 0;
     }
+    public static int pdNExtgstate(nome.Port.Cells out) {
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 69);
+        nome.Port.cellsPush(out, 120);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 71);
+        nome.Port.cellsPush(out, 83);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 101);
+        return 0;
+    }
+    public static int pdNCa(nome.Port.Cells out) {
+        // `/ca` -- lower case, which is §11.6.4.4's NON-STROKING alpha. `/CA`
+        // is the stroking one, and nothing here strokes yet.
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 99);
+        nome.Port.cellsPush(out, 97);
+        return 0;
+    }
     public static int pdNLength(nome.Port.Cells out) {
         nome.Port.cellsPush(out, 47);
         nome.Port.cellsPush(out, 76);
@@ -529,41 +592,78 @@ public final class Pdfdl {
         }
         return many;
     }
-    public static int pdResources(nome.Port.Cells out, int font) {
+    public static int pdResources(nome.Port.Cells out, int font, nome.Port.Cells alphas) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
         // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
         // and not `stream` -- and which is one object fewer to number.
         // 
-        // AND A PAGE WITH NO FONT GETS NO `/Resources` AT ALL. §7.7.3.3 makes
-        // the key `required; inheritable`, and a document of nothing but
+        // AND A PAGE THAT NEEDS NOTHING GETS NO `/Resources` AT ALL. §7.7.3.3
+        // makes the key `required; inheritable`, and a document of opaque
         // backgrounds needs no resource -- so an empty dictionary would be a
         // key written to say nothing. A reader that inherits finds none in an
         // ancestor either, which is what `no resources` means.
+        // 
+        // `alphas` IS EVERY DISTINCT ALPHA BELOW 255 THE DOCUMENT USES, and
+        // the same dictionary goes on every page: a page that declares a state
+        // it does not use costs a few bytes, and one that fails to declare a
+        // state it does use is a page a reader refuses. The per-page set is an
+        // optimisation with a walk behind it and is not taken.
+        int states = nome.Port.cellsLen(alphas);
         if (font < 0) {
-            return 0;
+            if (states == 0) {
+                return 0;
+            }
         }
         pdNResources(out);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwDictOpen(out);
         Pdfwrite.pwSpace(out);
-        pdNFont(out);
-        Pdfwrite.pwSpace(out);
-        Pdfwrite.pwDictOpen(out);
-        Pdfwrite.pwSpace(out);
-        // `/F0 n 0 R` -- one font a document, which the TEXT stage's
-        // ONE-FONT boundary already decided.
-        pdFontName(out, 0);
-        Pdfwrite.pwSpace(out);
-        Pdfwrite.pwRef(out, font);
-        Pdfwrite.pwSpace(out);
-        Pdfwrite.pwDictClose(out);
-        Pdfwrite.pwSpace(out);
+        if (font >= 0) {
+            pdNFont(out);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwDictOpen(out);
+            Pdfwrite.pwSpace(out);
+            // `/F0 n 0 R` -- one font a document, which the TEXT
+            // stage's ONE-FONT boundary already decided.
+            pdFontName(out, 0);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwRef(out, font);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwDictClose(out);
+            Pdfwrite.pwSpace(out);
+        }
+        if (states > 0) {
+            pdNExtgstate(out);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwDictOpen(out);
+            Pdfwrite.pwSpace(out);
+            int i = 0;
+            while (i < states) {
+                int a = nome.Port.cellsAt(alphas, i);
+                pdStateName(out, a);
+                Pdfwrite.pwSpace(out);
+                // `/A128 << /ca 0.5 >>` -- the alpha over 256, by
+                // the same exact-decimal rule as a colour channel
+                // (D842), so 128 is `0.5` exactly.
+                Pdfwrite.pwDictOpen(out);
+                Pdfwrite.pwSpace(out);
+                pdNCa(out);
+                Pdfwrite.pwSpace(out);
+                pdChannel(out, a);
+                Pdfwrite.pwSpace(out);
+                Pdfwrite.pwDictClose(out);
+                Pdfwrite.pwSpace(out);
+                i += 1;
+            }
+            Pdfwrite.pwDictClose(out);
+            Pdfwrite.pwSpace(out);
+        }
         Pdfwrite.pwDictClose(out);
         Pdfwrite.pwSpace(out);
         return 1;
     }
-    public static int pdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp) {
+    public static int pdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -677,7 +777,7 @@ public final class Pdfdl {
             Pdfwrite.pwLu(out, nome.Port.cellsAt(sizes, (q * pdSizeStride()) + 1));
             Pdfwrite.pwArrayClose(out);
             Pdfwrite.pwSpace(out);
-            pdResources(out, font);
+            pdResources(out, font, alphas);
             pdNContents(out);
             Pdfwrite.pwSpace(out);
             // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

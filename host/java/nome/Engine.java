@@ -535,12 +535,27 @@ public final class Engine {
         nome.Port.Cells keep = nome.Port.newCells();
         nome.Port.Cells uni = nome.Port.newCells();
         java.util.HashSet<Integer> seen = new java.util.HashSet<>();
+        // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
+        // to declare so that `pdOps`' `/A128 gs` resolves.
+        nome.Port.Cells alphas = nome.Port.newCells();
+        java.util.HashSet<Integer> seenAlpha = new java.util.HashSet<>();
         for (int pg = 0; pg < p.pages(); pg++) {
             nome.Port.Cells tape = nome.Port.newCells();
             p.displayList(this, d, pg, tape);
             int at = 0;
             int len = nome.Port.cellsLen(tape);
             while (at < len) {
+                int op = nome.Displaylist.dlOp(tape, at);
+                if (op == nome.Displaylist.dlFill()
+                        || op == nome.Displaylist.dlGlyphs()) {
+                    int word = op == nome.Displaylist.dlFill()
+                        ? nome.Displaylist.dlFillColour(tape, at)
+                        : nome.Displaylist.dlGlyphColour(tape, at);
+                    int a = nome.Pdfdl.pdAlpha(word);
+                    if (a < 255 && seenAlpha.add(a)) {
+                        nome.Port.cellsPush(alphas, a);
+                    }
+                }
                 if (nome.Displaylist.dlOp(tape, at) ==
                         nome.Displaylist.dlGlyphs()) {
                     int g = nome.Displaylist.dlGlyphCount(tape, at);
@@ -572,7 +587,7 @@ public final class Engine {
         nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells xref = nome.Port.newCells();
         if (nome.Pdfdl.pdFile(streams, index, sizes, face, sub, keep, fname, uni,
-                buf, out, xref, base, tmp) < 0) {
+                alphas, buf, out, xref, base, tmp) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.cellsLen(out)];

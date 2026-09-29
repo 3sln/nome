@@ -12,6 +12,18 @@ import (
 	"testing"
 )
 
+func opaque(rgb int32) int32 {
+	// An OPAQUE colour from its `0xRRGGBB` -- `0xFF000000` added, which as
+	// a signed word is subtracting 2^24.
+	//
+	// THIS EXISTS BECAUSE EVERY COLOUR IN THIS FILE WAS TRANSPARENT and
+	// nothing could tell until the alpha travelled (D846). `0` was written
+	// to mean black and IS transparent black under `0xAARRGGBB`, and so was
+	// every small number a hand writes -- which is D843's blind spot in a
+	// different field. A fixture that means opaque now says so.
+	return rgb - 16777216
+}
+
 func pushAscii(want *port.Cells, c int32) int32 {
 	port.CellsPush(want, c)
 	return 0
@@ -90,7 +102,7 @@ func TestAFillBecomesAColourASubpathAndAPaint(t *testing.T) {
 	// a page 128 units tall. 64 layout units is 0.75 PDF units and 128
 	// is 1.5, so every number here is exact and short.
 	pushRect(path, 0, 0, 64, 64)
-	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0, path)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
 	port.AssertEq(t, pdfdl.PdOps(tape, 128, out), 1, "one fill is one command")
 	// `0 0 0 rg` then the four corners then `h` then `f`. The Y IS
 	// FLIPPED: the tape's top edge at 0 is the page's 1.5, and its
@@ -158,11 +170,11 @@ func TestTheYIsFlippedAndTheXIsNot(t *testing.T) {
 	var tape2 *port.Cells = port.NewCells()
 	var out2 *port.Cells = port.NewCells()
 	pushRect(path, 64, 128, 64, 64)
-	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0, path)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
 	pdfdl.PdOps(tape, 1280, out)
 	// AND THE SAME BOX ON A TALLER PAGE, which moves every y and no x.
 	pushRect(path, 64, 128, 64, 64)
-	displaylist.DlPutFill(tape2, raster.RaNonzero(), 0, 0, path)
+	displaylist.DlPutFill(tape2, raster.RaNonzero(), 0, opaque(0), path)
 	pdfdl.PdOps(tape2, 2560, out2)
 	port.AssertEq(t, port.CellsLen(out), port.CellsLen(out2), "the two streams are the same length, since only numbers moved")
 	// THE FIRST POINT'S X IS THE SAME BYTE IN BOTH and its Y is not,
@@ -179,10 +191,10 @@ func TestTheEvenOddRuleIsADifferentOperator(t *testing.T) {
 	var tape2 *port.Cells = port.NewCells()
 	var out2 *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
-	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0, path)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
 	pdfdl.PdOps(tape, 128, out)
 	pushRect(path, 0, 0, 64, 64)
-	displaylist.DlPutFill(tape2, raster.RaEvenodd(), 0, 0, path)
+	displaylist.DlPutFill(tape2, raster.RaEvenodd(), 0, opaque(0), path)
 	pdfdl.PdOps(tape2, 128, out2)
 	port.AssertEq(t, port.CellsLen(out)+1, port.CellsLen(out2), "`f*` is one byte longer than `f`")
 	port.AssertEq(t, port.CellsAt(out2, port.CellsLen(out2)-2), 42, "and the extra byte is a star")
@@ -195,7 +207,7 @@ func TestAColourIsThreeChannelsOverTwoHundredAndFiftySix(t *testing.T) {
 	var want *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
 	// Red at half, green at nought, blue whole: 0x80_00_FF.
-	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 8388863, path)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(8388863), path)
 	pdfdl.PdOps(tape, 128, out)
 	// `0.5 0 0.99609375 rg`
 	pushAscii(want, 48)
@@ -246,7 +258,7 @@ func TestARingOfAnyLengthIsOneSubpath(t *testing.T) {
 	port.CellsPush(path, 448)
 	port.CellsPush(path, 0)
 	port.CellsPush(path, 320)
-	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0, path)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
 	port.AssertEq(t, pdfdl.PdOps(tape, 1280, out), 1, "one fill")
 	// ONE `m`, FOUR `l`s AND ONE `h`, counted rather than spelled: the
 	// point count is what varies and the operators are what follow it.
@@ -297,7 +309,7 @@ func TestTwoRingsAreTwoSubpaths(t *testing.T) {
 	port.CellsPush(path, 480)
 	port.CellsPush(path, 160)
 	port.CellsPush(path, 480)
-	displaylist.DlPutFill(tape, raster.RaEvenodd(), 0, 0, path)
+	displaylist.DlPutFill(tape, raster.RaEvenodd(), 0, opaque(0), path)
 	pdfdl.PdOps(tape, 1280, out)
 	var i int32 = 0
 	var n int32 = port.CellsLen(out)
@@ -334,7 +346,7 @@ func TestAGlyphRunBecomesATextObject(t *testing.T) {
 	// AND THE COLOUR IS NOT BLACK, which a surviving mutation asked
 	// for: a law whose text is `0 0 0` cannot tell the run's colour
 	// from a nought written in its place. Half green: `0x0080FF00`.
-	displaylist.DlPutGlyphs(tape, 0, 1024, 0, 8453888, run)
+	displaylist.DlPutGlyphs(tape, 0, 1024, 0, opaque(8453888), run)
 	port.AssertEq(t, pdfdl.PdOps(tape, 128, out), 1, "one run is one text object")
 	// `0.5 0.99609375 0 rg` then `BT` then `/F0 12 Tf` -- 1024 layout
 	// units is sixteen pixels and twelve PDF units.
@@ -422,9 +434,9 @@ func TestABaselineIsFlippedLikeAnyPoint(t *testing.T) {
 	port.CellsPush(run, 40)
 	port.CellsPush(run, 0)
 	port.CellsPush(run, 64)
-	displaylist.DlPutGlyphs(tape, 0, 1024, 0, 0, run)
+	displaylist.DlPutGlyphs(tape, 0, 1024, 0, opaque(0), run)
 	pdfdl.PdOps(tape, 128, out)
-	displaylist.DlPutGlyphs(tape2, 0, 1024, 0, 0, run)
+	displaylist.DlPutGlyphs(tape2, 0, 1024, 0, opaque(0), run)
 	pdfdl.PdOps(tape2, 256, out2)
 	port.AssertThat(t, sameBytes(out, out2) != -1, "the same run on a taller page is a different stream")
 }
@@ -433,7 +445,7 @@ func TestARunWithNoGlyphsIsNoTextObject(t *testing.T) {
 	var run *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
-	displaylist.DlPutGlyphs(tape, 0, 1024, 0, 0, run)
+	displaylist.DlPutGlyphs(tape, 0, 1024, 0, opaque(0), run)
 	port.AssertEq(t, pdfdl.PdOps(tape, 128, out), 0, "no glyphs is no command")
 	port.AssertEq(t, port.CellsLen(out), 0, "and no byte")
 }
@@ -459,7 +471,7 @@ func TestACommandFromTheFutureIsWalkedPast(t *testing.T) {
 	port.CellsPush(tape, 2)
 	port.CellsPush(tape, 3)
 	pushRect(path, 0, 0, 64, 64)
-	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0, path)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
 	port.AssertEq(t, displaylist.DlCount(tape), 2, "the tape holds two commands")
 	port.AssertEq(t, pdfdl.PdOps(tape, 128, out), 1, "and one of them becomes operators")
 	port.AssertThat(t, port.CellsLen(out) > 0, "which wrote bytes")
@@ -502,9 +514,10 @@ func TestOnePageIsFourObjects(t *testing.T) {
 	var uni *port.Cells = port.NewCells()
 	var base *port.Cells = port.NewCells()
 	var tmp *port.Cells = port.NewCells()
+	var alphas *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 10, 40800, 52800)
 	port.AssertEq(t, pdfdl.PdPages(index), 1, "one page")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, buf, out, xref, base, tmp), 4, "and the catalog is object four")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, buf, out, xref, base, tmp), 4, "and the catalog is object four")
 	// 1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the
 	// xref counts object zero too, so `pw-objects` answers five.
 	port.AssertEq(t, pdfwrite.PwObjects(xref), 5, "five entries including the free one")
@@ -524,11 +537,12 @@ func TestTheNumberingIsStreamsThenTreeThenPages(t *testing.T) {
 	var uni *port.Cells = port.NewCells()
 	var base *port.Cells = port.NewCells()
 	var tmp *port.Cells = port.NewCells()
+	var alphas *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 4, 40800, 52800)
 	pushPage(streams, index, sizes, 66, 4, 40800, 52800)
 	pushPage(streams, index, sizes, 67, 4, 40800, 52800)
 	port.AssertEq(t, pdfdl.PdPages(index), 3, "three pages")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, buf, out, xref, base, tmp), 8, "and the catalog is object 2n+2")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, buf, out, xref, base, tmp), 8, "and the catalog is object 2n+2")
 	port.AssertEq(t, pdfwrite.PwObjects(xref), 9, "nine entries including the free one")
 }
 
@@ -545,11 +559,12 @@ func TestEachPagesBytesAreItsOwn(t *testing.T) {
 	var uni *port.Cells = port.NewCells()
 	var base *port.Cells = port.NewCells()
 	var tmp *port.Cells = port.NewCells()
+	var alphas *port.Cells = port.NewCells()
 	var aaa *port.Cells = port.NewCells()
 	var bbb *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 3, 40800, 52800)
 	pushPage(streams, index, sizes, 66, 5, 40800, 52800)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, buf, out, xref, base, tmp)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, buf, out, xref, base, tmp)
 	// `AAA` appears and so does `BBBBB`, which is only true if each
 	// stream was copied from its own offset for its own length.
 	port.CellsPush(aaa, 65)
@@ -581,8 +596,9 @@ func TestADocumentOfNoPagesIsRefused(t *testing.T) {
 	var uni *port.Cells = port.NewCells()
 	var base *port.Cells = port.NewCells()
 	var tmp *port.Cells = port.NewCells()
+	var alphas *port.Cells = port.NewCells()
 	port.AssertEq(t, pdfdl.PdPages(index), 0, "no pages")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, buf, out, xref, base, tmp), -1, "and no file")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, buf, out, xref, base, tmp), -1, "and no file")
 	port.AssertEq(t, port.CellsLen(out), 0, "not even a header")
 }
 
@@ -599,11 +615,12 @@ func TestThePageSizeReachesTheMediabox(t *testing.T) {
 	var uni *port.Cells = port.NewCells()
 	var base *port.Cells = port.NewCells()
 	var tmp *port.Cells = port.NewCells()
+	var alphas *port.Cells = port.NewCells()
 	var want *port.Cells = port.NewCells()
 	// A5 at 64 layout units to the pixel: 420 by 595 CSS pixels, which
 	// is 26880 by 38080 units and 315 by 446.25 PDF units.
 	pushPage(streams, index, sizes, 65, 4, 26880, 38080)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, buf, out, xref, base, tmp)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, buf, out, xref, base, tmp)
 	// `[0 0 315 446.25]`
 	port.CellsPush(want, 91)
 	port.CellsPush(want, 48)
@@ -637,11 +654,12 @@ func TestTheTreeIsWrittenBeforeThePages(t *testing.T) {
 	var uni *port.Cells = port.NewCells()
 	var base *port.Cells = port.NewCells()
 	var tmp *port.Cells = port.NewCells()
+	var alphas *port.Cells = port.NewCells()
 	var countKey *port.Cells = port.NewCells()
 	var mediaKey *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 4, 40800, 52800)
 	pushPage(streams, index, sizes, 66, 4, 40800, 52800)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, buf, out, xref, base, tmp)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, buf, out, xref, base, tmp)
 	port.CellsPush(countKey, 47)
 	port.CellsPush(countKey, 67)
 	port.CellsPush(countKey, 111)
@@ -749,12 +767,13 @@ func TestEveryReferenceNamesItsOwnObject(t *testing.T) {
 	var uni *port.Cells = port.NewCells()
 	var base *port.Cells = port.NewCells()
 	var tmp *port.Cells = port.NewCells()
+	var alphas *port.Cells = port.NewCells()
 	var want *port.Cells = port.NewCells()
 	// Page 0 is 64 by 128 units, page 1 is 192 by 256 -- 0.75 by 1.5
 	// and 2.25 by 3 in PDF units, all four exact and all four short.
 	pushPage(streams, index, sizes, 65, 3, 64, 128)
 	pushPage(streams, index, sizes, 66, 5, 192, 256)
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, buf, out, xref, base, tmp), 6, "two pages make the catalog object six")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, buf, out, xref, base, tmp), 6, "two pages make the catalog object six")
 	// `/Count 2`, which a tree that counted one would not have.
 	port.CellsDrop(want, 0)
 	port.CellsPush(want, 47)
@@ -814,4 +833,142 @@ func TestEveryReferenceNamesItsOwnObject(t *testing.T) {
 	port.CellsPush(want, 51)
 	port.CellsPush(want, 93)
 	port.AssertThat(t, findBytes(out, want, 0) >= 0, "and the second is 2.25 by 3")
+}
+
+func TestTheAlphaIsTheTopByteOfAWord(t *testing.T) {
+	// PEELED like the channels, because the alpha is exactly the byte
+	// that makes an opaque word negative (D843).
+	port.AssertEq(t, pdfdl.PdAlpha(0-65536), 255, "opaque red is alpha 255")
+	port.AssertEq(t, pdfdl.PdAlpha(16711680), 0, "a word with no alpha byte is nought")
+	// 0x80FF0000 is -2130771968 -- half-transparent red.
+	port.AssertEq(t, pdfdl.PdAlpha(0-2130771968), 128, "and half-transparent is 128")
+	port.AssertEq(t, pdfdl.PdAlpha(0-1), 255, "and every bit set is opaque white")
+}
+
+func TestATranslucentFillIsBracketed(t *testing.T) {
+	var path *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	pushRect(path, 0, 0, 64, 64)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-2130771968, path)
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, out), 1, "one fill")
+	// `q` then `/A128 gs`
+	port.CellsPush(want, 113)
+	port.CellsPush(want, 10)
+	port.CellsPush(want, 47)
+	port.CellsPush(want, 65)
+	port.CellsPush(want, 49)
+	port.CellsPush(want, 50)
+	port.CellsPush(want, 56)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 103)
+	port.CellsPush(want, 115)
+	port.CellsPush(want, 10)
+	var i int32 = 0
+	var m int32 = port.CellsLen(want)
+	var head *port.Cells = port.NewCells()
+	for i < m {
+		port.CellsPush(head, port.CellsAt(out, i))
+		i += 1
+	}
+	port.AssertEq(t, sameBytes(head, want), -1, "the stream opens with `q` and the alpha's state")
+	port.AssertEq(t, port.CellsAt(out, port.CellsLen(out)-2), 81, "and closes with `Q`")
+}
+
+func TestAnOpaqueFillGetsNoBracket(t *testing.T) {
+	var path *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	pushRect(path, 0, 0, 64, 64)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-65536, path)
+	pdfdl.PdOps(tape, 128, out)
+	port.AssertThat(t, port.CellsAt(out, 0) != 113, "it does not open with `q`")
+	port.AssertThat(t, port.CellsAt(out, port.CellsLen(out)-2) != 81, "and does not close with `Q`")
+}
+
+func TestATranslucentRunIsBracketedOutsideTheTextObject(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var bt *port.Cells = port.NewCells()
+	port.CellsPush(run, 40)
+	port.CellsPush(run, 0)
+	port.CellsPush(run, 64)
+	displaylist.DlPutGlyphs(tape, 0, 1024, 0, 0-2130771968, run)
+	pdfdl.PdOps(tape, 128, out)
+	port.CellsPush(bt, 66)
+	port.CellsPush(bt, 84)
+	port.CellsPush(bt, 10)
+	port.AssertEq(t, port.CellsAt(out, 0), 113, "`q` comes first")
+	port.AssertThat(t, findBytes(out, bt, 0) > 0, "and `BT` after it")
+	port.AssertEq(t, port.CellsAt(out, port.CellsLen(out)-2), 81, "and `Q` is last, after `ET`")
+}
+
+func TestThePageDeclaresItsStates(t *testing.T) {
+	var streams *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	var sub *port.Cells = port.NewCells()
+	var keep *port.Cells = port.NewCells()
+	var fname *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var base *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var alphas *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	pushPage(streams, index, sizes, 65, 3, 64, 128)
+	port.CellsPush(alphas, 128)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, buf, out, xref, base, tmp)
+	// `/A128 << /ca 0.5 >>`
+	port.CellsPush(want, 47)
+	port.CellsPush(want, 65)
+	port.CellsPush(want, 49)
+	port.CellsPush(want, 50)
+	port.CellsPush(want, 56)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 60)
+	port.CellsPush(want, 60)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 47)
+	port.CellsPush(want, 99)
+	port.CellsPush(want, 97)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 48)
+	port.CellsPush(want, 46)
+	port.CellsPush(want, 53)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the page declares /A128 with an alpha of one half")
+}
+
+func TestNothingToDeclareIsNoResources(t *testing.T) {
+	var streams *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	var sub *port.Cells = port.NewCells()
+	var keep *port.Cells = port.NewCells()
+	var fname *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var base *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var alphas *port.Cells = port.NewCells()
+	var key *port.Cells = port.NewCells()
+	pushPage(streams, index, sizes, 65, 3, 64, 128)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, buf, out, xref, base, tmp)
+	port.CellsPush(key, 47)
+	port.CellsPush(key, 82)
+	port.CellsPush(key, 101)
+	port.CellsPush(key, 115)
+	port.CellsPush(key, 111)
+	port.CellsPush(key, 117)
+	port.CellsPush(key, 114)
+	port.CellsPush(key, 99)
+	port.CellsPush(key, 101)
+	port.CellsPush(key, 115)
+	port.AssertEq(t, findBytes(out, key, 0), -1, "no `/Resources` at all")
 }

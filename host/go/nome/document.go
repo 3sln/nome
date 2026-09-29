@@ -5566,14 +5566,29 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	// than a wrong one.
 	keep, uni := port.NewCells(), port.NewCells()
 	seen := map[int32]bool{}
+	// AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has to
+	// declare so that `pd-ops`' `/A128 gs` resolves. Collected in the same walk
+	// as the glyphs, because both are questions about what the tapes contain.
+	alphas := port.NewCells()
+	seenAlpha := map[int32]bool{}
+	noteAlpha := func(word int32) {
+		if a := pdfdl.PdAlpha(word); a < 255 && !seenAlpha[a] {
+			seenAlpha[a] = true
+			port.CellsPush(alphas, a)
+		}
+	}
 	for pg := int32(0); pg < p.Pages(); pg++ {
 		tape := port.NewCells()
 		p.DisplayList(e, d, pg, tape)
 		for at := int32(0); at < port.CellsLen(tape); at =
 			displaylist.DlNext(tape, at) {
+			if displaylist.DlOp(tape, at) == displaylist.DlFill() {
+				noteAlpha(displaylist.DlFillColour(tape, at))
+			}
 			if displaylist.DlOp(tape, at) != displaylist.DlGlyphs() {
 				continue
 			}
+			noteAlpha(displaylist.DlGlyphColour(tape, at))
 			for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
 				id := displaylist.DlGlyphId(tape, at, g)
 				if !seen[id] {
@@ -5598,7 +5613,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	buf, out, xref := port.NewCells(), port.NewCells(), port.NewCells()
 	base, tmp := port.NewCells(), port.NewCells()
 	if pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
-		buf, out, xref, base, tmp) < 0 {
+		alphas, buf, out, xref, base, tmp) < 0 {
 		// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-file` decides and this
 		// reports as it was given: nought bytes rather than a header with
 		// nothing after it.
