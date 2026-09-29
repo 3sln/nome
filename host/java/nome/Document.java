@@ -239,8 +239,15 @@ public final class Document {
             // whose natural dimensions are 0`.
             return nome.Tags.rpNothing();
         }
-        // AND `cn-resource` STAYS UNSAID, because nothing resolves `<object
-        // data>` yet.
+        if (cn == nome.Tags.cnResource()) {
+            // THREE STATES: arrived is its resource, settled-as-nothing renders
+            // the fallback, and no answer yet leaves the element what it was.
+            Boolean got = objects.get(el);
+            if (got == null) {
+                return nome.Tags.rpUnsaid();
+            }
+            return got ? nome.Tags.rpResource() : nome.Tags.rpNothing();
+        }
         return nome.Tags.rpUnsaid();
     }
 
@@ -639,6 +646,7 @@ public final class Document {
         }
         loaded += resolveImages(res);
         loaded += resolveCSSImages(e, res);
+        loaded += resolveObjects(res);
         loaded += resolveFonts(res);
         // AND THE DISPLAY ARENA IS DROPPED, because what an element REPRESENTS is
         // now part of it and this phase is what settles that. Nothing cleared this
@@ -863,6 +871,57 @@ public final class Document {
 
     /// Every `@font-face` the document declares, fetched and unwrapped, in the
     /// order it declared them.
+    /** Fetches every `<object data>` and keeps only WHETHER it arrived. */
+    private int resolveObjects(nome.Resources res) {
+        String base = baseURL();
+        int got = 0;
+        java.util.List<Integer> els = new java.util.ArrayList<>();
+        java.util.List<String> urls = new java.util.ArrayList<>();
+        for (int el : elements()) {
+            if (!tagName(el).equals("object")) {
+                continue;
+            }
+            String data = attr(el, "data");
+            if (data.isEmpty()) {
+                // AN `<object>` NAMING NOTHING REPRESENTS NOTHING, and that is
+                // SETTLED rather than unanswered: there is no fetch to wait for.
+                if (!objects.containsKey(el)) {
+                    objects.put(el, Boolean.FALSE);
+                }
+                continue;
+            }
+            String[] pair = res.resolveAgainst(base, data);
+            if (pair == null) {
+                if (!objects.containsKey(el)) {
+                    objects.put(el, Boolean.FALSE);
+                }
+                continue;
+            }
+            els.add(el);
+            urls.add(pair[0]);
+        }
+        for (int i = 0; i < els.size(); i++) {
+            int el = els.get(i);
+            nome.Resources.Outcome out = res.get(urls.get(i));
+            if (out.kind == nome.Resources.DEFERRED) {
+                // NOT YET (SPEC 5.3 rule 8): nothing is recorded either way.
+                deferredCount++;
+                continue;
+            }
+            if (out.kind != nome.Resources.FOUND) {
+                if (!objects.containsKey(el)) {
+                    objects.put(el, Boolean.FALSE);
+                }
+                continue;
+            }
+            if (!Boolean.TRUE.equals(objects.get(el))) {
+                objects.put(el, Boolean.TRUE);
+                got++;
+            }
+        }
+        return got;
+    }
+
     private int resolveFonts(nome.Resources res) {
         int got = 0;
         for (nome.StyleSheet sh : sheets) {
@@ -1932,6 +1991,20 @@ public final class Document {
      * whether the fetch was ATTEMPTED and failed or has not happened yet.
      */
     private boolean resolved = false;
+    /**
+     * The `<object>` elements whose `data` the resolve phase fetched.
+     *
+     * HTML 15.4: an object that represents its resource is replaced, and any
+     * other object is an ordinary element showing its FALLBACK CONTENT. So the
+     * question is whether the resource ARRIVED, not what it turned out to be.
+     *
+     * THREE STATES AND NOT TWO: TRUE is arrived, FALSE is SETTLED as nothing,
+     * and ABSENT is "no answer yet". A deferred fetch has to be the third --
+     * SPEC 5.3 rule 8 says NOT YET may be asked again, so settling it would make
+     * the fallback permanent on a fetch still in flight.
+     */
+    private final java.util.Map<Integer, Boolean> objects =
+        new java.util.HashMap<>();
     private nome.Port.Cells pgen;
 
     /// The `pgen` arena the box tree takes: what the cascade decided is in each

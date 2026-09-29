@@ -447,6 +447,82 @@ func main() {
 	check("a boolean attribute is present though its value is empty",
 		shape(d, engM, "t"), "replaced")
 
+	// 15.4's `object` CONDITION, the last of the four a name cannot answer.
+	// `An object element that represents an image, plugin, or its content
+	// navigable` is a replaced element and `Other object elements are expected to
+	// be treated as ordinary elements` -- which is to say they show their
+	// FALLBACK CONTENT. So the question is whether the resource ARRIVED, and not
+	// what it turned out to be.
+	d = engM.Expand(`<html><body><object id=t data=a.png></object>` +
+		`<object id=u data=gone.png></object>` +
+		`<object id=v></object>` +
+		`<object id=w data=notanimage></object></body></html>`)
+	d.Resolve(engM)
+	check("an object whose data arrived is a replaced element",
+		shape(d, engM, "t"), "replaced")
+	check("and one whose data did not is an ordinary element, so its fallback shows",
+		shape(d, engM, "u"), "ordinary")
+	// AN OBJECT NAMING NOTHING REPRESENTS NOTHING, which is the same answer by a
+	// different route and is worth its own row: it never reaches the registry at
+	// all, so a host that only looked at fetch FAILURES would miss it.
+	check("and an object with no data at all is ordinary too",
+		shape(d, engM, "v"), "ordinary")
+	// AND WHAT THE BYTES WERE IS NOT THE QUESTION. `notanimage` resolves to
+	// bytes that are not an image, and 15.4 says `an image, PLUGIN, or its
+	// content navigable` -- so it arrived and the object is replaced. A host that
+	// reused the image table would have called this one ordinary.
+	check("and an object whose data is not an image is still replaced",
+		shape(d, engM, "w"), "replaced")
+	// AND BEFORE THE PHASE HAS RUN AN OBJECT SAYS NOTHING, so it stays the
+	// replaced element it was before there was a question -- the same
+	// distinction 15.4.2's second branch needs for an `<img>`.
+	dObj := engM.Expand(`<html><body><object id=t data=gone.png></object></body></html>`)
+	check("an object whose fetch was never attempted is still replaced",
+		shape(dObj, engM, "t"), "replaced")
+	dObj.Resolve(engM)
+	check("and the same document says otherwise once the phase has run",
+		shape(dObj, engM, "t"), "ordinary")
+
+	// AND A RESOLVER THAT SAYS NOT YET LEAVES THE OBJECT REPLACED -- SPEC 5.3
+	// rule 8. This row exists because a mutation recording a DEFERRED fetch as
+	// an arrival survived: nothing else in this gate defers an object, so the
+	// one outcome that may be asked again was going untested. Recording it as
+	// absent would make the fallback permanent on a fetch that had not finished.
+	cfgDef := nomeapi.NewConfig()
+	cfgDef.BaseURL = "https://example.org/i/"
+	cfgDef.Resolver("https", func(u string) resources.Outcome {
+		return resources.Outcome{Kind: resources.Deferred}
+	})
+	engDef := nomeapi.New(cfgDef)
+	dDef := engDef.Expand(
+		`<html><body><object id=t data=a.png></object></body></html>`)
+	dDef.Resolve(engDef)
+	check("an object whose data is deferred is still replaced",
+		shape(dDef, engDef, "t"), "replaced")
+	check("and the deferral is counted, so a later round asks again",
+		fmt.Sprint(dDef.Deferred()), "1")
+
+	// AND AN OBJECT WITH NO `data` IS NOT A FETCH OF THE BASE URL, which is what
+	// the guard is for and what this resolver makes visible: it answers every
+	// URL, so without the guard an empty reference would resolve against the base
+	// and come back FOUND -- and an `<object>` naming nothing would be a replaced
+	// element showing no fallback. A mutation removing the guard survived until
+	// this row existed, because the corpus resolver did not serve its own base.
+	cfgAll := nomeapi.NewConfig()
+	cfgAll.BaseURL = "https://example.org/i/"
+	cfgAll.Resolver("https", func(u string) resources.Outcome {
+		return resources.Outcome{Kind: resources.Found, Bytes: []byte("anything")}
+	})
+	engAll := nomeapi.New(cfgAll)
+	dAll := engAll.Expand(
+		`<html><body><object id=t></object><object id=u data=x></object>` +
+			`</body></html>`)
+	dAll.Resolve(engAll)
+	check("an object with no data is ordinary even when every URL resolves",
+		shape(dAll, engAll, "t"), "ordinary")
+	check("and one that names something is replaced, so the resolver is answering",
+		shape(dAll, engAll, "u"), "replaced")
+
 	// 15.4.2's FIVE BRANCHES, of which FOUR SAY REPLACED. The third is the
 	// exception: `an img element that represents some text and the user agent
 	// does not expect this to change` is `a NON-REPLACED phrasing element whose

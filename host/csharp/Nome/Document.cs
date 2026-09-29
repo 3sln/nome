@@ -223,8 +223,14 @@ public sealed class Document {
             // whose natural dimensions are 0`.
             return nome.Tags.RpNothing();
         }
-        // AND `cn-resource` STAYS UNSAID, because nothing resolves `<object data>`
-        // yet.
+        if (cn == nome.Tags.CnResource()) {
+            // THREE STATES: arrived is its resource, settled-as-nothing renders
+            // the fallback, and no answer yet leaves the element what it was.
+            if (!objects.ContainsKey(el)) {
+                return nome.Tags.RpUnsaid();
+            }
+            return objects[el] ? nome.Tags.RpResource() : nome.Tags.RpNothing();
+        }
         return nome.Tags.RpUnsaid();
     }
 
@@ -762,6 +768,7 @@ public sealed class Document {
         }
         loaded += ResolveImages(res);
         loaded += ResolveCSSImages(e, res);
+        loaded += ResolveObjects(res);
         loaded += ResolveFonts(res);
         // AND THE DISPLAY ARENA IS DROPPED, because what an element REPRESENTS is
         // now part of it and this phase is what settles that. Nothing cleared this
@@ -1545,6 +1552,58 @@ public sealed class Document {
 
     // Every `@font-face` the document declares, fetched and unwrapped, in the
     // order it declared them.
+    /// <summary>Fetches every `&lt;object data&gt;` and keeps only WHETHER it
+    /// arrived.</summary>
+    private int ResolveObjects(nome.Resources res) {
+        string baseUrl = BaseURL();
+        int got = 0;
+        var els = new System.Collections.Generic.List<int>();
+        var urls = new System.Collections.Generic.List<string>();
+        foreach (int el in Elements()) {
+            if (TagName(el) != "object") {
+                continue;
+            }
+            string data = Attr(el, "data");
+            if (data.Length == 0) {
+                // AN `<object>` NAMING NOTHING REPRESENTS NOTHING, and that is
+                // SETTLED rather than unanswered: there is no fetch to wait for.
+                if (!objects.ContainsKey(el)) {
+                    objects[el] = false;
+                }
+                continue;
+            }
+            string[] pair = res.ResolveAgainst(baseUrl, data);
+            if (pair == null) {
+                if (!objects.ContainsKey(el)) {
+                    objects[el] = false;
+                }
+                continue;
+            }
+            els.Add(el);
+            urls.Add(pair[0]);
+        }
+        for (int i = 0; i < els.Count; i++) {
+            int el = els[i];
+            nome.Resources.Outcome outc = res.Get(urls[i]);
+            if (outc.Kind == nome.Resources.DEFERRED) {
+                // NOT YET (SPEC 5.3 rule 8): nothing is recorded either way.
+                deferredCount++;
+                continue;
+            }
+            if (outc.Kind != nome.Resources.FOUND) {
+                if (!objects.ContainsKey(el)) {
+                    objects[el] = false;
+                }
+                continue;
+            }
+            if (!(objects.ContainsKey(el) && objects[el])) {
+                objects[el] = true;
+                got++;
+            }
+        }
+        return got;
+    }
+
     private int ResolveFonts(nome.Resources res) {
         int got = 0;
         foreach (nome.StyleSheet sh in Sheets) {
@@ -2877,6 +2936,17 @@ public sealed class Document {
     /// answers about the same markup, and what separates them is whether the fetch
     /// was ATTEMPTED and failed or has not happened yet.
     private bool resolved = false;
+    /// <summary>The `&lt;object&gt;` elements whose `data` the resolve phase
+    /// fetched.</summary>
+    ///
+    /// HTML 15.4: an object that represents its resource is replaced, and any
+    /// other object is an ordinary element showing its FALLBACK CONTENT.
+    ///
+    /// THREE STATES AND NOT TWO: true is arrived, false is SETTLED as nothing,
+    /// and ABSENT is "no answer yet" -- a deferred fetch has to be the third,
+    /// because SPEC 5.3 rule 8 says NOT YET may be asked again.
+    private readonly System.Collections.Generic.Dictionary<int, bool> objects
+        = new System.Collections.Generic.Dictionary<int, bool>();
     private nome.Port.Cells pgen;
     // The nodes an image `content` item made, so `display` can say they are
     // replaced.

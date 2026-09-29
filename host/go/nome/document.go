@@ -88,6 +88,23 @@ type Document struct {
 	// answers about the same markup, and what separates them is whether the fetch
 	// was ATTEMPTED and failed or has not happened yet.
 	resolved bool
+	// The `<object>` elements whose `data` the resolve phase FETCHED.
+	//
+	// HTML 15.4: `An object element that represents an image, plugin, or its
+	// content navigable` is replaced, and `Other object elements are expected to
+	// be treated as ordinary elements` -- they show their fallback. So the
+	// question is whether the resource ARRIVED, not what it turned out to be.
+	//
+	// AND IT IS NOT THE IMAGE TABLE: an object that resolved may be no kind of
+	// image, so interning it beside the `<img>`s would make ImageOf answer for
+	// something with no intrinsic size to give.
+	//
+	// THREE STATES AND NOT TWO, which a gate row caught: true is arrived, false
+	// is SETTLED as nothing, and ABSENT is "no answer yet". A deferred fetch has
+	// to be the third -- SPEC 5.3 rule 8 says NOT YET is the one outcome that
+	// may be asked again, so concluding the object represents nothing would make
+	// its fallback permanent on a fetch still in flight.
+	objects map[int32]bool
 	// pimg is every node `Generated` made that is an IMAGE rather than text,
 	// which is what `Display` gives a replaced row to. A set and not a list,
 	// because the question asked of it is `is this node one`.
@@ -827,6 +844,7 @@ func (d *Document) Resolve(e *Engine) int {
 	}
 	loaded += d.resolveImages(res)
 	loaded += d.resolveCSSImages(e, res)
+	loaded += d.resolveObjects(res)
 	loaded += d.resolveFonts(res)
 	// AND THE DISPLAY ARENA IS DROPPED, because what an element REPRESENTS is now
 	// part of it and this phase is what settles that. Nothing cleared this cache
@@ -1737,6 +1755,70 @@ func (s *Sheet) descriptorOf(rule, which int32) int32 {
 // `fontface` records no rank beside it. A source pruned by `format()` costs
 // no fetch at all, and one that is fetched and turns out not to be a font
 // does not end the list either.
+// resolveObjects fetches every `<object data>` and keeps only WHETHER it
+// arrived. 15.4's condition for an `object` is about what the element
+// REPRESENTS, which is a question about a fetch and not about a decode.
+//
+// AN `<object>` WITH NO `data` NEVER ENTERS THE SET, which is the right answer
+// and not an oversight: an object naming nothing represents nothing.
+func (d *Document) resolveObjects(res *resources.Resources) int {
+	base := d.baseURL()
+	got := 0
+	type want struct {
+		el  int32
+		url string
+	}
+	var plan []want
+	var settled []int32
+	for _, el := range d.Elements() {
+		if d.tagOf(el) != "object" {
+			continue
+		}
+		data := d.Attr(el, "data")
+		if data == "" {
+			// AN `<object>` NAMING NOTHING REPRESENTS NOTHING, and that is
+			// SETTLED rather than unanswered: there is no fetch to wait for.
+			settled = append(settled, el)
+			continue
+		}
+		u, _, ok := res.ResolveAgainst(base, data)
+		if !ok {
+			continue
+		}
+		plan = append(plan, want{el, u})
+	}
+	if d.objects == nil {
+		d.objects = map[int32]bool{}
+	}
+	for _, el := range settled {
+		if _, seen := d.objects[el]; !seen {
+			d.objects[el] = false
+		}
+	}
+	for _, w := range plan {
+		out := res.Get(w.url)
+		if out.Kind == resources.Deferred {
+			// NOT YET (SPEC 5.3 rule 8): nothing is recorded either way, so a
+			// later round asks again and the element stays what it was.
+			d.deferred++
+			continue
+		}
+		if out.Kind != resources.Found {
+			// AND EVERY OTHER OUTCOME IS SETTLED: absent, denied, failed and a
+			// URL that is not one all mean this object represents nothing.
+			if _, seen := d.objects[w.el]; !seen {
+				d.objects[w.el] = false
+			}
+			continue
+		}
+		if !d.objects[w.el] {
+			d.objects[w.el] = true
+			got++
+		}
+	}
+	return got
+}
+
 func (d *Document) resolveFonts(res *resources.Resources) int {
 	got := 0
 	for _, s := range d.sheets {
@@ -4100,9 +4182,23 @@ func (d *Document) represents(el int32, cn int32) int32 {
 		// box` -- so nothing that predates the question moves.
 		return tags.RpNothing()
 	}
-	// AND `cn-resource` STAYS UNSAID, because nothing resolves `<object data>`
-	// yet: the resource table holds images and faces, and an object's data
-	// would be a third kind.
+	if cn == tags.CnResource() {
+		// 15.4: an object that represents its resource is replaced, and any
+		// other object is an ordinary element -- which is what makes its
+		// FALLBACK CONTENT render.
+		// THREE STATES, AND THE THIRD IS THE ONE A GATE ROW FOUND MISSING.
+		// Arrived is its resource; SETTLED as nothing renders the fallback; and
+		// no answer yet -- the phase has not run, or the resolver said NOT YET --
+		// leaves the element what it was before there was a question.
+		got, seen := d.objects[el]
+		if !seen {
+			return tags.RpUnsaid()
+		}
+		if got {
+			return tags.RpResource()
+		}
+		return tags.RpNothing()
+	}
 	return tags.RpUnsaid()
 }
 

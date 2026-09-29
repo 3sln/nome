@@ -940,6 +940,27 @@ pub struct Document {
     /// language that has them. An index is the fact both languages can hold
     /// and neither has to keep a URL around to recompute. D573.
     imgs: Vec<Image>,
+    /// The `<object>` elements whose `data` the resolve phase FETCHED.
+    ///
+    /// HTML §15.4: `An object element that represents an image, plugin, or its
+    /// content navigable` is a replaced element, and `Other object elements are
+    /// expected to be treated as ordinary elements` -- which is to say they show
+    /// their fallback content. So the question is whether the resource ARRIVED,
+    /// and not what it turned out to be: a PDF, a nested document and an image
+    /// are all `represents its resource`.
+    ///
+    /// AND IT IS NOT THE IMAGE TABLE, deliberately. An `<object>` that resolved
+    /// may be no kind of image at all, so interning it beside the `<img>`s would
+    /// make `image_of` answer for something that has no intrinsic size to give.
+    /// What an object's size IS waits on something painting one.
+    ///
+    /// THREE STATES AND NOT TWO, which a gate row caught: `true` is arrived,
+    /// `false` is SETTLED as nothing, and ABSENT is "no answer yet". A deferred
+    /// fetch has to be the third -- SPEC §5.3 rule 8 says NOT YET is the one
+    /// outcome that may be asked again, so concluding the object represents
+    /// nothing would make its fallback permanent on a fetch still in flight. A
+    /// set of the arrived ones cannot say that, and said `ordinary`.
+    objects: HashMap<i32, bool>,
     images: HashMap<i32, usize>,
     img_by_url: HashMap<String, usize>,
     /// How dense the picture each `<img>` ended up with is, at
@@ -1132,6 +1153,7 @@ impl Document {
             ctext: port::Cells::new(),
             lys: Vec::new(),
             ly_text: Vec::new(),
+            objects: HashMap::new(),
             images: HashMap::new(),
             img_by_url: HashMap::new(),
             imgs: Vec::new(),
@@ -1363,10 +1385,23 @@ impl Document {
             // replaced box` -- so nothing that predates the question moves.
             return tags::rp_nothing();
         }
-        // AND `cn-resource` STAYS UNSAID, because nothing resolves `<object
-        // data>` yet: the resource table holds images and faces, and an object's
-        // data would be a third kind. Until it does, an object gets the answer
-        // it got before there was a question, which is what `rp-unsaid` is for.
+        if cn == tags::cn_resource() {
+            // §15.4: `An object element that represents an image, plugin, or its
+            // content navigable` is replaced, and `Other object elements are
+            // expected to be treated as ordinary elements` -- so an object whose
+            // data arrived is its resource, and one whose data did not is
+            // nothing, which is what makes its FALLBACK CONTENT render.
+            // THREE STATES, AND THE THIRD IS THE ONE A GATE ROW FOUND MISSING.
+            // Arrived is its resource; SETTLED as nothing is nothing, which is
+            // what renders the fallback; and no answer yet -- the phase has not
+            // run, or the resolver said NOT YET -- leaves the element exactly
+            // what it was before there was a question, which is replaced.
+            return match self.objects.get(&el) {
+                Some(true) => tags::rp_resource(),
+                Some(false) => tags::rp_nothing(),
+                None => tags::rp_unsaid(),
+            };
+        }
         tags::rp_unsaid()
     }
 
@@ -3038,6 +3073,7 @@ impl Document {
         }
         loaded += self.resolve_images(&mut res);
         loaded += self.resolve_css_images(e, &mut res);
+        loaded += self.resolve_objects(&mut res);
         loaded += self.resolve_fonts(&mut res);
         // AND THE DISPLAY ARENA IS DROPPED, because what an element REPRESENTS is
         // now part of it and this phase is what settles that. Nothing cleared this
@@ -3605,6 +3641,69 @@ impl Document {
 
     /// Fills the font set SPEC §2.1 asks for: every `@font-face` the
     /// document declares, with the bytes stage 2 will need.
+    /// Fetches every `<object data>`, and keeps only WHETHER it arrived.
+    ///
+    /// §15.4's condition for an `object` is about what the element REPRESENTS,
+    /// and that is a question about a fetch rather than about a decode. So this
+    /// asks the registry and records the elements that got an answer; what the
+    /// bytes were is nobody's question yet.
+    ///
+    /// AN `<object>` WITH NO `data` NEVER ENTERS THE SET, which is the right
+    /// answer and not an oversight: an object naming nothing represents nothing,
+    /// so it is an ordinary element showing its fallback.
+    fn resolve_objects(&mut self, res: &mut resources::Resources) -> i32 {
+        let base = self.base_url();
+        let mut got = 0;
+        // THE SAME TWO-STEP THE IMAGES USE: which elements name what, and then
+        // the fetches. Here the plan is only needed to keep `self` unborrowed
+        // while the resolver runs.
+        let mut plan: Vec<(i32, String)> = Vec::new();
+        let mut settled: Vec<i32> = Vec::new();
+        for el in self.elements() {
+            if self.tag_name(el) != "object" {
+                continue;
+            }
+            let data = self.attr(el, "data");
+            if data.is_empty() {
+                // AN `<object>` NAMING NOTHING REPRESENTS NOTHING, and that is
+                // SETTLED rather than unanswered: there is no fetch to wait for,
+                // so it is an ordinary element showing its fallback at once.
+                settled.push(el);
+                continue;
+            }
+            // AN `<object data>` IS WRITTEN IN THE DOCUMENT, so it resolves
+            // against the document's base like an `<img src>` does.
+            if let Some((u, _)) = res.resolve_against(&base, &data) {
+                plan.push((el, u));
+            }
+        }
+        for el in settled {
+            self.objects.entry(el).or_insert(false);
+        }
+        for (el, u) in plan {
+            match res.get(&u) {
+                resources::Outcome::Found(_) => {
+                    if self.objects.insert(el, true) != Some(true) {
+                        got += 1;
+                    }
+                }
+                // NOT YET (SPEC §5.3 rule 8): nothing is recorded and the
+                // deferral is counted, so a later round asks again. Recording it
+                // either way would settle a fetch that had not finished -- as
+                // absent it would make the fallback permanent, and the element
+                // stays what it was until something definite arrives.
+                resources::Outcome::Deferred => self.deferred += 1,
+                // AND EVERY OTHER OUTCOME IS SETTLED: absent, denied, failed and
+                // a URL that is not one are all "this object represents
+                // nothing", which is what makes its fallback render.
+                _ => {
+                    self.objects.entry(el).or_insert(false);
+                }
+            }
+        }
+        got
+    }
+
     fn resolve_fonts(&mut self, res: &mut resources::Resources) -> i32 {
         let mut jobs: Vec<(usize, i32)> = Vec::new();
         for i in 0..self.sheets.len() {
