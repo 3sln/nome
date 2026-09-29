@@ -1410,6 +1410,33 @@ public final class Document {
     }
 
     /**
+     * Every element a box shows a picture for, in box order -- the order
+     * `images` assigns ids in, so the nth entry is image id n. ONE LIST FOR BOTH
+     * CALLERS: the display list names a picture by id and the file writes its
+     * bytes by id.
+     */
+    java.util.List<Integer> imageElements(nome.Engine e) {
+        int n = boxCount(e);
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        for (int b = 0; b < n; b++) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            if (el >= 0 && imageOf(el)[2] == 1) {
+                out.add(el);
+            }
+        }
+        return out;
+    }
+
+    /** An element's image as a JPEG's bytes, or null for one that is not one. */
+    byte[] jpegOf(int el) {
+        nome.Image im = images.get(el);
+        if (im == null || !"jpeg".equals(im.kind)) {
+            return null;
+        }
+        return im.bytes;
+    }
+
+    /**
      * One `object-fit` keyword as `nome.objectfit`'s code. ANYTHING UNRECOGNISED
      * IS `fill`, the initial value.
      */

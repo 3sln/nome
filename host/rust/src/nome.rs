@@ -1832,11 +1832,33 @@ impl Engine {
         let mut sizes = port::Cells::new();
         let mut ops = port::Cells::new();
         let pages = p.pages();
+        // THE PICTURES, one row an image id. ONLY A JPEG IS GIVEN BYTES, because
+        // only a JPEG passes through whole (SPEC §2.3); a row with no bytes is how
+        // `pd_ops` is told not to write a `Do` for it.
+        let mut imgbytes = port::Cells::new();
+        let mut images = port::Cells::new();
+        for el in d.image_elements(self) {
+            let mut row = [0i32; 6];
+            if let Some(b) = d.jpeg_of(el) {
+                row[0] = port::cells_len(&mut imgbytes);
+                row[1] = b.len() as i32;
+                row[2] = jpeg::jg_width(&b);
+                row[3] = jpeg::jg_height(&b);
+                row[4] = jpeg::jg_components(&b);
+                row[5] = jpeg::jg_inverted(&b);
+                for v in &b {
+                    port::cells_push(&mut imgbytes, *v as i32);
+                }
+            }
+            for v in row {
+                port::cells_push(&mut images, v);
+            }
+        }
         for pg in 0..pages {
             let mut tape = port::Cells::new();
             p.display_list(self, d, pg, &mut tape);
             let h = p.page_height(pg);
-            pdfdl::pd_ops(&mut tape, h, &mut ops);
+            pdfdl::pd_ops(&mut tape, h, &mut images, &mut ops);
             let at = port::cells_len(&mut streams);
             let many = port::cells_len(&mut ops);
             port::cells_push(&mut index, at);
@@ -1914,8 +1936,10 @@ impl Engine {
         let mut xref = port::Cells::new();
         let mut base = port::Cells::new();
         let mut tmp = port::Cells::new();
+        let mut xobjects = port::Cells::new();
         if pdfdl::pd_file(&mut streams, &mut index, &mut sizes, &face, &mut sub,
                           &mut keep, &mut fname, &mut uni, &mut alphas,
+                          &mut imgbytes, &mut images, &mut xobjects,
                           &mut buf,
                           &mut out, &mut xref, &mut base, &mut tmp) < 0 {
             return Vec::new();
@@ -5592,6 +5616,33 @@ impl Document {
             port::cells_push(out, box_h);
         }
         n
+    }
+
+    /// Every element a box shows a picture for, in box order -- the order `images`
+    /// assigns ids in, so the nth entry is image id n. ONE LIST FOR BOTH CALLERS:
+    /// the display list names a picture by id and the file writes its bytes by id.
+    fn image_elements(&mut self, e: &Engine) -> Vec<i32> {
+        let n = self.box_count(e);
+        let mut out = Vec::new();
+        for b in 0..n {
+            let el = self.box_at(e, b, boxtree::bf_el());
+            if el < 0 {
+                continue;
+            }
+            let (_, _, ok) = self.image_of(el);
+            if ok {
+                out.push(el);
+            }
+        }
+        out
+    }
+
+    /// An element's image as a JPEG's bytes, or `None` for one that is not a JPEG.
+    fn jpeg_of(&self, el: i32) -> Option<Vec<u8>> {
+        match self.images.get(&el).map(|&i| &self.imgs[i]) {
+            Some(im) if im.kind == "jpeg" => Some(im.bytes.clone()),
+            _ => None,
+        }
     }
 
     /// One `object-fit` keyword as `nome.objectfit`'s code. ANYTHING UNRECOGNISED

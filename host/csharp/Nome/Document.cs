@@ -2059,6 +2059,32 @@ public sealed class Document {
         return n;
     }
 
+    /// <summary>Every element a box shows a picture for, in box order -- the
+    /// order `Images` assigns ids in, so the nth entry is image id n.</summary>
+    ///
+    /// ONE LIST FOR BOTH CALLERS: the display list names a picture by id and the
+    /// file writes its bytes by id.
+    internal System.Collections.Generic.List<int> ImageElements(nome.Engine e) {
+        int n = BoxCount(e);
+        var outl = new System.Collections.Generic.List<int>();
+        for (int b = 0; b < n; b++) {
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            if (el >= 0 && ImageOf(el)[2] == 1) {
+                outl.Add(el);
+            }
+        }
+        return outl;
+    }
+
+    /// <summary>An element's image as a JPEG's bytes, or null for one that is
+    /// not one.</summary>
+    internal byte[] JpegOf(int el) {
+        if (!images.ContainsKey(el) || images[el].Kind != "jpeg") {
+            return null;
+        }
+        return images[el].Bytes;
+    }
+
     /// <summary>One `object-fit` keyword as `nome.objectfit`'s code. ANYTHING
     /// UNRECOGNISED IS `fill`, the initial value.</summary>
     private static int ObjectFit(string text) {

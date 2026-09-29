@@ -93,7 +93,7 @@ fn test_a_fill_becomes_a_colour_a_subpath_and_a_paint() {
     // is 1.5, so every number here is exact and short.
     push_rect(path, 0, 0, 64, 64);
     dl_put_fill(tape, ra_nonzero(), 0, opaque(0), path);
-    crate::port::assert_eq(pd_ops(tape, 128, out), 1, "one fill is one command");
+    crate::port::assert_eq(pd_ops(tape, 128, &mut crate::port::Cells::new(), out), 1, "one fill is one command");
     // `0 0 0 rg` then the four corners then `h` then `f`. The Y IS
     // FLIPPED: the tape's top edge at 0 is the page's 1.5, and its
     // bottom edge at 64 is 0.75.
@@ -161,11 +161,11 @@ fn test_the_y_is_flipped_and_the_x_is_not() {
     let out2: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_rect(path, 64, 128, 64, 64);
     dl_put_fill(tape, ra_nonzero(), 0, opaque(0), path);
-    pd_ops(tape, 1280, out);
+    pd_ops(tape, 1280, &mut crate::port::Cells::new(), out);
     // AND THE SAME BOX ON A TALLER PAGE, which moves every y and no x.
     push_rect(path, 64, 128, 64, 64);
     dl_put_fill(tape2, ra_nonzero(), 0, opaque(0), path);
-    pd_ops(tape2, 2560, out2);
+    pd_ops(tape2, 2560, &mut crate::port::Cells::new(), out2);
     crate::port::assert_eq(crate::port::cells_len(out), crate::port::cells_len(out2), "the two streams are the same length, since only numbers moved");
     // THE FIRST POINT'S X IS THE SAME BYTE IN BOTH and its Y is not,
     // which is the claim without spelling either number out: the `rg`
@@ -182,10 +182,10 @@ fn test_the_even_odd_rule_is_a_different_operator() {
     let out2: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_rect(path, 0, 0, 64, 64);
     dl_put_fill(tape, ra_nonzero(), 0, opaque(0), path);
-    pd_ops(tape, 128, out);
+    pd_ops(tape, 128, &mut crate::port::Cells::new(), out);
     push_rect(path, 0, 0, 64, 64);
     dl_put_fill(tape2, ra_evenodd(), 0, opaque(0), path);
-    pd_ops(tape2, 128, out2);
+    pd_ops(tape2, 128, &mut crate::port::Cells::new(), out2);
     crate::port::assert_eq(crate::port::cells_len(out) + 1, crate::port::cells_len(out2), "`f*` is one byte longer than `f`");
     crate::port::assert_eq(crate::port::cells_at(out2, crate::port::cells_len(out2) - 2), 42, "and the extra byte is a star");
 }
@@ -198,7 +198,7 @@ fn test_a_colour_is_three_channels_over_two_hundred_and_fifty_six() {
     push_rect(path, 0, 0, 64, 64);
     // Red at half, green at nought, blue whole: 0x80_00_FF.
     dl_put_fill(tape, ra_nonzero(), 0, opaque(8388863), path);
-    pd_ops(tape, 128, out);
+    pd_ops(tape, 128, &mut crate::port::Cells::new(), out);
     // `0.5 0 0.99609375 rg`
     push_ascii(want, 48);
     push_ascii(want, 46);
@@ -249,7 +249,7 @@ fn test_a_ring_of_any_length_is_one_subpath() {
     crate::port::cells_push(path, 0);
     crate::port::cells_push(path, 320);
     dl_put_fill(tape, ra_nonzero(), 0, opaque(0), path);
-    crate::port::assert_eq(pd_ops(tape, 1280, out), 1, "one fill");
+    crate::port::assert_eq(pd_ops(tape, 1280, &mut crate::port::Cells::new(), out), 1, "one fill");
     // ONE `m`, FOUR `l`s AND ONE `h`, counted rather than spelled: the
     // point count is what varies and the operators are what follow it.
     let mut i: i32 = 0;
@@ -300,7 +300,7 @@ fn test_two_rings_are_two_subpaths() {
     crate::port::cells_push(path, 160);
     crate::port::cells_push(path, 480);
     dl_put_fill(tape, ra_evenodd(), 0, opaque(0), path);
-    pd_ops(tape, 1280, out);
+    pd_ops(tape, 1280, &mut crate::port::Cells::new(), out);
     let mut i: i32 = 0;
     let n: i32 = crate::port::cells_len(out);
     let mut moves: i32 = 0;
@@ -337,7 +337,7 @@ fn test_a_glyph_run_becomes_a_text_object() {
     // for: a law whose text is `0 0 0` cannot tell the run's colour
     // from a nought written in its place. Half green: `0x0080FF00`.
     dl_put_glyphs(tape, 0, 1024, 0, opaque(8453888), run);
-    crate::port::assert_eq(pd_ops(tape, 128, out), 1, "one run is one text object");
+    crate::port::assert_eq(pd_ops(tape, 128, &mut crate::port::Cells::new(), out), 1, "one run is one text object");
     // `0.5 0.99609375 0 rg` then `BT` then `/F0 12 Tf` -- 1024 layout
     // units is sixteen pixels and twelve PDF units.
     crate::port::cells_drop(want, 0);
@@ -425,9 +425,9 @@ fn test_a_baseline_is_flipped_like_any_point() {
     crate::port::cells_push(run, 0);
     crate::port::cells_push(run, 64);
     dl_put_glyphs(tape, 0, 1024, 0, opaque(0), run);
-    pd_ops(tape, 128, out);
+    pd_ops(tape, 128, &mut crate::port::Cells::new(), out);
     dl_put_glyphs(tape2, 0, 1024, 0, opaque(0), run);
-    pd_ops(tape2, 256, out2);
+    pd_ops(tape2, 256, &mut crate::port::Cells::new(), out2);
     crate::port::assert_that(same_bytes(out, out2) != -1, "the same run on a taller page is a different stream");
 }
 #[test]
@@ -436,19 +436,97 @@ fn test_a_run_with_no_glyphs_is_no_text_object() {
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     dl_put_glyphs(tape, 0, 1024, 0, opaque(0), run);
-    crate::port::assert_eq(pd_ops(tape, 128, out), 0, "no glyphs is no command");
+    crate::port::assert_eq(pd_ops(tape, 128, &mut crate::port::Cells::new(), out), 0, "no glyphs is no command");
     crate::port::assert_eq(crate::port::cells_len(out), 0, "and no byte");
 }
 #[test]
-fn test_the_commands_needing_an_xobject_write_nothing() {
+fn test_an_image_is_a_matrix_and_a_do() {
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    dl_put_image(tape, 3, 10, 20, 300, 400);
-    crate::port::assert_eq(pd_ops(tape, 1280, out), 0, "an image writes no operator yet");
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // Image 0 is drawable: its bytes are at 0, four of them.
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 4);
+    crate::port::cells_push(images, 10);
+    crate::port::cells_push(images, 20);
+    crate::port::cells_push(images, 3);
+    crate::port::cells_push(images, 0);
+    // 64 by 128 units at (0, 64) on a page 256 tall: the bottom edge is
+    // at 64 + 128 = 192, which flips to 64 -- 0.75 PDF units.
+    dl_put_image(tape, 0, 0, 64, 64, 128);
+    crate::port::assert_eq(pd_ops(tape, 256, images, out), 1, "one image is one command");
+    // `q` then `0.75 0 0 1.5 0 0.75 cm` then `/Im0 Do` then `Q`
+    crate::port::cells_push(want, 113);
+    crate::port::cells_push(want, 10);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 46);
+    crate::port::cells_push(want, 55);
+    crate::port::cells_push(want, 53);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 49);
+    crate::port::cells_push(want, 46);
+    crate::port::cells_push(want, 53);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 46);
+    crate::port::cells_push(want, 55);
+    crate::port::cells_push(want, 53);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 99);
+    crate::port::cells_push(want, 109);
+    crate::port::cells_push(want, 10);
+    crate::port::cells_push(want, 47);
+    crate::port::cells_push(want, 73);
+    crate::port::cells_push(want, 109);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 68);
+    crate::port::cells_push(want, 111);
+    crate::port::cells_push(want, 10);
+    crate::port::cells_push(want, 81);
+    crate::port::cells_push(want, 10);
+    crate::port::assert_eq(same_bytes(out, want), -1, "the stream is the matrix, the paint, and the restore");
+}
+#[test]
+fn test_an_image_with_no_xobject_writes_nothing() {
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 10);
+    crate::port::cells_push(images, 20);
+    crate::port::cells_push(images, 3);
+    crate::port::cells_push(images, 0);
+    dl_put_image(tape, 0, 0, 0, 64, 64);
+    crate::port::assert_eq(pd_ops(tape, 256, images, out), 0, "an image with no bytes writes no operator");
+    crate::port::assert_eq(pd_drawable(images, 0), 0, "because it is not drawable");
     crate::port::cells_drop(tape, 0);
-    dl_put_tile(tape, 9, 0, 0, 3000, 4000, 500, 600, 500, 600, 0, 0);
-    crate::port::assert_eq(pd_ops(tape, 1280, out), 0, "nor a tile");
+    dl_put_image(tape, 7, 0, 0, 64, 64);
+    crate::port::assert_eq(pd_ops(tape, 256, images, out), 0, "nor does an image past the end of the index");
     crate::port::assert_eq(crate::port::cells_len(out), 0, "and neither wrote a byte");
+}
+#[test]
+fn test_a_tile_writes_nothing_yet() {
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 4);
+    crate::port::cells_push(images, 10);
+    crate::port::cells_push(images, 20);
+    crate::port::cells_push(images, 3);
+    crate::port::cells_push(images, 0);
+    dl_put_tile(tape, 0, 0, 0, 3000, 4000, 500, 600, 500, 600, 0, 0);
+    crate::port::assert_eq(pd_ops(tape, 1280, images, out), 0, "a tile writes no operator yet");
+    crate::port::assert_eq(crate::port::cells_len(out), 0, "and no byte");
 }
 #[test]
 fn test_a_command_from_the_future_is_walked_past() {
@@ -463,7 +541,7 @@ fn test_a_command_from_the_future_is_walked_past() {
     push_rect(path, 0, 0, 64, 64);
     dl_put_fill(tape, ra_nonzero(), 0, opaque(0), path);
     crate::port::assert_eq(dl_count(tape), 2, "the tape holds two commands");
-    crate::port::assert_eq(pd_ops(tape, 128, out), 1, "and one of them becomes operators");
+    crate::port::assert_eq(pd_ops(tape, 128, &mut crate::port::Cells::new(), out), 1, "and one of them becomes operators");
     crate::port::assert_that(crate::port::cells_len(out) > 0, "which wrote bytes");
 }
 pub(crate) fn no_font(mut keep: &mut crate::port::Cells) -> i32 {
@@ -503,9 +581,10 @@ fn test_one_page_is_four_objects() {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_page(streams, index, sizes, 65, 10, 40800, 52800);
     crate::port::assert_eq(pd_pages(index), 1, "one page");
-    crate::port::assert_eq(pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, buf, out, xref, base, tmp), 4, "and the catalog is object four");
+    crate::port::assert_eq(pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), xobjects, buf, out, xref, base, tmp), 4, "and the catalog is object four");
     // 1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the
     // xref counts object zero too, so `pw-objects` answers five.
     crate::port::assert_eq(pw_objects(xref), 5, "five entries including the free one");
@@ -526,11 +605,12 @@ fn test_the_numbering_is_streams_then_tree_then_pages() {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_page(streams, index, sizes, 65, 4, 40800, 52800);
     push_page(streams, index, sizes, 66, 4, 40800, 52800);
     push_page(streams, index, sizes, 67, 4, 40800, 52800);
     crate::port::assert_eq(pd_pages(index), 3, "three pages");
-    crate::port::assert_eq(pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, buf, out, xref, base, tmp), 8, "and the catalog is object 2n+2");
+    crate::port::assert_eq(pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), xobjects, buf, out, xref, base, tmp), 8, "and the catalog is object 2n+2");
     crate::port::assert_eq(pw_objects(xref), 9, "nine entries including the free one");
 }
 #[test]
@@ -548,11 +628,12 @@ fn test_each_pages_bytes_are_its_own() {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let aaa: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bbb: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_page(streams, index, sizes, 65, 3, 40800, 52800);
     push_page(streams, index, sizes, 66, 5, 40800, 52800);
-    pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, buf, out, xref, base, tmp);
+    pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), xobjects, buf, out, xref, base, tmp);
     // `AAA` appears and so does `BBBBB`, which is only true if each
     // stream was copied from its own offset for its own length.
     crate::port::cells_push(aaa, 65);
@@ -585,8 +666,9 @@ fn test_a_document_of_no_pages_is_refused() {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::assert_eq(pd_pages(index), 0, "no pages");
-    crate::port::assert_eq(pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, buf, out, xref, base, tmp), -1, "and no file");
+    crate::port::assert_eq(pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), xobjects, buf, out, xref, base, tmp), -1, "and no file");
     crate::port::assert_eq(crate::port::cells_len(out), 0, "not even a header");
 }
 #[test]
@@ -604,11 +686,12 @@ fn test_the_page_size_reaches_the_mediabox() {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
     // A5 at 64 layout units to the pixel: 420 by 595 CSS pixels, which
     // is 26880 by 38080 units and 315 by 446.25 PDF units.
     push_page(streams, index, sizes, 65, 4, 26880, 38080);
-    pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, buf, out, xref, base, tmp);
+    pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), xobjects, buf, out, xref, base, tmp);
     // `[0 0 315 446.25]`
     crate::port::cells_push(want, 91);
     crate::port::cells_push(want, 48);
@@ -643,11 +726,12 @@ fn test_the_tree_is_written_before_the_pages() {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let count_key: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let media_key: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_page(streams, index, sizes, 65, 4, 40800, 52800);
     push_page(streams, index, sizes, 66, 4, 40800, 52800);
-    pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, buf, out, xref, base, tmp);
+    pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), xobjects, buf, out, xref, base, tmp);
     crate::port::cells_push(count_key, 47);
     crate::port::cells_push(count_key, 67);
     crate::port::cells_push(count_key, 111);
@@ -678,7 +762,7 @@ fn test_an_opaque_colour_is_a_negative_word() {
     push_rect(path, 0, 0, 64, 64);
     // Opaque red: `0xFFFF0000`, which is -65536.
     dl_put_fill(tape, ra_nonzero(), 0, 0 - 65536, path);
-    pd_ops(tape, 128, out);
+    pd_ops(tape, 128, &mut crate::port::Cells::new(), out);
     // `0.99609375 0 0 rg`
     crate::port::cells_push(want, 48);
     crate::port::cells_push(want, 46);
@@ -712,7 +796,7 @@ fn test_an_opaque_colour_is_a_negative_word() {
     crate::port::cells_drop(tape, 0);
     push_rect(path, 0, 0, 64, 64);
     dl_put_fill(tape, ra_nonzero(), 0, 0 - 1, path);
-    pd_ops(tape, 128, out);
+    pd_ops(tape, 128, &mut crate::port::Cells::new(), out);
     crate::port::cells_drop(want, 0);
     let mut c: i32 = 0;
     while c < 3 {
@@ -756,12 +840,13 @@ fn test_every_reference_names_its_own_object() {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
     // Page 0 is 64 by 128 units, page 1 is 192 by 256 -- 0.75 by 1.5
     // and 2.25 by 3 in PDF units, all four exact and all four short.
     push_page(streams, index, sizes, 65, 3, 64, 128);
     push_page(streams, index, sizes, 66, 5, 192, 256);
-    crate::port::assert_eq(pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, buf, out, xref, base, tmp), 6, "two pages make the catalog object six");
+    crate::port::assert_eq(pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), xobjects, buf, out, xref, base, tmp), 6, "two pages make the catalog object six");
     // `/Count 2`, which a tree that counted one would not have.
     crate::port::cells_drop(want, 0);
     crate::port::cells_push(want, 47);
@@ -840,7 +925,7 @@ fn test_a_translucent_fill_is_bracketed() {
     let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_rect(path, 0, 0, 64, 64);
     dl_put_fill(tape, ra_nonzero(), 0, 0 - 2130771968, path);
-    crate::port::assert_eq(pd_ops(tape, 128, out), 1, "one fill");
+    crate::port::assert_eq(pd_ops(tape, 128, &mut crate::port::Cells::new(), out), 1, "one fill");
     // `q` then `/A128 gs`
     crate::port::cells_push(want, 113);
     crate::port::cells_push(want, 10);
@@ -870,7 +955,7 @@ fn test_an_opaque_fill_gets_no_bracket() {
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_rect(path, 0, 0, 64, 64);
     dl_put_fill(tape, ra_nonzero(), 0, 0 - 65536, path);
-    pd_ops(tape, 128, out);
+    pd_ops(tape, 128, &mut crate::port::Cells::new(), out);
     crate::port::assert_that(crate::port::cells_at(out, 0) != 113, "it does not open with `q`");
     crate::port::assert_that(crate::port::cells_at(out, crate::port::cells_len(out) - 2) != 81, "and does not close with `Q`");
 }
@@ -884,7 +969,7 @@ fn test_a_translucent_run_is_bracketed_outside_the_text_object() {
     crate::port::cells_push(run, 0);
     crate::port::cells_push(run, 64);
     dl_put_glyphs(tape, 0, 1024, 0, 0 - 2130771968, run);
-    pd_ops(tape, 128, out);
+    pd_ops(tape, 128, &mut crate::port::Cells::new(), out);
     crate::port::cells_push(bt, 66);
     crate::port::cells_push(bt, 84);
     crate::port::cells_push(bt, 10);
@@ -907,10 +992,11 @@ fn test_the_page_declares_its_states() {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_page(streams, index, sizes, 65, 3, 64, 128);
     crate::port::cells_push(alphas, 128);
-    pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, buf, out, xref, base, tmp);
+    pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), xobjects, buf, out, xref, base, tmp);
     // `/A128 << /ca 0.5 >>`
     crate::port::cells_push(want, 47);
     crate::port::cells_push(want, 65);
@@ -945,9 +1031,10 @@ fn test_nothing_to_declare_is_no_resources() {
     let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let key: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_page(streams, index, sizes, 65, 3, 64, 128);
-    pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, buf, out, xref, base, tmp);
+    pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), xobjects, buf, out, xref, base, tmp);
     crate::port::cells_push(key, 47);
     crate::port::cells_push(key, 82);
     crate::port::cells_push(key, 101);
@@ -959,4 +1046,113 @@ fn test_nothing_to_declare_is_no_resources() {
     crate::port::cells_push(key, 101);
     crate::port::cells_push(key, 115);
     crate::port::assert_eq(find_bytes(out, key, 0), -1, "no `/Resources` at all");
+}
+#[test]
+fn test_a_drawable_image_is_an_xobject_the_page_names() {
+    let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keep: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fname: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let imgbytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_page(streams, index, sizes, 65, 3, 64, 128);
+    // Four bytes of `JPEG` and a row saying 10 by 20, three components.
+    crate::port::cells_push(imgbytes, 255);
+    crate::port::cells_push(imgbytes, 216);
+    crate::port::cells_push(imgbytes, 255);
+    crate::port::cells_push(imgbytes, 217);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 4);
+    crate::port::cells_push(images, 10);
+    crate::port::cells_push(images, 20);
+    crate::port::cells_push(images, 3);
+    crate::port::cells_push(images, 0);
+    crate::port::assert_that(pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, out, xref, base, tmp) > 0, "the file is written");
+    crate::port::assert_eq(crate::port::cells_len(xobjects), 2, "one image, one id and one object");
+    crate::port::assert_eq(crate::port::cells_at(xobjects, 0), 0, "the image is id 0");
+    // `/XObject << /Im0 ` -- the page names it.
+    crate::port::cells_push(want, 47);
+    crate::port::cells_push(want, 88);
+    crate::port::cells_push(want, 79);
+    crate::port::cells_push(want, 98);
+    crate::port::cells_push(want, 106);
+    crate::port::cells_push(want, 101);
+    crate::port::cells_push(want, 99);
+    crate::port::cells_push(want, 116);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 60);
+    crate::port::cells_push(want, 60);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 47);
+    crate::port::cells_push(want, 73);
+    crate::port::cells_push(want, 109);
+    crate::port::cells_push(want, 48);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "the page's resources name /Im0");
+    // AND THE XOBJECT CARRIES THE BYTES WHOLE: `/DCTDecode`.
+    crate::port::cells_drop(want, 0);
+    crate::port::cells_push(want, 68);
+    crate::port::cells_push(want, 67);
+    crate::port::cells_push(want, 84);
+    crate::port::cells_push(want, 68);
+    crate::port::cells_push(want, 101);
+    crate::port::cells_push(want, 99);
+    crate::port::cells_push(want, 111);
+    crate::port::cells_push(want, 100);
+    crate::port::cells_push(want, 101);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "and the image passes through as DCTDecode");
+}
+#[test]
+fn test_each_xobject_is_named_by_its_own_id() {
+    let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sub: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let keep: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fname: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let base: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let alphas: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xobjects: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let imgbytes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_page(streams, index, sizes, 65, 3, 64, 128);
+    crate::port::cells_push(imgbytes, 255);
+    crate::port::cells_push(imgbytes, 216);
+    let mut r: i32 = 0;
+    while r < 12 {
+        crate::port::cells_push(images, 0);
+        r += 1;
+    }
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 2);
+    crate::port::cells_push(images, 10);
+    crate::port::cells_push(images, 20);
+    crate::port::cells_push(images, 3);
+    crate::port::cells_push(images, 0);
+    pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, out, xref, base, tmp);
+    crate::port::assert_eq(crate::port::cells_len(xobjects), 2, "one drawable image");
+    crate::port::assert_eq(crate::port::cells_at(xobjects, 0), 2, "and it is id 2");
+    // `/Im2 ` -- and not `/Im0`, which is the undrawable PNG.
+    crate::port::cells_push(want, 47);
+    crate::port::cells_push(want, 73);
+    crate::port::cells_push(want, 109);
+    crate::port::cells_push(want, 50);
+    crate::port::cells_push(want, 32);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "the resource is /Im2");
 }

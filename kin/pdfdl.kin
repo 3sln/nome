@@ -35,8 +35,10 @@
                                       dl-fill-path-at dl-glyph-font
                                       dl-glyph-size dl-glyph-colour
                                       dl-glyph-count dl-glyph-id dl-glyph-x
-                                      dl-glyph-y]]
+                                      dl-glyph-y dl-image-id dl-image-x
+                                      dl-image-y dl-image-w dl-image-h]]
             [nome.pdffont :refer [pf-embed]]
+            [nome.pdfimage :refer [pi-jpeg]]
             [nome.pdfwrite :refer [pw-lu pw-real pw-int pw-begin pw-open
                                    pw-close pw-ref pw-dict-open pw-dict-close
                                    pw-array-open pw-array-close pw-space
@@ -372,9 +374,92 @@
     (pd-translucent-close out opened))
     (return 1)))
 
+;; -------------------------------------------------------------- the images
+;;
+;; §8.9.5's image XObject is painted with `Do` into the UNIT SQUARE of user space,
+;; and the current matrix is what makes the unit square a rectangle on the page --
+;; so an image is `q w 0 0 h x y cm /Im3 Do Q`: a scale to its size, a translation
+;; to its corner, the paint, and a restore so the next command is not scaled too.
+;;
+;; THE CORNER IS THE BOTTOM LEFT, which is the flip again with one more term: the
+;; unit square's origin is its lower-left, so the translation's y is `height - (y +
+;; h)` -- the display list's top edge plus the picture's height, flipped. A writer
+;; that flipped only `y` would hang every picture one picture-height below where it
+;; belongs.
+;;
+;; SIX CELLS AN IMAGE IN THE INDEX, and the image's id is its row: where its bytes
+;; begin in the byte arena and how many, then its width and height in PIXELS, its
+;; component count, and whether its components are inverted -- `pi-jpeg`'s four
+;; numbers, which the host reads with `jg-*` because the host has the image as a
+;; `Blob` and this module has every image concatenated.
+;;
+;; AND AN IMAGE WITH NO BYTES IN THE INDEX IS NOT DRAWN, which is the rule that
+;; keeps the file valid: a `Do` naming an XObject that was never written is a page a
+;; reader refuses. Only a JPEG has an XObject yet -- it passes through whole, SPEC
+;; §2.3 -- so a PNG's row has a length of nought and its command writes nothing.
+
+(defn ^:pub ^I32 pd-image-stride [] (return 6))
+
+(defn ^I32 pd-image-cell [^Cells index ^I32 id ^I32 field]
+  (if (< id 0)
+    (return 0))
+  (let [^I32 at (+ (* id (pd-image-stride)) field)]
+    (if (>= at (cells-len index))
+      (return 0))
+    (return (cells-at index at))))
+
+(defn ^:pub ^I32 pd-drawable [^Cells index ^I32 id]
+  (comment "Does this image have an XObject? Only when its bytes are in the")
+  (comment "arena -- a length of nought, or a row past the end, is no.")
+  (if (> (pd-image-cell index id 1) 0)
+    (return 1))
+  (return 0))
+
+(defn ^I32 pd-image-name [^:mut ^Cells out ^I32 id]
+  (comment "`/Im3` -- the image's id, which is also its row, so the name needs")
+  (comment "no table either.")
+  (cells-push out 47)
+  (cells-push out 73)
+  (cells-push out 109)
+  (pw-int out id)
+  (return 0))
+
+(defn ^I32 pd-image [^Cells tape ^I32 at ^I32 height ^Cells index
+                     ^:mut ^Cells out]
+  (comment "One image command as `q w 0 0 h x y cm /Im3 Do Q`. Answers 1, or")
+  (comment "nought for an image that has no XObject.")
+  (let [^I32 id (dl-image-id tape at)]
+    (if (== (pd-drawable index id) 0)
+      (return 0))
+    (let [^I32 x (dl-image-x tape at)
+          ^I32 y (dl-image-y tape at)
+          ^I32 w (dl-image-w tape at)
+          ^I32 h (dl-image-h tape at)]
+      (pd-op1 out 113)
+      (pw-lu out w)
+      (pd-sp out)
+      (pw-int out 0)
+      (pd-sp out)
+      (pw-int out 0)
+      (pd-sp out)
+      (pw-lu out h)
+      (pd-sp out)
+      (pw-lu out x)
+      (pd-sp out)
+      (comment "THE BOTTOM EDGE, flipped: `height - (y + h)`.")
+      (pw-lu out (- height (+ y h)))
+      (pd-sp out)
+      (pd-op2 out 99 109)
+      (pd-image-name out id)
+      (pd-sp out)
+      (pd-op2 out 68 111)
+      (pd-op1 out 81)
+      (return 1))))
+
 ;; ---------------------------------------------------------------- the page
 
-(defn ^:pub ^I32 pd-ops [^Cells tape ^I32 height ^:mut ^Cells out]
+(defn ^:pub ^I32 pd-ops [^Cells tape ^I32 height ^Cells images
+                         ^:mut ^Cells out]
   (comment "One page's display list as a content stream's operators. Answers")
   (comment "how many commands it turned into operators -- which is not how")
   (comment "many the tape holds, because the ones needing a resource are")
@@ -412,6 +497,8 @@
                 (set wrote (+ wrote 1))))
           (if (== (dl-op tape at) (dl-glyphs))
             (set wrote (+ wrote (pd-text tape at height out))))
+          (if (== (dl-op tape at) (dl-image))
+            (set wrote (+ wrote (pd-image tape at height images out))))
           (set at (dl-next tape at))))
     (return wrote)))
 
@@ -421,9 +508,20 @@
 ;; nonzero rule, one a trapezium under even-odd -- plus a glyph run, an image, a
 ;; tile and a command from the future, none of which this answers. The BYTES are
 ;; hashed, because bytes are what this module makes.
-(defn ^:pub ^I32 probe [^:mut ^Cells tape ^:mut ^Cells out]
+(defn ^:pub ^I32 probe [^:mut ^Cells tape ^:mut ^Cells images
+                        ^:mut ^Cells out]
   (let [^:mut ^I32 acc 5417]
     (cells-drop tape 0)
+    (cells-drop images 0)
+    (comment "IMAGE 3 IS DRAWABLE AND 0 TO 2 ARE NOT, so the image command in")
+    (comment "the tape below takes the branch that writes `Do` -- a probe whose")
+    (comment "images were all undrawable would hash a branch nobody took (D840).")
+    (let [^:mut ^I32 r 0]
+      (while (< r 18)
+        (do (cells-push images 0) (set r (+ r 1)))))
+    (cells-push images 0) (cells-push images 4)
+    (cells-push images 10) (cells-push images 20)
+    (cells-push images 3) (cells-push images 0)
     (comment "A FILL: opcode, length, rule, space, colour, then one ring of")
     (comment "four points -- pushed by hand so the probe does not depend on")
     (comment "`dl-put-fill`, which has a probe of its own.")
@@ -474,7 +572,7 @@
     (cells-push tape 99)
     (cells-push tape 2)
     (cells-push tape 1) (cells-push tape 2)
-    (set acc (+ (* acc 31) (+ (pd-ops tape 50000 out) 1)))
+    (set acc (+ (* acc 31) (+ (pd-ops tape 50000 images out) 1)))
     (let [^I32 m (cells-len out)
           ^:mut ^I32 i 0]
       (while (< i m)
@@ -483,7 +581,7 @@
     (comment "AND A SECOND PAGE HEIGHT, because the flip is the one thing here")
     (comment "that the height reaches and a probe at one height could not tell")
     (comment "a subtraction from a copy.")
-    (set acc (+ (* acc 31) (+ (pd-ops tape 12345 out) 1)))
+    (set acc (+ (* acc 31) (+ (pd-ops tape 12345 images out) 1)))
     (let [^I32 m2 (cells-len out)
           ^:mut ^I32 j 0]
       (while (< j m2)
@@ -598,6 +696,13 @@
   (cells-push out 99) (cells-push out 97)
   (return 0))
 
+(defn ^I32 pd-n-xobject [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 88) (cells-push out 79) (cells-push out 98)
+  (cells-push out 106) (cells-push out 101) (cells-push out 99)
+  (cells-push out 116)
+  (return 0))
+
 (defn ^I32 pd-n-length [^:mut ^Cells out]
   (cells-push out 47)
   (cells-push out 76) (cells-push out 101) (cells-push out 110)
@@ -649,7 +754,8 @@
 
 ;; ---------------------------------------------------------------- the file
 
-(defn ^I32 pd-resources [^:mut ^Cells out ^I32 font ^Cells alphas]
+(defn ^I32 pd-resources [^:mut ^Cells out ^I32 font ^Cells alphas
+                         ^Cells xobjects]
   (comment "A page's `/Resources`, §7.8.3's `a dictionary containing any")
   (comment "resources required by the page`. AN INLINE DICTIONARY AND NOT AN")
   (comment "INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`")
@@ -666,10 +772,12 @@
   (comment "it does not use costs a few bytes, and one that fails to declare a")
   (comment "state it does use is a page a reader refuses. The per-page set is an")
   (comment "optimisation with a walk behind it and is not taken.")
-  (let [^I32 states (cells-len alphas)]
+  (let [^I32 states (cells-len alphas)
+        ^I32 pictures (quot (cells-len xobjects) 2)]
     (if (< font 0)
       (if (== states 0)
-        (return 0)))
+        (if (== pictures 0)
+          (return 0))))
     (pd-n-resources out)
     (pw-space out)
     (pw-dict-open out)
@@ -711,13 +819,30 @@
                   (set i (+ i 1)))))
           (pw-dict-close out)
           (pw-space out)))
+    (comment "`/XObject << /Im3 12 0 R >>` -- `xobjects` is pairs of an image")
+    (comment "id and the object number `pi-jpeg` answered for it.")
+    (if (> pictures 0)
+      (do (pd-n-xobject out)
+          (pw-space out)
+          (pw-dict-open out)
+          (pw-space out)
+          (let [^:mut ^I32 k 0]
+            (while (< k pictures)
+              (do (pd-image-name out (cells-at xobjects (* k 2)))
+                  (pw-space out)
+                  (pw-ref out (cells-at xobjects (+ (* k 2) 1)))
+                  (pw-space out)
+                  (set k (+ k 1)))))
+          (pw-dict-close out)
+          (pw-space out)))
     (pw-dict-close out)
     (pw-space out)
     (return 1)))
 
 (defn ^:pub ^I32 pd-file [^Cells streams ^Cells index ^Cells sizes
                           ^Blob face ^Cells sub ^Cells keep ^Cells fname
-                          ^Cells uni ^Cells alphas
+                          ^Cells uni ^Cells alphas ^Cells imgbytes
+                          ^Cells images ^:mut ^Cells xobjects
                           ^:mut ^Cells buf ^:mut ^Cells out
                           ^:mut ^Cells xref ^:mut ^Cells base
                           ^:mut ^Cells tmp]
@@ -755,6 +880,33 @@
                                 out xref base tmp))
             (if (< font 0)
               (return -1))))
+    (comment "THEN THE IMAGES, one XObject each for every drawable one, and")
+    (comment "for the same reason as the font: a page names them, so they come")
+    (comment "first and nothing refers forward. `xobjects` collects each id")
+    (comment "with the number `pi-jpeg` answered, for the pages' `/Resources`.")
+    (cells-drop xobjects 0)
+    (let [^I32 count (quot (cells-len images) (pd-image-stride))
+          ^:mut ^I32 id 0]
+      (while (< id count)
+        (do (if (== (pd-drawable images id) 1)
+              (let [^I32 at (pd-image-cell images id 0)
+                    ^I32 many (pd-image-cell images id 1)]
+                (pd-copy buf imgbytes at many)
+                (let [^I32 obj (pi-jpeg buf (pd-image-cell images id 2)
+                                        (pd-image-cell images id 3)
+                                        (pd-image-cell images id 4)
+                                        (pd-image-cell images id 5) -1
+                                        out xref)]
+                  (comment "A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which")
+                  (comment "is a component count with no colour space -- and")
+                  (comment "`pd-ops` asked `pd-drawable`, which cannot see")
+                  (comment "that, so a refused image would be a `Do` with no")
+                  (comment "resource. So the file is refused too.")
+                  (if (< obj 0)
+                    (return -1))
+                  (cells-push xobjects id)
+                  (cells-push xobjects obj))))
+            (set id (+ id 1)))))
     (comment "THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT")
     (comment "rather than assumed to be 1: the font's five objects come before")
     (comment "them when there is a font, so a `/Contents` that counted from one")
@@ -828,7 +980,7 @@
               (pw-lu out (cells-at sizes (+ (* q (pd-size-stride)) 1)))
               (pw-array-close out)
               (pw-space out)
-              (pd-resources out font alphas)
+              (pd-resources out font alphas xobjects)
               (pd-n-contents out)
               (pw-space out)
               (comment "A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from")

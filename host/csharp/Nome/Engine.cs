@@ -652,11 +652,33 @@ public sealed class Engine {
         nome.Port.Cells index = nome.Port.NewCells();
         nome.Port.Cells sizes = nome.Port.NewCells();
         nome.Port.Cells ops = nome.Port.NewCells();
+        // THE PICTURES, one row an image id. ONLY A JPEG IS GIVEN BYTES, because
+        // only a JPEG passes through whole (SPEC 2.3).
+        nome.Port.Cells imgbytes = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        foreach (int el in d.ImageElements(this)) {
+            int[] row = new int[6];
+            byte[] b = d.JpegOf(el);
+            if (b != null) {
+                row[0] = nome.Port.CellsLen(imgbytes);
+                row[1] = b.Length;
+                row[2] = nome.Jpeg.JgWidth(b);
+                row[3] = nome.Jpeg.JgHeight(b);
+                row[4] = nome.Jpeg.JgComponents(b);
+                row[5] = nome.Jpeg.JgInverted(b);
+                foreach (byte v in b) {
+                    nome.Port.CellsPush(imgbytes, v);
+                }
+            }
+            foreach (int v in row) {
+                nome.Port.CellsPush(images, v);
+            }
+        }
         for (int pg = 0; pg < p.Pages(); pg++) {
             nome.Port.Cells tape = nome.Port.NewCells();
             p.DisplayList(this, d, pg, tape);
             int h = p.PageHeight(pg);
-            nome.Pdfdl.PdOps(tape, h, ops);
+            nome.Pdfdl.PdOps(tape, h, images, ops);
             nome.Port.CellsPush(index, nome.Port.CellsLen(streams));
             nome.Port.CellsPush(index, nome.Port.CellsLen(ops));
             for (int i = 0; i < nome.Port.CellsLen(ops); i++) {
@@ -723,8 +745,10 @@ public sealed class Engine {
         nome.Port.Cells buf = nome.Port.NewCells();
         nome.Port.Cells outp = nome.Port.NewCells();
         nome.Port.Cells xref = nome.Port.NewCells();
+        nome.Port.Cells xobjects = nome.Port.NewCells();
         if (nome.Pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
-                alphas, buf, outp, xref, fbase, ftmp) < 0) {
+                alphas, imgbytes, images, xobjects, buf, outp, xref, fbase,
+                ftmp) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.CellsLen(outp)];

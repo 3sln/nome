@@ -268,7 +268,69 @@ public final class Pdfdl {
         pdTranslucentClose(out, opened);
         return 1;
     }
-    public static int pdOps(nome.Port.Cells tape, int height, nome.Port.Cells out) {
+    public static int pdImageStride() {
+        return 6;
+    }
+    public static int pdImageCell(nome.Port.Cells index, int id, int field) {
+        if (id < 0) {
+            return 0;
+        }
+        int at = (id * pdImageStride()) + field;
+        if (at >= nome.Port.cellsLen(index)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(index, at);
+    }
+    public static int pdDrawable(nome.Port.Cells index, int id) {
+        // Does this image have an XObject? Only when its bytes are in the
+        // arena -- a length of nought, or a row past the end, is no.
+        if (pdImageCell(index, id, 1) > 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int pdImageName(nome.Port.Cells out, int id) {
+        // `/Im3` -- the image's id, which is also its row, so the name needs
+        // no table either.
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 73);
+        nome.Port.cellsPush(out, 109);
+        Pdfwrite.pwInt(out, id);
+        return 0;
+    }
+    public static int pdImage(nome.Port.Cells tape, int at, int height, nome.Port.Cells index, nome.Port.Cells out) {
+        // One image command as `q w 0 0 h x y cm /Im3 Do Q`. Answers 1, or
+        // nought for an image that has no XObject.
+        int id = Displaylist.dlImageId(tape, at);
+        if (pdDrawable(index, id) == 0) {
+            return 0;
+        }
+        int x = Displaylist.dlImageX(tape, at);
+        int y = Displaylist.dlImageY(tape, at);
+        int w = Displaylist.dlImageW(tape, at);
+        int h = Displaylist.dlImageH(tape, at);
+        pdOp1(out, 113);
+        Pdfwrite.pwLu(out, w);
+        pdSp(out);
+        Pdfwrite.pwInt(out, 0);
+        pdSp(out);
+        Pdfwrite.pwInt(out, 0);
+        pdSp(out);
+        Pdfwrite.pwLu(out, h);
+        pdSp(out);
+        Pdfwrite.pwLu(out, x);
+        pdSp(out);
+        // THE BOTTOM EDGE, flipped: `height - (y + h)`.
+        Pdfwrite.pwLu(out, height - (y + h));
+        pdSp(out);
+        pdOp2(out, 99, 109);
+        pdImageName(out, id);
+        pdSp(out);
+        pdOp2(out, 68, 111);
+        pdOp1(out, 81);
+        return 1;
+    }
+    public static int pdOps(nome.Port.Cells tape, int height, nome.Port.Cells images, nome.Port.Cells out) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
         // many the tape holds, because the ones needing a resource are
@@ -309,13 +371,31 @@ public final class Pdfdl {
             if (Displaylist.dlOp(tape, at) == Displaylist.dlGlyphs()) {
                 wrote += pdText(tape, at, height, out);
             }
+            if (Displaylist.dlOp(tape, at) == Displaylist.dlImage()) {
+                wrote += pdImage(tape, at, height, images, out);
+            }
             at = Displaylist.dlNext(tape, at);
         }
         return wrote;
     }
-    public static int probe(nome.Port.Cells tape, nome.Port.Cells out) {
+    public static int probe(nome.Port.Cells tape, nome.Port.Cells images, nome.Port.Cells out) {
         int acc = 5417;
         nome.Port.cellsDrop(tape, 0);
+        nome.Port.cellsDrop(images, 0);
+        // IMAGE 3 IS DRAWABLE AND 0 TO 2 ARE NOT, so the image command in
+        // the tape below takes the branch that writes `Do` -- a probe whose
+        // images were all undrawable would hash a branch nobody took (D840).
+        int r = 0;
+        while (r < 18) {
+            nome.Port.cellsPush(images, 0);
+            r += 1;
+        }
+        nome.Port.cellsPush(images, 0);
+        nome.Port.cellsPush(images, 4);
+        nome.Port.cellsPush(images, 10);
+        nome.Port.cellsPush(images, 20);
+        nome.Port.cellsPush(images, 3);
+        nome.Port.cellsPush(images, 0);
         // A FILL: opcode, length, rule, space, colour, then one ring of
         // four points -- pushed by hand so the probe does not depend on
         // `dl-put-fill`, which has a probe of its own.
@@ -391,7 +471,7 @@ public final class Pdfdl {
         nome.Port.cellsPush(tape, 2);
         nome.Port.cellsPush(tape, 1);
         nome.Port.cellsPush(tape, 2);
-        acc = (acc * 31) + (pdOps(tape, 50000, out) + 1);
+        acc = (acc * 31) + (pdOps(tape, 50000, images, out) + 1);
         int m = nome.Port.cellsLen(out);
         int i = 0;
         while (i < m) {
@@ -401,7 +481,7 @@ public final class Pdfdl {
         // AND A SECOND PAGE HEIGHT, because the flip is the one thing here
         // that the height reaches and a probe at one height could not tell
         // a subtraction from a copy.
-        acc = (acc * 31) + (pdOps(tape, 12345, out) + 1);
+        acc = (acc * 31) + (pdOps(tape, 12345, images, out) + 1);
         int m2 = nome.Port.cellsLen(out);
         int j = 0;
         while (j < m2) {
@@ -543,6 +623,17 @@ public final class Pdfdl {
         nome.Port.cellsPush(out, 97);
         return 0;
     }
+    public static int pdNXobject(nome.Port.Cells out) {
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 88);
+        nome.Port.cellsPush(out, 79);
+        nome.Port.cellsPush(out, 98);
+        nome.Port.cellsPush(out, 106);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 99);
+        nome.Port.cellsPush(out, 116);
+        return 0;
+    }
     public static int pdNLength(nome.Port.Cells out) {
         nome.Port.cellsPush(out, 47);
         nome.Port.cellsPush(out, 76);
@@ -592,7 +683,7 @@ public final class Pdfdl {
         }
         return many;
     }
-    public static int pdResources(nome.Port.Cells out, int font, nome.Port.Cells alphas) {
+    public static int pdResources(nome.Port.Cells out, int font, nome.Port.Cells alphas, nome.Port.Cells xobjects) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
         // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -610,9 +701,12 @@ public final class Pdfdl {
         // state it does use is a page a reader refuses. The per-page set is an
         // optimisation with a walk behind it and is not taken.
         int states = nome.Port.cellsLen(alphas);
+        int pictures = nome.Port.cellsLen(xobjects) / 2;
         if (font < 0) {
             if (states == 0) {
-                return 0;
+                if (pictures == 0) {
+                    return 0;
+                }
             }
         }
         pdNResources(out);
@@ -659,11 +753,29 @@ public final class Pdfdl {
             Pdfwrite.pwDictClose(out);
             Pdfwrite.pwSpace(out);
         }
+        // `/XObject << /Im3 12 0 R >>` -- `xobjects` is pairs of an image
+        // id and the object number `pi-jpeg` answered for it.
+        if (pictures > 0) {
+            pdNXobject(out);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwDictOpen(out);
+            Pdfwrite.pwSpace(out);
+            int k = 0;
+            while (k < pictures) {
+                pdImageName(out, nome.Port.cellsAt(xobjects, k * 2));
+                Pdfwrite.pwSpace(out);
+                Pdfwrite.pwRef(out, nome.Port.cellsAt(xobjects, (k * 2) + 1));
+                Pdfwrite.pwSpace(out);
+                k += 1;
+            }
+            Pdfwrite.pwDictClose(out);
+            Pdfwrite.pwSpace(out);
+        }
         Pdfwrite.pwDictClose(out);
         Pdfwrite.pwSpace(out);
         return 1;
     }
-    public static int pdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp) {
+    public static int pdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -699,6 +811,32 @@ public final class Pdfdl {
             if (font < 0) {
                 return -1;
             }
+        }
+        // THEN THE IMAGES, one XObject each for every drawable one, and
+        // for the same reason as the font: a page names them, so they come
+        // first and nothing refers forward. `xobjects` collects each id
+        // with the number `pi-jpeg` answered, for the pages' `/Resources`.
+        nome.Port.cellsDrop(xobjects, 0);
+        int count = nome.Port.cellsLen(images) / pdImageStride();
+        int id = 0;
+        while (id < count) {
+            if (pdDrawable(images, id) == 1) {
+                int at = pdImageCell(images, id, 0);
+                int many = pdImageCell(images, id, 1);
+                pdCopy(buf, imgbytes, at, many);
+                int obj = Pdfimage.piJpeg(buf, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref);
+                // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
+                // is a component count with no colour space -- and
+                // `pd-ops` asked `pd-drawable`, which cannot see
+                // that, so a refused image would be a `Do` with no
+                // resource. So the file is refused too.
+                if (obj < 0) {
+                    return -1;
+                }
+                nome.Port.cellsPush(xobjects, id);
+                nome.Port.cellsPush(xobjects, obj);
+            }
+            id += 1;
         }
         // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
         // rather than assumed to be 1: the font's five objects come before
@@ -777,7 +915,7 @@ public final class Pdfdl {
             Pdfwrite.pwLu(out, nome.Port.cellsAt(sizes, (q * pdSizeStride()) + 1));
             Pdfwrite.pwArrayClose(out);
             Pdfwrite.pwSpace(out);
-            pdResources(out, font, alphas);
+            pdResources(out, font, alphas, xobjects);
             pdNContents(out);
             Pdfwrite.pwSpace(out);
             // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

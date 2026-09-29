@@ -1513,6 +1513,60 @@ func main() {
 	// one glyph, so a writer that appended every occurrence would say five.
 	check("and a repeated letter is one entry",
 		fmt.Sprint(bytes.Count(textPDF, []byte("<006C>"))), "1")
+
+	// AND A PICTURE REACHES THE PAGE, which needs an image XObject: Table 89's
+	// dictionary with the JPEG's own bytes as its stream (SPEC 2.3: `JPEG ...
+	// pass through as DCTDecode without re-encoding`). `pi-jpeg` has written that
+	// since P5.6 and nothing called it.
+	renderImg := func(html string, pic []byte) []byte {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/p/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			return resources.Outcome{Kind: resources.Found, Bytes: pic}
+		})
+		g := nomeapi.New(cfg)
+		return g.Render(html, nomeapi.Medium{
+			Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+		})
+	}
+	imgHTML := `<html><head><style>body{margin:0;display:contents}` +
+		`img{display:block;margin:0;width:80px;height:40px}` +
+		`</style></head><body><img src=p.jpg></body></html>`
+	jpgPDF := renderImg(imgHTML, oneJPEG(40, 20))
+	check("a document with a JPEG renders to a PDF",
+		fmt.Sprint(bytes.HasPrefix(jpgPDF, []byte("%PDF-1.7\n%"))), "true")
+	for _, want := range []string{"/Subtype /Image", "/Filter /DCTDecode",
+		"/Width 40", "/Height 20", "/XObject << /Im0 "} {
+		check("and it carries "+want,
+			fmt.Sprint(bytes.Contains(jpgPDF, []byte(want))), "true")
+	}
+	// AND THE CONTENT STREAM PAINTS IT: `q w 0 0 h x y cm /Im0 Do Q`, the picture
+	// scaled to its box -- 80 by 40 CSS pixels is 60 by 30 PDF units -- and moved
+	// to the flip of its BOTTOM edge.
+	check("and the content stream paints it into its box",
+		fmt.Sprint(bytes.Contains(jpgPDF, []byte("60 0 0 30 0 "))), "true")
+	check("with a Do",
+		fmt.Sprint(bytes.Contains(jpgPDF, []byte("/Im0 Do\n"))), "true")
+	// AND THE JPEG'S BYTES ARE IN THE FILE WHOLE, which is what `pass through`
+	// means: the reader does the decoding it was going to do anyway.
+	check("and the JPEG's own bytes are the stream",
+		fmt.Sprint(bytes.Contains(jpgPDF, oneJPEG(40, 20))), "true")
+	// AND A PNG IS NOT DRAWN YET, and neither is it NAMED -- which is the half
+	// that keeps the file valid: a `Do` for an XObject that was never written is
+	// a page a reader refuses.
+	pngPDF := renderImg(imgHTML, onePNG(40, 20))
+	// AND THE PNG DOCUMENT IS STILL A PDF, which has to be asserted and was not:
+	// the two rows below assert ABSENCE, and an EMPTY file satisfies every
+	// absence. A mutation that handed a PNG's bytes to `pi-jpeg` made `pd-file`
+	// refuse and `Emit` return nothing -- and both rows passed.
+	check("and a document with a PNG is still a PDF",
+		fmt.Sprint(bytes.HasPrefix(pngPDF, []byte("%PDF-1.7\n%")) &&
+			bytes.HasSuffix(pngPDF, []byte("%%EOF\n"))), "true")
+	check("and a PNG writes no XObject yet",
+		fmt.Sprint(bytes.Contains(pngPDF, []byte("/Subtype /Image"))), "false")
+	check("and no Do that would name one",
+		fmt.Sprint(bytes.Contains(pngPDF, []byte(" Do\n"))), "false")
 	// AND A DOCUMENT WITH NO TEXT CARRIES NO FONT, which is the other half: an
 	// empty `keep` is how `pd-file` is told there is none, and five objects for a
 	// document of backgrounds would be five objects nothing names.

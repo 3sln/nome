@@ -3,6 +3,7 @@
 
 use crate::nome::displaylist::*;
 use crate::nome::pdffont::*;
+use crate::nome::pdfimage::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::raster::*;
 
@@ -269,7 +270,69 @@ pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, mut o
     pd_translucent_close(out, opened);
     return 1;
 }
-pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn pd_image_stride() -> i32 {
+    return 6;
+}
+pub(crate) fn pd_image_cell(index: &mut crate::port::Cells, id: i32, field: i32) -> i32 {
+    if id < 0 {
+        return 0;
+    }
+    let at: i32 = (id * pd_image_stride()) + field;
+    if at >= crate::port::cells_len(index) {
+        return 0;
+    }
+    return crate::port::cells_at(index, at);
+}
+pub fn pd_drawable(index: &mut crate::port::Cells, id: i32) -> i32 {
+    // Does this image have an XObject? Only when its bytes are in the
+    // arena -- a length of nought, or a row past the end, is no.
+    if pd_image_cell(index, id, 1) > 0 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn pd_image_name(mut out: &mut crate::port::Cells, id: i32) -> i32 {
+    // `/Im3` -- the image's id, which is also its row, so the name needs
+    // no table either.
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 73);
+    crate::port::cells_push(out, 109);
+    pw_int(out, id);
+    return 0;
+}
+pub(crate) fn pd_image(tape: &mut crate::port::Cells, at: i32, height: i32, index: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // One image command as `q w 0 0 h x y cm /Im3 Do Q`. Answers 1, or
+    // nought for an image that has no XObject.
+    let id: i32 = dl_image_id(tape, at);
+    if pd_drawable(index, id) == 0 {
+        return 0;
+    }
+    let x: i32 = dl_image_x(tape, at);
+    let y: i32 = dl_image_y(tape, at);
+    let w: i32 = dl_image_w(tape, at);
+    let h: i32 = dl_image_h(tape, at);
+    pd_op1(out, 113);
+    pw_lu(out, w);
+    pd_sp(out);
+    pw_int(out, 0);
+    pd_sp(out);
+    pw_int(out, 0);
+    pd_sp(out);
+    pw_lu(out, h);
+    pd_sp(out);
+    pw_lu(out, x);
+    pd_sp(out);
+    // THE BOTTOM EDGE, flipped: `height - (y + h)`.
+    pw_lu(out, height - (y + h));
+    pd_sp(out);
+    pd_op2(out, 99, 109);
+    pd_image_name(out, id);
+    pd_sp(out);
+    pd_op2(out, 68, 111);
+    pd_op1(out, 81);
+    return 1;
+}
+pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // One page's display list as a content stream's operators. Answers
     // how many commands it turned into operators -- which is not how
     // many the tape holds, because the ones needing a resource are
@@ -310,13 +373,31 @@ pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, mut out: &mut crate::p
         if dl_op(tape, at) == dl_glyphs() {
             wrote += pd_text(tape, at, height, out);
         }
+        if dl_op(tape, at) == dl_image() {
+            wrote += pd_image(tape, at, height, images, out);
+        }
         at = dl_next(tape, at);
     }
     return wrote;
 }
-pub fn probe(mut tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     let mut acc: i32 = 5417;
     crate::port::cells_drop(tape, 0);
+    crate::port::cells_drop(images, 0);
+    // IMAGE 3 IS DRAWABLE AND 0 TO 2 ARE NOT, so the image command in
+    // the tape below takes the branch that writes `Do` -- a probe whose
+    // images were all undrawable would hash a branch nobody took (D840).
+    let mut r: i32 = 0;
+    while r < 18 {
+        crate::port::cells_push(images, 0);
+        r += 1;
+    }
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 4);
+    crate::port::cells_push(images, 10);
+    crate::port::cells_push(images, 20);
+    crate::port::cells_push(images, 3);
+    crate::port::cells_push(images, 0);
     // A FILL: opcode, length, rule, space, colour, then one ring of
     // four points -- pushed by hand so the probe does not depend on
     // `dl-put-fill`, which has a probe of its own.
@@ -392,7 +473,7 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells
     crate::port::cells_push(tape, 2);
     crate::port::cells_push(tape, 1);
     crate::port::cells_push(tape, 2);
-    acc = (acc * 31) + (pd_ops(tape, 50000, out) + 1);
+    acc = (acc * 31) + (pd_ops(tape, 50000, images, out) + 1);
     let m: i32 = crate::port::cells_len(out);
     let mut i: i32 = 0;
     while i < m {
@@ -402,7 +483,7 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells
     // AND A SECOND PAGE HEIGHT, because the flip is the one thing here
     // that the height reaches and a probe at one height could not tell
     // a subtraction from a copy.
-    acc = (acc * 31) + (pd_ops(tape, 12345, out) + 1);
+    acc = (acc * 31) + (pd_ops(tape, 12345, images, out) + 1);
     let m2: i32 = crate::port::cells_len(out);
     let mut j: i32 = 0;
     while j < m2 {
@@ -544,6 +625,17 @@ pub(crate) fn pd_n_ca(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 97);
     return 0;
 }
+pub(crate) fn pd_n_xobject(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 88);
+    crate::port::cells_push(out, 79);
+    crate::port::cells_push(out, 98);
+    crate::port::cells_push(out, 106);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 99);
+    crate::port::cells_push(out, 116);
+    return 0;
+}
 pub(crate) fn pd_n_length(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 47);
     crate::port::cells_push(out, 76);
@@ -593,7 +685,7 @@ pub(crate) fn pd_copy(mut buf: &mut crate::port::Cells, streams: &mut crate::por
     }
     return many;
 }
-pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells) -> i32 {
     // A page's `/Resources`, §7.8.3's `a dictionary containing any
     // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
     // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -611,9 +703,12 @@ pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: 
     // state it does use is a page a reader refuses. The per-page set is an
     // optimisation with a walk behind it and is not taken.
     let states: i32 = crate::port::cells_len(alphas);
+    let pictures: i32 = crate::port::cells_len(xobjects) / 2;
     if font < 0 {
         if states == 0 {
-            return 0;
+            if pictures == 0 {
+                return 0;
+            }
         }
     }
     pd_n_resources(out);
@@ -660,11 +755,29 @@ pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: 
         pw_dict_close(out);
         pw_space(out);
     }
+    // `/XObject << /Im3 12 0 R >>` -- `xobjects` is pairs of an image
+    // id and the object number `pi-jpeg` answered for it.
+    if pictures > 0 {
+        pd_n_xobject(out);
+        pw_space(out);
+        pw_dict_open(out);
+        pw_space(out);
+        let mut k: i32 = 0;
+        while k < pictures {
+            pd_image_name(out, crate::port::cells_at(xobjects, k * 2));
+            pw_space(out);
+            pw_ref(out, crate::port::cells_at(xobjects, (k * 2) + 1));
+            pw_space(out);
+            k += 1;
+        }
+        pw_dict_close(out);
+        pw_space(out);
+    }
     pw_dict_close(out);
     pw_space(out);
     return 1;
 }
-pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
+pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
     // A whole PDF from one content stream a page. Answers the CATALOG's
     // object number, which is what `/Root` in the trailer points at and
     // what a law can check the numbering against.
@@ -700,6 +813,32 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
         if font < 0 {
             return -1;
         }
+    }
+    // THEN THE IMAGES, one XObject each for every drawable one, and
+    // for the same reason as the font: a page names them, so they come
+    // first and nothing refers forward. `xobjects` collects each id
+    // with the number `pi-jpeg` answered, for the pages' `/Resources`.
+    crate::port::cells_drop(xobjects, 0);
+    let count: i32 = crate::port::cells_len(images) / pd_image_stride();
+    let mut id: i32 = 0;
+    while id < count {
+        if pd_drawable(images, id) == 1 {
+            let at: i32 = pd_image_cell(images, id, 0);
+            let many: i32 = pd_image_cell(images, id, 1);
+            pd_copy(buf, imgbytes, at, many);
+            let obj: i32 = pi_jpeg(buf, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5), -1, out, xref);
+            // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
+            // is a component count with no colour space -- and
+            // `pd-ops` asked `pd-drawable`, which cannot see
+            // that, so a refused image would be a `Do` with no
+            // resource. So the file is refused too.
+            if obj < 0 {
+                return -1;
+            }
+            crate::port::cells_push(xobjects, id);
+            crate::port::cells_push(xobjects, obj);
+        }
+        id += 1;
     }
     // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
     // rather than assumed to be 1: the font's five objects come before
@@ -778,7 +917,7 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
         pw_lu(out, crate::port::cells_at(sizes, (q * pd_size_stride()) + 1));
         pw_array_close(out);
         pw_space(out);
-        pd_resources(out, font, alphas);
+        pd_resources(out, font, alphas, xobjects);
         pd_n_contents(out);
         pw_space(out);
         // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

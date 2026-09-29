@@ -517,11 +517,33 @@ public final class Engine {
         nome.Port.Cells index = nome.Port.newCells();
         nome.Port.Cells sizes = nome.Port.newCells();
         nome.Port.Cells ops = nome.Port.newCells();
+        // THE PICTURES, one row an image id. ONLY A JPEG IS GIVEN BYTES, because
+        // only a JPEG passes through whole (SPEC 2.3).
+        nome.Port.Cells imgbytes = nome.Port.newCells();
+        nome.Port.Cells images = nome.Port.newCells();
+        for (int el : d.imageElements(this)) {
+            int[] row = new int[6];
+            byte[] b = d.jpegOf(el);
+            if (b != null) {
+                row[0] = nome.Port.cellsLen(imgbytes);
+                row[1] = b.length;
+                row[2] = nome.Jpeg.jgWidth(b);
+                row[3] = nome.Jpeg.jgHeight(b);
+                row[4] = nome.Jpeg.jgComponents(b);
+                row[5] = nome.Jpeg.jgInverted(b);
+                for (byte v : b) {
+                    nome.Port.cellsPush(imgbytes, v & 0xFF);
+                }
+            }
+            for (int v : row) {
+                nome.Port.cellsPush(images, v);
+            }
+        }
         for (int pg = 0; pg < p.pages(); pg++) {
             nome.Port.Cells tape = nome.Port.newCells();
             p.displayList(this, d, pg, tape);
             int h = p.pageHeight(pg);
-            nome.Pdfdl.pdOps(tape, h, ops);
+            nome.Pdfdl.pdOps(tape, h, images, ops);
             nome.Port.cellsPush(index, nome.Port.cellsLen(streams));
             nome.Port.cellsPush(index, nome.Port.cellsLen(ops));
             for (int i = 0; i < nome.Port.cellsLen(ops); i++) {
@@ -588,8 +610,10 @@ public final class Engine {
         nome.Port.Cells buf = nome.Port.newCells();
         nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells xref = nome.Port.newCells();
+        nome.Port.Cells xobjects = nome.Port.newCells();
         if (nome.Pdfdl.pdFile(streams, index, sizes, face, sub, keep, fname, uni,
-                alphas, buf, out, xref, base, tmp) < 0) {
+                alphas, imgbytes, images, xobjects, buf, out, xref, base,
+                tmp) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.cellsLen(out)];

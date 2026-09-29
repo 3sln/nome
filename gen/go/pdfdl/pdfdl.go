@@ -6,6 +6,7 @@ package pdfdl
 import (
 	"nome/displaylist"
 	"nome/pdffont"
+	"nome/pdfimage"
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/raster"
@@ -293,7 +294,74 @@ func pdText(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 	return 1
 }
 
-func PdOps(tape *port.Cells, height int32, out *port.Cells) int32 {
+func PdImageStride() int32 {
+	return 6
+}
+
+func pdImageCell(index *port.Cells, id int32, field int32) int32 {
+	if id < 0 {
+		return 0
+	}
+	var at int32 = (id * PdImageStride()) + field
+	if at >= port.CellsLen(index) {
+		return 0
+	}
+	return port.CellsAt(index, at)
+}
+
+func PdDrawable(index *port.Cells, id int32) int32 {
+	// Does this image have an XObject? Only when its bytes are in the
+	// arena -- a length of nought, or a row past the end, is no.
+	if pdImageCell(index, id, 1) > 0 {
+		return 1
+	}
+	return 0
+}
+
+func pdImageName(out *port.Cells, id int32) int32 {
+	// `/Im3` -- the image's id, which is also its row, so the name needs
+	// no table either.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 73)
+	port.CellsPush(out, 109)
+	pdfwrite.PwInt(out, id)
+	return 0
+}
+
+func pdImage(tape *port.Cells, at int32, height int32, index *port.Cells, out *port.Cells) int32 {
+	// One image command as `q w 0 0 h x y cm /Im3 Do Q`. Answers 1, or
+	// nought for an image that has no XObject.
+	var id int32 = displaylist.DlImageId(tape, at)
+	if PdDrawable(index, id) == 0 {
+		return 0
+	}
+	var x int32 = displaylist.DlImageX(tape, at)
+	var y int32 = displaylist.DlImageY(tape, at)
+	var w int32 = displaylist.DlImageW(tape, at)
+	var h int32 = displaylist.DlImageH(tape, at)
+	pdOp1(out, 113)
+	pdfwrite.PwLu(out, w)
+	pdSp(out)
+	pdfwrite.PwInt(out, 0)
+	pdSp(out)
+	pdfwrite.PwInt(out, 0)
+	pdSp(out)
+	pdfwrite.PwLu(out, h)
+	pdSp(out)
+	pdfwrite.PwLu(out, x)
+	pdSp(out)
+	// THE BOTTOM EDGE, flipped: `height - (y + h)`.
+	pdfwrite.PwLu(out, height-(y+h))
+	pdSp(out)
+	pdOp2(out, 99, 109)
+	pdImageName(out, id)
+	pdSp(out)
+	pdOp2(out, 68, 111)
+	pdOp1(out, 81)
+	return 1
+}
+
+func PdOps(tape *port.Cells, height int32, images *port.Cells, out *port.Cells) int32 {
 	// One page's display list as a content stream's operators. Answers
 	// how many commands it turned into operators -- which is not how
 	// many the tape holds, because the ones needing a resource are
@@ -334,14 +402,32 @@ func PdOps(tape *port.Cells, height int32, out *port.Cells) int32 {
 		if displaylist.DlOp(tape, at) == displaylist.DlGlyphs() {
 			wrote += pdText(tape, at, height, out)
 		}
+		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
+			wrote += pdImage(tape, at, height, images, out)
+		}
 		at = displaylist.DlNext(tape, at)
 	}
 	return wrote
 }
 
-func Probe(tape *port.Cells, out *port.Cells) int32 {
+func Probe(tape *port.Cells, images *port.Cells, out *port.Cells) int32 {
 	var acc int32 = 5417
 	port.CellsDrop(tape, 0)
+	port.CellsDrop(images, 0)
+	// IMAGE 3 IS DRAWABLE AND 0 TO 2 ARE NOT, so the image command in
+	// the tape below takes the branch that writes `Do` -- a probe whose
+	// images were all undrawable would hash a branch nobody took (D840).
+	var r int32 = 0
+	for r < 18 {
+		port.CellsPush(images, 0)
+		r += 1
+	}
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 4)
+	port.CellsPush(images, 10)
+	port.CellsPush(images, 20)
+	port.CellsPush(images, 3)
+	port.CellsPush(images, 0)
 	// A FILL: opcode, length, rule, space, colour, then one ring of
 	// four points -- pushed by hand so the probe does not depend on
 	// `dl-put-fill`, which has a probe of its own.
@@ -417,7 +503,7 @@ func Probe(tape *port.Cells, out *port.Cells) int32 {
 	port.CellsPush(tape, 2)
 	port.CellsPush(tape, 1)
 	port.CellsPush(tape, 2)
-	acc = (acc * 31) + (PdOps(tape, 50000, out) + 1)
+	acc = (acc * 31) + (PdOps(tape, 50000, images, out) + 1)
 	var m int32 = port.CellsLen(out)
 	var i int32 = 0
 	for i < m {
@@ -427,7 +513,7 @@ func Probe(tape *port.Cells, out *port.Cells) int32 {
 	// AND A SECOND PAGE HEIGHT, because the flip is the one thing here
 	// that the height reaches and a probe at one height could not tell
 	// a subtraction from a copy.
-	acc = (acc * 31) + (PdOps(tape, 12345, out) + 1)
+	acc = (acc * 31) + (PdOps(tape, 12345, images, out) + 1)
 	var m2 int32 = port.CellsLen(out)
 	var j int32 = 0
 	for j < m2 {
@@ -583,6 +669,18 @@ func pdNCa(out *port.Cells) int32 {
 	return 0
 }
 
+func pdNXobject(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 88)
+	port.CellsPush(out, 79)
+	port.CellsPush(out, 98)
+	port.CellsPush(out, 106)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 99)
+	port.CellsPush(out, 116)
+	return 0
+}
+
 func pdNLength(out *port.Cells) int32 {
 	port.CellsPush(out, 47)
 	port.CellsPush(out, 76)
@@ -638,7 +736,7 @@ func pdCopy(buf *port.Cells, streams *port.Cells, at int32, many int32) int32 {
 	return many
 }
 
-func pdResources(out *port.Cells, font int32, alphas *port.Cells) int32 {
+func pdResources(out *port.Cells, font int32, alphas *port.Cells, xobjects *port.Cells) int32 {
 	// A page's `/Resources`, §7.8.3's `a dictionary containing any
 	// resources required by the page`. AN INLINE DICTIONARY AND NOT AN
 	// INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -656,9 +754,12 @@ func pdResources(out *port.Cells, font int32, alphas *port.Cells) int32 {
 	// state it does use is a page a reader refuses. The per-page set is an
 	// optimisation with a walk behind it and is not taken.
 	var states int32 = port.CellsLen(alphas)
+	var pictures int32 = port.CellsLen(xobjects) / 2
 	if font < 0 {
 		if states == 0 {
-			return 0
+			if pictures == 0 {
+				return 0
+			}
 		}
 	}
 	pdNResources(out)
@@ -705,12 +806,30 @@ func pdResources(out *port.Cells, font int32, alphas *port.Cells) int32 {
 		pdfwrite.PwDictClose(out)
 		pdfwrite.PwSpace(out)
 	}
+	// `/XObject << /Im3 12 0 R >>` -- `xobjects` is pairs of an image
+	// id and the object number `pi-jpeg` answered for it.
+	if pictures > 0 {
+		pdNXobject(out)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwDictOpen(out)
+		pdfwrite.PwSpace(out)
+		var k int32 = 0
+		for k < pictures {
+			pdImageName(out, port.CellsAt(xobjects, k*2))
+			pdfwrite.PwSpace(out)
+			pdfwrite.PwRef(out, port.CellsAt(xobjects, (k*2)+1))
+			pdfwrite.PwSpace(out)
+			k += 1
+		}
+		pdfwrite.PwDictClose(out)
+		pdfwrite.PwSpace(out)
+	}
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwSpace(out)
 	return 1
 }
 
-func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells) int32 {
+func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells) int32 {
 	// A whole PDF from one content stream a page. Answers the CATALOG's
 	// object number, which is what `/Root` in the trailer points at and
 	// what a law can check the numbering against.
@@ -746,6 +865,32 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 		if font < 0 {
 			return -1
 		}
+	}
+	// THEN THE IMAGES, one XObject each for every drawable one, and
+	// for the same reason as the font: a page names them, so they come
+	// first and nothing refers forward. `xobjects` collects each id
+	// with the number `pi-jpeg` answered, for the pages' `/Resources`.
+	port.CellsDrop(xobjects, 0)
+	var count int32 = port.CellsLen(images) / PdImageStride()
+	var id int32 = 0
+	for id < count {
+		if PdDrawable(images, id) == 1 {
+			var at int32 = pdImageCell(images, id, 0)
+			var many int32 = pdImageCell(images, id, 1)
+			pdCopy(buf, imgbytes, at, many)
+			var obj int32 = pdfimage.PiJpeg(buf, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref)
+			// A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
+			// is a component count with no colour space -- and
+			// `pd-ops` asked `pd-drawable`, which cannot see
+			// that, so a refused image would be a `Do` with no
+			// resource. So the file is refused too.
+			if obj < 0 {
+				return -1
+			}
+			port.CellsPush(xobjects, id)
+			port.CellsPush(xobjects, obj)
+		}
+		id += 1
 	}
 	// THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
 	// rather than assumed to be 1: the font's five objects come before
@@ -824,7 +969,7 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 		pdfwrite.PwLu(out, port.CellsAt(sizes, (q*PdSizeStride())+1))
 		pdfwrite.PwArrayClose(out)
 		pdfwrite.PwSpace(out)
-		pdResources(out, font, alphas)
+		pdResources(out, font, alphas, xobjects)
 		pdNContents(out)
 		pdfwrite.PwSpace(out)
 		// A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

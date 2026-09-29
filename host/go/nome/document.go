@@ -3851,6 +3851,10 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 		}
 		id := next
 		next++
+		// THE ID IS THE ORDINAL AMONG `imageElements`, and `Emit` uses the same
+		// list to find each id's bytes -- so the display list's `/Im3` and the
+		// file's third XObject are one picture by construction, not by two walks
+		// that happen to agree.
 		// THE NATURAL SIZE IS IN CSS PIXELS AND THE ARENA IS IN LAYOUT UNITS,
 		// which is the one conversion here: `ImageOf` answers a picture's size
 		// after its density, and everything else on a page is in 64ths.
@@ -3894,6 +3898,26 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 		port.CellsPush(out, boxH)
 	}
 	return n
+}
+
+// imageElements is every element a box shows a picture for, in box order -- the
+// order `Images` assigns ids in, so the nth entry is image id n. ONE LIST FOR BOTH
+// CALLERS, because the display list names a picture by id and the file writes its
+// bytes by id, and two walks that each assigned ids would be a mismatch waiting
+// for the first element that appears in two boxes.
+func (d *Document) imageElements(e *Engine) []int32 {
+	d.BoxTree(e)
+	var out []int32
+	for b := int32(0); b < boxtree.BxCount(d.boxes); b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el < 0 {
+			continue
+		}
+		if _, _, ok := d.ImageOf(el); ok {
+			out = append(out, el)
+		}
+	}
+	return out
 }
 
 // objectFit is one `object-fit` keyword as `nome.objectfit`'s code. ANYTHING
@@ -5551,10 +5575,37 @@ func (p *Projection) PageOf(box int32) int32 {
 func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	streams, index, sizes := port.NewCells(), port.NewCells(), port.NewCells()
 	ops := port.NewCells()
+	// THE PICTURES, one row an image id: where its bytes are, how many, and the
+	// four numbers `pi-jpeg` writes into the XObject -- read here with `jg-*`
+	// because this is where the image is a `Blob`.
+	//
+	// ONLY A JPEG IS GIVEN BYTES, because only a JPEG passes through whole (SPEC
+	// 2.3); a PNG's samples have to be decoded and re-encoded, which is
+	// `pi-samples`' and its own slice. A row with no bytes is how `pd-ops` is
+	// told not to write a `Do` for it -- a `Do` naming a resource that was never
+	// written is a page a reader refuses.
+	imgbytes, images := port.NewCells(), port.NewCells()
+	for _, el := range d.imageElements(e) {
+		row := []int32{0, 0, 0, 0, 0, 0}
+		if im := d.images[el]; im != nil && im.Kind == "jpeg" {
+			row[0] = port.CellsLen(imgbytes)
+			row[1] = int32(len(im.Bytes))
+			row[2] = jpeg.JgWidth(im.Bytes)
+			row[3] = jpeg.JgHeight(im.Bytes)
+			row[4] = jpeg.JgComponents(im.Bytes)
+			row[5] = jpeg.JgInverted(im.Bytes)
+			for _, b := range im.Bytes {
+				port.CellsPush(imgbytes, int32(b))
+			}
+		}
+		for _, v := range row {
+			port.CellsPush(images, v)
+		}
+	}
 	for pg := int32(0); pg < p.Pages(); pg++ {
 		tape := port.NewCells()
 		p.DisplayList(e, d, pg, tape)
-		pdfdl.PdOps(tape, p.PageHeight(pg), ops)
+		pdfdl.PdOps(tape, p.PageHeight(pg), images, ops)
 		port.CellsPush(index, port.CellsLen(streams))
 		port.CellsPush(index, port.CellsLen(ops))
 		for i := int32(0); i < port.CellsLen(ops); i++ {
@@ -5622,8 +5673,9 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	}
 	buf, out, xref := port.NewCells(), port.NewCells(), port.NewCells()
 	base, tmp := port.NewCells(), port.NewCells()
+	xobjects := port.NewCells()
 	if pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
-		alphas, buf, out, xref, base, tmp) < 0 {
+		alphas, imgbytes, images, xobjects, buf, out, xref, base, tmp) < 0 {
 		// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-file` decides and this
 		// reports as it was given: nought bytes rather than a header with
 		// nothing after it.
