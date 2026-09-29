@@ -883,6 +883,21 @@ guessed at. What this section fixes is that round 0 is a round like any other,
 run in the same stage order, and that the loop's CORRECTNESS does not depend on
 which value is chosen — only its starting point does.
 
+**AND THE LOOP IS THE HOST'S, which this section did not say and which the
+implementation has no choice about.** A round is five stages, and TEXT is not
+kin's: shaping needs a font, and the pass is a loop over paragraphs, which a kin
+module cannot hold because it cannot hold a collection of arenas. So no kin
+function can run a whole round, and nothing that cannot run a round can run the
+loop over rounds. What kin holds is the three stages in between (`nome.round`),
+the comparison, the cap and the tie-break (`nome.settle`) — everything that has
+to be identical across four targets — and the host holds the sequence.
+
+This is the same division §2.0.3 reached for expansion, by a different route:
+**kin owns the ORDER and the arithmetic, the host owns the loop, because holding
+the loop is how the host holds the stack.** Saying it here matters because the
+order above reads like an algorithm one function could run, and it is not one;
+a reader who tried to put the loop in kin would get as far as TEXT and stop.
+
 **The state a round is compared on is the page assignment of every BOX, in box
 order.** Not a hash of it: the tie-break below needs a total order, and the
 order it uses is lexicographic over this vector.
