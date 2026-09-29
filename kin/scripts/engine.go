@@ -2235,6 +2235,33 @@ func main() {
 	dNQ := engNQ.Expand(
 		`<html><head><style>p::before{content:"x"}</style></head>` +
 			`<body><p id=t>t</p></body></html>`)
+	// WHERE A LIST ITEM'S MARKER SITS -- css-lists-3 3.5, and the reason these
+	// rows exist is that NOTHING READ THE PROPERTY AT ALL until now. HTML's
+	// quirks-mode sheet has said `li { list-style-position: inside }` since D519
+	// and `nome.boxtree` made an outside marker regardless, because a comment
+	// there said the declaration was unreachable. It was reachable.
+	//
+	// AND THE QUIRKS BLOCK IS THREE RULES AND NOT ONE, which is why a plain
+	// `<ul><li>` is NOT the case that shows it: `li` is `inside`, a list inside
+	// an `li` is back to `outside`, and a list ITEM inside a list is `unset` --
+	// so the quirk only bites an `li` that is not in a list, which is what it is
+	// for.
+	lsp := func(doctype, html, id string) string {
+		e := nomeapi.New(nomeapi.NewConfig())
+		doc := e.Expand(doctype + html)
+		return doc.Value(byID(doc, id), "list-style-position")
+	}
+	check("a quirks-mode li outside a list is inside",
+		lsp("", `<html><body><div><li id=t>a</li></div></body></html>`, "t"),
+		"inside")
+	check("and in standards mode it is not",
+		lsp("<!DOCTYPE html>",
+			`<html><body><div><li id=t>a</li></div></body></html>`, "t"),
+		"outside")
+	check("and a quirks-mode li INSIDE a list is not either",
+		lsp("", `<html><body><ul><li id=t>a</li></ul></body></html>`, "t"),
+		"outside")
+
 	check("and a pseudo-element it does have still answers",
 		dNQ.PseudoValue(engNQ, byID(dNQ, "t"), "before", "content"), `"x"`)
 	// --- AND §3.2'S SECOND CONDITION, the marker image: `list-style-image`

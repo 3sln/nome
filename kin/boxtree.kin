@@ -50,8 +50,9 @@
                                   it-table-header-group it-table-footer-group
                                   it-table-column it-table-column-group
                                   it-table-caption dp-outer dp-inner
-                                  dp-marker dp-replaced dp-size]]
-            [kin.lang :refer [defn declarefn return let set while if comment do
+                                  dp-marker dp-replaced dp-size
+                                  dp-position lp-outside lp-inside]]
+            [kin.lang :refer [defn declarefn return let set while if comment do and
                               + - * < > <= >= == != quot rem]]))
 
 (declarefn bx-add)
@@ -62,6 +63,8 @@
 (declarefn outer-of)
 (declarefn inner-of)
 (declarefn marker-of)
+(declarefn position-of)
+(declarefn marker-first)
 (declarefn marks-node)
 (declarefn kids-of)
 (declarefn bx-set)
@@ -95,6 +98,7 @@
 (declarefn probe-outer)
 (declarefn probe-inner)
 (declarefn probe-unusual)
+(declarefn probe-position)
 (declarefn marker-box)
 (declarefn push-marker)
 (declarefn marker-here)
@@ -333,6 +337,41 @@
     (if (< n 0) (return 0))
     (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return 0))
     (return (cells-at disp (+ at (dp-marker))))))
+
+(defn ^I32 position-of [^Cells disp ^I32 n]
+  (comment "WHERE THIS NODE'S MARKER SITS -- `list-style-position`, 3.5.")
+  (comment "")
+  (comment "OUT OF RANGE IS `lp-outside`, which is the initial value, so a")
+  (comment "caller handing a short arena gets the answer every list item got")
+  (comment "before this cell existed. Same shape as `marker-of` above and for")
+  (comment "the same reason: a box tree is asked about nodes the arena may not")
+  (comment "cover, and the initial value is the only safe default.")
+  (let [^I32 at (* n (dp-size))]
+    (if (< n 0) (return (lp-outside)))
+    (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return (lp-outside)))
+    (return (cells-at disp (+ at (dp-position))))))
+
+(defn ^I32 marker-first [^:mut ^Cells scratch ^I32 mark ^I32 n ^I32 mb]
+  (comment "An INSIDE marker made the first of the `n` children waiting in")
+  (comment "`scratch` from `mark`. Answers the new count.")
+  (comment "")
+  (comment "3.5: an `inside` marker is placed `as the first child` of the")
+  (comment "principal box, INSIDE its content -- so unlike an outside one it")
+  (comment "is part of the content the anonymous-block pass groups, and it")
+  (comment "has to be in `scratch` with the siblings rather than in `kids`")
+  (comment "beside them.")
+  (comment "")
+  (comment "A SHIFT AND NOT AN INSERT, because there is no `cells-insert`:")
+  (comment "the arena grows by one and the run moves up a cell from the END")
+  (comment "backwards, which is the only direction that does not overwrite a")
+  (comment "cell before reading it.")
+  (cells-push scratch 0)
+  (let [^:mut ^I32 i n]
+    (while (> i 0)
+      (do (cells-set scratch (+ mark i) (cells-at scratch (+ mark (- i 1))))
+          (set i (- i 1)))))
+  (cells-set scratch mark mb)
+  (return (+ n 1)))
 
 ;; ---------------------------------------------- the table terminology
 ;;
@@ -1081,12 +1120,25 @@
     ;; three `table-cell`s has one child after fixup -- an anonymous table --
     ;; and asking whether its children are mixed before that would group
     ;; three cells as an inline run.
-    (let [^I32 n (table-fix boxes kids scratch text nodes mark
-                            (- (cells-len scratch) mark)
-                            (inner-of disp node) (ot-block))
+    (let [^I32 n0 (table-fix boxes kids scratch text nodes mark
+                             (- (cells-len scratch) mark)
+                             (inner-of disp node) (ot-block))
           ^I32 mb (marker-box boxes kids disp pgen nodes node)
           ^I32 first (cells-len kids)
-          ^I32 own (push-marker kids mb)]
+          ^:mut ^I32 n n0
+          ^:mut ^I32 own 0]
+      (comment "AND WHERE THE MARKER GOES IS THE POSITION'S -- 3.5, and the")
+      (comment "two destinations are why this is a branch and not a flag. An")
+      (comment "`outside` marker is pushed into `kids` as the first cell of the")
+      (comment "parent's run and is NOT part of the content the")
+      (comment "anonymous-block pass groups. An `inside` one becomes the first")
+      (comment "of the children in `scratch`, so `wrap-run` puts it in the same")
+      (comment "anonymous block as the inlines that follow it -- which is what")
+      (comment "`at the start of the contents` means once there is a block")
+      (comment "sibling to force a wrap.")
+      (if (and (>= mb 0) (== (position-of disp node) (lp-inside)))
+        (set n (marker-first scratch mark n0 mb))
+        (set own (push-marker kids mb)))
       (attach-grouped boxes kids scratch box mark n own first))
     (cells-drop scratch mark)
     (return box)))
@@ -1241,11 +1293,20 @@
   (let [^I32 first (cells-len kids)
         ^I32 n (content-run boxes kids nodes disp
                             (pg-text-node pgen node (pg-marker)))]
-    (let [^I32 b (bx-add boxes (bx-marker) (ot-block) (it-flow) 0)]
-      (if (> n 0)
-        (do (bx-set boxes b (bf-first) first)
-            (bx-set boxes b (bf-count) n)))
-      (return b))))
+    (comment "AND ITS OUTER TYPE IS THE POSITION'S. 3.5 makes an `outside`")
+    (comment "marker a block-level box beside the principal box and an")
+    (comment "`inside` one `an inline box at the start of the contents` -- so")
+    (comment "the two differ in what the box IS as well as in where it goes,")
+    (comment "and a caller that only moved it would put a block in the middle")
+    (comment "of an inline formatting context.")
+    (let [^:mut ^I32 ot (ot-block)]
+      (if (== (position-of disp node) (lp-inside))
+        (set ot (ot-inline)))
+      (let [^I32 b (bx-add boxes (bx-marker) ot (it-flow) 0)]
+        (if (> n 0)
+          (do (bx-set boxes b (bf-first) first)
+              (bx-set boxes b (bf-count) n)))
+        (return b)))))
 
 (defn ^I32 wrap-run [^:mut ^Cells boxes ^:mut ^Cells kids
                      ^:mut ^Cells scratch ^I32 mark ^I32 n]
@@ -1638,6 +1699,20 @@
   (if (== r 3) (return (un-unusual)))
   (return (un-none)))
 
+(defn ^I32 probe-position [^I32 r]
+  (comment "And where its marker sits, on a cycle of THREE -- coprime with the")
+  (comment "display pattern's eleven and the unusual pattern's five, so all")
+  (comment "three cycles line up only every 165 nodes and none of them can hide")
+  (comment "another.")
+  (comment "")
+  (comment "IT EXISTS BECAUSE THE PROBE PUSHED FOUR CELLS AND `dp-size` BECAME")
+  (comment "FIVE, and `bb check` caught it: readers stride by `dp-size`, so every")
+  (comment "node after the first read the wrong cells. A fifth push alone would")
+  (comment "have fixed the stride and left the new field untested in four")
+  (comment "languages, which is the reason this is a PATTERN and not a zero.")
+  (if (== r 1) (return (lp-inside)))
+  (return (lp-outside)))
+
 (defn ^:pub ^I32 probe [^:mut ^Cells boxes ^:mut ^Cells kids
                         ^:mut ^Cells scratch ^:mut ^Cells fkids
                         ^:mut ^Cells fstack ^:mut ^Cells disp
@@ -1675,6 +1750,7 @@
           (cells-push disp (probe-inner (rem i 11)))
           (cells-push disp (probe-marker i))
           (cells-push disp (probe-unusual (rem i 5)))
+          (cells-push disp (probe-position (rem i 3)))
           (comment "AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):")
           (comment "every third node has an INLINE `::before` and every fifth a")
           (comment "BLOCK `::after`, which is chosen to reach both moves -- an")

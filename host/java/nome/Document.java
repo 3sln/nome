@@ -2203,6 +2203,9 @@ public final class Document {
             nome.Port.cellsPush(out, nome.Display.itFlow());
             nome.Port.cellsPush(out, 0);
             nome.Port.cellsPush(out, nome.Tags.unNone());
+            // AND `list-style-position`, whose INITIAL VALUE is `outside` -- so
+            // a node the walk below never reaches reads the right answer.
+            nome.Port.cellsPush(out, nome.Display.lpOutside());
         }
         nome.Port.Cells parsed = nome.Port.newCells();
         for (int el : elements()) {
@@ -2255,6 +2258,17 @@ public final class Document {
                     el * nome.Display.dpSize() + nome.Display.dpOuter(),
                     nome.Display.otNone());
             }
+            // WHERE THIS ELEMENT'S MARKER SITS -- css-lists-3 3.5, a question
+            // about `list-style-position`, and NOTHING READ IT UNTIL NOW. HTML's
+            // quirks-mode sheet says `li { list-style-position: inside }` and
+            // that sheet has worked since D519, so a quirks-mode list item has
+            // computed `inside` all along and got an outside marker anyway.
+            int lp = nome.Display.lpOutside();
+            if (value(el, "list-style-position").trim().equals("inside")) {
+                lp = nome.Display.lpInside();
+            }
+            nome.Port.cellsSet(out,
+                el * nome.Display.dpSize() + nome.Display.dpPosition(), lp);
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
         // D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no

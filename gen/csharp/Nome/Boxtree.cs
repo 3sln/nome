@@ -224,6 +224,46 @@ public static class Boxtree {
         }
         return nome.Port.CellsAt(disp, at + Display.DpMarker());
     }
+    internal static int PositionOf(nome.Port.Cells disp, int n) {
+        // WHERE THIS NODE'S MARKER SITS -- `list-style-position`, 3.5.
+        // 
+        // OUT OF RANGE IS `lp-outside`, which is the initial value, so a
+        // caller handing a short arena gets the answer every list item got
+        // before this cell existed. Same shape as `marker-of` above and for
+        // the same reason: a box tree is asked about nodes the arena may not
+        // cover, and the initial value is the only safe default.
+        int at = n * Display.DpSize();
+        if (n < 0) {
+            return Display.LpOutside();
+        }
+        if ((at + Display.DpSize()) >= (nome.Port.CellsLen(disp) + 1)) {
+            return Display.LpOutside();
+        }
+        return nome.Port.CellsAt(disp, at + Display.DpPosition());
+    }
+    internal static int MarkerFirst(nome.Port.Cells scratch, int mark, int n, int mb) {
+        // An INSIDE marker made the first of the `n` children waiting in
+        // `scratch` from `mark`. Answers the new count.
+        // 
+        // 3.5: an `inside` marker is placed `as the first child` of the
+        // principal box, INSIDE its content -- so unlike an outside one it
+        // is part of the content the anonymous-block pass groups, and it
+        // has to be in `scratch` with the siblings rather than in `kids`
+        // beside them.
+        // 
+        // A SHIFT AND NOT AN INSERT, because there is no `cells-insert`:
+        // the arena grows by one and the run moves up a cell from the END
+        // backwards, which is the only direction that does not overwrite a
+        // cell before reading it.
+        nome.Port.CellsPush(scratch, 0);
+        int i = n;
+        while (i > 0) {
+            nome.Port.CellsSet(scratch, mark + i, nome.Port.CellsAt(scratch, mark + (i - 1)));
+            i -= 1;
+        }
+        nome.Port.CellsSet(scratch, mark, mb);
+        return n + 1;
+    }
     internal static int TbRoot(int inner) {
         // A table-root: inner display type `table`.
         if (inner == Display.ItTable()) {
@@ -926,10 +966,25 @@ public static class Boxtree {
             ContentRun(boxes, scratch, nodes, disp, PgTextNode(pgen, node, PgSelf()));
         }
         PseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgAfter());
-        int n = TableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.CellsLen(scratch) - mark, InnerOf(disp, node), Display.OtBlock());
+        int n0 = TableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.CellsLen(scratch) - mark, InnerOf(disp, node), Display.OtBlock());
         int mb = MarkerBox(boxes, kids, disp, pgen, nodes, node);
         int first = nome.Port.CellsLen(kids);
-        int own = PushMarker(kids, mb);
+        int n = n0;
+        int own = 0;
+        // AND WHERE THE MARKER GOES IS THE POSITION'S -- 3.5, and the
+        // two destinations are why this is a branch and not a flag. An
+        // `outside` marker is pushed into `kids` as the first cell of the
+        // parent's run and is NOT part of the content the
+        // anonymous-block pass groups. An `inside` one becomes the first
+        // of the children in `scratch`, so `wrap-run` puts it in the same
+        // anonymous block as the inlines that follow it -- which is what
+        // `at the start of the contents` means once there is a block
+        // sibling to force a wrap.
+        if ((mb >= 0) && (PositionOf(disp, node) == Display.LpInside())) {
+            n = MarkerFirst(scratch, mark, n0, mb);
+        } else {
+            own = PushMarker(kids, mb);
+        }
         AttachGrouped(boxes, kids, scratch, box, mark, n, own, first);
         nome.Port.CellsDrop(scratch, mark);
         return box;
@@ -1082,7 +1137,17 @@ public static class Boxtree {
         }
         int first = nome.Port.CellsLen(kids);
         int n = ContentRun(boxes, kids, nodes, disp, PgTextNode(pgen, node, PgMarker()));
-        int b = BxAdd(boxes, BxMarker(), Display.OtBlock(), Display.ItFlow(), 0);
+        // AND ITS OUTER TYPE IS THE POSITION'S. 3.5 makes an `outside`
+        // marker a block-level box beside the principal box and an
+        // `inside` one `an inline box at the start of the contents` -- so
+        // the two differ in what the box IS as well as in where it goes,
+        // and a caller that only moved it would put a block in the middle
+        // of an inline formatting context.
+        int ot = Display.OtBlock();
+        if (PositionOf(disp, node) == Display.LpInside()) {
+            ot = Display.OtInline();
+        }
+        int b = BxAdd(boxes, BxMarker(), ot, Display.ItFlow(), 0);
         if (n > 0) {
             BxSet(boxes, b, BfFirst(), first);
             BxSet(boxes, b, BfCount(), n);
@@ -1436,6 +1501,22 @@ public static class Boxtree {
         }
         return Tags.UnNone();
     }
+    internal static int ProbePosition(int r) {
+        // And where its marker sits, on a cycle of THREE -- coprime with the
+        // display pattern's eleven and the unusual pattern's five, so all
+        // three cycles line up only every 165 nodes and none of them can hide
+        // another.
+        // 
+        // IT EXISTS BECAUSE THE PROBE PUSHED FOUR CELLS AND `dp-size` BECAME
+        // FIVE, and `bb check` caught it: readers stride by `dp-size`, so every
+        // node after the first read the wrong cells. A fifth push alone would
+        // have fixed the stride and left the new field untested in four
+        // languages, which is the reason this is a PATTERN and not a zero.
+        if (r == 1) {
+            return Display.LpInside();
+        }
+        return Display.LpOutside();
+    }
     public static int Probe(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells disp, nome.Port.Cells pgen, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, int root) {
         // Through the identity gate: a whole box tree, built from a
         // document the harness parsed and a `display` per node this
@@ -1468,6 +1549,7 @@ public static class Boxtree {
             nome.Port.CellsPush(disp, ProbeInner(i % 11));
             nome.Port.CellsPush(disp, ProbeMarker(i));
             nome.Port.CellsPush(disp, ProbeUnusual(i % 5));
+            nome.Port.CellsPush(disp, ProbePosition(i % 3));
             // AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
             // every third node has an INLINE `::before` and every fifth a
             // BLOCK `::after`, which is chosen to reach both moves -- an

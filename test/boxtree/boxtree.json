@@ -355,6 +355,18 @@
    "want": "html[body[div[span[marker[]|'x']]]]"
   },
   {
+   "name": "an inside marker IS part of the content the anonymous pass groups",
+   "html": "<ul><li><p>a</p>b</li></ul>",
+   "css": "li{list-style-position:inside}",
+   "want": "html[body[ul[li[anon[marker[]]|p['a']|anon['b']]]]]"
+  },
+  {
+   "name": "and with no block sibling the two positions look the same, which is why the case above has one",
+   "html": "<ul><li>a</li></ul>",
+   "css": "li{list-style-position:inside}",
+   "want": "html[body[ul[li[marker[]|'a']]]]"
+  },
+  {
    "name": "an outside marker is not part of the content the anonymous pass groups",
    "html": "<ul><li><p>a</p>b</li></ul>",
    "css": "",

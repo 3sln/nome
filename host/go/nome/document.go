@@ -3009,6 +3009,9 @@ func (d *Document) Display(e *Engine) *port.Cells {
 		port.CellsPush(disp, display.ItFlow())
 		port.CellsPush(disp, 0)
 		port.CellsPush(disp, tags.UnNone())
+		// AND `list-style-position`, whose INITIAL VALUE is `outside` -- so a
+		// node the walk below never reaches reads the right answer.
+		port.CellsPush(disp, display.LpOutside())
 	}
 	out := port.NewCells()
 	for _, el := range d.Elements() {
@@ -3060,6 +3063,18 @@ func (d *Document) Display(e *Engine) *port.Cells {
 			port.CellsSet(disp, el*display.DpSize()+display.DpOuter(),
 				display.OtNone())
 		}
+		// WHERE THIS ELEMENT'S MARKER SITS -- css-lists-3 3.5, a question about
+		// `list-style-position`, and NOTHING READ IT UNTIL NOW. HTML's
+		// quirks-mode sheet says `li { list-style-position: inside }` and that
+		// sheet has worked since D519, so a quirks-mode list item has computed
+		// `inside` all along and got an outside marker anyway.
+		//
+		// A SPELLING HERE AND A CODE IN kin, which is D518's division.
+		lp := display.LpOutside()
+		if strings.TrimSpace(d.Value(el, "list-style-position")) == "inside" {
+			lp = display.LpInside()
+		}
+		port.CellsSet(disp, el*display.DpSize()+display.DpPosition(), lp)
 	}
 	// AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
 	// D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no

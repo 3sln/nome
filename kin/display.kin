@@ -61,10 +61,14 @@
 (declarefn caption-b)
 (declarefn inner-word)
 (declarefn dp-at)
+(declarefn dp-row)
 
 ;; ------------------------------------------------------------ the answers
 ;;
-;; Three fields, and a caller reads whichever its rule is about.
+;; FIVE FIELDS, and a caller reads whichever its rule is about. Three of them are
+;; the `display` value and two are not, which is the thing to understand about
+;; this arena: it holds every PER-NODE FACT the box tree cannot derive for itself,
+;; whatever property the fact came from. See `dp-replaced` and `dp-position`.
 
 (defn ^:pub ^I32 dp-outer [] (return 0))
 (defn ^:pub ^I32 dp-inner [] (return 1))
@@ -72,7 +76,7 @@
 ;; outer and an inner -- `display: inline list-item` is a thing -- so it is
 ;; the one part of the value that is not one of the two.
 (defn ^:pub ^I32 dp-marker [] (return 2))
-(defn ^:pub ^I32 dp-size [] (return 4))
+(defn ^:pub ^I32 dp-size [] (return 5))
 ;; WHETHER THE ELEMENT IS AN UNUSUAL ONE, from `nome.tags`. It is not part of
 ;; the `display` value and is not parsed from one -- the HOST fills it beside
 ;; the triple, because the box tree needs it in the same place and at the same
@@ -80,6 +84,26 @@
 ;; `un-none` so that a caller parsing a declaration and asking nothing about
 ;; the element gets the ordinary answer.
 (defn ^:pub ^I32 dp-replaced [] (return 3))
+;; WHERE A LIST ITEM'S MARKER SITS -- `list-style-position`, css-lists-3 3.5.
+;; Also not part of the `display` value, and host-filled for the same reason
+;; `dp-replaced` is: the box tree needs it per node and at the same moment, and
+;; this arena is where the box tree looks. It is a CASCADE ANSWER where
+;; `dp-replaced` is not, which is a third provenance again and does not change
+;; where it belongs.
+;;
+;; AND IT IS HERE BECAUSE NOTHING READ THE PROPERTY AT ALL. HTML's quirks-mode
+;; sheet says `li { list-style-position: inside }` and that sheet has worked since
+;; D519, so a quirks-mode list item has computed `inside` all along -- and
+;; `nome.boxtree` made an outside marker regardless, because there was nowhere to
+;; put the answer and a comment saying the declaration was unreachable. It was
+;; reachable. `<details>`'s default summary sheet is a second rule that sets it.
+(defn ^:pub ^I32 dp-position [] (return 4))
+
+;; The two values of `list-style-position`. `outside` is the initial value, which
+;; is why it is 0: a node nobody wrote a position for reads the right answer out
+;; of a zeroed arena.
+(defn ^:pub ^I32 lp-outside [] (return 0))
+(defn ^:pub ^I32 lp-inside [] (return 1))
 
 ;; The outer types. `ot-none` is the one that is not a type: it says the
 ;; element has no box, and `dp-inner` means nothing beside it.
@@ -328,6 +352,31 @@
 
 ;; ------------------------------------------------------------ the parse
 
+(defn ^I32 dp-row [^:mut ^Cells out ^I32 outer ^I32 inner ^I32 marker]
+  (comment "One row of the display arena, written in ONE PLACE.")
+  (comment "")
+  (comment "`dp-parse` had FOUR branches each pushing the cells by hand, and")
+  (comment "adding a fifth field meant finding all four -- which is exactly what")
+  (comment "went wrong: three were missed, and a caller copying `dp-size` cells")
+  (comment "read past the end of what the parse wrote. `bb embedders` caught it")
+  (comment "as `Index out of range: 4` in two languages.")
+  (comment "")
+  (comment "SO THE ROW SHAPE LIVES HERE AND NOWHERE ELSE. A sixth field is a")
+  (comment "line in this function rather than a search, and `dp-size` cannot")
+  (comment "disagree with what is pushed, because only one thing pushes.")
+  (comment "")
+  (comment "AND THE LAST TWO ARE NOT THE PARSE'S TO KNOW: `dp-replaced` is")
+  (comment "`nome.tags`' answer and `dp-position` is another property's, so both")
+  (comment "get the value that means `nobody said` -- `un-none` is 0 and")
+  (comment "`lp-outside` is the initial value.")
+  (cells-drop out 0)
+  (cells-push out outer)
+  (cells-push out inner)
+  (cells-push out marker)
+  (cells-push out 0)
+  (cells-push out (lp-outside))
+  (return 1))
+
 (defn ^:pub ^I32 dp-parse [^:mut ^Cells out ^Blob b ^Cells toks ^I32 from
                            ^I32 to]
   (comment "A `display` value as outer, inner and the list-item flag.")
@@ -341,11 +390,7 @@
   (comment "than the whole value being matched against a list of legal")
   (comment "spellings. That also makes `flow-root list-item` and")
   (comment "`list-item flow-root` the same value without a rule saying so.")
-  (cells-drop out 0)
-  (cells-push out (ot-block))
-  (cells-push out (it-flow))
-  (cells-push out 0)
-  (cells-push out 0)
+  (dp-row out (ot-block) (it-flow) 0)
   (let [^:mut ^I32 j from
         ^:mut ^I32 words 0
         ^:mut ^I32 outer -1
@@ -393,30 +438,16 @@
     (if (== ok 0)
       (return 0))
     (if (== outer (ot-none))
-      (do (cells-drop out 0)
-          (cells-push out (ot-none))
-          (cells-push out (it-none))
-          (cells-push out 0)
-          (cells-push out 0)
-          (return 1)))
+      (return (dp-row out (ot-none) (it-none) 0)))
     (if (== outer (ot-contents))
-      (do (cells-drop out 0)
-          (cells-push out (ot-contents))
-          (cells-push out (it-none))
-          (cells-push out 0)
-          (cells-push out 0)
-          (return 1)))
+      (return (dp-row out (ot-contents) (it-none) 0)))
     ;; THE DEFAULTS CSS DISPLAY 3 NAMES: a value with only an inner type has
     ;; `block` outer, and one with only an outer type has `flow` inner.
     (if (< outer 0)
       (set outer (ot-block)))
     (if (< inner 0)
       (set inner (it-flow)))
-    (cells-drop out 0)
-    (cells-push out outer)
-    (cells-push out inner)
-    (cells-push out marker)
-    (cells-push out 0)
+    (dp-row out outer inner marker)
     (return 1)))
 
 (defn ^I32 inner-word [^Blob b ^Cells toks ^I32 j ^I32 ok]

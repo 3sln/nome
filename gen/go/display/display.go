@@ -21,11 +21,23 @@ func DpMarker() int32 {
 }
 
 func DpSize() int32 {
-	return 4
+	return 5
 }
 
 func DpReplaced() int32 {
 	return 3
+}
+
+func DpPosition() int32 {
+	return 4
+}
+
+func LpOutside() int32 {
+	return 0
+}
+
+func LpInside() int32 {
+	return 1
 }
 
 func OtNone() int32 {
@@ -662,6 +674,32 @@ func wordIs(b []byte, toks *port.Cells, t int32, w int32) int32 {
 	return 1
 }
 
+func dpRow(out *port.Cells, outer int32, inner int32, marker int32) int32 {
+	// One row of the display arena, written in ONE PLACE.
+	//
+	// `dp-parse` had FOUR branches each pushing the cells by hand, and
+	// adding a fifth field meant finding all four -- which is exactly what
+	// went wrong: three were missed, and a caller copying `dp-size` cells
+	// read past the end of what the parse wrote. `bb embedders` caught it
+	// as `Index out of range: 4` in two languages.
+	//
+	// SO THE ROW SHAPE LIVES HERE AND NOWHERE ELSE. A sixth field is a
+	// line in this function rather than a search, and `dp-size` cannot
+	// disagree with what is pushed, because only one thing pushes.
+	//
+	// AND THE LAST TWO ARE NOT THE PARSE'S TO KNOW: `dp-replaced` is
+	// `nome.tags`' answer and `dp-position` is another property's, so both
+	// get the value that means `nobody said` -- `un-none` is 0 and
+	// `lp-outside` is the initial value.
+	port.CellsDrop(out, 0)
+	port.CellsPush(out, outer)
+	port.CellsPush(out, inner)
+	port.CellsPush(out, marker)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, LpOutside())
+	return 1
+}
+
 func DpParse(out *port.Cells, b []byte, toks *port.Cells, from int32, to int32) int32 {
 	// A `display` value as outer, inner and the list-item flag.
 	// Answers 1, or 0 for a value this does not know -- which a caller
@@ -674,11 +712,7 @@ func DpParse(out *port.Cells, b []byte, toks *port.Cells, from int32, to int32) 
 	// than the whole value being matched against a list of legal
 	// spellings. That also makes `flow-root list-item` and
 	// `list-item flow-root` the same value without a rule saying so.
-	port.CellsDrop(out, 0)
-	port.CellsPush(out, OtBlock())
-	port.CellsPush(out, ItFlow())
-	port.CellsPush(out, 0)
-	port.CellsPush(out, 0)
+	dpRow(out, OtBlock(), ItFlow(), 0)
 	var j int32 = from
 	var words int32 = 0
 	var outer int32 = -1
@@ -729,20 +763,10 @@ func DpParse(out *port.Cells, b []byte, toks *port.Cells, from int32, to int32) 
 		return 0
 	}
 	if outer == OtNone() {
-		port.CellsDrop(out, 0)
-		port.CellsPush(out, OtNone())
-		port.CellsPush(out, ItNone())
-		port.CellsPush(out, 0)
-		port.CellsPush(out, 0)
-		return 1
+		return dpRow(out, OtNone(), ItNone(), 0)
 	}
 	if outer == OtContents() {
-		port.CellsDrop(out, 0)
-		port.CellsPush(out, OtContents())
-		port.CellsPush(out, ItNone())
-		port.CellsPush(out, 0)
-		port.CellsPush(out, 0)
-		return 1
+		return dpRow(out, OtContents(), ItNone(), 0)
 	}
 	if outer < 0 {
 		outer = OtBlock()
@@ -750,11 +774,7 @@ func DpParse(out *port.Cells, b []byte, toks *port.Cells, from int32, to int32) 
 	if inner < 0 {
 		inner = ItFlow()
 	}
-	port.CellsDrop(out, 0)
-	port.CellsPush(out, outer)
-	port.CellsPush(out, inner)
-	port.CellsPush(out, marker)
-	port.CellsPush(out, 0)
+	dpRow(out, outer, inner, marker)
 	return 1
 }
 

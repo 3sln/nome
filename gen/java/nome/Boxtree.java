@@ -224,6 +224,46 @@ public final class Boxtree {
         }
         return nome.Port.cellsAt(disp, at + Display.dpMarker());
     }
+    public static int positionOf(nome.Port.Cells disp, int n) {
+        // WHERE THIS NODE'S MARKER SITS -- `list-style-position`, 3.5.
+        // 
+        // OUT OF RANGE IS `lp-outside`, which is the initial value, so a
+        // caller handing a short arena gets the answer every list item got
+        // before this cell existed. Same shape as `marker-of` above and for
+        // the same reason: a box tree is asked about nodes the arena may not
+        // cover, and the initial value is the only safe default.
+        int at = n * Display.dpSize();
+        if (n < 0) {
+            return Display.lpOutside();
+        }
+        if ((at + Display.dpSize()) >= (nome.Port.cellsLen(disp) + 1)) {
+            return Display.lpOutside();
+        }
+        return nome.Port.cellsAt(disp, at + Display.dpPosition());
+    }
+    public static int markerFirst(nome.Port.Cells scratch, int mark, int n, int mb) {
+        // An INSIDE marker made the first of the `n` children waiting in
+        // `scratch` from `mark`. Answers the new count.
+        // 
+        // 3.5: an `inside` marker is placed `as the first child` of the
+        // principal box, INSIDE its content -- so unlike an outside one it
+        // is part of the content the anonymous-block pass groups, and it
+        // has to be in `scratch` with the siblings rather than in `kids`
+        // beside them.
+        // 
+        // A SHIFT AND NOT AN INSERT, because there is no `cells-insert`:
+        // the arena grows by one and the run moves up a cell from the END
+        // backwards, which is the only direction that does not overwrite a
+        // cell before reading it.
+        nome.Port.cellsPush(scratch, 0);
+        int i = n;
+        while (i > 0) {
+            nome.Port.cellsSet(scratch, mark + i, nome.Port.cellsAt(scratch, mark + (i - 1)));
+            i -= 1;
+        }
+        nome.Port.cellsSet(scratch, mark, mb);
+        return n + 1;
+    }
     public static int tbRoot(int inner) {
         // A table-root: inner display type `table`.
         if (inner == Display.itTable()) {
@@ -926,10 +966,25 @@ public final class Boxtree {
             contentRun(boxes, scratch, nodes, disp, pgTextNode(pgen, node, pgSelf()));
         }
         pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pgAfter());
-        int n = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, innerOf(disp, node), Display.otBlock());
+        int n0 = tableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.cellsLen(scratch) - mark, innerOf(disp, node), Display.otBlock());
         int mb = markerBox(boxes, kids, disp, pgen, nodes, node);
         int first = nome.Port.cellsLen(kids);
-        int own = pushMarker(kids, mb);
+        int n = n0;
+        int own = 0;
+        // AND WHERE THE MARKER GOES IS THE POSITION'S -- 3.5, and the
+        // two destinations are why this is a branch and not a flag. An
+        // `outside` marker is pushed into `kids` as the first cell of the
+        // parent's run and is NOT part of the content the
+        // anonymous-block pass groups. An `inside` one becomes the first
+        // of the children in `scratch`, so `wrap-run` puts it in the same
+        // anonymous block as the inlines that follow it -- which is what
+        // `at the start of the contents` means once there is a block
+        // sibling to force a wrap.
+        if ((mb >= 0) && (positionOf(disp, node) == Display.lpInside())) {
+            n = markerFirst(scratch, mark, n0, mb);
+        } else {
+            own = pushMarker(kids, mb);
+        }
         attachGrouped(boxes, kids, scratch, box, mark, n, own, first);
         nome.Port.cellsDrop(scratch, mark);
         return box;
@@ -1082,7 +1137,17 @@ public final class Boxtree {
         }
         int first = nome.Port.cellsLen(kids);
         int n = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, pgMarker()));
-        int b = bxAdd(boxes, bxMarker(), Display.otBlock(), Display.itFlow(), 0);
+        // AND ITS OUTER TYPE IS THE POSITION'S. 3.5 makes an `outside`
+        // marker a block-level box beside the principal box and an
+        // `inside` one `an inline box at the start of the contents` -- so
+        // the two differ in what the box IS as well as in where it goes,
+        // and a caller that only moved it would put a block in the middle
+        // of an inline formatting context.
+        int ot = Display.otBlock();
+        if (positionOf(disp, node) == Display.lpInside()) {
+            ot = Display.otInline();
+        }
+        int b = bxAdd(boxes, bxMarker(), ot, Display.itFlow(), 0);
         if (n > 0) {
             bxSet(boxes, b, bfFirst(), first);
             bxSet(boxes, b, bfCount(), n);
@@ -1436,6 +1501,22 @@ public final class Boxtree {
         }
         return Tags.unNone();
     }
+    public static int probePosition(int r) {
+        // And where its marker sits, on a cycle of THREE -- coprime with the
+        // display pattern's eleven and the unusual pattern's five, so all
+        // three cycles line up only every 165 nodes and none of them can hide
+        // another.
+        // 
+        // IT EXISTS BECAUSE THE PROBE PUSHED FOUR CELLS AND `dp-size` BECAME
+        // FIVE, and `bb check` caught it: readers stride by `dp-size`, so every
+        // node after the first read the wrong cells. A fifth push alone would
+        // have fixed the stride and left the new field untested in four
+        // languages, which is the reason this is a PATTERN and not a zero.
+        if (r == 1) {
+            return Display.lpInside();
+        }
+        return Display.lpOutside();
+    }
     public static int probe(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells scratch, nome.Port.Cells fkids, nome.Port.Cells fstack, nome.Port.Cells disp, nome.Port.Cells pgen, nome.Port.Cells nodes, nome.Port.Cells slotof, nome.Port.Cells text, int root) {
         // Through the identity gate: a whole box tree, built from a
         // document the harness parsed and a `display` per node this
@@ -1468,6 +1549,7 @@ public final class Boxtree {
             nome.Port.cellsPush(disp, probeInner(i % 11));
             nome.Port.cellsPush(disp, probeMarker(i));
             nome.Port.cellsPush(disp, probeUnusual(i % 5));
+            nome.Port.cellsPush(disp, probePosition(i % 3));
             // AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
             // every third node has an INLINE `::before` and every fifth a
             // BLOCK `::after`, which is chosen to reach both moves -- an

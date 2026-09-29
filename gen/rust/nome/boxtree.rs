@@ -226,6 +226,46 @@ pub(crate) fn marker_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
     }
     return crate::port::cells_at(disp, at + dp_marker());
 }
+pub(crate) fn position_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
+    // WHERE THIS NODE'S MARKER SITS -- `list-style-position`, 3.5.
+    // 
+    // OUT OF RANGE IS `lp-outside`, which is the initial value, so a
+    // caller handing a short arena gets the answer every list item got
+    // before this cell existed. Same shape as `marker-of` above and for
+    // the same reason: a box tree is asked about nodes the arena may not
+    // cover, and the initial value is the only safe default.
+    let at: i32 = n * dp_size();
+    if n < 0 {
+        return lp_outside();
+    }
+    if (at + dp_size()) >= (crate::port::cells_len(disp) + 1) {
+        return lp_outside();
+    }
+    return crate::port::cells_at(disp, at + dp_position());
+}
+pub(crate) fn marker_first(mut scratch: &mut crate::port::Cells, mark: i32, n: i32, mb: i32) -> i32 {
+    // An INSIDE marker made the first of the `n` children waiting in
+    // `scratch` from `mark`. Answers the new count.
+    // 
+    // 3.5: an `inside` marker is placed `as the first child` of the
+    // principal box, INSIDE its content -- so unlike an outside one it
+    // is part of the content the anonymous-block pass groups, and it
+    // has to be in `scratch` with the siblings rather than in `kids`
+    // beside them.
+    // 
+    // A SHIFT AND NOT AN INSERT, because there is no `cells-insert`:
+    // the arena grows by one and the run moves up a cell from the END
+    // backwards, which is the only direction that does not overwrite a
+    // cell before reading it.
+    crate::port::cells_push(scratch, 0);
+    let mut i: i32 = n;
+    while i > 0 {
+        crate::port::cells_set(scratch, mark + i, crate::port::cells_at(scratch, mark + (i - 1)));
+        i -= 1;
+    }
+    crate::port::cells_set(scratch, mark, mb);
+    return n + 1;
+}
 pub(crate) fn tb_root(inner: i32) -> i32 {
     // A table-root: inner display type `table`.
     if inner == it_table() {
@@ -928,10 +968,25 @@ pub(crate) fn gather(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::p
         content_run(boxes, scratch, nodes, disp, pg_text_node(pgen, node, pg_self()));
     }
     pseudo_child(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, pg_after());
-    let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner_of(disp, node), ot_block());
+    let n0: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, inner_of(disp, node), ot_block());
     let mb: i32 = marker_box(boxes, kids, disp, pgen, nodes, node);
     let first: i32 = crate::port::cells_len(kids);
-    let own: i32 = push_marker(kids, mb);
+    let mut n: i32 = n0;
+    let mut own: i32 = 0;
+    // AND WHERE THE MARKER GOES IS THE POSITION'S -- 3.5, and the
+    // two destinations are why this is a branch and not a flag. An
+    // `outside` marker is pushed into `kids` as the first cell of the
+    // parent's run and is NOT part of the content the
+    // anonymous-block pass groups. An `inside` one becomes the first
+    // of the children in `scratch`, so `wrap-run` puts it in the same
+    // anonymous block as the inlines that follow it -- which is what
+    // `at the start of the contents` means once there is a block
+    // sibling to force a wrap.
+    if (mb >= 0) && (position_of(disp, node) == lp_inside()) {
+        n = marker_first(scratch, mark, n0, mb);
+    } else {
+        own = push_marker(kids, mb);
+    }
     attach_grouped(boxes, kids, scratch, r#box, mark, n, own, first);
     crate::port::cells_drop(scratch, mark);
     return r#box;
@@ -1084,7 +1139,17 @@ pub(crate) fn marker_box(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     }
     let first: i32 = crate::port::cells_len(kids);
     let n: i32 = content_run(boxes, kids, nodes, disp, pg_text_node(pgen, node, pg_marker()));
-    let b: i32 = bx_add(boxes, bx_marker(), ot_block(), it_flow(), 0);
+    // AND ITS OUTER TYPE IS THE POSITION'S. 3.5 makes an `outside`
+    // marker a block-level box beside the principal box and an
+    // `inside` one `an inline box at the start of the contents` -- so
+    // the two differ in what the box IS as well as in where it goes,
+    // and a caller that only moved it would put a block in the middle
+    // of an inline formatting context.
+    let mut ot: i32 = ot_block();
+    if position_of(disp, node) == lp_inside() {
+        ot = ot_inline();
+    }
+    let b: i32 = bx_add(boxes, bx_marker(), ot, it_flow(), 0);
     if n > 0 {
         bx_set(boxes, b, bf_first(), first);
         bx_set(boxes, b, bf_count(), n);
@@ -1438,6 +1503,22 @@ pub(crate) fn probe_unusual(r: i32) -> i32 {
     }
     return un_none();
 }
+pub(crate) fn probe_position(r: i32) -> i32 {
+    // And where its marker sits, on a cycle of THREE -- coprime with the
+    // display pattern's eleven and the unusual pattern's five, so all
+    // three cycles line up only every 165 nodes and none of them can hide
+    // another.
+    // 
+    // IT EXISTS BECAUSE THE PROBE PUSHED FOUR CELLS AND `dp-size` BECAME
+    // FIVE, and `bb check` caught it: readers stride by `dp-size`, so every
+    // node after the first read the wrong cells. A fifth push alone would
+    // have fixed the stride and left the new field untested in four
+    // languages, which is the reason this is a PATTERN and not a zero.
+    if r == 1 {
+        return lp_inside();
+    }
+    return lp_outside();
+}
 pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut fkids: &mut crate::port::Cells, mut fstack: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut pgen: &mut crate::port::Cells, mut nodes: &mut crate::port::Cells, slotof: &mut crate::port::Cells, text: &mut crate::port::Cells, root: i32) -> i32 {
     // Through the identity gate: a whole box tree, built from a
     // document the harness parsed and a `display` per node this
@@ -1470,6 +1551,7 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         crate::port::cells_push(disp, probe_inner(i % 11));
         crate::port::cells_push(disp, probe_marker(i));
         crate::port::cells_push(disp, probe_unusual(i % 5));
+        crate::port::cells_push(disp, probe_position(i % 3));
         // AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
         // every third node has an INLINE `::before` and every fifth a
         // BLOCK `::after`, which is chosen to reach both moves -- an

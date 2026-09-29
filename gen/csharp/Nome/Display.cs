@@ -15,10 +15,19 @@ public static class Display {
         return 2;
     }
     public static int DpSize() {
-        return 4;
+        return 5;
     }
     public static int DpReplaced() {
         return 3;
+    }
+    public static int DpPosition() {
+        return 4;
+    }
+    public static int LpOutside() {
+        return 0;
+    }
+    public static int LpInside() {
+        return 1;
     }
     public static int OtNone() {
         return 0;
@@ -605,6 +614,31 @@ public static class Display {
         }
         return 1;
     }
+    internal static int DpRow(nome.Port.Cells @out, int outer, int inner, int marker) {
+        // One row of the display arena, written in ONE PLACE.
+        // 
+        // `dp-parse` had FOUR branches each pushing the cells by hand, and
+        // adding a fifth field meant finding all four -- which is exactly what
+        // went wrong: three were missed, and a caller copying `dp-size` cells
+        // read past the end of what the parse wrote. `bb embedders` caught it
+        // as `Index out of range: 4` in two languages.
+        // 
+        // SO THE ROW SHAPE LIVES HERE AND NOWHERE ELSE. A sixth field is a
+        // line in this function rather than a search, and `dp-size` cannot
+        // disagree with what is pushed, because only one thing pushes.
+        // 
+        // AND THE LAST TWO ARE NOT THE PARSE'S TO KNOW: `dp-replaced` is
+        // `nome.tags`' answer and `dp-position` is another property's, so both
+        // get the value that means `nobody said` -- `un-none` is 0 and
+        // `lp-outside` is the initial value.
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsPush(@out, outer);
+        nome.Port.CellsPush(@out, inner);
+        nome.Port.CellsPush(@out, marker);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, LpOutside());
+        return 1;
+    }
     public static int DpParse(nome.Port.Cells @out, byte[] b, nome.Port.Cells toks, int from, int to) {
         // A `display` value as outer, inner and the list-item flag.
         // Answers 1, or 0 for a value this does not know -- which a caller
@@ -617,11 +651,7 @@ public static class Display {
         // than the whole value being matched against a list of legal
         // spellings. That also makes `flow-root list-item` and
         // `list-item flow-root` the same value without a rule saying so.
-        nome.Port.CellsDrop(@out, 0);
-        nome.Port.CellsPush(@out, OtBlock());
-        nome.Port.CellsPush(@out, ItFlow());
-        nome.Port.CellsPush(@out, 0);
-        nome.Port.CellsPush(@out, 0);
+        DpRow(@out, OtBlock(), ItFlow(), 0);
         int j = from;
         int words = 0;
         int outer = -1;
@@ -672,20 +702,10 @@ public static class Display {
             return 0;
         }
         if (outer == OtNone()) {
-            nome.Port.CellsDrop(@out, 0);
-            nome.Port.CellsPush(@out, OtNone());
-            nome.Port.CellsPush(@out, ItNone());
-            nome.Port.CellsPush(@out, 0);
-            nome.Port.CellsPush(@out, 0);
-            return 1;
+            return DpRow(@out, OtNone(), ItNone(), 0);
         }
         if (outer == OtContents()) {
-            nome.Port.CellsDrop(@out, 0);
-            nome.Port.CellsPush(@out, OtContents());
-            nome.Port.CellsPush(@out, ItNone());
-            nome.Port.CellsPush(@out, 0);
-            nome.Port.CellsPush(@out, 0);
-            return 1;
+            return DpRow(@out, OtContents(), ItNone(), 0);
         }
         if (outer < 0) {
             outer = OtBlock();
@@ -693,11 +713,7 @@ public static class Display {
         if (inner < 0) {
             inner = ItFlow();
         }
-        nome.Port.CellsDrop(@out, 0);
-        nome.Port.CellsPush(@out, outer);
-        nome.Port.CellsPush(@out, inner);
-        nome.Port.CellsPush(@out, marker);
-        nome.Port.CellsPush(@out, 0);
+        DpRow(@out, outer, inner, marker);
         return 1;
     }
     internal static int InnerWord(byte[] b, nome.Port.Cells toks, int j, int ok) {

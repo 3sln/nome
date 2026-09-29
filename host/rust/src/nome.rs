@@ -4397,6 +4397,9 @@ impl Document {
             port::cells_push(&mut disp, display::it_flow());
             port::cells_push(&mut disp, 0);
             port::cells_push(&mut disp, tags::un_none());
+            // AND `list-style-position`, whose INITIAL VALUE is `outside` -- so a
+            // node the walk below never reaches reads the right answer.
+            port::cells_push(&mut disp, display::lp_outside());
         }
         let els = self.elements();
         for el in els {
@@ -4448,6 +4451,22 @@ impl Document {
                                 el * display::dp_size() + display::dp_outer(),
                                 display::ot_none());
             }
+            // WHERE THIS ELEMENT'S MARKER SITS, which css-lists-3 §3.5 makes a
+            // question about `list-style-position` and which NOTHING READ UNTIL
+            // NOW. HTML's quirks-mode sheet says `li { list-style-position:
+            // inside }` and that sheet has worked since D519, so a quirks-mode
+            // list item has computed `inside` all along and got an outside
+            // marker anyway.
+            //
+            // A SPELLING HERE AND A CODE IN kin, which is D518's division and
+            // `wm_code`'s: the host knows the keyword, the core knows the number.
+            let lp = if self.value(el, "list-style-position").trim() == "inside" {
+                display::lp_inside()
+            } else {
+                display::lp_outside()
+            };
+            port::cells_set(&mut disp,
+                            el * display::dp_size() + display::dp_position(), lp);
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
         // D738's law.

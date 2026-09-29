@@ -254,6 +254,48 @@ func markerOf(disp *port.Cells, n int32) int32 {
 	return port.CellsAt(disp, at+display.DpMarker())
 }
 
+func positionOf(disp *port.Cells, n int32) int32 {
+	// WHERE THIS NODE'S MARKER SITS -- `list-style-position`, 3.5.
+	//
+	// OUT OF RANGE IS `lp-outside`, which is the initial value, so a
+	// caller handing a short arena gets the answer every list item got
+	// before this cell existed. Same shape as `marker-of` above and for
+	// the same reason: a box tree is asked about nodes the arena may not
+	// cover, and the initial value is the only safe default.
+	var at int32 = n * display.DpSize()
+	if n < 0 {
+		return display.LpOutside()
+	}
+	if (at + display.DpSize()) >= (port.CellsLen(disp) + 1) {
+		return display.LpOutside()
+	}
+	return port.CellsAt(disp, at+display.DpPosition())
+}
+
+func markerFirst(scratch *port.Cells, mark int32, n int32, mb int32) int32 {
+	// An INSIDE marker made the first of the `n` children waiting in
+	// `scratch` from `mark`. Answers the new count.
+	//
+	// 3.5: an `inside` marker is placed `as the first child` of the
+	// principal box, INSIDE its content -- so unlike an outside one it
+	// is part of the content the anonymous-block pass groups, and it
+	// has to be in `scratch` with the siblings rather than in `kids`
+	// beside them.
+	//
+	// A SHIFT AND NOT AN INSERT, because there is no `cells-insert`:
+	// the arena grows by one and the run moves up a cell from the END
+	// backwards, which is the only direction that does not overwrite a
+	// cell before reading it.
+	port.CellsPush(scratch, 0)
+	var i int32 = n
+	for i > 0 {
+		port.CellsSet(scratch, mark+i, port.CellsAt(scratch, mark+(i-1)))
+		i -= 1
+	}
+	port.CellsSet(scratch, mark, mb)
+	return n + 1
+}
+
 func tbRoot(inner int32) int32 {
 	// A table-root: inner display type `table`.
 	if inner == display.ItTable() {
@@ -998,10 +1040,25 @@ func gather(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 		contentRun(boxes, scratch, nodes, disp, pgTextNode(pgen, node, PgSelf()))
 	}
 	pseudoChild(boxes, kids, scratch, fkids, fstack, pgen, nodes, slotof, text, disp, node, PgAfter())
-	var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
+	var n0 int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, innerOf(disp, node), display.OtBlock())
 	var mb int32 = markerBox(boxes, kids, disp, pgen, nodes, node)
 	var first int32 = port.CellsLen(kids)
-	var own int32 = pushMarker(kids, mb)
+	var n int32 = n0
+	var own int32 = 0
+	// AND WHERE THE MARKER GOES IS THE POSITION'S -- 3.5, and the
+	// two destinations are why this is a branch and not a flag. An
+	// `outside` marker is pushed into `kids` as the first cell of the
+	// parent's run and is NOT part of the content the
+	// anonymous-block pass groups. An `inside` one becomes the first
+	// of the children in `scratch`, so `wrap-run` puts it in the same
+	// anonymous block as the inlines that follow it -- which is what
+	// `at the start of the contents` means once there is a block
+	// sibling to force a wrap.
+	if (mb >= 0) && (positionOf(disp, node) == display.LpInside()) {
+		n = markerFirst(scratch, mark, n0, mb)
+	} else {
+		own = pushMarker(kids, mb)
+	}
 	attachGrouped(boxes, kids, scratch, box, mark, n, own, first)
 	port.CellsDrop(scratch, mark)
 	return box
@@ -1160,7 +1217,17 @@ func markerBox(boxes *port.Cells, kids *port.Cells, disp *port.Cells, pgen *port
 	}
 	var first int32 = port.CellsLen(kids)
 	var n int32 = contentRun(boxes, kids, nodes, disp, pgTextNode(pgen, node, PgMarker()))
-	var b int32 = bxAdd(boxes, BxMarker(), display.OtBlock(), display.ItFlow(), 0)
+	// AND ITS OUTER TYPE IS THE POSITION'S. 3.5 makes an `outside`
+	// marker a block-level box beside the principal box and an
+	// `inside` one `an inline box at the start of the contents` -- so
+	// the two differ in what the box IS as well as in where it goes,
+	// and a caller that only moved it would put a block in the middle
+	// of an inline formatting context.
+	var ot int32 = display.OtBlock()
+	if positionOf(disp, node) == display.LpInside() {
+		ot = display.OtInline()
+	}
+	var b int32 = bxAdd(boxes, BxMarker(), ot, display.ItFlow(), 0)
 	if n > 0 {
 		bxSet(boxes, b, BfFirst(), first)
 		bxSet(boxes, b, BfCount(), n)
@@ -1523,6 +1590,23 @@ func probeUnusual(r int32) int32 {
 	return tags.UnNone()
 }
 
+func probePosition(r int32) int32 {
+	// And where its marker sits, on a cycle of THREE -- coprime with the
+	// display pattern's eleven and the unusual pattern's five, so all
+	// three cycles line up only every 165 nodes and none of them can hide
+	// another.
+	//
+	// IT EXISTS BECAUSE THE PROBE PUSHED FOUR CELLS AND `dp-size` BECAME
+	// FIVE, and `bb check` caught it: readers stride by `dp-size`, so every
+	// node after the first read the wrong cells. A fifth push alone would
+	// have fixed the stride and left the new field untested in four
+	// languages, which is the reason this is a PATTERN and not a zero.
+	if r == 1 {
+		return display.LpInside()
+	}
+	return display.LpOutside()
+}
+
 func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port.Cells, fstack *port.Cells, disp *port.Cells, pgen *port.Cells, nodes *port.Cells, slotof *port.Cells, text *port.Cells, root int32) int32 {
 	// Through the identity gate: a whole box tree, built from a
 	// document the harness parsed and a `display` per node this
@@ -1555,6 +1639,7 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 		port.CellsPush(disp, probeInner(i%11))
 		port.CellsPush(disp, probeMarker(i))
 		port.CellsPush(disp, probeUnusual(i%5))
+		port.CellsPush(disp, probePosition(i%3))
 		// AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
 		// every third node has an INLINE `::before` and every fifth a
 		// BLOCK `::after`, which is chosen to reach both moves -- an

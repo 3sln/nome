@@ -13,10 +13,19 @@ pub fn dp_marker() -> i32 {
     return 2;
 }
 pub fn dp_size() -> i32 {
-    return 4;
+    return 5;
 }
 pub fn dp_replaced() -> i32 {
     return 3;
+}
+pub fn dp_position() -> i32 {
+    return 4;
+}
+pub fn lp_outside() -> i32 {
+    return 0;
+}
+pub fn lp_inside() -> i32 {
+    return 1;
 }
 pub fn ot_none() -> i32 {
     return 0;
@@ -603,6 +612,31 @@ pub(crate) fn word_is(b: &[u8], toks: &mut crate::port::Cells, t: i32, w: i32) -
     }
     return 1;
 }
+pub(crate) fn dp_row(mut out: &mut crate::port::Cells, outer: i32, inner: i32, marker: i32) -> i32 {
+    // One row of the display arena, written in ONE PLACE.
+    // 
+    // `dp-parse` had FOUR branches each pushing the cells by hand, and
+    // adding a fifth field meant finding all four -- which is exactly what
+    // went wrong: three were missed, and a caller copying `dp-size` cells
+    // read past the end of what the parse wrote. `bb embedders` caught it
+    // as `Index out of range: 4` in two languages.
+    // 
+    // SO THE ROW SHAPE LIVES HERE AND NOWHERE ELSE. A sixth field is a
+    // line in this function rather than a search, and `dp-size` cannot
+    // disagree with what is pushed, because only one thing pushes.
+    // 
+    // AND THE LAST TWO ARE NOT THE PARSE'S TO KNOW: `dp-replaced` is
+    // `nome.tags`' answer and `dp-position` is another property's, so both
+    // get the value that means `nobody said` -- `un-none` is 0 and
+    // `lp-outside` is the initial value.
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_push(out, outer);
+    crate::port::cells_push(out, inner);
+    crate::port::cells_push(out, marker);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, lp_outside());
+    return 1;
+}
 pub fn dp_parse(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // A `display` value as outer, inner and the list-item flag.
     // Answers 1, or 0 for a value this does not know -- which a caller
@@ -615,11 +649,7 @@ pub fn dp_parse(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
     // than the whole value being matched against a list of legal
     // spellings. That also makes `flow-root list-item` and
     // `list-item flow-root` the same value without a rule saying so.
-    crate::port::cells_drop(out, 0);
-    crate::port::cells_push(out, ot_block());
-    crate::port::cells_push(out, it_flow());
-    crate::port::cells_push(out, 0);
-    crate::port::cells_push(out, 0);
+    dp_row(out, ot_block(), it_flow(), 0);
     let mut j: i32 = from;
     let mut words: i32 = 0;
     let mut outer: i32 = -1;
@@ -670,20 +700,10 @@ pub fn dp_parse(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
         return 0;
     }
     if outer == ot_none() {
-        crate::port::cells_drop(out, 0);
-        crate::port::cells_push(out, ot_none());
-        crate::port::cells_push(out, it_none());
-        crate::port::cells_push(out, 0);
-        crate::port::cells_push(out, 0);
-        return 1;
+        return dp_row(out, ot_none(), it_none(), 0);
     }
     if outer == ot_contents() {
-        crate::port::cells_drop(out, 0);
-        crate::port::cells_push(out, ot_contents());
-        crate::port::cells_push(out, it_none());
-        crate::port::cells_push(out, 0);
-        crate::port::cells_push(out, 0);
-        return 1;
+        return dp_row(out, ot_contents(), it_none(), 0);
     }
     if outer < 0 {
         outer = ot_block();
@@ -691,11 +711,7 @@ pub fn dp_parse(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::po
     if inner < 0 {
         inner = it_flow();
     }
-    crate::port::cells_drop(out, 0);
-    crate::port::cells_push(out, outer);
-    crate::port::cells_push(out, inner);
-    crate::port::cells_push(out, marker);
-    crate::port::cells_push(out, 0);
+    dp_row(out, outer, inner, marker);
     return 1;
 }
 pub(crate) fn inner_word(b: &[u8], toks: &mut crate::port::Cells, j: i32, ok: i32) -> i32 {
