@@ -95,6 +95,32 @@
           (set i (+ i 1))))
     (return nodes)))
 
+(defn ^I32 push-box-edged [^:mut ^Cells facts ^:mut ^Cells model
+                          ^I32 height ^I32 root ^I32 edge]
+  (comment "The same, with a BLOCK-START EDGE -- border and padding together,")
+  (comment "which is what `bm-push` means by one.")
+  (comment "")
+  (comment "IT EXISTS TO CLOSE D832'S ONE SURVIVOR. A mutation dropping the")
+  (comment "parent's offset out of `rd-placements` survived every fixture in")
+  (comment "this file, because in all of them the parent sits at the ORIGIN and")
+  (comment "adding nought is adding nothing. A box with a top edge starts its")
+  (comment "children BELOW its own corner, which is the smallest document that")
+  (comment "can tell an accumulated offset from a local one.")
+  (comment "")
+  (comment "AND `af-top-edge` GOES WITH IT, because `nome.blocklayout` requires")
+  (comment "the two arenas to agree: the fact is true exactly when the model's")
+  (comment "block-start edge is non-zero, and a fixture that let them disagree")
+  (comment "would be testing a state no host can produce.")
+  (let [^:mut ^I32 height-zero 0
+        ^:mut ^I32 top 0]
+    (if (== height 0)
+      (set height-zero 1))
+    (if (> edge 0)
+      (set top 1))
+    (af-push facts 1 1 0 top 0 0 height-zero 1 0 0 root 0)
+    (bm-push model 0 0 0 0 edge 0 0 0 height (sz-auto))
+    (return 0)))
+
 (defn ^I32 push-break [^:mut ^Cells brk ^I32 before]
   (comment "One box's five break cells -- before, after, inside, and the")
   (comment "`orphans` and `widows` counts at their initial value of one --")
@@ -2572,3 +2598,71 @@
         ;; missing assertion, and saying which is the useful half.
         (assert-eq deepest 3200
                    "the deepest fragment is one block below the top")))))
+
+;; AND NOW THE ACCUMULATION CAN BE PROVED, which D832 left as a stated gap: its
+;; fixtures all put the parent at the origin, so adding the parent's offset and
+;; adding nothing gave the same sum. A wrapper with a BLOCK-START EDGE starts its
+;; children below its own corner -- the smallest document that tells an accumulated
+;; offset from a local one.
+(deftest test-a-placement-adds-the-parents-offset
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells) ^Cells placed (new-cells)]
+    ;; root -> wrapper(edge 1600) -> [a(3200), b(3200)]
+    (cells-drop nodes 0)
+    (let [^I32 doc (new-node nodes (nk-document) 0 0)
+          ^I32 root (new-node nodes (nk-element) 0 0)]
+      (append-child nodes doc root)
+      (let [^I32 mid (new-node nodes (nk-element) 0 0)]
+        (append-child nodes root mid)
+        (let [^I32 a (new-node nodes (nk-element) 0 0)
+              ^I32 b (new-node nodes (nk-element) 0 0)]
+          (append-child nodes mid a)
+          (append-child nodes mid b)))
+      (push-disp disp 5)
+      ;; THE ROOT CARRIES THE EDGE AND NOT THE WRAPPER, which took a failed
+      ;; attempt to see: a child's offset INSIDE its parent is measured from the
+      ;; parent's border-box corner and so ALREADY includes the parent's own top
+      ;; edge. Putting the edge on the wrapper therefore moves its children's
+      ;; LOCAL offsets by the same amount it moves the accumulated ones, and the
+      ;; mutation survived again. What discriminates is a parent that is itself
+      ;; displaced -- the wrapper starts 1600 below the root's corner, and only
+      ;; a walk that adds the path sees it.
+      (push-box-edged facts model (lu-none) 1 1600)
+      (push-break brk (bk-auto))
+      (push-box-edged facts model (lu-none) 0 0)
+      (push-break brk (bk-auto))
+      (push-box-edged facts model 3200 0 0)
+      (push-break brk (bk-auto))
+      (push-box-edged facts model 3200 0 0)
+      (push-break brk (bk-auto))
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (rd-break frags links results struts kidbuf pagefrags cands tokens intr
+                  heights pages state boxes kids facts model flts brk lines
+                  sizes rootbox 12800 64000 (wm-horizontal-tb) (wm-ltr)))
+      (assert-eq (cells-len pagefrags) 1 "it all fits on one page")
+      (let [^I32 n (rd-placements frags links pagefrags placed)
+            ^:mut ^I32 i 0
+            ^:mut ^I32 deepest 0]
+        (while (< i n)
+          (do (if (> (rd-fp-at placed i (rd-fp-block)) deepest)
+                (set deepest (rd-fp-at placed i (rd-fp-block))))
+              (set i (+ i 1))))
+        ;; THE SECOND CHILD IS THE ROOT'S EDGE PLUS ONE BLOCK DOWN. A walk that
+        ;; placed each fragment at its offset within its OWN parent answers 3200
+        ;; -- the child's place inside the wrapper -- where the sum along the
+        ;; path is 4800.
+        (assert-eq deepest 4800
+                   "the deepest fragment is the root's edge plus a block")))))

@@ -40,6 +40,33 @@ pub(crate) fn push_disp(mut disp: &mut crate::port::Cells, nodes: i32) -> i32 {
     }
     return nodes;
 }
+pub(crate) fn push_box_edged(mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, height: i32, root: i32, edge: i32) -> i32 {
+    // The same, with a BLOCK-START EDGE -- border and padding together,
+    // which is what `bm-push` means by one.
+    // 
+    // IT EXISTS TO CLOSE D832'S ONE SURVIVOR. A mutation dropping the
+    // parent's offset out of `rd-placements` survived every fixture in
+    // this file, because in all of them the parent sits at the ORIGIN and
+    // adding nought is adding nothing. A box with a top edge starts its
+    // children BELOW its own corner, which is the smallest document that
+    // can tell an accumulated offset from a local one.
+    // 
+    // AND `af-top-edge` GOES WITH IT, because `nome.blocklayout` requires
+    // the two arenas to agree: the fact is true exactly when the model's
+    // block-start edge is non-zero, and a fixture that let them disagree
+    // would be testing a state no host can produce.
+    let mut height_zero: i32 = 0;
+    let mut top: i32 = 0;
+    if height == 0 {
+        height_zero = 1;
+    }
+    if edge > 0 {
+        top = 1;
+    }
+    af_push(facts, 1, 1, 0, top, 0, 0, height_zero, 1, 0, 0, root, 0);
+    bm_push(model, 0, 0, 0, 0, edge, 0, 0, 0, height, sz_auto());
+    return 0;
+}
 pub(crate) fn push_break(mut brk: &mut crate::port::Cells, before: i32) -> i32 {
     // One box's five break cells -- before, after, inside, and the
     // `orphans` and `widows` counts at their initial value of one --
@@ -2410,4 +2437,67 @@ fn test_a_placement_accumulates_the_path() {
         i += 1;
     }
     crate::port::assert_eq(deepest, 3200, "the deepest fragment is one block below the top");
+}
+#[test]
+fn test_a_placement_adds_the_parents_offset() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_drop(nodes, 0);
+    let doc: i32 = new_node(nodes, nk_document(), 0, 0);
+    let root: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, doc, root);
+    let mid: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, root, mid);
+    let a: i32 = new_node(nodes, nk_element(), 0, 0);
+    let b: i32 = new_node(nodes, nk_element(), 0, 0);
+    append_child(nodes, mid, a);
+    append_child(nodes, mid, b);
+    push_disp(disp, 5);
+    push_box_edged(facts, model, lu_none(), 1, 1600);
+    push_break(brk, bk_auto());
+    push_box_edged(facts, model, lu_none(), 0, 0);
+    push_break(brk, bk_auto());
+    push_box_edged(facts, model, 3200, 0, 0);
+    push_break(brk, bk_auto());
+    push_box_edged(facts, model, 3200, 0, 0);
+    push_break(brk, bk_auto());
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
+    rd_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(crate::port::cells_len(pagefrags), 1, "it all fits on one page");
+    let n: i32 = rd_placements(frags, links, pagefrags, placed);
+    let mut i: i32 = 0;
+    let mut deepest: i32 = 0;
+    while i < n {
+        if rd_fp_at(placed, i, rd_fp_block()) > deepest {
+            deepest = rd_fp_at(placed, i, rd_fp_block());
+        }
+        i += 1;
+    }
+    crate::port::assert_eq(deepest, 4800, "the deepest fragment is the root's edge plus a block");
 }

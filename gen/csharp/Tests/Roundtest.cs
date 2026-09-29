@@ -27,6 +27,33 @@ public static class Roundtest {
         }
         return nodes;
     }
+    internal static int PushBoxEdged(nome.Port.Cells facts, nome.Port.Cells model, int height, int root, int edge) {
+        // The same, with a BLOCK-START EDGE -- border and padding together,
+        // which is what `bm-push` means by one.
+        // 
+        // IT EXISTS TO CLOSE D832'S ONE SURVIVOR. A mutation dropping the
+        // parent's offset out of `rd-placements` survived every fixture in
+        // this file, because in all of them the parent sits at the ORIGIN and
+        // adding nought is adding nothing. A box with a top edge starts its
+        // children BELOW its own corner, which is the smallest document that
+        // can tell an accumulated offset from a local one.
+        // 
+        // AND `af-top-edge` GOES WITH IT, because `nome.blocklayout` requires
+        // the two arenas to agree: the fact is true exactly when the model's
+        // block-start edge is non-zero, and a fixture that let them disagree
+        // would be testing a state no host can produce.
+        int heightZero = 0;
+        int top = 0;
+        if (height == 0) {
+            heightZero = 1;
+        }
+        if (edge > 0) {
+            top = 1;
+        }
+        Adjoin.AfPush(facts, 1, 1, 0, top, 0, 0, heightZero, 1, 0, 0, root, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, edge, 0, 0, 0, height, Sizing.SzAuto());
+        return 0;
+    }
     internal static int PushBreak(nome.Port.Cells brk, int before) {
         // One box's five break cells -- before, after, inside, and the
         // `orphans` and `widows` counts at their initial value of one --
@@ -2397,5 +2424,68 @@ public static class Roundtest {
             i += 1;
         }
         nome.Port.AssertEq(deepest, 3200, "the deepest fragment is one block below the top");
+    }
+    [Xunit.Fact]
+    public static void TestAPlacementAddsTheParentsOffset() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.CellsDrop(nodes, 0);
+        int doc = Dom.NewNode(nodes, Dom.NkDocument(), 0, 0);
+        int root = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, doc, root);
+        int mid = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, root, mid);
+        int a = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        int b = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
+        Dom.AppendChild(nodes, mid, a);
+        Dom.AppendChild(nodes, mid, b);
+        PushDisp(disp, 5);
+        PushBoxEdged(facts, model, Lu.LuNone(), 1, 1600);
+        PushBreak(brk, Breaks.BkAuto());
+        PushBoxEdged(facts, model, Lu.LuNone(), 0, 0);
+        PushBreak(brk, Breaks.BkAuto());
+        PushBoxEdged(facts, model, 3200, 0, 0);
+        PushBreak(brk, Breaks.BkAuto());
+        PushBoxEdged(facts, model, 3200, 0, 0);
+        PushBreak(brk, Breaks.BkAuto());
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
+        Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 1, "it all fits on one page");
+        int n = Round.RdPlacements(frags, links, pagefrags, placed);
+        int i = 0;
+        int deepest = 0;
+        while (i < n) {
+            if (Round.RdFpAt(placed, i, Round.RdFpBlock()) > deepest) {
+                deepest = Round.RdFpAt(placed, i, Round.RdFpBlock());
+            }
+            i += 1;
+        }
+        nome.Port.AssertEq(deepest, 4800, "the deepest fragment is the root's edge plus a block");
     }
 }

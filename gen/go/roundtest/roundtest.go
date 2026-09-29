@@ -47,6 +47,34 @@ func pushDisp(disp *port.Cells, nodes int32) int32 {
 	return nodes
 }
 
+func pushBoxEdged(facts *port.Cells, model *port.Cells, height int32, root int32, edge int32) int32 {
+	// The same, with a BLOCK-START EDGE -- border and padding together,
+	// which is what `bm-push` means by one.
+	//
+	// IT EXISTS TO CLOSE D832'S ONE SURVIVOR. A mutation dropping the
+	// parent's offset out of `rd-placements` survived every fixture in
+	// this file, because in all of them the parent sits at the ORIGIN and
+	// adding nought is adding nothing. A box with a top edge starts its
+	// children BELOW its own corner, which is the smallest document that
+	// can tell an accumulated offset from a local one.
+	//
+	// AND `af-top-edge` GOES WITH IT, because `nome.blocklayout` requires
+	// the two arenas to agree: the fact is true exactly when the model's
+	// block-start edge is non-zero, and a fixture that let them disagree
+	// would be testing a state no host can produce.
+	var heightZero int32 = 0
+	var top int32 = 0
+	if height == 0 {
+		heightZero = 1
+	}
+	if edge > 0 {
+		top = 1
+	}
+	adjoin.AfPush(facts, 1, 1, 0, top, 0, 0, heightZero, 1, 0, 0, root, 0)
+	blocklayout.BmPush(model, 0, 0, 0, 0, edge, 0, 0, 0, height, sizing.SzAuto())
+	return 0
+}
+
 func pushBreak(brk *port.Cells, before int32) int32 {
 	// One box's five break cells -- before, after, inside, and the
 	// `orphans` and `widows` counts at their initial value of one --
@@ -2425,4 +2453,67 @@ func TestAPlacementAccumulatesThePath(t *testing.T) {
 		i += 1
 	}
 	port.AssertEq(t, deepest, 3200, "the deepest fragment is one block below the top")
+}
+
+func TestAPlacementAddsTheParentsOffset(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	port.CellsDrop(nodes, 0)
+	var doc int32 = dom.NewNode(nodes, dom.NkDocument(), 0, 0)
+	var root int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, doc, root)
+	var mid int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, root, mid)
+	var a int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	var b int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
+	dom.AppendChild(nodes, mid, a)
+	dom.AppendChild(nodes, mid, b)
+	pushDisp(disp, 5)
+	pushBoxEdged(facts, model, lu.LuNone(), 1, 1600)
+	pushBreak(brk, breaks.BkAuto())
+	pushBoxEdged(facts, model, lu.LuNone(), 0, 0)
+	pushBreak(brk, breaks.BkAuto())
+	pushBoxEdged(facts, model, 3200, 0, 0)
+	pushBreak(brk, breaks.BkAuto())
+	pushBoxEdged(facts, model, 3200, 0, 0)
+	pushBreak(brk, breaks.BkAuto())
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
+	round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, port.CellsLen(pagefrags), 1, "it all fits on one page")
+	var n int32 = round.RdPlacements(frags, links, pagefrags, placed)
+	var i int32 = 0
+	var deepest int32 = 0
+	for i < n {
+		if round.RdFpAt(placed, i, round.RdFpBlock()) > deepest {
+			deepest = round.RdFpAt(placed, i, round.RdFpBlock())
+		}
+		i += 1
+	}
+	port.AssertEq(t, deepest, 4800, "the deepest fragment is the root's edge plus a block")
 }
