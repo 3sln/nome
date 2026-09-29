@@ -2076,6 +2076,15 @@ public sealed class Document {
         return outl;
     }
 
+    /// <summary>An element's image as a PNG's bytes, or null for one that is
+    /// not one.</summary>
+    internal byte[] PngOf(int el) {
+        if (!images.ContainsKey(el) || images[el].Kind != "png") {
+            return null;
+        }
+        return images[el].Bytes;
+    }
+
     /// <summary>An element's image as a JPEG's bytes, or null for one that is
     /// not one.</summary>
     internal byte[] JpegOf(int el) {

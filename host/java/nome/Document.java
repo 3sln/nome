@@ -1427,6 +1427,15 @@ public final class Document {
         return out;
     }
 
+    /** An element's image as a PNG's bytes, or null for one that is not one. */
+    byte[] pngOf(int el) {
+        nome.Image im = images.get(el);
+        if (im == null || !"png".equals(im.kind)) {
+            return null;
+        }
+        return im.bytes;
+    }
+
     /** An element's image as a JPEG's bytes, or null for one that is not one. */
     byte[] jpegOf(int el) {
         nome.Image im = images.get(el);

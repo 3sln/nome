@@ -5,6 +5,7 @@ use crate::nome::displaylist::*;
 use crate::nome::pdffont::*;
 use crate::nome::pdfimage::*;
 use crate::nome::pdfwrite::*;
+use crate::nome::pngread::*;
 use crate::nome::raster::*;
 
 pub(crate) fn pd_sp(mut out: &mut crate::port::Cells) -> i32 {
@@ -271,7 +272,56 @@ pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, mut o
     return 1;
 }
 pub fn pd_image_stride() -> i32 {
-    return 6;
+    return 10;
+}
+pub fn pd_kind_jpeg() -> i32 {
+    return 0;
+}
+pub fn pd_kind_samples() -> i32 {
+    return 1;
+}
+pub fn pd_png_passes(colour: i32, depth: i32, interlace: i32, transparency: i32) -> i32 {
+    // Can a PNG go into a PDF WITHOUT DECODING? Answers 1 when it can.
+    // 
+    // THE RULE IS: EXACTLY OR NOT AT ALL. A PNG's IDAT is a zlib stream
+    // whose rows carry PNG's own filter bytes, and 7.4.4.4's `/Predictor
+    // 15` undoes exactly those -- so for the right PNG the file's bytes ARE
+    // the XObject's stream, and `pr-idat`'s own comment says it is public
+    // for this. For the wrong one, passing through would draw a DIFFERENT
+    // picture, and a wrong picture is worse than a missing one.
+    // 
+    // INTERLACED IS NOT PASSABLE: Adam7 stores seven sub-images one after
+    // another, and a predictor that expects rows would read them as one
+    // image of garbage.
+    // 
+    // ALPHA IS NOT PASSABLE: greyscale-with-alpha and truecolour-with-
+    // alpha interleave the alpha with the colour, and a PDF image carries
+    // alpha in a SEPARATE `/SMask` image -- so the samples have to be
+    // decoded to be split, which is the next slice. A `tRNS` chunk is the
+    // same question asked by a different chunk, and is refused with it.
+    // 
+    // AND A DEPTH THE COLOUR TYPE DOES NOT ALLOW IS NOT PASSABLE, which
+    // is `pr-legal`'s Table 11 -- a reader should never have admitted it,
+    // and this does not assume the reader was right.
+    if interlace != 0 {
+        return 0;
+    }
+    if transparency != 0 {
+        return 0;
+    }
+    if pr_legal(colour, depth) == 0 {
+        return 0;
+    }
+    if colour == 0 {
+        return 1;
+    }
+    if colour == 2 {
+        return 1;
+    }
+    if colour == 3 {
+        return 1;
+    }
+    return 0;
 }
 pub(crate) fn pd_image_cell(index: &mut crate::port::Cells, id: i32, field: i32) -> i32 {
     if id < 0 {
@@ -388,7 +438,7 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Ce
     // the tape below takes the branch that writes `Do` -- a probe whose
     // images were all undrawable would hash a branch nobody took (D840).
     let mut r: i32 = 0;
-    while r < 18 {
+    while r < 30 {
         crate::port::cells_push(images, 0);
         r += 1;
     }
@@ -397,6 +447,10 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Ce
     crate::port::cells_push(images, 10);
     crate::port::cells_push(images, 20);
     crate::port::cells_push(images, 3);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, pd_kind_jpeg());
+    crate::port::cells_push(images, 8);
+    crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
     // A FILL: opcode, length, rule, space, colour, then one ring of
     // four points -- pushed by hand so the probe does not depend on
@@ -777,7 +831,20 @@ pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: 
     pw_space(out);
     return 1;
 }
-pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+    // One image's XObject by the writer its kind names. Answers the
+    // object number, or -1 for one the writer refuses.
+    // 
+    // A SAMPLE IMAGE IS `pi-samples` WITH PNG'S PREDICTOR, no soft mask
+    // and no profile: the stream is the PNG's own zlib, the predictor
+    // undoes its row filters, and a palette -- when there is one -- is
+    // the `/Indexed` lookup `pi-samples` writes for it.
+    if pd_image_cell(images, id, 6) == pd_kind_samples() {
+        return pi_samples(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 7), pi_png_predictor(), -1, -1, palette, out, xref);
+    }
+    return pi_jpeg(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5), -1, out, xref);
+}
+pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
     // A whole PDF from one content stream a page. Answers the CATALOG's
     // object number, which is what `/Root` in the trailer points at and
     // what a law can check the numbering against.
@@ -826,7 +893,8 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
             let at: i32 = pd_image_cell(images, id, 0);
             let many: i32 = pd_image_cell(images, id, 1);
             pd_copy(buf, imgbytes, at, many);
-            let obj: i32 = pi_jpeg(buf, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5), -1, out, xref);
+            pd_copy(pbuf, imgbytes, pd_image_cell(images, id, 8), pd_image_cell(images, id, 9));
+            let obj: i32 = pd_xobject(images, id, buf, pbuf, out, xref);
             // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
             // is a component count with no colour space -- and
             // `pd-ops` asked `pd-drawable`, which cannot see

@@ -269,7 +269,56 @@ public static class Pdfdl {
         return 1;
     }
     public static int PdImageStride() {
-        return 6;
+        return 10;
+    }
+    public static int PdKindJpeg() {
+        return 0;
+    }
+    public static int PdKindSamples() {
+        return 1;
+    }
+    public static int PdPngPasses(int colour, int depth, int interlace, int transparency) {
+        // Can a PNG go into a PDF WITHOUT DECODING? Answers 1 when it can.
+        // 
+        // THE RULE IS: EXACTLY OR NOT AT ALL. A PNG's IDAT is a zlib stream
+        // whose rows carry PNG's own filter bytes, and 7.4.4.4's `/Predictor
+        // 15` undoes exactly those -- so for the right PNG the file's bytes ARE
+        // the XObject's stream, and `pr-idat`'s own comment says it is public
+        // for this. For the wrong one, passing through would draw a DIFFERENT
+        // picture, and a wrong picture is worse than a missing one.
+        // 
+        // INTERLACED IS NOT PASSABLE: Adam7 stores seven sub-images one after
+        // another, and a predictor that expects rows would read them as one
+        // image of garbage.
+        // 
+        // ALPHA IS NOT PASSABLE: greyscale-with-alpha and truecolour-with-
+        // alpha interleave the alpha with the colour, and a PDF image carries
+        // alpha in a SEPARATE `/SMask` image -- so the samples have to be
+        // decoded to be split, which is the next slice. A `tRNS` chunk is the
+        // same question asked by a different chunk, and is refused with it.
+        // 
+        // AND A DEPTH THE COLOUR TYPE DOES NOT ALLOW IS NOT PASSABLE, which
+        // is `pr-legal`'s Table 11 -- a reader should never have admitted it,
+        // and this does not assume the reader was right.
+        if (interlace != 0) {
+            return 0;
+        }
+        if (transparency != 0) {
+            return 0;
+        }
+        if (Pngread.PrLegal(colour, depth) == 0) {
+            return 0;
+        }
+        if (colour == 0) {
+            return 1;
+        }
+        if (colour == 2) {
+            return 1;
+        }
+        if (colour == 3) {
+            return 1;
+        }
+        return 0;
     }
     internal static int PdImageCell(nome.Port.Cells index, int id, int field) {
         if (id < 0) {
@@ -386,7 +435,7 @@ public static class Pdfdl {
         // the tape below takes the branch that writes `Do` -- a probe whose
         // images were all undrawable would hash a branch nobody took (D840).
         int r = 0;
-        while (r < 18) {
+        while (r < 30) {
             nome.Port.CellsPush(images, 0);
             r += 1;
         }
@@ -395,6 +444,10 @@ public static class Pdfdl {
         nome.Port.CellsPush(images, 10);
         nome.Port.CellsPush(images, 20);
         nome.Port.CellsPush(images, 3);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, PdKindJpeg());
+        nome.Port.CellsPush(images, 8);
+        nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
         // A FILL: opcode, length, rule, space, colour, then one ring of
         // four points -- pushed by hand so the probe does not depend on
@@ -775,7 +828,20 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         return 1;
     }
-    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp) {
+    internal static int PdXobject(nome.Port.Cells images, int id, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells @out, nome.Port.Cells xref) {
+        // One image's XObject by the writer its kind names. Answers the
+        // object number, or -1 for one the writer refuses.
+        // 
+        // A SAMPLE IMAGE IS `pi-samples` WITH PNG'S PREDICTOR, no soft mask
+        // and no profile: the stream is the PNG's own zlib, the predictor
+        // undoes its row filters, and a palette -- when there is one -- is
+        // the `/Indexed` lookup `pi-samples` writes for it.
+        if (PdImageCell(images, id, 6) == PdKindSamples()) {
+            return Pdfimage.PiSamples(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 7), Pdfimage.PiPngPredictor(), -1, -1, palette, @out, xref);
+        }
+        return Pdfimage.PiJpeg(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 5), -1, @out, xref);
+    }
+    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -824,7 +890,8 @@ public static class Pdfdl {
                 int at = PdImageCell(images, id, 0);
                 int many = PdImageCell(images, id, 1);
                 PdCopy(buf, imgbytes, at, many);
-                int obj = Pdfimage.PiJpeg(buf, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 5), -1, @out, xref);
+                PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
+                int obj = PdXobject(images, id, buf, pbuf, @out, xref);
                 // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                 // is a component count with no colour space -- and
                 // `pd-ops` asked `pd-drawable`, which cannot see

@@ -462,6 +462,10 @@ func TestAnImageIsAMatrixAndADo(t *testing.T) {
 	port.CellsPush(images, 20)
 	port.CellsPush(images, 3)
 	port.CellsPush(images, 0)
+	port.CellsPush(images, pdfdl.PdKindJpeg())
+	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
 	// 64 by 128 units at (0, 64) on a page 256 tall: the bottom edge is
 	// at 64 + 128 = 192, which flips to 64 -- 0.75 PDF units.
 	displaylist.DlPutImage(tape, 0, 0, 64, 64, 128)
@@ -515,6 +519,10 @@ func TestAnImageWithNoXobjectWritesNothing(t *testing.T) {
 	port.CellsPush(images, 20)
 	port.CellsPush(images, 3)
 	port.CellsPush(images, 0)
+	port.CellsPush(images, pdfdl.PdKindJpeg())
+	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
 	displaylist.DlPutImage(tape, 0, 0, 0, 64, 64)
 	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, out), 0, "an image with no bytes writes no operator")
 	port.AssertEq(t, pdfdl.PdDrawable(images, 0), 0, "because it is not drawable")
@@ -533,6 +541,10 @@ func TestATileWritesNothingYet(t *testing.T) {
 	port.CellsPush(images, 10)
 	port.CellsPush(images, 20)
 	port.CellsPush(images, 3)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, pdfdl.PdKindJpeg())
+	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	displaylist.DlPutTile(tape, 0, 0, 0, 3000, 4000, 500, 600, 500, 600, 0, 0)
 	port.AssertEq(t, pdfdl.PdOps(tape, 1280, images, out), 0, "a tile writes no operator yet")
@@ -596,7 +608,7 @@ func TestOnePageIsFourObjects(t *testing.T) {
 	var xobjects *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 10, 40800, 52800)
 	port.AssertEq(t, pdfdl.PdPages(index), 1, "one page")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, out, xref, base, tmp), 4, "and the catalog is object four")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp), 4, "and the catalog is object four")
 	// 1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the
 	// xref counts object zero too, so `pw-objects` answers five.
 	port.AssertEq(t, pdfwrite.PwObjects(xref), 5, "five entries including the free one")
@@ -622,7 +634,7 @@ func TestTheNumberingIsStreamsThenTreeThenPages(t *testing.T) {
 	pushPage(streams, index, sizes, 66, 4, 40800, 52800)
 	pushPage(streams, index, sizes, 67, 4, 40800, 52800)
 	port.AssertEq(t, pdfdl.PdPages(index), 3, "three pages")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, out, xref, base, tmp), 8, "and the catalog is object 2n+2")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp), 8, "and the catalog is object 2n+2")
 	port.AssertEq(t, pdfwrite.PwObjects(xref), 9, "nine entries including the free one")
 }
 
@@ -645,7 +657,7 @@ func TestEachPagesBytesAreItsOwn(t *testing.T) {
 	var bbb *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 3, 40800, 52800)
 	pushPage(streams, index, sizes, 66, 5, 40800, 52800)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, out, xref, base, tmp)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp)
 	// `AAA` appears and so does `BBBBB`, which is only true if each
 	// stream was copied from its own offset for its own length.
 	port.CellsPush(aaa, 65)
@@ -680,7 +692,7 @@ func TestADocumentOfNoPagesIsRefused(t *testing.T) {
 	var alphas *port.Cells = port.NewCells()
 	var xobjects *port.Cells = port.NewCells()
 	port.AssertEq(t, pdfdl.PdPages(index), 0, "no pages")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, out, xref, base, tmp), -1, "and no file")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp), -1, "and no file")
 	port.AssertEq(t, port.CellsLen(out), 0, "not even a header")
 }
 
@@ -703,7 +715,7 @@ func TestThePageSizeReachesTheMediabox(t *testing.T) {
 	// A5 at 64 layout units to the pixel: 420 by 595 CSS pixels, which
 	// is 26880 by 38080 units and 315 by 446.25 PDF units.
 	pushPage(streams, index, sizes, 65, 4, 26880, 38080)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, out, xref, base, tmp)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp)
 	// `[0 0 315 446.25]`
 	port.CellsPush(want, 91)
 	port.CellsPush(want, 48)
@@ -743,7 +755,7 @@ func TestTheTreeIsWrittenBeforeThePages(t *testing.T) {
 	var mediaKey *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 4, 40800, 52800)
 	pushPage(streams, index, sizes, 66, 4, 40800, 52800)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, out, xref, base, tmp)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp)
 	port.CellsPush(countKey, 47)
 	port.CellsPush(countKey, 67)
 	port.CellsPush(countKey, 111)
@@ -858,7 +870,7 @@ func TestEveryReferenceNamesItsOwnObject(t *testing.T) {
 	// and 2.25 by 3 in PDF units, all four exact and all four short.
 	pushPage(streams, index, sizes, 65, 3, 64, 128)
 	pushPage(streams, index, sizes, 66, 5, 192, 256)
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, out, xref, base, tmp), 6, "two pages make the catalog object six")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp), 6, "two pages make the catalog object six")
 	// `/Count 2`, which a tree that counted one would not have.
 	port.CellsDrop(want, 0)
 	port.CellsPush(want, 47)
@@ -1008,7 +1020,7 @@ func TestThePageDeclaresItsStates(t *testing.T) {
 	var want *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 3, 64, 128)
 	port.CellsPush(alphas, 128)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, out, xref, base, tmp)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp)
 	// `/A128 << /ca 0.5 >>`
 	port.CellsPush(want, 47)
 	port.CellsPush(want, 65)
@@ -1046,7 +1058,7 @@ func TestNothingToDeclareIsNoResources(t *testing.T) {
 	var xobjects *port.Cells = port.NewCells()
 	var key *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 3, 64, 128)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, out, xref, base, tmp)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp)
 	port.CellsPush(key, 47)
 	port.CellsPush(key, 82)
 	port.CellsPush(key, 101)
@@ -1090,7 +1102,11 @@ func TestADrawableImageIsAnXobjectThePageNames(t *testing.T) {
 	port.CellsPush(images, 20)
 	port.CellsPush(images, 3)
 	port.CellsPush(images, 0)
-	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, out, xref, base, tmp) > 0, "the file is written")
+	port.CellsPush(images, pdfdl.PdKindJpeg())
+	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp) > 0, "the file is written")
 	port.AssertEq(t, port.CellsLen(xobjects), 2, "one image, one id and one object")
 	port.AssertEq(t, port.CellsAt(xobjects, 0), 0, "the image is id 0")
 	// `/XObject << /Im0 ` -- the page names it.
@@ -1147,7 +1163,7 @@ func TestEachXobjectIsNamedByItsOwnId(t *testing.T) {
 	port.CellsPush(imgbytes, 255)
 	port.CellsPush(imgbytes, 216)
 	var r int32 = 0
-	for r < 12 {
+	for r < 20 {
 		port.CellsPush(images, 0)
 		r += 1
 	}
@@ -1157,7 +1173,11 @@ func TestEachXobjectIsNamedByItsOwnId(t *testing.T) {
 	port.CellsPush(images, 20)
 	port.CellsPush(images, 3)
 	port.CellsPush(images, 0)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, out, xref, base, tmp)
+	port.CellsPush(images, pdfdl.PdKindJpeg())
+	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp)
 	port.AssertEq(t, port.CellsLen(xobjects), 2, "one drawable image")
 	port.AssertEq(t, port.CellsAt(xobjects, 0), 2, "and it is id 2")
 	// `/Im2 ` -- and not `/Im0`, which is the undrawable PNG.
@@ -1167,4 +1187,157 @@ func TestEachXobjectIsNamedByItsOwnId(t *testing.T) {
 	port.CellsPush(want, 50)
 	port.CellsPush(want, 32)
 	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the resource is /Im2")
+}
+
+func TestGreyTruecolourAndPalettePassThrough(t *testing.T) {
+	port.AssertEq(t, pdfdl.PdPngPasses(0, 8, 0, 0), 1, "greyscale passes")
+	port.AssertEq(t, pdfdl.PdPngPasses(2, 8, 0, 0), 1, "truecolour passes")
+	port.AssertEq(t, pdfdl.PdPngPasses(3, 8, 0, 0), 1, "a palette passes")
+	port.AssertEq(t, pdfdl.PdPngPasses(0, 1, 0, 0), 1, "and one-bit greyscale does too")
+}
+
+func TestAlphaDoesNotPassThrough(t *testing.T) {
+	port.AssertEq(t, pdfdl.PdPngPasses(4, 8, 0, 0), 0, "greyscale with alpha does not")
+	port.AssertEq(t, pdfdl.PdPngPasses(6, 8, 0, 0), 0, "nor truecolour with alpha")
+	port.AssertEq(t, pdfdl.PdPngPasses(2, 8, 0, 1), 0, "nor a truecolour image with tRNS")
+	port.AssertEq(t, pdfdl.PdPngPasses(3, 8, 0, 1), 0, "nor a palette with tRNS")
+}
+
+func TestInterlaceAndAnIllegalDepthDoNotPass(t *testing.T) {
+	port.AssertEq(t, pdfdl.PdPngPasses(2, 8, 1, 0), 0, "interlaced truecolour does not")
+	port.AssertEq(t, pdfdl.PdPngPasses(2, 4, 0, 0), 0, "nor four-bit truecolour, which is illegal")
+	port.AssertEq(t, pdfdl.PdPngPasses(3, 16, 0, 0), 0, "nor a sixteen-bit palette")
+}
+
+func TestAPngIsAPredictorXobject(t *testing.T) {
+	var streams *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	var sub *port.Cells = port.NewCells()
+	var keep *port.Cells = port.NewCells()
+	var fname *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var base *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var alphas *port.Cells = port.NewCells()
+	var xobjects *port.Cells = port.NewCells()
+	var imgbytes *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	pushPage(streams, index, sizes, 65, 3, 64, 128)
+	// Four bytes of `zlib` -- the writer does not inflate them.
+	port.CellsPush(imgbytes, 120)
+	port.CellsPush(imgbytes, 156)
+	port.CellsPush(imgbytes, 3)
+	port.CellsPush(imgbytes, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 4)
+	port.CellsPush(images, 10)
+	port.CellsPush(images, 20)
+	port.CellsPush(images, 3)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, pdfdl.PdKindSamples())
+	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp) > 0, "the file is written")
+	// `/FlateDecode` -- and NOT `/DCTDecode`, which is the JPEG writer.
+	port.CellsPush(want, 70)
+	port.CellsPush(want, 108)
+	port.CellsPush(want, 97)
+	port.CellsPush(want, 116)
+	port.CellsPush(want, 101)
+	port.CellsPush(want, 68)
+	port.CellsPush(want, 101)
+	port.CellsPush(want, 99)
+	port.CellsPush(want, 111)
+	port.CellsPush(want, 100)
+	port.CellsPush(want, 101)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the image is FlateDecode")
+	port.CellsDrop(want, 0)
+	// `/Predictor 15`
+	port.CellsPush(want, 80)
+	port.CellsPush(want, 114)
+	port.CellsPush(want, 101)
+	port.CellsPush(want, 100)
+	port.CellsPush(want, 105)
+	port.CellsPush(want, 99)
+	port.CellsPush(want, 116)
+	port.CellsPush(want, 111)
+	port.CellsPush(want, 114)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 49)
+	port.CellsPush(want, 53)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "with PNG's predictor, which undoes its row filters")
+}
+
+func TestAPaletteBecomesAnIndexedSpace(t *testing.T) {
+	var streams *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	var sub *port.Cells = port.NewCells()
+	var keep *port.Cells = port.NewCells()
+	var fname *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var base *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var alphas *port.Cells = port.NewCells()
+	var xobjects *port.Cells = port.NewCells()
+	var imgbytes *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	pushPage(streams, index, sizes, 65, 3, 64, 128)
+	port.CellsPush(imgbytes, 120)
+	port.CellsPush(imgbytes, 156)
+	// and two palette entries after the stream: red, then blue.
+	port.CellsPush(imgbytes, 255)
+	port.CellsPush(imgbytes, 0)
+	port.CellsPush(imgbytes, 0)
+	port.CellsPush(imgbytes, 0)
+	port.CellsPush(imgbytes, 0)
+	port.CellsPush(imgbytes, 255)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 2)
+	port.CellsPush(images, 10)
+	port.CellsPush(images, 20)
+	port.CellsPush(images, 1)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, pdfdl.PdKindSamples())
+	port.CellsPush(images, 8)
+	port.CellsPush(images, 2)
+	port.CellsPush(images, 6)
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp)
+	// `/Indexed`
+	port.CellsPush(want, 47)
+	port.CellsPush(want, 73)
+	port.CellsPush(want, 110)
+	port.CellsPush(want, 100)
+	port.CellsPush(want, 101)
+	port.CellsPush(want, 120)
+	port.CellsPush(want, 101)
+	port.CellsPush(want, 100)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the colour space is Indexed")
+	// AND `hival` IS ONE AND NOT TWO -- the largest index, not the
+	// count, which is the off-by-one 8.6.6.3 warns about by naming it.
+	port.CellsDrop(want, 0)
+	port.CellsPush(want, 47)
+	port.CellsPush(want, 68)
+	port.CellsPush(want, 101)
+	port.CellsPush(want, 118)
+	port.CellsPush(want, 105)
+	port.CellsPush(want, 99)
+	port.CellsPush(want, 101)
+	port.CellsPush(want, 82)
+	port.CellsPush(want, 71)
+	port.CellsPush(want, 66)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 49)
+	port.CellsPush(want, 32)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "and hival is 1 for a palette of two")
 }

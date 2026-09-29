@@ -12,7 +12,8 @@
                               text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
             [nome.pdfdl :refer [pd-ops pd-byte-shift pd-file pd-pages pd-alpha
-                                pd-image-stride pd-drawable
+                                pd-image-stride pd-drawable pd-kind-jpeg
+                                pd-kind-samples pd-png-passes
                                 pd-index-stride pd-size-stride]]
             [nome.pdfwrite :refer [pw-objects]]
             [nome.displaylist :refer [dl-fill dl-glyphs dl-image dl-tile
@@ -382,6 +383,8 @@
     (cells-push images 0) (cells-push images 4)
     (cells-push images 10) (cells-push images 20)
     (cells-push images 3) (cells-push images 0)
+    (cells-push images (pd-kind-jpeg)) (cells-push images 8)
+    (cells-push images 0) (cells-push images 0)
     (comment "64 by 128 units at (0, 64) on a page 256 tall: the bottom edge is")
     (comment "at 64 + 128 = 192, which flips to 64 -- 0.75 PDF units.")
     (dl-put-image tape 0 0 64 64 128)
@@ -414,6 +417,8 @@
     (cells-push images 0) (cells-push images 0)
     (cells-push images 10) (cells-push images 20)
     (cells-push images 3) (cells-push images 0)
+    (cells-push images (pd-kind-jpeg)) (cells-push images 8)
+    (cells-push images 0) (cells-push images 0)
     (dl-put-image tape 0 0 0 64 64)
     (assert-eq (pd-ops tape 256 images out) 0
                "an image with no bytes writes no operator")
@@ -432,6 +437,8 @@
     (cells-push images 0) (cells-push images 4)
     (cells-push images 10) (cells-push images 20)
     (cells-push images 3) (cells-push images 0)
+    (cells-push images (pd-kind-jpeg)) (cells-push images 8)
+    (cells-push images 0) (cells-push images 0)
     (dl-put-tile tape 0 0 0 3000 4000 500 600 500 600 0 0)
     (assert-eq (pd-ops tape 1280 images out) 0 "a tile writes no operator yet")
     (assert-eq (cells-len out) 0 "and no byte")))
@@ -496,7 +503,7 @@
     (push-page streams index sizes 65 10 40800 52800)
     (assert-eq (pd-pages index) 1 "one page")
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          alphas (new-cells) (new-cells) xobjects buf out xref base tmp) 4
+                          alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp) 4
                "and the catalog is object four")
     (comment "1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the")
     (comment "xref counts object zero too, so `pw-objects` answers five.")
@@ -520,7 +527,7 @@
     (push-page streams index sizes 67 4 40800 52800)
     (assert-eq (pd-pages index) 3 "three pages")
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          alphas (new-cells) (new-cells) xobjects buf out xref base tmp) 8
+                          alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp) 8
                "and the catalog is object 2n+2")
     (assert-eq (pw-objects xref) 9 "nine entries including the free one")))
 
@@ -539,7 +546,7 @@
     (push-page streams index sizes 65 3 40800 52800)
     (push-page streams index sizes 66 5 40800 52800)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          alphas (new-cells) (new-cells) xobjects buf out xref base tmp)
+                          alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp)
     (comment "`AAA` appears and so does `BBBBB`, which is only true if each")
     (comment "stream was copied from its own offset for its own length.")
     (cells-push aaa 65) (cells-push aaa 65) (cells-push aaa 65)
@@ -567,7 +574,7 @@
         ^Cells alphas (new-cells) ^Cells xobjects (new-cells)]
     (assert-eq (pd-pages index) 0 "no pages")
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          alphas (new-cells) (new-cells) xobjects buf out xref base tmp) -1 "and no file")
+                          alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp) -1 "and no file")
     (assert-eq (cells-len out) 0 "not even a header")))
 
 ;; AND THE PAGE SIZE REACHES THE `/MediaBox`, which is the one number in these
@@ -587,7 +594,7 @@
     (comment "is 26880 by 38080 units and 315 by 446.25 PDF units.")
     (push-page streams index sizes 65 4 26880 38080)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          alphas (new-cells) (new-cells) xobjects buf out xref base tmp)
+                          alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp)
     (comment "`[0 0 315 446.25]`")
     (cells-push want 91)
     (cells-push want 48) (cells-push want 32)
@@ -618,7 +625,7 @@
     (push-page streams index sizes 65 4 40800 52800)
     (push-page streams index sizes 66 4 40800 52800)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          alphas (new-cells) (new-cells) xobjects buf out xref base tmp)
+                          alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp)
     (cells-push count-key 47)
     (cells-push count-key 67) (cells-push count-key 111)
     (cells-push count-key 117) (cells-push count-key 110)
@@ -720,7 +727,7 @@
     (push-page streams index sizes 65 3 64 128)
     (push-page streams index sizes 66 5 192 256)
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
-                          alphas (new-cells) (new-cells) xobjects buf out xref base tmp) 6
+                          alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp) 6
                "two pages make the catalog object six")
     (comment "`/Count 2`, which a tree that counted one would not have.")
     (cells-drop want 0)
@@ -853,7 +860,7 @@
     (push-page streams index sizes 65 3 64 128)
     (cells-push alphas 128)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
-             alphas (new-cells) (new-cells) xobjects buf out xref base tmp)
+             alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp)
     (comment "`/A128 << /ca 0.5 >>`")
     (cells-push want 47) (cells-push want 65)
     (cells-push want 49) (cells-push want 50) (cells-push want 56)
@@ -878,7 +885,7 @@
         ^Cells alphas (new-cells) ^Cells xobjects (new-cells) ^Cells key (new-cells)]
     (push-page streams index sizes 65 3 64 128)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
-             alphas (new-cells) (new-cells) xobjects buf out xref base tmp)
+             alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp)
     (cells-push key 47)
     (cells-push key 82) (cells-push key 101) (cells-push key 115)
     (cells-push key 111) (cells-push key 117) (cells-push key 114)
@@ -906,8 +913,10 @@
     (cells-push images 0) (cells-push images 4)
     (cells-push images 10) (cells-push images 20)
     (cells-push images 3) (cells-push images 0)
+    (cells-push images (pd-kind-jpeg)) (cells-push images 8)
+    (cells-push images 0) (cells-push images 0)
     (assert-that (> (pd-file streams index sizes (text-blob "") sub keep fname
-                             uni alphas imgbytes images xobjects buf out xref
+                             uni alphas imgbytes images xobjects buf (new-cells) out xref
                              base tmp) 0)
                  "the file is written")
     (assert-eq (cells-len xobjects) 2 "one image, one id and one object")
@@ -948,16 +957,133 @@
     (push-page streams index sizes 65 3 64 128)
     (cells-push imgbytes 255) (cells-push imgbytes 216)
     (let [^:mut ^I32 r 0]
-      (while (< r 12)
+      (while (< r 20)
         (do (cells-push images 0) (set r (+ r 1)))))
     (cells-push images 0) (cells-push images 2)
     (cells-push images 10) (cells-push images 20)
     (cells-push images 3) (cells-push images 0)
+    (cells-push images (pd-kind-jpeg)) (cells-push images 8)
+    (cells-push images 0) (cells-push images 0)
     (pd-file streams index sizes (text-blob "") sub keep fname uni alphas
-             imgbytes images xobjects buf out xref base tmp)
+             imgbytes images xobjects buf (new-cells) out xref base tmp)
     (assert-eq (cells-len xobjects) 2 "one drawable image")
     (assert-eq (cells-at xobjects 0) 2 "and it is id 2")
     (comment "`/Im2 ` -- and not `/Im0`, which is the undrawable PNG.")
     (cells-push want 47) (cells-push want 73) (cells-push want 109)
     (cells-push want 50) (cells-push want 32)
     (assert-that (>= (find-bytes out want 0) 0) "the resource is /Im2")))
+
+;; ------------------------------------------------------------- a PNG
+;;
+;; A PNG'S IDAT IS A ZLIB STREAM WHOSE ROWS CARRY PNG'S OWN FILTER BYTES, and
+;; 7.4.4.4's `/Predictor 15` undoes exactly those -- so for the right PNG the file's
+;; bytes ARE the XObject's stream, undecoded. The rule is EXACTLY OR NOT AT ALL:
+;; passing through a PNG PDF cannot reproduce would draw a different picture, and a
+;; wrong picture is worse than a missing one.
+
+(deftest test-grey-truecolour-and-palette-pass-through
+  (assert-eq (pd-png-passes 0 8 0 0) 1 "greyscale passes")
+  (assert-eq (pd-png-passes 2 8 0 0) 1 "truecolour passes")
+  (assert-eq (pd-png-passes 3 8 0 0) 1 "a palette passes")
+  (assert-eq (pd-png-passes 0 1 0 0) 1 "and one-bit greyscale does too"))
+
+;; AND ALPHA DOES NOT, because a PNG interleaves it with the colour and a PDF image
+;; carries it in a SEPARATE `/SMask` -- so the samples must be decoded to be split.
+;; A `tRNS` chunk is the same question asked by a different chunk.
+(deftest test-alpha-does-not-pass-through
+  (assert-eq (pd-png-passes 4 8 0 0) 0 "greyscale with alpha does not")
+  (assert-eq (pd-png-passes 6 8 0 0) 0 "nor truecolour with alpha")
+  (assert-eq (pd-png-passes 2 8 0 1) 0 "nor a truecolour image with tRNS")
+  (assert-eq (pd-png-passes 3 8 0 1) 0 "nor a palette with tRNS"))
+
+;; AND NEITHER DOES AN INTERLACED ONE, because Adam7 stores seven sub-images one
+;; after another and a predictor that expects rows would read them as one image of
+;; garbage -- nor a depth the colour type does not allow, which `pr-legal` refuses
+;; and this does not assume the reader already did.
+(deftest test-interlace-and-an-illegal-depth-do-not-pass
+  (assert-eq (pd-png-passes 2 8 1 0) 0 "interlaced truecolour does not")
+  (assert-eq (pd-png-passes 2 4 0 0) 0 "nor four-bit truecolour, which is illegal")
+  (assert-eq (pd-png-passes 3 16 0 0) 0 "nor a sixteen-bit palette"))
+
+;; AND A PASSABLE PNG IS A SAMPLE IMAGE WITH PNG'S PREDICTOR, which is `pi-samples`
+;; -- `/FlateDecode`, `/DecodeParms << /Predictor 15 ... >>` -- where a JPEG is
+;; `/DCTDecode`. The kind in the index row is what picks the writer.
+(deftest test-a-png-is-a-predictor-xobject
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells sub (new-cells) ^Cells keep (new-cells)
+        ^Cells fname (new-cells) ^Cells uni (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells alphas (new-cells) ^Cells xobjects (new-cells)
+        ^Cells imgbytes (new-cells) ^Cells images (new-cells)
+        ^Cells want (new-cells)]
+    (push-page streams index sizes 65 3 64 128)
+    (comment "Four bytes of `zlib` -- the writer does not inflate them.")
+    (cells-push imgbytes 120) (cells-push imgbytes 156)
+    (cells-push imgbytes 3) (cells-push imgbytes 0)
+    (cells-push images 0) (cells-push images 4)
+    (cells-push images 10) (cells-push images 20)
+    (cells-push images 3) (cells-push images 0)
+    (cells-push images (pd-kind-samples)) (cells-push images 8)
+    (cells-push images 0) (cells-push images 0)
+    (assert-that (> (pd-file streams index sizes (text-blob "") sub keep fname
+                             uni alphas imgbytes images xobjects buf (new-cells)
+                             out xref base tmp) 0)
+                 "the file is written")
+    (comment "`/FlateDecode` -- and NOT `/DCTDecode`, which is the JPEG writer.")
+    (cells-push want 70) (cells-push want 108) (cells-push want 97)
+    (cells-push want 116) (cells-push want 101) (cells-push want 68)
+    (cells-push want 101) (cells-push want 99) (cells-push want 111)
+    (cells-push want 100) (cells-push want 101)
+    (assert-that (>= (find-bytes out want 0) 0) "the image is FlateDecode")
+    (cells-drop want 0)
+    (comment "`/Predictor 15`")
+    (cells-push want 80) (cells-push want 114) (cells-push want 101)
+    (cells-push want 100) (cells-push want 105) (cells-push want 99)
+    (cells-push want 116) (cells-push want 111) (cells-push want 114)
+    (cells-push want 32) (cells-push want 49) (cells-push want 53)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "with PNG's predictor, which undoes its row filters")))
+
+;; AND A PALETTE IS A COLOUR SPACE AND NOT A CHANNEL: 8.6.6.3's `[/Indexed base
+;; hival lookup]`, which `pi-samples` writes when it is handed the PLTE bytes. The
+;; palette's bytes are in the same arena as the stream and the row says where.
+(deftest test-a-palette-becomes-an-indexed-space
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells sub (new-cells) ^Cells keep (new-cells)
+        ^Cells fname (new-cells) ^Cells uni (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells)
+        ^Cells alphas (new-cells) ^Cells xobjects (new-cells)
+        ^Cells imgbytes (new-cells) ^Cells images (new-cells)
+        ^Cells want (new-cells)]
+    (push-page streams index sizes 65 3 64 128)
+    (cells-push imgbytes 120) (cells-push imgbytes 156)
+    (comment "and two palette entries after the stream: red, then blue.")
+    (cells-push imgbytes 255) (cells-push imgbytes 0) (cells-push imgbytes 0)
+    (cells-push imgbytes 0) (cells-push imgbytes 0) (cells-push imgbytes 255)
+    (cells-push images 0) (cells-push images 2)
+    (cells-push images 10) (cells-push images 20)
+    (cells-push images 1) (cells-push images 0)
+    (cells-push images (pd-kind-samples)) (cells-push images 8)
+    (cells-push images 2) (cells-push images 6)
+    (pd-file streams index sizes (text-blob "") sub keep fname uni alphas
+             imgbytes images xobjects buf (new-cells) out xref base tmp)
+    (comment "`/Indexed`")
+    (cells-push want 47) (cells-push want 73) (cells-push want 110)
+    (cells-push want 100) (cells-push want 101) (cells-push want 120)
+    (cells-push want 101) (cells-push want 100)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "the colour space is Indexed")
+    (comment "AND `hival` IS ONE AND NOT TWO -- the largest index, not the")
+    (comment "count, which is the off-by-one 8.6.6.3 warns about by naming it.")
+    (cells-drop want 0)
+    (cells-push want 47) (cells-push want 68) (cells-push want 101)
+    (cells-push want 118) (cells-push want 105) (cells-push want 99)
+    (cells-push want 101) (cells-push want 82) (cells-push want 71)
+    (cells-push want 66) (cells-push want 32) (cells-push want 49)
+    (cells-push want 32)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "and hival is 1 for a palette of two")))

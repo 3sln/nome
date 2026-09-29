@@ -1838,7 +1838,7 @@ impl Engine {
         let mut imgbytes = port::Cells::new();
         let mut images = port::Cells::new();
         for el in d.image_elements(self) {
-            let mut row = [0i32; 6];
+            let mut row = vec![0i32; pdfdl::pd_image_stride() as usize];
             if let Some(b) = d.jpeg_of(el) {
                 row[0] = port::cells_len(&mut imgbytes);
                 row[1] = b.len() as i32;
@@ -1846,8 +1846,46 @@ impl Engine {
                 row[3] = jpeg::jg_height(&b);
                 row[4] = jpeg::jg_components(&b);
                 row[5] = jpeg::jg_inverted(&b);
+                row[6] = pdfdl::pd_kind_jpeg();
+                row[7] = 8;
                 for v in &b {
                     port::cells_push(&mut imgbytes, *v as i32);
+                }
+            } else if let Some(b) = d.png_of(el) {
+                // A PNG PASSES THROUGH WHEN PDF CAN REPRODUCE IT EXACTLY, and its
+                // STREAM is the concatenated IDAT, which `/Predictor 15` reads.
+                let colour = pngread::pr_colour(&b);
+                let trns = if pngread::pr_find(&b, pngread::pr_tag_trns()) >= 0 {
+                    1
+                } else {
+                    0
+                };
+                if pdfdl::pd_png_passes(colour, pngread::pr_depth(&b),
+                                        pngread::pr_interlace(&b), trns) == 1 {
+                    let mut z = port::Cells::new();
+                    pngread::pr_idat(&b, &mut z);
+                    let zn = port::cells_len(&mut z);
+                    row[0] = port::cells_len(&mut imgbytes);
+                    row[1] = zn;
+                    row[2] = pngread::pr_width(&b);
+                    row[3] = pngread::pr_height(&b);
+                    row[4] = pngread::pr_channels(colour);
+                    row[6] = pdfdl::pd_kind_samples();
+                    row[7] = pngread::pr_depth(&b);
+                    for i in 0..zn {
+                        let v = port::cells_at(&mut z, i);
+                        port::cells_push(&mut imgbytes, v);
+                    }
+                    let at = pngread::pr_find(&b, pngread::pr_tag_plte());
+                    if at >= 0 {
+                        let n = pngread::pr_chunk_len(&b, at);
+                        row[8] = port::cells_len(&mut imgbytes);
+                        row[9] = n;
+                        for i in 0..n {
+                            port::cells_push(&mut imgbytes,
+                                             b[(at + 8 + i) as usize] as i32);
+                        }
+                    }
                 }
             }
             for v in row {
@@ -1940,7 +1978,7 @@ impl Engine {
         if pdfdl::pd_file(&mut streams, &mut index, &mut sizes, &face, &mut sub,
                           &mut keep, &mut fname, &mut uni, &mut alphas,
                           &mut imgbytes, &mut images, &mut xobjects,
-                          &mut buf,
+                          &mut buf, &mut port::Cells::new(),
                           &mut out, &mut xref, &mut base, &mut tmp) < 0 {
             return Vec::new();
         }
@@ -5641,6 +5679,14 @@ impl Document {
     fn jpeg_of(&self, el: i32) -> Option<Vec<u8>> {
         match self.images.get(&el).map(|&i| &self.imgs[i]) {
             Some(im) if im.kind == "jpeg" => Some(im.bytes.clone()),
+            _ => None,
+        }
+    }
+
+    /// An element's image as a PNG's bytes, or `None` for one that is not a PNG.
+    fn png_of(&self, el: i32) -> Option<Vec<u8>> {
+        match self.images.get(&el).map(|&i| &self.imgs[i]) {
+            Some(im) if im.kind == "png" => Some(im.bytes.clone()),
             _ => None,
         }
     }

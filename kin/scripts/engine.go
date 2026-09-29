@@ -9,6 +9,7 @@ package main
 
 import (
 	"bytes"
+	"compress/zlib"
 	"fmt"
 	"hash/crc32"
 	"os"
@@ -1555,18 +1556,38 @@ func main() {
 	// AND A PNG IS NOT DRAWN YET, and neither is it NAMED -- which is the half
 	// that keeps the file valid: a `Do` for an XObject that was never written is
 	// a page a reader refuses.
-	pngPDF := renderImg(imgHTML, onePNG(40, 20))
-	// AND THE PNG DOCUMENT IS STILL A PDF, which has to be asserted and was not:
-	// the two rows below assert ABSENCE, and an EMPTY file satisfies every
-	// absence. A mutation that handed a PNG's bytes to `pi-jpeg` made `pd-file`
-	// refuse and `Emit` return nothing -- and both rows passed.
-	check("and a document with a PNG is still a PDF",
+	// AND A PNG PASSES THROUGH TOO, when PDF can reproduce it exactly (D849): its
+	// IDAT is a zlib stream whose rows carry PNG's own filter bytes, and
+	// `/Predictor 15` undoes them -- so the file's bytes are the stream. THE
+	// HARNESS BUILDS A REAL PNG for this, because `onePNG` is a header with no
+	// IDAT: a picture with no samples is undrawable, and a row that relied on it
+	// said `a PNG writes nothing yet` for a reason that was no longer true.
+	greyPNG := tinyPNG(4, 2, 0)
+	pngPDF := renderImg(imgHTML, greyPNG)
+	check("a document with a greyscale PNG is a PDF",
 		fmt.Sprint(bytes.HasPrefix(pngPDF, []byte("%PDF-1.7\n%")) &&
 			bytes.HasSuffix(pngPDF, []byte("%%EOF\n"))), "true")
-	check("and a PNG writes no XObject yet",
-		fmt.Sprint(bytes.Contains(pngPDF, []byte("/Subtype /Image"))), "false")
+	for _, want := range []string{"/Subtype /Image", "/Filter /FlateDecode",
+		"/Predictor 15", "/ColorSpace /DeviceGray", "/Width 4", "/Height 2",
+		"/Im0 Do\n"} {
+		check("and it carries "+want,
+			fmt.Sprint(bytes.Contains(pngPDF, []byte(want))), "true")
+	}
+	// AND THE STREAM IS THE PNG'S OWN IDAT, which is what `undecoded` means.
+	check("and the stream is the PNG's own compressed rows",
+		fmt.Sprint(bytes.Contains(pngPDF, pngIDAT(greyPNG))), "true")
+	// AND A PNG WITH ALPHA IS NOT DRAWN, because PDF carries alpha in a separate
+	// `/SMask` and the samples would have to be decoded to split it -- and a
+	// wrong picture is worse than a missing one. THE FILE IS STILL WHOLE, which
+	// is asserted first: an EMPTY file satisfies every absence below it (D848).
+	rgbaPDF := renderImg(imgHTML, tinyPNG(4, 2, 6))
+	check("and a document with an RGBA PNG is still a PDF",
+		fmt.Sprint(bytes.HasPrefix(rgbaPDF, []byte("%PDF-1.7\n%")) &&
+			bytes.HasSuffix(rgbaPDF, []byte("%%EOF\n"))), "true")
+	check("and an RGBA PNG writes no XObject yet",
+		fmt.Sprint(bytes.Contains(rgbaPDF, []byte("/Subtype /Image"))), "false")
 	check("and no Do that would name one",
-		fmt.Sprint(bytes.Contains(pngPDF, []byte(" Do\n"))), "false")
+		fmt.Sprint(bytes.Contains(rgbaPDF, []byte(" Do\n"))), "false")
 	// AND A DOCUMENT WITH NO TEXT CARRIES NO FONT, which is the other half: an
 	// empty `keep` is how `pd-file` is told there is none, and five objects for a
 	// document of backgrounds would be five objects nothing names.
@@ -3631,6 +3652,52 @@ func onePNG(w, h int32) []byte {
 	b = append(b, ihdr...)
 	sum := crc32.ChecksumIEEE(ihdr)
 	return append(b, byte(sum>>24), byte(sum>>16), byte(sum>>8), byte(sum))
+}
+
+// tinyPNG is a WHOLE PNG -- signature, IHDR, one IDAT and IEND, every CRC right
+// -- of `w` by `h` pixels in colour type `colour` at eight bits, every row filtered
+// `None` and every sample a ramp so no two rows compress alike. `onePNG` above is a
+// header alone, which is enough to measure and not enough to draw.
+func tinyPNG(w, h int32, colour byte) []byte {
+	channels := map[byte]int32{0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour]
+	var raw bytes.Buffer
+	for y := int32(0); y < h; y++ {
+		raw.WriteByte(0)
+		for x := int32(0); x < w*channels; x++ {
+			raw.WriteByte(byte((x*31 + y*7) & 0xFF))
+		}
+	}
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	zw.Write(raw.Bytes())
+	zw.Close()
+	chunk := func(tag string, data []byte) []byte {
+		out := []byte{byte(len(data) >> 24), byte(len(data) >> 16),
+			byte(len(data) >> 8), byte(len(data))}
+		body := append([]byte(tag), data...)
+		out = append(out, body...)
+		sum := crc32.ChecksumIEEE(body)
+		return append(out, byte(sum>>24), byte(sum>>16), byte(sum>>8), byte(sum))
+	}
+	ihdr := []byte{byte(w >> 24), byte(w >> 16), byte(w >> 8), byte(w),
+		byte(h >> 24), byte(h >> 16), byte(h >> 8), byte(h), 8, colour, 0, 0, 0}
+	b := []byte{137, 'P', 'N', 'G', 13, 10, 26, 10}
+	b = append(b, chunk("IHDR", ihdr)...)
+	b = append(b, chunk("IDAT", z.Bytes())...)
+	return append(b, chunk("IEND", nil)...)
+}
+
+// pngIDAT is a PNG's IDAT data, which is what a pass-through stream must equal.
+func pngIDAT(b []byte) []byte {
+	at := 8
+	for at+8 <= len(b) {
+		n := int(b[at])<<24 | int(b[at+1])<<16 | int(b[at+2])<<8 | int(b[at+3])
+		if string(b[at+4:at+8]) == "IDAT" {
+			return b[at+8 : at+8+n]
+		}
+		at += 12 + n
+	}
+	return nil
 }
 
 // oneJPEG is SOI and a baseline frame header, which is where a JPEG keeps

@@ -657,8 +657,9 @@ public sealed class Engine {
         nome.Port.Cells imgbytes = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
         foreach (int el in d.ImageElements(this)) {
-            int[] row = new int[6];
+            int[] row = new int[nome.Pdfdl.PdImageStride()];
             byte[] b = d.JpegOf(el);
+            byte[] png = d.PngOf(el);
             if (b != null) {
                 row[0] = nome.Port.CellsLen(imgbytes);
                 row[1] = b.Length;
@@ -666,8 +667,39 @@ public sealed class Engine {
                 row[3] = nome.Jpeg.JgHeight(b);
                 row[4] = nome.Jpeg.JgComponents(b);
                 row[5] = nome.Jpeg.JgInverted(b);
+                row[6] = nome.Pdfdl.PdKindJpeg();
+                row[7] = 8;
                 foreach (byte v in b) {
                     nome.Port.CellsPush(imgbytes, v);
+                }
+            } else if (png != null) {
+                // A PNG PASSES THROUGH WHEN PDF CAN REPRODUCE IT EXACTLY.
+                int colour = nome.Pngread.PrColour(png);
+                int trns = nome.Pngread.PrFind(png, nome.Pngread.PrTagTrns()) >= 0
+                    ? 1 : 0;
+                if (nome.Pdfdl.PdPngPasses(colour, nome.Pngread.PrDepth(png),
+                        nome.Pngread.PrInterlace(png), trns) == 1) {
+                    nome.Port.Cells z = nome.Port.NewCells();
+                    nome.Pngread.PrIdat(png, z);
+                    row[0] = nome.Port.CellsLen(imgbytes);
+                    row[1] = nome.Port.CellsLen(z);
+                    row[2] = nome.Pngread.PrWidth(png);
+                    row[3] = nome.Pngread.PrHeight(png);
+                    row[4] = nome.Pngread.PrChannels(colour);
+                    row[6] = nome.Pdfdl.PdKindSamples();
+                    row[7] = nome.Pngread.PrDepth(png);
+                    for (int i = 0; i < nome.Port.CellsLen(z); i++) {
+                        nome.Port.CellsPush(imgbytes, nome.Port.CellsAt(z, i));
+                    }
+                    int at = nome.Pngread.PrFind(png, nome.Pngread.PrTagPlte());
+                    if (at >= 0) {
+                        int n = nome.Pngread.PrChunkLen(png, at);
+                        row[8] = nome.Port.CellsLen(imgbytes);
+                        row[9] = n;
+                        for (int i = 0; i < n; i++) {
+                            nome.Port.CellsPush(imgbytes, png[at + 8 + i]);
+                        }
+                    }
                 }
             }
             foreach (int v in row) {
@@ -747,8 +779,8 @@ public sealed class Engine {
         nome.Port.Cells xref = nome.Port.NewCells();
         nome.Port.Cells xobjects = nome.Port.NewCells();
         if (nome.Pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
-                alphas, imgbytes, images, xobjects, buf, outp, xref, fbase,
-                ftmp) < 0) {
+                alphas, imgbytes, images, xobjects, buf, nome.Port.NewCells(),
+                outp, xref, fbase, ftmp) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.CellsLen(outp)];

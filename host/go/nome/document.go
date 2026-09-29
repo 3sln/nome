@@ -5586,16 +5586,57 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	// written is a page a reader refuses.
 	imgbytes, images := port.NewCells(), port.NewCells()
 	for _, el := range d.imageElements(e) {
-		row := []int32{0, 0, 0, 0, 0, 0}
-		if im := d.images[el]; im != nil && im.Kind == "jpeg" {
+		row := make([]int32, pdfdl.PdImageStride())
+		im := d.images[el]
+		switch {
+		case im != nil && im.Kind == "jpeg":
 			row[0] = port.CellsLen(imgbytes)
 			row[1] = int32(len(im.Bytes))
 			row[2] = jpeg.JgWidth(im.Bytes)
 			row[3] = jpeg.JgHeight(im.Bytes)
 			row[4] = jpeg.JgComponents(im.Bytes)
 			row[5] = jpeg.JgInverted(im.Bytes)
+			row[6] = pdfdl.PdKindJpeg()
+			row[7] = 8
 			for _, b := range im.Bytes {
 				port.CellsPush(imgbytes, int32(b))
+			}
+		case im != nil && im.Kind == "png":
+			// A PNG PASSES THROUGH WHEN PDF CAN REPRODUCE IT EXACTLY, which
+			// `pd-png-passes` decides -- and its STREAM is the concatenated
+			// IDAT, which `/Predictor 15` reads as it stands. One that does not
+			// pass keeps an empty row, which `pd-ops` reads as `not drawable`.
+			b := im.Bytes
+			colour := pngread.PrColour(b)
+			trns := int32(0)
+			if pngread.PrFind(b, pngread.PrTagTrns()) >= 0 {
+				trns = 1
+			}
+			if pdfdl.PdPngPasses(colour, pngread.PrDepth(b),
+				pngread.PrInterlace(b), trns) != 1 {
+				break
+			}
+			z := port.NewCells()
+			pngread.PrIdat(b, z)
+			row[0] = port.CellsLen(imgbytes)
+			row[1] = port.CellsLen(z)
+			row[2] = pngread.PrWidth(b)
+			row[3] = pngread.PrHeight(b)
+			row[4] = pngread.PrChannels(colour)
+			row[6] = pdfdl.PdKindSamples()
+			row[7] = pngread.PrDepth(b)
+			for i := int32(0); i < port.CellsLen(z); i++ {
+				port.CellsPush(imgbytes, port.CellsAt(z, i))
+			}
+			// AND THE PALETTE, after the stream in the same arena: PLTE's data is
+			// three bytes an entry, which is the `/Indexed` lookup as it stands.
+			if at := pngread.PrFind(b, pngread.PrTagPlte()); at >= 0 {
+				n := pngread.PrChunkLen(b, at)
+				row[8] = port.CellsLen(imgbytes)
+				row[9] = n
+				for i := int32(0); i < n; i++ {
+					port.CellsPush(imgbytes, int32(b[at+8+i]))
+				}
 			}
 		}
 		for _, v := range row {
@@ -5675,7 +5716,8 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	base, tmp := port.NewCells(), port.NewCells()
 	xobjects := port.NewCells()
 	if pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
-		alphas, imgbytes, images, xobjects, buf, out, xref, base, tmp) < 0 {
+		alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref,
+		base, tmp) < 0 {
 		// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-file` decides and this
 		// reports as it was given: nought bytes rather than a header with
 		// nothing after it.

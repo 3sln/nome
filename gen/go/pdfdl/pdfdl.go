@@ -8,6 +8,7 @@ import (
 	"nome/pdffont"
 	"nome/pdfimage"
 	"nome/pdfwrite"
+	"nome/pngread"
 	"nome/port"
 	"nome/raster"
 )
@@ -295,7 +296,59 @@ func pdText(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 }
 
 func PdImageStride() int32 {
-	return 6
+	return 10
+}
+
+func PdKindJpeg() int32 {
+	return 0
+}
+
+func PdKindSamples() int32 {
+	return 1
+}
+
+func PdPngPasses(colour int32, depth int32, interlace int32, transparency int32) int32 {
+	// Can a PNG go into a PDF WITHOUT DECODING? Answers 1 when it can.
+	//
+	// THE RULE IS: EXACTLY OR NOT AT ALL. A PNG's IDAT is a zlib stream
+	// whose rows carry PNG's own filter bytes, and 7.4.4.4's `/Predictor
+	// 15` undoes exactly those -- so for the right PNG the file's bytes ARE
+	// the XObject's stream, and `pr-idat`'s own comment says it is public
+	// for this. For the wrong one, passing through would draw a DIFFERENT
+	// picture, and a wrong picture is worse than a missing one.
+	//
+	// INTERLACED IS NOT PASSABLE: Adam7 stores seven sub-images one after
+	// another, and a predictor that expects rows would read them as one
+	// image of garbage.
+	//
+	// ALPHA IS NOT PASSABLE: greyscale-with-alpha and truecolour-with-
+	// alpha interleave the alpha with the colour, and a PDF image carries
+	// alpha in a SEPARATE `/SMask` image -- so the samples have to be
+	// decoded to be split, which is the next slice. A `tRNS` chunk is the
+	// same question asked by a different chunk, and is refused with it.
+	//
+	// AND A DEPTH THE COLOUR TYPE DOES NOT ALLOW IS NOT PASSABLE, which
+	// is `pr-legal`'s Table 11 -- a reader should never have admitted it,
+	// and this does not assume the reader was right.
+	if interlace != 0 {
+		return 0
+	}
+	if transparency != 0 {
+		return 0
+	}
+	if pngread.PrLegal(colour, depth) == 0 {
+		return 0
+	}
+	if colour == 0 {
+		return 1
+	}
+	if colour == 2 {
+		return 1
+	}
+	if colour == 3 {
+		return 1
+	}
+	return 0
 }
 
 func pdImageCell(index *port.Cells, id int32, field int32) int32 {
@@ -418,7 +471,7 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells) int32 {
 	// the tape below takes the branch that writes `Do` -- a probe whose
 	// images were all undrawable would hash a branch nobody took (D840).
 	var r int32 = 0
-	for r < 18 {
+	for r < 30 {
 		port.CellsPush(images, 0)
 		r += 1
 	}
@@ -427,6 +480,10 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells) int32 {
 	port.CellsPush(images, 10)
 	port.CellsPush(images, 20)
 	port.CellsPush(images, 3)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, PdKindJpeg())
+	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	// A FILL: opcode, length, rule, space, colour, then one ring of
 	// four points -- pushed by hand so the probe does not depend on
@@ -829,7 +886,21 @@ func pdResources(out *port.Cells, font int32, alphas *port.Cells, xobjects *port
 	return 1
 }
 
-func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells) int32 {
+func pdXobject(images *port.Cells, id int32, body *port.Cells, palette *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+	// One image's XObject by the writer its kind names. Answers the
+	// object number, or -1 for one the writer refuses.
+	//
+	// A SAMPLE IMAGE IS `pi-samples` WITH PNG'S PREDICTOR, no soft mask
+	// and no profile: the stream is the PNG's own zlib, the predictor
+	// undoes its row filters, and a palette -- when there is one -- is
+	// the `/Indexed` lookup `pi-samples` writes for it.
+	if pdImageCell(images, id, 6) == PdKindSamples() {
+		return pdfimage.PiSamples(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), pdfimage.PiPngPredictor(), -1, -1, palette, out, xref)
+	}
+	return pdfimage.PiJpeg(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref)
+}
+
+func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells) int32 {
 	// A whole PDF from one content stream a page. Answers the CATALOG's
 	// object number, which is what `/Root` in the trailer points at and
 	// what a law can check the numbering against.
@@ -878,7 +949,8 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 			var at int32 = pdImageCell(images, id, 0)
 			var many int32 = pdImageCell(images, id, 1)
 			pdCopy(buf, imgbytes, at, many)
-			var obj int32 = pdfimage.PiJpeg(buf, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref)
+			pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9))
+			var obj int32 = pdXobject(images, id, buf, pbuf, out, xref)
 			// A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
 			// is a component count with no colour space -- and
 			// `pd-ops` asked `pd-drawable`, which cannot see
