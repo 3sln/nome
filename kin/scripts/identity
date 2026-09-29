@@ -56,9 +56,12 @@ HTML
 # --- AND A SECOND DOCUMENT, for the DISPLAY LIST. The one above is a cascade
 # fixture and paints nothing: it has no `background-color` anywhere, so a tape
 # from it would be empty in every language and would agree for the wrong reason.
-# This one is three page-tall paragraphs with a background each, which is the
-# smallest document whose tape has more than one command in it and spans more
-# than one page.
+# This one is three paragraphs, one per page, and between them it reaches every
+# answer the producer has: a background that paints, one that is `transparent` and
+# does not, four bands of UNEQUAL width -- which is what makes the mitre visible,
+# since equal widths are the one case a forty-five degree split gets right -- a
+# `currentcolor` border that has to be resolved against the element's own `color`,
+# and a `dashed` side this producer does not answer yet.
 #
 # A SECOND FILE AND NOT A WIDENING OF THE FIRST, because the two ask different
 # questions and the first one's answer is 118,422 cells long: adding a
@@ -67,10 +70,16 @@ HTML
 cat > "$work/paint.html" <<'HTML'
 <!doctype html><html><head><style>
 body { margin: 0; display: contents }
-p { height: 100px; width: 200px; margin: 0 }
+p { height: 80px; width: 200px; margin: 0 }
 p:nth-child(1) { background-color: #ff0000 }
-p:nth-child(2) { background-color: rgba(0, 255, 0, 0.5) }
-p:nth-child(3) { background-color: transparent }
+p:nth-child(2) { background-color: rgba(0, 255, 0, 0.5);
+                 border-top: 3px solid #0000ff;
+                 border-right: 5px solid #00ffff;
+                 border-bottom: 7px solid #ffff00;
+                 border-left: 9px solid #ff00ff }
+p:nth-child(3) { background-color: transparent;
+                 color: #808080; border-top: 1px solid;
+                 border-left-style: dashed; border-left-width: 4px }
 </style></head><body><p>a</p><p>b</p><p>c</p></body></html>
 HTML
 
@@ -1002,9 +1011,19 @@ fi
 # AND THE SHAPE IS ASSERTED AND NOT ONLY MATCHED, which is the half a comparison
 # cannot see: four arms that all painted NOTHING agree with each other, and so do
 # four that all painted the wrong box. So the fixture's own arithmetic is written
-# down -- three page-tall paragraphs, one per page, of which the first two have a
-# background and the THIRD IS `transparent` -- which makes the answer `1 1 0`
-# commands and two fills of fifteen cells each.
+# down, page by page:
+#
+#   page 0  one paragraph with a background       1 fill
+#   page 1  a background AND four border bands    5 fills
+#   page 2  `transparent`, so no background, and  1 fill
+#           a `currentcolor` top band -- its left
+#           side is `dashed`, which this producer
+#           does not answer yet
+#
+# which is `1 5 1` and 7 fills of fifteen cells: 105. EVERY ONE OF THOSE NUMBERS
+# IS A CLAIM -- that `transparent` paints nothing, that `currentcolor` paints
+# something, that a `dashed` side does not, and that four unequal widths are four
+# bands and not one frame.
 #
 # FIFTEEN IS `dl-put-fill`'s ROW: the opcode, the length, the fill rule, the
 # colour space, the colour, and a path of one ring of four points -- 1 + 1 + 1 +
@@ -1014,10 +1033,10 @@ paintcells=$(grep -c '^tape ' "$work/go.paint" || true)
 paintpages=$(grep -c '^page ' "$work/go.paint" || true)
 paintcmds=$(sed -n 's/^page [0-9]* commands \([0-9]*\) .*/\1/p' \
   "$work/go.paint" | tr '\n' ' ')
-if [ "$paintcells" != 30 ] || [ "$paintpages" != 3 ] \
-   || [ "$paintcmds" != "1 1 0 " ]; then
+if [ "$paintcells" != 105 ] || [ "$paintpages" != 3 ] \
+   || [ "$paintcmds" != "1 5 1 " ]; then
   echo "  FAIL the display list is $paintcells cells and \"$paintcmds\"" \
-       "commands over $paintpages pages -- the fixture says 30, \"1 1 0 \", 3"
+       "commands over $paintpages pages -- the fixture says 105, \"1 5 1 \", 3"
   sed 's/^/    /' "$work/go.paint" | head -8
   exit 1
 fi

@@ -858,6 +858,99 @@ func main() {
 		fmt.Sprint(port.CellsAt(tapeV, vAt+7)-port.CellsAt(tapeV, vAt+3)),
 		"6400")
 
+	// AND BORDERS, which is the second phase the producer answers and the first
+	// whose geometry is not a rectangle. `nome.border` has answered the four
+	// bands since D406; what was missing was the caller and the arena.
+	bdHTML := `<html><head><style>body{margin:0;display:contents}` +
+		`p{height:100px;width:200px;margin:0;` +
+		`border-top:1px solid #ff0000;border-right:2px solid #00ff00;` +
+		`border-bottom:3px solid #0000ff;border-left:4px solid #ffffff}` +
+		`</style></head><body><p>a</p></body></html>`
+	tapeBd, _ := dl(bdHTML, 0)
+	check("a border becomes four bands", fmt.Sprint(displaylist.DlCount(tapeBd)),
+		"4")
+	check("and the tape walks", fmt.Sprint(displaylist.DlWalkable(tapeBd)), "1")
+	check("and the first band is the top's colour",
+		fmt.Sprint(displaylist.DlFillColour(tapeBd, 0)), "-65536")
+	// AND THE BAND IS A TRAPEZIUM AND NOT A RECTANGLE, which is §4.4's whole
+	// content: the top band's inner edge is cut by the LEFT and RIGHT widths.
+	//
+	// AND `width: 200px` IS THE CONTENT BOX, which is what `box-sizing`'s initial
+	// value means and which this row got wrong first: the band is drawn on the
+	// BORDER box, so 200px of content with a 4px left and a 2px right is 206px
+	// across -- 13184 LayoutUnits. The inner edge then runs from 256 (the left
+	// width) to 13056 (the right width back from the far edge). Expecting 12800
+	// was expecting the fragment to be the content box, and the fragment is not.
+	bdAt := displaylist.DlFillPathAt(tapeBd, 0)
+	// THE FOUR POINTS START TWO PAST `DlFillPathAt`, which names the RING COUNT
+	// -- so the outer edge is points 0 and 1 and the inner edge is points 2 and
+	// 3, in the order `bd-side` says a painter would walk them.
+	check("and its outer edge runs the whole border box",
+		fmt.Sprint(port.CellsAt(tapeBd, bdAt+4)-port.CellsAt(tapeBd, bdAt+2)),
+		"13184")
+	check("and its inner edge is cut by the sides that touch it",
+		fmt.Sprint(port.CellsAt(tapeBd, bdAt+6))+" "+
+			fmt.Sprint(port.CellsAt(tapeBd, bdAt+8)), "13056 256")
+	check("and it is as deep as the top width",
+		fmt.Sprint(port.CellsAt(tapeBd, bdAt+7)), "64")
+	// AND `currentcolor` IS THE INITIAL VALUE OF `border-*-color`, so a border
+	// with no colour named takes the element's own `color` -- which is the row
+	// that says the host resolves it rather than reporting none. A border that
+	// did not would be a border that almost never painted.
+	tapeCur, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+		`p{height:100px;margin:0;color:#00ff00;border:1px solid}`+
+		`</style></head><body><p>a</p></body></html>`, 0)
+	check("and a border with no colour takes the element's own",
+		fmt.Sprint(displaylist.DlCount(tapeCur))+" "+
+			fmt.Sprint(displaylist.DlFillColour(tapeCur, 0)), "4 -16711936")
+	// AND A STYLE OF `none` PAINTS NOTHING, which is §3.2's used width of nought
+	// -- and `border-width` defaults to `medium`, so a `border-color` alone is
+	// not a border.
+	tapeNoStyle, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+		`p{height:100px;margin:0;border-color:#ff0000}`+
+		`</style></head><body><p>a</p></body></html>`, 0)
+	check("and a border with no style paints nothing",
+		fmt.Sprint(displaylist.DlCount(tapeNoStyle)), "0")
+	// AND A `none` SIDE DOES NOT CUT ITS NEIGHBOUR'S MITRE, which is the half the
+	// row above cannot see: `bs-paints` already refuses a `none` side, so the
+	// WIDTH of such a side only shows up in the shape of the sides that touch it.
+	// `bd-side` cuts the top band's ends by the left and right widths, so a
+	// `border-left-width: 20px` that survived its `border-left-style: none` would
+	// pull the top band's inner edge 1280 units in from a corner that has nothing
+	// there. A surviving mutation asked for this row by name.
+	tapeMitre, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+		`p{height:100px;width:200px;margin:0;border-top:10px solid #ff0000;`+
+		`border-left-width:20px;border-left-style:none}`+
+		`</style></head><body><p>a</p></body></html>`, 0)
+	check("and a `none` side does not cut its neighbour's mitre",
+		fmt.Sprint(displaylist.DlCount(tapeMitre)), "1")
+	mAt := displaylist.DlFillPathAt(tapeMitre, 0)
+	check("so the top band reaches the corner",
+		fmt.Sprint(port.CellsAt(tapeMitre, mAt+8)), "0")
+	// AND A `dashed` SIDE IS NOT A BAND YET, which is the boundary written as a
+	// row: `bd-run` answers the marks and the producer has no walk for them.
+	// Three dashed sides and one solid is ONE command.
+	tapeDash, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+		`p{height:100px;margin:0;border:1px dashed #ff0000;`+
+		`border-left-style:solid}`+
+		`</style></head><body><p>a</p></body></html>`, 0)
+	check("and a dashed side is not a band yet",
+		fmt.Sprint(displaylist.DlCount(tapeDash)), "1")
+	// AND A BACKGROUND AND A BORDER ARE BOTH PAINTED, IN THAT ORDER, which is
+	// Appendix E's step 2 before its step 4 -- and the row that says the two
+	// phases share one walk rather than being two producers.
+	tapeBoth, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+		`p{height:100px;margin:0;background-color:#ff0000;`+
+		`border:1px solid #0000ff}`+
+		`</style></head><body><p>a</p></body></html>`, 0)
+	check("and a background and a border are five commands",
+		fmt.Sprint(displaylist.DlCount(tapeBoth)), "5")
+	check("with the background first",
+		fmt.Sprint(displaylist.DlFillColour(tapeBoth, 0)), "-65536")
+	check("and the bands after it",
+		fmt.Sprint(displaylist.DlFillColour(tapeBoth,
+			displaylist.DlNext(tapeBoth, 0))), "-16776961")
+
 	// THE TEXT STAGE, which is the fifth of SPEC 2.2.1's five and the last to be
 	// wired. A PARAGRAPH IS BROKEN INTO LINES AND MEASURED.
 	//

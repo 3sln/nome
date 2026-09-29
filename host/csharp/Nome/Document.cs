@@ -1877,10 +1877,104 @@ public sealed class Document {
     /// `ColourOf` says `none` without a second return value.</summary>
     private const long NoColour = 1L << 40;
 
-    /// <summary>One computed colour as `0xAARRGGBB`, or `NoColour`.
-    /// `currentcolor` reports none, because resolving it is a lookup at the
-    /// element's `color` and that is a second question.</summary>
+    /// <summary>`nome.dlbuild`'s border arena -- four sides a box and four cells
+    /// a side, the width, the style, the colour space and the word -- from the
+    /// cascade. Answers how many boxes it wrote.</summary>
+    ///
+    /// THE SIDES ARE PHYSICAL AND NOT LOGICAL, which is the opposite of what
+    /// `LayoutFacts` asks for and is the one thing to get right here: block
+    /// layout wants `border-block-start`, because it ADDS an edge along an axis,
+    /// and a painter wants `border-top`, because `BdSide`'s trapezium is a shape
+    /// on the page whose corners are cut by the sides that touch them.
+    ///
+    /// AND A STYLE OF `none` OR `hidden` ZEROES THE WIDTH. css-backgrounds-3
+    /// §3.2 says the used width of such a side is nought, and that reaches
+    /// beyond the band itself: `BdSide` cuts the TOP band's ends by the left and
+    /// right widths, so a `none` side that kept its width would mitre the top
+    /// against a band that is not there.
+    public int Borders(nome.Engine e, nome.Port.Cells outp) {
+        int n = BoxCount(e);
+        string[] sides = new string[] {"top", "right", "bottom", "left"};
+        nome.Port.CellsDrop(outp, 0);
+        for (int b = 0; b < n; b++) {
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            foreach (string side in sides) {
+                int width = 0;
+                int style = nome.Border.BdNone();
+                int space = nome.Dlbuild.BgNone();
+                int word = 0;
+                if (el >= 0) {
+                    style = BorderStyle(Value(el, "border-" + side + "-style"));
+                    if (style != nome.Border.BdNone()
+                            && style != nome.Border.BdHidden()) {
+                        width = LengthLu(Value(el, "border-" + side + "-width"));
+                    }
+                    long got = ColourOf(el, "border-" + side + "-color");
+                    if (got != NoColour) {
+                        space = nome.Displaylist.DlSrgb();
+                        word = (int) got;
+                    }
+                }
+                nome.Port.CellsPush(outp, width);
+                nome.Port.CellsPush(outp, style);
+                nome.Port.CellsPush(outp, space);
+                nome.Port.CellsPush(outp, word);
+            }
+        }
+        return n;
+    }
+
+    /// <summary>One `border-*-style` keyword as `nome.border`'s code. ANYTHING
+    /// UNRECOGNISED IS `none`, which is the initial value and the safe
+    /// direction: a keyword this does not know must not paint.</summary>
+    private static int BorderStyle(string text) {
+        switch (text.Trim()) {
+            case "hidden": return nome.Border.BdHidden();
+            case "dotted": return nome.Border.BdDotted();
+            case "dashed": return nome.Border.BdDashed();
+            case "solid": return nome.Border.BdSolid();
+            case "double": return nome.Border.BdDouble();
+            case "groove": return nome.Border.BdGroove();
+            case "ridge": return nome.Border.BdRidge();
+            case "inset": return nome.Border.BdInset();
+            case "outset": return nome.Border.BdOutset();
+            default: return nome.Border.BdNone();
+        }
+    }
+
+    /// <summary>One computed colour as `0xAARRGGBB`, or `NoColour`.</summary>
+    ///
+    /// `currentcolor` IS RESOLVED, and it has to be: it is the INITIAL value of
+    /// `border-*-color`, so a border that reported no colour for it would be a
+    /// border that almost never painted. The lookup is the element's own
+    /// `color`, ONCE -- a `color` that computed to `currentcolor` again would be
+    /// a cascade that had not resolved it.
     private long ColourOf(int el, string property) {
+        if (Value(el, property).Trim().Length > 0
+                && ColourKind(el, property) == nome.Cssvalues.CkCurrent()) {
+            return ColourWord(el, "color");
+        }
+        return ColourWord(el, property);
+    }
+
+    /// <summary>What `ParseColor` makes of one property's value, and nothing
+    /// more.</summary>
+    private int ColourKind(int el, string property) {
+        string t = Value(el, property).Trim();
+        if (t.Length == 0) {
+            return nome.Cssvalues.CkNone();
+        }
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(t);
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, b);
+        return nome.Cssvalues.ParseColor(nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), b, toks);
+    }
+
+    /// <summary>One property's value as a word, with no `currentcolor`
+    /// step.</summary>
+    private long ColourWord(int el, string property) {
         string t = Value(el, property).Trim();
         if (t.Length == 0) {
             return NoColour;

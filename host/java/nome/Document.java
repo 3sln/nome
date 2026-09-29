@@ -1225,11 +1225,107 @@ public final class Document {
     private static final long NO_COLOUR = 1L << 40;
 
     /**
-     * One computed colour as `0xAARRGGBB`, or `NO_COLOUR`. `currentcolor`
-     * reports none, because resolving it is a lookup at the element's `color`
-     * and that is a second question.
+     * `nome.dlbuild`'s border arena -- four sides a box and four cells a side,
+     * the width, the style, the colour space and the word -- from the cascade.
+     * Answers how many boxes it wrote.
+     *
+     * THE SIDES ARE PHYSICAL AND NOT LOGICAL, which is the opposite of what
+     * `layoutFacts` asks for and is the one thing to get right here: block
+     * layout wants `border-block-start`, because it ADDS an edge along an axis,
+     * and a painter wants `border-top`, because `bdSide`'s trapezium is a shape
+     * on the page whose corners are cut by the sides that touch them.
+     *
+     * AND A STYLE OF `none` OR `hidden` ZEROES THE WIDTH. css-backgrounds-3
+     * §3.2 says the used width of such a side is nought, and that reaches beyond
+     * the band itself: `bdSide` cuts the TOP band's ends by the left and right
+     * widths, so a `none` side that kept its width would mitre the top against a
+     * band that is not there.
+     */
+    public int borders(nome.Engine e, nome.Port.Cells out) {
+        int n = boxCount(e);
+        String[] sides = new String[] {"top", "right", "bottom", "left"};
+        nome.Port.cellsDrop(out, 0);
+        for (int b = 0; b < n; b++) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            for (String side : sides) {
+                int width = 0;
+                int style = nome.Border.bdNone();
+                int space = nome.Dlbuild.bgNone();
+                int word = 0;
+                if (el >= 0) {
+                    style = borderStyle(value(el, "border-" + side + "-style"));
+                    if (style != nome.Border.bdNone()
+                            && style != nome.Border.bdHidden()) {
+                        width = lengthLu(value(el, "border-" + side + "-width"));
+                    }
+                    long got = colourOf(el, "border-" + side + "-color");
+                    if (got != NO_COLOUR) {
+                        space = nome.Displaylist.dlSrgb();
+                        word = (int) got;
+                    }
+                }
+                nome.Port.cellsPush(out, width);
+                nome.Port.cellsPush(out, style);
+                nome.Port.cellsPush(out, space);
+                nome.Port.cellsPush(out, word);
+            }
+        }
+        return n;
+    }
+
+    /**
+     * One `border-*-style` keyword as `nome.border`'s code. ANYTHING
+     * UNRECOGNISED IS `none`, which is the initial value and the safe direction:
+     * a keyword this does not know must not paint.
+     */
+    private static int borderStyle(String text) {
+        switch (text.trim()) {
+            case "hidden": return nome.Border.bdHidden();
+            case "dotted": return nome.Border.bdDotted();
+            case "dashed": return nome.Border.bdDashed();
+            case "solid": return nome.Border.bdSolid();
+            case "double": return nome.Border.bdDouble();
+            case "groove": return nome.Border.bdGroove();
+            case "ridge": return nome.Border.bdRidge();
+            case "inset": return nome.Border.bdInset();
+            case "outset": return nome.Border.bdOutset();
+            default: return nome.Border.bdNone();
+        }
+    }
+
+    /**
+     * One computed colour as `0xAARRGGBB`, or `NO_COLOUR`.
+     *
+     * `currentcolor` IS RESOLVED, and it has to be: it is the INITIAL value of
+     * `border-*-color`, so a border that reported no colour for it would be a
+     * border that almost never painted. The lookup is the element's own `color`,
+     * ONCE -- a `color` that computed to `currentcolor` again would be a cascade
+     * that had not resolved it.
      */
     private long colourOf(int el, String property) {
+        if (!value(el, property).trim().isEmpty()
+                && colourKind(el, property) == nome.Cssvalues.ckCurrent()) {
+            return colourWord(el, "color");
+        }
+        return colourWord(el, property);
+    }
+
+    /** What `parseColor` makes of one property's value, and nothing more. */
+    private int colourKind(int el, String property) {
+        String t = value(el, property).trim();
+        if (t.isEmpty()) {
+            return nome.Cssvalues.ckNone();
+        }
+        byte[] b = t.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, b);
+        return nome.Cssvalues.parseColor(nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), b, toks);
+    }
+
+    /** One property's value as a word, with no `currentcolor` step. */
+    private long colourWord(int el, String property) {
         String t = value(el, property).trim();
         if (t.isEmpty()) {
             return NO_COLOUR;

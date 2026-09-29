@@ -24,11 +24,15 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.displaylist :refer [dl-put-fill]]
-            [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color]]
+            [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color
+                               pa-border]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size]]
             [nome.geom :refer [gm-width gm-height]]
+            [nome.border :refer [bd-side bd-sides bd-top bd-right
+                                 bd-bottom bd-left bd-none bd-hidden
+                                 bd-solid bd-dashed]]
             [nome.raster :refer [ra-nonzero]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if comment do
@@ -64,6 +68,71 @@
       (return 0))
     (return (cells-at colours at))))
 
+;; ------------------------------------------------------------- the borders
+;;
+;; SIXTEEN CELLS PER BOX: four sides, and four cells a side -- the width, the
+;; style, the colour space and the colour word. The sides are in `bd-top`,
+;; `bd-right`, `bd-bottom`, `bd-left` order, which is `nome.border`'s, so a side
+;; index travels from this arena into `bd-side` unchanged.
+;;
+;; THREE THINGS CAN SILENCE A SIDE AND THEY ARE NOT ONE THING. A width of nought
+;; is a side the author asked for and gave no room; `bd-none` and `bd-hidden` are
+;; §3.2's two ways of asking for no band at all; and `bg-none` in the space is a
+;; host that had no colour to give. Painting is the conjunction, and each of the
+;; three is a different document -- which is the same argument `bg-none` makes
+;; against `transparent` one section up.
+
+(defn ^:pub ^I32 bs-stride [] (return 16))
+(defn ^:pub ^I32 bs-side-stride [] (return 4))
+
+(defn ^I32 bs-cell [^Cells borders ^I32 box ^I32 side ^I32 field ^I32 absent]
+  (comment "One cell of one side, or `absent` for a box or a side the arena")
+  (comment "does not describe -- the rule every box-indexed arena in this")
+  (comment "engine follows: past the end reads as `nobody said`.")
+  (if (< box 0)
+    (return absent))
+  (if (< side 0)
+    (return absent))
+  (if (>= side (bd-sides))
+    (return absent))
+  (let [^I32 at (+ (+ (* box (bs-stride)) (* side (bs-side-stride))) field)]
+    (if (>= at (cells-len borders))
+      (return absent))
+    (return (cells-at borders at))))
+
+(defn ^:pub ^I32 bs-width [^Cells borders ^I32 box ^I32 side]
+  (return (bs-cell borders box side 0 0)))
+
+(defn ^:pub ^I32 bs-style [^Cells borders ^I32 box ^I32 side]
+  (comment "AND THE ABSENT STYLE IS `bd-none` AND NOT `bd-solid`, because a")
+  (comment "host that filled nothing must paint nothing -- a default of")
+  (comment "`solid` would put a band on every box in every document.")
+  (return (bs-cell borders box side 1 (bd-none))))
+
+(defn ^:pub ^I32 bs-space [^Cells borders ^I32 box ^I32 side]
+  (return (bs-cell borders box side 2 (bg-none))))
+
+(defn ^:pub ^I32 bs-colour [^Cells borders ^I32 box ^I32 side]
+  (return (bs-cell borders box side 3 0)))
+
+(defn ^:pub ^I32 bs-paints [^Cells borders ^I32 box ^I32 side]
+  (comment "Does this side become a band? THE STYLES THIS PRODUCER ANSWERS")
+  (comment "ARE `solid` AND NOTHING ELSE, which is a boundary and not a")
+  (comment "refusal: `double` is three bands (`bd-thirds`), `groove` and its")
+  (comment "three relatives are two halves (`bd-halves`), and `dotted` and")
+  (comment "`dashed` are runs of marks (`bd-run`) -- each is geometry")
+  (comment "`nome.border` already answers and a walk this does not have.")
+  (comment "")
+  (comment "A law asserts a `dashed` side writes NOTHING, so landing the runs")
+  (comment "fails that law rather than needing this paragraph read.")
+  (if (<= (bs-width borders box side) 0)
+    (return 0))
+  (if (!= (bs-style borders box side) (bd-solid))
+    (return 0))
+  (if (== (bs-space borders box side) (bg-none))
+    (return 0))
+  (return 1))
+
 ;; ------------------------------------------------------------- the rectangle
 
 (defn ^I32 db-rect [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h]
@@ -85,6 +154,24 @@
   (cells-push path (+ y h))
   (return 0))
 
+(defn ^I32 db-ring [^:mut ^Cells path ^Cells quad]
+  (comment "One ring of four points, from `bd-side`'s eight numbers.")
+  (comment "")
+  (comment "A SECOND ARENA AND NOT `bd-side` WRITING THE PATH ITSELF, because")
+  (comment "the two disagree about what comes first: a path carries its ring")
+  (comment "count and its point count ahead of the points, and `bd-side`")
+  (comment "answers the points alone -- it is asked for a SHAPE by `bb border`,")
+  (comment "which has no display list in it.")
+  (cells-drop path 0)
+  (cells-push path 1)
+  (cells-push path 4)
+  (let [^I32 n (cells-len quad)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push path (cells-at quad i))
+          (set i (+ i 1)))))
+  (return 0))
+
 ;; --------------------------------------------------------------- the walk
 
 (defn ^I32 db-placement-of [^Cells placed ^I32 page ^I32 box]
@@ -103,9 +190,54 @@
           (set i (+ i 1))))
     (return -1)))
 
+(defn ^I32 db-answers [^I32 phase]
+  (comment "Is this a phase this producer writes commands for? THE LIST IS")
+  (comment "SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the")
+  (comment "lattice `nome.background` answers and a resource id, and")
+  (comment "`pa-content` needs the shaped buffer the TEXT stage holds.")
+  (comment "")
+  (comment "IT IS ASKED BEFORE THE PLACEMENT IS LOOKED UP, because that")
+  (comment "lookup is a walk over every placement on the page and a step this")
+  (comment "cannot answer should not pay for one.")
+  (if (== phase (pa-bg-color))
+    (return 1))
+  (if (== phase (pa-border))
+    (return 1))
+  (return 0))
+
+(defn ^I32 db-bands [^Cells borders ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
+                     ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "One box's border, as up to four bands. Answers how many it wrote.")
+  (comment "")
+  (comment "FOUR FILLS AND NOT ONE, because §4.4's transition is a LINE each")
+  (comment "pair of bands shares and each band has its own colour and its own")
+  (comment "style. A frame drawn as one path could not carry four colours.")
+  (comment "")
+  (comment "AND `bd-side` TAKES ALL FOUR WIDTHS FOR EVERY SIDE, which is that")
+  (comment "same sentence from the other end: the top band's ends are cut by")
+  (comment "the left and right widths, so a side cannot be shaped without")
+  (comment "knowing its neighbours.")
+  (let [^I32 top (bs-width borders box (bd-top))
+        ^I32 right (bs-width borders box (bd-right))
+        ^I32 bottom (bs-width borders box (bd-bottom))
+        ^I32 left (bs-width borders box (bd-left))
+        ^:mut ^I32 side 0
+        ^:mut ^I32 wrote 0]
+    (while (< side (bd-sides))
+      (do (if (== (bs-paints borders box side) 1)
+            (do (bd-side quad x y w h top right bottom left side)
+                (db-ring path quad)
+                (let [^I32 space (bs-space borders box side)
+                      ^I32 colour (bs-colour borders box side)]
+                  (dl-put-fill tape (ra-nonzero) space colour path))
+                (set wrote (+ wrote 1))))
+          (set side (+ side 1))))
+    (return wrote)))
+
 (defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells frags
-                          ^Cells colours ^I32 page ^I32 mode
-                          ^:mut ^Cells path ^:mut ^Cells tape]
+                          ^Cells colours ^Cells borders ^I32 page ^I32 mode
+                          ^:mut ^Cells path ^:mut ^Cells quad
+                          ^:mut ^Cells tape]
   (comment "One page's display list, in PAINT ORDER. Answers how many")
   (comment "commands it wrote.")
   (comment "")
@@ -123,6 +255,11 @@
   (comment "page. A document mixing writing modes needs the offset converted")
   (comment "per step too, and that is a stated gap rather than a rounding --")
   (comment "`rd-placements` accumulates in each parent's mode.")
+  (comment "")
+  (comment "THE RECTANGLE IS THE BORDER BOX, which is what both phases here")
+  (comment "want and is why it is computed once: `background-clip`'s initial")
+  (comment "value is `border-box` and a border is the frame between that box")
+  (comment "and the padding box. A narrower painting area is P5.8's leaf.")
   (cells-drop tape 0)
   (let [^I32 steps (pa-steps order)
         ^:mut ^I32 i 0
@@ -130,22 +267,28 @@
     (while (< i steps)
       (do (let [^I32 box (pa-box-at order i)
                 ^I32 phase (pa-phase-at order i)]
-            (if (== phase (pa-bg-color))
-              (let [^I32 space (bg-space colours box)]
-                (if (!= space (bg-none))
-                  (let [^I32 p (db-placement-of placed page box)]
-                    (if (>= p 0)
-                      (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
-                            ^I32 isize (fr-at frags f (ff-inline-size))
-                            ^I32 bsize (fr-at frags f (ff-block-size))
-                            ^I32 x (rd-fp-at placed p (rd-fp-inline))
-                            ^I32 y (rd-fp-at placed p (rd-fp-block))]
-                        (db-rect path x y
-                                 (gm-width isize bsize mode)
-                                 (gm-height isize bsize mode))
-                        (dl-put-fill tape (ra-nonzero) space
-                                     (bg-colour colours box) path)
-                        (set wrote (+ wrote 1)))))))))
+            (if (== (db-answers phase) 1)
+              (let [^I32 p (db-placement-of placed page box)]
+                (if (>= p 0)
+                  (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
+                        ^I32 isize (fr-at frags f (ff-inline-size))
+                        ^I32 bsize (fr-at frags f (ff-block-size))
+                        ^I32 x (rd-fp-at placed p (rd-fp-inline))
+                        ^I32 y (rd-fp-at placed p (rd-fp-block))
+                        ^I32 w (gm-width isize bsize mode)
+                        ^I32 h (gm-height isize bsize mode)]
+                    (if (== phase (pa-bg-color))
+                      (let [^I32 space (bg-space colours box)]
+                        (if (!= space (bg-none))
+                          (do (db-rect path x y w h)
+                              (let [^I32 colour (bg-colour colours box)]
+                                (dl-put-fill tape (ra-nonzero) space colour
+                                             path))
+                              (set wrote (+ wrote 1))))))
+                    (if (== phase (pa-border))
+                      (let [^I32 n (db-bands borders box x y w h path quad
+                                             tape)]
+                        (set wrote (+ wrote n))))))))) 
           (set i (+ i 1))))
     (return wrote)))
 
@@ -160,12 +303,14 @@
 ;; that one order serves every page and a probe over one page would not see it.
 (defn ^:pub ^I32 probe [^:mut ^Cells order ^:mut ^Cells placed
                         ^:mut ^Cells frags ^:mut ^Cells colours
-                        ^:mut ^Cells path ^:mut ^Cells tape]
+                        ^:mut ^Cells borders ^:mut ^Cells path
+                        ^:mut ^Cells quad ^:mut ^Cells tape]
   (let [^:mut ^I32 acc 7351]
     (cells-drop order 0)
     (cells-drop placed 0)
     (cells-drop frags 0)
     (cells-drop colours 0)
+    (cells-drop borders 0)
     (comment "THREE FRAGMENTS, nine cells each -- the row `nome.fragment`")
     (comment "describes, of which this module reads two.")
     (let [^:mut ^I32 f 0]
@@ -181,11 +326,13 @@
             (cells-push frags -1)
             (set f (+ f 1)))))
     (comment "ONE ORDER FOR EVERY PAGE, which is the claim: three background")
-    (comment "steps and a border step the producer does not answer.")
+    (comment "steps, a border step, and an image step this does not answer.")
     (cells-push order 0) (cells-push order (pa-bg-color))
     (cells-push order 1) (cells-push order (pa-bg-color))
-    (cells-push order 1) (cells-push order 4)
+    (cells-push order 1) (cells-push order (pa-border))
+    (cells-push order 0) (cells-push order (pa-border))
     (cells-push order 2) (cells-push order (pa-bg-color))
+    (cells-push order 2) (cells-push order 3)
     (comment "AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.")
     (cells-push placed 0) (cells-push placed 0) (cells-push placed 0)
     (cells-push placed 128) (cells-push placed 256)
@@ -200,11 +347,32 @@
     (cells-push colours 1) (cells-push colours 16711935)
     (cells-push colours (bg-none)) (cells-push colours 0)
     (cells-push colours 2) (cells-push colours 65535)
+    (comment "AND THE BORDERS: box 0 has four bands of unequal width, which is")
+    (comment "what makes the mitre visible -- equal widths are the one case a")
+    (comment "forty-five degree split gets right. Box 1 has a `dashed` side")
+    (comment "this producer does not answer and a `bd-none` side, so its")
+    (comment "border step writes ONE band; box 2 is left off the end of the")
+    (comment "arena entirely and writes none.")
+    (let [^:mut ^I32 side 0]
+      (while (< side (bd-sides))
+        (do (cells-push borders (+ 64 (* side 32)))
+            (cells-push borders (bd-solid))
+            (cells-push borders 1)
+            (cells-push borders (+ 4096 side))
+            (set side (+ side 1)))))
+    (cells-push borders 96) (cells-push borders (bd-solid))
+    (cells-push borders 1) (cells-push borders 255)
+    (cells-push borders 96) (cells-push borders (bd-dashed))
+    (cells-push borders 1) (cells-push borders 255)
+    (cells-push borders 96) (cells-push borders (bd-none))
+    (cells-push borders 1) (cells-push borders 255)
+    (cells-push borders 0) (cells-push borders (bd-solid))
+    (cells-push borders 1) (cells-push borders 255)
     (let [^:mut ^I32 p 0]
       (while (< p 2)
         (do (set acc (+ (* acc 31)
-                        (+ (db-page order placed frags colours p
-                                    (wm-horizontal-tb) path tape) 1)))
+                        (+ (db-page order placed frags colours borders p
+                                    (wm-horizontal-tb) path quad tape) 1)))
             (let [^I32 n (cells-len tape)
                   ^:mut ^I32 i 0]
               (while (< i n)
@@ -215,8 +383,8 @@
       (comment "in `horizontal-tb` and a probe that never left it could not")
       (comment "tell a converted size from an unconverted one.")
       (set acc (+ (* acc 31)
-                  (+ (db-page order placed frags colours 0
-                              (wm-vertical-rl) path tape) 1)))
+                  (+ (db-page order placed frags colours borders 0
+                              (wm-vertical-rl) path quad tape) 1)))
       (let [^I32 vn (cells-len tape)
             ^:mut ^I32 vi 0]
         (while (< vi vn)

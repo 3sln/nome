@@ -4,6 +4,7 @@
 package dlbuild
 
 import (
+	"nome/border"
 	"nome/displaylist"
 	"nome/fragment"
 	"nome/geom"
@@ -48,6 +49,75 @@ func BgColour(colours *port.Cells, box int32) int32 {
 	return port.CellsAt(colours, at)
 }
 
+func BsStride() int32 {
+	return 16
+}
+
+func BsSideStride() int32 {
+	return 4
+}
+
+func bsCell(borders *port.Cells, box int32, side int32, field int32, absent int32) int32 {
+	// One cell of one side, or `absent` for a box or a side the arena
+	// does not describe -- the rule every box-indexed arena in this
+	// engine follows: past the end reads as `nobody said`.
+	if box < 0 {
+		return absent
+	}
+	if side < 0 {
+		return absent
+	}
+	if side >= border.BdSides() {
+		return absent
+	}
+	var at int32 = ((box * BsStride()) + (side * BsSideStride())) + field
+	if at >= port.CellsLen(borders) {
+		return absent
+	}
+	return port.CellsAt(borders, at)
+}
+
+func BsWidth(borders *port.Cells, box int32, side int32) int32 {
+	return bsCell(borders, box, side, 0, 0)
+}
+
+func BsStyle(borders *port.Cells, box int32, side int32) int32 {
+	// AND THE ABSENT STYLE IS `bd-none` AND NOT `bd-solid`, because a
+	// host that filled nothing must paint nothing -- a default of
+	// `solid` would put a band on every box in every document.
+	return bsCell(borders, box, side, 1, border.BdNone())
+}
+
+func BsSpace(borders *port.Cells, box int32, side int32) int32 {
+	return bsCell(borders, box, side, 2, BgNone())
+}
+
+func BsColour(borders *port.Cells, box int32, side int32) int32 {
+	return bsCell(borders, box, side, 3, 0)
+}
+
+func BsPaints(borders *port.Cells, box int32, side int32) int32 {
+	// Does this side become a band? THE STYLES THIS PRODUCER ANSWERS
+	// ARE `solid` AND NOTHING ELSE, which is a boundary and not a
+	// refusal: `double` is three bands (`bd-thirds`), `groove` and its
+	// three relatives are two halves (`bd-halves`), and `dotted` and
+	// `dashed` are runs of marks (`bd-run`) -- each is geometry
+	// `nome.border` already answers and a walk this does not have.
+	//
+	// A law asserts a `dashed` side writes NOTHING, so landing the runs
+	// fails that law rather than needing this paragraph read.
+	if BsWidth(borders, box, side) <= 0 {
+		return 0
+	}
+	if BsStyle(borders, box, side) != border.BdSolid() {
+		return 0
+	}
+	if BsSpace(borders, box, side) == BgNone() {
+		return 0
+	}
+	return 1
+}
+
 func dbRect(path *port.Cells, x int32, y int32, w int32, h int32) int32 {
 	// One rectangle as `nome.displaylist`'s path: one ring of four
 	// points, clockwise from the top-left.
@@ -65,6 +135,26 @@ func dbRect(path *port.Cells, x int32, y int32, w int32, h int32) int32 {
 	port.CellsPush(path, y+h)
 	port.CellsPush(path, x)
 	port.CellsPush(path, y+h)
+	return 0
+}
+
+func dbRing(path *port.Cells, quad *port.Cells) int32 {
+	// One ring of four points, from `bd-side`'s eight numbers.
+	//
+	// A SECOND ARENA AND NOT `bd-side` WRITING THE PATH ITSELF, because
+	// the two disagree about what comes first: a path carries its ring
+	// count and its point count ahead of the points, and `bd-side`
+	// answers the points alone -- it is asked for a SHAPE by `bb border`,
+	// which has no display list in it.
+	port.CellsDrop(path, 0)
+	port.CellsPush(path, 1)
+	port.CellsPush(path, 4)
+	var n int32 = port.CellsLen(quad)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(path, port.CellsAt(quad, i))
+		i += 1
+	}
 	return 0
 }
 
@@ -88,7 +178,56 @@ func dbPlacementOf(placed *port.Cells, page int32, box int32) int32 {
 	return -1
 }
 
-func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, page int32, mode int32, path *port.Cells, tape *port.Cells) int32 {
+func dbAnswers(phase int32) int32 {
+	// Is this a phase this producer writes commands for? THE LIST IS
+	// SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the
+	// lattice `nome.background` answers and a resource id, and
+	// `pa-content` needs the shaped buffer the TEXT stage holds.
+	//
+	// IT IS ASKED BEFORE THE PLACEMENT IS LOOKED UP, because that
+	// lookup is a walk over every placement on the page and a step this
+	// cannot answer should not pay for one.
+	if phase == paint.PaBgColor() {
+		return 1
+	}
+	if phase == paint.PaBorder() {
+		return 1
+	}
+	return 0
+}
+
+func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	// One box's border, as up to four bands. Answers how many it wrote.
+	//
+	// FOUR FILLS AND NOT ONE, because §4.4's transition is a LINE each
+	// pair of bands shares and each band has its own colour and its own
+	// style. A frame drawn as one path could not carry four colours.
+	//
+	// AND `bd-side` TAKES ALL FOUR WIDTHS FOR EVERY SIDE, which is that
+	// same sentence from the other end: the top band's ends are cut by
+	// the left and right widths, so a side cannot be shaped without
+	// knowing its neighbours.
+	var top int32 = BsWidth(borders, box, border.BdTop())
+	var right int32 = BsWidth(borders, box, border.BdRight())
+	var bottom int32 = BsWidth(borders, box, border.BdBottom())
+	var left int32 = BsWidth(borders, box, border.BdLeft())
+	var side int32 = 0
+	var wrote int32 = 0
+	for side < border.BdSides() {
+		if BsPaints(borders, box, side) == 1 {
+			border.BdSide(quad, x, y, w, h, top, right, bottom, left, side)
+			dbRing(path, quad)
+			var space int32 = BsSpace(borders, box, side)
+			var colour int32 = BsColour(borders, box, side)
+			displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, path)
+			wrote += 1
+		}
+		side += 1
+	}
+	return wrote
+}
+
+func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
 	//
@@ -106,6 +245,11 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 	// page. A document mixing writing modes needs the offset converted
 	// per step too, and that is a stated gap rather than a rounding --
 	// `rd-placements` accumulates in each parent's mode.
+	//
+	// THE RECTANGLE IS THE BORDER BOX, which is what both phases here
+	// want and is why it is computed once: `background-clip`'s initial
+	// value is `border-box` and a border is the frame between that box
+	// and the padding box. A narrower painting area is P5.8's leaf.
 	port.CellsDrop(tape, 0)
 	var steps int32 = paint.PaSteps(order)
 	var i int32 = 0
@@ -113,19 +257,28 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 	for i < steps {
 		var box int32 = paint.PaBoxAt(order, i)
 		var phase int32 = paint.PaPhaseAt(order, i)
-		if phase == paint.PaBgColor() {
-			var space int32 = BgSpace(colours, box)
-			if space != BgNone() {
-				var p int32 = dbPlacementOf(placed, page, box)
-				if p >= 0 {
-					var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
-					var isize int32 = fragment.FrAt(frags, f, fragment.FfInlineSize())
-					var bsize int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
-					var x int32 = round.RdFpAt(placed, p, round.RdFpInline())
-					var y int32 = round.RdFpAt(placed, p, round.RdFpBlock())
-					dbRect(path, x, y, geom.GmWidth(isize, bsize, mode), geom.GmHeight(isize, bsize, mode))
-					displaylist.DlPutFill(tape, raster.RaNonzero(), space, BgColour(colours, box), path)
-					wrote += 1
+		if dbAnswers(phase) == 1 {
+			var p int32 = dbPlacementOf(placed, page, box)
+			if p >= 0 {
+				var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
+				var isize int32 = fragment.FrAt(frags, f, fragment.FfInlineSize())
+				var bsize int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
+				var x int32 = round.RdFpAt(placed, p, round.RdFpInline())
+				var y int32 = round.RdFpAt(placed, p, round.RdFpBlock())
+				var w int32 = geom.GmWidth(isize, bsize, mode)
+				var h int32 = geom.GmHeight(isize, bsize, mode)
+				if phase == paint.PaBgColor() {
+					var space int32 = BgSpace(colours, box)
+					if space != BgNone() {
+						dbRect(path, x, y, w, h)
+						var colour int32 = BgColour(colours, box)
+						displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, path)
+						wrote += 1
+					}
+				}
+				if phase == paint.PaBorder() {
+					var n int32 = dbBands(borders, box, x, y, w, h, path, quad, tape)
+					wrote += n
 				}
 			}
 		}
@@ -134,12 +287,13 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 	return wrote
 }
 
-func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, path *port.Cells, tape *port.Cells) int32 {
+func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	var acc int32 = 7351
 	port.CellsDrop(order, 0)
 	port.CellsDrop(placed, 0)
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(colours, 0)
+	port.CellsDrop(borders, 0)
 	// THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
 	// describes, of which this module reads two.
 	var f int32 = 0
@@ -156,15 +310,19 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 		f += 1
 	}
 	// ONE ORDER FOR EVERY PAGE, which is the claim: three background
-	// steps and a border step the producer does not answer.
+	// steps, a border step, and an image step this does not answer.
 	port.CellsPush(order, 0)
 	port.CellsPush(order, paint.PaBgColor())
 	port.CellsPush(order, 1)
 	port.CellsPush(order, paint.PaBgColor())
 	port.CellsPush(order, 1)
-	port.CellsPush(order, 4)
+	port.CellsPush(order, paint.PaBorder())
+	port.CellsPush(order, 0)
+	port.CellsPush(order, paint.PaBorder())
 	port.CellsPush(order, 2)
 	port.CellsPush(order, paint.PaBgColor())
+	port.CellsPush(order, 2)
+	port.CellsPush(order, 3)
 	// AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
 	port.CellsPush(placed, 0)
 	port.CellsPush(placed, 0)
@@ -191,9 +349,39 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	port.CellsPush(colours, 0)
 	port.CellsPush(colours, 2)
 	port.CellsPush(colours, 65535)
+	// AND THE BORDERS: box 0 has four bands of unequal width, which is
+	// what makes the mitre visible -- equal widths are the one case a
+	// forty-five degree split gets right. Box 1 has a `dashed` side
+	// this producer does not answer and a `bd-none` side, so its
+	// border step writes ONE band; box 2 is left off the end of the
+	// arena entirely and writes none.
+	var side int32 = 0
+	for side < border.BdSides() {
+		port.CellsPush(borders, 64+(side*32))
+		port.CellsPush(borders, border.BdSolid())
+		port.CellsPush(borders, 1)
+		port.CellsPush(borders, 4096+side)
+		side += 1
+	}
+	port.CellsPush(borders, 96)
+	port.CellsPush(borders, border.BdSolid())
+	port.CellsPush(borders, 1)
+	port.CellsPush(borders, 255)
+	port.CellsPush(borders, 96)
+	port.CellsPush(borders, border.BdDashed())
+	port.CellsPush(borders, 1)
+	port.CellsPush(borders, 255)
+	port.CellsPush(borders, 96)
+	port.CellsPush(borders, border.BdNone())
+	port.CellsPush(borders, 1)
+	port.CellsPush(borders, 255)
+	port.CellsPush(borders, 0)
+	port.CellsPush(borders, border.BdSolid())
+	port.CellsPush(borders, 1)
+	port.CellsPush(borders, 255)
 	var p int32 = 0
 	for p < 2 {
-		acc = (acc * 31) + (DbPage(order, placed, frags, colours, p, wm.WmHorizontalTb(), path, tape) + 1)
+		acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, p, wm.WmHorizontalTb(), path, quad, tape) + 1)
 		var n int32 = port.CellsLen(tape)
 		var i int32 = 0
 		for i < n {
@@ -205,7 +393,7 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	// AND THE VERTICAL MODE TOO, because `gm-width` is the identity
 	// in `horizontal-tb` and a probe that never left it could not
 	// tell a converted size from an unconverted one.
-	acc = (acc * 31) + (DbPage(order, placed, frags, colours, 0, wm.WmVerticalRl(), path, tape) + 1)
+	acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, 0, wm.WmVerticalRl(), path, quad, tape) + 1)
 	var vn int32 = port.CellsLen(tape)
 	var vi int32 = 0
 	for vi < vn {

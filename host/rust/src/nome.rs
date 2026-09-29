@@ -20,6 +20,7 @@ use crate::nome::bundle;
 use crate::nome::boxtree;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
+use crate::nome::border;
 use crate::nome::round;
 use crate::nome::settle;
 use crate::nome::para;
@@ -894,9 +895,16 @@ impl Projection {
         paint::pa_order(&mut order, &mut steps);
         let mut colours = port::Cells::new();
         d.backgrounds(e, &mut colours);
+        let mut borders = port::Cells::new();
+        d.borders(e, &mut borders);
+        // TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps:
+        // the quadrilateral `bd_side` answers, and the path that carries a ring
+        // count ahead of it. Cells only push.
         let mut path = port::Cells::new();
+        let mut quad = port::Cells::new();
         dlbuild::db_page(&mut steps, &mut self.placed, &mut self.frags,
-                         &mut colours, page, self.mode, &mut path, tape)
+                         &mut colours, &mut borders, page, self.mode,
+                         &mut path, &mut quad, tape)
     }
 
     /// The page a box's first fragment landed on, or -1 for a box that produced
@@ -5215,10 +5223,106 @@ impl Document {
         n
     }
 
-    /// One computed colour as `0xAARRGGBB`, or none. `currentcolor` reports none,
-    /// because resolving it is a lookup at the element's `color` and that is a
-    /// second question.
+    /// `nome.dlbuild`'s border arena -- four sides a box and four cells a side,
+    /// the width, the style, the colour space and the word -- from the cascade.
+    /// Answers how many boxes it wrote.
+    ///
+    /// THE SIDES ARE PHYSICAL AND NOT LOGICAL, which is the opposite of what
+    /// `layout_facts` asks for and is the one thing to get right here: block
+    /// layout wants `border-block-start`, because it ADDS an edge along an axis,
+    /// and a painter wants `border-top`, because `bd_side`'s trapezium is a shape
+    /// on the page whose corners are cut by the sides that touch them.
+    ///
+    /// AND A STYLE OF `none` OR `hidden` ZEROES THE WIDTH. css-backgrounds-3
+    /// §3.2 says the used width of such a side is nought, and that reaches beyond
+    /// the band itself: `bd_side` cuts the TOP band's ends by the left and right
+    /// widths, so a `none` side that kept its width would mitre the top against a
+    /// band that is not there.
+    pub fn borders(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let n = self.box_count(e);
+        port::cells_drop(out, 0);
+        for b in 0..n {
+            let el = self.box_at(e, b, boxtree::bf_el());
+            for side in ["top", "right", "bottom", "left"] {
+                let mut width = 0;
+                let mut style = border::bd_none();
+                let mut space = dlbuild::bg_none();
+                let mut word = 0;
+                if el >= 0 {
+                    style = Document::border_style(
+                        &self.value(el, &format!("border-{}-style", side)));
+                    if style != border::bd_none() && style != border::bd_hidden() {
+                        let w = self.value(el, &format!("border-{}-width", side));
+                        width = self.length_lu(&w);
+                    }
+                    if let Some(w) = self.colour_of(
+                            el, &format!("border-{}-color", side)) {
+                        space = displaylist::dl_srgb();
+                        word = w;
+                    }
+                }
+                port::cells_push(out, width);
+                port::cells_push(out, style);
+                port::cells_push(out, space);
+                port::cells_push(out, word);
+            }
+        }
+        n
+    }
+
+    /// One `border-*-style` keyword as `nome.border`'s code. ANYTHING
+    /// UNRECOGNISED IS `none`, which is the initial value and the safe
+    /// direction: a keyword this does not know must not paint.
+    fn border_style(text: &str) -> i32 {
+        match text.trim() {
+            "hidden" => border::bd_hidden(),
+            "dotted" => border::bd_dotted(),
+            "dashed" => border::bd_dashed(),
+            "solid" => border::bd_solid(),
+            "double" => border::bd_double(),
+            "groove" => border::bd_groove(),
+            "ridge" => border::bd_ridge(),
+            "inset" => border::bd_inset(),
+            "outset" => border::bd_outset(),
+            _ => border::bd_none(),
+        }
+    }
+
+    /// One computed colour as `0xAARRGGBB`, or none.
+    ///
+    /// `currentcolor` IS RESOLVED, and it has to be: it is the INITIAL value of
+    /// `border-*-color`, so a border that reported no colour for it would be a
+    /// border that almost never painted. The lookup is the element's own `color`,
+    /// ONCE -- a `color` that computed to `currentcolor` again would be a cascade
+    /// that had not resolved it.
     fn colour_of(&mut self, el: i32, property: &str) -> Option<i32> {
+        if !self.value(el, property).trim().is_empty()
+            && self.colour_kind(el, property) == cssvalues::ck_current() {
+            return self.colour_word(el, "color");
+        }
+        self.colour_word(el, property)
+    }
+
+    /// What `parse_color` makes of one property's value, and nothing more.
+    fn colour_kind(&mut self, el: i32, property: &str) -> i32 {
+        let t = self.value(el, property).trim().to_string();
+        if t.is_empty() {
+            return cssvalues::ck_none();
+        }
+        let b = t.as_bytes().to_vec();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &b);
+        let mut out = port::Cells::new();
+        let mut prog = port::Cells::new();
+        let mut ops = port::Cells::new();
+        let mut stack = port::Cells::new();
+        let mut ctx = port::Cells::new();
+        cssvalues::parse_color(&mut out, &mut prog, &mut ops, &mut stack,
+                               &mut ctx, &b, &mut toks)
+    }
+
+    /// One property's value as a word, with no `currentcolor` step.
+    fn colour_word(&mut self, el: i32, property: &str) -> Option<i32> {
         let t = self.value(el, property).trim().to_string();
         if t.is_empty() {
             return None;

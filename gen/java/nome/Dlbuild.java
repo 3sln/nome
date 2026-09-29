@@ -35,6 +35,67 @@ public final class Dlbuild {
         }
         return nome.Port.cellsAt(colours, at);
     }
+    public static int bsStride() {
+        return 16;
+    }
+    public static int bsSideStride() {
+        return 4;
+    }
+    public static int bsCell(nome.Port.Cells borders, int box, int side, int field, int absent) {
+        // One cell of one side, or `absent` for a box or a side the arena
+        // does not describe -- the rule every box-indexed arena in this
+        // engine follows: past the end reads as `nobody said`.
+        if (box < 0) {
+            return absent;
+        }
+        if (side < 0) {
+            return absent;
+        }
+        if (side >= Border.bdSides()) {
+            return absent;
+        }
+        int at = ((box * bsStride()) + (side * bsSideStride())) + field;
+        if (at >= nome.Port.cellsLen(borders)) {
+            return absent;
+        }
+        return nome.Port.cellsAt(borders, at);
+    }
+    public static int bsWidth(nome.Port.Cells borders, int box, int side) {
+        return bsCell(borders, box, side, 0, 0);
+    }
+    public static int bsStyle(nome.Port.Cells borders, int box, int side) {
+        // AND THE ABSENT STYLE IS `bd-none` AND NOT `bd-solid`, because a
+        // host that filled nothing must paint nothing -- a default of
+        // `solid` would put a band on every box in every document.
+        return bsCell(borders, box, side, 1, Border.bdNone());
+    }
+    public static int bsSpace(nome.Port.Cells borders, int box, int side) {
+        return bsCell(borders, box, side, 2, bgNone());
+    }
+    public static int bsColour(nome.Port.Cells borders, int box, int side) {
+        return bsCell(borders, box, side, 3, 0);
+    }
+    public static int bsPaints(nome.Port.Cells borders, int box, int side) {
+        // Does this side become a band? THE STYLES THIS PRODUCER ANSWERS
+        // ARE `solid` AND NOTHING ELSE, which is a boundary and not a
+        // refusal: `double` is three bands (`bd-thirds`), `groove` and its
+        // three relatives are two halves (`bd-halves`), and `dotted` and
+        // `dashed` are runs of marks (`bd-run`) -- each is geometry
+        // `nome.border` already answers and a walk this does not have.
+        // 
+        // A law asserts a `dashed` side writes NOTHING, so landing the runs
+        // fails that law rather than needing this paragraph read.
+        if (bsWidth(borders, box, side) <= 0) {
+            return 0;
+        }
+        if (bsStyle(borders, box, side) != Border.bdSolid()) {
+            return 0;
+        }
+        if (bsSpace(borders, box, side) == bgNone()) {
+            return 0;
+        }
+        return 1;
+    }
     public static int dbRect(nome.Port.Cells path, int x, int y, int w, int h) {
         // One rectangle as `nome.displaylist`'s path: one ring of four
         // points, clockwise from the top-left.
@@ -52,6 +113,25 @@ public final class Dlbuild {
         nome.Port.cellsPush(path, y + h);
         nome.Port.cellsPush(path, x);
         nome.Port.cellsPush(path, y + h);
+        return 0;
+    }
+    public static int dbRing(nome.Port.Cells path, nome.Port.Cells quad) {
+        // One ring of four points, from `bd-side`'s eight numbers.
+        // 
+        // A SECOND ARENA AND NOT `bd-side` WRITING THE PATH ITSELF, because
+        // the two disagree about what comes first: a path carries its ring
+        // count and its point count ahead of the points, and `bd-side`
+        // answers the points alone -- it is asked for a SHAPE by `bb border`,
+        // which has no display list in it.
+        nome.Port.cellsDrop(path, 0);
+        nome.Port.cellsPush(path, 1);
+        nome.Port.cellsPush(path, 4);
+        int n = nome.Port.cellsLen(quad);
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(path, nome.Port.cellsAt(quad, i));
+            i += 1;
+        }
         return 0;
     }
     public static int dbPlacementOf(nome.Port.Cells placed, int page, int box) {
@@ -73,7 +153,54 @@ public final class Dlbuild {
         }
         return -1;
     }
-    public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, int page, int mode, nome.Port.Cells path, nome.Port.Cells tape) {
+    public static int dbAnswers(int phase) {
+        // Is this a phase this producer writes commands for? THE LIST IS
+        // SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the
+        // lattice `nome.background` answers and a resource id, and
+        // `pa-content` needs the shaped buffer the TEXT stage holds.
+        // 
+        // IT IS ASKED BEFORE THE PLACEMENT IS LOOKED UP, because that
+        // lookup is a walk over every placement on the page and a step this
+        // cannot answer should not pay for one.
+        if (phase == Paint.paBgColor()) {
+            return 1;
+        }
+        if (phase == Paint.paBorder()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int dbBands(nome.Port.Cells borders, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // One box's border, as up to four bands. Answers how many it wrote.
+        // 
+        // FOUR FILLS AND NOT ONE, because §4.4's transition is a LINE each
+        // pair of bands shares and each band has its own colour and its own
+        // style. A frame drawn as one path could not carry four colours.
+        // 
+        // AND `bd-side` TAKES ALL FOUR WIDTHS FOR EVERY SIDE, which is that
+        // same sentence from the other end: the top band's ends are cut by
+        // the left and right widths, so a side cannot be shaped without
+        // knowing its neighbours.
+        int top = bsWidth(borders, box, Border.bdTop());
+        int right = bsWidth(borders, box, Border.bdRight());
+        int bottom = bsWidth(borders, box, Border.bdBottom());
+        int left = bsWidth(borders, box, Border.bdLeft());
+        int side = 0;
+        int wrote = 0;
+        while (side < Border.bdSides()) {
+            if (bsPaints(borders, box, side) == 1) {
+                Border.bdSide(quad, x, y, w, h, top, right, bottom, left, side);
+                dbRing(path, quad);
+                int space = bsSpace(borders, box, side);
+                int colour = bsColour(borders, box, side);
+                Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, path);
+                wrote += 1;
+            }
+            side += 1;
+        }
+        return wrote;
+    }
+    public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -91,6 +218,11 @@ public final class Dlbuild {
         // page. A document mixing writing modes needs the offset converted
         // per step too, and that is a stated gap rather than a rounding --
         // `rd-placements` accumulates in each parent's mode.
+        // 
+        // THE RECTANGLE IS THE BORDER BOX, which is what both phases here
+        // want and is why it is computed once: `background-clip`'s initial
+        // value is `border-box` and a border is the frame between that box
+        // and the padding box. A narrower painting area is P5.8's leaf.
         nome.Port.cellsDrop(tape, 0);
         int steps = Paint.paSteps(order);
         int i = 0;
@@ -98,19 +230,28 @@ public final class Dlbuild {
         while (i < steps) {
             int box = Paint.paBoxAt(order, i);
             int phase = Paint.paPhaseAt(order, i);
-            if (phase == Paint.paBgColor()) {
-                int space = bgSpace(colours, box);
-                if (space != bgNone()) {
-                    int p = dbPlacementOf(placed, page, box);
-                    if (p >= 0) {
-                        int f = Round.rdFpAt(placed, p, Round.rdFpFrag());
-                        int isize = Fragment.frAt(frags, f, Fragment.ffInlineSize());
-                        int bsize = Fragment.frAt(frags, f, Fragment.ffBlockSize());
-                        int x = Round.rdFpAt(placed, p, Round.rdFpInline());
-                        int y = Round.rdFpAt(placed, p, Round.rdFpBlock());
-                        dbRect(path, x, y, Geom.gmWidth(isize, bsize, mode), Geom.gmHeight(isize, bsize, mode));
-                        Displaylist.dlPutFill(tape, Raster.raNonzero(), space, bgColour(colours, box), path);
-                        wrote += 1;
+            if (dbAnswers(phase) == 1) {
+                int p = dbPlacementOf(placed, page, box);
+                if (p >= 0) {
+                    int f = Round.rdFpAt(placed, p, Round.rdFpFrag());
+                    int isize = Fragment.frAt(frags, f, Fragment.ffInlineSize());
+                    int bsize = Fragment.frAt(frags, f, Fragment.ffBlockSize());
+                    int x = Round.rdFpAt(placed, p, Round.rdFpInline());
+                    int y = Round.rdFpAt(placed, p, Round.rdFpBlock());
+                    int w = Geom.gmWidth(isize, bsize, mode);
+                    int h = Geom.gmHeight(isize, bsize, mode);
+                    if (phase == Paint.paBgColor()) {
+                        int space = bgSpace(colours, box);
+                        if (space != bgNone()) {
+                            dbRect(path, x, y, w, h);
+                            int colour = bgColour(colours, box);
+                            Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, path);
+                            wrote += 1;
+                        }
+                    }
+                    if (phase == Paint.paBorder()) {
+                        int n = dbBands(borders, box, x, y, w, h, path, quad, tape);
+                        wrote += n;
                     }
                 }
             }
@@ -118,12 +259,13 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells path, nome.Port.Cells tape) {
+    public static int probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int acc = 7351;
         nome.Port.cellsDrop(order, 0);
         nome.Port.cellsDrop(placed, 0);
         nome.Port.cellsDrop(frags, 0);
         nome.Port.cellsDrop(colours, 0);
+        nome.Port.cellsDrop(borders, 0);
         // THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
         // describes, of which this module reads two.
         int f = 0;
@@ -140,15 +282,19 @@ public final class Dlbuild {
             f += 1;
         }
         // ONE ORDER FOR EVERY PAGE, which is the claim: three background
-        // steps and a border step the producer does not answer.
+        // steps, a border step, and an image step this does not answer.
         nome.Port.cellsPush(order, 0);
         nome.Port.cellsPush(order, Paint.paBgColor());
         nome.Port.cellsPush(order, 1);
         nome.Port.cellsPush(order, Paint.paBgColor());
         nome.Port.cellsPush(order, 1);
-        nome.Port.cellsPush(order, 4);
+        nome.Port.cellsPush(order, Paint.paBorder());
+        nome.Port.cellsPush(order, 0);
+        nome.Port.cellsPush(order, Paint.paBorder());
         nome.Port.cellsPush(order, 2);
         nome.Port.cellsPush(order, Paint.paBgColor());
+        nome.Port.cellsPush(order, 2);
+        nome.Port.cellsPush(order, 3);
         // AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
         nome.Port.cellsPush(placed, 0);
         nome.Port.cellsPush(placed, 0);
@@ -175,9 +321,39 @@ public final class Dlbuild {
         nome.Port.cellsPush(colours, 0);
         nome.Port.cellsPush(colours, 2);
         nome.Port.cellsPush(colours, 65535);
+        // AND THE BORDERS: box 0 has four bands of unequal width, which is
+        // what makes the mitre visible -- equal widths are the one case a
+        // forty-five degree split gets right. Box 1 has a `dashed` side
+        // this producer does not answer and a `bd-none` side, so its
+        // border step writes ONE band; box 2 is left off the end of the
+        // arena entirely and writes none.
+        int side = 0;
+        while (side < Border.bdSides()) {
+            nome.Port.cellsPush(borders, 64 + (side * 32));
+            nome.Port.cellsPush(borders, Border.bdSolid());
+            nome.Port.cellsPush(borders, 1);
+            nome.Port.cellsPush(borders, 4096 + side);
+            side += 1;
+        }
+        nome.Port.cellsPush(borders, 96);
+        nome.Port.cellsPush(borders, Border.bdSolid());
+        nome.Port.cellsPush(borders, 1);
+        nome.Port.cellsPush(borders, 255);
+        nome.Port.cellsPush(borders, 96);
+        nome.Port.cellsPush(borders, Border.bdDashed());
+        nome.Port.cellsPush(borders, 1);
+        nome.Port.cellsPush(borders, 255);
+        nome.Port.cellsPush(borders, 96);
+        nome.Port.cellsPush(borders, Border.bdNone());
+        nome.Port.cellsPush(borders, 1);
+        nome.Port.cellsPush(borders, 255);
+        nome.Port.cellsPush(borders, 0);
+        nome.Port.cellsPush(borders, Border.bdSolid());
+        nome.Port.cellsPush(borders, 1);
+        nome.Port.cellsPush(borders, 255);
         int p = 0;
         while (p < 2) {
-            acc = (acc * 31) + (dbPage(order, placed, frags, colours, p, Wm.wmHorizontalTb(), path, tape) + 1);
+            acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, p, Wm.wmHorizontalTb(), path, quad, tape) + 1);
             int n = nome.Port.cellsLen(tape);
             int i = 0;
             while (i < n) {
@@ -189,7 +365,7 @@ public final class Dlbuild {
         // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
         // in `horizontal-tb` and a probe that never left it could not
         // tell a converted size from an unconverted one.
-        acc = (acc * 31) + (dbPage(order, placed, frags, colours, 0, Wm.wmVerticalRl(), path, tape) + 1);
+        acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, 0, Wm.wmVerticalRl(), path, quad, tape) + 1);
         int vn = nome.Port.cellsLen(tape);
         int vi = 0;
         while (vi < vn) {

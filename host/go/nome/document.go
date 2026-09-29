@@ -8,6 +8,7 @@ import (
 	"nome/adjoin"
 	"nome/annot"
 	"nome/blocklayout"
+	"nome/border"
 	"nome/boxtree"
 	"nome/bundle"
 	"nome/cascade"
@@ -3637,10 +3638,115 @@ func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 	return n
 }
 
+// Borders fills `nome.dlbuild`'s border arena -- four sides a box and four cells
+// a side, the width, the style, the colour space and the word -- from the
+// cascade. Answers how many boxes it wrote.
+//
+// THE SIDES ARE PHYSICAL AND NOT LOGICAL, which is the one thing to get right
+// here and is the opposite of `LayoutFacts`' answer two hundred lines up. Block
+// layout wants `border-block-start`, because what it does with an edge is add it
+// along an axis; a PAINTER wants `border-top`, because `bd-side`'s trapezium is a
+// shape on the page and its corners are cut by the sides that touch them. The
+// cascade answers both -- `nome.logical` maps one onto the other -- so this asks
+// for the four physical ones by name and no conversion happens.
+//
+// AND A STYLE OF `none` OR `hidden` ZEROES THE WIDTH RATHER THAN BEING PASSED
+// THROUGH AS A STYLE ALONE. css-backgrounds-3 §3.2 says the used width of such a
+// side is nought, and that is load-bearing beyond the band itself: `bd-side` cuts
+// the TOP band's ends by the left and right widths, so a `border-left-style:
+// none` that kept its width would mitre the top band against a band that is not
+// there.
+func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
+	d.BoxTree(e)
+	n := boxtree.BxCount(d.boxes)
+	sides := []string{"top", "right", "bottom", "left"}
+	port.CellsDrop(out, 0)
+	for b := int32(0); b < n; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		for _, side := range sides {
+			width, style := int32(0), border.BdNone()
+			space, word := dlbuild.BgNone(), int32(0)
+			if el >= 0 {
+				style = borderStyle(d.Value(el, "border-"+side+"-style"))
+				if style != border.BdNone() && style != border.BdHidden() {
+					width = d.lengthLu(d.Value(el, "border-"+side+"-width"))
+				}
+				if w, ok := d.colourOf(el, "border-"+side+"-color"); ok {
+					space, word = displaylist.DlSrgb(), w
+				}
+			}
+			port.CellsPush(out, width)
+			port.CellsPush(out, style)
+			port.CellsPush(out, space)
+			port.CellsPush(out, word)
+		}
+	}
+	return n
+}
+
+// borderStyle is one `border-*-style` keyword as `nome.border`'s code. ANYTHING
+// UNRECOGNISED IS `none`, which is the initial value and the safe direction: a
+// keyword this does not know must not paint.
+func borderStyle(text string) int32 {
+	switch strings.TrimSpace(text) {
+	case "hidden":
+		return border.BdHidden()
+	case "dotted":
+		return border.BdDotted()
+	case "dashed":
+		return border.BdDashed()
+	case "solid":
+		return border.BdSolid()
+	case "double":
+		return border.BdDouble()
+	case "groove":
+		return border.BdGroove()
+	case "ridge":
+		return border.BdRidge()
+	case "inset":
+		return border.BdInset()
+	case "outset":
+		return border.BdOutset()
+	}
+	return border.BdNone()
+}
+
 // colourOf is one computed colour as `0xAARRGGBB`, and whether there is one to
-// paint. `currentcolor` is not resolved here and reports none, because resolving
-// it is a lookup at the element's `color` and that is a second question.
+// paint.
+//
+// `currentcolor` IS RESOLVED, and it has to be: it is the INITIAL value of
+// `border-*-color`, so a border that reported no colour for it would be a border
+// that almost never painted. The lookup is the element's own `color`, once -- a
+// `color` that computed to `currentcolor` again would be a cascade that had not
+// resolved it, and one step is the whole of what css-color-3 asks for.
 func (d *Document) colourOf(el int32, property string) (int32, bool) {
+	if strings.TrimSpace(d.Value(el, property)) != "" {
+		if k := d.colourKind(el, property); k == cssvalues.CkCurrent() {
+			return d.colourWord(el, "color")
+		}
+	}
+	return d.colourWord(el, property)
+}
+
+// colourKind is what `parse-color` makes of one property's value, and nothing
+// more. A DOOR OF ITS OWN so that `colourOf` asks the question once rather than
+// parsing to find out whether to parse something else.
+func (d *Document) colourKind(el int32, property string) int32 {
+	t := strings.TrimSpace(d.Value(el, property))
+	if t == "" {
+		return cssvalues.CkNone()
+	}
+	b := []byte(t)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	out := port.NewCells()
+	prog, ops, stack, ctx := port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
+	return cssvalues.ParseColor(out, prog, ops, stack, ctx, b, toks)
+}
+
+// colourWord is one property's value as a word, with no `currentcolor` step.
+func (d *Document) colourWord(el int32, property string) (int32, bool) {
 	t := strings.TrimSpace(d.Value(el, property))
 	if t == "" {
 		return 0, false
@@ -4893,7 +4999,8 @@ func (p *Projection) Settled() bool { return p.settled }
 // rather than needing a paragraph read.
 func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	tape *port.Cells) int32 {
-	order, colours := port.NewCells(), port.NewCells()
+	order, colours, borders := port.NewCells(), port.NewCells(),
+		port.NewCells()
 	d.PaintBoxes(e, order)
 	// THE ORDER ARENA IS NOT THE BOX ARENA, and reusing the name would be the
 	// bug: `pa-order` READS six cells a box and WRITES two cells a step, so the
@@ -4901,9 +5008,14 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	steps := port.NewCells()
 	paint.PaOrder(order, steps)
 	d.Backgrounds(e, colours)
-	path := port.NewCells()
-	return dlbuild.DbPage(steps, p.placed, p.frags, colours, page, p.mode,
-		path, tape)
+	d.Borders(e, borders)
+	// TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps: the
+	// quadrilateral `bd-side` answers, and the path that carries a ring count
+	// ahead of it. Cells only push, so the header cannot be put in front of
+	// points that are already there.
+	path, quad := port.NewCells(), port.NewCells()
+	return dlbuild.DbPage(steps, p.placed, p.frags, colours, borders, page,
+		p.mode, path, quad, tape)
 }
 
 // PageOf is the page a box's first fragment landed on, or -1 for a box that
