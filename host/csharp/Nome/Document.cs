@@ -1701,6 +1701,18 @@ public sealed class Document {
             for (int i = 0; i < count; i++) {
                 nome.Port.CellsPush(heights, h);
             }
+            // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
+            // what `BlParaSize` says the caller must do. WITHOUT IT A PARAGRAPH
+            // CANNOT BREAK: a child is laid out with NO room first and the parent
+            // re-lays it with the room LEFT only when `BlTaller` says it does not
+            // fit, so a paragraph measuring nought always fits.
+            //
+            // ONLY WHEN THE HEIGHT IS AUTO (CSS 10.6.3).
+            if (nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmBlockSize())
+                    == nome.Sizing.SzAuto()) {
+                nome.Port.CellsSet(model, b * nome.Blocklayout.BmStride()
+                    + nome.Blocklayout.BmBlockSize(), h * count);
+            }
             measured++;
         }
         return measured;

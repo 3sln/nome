@@ -840,23 +840,44 @@ func main() {
 			NextRoom: room, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}).Pages()
 	}
 	//
-	// AND IT DOES NOT YET, which is the NEXT boundary and is asserted here in the
-	// same shape D828 used for the last one. A BLOCK breaks now -- three
-	// hundred-pixel paragraphs nested in a body split across three pages, which is
-	// the row above that changed -- and a PARAGRAPH does not: eight measured lines
-	// in a room two lines tall is still one page. What separates the two is that a
-	// block's height is in the model and a paragraph's is in the LINES, and
-	// `bl-layout` takes lines only in the branch its `paralines` guard reaches. The
-	// measurement is right and the consumer is not there yet.
-	//
-	// WHOEVER LANDS IT FINDS THIS ROW FAILING, which is the point of writing it
-	// down as a number rather than a sentence.
-	check("and a paragraph of many lines does not break across pages yet",
+	// AND IT DOES: eight lines of 20px in a room 40px tall is TWO LINES A PAGE and
+	// four pages. This row said `does not break across pages yet` and `1` one
+	// slice ago, written that way so that landing it would fail rather than need
+	// reading -- which is the second time in two slices that a boundary written as
+	// a NUMBER did its job.
+	check("and a paragraph of many lines breaks across pages",
 		fmt.Sprint(txtPages(`<html><head><style>`+fontCSS+
 			`body{margin:0}p{margin:0;font:16px A;line-height:20px;width:60px}`+
 			`</style></head><body>`+
 			`<p>one two three four five six seven eight</p></body></html>`,
-			2560)), "1")
+			2560)), "4")
+	// AND A DECLARED HEIGHT DOES NOT ADD A PAGE, which is not what I expected and
+	// is worth a row for that reason. A paragraph declared 200px tall whose lines
+	// are 160px is FOUR pages and not five: once a paragraph breaks, every fragment
+	// is as tall as the LINES IT TOOK -- `bl-para-size` says so -- and the
+	// declaration is the overflow rather than a fifth fragment of empty space.
+	//
+	// SO THE `auto` GUARD ON THE MODEL WRITE IS UNOBSERVABLE HERE, and the mutation
+	// that removes it survives. It is kept because it is still RIGHT: the model's
+	// height is what an intrinsic-sizing or overflow reader would ask for, and
+	// clobbering a declared value would be wrong for them even though fragmentation
+	// cannot tell. Whether the trailing empty fragment should exist is a question
+	// about css-break-3 and not about this pass -- parked, not answered.
+	check("and a declared height taller than the lines adds no page",
+		fmt.Sprint(txtPages(`<html><head><style>`+fontCSS+
+			`body{margin:0}`+
+			`p{margin:0;font:16px A;line-height:20px;width:60px;height:200px}`+
+			`</style></head><body>`+
+			`<p>one two three four five six seven eight</p></body></html>`,
+			2560)), "4")
+	// AND A ROOM THAT HOLDS THEM ALL IS ONE PAGE, so the row above is about the
+	// ROOM and not about the paragraph.
+	check("and a room that holds every line is one page",
+		fmt.Sprint(txtPages(`<html><head><style>`+fontCSS+
+			`body{margin:0}p{margin:0;font:16px A;line-height:20px;width:60px}`+
+			`</style></head><body>`+
+			`<p>one two three four five six seven eight</p></body></html>`,
+			64000)), "1")
 
 	// AND WITHOUT A FONT NOTHING IS MEASURED, which is the boundary stated as a
 	// row: nome has no system font source, so a paragraph with no `@font-face` gets

@@ -3442,6 +3442,27 @@ func (d *Document) TextPass(e *Engine, facts, model, lines,
 		for i := int32(0); i < count; i++ {
 			port.CellsPush(heights, h)
 		}
+		// AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is what
+		// `bl-para-size` says the caller must do in its own words: `the caller
+		// resolved the paragraph's height from ALL its lines and wrote it into the
+		// box model, which is right for a paragraph that fits and is exactly the
+		// overflow when it does not`.
+		//
+		// WITHOUT IT A PARAGRAPH CANNOT BREAK, and the reason is a circle: a child
+		// is laid out with NO room first, and the parent re-lays it with the room
+		// that is LEFT only when `bl-taller` says it does not fit. A paragraph
+		// whose model height is `auto` measures nought on that pass, so it always
+		// fits, so the room is never handed down, so its lines are never taken.
+		// The height written here is what breaks the circle.
+		//
+		// ONLY WHEN THE HEIGHT IS AUTO, because a declared one wins -- CSS 10.6.3
+		// sizes a block box by its content only when the property says `auto`, and
+		// a paragraph is a block box like any other.
+		if blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) ==
+			sizing.SzAuto() {
+			port.CellsSet(model, b*blocklayout.BmStride()+
+				blocklayout.BmBlockSize(), h*count)
+		}
 		measured++
 	}
 	return measured

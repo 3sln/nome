@@ -4986,6 +4986,23 @@ impl Document {
             for _ in 0..count {
                 port::cells_push(heights, h);
             }
+            // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
+            // what `bl_para_size` says the caller must do in its own words.
+            //
+            // WITHOUT IT A PARAGRAPH CANNOT BREAK, and the reason is a circle: a
+            // child is laid out with NO room first, and the parent re-lays it with
+            // the room that is LEFT only when `bl_taller` says it does not fit --
+            // so a paragraph measuring nought always fits and never gets a room.
+            //
+            // ONLY WHEN THE HEIGHT IS AUTO, because a declared one wins (CSS
+            // §10.6.3). Fragmentation cannot tell the difference -- every fragment
+            // is as tall as the lines it took -- but an intrinsic-sizing reader
+            // could, and clobbering a declared value would be wrong for it.
+            if blocklayout::bm_at(model, b, blocklayout::bm_block_size())
+                == sizing::sz_auto() {
+                port::cells_set(model, b * blocklayout::bm_stride()
+                    + blocklayout::bm_block_size(), h * count);
+            }
             measured += 1;
         }
         measured
