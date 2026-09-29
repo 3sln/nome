@@ -802,6 +802,54 @@ pub fn rd_fp_count(placed: &mut crate::port::Cells) -> i32 {
 pub fn rd_fp_at(placed: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
     return crate::port::cells_at(placed, (i * rd_fp_stride()) + field);
 }
+pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, page: i32, inline_at: i32, block_at: i32, mut placed: &mut crate::port::Cells) -> i32 {
+    // Push `f`'s placement and descend, accumulating the offsets.
+    if f < 0 {
+        return 0;
+    }
+    crate::port::cells_push(placed, page);
+    crate::port::cells_push(placed, fr_at(frags, f, ff_box()));
+    crate::port::cells_push(placed, f);
+    crate::port::cells_push(placed, inline_at);
+    crate::port::cells_push(placed, block_at);
+    let total: i32 = fr_at(frags, f, ff_count());
+    let mut k: i32 = 0;
+    while k < total {
+        // EVERY READ BOUND BEFORE THE CALL, and not nested in its
+        // arguments: kin emits `&mut` for a read, so
+        // `f(frags, g(frags))` is two borrows of one arena at once --
+        // which three of the four languages allow and Rust does not.
+        // The third time this shape has come up in one session.
+        let kid: i32 = fr_child(frags, links, f, k);
+        let ki: i32 = fr_child_inline(frags, links, f, k);
+        let kb: i32 = fr_child_block(frags, links, f, k);
+        rd_place_descend(frags, links, kid, page, lu_add(inline_at, ki), lu_add(block_at, kb), placed);
+        k += 1;
+    }
+    return 1;
+}
+pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells) -> i32 {
+    // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
+    // record. Answers how many.
+    // 
+    // IN PAINT ORDER? NO -- IN TREE ORDER, and the difference is the
+    // point: `nome.paint` answers what is painted before what, and a
+    // producer needs BOTH. Sorting this by paint order here would make
+    // one answer out of two questions, and the tree order is the one
+    // layout knows.
+    // 
+    // AND THE PAGE FRAGMENT ITSELF IS PLACED, at (0, 0), because a
+    // producer needs the page's own size to convert anything under it
+    // and reading it out of the placement list is one fewer argument.
+    crate::port::cells_drop(placed, 0);
+    let n: i32 = crate::port::cells_len(pagefrags);
+    let mut p: i32 = 0;
+    while p < n {
+        rd_place_descend(frags, links, crate::port::cells_at(pagefrags, p), p, 0, 0, placed);
+        p += 1;
+    }
+    return rd_fp_count(placed);
+}
 pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // One fixed box on one page, appended to the placements.
     let r#box: i32 = rd_fx_at(fixed, i, rd_fx_box());

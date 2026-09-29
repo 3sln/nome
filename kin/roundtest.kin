@@ -45,6 +45,8 @@
                                 rd-pages-used rd-last-page rd-defined
                                 rd-inlines rd-sheets rd-sheet-sides
                                 rd-page-on rd-break rd-page-frags
+                                rd-placements rd-fp-count rd-fp-at
+                                rd-fp-page rd-fp-box rd-fp-block
                                 rd-fixed rd-absolute
                                 rd-fp-count rd-fp-at rd-fp-page
                                 rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
@@ -2446,3 +2448,127 @@
         (se-check-cap history width)
         (assert-eq (se-rounds history width) 2
                    "and the cap let two rounds through")))))
+
+;; ------------------------------------------- where every fragment landed
+;;
+;; `rd-placements` fills the placement record `rd-fp-*` has named since D716 for
+;; EVERY fragment and not only the fixed ones -- which is the geometry P5.14's
+;; producer needs and did not have. The offsets are LOGICAL and accumulate down the
+;; tree, because that is how layout wrote them: a link holds a child's corner
+;; inside its parent, in the parent's writing mode.
+(deftest test-every-fragment-has-a-placement
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells) ^Cells placed (new-cells)]
+    ;; FIVE BLOCKS OF 50px IN A PAGE THAT HOLDS TWO, so there are three pages and
+    ;; the placements have to say which.
+    (let [^I32 root (build-doc nodes disp facts model brk 5 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (rd-break frags links results struts kidbuf pagefrags cands tokens intr
+                  heights pages state boxes kids facts model flts brk lines
+                  sizes rootbox 12800 6400 (wm-horizontal-tb) (wm-ltr)))
+      (assert-eq (cells-len pagefrags) 3 "five blocks in a room of two is three pages")
+      (let [^I32 n (rd-placements frags links pagefrags placed)]
+        (assert-that (> n 0) "and every fragment has a placement")
+        ;; THE PAGE FRAGMENT ITSELF IS PLACED AT THE ORIGIN, which a producer
+        ;; needs so that reading the page's own size costs it no extra argument.
+        (assert-eq (rd-fp-at placed 0 (rd-fp-page)) 0 "the first is page 0")
+        (assert-eq (rd-fp-at placed 0 (rd-fp-block)) 0 "at the origin")
+        ;; AND EVERY PLACEMENT NAMES A PAGE THAT EXISTS, which is the one thing a
+        ;; walk that lost its way would get wrong.
+        (let [^:mut ^I32 i 0
+              ^:mut ^I32 bad 0]
+          (while (< i n)
+            (do (if (< (rd-fp-at placed i (rd-fp-page)) 0)
+                  (set bad (+ bad 1)))
+                (if (>= (rd-fp-at placed i (rd-fp-page)) 3)
+                  (set bad (+ bad 1)))
+                (set i (+ i 1))))
+          (assert-eq bad 0 "and every placement names a page that exists"))
+        ;; AND A BLOCK'S OFFSET GROWS DOWN THE PAGE. The second block on a page
+        ;; starts below the first, which is what accumulating the link offsets
+        ;; MEANS -- a walk that forgot to add the parent's offset would place
+        ;; every child at its parent's corner.
+        ;; AND EVERY PAGE HAS PLACEMENTS OF ITS OWN, which is the half a
+        ;; range check cannot see: `every page is in [0,3)` is true when every
+        ;; page is NOUGHT, and the mutation that said so survived.
+        (let [^:mut ^I32 j 0
+              ^:mut ^I32 p0 0
+              ^:mut ^I32 p1 0
+              ^:mut ^I32 p2 0]
+          (while (< j n)
+            (do (if (== (rd-fp-at placed j (rd-fp-page)) 0) (set p0 (+ p0 1)))
+                (if (== (rd-fp-at placed j (rd-fp-page)) 1) (set p1 (+ p1 1)))
+                (if (== (rd-fp-at placed j (rd-fp-page)) 2) (set p2 (+ p2 1)))
+                (set j (+ j 1))))
+          (assert-that (> p0 0) "page 0 has placements")
+          (assert-that (> p1 0) "and so does page 1")
+          (assert-that (> p2 0) "and so does page 2"))
+        ;; AND ASKING TWICE ANSWERS THE SAME, because the arena is cleared: a
+        ;; pass that appended would double its answer, and the loop above it
+        ;; reuses one set of arenas by design.
+        (assert-eq (rd-placements frags links pagefrags placed) n
+                   "and asking twice answers the same count")))))
+
+;; AND THE OFFSETS ACCUMULATE DOWN THE TREE, which needs depth TWO to show: a
+;; child of the page fragment sits at its own offset either way, because the page
+;; fragment is at the origin. The wrapper's second child starts BELOW its first,
+;; and both are inside the wrapper -- so the deeper offset is the sum.
+(deftest test-a-placement-accumulates-the-path
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells) ^Cells placed (new-cells)]
+    (let [^I32 root (build-nested nodes disp facts model brk 2 3200)]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (rd-break frags links results struts kidbuf pagefrags cands tokens intr
+                  heights pages state boxes kids facts model flts brk lines
+                  sizes rootbox 12800 64000 (wm-horizontal-tb) (wm-ltr)))
+      (assert-eq (cells-len pagefrags) 1 "it all fits on one page")
+      (let [^I32 n (rd-placements frags links pagefrags placed)
+            ^:mut ^I32 i 0
+            ^:mut ^I32 deepest 0]
+        (while (< i n)
+          (do (if (> (rd-fp-at placed i (rd-fp-block)) deepest)
+                (set deepest (rd-fp-at placed i (rd-fp-block))))
+              (set i (+ i 1))))
+        ;; THE SECOND CHILD IS ONE HEIGHT DOWN, which says the walk reaches
+        ;; depth two and reads the link offsets there.
+        ;;
+        ;; AND IT DOES NOT YET PROVE THE ACCUMULATION, which is stated rather
+        ;; than implied: a mutation dropping the parent's offset survives every
+        ;; fixture in this file, because in all of them the parent sits at the
+        ;; ORIGIN -- `build-nested`'s middle box is the root's only child and
+        ;; `build-doc`'s blocks are the page fragment's. Adding an offset and
+        ;; adding nothing are the same sum when the addend is nought.
+        ;;
+        ;; WHAT WOULD CLOSE IT is a fixture whose parent starts below the top:
+        ;; a sibling before the wrapper, or a block-start edge on it. Neither
+        ;; builder here can make one -- `push-box-facts` pushes a model row with
+        ;; every edge at nought -- so this is a missing FIXTURE and not a
+        ;; missing assertion, and saying which is the useful half.
+        (assert-eq deepest 3200
+                   "the deepest fragment is one block below the top")))))

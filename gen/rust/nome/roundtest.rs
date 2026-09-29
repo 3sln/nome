@@ -2295,3 +2295,119 @@ fn test_the_loop_over_rounds_notices_that_it_settled() {
     se_check_cap(history, width);
     crate::port::assert_eq(se_rounds(history, width), 2, "and the cap let two rounds through");
 }
+#[test]
+fn test_every_fragment_has_a_placement() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_doc(nodes, disp, facts, model, brk, 5, 3200);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
+    rd_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(crate::port::cells_len(pagefrags), 3, "five blocks in a room of two is three pages");
+    let n: i32 = rd_placements(frags, links, pagefrags, placed);
+    crate::port::assert_that(n > 0, "and every fragment has a placement");
+    crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_page()), 0, "the first is page 0");
+    crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_block()), 0, "at the origin");
+    let mut i: i32 = 0;
+    let mut bad: i32 = 0;
+    while i < n {
+        if rd_fp_at(placed, i, rd_fp_page()) < 0 {
+            bad += 1;
+        }
+        if rd_fp_at(placed, i, rd_fp_page()) >= 3 {
+            bad += 1;
+        }
+        i += 1;
+    }
+    crate::port::assert_eq(bad, 0, "and every placement names a page that exists");
+    let mut j: i32 = 0;
+    let mut p0: i32 = 0;
+    let mut p1: i32 = 0;
+    let mut p2: i32 = 0;
+    while j < n {
+        if rd_fp_at(placed, j, rd_fp_page()) == 0 {
+            p0 += 1;
+        }
+        if rd_fp_at(placed, j, rd_fp_page()) == 1 {
+            p1 += 1;
+        }
+        if rd_fp_at(placed, j, rd_fp_page()) == 2 {
+            p2 += 1;
+        }
+        j += 1;
+    }
+    crate::port::assert_that(p0 > 0, "page 0 has placements");
+    crate::port::assert_that(p1 > 0, "and so does page 1");
+    crate::port::assert_that(p2 > 0, "and so does page 2");
+    crate::port::assert_eq(rd_placements(frags, links, pagefrags, placed), n, "and asking twice answers the same count");
+}
+#[test]
+fn test_a_placement_accumulates_the_path() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pages: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let state: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_nested(nodes, disp, facts, model, brk, 2, 3200);
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
+    rd_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(crate::port::cells_len(pagefrags), 1, "it all fits on one page");
+    let n: i32 = rd_placements(frags, links, pagefrags, placed);
+    let mut i: i32 = 0;
+    let mut deepest: i32 = 0;
+    while i < n {
+        if rd_fp_at(placed, i, rd_fp_block()) > deepest {
+            deepest = rd_fp_at(placed, i, rd_fp_block());
+        }
+        i += 1;
+    }
+    crate::port::assert_eq(deepest, 3200, "the deepest fragment is one block below the top");
+}

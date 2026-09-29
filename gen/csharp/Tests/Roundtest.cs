@@ -2282,4 +2282,120 @@ public static class Roundtest {
         Settle.SeCheckCap(history, width);
         nome.Port.AssertEq(Settle.SeRounds(history, width), 2, "and the cap let two rounds through");
     }
+    [Xunit.Fact]
+    public static void TestEveryFragmentHasAPlacement() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        int root = BuildDoc(nodes, disp, facts, model, brk, 5, 3200);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
+        Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 3, "five blocks in a room of two is three pages");
+        int n = Round.RdPlacements(frags, links, pagefrags, placed);
+        nome.Port.AssertThat(n > 0, "and every fragment has a placement");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpPage()), 0, "the first is page 0");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpBlock()), 0, "at the origin");
+        int i = 0;
+        int bad = 0;
+        while (i < n) {
+            if (Round.RdFpAt(placed, i, Round.RdFpPage()) < 0) {
+                bad += 1;
+            }
+            if (Round.RdFpAt(placed, i, Round.RdFpPage()) >= 3) {
+                bad += 1;
+            }
+            i += 1;
+        }
+        nome.Port.AssertEq(bad, 0, "and every placement names a page that exists");
+        int j = 0;
+        int p0 = 0;
+        int p1 = 0;
+        int p2 = 0;
+        while (j < n) {
+            if (Round.RdFpAt(placed, j, Round.RdFpPage()) == 0) {
+                p0 += 1;
+            }
+            if (Round.RdFpAt(placed, j, Round.RdFpPage()) == 1) {
+                p1 += 1;
+            }
+            if (Round.RdFpAt(placed, j, Round.RdFpPage()) == 2) {
+                p2 += 1;
+            }
+            j += 1;
+        }
+        nome.Port.AssertThat(p0 > 0, "page 0 has placements");
+        nome.Port.AssertThat(p1 > 0, "and so does page 1");
+        nome.Port.AssertThat(p2 > 0, "and so does page 2");
+        nome.Port.AssertEq(Round.RdPlacements(frags, links, pagefrags, placed), n, "and asking twice answers the same count");
+    }
+    [Xunit.Fact]
+    public static void TestAPlacementAccumulatesThePath() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        int root = BuildNested(nodes, disp, facts, model, brk, 2, 3200);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
+        Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 1, "it all fits on one page");
+        int n = Round.RdPlacements(frags, links, pagefrags, placed);
+        int i = 0;
+        int deepest = 0;
+        while (i < n) {
+            if (Round.RdFpAt(placed, i, Round.RdFpBlock()) > deepest) {
+                deepest = Round.RdFpAt(placed, i, Round.RdFpBlock());
+            }
+            i += 1;
+        }
+        nome.Port.AssertEq(deepest, 3200, "the deepest fragment is one block below the top");
+    }
 }

@@ -2310,3 +2310,119 @@ func TestTheLoopOverRoundsNoticesThatItSettled(t *testing.T) {
 	settle.SeCheckCap(history, width)
 	port.AssertEq(t, settle.SeRounds(history, width), 2, "and the cap let two rounds through")
 }
+
+func TestEveryFragmentHasAPlacement(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 5, 3200)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
+	round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, port.CellsLen(pagefrags), 3, "five blocks in a room of two is three pages")
+	var n int32 = round.RdPlacements(frags, links, pagefrags, placed)
+	port.AssertThat(t, n > 0, "and every fragment has a placement")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpPage()), 0, "the first is page 0")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 0, "at the origin")
+	var i int32 = 0
+	var bad int32 = 0
+	for i < n {
+		if round.RdFpAt(placed, i, round.RdFpPage()) < 0 {
+			bad += 1
+		}
+		if round.RdFpAt(placed, i, round.RdFpPage()) >= 3 {
+			bad += 1
+		}
+		i += 1
+	}
+	port.AssertEq(t, bad, 0, "and every placement names a page that exists")
+	var j int32 = 0
+	var p0 int32 = 0
+	var p1 int32 = 0
+	var p2 int32 = 0
+	for j < n {
+		if round.RdFpAt(placed, j, round.RdFpPage()) == 0 {
+			p0 += 1
+		}
+		if round.RdFpAt(placed, j, round.RdFpPage()) == 1 {
+			p1 += 1
+		}
+		if round.RdFpAt(placed, j, round.RdFpPage()) == 2 {
+			p2 += 1
+		}
+		j += 1
+	}
+	port.AssertThat(t, p0 > 0, "page 0 has placements")
+	port.AssertThat(t, p1 > 0, "and so does page 1")
+	port.AssertThat(t, p2 > 0, "and so does page 2")
+	port.AssertEq(t, round.RdPlacements(frags, links, pagefrags, placed), n, "and asking twice answers the same count")
+}
+
+func TestAPlacementAccumulatesThePath(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var root int32 = buildNested(nodes, disp, facts, model, brk, 2, 3200)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
+	round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, port.CellsLen(pagefrags), 1, "it all fits on one page")
+	var n int32 = round.RdPlacements(frags, links, pagefrags, placed)
+	var i int32 = 0
+	var deepest int32 = 0
+	for i < n {
+		if round.RdFpAt(placed, i, round.RdFpBlock()) > deepest {
+			deepest = round.RdFpAt(placed, i, round.RdFpBlock())
+		}
+		i += 1
+	}
+	port.AssertEq(t, deepest, 3200, "the deepest fragment is one block below the top")
+}

@@ -794,6 +794,54 @@ public static class Round {
     public static int RdFpAt(nome.Port.Cells placed, int i, int field) {
         return nome.Port.CellsAt(placed, (i * RdFpStride()) + field);
     }
+    internal static int RdPlaceDescend(nome.Port.Cells frags, nome.Port.Cells links, int f, int page, int inlineAt, int blockAt, nome.Port.Cells placed) {
+        // Push `f`'s placement and descend, accumulating the offsets.
+        if (f < 0) {
+            return 0;
+        }
+        nome.Port.CellsPush(placed, page);
+        nome.Port.CellsPush(placed, Fragment.FrAt(frags, f, Fragment.FfBox()));
+        nome.Port.CellsPush(placed, f);
+        nome.Port.CellsPush(placed, inlineAt);
+        nome.Port.CellsPush(placed, blockAt);
+        int total = Fragment.FrAt(frags, f, Fragment.FfCount());
+        int k = 0;
+        while (k < total) {
+            // EVERY READ BOUND BEFORE THE CALL, and not nested in its
+            // arguments: kin emits `&mut` for a read, so
+            // `f(frags, g(frags))` is two borrows of one arena at once --
+            // which three of the four languages allow and Rust does not.
+            // The third time this shape has come up in one session.
+            int kid = Fragment.FrChild(frags, links, f, k);
+            int ki = Fragment.FrChildInline(frags, links, f, k);
+            int kb = Fragment.FrChildBlock(frags, links, f, k);
+            RdPlaceDescend(frags, links, kid, page, Lu.LuAdd(inlineAt, ki), Lu.LuAdd(blockAt, kb), placed);
+            k += 1;
+        }
+        return 1;
+    }
+    public static int RdPlacements(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells placed) {
+        // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
+        // record. Answers how many.
+        // 
+        // IN PAINT ORDER? NO -- IN TREE ORDER, and the difference is the
+        // point: `nome.paint` answers what is painted before what, and a
+        // producer needs BOTH. Sorting this by paint order here would make
+        // one answer out of two questions, and the tree order is the one
+        // layout knows.
+        // 
+        // AND THE PAGE FRAGMENT ITSELF IS PLACED, at (0, 0), because a
+        // producer needs the page's own size to convert anything under it
+        // and reading it out of the placement list is one fewer argument.
+        nome.Port.CellsDrop(placed, 0);
+        int n = nome.Port.CellsLen(pagefrags);
+        int p = 0;
+        while (p < n) {
+            RdPlaceDescend(frags, links, nome.Port.CellsAt(pagefrags, p), p, 0, 0, placed);
+            p += 1;
+        }
+        return RdFpCount(placed);
+    }
     internal static int RdFxOne(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells @fixed, int page, int i, int avail, int room, int mode, int dir) {
         // One fixed box on one page, appended to the placements.
         int box = RdFxAt(@fixed, i, RdFxBox());

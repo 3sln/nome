@@ -863,6 +863,56 @@ func RdFpAt(placed *port.Cells, i int32, field int32) int32 {
 	return port.CellsAt(placed, (i*RdFpStride())+field)
 }
 
+func rdPlaceDescend(frags *port.Cells, links *port.Cells, f int32, page int32, inlineAt int32, blockAt int32, placed *port.Cells) int32 {
+	// Push `f`'s placement and descend, accumulating the offsets.
+	if f < 0 {
+		return 0
+	}
+	port.CellsPush(placed, page)
+	port.CellsPush(placed, fragment.FrAt(frags, f, fragment.FfBox()))
+	port.CellsPush(placed, f)
+	port.CellsPush(placed, inlineAt)
+	port.CellsPush(placed, blockAt)
+	var total int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var k int32 = 0
+	for k < total {
+		// EVERY READ BOUND BEFORE THE CALL, and not nested in its
+		// arguments: kin emits `&mut` for a read, so
+		// `f(frags, g(frags))` is two borrows of one arena at once --
+		// which three of the four languages allow and Rust does not.
+		// The third time this shape has come up in one session.
+		var kid int32 = fragment.FrChild(frags, links, f, k)
+		var ki int32 = fragment.FrChildInline(frags, links, f, k)
+		var kb int32 = fragment.FrChildBlock(frags, links, f, k)
+		rdPlaceDescend(frags, links, kid, page, lu.LuAdd(inlineAt, ki), lu.LuAdd(blockAt, kb), placed)
+		k += 1
+	}
+	return 1
+}
+
+func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, placed *port.Cells) int32 {
+	// Every fragment's placement on its page, in `rd-fp-*`'s five-cell
+	// record. Answers how many.
+	//
+	// IN PAINT ORDER? NO -- IN TREE ORDER, and the difference is the
+	// point: `nome.paint` answers what is painted before what, and a
+	// producer needs BOTH. Sorting this by paint order here would make
+	// one answer out of two questions, and the tree order is the one
+	// layout knows.
+	//
+	// AND THE PAGE FRAGMENT ITSELF IS PLACED, at (0, 0), because a
+	// producer needs the page's own size to convert anything under it
+	// and reading it out of the placement list is one fewer argument.
+	port.CellsDrop(placed, 0)
+	var n int32 = port.CellsLen(pagefrags)
+	var p int32 = 0
+	for p < n {
+		rdPlaceDescend(frags, links, port.CellsAt(pagefrags, p), p, 0, 0, placed)
+		p += 1
+	}
+	return RdFpCount(placed)
+}
+
 func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, page int32, i int32, avail int32, room int32, mode int32, dir int32) int32 {
 	// One fixed box on one page, appended to the placements.
 	var box int32 = RdFxAt(fixed, i, RdFxBox())

@@ -56,8 +56,9 @@
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
                              wm-sideways-lr]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
-                                   fr-first-of
+                                   fr-first-of fr-child-inline fr-child-block
                                    ff-box ff-block-size ff-count ff-break
+                                   ff-inline-size
                                    fr-complete fr-is-complete fr-resume-at]]
             [nome.limits :refer [lk-pages]]
             [nome.lu :refer [lu-none lu-add]]
@@ -1063,6 +1064,77 @@
 
 (defn ^:pub ^I32 rd-fp-at [^Cells placed ^I32 i ^I32 field]
   (return (cells-at placed (+ (* i (rd-fp-stride)) field))))
+
+;; ------------------------------------------------- where a fragment landed
+;;
+;; THE PLACEMENT RECORD `rd-fp-*` ALREADY NAMED, filled for EVERY fragment and not
+;; only for the fixed ones. `rd-fx-one` has pushed these five cells since D716 --
+;; page, box, fragment, and where on the page area the margin box begins -- and
+;; nothing filled them for a document's ordinary content, which is why P5.14's
+;; producer had no geometry to turn into a tape.
+;;
+;; THE OFFSETS ARE LOGICAL AND ACCUMULATE DOWN THE TREE, because that is how
+;; layout wrote them: a link holds a child's corner inside its PARENT, in the
+;; parent's writing mode (`fl-inline-offset`, `fl-block-offset`). So a fragment's
+;; place on the page is the sum along the path from the page fragment to it.
+;;
+;; AND THEY STAY LOGICAL HERE. `nome.geom` converts at the edge and needs the
+;; page's own size to do it -- a block offset becomes an x or a y depending on the
+;; mode, and turning one into the other needs to know which edge to measure from.
+;; That belongs with whoever draws, which is P5.14's producer; what this answers is
+;; the thing layout knows and the producer cannot recompute.
+
+(defn ^I32 rd-place-descend [^Cells frags ^Cells links ^I32 f ^I32 page
+                             ^I32 inline-at ^I32 block-at
+                             ^:mut ^Cells placed]
+  (comment "Push `f`'s placement and descend, accumulating the offsets.")
+  (if (< f 0)
+    (return 0))
+  (cells-push placed page)
+  (cells-push placed (fr-at frags f (ff-box)))
+  (cells-push placed f)
+  (cells-push placed inline-at)
+  (cells-push placed block-at)
+  (let [^I32 total (fr-at frags f (ff-count))
+        ^:mut ^I32 k 0]
+    (while (< k total)
+      (do (comment "EVERY READ BOUND BEFORE THE CALL, and not nested in its")
+          (comment "arguments: kin emits `&mut` for a read, so")
+          (comment "`f(frags, g(frags))` is two borrows of one arena at once --")
+          (comment "which three of the four languages allow and Rust does not.")
+          (comment "The third time this shape has come up in one session.")
+          (let [^I32 kid (fr-child frags links f k)
+                ^I32 ki (fr-child-inline frags links f k)
+                ^I32 kb (fr-child-block frags links f k)]
+            (rd-place-descend frags links kid page
+                              (lu-add inline-at ki)
+                              (lu-add block-at kb)
+                              placed))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 rd-placements [^Cells frags ^Cells links ^Cells pagefrags
+                                ^:mut ^Cells placed]
+  (comment "Every fragment's placement on its page, in `rd-fp-*`'s five-cell")
+  (comment "record. Answers how many.")
+  (comment "")
+  (comment "IN PAINT ORDER? NO -- IN TREE ORDER, and the difference is the")
+  (comment "point: `nome.paint` answers what is painted before what, and a")
+  (comment "producer needs BOTH. Sorting this by paint order here would make")
+  (comment "one answer out of two questions, and the tree order is the one")
+  (comment "layout knows.")
+  (comment "")
+  (comment "AND THE PAGE FRAGMENT ITSELF IS PLACED, at (0, 0), because a")
+  (comment "producer needs the page's own size to convert anything under it")
+  (comment "and reading it out of the placement list is one fewer argument.")
+  (cells-drop placed 0)
+  (let [^I32 n (cells-len pagefrags)
+        ^:mut ^I32 p 0]
+    (while (< p n)
+      (do (rd-place-descend frags links (cells-at pagefrags p) p 0 0 placed)
+          (set p (+ p 1))))
+    (return (rd-fp-count placed))))
+
 
 (defn ^I32 rd-fx-one [^:mut ^Cells frags ^:mut ^Cells links
                       ^:mut ^Cells results ^:mut ^Cells struts
