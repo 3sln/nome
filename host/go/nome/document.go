@@ -18,6 +18,8 @@ import (
 	"nome/cssvalues"
 	"nome/custom"
 	"nome/display"
+	"nome/displaylist"
+	"nome/dlbuild"
 	"nome/docurl"
 	"nome/dom"
 	"nome/expand"
@@ -30,6 +32,7 @@ import (
 	"nome/marker"
 	"nome/media"
 	"nome/metrics"
+	"nome/paint"
 	"nome/para"
 	"nome/pngread"
 	"nome/port"
@@ -3532,6 +3535,146 @@ func (d *Document) lengthLu(text string) int32 {
 	return cssvalues.MathValue(stack)
 }
 
+// PaintBoxes fills `nome.paint`'s box arena from the box tree -- six cells a box,
+// in tree order. Answers how many boxes it wrote.
+//
+// THE INDEX IS THE BOX TREE'S, and that is the whole reason this is one function
+// rather than three: `pa-order` answers steps naming a PAINT-ARENA index, and
+// `db-page` looks that index up in the placement record and in the colour arena,
+// both of which are indexed by BOX. The three agree only because one row goes in
+// per box, in box order, and nothing here may skip a box -- an anonymous box gets
+// a row like any other, because it paints a background if it was given one.
+//
+// AND THE PARENT IS DERIVED RATHER THAN READ, because the box tree does not carry
+// one: `bf-first` and `bf-count` address a contiguous run of children, so the
+// parent of every box is found by walking the runs once. The root's is -1.
+func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
+	d.BoxTree(e)
+	n := boxtree.BxCount(d.boxes)
+	parent := make([]int32, n)
+	for i := range parent {
+		parent[i] = -1
+	}
+	for b := int32(0); b < n; b++ {
+		for k := int32(0); k < boxtree.BxAt(d.boxes, b, boxtree.BfCount()); k++ {
+			if kid := boxtree.BxKid(d.boxes, d.boxKids, b, k); kid >= 0 && kid < n {
+				parent[kid] = b
+			}
+		}
+	}
+	port.CellsDrop(out, 0)
+	for b := int32(0); b < n; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		kind := paint.PaBlock()
+		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtInline() {
+			kind = paint.PaInline()
+		}
+		// AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block that
+		// makes no stacking context. That is what it IS rather than a default:
+		// a box the document did not ask for cannot have been positioned.
+		posed, zauto, z, floats := int32(0), int32(1), int32(0), int32(0)
+		if el >= 0 {
+			switch strings.TrimSpace(d.Value(el, "position")) {
+			case "relative", "absolute", "fixed", "sticky":
+				posed = 1
+			}
+			if f := strings.TrimSpace(d.Value(el, "float")); f == "left" || f == "right" {
+				floats = 1
+			}
+			// `z-index: auto` IS THE INITIAL VALUE and an integer is the only
+			// other thing it can be, so anything that does not parse as one is
+			// `auto` -- which is what a cascade that answered `inherit` or
+			// nothing at all leaves behind.
+			if zi := strings.TrimSpace(d.Value(el, "z-index")); zi != "" && zi != "auto" {
+				if v, err := strconv.ParseInt(zi, 10, 32); err == nil {
+					zauto, z = 0, int32(v)
+				}
+			}
+		}
+		port.CellsPush(out, parent[b])
+		port.CellsPush(out, kind)
+		port.CellsPush(out, posed)
+		port.CellsPush(out, zauto)
+		port.CellsPush(out, z)
+		port.CellsPush(out, floats)
+	}
+	return n
+}
+
+// Backgrounds fills `nome.dlbuild`'s colour arena -- two cells a box, the colour
+// space and the word -- from the cascade. Answers how many boxes it wrote.
+//
+// THE HOST READS THE DECLARATIONS AND kin DOES THE ARITHMETIC (D208), which is
+// the same division the box model and the adjoining facts already use: no kin
+// module can ask the cascade, so the producer takes an arena and this is what
+// fills it.
+//
+// A BOX WITH NO BACKGROUND IS `bg-none` AND NOT A TRANSPARENT ONE. The initial
+// value of `background-color` IS `transparent`, so a cascade that answered it is
+// a box that declared nothing -- and the distinction `nome.dlbuild` builds in is
+// between a box the producer SKIPS and a fill a backend may still have to honour.
+// This resolves it the only way it can be resolved from here: an alpha of nought
+// is `bg-none`, because a fill nobody can see is a command nobody needs. A page
+// with a hundred transparent boxes would otherwise be a hundred commands.
+//
+// AND A COLOUR THAT IS NOT sRGB IS `bg-none` TOO, which is `ck-space` doing its
+// job: `lab(50 -20 0)` has no r, g and b until P5.7's conversions land, and
+// painting it black would paint it without anything saying so.
+func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
+	d.BoxTree(e)
+	n := boxtree.BxCount(d.boxes)
+	port.CellsDrop(out, 0)
+	for b := int32(0); b < n; b++ {
+		space, word := dlbuild.BgNone(), int32(0)
+		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 {
+			if w, ok := d.colourOf(el, "background-color"); ok {
+				space, word = displaylist.DlSrgb(), w
+			}
+		}
+		port.CellsPush(out, space)
+		port.CellsPush(out, word)
+	}
+	return n
+}
+
+// colourOf is one computed colour as `0xAARRGGBB`, and whether there is one to
+// paint. `currentcolor` is not resolved here and reports none, because resolving
+// it is a lookup at the element's `color` and that is a second question.
+func (d *Document) colourOf(el int32, property string) (int32, bool) {
+	t := strings.TrimSpace(d.Value(el, property))
+	if t == "" {
+		return 0, false
+	}
+	b := []byte(t)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	out := port.NewCells()
+	prog, ops, stack, ctx := port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
+	if cssvalues.ParseColor(out, prog, ops, stack, ctx, b, toks) !=
+		cssvalues.CkRgba() {
+		return 0, false
+	}
+	if port.CellsLen(out) < 4 {
+		return 0, false
+	}
+	r := port.CellsAt(out, 0)
+	g := port.CellsAt(out, 1)
+	bl := port.CellsAt(out, 2)
+	// ALPHA ARRIVES AT `alpha-one` AND LEAVES AS A BYTE, which is a narrowing
+	// this has to do somewhere: the display list's word is four bytes and the
+	// parser's alpha is a fixed-point fraction, so the scale is named here
+	// rather than assumed equal.
+	a := port.CellsAt(out, 3) * 255 / cssvalues.AlphaOne()
+	if a <= 0 {
+		return 0, false
+	}
+	if a > 255 {
+		a = 255
+	}
+	return a<<24 | r<<16 | g<<8 | bl, true
+}
+
 // BoxCount is how many boxes the tree has.
 func (d *Document) BoxCount(e *Engine) int32 {
 	d.BoxTree(e)
@@ -4701,6 +4844,21 @@ type Projection struct {
 	pages   int32
 	rounds  int32
 	settled bool
+	// AND THE GEOMETRY, because SPEC 8 says `emit(projection)` and a projection
+	// that could not answer where a fragment landed could not be emitted from.
+	// The state vector is what two ROUNDS are compared on; this is what a
+	// BACKEND needs, and the two are different questions about one answer.
+	//
+	// IT IS THE LAST ROUND'S AND THE STATE IS THE WINNER'S, which today is the
+	// same round and will not always be. `rd-break` is a pure function of the
+	// box tree, the cascade and the page sizes, none of which change between
+	// rounds, so every round in this pipeline produces the same geometry -- and
+	// the day a running header makes one differ is the day this has to keep the
+	// winner's arenas rather than the ones left in hand. `se-winner` is already
+	// asked for the state (D825); this is the other half of that debt.
+	frags  *port.Cells
+	placed *port.Cells
+	mode   int32
 }
 
 // Boxes is how many boxes the state covers.
@@ -4717,6 +4875,36 @@ func (p *Projection) Rounds() int32 { return p.rounds }
 // loop has an answer too -- the tie-break picks it -- and the difference is that
 // the document is AMBIGUOUS rather than runaway.
 func (p *Projection) Settled() bool { return p.settled }
+
+// DisplayList is one page's backgrounds as `nome.displaylist`'s tape, in paint
+// order, and answers how many commands it wrote.
+//
+// THIS IS THE JOIN SPEC 2.3 CALLS `the backend contract`, and it is the first
+// thing in this engine that takes a document and answers DRAWING COMMANDS. Three
+// halves meet: `pa-order` says what is painted first and knows nothing about
+// pages, `rd-placements` says where every fragment landed and knows nothing about
+// what is painted first, and the cascade says what colour -- which no kin module
+// may ask (D208), so the host brings it.
+//
+// IT IS BACKGROUNDS AND NOT YET EVERYTHING, which `nome.dlbuild` states rather
+// than hides: borders are P5.8's, glyph runs need the shaped buffer the TEXT
+// stage holds, and images need the resource ids. A law in `kin/dlbuildtest.kin`
+// asserts a `pa-border` step writes NOTHING, so landing borders fails that law
+// rather than needing a paragraph read.
+func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
+	tape *port.Cells) int32 {
+	order, colours := port.NewCells(), port.NewCells()
+	d.PaintBoxes(e, order)
+	// THE ORDER ARENA IS NOT THE BOX ARENA, and reusing the name would be the
+	// bug: `pa-order` READS six cells a box and WRITES two cells a step, so the
+	// input and the output are two arenas that happen to describe one tree.
+	steps := port.NewCells()
+	paint.PaOrder(order, steps)
+	d.Backgrounds(e, colours)
+	path := port.NewCells()
+	return dlbuild.DbPage(steps, p.placed, p.frags, colours, page, p.mode,
+		path, tape)
+}
 
 // PageOf is the page a box's first fragment landed on, or -1 for a box that
 // produced none. A box appearing or disappearing IS a change of state (SPEC
@@ -4848,9 +5036,18 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	for i := int32(0); i < width; i++ {
 		port.CellsPush(out, port.CellsAt(history, won*width+i))
 	}
+	// WHERE EVERY FRAGMENT LANDED, from the arenas the last round left behind.
+	// `rd-placements` walks the fragment tree once and accumulates each parent's
+	// offset down the path (D832), which is what turns a tree of relative
+	// offsets into a page and a point.
+	placed := port.NewCells()
+	round.RdPlacements(frags, links, pagefrags, placed)
 	return &Projection{
 		state: out,
 		boxes: width,
+		frags:  frags,
+		placed: placed,
+		mode:   m.Mode,
 		// THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page, which is what
 		// `rd-page-frags` fills -- where the fill path counted fragmentainers.
 		pages:   port.CellsLen(pagefrags),

@@ -67,6 +67,26 @@
 
 (defn ^:pub ^I32 dl-clip-pop [] (return 5))
 
+;; ------------------------------------------------------- the colour spaces
+;;
+;; A COLOUR IS A SPACE AND A WORD, and the space is an ID because a display
+;; list that hard-coded sRGB would have to be revisited the first time an ICC
+;; profile arrived. THIS IS THE REGISTRY, and it has one entry: every colour
+;; nome can compute today is an sRGB one, because `ck-rgba` is the only kind
+;; `parse-color` answers with r, g and b in it -- `ck-space` exists precisely
+;; because `lab(50 -20 0)` has none until P5.7's conversions land.
+;;
+;; IT IS NAMED HERE RATHER THAN IN THE PRODUCER, because four host layers have
+;; to write it and a number four hosts spell by hand is a number four hosts can
+;; disagree about. The producer copies a space through without reading it; the
+;; CONTRACT is what says what one means.
+
+(defn ^:pub ^I32 dl-srgb []
+  (comment "sRGB, where the word is `0xAARRGGBB`: alpha in the high byte so")
+  (comment "that an opaque colour and its channels read the way CSS writes")
+  (comment "them, and a fully transparent one is not zero.")
+  (return 0))
+
 ;; A command is: opcode, length, then `length` operands. The length counts
 ;; the operands only -- not itself and not the opcode -- so the next command
 ;; begins at `here + 2 + length`.

@@ -27,6 +27,12 @@ pub fn dl_clip_push() -> i32 {
 pub fn dl_clip_pop() -> i32 {
     return 5;
 }
+pub fn dl_srgb() -> i32 {
+    // sRGB, where the word is `0xAARRGGBB`: alpha in the high byte so
+    // that an opaque colour and its channels read the way CSS writes
+    // them, and a fully transparent one is not zero.
+    return 0;
+}
 pub fn dl_op(tape: &mut crate::port::Cells, at: i32) -> i32 {
     return crate::port::cells_at(tape, at);
 }

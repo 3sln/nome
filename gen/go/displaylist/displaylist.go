@@ -38,6 +38,13 @@ func DlClipPop() int32 {
 	return 5
 }
 
+func DlSrgb() int32 {
+	// sRGB, where the word is `0xAARRGGBB`: alpha in the high byte so
+	// that an opaque colour and its channels read the way CSS writes
+	// them, and a fully transparent one is not zero.
+	return 0
+}
+
 func DlOp(tape *port.Cells, at int32) int32 {
 	return port.CellsAt(tape, at)
 }

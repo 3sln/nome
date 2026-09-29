@@ -19,6 +19,7 @@ import (
 	"nome/boxtree"
 	"nome/cascade"
 	"nome/display"
+	"nome/displaylist"
 	"nome/dom"
 	"nome/marker"
 	nomeapi "nome/nome"
@@ -736,6 +737,126 @@ func main() {
 	// asks for: a box with no fragment has no page, and that is a value.
 	check("and a box outside the vector has no page",
 		fmt.Sprint(p1.PageOf(p1.Boxes())), "-1")
+
+	// THE DISPLAY LIST, which is SPEC 2.3's `backend contract` and the first
+	// thing in this engine that takes a DOCUMENT and answers DRAWING COMMANDS.
+	// `nome.dlbuild`'s laws prove the walk over arenas written by hand; these
+	// rows prove the WIRING, which no law can see: that the paint arena the host
+	// builds is indexed the same way as the placement record and the colour
+	// arena, and that the colours come from the cascade.
+	dl := func(html string, page int32) (*port.Cells, *nomeapi.Projection) {
+		g := nomeapi.New(nomeapi.NewConfig())
+		doc := g.Expand(html)
+		pr := g.Project(doc, nomeapi.Medium{
+			Inline: 12800, FirstRoom: 6400, NextRoom: 6400,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+		})
+		tape := port.NewCells()
+		pr.DisplayList(g, doc, page, tape)
+		return tape, pr
+	}
+	bgHTML := `<html><head><style>body{margin:0;display:contents}` +
+		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
+		`</style></head><body><p>a</p></body></html>`
+	tape1, _ := dl(bgHTML, 0)
+	check("a background becomes a fill command",
+		fmt.Sprint(displaylist.DlCount(tape1)), "1")
+	check("and the tape walks to its end",
+		fmt.Sprint(displaylist.DlWalkable(tape1)), "1")
+	check("and it is a fill",
+		fmt.Sprint(displaylist.DlOp(tape1, 0)), "1")
+	// AND THE COLOUR IS THE CASCADE'S, packed `0xAARRGGBB` -- which is the row
+	// that says the host read the declaration rather than inventing a colour.
+	// `#ff0000` opaque is -65536 as a signed 32-bit word.
+	check("and the colour is the one the cascade computed",
+		fmt.Sprint(displaylist.DlFillColour(tape1, 0)), "-65536")
+	check("and the space is sRGB",
+		fmt.Sprint(displaylist.DlFillSpace(tape1, 0)), "0")
+	// AND THE RECTANGLE IS THE FRAGMENT'S, which is the join: the path is one
+	// ring of four points, and the third is the far corner -- so `x2 - x0` is the
+	// width and `y2 - y0` the height. 200px and 100px at 64 LayoutUnits to the
+	// pixel.
+	pathAt := displaylist.DlFillPathAt(tape1, 0)
+	x0 := port.CellsAt(tape1, pathAt+2)
+	y0 := port.CellsAt(tape1, pathAt+3)
+	x2 := port.CellsAt(tape1, pathAt+6)
+	y2 := port.CellsAt(tape1, pathAt+7)
+	check("and the rectangle is the fragment's width",
+		fmt.Sprint(x2-x0), "12800")
+	check("and its height", fmt.Sprint(y2-y0), "6400")
+	// AND A BOX THAT DECLARED NO BACKGROUND IS NOT A COMMAND, which is
+	// `bg-none` doing its job all the way from the cascade: every one of these
+	// documents has an `html`, a `body` and a `p`, so a producer that painted
+	// every box would write three.
+	tapeNone, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+		`p{height:100px;margin:0}</style></head>`+
+		`<body><p>a</p></body></html>`, 0)
+	check("and a document with no background paints nothing",
+		fmt.Sprint(displaylist.DlCount(tapeNone)), "0")
+	// AND `transparent` IS NOT A COMMAND EITHER, which is the resolution this
+	// host makes and which the arena alone could not: `background-color`'s
+	// initial value IS `transparent`, so a fill of it would be a command on
+	// every box in every document.
+	tapeClear, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+		`p{height:100px;margin:0;background-color:transparent}</style></head>`+
+		`<body><p>a</p></body></html>`, 0)
+	check("and a transparent background paints nothing",
+		fmt.Sprint(displaylist.DlCount(tapeClear)), "0")
+	// AND ONE ORDER SERVES EVERY PAGE, which is `db-page`'s whole claim and the
+	// row that needs a real document to say it: three page-tall paragraphs, each
+	// with a background of its own, land one per page -- so each page paints ONE
+	// fill and the three are different colours.
+	threeHTML := `<html><head><style>body{margin:0;display:contents}` +
+		`p{height:100px;margin:0}` +
+		`p:nth-child(1){background-color:#ff0000}` +
+		`p:nth-child(2){background-color:#00ff00}` +
+		`p:nth-child(3){background-color:#0000ff}</style></head>` +
+		`<body><p>a</p><p>b</p><p>c</p></body></html>`
+	t0, pr3 := dl(threeHTML, 0)
+	t1, _ := dl(threeHTML, 1)
+	t2, _ := dl(threeHTML, 2)
+	check("and three backgrounds on three pages are three pages",
+		fmt.Sprint(pr3.Pages()), "3")
+	check("and each page paints exactly one of them",
+		fmt.Sprint(displaylist.DlCount(t0))+" "+
+			fmt.Sprint(displaylist.DlCount(t1))+" "+
+			fmt.Sprint(displaylist.DlCount(t2)), "1 1 1")
+	// AND IT PAINTS THE ONE THAT IS ON IT, which is the row that would catch a
+	// page filter that answered the first placement whatever page it asked for.
+	check("and the colour on each page is that page's box",
+		fmt.Sprint(displaylist.DlFillColour(t0, 0))+" "+
+			fmt.Sprint(displaylist.DlFillColour(t1, 0))+" "+
+			fmt.Sprint(displaylist.DlFillColour(t2, 0)),
+		"-65536 -16711936 -16776961")
+	// AND A PAGE NOBODY REACHED PAINTS NOTHING, rather than reading off the end
+	// of the placement record.
+	tapeGone, _ := dl(bgHTML, 7)
+	check("and a page no fragment reached paints nothing",
+		fmt.Sprint(displaylist.DlCount(tapeGone)), "0")
+	// AND A VERTICAL DOCUMENT SWAPS THE AXES, which is the conversion `gm-width`
+	// does and which `horizontal-tb` cannot discriminate -- the same finding
+	// D834's law recorded, here against a real document. The same 200 by 100
+	// paragraph in `vertical-rl` is 100 wide and 200 tall.
+	gv := nomeapi.New(nomeapi.NewConfig())
+	dv := gv.Expand(`<html><head><style>html{writing-mode:vertical-rl}` +
+		`body{margin:0;display:contents}` +
+		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
+		`</style></head><body><p>a</p></body></html>`)
+	pv2 := gv.Project(dv, nomeapi.Medium{
+		Inline: 12800, FirstRoom: 25600, NextRoom: 25600,
+		Mode: wm.WmVerticalRl(), Dir: wm.WmLtr(),
+	})
+	tapeV := port.NewCells()
+	pv2.DisplayList(gv, dv, 0, tapeV)
+	check("and a vertical document's fill swaps its axes",
+		fmt.Sprint(displaylist.DlCount(tapeV)), "1")
+	vAt := displaylist.DlFillPathAt(tapeV, 0)
+	check("and it is as wide as its block size",
+		fmt.Sprint(port.CellsAt(tapeV, vAt+6)-port.CellsAt(tapeV, vAt+2)),
+		"12800")
+	check("and as tall as its inline size",
+		fmt.Sprint(port.CellsAt(tapeV, vAt+7)-port.CellsAt(tapeV, vAt+3)),
+		"6400")
 
 	// THE TEXT STAGE, which is the fifth of SPEC 2.2.1's five and the last to be
 	// wired. A PARAGRAPH IS BROKEN INTO LINES AND MEASURED.

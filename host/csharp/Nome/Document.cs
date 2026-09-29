@@ -1770,6 +1770,153 @@ public sealed class Document {
     /// <summary>And the kid arena beside it.</summary>
     internal nome.Port.Cells BoxKidsArena() { return boxKids; }
 
+    /// <summary>`nome.paint`'s box arena from the box tree -- six cells a box,
+    /// in tree order. Answers how many boxes it wrote.</summary>
+    ///
+    /// THE INDEX IS THE BOX TREE'S, and that is why this is one method rather
+    /// than three: `PaOrder` answers steps naming a PAINT-ARENA index, and
+    /// `DbPage` looks that index up in the placement record and in the colour
+    /// arena, both indexed by BOX. The three agree only because one row goes in
+    /// per box, in box order, and nothing here may skip one.
+    ///
+    /// AND THE PARENT IS DERIVED RATHER THAN READ, because the box tree carries
+    /// none: `BfFirst` and `BfCount` address a contiguous run of children, so one
+    /// walk over the runs finds every parent. The root's is -1.
+    public int PaintBoxes(nome.Engine e, nome.Port.Cells outp) {
+        int n = BoxCount(e);
+        int[] parent = new int[n > 0 ? n : 0];
+        for (int i = 0; i < parent.Length; i++) {
+            parent[i] = -1;
+        }
+        for (int b = 0; b < n; b++) {
+            int kids = BoxAt(e, b, nome.Boxtree.BfCount());
+            for (int k = 0; k < kids; k++) {
+                int kid = BoxKid(e, b, k);
+                if (kid >= 0 && kid < n) {
+                    parent[kid] = b;
+                }
+            }
+        }
+        nome.Port.CellsDrop(outp, 0);
+        for (int b = 0; b < n; b++) {
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            int kind = nome.Paint.PaBlock();
+            if (BoxAt(e, b, nome.Boxtree.BfOuter()) == nome.Display.OtInline()) {
+                kind = nome.Paint.PaInline();
+            }
+            // AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block
+            // that makes no stacking context -- which is what it IS rather than a
+            // default: a box the document did not ask for was not positioned.
+            int posed = 0, zauto = 1, z = 0, floats = 0;
+            if (el >= 0) {
+                string pos = Value(el, "position").Trim();
+                if (pos == "relative" || pos == "absolute" || pos == "fixed"
+                        || pos == "sticky") {
+                    posed = 1;
+                }
+                string f = Value(el, "float").Trim();
+                if (f == "left" || f == "right") {
+                    floats = 1;
+                }
+                // `z-index: auto` IS THE INITIAL VALUE and an integer is the only
+                // other thing it can be, so anything that does not parse as one
+                // is `auto`.
+                string zi = Value(el, "z-index").Trim();
+                int parsed;
+                if (zi.Length > 0 && zi != "auto"
+                        && int.TryParse(zi, out parsed)) {
+                    z = parsed;
+                    zauto = 0;
+                }
+            }
+            nome.Port.CellsPush(outp, parent[b]);
+            nome.Port.CellsPush(outp, kind);
+            nome.Port.CellsPush(outp, posed);
+            nome.Port.CellsPush(outp, zauto);
+            nome.Port.CellsPush(outp, z);
+            nome.Port.CellsPush(outp, floats);
+        }
+        return n;
+    }
+
+    /// <summary>`nome.dlbuild`'s colour arena -- two cells a box, the colour
+    /// space and the word -- from the cascade. Answers how many boxes it
+    /// wrote.</summary>
+    ///
+    /// THE HOST READS THE DECLARATIONS AND kin DOES THE ARITHMETIC (D208): no kin
+    /// module can ask the cascade, so the producer takes an arena and this fills
+    /// it -- the same division the box model and the adjoining facts use.
+    ///
+    /// A BOX WITH NO BACKGROUND IS `BgNone` AND NOT A TRANSPARENT ONE. The
+    /// initial value of `background-color` IS `transparent`, so a cascade that
+    /// answered it is a box that declared nothing, and an alpha of nought becomes
+    /// `BgNone`: a fill nobody can see is a command nobody needs. AND A COLOUR
+    /// THAT IS NOT sRGB IS `BgNone` too, which is `CkSpace` doing its job --
+    /// `lab(50 -20 0)` has no r, g and b until P5.7's conversions land.
+    public int Backgrounds(nome.Engine e, nome.Port.Cells outp) {
+        int n = BoxCount(e);
+        nome.Port.CellsDrop(outp, 0);
+        for (int b = 0; b < n; b++) {
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            int space = nome.Dlbuild.BgNone();
+            int word = 0;
+            if (el >= 0) {
+                long got = ColourOf(el, "background-color");
+                if (got != NoColour) {
+                    space = nome.Displaylist.DlSrgb();
+                    word = (int) got;
+                }
+            }
+            nome.Port.CellsPush(outp, space);
+            nome.Port.CellsPush(outp, word);
+        }
+        return n;
+    }
+
+    /// <summary>`NoColour` is outside the range of a 32-bit word, which is how
+    /// `ColourOf` says `none` without a second return value.</summary>
+    private const long NoColour = 1L << 40;
+
+    /// <summary>One computed colour as `0xAARRGGBB`, or `NoColour`.
+    /// `currentcolor` reports none, because resolving it is a lookup at the
+    /// element's `color` and that is a second question.</summary>
+    private long ColourOf(int el, string property) {
+        string t = Value(el, property).Trim();
+        if (t.Length == 0) {
+            return NoColour;
+        }
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(t);
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, b);
+        nome.Port.Cells outc = nome.Port.NewCells();
+        nome.Port.Cells prog = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        nome.Port.Cells stack = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        if (nome.Cssvalues.ParseColor(outc, prog, ops, stack, ctx, b, toks)
+                != nome.Cssvalues.CkRgba()) {
+            return NoColour;
+        }
+        if (nome.Port.CellsLen(outc) < 4) {
+            return NoColour;
+        }
+        int r = nome.Port.CellsAt(outc, 0);
+        int g = nome.Port.CellsAt(outc, 1);
+        int bl = nome.Port.CellsAt(outc, 2);
+        // ALPHA ARRIVES AT `AlphaOne` AND LEAVES AS A BYTE, which is a narrowing
+        // that has to happen somewhere: the word is four bytes and the parser's
+        // alpha is a fixed-point fraction, so the scale is named rather than
+        // assumed equal.
+        int a = nome.Port.CellsAt(outc, 3) * 255 / nome.Cssvalues.AlphaOne();
+        if (a <= 0) {
+            return NoColour;
+        }
+        if (a > 255) {
+            a = 255;
+        }
+        return a << 24 | r << 16 | g << 8 | bl;
+    }
+
     /// <summary>How many boxes the tree has.</summary>
     public int BoxCount(nome.Engine e) {
         BoxTree(e);

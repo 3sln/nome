@@ -53,6 +53,27 @@ u { background-image: image-set(url(gone.png) type("image/avif"),
 </body></html>
 HTML
 
+# --- AND A SECOND DOCUMENT, for the DISPLAY LIST. The one above is a cascade
+# fixture and paints nothing: it has no `background-color` anywhere, so a tape
+# from it would be empty in every language and would agree for the wrong reason.
+# This one is three page-tall paragraphs with a background each, which is the
+# smallest document whose tape has more than one command in it and spans more
+# than one page.
+#
+# A SECOND FILE AND NOT A WIDENING OF THE FIRST, because the two ask different
+# questions and the first one's answer is 118,422 cells long: adding a
+# declaration to it moves every colour row in the tree comparison, and a
+# difference there would then be a difference in the fixture.
+cat > "$work/paint.html" <<'HTML'
+<!doctype html><html><head><style>
+body { margin: 0; display: contents }
+p { height: 100px; width: 200px; margin: 0 }
+p:nth-child(1) { background-color: #ff0000 }
+p:nth-child(2) { background-color: rgba(0, 255, 0, 0.5) }
+p:nth-child(3) { background-color: transparent }
+</style></head><body><p>a</p><p>b</p><p>c</p></body></html>
+HTML
+
 # --- Go
 mkdir -p "$work/go"
 # EVERY MODULE THERE IS, derived rather than listed -- D487. A hand-kept
@@ -80,6 +101,7 @@ import (
 	"strings"
 
 	nomeapi "nome/nome"
+	"nome/port"
 	"nome/resources"
 )
 
@@ -95,6 +117,37 @@ func main() {
 	src, err := os.ReadFile(os.Args[1])
 	if err != nil {
 		panic(err)
+	}
+	// AND ONE MODE PRINTS A PAGE'S DISPLAY LIST, which is SPEC 2.3's backend
+	// contract and the first thing four arms are compared on that is not a
+	// DOCUMENT: every section above is the expand phase, and this is the
+	// projection -- the box tree, the paint order, the pagination and the
+	// cascade's colours, joined.
+	//
+	// A MODE AND NOT MORE OF THE BUNDLE, because the bundle's document paints
+	// nothing: it carries no `background-color` anywhere, so a tape from it
+	// would be empty in four languages and would agree for the wrong reason.
+	// The fixture this mode is given is three page-tall paragraphs with a
+	// background each, and it needs no resolvers.
+	if len(os.Args) > 2 && os.Args[2] == "paint" {
+		g2 := nomeapi.New(nomeapi.NewConfig())
+		d2 := g2.Expand(string(src))
+		pr := g2.Project(d2, nomeapi.Medium{
+			Inline: 12800, FirstRoom: 6400, NextRoom: 6400,
+			Mode: 0, Dir: 0,
+		})
+		fmt.Printf("projection %d %d %v\n", pr.Pages(), pr.Rounds(),
+			pr.Settled())
+		for pg := int32(0); pg < pr.Pages(); pg++ {
+			tape := port.NewCells()
+			cmds := pr.DisplayList(g2, d2, pg, tape)
+			fmt.Printf("page %d commands %d cells %d\n", pg, cmds,
+				port.CellsLen(tape))
+			for i := int32(0); i < port.CellsLen(tape); i++ {
+				fmt.Printf("tape %d %d %d\n", pg, i, port.CellsAt(tape, i))
+			}
+		}
+		return
 	}
 	// THE TREE ALONE, WHICH IS WHAT GO AND JAVA BOTH ANSWER TODAY.
 	// P7.1's first slice gave Java the tree accessors and nothing else, so
@@ -274,6 +327,28 @@ cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
 fn main() {
     let path = std::env::args().nth(1).unwrap();
     let src = std::fs::read_to_string(path).unwrap();
+    // AND ONE MODE PRINTS A PAGE'S DISPLAY LIST -- SPEC §2.3's backend
+    // contract, and the first thing four arms are compared on that is not a
+    // DOCUMENT. It needs no resolvers.
+    if std::env::args().nth(2).as_deref() == Some("paint") {
+        let cfg2 = nome_api::Config::new();
+        let eng2 = nome_api::Engine::new(&cfg2);
+        let mut d2 = eng2.expand(&src);
+        let mut pr = eng2.project(&mut d2, nome_api::Medium {
+            inline: 12800, first_room: 6400, next_room: 6400, mode: 0, dir: 0,
+        });
+        println!("projection {} {} {}", pr.pages(), pr.rounds(), pr.settled());
+        for pg in 0..pr.pages() {
+            let mut tape = port::Cells::new();
+            let cmds = pr.display_list(&eng2, &mut d2, pg, &mut tape);
+            let cells = port::cells_len(&mut tape);
+            println!("page {} commands {} cells {}", pg, cmds, cells);
+            for i in 0..cells {
+                println!("tape {} {} {}", pg, i, port::cells_at(&mut tape, i));
+            }
+        }
+        return;
+    }
     let mut cfg = nome_api::Config::new();
     cfg.base_url = "https://example.org/d/".to_string();
     cfg.resolver("https", |u: &str| {
@@ -393,6 +468,28 @@ public class Main {
         // phase to make one (`host/java-deferred.txt`, slice 3). Handing it the
         // Go arm's RESOLVED bundle is what makes those sections reachable --
         // and D778's `2 + code` row kind among them.
+        // AND ONE MODE PRINTS A PAGE'S DISPLAY LIST -- SPEC 2.3's backend
+        // contract, and the first thing four arms are compared on that is not
+        // a DOCUMENT. It needs no resolvers.
+        if (args.length > 1 && args[1].equals("paint")) {
+            nome.Engine g2 = new nome.Engine(nome.Engine.newConfig());
+            nome.Document d2 = g2.expand(src);
+            nome.Projection pr = g2.project(d2,
+                new nome.Medium(12800, 6400, 6400, 0, 0));
+            System.out.printf("projection %d %d %s%n", pr.pages(), pr.rounds(),
+                              pr.settled() ? "true" : "false");
+            for (int pg = 0; pg < pr.pages(); pg++) {
+                nome.Port.Cells tape = nome.Port.newCells();
+                int cmds = pr.displayList(g2, d2, pg, tape);
+                System.out.printf("page %d commands %d cells %d%n", pg, cmds,
+                                  nome.Port.cellsLen(tape));
+                for (int i = 0; i < nome.Port.cellsLen(tape); i++) {
+                    System.out.printf("tape %d %d %d%n", pg, i,
+                                      nome.Port.cellsAt(tape, i));
+                }
+            }
+            return;
+        }
         if (args.length > 1 && args[1].equals("reread")) {
             nome.Document read = nome.Document.unmarshal(src);
             System.out.print(read == null ? "refused\n" : read.marshal());
@@ -670,6 +767,28 @@ static class Main_ {
         // makes the image and face sections reachable when the bundle it writes
         // itself would carry neither -- except that this host HAS a resolve
         // phase now, so the mode is a comparison of readers rather than a way in.
+        // AND ONE MODE PRINTS A PAGE'S DISPLAY LIST -- SPEC 2.3's backend
+        // contract, and the first thing four arms are compared on that is not a
+        // DOCUMENT. It needs no resolvers.
+        if (args.Length > 1 && args[1] == "paint") {
+            nome.Engine g2 = new nome.Engine(nome.Engine.NewConfig());
+            nome.Document d2 = g2.Expand(src);
+            nome.Projection pr = g2.Project(d2,
+                new nome.Medium(12800, 6400, 6400, 0, 0));
+            System.Console.Write("projection " + pr.Pages() + " "
+                + pr.Rounds() + " " + (pr.Settled() ? "true" : "false") + "\n");
+            for (int pg = 0; pg < pr.Pages(); pg++) {
+                nome.Port.Cells tape = nome.Port.NewCells();
+                int cmds = pr.DisplayList(g2, d2, pg, tape);
+                System.Console.Write("page " + pg + " commands " + cmds
+                    + " cells " + nome.Port.CellsLen(tape) + "\n");
+                for (int i = 0; i < nome.Port.CellsLen(tape); i++) {
+                    System.Console.Write("tape " + pg + " " + i + " "
+                        + nome.Port.CellsAt(tape, i) + "\n");
+                }
+            }
+            return 0;
+        }
         if (args.Length > 1 && args[1] == "reread") {
             nome.Document read = nome.Document.Unmarshal(src);
             System.Console.Write(read == null ? "refused\n" : read.Marshal());
@@ -851,6 +970,69 @@ CSMAIN
 else
   echo "  SKIP csharp -- no dotnet"
 fi
+
+# --- THE DISPLAY LIST, four arms over one page set
+#
+# SPEC §2.3's backend contract, and the first thing this gate compares that is
+# not a DOCUMENT. Every section above is the EXPAND phase; this is the
+# PROJECTION -- the box tree, the paint order, the pagination and the cascade's
+# colours, joined -- so an arm can agree on every document above and still
+# disagree here.
+#
+# AND IT IS THE HOST HALF THAT NEEDS THIS. `nome.dlbuild`'s laws run in three
+# languages and `bb check` runs its probe in four, but the laws are over arenas
+# written by hand: what no law can see is that the paint arena the HOST builds is
+# indexed the same way as the placement record and the colour arena. Three of the
+# four hosts have no gate of their own at all, and `bb engine` is Go.
+#
+# THE TAPE IS PRINTED CELL BY CELL rather than hashed, because a hash names no
+# cell: `48 ints apart` is where D573 sat for an hour, and this gate's own
+# comment says so twenty lines up.
+armpaint=0
+(cd "$work/go" && go run . "$work/paint.html" paint > "$work/go.paint")
+"$work/rust/ident" "$work/paint.html" paint > "$work/rust.paint"
+if [ -f "$work/java/Main.class" ]; then
+  (cd "$work/java" && "$JDK/bin/java" Main "$work/paint.html" paint \
+     > "$work/java.paint")
+fi
+if [ -f "$work/cs/out/csid.dll" ]; then
+  (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/paint.html" \
+     paint > "$work/cs.paint")
+fi
+# AND THE SHAPE IS ASSERTED AND NOT ONLY MATCHED, which is the half a comparison
+# cannot see: four arms that all painted NOTHING agree with each other, and so do
+# four that all painted the wrong box. So the fixture's own arithmetic is written
+# down -- three page-tall paragraphs, one per page, of which the first two have a
+# background and the THIRD IS `transparent` -- which makes the answer `1 1 0`
+# commands and two fills of fifteen cells each.
+#
+# FIFTEEN IS `dl-put-fill`'s ROW: the opcode, the length, the fill rule, the
+# colour space, the colour, and a path of one ring of four points -- 1 + 1 + 1 +
+# 1 + 1 + 1 + 1 + 8. A number rather than a sentence, so that a command gaining
+# an operand fails here rather than being read past.
+paintcells=$(grep -c '^tape ' "$work/go.paint" || true)
+paintpages=$(grep -c '^page ' "$work/go.paint" || true)
+paintcmds=$(sed -n 's/^page [0-9]* commands \([0-9]*\) .*/\1/p' \
+  "$work/go.paint" | tr '\n' ' ')
+if [ "$paintcells" != 30 ] || [ "$paintpages" != 3 ] \
+   || [ "$paintcmds" != "1 1 0 " ]; then
+  echo "  FAIL the display list is $paintcells cells and \"$paintcmds\"" \
+       "commands over $paintpages pages -- the fixture says 30, \"1 1 0 \", 3"
+  sed 's/^/    /' "$work/go.paint" | head -8
+  exit 1
+fi
+for arm in rust java cs; do
+  [ -f "$work/$arm.paint" ] || continue
+  if cmp -s "$work/go.paint" "$work/$arm.paint"; then
+    armpaint=$((armpaint + 1))
+  else
+    echo "  FAIL $arm and go answer different display lists"
+    diff "$work/go.paint" "$work/$arm.paint" | head -14 | sed 's/^/    /'
+    exit 1
+  fi
+done
+echo "  ok   $((armpaint + 1)) arms answer one display list --" \
+     "$paintcells cells over $(grep -c '^page ' "$work/go.paint") pages"
 
 # --- compare
 # AND THE ROUND TRIP IS ASSERTED AND NOT ONLY COMPARED: two arms that both lost

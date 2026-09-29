@@ -491,9 +491,14 @@ public final class Engine {
         for (int i = 0; i < width; i++) {
             nome.Port.cellsPush(out, nome.Port.cellsAt(history, won * width + i));
         }
+        // WHERE EVERY FRAGMENT LANDED, from the arenas the last round left
+        // behind. `rdPlacements` accumulates each parent's offset down the
+        // path (D832).
+        nome.Port.Cells placed = nome.Port.newCells();
+        nome.Round.rdPlacements(frags, links, pagefrags, placed);
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(out, width, nome.Port.cellsLen(pagefrags),
-            rounds, status == nome.Settle.seSettled());
+            rounds, status == nome.Settle.seSettled(), frags, placed, m.mode);
     }
 
     public Document expand(String source) {

@@ -1111,6 +1111,161 @@ public final class Document {
     /** And the kid arena beside it. */
     nome.Port.Cells boxKidsArena() { return boxKids; }
 
+    /**
+     * `nome.paint`'s box arena from the box tree -- six cells a box, in tree
+     * order. Answers how many boxes it wrote.
+     *
+     * THE INDEX IS THE BOX TREE'S, and that is why this is one method rather
+     * than three: `paOrder` answers steps naming a PAINT-ARENA index, and
+     * `dbPage` looks that index up in the placement record and in the colour
+     * arena, both indexed by BOX. The three agree only because one row goes in
+     * per box, in box order, and nothing here may skip one.
+     *
+     * AND THE PARENT IS DERIVED RATHER THAN READ, because the box tree carries
+     * none: `bfFirst` and `bfCount` address a contiguous run of children, so one
+     * walk over the runs finds every parent. The root's is -1.
+     */
+    public int paintBoxes(nome.Engine e, nome.Port.Cells out) {
+        int n = boxCount(e);
+        int[] parent = new int[Math.max(n, 0)];
+        java.util.Arrays.fill(parent, -1);
+        for (int b = 0; b < n; b++) {
+            int kids = boxAt(e, b, nome.Boxtree.bfCount());
+            for (int k = 0; k < kids; k++) {
+                int kid = boxKid(e, b, k);
+                if (kid >= 0 && kid < n) {
+                    parent[kid] = b;
+                }
+            }
+        }
+        nome.Port.cellsDrop(out, 0);
+        for (int b = 0; b < n; b++) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            int kind = nome.Paint.paBlock();
+            if (boxAt(e, b, nome.Boxtree.bfOuter()) == nome.Display.otInline()) {
+                kind = nome.Paint.paInline();
+            }
+            // AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block
+            // that makes no stacking context -- which is what it IS rather than
+            // a default: a box the document did not ask for was not positioned.
+            int posed = 0, zauto = 1, z = 0, floats = 0;
+            if (el >= 0) {
+                String pos = value(el, "position").trim();
+                if (pos.equals("relative") || pos.equals("absolute")
+                        || pos.equals("fixed") || pos.equals("sticky")) {
+                    posed = 1;
+                }
+                String f = value(el, "float").trim();
+                if (f.equals("left") || f.equals("right")) {
+                    floats = 1;
+                }
+                // `z-index: auto` IS THE INITIAL VALUE and an integer is the
+                // only other thing it can be, so anything that does not parse
+                // as one is `auto`.
+                String zi = value(el, "z-index").trim();
+                if (!zi.isEmpty() && !zi.equals("auto")) {
+                    try {
+                        z = Integer.parseInt(zi);
+                        zauto = 0;
+                    } catch (NumberFormatException ex) {
+                        // `auto`, which is what it already is.
+                    }
+                }
+            }
+            nome.Port.cellsPush(out, parent[b]);
+            nome.Port.cellsPush(out, kind);
+            nome.Port.cellsPush(out, posed);
+            nome.Port.cellsPush(out, zauto);
+            nome.Port.cellsPush(out, z);
+            nome.Port.cellsPush(out, floats);
+        }
+        return n;
+    }
+
+    /**
+     * `nome.dlbuild`'s colour arena -- two cells a box, the colour space and the
+     * word -- from the cascade. Answers how many boxes it wrote.
+     *
+     * THE HOST READS THE DECLARATIONS AND kin DOES THE ARITHMETIC (D208): no kin
+     * module can ask the cascade, so the producer takes an arena and this fills
+     * it -- the same division the box model and the adjoining facts use.
+     *
+     * A BOX WITH NO BACKGROUND IS `bgNone` AND NOT A TRANSPARENT ONE. The
+     * initial value of `background-color` IS `transparent`, so a cascade that
+     * answered it is a box that declared nothing, and an alpha of nought becomes
+     * `bgNone`: a fill nobody can see is a command nobody needs. AND A COLOUR
+     * THAT IS NOT sRGB IS `bgNone` too, which is `ckSpace` doing its job --
+     * `lab(50 -20 0)` has no r, g and b until P5.7's conversions land.
+     */
+    public int backgrounds(nome.Engine e, nome.Port.Cells out) {
+        int n = boxCount(e);
+        nome.Port.cellsDrop(out, 0);
+        for (int b = 0; b < n; b++) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            int space = nome.Dlbuild.bgNone();
+            int word = 0;
+            if (el >= 0) {
+                long got = colourOf(el, "background-color");
+                if (got != NO_COLOUR) {
+                    space = nome.Displaylist.dlSrgb();
+                    word = (int) got;
+                }
+            }
+            nome.Port.cellsPush(out, space);
+            nome.Port.cellsPush(out, word);
+        }
+        return n;
+    }
+
+    /**
+     * `NO_COLOUR` is outside the range of a 32-bit word, which is how `colourOf`
+     * says `none` without a second return value -- every `0xAARRGGBB` fits in an
+     * int and this does not.
+     */
+    private static final long NO_COLOUR = 1L << 40;
+
+    /**
+     * One computed colour as `0xAARRGGBB`, or `NO_COLOUR`. `currentcolor`
+     * reports none, because resolving it is a lookup at the element's `color`
+     * and that is a second question.
+     */
+    private long colourOf(int el, String property) {
+        String t = value(el, property).trim();
+        if (t.isEmpty()) {
+            return NO_COLOUR;
+        }
+        byte[] b = t.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, b);
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Port.Cells prog = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        nome.Port.Cells stack = nome.Port.newCells();
+        nome.Port.Cells ctx = nome.Port.newCells();
+        if (nome.Cssvalues.parseColor(out, prog, ops, stack, ctx, b, toks)
+                != nome.Cssvalues.ckRgba()) {
+            return NO_COLOUR;
+        }
+        if (nome.Port.cellsLen(out) < 4) {
+            return NO_COLOUR;
+        }
+        int r = nome.Port.cellsAt(out, 0);
+        int g = nome.Port.cellsAt(out, 1);
+        int bl = nome.Port.cellsAt(out, 2);
+        // ALPHA ARRIVES AT `alphaOne` AND LEAVES AS A BYTE, which is a narrowing
+        // that has to happen somewhere: the word is four bytes and the parser's
+        // alpha is a fixed-point fraction, so the scale is named rather than
+        // assumed equal.
+        int a = nome.Port.cellsAt(out, 3) * 255 / nome.Cssvalues.alphaOne();
+        if (a <= 0) {
+            return NO_COLOUR;
+        }
+        if (a > 255) {
+            a = 255;
+        }
+        return a << 24 | r << 16 | g << 8 | bl;
+    }
+
     /** How many boxes the tree has. */
     public int boxCount(nome.Engine e) {
         boxTree(e);

@@ -30,6 +30,12 @@ public final class Displaylist {
     public static int dlClipPop() {
         return 5;
     }
+    public static int dlSrgb() {
+        // sRGB, where the word is `0xAARRGGBB`: alpha in the high byte so
+        // that an opaque colour and its channels read the way CSS writes
+        // them, and a fully transparent one is not zero.
+        return 0;
+    }
     public static int dlOp(nome.Port.Cells tape, int at) {
         return nome.Port.cellsAt(tape, at);
     }

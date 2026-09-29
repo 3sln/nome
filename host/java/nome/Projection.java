@@ -12,14 +12,31 @@ public final class Projection {
     private final int pages;
     private final int rounds;
     private final boolean settled;
+    /**
+     * AND THE GEOMETRY, because SPEC 8 says `emit(projection)` and a projection
+     * that could not answer where a fragment landed could not be emitted from.
+     * The state vector is what two ROUNDS are compared on; this is what a BACKEND
+     * needs, and the two are different questions about one answer.
+     *
+     * IT IS THE LAST ROUND'S AND THE STATE IS THE WINNER'S, which today is the
+     * same round: `rdBreak` is a pure function of inputs that do not change
+     * between rounds.
+     */
+    private final nome.Port.Cells frags;
+    private final nome.Port.Cells placed;
+    private final int mode;
 
     Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
-               boolean settled) {
+               boolean settled, nome.Port.Cells frags, nome.Port.Cells placed,
+               int mode) {
         this.state = state;
         this.boxes = boxes;
         this.pages = pages;
         this.rounds = rounds;
         this.settled = settled;
+        this.frags = frags;
+        this.placed = placed;
+        this.mode = mode;
     }
 
     public int boxes() { return boxes; }
@@ -28,6 +45,36 @@ public final class Projection {
     public int rounds() { return rounds; }
     /** Whether it settled rather than cycled -- ambiguous, not runaway. */
     public boolean settled() { return settled; }
+
+    /**
+     * One page's backgrounds as `nome.displaylist`'s tape, in paint order, and
+     * how many commands it wrote.
+     *
+     * THIS IS THE JOIN SPEC 2.3 CALLS `the backend contract`: `paOrder` says what
+     * is painted first and knows nothing about pages, `rdPlacements` says where
+     * every fragment landed and knows nothing about what is painted first, and
+     * the cascade says what colour -- which no kin module may ask (D208), so the
+     * host brings it.
+     *
+     * IT IS BACKGROUNDS AND NOT YET EVERYTHING, which `nome.dlbuild` states:
+     * borders are P5.8's, glyph runs need the shaped buffer the TEXT stage holds,
+     * and images need the resource ids.
+     */
+    public int displayList(nome.Engine e, nome.Document d, int page,
+                           nome.Port.Cells tape) {
+        nome.Port.Cells order = nome.Port.newCells();
+        d.paintBoxes(e, order);
+        // THE ORDER ARENA IS NOT THE BOX ARENA: `paOrder` READS six cells a box
+        // and WRITES two cells a step, so the input and the output are two arenas
+        // that happen to describe one tree.
+        nome.Port.Cells steps = nome.Port.newCells();
+        nome.Paint.paOrder(order, steps);
+        nome.Port.Cells colours = nome.Port.newCells();
+        d.backgrounds(e, colours);
+        nome.Port.Cells path = nome.Port.newCells();
+        return nome.Dlbuild.dbPage(steps, placed, frags, colours, page, mode,
+            path, tape);
+    }
 
     /** The page a box's first fragment landed on, or -1 (SPEC 2.2.1). */
     public int pageOf(int b) {

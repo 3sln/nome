@@ -30,6 +30,9 @@ use crate::nome::cascade;
 use crate::nome::computed;
 use crate::nome::contentlist;
 use crate::nome::display;
+use crate::nome::displaylist;
+use crate::nome::dlbuild;
+use crate::nome::paint;
 use crate::nome::conds;
 use crate::nome::csstokens;
 use crate::nome::cssvalues;
@@ -845,6 +848,18 @@ pub struct Projection {
     pages: i32,
     rounds: i32,
     settled: bool,
+    /// AND THE GEOMETRY, because SPEC §8 says `emit(projection)` and a projection
+    /// that could not answer where a fragment landed could not be emitted from.
+    /// The state vector is what two ROUNDS are compared on; this is what a BACKEND
+    /// needs, and the two are different questions about one answer.
+    ///
+    /// IT IS THE LAST ROUND'S AND THE STATE IS THE WINNER'S, which today is the
+    /// same round: `rd-break` is a pure function of inputs that do not change
+    /// between rounds. The day a running header makes one differ is the day this
+    /// has to keep the winner's arenas rather than the ones left in hand.
+    frags: port::Cells,
+    placed: port::Cells,
+    mode: i32,
 }
 
 impl Projection {
@@ -856,6 +871,34 @@ impl Projection {
     /// Whether it ended by settling rather than cycling. A cycling loop has an
     /// answer too; the difference is that the document is AMBIGUOUS, not runaway.
     pub fn settled(&self) -> bool { self.settled }
+    /// One page's backgrounds as `nome.displaylist`'s tape, in paint order, and
+    /// how many commands it wrote.
+    ///
+    /// THIS IS THE JOIN SPEC §2.3 CALLS `the backend contract`: `pa_order` says
+    /// what is painted first and knows nothing about pages, `rd_placements` says
+    /// where every fragment landed and knows nothing about what is painted first,
+    /// and the cascade says what colour -- which no kin module may ask (D208), so
+    /// the host brings it.
+    ///
+    /// IT IS BACKGROUNDS AND NOT YET EVERYTHING, which `nome.dlbuild` states:
+    /// borders are P5.8's, glyph runs need the shaped buffer the TEXT stage
+    /// holds, and images need the resource ids.
+    pub fn display_list(&mut self, e: &Engine, d: &mut Document, page: i32,
+                        tape: &mut port::Cells) -> i32 {
+        let mut order = port::Cells::new();
+        d.paint_boxes(e, &mut order);
+        // THE ORDER ARENA IS NOT THE BOX ARENA: `pa_order` READS six cells a box
+        // and WRITES two cells a step, so the input and the output are two
+        // arenas that happen to describe one tree.
+        let mut steps = port::Cells::new();
+        paint::pa_order(&mut order, &mut steps);
+        let mut colours = port::Cells::new();
+        d.backgrounds(e, &mut colours);
+        let mut path = port::Cells::new();
+        dlbuild::db_page(&mut steps, &mut self.placed, &mut self.frags,
+                         &mut colours, page, self.mode, &mut path, tape)
+    }
+
     /// The page a box's first fragment landed on, or -1 for a box that produced
     /// none -- a value in the vector like any other (SPEC §2.2.1).
     pub fn page_of(&mut self, b: i32) -> i32 {
@@ -1812,6 +1855,10 @@ impl Engine {
         }
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         let used = port::cells_len(&mut pagefrags);
+        // WHERE EVERY FRAGMENT LANDED, from the arenas the last round left behind.
+        // `rd-placements` accumulates each parent's offset down the path (D832).
+        let mut placed = port::Cells::new();
+        round::rd_placements(&mut frags, &mut links, &mut pagefrags, &mut placed);
         d.boxes = Some((boxes, kids, root_box));
         Projection {
             state: out,
@@ -1819,6 +1866,9 @@ impl Engine {
             pages: used,
             rounds,
             settled: status == settle::se_settled(),
+            frags,
+            placed,
+            mode: m.mode,
         }
     }
 
@@ -5066,6 +5116,143 @@ impl Document {
             return 0;
         }
         cssvalues::math_value(&mut stack)
+    }
+
+    /// `nome.paint`'s box arena from the box tree -- six cells a box, in tree
+    /// order. Answers how many boxes it wrote.
+    ///
+    /// THE INDEX IS THE BOX TREE'S, and that is why this is one function rather
+    /// than three: `pa_order` answers steps naming a PAINT-ARENA index, and
+    /// `db_page` looks that index up in the placement record and in the colour
+    /// arena, both indexed by BOX. The three agree only because one row goes in
+    /// per box, in box order, and nothing here may skip one.
+    ///
+    /// AND THE PARENT IS DERIVED RATHER THAN READ, because the box tree carries
+    /// none: `bf_first` and `bf_count` address a contiguous run of children, so
+    /// one walk over the runs finds every parent. The root's is -1.
+    pub fn paint_boxes(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let n = self.box_count(e);
+        let mut parent = vec![-1i32; n.max(0) as usize];
+        for b in 0..n {
+            let kids = self.box_at(e, b, boxtree::bf_count());
+            for k in 0..kids {
+                let kid = self.box_kid(e, b, k);
+                if kid >= 0 && kid < n {
+                    parent[kid as usize] = b;
+                }
+            }
+        }
+        port::cells_drop(out, 0);
+        for b in 0..n {
+            let el = self.box_at(e, b, boxtree::bf_el());
+            let mut kind = paint::pa_block();
+            if self.box_at(e, b, boxtree::bf_outer()) == display::ot_inline() {
+                kind = paint::pa_inline();
+            }
+            // AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block
+            // that makes no stacking context -- which is what it IS rather than
+            // a default: a box the document did not ask for was not positioned.
+            let (mut posed, mut zauto, mut z, mut floats) = (0, 1, 0, 0);
+            if el >= 0 {
+                match self.value(el, "position").trim() {
+                    "relative" | "absolute" | "fixed" | "sticky" => posed = 1,
+                    _ => {}
+                }
+                match self.value(el, "float").trim() {
+                    "left" | "right" => floats = 1,
+                    _ => {}
+                }
+                // `z-index: auto` IS THE INITIAL VALUE and an integer is the
+                // only other thing it can be, so anything that does not parse as
+                // one is `auto`.
+                let zi = self.value(el, "z-index").trim().to_string();
+                if !zi.is_empty() && zi != "auto" {
+                    if let Ok(v) = zi.parse::<i32>() {
+                        zauto = 0;
+                        z = v;
+                    }
+                }
+            }
+            port::cells_push(out, parent[b as usize]);
+            port::cells_push(out, kind);
+            port::cells_push(out, posed);
+            port::cells_push(out, zauto);
+            port::cells_push(out, z);
+            port::cells_push(out, floats);
+        }
+        n
+    }
+
+    /// `nome.dlbuild`'s colour arena -- two cells a box, the colour space and the
+    /// word -- from the cascade. Answers how many boxes it wrote.
+    ///
+    /// THE HOST READS THE DECLARATIONS AND kin DOES THE ARITHMETIC (D208): no kin
+    /// module can ask the cascade, so the producer takes an arena and this fills
+    /// it -- the same division the box model and the adjoining facts use.
+    ///
+    /// A BOX WITH NO BACKGROUND IS `bg_none` AND NOT A TRANSPARENT ONE. The
+    /// initial value of `background-color` IS `transparent`, so a cascade that
+    /// answered it is a box that declared nothing, and an alpha of nought becomes
+    /// `bg_none`: a fill nobody can see is a command nobody needs. AND A COLOUR
+    /// THAT IS NOT sRGB IS `bg_none` too, which is `ck_space` doing its job --
+    /// `lab(50 -20 0)` has no r, g and b until P5.7's conversions land.
+    pub fn backgrounds(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let n = self.box_count(e);
+        port::cells_drop(out, 0);
+        for b in 0..n {
+            let el = self.box_at(e, b, boxtree::bf_el());
+            let mut space = dlbuild::bg_none();
+            let mut word = 0;
+            if el >= 0 {
+                if let Some(w) = self.colour_of(el, "background-color") {
+                    space = displaylist::dl_srgb();
+                    word = w;
+                }
+            }
+            port::cells_push(out, space);
+            port::cells_push(out, word);
+        }
+        n
+    }
+
+    /// One computed colour as `0xAARRGGBB`, or none. `currentcolor` reports none,
+    /// because resolving it is a lookup at the element's `color` and that is a
+    /// second question.
+    fn colour_of(&mut self, el: i32, property: &str) -> Option<i32> {
+        let t = self.value(el, property).trim().to_string();
+        if t.is_empty() {
+            return None;
+        }
+        let b = t.as_bytes().to_vec();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &b);
+        let mut out = port::Cells::new();
+        let mut prog = port::Cells::new();
+        let mut ops = port::Cells::new();
+        let mut stack = port::Cells::new();
+        let mut ctx = port::Cells::new();
+        if cssvalues::parse_color(&mut out, &mut prog, &mut ops, &mut stack,
+                                  &mut ctx, &b, &mut toks) != cssvalues::ck_rgba() {
+            return None;
+        }
+        if port::cells_len(&mut out) < 4 {
+            return None;
+        }
+        let r = port::cells_at(&mut out, 0);
+        let g = port::cells_at(&mut out, 1);
+        let bl = port::cells_at(&mut out, 2);
+        // ALPHA ARRIVES AT `alpha_one` AND LEAVES AS A BYTE, which is a narrowing
+        // that has to happen somewhere: the word is four bytes and the parser's
+        // alpha is a fixed-point fraction, so the scale is named rather than
+        // assumed equal.
+        let mut a = port::cells_at(&mut out, 3) * 255 / cssvalues::alpha_one();
+        if a <= 0 {
+            return None;
+        }
+        if a > 255 {
+            a = 255;
+        }
+        Some(a << 24 | r << 16 | g << 8 | bl)
     }
 
     /// How many boxes the tree has.

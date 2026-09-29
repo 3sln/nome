@@ -627,9 +627,14 @@ public sealed class Engine {
         for (int i = 0; i < width; i++) {
             nome.Port.CellsPush(outp, nome.Port.CellsAt(history, won * width + i));
         }
+        // WHERE EVERY FRAGMENT LANDED, from the arenas the last round left
+        // behind. `RdPlacements` accumulates each parent's offset down the
+        // path (D832).
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Round.RdPlacements(frags, links, pagefrags, placed);
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(outp, width, nome.Port.CellsLen(pagefrags),
-            rounds, status == nome.Settle.SeSettled());
+            rounds, status == nome.Settle.SeSettled(), frags, placed, m.Mode);
     }
 
     public Document Expand(string source) {
