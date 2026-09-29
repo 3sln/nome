@@ -335,6 +335,8 @@
             :task (shell "kin/scripts/capi")}
   pod      {:doc "Does the pod build, and does a Clojure client agree with Go?"
             :task (shell "kin/scripts/pod")}
+  repeat   {:doc "Does one host answer the same twice, and backwards? (SPEC 7)"
+            :task (shell "kin/scripts/repeat")}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
           :task (apply shell "kin/scripts/engine" (concat *command-line-args* ["" ""]))}
   fontmatch {:doc "Does nome choose the face CSS Fonts 4 5.2 says?"

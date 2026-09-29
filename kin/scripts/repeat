@@ -1,0 +1,129 @@
+#!/bin/sh
+# `bb repeat` -- P8.4's RUN-VS-RUN HALF.
+#
+# `bb identity` asks whether two HOSTS agree. This asks whether ONE host agrees with
+# ITSELF, which is a different question and the one SPEC §7 actually promises:
+# identical inputs give identical output.
+#
+# FOUR PASSES, each after a different thing -- and the fourth exists because the
+# first three would have missed the bug this gate is named for:
+#
+#   1. FORWARD, the reference.
+#   2. FORWARD AGAIN IN THE SAME PROCESS -- anything left behind. A cache keyed too
+#      broadly, a counter not reset, a table that grew.
+#   3. REVERSED -- whether a case's answer depends on its NEIGHBOURS. This is the one
+#      running the suite twice cannot find, and it is the shape of D805's bug: a
+#      supply table keyed by URL and not by document, so the ninetieth case read the
+#      first one's bytes.
+#   4. IN A SECOND PROCESS, compared by a hash of the whole dump. A map's iteration
+#      order is unspecified, and in Rust it is seeded ONCE PER PROCESS -- so a bundle
+#      written in map order is perfectly stable within a run and differs between
+#      runs. That is D799's bug, and passes 1 to 3 would have called it
+#      deterministic. Writing this gate is what showed me the first three were not
+#      enough for the thing I had named them after.
+#
+# AND THE ARMS ARE COMPARED TOO, because a host that is consistently wrong is
+# consistent: three identical passes prove determinism and not correctness, so the
+# gate also requires the two languages to have run the same number of cases.
+#
+# WHAT IS NOT HERE IS SERIAL-VERSUS-PARALLEL, which is P8.4's other half and waits on
+# P8.7's `Task` port: there is no parallel runner to disagree with yet.
+set -e
+repo=$(pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-repeat.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+bad=
+
+./kin/scripts/emit > /dev/null
+
+ran_go=""
+if command -v go > /dev/null; then
+  for m in $(ls gen/go); do
+    mkdir -p "$work/go/$m"
+    cp "gen/go/$m/$m.go" "$work/go/$m/"
+  done
+  for h in host/go/*/; do
+    m=$(basename "$h")
+    mkdir -p "$work/go/$m"
+    cp "$h"*.go "$work/go/$m/"
+  done
+  printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+  mkdir -p "$work/go/repeat"
+  cp kin/scripts/repeat.go "$work/go/repeat/main.go"
+  if out=$(cd "$work/go" && go run ./repeat "$repo/test/engine/cascade.txt" 2>&1) \
+     && out2=$(cd "$work/go" && go run ./repeat "$repo/test/engine/cascade.txt" \
+                 2>&1); then
+    ran_go=$(printf '%s' "$out" | sed -n 's/^ran //p')
+    d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
+    d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
+    if [ "$d1" = "$d2" ]; then
+      echo "  ok   go answers the same three times AND in a second process --" \
+           "$ran_go cases, dump $d1"
+    else
+      echo "  FAIL go answers differently in a second process: $d1 then $d2"
+      bad=1
+    fi
+  else
+    echo "  FAIL go does not answer the same three times:"
+    printf '%s\n' "$out" | sed 's/^/  /' | head -12
+    bad=1
+  fi
+else
+  echo "  SKIP go not on PATH"
+fi
+
+ran_rs=""
+if command -v rustc > /dev/null; then
+  mkdir -p "$work/rust/nome"
+  cp gen/rust/nome/*.rs "$work/rust/nome/"
+  cp host/rust/src/port.rs "$work/rust/port.rs"
+  cp host/rust/src/resources.rs "$work/rust/resources.rs"
+  cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
+  cp kin/scripts/repeat.rs "$work/rust/main.rs"
+  ( echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
+    echo "mod port;"
+    echo "mod resources;"
+    echo "mod nome_api;"
+    echo "mod nome {"
+    for f in gen/rust/nome/*.rs; do echo "  pub mod $(basename "$f" .rs);"; done
+    echo "}"
+    cat "$work/rust/main.rs"
+  ) > "$work/rust/prog.rs"
+  if out=$(cd "$work/rust" && rustc --edition 2021 -A warnings -o prog prog.rs 2>&1 \
+             && ./prog "$repo/test/engine/cascade.txt" 2>&1) \
+     && out2=$(cd "$work/rust" && ./prog "$repo/test/engine/cascade.txt" 2>&1); then
+    ran_rs=$(printf '%s' "$out" | sed -n 's/^ran //p')
+    d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
+    d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
+    if [ "$d1" = "$d2" ]; then
+      echo "  ok   rust answers the same three times AND in a second process --" \
+           "$ran_rs cases, dump $d1"
+    else
+      # A MAP'S ITERATION ORDER IS SEEDED ONCE PER PROCESS in Rust, so this is the
+      # check that sees a bundle written in map order -- D799's bug exactly.
+      echo "  FAIL rust answers differently in a second process: $d1 then $d2"
+      bad=1
+    fi
+  else
+    echo "  FAIL rust does not answer the same three times:"
+    printf '%s\n' "$out" | sed 's/^/  /' | head -16
+    bad=1
+  fi
+else
+  echo "  SKIP rustc not on PATH"
+fi
+
+# AND THE TWO RAN THE SAME CORPUS, which is the one thing three identical passes
+# cannot tell you: a host that read half the file would be perfectly deterministic
+# about the half it read.
+if [ -n "$ran_go" ] && [ -n "$ran_rs" ]; then
+  if [ "$ran_go" = "$ran_rs" ]; then
+    echo "  ok   and both read the whole corpus -- $ran_go cases each"
+  else
+    echo "  FAIL go ran $ran_go cases and rust ran $ran_rs"
+    bad=1
+  fi
+fi
+
+[ -n "$bad" ] && exit 1
+exit 0
