@@ -25,6 +25,8 @@ public sealed class Projection {
     /// AND THE TEXT, which is the TEXT stage's output rather than a round's.
     private readonly nome.Port.Cells texts;
     private readonly nome.Port.Cells runs;
+    /// AND WHAT EVERY GLYPH STANDS FOR, for the font's ToUnicode CMap.
+    private readonly nome.Port.Cells uni;
     /// AND THE MEDIUM'S GEOMETRY: a page's `/MediaBox` is its size, and SPEC 8's
     /// `emit(projection) -> bytes` takes no medium.
     private readonly int inlineSize;
@@ -35,7 +37,8 @@ public sealed class Projection {
                         bool settled, nome.Port.Cells frags,
                         nome.Port.Cells placed, int mode,
                         nome.Port.Cells texts, nome.Port.Cells runs,
-                        int inlineSize, int firstRoom, int nextRoom) {
+                        nome.Port.Cells uni, int inlineSize, int firstRoom,
+                        int nextRoom) {
         this.state = state;
         this.boxes = boxes;
         this.pages = pages;
@@ -46,6 +49,7 @@ public sealed class Projection {
         this.mode = mode;
         this.texts = texts;
         this.runs = runs;
+        this.uni = uni;
         this.inlineSize = inlineSize;
         this.firstRoom = firstRoom;
         this.nextRoom = nextRoom;
@@ -54,6 +58,9 @@ public sealed class Projection {
     /// <summary>A page's inline size in LayoutUnits. ONE NUMBER FOR EVERY PAGE,
     /// because a medium has one available inline size.</summary>
     public int PageWidth(int page) { return inlineSize; }
+
+    /// <summary>The TEXT stage's glyph-and-character pairs.</summary>
+    public nome.Port.Cells UniPairs() { return uni; }
 
     /// <summary>A page's block room. THE FIRST PAGE MAY DIFFER FROM THE
     /// REST.</summary>

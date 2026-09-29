@@ -458,7 +458,8 @@ public final class Engine {
         // and the cascade and on neither the pages nor the previous round.
         nome.Port.Cells texts = nome.Port.newCells();
         nome.Port.Cells runs = nome.Port.newCells();
-        d.textPass(this, facts, model, lines, heights, texts, runs);
+        nome.Port.Cells uni = nome.Port.newCells();
+        d.textPass(this, facts, model, lines, heights, texts, runs, uni);
 
         int width = 0;
         int rounds = 0;
@@ -501,7 +502,7 @@ public final class Engine {
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(out, width, nome.Port.cellsLen(pagefrags),
             rounds, status == nome.Settle.seSettled(), frags, placed, m.mode,
-            texts, runs, m.inline, m.firstRoom, m.nextRoom);
+            texts, runs, uni, m.inline, m.firstRoom, m.nextRoom);
     }
 
     /**
@@ -533,7 +534,8 @@ public final class Engine {
         // ids the document used, and an EMPTY one is how `pdFile` is told there is
         // no text. THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET.
         nome.Port.Cells keep = nome.Port.newCells();
-        nome.Port.Cells uni = nome.Port.newCells();
+        // THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote.
+        nome.Port.Cells uni = p.uniPairs();
         java.util.HashSet<Integer> seen = new java.util.HashSet<>();
         // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
         // to declare so that `pdOps`' `/A128 gs` resolves.

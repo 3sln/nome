@@ -247,6 +247,59 @@ pub fn pa_run(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: 
     }
     return n;
 }
+pub(crate) fn pa_has_glyph(uni: &mut crate::port::Cells, g: i32) -> i32 {
+    let n: i32 = crate::port::cells_len(uni) / 2;
+    let mut i: i32 = 0;
+    while i < n {
+        if crate::port::cells_at(uni, i * 2) == g {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub fn pa_unicode(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut uni: &mut crate::port::Cells) -> i32 {
+    // Append a glyph-and-character pair for every glyph in a shaped
+    // paragraph that `uni` does not already name. Answers how many it
+    // added.
+    // 
+    // APPENDS RATHER THAN FILLS, because the table is the DOCUMENT's: one
+    // font, one CMap, every paragraph's glyphs in it. And THE FIRST PAIR
+    // FOR A GLYPH WINS, because a CMap maps a glyph to one string and a
+    // glyph that stood for different characters in two places -- a
+    // contextual form -- has to be given one of them.
+    // 
+    // A LIGATURE MAPS TO ITS FIRST CHARACTER, which is a boundary with its
+    // reason: `fi` is one glyph whose cluster names the `f`, and a CMap
+    // entry can name a STRING -- 9.10.3 allows `<001F> <00660069>` -- but
+    // `pf-cmap` takes pairs and writes one code point each. So a copied
+    // `fi` reads `f` until that module learns strings.
+    // 
+    // AND A HIDDEN GLYPH IS NOT NAMED, because it is not drawn: a
+    // Default_Ignorable character the shaper kept for its cluster has no
+    // place on the page a reader could select.
+    let n: i32 = sh_buffer_len(buf);
+    let chars: i32 = crate::port::cells_len(text);
+    let mut i: i32 = 0;
+    let mut added: i32 = 0;
+    while i < n {
+        let g: i32 = sh_glyph_at(buf, i);
+        let c: i32 = sh_cluster_at(buf, i);
+        if sh_hidden_at(buf, i) == 0 {
+            if c >= 0 {
+                if c < chars {
+                    if pa_has_glyph(uni, g) == 0 {
+                        crate::port::cells_push(uni, g);
+                        crate::port::cells_push(uni, crate::port::cells_at(text, c));
+                        added += 1;
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    return added;
+}
 pub fn pa_first_line(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The first line any of this box's text appears on, or -1 for a box
     // that contributed no characters -- an empty `<span>`, or a box

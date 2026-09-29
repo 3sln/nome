@@ -994,7 +994,7 @@ func main() {
 		doc.LayoutFacts(g, facts, model)
 		lines, heights := port.NewCells(), port.NewCells()
 		doc.TextPass(g, facts, model, lines, heights,
-			port.NewCells(), port.NewCells())
+			port.NewCells(), port.NewCells(), port.NewCells())
 		var out []int32
 		for b := int32(0); b < doc.BoxCount(g); b++ {
 			if n := blocklayout.BlLineCount(lines, b); n > 0 {
@@ -1498,6 +1498,21 @@ func main() {
 	check("and the embedded program weighs what the face does",
 		fmt.Sprint(bytes.Contains(textPDF,
 			[]byte("/Length1 "+fmt.Sprint(len(realFont))))), "true")
+	// AND THE TEXT COPIES, which until D847 it did not: the ToUnicode CMap was
+	// written from an EMPTY pair list, so a reader selecting `hello` got nothing.
+	// 9.10.3's `bfchar` maps a glyph to a character, and `hello` is four distinct
+	// letters -- h, e, l, o -- so four entries.
+	check("and the font maps its glyphs back to characters",
+		fmt.Sprint(bytes.Contains(textPDF, []byte("4 beginbfchar"))), "true")
+	// `<0068>` is `h`, which is the half of each pair a reader copies out.
+	for _, ch := range []string{"<0068>", "<0065>", "<006C>", "<006F>"} {
+		check("and the map names "+ch,
+			fmt.Sprint(bytes.Contains(textPDF, []byte(ch))), "true")
+	}
+	// AND `l` IS NAMED ONCE, which is what a CMap is: `hello` has two of them and
+	// one glyph, so a writer that appended every occurrence would say five.
+	check("and a repeated letter is one entry",
+		fmt.Sprint(bytes.Count(textPDF, []byte("<006C>"))), "1")
 	// AND A DOCUMENT WITH NO TEXT CARRIES NO FONT, which is the other half: an
 	// empty `keep` is how `pd-file` is told there is none, and five objects for a
 	// document of backgrounds would be five objects nothing names.

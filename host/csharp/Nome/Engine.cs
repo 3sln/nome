@@ -596,7 +596,8 @@ public sealed class Engine {
         // it runs ONCE and not per round.
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
-        d.TextPass(this, facts, model, lines, heights, texts, runs);
+        nome.Port.Cells uni = nome.Port.NewCells();
+        d.TextPass(this, facts, model, lines, heights, texts, runs, uni);
 
         int width = 0;
         int rounds = 0;
@@ -637,7 +638,7 @@ public sealed class Engine {
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(outp, width, nome.Port.CellsLen(pagefrags),
             rounds, status == nome.Settle.SeSettled(), frags, placed, m.Mode,
-            texts, runs, m.Inline, m.FirstRoom, m.NextRoom);
+            texts, runs, uni, m.Inline, m.FirstRoom, m.NextRoom);
     }
 
     /// <summary>SPEC 8's `emit(projection) -> bytes`: a projection as a PDF
@@ -668,7 +669,8 @@ public sealed class Engine {
         // ids the document used, and an EMPTY one is how `PdFile` is told there is
         // no text. THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET.
         nome.Port.Cells keep = nome.Port.NewCells();
-        nome.Port.Cells uni = nome.Port.NewCells();
+        // THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote.
+        nome.Port.Cells uni = p.UniPairs();
         var seen = new System.Collections.Generic.HashSet<int>();
         // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
         // to declare so that `PdOps`' `/A128 gs` resolves.

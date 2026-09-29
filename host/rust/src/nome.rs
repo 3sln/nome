@@ -869,6 +869,8 @@ pub struct Projection {
     /// AND THE TEXT, which is the TEXT stage's output rather than a round's.
     texts: port::Cells,
     runs: port::Cells,
+    /// AND WHAT EVERY GLYPH STANDS FOR, for the font's ToUnicode CMap.
+    uni: port::Cells,
     /// AND THE MEDIUM'S GEOMETRY, because SPEC §8's `emit(projection) → bytes`
     /// takes no medium: a page's `/MediaBox` is its size.
     inline: i32,
@@ -888,6 +890,17 @@ impl Projection {
     /// A page's inline size in LayoutUnits. ONE NUMBER FOR EVERY PAGE, because a
     /// medium has one available inline size -- `@page`'s per-page geometry is P4's.
     pub fn page_width(&self, _page: i32) -> i32 { self.inline }
+
+    /// The TEXT stage's glyph-and-character pairs, as a copy the caller owns.
+    pub fn uni_pairs(&mut self) -> port::Cells {
+        let mut out = port::Cells::new();
+        let n = port::cells_len(&mut self.uni);
+        for i in 0..n {
+            let v = port::cells_at(&mut self.uni, i);
+            port::cells_push(&mut out, v);
+        }
+        out
+    }
 
     /// A page's block room. THE FIRST PAGE MAY DIFFER FROM THE REST, which is the
     /// same asymmetry `rd_break` takes.
@@ -1841,7 +1854,8 @@ impl Engine {
         // is no text. THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET, which is a
         // slice of its own -- a whole face is a larger file, not a wrong one.
         let mut keep = port::Cells::new();
-        let mut uni = port::Cells::new();
+        // THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote.
+        let mut uni = p.uni_pairs();
         let mut seen: Vec<i32> = Vec::new();
         // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
         // to declare so that `pd_ops`' `/A128 gs` resolves.
@@ -1960,8 +1974,9 @@ impl Engine {
         // assignments nor the previous round.
         let mut texts = port::Cells::new();
         let mut runs = port::Cells::new();
+        let mut uni = port::Cells::new();
         d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
-                    &mut texts, &mut runs);
+                    &mut texts, &mut runs, &mut uni);
 
         let mut width = 0;
         let mut rounds = 0;
@@ -2025,6 +2040,7 @@ impl Engine {
             mode: m.mode,
             texts,
             runs,
+            uni,
             inline: m.inline,
             first_room: m.first_room,
             next_room: m.next_room,
@@ -5126,7 +5142,7 @@ impl Document {
     pub fn text_pass(&mut self, e: &Engine, facts: &mut port::Cells,
                      model: &mut port::Cells, lines: &mut port::Cells,
                      heights: &mut port::Cells, texts: &mut port::Cells,
-                     runs: &mut port::Cells) -> i32 {
+                     runs: &mut port::Cells, uni: &mut port::Cells) -> i32 {
         self.box_tree(e);
         let n = self.box_count(e);
         // THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP, which is forced
@@ -5241,6 +5257,9 @@ impl Document {
             // AND THE GLYPH RUNS, one per line -- the last thing the TEXT stage
             // owes a backend. The positions are relative to the BOX and not the
             // page, because this stage runs once and a box may land on any page.
+            // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode, and the last
+            // point where a glyph and its character are one array read apart.
+            para::pa_unicode(&mut cps, &mut buf, uni);
             if let Some(colour) = self.colour_of(el, "color") {
                 let face = self.face_bytes(0);
                 let ascent = lu::lu_scale(metrics::hhea_ascender(&face), size, upem);

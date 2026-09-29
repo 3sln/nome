@@ -3387,7 +3387,7 @@ const (
 // end, so a paragraph nobody measured behaves as a paragraph of no height, which is
 // exactly what a document got before this existed.
 func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
-	texts, runs *port.Cells) int32 {
+	texts, runs, uni *port.Cells) int32 {
 	d.BoxTree(e)
 	n := boxtree.BxCount(d.boxes)
 	// THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP AND NOT INSIDE IT,
@@ -3517,6 +3517,11 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// AND THE ORIGIN IS THE CONTENT BOX INSIDE THE BORDER BOX, because the
 		// fragment's rectangle is the border box -- the same rectangle a
 		// background fills -- so the text starts one edge in on each axis.
+		// AND WHAT EACH GLYPH STANDS FOR, which is 9.10.3's ToUnicode and the
+		// difference between text that DRAWS and text that COPIES. This is the
+		// last point where a glyph and its character are one array read apart:
+		// the runs below carry ids and positions and forget the text.
+		para.PaUnicode(cps, buf, uni)
 		if colour, ok := d.colourOf(el, "color"); ok {
 			face := d.FaceBytes(0)
 			size := d.lengthLu(d.Value(el, "font-size"))
@@ -5440,6 +5445,9 @@ type Projection struct {
 	// the producer draws them once per page the box reaches.
 	texts *port.Cells
 	runs  *port.Cells
+	// AND WHAT EVERY GLYPH STANDS FOR, the TEXT stage's glyph-and-character
+	// pairs, which `emit` hands to the font's ToUnicode CMap.
+	uni *port.Cells
 	// AND THE MEDIUM'S GEOMETRY, because SPEC §8's `emit(projection) → bytes`
 	// takes no medium: a page's `/MediaBox` is its size, and a projection that
 	// could not answer that could not be emitted from. `@page`'s own geometry is
@@ -5564,7 +5572,9 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	// `nome.cffsubset` answer what to keep and `bb pdffont` gates them; wiring
 	// one in is a slice of its own, and a whole face is a larger file rather
 	// than a wrong one.
-	keep, uni := port.NewCells(), port.NewCells()
+	// THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote: until D847
+	// this was an empty arena and every PDF's text drew and did not copy.
+	keep, uni := port.NewCells(), p.uni
 	seen := map[int32]bool{}
 	// AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has to
 	// declare so that `pd-ops`' `/A128 gs` resolves. Collected in the same walk
@@ -5690,8 +5700,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// and on neither the page assignments nor the previous round. If that ever
 	// stops being true -- a running header whose text changes between rounds --
 	// this moves inside the loop, and the state vector is what will say so.
-	texts, runs := port.NewCells(), port.NewCells()
-	d.TextPass(e, facts, model, lines, heights, texts, runs)
+	texts, runs, uni := port.NewCells(), port.NewCells(), port.NewCells()
+	d.TextPass(e, facts, model, lines, heights, texts, runs, uni)
 
 	width := int32(0)
 	rounds := int32(0)
@@ -5774,6 +5784,7 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		mode:      m.Mode,
 		texts:     texts,
 		runs:      runs,
+		uni:       uni,
 		inline:    m.Inline,
 		firstRoom: m.FirstRoom,
 		nextRoom:  m.NextRoom,

@@ -1009,4 +1009,69 @@ public static class Paratest {
         nome.Port.AssertEq(nome.Port.CellsAt(run, 3), 41, "then the last");
         nome.Port.AssertEq(nome.Port.CellsAt(run, 4), 640, "which is past the hidden one's advance as well as the first's");
     }
+    [Xunit.Fact]
+    public static void TestAGlyphStandsForItsClustersCharacter() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 104);
+        nome.Port.CellsPush(text, 105);
+        PushGlyph(buf, 75, 0, 0, 512, 0, 0);
+        PushGlyph(buf, 76, 1, 0, 512, 0, 0);
+        nome.Port.AssertEq(Para.PaUnicode(text, buf, uni), 2, "two glyphs, two pairs");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 0), 75, "the first glyph");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 1), 104, "stands for `h`");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 2), 76, "and the second");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 3), 105, "for `i`");
+    }
+    [Xunit.Fact]
+    public static void TestAGlyphIsNamedOnce() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 98);
+        PushGlyph(buf, 68, 0, 0, 512, 0, 0);
+        PushGlyph(buf, 68, 1, 0, 512, 0, 0);
+        PushGlyph(buf, 69, 2, 0, 512, 0, 0);
+        nome.Port.AssertEq(Para.PaUnicode(text, buf, uni), 2, "`aab` is two distinct glyphs");
+        // AND A SECOND PARAGRAPH OF THE SAME LETTERS ADDS NOTHING.
+        nome.Port.AssertEq(Para.PaUnicode(text, buf, uni), 0, "a second pass adds no pair");
+        nome.Port.AssertEq(nome.Port.CellsLen(uni), 4, "so the table is still two pairs long");
+    }
+    [Xunit.Fact]
+    public static void TestALigatureMapsToItsFirstCharacter() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 102);
+        nome.Port.CellsPush(text, 105);
+        // One glyph, 300, for both characters -- its cluster is 0.
+        PushGlyph(buf, 300, 0, 0, 1024, 0, 0);
+        nome.Port.AssertEq(Para.PaUnicode(text, buf, uni), 1, "one glyph, one pair");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 1), 102, "and it names the `f` alone");
+    }
+    [Xunit.Fact]
+    public static void TestAHiddenGlyphIsNotNamed() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 8203);
+        PushGlyph(buf, 68, 0, 0, 512, 0, 0);
+        PushGlyph(buf, 0, 1, 1, 0, 0, 0);
+        nome.Port.AssertEq(Para.PaUnicode(text, buf, uni), 1, "only the visible glyph");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 0), 68, "which is the `a`");
+    }
+    [Xunit.Fact]
+    public static void TestAClusterOutsideTheTextIsSkipped() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        PushGlyph(buf, 68, 0, 0, 512, 0, 0);
+        PushGlyph(buf, 69, 5, 0, 512, 0, 0);
+        nome.Port.AssertEq(Para.PaUnicode(text, buf, uni), 1, "the glyph pointing past the end adds nothing");
+    }
 }

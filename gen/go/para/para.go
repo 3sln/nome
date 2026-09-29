@@ -265,6 +265,61 @@ func PaRun(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, x0 in
 	return n
 }
 
+func paHasGlyph(uni *port.Cells, g int32) int32 {
+	var n int32 = port.CellsLen(uni) / 2
+	var i int32 = 0
+	for i < n {
+		if port.CellsAt(uni, i*2) == g {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func PaUnicode(text *port.Cells, buf *port.Cells, uni *port.Cells) int32 {
+	// Append a glyph-and-character pair for every glyph in a shaped
+	// paragraph that `uni` does not already name. Answers how many it
+	// added.
+	//
+	// APPENDS RATHER THAN FILLS, because the table is the DOCUMENT's: one
+	// font, one CMap, every paragraph's glyphs in it. And THE FIRST PAIR
+	// FOR A GLYPH WINS, because a CMap maps a glyph to one string and a
+	// glyph that stood for different characters in two places -- a
+	// contextual form -- has to be given one of them.
+	//
+	// A LIGATURE MAPS TO ITS FIRST CHARACTER, which is a boundary with its
+	// reason: `fi` is one glyph whose cluster names the `f`, and a CMap
+	// entry can name a STRING -- 9.10.3 allows `<001F> <00660069>` -- but
+	// `pf-cmap` takes pairs and writes one code point each. So a copied
+	// `fi` reads `f` until that module learns strings.
+	//
+	// AND A HIDDEN GLYPH IS NOT NAMED, because it is not drawn: a
+	// Default_Ignorable character the shaper kept for its cluster has no
+	// place on the page a reader could select.
+	var n int32 = shape.ShBufferLen(buf)
+	var chars int32 = port.CellsLen(text)
+	var i int32 = 0
+	var added int32 = 0
+	for i < n {
+		var g int32 = shape.ShGlyphAt(buf, i)
+		var c int32 = shape.ShClusterAt(buf, i)
+		if shape.ShHiddenAt(buf, i) == 0 {
+			if c >= 0 {
+				if c < chars {
+					if paHasGlyph(uni, g) == 0 {
+						port.CellsPush(uni, g)
+						port.CellsPush(uni, port.CellsAt(text, c))
+						added += 1
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return added
+}
+
 func PaFirstLine(out *port.Cells, owner *port.Cells, box int32) int32 {
 	// The first line any of this box's text appears on, or -1 for a box
 	// that contributed no characters -- an empty `<span>`, or a box

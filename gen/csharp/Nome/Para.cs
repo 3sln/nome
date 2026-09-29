@@ -241,6 +241,59 @@ public static class Para {
         }
         return n;
     }
+    internal static int PaHasGlyph(nome.Port.Cells uni, int g) {
+        int n = nome.Port.CellsLen(uni) / 2;
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.CellsAt(uni, i * 2) == g) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int PaUnicode(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells uni) {
+        // Append a glyph-and-character pair for every glyph in a shaped
+        // paragraph that `uni` does not already name. Answers how many it
+        // added.
+        // 
+        // APPENDS RATHER THAN FILLS, because the table is the DOCUMENT's: one
+        // font, one CMap, every paragraph's glyphs in it. And THE FIRST PAIR
+        // FOR A GLYPH WINS, because a CMap maps a glyph to one string and a
+        // glyph that stood for different characters in two places -- a
+        // contextual form -- has to be given one of them.
+        // 
+        // A LIGATURE MAPS TO ITS FIRST CHARACTER, which is a boundary with its
+        // reason: `fi` is one glyph whose cluster names the `f`, and a CMap
+        // entry can name a STRING -- 9.10.3 allows `<001F> <00660069>` -- but
+        // `pf-cmap` takes pairs and writes one code point each. So a copied
+        // `fi` reads `f` until that module learns strings.
+        // 
+        // AND A HIDDEN GLYPH IS NOT NAMED, because it is not drawn: a
+        // Default_Ignorable character the shaper kept for its cluster has no
+        // place on the page a reader could select.
+        int n = Shape.ShBufferLen(buf);
+        int chars = nome.Port.CellsLen(text);
+        int i = 0;
+        int added = 0;
+        while (i < n) {
+            int g = Shape.ShGlyphAt(buf, i);
+            int c = Shape.ShClusterAt(buf, i);
+            if (Shape.ShHiddenAt(buf, i) == 0) {
+                if (c >= 0) {
+                    if (c < chars) {
+                        if (PaHasGlyph(uni, g) == 0) {
+                            nome.Port.CellsPush(uni, g);
+                            nome.Port.CellsPush(uni, nome.Port.CellsAt(text, c));
+                            added += 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return added;
+    }
     public static int PaFirstLine(nome.Port.Cells @out, nome.Port.Cells owner, int box) {
         // The first line any of this box's text appears on, or -1 for a box
         // that contributed no characters -- an empty `<span>`, or a box

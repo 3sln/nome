@@ -985,7 +985,7 @@ public final class Document {
     public int textPass(nome.Engine e, nome.Port.Cells facts,
                         nome.Port.Cells model, nome.Port.Cells lines,
                         nome.Port.Cells heights, nome.Port.Cells texts,
-                        nome.Port.Cells runs) {
+                        nome.Port.Cells runs, nome.Port.Cells uni) {
         boxTree(e);
         int n = boxCount(e);
         // THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP, which is forced
@@ -1078,6 +1078,8 @@ public final class Document {
             // AND THE GLYPH RUNS, one per line -- the last thing the TEXT stage
             // owes a backend. The positions are relative to the BOX and not the
             // page, because this stage runs once and a box may land on any page.
+            // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode.
+            nome.Para.paUnicode(cps, buf, uni);
             long gotColour = colourOf(el, "color");
             int tb = soleTextBox(b);
             if (gotColour != NO_COLOUR && tb >= 0) {

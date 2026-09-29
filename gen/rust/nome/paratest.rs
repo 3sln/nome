@@ -1021,3 +1021,68 @@ fn test_a_hidden_glyph_moves_the_pen_and_is_not_drawn() {
     crate::port::assert_eq(crate::port::cells_at(run, 3), 41, "then the last");
     crate::port::assert_eq(crate::port::cells_at(run, 4), 640, "which is past the hidden one's advance as well as the first's");
 }
+#[test]
+fn test_a_glyph_stands_for_its_clusters_character() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 104);
+    crate::port::cells_push(text, 105);
+    push_glyph(buf, 75, 0, 0, 512, 0, 0);
+    push_glyph(buf, 76, 1, 0, 512, 0, 0);
+    crate::port::assert_eq(pa_unicode(text, buf, uni), 2, "two glyphs, two pairs");
+    crate::port::assert_eq(crate::port::cells_at(uni, 0), 75, "the first glyph");
+    crate::port::assert_eq(crate::port::cells_at(uni, 1), 104, "stands for `h`");
+    crate::port::assert_eq(crate::port::cells_at(uni, 2), 76, "and the second");
+    crate::port::assert_eq(crate::port::cells_at(uni, 3), 105, "for `i`");
+}
+#[test]
+fn test_a_glyph_is_named_once() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 98);
+    push_glyph(buf, 68, 0, 0, 512, 0, 0);
+    push_glyph(buf, 68, 1, 0, 512, 0, 0);
+    push_glyph(buf, 69, 2, 0, 512, 0, 0);
+    crate::port::assert_eq(pa_unicode(text, buf, uni), 2, "`aab` is two distinct glyphs");
+    // AND A SECOND PARAGRAPH OF THE SAME LETTERS ADDS NOTHING.
+    crate::port::assert_eq(pa_unicode(text, buf, uni), 0, "a second pass adds no pair");
+    crate::port::assert_eq(crate::port::cells_len(uni), 4, "so the table is still two pairs long");
+}
+#[test]
+fn test_a_ligature_maps_to_its_first_character() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 102);
+    crate::port::cells_push(text, 105);
+    // One glyph, 300, for both characters -- its cluster is 0.
+    push_glyph(buf, 300, 0, 0, 1024, 0, 0);
+    crate::port::assert_eq(pa_unicode(text, buf, uni), 1, "one glyph, one pair");
+    crate::port::assert_eq(crate::port::cells_at(uni, 1), 102, "and it names the `f` alone");
+}
+#[test]
+fn test_a_hidden_glyph_is_not_named() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 8203);
+    push_glyph(buf, 68, 0, 0, 512, 0, 0);
+    push_glyph(buf, 0, 1, 1, 0, 0, 0);
+    crate::port::assert_eq(pa_unicode(text, buf, uni), 1, "only the visible glyph");
+    crate::port::assert_eq(crate::port::cells_at(uni, 0), 68, "which is the `a`");
+}
+#[test]
+fn test_a_cluster_outside_the_text_is_skipped() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 97);
+    push_glyph(buf, 68, 0, 0, 512, 0, 0);
+    push_glyph(buf, 69, 5, 0, 512, 0, 0);
+    crate::port::assert_eq(pa_unicode(text, buf, uni), 1, "the glyph pointing past the end adds nothing");
+}

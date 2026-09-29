@@ -40,7 +40,8 @@
                                pa-object pa-lines-t pa-text-stride
                                pa-text-strictness pa-text-words pa-text-cjk
                                pa-text-wrap pa-text-at pa-text-tailor
-                               pa-text-overflow pa-lines-box pa-run]]
+                               pa-text-overflow pa-lines-box pa-run
+                               pa-unicode]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
                                     lb-wb-break-all lb-wb-break-word]]
@@ -1226,3 +1227,68 @@
     (assert-eq (cells-at run 3) 41 "then the last")
     (assert-eq (cells-at run 4) 640
                "which is past the hidden one's advance as well as the first's")))
+
+;; ------------------------------------------------- what a glyph stands for
+;;
+;; A PDF SHOWS GLYPHS AND A READER COPIES CHARACTERS, and until D847 the table
+;; between them was written EMPTY: text on a page drew and did not copy. These
+;; laws are over the pairs, because `pf-embed` has turned pairs into a CMap since
+;; P5.5 and `bb pdffont` gates that half.
+
+(deftest test-a-glyph-stands-for-its-clusters-character
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells uni (new-cells)]
+    (cells-push text 104) (cells-push text 105)
+    (push-glyph buf 75 0 0 512 0 0)
+    (push-glyph buf 76 1 0 512 0 0)
+    (assert-eq (pa-unicode text buf uni) 2 "two glyphs, two pairs")
+    (assert-eq (cells-at uni 0) 75 "the first glyph")
+    (assert-eq (cells-at uni 1) 104 "stands for `h`")
+    (assert-eq (cells-at uni 2) 76 "and the second")
+    (assert-eq (cells-at uni 3) 105 "for `i`")))
+
+;; AND A GLYPH IS NAMED ONCE, which is what a CMap is: one entry per glyph. The
+;; table is the DOCUMENT's and a second paragraph that uses the same letters adds
+;; nothing -- a writer that appended every occurrence would write a CMap a reader
+;; must resolve duplicates in, and 9.10.3 does not say which one wins.
+(deftest test-a-glyph-is-named-once
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells uni (new-cells)]
+    (cells-push text 97) (cells-push text 97) (cells-push text 98)
+    (push-glyph buf 68 0 0 512 0 0)
+    (push-glyph buf 68 1 0 512 0 0)
+    (push-glyph buf 69 2 0 512 0 0)
+    (assert-eq (pa-unicode text buf uni) 2 "`aab` is two distinct glyphs")
+    (comment "AND A SECOND PARAGRAPH OF THE SAME LETTERS ADDS NOTHING.")
+    (assert-eq (pa-unicode text buf uni) 0 "a second pass adds no pair")
+    (assert-eq (cells-len uni) 4 "so the table is still two pairs long")))
+
+;; AND A LIGATURE MAPS TO ITS FIRST CHARACTER, which is the stated boundary: `fi`
+;; is ONE glyph whose cluster names the `f`, and `pf-cmap` writes one code point an
+;; entry. A copied `fi` reads `f` until that module learns strings -- the law says
+;; what happens today so that the day it changes, this is what fails.
+(deftest test-a-ligature-maps-to-its-first-character
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells uni (new-cells)]
+    (cells-push text 102) (cells-push text 105)
+    (comment "One glyph, 300, for both characters -- its cluster is 0.")
+    (push-glyph buf 300 0 0 1024 0 0)
+    (assert-eq (pa-unicode text buf uni) 1 "one glyph, one pair")
+    (assert-eq (cells-at uni 1) 102 "and it names the `f` alone")))
+
+;; AND A HIDDEN GLYPH IS NOT NAMED, because it is not drawn: a Default_Ignorable
+;; character the shaper kept for its cluster has no place on the page to select,
+;; so naming it would put a character in the copied text that was never shown.
+(deftest test-a-hidden-glyph-is-not-named
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells uni (new-cells)]
+    (cells-push text 97) (cells-push text 8203)
+    (push-glyph buf 68 0 0 512 0 0)
+    (push-glyph buf 0 1 1 0 0 0)
+    (assert-eq (pa-unicode text buf uni) 1 "only the visible glyph")
+    (assert-eq (cells-at uni 0) 68 "which is the `a`")))
+
+;; AND A CLUSTER OUTSIDE THE TEXT IS NOT READ, which a malformed buffer could carry
+;; and which would otherwise read off the end of the character arena.
+(deftest test-a-cluster-outside-the-text-is-skipped
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells uni (new-cells)]
+    (cells-push text 97)
+    (push-glyph buf 68 0 0 512 0 0)
+    (push-glyph buf 69 5 0 512 0 0)
+    (assert-eq (pa-unicode text buf uni) 1 "the glyph pointing past the end adds nothing")))

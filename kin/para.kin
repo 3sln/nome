@@ -44,7 +44,8 @@
             [nome.lu :refer [lu-mul lu-add lu-sub]]
             [nome.shape :refer [sh-glyph-at sh-advance-at sh-hidden-at
                                 sh-x-offset-at sh-y-offset-at
-                                sh-slice-first sh-slice-last]]
+                                sh-slice-first sh-slice-last sh-cluster-at
+                                sh-buffer-len]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -303,6 +304,66 @@
               (set pen (lu-add pen (sh-advance-at buf i)))
               (set i (+ i 1))))
         (return n)))))
+
+;; -------------------------------------------------- what a glyph stands for
+;;
+;; A PDF SHOWS GLYPHS AND A READER COPIES CHARACTERS, and 9.10.3's ToUnicode CMap
+;; is the table between them. Without it the text on a page DRAWS and does not
+;; COPY: a reader selecting it gets nothing, or the glyph ids as if they were
+;; characters, and a screen reader gets the same -- which is why P5.13's tagged PDF
+;; cannot be accessible without this first.
+;;
+;; THE TEXT STAGE IS THE ONLY PLACE BOTH HALVES ARE IN HAND, which is why this is
+;; `nome.para`'s: the shaper wrote each glyph's CLUSTER -- the index of the first
+;; character it came from -- so a glyph and its character are one array read
+;; apart here and nowhere after. A glyph run on the display list carries ids and
+;; positions and has already forgotten which text they were.
+
+(defn ^I32 pa-has-glyph [^Cells uni ^I32 g]
+  (let [^I32 n (quot (cells-len uni) 2)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at uni (* i 2)) g)
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 pa-unicode [^Cells text ^Cells buf ^:mut ^Cells uni]
+  (comment "Append a glyph-and-character pair for every glyph in a shaped")
+  (comment "paragraph that `uni` does not already name. Answers how many it")
+  (comment "added.")
+  (comment "")
+  (comment "APPENDS RATHER THAN FILLS, because the table is the DOCUMENT's: one")
+  (comment "font, one CMap, every paragraph's glyphs in it. And THE FIRST PAIR")
+  (comment "FOR A GLYPH WINS, because a CMap maps a glyph to one string and a")
+  (comment "glyph that stood for different characters in two places -- a")
+  (comment "contextual form -- has to be given one of them.")
+  (comment "")
+  (comment "A LIGATURE MAPS TO ITS FIRST CHARACTER, which is a boundary with its")
+  (comment "reason: `fi` is one glyph whose cluster names the `f`, and a CMap")
+  (comment "entry can name a STRING -- 9.10.3 allows `<001F> <00660069>` -- but")
+  (comment "`pf-cmap` takes pairs and writes one code point each. So a copied")
+  (comment "`fi` reads `f` until that module learns strings.")
+  (comment "")
+  (comment "AND A HIDDEN GLYPH IS NOT NAMED, because it is not drawn: a")
+  (comment "Default_Ignorable character the shaper kept for its cluster has no")
+  (comment "place on the page a reader could select.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^I32 chars (cells-len text)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 added 0]
+    (while (< i n)
+      (do (let [^I32 g (sh-glyph-at buf i)
+                ^I32 c (sh-cluster-at buf i)]
+            (if (== (sh-hidden-at buf i) 0)
+              (if (>= c 0)
+                (if (< c chars)
+                  (if (== (pa-has-glyph uni g) 0)
+                    (do (cells-push uni g)
+                        (cells-push uni (cells-at text c))
+                        (set added (+ added 1))))))))
+          (set i (+ i 1))))
+    (return added)))
 
 ;; ------------------------------------------------ which lines a box covers
 

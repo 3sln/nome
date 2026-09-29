@@ -1039,3 +1039,68 @@ func TestAHiddenGlyphMovesThePenAndIsNotDrawn(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(run, 3), 41, "then the last")
 	port.AssertEq(t, port.CellsAt(run, 4), 640, "which is past the hidden one's advance as well as the first's")
 }
+
+func TestAGlyphStandsForItsClustersCharacter(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	port.CellsPush(text, 104)
+	port.CellsPush(text, 105)
+	pushGlyph(buf, 75, 0, 0, 512, 0, 0)
+	pushGlyph(buf, 76, 1, 0, 512, 0, 0)
+	port.AssertEq(t, para.PaUnicode(text, buf, uni), 2, "two glyphs, two pairs")
+	port.AssertEq(t, port.CellsAt(uni, 0), 75, "the first glyph")
+	port.AssertEq(t, port.CellsAt(uni, 1), 104, "stands for `h`")
+	port.AssertEq(t, port.CellsAt(uni, 2), 76, "and the second")
+	port.AssertEq(t, port.CellsAt(uni, 3), 105, "for `i`")
+}
+
+func TestAGlyphIsNamedOnce(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 98)
+	pushGlyph(buf, 68, 0, 0, 512, 0, 0)
+	pushGlyph(buf, 68, 1, 0, 512, 0, 0)
+	pushGlyph(buf, 69, 2, 0, 512, 0, 0)
+	port.AssertEq(t, para.PaUnicode(text, buf, uni), 2, "`aab` is two distinct glyphs")
+	// AND A SECOND PARAGRAPH OF THE SAME LETTERS ADDS NOTHING.
+	port.AssertEq(t, para.PaUnicode(text, buf, uni), 0, "a second pass adds no pair")
+	port.AssertEq(t, port.CellsLen(uni), 4, "so the table is still two pairs long")
+}
+
+func TestALigatureMapsToItsFirstCharacter(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	port.CellsPush(text, 102)
+	port.CellsPush(text, 105)
+	// One glyph, 300, for both characters -- its cluster is 0.
+	pushGlyph(buf, 300, 0, 0, 1024, 0, 0)
+	port.AssertEq(t, para.PaUnicode(text, buf, uni), 1, "one glyph, one pair")
+	port.AssertEq(t, port.CellsAt(uni, 1), 102, "and it names the `f` alone")
+}
+
+func TestAHiddenGlyphIsNotNamed(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 8203)
+	pushGlyph(buf, 68, 0, 0, 512, 0, 0)
+	pushGlyph(buf, 0, 1, 1, 0, 0, 0)
+	port.AssertEq(t, para.PaUnicode(text, buf, uni), 1, "only the visible glyph")
+	port.AssertEq(t, port.CellsAt(uni, 0), 68, "which is the `a`")
+}
+
+func TestAClusterOutsideTheTextIsSkipped(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	port.CellsPush(text, 97)
+	pushGlyph(buf, 68, 0, 0, 512, 0, 0)
+	pushGlyph(buf, 69, 5, 0, 512, 0, 0)
+	port.AssertEq(t, para.PaUnicode(text, buf, uni), 1, "the glyph pointing past the end adds nothing")
+}
