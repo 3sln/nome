@@ -181,6 +181,27 @@ pub fn im_at(images: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     // position triple of noughts is the near edge.
     return im_cell(images, r#box, field, 0);
 }
+pub fn bi_stride() -> i32 {
+    return 11;
+}
+pub(crate) fn bi_cell(lattice: &mut crate::port::Cells, r#box: i32, field: i32, absent: i32) -> i32 {
+    if r#box < 0 {
+        return absent;
+    }
+    let at: i32 = (r#box * bi_stride()) + field;
+    if at >= crate::port::cells_len(lattice) {
+        return absent;
+    }
+    return crate::port::cells_at(lattice, at);
+}
+pub fn bi_id(lattice: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return bi_cell(lattice, r#box, 0, -1);
+}
+pub fn bi_at(lattice: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // Any other field, NOUGHT past the end -- which for a step means
+    // `one tile` and for a tile size means `nothing to draw`.
+    return bi_cell(lattice, r#box, field, 0);
+}
 pub(crate) fn db_rect(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32) -> i32 {
     // One rectangle as `nome.displaylist`'s path: one ring of four
     // points, clockwise from the top-left.
@@ -257,6 +278,9 @@ pub(crate) fn db_answers(phase: i32) -> i32 {
     if phase == pa_content() {
         return 1;
     }
+    if phase == pa_bg_image() {
+        return 1;
+    }
     return 0;
 }
 pub(crate) fn db_target(texts: &mut crate::port::Cells, r#box: i32, phase: i32) -> i32 {
@@ -302,6 +326,36 @@ pub(crate) fn db_shift(runs: &mut crate::port::Cells, from: i32, count: i32, dx:
         i += 1;
     }
     return count;
+}
+pub(crate) fn db_lattice(lattice: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    // One box's background image, as one TILE command. Answers how many
+    // it wrote -- nought or one.
+    // 
+    // ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own
+    // decision read forward: `what consumes this is a PDF tiling pattern,
+    // an SVG <pattern> or a blitting loop, and every one of them wants
+    // the lattice`. A backend that cannot tile FLATTENS it, which is SPEC
+    // 2.3's display-list-to-display-list pass -- and that direction works
+    // where the other does not: a reader given a thousand image commands
+    // cannot recover the lattice they came from.
+    // 
+    // AND A TILE OF NOTHING IS NOT A COMMAND. `bg-size` answers nought
+    // for an image with no natural size and no ratio, and a lattice whose
+    // cell has no area would ask a backend to divide by it.
+    let id: i32 = bi_id(lattice, r#box);
+    if id < 0 {
+        return 0;
+    }
+    let tw: i32 = bi_at(lattice, r#box, 1);
+    let th: i32 = bi_at(lattice, r#box, 2);
+    if tw <= 0 {
+        return 0;
+    }
+    if th <= 0 {
+        return 0;
+    }
+    dl_put_tile(tape, id, lu_add(x, bi_at(lattice, r#box, 7)), lu_add(y, bi_at(lattice, r#box, 8)), bi_at(lattice, r#box, 9), bi_at(lattice, r#box, 10), tw, th, bi_at(lattice, r#box, 3), bi_at(lattice, r#box, 4), lu_add(x, bi_at(lattice, r#box, 5)), lu_add(y, bi_at(lattice, r#box, 6)));
+    return 1;
 }
 pub(crate) fn db_picture(images: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's replaced content, as one image command. Answers how many
@@ -403,7 +457,7 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: 
     }
     return wrote;
 }
-pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
     // 
@@ -456,6 +510,10 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
                     let n: i32 = db_bands(borders, r#box, x, y, w, h, path, quad, tape);
                     wrote += n;
                 }
+                if phase == pa_bg_image() {
+                    let t: i32 = db_lattice(lattice, r#box, x, y, tape);
+                    wrote += t;
+                }
                 if phase == pa_content() {
                     // A REPLACED ELEMENT'S CONTENT OR A TEXT
                     // BOX'S, and never both: Appendix E's step
@@ -478,7 +536,7 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
     }
     return wrote;
 }
-pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let mut acc: i32 = 7351;
     crate::port::cells_drop(order, 0);
     crate::port::cells_drop(placed, 0);
@@ -488,6 +546,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_drop(texts, 0);
     crate::port::cells_drop(runs, 0);
     crate::port::cells_drop(images, 0);
+    crate::port::cells_drop(lattice, 0);
     // THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
     // describes, of which this module reads two.
     let mut f: i32 = 0;
@@ -526,6 +585,10 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     // it is drawn in its OWN fragment, and its image row has an id.
     crate::port::cells_push(order, 1);
     crate::port::cells_push(order, pa_content());
+    // AND BOX 0's BACKGROUND IMAGE, so the lattice branch is one of the
+    // four this probe walks.
+    crate::port::cells_push(order, 0);
+    crate::port::cells_push(order, pa_bg_image());
     // AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
     crate::port::cells_push(placed, 0);
     crate::port::cells_push(placed, 0);
@@ -657,9 +720,29 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(images, 128);
     crate::port::cells_push(images, 3200);
     crate::port::cells_push(images, 1600);
+    // AND THE BACKGROUND LATTICE: box 0 has one, box 1 has none, and
+    // box 2 is off the end. Box 0's step is NOUGHT down the block axis,
+    // which is `no-repeat` in that axis and one row of tiles.
+    crate::port::cells_push(lattice, 9);
+    crate::port::cells_push(lattice, 640);
+    crate::port::cells_push(lattice, 320);
+    crate::port::cells_push(lattice, 700);
+    crate::port::cells_push(lattice, 0);
+    crate::port::cells_push(lattice, 32);
+    crate::port::cells_push(lattice, 48);
+    crate::port::cells_push(lattice, 16);
+    crate::port::cells_push(lattice, 24);
+    crate::port::cells_push(lattice, 6400);
+    crate::port::cells_push(lattice, 3200);
+    crate::port::cells_push(lattice, -1);
+    let mut lc: i32 = 1;
+    while lc < bi_stride() {
+        crate::port::cells_push(lattice, 0);
+        lc += 1;
+    }
     let mut p: i32 = 0;
     while p < 2 {
-        acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, images, p, wm_horizontal_tb(), path, quad, tape) + 1);
+        acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, images, lattice, p, wm_horizontal_tb(), path, quad, tape) + 1);
         let n: i32 = crate::port::cells_len(tape);
         let mut i: i32 = 0;
         while i < n {
@@ -671,7 +754,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
     // in `horizontal-tb` and a probe that never left it could not
     // tell a converted size from an unconverted one.
-    acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, images, 0, wm_vertical_rl(), path, quad, tape) + 1);
+    acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm_vertical_rl(), path, quad, tape) + 1);
     let vn: i32 = crate::port::cells_len(tape);
     let mut vi: i32 = 0;
     while vi < vn {

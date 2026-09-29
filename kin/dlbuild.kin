@@ -24,9 +24,9 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.displaylist :refer [dl-put-fill dl-put-glyphs
-                                      dl-put-image]]
+                                      dl-put-image dl-put-tile]]
             [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color
-                               pa-border pa-content]]
+                               pa-border pa-content pa-bg-image]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size]]
@@ -250,6 +250,49 @@
   (comment "position triple of noughts is the near edge.")
   (return (im-cell images box field 0)))
 
+;; ------------------------------------------------------- the background images
+;;
+;; ELEVEN CELLS PER BOX: the resource id, the LATTICE `bg-layer` answered, and
+;; where the painting area sits inside the border box.
+;;
+;;     0    the resource id, or -1 for a box with no background image
+;;     1-2  the tile's width and height
+;;     3-4  the step in each axis -- NOUGHT means one tile
+;;     5-6  the first tile's corner, relative to the POSITIONING area
+;;     7-8  where the PAINTING area starts inside the border box
+;;     9-10 and how big it is
+;;
+;; THE LATTICE IS THE HOST'S CALL AND THE ARITHMETIC IS STILL kin's, which is the
+;; same division `pa-run` uses: `bg-layer` takes eighteen numbers out of the
+;; cascade -- two sizing kinds and their values, two repetitions, two position
+;; triples -- and a producer that took all of them would be asking the cascade
+;; through an arena. So the HOST calls `bg-layer` once per box and this places the
+;; six numbers it answered.
+;;
+;; AND THE ORIGIN IS RELATIVE TO THE POSITIONING AREA WHILE THE CLIP IS THE
+;; PAINTING AREA, because css-backgrounds-3 has both and they are different
+;; rectangles: `background-origin` defaults to the PADDING box and
+;; `background-clip` to the BORDER box. A producer that assumed one rectangle would
+;; be right for every document that changed neither.
+
+(defn ^:pub ^I32 bi-stride [] (return 11))
+
+(defn ^I32 bi-cell [^Cells lattice ^I32 box ^I32 field ^I32 absent]
+  (if (< box 0)
+    (return absent))
+  (let [^I32 at (+ (* box (bi-stride)) field)]
+    (if (>= at (cells-len lattice))
+      (return absent))
+    (return (cells-at lattice at))))
+
+(defn ^:pub ^I32 bi-id [^Cells lattice ^I32 box]
+  (return (bi-cell lattice box 0 -1)))
+
+(defn ^:pub ^I32 bi-at [^Cells lattice ^I32 box ^I32 field]
+  (comment "Any other field, NOUGHT past the end -- which for a step means")
+  (comment "`one tile` and for a tile size means `nothing to draw`.")
+  (return (bi-cell lattice box field 0)))
+
 ;; ------------------------------------------------------------- the rectangle
 
 (defn ^I32 db-rect [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h]
@@ -323,6 +366,8 @@
     (return 1))
   (if (== phase (pa-content))
     (return 1))
+  (if (== phase (pa-bg-image))
+    (return 1))
   (return 0))
 
 (defn ^I32 db-target [^Cells texts ^I32 box ^I32 phase]
@@ -366,6 +411,41 @@
           (cells-push out (lu-add (cells-at runs (+ (+ from (* i 3)) 2)) dy))
           (set i (+ i 1)))))
   (return count))
+
+(defn ^I32 db-lattice [^Cells lattice ^I32 box ^I32 x ^I32 y
+                      ^:mut ^Cells tape]
+  (comment "One box's background image, as one TILE command. Answers how many")
+  (comment "it wrote -- nought or one.")
+  (comment "")
+  (comment "ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own")
+  (comment "decision read forward: `what consumes this is a PDF tiling pattern,")
+  (comment "an SVG <pattern> or a blitting loop, and every one of them wants")
+  (comment "the lattice`. A backend that cannot tile FLATTENS it, which is SPEC")
+  (comment "2.3's display-list-to-display-list pass -- and that direction works")
+  (comment "where the other does not: a reader given a thousand image commands")
+  (comment "cannot recover the lattice they came from.")
+  (comment "")
+  (comment "AND A TILE OF NOTHING IS NOT A COMMAND. `bg-size` answers nought")
+  (comment "for an image with no natural size and no ratio, and a lattice whose")
+  (comment "cell has no area would ask a backend to divide by it.")
+  (let [^I32 id (bi-id lattice box)]
+    (if (< id 0)
+      (return 0))
+    (let [^I32 tw (bi-at lattice box 1)
+          ^I32 th (bi-at lattice box 2)]
+      (if (<= tw 0)
+        (return 0))
+      (if (<= th 0)
+        (return 0))
+      (dl-put-tile tape id
+                   (lu-add x (bi-at lattice box 7))
+                   (lu-add y (bi-at lattice box 8))
+                   (bi-at lattice box 9) (bi-at lattice box 10)
+                   tw th
+                   (bi-at lattice box 3) (bi-at lattice box 4)
+                   (lu-add x (bi-at lattice box 5))
+                   (lu-add y (bi-at lattice box 6)))
+      (return 1))))
 
 (defn ^I32 db-picture [^Cells images ^I32 box ^I32 x ^I32 y
                       ^:mut ^Cells quad ^:mut ^Cells tape]
@@ -474,7 +554,8 @@
 
 (defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells frags
                           ^Cells colours ^Cells borders ^Cells texts
-                          ^Cells runs ^Cells images ^I32 page ^I32 mode
+                          ^Cells runs ^Cells images ^Cells lattice
+                          ^I32 page ^I32 mode
                           ^:mut ^Cells path ^:mut ^Cells quad
                           ^:mut ^Cells tape]
   (comment "One page's display list, in PAINT ORDER. Answers how many")
@@ -529,6 +610,9 @@
                       (let [^I32 n (db-bands borders box x y w h path quad
                                              tape)]
                         (set wrote (+ wrote n))))
+                    (if (== phase (pa-bg-image))
+                      (let [^I32 t (db-lattice lattice box x y tape)]
+                        (set wrote (+ wrote t))))
                     (if (== phase (pa-content))
                       (do (comment "A REPLACED ELEMENT'S CONTENT OR A TEXT")
                           (comment "BOX'S, and never both: Appendix E's step")
@@ -561,8 +645,8 @@
                         ^:mut ^Cells frags ^:mut ^Cells colours
                         ^:mut ^Cells borders ^:mut ^Cells texts
                         ^:mut ^Cells runs ^:mut ^Cells images
-                        ^:mut ^Cells path ^:mut ^Cells quad
-                        ^:mut ^Cells tape]
+                        ^:mut ^Cells lattice ^:mut ^Cells path
+                        ^:mut ^Cells quad ^:mut ^Cells tape]
   (let [^:mut ^I32 acc 7351]
     (cells-drop order 0)
     (cells-drop placed 0)
@@ -572,6 +656,7 @@
     (cells-drop texts 0)
     (cells-drop runs 0)
     (cells-drop images 0)
+    (cells-drop lattice 0)
     (comment "THREE FRAGMENTS, nine cells each -- the row `nome.fragment`")
     (comment "describes, of which this module reads two.")
     (let [^:mut ^I32 f 0]
@@ -600,6 +685,9 @@
     (comment "branch `db-target` chooses on: box 1's text row names no owner, so")
     (comment "it is drawn in its OWN fragment, and its image row has an id.")
     (cells-push order 1) (cells-push order (pa-content))
+    (comment "AND BOX 0's BACKGROUND IMAGE, so the lattice branch is one of the")
+    (comment "four this probe walks.")
+    (cells-push order 0) (cells-push order (pa-bg-image))
     (comment "AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.")
     (cells-push placed 0) (cells-push placed 0) (cells-push placed 0)
     (cells-push placed 128) (cells-push placed 256)
@@ -683,12 +771,25 @@
     (cells-push images 0) (cells-push images 0) (cells-push images 5000)
     (cells-push images 64) (cells-push images 128)
     (cells-push images 3200) (cells-push images 1600)
+    (comment "AND THE BACKGROUND LATTICE: box 0 has one, box 1 has none, and")
+    (comment "box 2 is off the end. Box 0's step is NOUGHT down the block axis,")
+    (comment "which is `no-repeat` in that axis and one row of tiles.")
+    (cells-push lattice 9)
+    (cells-push lattice 640) (cells-push lattice 320)
+    (cells-push lattice 700) (cells-push lattice 0)
+    (cells-push lattice 32) (cells-push lattice 48)
+    (cells-push lattice 16) (cells-push lattice 24)
+    (cells-push lattice 6400) (cells-push lattice 3200)
+    (cells-push lattice -1)
+    (let [^:mut ^I32 lc 1]
+      (while (< lc (bi-stride))
+        (do (cells-push lattice 0) (set lc (+ lc 1)))))
     (let [^:mut ^I32 p 0]
       (while (< p 2)
         (do (set acc (+ (* acc 31)
                         (+ (db-page order placed frags colours borders texts
-                                    runs images p (wm-horizontal-tb) path quad
-                                    tape)
+                                    runs images lattice p (wm-horizontal-tb)
+                                    path quad tape)
                            1)))
             (let [^I32 n (cells-len tape)
                   ^:mut ^I32 i 0]
@@ -701,7 +802,8 @@
       (comment "tell a converted size from an unconverted one.")
       (set acc (+ (* acc 31)
                   (+ (db-page order placed frags colours borders texts runs
-                              images 0 (wm-vertical-rl) path quad tape) 1)))
+                              images lattice 0 (wm-vertical-rl) path quad tape)
+                     1)))
       (let [^I32 vn (cells-len tape)
             ^:mut ^I32 vi 0]
         (while (< vi vn)

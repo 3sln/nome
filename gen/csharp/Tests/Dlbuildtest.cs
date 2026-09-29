@@ -56,6 +56,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -63,7 +64,7 @@ public static class Dlbuildtest {
         PushStep(order, 0, Paint.PaBgColor());
         PushPlace(placed, 0, 0, 0, 128, 256);
         PushBg(colours, 1, 99);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "one background is one command");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "one background is one command");
         nome.Port.AssertEq(Displaylist.DlWalkable(tape), 1, "and the tape walks");
         nome.Port.AssertEq(Displaylist.DlCount(tape), 1, "and holds one command");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlFill(), "which is a fill");
@@ -80,6 +81,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -87,7 +89,7 @@ public static class Dlbuildtest {
         PushStep(order, 0, Paint.PaBgColor());
         PushPlace(placed, 0, 0, 0, 128, 256);
         PushBg(colours, 1, 99);
-        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape);
+        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
         int at = Displaylist.DlFillPathAt(tape, 0);
         nome.Port.AssertEq(Displaylist.DlArg(tape, 0, at - 2), 1, "one ring");
         nome.Port.AssertEq(Displaylist.DlArg(tape, 0, at - 1), 4, "of four points");
@@ -106,6 +108,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -113,7 +116,7 @@ public static class Dlbuildtest {
         PushStep(order, 0, Paint.PaBgColor());
         PushPlace(placed, 0, 0, 0, 0, 0);
         PushBg(colours, 1, 99);
-        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmVerticalRl(), path, quad, tape);
+        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmVerticalRl(), path, quad, tape);
         int at = Displaylist.DlFillPathAt(tape, 0);
         nome.Port.AssertEq(Displaylist.DlArg(tape, 0, at + 2), 3200, "the width is the BLOCK size in a vertical mode");
         nome.Port.AssertEq(Displaylist.DlArg(tape, 0, at + 5), 6400, "and the height is the inline size");
@@ -128,6 +131,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -139,9 +143,9 @@ public static class Dlbuildtest {
         PushPlace(placed, 1, 1, 1, 0, 0);
         PushBg(colours, 1, 11);
         PushBg(colours, 1, 22);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "page 0 paints one of the two");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "page 0 paints one of the two");
         nome.Port.AssertEq(Displaylist.DlFillColour(tape, 0), 11, "and it is the one placed there");
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 1, Wm.WmHorizontalTb(), path, quad, tape), 1, "and page 1 paints the other");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 1, Wm.WmHorizontalTb(), path, quad, tape), 1, "and page 1 paints the other");
         nome.Port.AssertEq(Displaylist.DlFillColour(tape, 0), 22, "which is the one placed THERE");
     }
     [Xunit.Fact]
@@ -154,6 +158,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -161,10 +166,10 @@ public static class Dlbuildtest {
         PushStep(order, 0, Paint.PaBgColor());
         PushPlace(placed, 0, 0, 0, 0, 0);
         PushBg(colours, Dlbuild.BgNone(), 0);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "a box with no background writes nothing");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "a box with no background writes nothing");
         nome.Port.AssertEq(nome.Port.CellsLen(tape), 0, "and the tape is empty");
         nome.Port.Cells empty = nome.Port.NewCells();
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, empty, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "and so does a colour arena nobody filled");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, empty, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "and so does a colour arena nobody filled");
     }
     [Xunit.Fact]
     public static void TestAPhaseNotAnsweredWritesNothing() {
@@ -176,6 +181,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -187,7 +193,7 @@ public static class Dlbuildtest {
         PushBand(borders, Border.BdSolid(), 64, 1, 7);
         PushBand(borders, Border.BdSolid(), 64, 1, 7);
         PushBand(borders, Border.BdSolid(), 64, 1, 7);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "an image step writes no command yet");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "an image step writes no command yet");
     }
     [Xunit.Fact]
     public static void TestABorderBecomesFourBands() {
@@ -199,6 +205,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -209,7 +216,7 @@ public static class Dlbuildtest {
         PushBand(borders, Border.BdSolid(), 96, 1, 22);
         PushBand(borders, Border.BdSolid(), 128, 1, 33);
         PushBand(borders, Border.BdSolid(), 160, 1, 44);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 4, "four sides are four commands");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 4, "four sides are four commands");
         nome.Port.AssertEq(Displaylist.DlWalkable(tape), 1, "and the tape walks");
         nome.Port.AssertEq(Displaylist.DlCount(tape), 4, "and holds four");
         nome.Port.AssertEq(Displaylist.DlFillColour(tape, 0), 11, "the first is the TOP's colour");
@@ -226,6 +233,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -236,7 +244,7 @@ public static class Dlbuildtest {
         PushBand(borders, Border.BdSolid(), 96, 1, 22);
         PushBand(borders, Border.BdSolid(), 128, 1, 33);
         PushBand(borders, Border.BdSolid(), 160, 1, 44);
-        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape);
+        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
         int at = Displaylist.DlFillPathAt(tape, 0);
         nome.Port.AssertEq(Displaylist.DlArg(tape, 0, at - 2), 1, "one ring");
         nome.Port.AssertEq(Displaylist.DlArg(tape, 0, at - 1), 4, "of four points");
@@ -256,6 +264,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -266,7 +275,7 @@ public static class Dlbuildtest {
         PushBand(borders, Border.BdNone(), 96, 1, 22);
         PushBand(borders, Border.BdSolid(), 128, Dlbuild.BgNone(), 33);
         PushBand(borders, Border.BdHidden(), 160, 1, 44);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "no width, no style, no colour and no band");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "no width, no style, no colour and no band");
         nome.Port.AssertEq(nome.Port.CellsLen(tape), 0, "and the tape is empty");
         nome.Port.AssertEq(Dlbuild.BsPaints(borders, 0, Border.BdTop()), 0, "a width of nought paints not");
         nome.Port.AssertEq(Dlbuild.BsPaints(borders, 0, Border.BdRight()), 0, "nor does `none`");
@@ -283,6 +292,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -293,7 +303,7 @@ public static class Dlbuildtest {
         PushBand(borders, Border.BdSolid(), 96, 1, 22);
         PushBand(borders, Border.BdDashed(), 128, 1, 33);
         PushBand(borders, Border.BdDashed(), 160, 1, 44);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "only the solid side of four is a band yet");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "only the solid side of four is a band yet");
         nome.Port.AssertEq(Displaylist.DlFillColour(tape, 0), 22, "and it is the one that is solid");
     }
     [Xunit.Fact]
@@ -306,13 +316,14 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
         PushFrag(frags, 6400, 3200);
         PushStep(order, 0, Paint.PaBorder());
         PushPlace(placed, 0, 0, 0, 0, 0);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "an empty border arena writes nothing");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "an empty border arena writes nothing");
         nome.Port.AssertEq(Dlbuild.BsStyle(borders, 0, Border.BdTop()), Border.BdNone(), "because the style a box past the end reads is `none`");
         nome.Port.AssertEq(Dlbuild.BsSpace(borders, 0, Border.BdTop()), Dlbuild.BgNone(), "and its space is `nobody said`");
     }
@@ -345,6 +356,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -355,7 +367,7 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(runs, 2);
         PushRun(runs, 40, 0, 800);
         PushRun(runs, 41, 512, 800);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "one line is one command");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "one line is one command");
         nome.Port.AssertEq(Displaylist.DlWalkable(tape), 1, "and the tape walks");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlGlyphs(), "which is a glyph run");
         nome.Port.AssertEq(Displaylist.DlGlyphFont(tape, 0), 3, "in the font the host named");
@@ -375,6 +387,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -385,7 +398,7 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(runs, 2);
         PushRun(runs, 40, 0, 800);
         PushRun(runs, 41, 512, 800);
-        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape);
+        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
         nome.Port.AssertEq(Displaylist.DlGlyphX(tape, 0, 0), 128, "the first glyph sits at the fragment's inline offset");
         nome.Port.AssertEq(Displaylist.DlGlyphY(tape, 0, 0), 1056, "and its baseline is the block offset plus the line's");
         nome.Port.AssertEq(Displaylist.DlGlyphX(tape, 0, 1), 640, "and the second is its own advance further along");
@@ -400,6 +413,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -411,7 +425,7 @@ public static class Dlbuildtest {
         PushRun(runs, 40, 0, 800);
         nome.Port.CellsPush(runs, 1);
         PushRun(runs, 41, 0, 2080);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 2, "two lines are two commands");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 2, "two lines are two commands");
         nome.Port.AssertEq(Displaylist.DlCount(tape), 2, "and the tape holds two");
         nome.Port.AssertEq(Displaylist.DlGlyphId(tape, 0, 0), 40, "the first line's glyph");
         int second = Displaylist.DlNext(tape, 0);
@@ -428,6 +442,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -438,7 +453,7 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(runs, 0);
         nome.Port.CellsPush(runs, 1);
         PushRun(runs, 41, 0, 2080);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "the empty line writes nothing and the other one does");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "the empty line writes nothing and the other one does");
         nome.Port.AssertEq(Displaylist.DlGlyphId(tape, 0, 0), 41, "and the command is the line that has a glyph on it");
     }
     [Xunit.Fact]
@@ -451,6 +466,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -462,13 +478,13 @@ public static class Dlbuildtest {
         PushText(texts, 0, 1, 0, 1024, 1, 99, 0);
         nome.Port.CellsPush(runs, 1);
         PushRun(runs, 40, 0, 800);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "the text box has no fragment and its text is drawn anyway");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "the text box has no fragment and its text is drawn anyway");
         nome.Port.AssertEq(Displaylist.DlGlyphX(tape, 0, 0), 128, "at the OWNER's inline offset");
         nome.Port.AssertEq(Dlbuild.TxOwner(texts, 1), 0, "which is the box the host named");
         // AND AN OWNER THAT IS NOT PLACED ON THIS PAGE DRAWS NOTHING, which
         // is the same page filter every other phase gets -- asked of the
         // owner, because that is the box with a page.
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 1, Wm.WmHorizontalTb(), path, quad, tape), 0, "page 1 holds neither");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 1, Wm.WmHorizontalTb(), path, quad, tape), 0, "page 1 holds neither");
     }
     [Xunit.Fact]
     public static void TestATextArenaNobodyFilledPaintsNothing() {
@@ -480,13 +496,14 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
         PushFrag(frags, 6400, 3200);
         PushStep(order, 0, Paint.PaContent());
         PushPlace(placed, 0, 0, 0, 0, 0);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "an empty text arena writes nothing");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "an empty text arena writes nothing");
         nome.Port.AssertEq(Dlbuild.TxSpace(texts, 0), Dlbuild.BgNone(), "because the space a box past the end reads is `nobody said`");
         nome.Port.AssertEq(Dlbuild.TxRunsAt(texts, 0), -1, "and it has no runs");
         nome.Port.AssertEq(Dlbuild.TxOwner(texts, 0), -1, "and no box to be drawn in");
@@ -496,7 +513,7 @@ public static class Dlbuildtest {
         PushText(texts, 0, 1, 0, 1024, Dlbuild.BgNone(), 99, 0);
         nome.Port.CellsPush(runs, 1);
         PushRun(runs, 40, 0, 800);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "a box with glyphs and no colour writes nothing");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "a box with glyphs and no colour writes nothing");
     }
     internal static int PushImage(nome.Port.Cells images, int id, int nw, int nh, int fit, int pctx, int pcty, int insetx, int insety, int bw, int bh) {
         // One box's image, with the RATIO taken from the natural size --
@@ -538,6 +555,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -548,7 +566,7 @@ public static class Dlbuildtest {
         // value and the case with no arithmetic in it -- so the rectangle
         // the command carries is the content box exactly.
         PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "one image is one command");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "one image is one command");
         nome.Port.AssertEq(Displaylist.DlWalkable(tape), 1, "and the tape walks");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlImage(), "which is an image");
         nome.Port.AssertEq(Displaylist.DlImageId(tape, 0), 7, "carrying the resource id");
@@ -567,6 +585,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -576,12 +595,12 @@ public static class Dlbuildtest {
         // A TWO-TO-ONE PICTURE IN A SQUARE BOX under `contain` is as wide as
         // the box and half as tall, and under `fill` it is the whole square.
         PushImage(images, 7, 1600, 800, Objectfit.OfContain(), 0, 0, 0, 0, 3200, 3200);
-        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape);
+        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
         nome.Port.AssertEq(Displaylist.DlImageW(tape, 0), 3200, "`contain` fills the inline axis");
         nome.Port.AssertEq(Displaylist.DlImageH(tape, 0), 1600, "and keeps the ratio");
         nome.Port.CellsDrop(images, 0);
         PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0, 0, 0, 3200, 3200);
-        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape);
+        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
         nome.Port.AssertEq(Displaylist.DlImageH(tape, 0), 3200, "where `fill` stretches it");
     }
     [Xunit.Fact]
@@ -594,6 +613,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -605,7 +625,7 @@ public static class Dlbuildtest {
         // placed at 1000 and 2000. The room is 1600 by 800, so half of it
         // is 800 by 400.
         PushImage(images, 7, 1600, 800, Objectfit.OfNone(), 5000, 5000, 64, 128, 3200, 1600);
-        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape);
+        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
         nome.Port.AssertEq(Displaylist.DlImageW(tape, 0), 1600, "`none` is the natural size");
         nome.Port.AssertEq(Displaylist.DlImageX(tape, 0), 1864, "the fragment, plus the inset, plus half the room");
         nome.Port.AssertEq(Displaylist.DlImageY(tape, 0), 2528, "and the same down the block axis");
@@ -620,6 +640,7 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
@@ -630,14 +651,14 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(runs, 1);
         PushRun(runs, 40, 0, 800);
         PushNoImage(images);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "a box with no image draws its text");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "a box with no image draws its text");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlGlyphs(), "which is a glyph run");
         // AND THE SAME BOX WITH AN IMAGE DRAWS THE IMAGE AND NOT THE TEXT,
         // which is the half that says the two are exclusive rather than
         // merely both present.
         nome.Port.CellsDrop(images, 0);
         PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "and one with an image draws one command, not two");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "and one with an image draws one command, not two");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlImage(), "which is the image");
     }
     [Xunit.Fact]
@@ -650,18 +671,42 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
         PushFrag(frags, 6400, 3200);
         PushStep(order, 0, Paint.PaContent());
         PushPlace(placed, 0, 0, 0, 0, 0);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "an empty image arena writes nothing");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "an empty image arena writes nothing");
         nome.Port.AssertEq(Dlbuild.ImId(images, 0), -1, "because the id a box past the end reads is -1");
         nome.Port.AssertEq(Dlbuild.ImAt(images, 0, 5), Objectfit.OfFill(), "and every other field is nought, which is `of-fill`");
     }
+    internal static int PushLattice(nome.Port.Cells lattice, int id, int tw, int th, int sx, int sy, int ox, int oy, int clipx, int clipy, int clipw, int cliph) {
+        nome.Port.CellsPush(lattice, id);
+        nome.Port.CellsPush(lattice, tw);
+        nome.Port.CellsPush(lattice, th);
+        nome.Port.CellsPush(lattice, sx);
+        nome.Port.CellsPush(lattice, sy);
+        nome.Port.CellsPush(lattice, ox);
+        nome.Port.CellsPush(lattice, oy);
+        nome.Port.CellsPush(lattice, clipx);
+        nome.Port.CellsPush(lattice, clipy);
+        nome.Port.CellsPush(lattice, clipw);
+        nome.Port.CellsPush(lattice, cliph);
+        return 0;
+    }
+    internal static int PushNoLattice(nome.Port.Cells lattice) {
+        nome.Port.CellsPush(lattice, -1);
+        int c = 1;
+        while (c < Dlbuild.BiStride()) {
+            nome.Port.CellsPush(lattice, 0);
+            c += 1;
+        }
+        return 0;
+    }
     [Xunit.Fact]
-    public static void TestABackgroundImageWritesNothingYet() {
+    public static void TestABackgroundImageBecomesOneTileCommand() {
         nome.Port.Cells order = nome.Port.NewCells();
         nome.Port.Cells placed = nome.Port.NewCells();
         nome.Port.Cells frags = nome.Port.NewCells();
@@ -670,13 +715,143 @@ public static class Dlbuildtest {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaBgImage());
+        PushPlace(placed, 0, 0, 0, 128, 256);
+        PushLattice(lattice, 9, 640, 320, 700, 400, 32, 48, 16, 24, 6300, 3100);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "one background image is one command");
+        nome.Port.AssertEq(Displaylist.DlWalkable(tape), 1, "and the tape walks");
+        nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlTile(), "which is a tile");
+        nome.Port.AssertEq(Displaylist.DlTileId(tape, 0), 9, "carrying the resource id");
+        nome.Port.AssertEq(Displaylist.DlTileTw(tape, 0), 640, "the tile's width");
+        nome.Port.AssertEq(Displaylist.DlTileTh(tape, 0), 320, "and its height");
+        nome.Port.AssertEq(Displaylist.DlTileSx(tape, 0), 700, "the step along");
+        nome.Port.AssertEq(Displaylist.DlTileSy(tape, 0), 400, "and down");
+        nome.Port.AssertEq(Displaylist.DlTileW(tape, 0), 6300, "and the painted area's size");
+        nome.Port.AssertEq(Displaylist.DlTileH(tape, 0), 3100, "in both axes");
+    }
+    [Xunit.Fact]
+    public static void TestTheAreaAndTheFirstTileBothMove() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaBgImage());
+        PushPlace(placed, 0, 0, 0, 128, 256);
+        PushLattice(lattice, 9, 640, 320, 640, 320, 32, 48, 16, 24, 6300, 3100);
+        Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
+        nome.Port.AssertEq(Displaylist.DlTileX(tape, 0), 144, "the area is the fragment plus the clip's own inset");
+        nome.Port.AssertEq(Displaylist.DlTileY(tape, 0), 280, "on both axes");
+        nome.Port.AssertEq(Displaylist.DlTileOx(tape, 0), 160, "and the first tile is the fragment plus the ORIGIN's offset");
+        nome.Port.AssertEq(Displaylist.DlTileOy(tape, 0), 304, "which is a different number");
+    }
+    [Xunit.Fact]
+    public static void TestNoRepeatIsATileWithNoStep() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
         PushFrag(frags, 6400, 3200);
         PushStep(order, 0, Paint.PaBgImage());
         PushPlace(placed, 0, 0, 0, 0, 0);
+        PushLattice(lattice, 9, 640, 320, 0, 0, 0, 0, 0, 0, 6400, 3200);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "`no-repeat` is still one command");
+        nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlTile(), "and still a tile");
+        nome.Port.AssertEq(Displaylist.DlTileSx(tape, 0), 0, "with no step along");
+        nome.Port.AssertEq(Displaylist.DlTileSy(tape, 0), 0, "and none down");
+    }
+    [Xunit.Fact]
+    public static void TestATileOfNothingIsNotACommand() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaBgImage());
+        PushPlace(placed, 0, 0, 0, 0, 0);
+        PushLattice(lattice, 9, 0, 320, 0, 0, 0, 0, 0, 0, 6400, 3200);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "a tile with no width writes nothing");
+        nome.Port.CellsDrop(lattice, 0);
+        PushLattice(lattice, 9, 640, 0, 0, 0, 0, 0, 0, 0, 6400, 3200);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "nor one with no height");
+    }
+    [Xunit.Fact]
+    public static void TestALatticeArenaNobodyFilledPaintsNothing() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaBgImage());
+        PushPlace(placed, 0, 0, 0, 0, 0);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "an empty lattice arena writes nothing");
+        nome.Port.AssertEq(Dlbuild.BiId(lattice, 0), -1, "because the id a box past the end reads is -1");
+        PushNoLattice(lattice);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "and a row of an id and noughts means the same thing");
+    }
+    [Xunit.Fact]
+    public static void TestABackgroundImageAndAPictureAreTwoSteps() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaBgImage());
+        PushStep(order, 0, Paint.PaContent());
+        PushPlace(placed, 0, 0, 0, 0, 0);
+        PushLattice(lattice, 9, 640, 320, 640, 320, 0, 0, 0, 0, 6400, 3200);
         PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "a background-image step writes nothing even with an image");
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 2, "a box with both is two commands");
+        nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlTile(), "the background first");
+        // BOUND BEFORE THE CALL, because kin emits `&mut` for a read and
+        // `f(tape, g(tape))` is two borrows -- three languages allow it and
+        // Rust does not. The fourth time this has come up.
+        int second = Displaylist.DlNext(tape, 0);
+        nome.Port.AssertEq(Displaylist.DlOp(tape, second), Displaylist.DlImage(), "and the replaced content over it");
     }
 }

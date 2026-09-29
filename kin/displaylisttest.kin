@@ -36,6 +36,10 @@
                                       dl-walkable dl-count dl-clips
                                       dl-put-fill dl-put-clip dl-put-unclip
                                       dl-put-glyphs dl-put-image
+                                      dl-tile dl-put-tile dl-tile-id dl-tile-x
+                                      dl-tile-y dl-tile-w dl-tile-h dl-tile-tw
+                                      dl-tile-th dl-tile-sx dl-tile-sy
+                                      dl-tile-ox dl-tile-oy
                                       dl-fill-rule dl-fill-space
                                       dl-fill-colour dl-fill-path-at
                                       dl-fill-path-len dl-clip-rule
@@ -477,3 +481,62 @@
     (assert-eq (dl-count out) 2 "so both commands survive")
     (assert-eq (dl-op out 0) (dl-fill) "the fill")
     (assert-eq (dl-clips out) 1 "and the unclosed push, still unclosed")))
+
+;; ------------------------------------------------------------- the tile
+;;
+;; A TILE IS ELEVEN OPERANDS AND THE ORDER IS THE CONTRACT. Every other reader of
+;; this command is a BACKEND -- a PDF tiling pattern, an SVG `<pattern>`, a
+;; blitting loop -- and none of them is in this repository, so nothing else can
+;; catch an operand written to the wrong slot. That is what makes this law a
+;; contract test rather than a round trip of arithmetic.
+
+(deftest test-a-tile-carries-eleven-operands-in-order
+  (let [^Cells tape (new-cells)]
+    (dl-put-tile tape 9 100 200 3000 4000 500 600 700 800 111 222)
+    (assert-eq (dl-walkable tape) 1 "the tape walks")
+    (assert-eq (dl-count tape) 1 "and holds one command")
+    (assert-eq (dl-op tape 0) (dl-tile) "which is a tile")
+    (assert-eq (dl-len tape 0) 11 "of eleven operands")
+    (assert-eq (dl-tile-id tape 0) 9 "the image")
+    (assert-eq (dl-tile-x tape 0) 100 "the painted area's corner")
+    (assert-eq (dl-tile-y tape 0) 200 "in both axes")
+    (assert-eq (dl-tile-w tape 0) 3000 "and its size")
+    (assert-eq (dl-tile-h tape 0) 4000 "in both axes")
+    (assert-eq (dl-tile-tw tape 0) 500 "the tile's width")
+    (assert-eq (dl-tile-th tape 0) 600 "and its height")
+    (assert-eq (dl-tile-sx tape 0) 700 "the step along")
+    (assert-eq (dl-tile-sy tape 0) 800 "and down")
+    (assert-eq (dl-tile-ox tape 0) 111 "and the first tile's corner")
+    (assert-eq (dl-tile-oy tape 0) 222 "in both axes")))
+
+;; AND THE FIRST TILE MAY SIT OUTSIDE THE PAINTED AREA, which is not an error and
+;; is why the origin is not expressed as an offset INTO the area: css-backgrounds-3
+;; has a POSITIONING area and a PAINTING area and they are different rectangles --
+;; `background-origin` defaults to the padding box and `background-clip` to the
+;; border box. A negative origin is an ordinary answer.
+(deftest test-a-tile-may-start-outside-what-is-painted
+  (let [^Cells tape (new-cells)]
+    (dl-put-tile tape 9 100 200 3000 4000 500 600 500 600 (- 0 50) 140)
+    (assert-eq (dl-walkable tape) 1 "the tape walks")
+    (assert-eq (dl-tile-ox tape 0) (- 0 50)
+               "and the first tile starts left of the painted area")
+    (assert-eq (dl-tile-x tape 0) 100 "which the area itself does not")))
+
+;; AND A READER THAT HAS NEVER HEARD OF A TILE WALKS PAST IT, which is the length
+;; field doing the job it exists for -- and the reason a new opcode is an addition
+;; rather than a version. `dl-prune-empty-clips` is such a reader: it understands
+;; two opcodes and copies everything else through.
+(deftest test-a-pass-copies-a-tile-through-untouched
+  (let [^Cells p (new-cells)
+        ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (shape-at p 0)
+    (dl-put-clip tape 1 p)
+    (dl-put-tile tape 9 100 200 3000 4000 500 600 700 800 111 222)
+    (dl-put-unclip tape)
+    (assert-eq (dl-prune-empty-clips tape out) 0
+               "the scope is not empty, because a tile is a command")
+    (assert-eq (dl-count out) 3 "so all three survive")
+    (let [^I32 second (dl-next out 0)]
+      (assert-eq (dl-tile-sy out second) 800
+                 "and the tile's operands are unchanged"))))

@@ -38,6 +38,29 @@ func DlClipPop() int32 {
 	return 5
 }
 
+func DlTile() int32 {
+	// An image repeated on a LATTICE, clipped to a rectangle: a
+	// background. A lattice and not a list of rectangles, which is what
+	// `nome.background`'s own header decided and named the reason for --
+	// `what consumes this is a PDF tiling pattern, an SVG <pattern> or a
+	// blitting loop, and EVERY ONE OF THEM WANTS THE LATTICE`.
+	//
+	// AND A BACKEND THAT CANNOT TILE FLATTENS IT, which is SPEC 2.3's own
+	// rule rather than a new idea: `a transform that a backend needs --
+	// flattening something a weaker imaging model cannot express -- is a
+	// display-list-to-display-list pass`. One tile command becomes as
+	// many `dl-image`s as the area holds, and the pass that does it is
+	// testable on its own. The other direction does not work: a reader
+	// given a thousand image commands cannot recover the lattice.
+	//
+	// A STEP OF NOUGHT IN AN AXIS MEANS ONE TILE, which is `bg-step`'s
+	// answer for `no-repeat` and for a `space` with fewer than two
+	// copies -- so `background-repeat: no-repeat` is this command and not
+	// a `dl-image`, and a consumer has one shape to read rather than
+	// two.
+	return 6
+}
+
 func DlSrgb() int32 {
 	// sRGB, where the word is `0xAARRGGBB`: alpha in the high byte so
 	// that an opaque colour and its channels read the way CSS writes
@@ -189,6 +212,32 @@ func DlPutFill(tape *port.Cells, rule int32, space int32, colour int32, path *po
 	return 0
 }
 
+func DlPutTile(tape *port.Cells, image int32, x int32, y int32, w int32, h int32, tw int32, th int32, sx int32, sy int32, ox int32, oy int32) int32 {
+	// `image, the painting area, the tile, the step, the first tile's
+	// corner` -- eleven operands, and every one of them absolute.
+	//
+	// THE AREA AND THE ORIGIN ARE BOTH IN PAGE COORDINATES and the
+	// origin is not inside the area, which is deliberate: css-backgrounds
+	// 3 has a POSITIONING area and a PAINTING area and they are
+	// different rectangles -- `background-origin` defaults to the padding
+	// box and `background-clip` to the border box -- so the first tile
+	// may start outside what is painted.
+	port.CellsPush(tape, DlTile())
+	port.CellsPush(tape, 11)
+	port.CellsPush(tape, image)
+	port.CellsPush(tape, x)
+	port.CellsPush(tape, y)
+	port.CellsPush(tape, w)
+	port.CellsPush(tape, h)
+	port.CellsPush(tape, tw)
+	port.CellsPush(tape, th)
+	port.CellsPush(tape, sx)
+	port.CellsPush(tape, sy)
+	port.CellsPush(tape, ox)
+	port.CellsPush(tape, oy)
+	return 0
+}
+
 func DlPutClip(tape *port.Cells, rule int32, path *port.Cells) int32 {
 	port.CellsPush(tape, DlClipPush())
 	port.CellsPush(tape, 1+dlPathCells(path))
@@ -312,6 +361,50 @@ func DlImageW(tape *port.Cells, at int32) int32 {
 	return DlArg(tape, at, 3)
 }
 
+func DlTileId(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 0)
+}
+
+func DlTileX(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 1)
+}
+
+func DlTileY(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 2)
+}
+
+func DlTileW(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 3)
+}
+
+func DlTileH(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 4)
+}
+
+func DlTileTw(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 5)
+}
+
+func DlTileTh(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 6)
+}
+
+func DlTileSx(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 7)
+}
+
+func DlTileSy(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 8)
+}
+
+func DlTileOx(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 9)
+}
+
+func DlTileOy(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 10)
+}
+
 func DlImageH(tape *port.Cells, at int32) int32 {
 	return DlArg(tape, at, 4)
 }
@@ -396,6 +489,10 @@ func Probe(tape *port.Cells, path *port.Cells, edges *port.Cells) int32 {
 	port.CellsPush(path, 205)
 	DlPutGlyphs(tape, 7, 1600, 1, 4478566, path)
 	DlPutImage(tape, 4, 10, 20, 300, 400)
+	// AND A TILE, whose step in one axis is NOUGHT -- `no-repeat` --
+	// and whose first tile starts OUTSIDE the painted area, which is
+	// what a positioning area larger than a painting area does.
+	DlPutTile(tape, 5, 64, 128, 1600, 800, 300, 200, 300, 0, 0-50, 140)
 	DlPutUnclip(tape)
 	// A command from the future, which nothing here defines and
 	// everything here must still walk past.
@@ -425,6 +522,19 @@ func Probe(tape *port.Cells, path *port.Cells, edges *port.Cells) int32 {
 				acc = (acc * 31) + (port.CellsAt(edges, e) + 1)
 				e += 1
 			}
+		}
+		if DlOp(tape, at) == DlTile() {
+			acc = (acc * 31) + (DlTileId(tape, at) + 1)
+			acc = (acc * 31) + (DlTileX(tape, at) + 1)
+			acc = (acc * 31) + (DlTileY(tape, at) + 1)
+			acc = (acc * 31) + (DlTileW(tape, at) + 1)
+			acc = (acc * 31) + (DlTileH(tape, at) + 1)
+			acc = (acc * 31) + (DlTileTw(tape, at) + 1)
+			acc = (acc * 31) + (DlTileTh(tape, at) + 1)
+			acc = (acc * 31) + (DlTileSx(tape, at) + 1)
+			acc = (acc * 31) + (DlTileSy(tape, at) + 1)
+			acc = (acc * 31) + (DlTileOx(tape, at) + 1)
+			acc = (acc * 31) + (DlTileOy(tape, at) + 1)
 		}
 		if DlOp(tape, at) == DlGlyphs() {
 			acc = (acc * 31) + (DlGlyphFont(tape, at) + 1)

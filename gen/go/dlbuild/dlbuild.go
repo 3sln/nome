@@ -211,6 +211,31 @@ func ImAt(images *port.Cells, box int32, field int32) int32 {
 	return imCell(images, box, field, 0)
 }
 
+func BiStride() int32 {
+	return 11
+}
+
+func biCell(lattice *port.Cells, box int32, field int32, absent int32) int32 {
+	if box < 0 {
+		return absent
+	}
+	var at int32 = (box * BiStride()) + field
+	if at >= port.CellsLen(lattice) {
+		return absent
+	}
+	return port.CellsAt(lattice, at)
+}
+
+func BiId(lattice *port.Cells, box int32) int32 {
+	return biCell(lattice, box, 0, -1)
+}
+
+func BiAt(lattice *port.Cells, box int32, field int32) int32 {
+	// Any other field, NOUGHT past the end -- which for a step means
+	// `one tile` and for a tile size means `nothing to draw`.
+	return biCell(lattice, box, field, 0)
+}
+
 func dbRect(path *port.Cells, x int32, y int32, w int32, h int32) int32 {
 	// One rectangle as `nome.displaylist`'s path: one ring of four
 	// points, clockwise from the top-left.
@@ -290,6 +315,9 @@ func dbAnswers(phase int32) int32 {
 	if phase == paint.PaContent() {
 		return 1
 	}
+	if phase == paint.PaBgImage() {
+		return 1
+	}
 	return 0
 }
 
@@ -337,6 +365,37 @@ func dbShift(runs *port.Cells, from int32, count int32, dx int32, dy int32, out 
 		i += 1
 	}
 	return count
+}
+
+func dbLattice(lattice *port.Cells, box int32, x int32, y int32, tape *port.Cells) int32 {
+	// One box's background image, as one TILE command. Answers how many
+	// it wrote -- nought or one.
+	//
+	// ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own
+	// decision read forward: `what consumes this is a PDF tiling pattern,
+	// an SVG <pattern> or a blitting loop, and every one of them wants
+	// the lattice`. A backend that cannot tile FLATTENS it, which is SPEC
+	// 2.3's display-list-to-display-list pass -- and that direction works
+	// where the other does not: a reader given a thousand image commands
+	// cannot recover the lattice they came from.
+	//
+	// AND A TILE OF NOTHING IS NOT A COMMAND. `bg-size` answers nought
+	// for an image with no natural size and no ratio, and a lattice whose
+	// cell has no area would ask a backend to divide by it.
+	var id int32 = BiId(lattice, box)
+	if id < 0 {
+		return 0
+	}
+	var tw int32 = BiAt(lattice, box, 1)
+	var th int32 = BiAt(lattice, box, 2)
+	if tw <= 0 {
+		return 0
+	}
+	if th <= 0 {
+		return 0
+	}
+	displaylist.DlPutTile(tape, id, lu.LuAdd(x, BiAt(lattice, box, 7)), lu.LuAdd(y, BiAt(lattice, box, 8)), BiAt(lattice, box, 9), BiAt(lattice, box, 10), tw, th, BiAt(lattice, box, 3), BiAt(lattice, box, 4), lu.LuAdd(x, BiAt(lattice, box, 5)), lu.LuAdd(y, BiAt(lattice, box, 6)))
+	return 1
 }
 
 func dbPicture(images *port.Cells, box int32, x int32, y int32, quad *port.Cells, tape *port.Cells) int32 {
@@ -442,7 +501,7 @@ func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32,
 	return wrote
 }
 
-func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
 	//
@@ -495,6 +554,10 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 					var n int32 = dbBands(borders, box, x, y, w, h, path, quad, tape)
 					wrote += n
 				}
+				if phase == paint.PaBgImage() {
+					var t int32 = dbLattice(lattice, box, x, y, tape)
+					wrote += t
+				}
 				if phase == paint.PaContent() {
 					// A REPLACED ELEMENT'S CONTENT OR A TEXT
 					// BOX'S, and never both: Appendix E's step
@@ -518,7 +581,7 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 	return wrote
 }
 
-func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	var acc int32 = 7351
 	port.CellsDrop(order, 0)
 	port.CellsDrop(placed, 0)
@@ -528,6 +591,7 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	port.CellsDrop(texts, 0)
 	port.CellsDrop(runs, 0)
 	port.CellsDrop(images, 0)
+	port.CellsDrop(lattice, 0)
 	// THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
 	// describes, of which this module reads two.
 	var f int32 = 0
@@ -566,6 +630,10 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	// it is drawn in its OWN fragment, and its image row has an id.
 	port.CellsPush(order, 1)
 	port.CellsPush(order, paint.PaContent())
+	// AND BOX 0's BACKGROUND IMAGE, so the lattice branch is one of the
+	// four this probe walks.
+	port.CellsPush(order, 0)
+	port.CellsPush(order, paint.PaBgImage())
 	// AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
 	port.CellsPush(placed, 0)
 	port.CellsPush(placed, 0)
@@ -697,9 +765,29 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	port.CellsPush(images, 128)
 	port.CellsPush(images, 3200)
 	port.CellsPush(images, 1600)
+	// AND THE BACKGROUND LATTICE: box 0 has one, box 1 has none, and
+	// box 2 is off the end. Box 0's step is NOUGHT down the block axis,
+	// which is `no-repeat` in that axis and one row of tiles.
+	port.CellsPush(lattice, 9)
+	port.CellsPush(lattice, 640)
+	port.CellsPush(lattice, 320)
+	port.CellsPush(lattice, 700)
+	port.CellsPush(lattice, 0)
+	port.CellsPush(lattice, 32)
+	port.CellsPush(lattice, 48)
+	port.CellsPush(lattice, 16)
+	port.CellsPush(lattice, 24)
+	port.CellsPush(lattice, 6400)
+	port.CellsPush(lattice, 3200)
+	port.CellsPush(lattice, -1)
+	var lc int32 = 1
+	for lc < BiStride() {
+		port.CellsPush(lattice, 0)
+		lc += 1
+	}
 	var p int32 = 0
 	for p < 2 {
-		acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, texts, runs, images, p, wm.WmHorizontalTb(), path, quad, tape) + 1)
+		acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, p, wm.WmHorizontalTb(), path, quad, tape) + 1)
 		var n int32 = port.CellsLen(tape)
 		var i int32 = 0
 		for i < n {
@@ -711,7 +799,7 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	// AND THE VERTICAL MODE TOO, because `gm-width` is the identity
 	// in `horizontal-tb` and a probe that never left it could not
 	// tell a converted size from an unconverted one.
-	acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmVerticalRl(), path, quad, tape) + 1)
+	acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmVerticalRl(), path, quad, tape) + 1)
 	var vn int32 = port.CellsLen(tape)
 	var vi int32 = 0
 	for vi < vn {

@@ -906,6 +906,8 @@ impl Projection {
         d.borders(e, &mut borders);
         let mut images = port::Cells::new();
         d.images(e, &mut images);
+        let mut lattice = port::Cells::new();
+        d.lattices(e, &mut lattice);
         // TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps:
         // the quadrilateral `bd_side` answers, and the path that carries a ring
         // count ahead of it. Cells only push.
@@ -913,8 +915,8 @@ impl Projection {
         let mut quad = port::Cells::new();
         dlbuild::db_page(&mut steps, &mut self.placed, &mut self.frags,
                          &mut colours, &mut borders, &mut self.texts,
-                         &mut self.runs, &mut images, page, self.mode, &mut path,
-                         &mut quad, tape)
+                         &mut self.runs, &mut images, &mut lattice, page,
+                         self.mode, &mut path, &mut quad, tape)
     }
 
     /// The page a box's first fragment landed on, or -1 for a box that produced
@@ -5485,6 +5487,150 @@ impl Document {
         }
         let lu = self.length_lu(t);
         (0, lu, 0)
+    }
+
+    /// `nome.dlbuild`'s background-image arena -- eleven cells a box -- by calling
+    /// `bg_layer` once per box. Answers how many boxes it wrote.
+    ///
+    /// THE ARITHMETIC IS `bg_layer`'s AND THE CALL IS THIS ONE'S: it takes
+    /// eighteen numbers out of the cascade, so a producer that took all of them
+    /// would be asking the cascade through an arena.
+    ///
+    /// ONE LAYER AND NOT §2.1's LIST, which is a stated leaf: a comma list wants a
+    /// run per box with an index, which is `tx_*`'s shape.
+    pub fn lattices(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let n = self.box_count(e);
+        let mut facts = port::Cells::new();
+        let mut model = port::Cells::new();
+        self.layout_facts(e, &mut facts, &mut model);
+        let mut next = 0;
+        let mut layer = port::Cells::new();
+        port::cells_drop(out, 0);
+        for b in 0..n {
+            let el = self.box_at(e, b, boxtree::bf_el());
+            let (nw, nh, ok) = if el >= 0 {
+                self.image_in(el, "background-image", 0)
+            } else {
+                (0, 0, false)
+            };
+            if !ok {
+                port::cells_push(out, -1);
+                for _ in 1..dlbuild::bi_stride() {
+                    port::cells_push(out, 0);
+                }
+                continue;
+            }
+            let id = next;
+            next += 1;
+            let inset_x = blocklayout::bm_at(&mut model, b,
+                                             blocklayout::bm_edges_inline_start());
+            let inset_y = blocklayout::bm_at(&mut model, b,
+                                             blocklayout::bm_edges_block_start());
+            let mut box_w = self.size_lu(el, "width");
+            let mut box_h = self.size_lu(el, "height");
+            if box_w == sizing::sz_auto() {
+                box_w = 0;
+            }
+            if box_h == sizing::sz_auto() {
+                box_h = 0;
+            }
+            let nw_lu = lu::lu_from_px(nw);
+            let nh_lu = lu::lu_from_px(nh);
+            let (kx, vx) = self.bg_size_half(el, 0);
+            let (ky, vy) = self.bg_size_half(el, 1);
+            let repeat = self.value(el, "background-repeat");
+            let rx = Document::bg_repeat_half(&repeat, 0);
+            let ry = Document::bg_repeat_half(&repeat, 1);
+            let (fx, lx, px) = self.position_half(el, "background-position", 0);
+            let (fy, ly, py) = self.position_half(el, "background-position", 1);
+            background::bg_layer(&mut layer, box_w, box_h, nw_lu, nh_lu, nw_lu,
+                                 nh_lu, kx, vx, ky, vy, rx, ry, fx, lx, px, fy,
+                                 ly, py);
+            port::cells_push(out, id);
+            for c in 0..6 {
+                let v = port::cells_at(&mut layer, c);
+                port::cells_push(out, v);
+            }
+            port::cells_push(out, inset_x);
+            port::cells_push(out, inset_y);
+            port::cells_push(out, box_w + inset_x * 2);
+            port::cells_push(out, box_h + inset_y * 2);
+        }
+        n
+    }
+
+    /// One axis of `background-size` as `bg_layer`'s kind and value. `auto auto` is
+    /// the initial value, and `cover`/`contain` answer for BOTH axes -- which is
+    /// why they are a kind rather than a size.
+    fn bg_size_half(&mut self, el: i32, axis: usize) -> (i32, i32) {
+        let value = self.value(el, "background-size");
+        let t = value.trim().to_string();
+        if t == "cover" {
+            return (background::bg_cover(), 0);
+        }
+        if t == "contain" {
+            return (background::bg_contain(), 0);
+        }
+        let parts: Vec<&str> = t.split_whitespace().collect();
+        if parts.is_empty() {
+            return (background::bg_auto(), 0);
+        }
+        // ONE VALUE SIZES THE FIRST AXIS AND LEAVES THE SECOND `auto`, which §2.9
+        // says outright -- not "the same value twice".
+        if parts.len() == 1 && axis == 1 {
+            return (background::bg_auto(), 0);
+        }
+        let at = if parts.len() == 1 { 0 } else { axis };
+        if at >= parts.len() {
+            return (background::bg_auto(), 0);
+        }
+        let p = parts[at];
+        if p == "auto" {
+            return (background::bg_auto(), 0);
+        }
+        if let Some(num) = p.strip_suffix('%') {
+            if let Ok(v) = num.parse::<f64>() {
+                return (background::bg_percent(),
+                        (v * background::bg_whole() as f64 / 100.0) as i32);
+            }
+            return (background::bg_auto(), 0);
+        }
+        let l = self.length_lu(p);
+        (background::bg_length(), l)
+    }
+
+    /// One axis of `background-repeat`. `repeat` is the initial value, and
+    /// `repeat-x`/`repeat-y` are the two-value form written as one word.
+    fn bg_repeat_half(text: &str, axis: usize) -> i32 {
+        let t = text.trim();
+        if t == "repeat-x" {
+            return if axis == 0 {
+                background::bg_repeat()
+            } else {
+                background::bg_no_repeat()
+            };
+        }
+        if t == "repeat-y" {
+            return if axis == 0 {
+                background::bg_no_repeat()
+            } else {
+                background::bg_repeat()
+            };
+        }
+        let parts: Vec<&str> = t.split_whitespace().collect();
+        if parts.is_empty() {
+            return background::bg_repeat();
+        }
+        let at = if parts.len() == 1 { 0 } else { axis };
+        if at >= parts.len() {
+            return background::bg_repeat();
+        }
+        match parts[at] {
+            "no-repeat" => background::bg_no_repeat(),
+            "space" => background::bg_space(),
+            "round" => background::bg_round(),
+            _ => background::bg_repeat(),
+        }
     }
 
     /// `nome.dlbuild`'s border arena -- four sides a box and four cells a side,

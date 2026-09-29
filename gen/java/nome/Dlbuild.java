@@ -174,6 +174,27 @@ public final class Dlbuild {
         // position triple of noughts is the near edge.
         return imCell(images, box, field, 0);
     }
+    public static int biStride() {
+        return 11;
+    }
+    public static int biCell(nome.Port.Cells lattice, int box, int field, int absent) {
+        if (box < 0) {
+            return absent;
+        }
+        int at = (box * biStride()) + field;
+        if (at >= nome.Port.cellsLen(lattice)) {
+            return absent;
+        }
+        return nome.Port.cellsAt(lattice, at);
+    }
+    public static int biId(nome.Port.Cells lattice, int box) {
+        return biCell(lattice, box, 0, -1);
+    }
+    public static int biAt(nome.Port.Cells lattice, int box, int field) {
+        // Any other field, NOUGHT past the end -- which for a step means
+        // `one tile` and for a tile size means `nothing to draw`.
+        return biCell(lattice, box, field, 0);
+    }
     public static int dbRect(nome.Port.Cells path, int x, int y, int w, int h) {
         // One rectangle as `nome.displaylist`'s path: one ring of four
         // points, clockwise from the top-left.
@@ -250,6 +271,9 @@ public final class Dlbuild {
         if (phase == Paint.paContent()) {
             return 1;
         }
+        if (phase == Paint.paBgImage()) {
+            return 1;
+        }
         return 0;
     }
     public static int dbTarget(nome.Port.Cells texts, int box, int phase) {
@@ -295,6 +319,36 @@ public final class Dlbuild {
             i += 1;
         }
         return count;
+    }
+    public static int dbLattice(nome.Port.Cells lattice, int box, int x, int y, nome.Port.Cells tape) {
+        // One box's background image, as one TILE command. Answers how many
+        // it wrote -- nought or one.
+        // 
+        // ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own
+        // decision read forward: `what consumes this is a PDF tiling pattern,
+        // an SVG <pattern> or a blitting loop, and every one of them wants
+        // the lattice`. A backend that cannot tile FLATTENS it, which is SPEC
+        // 2.3's display-list-to-display-list pass -- and that direction works
+        // where the other does not: a reader given a thousand image commands
+        // cannot recover the lattice they came from.
+        // 
+        // AND A TILE OF NOTHING IS NOT A COMMAND. `bg-size` answers nought
+        // for an image with no natural size and no ratio, and a lattice whose
+        // cell has no area would ask a backend to divide by it.
+        int id = biId(lattice, box);
+        if (id < 0) {
+            return 0;
+        }
+        int tw = biAt(lattice, box, 1);
+        int th = biAt(lattice, box, 2);
+        if (tw <= 0) {
+            return 0;
+        }
+        if (th <= 0) {
+            return 0;
+        }
+        Displaylist.dlPutTile(tape, id, Lu.luAdd(x, biAt(lattice, box, 7)), Lu.luAdd(y, biAt(lattice, box, 8)), biAt(lattice, box, 9), biAt(lattice, box, 10), tw, th, biAt(lattice, box, 3), biAt(lattice, box, 4), Lu.luAdd(x, biAt(lattice, box, 5)), Lu.luAdd(y, biAt(lattice, box, 6)));
+        return 1;
     }
     public static int dbPicture(nome.Port.Cells images, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's replaced content, as one image command. Answers how many
@@ -396,7 +450,7 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -449,6 +503,10 @@ public final class Dlbuild {
                         int n = dbBands(borders, box, x, y, w, h, path, quad, tape);
                         wrote += n;
                     }
+                    if (phase == Paint.paBgImage()) {
+                        int t = dbLattice(lattice, box, x, y, tape);
+                        wrote += t;
+                    }
                     if (phase == Paint.paContent()) {
                         // A REPLACED ELEMENT'S CONTENT OR A TEXT
                         // BOX'S, and never both: Appendix E's step
@@ -471,7 +529,7 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int acc = 7351;
         nome.Port.cellsDrop(order, 0);
         nome.Port.cellsDrop(placed, 0);
@@ -481,6 +539,7 @@ public final class Dlbuild {
         nome.Port.cellsDrop(texts, 0);
         nome.Port.cellsDrop(runs, 0);
         nome.Port.cellsDrop(images, 0);
+        nome.Port.cellsDrop(lattice, 0);
         // THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
         // describes, of which this module reads two.
         int f = 0;
@@ -519,6 +578,10 @@ public final class Dlbuild {
         // it is drawn in its OWN fragment, and its image row has an id.
         nome.Port.cellsPush(order, 1);
         nome.Port.cellsPush(order, Paint.paContent());
+        // AND BOX 0's BACKGROUND IMAGE, so the lattice branch is one of the
+        // four this probe walks.
+        nome.Port.cellsPush(order, 0);
+        nome.Port.cellsPush(order, Paint.paBgImage());
         // AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
         nome.Port.cellsPush(placed, 0);
         nome.Port.cellsPush(placed, 0);
@@ -650,9 +713,29 @@ public final class Dlbuild {
         nome.Port.cellsPush(images, 128);
         nome.Port.cellsPush(images, 3200);
         nome.Port.cellsPush(images, 1600);
+        // AND THE BACKGROUND LATTICE: box 0 has one, box 1 has none, and
+        // box 2 is off the end. Box 0's step is NOUGHT down the block axis,
+        // which is `no-repeat` in that axis and one row of tiles.
+        nome.Port.cellsPush(lattice, 9);
+        nome.Port.cellsPush(lattice, 640);
+        nome.Port.cellsPush(lattice, 320);
+        nome.Port.cellsPush(lattice, 700);
+        nome.Port.cellsPush(lattice, 0);
+        nome.Port.cellsPush(lattice, 32);
+        nome.Port.cellsPush(lattice, 48);
+        nome.Port.cellsPush(lattice, 16);
+        nome.Port.cellsPush(lattice, 24);
+        nome.Port.cellsPush(lattice, 6400);
+        nome.Port.cellsPush(lattice, 3200);
+        nome.Port.cellsPush(lattice, -1);
+        int lc = 1;
+        while (lc < biStride()) {
+            nome.Port.cellsPush(lattice, 0);
+            lc += 1;
+        }
         int p = 0;
         while (p < 2) {
-            acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, texts, runs, images, p, Wm.wmHorizontalTb(), path, quad, tape) + 1);
+            acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, p, Wm.wmHorizontalTb(), path, quad, tape) + 1);
             int n = nome.Port.cellsLen(tape);
             int i = 0;
             while (i < n) {
@@ -664,7 +747,7 @@ public final class Dlbuild {
         // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
         // in `horizontal-tb` and a probe that never left it could not
         // tell a converted size from an unconverted one.
-        acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.wmVerticalRl(), path, quad, tape) + 1);
+        acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.wmVerticalRl(), path, quad, tape) + 1);
         int vn = nome.Port.cellsLen(tape);
         int vi = 0;
         while (vi < vn) {

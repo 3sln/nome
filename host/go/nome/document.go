@@ -3950,6 +3950,162 @@ func (d *Document) positionHalf(el int32, property string, axis int) (int32, int
 	return 0, d.lengthLu(t), 0
 }
 
+// Lattices fills `nome.dlbuild`'s background-image arena -- eleven cells a box --
+// by calling `bg-layer` once per box. Answers how many boxes it wrote.
+//
+// THE ARITHMETIC IS `bg-layer`'s AND THE CALL IS THIS ONE'S, which is the same
+// division `pa-run` uses: `bg-layer` takes eighteen numbers out of the cascade --
+// two sizing kinds and their values, two repetitions, two position triples -- so a
+// producer that took all of them would be asking the cascade through an arena.
+//
+// ONE LAYER AND NOT §2.1's LIST. `background-image: url(a), url(b)` is two layers
+// painted back to front, and the arena holds one row a box. A comma list wants the
+// arena to be a run per box with an index, which is `tx-*`'s shape, and the
+// producer would walk it -- a stated leaf rather than a guess.
+//
+// AND THE POSITIONING AREA IS THE PADDING BOX WHILE THE PAINTING AREA IS THE
+// BORDER BOX, which are `background-origin`'s and `background-clip`'s initial
+// values. Both are resolved here because both are box-model questions.
+func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
+	d.BoxTree(e)
+	n := boxtree.BxCount(d.boxes)
+	facts, model := port.NewCells(), port.NewCells()
+	d.LayoutFacts(e, facts, model)
+	next := int32(0)
+	layer := port.NewCells()
+	port.CellsDrop(out, 0)
+	for b := int32(0); b < n; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		nw, nh, ok := int32(0), int32(0), false
+		if el >= 0 {
+			nw, nh, ok = d.ImageIn(el, "background-image", 0)
+		}
+		if !ok {
+			port.CellsPush(out, -1)
+			for c := int32(1); c < dlbuild.BiStride(); c++ {
+				port.CellsPush(out, 0)
+			}
+			continue
+		}
+		id := next
+		next++
+		// THE PAINTING AREA IS THE BORDER BOX, which is the fragment itself, and
+		// the POSITIONING AREA is the padding box -- one edge in. `background-clip`
+		// and `background-origin` would move each of them and neither is read yet.
+		insetX := blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
+		insetY := blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
+		boxW := d.sizeLen(el, "width")
+		boxH := d.sizeLen(el, "height")
+		if boxW == sizing.SzAuto() {
+			boxW = 0
+		}
+		if boxH == sizing.SzAuto() {
+			boxH = 0
+		}
+		nwLu, nhLu := lu.LuFromPx(nw), lu.LuFromPx(nh)
+		kx, vx := d.bgSizeHalf(el, 0)
+		ky, vy := d.bgSizeHalf(el, 1)
+		rx := bgRepeatHalf(d.Value(el, "background-repeat"), 0)
+		ry := bgRepeatHalf(d.Value(el, "background-repeat"), 1)
+		fx, lx, px := d.positionHalf(el, "background-position", 0)
+		fy, ly, py := d.positionHalf(el, "background-position", 1)
+		background.BgLayer(layer, boxW, boxH, nwLu, nhLu, nwLu, nhLu,
+			kx, vx, ky, vy, rx, ry, fx, lx, px, fy, ly, py)
+		port.CellsPush(out, id)
+		for c := int32(0); c < 6; c++ {
+			port.CellsPush(out, port.CellsAt(layer, c))
+		}
+		port.CellsPush(out, insetX)
+		port.CellsPush(out, insetY)
+		// THE PAINTED AREA IS THE WHOLE BORDER BOX, so its size is the box plus
+		// both insets -- `background-clip: border-box` is the initial value and
+		// the fragment IS that box.
+		port.CellsPush(out, boxW+insetX*2)
+		port.CellsPush(out, boxH+insetY*2)
+	}
+	return n
+}
+
+// bgSizeHalf is one axis of `background-size` as `bg-layer`'s kind and value.
+//
+// `auto auto` IS THE INITIAL VALUE, and `cover` and `contain` are single keywords
+// that answer for BOTH axes -- which is why they are a kind rather than a size.
+func (d *Document) bgSizeHalf(el int32, axis int) (int32, int32) {
+	t := strings.TrimSpace(d.Value(el, "background-size"))
+	switch t {
+	case "cover":
+		return background.BgCover(), 0
+	case "contain":
+		return background.BgContain(), 0
+	}
+	parts := strings.Fields(t)
+	if len(parts) == 0 {
+		return background.BgAuto(), 0
+	}
+	at := axis
+	if len(parts) == 1 {
+		// ONE VALUE SIZES THE FIRST AXIS AND LEAVES THE SECOND `auto`, which §2.9
+		// says outright -- not `the same value twice`.
+		if axis == 1 {
+			return background.BgAuto(), 0
+		}
+		at = 0
+	}
+	if at >= len(parts) {
+		return background.BgAuto(), 0
+	}
+	p := parts[at]
+	if p == "auto" {
+		return background.BgAuto(), 0
+	}
+	if strings.HasSuffix(p, "%") {
+		if v, err := strconv.ParseFloat(strings.TrimSuffix(p, "%"), 64); err == nil {
+			return background.BgPercent(),
+				int32(v * float64(background.BgWhole()) / 100)
+		}
+		return background.BgAuto(), 0
+	}
+	return background.BgLength(), d.lengthLu(p)
+}
+
+// bgRepeatHalf is one axis of `background-repeat`. `repeat` IS THE INITIAL VALUE,
+// and `repeat-x`/`repeat-y` are the two-value shorthand written as one word.
+func bgRepeatHalf(text string, axis int) int32 {
+	t := strings.TrimSpace(text)
+	switch t {
+	case "repeat-x":
+		if axis == 0 {
+			return background.BgRepeat()
+		}
+		return background.BgNoRepeat()
+	case "repeat-y":
+		if axis == 0 {
+			return background.BgNoRepeat()
+		}
+		return background.BgRepeat()
+	}
+	parts := strings.Fields(t)
+	if len(parts) == 0 {
+		return background.BgRepeat()
+	}
+	at := axis
+	if len(parts) == 1 {
+		at = 0
+	}
+	if at >= len(parts) {
+		return background.BgRepeat()
+	}
+	switch parts[at] {
+	case "no-repeat":
+		return background.BgNoRepeat()
+	case "space":
+		return background.BgSpace()
+	case "round":
+		return background.BgRound()
+	}
+	return background.BgRepeat()
+}
+
 // Borders fills `nome.dlbuild`'s border arena -- four sides a box and four cells
 // a side, the width, the style, the colour space and the word -- from the
 // cascade. Answers how many boxes it wrote.
@@ -5319,7 +5475,7 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	tape *port.Cells) int32 {
 	order, colours, borders := port.NewCells(), port.NewCells(),
 		port.NewCells()
-	images := port.NewCells()
+	images, lattice := port.NewCells(), port.NewCells()
 	d.PaintBoxes(e, order)
 	// THE ORDER ARENA IS NOT THE BOX ARENA, and reusing the name would be the
 	// bug: `pa-order` READS six cells a box and WRITES two cells a step, so the
@@ -5329,13 +5485,14 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	d.Backgrounds(e, colours)
 	d.Borders(e, borders)
 	d.Images(e, images)
+	d.Lattices(e, lattice)
 	// TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps: the
 	// quadrilateral `bd-side` answers, and the path that carries a ring count
 	// ahead of it. Cells only push, so the header cannot be put in front of
 	// points that are already there.
 	path, quad := port.NewCells(), port.NewCells()
 	return dlbuild.DbPage(steps, p.placed, p.frags, colours, borders, p.texts,
-		p.runs, images, page, p.mode, path, quad, tape)
+		p.runs, images, lattice, page, p.mode, path, quad, tape)
 }
 
 // PageOf is the page a box's first fragment landed on, or -1 for a box that

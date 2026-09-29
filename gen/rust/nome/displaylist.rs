@@ -27,6 +27,28 @@ pub fn dl_clip_push() -> i32 {
 pub fn dl_clip_pop() -> i32 {
     return 5;
 }
+pub fn dl_tile() -> i32 {
+    // An image repeated on a LATTICE, clipped to a rectangle: a
+    // background. A lattice and not a list of rectangles, which is what
+    // `nome.background`'s own header decided and named the reason for --
+    // `what consumes this is a PDF tiling pattern, an SVG <pattern> or a
+    // blitting loop, and EVERY ONE OF THEM WANTS THE LATTICE`.
+    // 
+    // AND A BACKEND THAT CANNOT TILE FLATTENS IT, which is SPEC 2.3's own
+    // rule rather than a new idea: `a transform that a backend needs --
+    // flattening something a weaker imaging model cannot express -- is a
+    // display-list-to-display-list pass`. One tile command becomes as
+    // many `dl-image`s as the area holds, and the pass that does it is
+    // testable on its own. The other direction does not work: a reader
+    // given a thousand image commands cannot recover the lattice.
+    // 
+    // A STEP OF NOUGHT IN AN AXIS MEANS ONE TILE, which is `bg-step`'s
+    // answer for `no-repeat` and for a `space` with fewer than two
+    // copies -- so `background-repeat: no-repeat` is this command and not
+    // a `dl-image`, and a consumer has one shape to read rather than
+    // two.
+    return 6;
+}
 pub fn dl_srgb() -> i32 {
     // sRGB, where the word is `0xAARRGGBB`: alpha in the high byte so
     // that an opaque colour and its channels read the way CSS writes
@@ -167,6 +189,31 @@ pub fn dl_put_fill(mut tape: &mut crate::port::Cells, rule: i32, space: i32, col
     dl_copy(path, tape);
     return 0;
 }
+pub fn dl_put_tile(mut tape: &mut crate::port::Cells, image: i32, x: i32, y: i32, w: i32, h: i32, tw: i32, th: i32, sx: i32, sy: i32, ox: i32, oy: i32) -> i32 {
+    // `image, the painting area, the tile, the step, the first tile's
+    // corner` -- eleven operands, and every one of them absolute.
+    // 
+    // THE AREA AND THE ORIGIN ARE BOTH IN PAGE COORDINATES and the
+    // origin is not inside the area, which is deliberate: css-backgrounds
+    // 3 has a POSITIONING area and a PAINTING area and they are
+    // different rectangles -- `background-origin` defaults to the padding
+    // box and `background-clip` to the border box -- so the first tile
+    // may start outside what is painted.
+    crate::port::cells_push(tape, dl_tile());
+    crate::port::cells_push(tape, 11);
+    crate::port::cells_push(tape, image);
+    crate::port::cells_push(tape, x);
+    crate::port::cells_push(tape, y);
+    crate::port::cells_push(tape, w);
+    crate::port::cells_push(tape, h);
+    crate::port::cells_push(tape, tw);
+    crate::port::cells_push(tape, th);
+    crate::port::cells_push(tape, sx);
+    crate::port::cells_push(tape, sy);
+    crate::port::cells_push(tape, ox);
+    crate::port::cells_push(tape, oy);
+    return 0;
+}
 pub fn dl_put_clip(mut tape: &mut crate::port::Cells, rule: i32, path: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(tape, dl_clip_push());
     crate::port::cells_push(tape, 1 + dl_path_cells(path));
@@ -266,6 +313,39 @@ pub fn dl_image_y(tape: &mut crate::port::Cells, at: i32) -> i32 {
 pub fn dl_image_w(tape: &mut crate::port::Cells, at: i32) -> i32 {
     return dl_arg(tape, at, 3);
 }
+pub fn dl_tile_id(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 0);
+}
+pub fn dl_tile_x(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 1);
+}
+pub fn dl_tile_y(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 2);
+}
+pub fn dl_tile_w(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 3);
+}
+pub fn dl_tile_h(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 4);
+}
+pub fn dl_tile_tw(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 5);
+}
+pub fn dl_tile_th(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 6);
+}
+pub fn dl_tile_sx(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 7);
+}
+pub fn dl_tile_sy(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 8);
+}
+pub fn dl_tile_ox(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 9);
+}
+pub fn dl_tile_oy(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 10);
+}
 pub fn dl_image_h(tape: &mut crate::port::Cells, at: i32) -> i32 {
     return dl_arg(tape, at, 4);
 }
@@ -348,6 +428,10 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut path: &mut crate::port::Cell
     crate::port::cells_push(path, 205);
     dl_put_glyphs(tape, 7, 1600, 1, 4478566, path);
     dl_put_image(tape, 4, 10, 20, 300, 400);
+    // AND A TILE, whose step in one axis is NOUGHT -- `no-repeat` --
+    // and whose first tile starts OUTSIDE the painted area, which is
+    // what a positioning area larger than a painting area does.
+    dl_put_tile(tape, 5, 64, 128, 1600, 800, 300, 200, 300, 0, 0 - 50, 140);
     dl_put_unclip(tape);
     // A command from the future, which nothing here defines and
     // everything here must still walk past.
@@ -377,6 +461,19 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut path: &mut crate::port::Cell
                 acc = (acc * 31) + (crate::port::cells_at(edges, e) + 1);
                 e += 1;
             }
+        }
+        if dl_op(tape, at) == dl_tile() {
+            acc = (acc * 31) + (dl_tile_id(tape, at) + 1);
+            acc = (acc * 31) + (dl_tile_x(tape, at) + 1);
+            acc = (acc * 31) + (dl_tile_y(tape, at) + 1);
+            acc = (acc * 31) + (dl_tile_w(tape, at) + 1);
+            acc = (acc * 31) + (dl_tile_h(tape, at) + 1);
+            acc = (acc * 31) + (dl_tile_tw(tape, at) + 1);
+            acc = (acc * 31) + (dl_tile_th(tape, at) + 1);
+            acc = (acc * 31) + (dl_tile_sx(tape, at) + 1);
+            acc = (acc * 31) + (dl_tile_sy(tape, at) + 1);
+            acc = (acc * 31) + (dl_tile_ox(tape, at) + 1);
+            acc = (acc * 31) + (dl_tile_oy(tape, at) + 1);
         }
         if dl_op(tape, at) == dl_glyphs() {
             acc = (acc * 31) + (dl_glyph_font(tape, at) + 1);

@@ -429,4 +429,46 @@ public static class Displaylisttest {
         nome.Port.AssertEq(Displaylist.DlOp(@out, 0), Displaylist.DlFill(), "the fill");
         nome.Port.AssertEq(Displaylist.DlClips(@out), 1, "and the unclosed push, still unclosed");
     }
+    [Xunit.Fact]
+    public static void TestATileCarriesElevenOperandsInOrder() {
+        nome.Port.Cells tape = nome.Port.NewCells();
+        Displaylist.DlPutTile(tape, 9, 100, 200, 3000, 4000, 500, 600, 700, 800, 111, 222);
+        nome.Port.AssertEq(Displaylist.DlWalkable(tape), 1, "the tape walks");
+        nome.Port.AssertEq(Displaylist.DlCount(tape), 1, "and holds one command");
+        nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlTile(), "which is a tile");
+        nome.Port.AssertEq(Displaylist.DlLen(tape, 0), 11, "of eleven operands");
+        nome.Port.AssertEq(Displaylist.DlTileId(tape, 0), 9, "the image");
+        nome.Port.AssertEq(Displaylist.DlTileX(tape, 0), 100, "the painted area's corner");
+        nome.Port.AssertEq(Displaylist.DlTileY(tape, 0), 200, "in both axes");
+        nome.Port.AssertEq(Displaylist.DlTileW(tape, 0), 3000, "and its size");
+        nome.Port.AssertEq(Displaylist.DlTileH(tape, 0), 4000, "in both axes");
+        nome.Port.AssertEq(Displaylist.DlTileTw(tape, 0), 500, "the tile's width");
+        nome.Port.AssertEq(Displaylist.DlTileTh(tape, 0), 600, "and its height");
+        nome.Port.AssertEq(Displaylist.DlTileSx(tape, 0), 700, "the step along");
+        nome.Port.AssertEq(Displaylist.DlTileSy(tape, 0), 800, "and down");
+        nome.Port.AssertEq(Displaylist.DlTileOx(tape, 0), 111, "and the first tile's corner");
+        nome.Port.AssertEq(Displaylist.DlTileOy(tape, 0), 222, "in both axes");
+    }
+    [Xunit.Fact]
+    public static void TestATileMayStartOutsideWhatIsPainted() {
+        nome.Port.Cells tape = nome.Port.NewCells();
+        Displaylist.DlPutTile(tape, 9, 100, 200, 3000, 4000, 500, 600, 500, 600, 0 - 50, 140);
+        nome.Port.AssertEq(Displaylist.DlWalkable(tape), 1, "the tape walks");
+        nome.Port.AssertEq(Displaylist.DlTileOx(tape, 0), 0 - 50, "and the first tile starts left of the painted area");
+        nome.Port.AssertEq(Displaylist.DlTileX(tape, 0), 100, "which the area itself does not");
+    }
+    [Xunit.Fact]
+    public static void TestAPassCopiesATileThroughUntouched() {
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        ShapeAt(p, 0);
+        Displaylist.DlPutClip(tape, 1, p);
+        Displaylist.DlPutTile(tape, 9, 100, 200, 3000, 4000, 500, 600, 700, 800, 111, 222);
+        Displaylist.DlPutUnclip(tape);
+        nome.Port.AssertEq(Displaylist.DlPruneEmptyClips(tape, @out), 0, "the scope is not empty, because a tile is a command");
+        nome.Port.AssertEq(Displaylist.DlCount(@out), 3, "so all three survive");
+        int second = Displaylist.DlNext(@out, 0);
+        nome.Port.AssertEq(Displaylist.DlTileSy(@out, second), 800, "and the tile's operands are unchanged");
+    }
 }

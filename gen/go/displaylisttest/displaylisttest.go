@@ -442,3 +442,45 @@ func TestATapeEndingInABarePushIsCopiedThrough(t *testing.T) {
 	port.AssertEq(t, displaylist.DlOp(out, 0), displaylist.DlFill(), "the fill")
 	port.AssertEq(t, displaylist.DlClips(out), 1, "and the unclosed push, still unclosed")
 }
+
+func TestATileCarriesElevenOperandsInOrder(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	displaylist.DlPutTile(tape, 9, 100, 200, 3000, 4000, 500, 600, 700, 800, 111, 222)
+	port.AssertEq(t, displaylist.DlWalkable(tape), 1, "the tape walks")
+	port.AssertEq(t, displaylist.DlCount(tape), 1, "and holds one command")
+	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlTile(), "which is a tile")
+	port.AssertEq(t, displaylist.DlLen(tape, 0), 11, "of eleven operands")
+	port.AssertEq(t, displaylist.DlTileId(tape, 0), 9, "the image")
+	port.AssertEq(t, displaylist.DlTileX(tape, 0), 100, "the painted area's corner")
+	port.AssertEq(t, displaylist.DlTileY(tape, 0), 200, "in both axes")
+	port.AssertEq(t, displaylist.DlTileW(tape, 0), 3000, "and its size")
+	port.AssertEq(t, displaylist.DlTileH(tape, 0), 4000, "in both axes")
+	port.AssertEq(t, displaylist.DlTileTw(tape, 0), 500, "the tile's width")
+	port.AssertEq(t, displaylist.DlTileTh(tape, 0), 600, "and its height")
+	port.AssertEq(t, displaylist.DlTileSx(tape, 0), 700, "the step along")
+	port.AssertEq(t, displaylist.DlTileSy(tape, 0), 800, "and down")
+	port.AssertEq(t, displaylist.DlTileOx(tape, 0), 111, "and the first tile's corner")
+	port.AssertEq(t, displaylist.DlTileOy(tape, 0), 222, "in both axes")
+}
+
+func TestATileMayStartOutsideWhatIsPainted(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	displaylist.DlPutTile(tape, 9, 100, 200, 3000, 4000, 500, 600, 500, 600, 0-50, 140)
+	port.AssertEq(t, displaylist.DlWalkable(tape), 1, "the tape walks")
+	port.AssertEq(t, displaylist.DlTileOx(tape, 0), 0-50, "and the first tile starts left of the painted area")
+	port.AssertEq(t, displaylist.DlTileX(tape, 0), 100, "which the area itself does not")
+}
+
+func TestAPassCopiesATileThroughUntouched(t *testing.T) {
+	var p *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	shapeAt(p, 0)
+	displaylist.DlPutClip(tape, 1, p)
+	displaylist.DlPutTile(tape, 9, 100, 200, 3000, 4000, 500, 600, 700, 800, 111, 222)
+	displaylist.DlPutUnclip(tape)
+	port.AssertEq(t, displaylist.DlPruneEmptyClips(tape, out), 0, "the scope is not empty, because a tile is a command")
+	port.AssertEq(t, displaylist.DlCount(out), 3, "so all three survive")
+	var second int32 = displaylist.DlNext(out, 0)
+	port.AssertEq(t, displaylist.DlTileSy(out, second), 800, "and the tile's operands are unchanged")
+}

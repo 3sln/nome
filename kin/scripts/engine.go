@@ -1311,14 +1311,80 @@ func main() {
 		`</style></head><body><div></div></body></html>`, 0)
 	check("and an element with no image paints nothing",
 		fmt.Sprint(displaylist.DlCount(tapeNoImg)), "0")
-	// AND A BACKGROUND IMAGE IS STILL NOT ANSWERED, which is the boundary this
-	// slice does not close, stated as a row: a `background-image` on a div is a
-	// LATTICE and the tape has no tiling command.
+	// AND A BACKGROUND IMAGE IS ONE TILE COMMAND, which is the row that replaced
+	// a boundary: until D841 this asserted NOUGHT, and landing the lattice failed
+	// it rather than needing a paragraph read. The fifth time that has worked.
 	tapeBgImg := dlImg(`<html><head><style>body{margin:0;display:contents}`+
 		`div{margin:0;width:80px;height:40px;background-image:url(p.png)}`+
 		`</style></head><body><div></div></body></html>`, 0)
-	check("and a background image is not answered yet",
-		fmt.Sprint(displaylist.DlCount(tapeBgImg)), "0")
+	check("and a background image is one tile command",
+		fmt.Sprint(displaylist.DlCount(tapeBgImg)), "1")
+	check("which is a tile", fmt.Sprint(displaylist.DlOp(tapeBgImg, 0)), "6")
+	// A 40 BY 20 PICTURE AT ITS NATURAL SIZE, repeated: `background-size`'s
+	// initial value is `auto`, which §2.9 resolves to the image's own size, and
+	// `background-repeat`'s is `repeat`, which makes the step the tile.
+	check("whose tile is the image's natural size",
+		fmt.Sprint(displaylist.DlTileTw(tapeBgImg, 0))+" "+
+			fmt.Sprint(displaylist.DlTileTh(tapeBgImg, 0)), "2560 1280")
+	check("and whose step is the tile, because `repeat` is the initial value",
+		fmt.Sprint(displaylist.DlTileSx(tapeBgImg, 0))+" "+
+			fmt.Sprint(displaylist.DlTileSy(tapeBgImg, 0)), "2560 1280")
+	check("and whose painted area is the border box",
+		fmt.Sprint(displaylist.DlTileW(tapeBgImg, 0))+" "+
+			fmt.Sprint(displaylist.DlTileH(tapeBgImg, 0)), "5120 2560")
+	// AND `no-repeat` IS A TILE WITH NO STEP, not an image command: one shape for
+	// a consumer to read rather than two depending on a property.
+	tapeOnce := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{margin:0;width:80px;height:40px;background-image:url(p.png);`+
+		`background-repeat:no-repeat}`+
+		`</style></head><body><div></div></body></html>`, 0)
+	check("and `no-repeat` is a tile with no step",
+		fmt.Sprint(displaylist.DlOp(tapeOnce, 0))+" "+
+			fmt.Sprint(displaylist.DlTileSx(tapeOnce, 0))+" "+
+			fmt.Sprint(displaylist.DlTileSy(tapeOnce, 0)), "6 0 0")
+	// AND `background-size` IS READ, and the box has to be BIGGER THAN THE IMAGE
+	// for the row to say so -- which a surviving mutation established after I had
+	// written the opposite in this comment. `auto` is the picture's natural size,
+	// so any box in which `contain` also gives the natural size proves nothing: a
+	// 40 by 20 picture in a 40-wide box is 40 by 20 under both. A 160 by 160 box
+	// makes `contain` 160 by 80 and `auto` still 40 by 20.
+	tapeContain := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{margin:0;width:160px;height:160px;background-image:url(p.png);`+
+		`background-size:contain}`+
+		`</style></head><body><div></div></body></html>`, 0)
+	check("and `background-size: contain` fills an axis and keeps the ratio",
+		fmt.Sprint(displaylist.DlTileTw(tapeContain, 0))+" "+
+			fmt.Sprint(displaylist.DlTileTh(tapeContain, 0)), "10240 5120")
+	// AND THE SAME BOX WITH NO `background-size` IS THE NATURAL SIZE, which is the
+	// other half: one row asserting a number could be a number arrived at anyhow.
+	tapeAuto := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{margin:0;width:160px;height:160px;background-image:url(p.png)}`+
+		`</style></head><body><div></div></body></html>`, 0)
+	check("where `auto` is the picture's own size in the same box",
+		fmt.Sprint(displaylist.DlTileTw(tapeAuto, 0))+" "+
+			fmt.Sprint(displaylist.DlTileTh(tapeAuto, 0)), "2560 1280")
+	// AND ONE VALUE SIZES THE FIRST AXIS AND LEAVES THE SECOND `auto`, which §2.9
+	// says outright and which is NOT `the same value twice`: a 40 by 20 picture
+	// given a width of 100px is 50px tall, because `auto` in one axis uses the
+	// image's own ratio. A second surviving mutation asked for this row.
+	tapeOneValue := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{margin:0;width:160px;height:160px;background-image:url(p.png);`+
+		`background-size:100px}`+
+		`</style></head><body><div></div></body></html>`, 0)
+	check("and one `background-size` value leaves the other axis `auto`",
+		fmt.Sprint(displaylist.DlTileTw(tapeOneValue, 0))+" "+
+			fmt.Sprint(displaylist.DlTileTh(tapeOneValue, 0)), "6400 3200")
+	// AND A BACKGROUND COLOUR AND A BACKGROUND IMAGE ARE TWO COMMANDS, the colour
+	// UNDER the image -- Appendix E's step 2 before its step 3.
+	tapeBoth3 := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{margin:0;width:80px;height:40px;background-color:#ff0000;`+
+		`background-image:url(p.png)}`+
+		`</style></head><body><div></div></body></html>`, 0)
+	check("and a background colour comes under a background image",
+		fmt.Sprint(displaylist.DlCount(tapeBoth3))+" "+
+			fmt.Sprint(displaylist.DlOp(tapeBoth3, 0))+" "+
+			fmt.Sprint(displaylist.DlOp(tapeBoth3,
+				displaylist.DlNext(tapeBoth3, 0))), "2 1 6")
 
 	// 15.4's `object` CONDITION, the last of the four a name cannot answer.
 	// `An object element that represents an image, plugin, or its content

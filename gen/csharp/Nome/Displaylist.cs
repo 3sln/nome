@@ -30,6 +30,28 @@ public static class Displaylist {
     public static int DlClipPop() {
         return 5;
     }
+    public static int DlTile() {
+        // An image repeated on a LATTICE, clipped to a rectangle: a
+        // background. A lattice and not a list of rectangles, which is what
+        // `nome.background`'s own header decided and named the reason for --
+        // `what consumes this is a PDF tiling pattern, an SVG <pattern> or a
+        // blitting loop, and EVERY ONE OF THEM WANTS THE LATTICE`.
+        // 
+        // AND A BACKEND THAT CANNOT TILE FLATTENS IT, which is SPEC 2.3's own
+        // rule rather than a new idea: `a transform that a backend needs --
+        // flattening something a weaker imaging model cannot express -- is a
+        // display-list-to-display-list pass`. One tile command becomes as
+        // many `dl-image`s as the area holds, and the pass that does it is
+        // testable on its own. The other direction does not work: a reader
+        // given a thousand image commands cannot recover the lattice.
+        // 
+        // A STEP OF NOUGHT IN AN AXIS MEANS ONE TILE, which is `bg-step`'s
+        // answer for `no-repeat` and for a `space` with fewer than two
+        // copies -- so `background-repeat: no-repeat` is this command and not
+        // a `dl-image`, and a consumer has one shape to read rather than
+        // two.
+        return 6;
+    }
     public static int DlSrgb() {
         // sRGB, where the word is `0xAARRGGBB`: alpha in the high byte so
         // that an opaque colour and its channels read the way CSS writes
@@ -170,6 +192,31 @@ public static class Displaylist {
         DlCopy(path, tape);
         return 0;
     }
+    public static int DlPutTile(nome.Port.Cells tape, int image, int x, int y, int w, int h, int tw, int th, int sx, int sy, int ox, int oy) {
+        // `image, the painting area, the tile, the step, the first tile's
+        // corner` -- eleven operands, and every one of them absolute.
+        // 
+        // THE AREA AND THE ORIGIN ARE BOTH IN PAGE COORDINATES and the
+        // origin is not inside the area, which is deliberate: css-backgrounds
+        // 3 has a POSITIONING area and a PAINTING area and they are
+        // different rectangles -- `background-origin` defaults to the padding
+        // box and `background-clip` to the border box -- so the first tile
+        // may start outside what is painted.
+        nome.Port.CellsPush(tape, DlTile());
+        nome.Port.CellsPush(tape, 11);
+        nome.Port.CellsPush(tape, image);
+        nome.Port.CellsPush(tape, x);
+        nome.Port.CellsPush(tape, y);
+        nome.Port.CellsPush(tape, w);
+        nome.Port.CellsPush(tape, h);
+        nome.Port.CellsPush(tape, tw);
+        nome.Port.CellsPush(tape, th);
+        nome.Port.CellsPush(tape, sx);
+        nome.Port.CellsPush(tape, sy);
+        nome.Port.CellsPush(tape, ox);
+        nome.Port.CellsPush(tape, oy);
+        return 0;
+    }
     public static int DlPutClip(nome.Port.Cells tape, int rule, nome.Port.Cells path) {
         nome.Port.CellsPush(tape, DlClipPush());
         nome.Port.CellsPush(tape, 1 + DlPathCells(path));
@@ -269,6 +316,39 @@ public static class Displaylist {
     public static int DlImageW(nome.Port.Cells tape, int at) {
         return DlArg(tape, at, 3);
     }
+    public static int DlTileId(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 0);
+    }
+    public static int DlTileX(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 1);
+    }
+    public static int DlTileY(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 2);
+    }
+    public static int DlTileW(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 3);
+    }
+    public static int DlTileH(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 4);
+    }
+    public static int DlTileTw(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 5);
+    }
+    public static int DlTileTh(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 6);
+    }
+    public static int DlTileSx(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 7);
+    }
+    public static int DlTileSy(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 8);
+    }
+    public static int DlTileOx(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 9);
+    }
+    public static int DlTileOy(nome.Port.Cells tape, int at) {
+        return DlArg(tape, at, 10);
+    }
     public static int DlImageH(nome.Port.Cells tape, int at) {
         return DlArg(tape, at, 4);
     }
@@ -351,6 +431,10 @@ public static class Displaylist {
         nome.Port.CellsPush(path, 205);
         DlPutGlyphs(tape, 7, 1600, 1, 4478566, path);
         DlPutImage(tape, 4, 10, 20, 300, 400);
+        // AND A TILE, whose step in one axis is NOUGHT -- `no-repeat` --
+        // and whose first tile starts OUTSIDE the painted area, which is
+        // what a positioning area larger than a painting area does.
+        DlPutTile(tape, 5, 64, 128, 1600, 800, 300, 200, 300, 0, 0 - 50, 140);
         DlPutUnclip(tape);
         // A command from the future, which nothing here defines and
         // everything here must still walk past.
@@ -380,6 +464,19 @@ public static class Displaylist {
                     acc = (acc * 31) + (nome.Port.CellsAt(edges, e) + 1);
                     e += 1;
                 }
+            }
+            if (DlOp(tape, at) == DlTile()) {
+                acc = (acc * 31) + (DlTileId(tape, at) + 1);
+                acc = (acc * 31) + (DlTileX(tape, at) + 1);
+                acc = (acc * 31) + (DlTileY(tape, at) + 1);
+                acc = (acc * 31) + (DlTileW(tape, at) + 1);
+                acc = (acc * 31) + (DlTileH(tape, at) + 1);
+                acc = (acc * 31) + (DlTileTw(tape, at) + 1);
+                acc = (acc * 31) + (DlTileTh(tape, at) + 1);
+                acc = (acc * 31) + (DlTileSx(tape, at) + 1);
+                acc = (acc * 31) + (DlTileSy(tape, at) + 1);
+                acc = (acc * 31) + (DlTileOx(tape, at) + 1);
+                acc = (acc * 31) + (DlTileOy(tape, at) + 1);
             }
             if (DlOp(tape, at) == DlGlyphs()) {
                 acc = (acc * 31) + (DlGlyphFont(tape, at) + 1);

@@ -2110,6 +2110,143 @@ public sealed class Document {
         return new int[] {0, LengthLu(t), 0};
     }
 
+    /// <summary>`nome.dlbuild`'s background-image arena -- eleven cells a box --
+    /// by calling `BgLayer` once per box. Answers how many boxes it
+    /// wrote.</summary>
+    ///
+    /// THE ARITHMETIC IS `BgLayer`'s AND THE CALL IS THIS ONE'S: it takes eighteen
+    /// numbers out of the cascade, so a producer that took all of them would be
+    /// asking the cascade through an arena.
+    ///
+    /// ONE LAYER AND NOT §2.1's LIST, which is a stated leaf.
+    public int Lattices(nome.Engine e, nome.Port.Cells outp) {
+        int n = BoxCount(e);
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        LayoutFacts(e, facts, model);
+        int next = 0;
+        nome.Port.Cells layer = nome.Port.NewCells();
+        nome.Port.CellsDrop(outp, 0);
+        for (int b = 0; b < n; b++) {
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            int[] nat = el >= 0 ? ImageIn(el, "background-image", 0)
+                                : new int[] {0, 0, 0};
+            if (nat[2] == 0) {
+                nome.Port.CellsPush(outp, -1);
+                for (int c = 1; c < nome.Dlbuild.BiStride(); c++) {
+                    nome.Port.CellsPush(outp, 0);
+                }
+                continue;
+            }
+            int id = next;
+            next++;
+            int insetX = nome.Blocklayout.BmAt(model, b,
+                nome.Blocklayout.BmEdgesInlineStart());
+            int insetY = nome.Blocklayout.BmAt(model, b,
+                nome.Blocklayout.BmEdgesBlockStart());
+            int boxW = SizeLu(el, "width");
+            int boxH = SizeLu(el, "height");
+            if (boxW == nome.Sizing.SzAuto()) {
+                boxW = 0;
+            }
+            if (boxH == nome.Sizing.SzAuto()) {
+                boxH = 0;
+            }
+            int nwLu = nome.Lu.LuFromPx(nat[0]);
+            int nhLu = nome.Lu.LuFromPx(nat[1]);
+            int[] sz0 = BgSizeHalf(el, 0);
+            int[] sz1 = BgSizeHalf(el, 1);
+            string repeat = Value(el, "background-repeat");
+            int rx = BgRepeatHalf(repeat, 0);
+            int ry = BgRepeatHalf(repeat, 1);
+            int[] hx = PositionHalf(el, "background-position", 0);
+            int[] hy = PositionHalf(el, "background-position", 1);
+            nome.Background.BgLayer(layer, boxW, boxH, nwLu, nhLu, nwLu, nhLu,
+                sz0[0], sz0[1], sz1[0], sz1[1], rx, ry,
+                hx[0], hx[1], hx[2], hy[0], hy[1], hy[2]);
+            nome.Port.CellsPush(outp, id);
+            for (int c = 0; c < 6; c++) {
+                nome.Port.CellsPush(outp, nome.Port.CellsAt(layer, c));
+            }
+            nome.Port.CellsPush(outp, insetX);
+            nome.Port.CellsPush(outp, insetY);
+            nome.Port.CellsPush(outp, boxW + insetX * 2);
+            nome.Port.CellsPush(outp, boxH + insetY * 2);
+        }
+        return n;
+    }
+
+    /// <summary>One axis of `background-size` as `BgLayer`'s kind and value.
+    /// `auto auto` is the initial value, and `cover`/`contain` answer for BOTH
+    /// axes.</summary>
+    private int[] BgSizeHalf(int el, int axis) {
+        string t = Value(el, "background-size").Trim();
+        if (t == "cover") {
+            return new int[] {nome.Background.BgCover(), 0};
+        }
+        if (t == "contain") {
+            return new int[] {nome.Background.BgContain(), 0};
+        }
+        string[] parts = t.Split((char[]) null,
+            System.StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) {
+            return new int[] {nome.Background.BgAuto(), 0};
+        }
+        // ONE VALUE SIZES THE FIRST AXIS AND LEAVES THE SECOND `auto` (2.9).
+        if (parts.Length == 1 && axis == 1) {
+            return new int[] {nome.Background.BgAuto(), 0};
+        }
+        int at = parts.Length == 1 ? 0 : axis;
+        if (at >= parts.Length) {
+            return new int[] {nome.Background.BgAuto(), 0};
+        }
+        string p = parts[at];
+        if (p == "auto") {
+            return new int[] {nome.Background.BgAuto(), 0};
+        }
+        if (p.EndsWith("%")) {
+            double v;
+            if (double.TryParse(p.Substring(0, p.Length - 1),
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out v)) {
+                return new int[] {nome.Background.BgPercent(),
+                    (int) (v * nome.Background.BgWhole() / 100)};
+            }
+            return new int[] {nome.Background.BgAuto(), 0};
+        }
+        return new int[] {nome.Background.BgLength(), LengthLu(p)};
+    }
+
+    /// <summary>One axis of `background-repeat`. `repeat` is the initial value,
+    /// and `repeat-x`/`repeat-y` are the two-value form written as one
+    /// word.</summary>
+    private static int BgRepeatHalf(string text, int axis) {
+        string t = text.Trim();
+        if (t == "repeat-x") {
+            return axis == 0 ? nome.Background.BgRepeat()
+                             : nome.Background.BgNoRepeat();
+        }
+        if (t == "repeat-y") {
+            return axis == 0 ? nome.Background.BgNoRepeat()
+                             : nome.Background.BgRepeat();
+        }
+        string[] parts = t.Split((char[]) null,
+            System.StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) {
+            return nome.Background.BgRepeat();
+        }
+        int at = parts.Length == 1 ? 0 : axis;
+        if (at >= parts.Length) {
+            return nome.Background.BgRepeat();
+        }
+        switch (parts[at]) {
+            case "no-repeat": return nome.Background.BgNoRepeat();
+            case "space": return nome.Background.BgSpace();
+            case "round": return nome.Background.BgRound();
+            default: return nome.Background.BgRepeat();
+        }
+    }
+
     /// <summary>`nome.dlbuild`'s border arena -- four sides a box and four cells
     /// a side, the width, the style, the colour space and the word -- from the
     /// cascade. Answers how many boxes it wrote.</summary>

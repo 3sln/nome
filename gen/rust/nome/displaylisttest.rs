@@ -428,3 +428,45 @@ fn test_a_tape_ending_in_a_bare_push_is_copied_through() {
     crate::port::assert_eq(dl_op(out, 0), dl_fill(), "the fill");
     crate::port::assert_eq(dl_clips(out), 1, "and the unclosed push, still unclosed");
 }
+#[test]
+fn test_a_tile_carries_eleven_operands_in_order() {
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    dl_put_tile(tape, 9, 100, 200, 3000, 4000, 500, 600, 700, 800, 111, 222);
+    crate::port::assert_eq(dl_walkable(tape), 1, "the tape walks");
+    crate::port::assert_eq(dl_count(tape), 1, "and holds one command");
+    crate::port::assert_eq(dl_op(tape, 0), dl_tile(), "which is a tile");
+    crate::port::assert_eq(dl_len(tape, 0), 11, "of eleven operands");
+    crate::port::assert_eq(dl_tile_id(tape, 0), 9, "the image");
+    crate::port::assert_eq(dl_tile_x(tape, 0), 100, "the painted area's corner");
+    crate::port::assert_eq(dl_tile_y(tape, 0), 200, "in both axes");
+    crate::port::assert_eq(dl_tile_w(tape, 0), 3000, "and its size");
+    crate::port::assert_eq(dl_tile_h(tape, 0), 4000, "in both axes");
+    crate::port::assert_eq(dl_tile_tw(tape, 0), 500, "the tile's width");
+    crate::port::assert_eq(dl_tile_th(tape, 0), 600, "and its height");
+    crate::port::assert_eq(dl_tile_sx(tape, 0), 700, "the step along");
+    crate::port::assert_eq(dl_tile_sy(tape, 0), 800, "and down");
+    crate::port::assert_eq(dl_tile_ox(tape, 0), 111, "and the first tile's corner");
+    crate::port::assert_eq(dl_tile_oy(tape, 0), 222, "in both axes");
+}
+#[test]
+fn test_a_tile_may_start_outside_what_is_painted() {
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    dl_put_tile(tape, 9, 100, 200, 3000, 4000, 500, 600, 500, 600, 0 - 50, 140);
+    crate::port::assert_eq(dl_walkable(tape), 1, "the tape walks");
+    crate::port::assert_eq(dl_tile_ox(tape, 0), 0 - 50, "and the first tile starts left of the painted area");
+    crate::port::assert_eq(dl_tile_x(tape, 0), 100, "which the area itself does not");
+}
+#[test]
+fn test_a_pass_copies_a_tile_through_untouched() {
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    shape_at(p, 0);
+    dl_put_clip(tape, 1, p);
+    dl_put_tile(tape, 9, 100, 200, 3000, 4000, 500, 600, 700, 800, 111, 222);
+    dl_put_unclip(tape);
+    crate::port::assert_eq(dl_prune_empty_clips(tape, out), 0, "the scope is not empty, because a tile is a command");
+    crate::port::assert_eq(dl_count(out), 3, "so all three survive");
+    let second: i32 = dl_next(out, 0);
+    crate::port::assert_eq(dl_tile_sy(out, second), 800, "and the tile's operands are unchanged");
+}

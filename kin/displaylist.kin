@@ -67,6 +67,28 @@
 
 (defn ^:pub ^I32 dl-clip-pop [] (return 5))
 
+(defn ^:pub ^I32 dl-tile []
+  (comment "An image repeated on a LATTICE, clipped to a rectangle: a")
+  (comment "background. A lattice and not a list of rectangles, which is what")
+  (comment "`nome.background`'s own header decided and named the reason for --")
+  (comment "`what consumes this is a PDF tiling pattern, an SVG <pattern> or a")
+  (comment "blitting loop, and EVERY ONE OF THEM WANTS THE LATTICE`.")
+  (comment "")
+  (comment "AND A BACKEND THAT CANNOT TILE FLATTENS IT, which is SPEC 2.3's own")
+  (comment "rule rather than a new idea: `a transform that a backend needs --")
+  (comment "flattening something a weaker imaging model cannot express -- is a")
+  (comment "display-list-to-display-list pass`. One tile command becomes as")
+  (comment "many `dl-image`s as the area holds, and the pass that does it is")
+  (comment "testable on its own. The other direction does not work: a reader")
+  (comment "given a thousand image commands cannot recover the lattice.")
+  (comment "")
+  (comment "A STEP OF NOUGHT IN AN AXIS MEANS ONE TILE, which is `bg-step`'s")
+  (comment "answer for `no-repeat` and for a `space` with fewer than two")
+  (comment "copies -- so `background-repeat: no-repeat` is this command and not")
+  (comment "a `dl-image`, and a consumer has one shape to read rather than")
+  (comment "two.")
+  (return 6))
+
 ;; ------------------------------------------------------- the colour spaces
 ;;
 ;; A COLOUR IS A SPACE AND A WORD, and the space is an ID because a display
@@ -223,6 +245,29 @@
   (dl-copy path tape)
   (return 0))
 
+(defn ^:pub ^I32 dl-put-tile [^:mut ^Cells tape ^I32 image
+                             ^I32 x ^I32 y ^I32 w ^I32 h
+                             ^I32 tw ^I32 th ^I32 sx ^I32 sy
+                             ^I32 ox ^I32 oy]
+  (comment "`image, the painting area, the tile, the step, the first tile's")
+  (comment "corner` -- eleven operands, and every one of them absolute.")
+  (comment "")
+  (comment "THE AREA AND THE ORIGIN ARE BOTH IN PAGE COORDINATES and the")
+  (comment "origin is not inside the area, which is deliberate: css-backgrounds")
+  (comment "3 has a POSITIONING area and a PAINTING area and they are")
+  (comment "different rectangles -- `background-origin` defaults to the padding")
+  (comment "box and `background-clip` to the border box -- so the first tile")
+  (comment "may start outside what is painted.")
+  (cells-push tape (dl-tile))
+  (cells-push tape 11)
+  (cells-push tape image)
+  (cells-push tape x) (cells-push tape y)
+  (cells-push tape w) (cells-push tape h)
+  (cells-push tape tw) (cells-push tape th)
+  (cells-push tape sx) (cells-push tape sy)
+  (cells-push tape ox) (cells-push tape oy)
+  (return 0))
+
 (defn ^:pub ^I32 dl-put-clip [^:mut ^Cells tape ^I32 rule ^Cells path]
   (cells-push tape (dl-clip-push))
   (cells-push tape (+ 1 (dl-path-cells path)))
@@ -324,6 +369,39 @@
 (defn ^:pub ^I32 dl-image-w [^Cells tape ^I32 at]
   (return (dl-arg tape at 3)))
 
+(defn ^:pub ^I32 dl-tile-id [^Cells tape ^I32 at]
+  (return (dl-arg tape at 0)))
+
+(defn ^:pub ^I32 dl-tile-x [^Cells tape ^I32 at]
+  (return (dl-arg tape at 1)))
+
+(defn ^:pub ^I32 dl-tile-y [^Cells tape ^I32 at]
+  (return (dl-arg tape at 2)))
+
+(defn ^:pub ^I32 dl-tile-w [^Cells tape ^I32 at]
+  (return (dl-arg tape at 3)))
+
+(defn ^:pub ^I32 dl-tile-h [^Cells tape ^I32 at]
+  (return (dl-arg tape at 4)))
+
+(defn ^:pub ^I32 dl-tile-tw [^Cells tape ^I32 at]
+  (return (dl-arg tape at 5)))
+
+(defn ^:pub ^I32 dl-tile-th [^Cells tape ^I32 at]
+  (return (dl-arg tape at 6)))
+
+(defn ^:pub ^I32 dl-tile-sx [^Cells tape ^I32 at]
+  (return (dl-arg tape at 7)))
+
+(defn ^:pub ^I32 dl-tile-sy [^Cells tape ^I32 at]
+  (return (dl-arg tape at 8)))
+
+(defn ^:pub ^I32 dl-tile-ox [^Cells tape ^I32 at]
+  (return (dl-arg tape at 9)))
+
+(defn ^:pub ^I32 dl-tile-oy [^Cells tape ^I32 at]
+  (return (dl-arg tape at 10)))
+
 (defn ^:pub ^I32 dl-image-h [^Cells tape ^I32 at]
   (return (dl-arg tape at 4)))
 
@@ -394,6 +472,10 @@
     (cells-push path 11) (cells-push path 580) (cells-push path 205)
     (dl-put-glyphs tape 7 1600 1 4478566 path)
     (dl-put-image tape 4 10 20 300 400)
+    (comment "AND A TILE, whose step in one axis is NOUGHT -- `no-repeat` --")
+    (comment "and whose first tile starts OUTSIDE the painted area, which is")
+    (comment "what a positioning area larger than a painting area does.")
+    (dl-put-tile tape 5 64 128 1600 800 300 200 300 0 (- 0 50) 140)
     (dl-put-unclip tape)
     (comment "A command from the future, which nothing here defines and")
     (comment "everything here must still walk past.")
@@ -419,6 +501,18 @@
                     (while (< e m)
                       (do (set acc (+ (* acc 31) (+ (cells-at edges e) 1)))
                           (set e (+ e 1)))))))
+            (if (== (dl-op tape at) (dl-tile))
+              (do (set acc (+ (* acc 31) (+ (dl-tile-id tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-tile-x tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-tile-y tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-tile-w tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-tile-h tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-tile-tw tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-tile-th tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-tile-sx tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-tile-sy tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-tile-ox tape at) 1)))
+                  (set acc (+ (* acc 31) (+ (dl-tile-oy tape at) 1)))))
             (if (== (dl-op tape at) (dl-glyphs))
               (do (set acc (+ (* acc 31) (+ (dl-glyph-font tape at) 1)))
                   (set acc (+ (* acc 31) (+ (dl-glyph-size tape at) 1)))

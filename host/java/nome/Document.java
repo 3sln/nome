@@ -1463,6 +1463,143 @@ public final class Document {
     }
 
     /**
+     * `nome.dlbuild`'s background-image arena -- eleven cells a box -- by calling
+     * `bgLayer` once per box. Answers how many boxes it wrote.
+     *
+     * THE ARITHMETIC IS `bgLayer`'s AND THE CALL IS THIS ONE'S: it takes eighteen
+     * numbers out of the cascade, so a producer that took all of them would be
+     * asking the cascade through an arena.
+     *
+     * ONE LAYER AND NOT §2.1's LIST, which is a stated leaf.
+     */
+    public int lattices(nome.Engine e, nome.Port.Cells out) {
+        int n = boxCount(e);
+        nome.Port.Cells facts = nome.Port.newCells();
+        nome.Port.Cells model = nome.Port.newCells();
+        layoutFacts(e, facts, model);
+        int next = 0;
+        nome.Port.Cells layer = nome.Port.newCells();
+        nome.Port.cellsDrop(out, 0);
+        for (int b = 0; b < n; b++) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            int[] nat = el >= 0 ? imageIn(el, "background-image", 0)
+                                : new int[] {0, 0, 0};
+            if (nat[2] == 0) {
+                nome.Port.cellsPush(out, -1);
+                for (int c = 1; c < nome.Dlbuild.biStride(); c++) {
+                    nome.Port.cellsPush(out, 0);
+                }
+                continue;
+            }
+            int id = next;
+            next++;
+            int insetX = nome.Blocklayout.bmAt(model, b,
+                nome.Blocklayout.bmEdgesInlineStart());
+            int insetY = nome.Blocklayout.bmAt(model, b,
+                nome.Blocklayout.bmEdgesBlockStart());
+            int boxW = sizeLu(el, "width");
+            int boxH = sizeLu(el, "height");
+            if (boxW == nome.Sizing.szAuto()) {
+                boxW = 0;
+            }
+            if (boxH == nome.Sizing.szAuto()) {
+                boxH = 0;
+            }
+            int nwLu = nome.Lu.luFromPx(nat[0]);
+            int nhLu = nome.Lu.luFromPx(nat[1]);
+            int[] sx2 = bgSizeHalf(el, 0);
+            int[] sy2 = bgSizeHalf(el, 1);
+            String repeat = value(el, "background-repeat");
+            int rx = bgRepeatHalf(repeat, 0);
+            int ry = bgRepeatHalf(repeat, 1);
+            int[] hx = positionHalf(el, "background-position", 0);
+            int[] hy = positionHalf(el, "background-position", 1);
+            nome.Background.bgLayer(layer, boxW, boxH, nwLu, nhLu, nwLu, nhLu,
+                sx2[0], sx2[1], sy2[0], sy2[1], rx, ry,
+                hx[0], hx[1], hx[2], hy[0], hy[1], hy[2]);
+            nome.Port.cellsPush(out, id);
+            for (int c = 0; c < 6; c++) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(layer, c));
+            }
+            nome.Port.cellsPush(out, insetX);
+            nome.Port.cellsPush(out, insetY);
+            nome.Port.cellsPush(out, boxW + insetX * 2);
+            nome.Port.cellsPush(out, boxH + insetY * 2);
+        }
+        return n;
+    }
+
+    /**
+     * One axis of `background-size` as `bgLayer`'s kind and value. `auto auto` is
+     * the initial value, and `cover`/`contain` answer for BOTH axes.
+     */
+    private int[] bgSizeHalf(int el, int axis) {
+        String t = value(el, "background-size").trim();
+        if (t.equals("cover")) {
+            return new int[] {nome.Background.bgCover(), 0};
+        }
+        if (t.equals("contain")) {
+            return new int[] {nome.Background.bgContain(), 0};
+        }
+        String[] parts = t.isEmpty() ? new String[0] : t.split("\\s+");
+        if (parts.length == 0) {
+            return new int[] {nome.Background.bgAuto(), 0};
+        }
+        // ONE VALUE SIZES THE FIRST AXIS AND LEAVES THE SECOND `auto` (§2.9).
+        if (parts.length == 1 && axis == 1) {
+            return new int[] {nome.Background.bgAuto(), 0};
+        }
+        int at = parts.length == 1 ? 0 : axis;
+        if (at >= parts.length) {
+            return new int[] {nome.Background.bgAuto(), 0};
+        }
+        String p = parts[at];
+        if (p.equals("auto")) {
+            return new int[] {nome.Background.bgAuto(), 0};
+        }
+        if (p.endsWith("%")) {
+            try {
+                double v = Double.parseDouble(p.substring(0, p.length() - 1));
+                return new int[] {nome.Background.bgPercent(),
+                    (int) (v * nome.Background.bgWhole() / 100)};
+            } catch (NumberFormatException ex) {
+                return new int[] {nome.Background.bgAuto(), 0};
+            }
+        }
+        return new int[] {nome.Background.bgLength(), lengthLu(p)};
+    }
+
+    /**
+     * One axis of `background-repeat`. `repeat` is the initial value, and
+     * `repeat-x`/`repeat-y` are the two-value form written as one word.
+     */
+    private static int bgRepeatHalf(String text, int axis) {
+        String t = text.trim();
+        if (t.equals("repeat-x")) {
+            return axis == 0 ? nome.Background.bgRepeat()
+                             : nome.Background.bgNoRepeat();
+        }
+        if (t.equals("repeat-y")) {
+            return axis == 0 ? nome.Background.bgNoRepeat()
+                             : nome.Background.bgRepeat();
+        }
+        String[] parts = t.isEmpty() ? new String[0] : t.split("\\s+");
+        if (parts.length == 0) {
+            return nome.Background.bgRepeat();
+        }
+        int at = parts.length == 1 ? 0 : axis;
+        if (at >= parts.length) {
+            return nome.Background.bgRepeat();
+        }
+        switch (parts[at]) {
+            case "no-repeat": return nome.Background.bgNoRepeat();
+            case "space": return nome.Background.bgSpace();
+            case "round": return nome.Background.bgRound();
+            default: return nome.Background.bgRepeat();
+        }
+    }
+
+    /**
      * `nome.dlbuild`'s border arena -- four sides a box and four cells a side,
      * the width, the style, the colour space and the word -- from the cascade.
      * Answers how many boxes it wrote.
