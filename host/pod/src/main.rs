@@ -1,0 +1,955 @@
+// nome as a BABASHKA POD -- SPEC §8's host layer for a Clojure client.
+//
+// A POD IS A SUBPROCESS THAT SPEAKS BENCODE over stdin and stdout: the client sends
+// `describe`, then `invoke` messages naming a var and carrying its arguments as JSON,
+// and the pod answers with a JSON value. That is the whole protocol.
+//
+// AND IT IS REQUEST/RESPONSE, WHICH DECIDES THE SHAPE OF EVERYTHING BELOW. There is
+// no facility for the pod to call back into the client and wait: a pod that wanted an
+// expander's answer mid-expansion would have to send a message and read a reply while
+// already inside a reply, and the protocol has no such frame. So THE CLIENT OWNS THE
+// LOOP, exactly as in the WASM binding and for a different reason -- wasm cannot be
+// re-entered, and a pod has nowhere to put the question. `parse`, `driver-next`,
+// `driver-apply`, `settle`; `resolve` in rounds with `wanted` and `supply`.
+//
+// THAT IS THE SECOND ARM TO NEED SPEC §2.0.3's STATE MACHINE, and it is why `parse`,
+// `settle` and `driver` are worth being public names on the Rust host rather than a
+// WASM workaround. `host/api-differences.txt` said "the WASM arm is what needed
+// them"; two arms need them, for two unrelated reasons, which is what a portable
+// core interface looks like.
+//
+// NO CARGO, SO NO CRATES. Bencode and JSON are written out below, which is a page
+// each and less than the cost of being the one arm in this repository that needs a
+// dependency resolver. Every other arm is one `rustc`, `cc`, `go`, `javac` or
+// `dotnet` call.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::rc::Rc;
+
+// --- bencode ------------------------------------------------------------------
+//
+// FOUR FORMS AND NO MORE: `i42e`, `5:bytes`, `l...e`, `d...e`. A pod never sees
+// anything else, and a decoder that accepted more would be accepting what a client
+// cannot send.
+
+#[derive(Debug, Clone)]
+enum Ben {
+    Int(i64),
+    Str(Vec<u8>),
+    List(Vec<Ben>),
+    Dict(Vec<(Vec<u8>, Ben)>),
+}
+
+impl Ben {
+    fn get(&self, key: &str) -> Option<&Ben> {
+        match self {
+            Ben::Dict(kv) => kv.iter().find(|(k, _)| k == key.as_bytes())
+                               .map(|(_, v)| v),
+            _ => None,
+        }
+    }
+
+    fn as_str(&self) -> String {
+        match self {
+            Ben::Str(b) => String::from_utf8_lossy(b).into_owned(),
+            _ => String::new(),
+        }
+    }
+
+    fn write(&self, out: &mut Vec<u8>) {
+        match self {
+            Ben::Int(n) => {
+                out.push(b'i');
+                out.extend_from_slice(n.to_string().as_bytes());
+                out.push(b'e');
+            }
+            Ben::Str(b) => {
+                out.extend_from_slice(b.len().to_string().as_bytes());
+                out.push(b':');
+                out.extend_from_slice(b);
+            }
+            Ben::List(v) => {
+                out.push(b'l');
+                for x in v {
+                    x.write(out);
+                }
+                out.push(b'e');
+            }
+            Ben::Dict(kv) => {
+                // KEYS SORTED, which bencode requires: a dict is a CANONICAL
+                // encoding, so two encoders that disagree about order produce two
+                // different byte strings for one value.
+                //
+                // AND NO CLIENT CAN TELL, which a mutation established: babashka's
+                // reader parses a dict without checking the order, so removing the
+                // sort changes nothing observable here. It stays because canonical
+                // is what the format means -- the moment anything hashes or signs a
+                // message, two orders are two messages -- and because a reader that
+                // DOES check is a reader this pod would then fail against for a
+                // reason nothing here could see.
+                let mut kv = kv.clone();
+                kv.sort_by(|a, b| a.0.cmp(&b.0));
+                out.push(b'd');
+                for (k, v) in kv {
+                    Ben::Str(k).write(out);
+                    v.write(out);
+                }
+                out.push(b'e');
+            }
+        }
+    }
+}
+
+fn bstr(s: &str) -> Ben {
+    Ben::Str(s.as_bytes().to_vec())
+}
+
+/// Reads one bencoded value from `r`, or `None` at end of input.
+///
+/// ONE BYTE AT A TIME AND NO BUFFERING OF ITS OWN, because a pod must not read past
+/// the message it is answering: the client writes the next one when it is ready, and
+/// a reader that grabbed more would block holding bytes it was not asked for.
+fn read_ben(r: &mut impl Read) -> Option<Ben> {
+    let mut b = [0u8; 1];
+    if r.read(&mut b).ok()? == 0 {
+        return None;
+    }
+    read_ben_from(r, b[0])
+}
+
+fn read_ben_from(r: &mut impl Read, lead: u8) -> Option<Ben> {
+    match lead {
+        b'i' => {
+            let mut s = String::new();
+            loop {
+                let c = one(r)?;
+                if c == b'e' {
+                    break;
+                }
+                s.push(c as char);
+            }
+            s.parse().ok().map(Ben::Int)
+        }
+        b'l' => {
+            let mut v = Vec::new();
+            loop {
+                let c = one(r)?;
+                if c == b'e' {
+                    break;
+                }
+                v.push(read_ben_from(r, c)?);
+            }
+            Some(Ben::List(v))
+        }
+        b'd' => {
+            let mut kv = Vec::new();
+            loop {
+                let c = one(r)?;
+                if c == b'e' {
+                    break;
+                }
+                let k = match read_ben_from(r, c)? {
+                    Ben::Str(b) => b,
+                    _ => return None,
+                };
+                let c2 = one(r)?;
+                kv.push((k, read_ben_from(r, c2)?));
+            }
+            Some(Ben::Dict(kv))
+        }
+        d if d.is_ascii_digit() => {
+            let mut n = (d - b'0') as usize;
+            loop {
+                let c = one(r)?;
+                if c == b':' {
+                    break;
+                }
+                if !c.is_ascii_digit() {
+                    return None;
+                }
+                n = n * 10 + (c - b'0') as usize;
+            }
+            let mut buf = vec![0u8; n];
+            let mut read = 0;
+            while read < n {
+                match r.read(&mut buf[read..]) {
+                    Ok(0) => return None,
+                    Ok(k) => read += k,
+                    Err(_) => return None,
+                }
+            }
+            Some(Ben::Str(buf))
+        }
+        _ => None,
+    }
+}
+
+fn one(r: &mut impl Read) -> Option<u8> {
+    let mut b = [0u8; 1];
+    match r.read(&mut b) {
+        Ok(1) => Some(b[0]),
+        _ => None,
+    }
+}
+
+// --- JSON ---------------------------------------------------------------------
+//
+// THE POD'S `format` IS JSON, so arguments arrive as a JSON array in a bencoded
+// string and answers go back the same way. What a client can send is what Clojure
+// data becomes: numbers, strings, booleans, null, vectors, maps. Written out here
+// because there is no crate to reach for.
+
+#[derive(Debug, Clone)]
+enum Json {
+    Null,
+    Bool(bool),
+    Num(f64),
+    Str(String),
+    Arr(Vec<Json>),
+}
+
+impl Json {
+    fn i32(&self) -> i32 {
+        match self {
+            Json::Num(n) => *n as i32,
+            _ => 0,
+        }
+    }
+    fn i64(&self) -> i64 {
+        match self {
+            Json::Num(n) => *n as i64,
+            _ => 0,
+        }
+    }
+    fn text(&self) -> String {
+        match self {
+            Json::Str(s) => s.clone(),
+            _ => String::new(),
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        match self {
+            Json::Null => out.push_str("null"),
+            Json::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Json::Num(n) => {
+                // AN INTEGER WITHOUT A POINT, because a Clojure client reading `3.0`
+                // gets a DOUBLE where it asked about an element index -- and prints
+                // it as `3.0`, which is a different answer from `3`.
+                //
+                // `{:?}` AND NOT `{}` IS WHAT WOULD BREAK IT, which took two goes to
+                // mutate: Rust's `Display` for `2.0` already prints `2`, so a guard
+                // that fell through to `{}` was indistinguishable from the guard
+                // working. The formatting is the claim, not the branch.
+                if n.fract() == 0.0 && n.abs() < 9e15 {
+                    out.push_str(&format!("{}", *n as i64));
+                } else {
+                    out.push_str(&format!("{:?}", n));
+                }
+            }
+            Json::Str(s) => {
+                out.push('"');
+                for c in s.chars() {
+                    match c {
+                        '"' => out.push_str("\\\""),
+                        '\\' => out.push_str("\\\\"),
+                        '\n' => out.push_str("\\n"),
+                        '\r' => out.push_str("\\r"),
+                        '\t' => out.push_str("\\t"),
+                        c if (c as u32) < 0x20 => {
+                            out.push_str(&format!("\\u{:04x}", c as u32));
+                        }
+                        c => out.push(c),
+                    }
+                }
+                out.push('"');
+            }
+            Json::Arr(v) => {
+                out.push('[');
+                for (i, x) in v.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    x.write(out);
+                }
+                out.push(']');
+            }
+        }
+    }
+}
+
+fn json_text(j: &Json) -> String {
+    let mut s = String::new();
+    j.write(&mut s);
+    s
+}
+
+/// Parses a JSON value. A SUBSET AND IT SAYS SO: objects are read and discarded,
+/// because no var below takes one -- a pod whose parser accepted more than its vars
+/// do would be a parser with untested branches.
+fn parse_json(s: &str) -> Json {
+    let b: Vec<char> = s.chars().collect();
+    let mut i = 0usize;
+    let v = pj(&b, &mut i);
+    v
+}
+
+fn pj(b: &[char], i: &mut usize) -> Json {
+    skip_ws(b, i);
+    if *i >= b.len() {
+        return Json::Null;
+    }
+    match b[*i] {
+        'n' => {
+            *i += 4;
+            Json::Null
+        }
+        't' => {
+            *i += 4;
+            Json::Bool(true)
+        }
+        'f' => {
+            *i += 5;
+            Json::Bool(false)
+        }
+        '"' => {
+            *i += 1;
+            let mut out = String::new();
+            while *i < b.len() && b[*i] != '"' {
+                if b[*i] == '\\' && *i + 1 < b.len() {
+                    *i += 1;
+                    match b[*i] {
+                        'n' => out.push('\n'),
+                        'r' => out.push('\r'),
+                        't' => out.push('\t'),
+                        'u' => {
+                            let h: String = b[*i + 1..*i + 5].iter().collect();
+                            if let Ok(n) = u32::from_str_radix(&h, 16) {
+                                if let Some(c) = char::from_u32(n) {
+                                    out.push(c);
+                                }
+                            }
+                            *i += 4;
+                        }
+                        c => out.push(c),
+                    }
+                } else {
+                    out.push(b[*i]);
+                }
+                *i += 1;
+            }
+            *i += 1;
+            Json::Str(out)
+        }
+        '[' => {
+            *i += 1;
+            let mut v = Vec::new();
+            loop {
+                skip_ws(b, i);
+                if *i >= b.len() || b[*i] == ']' {
+                    *i += 1;
+                    break;
+                }
+                v.push(pj(b, i));
+                skip_ws(b, i);
+                if *i < b.len() && b[*i] == ',' {
+                    *i += 1;
+                }
+            }
+            Json::Arr(v)
+        }
+        '{' => {
+            // READ AND DISCARDED -- see `parse_json`.
+            let mut depth = 0;
+            while *i < b.len() {
+                if b[*i] == '{' {
+                    depth += 1;
+                } else if b[*i] == '}' {
+                    depth -= 1;
+                    if depth == 0 {
+                        *i += 1;
+                        break;
+                    }
+                }
+                *i += 1;
+            }
+            Json::Null
+        }
+        _ => {
+            let start = *i;
+            while *i < b.len()
+                && (b[*i].is_ascii_digit() || b[*i] == '-' || b[*i] == '+'
+                    || b[*i] == '.' || b[*i] == 'e' || b[*i] == 'E')
+            {
+                *i += 1;
+            }
+            let t: String = b[start..*i].iter().collect();
+            Json::Num(t.parse().unwrap_or(0.0))
+        }
+    }
+}
+
+fn skip_ws(b: &[char], i: &mut usize) {
+    while *i < b.len() && (b[*i] == ' ' || b[*i] == '\n' || b[*i] == '\t'
+                           || b[*i] == '\r' || b[*i] == ',') {
+        *i += 1;
+    }
+}
+
+// --- hex ----------------------------------------------------------------------
+//
+// BYTES TRAVEL AS HEX, because JSON has no byte string and a resource may be a PNG.
+// Hex and not base64 for the reason the corpus uses hex: it is four lines and a
+// reader can check it by eye.
+
+fn unhex(s: &str) -> Vec<u8> {
+    let b: Vec<u8> = s.bytes().collect();
+    let mut out = Vec::with_capacity(b.len() / 2);
+    let mut i = 0;
+    while i + 1 < b.len() {
+        let hi = (b[i] as char).to_digit(16).unwrap_or(0) as u8;
+        let lo = (b[i + 1] as char).to_digit(16).unwrap_or(0) as u8;
+        out.push(hi * 16 + lo);
+        i += 2;
+    }
+    out
+}
+
+// --- what the pod holds -------------------------------------------------------
+//
+// HANDLES, for the reason the WASM binding has them: a JSON value cannot be a
+// `Document`. Indices into tables the pod owns, and a handle that was dropped answers
+// as an absent one rather than failing -- a client that reused one gets nothing back,
+// not a dead pod.
+
+thread_local! {
+    static CONFIGS: RefCell<Vec<nome_api::Config>> = RefCell::new(Vec::new());
+    static ENGINES: RefCell<Vec<nome_api::Engine>> = RefCell::new(Vec::new());
+    static DOCS: RefCell<Vec<Option<nome_api::Document>>> = RefCell::new(Vec::new());
+    static DRIVERS: RefCell<Vec<Option<nome_api::Driver>>> = RefCell::new(Vec::new());
+    /// WHAT THE CLIENT HAS ALREADY FETCHED, per document -- SPEC §5.3 rule 4's cache
+    /// is for the RUN, and a run is one document.
+    static SUPPLIED: RefCell<HashMap<(i32, String), Option<Vec<u8>>>> =
+        RefCell::new(HashMap::new());
+    /// AND WHAT THE RESOLVE PHASE WANTED AND COULD NOT HAVE.
+    static WANTED: RefCell<HashMap<i32, Vec<String>>> = RefCell::new(HashMap::new());
+    static RESOLVING: std::cell::Cell<i32> = std::cell::Cell::new(-1);
+    /// THE THINGS THE CLIENT ACQUIRED, by the handle it knows them as -- the values
+    /// live in Clojure and the LIFECYCLE lives here, which is SPEC §2.0.2's division.
+    static THINGS: RefCell<HashMap<i32, nome_api::Thing>> = RefCell::new(HashMap::new());
+    static INCOMING: std::cell::Cell<i32> = std::cell::Cell::new(-1);
+    static RELEASED: RefCell<Vec<i32>> = RefCell::new(Vec::new());
+}
+
+struct PodProvider;
+
+impl nome_api::Provider for PodProvider {
+    fn acquire(&self, _key: &str, _options: Option<nome_api::Thing>)
+               -> Option<nome_api::Thing> {
+        let h = INCOMING.with(|c| c.replace(-1));
+        if h < 0 {
+            return None;
+        }
+        Some(THINGS.with(|t| {
+            t.borrow_mut().entry(h).or_insert_with(|| Rc::new(h) as nome_api::Thing)
+                .clone()
+        }))
+    }
+
+    fn release(&self, thing: nome_api::Thing) {
+        if let Some(h) = thing.downcast_ref::<i32>() {
+            RELEASED.with(|r| r.borrow_mut().push(*h));
+            THINGS.with(|t| {
+                t.borrow_mut().remove(h);
+            });
+        }
+    }
+}
+
+fn with_doc<T>(h: i32, absent: T,
+               f: impl FnOnce(&mut nome_api::Document) -> T) -> T {
+    DOCS.with(|ds| {
+        let mut ds = ds.borrow_mut();
+        match ds.get_mut(h as usize) {
+            Some(Some(d)) => f(d),
+            _ => absent,
+        }
+    })
+}
+
+fn with_driver<T>(h: i32, absent: T,
+                  f: impl FnOnce(&mut nome_api::Driver) -> T) -> T {
+    DRIVERS.with(|ds| {
+        let mut ds = ds.borrow_mut();
+        match ds.get_mut(h as usize) {
+            Some(Some(x)) => f(x),
+            _ => absent,
+        }
+    })
+}
+
+// --- the vars -----------------------------------------------------------------
+
+/// Every var the pod offers, in one place, so `describe` and `invoke` cannot disagree
+/// about what exists -- which is the same argument `host/api-differences.txt` makes
+/// about two halves of one surface.
+const VARS: &[&str] = &[
+    "config", "config-sheet", "config-base-url", "config-viewport",
+    "config-expander", "config-resolver", "config-provider",
+    "engine", "expand", "parse", "settle", "resolve",
+    "driver", "driver-next", "driver-apply", "driver-drop",
+    "driver-force", "driver-pending", "driver-has-expander", "driver-path",
+    "is-custom", "live", "resource",
+    "deferred", "wanted", "supply", "supply-absent",
+    "acquire", "release", "release-all", "released", "outstanding",
+    "elements", "document-element", "quirks", "tag-name", "attr",
+    "child-text", "shadow-text", "shadow-root", "value",
+    "registry-comment", "expanded", "expanded-state", "resource-bytes",
+    "drop",
+];
+
+fn describe() -> Ben {
+    Ben::Dict(vec![
+        (b"format".to_vec(), bstr("json")),
+        (b"namespaces".to_vec(), Ben::List(vec![Ben::Dict(vec![
+            (b"name".to_vec(), bstr("pod.nome")),
+            (b"vars".to_vec(), Ben::List(
+                VARS.iter()
+                    .map(|v| Ben::Dict(vec![(b"name".to_vec(), bstr(v))]))
+                    .collect())),
+        ])])),
+        (b"ops".to_vec(), Ben::Dict(vec![
+            (b"shutdown".to_vec(), Ben::Dict(vec![])),
+        ])),
+    ])
+}
+
+fn invoke(var: &str, a: &[Json]) -> Json {
+    let arg = |i: usize| -> &Json { a.get(i).unwrap_or(&Json::Null) };
+    match var {
+        "config" => CONFIGS.with(|c| {
+            let mut c = c.borrow_mut();
+            c.push(nome_api::Config::new());
+            Json::Num((c.len() - 1) as f64)
+        }),
+        "config-sheet" => {
+            let (cfg, css, origin) = (arg(0).i32(), arg(1).text(), arg(2).i32());
+            CONFIGS.with(|c| {
+                if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+                    k.sheet(&css, origin);
+                }
+            });
+            Json::Null
+        }
+        "config-base-url" => {
+            let (cfg, url) = (arg(0).i32(), arg(1).text());
+            CONFIGS.with(|c| {
+                if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+                    k.base_url = url;
+                }
+            });
+            Json::Null
+        }
+        "config-viewport" => {
+            let (cfg, w, h) = (arg(0).i32(), arg(1).i32(), arg(2).i32());
+            CONFIGS.with(|c| {
+                if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+                    k.viewport_width = w;
+                    k.viewport_height = h;
+                }
+            });
+            Json::Null
+        }
+        // THE TAG AND NOT THE FUNCTION, which is the WASM binding's asymmetry for the
+        // same reason: `xd-next` decides what is PENDING from the registry and the
+        // document's own record is written from it, so the pod must know the tag and
+        // the version token even though the code that answers lives in Clojure.
+        "config-expander" => {
+            let (cfg, tag) = (arg(0).i32(), arg(1).text());
+            let tok = match arg(2) {
+                Json::Str(s) => Some(s.clone()),
+                _ => None,
+            };
+            fn answers_nothing(_: &mut nome_api::Context) -> nome_api::Answer {
+                nome_api::Answer::default()
+            }
+            CONFIGS.with(|c| {
+                if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+                    k.expander(&tag, answers_nothing, tok.as_deref());
+                }
+            });
+            Json::Null
+        }
+        // A DEFERRING RESOLVER, because a pod cannot ask the client a question while
+        // answering one: it says NOT YET (SPEC §5.3 rule 8), the client fetches
+        // between rounds and supplies, and `resolve` is called again.
+        "config-resolver" => {
+            let (cfg, scheme) = (arg(0).i32(), arg(1).text());
+            CONFIGS.with(|c| {
+                if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+                    k.resolver(&scheme, |u: &str| {
+                        let h = RESOLVING.with(|c| c.get());
+                        let key = (h, u.to_string());
+                        let have = SUPPLIED.with(|s| s.borrow().get(&key).cloned());
+                        match have {
+                            Some(Some(b)) => resources::Outcome::Found(b),
+                            Some(None) => resources::Outcome::Absent,
+                            None => {
+                                WANTED.with(|w| {
+                                    let mut w = w.borrow_mut();
+                                    let v = w.entry(h).or_insert_with(Vec::new);
+                                    if !v.iter().any(|x| x == u) {
+                                        v.push(u.to_string());
+                                    }
+                                });
+                                resources::Outcome::Deferred
+                            }
+                        }
+                    });
+                }
+            });
+            Json::Null
+        }
+        "config-provider" => {
+            let cfg = arg(0).i32();
+            CONFIGS.with(|c| {
+                if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+                    k.provider(Rc::new(PodProvider));
+                }
+            });
+            Json::Null
+        }
+        "engine" => {
+            let cfg = arg(0).i32();
+            let made = CONFIGS.with(|c| {
+                c.borrow().get(cfg as usize).map(nome_api::Engine::new)
+            });
+            match made {
+                None => Json::Num(-1.0),
+                Some(e) => ENGINES.with(|es| {
+                    let mut es = es.borrow_mut();
+                    es.push(e);
+                    Json::Num((es.len() - 1) as f64)
+                }),
+            }
+        }
+        "expand" | "parse" => {
+            let (eng, src) = (arg(0).i32(), arg(1).text());
+            let d = ENGINES.with(|e| {
+                let e = e.borrow();
+                e.get(eng as usize).map(|engine| {
+                    if var == "expand" { engine.expand(&src) }
+                    else { engine.parse(&src) }
+                })
+            });
+            match d {
+                None => Json::Num(-1.0),
+                Some(doc) => DOCS.with(|ds| {
+                    let mut ds = ds.borrow_mut();
+                    ds.push(Some(doc));
+                    Json::Num((ds.len() - 1) as f64)
+                }),
+            }
+        }
+        "settle" => {
+            let (eng, h) = (arg(0).i32(), arg(1).i32());
+            ENGINES.with(|e| {
+                if let Some(engine) = e.borrow().get(eng as usize) {
+                    with_doc(h, (), |d| engine.settle(d));
+                }
+            });
+            Json::Null
+        }
+        "resolve" => {
+            let (eng, h) = (arg(0).i32(), arg(1).i32());
+            RESOLVING.with(|c| c.set(h));
+            let n = ENGINES.with(|e| {
+                let e = e.borrow();
+                match e.get(eng as usize) {
+                    None => -1,
+                    Some(engine) => with_doc(h, -1, |d| d.resolve(engine)),
+                }
+            });
+            RESOLVING.with(|c| c.set(-1));
+            Json::Num(n as f64)
+        }
+        "driver" => {
+            let (eng, h) = (arg(0).i32(), arg(1).i32());
+            let dr = ENGINES.with(|e| {
+                let e = e.borrow();
+                match e.get(eng as usize) {
+                    None => None,
+                    Some(engine) => with_doc(h, None, |d| Some(engine.driver(d))),
+                }
+            });
+            match dr {
+                None => Json::Num(-1.0),
+                Some(x) => DRIVERS.with(|ds| {
+                    let mut ds = ds.borrow_mut();
+                    ds.push(Some(x));
+                    Json::Num((ds.len() - 1) as f64)
+                }),
+            }
+        }
+        "driver-next" => {
+            let (dr, h) = (arg(0).i32(), arg(1).i32());
+            Json::Num(with_driver(dr, -1, |x| with_doc(h, -1, |d| x.next(d))) as f64)
+        }
+        "driver-apply" => {
+            let (dr, h, el) = (arg(0).i32(), arg(1).i32(), arg(2).i32());
+            let (sh, kd, st) = (arg(3).text(), arg(4).text(), arg(5).text());
+            with_driver(dr, (), |x| {
+                with_doc(h, (), |d| {
+                    x.apply(d, el, sh.as_bytes(), kd.as_bytes(), st.as_bytes())
+                })
+            });
+            Json::Null
+        }
+        // `ctx.expand`'s ONE STEP, for a client that owns the loop: which element to
+        // run now in order to satisfy a request for another. OUTERMOST FIRST (SPEC
+        // §2.0.2), so a client loops -- and a cycle answers `xd-cycle`'s -2, which
+        // is a REFUSAL and not an outcome.
+        "driver-force" => {
+            let (dr, h, node) = (arg(0).i32(), arg(1).i32(), arg(2).i32());
+            Json::Num(with_driver(dr, -1,
+                |x| with_doc(h, -1, |d| x.force(d, node))) as f64)
+        }
+        "driver-pending" => {
+            let (dr, h, node) = (arg(0).i32(), arg(1).i32(), arg(2).i32());
+            Json::Bool(with_driver(dr, 0,
+                |x| with_doc(h, 0, |d| x.pending(d, node))) == 1)
+        }
+        "driver-has-expander" => {
+            let (dr, h, node) = (arg(0).i32(), arg(1).i32(), arg(2).i32());
+            Json::Bool(with_driver(dr, 0,
+                |x| with_doc(h, 0, |d| x.has_expander(d, node))) == 1)
+        }
+        "driver-path" => {
+            let v = with_driver(arg(0).i32(), Vec::new(), |x| x.path());
+            Json::Arr(v.into_iter().map(|e| Json::Num(e as f64)).collect())
+        }
+        "is-custom" => {
+            let node = arg(1).i32();
+            Json::Bool(with_doc(arg(0).i32(), 0, |d| d.is_custom(node)) == 1)
+        }
+        "live" => {
+            let el = arg(1).i32();
+            Json::Bool(with_doc(arg(0).i32(), 0, |d| d.live(el)) == 1)
+        }
+        // A RESOURCE, AS HEX OR NULL -- SPEC §2.0.2's fourth point. `-1` is not an
+        // answer here: the deferring resolver may say NOT YET, and a client that got
+        // a number back could not tell that from empty bytes. So a want that has not
+        // been supplied answers `null` after recording itself in `wanted`, and the
+        // client supplies and asks again.
+        "resource" => {
+            let (eng, h, r) = (arg(0).i32(), arg(1).i32(), arg(2).text());
+            RESOLVING.with(|c| c.set(h));
+            let ok = ENGINES.with(|e| e.borrow().get(eng as usize).is_some());
+            let out = if ok {
+                with_doc(h, None, |d| Some(d.resource(&r)))
+            } else {
+                None
+            };
+            RESOLVING.with(|c| c.set(-1));
+            match out {
+                Some(resources::Outcome::Found(b)) => {
+                    // TWO DIGITS PER BYTE, ALWAYS. The zero padding is what makes
+                    // the string decodable in pairs -- and NO FIXTURE CAN SEE IT,
+                    // because every resource in `test/engine/expanders.txt` is text
+                    // and no byte of it is below 0x10. A resource with a tab or a
+                    // newline in it would; there is not one, and this says so rather
+                    // than leaving a mutation to find out.
+                    let mut hex = String::with_capacity(b.len() * 2);
+                    for x in &b {
+                        hex.push_str(&format!("{:02x}", x));
+                    }
+                    Json::Str(hex)
+                }
+                _ => Json::Null,
+            }
+        }
+        "driver-drop" => {
+            let dr = arg(0).i32();
+            DRIVERS.with(|ds| {
+                if let Some(slot) = ds.borrow_mut().get_mut(dr as usize) {
+                    *slot = None;
+                }
+            });
+            Json::Null
+        }
+        "deferred" => Json::Num(with_doc(arg(0).i32(), 0, |d| d.deferred()) as f64),
+        "wanted" => {
+            let h = arg(0).i32();
+            let urls = WANTED.with(|w| w.borrow_mut().remove(&h).unwrap_or_default());
+            Json::Arr(urls.into_iter().map(Json::Str).collect())
+        }
+        "supply" => {
+            let (h, url, hex) = (arg(0).i32(), arg(1).text(), arg(2).text());
+            SUPPLIED.with(|s| {
+                s.borrow_mut().insert((h, url), Some(unhex(&hex)));
+            });
+            Json::Null
+        }
+        "supply-absent" => {
+            let (h, url) = (arg(0).i32(), arg(1).text());
+            SUPPLIED.with(|s| {
+                s.borrow_mut().insert((h, url), None);
+            });
+            Json::Null
+        }
+        "acquire" => {
+            let (h, handle, key) = (arg(0).i32(), arg(1).i32(), arg(2).text());
+            INCOMING.with(|c| c.set(handle));
+            let got = with_doc(h, false, |d| d.acquire(&key, None).is_some());
+            INCOMING.with(|c| c.set(-1));
+            Json::Bool(got)
+        }
+        "release" => {
+            let (h, handle) = (arg(0).i32(), arg(1).i32());
+            let thing = THINGS.with(|t| t.borrow().get(&handle).cloned());
+            if let Some(t) = thing {
+                with_doc(h, (), |d| d.release(&t));
+            }
+            Json::Null
+        }
+        "release-all" => {
+            with_doc(arg(0).i32(), (), |d| d.release_all());
+            Json::Null
+        }
+        "released" => {
+            let v = RELEASED.with(|r| std::mem::take(&mut *r.borrow_mut()));
+            Json::Arr(v.into_iter().map(|h| Json::Num(h as f64)).collect())
+        }
+        "outstanding" => {
+            Json::Num(with_doc(arg(0).i32(), 0, |d| d.outstanding()) as f64)
+        }
+        "elements" => {
+            let v = with_doc(arg(0).i32(), Vec::new(), |d| d.elements());
+            Json::Arr(v.into_iter().map(|e| Json::Num(e as f64)).collect())
+        }
+        "document-element" => {
+            Json::Num(with_doc(arg(0).i32(), -1, |d| d.document_element()) as f64)
+        }
+        "quirks" => Json::Bool(with_doc(arg(0).i32(), false, |d| d.quirks())),
+        "tag-name" => {
+            let el = arg(1).i32();
+            Json::Str(with_doc(arg(0).i32(), String::new(), |d| d.tag_name(el)))
+        }
+        "attr" => {
+            let (el, name) = (arg(1).i32(), arg(2).text());
+            Json::Str(with_doc(arg(0).i32(), String::new(),
+                               |d| d.attr(el, &name)))
+        }
+        "child-text" => {
+            let el = arg(1).i32();
+            Json::Str(with_doc(arg(0).i32(), String::new(), |d| d.child_text(el)))
+        }
+        "shadow-text" => {
+            let el = arg(1).i32();
+            Json::Str(with_doc(arg(0).i32(), String::new(), |d| d.shadow_text(el)))
+        }
+        "shadow-root" => {
+            let el = arg(1).i32();
+            Json::Num(with_doc(arg(0).i32(), -1, |d| d.shadow_root(el)) as f64)
+        }
+        "value" => {
+            let (el, prop) = (arg(1).i32(), arg(2).text());
+            Json::Str(with_doc(arg(0).i32(), String::new(),
+                               |d| d.value(el, &prop)))
+        }
+        "registry-comment" => {
+            Json::Str(with_doc(arg(0).i32(), String::new(),
+                               |d| d.registry_comment()))
+        }
+        "expanded" => {
+            let el = arg(1).i32();
+            Json::Num(with_doc(arg(0).i32(), 0, |d| d.expanded(el)) as f64)
+        }
+        "expanded-state" => {
+            let el = arg(1).i32();
+            Json::Str(with_doc(arg(0).i32(), String::new(),
+                               |d| d.expanded_state(el)))
+        }
+        "resource-bytes" => {
+            Json::Num(with_doc(arg(0).i32(), 0i64, |d| d.resource_bytes()) as f64)
+        }
+        "drop" => {
+            let h = arg(0).i32();
+            DOCS.with(|ds| {
+                if let Some(slot) = ds.borrow_mut().get_mut(h as usize) {
+                    *slot = None;
+                }
+            });
+            SUPPLIED.with(|s| s.borrow_mut().retain(|(k, _), _| *k != h));
+            WANTED.with(|w| {
+                w.borrow_mut().remove(&h);
+            });
+            Json::Null
+        }
+        _ => Json::Null,
+    }
+}
+
+fn main() {
+    let mut stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    while let Some(msg) = read_ben(&mut stdin) {
+        let op = msg.get("op").map(|b| b.as_str()).unwrap_or_default();
+        match op.as_str() {
+            "describe" => {
+                let mut out = Vec::new();
+                describe().write(&mut out);
+                let _ = stdout.write_all(&out);
+                let _ = stdout.flush();
+            }
+            "invoke" => {
+                let id = msg.get("id").map(|b| b.as_str()).unwrap_or_default();
+                let var = msg.get("var").map(|b| b.as_str()).unwrap_or_default();
+                let name = var.rsplit('/').next().unwrap_or("").to_string();
+                let args = msg.get("args").map(|b| b.as_str()).unwrap_or_default();
+                let list = match parse_json(&args) {
+                    Json::Arr(v) => v,
+                    other => vec![other],
+                };
+                // A PANIC IS CAUGHT AND ANSWERED AS AN ERROR, because nome reports a
+                // breached limit (SPEC §5.5) and a refused document (SPEC §2.0.1) by
+                // name -- and a pod that died would take the client's whole session
+                // with it and say nothing. `status ["done" "error"]` is the
+                // protocol's way to say it, and `ex-message` carries nome's sentence.
+                let done = std::panic::catch_unwind(
+                    std::panic::AssertUnwindSafe(|| invoke(&name, &list)));
+                let reply = match done {
+                    Ok(v) => Ben::Dict(vec![
+                        (b"id".to_vec(), bstr(&id)),
+                        (b"value".to_vec(), bstr(&json_text(&v))),
+                        (b"status".to_vec(), Ben::List(vec![bstr("done")])),
+                    ]),
+                    Err(p) => {
+                        let why = match p.downcast_ref::<&str>() {
+                            Some(s) => (*s).to_string(),
+                            None => match p.downcast_ref::<String>() {
+                                Some(s) => s.clone(),
+                                None => "nome stopped and said nothing".to_string(),
+                            },
+                        };
+                        Ben::Dict(vec![
+                            (b"id".to_vec(), bstr(&id)),
+                            (b"ex-message".to_vec(), bstr(&why)),
+                            (b"ex-data".to_vec(), bstr("{}")),
+                            (b"status".to_vec(), Ben::List(vec![
+                                bstr("done"), bstr("error")])),
+                        ])
+                    }
+                };
+                let mut out = Vec::new();
+                reply.write(&mut out);
+                let _ = stdout.write_all(&out);
+                let _ = stdout.flush();
+            }
+            "shutdown" => break,
+            _ => break,
+        }
+    }
+}

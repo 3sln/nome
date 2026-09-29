@@ -1,0 +1,553 @@
+#!/bin/sh
+# `bb pod` -- THE BABASHKA POD ARM.
+#
+# P7.6. `host/pod/src/main.rs` is nome as a pod: a subprocess speaking bencode over
+# stdin and stdout, which is what a Clojure client loads with
+# `babashka.pods/load-pod`.
+#
+# AND THE POD PROTOCOL IS REQUEST/RESPONSE, WHICH DECIDES EVERYTHING. There is no
+# frame in which the pod can ask the client a question while answering one, so a pod
+# cannot call an expander. THE CLIENT OWNS THE LOOP -- SPEC §2.0.3's state machine,
+# reached for the second time and for a different reason than WASM's: wasm cannot be
+# re-entered, and a pod has nowhere to put the question. That two unrelated targets
+# arrive at the same interface is what a portable core interface looks like.
+set -e
+repo=$(pwd)
+work="${TMPDIR:-/tmp}/nome-pod"
+bad=
+
+command -v rustc > /dev/null || { echo "  SKIP no rustc"; exit 0; }
+command -v bb > /dev/null || { echo "  SKIP no babashka"; exit 0; }
+
+guarded() {
+  secs=$1; out=$2; err=$3
+  shift 3
+  "$@" > "$out" 2> "$err" &
+  gpid=$!
+  ticks=0
+  while kill -0 "$gpid" 2>/dev/null; do
+    ticks=$((ticks + 1))
+    if [ "$ticks" -gt "$((secs * 5))" ]; then
+      kill -9 "$gpid" 2>/dev/null
+      wait "$gpid" 2>/dev/null
+      echo "the run did not finish in ${secs}s" >> "$err"
+      return 124
+    fi
+    sleep 0.2
+  done
+  wait "$gpid"
+}
+
+# --- the pod binary ----------------------------------------------------------
+rm -rf "$work"
+mkdir -p "$work/pod/nome"
+cp gen/rust/nome/*.rs "$work/pod/nome/"
+cp host/rust/src/port.rs "$work/pod/port.rs"
+cp host/rust/src/resources.rs "$work/pod/resources.rs"
+cp host/rust/src/nome.rs "$work/pod/nome_api.rs"
+cp host/pod/src/main.rs "$work/pod/podmain.rs"
+{ echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
+  echo "mod port;"
+  echo "mod resources;"
+  echo "mod nome_api;"
+  echo "mod nome {"
+  for f in gen/rust/nome/*.rs; do echo "  pub mod $(basename "$f" .rs);"; done
+  echo "}"
+  cat "$work/pod/podmain.rs"
+} > "$work/pod/main.rs"
+if (cd "$work/pod" && rustc --edition 2021 -A warnings -o nome-pod main.rs \
+      > "$work/build.err" 2>&1); then
+  echo "  ok   the pod builds -- $(wc -c < "$work/pod/nome-pod" | tr -d ' ') bytes"
+else
+  echo "  FAIL the pod does not build:"
+  grep -E "^error" -A6 < "$work/build.err" | sed 's/^/    /' | head -30
+  exit 1
+fi
+
+# --- `describe` says what `invoke` answers ------------------------------------
+#
+# THE TWO CANNOT DISAGREE ABOUT WHAT EXISTS, which is `host/api-differences.txt`'s
+# argument inside one file: a var in `describe` that `invoke` does not answer is a
+# client calling something that silently returns nil, and a var `invoke` answers that
+# `describe` omits is a name no client can reach. The pod builds both from one list,
+# and this checks that the list is the list.
+if out=$(python3 - "$repo/host/pod/src/main.rs" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+m = re.search(r"const VARS: &\[&str\] = &\[(.*?)\];", s, re.S)
+listed = set(re.findall(r'"([a-z0-9-]+)"', m.group(1)))
+body = s[s.index("fn invoke(var: &str"):s.index("\nfn main()")]
+answered = set()
+for arm in re.findall(r'^        ((?:"[a-z0-9-]+"(?:\s*\|\s*)?)+) =>', body, re.M):
+    answered |= set(re.findall(r'"([a-z0-9-]+)"', arm))
+bad = []
+for x in sorted(listed - answered):
+    bad.append("%s is described and not answered" % x)
+for x in sorted(answered - listed):
+    bad.append("%s is answered and not described" % x)
+if bad:
+    print("\n".join(bad))
+    sys.exit(1)
+print("%d vars" % len(listed))
+PY
+); then
+  echo "  ok   describe and invoke name the same vars -- $out"
+else
+  echo "  FAIL the pod's describe and invoke have drifted:"
+  echo "$out" | sed 's/^/    /' | head -12
+  bad=1
+fi
+
+# --- a Clojure client loads it -----------------------------------------------
+cat > "$work/smoke.clj" <<CLJ
+(require '[babashka.pods :as pods])
+(pods/load-pod "$work/pod/nome-pod")
+(require '[pod.nome :as nome])
+CLJ
+cat >> "$work/smoke.clj" <<'CLJ'
+(let [cfg (nome/config)
+      eng (nome/engine cfg)
+      doc (nome/expand eng "<p id=x>hi</p>")
+      els (nome/elements doc)
+      el  (last els)]
+  (println (count els) (nome/tag-name doc el) (nome/child-text doc el)
+           (nome/attr doc el "id") (nome/value doc el "display")
+           (nome/quirks doc))
+  (nome/drop doc))
+CLJ
+if guarded 60 "$work/smoke.out" "$work/smoke.err" bb "$work/smoke.clj"; then
+  got=$(cat "$work/smoke.out")
+  case "$got" in
+    "4 p hi x block true")
+      echo "  ok   a Clojure client loads the pod and reads a document -- $got" ;;
+    *)
+      echo "  FAIL the pod answered '$got' and not '4 p hi x block true'"
+      bad=1 ;;
+  esac
+else
+  echo "  FAIL a Clojure client cannot load the pod:"
+  sed 's/^/    /' < "$work/smoke.err" | head -20
+  bad=1
+fi
+
+# --- a named error is an error, and the pod lives through it -------------------
+#
+# SPEC §2.0.1 REFUSES a document carrying two registry comments and SPEC §5.5 reports
+# a breached bound by name. Both are a `panic!` in the Rust host, and an
+# `extern "C"`-free Rust binary CAN unwind -- so the pod catches it, answers
+# `status ["done" "error"]` with nome's sentence in `ex-message`, and CARRIES ON.
+#
+# WHICH IS THE OPPOSITE OF THE WASM BINDING and worth stating as a contrast rather
+# than a footnote: there a panic is an abort, the instance traps, and an embedder that
+# wants to continue loads another module. Here the same error is an exception a client
+# catches and the next call works. Same error, same wording, two lifetimes -- because
+# one target can unwind and the other cannot.
+cat > "$work/refuse.clj" <<CLJ
+(require '[babashka.pods :as pods])
+(pods/load-pod "$work/pod/nome-pod")
+(require '[pod.nome :as nome])
+CLJ
+cat >> "$work/refuse.clj" <<'CLJ'
+(let [cfg (nome/config)
+      eng (nome/engine cfg)
+      said (try (nome/expand eng
+                 "<!--nome:registry x-a--><!--nome:registry x-b--><p>hi</p>")
+                "nothing was thrown"
+                (catch Exception e (ex-message e)))
+      ;; AND THE POD IS STILL THERE, which is the half that distinguishes this from
+      ;; the WASM binding: the next call answers rather than failing.
+      after (let [d (nome/expand eng "<p>after</p>")]
+              (nome/tag-name d (last (nome/elements d))))]
+  (println (str after " | " said)))
+CLJ
+if guarded 60 "$work/refuse.out" "$work/refuse.err" bb "$work/refuse.clj"; then
+  got=$(cat "$work/refuse.out")
+  case "$got" in
+    "p | this document carries 2 registry comments"*"refuses"*)
+      echo "  ok   a refusal is an error the client catches, and the pod lives on" ;;
+    *)
+      echo "  FAIL a refusal did not arrive as a recoverable named error:"
+      echo "    $got" | head -3
+      bad=1 ;;
+  esac
+else
+  echo "  FAIL the refusal check did not run:"
+  sed 's/^/    /' < "$work/refuse.err" | head -20
+  bad=1
+fi
+
+# --- the fixtures, through the pod and through Go ------------------------------
+cat > "$work/arm.clj" <<CLJ
+(require '[babashka.pods :as pods])
+(pods/load-pod "$work/pod/nome-pod")
+(require '[pod.nome :as nome])
+CLJ
+cat >> "$work/arm.clj" <<'CLJARM'
+;; The Clojure arm of `bb pod`: `test/engine/expanders.txt`, answered through the pod
+;; and printed in the same shape the Go arm prints.
+;;
+;; THE CLIENT OWNS THE LOOP, which is the whole point of this file. A pod cannot call
+;; an expander -- the protocol has no frame for asking a question while answering one
+;; -- so what a Clojure expander is, here, is a function this script calls between
+;; `driver-next` and `driver-apply`. SPEC §2.0.3's state machine, reached by a second
+;; target for a second reason.
+
+(require '[clojure.string :as str])
+
+(def ^:dynamic *eng* nil)
+(def ^:dynamic *doc* nil)
+(def ^:dynamic *dr* nil)
+
+(defn- hex->str [h]
+  (when h
+    (apply str (map #(char (Integer/parseInt (apply str %) 16))
+                    (partition 2 h)))))
+
+(defn- str->hex [s]
+  (apply str (map #(format "%02x" (int %)) s)))
+
+;; GO'S `%q`, for the reason every arm reimplements it: the answers are compared as
+;; bytes, so a quoting that differs is a gate that fails where nothing else did.
+(defn- quoted [s]
+  (str \"
+       (apply str
+              (for [c (or s "")]
+                (cond (= c \") "\\\""
+                      (= c \\) "\\\\"
+                      (= c \newline) "\\n"
+                      (= c \tab) "\\t"
+                      (= c \return) "\\r"
+                      (or (< (int c) 0x20) (= (int c) 0x7f))
+                      (format "\\x%02x" (int c))
+                      :else (str c))))
+       \"))
+
+(defn- escaped [s]
+  (-> (or s "") (str/replace "&" "&amp;") (str/replace "<" "&lt;")
+      (str/replace ">" "&gt;")))
+
+;; --- the provider, whose LIFECYCLE is the pod's and whose VALUES are ours ------
+(def prov (atom {}))
+(def things (atom {}))
+(def next-thing (atom 1))
+(def log (atom {:got 0 :gave 0 :order []}))
+
+(defn- acquire! [key]
+  (swap! log update :got inc)
+  (let [v (get @prov key)
+        h @next-thing]
+    (swap! next-thing inc)
+    ;; A FRESH BOX PER ACQUISITION, so acquiring one key twice is two things: the
+    ;; release rule is about identity.
+    (swap! things assoc h v)
+    (if (nome/acquire *doc* h key)
+      h
+      (do (swap! things dissoc h) nil))))
+
+(defn- give-back! []
+  (doseq [h (nome/released)]
+    (let [v (get @things h)]
+      (swap! things dissoc h)
+      (swap! log (fn [l] (-> l (update :gave inc)
+                             (update :order conj (or v ""))))))))
+
+(defn- release! [h]
+  (when h (nome/release *doc* h) (give-back!)))
+
+;; --- `ctx.expand`, which is a loop on this side -------------------------------
+(declare step!)
+
+(defn- ctx-expand [node]
+  (cond
+    (not (nome/is-custom *doc* node)) {:outcome "not-custom" :state "" :has false
+                                       :live true}
+    (not (nome/driver-has-expander *dr* *doc* node))
+    {:outcome "no-expander" :state (nome/expanded-state *doc* node)
+     :has (= 2 (nome/expanded *doc* node)) :live true}
+    (not (nome/driver-pending *dr* *doc* node))
+    {:outcome "already-expanded" :state (nome/expanded-state *doc* node)
+     :has (= 2 (nome/expanded *doc* node)) :live true}
+    :else
+    (loop []
+      (if (nome/driver-pending *dr* *doc* node)
+        (let [want (nome/driver-force *dr* *doc* node)]
+          (cond
+            ;; A CYCLE IS REFUSED AND NOT BROKEN (SPEC §2.0.2).
+            (= want -2) (throw (ex-info "refused" {}))
+            (neg? want) nil
+            :else (do (step! want) (recur))))
+        nil))
+    ))
+
+(defn- ctx-expand-result [node]
+  (let [r (ctx-expand node)]
+    (if (map? r)
+      r
+      {:outcome "expanded" :state (nome/expanded-state *doc* node)
+       :has (= 2 (nome/expanded *doc* node))
+       :live true})))
+
+(defn- ask-of [tag]
+  (let [els (nome/elements *doc*)
+        target (first (filter #(= tag (nome/tag-name *doc* %)) els))]
+    (if (nil? target)
+      "[no such element]"
+      (try
+        (let [r (ctx-expand-result target)]
+          (str (:outcome r) " has=" (:has r) " state=" (quoted (:state r))
+               " live=" (:live r)))
+        (catch Exception _ "refused")))))
+
+;; --- a resource, through the registry ----------------------------------------
+(def ress (atom {}))
+
+(defn- ctx-resource [ref]
+  (let [first-try (nome/resource *eng* *doc* ref)]
+    (if first-try
+      (hex->str first-try)
+      ;; NOT YET: the pod has recorded what it wants, so fetch that and ask once
+      ;; more. Once is enough -- a supply turns "not yet" into a final answer.
+      (do (doseq [u (nome/wanted *doc*)]
+            (if-let [b (get @ress u)]
+              (nome/supply *doc* u (str->hex b))
+              (nome/supply-absent *doc* u)))
+          (some-> (nome/resource *eng* *doc* ref) hex->str)))))
+
+;; --- one element run and its answer applied ----------------------------------
+(def regs (atom []))
+
+(defn- answer-for [r]
+  (let [a (atom {:shadow (:shadow r) :children (:children r)
+                 :state (:state r)})
+        el (:el r)]
+    (when (seq (:from-attr r))
+      (swap! a assoc :shadow (str "<i>" (nome/attr *doc* el (:from-attr r))
+                                  "</i>")))
+    (when (:from-tag r)
+      (swap! a assoc :shadow (str "<i>" (nome/tag-name *doc* el) "</i>")))
+    (when (seq (:ask r))
+      (swap! a assoc :children (str "<b>" (ask-of (:ask r)) "</b>")))
+    (when (seq (:hold-two r))
+      (let [[ka kb] (str/split (:hold-two r) #"\s+")
+            first-h (acquire! ka)
+            _ (acquire! kb)
+            had (or (get @things first-h) "")
+            held (nome/outstanding *doc*)]
+        (release! first-h)
+        (swap! a assoc :children
+               (str "<b>" had " held=" held " then=" (nome/outstanding *doc*)
+                    "</b>"))))
+    (when (seq (:throw-after r))
+      (acquire! (:throw-after r))
+      (throw (ex-info "the expander gave up" {})))
+    (when (seq (:fetch r))
+      (let [b (ctx-resource (:fetch r))]
+        (swap! a assoc :children
+               (str "<b>" (some? b) " " (count (or b "")) " " (or b "") "</b>"))))
+    (when (seq (:acquire r))
+      (let [h (acquire! (:acquire r))]
+        (swap! a assoc :children
+               (str "<b>" (escaped (or (get @things h) "")) "</b>"))))
+    (when (seq (:give r))
+      (let [h (acquire! (:give r))
+            had (or (get @things h) "")]
+        (release! h)
+        ;; TWICE, because a second release is a NO-OP and `gave` counting the
+        ;; PROVIDER's calls is the only way to see it.
+        (release! h)
+        (swap! a assoc :children (str "<b>" (escaped had) "</b>"))))
+    @a))
+
+(defn- step! [el]
+  (let [tag (nome/tag-name *doc* el)
+        r (first (filter #(= tag (:tag %)) @regs))
+        a (if (and r (not (:declined r)))
+            (answer-for (assoc r :el el))
+            {:shadow "" :children "" :state ""})
+        ;; AN ANSWER FROM A DISCONNECTED EXPANDER IS DISCARDED, IN FULL (SPEC
+        ;; §2.0.2), and the element is still applied with NO parts -- that is what
+        ;; pops it off the path and counts it.
+        a (if (nome/live *doc* el) a {:shadow "" :children "" :state ""})]
+    (nome/driver-apply *dr* *doc* el (or (:shadow a) "") (or (:children a) "")
+                       (or (:state a) ""))))
+
+(defn- expand-with-loop [eng src]
+  (let [doc (nome/parse eng src)]
+    (binding [*doc* doc]
+      (let [dr (nome/driver eng doc)]
+        (binding [*dr* dr]
+          (try
+            (loop []
+              (let [el (nome/driver-next dr doc)]
+                (when-not (neg? el)
+                  (step! el)
+                  (recur))))
+            (finally
+              (nome/driver-drop dr)
+              ;; EVERY ACQUISITION RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT
+              ;; ENDS IN AN ERROR -- SPEC §2.0.2.
+              (nome/release-all doc)
+              (give-back!)))
+          (nome/settle eng doc)
+          doc)))))
+
+;; --- the file ----------------------------------------------------------------
+
+(def props (atom []))
+
+(defn- split3 [rest]
+  (let [a (str/index-of rest " ")]
+    (if (nil? a)
+      [rest "" ""]
+      (let [tag (subs rest 0 a)
+            after (subs rest (inc a))
+            b (str/index-of after " ")]
+        (if (nil? b)
+          [tag after ""]
+          [tag (subs after 0 b) (subs after (inc b))])))))
+
+(defn- find-reg [tag]
+  (or (first (keep-indexed (fn [i r] (when (= tag (:tag r)) i)) @regs))
+      (do (swap! regs conj {:tag tag :shadow "" :children "" :state ""
+                            :from-attr "" :from-tag false :ask "" :fetch ""
+                            :acquire "" :give "" :throw-after "" :hold-two ""
+                            :token nil :declined false})
+          (dec (count @regs)))))
+
+(def out (atom []))
+(defn- emit [& xs] (swap! out conj (apply str xs)))
+
+(defn run-case [name html]
+  (let [cfg (nome/config)]
+    (nome/config-base-url cfg "https://example.org/e/")
+    (reset! log {:got 0 :gave 0 :order []})
+    (reset! things {})
+    (when (seq @prov) (nome/config-provider cfg))
+    (doseq [sch (distinct (map #(first (str/split % #":")) (keys @ress)))]
+      (nome/config-resolver cfg sch))
+    (doseq [r @regs]
+      (if (:token r)
+        (nome/config-expander cfg (:tag r) (:token r))
+        (nome/config-expander cfg (:tag r))))
+    (let [eng (nome/engine cfg)]
+      (binding [*eng* eng]
+        (emit "case " name)
+        (let [why (atom nil)
+              doc (try (expand-with-loop eng html)
+                       (catch Exception e (reset! why (ex-message e)) nil))]
+          (if (nil? doc)
+            ;; AND WHAT IT SAID: when the reason is the EXPANDER's own words, every
+            ;; arm can print them, so a host that mangled or dropped them differs.
+            (do (emit "  run-failed " (quoted @why))
+                (emit "  provider got=" (:got @log) " gave=" (:gave @log)
+                      " order=" (str/join "," (:order @log))))
+            (do
+              (emit "  registry-comment " (quoted (nome/registry-comment doc)))
+              (emit "  resource-bytes " (nome/resource-bytes doc))
+              (emit "  provider got=" (:got @log) " gave=" (:gave @log)
+                    " order=" (str/join "," (:order @log))
+                    " outstanding=" (nome/outstanding doc))
+              (let [els (nome/elements doc)]
+                (doseq [[i el] (map-indexed vector els)]
+                  (emit "  " i " " (nome/tag-name doc el))
+                  (emit "    text = " (quoted (nome/child-text doc el)))
+                  (emit "    shadow-root = " (>= (nome/shadow-root doc el) 0))
+                  (emit "    shadow = " (quoted (nome/shadow-text doc el)))
+                  (emit "    expanded = " (nome/expanded doc el) " "
+                        (quoted (nome/expanded-state doc el)))
+                  (doseq [p @props]
+                    (emit "    " p " = " (quoted (nome/value doc el p))))))
+              (nome/drop doc))))))))
+
+(def cases (atom 0))
+
+(doseq [raw (str/split-lines (slurp (first *command-line-args*)))]
+  (let [t (str/trim raw)]
+    (cond
+      (or (empty? t) (str/starts-with? t "#")) nil
+      (str/starts-with? t "props ")
+      (reset! props (str/split (str/trim (subs t 6)) #"\s+"))
+      (str/starts-with? t "case ")
+      (do (reset! regs []) (reset! ress {}) (reset! prov {})
+          (def current-name (str/trim (subs t 5))))
+      (str/starts-with? t "resource ")
+      (let [b (str/trim (subs t 9))
+            i (str/index-of b " ")]
+        (when i (swap! ress assoc (subs b 0 i) (subs b (inc i)))))
+      (str/starts-with? t "provider ")
+      (let [b (str/trim (subs t 9))
+            i (str/index-of b " ")]
+        (when i (swap! prov assoc (subs b 0 i) (subs b (inc i)))))
+      (str/starts-with? t "expander ")
+      (let [[tag verb body] (split3 (str/trim (subs t 9)))
+            i (find-reg tag)]
+        (swap! regs update i
+               (fn [r]
+                 (case verb
+                   "shadow" (assoc r :shadow body)
+                   "children" (assoc r :children body)
+                   "state" (assoc r :state body)
+                   "shadow-attr" (assoc r :from-attr body)
+                   "shadow-tag" (assoc r :from-tag true)
+                   "ask" (assoc r :ask body)
+                   "fetch" (assoc r :fetch body)
+                   "acquire" (assoc r :acquire body)
+                   "give" (assoc r :give body)
+                   "throw" (assoc r :throw-after body)
+                   "hold-two" (assoc r :hold-two body)
+                   "token" (assoc r :token body)
+                   "decline" (assoc r :declined true)
+                   r))))
+      :else (do (run-case current-name t) (swap! cases inc)))))
+
+(emit "ran " @cases)
+(println (str/join "\n" @out))
+CLJARM
+if guarded 300 "$work/exp.clj.txt" "$work/exp.clj.err" \
+     bb "$work/arm.clj" "$repo/test/engine/expanders.txt"; then
+  podArm=1
+else
+  echo "  FAIL the Clojure arm does not run the expander fixtures:"
+  sed 's/^/    /' < "$work/exp.clj.err" | head -25
+  bad=1
+fi
+
+if command -v go > /dev/null; then
+  for m in $(ls gen/go); do
+    mkdir -p "$work/go/$m"
+    cp "gen/go/$m/$m.go" "$work/go/$m/"
+  done
+  for h in host/go/*/; do
+    m=$(basename "$h")
+    mkdir -p "$work/go/$m"
+    cp "$h"*.go "$work/go/$m/"
+  done
+  printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+  mkdir -p "$work/go/gcheck"
+  # THE SHARED REFERENCE ARM, not a copy and not another gate's work directory:
+  # `kin/scripts/expanders.go` is the answers every arm is compared against.
+  cp kin/scripts/expanders.go "$work/go/gcheck/main.go"
+  if (cd "$work/go" && guarded 180 "$work/exp.go.txt" "$work/exp.go.err" \
+        go run ./gcheck "$repo/test/engine/expanders.txt"); then
+    goArm=1
+  else
+    echo "  FAIL the Go arm does not run the expander fixtures:"
+    sed 's/^/    /' < "$work/exp.go.err" | head -10
+    bad=1
+  fi
+fi
+
+if [ -n "$podArm" ] && [ -n "$goArm" ]; then
+  if cmp -s "$work/exp.go.txt" "$work/exp.clj.txt"; then
+    echo "  ok   a Clojure expander answers what a Go one does --" \
+         "$(grep -c '^case ' "$work/exp.clj.txt") cases," \
+         "$(grep -c ' = ' "$work/exp.clj.txt") answers"
+  else
+    echo "  FAIL a Clojure expander and a Go one disagree:"
+    diff "$work/exp.go.txt" "$work/exp.clj.txt" | sed 's/^/    /' | head -20
+    bad=1
+  fi
+fi
+
+[ -n "$bad" ] && exit 1
+exit 0
