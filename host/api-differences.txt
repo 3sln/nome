@@ -38,6 +38,35 @@ quirks_sheet     private in Rust, exported in Go
 hints_sheet      private in Rust, exported in Go
 encoding_sheet   private in Rust, exported in Go
 
+# --- the CONTEXT, which nothing compared until P7.4 -------------------------
+#
+# LONGER BY FOUR, AND THE FOUR WERE ALWAYS TRUE (D803). `bb embedders` compared
+# `Document`, `Engine`, `Config`, `Sheet`, `Face` and `Image` and NOT `Context`,
+# so the whole surface an expander is handed -- SPEC §2.0.2's `expand`, `state`,
+# `resource`, `acquire`, `release`, `live` -- was uncompared in both directions.
+# Adding `Context` to that list is what produced these lines; none of them is a
+# new divergence, and a gate that cannot see a type is worse than a list that
+# admits four gaps.
+#
+# It was found the ordinary way: the WASM binding needed three context
+# operations, Rust's `Context` has three methods and none of them was one, so
+# they went on `Document` -- and the gate reported them as Rust-only for
+# operations Go has had all along under a different receiver.
+acquire          Go's `Context.Acquire` reaches the expansion provider; Rust's
+                 `Config` has no provider slot, which `provider` above is the
+                 same absence seen from the config's side
+release          and its other half -- SPEC §2.0.2's lifecycle is what the pair
+                 is for, so neither arrives without the other
+document         Go's `Context.Document` hands an expander the tree it is part
+                 of, mid-expansion; Rust's `Context` carries the element and
+                 its attributes and no way back to the document
+state            Go's `Context.State(node)` is another element's recorded state;
+                 Rust answers the same two facts as `Document::expanded` and
+                 `Document::expanded_state`, which the WASM binding composes --
+                 so this is a spelling difference and not an absence, and it is
+                 listed rather than renamed because `state` on a CONTEXT and
+                 `expanded_state` on a DOCUMENT are asked of different things
+
 # --- genuinely absent from the Rust half ------------------------------------
 #
 # P7 work, and each is the resolve phase's or the registry's surface rather
@@ -74,6 +103,9 @@ provider         Go's `Config.Provider` registers an expansion provider;
 #
 # SO THIS SHRINKS WHEN RUST GAINS A PROVIDER, not before, and the question it
 # will then have to answer is who releases what.
+is_custom        Rust exposes HTML's `PCENChar` test as a question an embedder
+                 may ask; Go decides it inside `ctx.Expand` and answers
+                 `NotCustom`, so the predicate has no name of its own there
 parse            Rust splits SPEC §8's stage 0 out of `expand`; Go's is inline
 settle           and the remainder of stage 1, for the same reason
 driver           Rust exposes the expansion loop's state as a value a host can

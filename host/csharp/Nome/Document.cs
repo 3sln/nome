@@ -546,6 +546,18 @@ public sealed class Document {
     //
     // A STAGE AND NOT AN EDIT, which is why it ends with the cascade: the sheets
     // this brings in are sheets the expansion did not have.
+    /// How many resource bytes this document has charged against SPEC 5.5's total.
+    /// 
+    /// WORTH EXPOSING for two reasons. An embedder reporting progress or accounting for
+    /// a budget wants it, and it is the only way a gate can SEE that the total is the
+    /// document's: a bound is enforced by a panic, so a test that the total is carried
+    /// between registries otherwise has to provoke a breach -- and the WASM arm cannot,
+    /// because that build has no environment to lower a limit through. A number that can
+    /// be printed is a claim that can be compared.
+    public long ResourceBytes() {
+        return resBytes;
+    }
+
     /// How many positions the last Resolve left unfilled because a resolver
     /// answered "not yet" (SPEC 5.3 rule 8). A caller that sees more than nought
     /// supplies what was wanted and calls Resolve again.
@@ -559,11 +571,21 @@ public sealed class Document {
     /// See Deferred. Per RESOLVE call and not per document.
     private int deferredCount = 0;
 
+    /// THE DOCUMENT'S running total of resource bytes (SPEC 5.5).
+    ///
+    /// ON THE DOCUMENT AND NOT ON THE REGISTRY: a registry is built per Resolve call
+    /// and the resolve phase may run in ROUNDS, so a total living on the registry
+    /// would hand the document a fresh budget every round.
+    private long resBytes = 0;
+
     public int Resolve(nome.Engine e) {
         // PER CALL AND NOT PER DOCUMENT: the point of the count is to tell a
         // caller whether to come back.
         deferredCount = 0;
         var res = new nome.Resources(BaseURL());
+        // THE TOTAL THIS DOCUMENT HAS ALREADY SPENT, carried in -- SPEC 5.5. Every
+        // registry a document builds charges against one budget.
+        res.ChargeFrom(resBytes);
         for (int i = 0; i < Cfg.ResolverScheme.Count; i++) {
             res.Resolver(Cfg.ResolverScheme[i], Cfg.ResolverFn[i]);
         }
@@ -672,6 +694,8 @@ public sealed class Document {
         loaded += ResolveImages(res);
         loaded += ResolveCSSImages(e, res);
         loaded += ResolveFonts(res);
+        // AND WRITTEN BACK, so a later round starts where this one stopped.
+        resBytes = res.Charged();
         return loaded;
     }
 

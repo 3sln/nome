@@ -102,6 +102,29 @@ func main() {
 				port.NewCells(),
 				0, 12800, 3200, 0, 0)
 		})
+	case "carried":
+		// TWO REGISTRIES AND ONE BUDGET, which is SPEC 5.5's "total resource
+		// bytes is total FOR THE DOCUMENT". Each fetch is 6 bytes and the
+		// bound is set to 10, so neither registry breaches alone and the
+		// pair does -- and only if the total is CARRIED between them.
+		//
+		// WHY THIS CASE EXISTS: the resolve phase may run in ROUNDS (SPEC
+		// 2.0.3) and `ctx.resource` builds a registry of its own, so a total
+		// living on the registry hands the document a fresh budget every
+		// time. A bound that resets is not a bound.
+		msg = caught(func() {
+			carried := int64(0)
+			for i := 0; i < 2; i++ {
+				r := resources.New("")
+				r.ChargeFrom(carried)
+				r.Resolver("test", func(string) resources.Outcome {
+					return resources.Outcome{Kind: resources.Found,
+						Bytes: make([]byte, 6)}
+				})
+				r.Get(fmt.Sprintf("test:%d", i))
+				carried = r.Charged()
+			}
+		})
 	case "bytes", "resource":
 		msg = caught(func() {
 			r := resources.New("")

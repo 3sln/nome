@@ -138,6 +138,13 @@ type Document struct {
 	// deferred is how many positions the LAST Resolve left unfilled because a
 	// resolver answered "not yet" (SPEC 5.3 rule 8).
 	deferred int
+	// resBytes is THE DOCUMENT'S running total of resource bytes (SPEC 5.5).
+	//
+	// ON THE DOCUMENT AND NOT ON THE REGISTRY, which is the point: a registry
+	// is built per Resolve call and `ctx.resource` has another, and the resolve
+	// phase may run in ROUNDS -- so a total living on the registry would hand
+	// the document a fresh budget every round. A bound that resets is not one.
+	resBytes int64
 	// was is what the document RECORDED it was expanded under, read
 	// before this engine's own registry comment replaced it.
 	was *port.Cells
@@ -677,6 +684,18 @@ func hasToken(list, want string) bool {
 // do" from "nothing worked" -- a fetch that fails leaves the placeholder
 // empty and the document renders without it, which is the safe direction for
 // a print engine and is not something to discover silently.
+// ResourceBytes is how many resource bytes this document has charged against SPEC 5.5's total.
+// 
+// WORTH EXPOSING for two reasons. An embedder reporting progress or accounting for
+// a budget wants it, and it is the only way a gate can SEE that the total is the
+// document's: a bound is enforced by a panic, so a test that the total is carried
+// between registries otherwise has to provoke a breach -- and the WASM arm cannot,
+// because that build has no environment to lower a limit through. A number that can
+// be printed is a claim that can be compared.
+func (d *Document) ResourceBytes() int64 {
+	return d.resBytes
+}
+
 // Deferred is how many positions the last Resolve left unfilled because a
 // resolver answered "not yet" (SPEC 5.3 rule 8). A caller that sees more than
 // nought supplies what was wanted and calls Resolve again.
@@ -693,6 +712,10 @@ func (d *Document) Resolve(e *Engine) int {
 	// otherwise be told about the round before.
 	d.deferred = 0
 	res := resources.New(d.baseURL())
+	// THE TOTAL THIS DOCUMENT HAS ALREADY SPENT, carried in -- SPEC 5.5. Every
+	// registry a document builds charges against one budget.
+	res.ChargeFrom(d.resBytes)
+	defer func() { d.resBytes = res.Charged() }()
 	for _, r := range e.cfg.resolvers {
 		res.Resolver(r.scheme, r.fn)
 	}

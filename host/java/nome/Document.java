@@ -29,6 +29,14 @@ public final class Document {
     private final boolean quirks;
     /** See `deferred`. Per RESOLVE call and not per document. */
     private int deferredCount = 0;
+    /**
+     * THE DOCUMENT'S running total of resource bytes (SPEC 5.5).
+     *
+     * ON THE DOCUMENT AND NOT ON THE REGISTRY: a registry is built per `resolve`
+     * call and the resolve phase may run in ROUNDS, so a total living on the
+     * registry would hand the document a fresh budget every round.
+     */
+    private long resBytes = 0;
 
     /// The config this document was expanded under. The medium an `@media`
     /// condition is asked against comes out of it, which is why a document
@@ -458,6 +466,9 @@ public final class Document {
         // caller whether to come back.
         deferredCount = 0;
         nome.Resources res = new nome.Resources(baseURL());
+        // THE TOTAL THIS DOCUMENT HAS ALREADY SPENT, carried in -- SPEC 5.5.
+        // Every registry a document builds charges against one budget.
+        res.chargeFrom(resBytes);
         for (int i = 0; i < cfg.resolverScheme.size(); i++) {
             res.resolver(cfg.resolverScheme.get(i), cfg.resolverFn.get(i));
         }
@@ -555,6 +566,8 @@ public final class Document {
         loaded += resolveImages(res);
         loaded += resolveCSSImages(e, res);
         loaded += resolveFonts(res);
+        // AND WRITTEN BACK, so a later round starts where this one stopped.
+        resBytes = res.charged();
         return loaded;
     }
 
@@ -3771,6 +3784,20 @@ public final class Document {
         int span = nome.Annot.commentLen(nodes, a);
         return textAt(nome.Annot.payloadAt(text, at, span),
                       nome.Annot.payloadLen(span));
+    }
+
+    /**
+     * How many resource bytes this document has charged against SPEC 5.5's total.
+     * 
+     * WORTH EXPOSING for two reasons. An embedder reporting progress or accounting for
+     * a budget wants it, and it is the only way a gate can SEE that the total is the
+     * document's: a bound is enforced by a panic, so a test that the total is carried
+     * between registries otherwise has to provoke a breach -- and the WASM arm cannot,
+     * because that build has no environment to lower a limit through. A number that can
+     * be printed is a claim that can be compared.
+     */
+    public long resourceBytes() {
+        return resBytes;
     }
 
     /**

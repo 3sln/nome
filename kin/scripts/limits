@@ -144,7 +144,8 @@ agree() {                       # agree <label> <expected-substring>
 }
 
 for pair in "rounds ROUNDS 1" "nodes NODES 10" "pages PAGES 2" \
-            "bytes BYTES 10" "resource RESOURCE 10" "depth DEPTH 1" \
+            "bytes BYTES 10" "resource RESOURCE 10" \
+            "carried BYTES 10" "depth DEPTH 1" \
             "expansions EXPANSIONS 1"; do
   set -- $pair
   scenario=$1; name=$2; low=$3

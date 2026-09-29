@@ -396,6 +396,41 @@ pub unsafe extern "C" fn nome_driver_apply(dr: i32, h: i32, el: i32,
     });
 }
 
+// `ctx.expand(node)`'s one step. The SDK loops it, because `xd-force` names ONE
+// element -- the outermost still waiting -- and every step it names may be an
+// expander that awaits.
+#[no_mangle]
+pub extern "C" fn nome_driver_force(dr: i32, h: i32, node: i32) -> i32 {
+    with_driver(dr, -1, |driver| with(h, -1, |d| driver.force(d, node)))
+}
+
+#[no_mangle]
+pub extern "C" fn nome_driver_pending(dr: i32, h: i32, node: i32) -> i32 {
+    with_driver(dr, 0, |driver| with(h, 0, |d| driver.pending(d, node)))
+}
+
+#[no_mangle]
+pub extern "C" fn nome_driver_has_expander(dr: i32, h: i32, node: i32) -> i32 {
+    with_driver(dr, 0, |driver| with(h, 0, |d| driver.has_expander(d, node)))
+}
+
+// The chain currently being expanded, outermost first -- what a cycle REPORT is
+// made of.
+#[no_mangle]
+pub extern "C" fn nome_driver_path(dr: i32) -> i32 {
+    with_driver(dr, 0, |driver| said_i32s(driver.path()))
+}
+
+#[no_mangle]
+pub extern "C" fn nome_is_custom(h: i32, node: i32) -> i32 {
+    with(h, 0, |d| d.is_custom(node))
+}
+
+#[no_mangle]
+pub extern "C" fn nome_is_live(h: i32, el: i32) -> i32 {
+    with(h, 0, |d| d.live(el))
+}
+
 #[no_mangle]
 pub extern "C" fn nome_driver_depth(dr: i32) -> i32 {
     with_driver(dr, -1, |driver| driver.depth())
@@ -486,6 +521,48 @@ pub extern "C" fn nome_resolve(eng: i32, h: i32) -> i32 {
     });
     RESOLVING.with(|c| c.set(-1));
     n
+}
+
+// `ctx.resource(ref)` -- SPEC §2.0.2's fourth point, which is a correctness rule and
+// not a convenience: anything an expander needs comes through the CONTEXT, "so that
+// caching and determinism hold". A JavaScript expander CAN reach for `fetch` on its
+// own, which is exactly why this has to exist -- an expander that did would be outside
+// the cache, outside the deterministic replay and outside the acquisition lifecycle.
+//
+// ANSWERS A LENGTH, with two negatives: -2 is NOT YET, which means the SDK should
+// fetch what the module now says it wants and ask again, and -1 is anything final --
+// absent, denied, failed, no resolver, bad URL. One retry is enough because a supply
+// turns "not yet" into one of the others.
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_resource(eng: i32, h: i32, p: *const u8,
+                                          len: i32) -> i32 {
+    let reference = text(p, len);
+    RESOLVING.with(|c| c.set(h));
+    let out = ENGINES.with(|e| {
+        let e = e.borrow();
+        match e.get(eng as usize) {
+            None => None,
+            Some(engine) => with(h, None, |d| Some(d.resource(engine, &reference))),
+        }
+    });
+    RESOLVING.with(|c| c.set(-1));
+    match out {
+        Some(resources::Outcome::Found(b)) => {
+            let n = b.len() as i32;
+            RESULT.with(|r| *r.borrow_mut() = b);
+            n
+        }
+        Some(resources::Outcome::Deferred) => -2,
+        _ => -1,
+    }
+}
+
+// The document's running total of resource bytes. AN i32 BECAUSE THAT IS WHAT A WASM
+// EXPORT ANSWERS, and the total is bounded by SPEC §5.5 well below two billion -- a
+// document that had charged more than that would have breached long before.
+#[no_mangle]
+pub extern "C" fn nome_resource_bytes(h: i32) -> i32 {
+    with(h, 0, |d| d.resource_bytes().min(i32::MAX as i64) as i32)
 }
 
 #[no_mangle]

@@ -102,6 +102,27 @@ switch (which) {
                 0, 12800, 3200, 0, 0);
         });
         break;
+    // TWO REGISTRIES AND ONE BUDGET, which is SPEC 5.5's "total resource bytes
+    // is total FOR THE DOCUMENT". Each fetch is 6 bytes and the bound is set to
+    // 10, so neither registry breaches alone and the pair does -- and only if
+    // the total is CARRIED between them.
+    // 
+    // WHY THIS CASE EXISTS: the resolve phase may run in ROUNDS (SPEC 2.0.3) and
+    // `ctx.resource` builds a registry of its own, so a total living on the
+    // registry hands the document a fresh budget every time. A bound that resets
+    // is not a bound.
+    case "carried":
+        msg = Caught(() => {
+            long carried = 0;
+            for (int i = 0; i < 2; i++) {
+                var r = new Resources("");
+                r.ChargeFrom(carried);
+                r.Resolver("test", u => Resources.Outcome.Found(new byte[6]));
+                r.Get("test:" + i);
+                carried = r.Charged();
+            }
+        });
+        break;
     case "bytes":
     case "resource":
         msg = Caught(() => {

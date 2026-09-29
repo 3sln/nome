@@ -50,6 +50,17 @@ public sealed class Resources {
     private readonly System.Collections.Generic.Dictionary<string, Outcome> cache = new();
     // How many bytes this run has resolved, for the BYTES limit (SPEC 5.5).
     private long bytes = 0;
+
+    /// The running total of resource bytes this registry has charged.
+    ///
+    /// READ AND SEEDED BY THE CALLER, because SPEC 5.5 says the total is the
+    /// DOCUMENT'S and a document may build more than one registry: the resolve phase
+    /// can run in rounds and an expander's `ctx.resource` has one of its own. A bound
+    /// that reset per registry would not be a bound.
+    public long Charged() { return bytes; }
+
+    /// Start from a total already charged elsewhere. See Charged.
+    public void ChargeFrom(long already) { bytes = already; }
     // How many times a resolver was actually called, which is how the gate
     // sees the cache working rather than taking its word for it.
     public int Calls = 0;

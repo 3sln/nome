@@ -93,10 +93,59 @@ export declare class Engine {
  * A NARROW WINDOW BY DESIGN: SPEC §7 needs expansion to be a pure function of what
  * it was given, and a context that could reach anything could depend on anything.
  */
+/** What another element's expansion left behind. Absent is not empty. */
+export interface RecordedState {
+  has: boolean;
+  state: string;
+}
+
+/** What `ctx.expand` answers. */
+export interface ExpandResult {
+  /**
+   * `expanded` -- it was waiting and has now run; `already-expanded` -- it had run
+   * before this call; `no-expander` -- a custom element name with nothing registered;
+   * `not-custom` -- not a custom element name at all (HTML's `PCENChar`).
+   */
+  outcome: "expanded" | "already-expanded" | "no-expander" | "not-custom";
+  state: string;
+  has: boolean;
+  /** Whether the CALLER is still in the tree. False means stop (SPEC §2.0.2). */
+  live: boolean;
+}
+
 export declare class ExpandContext {
+  /**
+   * The document being expanded. Available MID-EXPANSION, which is the point:
+   * `expand` has not returned yet, and `ctx.expand(node)` needs a node from somewhere.
+   */
+  document(): Document;
   element(): number;
   tagName(): string;
   attr(name: string): string;
+  /** Whether the caller is still in the tree. False means stop (SPEC §2.0.2). */
+  live(): boolean;
+  /** Another element's recorded state; `has` distinguishes absent from empty. */
+  state(node: number): RecordedState;
+  /**
+   * Read a resource (SPEC §2.0.2's fourth point). The reference is resolved against
+   * the document's base by the registry (SPEC §5.3 rule 3), so an expander writes the
+   * same relative reference the markup around it would.
+   *
+   * THIS IS THE RULE AND NOT A CONVENIENCE: an expander could call `fetch` itself, and
+   * one that did would be outside the cache, outside the deterministic replay, and
+   * outside the acquisition lifecycle the engine owns. Answers the bytes, or null.
+   */
+  resource(ref: string): Promise<Uint8Array | null>;
+  /**
+   * Expand another element to COMPLETION before this one resumes (SPEC §2.0.2), so
+   * that what this expander then reads is finished rather than half-built.
+   *
+   * Re-entrant: the chain above the target runs an element at a time, each through
+   * the same step the fixpoint loop uses, and each may itself await. Rejects when the
+   * target is already being expanded -- a cycle is refused, not broken, because
+   * breaking one would make the output depend on traversal order (SPEC §7).
+   */
+  expand(node: number): Promise<ExpandResult>;
 }
 
 /**
@@ -134,6 +183,12 @@ export declare class Document {
   expanded(el: number): number;
   /** The payload the annotation carries; `expanded` distinguishes none from empty. */
   expandedState(el: number): string;
+  /**
+   * How many resource bytes this document has charged against SPEC §5.5's total --
+   * which is the DOCUMENT'S and not any one registry's, because the resolve phase
+   * runs in rounds and `ctx.resource` has a registry of its own.
+   */
+  resourceBytes(): number;
   /** What the document records it was expanded under (SPEC §2.0.1). */
   registryComment(): string;
   /** An attribute's value, matched by its whole name, or "" when absent. */

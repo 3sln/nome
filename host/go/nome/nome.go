@@ -266,7 +266,12 @@ func (c *Context) Resource(ref string) ([]byte, bool) {
 	// registry was built with. Resolving here first and handing it the
 	// answer would be the same work done twice -- and a second place that
 	// could disagree with the registry about what rule 3 means.
+	// AND THE DOCUMENT'S RUNNING TOTAL IS CARRIED THROUGH (SPEC 5.5), because
+	// this registry is not the resolve phase's: a total that lived on the
+	// registry would give an expander its own budget.
+	res.ChargeFrom(c.doc.resBytes)
 	out := res.Get(ref)
+	c.doc.resBytes = res.Charged()
 	if out.Kind != resources.Found {
 		return nil, false
 	}

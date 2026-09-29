@@ -194,21 +194,16 @@ export class Engine {
         const el = this._x.nome_driver_next(dr, h);
         // A CYCLE IS A REFUSAL AND A FIXPOINT IS A SUCCESS (SPEC §2.0.1), and an SDK
         // that answered a document for both would hide the one error expansion has.
+        //
+        // UNREACHABLE FROM HERE AND KEPT ANYWAY. The base walk's path is empty every
+        // time it is asked -- `xd-apply` pops it -- so only `ctx.expand`, which
+        // GROWS the path, can reach a cycle. `_step` below is where that happens and
+        // where the message names the chain.
         if (el === -2) {
           throw new Error("nome: the expansion does not terminate");
         }
         if (el < 0) break;
-        const tag = doc.tagName(el);
-        const f = this._expanders.get(tag);
-        // AN UNREGISTERED TAG IS NOT PENDING, so this is unreachable -- and an empty
-        // answer rather than a throw keeps it that way if it ever is.
-        const a = f ? await f(new ExpandContext(doc, el)) : {};
-        const parts = [a && a.shadow, a && a.children, a && a.state]
-          .map((t) => this._nome._send(t || ""));
-        this._x.nome_driver_apply(dr, h, el, parts[0][0], parts[0][1],
-                                  parts[1][0], parts[1][1],
-                                  parts[2][0], parts[2][1]);
-        for (const [q, m] of parts) this._nome._free(q, m);
+        await this._step(doc, dr, el);
       }
     } finally {
       this._x.nome_driver_drop(dr);
@@ -222,6 +217,30 @@ export class Engine {
   // is the same number the four blocking hosts' `Resolve` answers.
   async resolve(doc) {
     return resolveRounds(this, doc);
+  }
+
+  // ONE ELEMENT RUN AND ITS ANSWER APPLIED -- the body the fixpoint loop and
+  // `ctx.expand` SHARE, so that neither can expand out of turn, skip the cycle check
+  // or forget to count. The Go half factored this out for the same reason (D190) and
+  // the reason is the same here: two copies of "run an expander" is two chances to
+  // disagree about what running one means.
+  async _step(doc, dr, el) {
+    const f = this._expanders.get(doc.tagName(el));
+    // AN UNREGISTERED TAG IS NOT PENDING, so this is unreachable -- and an empty
+    // answer rather than a throw keeps it that way if it ever is.
+    const a = f ? await f(new ExpandContext(this, doc, dr, el)) : {};
+    // AND AN ANSWER FROM A DISCONNECTED EXPANDER IS DISCARDED, IN FULL (SPEC
+    // §2.0.2): the element it describes is no longer in the document, so applying it
+    // would write into a tree nothing can reach -- and keeping it silently would make
+    // the output depend on the traversal order that orphaned it. The element is still
+    // applied with NO parts, because that is what pops it off the path and counts it.
+    const live = this._x.nome_is_live(doc._h, el) === 1;
+    const parts = (live ? [a && a.shadow, a && a.children, a && a.state] : ["", "", ""])
+      .map((t) => this._nome._send(t || ""));
+    this._x.nome_driver_apply(dr, doc._h, el, parts[0][0], parts[0][1],
+                              parts[1][0], parts[1][1],
+                              parts[2][0], parts[2][1]);
+    for (const [q, m] of parts) this._nome._free(q, m);
   }
 
   // The one-call path, for an engine with no expanders: the whole of stage 0 and
@@ -247,6 +266,46 @@ export class Engine {
 // is FINAL (SPEC §5.3) where "not yet" is not, so a URL nothing can provide has to be
 // said to be missing -- otherwise the next round wants it again and the loop does not
 // end.
+// WHAT THE MODULE WANTED AND DID NOT HAVE, FETCHED AND SUPPLIED -- one round's worth.
+// Shared by the resolve phase's loop and by `ctx.resource`, because "fetch what it
+// asked for" is one operation and two copies of it would be two chances to disagree
+// about which cache the answer lands in.
+async function supplyWanted(engine, doc) {
+  const said = engine._nome._said(engine._x.nome_wanted(doc._h));
+  const urls = said === "" ? [] : said.split("\n");
+  if (urls.length === 0) return 0;
+  // ALL OF THEM AT ONCE, which is SPEC §2.0.3's rule for expansion applied here:
+  // "several things needed at once are requested as a set ... so a slow data source
+  // is not serialised behind a slow file".
+  const got = await Promise.all(urls.map(async (u) => {
+    const scheme = u.slice(0, u.indexOf(":"));
+    const f = engine._resolvers.get(scheme);
+    if (!f) return [u, null];
+    try {
+      return [u, await f(u)];
+    } catch {
+      return [u, null];
+    }
+  }));
+  for (const [u, b] of got) {
+    const [up, un] = engine._nome._send(u);
+    // AND A FETCH THAT FAILED IS SUPPLIED AS ABSENT rather than left unanswered.
+    // Absence is FINAL (SPEC §5.3) where "not yet" is not, so a URL nothing can
+    // provide has to be SAID to be missing -- otherwise the next round wants it
+    // again and the loop does not end.
+    if (b === null || b === undefined) {
+      engine._x.nome_supply_absent(doc._h, up, un);
+    } else {
+      const bp = engine._x.nome_alloc(b.length);
+      new Uint8Array(engine._x.memory.buffer, bp, b.length).set(b);
+      engine._x.nome_supply(doc._h, up, un, bp, b.length);
+      engine._x.nome_dealloc(bp, b.length);
+    }
+    engine._nome._free(up, un);
+  }
+  return urls.length;
+}
+
 async function resolveRounds(engine, doc) {
   let filled = 0;
   for (;;) {
@@ -263,38 +322,11 @@ async function resolveRounds(engine, doc) {
     // not a case to handle, it is a contradiction. Throwing says so; exiting
     // quietly would answer a half-resolved document as though it were finished.
     if (engine._x.nome_deferred(doc._h) === 0) return filled;
-    const said = engine._nome._said(engine._x.nome_wanted(doc._h));
-    const urls = said === "" ? [] : said.split("\n");
-    if (urls.length === 0) {
+    if (await supplyWanted(engine, doc) === 0) {
       throw new Error(
         "nome: the resolve phase deferred " +
         engine._x.nome_deferred(doc._h) +
         " positions and wanted nothing, which cannot both be true");
-    }
-    // ALL OF THEM AT ONCE, which is SPEC §2.0.3's rule for expansion applied here:
-    // "several things needed at once are requested as a set ... so a slow data
-    // source is not serialised behind a slow file".
-    const got = await Promise.all(urls.map(async (u) => {
-      const scheme = u.slice(0, u.indexOf(":"));
-      const f = engine._resolvers.get(scheme);
-      if (!f) return [u, null];
-      try {
-        return [u, await f(u)];
-      } catch {
-        return [u, null];
-      }
-    }));
-    for (const [u, b] of got) {
-      const [up, un] = engine._nome._send(u);
-      if (b === null || b === undefined) {
-        engine._x.nome_supply_absent(doc._h, up, un);
-      } else {
-        const bp = engine._x.nome_alloc(b.length);
-        new Uint8Array(engine._x.memory.buffer, bp, b.length).set(b);
-        engine._x.nome_supply(doc._h, up, un, bp, b.length);
-        engine._x.nome_dealloc(bp, b.length);
-      }
-      engine._nome._free(up, un);
     }
   }
 }
@@ -316,14 +348,114 @@ async function resolveRounds(engine, doc) {
 // call this SDK does not expose at all yet, and exposing it means turning it into a
 // machine the way the fixpoint became one.
 export class ExpandContext {
-  constructor(doc, el) {
+  constructor(engine, doc, dr, el) {
+    this._eng = engine;
     this._doc = doc;
+    this._dr = dr;
     this._el = el;
   }
+
+  // The document being expanded. AVAILABLE MID-EXPANSION AND THAT IS THE POINT:
+  // `expand` has not returned yet, so an expander has no other way to reach the tree
+  // it is part of -- and `ctx.expand(node)` takes a node, which has to come from
+  // somewhere.
+  document() { return this._doc; }
 
   element() { return this._el; }
   tagName() { return this._doc.tagName(this._el); }
   attr(name) { return this._doc.attr(this._el, name); }
+
+  // Whether the CALLER is still in the tree. False means stop: anything computed now
+  // is discarded, and that is a rule rather than a courtesy (SPEC §2.0.2).
+  live() { return this._eng._x.nome_is_live(this._doc._h, this._el) === 1; }
+
+  // Another element's recorded state. ABSENT IS NOT EMPTY, which the annotation is
+  // careful about and so is this: `has` is the first question and the string alone
+  // cannot say.
+  state(node) {
+    const k = this._eng._x.nome_expanded(this._doc._h, node);
+    return { has: k === 2, state: this._doc.expandedState(node) };
+  }
+
+  // `ctx.resource(ref)` -- SPEC §2.0.2's fourth point. The reference is resolved
+  // against the DOCUMENT'S BASE by the registry (SPEC §5.3 rule 3), so an expander
+  // writes the same relative reference the markup around it would.
+  //
+  // AWAITED, AND THROUGH THE SAME CACHE THE RESOLVE PHASE USES. This is the rule and
+  // not an optimisation: a JavaScript expander could call `fetch` itself, and one that
+  // did would be outside the cache, outside the deterministic replay, and outside the
+  // acquisition lifecycle the engine owns. Answers the bytes, or null.
+  async resource(ref) {
+    const x = this._eng._x;
+    const h = this._doc._h;
+    const [p, n] = this._eng._nome._send(ref);
+    let r = x.nome_ctx_resource(this._eng._id, h, p, n);
+    if (r === -2) {
+      // NOT YET: the module has recorded what it wants, so fetch that and ask once
+      // more. Once is enough -- a supply turns "not yet" into a final answer.
+      await supplyWanted(this._eng, this._doc);
+      r = x.nome_ctx_resource(this._eng._id, h, p, n);
+    }
+    this._eng._nome._free(p, n);
+    if (r < 0) return null;
+    const at = x.nome_result_ptr();
+    return new Uint8Array(x.memory.buffer, at, r).slice();
+  }
+
+  // `ctx.expand(node)` -- SPEC §2.0.2: ANOTHER ELEMENT EXPANDED TO COMPLETION BEFORE
+  // THIS ONE RESUMES, so that what this expander then reads is finished rather than
+  // half-built.
+  //
+  // AWAITED, AND RE-ENTRANT. `xd-force` names ONE element -- the OUTERMOST still
+  // waiting -- so this loops, and each element it names runs through the same `_step`
+  // the fixpoint loop uses, which may itself await and may itself call back in here.
+  // That nesting is the whole reason the loop belongs to this side: the module is not
+  // on the stack while any of it happens.
+  async expand(node) {
+    const x = this._eng._x;
+    const h = this._doc._h;
+    const r = { outcome: "expanded", state: "", has: false,
+                live: this.live() };
+    if (x.nome_is_custom(h, node) !== 1) {
+      r.outcome = "not-custom";
+      return r;
+    }
+    if (x.nome_driver_has_expander(this._dr, h, node) !== 1) {
+      r.outcome = "no-expander";
+      const st = this.state(node);
+      r.state = st.state;
+      r.has = st.has;
+      return r;
+    }
+    if (x.nome_driver_pending(this._dr, h, node) !== 1) {
+      r.outcome = "already-expanded";
+      const st = this.state(node);
+      r.state = st.state;
+      r.has = st.has;
+      return r;
+    }
+    while (x.nome_driver_pending(this._dr, h, node) === 1) {
+      const want = x.nome_driver_force(this._dr, h, node);
+      // A CYCLE IS REFUSED AND NOT BROKEN (SPEC §2.0.2). Breaking one arbitrarily,
+      // or answering "absent", would make the output depend on which element the
+      // traversal reached first -- which is what §7 cannot allow. The PATH is still
+      // there to name, so the refusal says which chain reached it.
+      if (want === -2) {
+        const chain = this._eng._nome._saidInts(x.nome_driver_path(this._dr))
+          .map((n) => this._doc.tagName(n));
+        throw new Error(
+          "nome: `" + this._doc.tagName(node) + "` is already being expanded -- " +
+          chain.join(" -> ") + " -> " + this._doc.tagName(node));
+      }
+      if (want < 0) break;
+      await this._eng._step(this._doc, this._dr, want);
+    }
+    r.live = this.live();
+    const st = this.state(node);
+    r.state = st.state;
+    r.has = st.has;
+    return r;
+  }
 }
 
 export class Document {
@@ -368,6 +500,11 @@ export class Document {
   expandedState(el) {
     return this._nome._said(this._x.nome_expanded_state(this._h, el));
   }
+
+  // How many resource bytes this document has charged against SPEC §5.5's total --
+  // which is the DOCUMENT'S and not any one registry's, because the resolve phase runs
+  // in rounds and `ctx.resource` has a registry of its own.
+  resourceBytes() { return this._x.nome_resource_bytes(this._h); }
 
   registryComment() {
     return this._nome._said(this._x.nome_registry_comment(this._h));

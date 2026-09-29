@@ -181,6 +181,17 @@ func (r *Resources) Get(reference string) Outcome {
 // budget should say which RESOURCE was too big, not that the document was --
 // so the per-resource bound is checked first and names itself, and the run's
 // total is what a thousand small ones trip.
+// Charged is the running total of resource bytes this registry has charged.
+//
+// READ AND SEEDED BY THE CALLER, because SPEC 5.5 says the total is the
+// DOCUMENT'S and a document may build more than one registry: the resolve phase
+// can run in rounds and `ctx.resource` has one of its own. A bound that reset
+// per registry would not be a bound.
+func (r *Resources) Charged() int64 { return r.bytes }
+
+// ChargeFrom starts from a total already charged elsewhere. See Charged.
+func (r *Resources) ChargeFrom(already int64) { r.bytes = already }
+
 func (r *Resources) charge(o Outcome) Outcome {
 	if o.Kind == Found {
 		n := int64(len(o.Bytes))

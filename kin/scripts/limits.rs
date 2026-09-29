@@ -135,6 +135,27 @@ fn main() {
                                   0, 12800, 3200, 0, 0);
         }),
         // The registry, which is where every byte enters.
+        // TWO REGISTRIES AND ONE BUDGET, which is SPEC 5.5's "total resource bytes
+        // is total FOR THE DOCUMENT". Each fetch is 6 bytes and the bound is set to
+        // 10, so neither registry breaches alone and the pair does -- and only if
+        // the total is CARRIED between them.
+        // 
+        // WHY THIS CASE EXISTS: the resolve phase may run in ROUNDS (SPEC 2.0.3) and
+        // `ctx.resource` builds a registry of its own, so a total living on the
+        // registry hands the document a fresh budget every time. A bound that resets
+        // is not a bound.
+        "carried" => caught(|| {
+            let mut carried = 0i64;
+            for i in 0..2 {
+                let mut r = Resources::new("");
+                r.charge_from(carried);
+                r.resolver("test", Box::new(|_: &str| {
+                    Outcome::Found(vec![0u8; 6])
+                }));
+                r.get(&format!("test:{}", i));
+                carried = r.charged();
+            }
+        }),
         "bytes" | "resource" => caught(|| {
             let mut r = Resources::new("");
             r.resolver("test", Box::new(big));

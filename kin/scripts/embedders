@@ -2028,7 +2028,16 @@ def snake(n):
     s = re.sub(r'([a-z0-9])([A-Z])', r'\1_\2', s)
     return s.lower()
 
-TYPES = ('Document', 'Engine', 'Config', 'Sheet', 'Face', 'Image')
+# AND `Context` IS IN THE LIST NOW, which it was not until P7.4 (D803).
+#
+# THE WHOLE OF A TYPE'S SURFACE WAS UNCOMPARED. `Context` is what an expander is
+# handed -- SPEC §2.0.2's `expand`, `state`, `resource`, `acquire`, `release`,
+# `live` -- and leaving it out meant this gate could not see a single one of them
+# in any direction. It was found the way these things are found: the WASM binding
+# needed three of those operations, implemented them on Rust's `Document` because
+# its `Context` has almost nothing, and the gate reported three names "in Rust and
+# not in Go" for operations Go has had all along under another receiver.
+TYPES = ('Document', 'Engine', 'Config', 'Sheet', 'Face', 'Image', 'Context')
 
 go = set()
 for f in ('host/go/nome/document.go', 'host/go/nome/nome.go',
@@ -2054,7 +2063,8 @@ for line in open('host/rust/src/nome.rs'):
 # package-level `New`, and a static factory is `NewConfig`.
 jv, cur = set(), None
 for line in open('host/java/nome/Document.java').read().split('\n') + \
-            open('host/java/nome/Engine.java').read().split('\n'):
+            open('host/java/nome/Engine.java').read().split('\n') + \
+            open('host/java/nome/Context.java').read().split('\n'):
     mi = re.match(r'^\s*public (?:static )?final class (\w+)', line)
     if mi:
         cur = mi.group(1)
@@ -2074,7 +2084,8 @@ jv.discard('new_engine')
 # `Nodes` and `Root` stay out of it -- the Go half exposes those as fields too.
 cs, cur = set(), None
 for line in open('host/csharp/Nome/Document.cs').read().split('\n') + \
-            open('host/csharp/Nome/Engine.cs').read().split('\n'):
+            open('host/csharp/Nome/Engine.cs').read().split('\n') + \
+            open('host/csharp/Nome/Context.cs').read().split('\n'):
     # PUBLIC CLASSES ONLY, as the Java half's own pattern does: a nested
     # INTERNAL class -- `Run`, which the fixpoint carries -- is not a type an
     # embedder names, and letting it set the current class would hide every

@@ -106,6 +106,27 @@ public class Main {
                         0, 12800, 3200, 0, 0);
                 });
                 break;
+            // TWO REGISTRIES AND ONE BUDGET, which is SPEC 5.5's "total resource bytes
+            // is total FOR THE DOCUMENT". Each fetch is 6 bytes and the bound is set to
+            // 10, so neither registry breaches alone and the pair does -- and only if
+            // the total is CARRIED between them.
+            // 
+            // WHY THIS CASE EXISTS: the resolve phase may run in ROUNDS (SPEC 2.0.3) and
+            // `ctx.resource` builds a registry of its own, so a total living on the
+            // registry hands the document a fresh budget every time. A bound that resets
+            // is not a bound.
+            case "carried":
+                msg = caught(() -> {
+                    long carried = 0;
+                    for (int i = 0; i < 2; i++) {
+                        Resources r = new Resources("");
+                        r.chargeFrom(carried);
+                        r.resolver("test", u -> Outcome.found(new byte[6]));
+                        r.get("test:" + i);
+                        carried = r.charged();
+                    }
+                });
+                break;
             case "bytes":
             case "resource":
                 msg = caught(() -> {

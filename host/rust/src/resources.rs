@@ -205,6 +205,21 @@ impl Resources {
         out
     }
 
+/// The running total of resource bytes this registry has charged.
+    ///
+    /// READ AND SEEDED BY THE CALLER, because SPEC §5.5 says the total is the
+    /// DOCUMENT'S and a document may build more than one registry: the resolve
+    /// phase can run in rounds and `ctx.resource` builds one of its own. A bound
+    /// that reset per registry would not be a bound.
+    pub fn charged(&self) -> i64 {
+        self.bytes
+    }
+
+    /// Start from a total already charged elsewhere. See `charged`.
+    pub fn charge_from(&mut self, already: i64) {
+        self.bytes = already;
+    }
+
     /// The byte limits of SPEC 5.5, enforced where every byte enters.
     /// TWO BOUNDS AND NOT ONE. A hundred-megabyte font inside a
     /// sixty-four-megabyte budget should say which RESOURCE was too big, not

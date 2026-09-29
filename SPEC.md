@@ -1309,6 +1309,22 @@ error rather than a hang: total resource bytes, per-resource bytes, expansion
 depth and count, document node count, layout iteration count, page count, and
 wall-clock budget per stage.
 
+**"Total resource bytes" is total FOR THE DOCUMENT**, and saying so is not a
+detail. The obvious implementation keeps the running total on the resource
+registry, which is the same scope §5.3 rule 4 gives the cache — and that reading
+holds only while a document has exactly one registry for its whole life. It does
+not: the resolve phase may run in ROUNDS (§2.0.3), an expander may read a
+resource through `ctx.resource` during stage 1, and a host that built a fresh
+registry for each of those would hand the document a fresh budget each time. A
+bound that resets is not a bound, so the total belongs to the document and every
+registry it builds charges against the same one.
+
+The per-resource bound is unaffected, because it is a fact about one resource and
+has no scope to get wrong. Both are checked where every byte enters, and the
+per-resource one is checked FIRST so that a hundred-megabyte font inside a
+sixty-four-megabyte budget says which resource was too big rather than that the
+document was.
+
 ---
 
 ## 6. Concurrency

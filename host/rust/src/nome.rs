@@ -203,6 +203,54 @@ impl Driver {
         registry::register_at(&mut self.was, &mut d.text, nat, nlen, tat, tlen);
     }
 
+    /// `ctx.expand(node)`'s one step: WHICH element to run now in order to satisfy
+    /// a request for `node`. `expand::xd_cycle()` (-2) when the element is already
+    /// on the path, and -1 when there is nothing left to run.
+    ///
+    /// OUTERMOST FIRST (SPEC §2.0.2), which is why this names one element and a
+    /// caller loops: forcing a deep element expands the CHAIN above it rather than
+    /// reaching under it, so an expansion never lands inside a parent that has not
+    /// run yet.
+    ///
+    /// AND A CYCLE IS REFUSED RATHER THAN BROKEN. Breaking one arbitrarily, or
+    /// answering "absent", would make the output depend on which element the
+    /// traversal reached first -- the one thing SPEC §7 cannot allow.
+    pub fn force(&mut self, d: &mut Document, node: i32) -> i32 {
+        expand::xd_force(&mut self.state, &mut self.reg, &mut self.was,
+                         &mut d.nodes, &mut d.text, node)
+    }
+
+    /// Whether this element is still waiting to be expanded.
+    pub fn pending(&mut self, d: &mut Document, node: i32) -> i32 {
+        expand::pending(&mut self.reg, &mut self.was, &mut d.nodes, &mut d.text,
+                        node)
+    }
+
+    /// Whether this run has an expander registered for the element's tag. A
+    /// DIFFERENT QUESTION from `pending`: a tag with nothing registered is not
+    /// pending either, and an embedder asking `ctx.expand` deserves to be told
+    /// which of the two it hit.
+    pub fn has_expander(&mut self, d: &mut Document, node: i32) -> i32 {
+        let at = dom::node_at(&mut d.nodes, node, dom::nf_start());
+        let span = dom::node_at(&mut d.nodes, node, dom::nf_span());
+        if registry::reg_find(&mut self.reg, &mut d.text, at, span) < 0 {
+            0
+        } else {
+            1
+        }
+    }
+
+    /// The path, outermost first -- the elements currently being expanded. What a
+    /// cycle REPORT is made of: the refusal above names the element, and this is
+    /// how a host says which chain reached it.
+    pub fn path(&mut self) -> Vec<i32> {
+        let mut out = Vec::new();
+        for i in 0..self.depth() {
+            out.push(expand::xd_at(&mut self.state, i));
+        }
+        out
+    }
+
     /// How deep the expansion path is, which is what a cycle is measured on.
     pub fn depth(&mut self) -> i32 {
         expand::xd_depth(&mut self.state)
@@ -430,6 +478,14 @@ pub struct Document {
     /// How many positions the LAST `resolve` left unfilled because the host said
     /// "not yet" (SPEC §5.3 rule 8). Zero for every host that can block.
     deferred: i32,
+    /// THE DOCUMENT'S RUNNING TOTAL OF RESOURCE BYTES -- SPEC §5.5.
+    ///
+    /// ON THE DOCUMENT AND NOT ON THE REGISTRY, which is the whole point: a
+    /// registry is built per `resolve` call and per `ctx.resource` call, and the
+    /// resolve phase may run in ROUNDS, so a total living on the registry would
+    /// hand the document a fresh budget every round. A bound that resets is not a
+    /// bound.
+    res_bytes: i64,
     sheets: Vec<Sheet>,
     /// One per element carrying a `style` attribute, indexed PAST the end of
     /// `sheets`. Rebuilt every cascade, because the cascade runs twice and an
@@ -645,6 +701,7 @@ impl Document {
         Document {
             was: port::Cells::new(),
             deferred: 0,
+            res_bytes: 0,
             nodes: port::Cells::new(),
             attrs: port::Cells::new(),
             text: port::Cells::new(),
@@ -732,6 +789,34 @@ impl Document {
             return String::new();
         }
         self.text_under(sh)
+    }
+
+    /// Whether this node is an element whose tag is a CUSTOM ELEMENT NAME --
+    /// HTML's `PCENChar` production, which `registry::custom_name` decides. A
+    /// different answer from "has an expander": `<x-card>` with nothing registered
+    /// is still a custom element name, and `ctx.expand` on `<p>` is a different
+    /// mistake from `ctx.expand` on an unregistered `<x-card>`.
+    pub fn is_custom(&mut self, node: i32) -> i32 {
+        if node < 0
+            || dom::node_at(&mut self.nodes, node, dom::nf_kind())
+                != dom::nk_element()
+        {
+            return 0;
+        }
+        let at = dom::node_at(&mut self.nodes, node, dom::nf_start());
+        let span = dom::node_at(&mut self.nodes, node, dom::nf_span());
+        registry::custom_name(&mut self.text, at, span)
+    }
+
+    /// THE SAME QUESTION GO SPELLS `ctx.Live()`, with the element passed in rather
+    /// than carried: Go's `Context` holds the element it was built for, and this
+    /// half's does not -- so the predicate lives on the document and takes one.
+    ///
+    /// Whether the element is still in the tree -- which an expander needs because
+    /// an ancestor's expansion may have replaced the subtree it sits in. False
+    /// means stop: anything computed now is discarded (SPEC §2.0.2).
+    pub fn live(&mut self, el: i32) -> i32 {
+        expand::live(&mut self.nodes, el, self.root)
     }
 
     /// Whether the parser put the document in quirks mode. KEPT FROM THE PARSER
@@ -2229,6 +2314,9 @@ impl Document {
         self.deferred = 0;
         let base = self.base_url();
         let mut res = resources::Resources::new(&base);
+        // THE TOTAL THIS DOCUMENT HAS ALREADY SPENT, carried in -- SPEC §5.5. Every
+        // registry a document builds charges against one budget.
+        res.charge_from(self.res_bytes);
         for (scheme, f) in e.cfg.resolvers.iter() {
             let f = f.clone();
             res.resolver(scheme, Box::new(move |u: &str| f(u)));
@@ -2340,6 +2428,8 @@ impl Document {
         loaded += self.resolve_images(&mut res);
         loaded += self.resolve_css_images(e, &mut res);
         loaded += self.resolve_fonts(&mut res);
+        // AND WRITTEN BACK, so the next round starts where this one stopped.
+        self.res_bytes = res.charged();
         loaded
     }
 
@@ -2364,6 +2454,43 @@ impl Document {
     /// An element's intrinsic image size, and false when the element is not
     /// an `<img>`, or its `src` did not resolve, or what came back was not
     /// an image this build reads.
+    /// A resource registry for THIS document, built from an engine's resolvers --
+    /// what `ctx.resource` reads through.
+    ///
+    /// AN EXPANDER PERFORMS NO I/O OF ITS OWN, which is SPEC §2.0.2's fourth point:
+    /// anything it needs comes through the CONTEXT, "so that caching and determinism
+    /// hold". An expander that opened a file itself would be outside both.
+    ///
+    /// THE REFERENCE IS RESOLVED BY THE REGISTRY and not here (SPEC §5.3 rule 3),
+    /// against the base it was built with -- resolving first and handing over the
+    /// answer would be a second place that could disagree with the registry about
+    /// what rule 3 means.
+    pub fn resource(&mut self, e: &Engine, reference: &str)
+                    -> resources::Outcome {
+        let base = self.base_url();
+        let mut res = resources::Resources::new(&base);
+        res.charge_from(self.res_bytes);
+        for (scheme, f) in e.cfg.resolvers.iter() {
+            let f = f.clone();
+            res.resolver(scheme, Box::new(move |u: &str| f(u)));
+        }
+        let out = res.get(reference);
+        self.res_bytes = res.charged();
+        out
+    }
+
+    /// How many resource bytes this document has charged against SPEC 5.5's total.
+    /// 
+    /// WORTH EXPOSING for two reasons. An embedder reporting progress or accounting for
+    /// a budget wants it, and it is the only way a gate can SEE that the total is the
+    /// document's: a bound is enforced by a panic, so a test that the total is carried
+    /// between registries otherwise has to provoke a breach -- and the WASM arm cannot,
+    /// because that build has no environment to lower a limit through. A number that can
+    /// be printed is a claim that can be compared.
+    pub fn resource_bytes(&mut self) -> i64 {
+        self.res_bytes
+    }
+
     /// How many positions the last `resolve` left unfilled because a resolver
     /// answered "not yet" (SPEC §5.3 rule 8). A caller that sees more than nought
     /// supplies what was wanted and calls `resolve` again. Always nought for a

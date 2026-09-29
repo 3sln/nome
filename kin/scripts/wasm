@@ -340,6 +340,12 @@ func main() {
 		fmt.Printf("  quirks %v\n", doc.Quirks())
 		fmt.Printf("  doc-element %d\n", doc.DocumentElement())
 		fmt.Printf("  registry-comment %q\n", doc.RegistryComment())
+		// AND WHAT THE DOCUMENT HAS CHARGED (SPEC §5.5), which is how these
+		// arms see that the total is the DOCUMENT'S and not any one
+		// registry's: the resolve phase builds one per ROUND and a
+		// `ctx.resource` read builds another, so a total that was not carried
+		// between them would answer nought here.
+		fmt.Printf("  resource-bytes %d\n", doc.ResourceBytes())
 		for i, el := range doc.Elements() {
 			fmt.Printf("  %d %s\n", i, doc.TagName(el))
 			for _, a := range []string{"id", "class", "data-a"} {
@@ -483,6 +489,7 @@ for (const raw of readFileSync(CORPUS, "utf8").split("\n")) {
   out.push(`  quirks ${doc.quirks()}`);
   out.push(`  doc-element ${doc.documentElement()}`);
   out.push(`  registry-comment ${quoted(doc.registryComment())}`);
+  out.push(`  resource-bytes ${doc.resourceBytes()}`);
   const els = doc.elements();
   for (let i = 0; i < els.length; i++) {
     const el = els[i];
@@ -546,9 +553,11 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"nome/nome"
+	"nome/resources"
 )
 
 // One case's registrations, in the ORDER THE FILE GAVE THEM, because the registry
@@ -560,8 +569,58 @@ type reg struct {
 	// is the only way a fixture can say the context reached the right element.
 	fromAttr             string
 	fromTag              bool
+	// `ask <tag>` makes the expander call `ctx.expand` on the first element with
+	// that tag and write the ANSWER into its own children.
+	ask                  string
+	// `fetch <ref>` makes it call `ctx.resource` and write what came back.
+	fetch                string
 	token                string
 	hasToken             bool
+}
+
+// `ctx.expand` on the first element with a tag, as text -- AND A REFUSAL CAUGHT,
+// because a cycle raises (SPEC §2.0.2 refuses rather than breaking one) and what the
+// two arms must agree about is THAT it was refused. The message is each host's own:
+// two languages' error text is not the claim, and comparing it would make this gate
+// fail on wording.
+// WHAT A RELATIVE REFERENCE IN `ctx.resource` RESOLVES AGAINST (SPEC §5.3 rule 3),
+// the same in both arms.
+const expanderBase = "https://example.org/e/"
+
+// The schemes a resource table names, sorted, because a resolver is registered per
+// scheme and two arms must register the same ones.
+func expSchemes(table map[string]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for u := range table {
+		if i := strings.Index(u, ":"); i > 0 && !seen[u[:i]] {
+			seen[u[:i]] = true
+			out = append(out, u[:i])
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func askOf(ctx *nome.Context, d *nome.Document, tag string) (out string) {
+	defer func() {
+		if r := recover(); r != nil {
+			out = "refused"
+		}
+	}()
+	target := int32(-1)
+	for _, el := range d.Elements() {
+		if d.TagName(el) == tag {
+			target = el
+			break
+		}
+	}
+	if target < 0 {
+		return "no-such-tag"
+	}
+	r := ctx.Expand(target)
+	return fmt.Sprintf("%s has=%v state=%q live=%v", r.Outcome, r.HasState,
+		r.State, r.Live)
 }
 
 func main() {
@@ -574,6 +633,9 @@ func main() {
 	var props []string
 	name := ""
 	var regs []*reg
+	// A RESOURCE TABLE, RESET PER CASE like the registry above -- what
+	// `ctx.resource` reads through.
+	res := map[string]string{}
 	find := func(tag string) *reg {
 		for _, r := range regs {
 			if r.tag == tag {
@@ -600,6 +662,7 @@ func main() {
 			name = strings.TrimSpace(t[5:])
 			// THE TABLE RESETS, which is this file's difference from cascade.txt.
 			regs = nil
+			res = map[string]string{}
 			continue
 		}
 		if strings.HasPrefix(t, "expander ") {
@@ -621,6 +684,10 @@ func main() {
 					r.fromAttr = body
 				case "shadow-tag":
 					r.fromTag = true
+				case "ask":
+					r.ask = body
+				case "fetch":
+					r.fetch = body
 				case "token":
 					r.token = body
 					r.hasToken = true
@@ -628,7 +695,25 @@ func main() {
 			}
 			continue
 		}
+		if strings.HasPrefix(t, "resource ") {
+			f := strings.SplitN(strings.TrimSpace(t[9:]), " ", 2)
+			if len(f) == 2 {
+				res[f[0]] = f[1]
+			}
+			continue
+		}
 		cfg := nome.NewConfig()
+		cfg.BaseURL = expanderBase
+		table := res
+		for _, sch := range expSchemes(table) {
+			cfg.Resolver(sch, func(u string) resources.Outcome {
+				if b, ok := table[u]; ok {
+					return resources.Outcome{Kind: resources.Found,
+						Bytes: []byte(b)}
+				}
+				return resources.Outcome{Kind: resources.Absent}
+			})
+		}
 		for _, r := range regs {
 			r := r
 			f := func(ctx *nome.Context) nome.Answer {
@@ -639,6 +724,20 @@ func main() {
 				}
 				if r.fromTag {
 					a.Shadow = "<i>" + ctx.TagName() + "</i>"
+				}
+				if r.ask != "" {
+					a.Children = "<b>" + askOf(ctx, ctx.Document(),
+						r.ask) + "</b>"
+				}
+				if r.fetch != "" {
+					// THE BYTES AND NOT ONLY THEIR LENGTH, which the first
+					// version printed: a mutation that read the result at
+					// the wrong offset survived, because a wrong offset is
+					// the same LENGTH. What a resource read can get wrong
+					// is which bytes come back.
+					b, ok := ctx.Resource(r.fetch)
+					a.Children = fmt.Sprintf("<b>%v %d %s</b>", ok, len(b),
+						string(b))
 				}
 				return a
 			}
@@ -652,6 +751,12 @@ func main() {
 		cases++
 		fmt.Printf("case %s\n", name)
 		fmt.Printf("  registry-comment %q\n", doc.RegistryComment())
+		// AND WHAT THE DOCUMENT HAS CHARGED (SPEC §5.5), which is how these
+		// arms see that the total is the DOCUMENT'S and not any one
+		// registry's: the resolve phase builds one per ROUND and a
+		// `ctx.resource` read builds another, so a total that was not carried
+		// between them would answer nought here.
+		fmt.Printf("  resource-bytes %d\n", doc.ResourceBytes())
 		for i, el := range doc.Elements() {
 			fmt.Printf("  %d %s\n", i, doc.TagName(el))
 			fmt.Printf("    text = %q\n", doc.ChildText(el))
@@ -717,13 +822,35 @@ function quoted(s) {
 // thing a `fetch` actually is. If kin were on the stack this could not return.
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+// `ctx.expand` on the first element with a tag, as text -- AND A REFUSAL CAUGHT,
+// because a cycle rejects (SPEC §2.0.2 refuses rather than breaking one) and what the
+// two arms must agree about is THAT it was refused. The message is each host's own.
+async function askOf(ctx, doc, tag) {
+  let target = -1;
+  for (const el of doc.elements()) {
+    if (doc.tagName(el) === tag) { target = el; break; }
+  }
+  if (target < 0) return "no-such-tag";
+  try {
+    const r = await ctx.expand(target);
+    return `${r.outcome} has=${r.has} state=${quoted(r.state)} live=${r.live}`;
+  } catch {
+    return "refused";
+  }
+}
+
+const BASE = "https://example.org/e/";
+const ENC2 = new TextEncoder();
+
 let props = [];
 let name = "";
 let regs = [];
+// A RESOURCE TABLE, RESET PER CASE like the registry -- what `ctx.resource` reads.
+let res = new Map();
 const find = (tag) => {
   for (const r of regs) if (r.tag === tag) return r;
   const r = { tag: tag, shadow: "", kids: "", state: "", fromAttr: "",
-              fromTag: false, token: "", hasToken: false };
+              fromTag: false, ask: "", fetch: "", token: "", hasToken: false };
   regs.push(r);
   return r;
 };
@@ -733,7 +860,18 @@ for (const raw of readFileSync(FIXTURES, "utf8").split("\n")) {
   const t = raw.trim();
   if (t === "" || t.startsWith("#")) continue;
   if (t.startsWith("props ")) { props = t.slice(6).trim().split(/\s+/); continue; }
-  if (t.startsWith("case ")) { name = t.slice(5).trim(); regs = []; continue; }
+  if (t.startsWith("case ")) {
+    name = t.slice(5).trim();
+    regs = [];
+    res = new Map();
+    continue;
+  }
+  if (t.startsWith("resource ")) {
+    const b = t.slice(9).trim();
+    const i = b.indexOf(" ");
+    if (i > 0) res.set(b.slice(0, i), ENC2.encode(b.slice(i + 1)));
+    continue;
+  }
   if (t.startsWith("expander ")) {
     const f = t.slice(9).trim().split(/ (.*)/s);
     const head = f[0].split(/ (.*)/s);
@@ -747,10 +885,21 @@ for (const raw of readFileSync(FIXTURES, "utf8").split("\n")) {
     else if (verb === "state") r.state = body;
     else if (verb === "shadow-attr") r.fromAttr = body;
     else if (verb === "shadow-tag") r.fromTag = true;
+    else if (verb === "ask") r.ask = body;
+    else if (verb === "fetch") r.fetch = body;
     else if (verb === "token") { r.token = body; r.hasToken = true; }
     continue;
   }
-  const cfg = nome.config();
+  const cfg = nome.config().baseURL(BASE);
+  for (const u of res.keys()) {
+    const scheme = u.slice(0, u.indexOf(":"));
+    if (!cfg._resolvers.has(scheme)) {
+      cfg.resolver(scheme, async (v) => {
+        await tick();
+        return res.has(v) ? res.get(v) : null;
+      });
+    }
+  }
   for (const r of regs) {
     const answer = async (ctx) => {
       // AWAITED BEFORE THE ANSWER IS BUILT, which is the point of the arm.
@@ -758,6 +907,13 @@ for (const raw of readFileSync(FIXTURES, "utf8").split("\n")) {
       const a = { shadow: r.shadow, children: r.kids, state: r.state };
       if (r.fromAttr !== "") a.shadow = "<i>" + ctx.attr(r.fromAttr) + "</i>";
       if (r.fromTag) a.shadow = "<i>" + ctx.tagName() + "</i>";
+      if (r.ask !== "") a.children = "<b>" + (await askOf(ctx, ctx.document(), r.ask)) + "</b>";
+      if (r.fetch !== "") {
+        // THE BYTES AND NOT ONLY THEIR LENGTH -- see the Go arm's note.
+        const b = await ctx.resource(r.fetch);
+        a.children = `<b>${b !== null} ${b === null ? 0 : b.length} ` +
+          `${b === null ? "" : new TextDecoder().decode(b)}</b>`;
+      }
       return a;
     };
     if (r.hasToken) cfg.expander(r.tag, answer, r.token);
@@ -767,6 +923,7 @@ for (const raw of readFileSync(FIXTURES, "utf8").split("\n")) {
   cases++;
   out.push(`case ${name}`);
   out.push(`  registry-comment ${quoted(doc.registryComment())}`);
+  out.push(`  resource-bytes ${doc.resourceBytes()}`);
   const els = doc.elements();
   for (let i = 0; i < els.length; i++) {
     const el = els[i];

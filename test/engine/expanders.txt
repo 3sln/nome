@@ -211,3 +211,145 @@ expander x-note shadow <u>n</u>
 case stale-no-record
 expander x-card shadow <i>fresh</i>
 <x-card><!--nome:expanded old-->was<i>old</i></x-card>
+
+# --------------------------------------------------- `ctx.expand`, asked
+
+# SPEC §2.0.2: ANOTHER ELEMENT EXPANDED TO COMPLETION BEFORE THIS ONE RESUMES, so that
+# what the asker then reads is finished rather than half-built. The `ask` verb makes an
+# expander call `ctx.expand` on the first element with a tag and write the ANSWER into
+# its own children -- the outcome, whether the callee recorded state, and what it
+# recorded, plus whether the ASKER is still live.
+#
+# AND THIS IS THE OPERATION THAT NEEDS THE HOST TO HOLD THE LOOP. `xd-force` names ONE
+# element -- the outermost still waiting -- so the asker's expander is suspended while a
+# chain of other expanders runs, each of which may await, and any of which may ask
+# again. A binding that let the core call back into the embedder could not do this at
+# all.
+
+# THE PLAIN CASE: a sibling that is waiting, forced to completion. The answer says
+# `expanded` and carries the state the callee recorded, which is the whole point --
+# the asker reads a FINISHED element.
+case ask-a-pending-sibling
+expander x-ask ask x-note
+expander x-note shadow <u>n</u>
+expander x-note state ready
+<x-ask>a</x-ask><x-note>b</x-note>
+
+# AND ASKING FOR ONE THAT HAS ALREADY RUN answers `already-expanded` and still carries
+# the state -- which is what makes the answer useful rather than an error code: the
+# asker wanted the state, and whether it had to wait for it is not its business.
+case ask-an-expanded-sibling
+expander x-note shadow <u>n</u>
+expander x-note state ready
+expander x-ask ask x-note
+<x-note>b</x-note><x-ask>a</x-ask>
+
+# AND A CALLEE THAT RECORDED NOTHING is `expanded` with no state, which is the
+# distinction `has` exists for: an expander that recorded nothing and one that recorded
+# the empty string are different facts and the string cannot say which.
+case ask-a-callee-with-no-state
+expander x-ask ask x-note
+expander x-note shadow <u>n</u>
+<x-ask>a</x-ask><x-note>b</x-note>
+
+# A TAG THAT IS NOT A CUSTOM ELEMENT NAME AT ALL answers `not-custom` -- HTML's
+# `PCENChar`, which is a different mistake from an unregistered custom tag.
+case ask-a-plain-element
+expander x-ask ask p
+<x-ask>a</x-ask><p>plain</p>
+
+# AND A CUSTOM ELEMENT NAME WITH NOTHING REGISTERED answers `no-expander`, which is the
+# other half of that distinction: the name is fine and nobody is listening.
+case ask-an-unregistered-custom-tag
+expander x-ask ask x-nobody
+<x-ask>a</x-ask><x-nobody>b</x-nobody>
+
+# ASKING FOR ITSELF IS REFUSED AND NOT BROKEN (SPEC §2.0.2). Answering `absent`, or
+# picking one edge of the cycle to drop, would make the output depend on which element
+# the traversal reached first -- the one thing SPEC §7 cannot allow. Both arms report
+# `refused`; the MESSAGE is each host's own and is not compared, because two languages'
+# error text is not the claim.
+case ask-itself-is-refused
+expander x-ask ask x-ask
+<x-ask>a</x-ask>
+
+# AND A MUTUAL PAIR IS THE SAME REFUSAL ONE STEP OUT, which a self-reference cannot
+# state: the path has two elements on it when the cycle is found rather than one.
+case ask-a-mutual-cycle
+expander x-one ask x-two
+expander x-two ask x-one
+<x-one>a</x-one><x-two>b</x-two>
+
+# AND ASKING FOR AN ELEMENT INSIDE ANOTHER PENDING ELEMENT expands the CHAIN ABOVE it
+# and not just it -- SPEC §2.0.2's outermost-first rule. `x-outer` runs first, and only
+# then can the `x-note` inside it.
+#
+# HERE THE PARENT ANSWERS A SHADOW ROOT, so the asked element SURVIVES and the answer
+# carries its state: `expanded`, `ready`. This is the rule working as intended.
+case ask-through-a-parent-that-keeps-its-children
+expander x-ask ask x-note
+expander x-outer shadow <em>o</em>
+expander x-note shadow <u>n</u>
+expander x-note state ready
+<x-ask>a</x-ask><x-outer><x-note>b</x-note></x-outer>
+
+# AND HERE THE PARENT REPLACES ITS CHILDREN, WHICH ORPHANS THE ELEMENT THAT WAS ASKED
+# ABOUT -- and the answer is `expanded` with NO state, which is right and is worth a
+# case of its own.
+#
+# The chain above the target runs first (outermost-first), so `x-outer` goes before the
+# `x-note` under it. `x-outer` answers CHILDREN, which replaces its light subtree -- so
+# the very `x-note` the asker named is no longer in the document. Nothing is pending any
+# more, the loop stops, and the state read is of a detached node: absent.
+#
+# THIS IS SPEC §2.0.2's DISCARD RULE SEEN FROM THE OTHER SIDE. The specification says
+# an answer from a disconnected expander is thrown away; this is the case where the
+# element a caller asked ABOUT is the thing that got disconnected, and the honest answer
+# is that it ran and left nothing rather than that it is still waiting.
+case ask-through-a-parent-that-replaces-them
+expander x-ask ask x-note
+expander x-outer children <x-note>seed</x-note>
+expander x-note shadow <u>n</u>
+expander x-note state ready
+<x-ask>a</x-ask><x-outer><x-note>b</x-note></x-outer>
+
+# ------------------------------------------------ `ctx.resource`, fetched
+
+# SPEC §2.0.2's FOURTH POINT: an expander performs no I/O of its own, because anything
+# it needs comes through the context "so that caching and determinism hold". The `fetch`
+# verb makes an expander call `ctx.resource` and write `<ok> <bytes>` into its children.
+#
+# AND THIS IS A CORRECTNESS RULE RATHER THAN AN ERGONOMIC ONE IN THIS BINDING. A
+# JavaScript expander CAN reach for `fetch` on its own -- which is precisely why the
+# context has to offer the operation: one that did would be outside the cache, outside
+# the deterministic replay and outside the acquisition lifecycle the engine owns.
+
+# AN ABSOLUTE URL THE TABLE HAS.
+case fetch-an-absolute-url
+resource https://example.org/e/a.txt hello
+expander x-card fetch https://example.org/e/a.txt
+<x-card>a</x-card>
+
+# AND A RELATIVE ONE, resolved against the DOCUMENT'S BASE (SPEC §5.3 rule 3) -- so an
+# expander writes the same relative reference the markup around it would. The bytes are
+# the same bytes, which is the whole claim.
+case fetch-a-relative-reference
+resource https://example.org/e/a.txt hello
+expander x-card fetch a.txt
+<x-card>a</x-card>
+
+# AND ONE THE TABLE DOES NOT HAVE is absent and not an error: `false 0`.
+case fetch-a-missing-url
+resource https://example.org/e/a.txt hello
+expander x-card fetch https://example.org/e/gone.txt
+<x-card>a</x-card>
+
+# AND A SCHEME WITH NO RESOLVER REGISTERED is SPEC §5.3 rule 1's named error, which
+# from an expander's side is also `false 0` -- the distinction between "nothing there"
+# and "nobody to ask" is in the outcome the registry answers, and `ctx.resource` narrows
+# it to bytes-or-not on purpose: an expander that could tell them apart could make the
+# document depend on the embedder's configuration.
+case fetch-an-unregistered-scheme
+resource https://example.org/e/a.txt hello
+expander x-card fetch org://thing
+<x-card>a</x-card>
