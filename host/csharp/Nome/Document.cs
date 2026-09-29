@@ -2601,7 +2601,484 @@ public sealed class Document {
         return quirks;
     }
 
-    // --- STAGE 0 (P7.2 slice 6) ---------------------------------------------
+    // --- THE TWO ARENAS THE BOX TREE TAKES (P7.2 slice 7) -------------------
+
+    private nome.Port.Cells disp;
+    private nome.Port.Cells pgen;
+    // The nodes an image `content` item made, so `display` can say they are
+    // replaced.
+    private readonly System.Collections.Generic.HashSet<int> pimg =
+        new System.Collections.Generic.HashSet<int>();
+
+    // The `pgen` arena the box tree takes: what the cascade decided is in each
+    // element's `::before` and `::after`, and the text nodes that content is in.
+    //
+    // WHO FILLS `pgen` OUTSIDE A GATE (D774): `bt-build` takes the arena and a
+    // module cannot make one (D208 -- the walk over elements is the host's), so the
+    // host is where the content value becomes a box.
+    //
+    // ON DEMAND AND KEPT: a document never asked for a box tree resolves no content
+    // and the nodes it would have made are not in its text arena, which is what
+    // keeps `Marshal` the same bytes for a document nobody asked. AND KEPT ACROSS A
+    // RE-CASCADE, where the pseudo arenas are dropped: this is asked AFTER the
+    // resolve phase because a box tree is stage 2 and resolving is stage 1 (SPEC
+    // §2.1, §2.2), and dropping instead would LEAK the nodes the first pass made
+    // rather than undo them.
+    public nome.Port.Cells Generated(nome.Engine e) {
+        if (pgen != null) {
+            return pgen;
+        }
+        var outp = nome.Port.NewCells();
+        System.Collections.Generic.List<int> els = Elements();
+        int max = 0;
+        foreach (int el in els) {
+            if (el > max) {
+                max = el;
+            }
+        }
+        // ONE ROW PER NODE UP TO THE LAST ELEMENT, and `ot-none` in every cell --
+        // which is what a node past the end reads, so a row nobody filled is a node
+        // with no generated content rather than one with an empty box.
+        for (int i = 0; i <= max; i++) {
+            for (int f = 0; f < nome.Boxtree.PgStride(); f++) {
+                nome.Port.CellsPush(outp, nome.Display.OtNone());
+            }
+        }
+        foreach (int el in els) {
+            // THE ELEMENT'S OWN CONTENT FIRST, although its slot is the third
+            // (D780): `contents` may be used once per element and the order the
+            // section gives is element, `::before`, `::after`, so whether a
+            // pseudo-element MAY claim the descendants is an answer both of them
+            // need before either is asked.
+            bool free = !GenerateSelf(e, outp, el);
+            if (Generate(e, outp, el, nome.Boxtree.PgBefore(), "before", free)) {
+                free = false;
+            }
+            Generate(e, outp, el, nome.Boxtree.PgAfter(), "after", free);
+            // AND THE MARKER, whose content is the FIRST of §3.2's four ordered
+            // conditions.
+            GenerateMarker(e, outp, el);
+        }
+        pgen = outp;
+        return outp;
+    }
+
+    // An element's own `content`: its descendants, nothing at all, or the
+    // characters it names. AND IT ANSWERS WHETHER THE ELEMENT KEPT ITS DESCENDANTS,
+    // which is what a pseudo-element has to know before it may claim them (D780).
+    private bool GenerateSelf(nome.Engine e, nome.Port.Cells pg, int el) {
+        // AND NOTHING DECLARED IS `normal` AND NOT THE EMPTY STRING: `Value`
+        // answers the INITIAL value when nothing declared the property, and
+        // `content`'s initial value is `normal` -- so a branch for "" was a branch
+        // no document could reach, and a mutation turning its answer around left
+        // every gate green (D780).
+        byte[] tb = System.Text.Encoding.UTF8.GetBytes(Value(el, "content").Trim());
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, tb);
+        int n = nome.Port.CellsLen(toks);
+        int b = el * nome.Boxtree.PgStride()
+              + nome.Boxtree.PgSelf() * nome.Boxtree.PgSize();
+        int kind = nome.Contentlist.ClValue(tb, toks, 0, n);
+        if (kind == nome.Contentlist.ClNone()) {
+            nome.Port.CellsSet(pg, b, nome.Boxtree.PgEmpty());
+            return false;
+        }
+        if (kind == nome.Contentlist.ClList()) {
+            // AND `contents` IS THE DESCENDANTS, which is `pg-keeps` and not a text
+            // box with no characters in it.
+            if (HoldsContents(tb, toks, n)) {
+                return true;
+            }
+            // AND THE PSEUDO IS 0, BECAUSE THIS IS THE ELEMENT'S OWN `content`
+            // (D736): the third slot is the element itself.
+            int node = ContentNode(tb, toks, n, el, ContentRow(), 0);
+            nome.Port.CellsSet(pg, b, nome.Boxtree.PgText());
+            nome.Port.CellsSet(pg, b + 2, node + 1);
+            return false;
+        }
+        // `normal` ON AN ELEMENT IS `contents`, which is the default and is zero.
+        return true;
+    }
+
+    // One pseudo-element of one element: its content value read, its characters put
+    // in a node, and its row written.
+    //
+    // NOTHING DECLARED IS NO BOX, and so is `normal` -- css-content-3 §2 says
+    // `normal` computes to `none` on the `::before` and `::after` pseudo-elements.
+    private bool Generate(nome.Engine e, nome.Port.Cells pg, int el, int slot,
+                          string name, bool free) {
+        string txt = PseudoWinner(e, el, name, "content");
+        if (txt.Trim().Length == 0) {
+            return false;
+        }
+        byte[] tb = System.Text.Encoding.UTF8.GetBytes(txt);
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, tb);
+        int n = nome.Port.CellsLen(toks);
+        if (nome.Contentlist.ClValue(tb, toks, 0, n)
+                != nome.Contentlist.ClList()) {
+            return false;
+        }
+        // THE ITEMS THIS BUILD CAN RESOLVE ARE STRINGS, and the rest are other
+        // modules' answers: a counter is `nome.counters`', a quote is
+        // `nome.quotes`', an `attr()` is the DOM's. An item this does not resolve
+        // CONTRIBUTES NOTHING rather than stopping the box.
+        int node = ContentNode(tb, toks, n, el, ContentRow(), PseudoCode(name));
+        // AND THE DISPLAY IS THE PSEUDO-ELEMENT'S OWN, with `inline` where nothing
+        // said -- which is `display`'s initial value.
+        int outer = nome.Display.OtInline();
+        int inner = nome.Display.ItFlow();
+        string dv = PseudoWinner(e, el, name, "display").Trim();
+        if (dv.Length > 0) {
+            byte[] vb = System.Text.Encoding.UTF8.GetBytes(dv);
+            var dtoks = nome.Port.NewCells();
+            nome.Csstokens.CssTokenize(dtoks, vb);
+            var parsed = nome.Port.NewCells();
+            if (nome.Display.DpParse(parsed, vb, dtoks, 0,
+                    nome.Port.CellsLen(dtoks)) == 1) {
+                outer = nome.Port.CellsAt(parsed, 0);
+                inner = nome.Port.CellsAt(parsed, 1);
+            }
+        }
+        int b = el * nome.Boxtree.PgStride() + slot * nome.Boxtree.PgSize();
+        nome.Port.CellsSet(pg, b, outer);
+        nome.Port.CellsSet(pg, b + 1, inner);
+        // AND `contents` IS THE ELEMENT'S DESCENDANTS, WHICH IS -1 (D780) -- AND
+        // ONLY IF THEY ARE STILL FREE, which is the section's `once per element`.
+        if (free && HoldsContents(tb, toks, n)) {
+            nome.Port.CellsSet(pg, b + 2, -1);
+            return true;
+        }
+        // PLUS ONE, because 0 is a real node and an empty arena has to read as
+        // nothing -- `pg-text-node`'s own arithmetic.
+        nome.Port.CellsSet(pg, b + 2, node + 1);
+        return false;
+    }
+
+    // The `::marker`'s own `content`, which is §3.2's first condition -- and the
+    // only one of the four a cascade can settle on its own.
+    private void GenerateMarker(nome.Engine e, nome.Port.Cells pg, int el) {
+        int b = el * nome.Boxtree.PgStride()
+              + nome.Boxtree.PgMarker() * nome.Boxtree.PgSize();
+        string txt = PseudoWinner(e, el, "marker", "content").Trim();
+        byte[] tb = System.Text.Encoding.UTF8.GetBytes(txt);
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, tb);
+        int n = nome.Port.CellsLen(toks);
+        int kind = nome.Contentlist.ClNormal();
+        if (txt.Length > 0) {
+            kind = nome.Contentlist.ClValue(tb, toks, 0, n);
+        }
+        if (kind == nome.Contentlist.ClList()) {
+            int node = ContentNode(tb, toks, n, el, ContentRow(),
+                                   nome.Selectors.PsMarker());
+            // PLUS ONE, and `mk-content` is zero -- so an empty arena reads as
+            // `mk-unsaid` and a caller that says this says something.
+            nome.Port.CellsSet(pg, b, nome.Marker.MkContent() + 1);
+            nome.Port.CellsSet(pg, b + 2, node + 1);
+            return;
+        }
+        // AND §3.2'S SECOND CONDITION IS THE MARKER IMAGE (D778), reached only when
+        // the first is false. `none` IS NOT `normal` AND STOPS HERE: `content: none`
+        // on a ::marker is still condition ONE and means a marker box with no
+        // contents, so falling through to the image would settle P3.19's leaf
+        // wrongly and silently.
+        if (kind != nome.Contentlist.ClNormal()) {
+            return;
+        }
+        // THE ::marker'S OWN `list-style-image`, WHICH IS THE ELEMENT'S. §3.3 asks
+        // about `the element` and the ::marker INHERITS the property (D776), and
+        // `ImageOfRow` falls back to the element's key.
+        int inode = ImageNode(el, nome.Propname.RowListStyleImage(),
+                              nome.Selectors.PsMarker(), 0);
+        if (inode < 0) {
+            return;
+        }
+        nome.Port.CellsSet(pg, b, nome.Marker.MkImage() + 1);
+        nome.Port.CellsSet(pg, b + 2, inode + 1);
+        // AND THE SPACE IS A SECOND NODE (D749), which is §3.2's own `followed by a
+        // text run consisting of a single space` -- the part most implementations
+        // forget until a test notices the image and the text touching. AND IT IS
+        // CHAINED TO THE IMAGE (D779).
+        int at = nome.Port.CellsLen(Text);
+        nome.Port.CellsPush(Text, nome.Marker.MkSpaceCp());
+        int space = nome.Dom.NewNode(Nodes, nome.Dom.NkText(), at,
+                                     nome.Port.CellsLen(Text) - at);
+        nome.Dom.NodePut(Nodes, inode, nome.Dom.NfNext(), space);
+    }
+
+    // The `disp` arena the box tree takes: `dp-size` cells per NODE, holding the
+    // outer and inner display type, the list-item flag, and which kind of unusual
+    // element it is.
+    //
+    // WHO FILLS `disp` OUTSIDE A GATE (D777), which had the same answer as `pgen`'s
+    // leaf: a computed value is TEXT until something parses it, and kin cannot hold
+    // a collection of stylesheets (D208). It had been written three times instead --
+    // in the driver's boxtree stage, in `bb boxtree`'s harness, and in
+    // `bb driverboxtree`'s comparison of the two.
+    //
+    // ONE ROW PER NODE AND NOT PER ELEMENT, because `Generated` makes nodes -- a
+    // text node for a `::before`'s characters and an ELEMENT node for an image
+    // (D737) -- and an image node's row is what says it is replaced.
+    //
+    // AND `block flow` IS THE DEFAULT ROW rather than `display`'s initial `inline`:
+    // every element in a document has a computed `display`, so a row nobody filled
+    // belongs to a node that is NOT an element, and the box tree reads such a node
+    // as a text box without asking its row.
+    public nome.Port.Cells Display(nome.Engine e) {
+        if (disp != null) {
+            return disp;
+        }
+        // THE GENERATED CONTENT FIRST, because it makes the nodes this has to cover
+        // -- and it is resolved on demand, so asking for it here is what makes a box
+        // tree one question and not two.
+        Generated(e);
+        var outp = nome.Port.NewCells();
+        int count = nome.Port.CellsLen(Nodes) / nome.Dom.NodeStride();
+        for (int i = 0; i < count; i++) {
+            nome.Port.CellsPush(outp, nome.Display.OtBlock());
+            nome.Port.CellsPush(outp, nome.Display.ItFlow());
+            nome.Port.CellsPush(outp, 0);
+            nome.Port.CellsPush(outp, nome.Tags.UnNone());
+        }
+        var parsed2 = nome.Port.NewCells();
+        foreach (int el in Elements()) {
+            string v = Value(el, "display");
+            if (v.Length == 0) {
+                continue;
+            }
+            byte[] vb = System.Text.Encoding.UTF8.GetBytes(v);
+            var toks = nome.Port.NewCells();
+            nome.Csstokens.CssTokenize(toks, vb);
+            if (nome.Display.DpParse(parsed2, vb, toks, 0,
+                    nome.Port.CellsLen(toks)) != 1) {
+                continue;
+            }
+            for (int f = 0; f < nome.Display.DpSize(); f++) {
+                nome.Port.CellsSet(outp, el * nome.Display.DpSize() + f,
+                                   nome.Port.CellsAt(parsed2, f));
+            }
+            // WHICH KIND OF UNUSUAL ELEMENT, which is the host's to say because it
+            // is about the ELEMENT and `dp-parse` is handed a token range.
+            //
+            // AND THE NAME IS NOT THE WHOLE ANSWER (D745): HTML §15.4 says eight
+            // elements CAN BE replaced and four of them only when they represent
+            // their resource. THIS SAYS `rp-unsaid` AND DOES NOT ASK THE RESOLVE
+            // PHASE, which is a bound and not an oversight: that phase answers for
+            // an `<img>` and nothing else, so asking would settle one of the four
+            // and leave `<object>`, `<embed>` and `<iframe>` where they are -- and
+            // it would make a box tree depend on whether a fetch succeeded.
+            byte[] nb = System.Text.Encoding.UTF8.GetBytes(TagName(el));
+            var nt = nome.Port.NewCells();
+            foreach (byte c in nb) {
+                nome.Port.CellsPush(nt, c & 0xff);
+            }
+            nome.Port.CellsSet(outp,
+                el * nome.Display.DpSize() + nome.Display.DpReplaced(),
+                nome.Tags.UnEffective(
+                    nome.Tags.UnusualOf(nt, 0, nb.Length),
+                    nome.Tags.UnusualCond(nt, 0, nb.Length),
+                    nome.Tags.RpUnsaid()));
+        }
+        // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
+        // D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no
+        // descent into it, where a text row would put no object in the run at all.
+        foreach (int node in pimg) {
+            nome.Port.CellsSet(outp, node * nome.Display.DpSize(),
+                               nome.Display.OtInline());
+            nome.Port.CellsSet(outp, node * nome.Display.DpSize() + 1,
+                               nome.Display.ItFlowRoot());
+            // AND IT IS REPLACED WITHOUT ASKING A NAME, which is the one place this
+            // arena does not go through `unusual-of`: the node is not in the
+            // document and its name is a label this pass chose, so the answer is
+            // `un-replaced` directly -- and the condition is `cn-resource` with the
+            // resource RESOLVED, which it is, because an image that did not resolve
+            // never became a node.
+            nome.Port.CellsSet(outp,
+                node * nome.Display.DpSize() + nome.Display.DpReplaced(),
+                nome.Tags.UnEffective(nome.Tags.UnReplaced(),
+                    nome.Tags.CnResource(), nome.Tags.RpResource()));
+        }
+        disp = outp;
+        return outp;
+    }
+
+    // `content`'s own property row, asked for by name once rather than spelled
+    // anywhere.
+    private static int ContentRow() {
+        byte[] nb = System.Text.Encoding.UTF8.GetBytes("content");
+        return nome.Propname.PropertyRow(nb, 0, nb.Length);
+    }
+
+    // Whether a content list names `contents` at all.
+    //
+    // THE ITEM AND NOT THE WHOLE VALUE, because `contents` is one alternative of a
+    // `<content-list>` and may be written beside others -- and css-content-3 marks
+    // what that means as an open question. nome's answer is D736's: the DESCENDANTS
+    // WIN and the rest of the list is dropped.
+    private static bool HoldsContents(byte[] tb, nome.Port.Cells toks, int n) {
+        var items = nome.Port.NewCells();
+        nome.Contentlist.ClRead(tb, toks, 0, n, items);
+        for (int i = 0; i < nome.Contentlist.ClCount(items); i++) {
+            if (nome.Contentlist.ClKind(items, i)
+                    == nome.Contentlist.CiContents()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Whether an `<image>` written at this token NAMES A URL, which is the one
+    // question that decides whether the resolve phase gave it an index. A gradient
+    // does not -- so it is an image item the store has nothing for, and it must not
+    // consume a key some other item owns.
+    private static bool UrlBearing(byte[] tb, nome.Port.Cells toks, int t,
+                                   int end) {
+        if (nome.Imageset.IsAt(tb, toks, t) == 1) {
+            return true;
+        }
+        return nome.Sheet.UrlHere(tb, toks, t, end) >= 0;
+    }
+
+    // An `<img>` ELEMENT node for an image a `content` value named, or -1 where the
+    // resolve phase did not reach one.
+    //
+    // AN ELEMENT NODE AND NOT A TEXT ONE (D737): a replaced box takes its own
+    // `display` from `disp`, and `Display` gives this node the row that says
+    // `inline flow-root` and replaced -- so the box tree has one branch and learns
+    // nothing about images.
+    //
+    // AND IT IS NAMED `img`, because the notation shows a box's NODE and a reader of
+    // `before[img[]]` should see what it is. Nothing appends it to the tree, so no
+    // selector can match it and no walk reaches it.
+    private int ImageNode(int el, int prop, int pseudo, int nth) {
+        if (!ImageOfRow(el, prop, nth, pseudo)) {
+            return -1;
+        }
+        int at = nome.Port.CellsLen(Text);
+        foreach (char c in "img") {
+            nome.Port.CellsPush(Text, c);
+        }
+        int node = nome.Dom.NewElement(Nodes, at,
+            nome.Port.CellsLen(Text) - at, 0, 0);
+        pimg.Add(node);
+        return node;
+    }
+
+    // A content list resolved into NODES, answering the FIRST of them -- the rest
+    // follow it by `nf-next`, which is the chain `pgen`'s cell names (D779).
+    //
+    // ONE NODE PER RUN OF STRINGS AND ONE PER IMAGE: css-content-3 puts
+    // `content: "a" "b"` in one text run, so consecutive strings are concatenated
+    // into one text node -- and an item that is not a string BREAKS the run, which
+    // is what makes `content: "a" url(x) "b"` three nodes and three boxes.
+    //
+    // AND AN ITEM THIS BUILD CANNOT RESOLVE CONTRIBUTES NOTHING AND BREAKS NOTHING:
+    // an image the resolve phase did not reach is not an image item at all, and it
+    // does not close the run either, so `content: "a" url(gone.png) "b"` is ONE text
+    // node holding `ab`.
+    //
+    // AND THE IMAGE INDEX IS THE RESOLVE PHASE'S, not the item's: the store is
+    // keyed by WHICH IMAGE the value names and the walk that filled it counted
+    // url-bearing images, so a gradient item is an image item with no key.
+    private int ContentNode(byte[] tb, nome.Port.Cells toks, int n, int el,
+                            int prop, int pseudo) {
+        int end = n;
+        int alt = nome.Contentlist.ClAltAt(tb, toks, 0, n);
+        if (alt >= 0) {
+            end = alt;
+        }
+        var items = nome.Port.NewCells();
+        nome.Contentlist.ClRead(tb, toks, 0, end, items);
+        var chain = new int[] {-1, -1};
+        // THE TEXT NODE UNDER CONSTRUCTION, as a start in the text arena and -1 for
+        // none -- and ITS END IS REMEMBERED AND NOT MEASURED AT THE CLOSE, because
+        // an image node puts its own characters (`img`) on the same arena, so a span
+        // taken as `len - start` read the run as `aimg`. The arena is shared by
+        // design (D735); what is not shared is where each node's characters end.
+        int open = -1;
+        int openEnd = 0;
+        int nth = 0;
+        for (int i = 0; i < nome.Contentlist.ClCount(items); i++) {
+            int t = nome.Contentlist.ClToken(items, i);
+            int kind = nome.Contentlist.ClKind(items, i);
+            if (kind == nome.Contentlist.CiString()) {
+                if (open < 0) {
+                    open = nome.Port.CellsLen(Text);
+                }
+                string str = RefText(tb, nome.Sheet.RefAt(tb, toks, t),
+                                     nome.Sheet.RefSpan(tb, toks, t));
+                var e2 = System.Globalization.StringInfo
+                    .GetTextElementEnumerator(str);
+                for (int ci = 0; ci < str.Length; ci++) {
+                    if (char.IsHighSurrogate(str[ci]) && ci + 1 < str.Length) {
+                        nome.Port.CellsPush(Text,
+                            char.ConvertToUtf32(str[ci], str[ci + 1]));
+                        ci++;
+                        continue;
+                    }
+                    nome.Port.CellsPush(Text, str[ci]);
+                }
+                openEnd = nome.Port.CellsLen(Text);
+            } else if (kind == nome.Contentlist.CiImage()) {
+                if (!UrlBearing(tb, toks, t, end)) {
+                    continue;
+                }
+                int node = ImageNode(el, prop, pseudo, nth);
+                if (node >= 0) {
+                    open = Flush(chain, open, openEnd);
+                    Link(chain, node);
+                }
+                nth++;
+            }
+        }
+        Flush(chain, open, openEnd);
+        return chain[0];
+    }
+
+    // The open text run closed, if there is one -- and -1 for the new state of
+    // `open`, so the caller reads as prose the way the Go half's closure does.
+    private int Flush(int[] chain, int open, int openEnd) {
+        if (open < 0) {
+            return -1;
+        }
+        Link(chain, nome.Dom.NewNode(Nodes, nome.Dom.NkText(), open,
+                                     openEnd - open));
+        return -1;
+    }
+
+    // One node onto the chain: the first is remembered and every later one is the
+    // previous one's `nf-next`.
+    private void Link(int[] chain, int node) {
+        if (chain[0] < 0) {
+            chain[0] = node;
+        } else {
+            nome.Dom.NodePut(Nodes, chain[1], nome.Dom.NfNext(), node);
+        }
+        chain[1] = node;
+    }
+
+    // `ImageIn` by property ROW rather than by name, which is what the
+    // generated-content pass has in hand -- and for one of the element's
+    // PSEUDO-ELEMENTS where `pseudo` is one of `selectors`' codes.
+    //
+    // THE PSEUDO-ELEMENT'S OWN ANSWER, THEN THE ELEMENT'S, which is D776's hand-over
+    // said in the image store -- and the second lookup is `Inherits`' and not every
+    // property's, because `content` DOES NOT INHERIT, so
+    // `div { content: url(pic.png) }` with `div::after { content: url(gone.png) }`
+    // must leave the `::after` with no image at all. D778.
+    private bool ImageOfRow(int el, int prop, int nth, int pseudo) {
+        string k = Key(el, prop, nth, pseudo);
+        nome.Image im = cssImages.ContainsKey(k) ? cssImages[k] : null;
+        if ((im == null || im.Kind.Length == 0) && pseudo != 0
+                && nome.Propname.Inherits(prop) == 1) {
+            string k0 = Key(el, prop, nth, 0);
+            im = cssImages.ContainsKey(k0) ? cssImages[k0] : null;
+        }
+        return im != null && im.Kind.Length > 0;
+    }
+
+        // --- STAGE 0 (P7.2 slice 6) ---------------------------------------------
 
     // THE RUN THIS DOCUMENT IS BEING EXPANDED BY, or null outside one -- which
     // `ctx.expand` needs, because forcing an element means pushing it onto the SAME

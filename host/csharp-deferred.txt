@@ -141,5 +141,15 @@
 #
 # D774, D777: a computed value is TEXT until something parses it, so the display
 # arena and the generated-content arena are the host's.
-display        the computed `display` of every node as `disp`
-generated      the `content` value resolved into `pgen`
+# AND THE TWO ARENAS HAVE ARRIVED (D798), WHICH EMPTIES THIS FILE: `display` and
+# `generated` are not listed any more. `disp` is `dp-parse` over every element's
+# computed `display` plus the unusual-element answer the host owns (D745, D777);
+# `pgen` is the `content` value resolved into NODES -- the element's own, the
+# `::before`, the `::after` and the `::marker` -- with one node per run of strings
+# and one per image, chained by `nf-next` (D779), an image item an ELEMENT node
+# named `img` (D737) so `disp` can call it an atomic inline (D738), `contents` as -1
+# and only while the descendants are still FREE (D780), and the `::marker`'s image
+# followed by a single space (D749).
+#
+# THERE IS NOTHING LEFT ON THIS LIST. C# has every name Go has, and every one of
+# them is compared against the Go arm over `test/engine/cascade.txt`.
