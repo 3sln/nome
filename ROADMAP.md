@@ -6140,13 +6140,34 @@ is worth looking at.
             and `push-marker` pushes it into `kids` BEFORE the grouped run,
             which is `outside` by construction. An `inside` marker is an
             INLINE box inside the grouped content, so it wants `ot-inline`
-            and a push into `scratch` at `mark` — where `wrap-run` will put
-            it in the same anonymous block as the inlines that follow it.
+            and to become `scratch[mark]` — where `wrap-run` will put it in
+            the same anonymous block as the inlines that follow it.
+            - **AND THERE IS NO `cells-insert`**, which the word "push" above
+              hid: `kin/boxtree.kin` uses only `cells-at`, `cells-drop`,
+              `cells-len`, `cells-push` and `cells-set`, and the children are
+              ALREADY in `scratch` from `mark` by the time the marker exists
+              — `table-fix` put them there. So an `inside` marker is pushed
+              to extend the arena by one, the run shifted up a cell from the
+              END backwards with `cells-set`, and `scratch[mark]` set to the
+              marker: O(n) in the children, with the primitives that exist.
+              The alternative is a new parameter through `attach-grouped` AND
+              `wrap-run`, which is two functions changed to avoid one loop.
           - [ ] The four hosts fill the new cell from the computed value.
           - [ ] `bb boxtree` rows and `bb engine` rows, and the mutations.
-          - **AND `dp-size` 4 → 5 IS THE WIDE PART**: every reader of the
-            arena strides by it, in kin and in four hosts, and the bundle
-            carries it. That is the blast radius, not the marker.
+          - **AND `dp-size` 4 → 5 IS NOT THE WIDE PART AFTER ALL**, which an
+            audit says rather than a guess: every strider goes through
+            `dp-size()` symbolically — 13 uses across `kin/display.kin`,
+            `kin/boxtree.kin` and `kin/roundtest.kin`, and 7 in each of the
+            four hosts — with no hardcoded width anywhere. So the change
+            propagates. THE ONE PLACE THAT COUNTS CELLS BY HAND is `dp-parse`,
+            which pushes exactly four; it needs a fifth `(cells-push out 0)`
+            or the host's `for f in 0..dp_size()` copy reads past what the
+            parse wrote.
+          - **AND THE CODES GO IN `kin/display.kin`**, beside the cell rather
+            than in `kin/marker.kin`: that module is §3.2, what is IN a marker
+            box, and this is §3.5, where the box sits. `display.kin` is also
+            where a host looks for an arena field, which is `dp-replaced`'s
+            precedent for a cell that is not part of the `display` value.
           - **AND THE CHEAPER ROUTE WAS CONSIDERED AND REJECTED WITH A
             REASON.** `dp-marker` could have carried three values — not a
             list item, an outside item, an inside item — and no arena would

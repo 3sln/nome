@@ -1649,12 +1649,17 @@ only one of them is the `display` value: the outer and inner types and the
 answer, which comes from `nome.tags` and from what the element represents (HTML
 §15.4) rather than from any declaration. That one is host-filled for the reason
 the paragraph above gives — the walk is the host's — and not because it is
-a cascade answer, because it is not one. `list-style-position` belongs in the same
-arena on the same grounds and for a third reason again: it IS a cascade answer,
-of a property that is not `display`. The rule is therefore about WHAT THE BOX TREE
-NEEDS PER NODE, not about which property it came from, and a reader deciding
-whether something belongs here should ask that question rather than the narrower
-one this sentence used to ask.
+a cascade answer, because it is not one. The rule is therefore about WHAT THE BOX
+TREE NEEDS PER NODE, not about which property the fact came from, and a reader
+deciding whether something belongs here should ask that question rather than the
+narrower one this sentence used to ask.
+
+`list-style-position` is the next thing that will sit there and is NOT THERE YET:
+it is a cascade answer of a property that is not `display`, which is a third
+provenance again, and the box tree needs it per node because §3.5 makes an
+`inside` marker part of the content the anonymous-block pass groups where an
+`outside` one is not. Until it is, nothing reads the property and a quirks-mode
+list item is marked as though it said `outside`.
 
 **A NAME NOTHING DECLARED ANSWERS THE EMPTY STRING**, and that is a rule
 rather than an accident of the implementation.
