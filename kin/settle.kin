@@ -112,9 +112,19 @@
     (return (se-running))))
 
 (defn ^:pub ^I32 se-winner [^Cells history ^I32 width]
-  (comment "Which round's state to keep. For a settled loop that is the last")
-  (comment "one; for a cycling loop it is the SMALLEST state in the cycle,")
-  (comment "which is the tie-break this module exists for.")
+  (comment "Which round's state to keep: the SMALLEST state in the cycle the")
+  (comment "last round closes, which is the tie-break this module exists for.")
+  (comment "")
+  (comment "AND FOR A SETTLED LOOP THAT IS THE LAST ROUND'S STATE THOUGH NOT")
+  (comment "ITS INDEX, which is worth saying because the two differ and the")
+  (comment "difference cannot be observed. `se-repeat-of` answers the EARLIEST")
+  (comment "round the last one repeats, so a settled loop tie-breaks from")
+  (comment "there rather than from `n - 1`. Every round in that range holds")
+  (comment "the same state: SPEC §2.2.1 makes a round a pure function of the")
+  (comment "previous one, so `f(A) = A` -- which is what settling MEANS --")
+  (comment "makes every round from the first `A` onward another `A`. A caller")
+  (comment "comparing indices would see a number it did not expect; one")
+  (comment "comparing states cannot tell.")
   (let [^I32 n (se-rounds history width)
         ^I32 from (se-repeat-of history width)]
     (if (< n 1)

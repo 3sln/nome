@@ -17,6 +17,7 @@ import (
 	"nome/port"
 	"nome/positioned"
 	"nome/round"
+	"nome/settle"
 	"nome/sizing"
 	"nome/tags"
 	"nome/wm"
@@ -2257,4 +2258,55 @@ func TestARootSpreadBreakOnTheNearSideSuppressesOnePage(t *testing.T) {
 	port.AssertEq(t, pages, 2, "one empty page and the content")
 	port.AssertEq(t, round.RdSuppressed(pagefrags), 1, "one suppressed")
 	port.AssertEq(t, round.RdPageLeft(1, wm.WmLtr()), 1, "and the content on the left page it asked for")
+}
+
+func TestTheLoopOverRoundsNoticesThatItSettled(t *testing.T) {
+	var nodes *port.Cells = port.NewCells()
+	var disp *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	var slotof *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	var fkids *port.Cells = port.NewCells()
+	var fstack *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var blocks *port.Cells = port.NewCells()
+	var rows *port.Cells = port.NewCells()
+	var fill *port.Cells = port.NewCells()
+	var pages *port.Cells = port.NewCells()
+	var state *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var cands *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var history *port.Cells = port.NewCells()
+	var root int32 = buildDoc(nodes, disp, facts, model, brk, 5, 3200)
+	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
+	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	var width int32 = port.CellsLen(state)
+	port.AssertThat(t, width > 0, "round 0 answered a state")
+	settle.SePush(history, state, width)
+	port.AssertEq(t, settle.SeRounds(history, width), 1, "and the history has one round")
+	port.AssertEq(t, settle.SeStatus(history, width), settle.SeRunning(), "and one round is not yet an answer")
+	settle.SeCheckCap(history, width)
+	var again int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
+	round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, again, 12800, 6400, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, port.CellsLen(state), width, "the second round answers a state of the same width")
+	settle.SePush(history, state, width)
+	port.AssertEq(t, settle.SeRounds(history, width), 2, "and the history has two")
+	port.AssertEq(t, settle.SeStatus(history, width), settle.SeSettled(), "and NOW it has settled")
+	var won int32 = settle.SeWinner(history, width)
+	port.AssertEq(t, settle.SeSame(history, width, won, 1), 1, "and the winner holds the state the loop settled on")
+	settle.SeCheckCap(history, width)
+	port.AssertEq(t, settle.SeRounds(history, width), 2, "and the cap let two rounds through")
 }

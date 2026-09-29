@@ -113,9 +113,19 @@ func SeStatus(history *port.Cells, width int32) int32 {
 }
 
 func SeWinner(history *port.Cells, width int32) int32 {
-	// Which round's state to keep. For a settled loop that is the last
-	// one; for a cycling loop it is the SMALLEST state in the cycle,
-	// which is the tie-break this module exists for.
+	// Which round's state to keep: the SMALLEST state in the cycle the
+	// last round closes, which is the tie-break this module exists for.
+	//
+	// AND FOR A SETTLED LOOP THAT IS THE LAST ROUND'S STATE THOUGH NOT
+	// ITS INDEX, which is worth saying because the two differ and the
+	// difference cannot be observed. `se-repeat-of` answers the EARLIEST
+	// round the last one repeats, so a settled loop tie-breaks from
+	// there rather than from `n - 1`. Every round in that range holds
+	// the same state: SPEC §2.2.1 makes a round a pure function of the
+	// previous one, so `f(A) = A` -- which is what settling MEANS --
+	// makes every round from the first `A` onward another `A`. A caller
+	// comparing indices would see a number it did not expect; one
+	// comparing states cannot tell.
 	var n int32 = SeRounds(history, width)
 	var from int32 = SeRepeatOf(history, width)
 	if n < 1 {

@@ -39,6 +39,8 @@
                                    ff-count fr-complete fr-is-complete
                                    fr-box-state fr-child-block ff-box]]
             [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
+            [nome.settle :refer [se-push se-status se-winner se-check-cap
+                                 se-rounds se-running se-settled se-same]]
             [nome.round :refer [rd-run rd-boxes rd-blocks rd-pages rd-page-of
                                 rd-pages-used rd-last-page rd-defined
                                 rd-inlines rd-sheets rd-sheet-sides
@@ -2346,3 +2348,101 @@
           (assert-eq (rd-suppressed pagefrags) 1 "one suppressed")
           (assert-eq (rd-page-left 1 (wm-ltr)) 1
                      "and the content on the left page it asked for"))))))
+
+;; ----------------------------------------------- the loop over rounds, wired
+;;
+;; SPEC §2.2.1's loop, and this is the FIRST TIME THE TWO HALVES MEET. `nome.round`
+;; has answered a state since D680 and `nome.settle` has had the comparison, the
+;; cap and the tie-break since D317, and nothing had ever called the second with
+;; the first -- measured, not assumed: `rd-run` and `se-push` appear in no file
+;; outside this one and `settletest`.
+;;
+;; THE LOOP ITSELF IS THE HOST'S, which SPEC §2.2.1 says now (D824): TEXT is one of
+;; the five stages, shaping needs a font, and the pass is a loop over paragraphs a
+;; kin module cannot hold -- so no kin function can run a whole round. What a LAW
+;; may do is carry the scaffolding a host may not (D810), and that is what these
+;; do: they stand in for the driver and pin the contract it will implement.
+;;
+;; WHAT IS GATEABLE TODAY IS CONVERGENCE, and only that. Nothing in this slice can
+;; make a state CHANGE between rounds -- a page reference that renumbers is P6.4's
+;; and a running header that grows is P6.1's -- so the cycling path is gated one
+;; layer down, in `settletest`, over states written by hand. What was untested
+;; either side of that seam is the ordinary ending: that a document with no reason
+;; to change is NOTICED to have settled, and after how many rounds.
+;;
+;; TWO ROUNDS AND NOT ONE, which is the claim worth having: settling is a cycle of
+;; length one, so it takes two states to see it. A loop that stopped after round 0
+;; would answer the same pages and would not have checked anything.
+(deftest test-the-loop-over-rounds-notices-that-it-settled
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells blocks (new-cells)
+        ^Cells rows (new-cells) ^Cells fill (new-cells)
+        ^Cells pages (new-cells) ^Cells state (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells history (new-cells)]
+    (let [^I32 root (build-doc nodes disp facts model brk 5 3200)]
+      ;; ROUND 0. The arenas are reused between rounds by design, which is why
+      ;; `se-push` copies out of `state` rather than keeping it.
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (rd-run frags links results struts blocks rows fill pages state kidbuf cands tokens intr heights
+                boxes kids facts model flts brk lines rootbox 12800 6400 6400
+                (wm-horizontal-tb) (wm-ltr)))
+      (let [^I32 width (cells-len state)]
+        (assert-that (> width 0) "round 0 answered a state")
+        (se-push history state width)
+        (assert-eq (se-rounds history width) 1 "and the history has one round")
+        ;; ONE ROUND IS NOT AN ANSWER, because settling is a cycle of length one
+        ;; and one state cannot repeat anything.
+        (assert-eq (se-status history width) (se-running)
+                   "and one round is not yet an answer")
+        (se-check-cap history width)
+        ;; ROUND 1, over the same arenas, exactly as the loop would.
+        (let [^I32 again (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+          (rd-run frags links results struts blocks rows fill pages state kidbuf cands tokens intr heights
+                  boxes kids facts model flts brk lines again 12800 6400 6400
+                  (wm-horizontal-tb) (wm-ltr)))
+        (assert-eq (cells-len state) width
+                   "the second round answers a state of the same width")
+        (se-push history state width)
+        (assert-eq (se-rounds history width) 2 "and the history has two")
+        (assert-eq (se-status history width) (se-settled)
+                   "and NOW it has settled")
+        ;; THE WINNER IS THE SETTLED STATE, and the assertion is about the
+        ;; STATE and not the index -- which is the correction this law needed.
+        ;; I asserted round 1 and got round 0, because `se-repeat-of` answers
+        ;; the EARLIEST round the last one repeats and `se-winner` tie-breaks
+        ;; from there. For a settled loop the two indices are interchangeable,
+        ;; and the reason is SPEC §2.2.1's own guarantee: a round is a pure
+        ;; function of the previous state, so `f(A) = A` makes every round from
+        ;; the first `A` onward another `A`. Asserting an index would have
+        ;; pinned which of several identical states the implementation happens
+        ;; to name.
+        ;; AND THE WINNER IS BOUND BEFORE IT IS USED, not nested in the call
+        ;; -- `se-same history ... (se-winner history ...)` is two borrows of
+        ;; one arena at once, which three of the four languages allow and Rust
+        ;; does not, because kin emits `&mut` for a read. The same shape bit
+        ;; `dl-prune-empty-clips` in D823.
+        (let [^I32 won (se-winner history width)]
+          (assert-eq (se-same history width won 1) 1
+                     "and the winner holds the state the loop settled on"))
+        ;; AND THE CAP WAS NEVER IN QUESTION: two rounds is far under it, and
+        ;; `se-check-cap` raises rather than returning, so reaching this line is
+        ;; the assertion.
+        ;; `se-check-cap` RAISES rather than returning, so surviving the call
+        ;; is the assertion -- and asking the round count again afterwards is
+        ;; what makes the line an assertion a reader can see rather than a
+        ;; statement they have to know is load-bearing.
+        (se-check-cap history width)
+        (assert-eq (se-rounds history width) 2
+                   "and the cap let two rounds through")))))

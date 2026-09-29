@@ -2231,4 +2231,55 @@ public static class Roundtest {
         nome.Port.AssertEq(Round.RdSuppressed(pagefrags), 1, "one suppressed");
         nome.Port.AssertEq(Round.RdPageLeft(1, Wm.WmLtr()), 1, "and the content on the left page it asked for");
     }
+    [Xunit.Fact]
+    public static void TestTheLoopOverRoundsNoticesThatItSettled() {
+        nome.Port.Cells nodes = nome.Port.NewCells();
+        nome.Port.Cells disp = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells slotof = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        nome.Port.Cells fkids = nome.Port.NewCells();
+        nome.Port.Cells fstack = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells blocks = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells fill = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells history = nome.Port.NewCells();
+        int root = BuildDoc(nodes, disp, facts, model, brk, 5, 3200);
+        int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
+        Round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, rootbox, 12800, 6400, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        int width = nome.Port.CellsLen(state);
+        nome.Port.AssertThat(width > 0, "round 0 answered a state");
+        Settle.SePush(history, state, width);
+        nome.Port.AssertEq(Settle.SeRounds(history, width), 1, "and the history has one round");
+        nome.Port.AssertEq(Settle.SeStatus(history, width), Settle.SeRunning(), "and one round is not yet an answer");
+        Settle.SeCheckCap(history, width);
+        int again = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
+        Round.RdRun(frags, links, results, struts, blocks, rows, fill, pages, state, kidbuf, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, again, 12800, 6400, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(nome.Port.CellsLen(state), width, "the second round answers a state of the same width");
+        Settle.SePush(history, state, width);
+        nome.Port.AssertEq(Settle.SeRounds(history, width), 2, "and the history has two");
+        nome.Port.AssertEq(Settle.SeStatus(history, width), Settle.SeSettled(), "and NOW it has settled");
+        int won = Settle.SeWinner(history, width);
+        nome.Port.AssertEq(Settle.SeSame(history, width, won, 1), 1, "and the winner holds the state the loop settled on");
+        Settle.SeCheckCap(history, width);
+        nome.Port.AssertEq(Settle.SeRounds(history, width), 2, "and the cap let two rounds through");
+    }
 }
