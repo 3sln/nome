@@ -159,6 +159,75 @@ public sealed class Document {
     }
 
     // An attribute of an element, or "".
+    /// <summary>Whether the element carries the attribute AT ALL, which is a
+    /// different question from what its value is.</summary>
+    ///
+    /// HTML'S BOOLEAN ATTRIBUTES ARE WHY THIS IS NOT `Attr(el, n).Length != 0`.
+    /// `&lt;audio controls&gt;` has a `controls` whose value is the empty string,
+    /// and `Attr` cannot tell that from an `&lt;audio&gt;` carrying no `controls`
+    /// at all -- so HTML 15.4.1's "when it is exposing a user interface" was a
+    /// question NO HOST COULD ANSWER, and the roadmap recorded the gap as `alt` not
+    /// being exposed when what was missing was presence.
+    public bool HasAttr(int el, string name) {
+        for (int a = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfAttrs()); a >= 0;
+             a = nome.Dom.AttrAt(Attrs, a, nome.Dom.AfNext())) {
+            if (TextAt(nome.Dom.AttrAt(Attrs, a, nome.Dom.AfName()),
+                       nome.Dom.AttrAt(Attrs, a,
+                                       nome.Dom.AfNameSpan())) == name) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>What the element REPRESENTS, in HTML 15.4's own vocabulary -- the
+    /// third argument `tags/un-effective` and `tags/un-forces-none` take.</summary>
+    ///
+    /// 15.4 SAYS EIGHT ELEMENTS *CAN BE* REPLACED, and for four of them whether one
+    /// IS depends on what it represents, which is a question about a RESOURCE. kin
+    /// holds the rule; this is the host answering the question, which is what
+    /// `rp-unsaid` was the placeholder for.
+    private int Represents(int el, int cn) {
+        if (cn == nome.Tags.CnInterface()) {
+            // 15.4.1: `WHEN IT IS EXPOSING A USER INTERFACE`. A `controls`
+            // attribute is what asks for one, and PRESENCE is the test -- the value
+            // of a boolean attribute says nothing.
+            if (HasAttr(el, "controls")) {
+                return nome.Tags.RpResource();
+            }
+            return nome.Tags.RpNothing();
+        }
+        if (cn == nome.Tags.CnText()) {
+            // 15.4.2's five branches, IN ORDER, which is what makes this a chain
+            // and not a table.
+            //
+            // AN `input` IS NEVER THE TEXT BRANCH: the fifth branch is an image
+            // button, and a button that cannot show its image is still a replaced
+            // box. Only an `img` reaches the third.
+            if (images.ContainsKey(el)) {
+                return nome.Tags.RpResource();
+            }
+            // AND AN UNATTEMPTED FETCH IS NOT A FAILED ONE, which is the whole of
+            // 15.4.2's second branch: `an img element that is a key part of the
+            // content but ... the image is not available` is still REPLACED.
+            if (!resolved) {
+                return nome.Tags.RpUnsaid();
+            }
+            if (TagName(el) == "img" && Attr(el, "alt").Length != 0) {
+                // THE THIRD BRANCH: `an img element that represents some text and
+                // the user agent does not expect this to change` is `a NON-REPLACED
+                // phrasing element whose content is the text`.
+                return nome.Tags.RpText();
+            }
+            // THE FOURTH BRANCH, and it is still replaced: `a replaced element
+            // whose natural dimensions are 0`.
+            return nome.Tags.RpNothing();
+        }
+        // AND `cn-resource` STAYS UNSAID, because nothing resolves `<object data>`
+        // yet.
+        return nome.Tags.RpUnsaid();
+    }
+
     public string Attr(int el, string name) {
         for (int a = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfAttrs()); a >= 0;
              a = nome.Dom.AttrAt(Attrs, a, nome.Dom.AfNext())) {
@@ -694,6 +763,14 @@ public sealed class Document {
         loaded += ResolveImages(res);
         loaded += ResolveCSSImages(e, res);
         loaded += ResolveFonts(res);
+        // AND THE DISPLAY ARENA IS DROPPED, because what an element REPRESENTS is
+        // now part of it and this phase is what settles that. Nothing cleared this
+        // cache before and nothing needed to: `rp-unsaid` was the only answer, so
+        // the arena did not depend on the phase. It does now, and a cache that
+        // outlived the fact it was computed from would make `Display()` before
+        // `Resolve()` permanent.
+        disp = null;
+        resolved = true;
         // AND WRITTEN BACK, so a later round starts where this one stopped.
         resBytes = res.Charged();
         return loaded;
@@ -2782,6 +2859,15 @@ public sealed class Document {
     // --- THE TWO ARENAS THE BOX TREE TAKES (P7.2 slice 7) -------------------
 
     private nome.Port.Cells disp;
+    /// Whether the resolve phase has RUN on this document, which is a different
+    /// fact from whether it found anything.
+    ///
+    /// HTML 15.4.2's SECOND AND THIRD BRANCHES ARE TOLD APART BY EXACTLY THIS.
+    /// `an img element that is a key part of the content but ... the image is not
+    /// available` and `an img element that represents some text` are different
+    /// answers about the same markup, and what separates them is whether the fetch
+    /// was ATTEMPTED and failed or has not happened yet.
+    private bool resolved = false;
     private nome.Port.Cells pgen;
     // The nodes an image `content` item made, so `display` can say they are
     // replaced.
@@ -3051,12 +3137,23 @@ public sealed class Document {
             foreach (byte c in nb) {
                 nome.Port.CellsPush(nt, c & 0xff);
             }
+            int cn = nome.Tags.UnusualCond(nt, 0, nb.Length);
+            int rep = Represents(el, cn);
             nome.Port.CellsSet(outp,
                 el * nome.Display.DpSize() + nome.Display.DpReplaced(),
                 nome.Tags.UnEffective(
-                    nome.Tags.UnusualOf(nt, 0, nb.Length),
-                    nome.Tags.UnusualCond(nt, 0, nb.Length),
-                    nome.Tags.RpUnsaid()));
+                    nome.Tags.UnusualOf(nt, 0, nb.Length), cn, rep));
+            // 15.4.1'S ONE PROSE OVERRIDE, which no stylesheet can express: `the
+            // user agent is expected to force its display property to compute to
+            // none, IRRESPECTIVE OF CSS RULES`. So it is written AFTER the
+            // cascade's answer was copied in, because overriding it is the whole
+            // point -- and it is the only place this arena contradicts a computed
+            // value.
+            if (nome.Tags.UnForcesNone(cn, rep) == 1) {
+                nome.Port.CellsSet(outp,
+                    el * nome.Display.DpSize() + nome.Display.DpOuter(),
+                    nome.Display.OtNone());
+            }
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
         // D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no

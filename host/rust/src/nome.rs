@@ -902,6 +902,17 @@ pub struct Document {
     pimg: Vec<i32>,
     /// The display arena the box tree takes, built on demand -- see `display`.
     disp: Option<port::Cells>,
+    /// Whether the resolve phase has RUN on this document, which is a different
+    /// fact from whether it found anything.
+    ///
+    /// HTML §15.4.2's SECOND AND THIRD BRANCHES ARE TOLD APART BY EXACTLY THIS.
+    /// `an img element that is a key part of the content but ... the image is not
+    /// available` and `an img element that represents some text` are different
+    /// answers about the same markup, and what separates them is whether the fetch
+    /// was ATTEMPTED and failed or has not happened. Before this phase runs an
+    /// `<img src=x alt=y>` is still arriving and is a replaced box; after it, with
+    /// nothing fetched, it is the text.
+    resolved: bool,
     /// The generated content the box tree takes, resolved on demand -- see
     /// `generated`. None until something asks, which is what keeps a document
     /// nobody asked for a box tree from growing text nodes.
@@ -1114,6 +1125,7 @@ impl Document {
             pgen: None,
             pimg: Vec::new(),
             disp: None,
+            resolved: false,
             wm_of: HashMap::new(),
             dir_of: HashMap::new(),
             cnames: port::Cells::new(),
@@ -1273,6 +1285,89 @@ impl Document {
             a = nx;
         }
         String::new()
+    }
+
+    /// Whether the element carries the attribute AT ALL, which is a different
+    /// question from what its value is.
+    ///
+    /// HTML'S BOOLEAN ATTRIBUTES ARE WHY THIS IS NOT `!attr(el, n).is_empty()`.
+    /// `<audio controls>` has a `controls` whose value is the empty string, and
+    /// `attr` cannot tell that from an `<audio>` carrying no `controls` at all --
+    /// so HTML §15.4.1's "when it is exposing a user interface" was a question
+    /// NO HOST COULD ANSWER, and the roadmap recorded the gap as `alt` not being
+    /// exposed when what was missing was presence.
+    pub fn has_attr(&mut self, el: i32, name: &str) -> bool {
+        let mut a = dom::node_at(&mut self.nodes, el, dom::nf_attrs());
+        while a >= 0 {
+            let nat = dom::attr_at(&mut self.attrs, a, dom::af_name());
+            let nsp = dom::attr_at(&mut self.attrs, a, dom::af_name_span());
+            let nx = dom::attr_at(&mut self.attrs, a, dom::af_next());
+            if self.str_at(nat, nsp) == name {
+                return true;
+            }
+            a = nx;
+        }
+        false
+    }
+
+    /// What the element REPRESENTS, in HTML §15.4's own vocabulary — the third
+    /// argument `tags/un-effective` and `tags/un-forces-none` take.
+    ///
+    /// §15.4 SAYS EIGHT ELEMENTS *CAN BE* REPLACED, and for four of them whether
+    /// one IS depends on what it represents, which is a question about a
+    /// RESOURCE. kin holds the rule; this is the host answering the question,
+    /// which is what `rp-unsaid` was the placeholder for.
+    ///
+    /// AND IT IS ASKED PER CONDITION, because each of §15.4's sentences asks
+    /// about something different: an `audio` about its controls, an `img` about
+    /// its image and then its text, an `object` about its data.
+    fn represents(&mut self, el: i32, cn: i32) -> i32 {
+        if cn == tags::cn_interface() {
+            // §15.4.1: `WHEN IT IS EXPOSING A USER INTERFACE`. A `controls`
+            // attribute is what asks for one, and PRESENCE is the test -- the
+            // value of a boolean attribute says nothing.
+            if self.has_attr(el, "controls") {
+                return tags::rp_resource();
+            }
+            return tags::rp_nothing();
+        }
+        if cn == tags::cn_text() {
+            // §15.4.2's five branches, IN ORDER, which is what makes this a
+            // chain and not a table.
+            //
+            // AN `input` IS NEVER THE TEXT BRANCH: the fifth branch is an image
+            // button, and a button that cannot show its image is still a
+            // replaced box. Only an `img` reaches the third.
+            if self.images.contains_key(&el) {
+                return tags::rp_resource();
+            }
+            // AND AN UNATTEMPTED FETCH IS NOT A FAILED ONE, which is the whole
+            // of §15.4.2's second branch: `an img element that is a key part of
+            // the content but ... the image is not available` is still a
+            // REPLACED element. So a document whose resolve phase has not run
+            // says nothing, and one whose has says the text.
+            if !self.resolved {
+                return tags::rp_unsaid();
+            }
+            if self.tag_name(el) == "img" && !self.attr(el, "alt").is_empty() {
+                // THE THIRD BRANCH: `an img element that represents some text
+                // and the user agent does not expect this to change` is `a
+                // NON-REPLACED phrasing element whose content is the text`. And
+                // nome never expects it to change, because nothing in a print
+                // run fetches twice.
+                return tags::rp_text();
+            }
+            // THE FOURTH BRANCH, and it is still replaced: `a replaced element
+            // whose natural dimensions are 0`. This is the answer the corpus
+            // already states -- `an <img> with no src is still an empty
+            // replaced box` -- so nothing that predates the question moves.
+            return tags::rp_nothing();
+        }
+        // AND `cn-resource` STAYS UNSAID, because nothing resolves `<object
+        // data>` yet: the resource table holds images and faces, and an object's
+        // data would be a third kind. Until it does, an object gets the answer
+        // it got before there was a question, which is what `rp-unsaid` is for.
+        tags::rp_unsaid()
     }
 
     /// The document element — `<html>` in an HTML document — which is the
@@ -2944,6 +3039,14 @@ impl Document {
         loaded += self.resolve_images(&mut res);
         loaded += self.resolve_css_images(e, &mut res);
         loaded += self.resolve_fonts(&mut res);
+        // AND THE DISPLAY ARENA IS DROPPED, because what an element REPRESENTS is
+        // now part of it and this phase is what settles that. Nothing cleared this
+        // cache before and nothing needed to: `rp-unsaid` was the only answer, so
+        // the arena did not depend on the phase. It does now, and a cache that
+        // outlived the fact it was computed from would make `display()` before
+        // `resolve()` permanent.
+        self.disp = None;
+        self.resolved = true;
         // AND WRITTEN BACK, so the next round starts where this one stopped -- and
         // the registry goes back too, cache and all.
         self.res_bytes = res.charged();
@@ -4313,22 +4416,38 @@ impl Document {
                 let c = port::cells_at(&mut out, f);
                 port::cells_set(&mut disp, el * display::dp_size() + f, c);
             }
-            // WHICH KIND OF UNUSUAL ELEMENT, and `rp-unsaid` for what it
-            // represents -- the bound the Go half states: asking the resolve
-            // phase would settle one of §15.4's four and make a box tree depend
-            // on whether a fetch succeeded.
+            // WHICH KIND OF UNUSUAL ELEMENT, and WHAT IT REPRESENTS -- the
+            // bound the Go half used to state here is lifted, and the reason it
+            // was a bound is worth keeping: a box tree that asked the resolve
+            // phase would depend on whether a fetch SUCCEEDED. It does now, and
+            // that is what HTML §15.4 says: four of its eight conditions are
+            // questions about a resource. What kept the old corpus is that a
+            // host which resolved nothing still says `rp-unsaid` and an `<img>`
+            // with no src is still an empty replaced box -- §15.4.2's fourth
+            // branch, not its third.
             let name = self.tag_name(el);
             let nb = name.as_bytes();
             let mut nt = port::Cells::new();
             for ch in nb {
                 port::cells_push(&mut nt, *ch as i32);
             }
-            let u = tags::un_effective(
-                tags::unusual_of(&mut nt, 0, nb.len() as i32),
-                tags::unusual_cond(&mut nt, 0, nb.len() as i32),
-                tags::rp_unsaid());
+            let un = tags::unusual_of(&mut nt, 0, nb.len() as i32);
+            let cn = tags::unusual_cond(&mut nt, 0, nb.len() as i32);
+            let rep = self.represents(el, cn);
+            let u = tags::un_effective(un, cn, rep);
             port::cells_set(&mut disp,
                             el * display::dp_size() + display::dp_replaced(), u);
+            // §15.4.1'S ONE PROSE OVERRIDE, which no stylesheet can express:
+            // `the user agent is expected to force its display property to
+            // compute to none, IRRESPECTIVE OF CSS RULES`. So it is written
+            // AFTER the cascade's answer was copied in, because overriding it is
+            // the whole point -- and it is the only place this arena contradicts
+            // a computed value.
+            if tags::un_forces_none(cn, rep) == 1 {
+                port::cells_set(&mut disp,
+                                el * display::dp_size() + display::dp_outer(),
+                                display::ot_none());
+            }
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
         // D738's law.

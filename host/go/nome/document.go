@@ -79,6 +79,15 @@ type Document struct {
 	// disp is the display arena the box tree takes, built on demand -- see
 	// `Display`.
 	disp *port.Cells
+	// Whether the resolve phase has RUN on this document, which is a different
+	// fact from whether it found anything.
+	//
+	// HTML 15.4.2's SECOND AND THIRD BRANCHES ARE TOLD APART BY EXACTLY THIS.
+	// `an img element that is a key part of the content but ... the image is not
+	// available` and `an img element that represents some text` are different
+	// answers about the same markup, and what separates them is whether the fetch
+	// was ATTEMPTED and failed or has not happened yet.
+	resolved bool
 	// pimg is every node `Generated` made that is an IMAGE rather than text,
 	// which is what `Display` gives a replaced row to. A set and not a list,
 	// because the question asked of it is `is this node one`.
@@ -819,6 +828,13 @@ func (d *Document) Resolve(e *Engine) int {
 	loaded += d.resolveImages(res)
 	loaded += d.resolveCSSImages(e, res)
 	loaded += d.resolveFonts(res)
+	// AND THE DISPLAY ARENA IS DROPPED, because what an element REPRESENTS is now
+	// part of it and this phase is what settles that. Nothing cleared this cache
+	// before and nothing needed to: `rp-unsaid` was the only answer, so the arena
+	// did not depend on the phase. It does now, and a cache that outlived the fact
+	// it was computed from would make `Display()` before `Resolve()` permanent.
+	d.disp = nil
+	d.resolved = true
 	return loaded
 }
 
@@ -3016,9 +3032,20 @@ func (d *Document) Display(e *Engine) *port.Cells {
 		for _, ch := range nb {
 			port.CellsPush(nt, int32(ch))
 		}
+		cn := tags.UnusualCond(nt, 0, int32(len(nb)))
+		rep := d.represents(el, cn)
 		port.CellsSet(disp, el*display.DpSize()+display.DpReplaced(),
-			tags.UnEffective(tags.UnusualOf(nt, 0, int32(len(nb))),
-				tags.UnusualCond(nt, 0, int32(len(nb))), tags.RpUnsaid()))
+			tags.UnEffective(tags.UnusualOf(nt, 0, int32(len(nb))), cn, rep))
+		// 15.4.1'S ONE PROSE OVERRIDE, which no stylesheet can express: `the
+		// user agent is expected to force its display property to compute to
+		// none, IRRESPECTIVE OF CSS RULES`. So it is written AFTER the
+		// cascade's answer was copied in, because overriding it is the whole
+		// point -- and it is the only place this arena contradicts a computed
+		// value.
+		if tags.UnForcesNone(cn, rep) == 1 {
+			port.CellsSet(disp, el*display.DpSize()+display.DpOuter(),
+				display.OtNone())
+		}
 	}
 	// AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
 	// D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no
@@ -3975,6 +4002,79 @@ func (d *Document) Attr(el int32, name string) string {
 		}
 	}
 	return ""
+}
+
+// HasAttr is whether the element carries the attribute AT ALL, which is a
+// different question from what its value is.
+//
+// HTML'S BOOLEAN ATTRIBUTES ARE WHY THIS IS NOT `Attr(el, n) != ""`.
+// `<audio controls>` has a `controls` whose value is the empty string, and Attr
+// cannot tell that from an `<audio>` carrying no `controls` at all -- so HTML
+// 15.4.1's "when it is exposing a user interface" was a question NO HOST COULD
+// ANSWER, and the roadmap recorded the gap as `alt` not being exposed when what
+// was missing was presence.
+func (d *Document) HasAttr(el int32, name string) bool {
+	for a := dom.NodeAt(d.Nodes, el, dom.NfAttrs()); a >= 0; a = dom.AttrAt(d.Attrs, a, dom.AfNext()) {
+		if d.text(dom.AttrAt(d.Attrs, a, dom.AfName()),
+			dom.AttrAt(d.Attrs, a, dom.AfNameSpan())) == name {
+			return true
+		}
+	}
+	return false
+}
+
+// represents is what the element REPRESENTS, in HTML 15.4's own vocabulary --
+// the third argument `tags/un-effective` and `tags/un-forces-none` take.
+//
+// 15.4 SAYS EIGHT ELEMENTS *CAN BE* REPLACED, and for four of them whether one
+// IS depends on what it represents, which is a question about a RESOURCE. kin
+// holds the rule; this is the host answering the question, which is what
+// `rp-unsaid` was the placeholder for.
+func (d *Document) represents(el int32, cn int32) int32 {
+	if cn == tags.CnInterface() {
+		// 15.4.1: `WHEN IT IS EXPOSING A USER INTERFACE`. A `controls`
+		// attribute is what asks for one, and PRESENCE is the test -- the
+		// value of a boolean attribute says nothing.
+		if d.HasAttr(el, "controls") {
+			return tags.RpResource()
+		}
+		return tags.RpNothing()
+	}
+	if cn == tags.CnText() {
+		// 15.4.2's five branches, IN ORDER, which is what makes this a chain
+		// and not a table.
+		//
+		// AN `input` IS NEVER THE TEXT BRANCH: the fifth branch is an image
+		// button, and a button that cannot show its image is still a replaced
+		// box. Only an `img` reaches the third.
+		if _, seen := d.images[el]; seen {
+			return tags.RpResource()
+		}
+		// AND AN UNATTEMPTED FETCH IS NOT A FAILED ONE, which is the whole of
+		// 15.4.2's second branch: `an img element that is a key part of the
+		// content but ... the image is not available` is still a REPLACED
+		// element. So a document whose resolve phase has not run says nothing.
+		if !d.resolved {
+			return tags.RpUnsaid()
+		}
+		if d.TagName(el) == "img" && d.Attr(el, "alt") != "" {
+			// THE THIRD BRANCH: `an img element that represents some text and
+			// the user agent does not expect this to change` is `a NON-REPLACED
+			// phrasing element whose content is the text`. And nome never
+			// expects it to change, because nothing in a print run fetches
+			// twice.
+			return tags.RpText()
+		}
+		// THE FOURTH BRANCH, and it is still replaced: `a replaced element
+		// whose natural dimensions are 0`. This is the answer the corpus
+		// already states -- `an <img> with no src is still an empty replaced
+		// box` -- so nothing that predates the question moves.
+		return tags.RpNothing()
+	}
+	// AND `cn-resource` STAYS UNSAID, because nothing resolves `<object data>`
+	// yet: the resource table holds images and faces, and an object's data
+	// would be a third kind.
+	return tags.RpUnsaid()
 }
 
 // TagName is an element's name, lowercased as the parser interned it.

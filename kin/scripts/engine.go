@@ -390,6 +390,107 @@ func main() {
 	check("and an image that does not resolve is not fetched twice",
 		fmt.Sprint(d.Resolve(engM)), "0")
 
+	// WHAT AN ELEMENT REPRESENTS -- HTML 15.4, and the part of it a NAME cannot
+	// answer. 15.4 says eight elements `can be replaced elements` and for four of
+	// them whether one IS depends on what it represents, which is a question about
+	// a RESOURCE. kin has held that rule and its own gate since D745; what nothing
+	// asked until now is the HOST answering the question, and `Display` was
+	// consequently the one arena in the embedder API no gate read at all.
+	shape := func(doc *nomeapi.Document, e *nomeapi.Engine, id string) string {
+		el := byID(doc, id)
+		a := doc.Display(e)
+		un := port.CellsAt(a, el*display.DpSize()+display.DpReplaced())
+		k := "ordinary"
+		if un == tags.UnReplaced() {
+			k = "replaced"
+		}
+		if port.CellsAt(a, el*display.DpSize()+display.DpOuter()) == display.OtNone() {
+			k += " none"
+		}
+		return k
+	}
+
+	// 15.4.1: `The audio element, WHEN IT IS EXPOSING A USER INTERFACE, is
+	// expected to be treated as a replaced element ... When an audio element is
+	// not exposing a user interface, the user agent is expected to force its
+	// display property to compute to none, IRRESPECTIVE OF CSS RULES`.
+	//
+	// AND `irrespective of CSS rules` IS WHY THIS CANNOT BE A SHEET: the second
+	// row writes `display: block` in an author sheet, which beats every UA rule
+	// there is, and the answer is still none.
+	d = engM.Expand(`<html><body><audio id=t></audio><audio id=u controls></audio>` +
+		`</body></html>`)
+	d.Resolve(engM)
+	check("an audio with no controls is forced to display none",
+		shape(d, engM, "t"), "ordinary none")
+	check("and an audio with controls is a replaced element",
+		shape(d, engM, "u"), "replaced")
+
+	cfgN := nomeapi.NewConfig()
+	cfgN.BaseURL = "https://example.org/i/"
+	cfgN.Sheet("audio { display: block }", 1)
+	cfgN.Resolver("https", func(u string) resources.Outcome {
+		return resources.Outcome{Kind: resources.Absent}
+	})
+	engN := nomeapi.New(cfgN)
+	d = engN.Expand(`<html><body><audio id=t></audio></body></html>`)
+	d.Resolve(engN)
+	check("and an author sheet cannot say otherwise",
+		shape(d, engN, "t"), "ordinary none")
+
+	// AND PRESENCE IS THE TEST AND NOT THE VALUE, which is the whole reason
+	// `HasAttr` exists beside `Attr`: `controls` is one of HTML's BOOLEAN
+	// attributes, so `<audio controls>` carries a `controls` whose value is the
+	// empty string. A host testing the value would force none on both rows.
+	d = engM.Expand(`<html><body><audio id=t controls=""></audio></body></html>`)
+	d.Resolve(engM)
+	check("a boolean attribute is present though its value is empty",
+		shape(d, engM, "t"), "replaced")
+
+	// 15.4.2's FIVE BRANCHES, of which FOUR SAY REPLACED. The third is the
+	// exception: `an img element that represents some text and the user agent
+	// does not expect this to change` is `a NON-REPLACED phrasing element whose
+	// content is the text`.
+	d = engM.Expand(`<html><body><img id=t src=a.png alt=hello>` +
+		`<img id=u src=gone.png alt=hello><img id=v src=gone.png>` +
+		`<img id=w src=gone.png alt=""></body></html>`)
+	d.Resolve(engM)
+	check("an img that resolved is a replaced element though it has alt text",
+		shape(d, engM, "t"), "replaced")
+	check("and an img that did not resolve and has alt text is not replaced",
+		shape(d, engM, "u"), "ordinary")
+	// THE FOURTH BRANCH, AND IT IS STILL REPLACED: `a replaced element whose
+	// natural dimensions are 0`. This row is what `test/boxtree`'s corpus already
+	// said the other way round, and it still says it.
+	check("and an img that did not resolve with no alt is still replaced",
+		shape(d, engM, "v"), "replaced")
+	// AN EMPTY `alt` IS NOT SOME TEXT, which HTML means literally: `alt=""` is how
+	// a page says the image is decorative, and a decorative image that failed is
+	// not a paragraph of nothing.
+	check("and an empty alt is not some text",
+		shape(d, engM, "w"), "replaced")
+
+	// AND AN UNATTEMPTED FETCH IS NOT A FAILED ONE, which is 15.4.2's SECOND
+	// branch: `an img element that is a key part of the content but ... the image
+	// is not available` is still REPLACED. Same markup as the `u` row above and a
+	// different answer, and what separates them is whether the phase has RUN --
+	// which is why a `Document` carries the fact and not just the images.
+	d = engM.Expand(`<html><body><img id=t src=gone.png alt=hello></body></html>`)
+	check("an img whose fetch was never attempted is still replaced",
+		shape(d, engM, "t"), "replaced")
+	d.Resolve(engM)
+	check("and the same document says otherwise once the phase has run",
+		shape(d, engM, "t"), "ordinary")
+
+	// A `canvas` IS THE ONE CONDITION NO HOST SETTLES, and it is settled the other
+	// way: its contents are `the element's bitmap`, a bitmap's only source is
+	// script, and nome runs none. So every canvas is an ordinary element however
+	// much resolving happened.
+	d = engM.Expand(`<html><body><canvas id=t></canvas></body></html>`)
+	d.Resolve(engM)
+	check("a canvas is an ordinary element whatever resolved",
+		shape(d, engM, "t"), "ordinary")
+
 	// AN IMAGE TRAVELS WITH THE DOCUMENT, which SPEC §9.1 asks for in the
 	// same breath as the faces and which its first promise requires: a
 	// `Document` opens nothing and reads nothing, so one that kept only

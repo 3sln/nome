@@ -817,11 +817,15 @@ func (c *Config) SettingOf(kind int32) int32 {
 // can see it. Per process, and the last engine built wins, which 5.5 says
 // plainly: an embedder that wants two configurations at once wants two threads.
 func New(cfg *Config) *Engine {
-	for k, v := range cfg.settings {
-		port.InstallSetting(k, v, true)
-	}
+	// THE NIL CHECK COMES FIRST, and it did not: the settings loop was added above
+	// it and `New(nil)` -- a documented entry point, and the first line of
+	// `bb engine` -- panicked on the range. A default is only a default if nothing
+	// reads the argument before it is supplied.
 	if cfg == nil {
 		cfg = NewConfig()
+	}
+	for k, v := range cfg.settings {
+		port.InstallSetting(k, v, true)
 	}
 	copied := *cfg
 	copied.expanders = append([]registration(nil), cfg.expanders...)
