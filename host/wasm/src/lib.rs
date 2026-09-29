@@ -73,6 +73,66 @@ thread_local! {
     static RESULT: RefCell<Vec<u8>> = RefCell::new(Vec::new());
 }
 
+// --- how a named error reaches the embedder ----------------------------------
+//
+// SPEC §5.5 says every bound is "reported as a named error rather than a hang", and
+// SPEC §2.0.1 says a document carrying two registry comments is REFUSED. Both are a
+// `panic!` in the Rust host, which is right for a host that can unwind -- and in
+// `wasm32-unknown-unknown` a panic is an ABORT: the module traps, the call stack is
+// gone, and the message that named the error goes nowhere. An embedder would see
+// `RuntimeError: unreachable`, which is precisely the hang-shaped failure §5.5 exists
+// to prevent.
+//
+// SO THE MESSAGE IS WRITTEN INTO LINEAR MEMORY BEFORE THE TRAP, by a panic hook, at a
+// FIXED address the SDK asks for ONCE while the module is still healthy. A trap ends
+// the call but does not invalidate the `Memory` object, so the SDK reads the bytes
+// afterwards and throws a real error with nome's own wording in it.
+//
+// AND THE INSTANCE IS FINISHED EITHER WAY. This does not make the error recoverable --
+// a trapped module cannot be called again -- it makes it LEGIBLE. The SDK says so by
+// marking the error fatal, and an embedder that wants to carry on loads the module
+// again.
+
+const PANIC_CAP: usize = 1024;
+static mut PANIC_MSG: [u8; PANIC_CAP] = [0; PANIC_CAP];
+/// The length is in memory too, because the SDK cannot CALL anything after the trap.
+static mut PANIC_LEN: i32 = 0;
+
+#[no_mangle]
+pub extern "C" fn nome_panic_ptr() -> *const u8 {
+    unsafe { PANIC_MSG.as_ptr() }
+}
+
+#[no_mangle]
+pub extern "C" fn nome_panic_len_ptr() -> *const i32 {
+    unsafe { std::ptr::addr_of!(PANIC_LEN) }
+}
+
+/// Installs the hook. IDEMPOTENT and called by the SDK at load, because a hook
+/// installed after the panic it was meant to catch is no hook at all.
+#[no_mangle]
+pub extern "C" fn nome_install_panic_hook() {
+    std::panic::set_hook(Box::new(|info| {
+        // THE PAYLOAD AND NOT THE WHOLE HOOK MESSAGE, which would prefix nome's
+        // sentence with `panicked at nome_api.rs:1295:9:`. The file and line are
+        // this host's internals and mean nothing to an embedder; what §5.5 promises
+        // is a NAMED error, and the name is in the payload.
+        let msg = match info.payload().downcast_ref::<&str>() {
+            Some(s) => (*s).to_string(),
+            None => match info.payload().downcast_ref::<String>() {
+                Some(s) => s.clone(),
+                None => info.to_string(),
+            },
+        };
+        let b = msg.as_bytes();
+        let n = b.len().min(PANIC_CAP);
+        unsafe {
+            std::ptr::copy_nonoverlapping(b.as_ptr(), PANIC_MSG.as_mut_ptr(), n);
+            PANIC_LEN = n as i32;
+        }
+    }));
+}
+
 // --- memory ------------------------------------------------------------------
 //
 // THE SDK OWNS THE INPUT AND THE MODULE OWNS THE OUTPUT, which is what keeps the

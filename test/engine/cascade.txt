@@ -1037,6 +1037,28 @@ case revert-layer-rolls-back-to-the-layer-below
 case a-media-condition-on-a-keyword-feature
 <style>@media (orientation: landscape) { p { color: red } } @media (orientation: portrait) { p { color: teal } }</style><p>x</p>
 
+# AND A RATIO FEATURE, which is the other half of "the same fact asked a different way":
+# the default viewport is 800x600, so its `orientation` is landscape AND its
+# `aspect-ratio` is 4/3 -- and an engine that agreed about the first while disagreeing
+# about the second would be answering from two different viewports.
+#
+# A RATIO IS A QUOTIENT AND NOT A PAIR (at a millionth, because cross-multiplying two
+# ratios at any useful scale does not fit an i32), so what this states is the SCALE as
+# much as the comparison: 4/3 matches and 16/9 does not.
+case a-media-condition-on-a-ratio-feature
+<style>@media (aspect-ratio: 4/3) { p { color: red } } @media (aspect-ratio: 16/9) { p { color: teal } }</style><p>x</p>
+
+# AND THE DEVICE'S, which is the same numbers under a second name -- a host that set one
+# and not the other would answer this case and the one above differently.
+case a-media-condition-on-the-device-ratio
+<style>@media (device-aspect-ratio: 4/3) { p { color: red } } @media (device-aspect-ratio: 1/1) { p { color: teal } }</style><p>x</p>
+
+# AND A MIN- PREFIX ON A RATIO, which is where the QUOTIENT rather than the pair earns
+# its keep: 4/3 is above 1/1 and below 2/1, and comparing the two as pairs would need a
+# cross-multiplication that overflows at a sixty-fourth of a pixel times a million.
+case a-media-ratio-range
+<style>@media (min-aspect-ratio: 1/1) { p { color: red } } @media (min-aspect-ratio: 2/1) { p { color: teal } }</style><p>x</p>
+
 # AND A `style` ATTRIBUTE GETS THE SAME VALIDITY PASS A SHEET DOES (D564): an
 # attribute is not a place where an invalid declaration becomes valid, so `1s`
 # is dropped and the sheet's `4px` stands.

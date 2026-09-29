@@ -142,6 +142,56 @@ else
   bad=1
 fi
 
+# --- a named error reaches the embedder --------------------------------------
+#
+# SPEC §5.5 says every bound is "reported as a named error rather than a hang" and
+# §2.0.1 says a document with two registry comments is REFUSED. Both are a `panic!` in
+# the Rust host, and a panic in `wasm32-unknown-unknown` is an ABORT: the module traps
+# and the message goes nowhere unless something wrote it into memory first.
+#
+# SO THIS CHECKS THAT NOME'S OWN WORDING ARRIVES, and not merely that something threw.
+# `RuntimeError: unreachable` is exactly the failure §5.5 exists to prevent, and it is
+# what an embedder would have seen before the panic hook existed.
+cat > "$work/refuse.mjs" <<JS
+import { load } from "$repo/sdk/js/nome.mjs";
+const nome = await load("$work/wasm/nome.wasm");
+JS
+cat >> "$work/refuse.mjs" <<'JS'
+// TWO REGISTRY COMMENTS: two engines disagreeing about what this document was expanded
+// under, which nome refuses rather than taking whichever was written first.
+const src = "<!--nome:registry x-a--><!--nome:registry x-b--><p>hi</p>";
+let said = "nothing was thrown";
+let fatal = false;
+try {
+  nome.engine().expandSync(src);
+} catch (e) {
+  said = e.message;
+  fatal = e.fatal === true;
+}
+// AND THE INSTANCE IS FINISHED, which the SDK says rather than hides.
+process.stdout.write(`${fatal} ${nome.dead} ${said}
+`);
+JS
+if guarded 30 "$work/refuse.out" "$work/refuse.err" "$NODE" "$work/refuse.mjs"
+then
+  got=$(cat "$work/refuse.out")
+  case "$got" in
+    # AND THE MESSAGE STARTS WITH NOME'S OWN SENTENCE, with no `panicked at
+    # nome_api.rs:1295:9` in front of it: the file and line are the host's
+    # internals and an embedder cannot act on them.
+    "true true nome: this document carries 2 registry comments"*"refuses"*)
+      echo "  ok   a refused document arrives with nome's own wording" ;;
+    *)
+      echo "  FAIL a refusal did not arrive as a named error:"
+      echo "    $got" | head -3
+      bad=1 ;;
+  esac
+else
+  echo "  FAIL the refusal check did not run:"
+  sed 's/^/    /' < "$work/refuse.err" | head -10
+  bad=1
+fi
+
 # --- the corpus, through the SDK and through Go -------------------------------
 #
 # AND WHAT IT RUNS IS THE CORPUS'S PREFIX, which is a boundary and not a sample.
@@ -198,19 +248,89 @@ import (
 
 const corpusBase = "https://example.org/d/"
 
-// WHERE THE PREFIX ENDS: the first line that asks for a host callback the JS SDK
-// cannot answer. Shared with the JavaScript arm as a RULE and not as a number.
-//
-// `resource` LEFT THIS LIST WHEN RULE 8 ARRIVED. A resolver IS a callback, and the
-// reason it used to end the prefix is that it is called synchronously from inside the
-// resolve phase -- which JavaScript cannot be. SPEC §5.3 rule 8 is what changed:
-// the module answers NOT YET and the SDK fetches between rounds, so the JS arm has
-// resolvers now and the prefix runs to the first `expander` or `provider` line
-// instead. 47 cases became 93.
-func needsCallback(t string) bool {
-	return strings.HasPrefix(t, "expander ") ||
-		strings.HasPrefix(t, "provider ")
+// A provider that answers from the case's table and LOGS.
+type cProviderLog struct {
+	answers   map[string]string
+	got, gave int
+	order     []string
 }
+
+func (p *cProviderLog) Acquire(key string, options any) any {
+	p.got++
+	v, ok := p.answers[key]
+	if !ok {
+		return nil
+	}
+	return v
+}
+
+func (p *cProviderLog) Release(thing any) {
+	p.gave++
+	p.order = append(p.order, cThingText(thing))
+}
+
+// AN ACQUISITION AS TEXT, and NOTHING is the EMPTY STRING rather than whatever word a
+// language prints for it: Go's `%v` of a nil interface is `<nil>`, which the parser
+// then reads as an ELEMENT named `nil`, and JavaScript's is `null`, which is text -- so
+// the two arms would grow different trees for the same document.
+func cThingText(v any) string {
+	if v == nil {
+		return ""
+	}
+	return fmt.Sprintf("%v", v)
+}
+
+// TEXT GOING INTO A DOCUMENT IS ESCAPED, because what an expander answers is parsed:
+// an unescaped `<` would open a tag.
+func escapeText(s string) string {
+	s = strings.ReplaceAll(s, "&", "&amp;")
+	s = strings.ReplaceAll(s, "<", "&lt;")
+	return strings.ReplaceAll(s, ">", "&gt;")
+}
+
+// `ctx.expand` on the first element with a tag -- AND A CYCLE CAUGHT. The MESSAGE is
+// each host's own, so what both arms print is that it was refused.
+func cAskOf(ctx *nome.Context, tag string) (out string) {
+	defer func() {
+		if r := recover(); r != nil {
+			out = "[cycle]"
+		}
+	}()
+	d := ctx.Document()
+	for _, el := range d.Elements() {
+		if d.TagName(el) != tag {
+			continue
+		}
+		r := ctx.Expand(el)
+		return fmt.Sprintf("[%s|%s|%v|%v]", r.Outcome, r.State, r.HasState,
+			r.Live)
+	}
+	return "[no such element]"
+}
+
+// `Expand` with a refusal caught -- SPEC §2.0.1's error.
+func cTryExpand(eng *nome.Engine, src string) (d *nome.Document, refused bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			refused = true
+		}
+	}()
+	return eng.Expand(src), false
+}
+
+// THERE IS NO PREFIX ANY MORE, AND THERE NEVER NEEDED TO BE ONE.
+//
+// This arm ran 47 cases and then 94, on the reasoning that `test/engine/cascade.txt`
+// is STATEFUL -- that a `config`, `resource`, `expander` or `provider` line joins a
+// table every later case is run with, so a case after the first line a
+// callback-less host could not follow was unreachable. THAT WAS TRUE OF THIS ARM AND
+// NOT OF THE CORPUS. `bb embedders`'s arm, which the corpus was written against,
+// RESETS all four tables after every case; this one accumulated them. So the two
+// gates were asking about differently-configured documents, and the "prefix" was a
+// property of my own harness that I twice wrote down as a property of the file.
+//
+// It resets per case now, like the arm the corpus was written for, and every verb is
+// implemented -- so all 176 cases run. D805.
 
 // The schemes a resource table names, sorted, because a resolver is registered per
 // scheme and two arms must register the same ones.
@@ -247,6 +367,14 @@ func main() {
 	var props []string
 	var extra [][]string
 	res := map[string]string{}
+	prov := map[string]string{}
+	// EIGHT PARTS PER TAG, in the order the corpus writes them: shadow, children,
+	// state, ask, fetch, acquire, give, token. AND THE ORDER OF THE TAGS IS THE
+	// CORPUS'S, because the registry comment records registrations in the order they
+	// were made and a map's iteration order is unspecified in both languages.
+	exp := map[string][8]string{}
+	var expOrder []string
+	decl := map[string]bool{}
 	name := ""
 	cases := 0
 	sc := bufio.NewScanner(fh)
@@ -255,9 +383,6 @@ func main() {
 		t := strings.TrimSpace(sc.Text())
 		if t == "" || strings.HasPrefix(t, "#") {
 			continue
-		}
-		if needsCallback(t) {
-			break
 		}
 		if strings.HasPrefix(t, "props ") {
 			props = strings.Fields(t[6:])
@@ -301,6 +426,48 @@ func main() {
 			}
 			continue
 		}
+		if strings.HasPrefix(t, "provider ") {
+			f := strings.SplitN(strings.TrimSpace(t[9:]), " ", 2)
+			if len(f) == 2 {
+				prov[f[0]] = f[1]
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "expander ") {
+			f := strings.SplitN(strings.TrimSpace(t[9:]), " ", 3)
+			if len(f) >= 2 {
+				if _, seen := exp[f[0]]; !seen {
+					expOrder = append(expOrder, f[0])
+				}
+				a := exp[f[0]]
+				body := ""
+				if len(f) == 3 {
+					body = f[2]
+				}
+				switch f[1] {
+				case "shadow":
+					a[0] = body
+				case "children":
+					a[1] = body
+				case "state":
+					a[2] = body
+				case "ask":
+					a[3] = body
+				case "fetch":
+					a[4] = body
+				case "acquire":
+					a[5] = body
+				case "give":
+					a[6] = body
+				case "token":
+					a[7] = body
+				case "decline":
+					decl[f[0]] = true
+				}
+				exp[f[0]] = a
+			}
+			continue
+		}
 		cfg := nome.NewConfig()
 		cfg.BaseURL = corpusBase
 		for _, e := range extra {
@@ -327,10 +494,73 @@ func main() {
 				return resources.Outcome{Kind: resources.Absent}
 			})
 		}
+		log := &cProviderLog{answers: prov}
+		if len(prov) > 0 {
+			cfg = cfg.Provider(log)
+		}
+		for _, tag := range expOrder {
+			if decl[tag] {
+				cfg = cfg.Expander(tag, func(ctx *nome.Context) nome.Answer {
+					return nome.Answer{Declined: true}
+				})
+				continue
+			}
+			part := exp[tag]
+			// A VERSION TOKEN WHEN THE CASE GIVES ONE -- SPEC §2.0.1's staleness
+			// rule turns on it, and no token is itself a token VALUE.
+			toks := []string{}
+			if part[7] != "" {
+				toks = append(toks, part[7])
+			}
+			cfg = cfg.Expander(tag, func(ctx *nome.Context) nome.Answer {
+				kids := part[1]
+				// AND WHAT THE EXPANDER ASKS FOR GOES INTO ITS CHILDREN, which
+				// is the only place a corpus can see it: the answers are text
+				// in the document, so a host that answered differently prints
+				// a different tree.
+				if part[3] != "" {
+					kids += escapeText(cAskOf(ctx, part[3]))
+				}
+				if part[4] != "" {
+					b, _ := ctx.Resource(part[4])
+					kids += fmt.Sprintf("[%d bytes]", len(b))
+				}
+				if part[5] != "" {
+					kids += escapeText("[" +
+						cThingText(ctx.Acquire(part[5], nil)) + "]")
+				}
+				if part[6] != "" {
+					thing := ctx.Acquire(part[6], nil)
+					ctx.Release(thing)
+					// TWICE, because a second release is a NO-OP and `gave`
+					// counting the PROVIDER's calls is the only way to see it.
+					ctx.Release(thing)
+					kids += escapeText("[gave " + cThingText(thing) + "]")
+				}
+				return nome.Answer{Shadow: part[0], Children: kids,
+					State: part[2]}
+			}, toks...)
+		}
+		// AND ALL FOUR TABLES RESET, which is what the arm the corpus was written
+		// for does: a `config` or `resource` line belongs to the case that
+		// follows it and not to every case after it.
+		extra = nil
+		res = map[string]string{}
+		prov = map[string]string{}
+		exp = map[string][8]string{}
+		expOrder = nil
+		decl = map[string]bool{}
 		eng := nome.New(cfg)
-		doc := eng.Expand(t)
 		cases++
 		fmt.Printf("case %s\n", name)
+		// AND A DOCUMENT THE ENGINE REFUSES PRINTS THE REFUSAL, which is the only
+		// way a corpus can state SPEC §2.0.1's error. The WORDING is each host's
+		// own, so what is compared is THAT both refuse.
+		doc, refused := cTryExpand(eng, t)
+		if refused {
+			fmt.Printf("  expand refused\n")
+			continue
+		}
 		// STAGE 2, WHICH IS WHERE A `<link>` BECOMES A SHEET. Printed because
 		// the count is what a round-based resolver can get wrong without any
 		// single value differing: a position filled twice and a position not
@@ -346,6 +576,10 @@ func main() {
 		// `ctx.resource` read builds another, so a total that was not carried
 		// between them would answer nought here.
 		fmt.Printf("  resource-bytes %d\n", doc.ResourceBytes())
+		// AND THE LIFECYCLE: every acquisition released by the time the run has
+		// ended (SPEC §2.0.2).
+		fmt.Printf("  provider got=%d gave=%d order=%s\n", log.got, log.gave,
+			strings.Join(log.order, ","))
 		for i, el := range doc.Elements() {
 			fmt.Printf("  %d %s\n", i, doc.TagName(el))
 			for _, a := range []string{"id", "class", "data-a"} {
@@ -368,7 +602,7 @@ GOMAIN
         go run ./wasmcheck "$repo/test/engine/cascade.txt"); then
     goArm=1
   else
-    echo "  FAIL the Go arm does not run the corpus prefix:"
+    echo "  FAIL the Go arm does not run the corpus:"
     sed 's/^/    /' < "$work/corpus.go.err" | head -10
     bad=1
   fi
@@ -380,7 +614,8 @@ cat > "$work/corpus.mjs" <<JS
 import { load } from "$repo/sdk/js/nome.mjs";
 import { readFileSync } from "node:fs";
 
-const nome = await load("$work/wasm/nome.wasm");
+const WASM = "$work/wasm/nome.wasm";
+let nome = await load(WASM);
 const CORPUS = "$repo/test/engine/cascade.txt";
 const DIR = "$repo/test/engine";
 JS
@@ -407,10 +642,42 @@ function quoted(s) {
   return out + '"';
 }
 
-// THE SAME RULE THE GO ARM USES, and `resource` is no longer in it: SPEC §5.3 rule
-// 8 is what let this arm have resolvers at all.
-const needsCallback = (t) =>
-  t.startsWith("expander ") || t.startsWith("provider ");
+// TEXT GOING INTO A DOCUMENT IS ESCAPED -- see the Go arm's note.
+const escapeText = (s) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// AN ACQUISITION AS TEXT, and NOTHING is the EMPTY STRING and not `null` -- which the
+// parser would read as text and the Go arm would not print.
+const cThingText = (v) => (v === null || v === undefined ? "" : String(v));
+
+// `ctx.expand` on the first element with a tag -- AND A CYCLE CAUGHT, reported as the
+// fact rather than the message, because the message is each host's own.
+async function cAskOf(ctx, tag) {
+  const d = ctx.document();
+  try {
+    for (const el of d.elements()) {
+      if (d.tagName(el) !== tag) continue;
+      const r = await ctx.expand(el);
+      return `[${r.outcome}|${r.state}|${r.has}|${r.live}]`;
+    }
+  } catch {
+    return "[cycle]";
+  }
+  return "[no such element]";
+}
+
+function cProviderLog(answers) {
+  const log = { got: 0, gave: 0, order: [] };
+  log.acquire = async (key) => {
+    log.got++;
+    return answers.has(key) ? answers.get(key) : null;
+  };
+  log.release = (thing) => {
+    log.gave++;
+    log.order.push(cThingText(thing));
+  };
+  return log;
+}
 
 const unhex = (h) => {
   const b = new Uint8Array(Math.floor(h.length / 2));
@@ -429,15 +696,20 @@ const schemes = (table) => {
 };
 
 let props = [];
-const extra = [];
-const res = new Map();
+let extra = [];
+let res = new Map();
+let prov = new Map();
+// EIGHT PARTS PER TAG, in the corpus's order: shadow, children, state, ask, fetch,
+// acquire, give, token. AND THE ORDER OF THE TAGS IS THE CORPUS'S.
+let exp = new Map();
+let expOrder = [];
+let decl = new Set();
 let name = "";
 let cases = 0;
 const out = [];
 for (const raw of readFileSync(CORPUS, "utf8").split("\n")) {
   const t = raw.trim();
   if (t === "" || t.startsWith("#")) continue;
-  if (needsCallback(t)) break;
   if (t.startsWith("props ")) { props = t.slice(6).trim().split(/\s+/); continue; }
   if (t.startsWith("case ")) { name = t.slice(5).trim(); continue; }
   if (t.startsWith("config ")) {
@@ -467,29 +739,107 @@ for (const raw of readFileSync(CORPUS, "utf8").split("\n")) {
     }
     continue;
   }
+  if (t.startsWith("provider ")) {
+    const b = t.slice(9).trim();
+    const i = b.indexOf(" ");
+    if (i > 0) prov.set(b.slice(0, i), b.slice(i + 1));
+    continue;
+  }
+  if (t.startsWith("expander ")) {
+    const rest = t.slice(9).trim();
+    const sp = rest.indexOf(" ");
+    const tag = sp < 0 ? rest : rest.slice(0, sp);
+    const after = sp < 0 ? "" : rest.slice(sp + 1);
+    const sp2 = after.indexOf(" ");
+    const verb = sp2 < 0 ? after : after.slice(0, sp2);
+    const body = sp2 < 0 ? "" : after.slice(sp2 + 1);
+    if (!exp.has(tag)) { exp.set(tag, ["", "", "", "", "", "", "", ""]); expOrder.push(tag); }
+    const a = exp.get(tag);
+    const at = { shadow: 0, children: 1, state: 2, ask: 3, fetch: 4,
+                 acquire: 5, give: 6, token: 7 };
+    if (verb === "decline") decl.add(tag);
+    else if (verb in at) a[at[verb]] = body;
+    continue;
+  }
   const cfg = nome.config().baseURL(BASE);
   for (const [o, css] of extra) cfg.sheet(css, Number(o));
   // AND EVERY RESOLVER IS `async` AND AWAITS A REAL TURN OF THE EVENT LOOP, which is
   // the claim: the module said NOT YET, this side went away and came back, and the
   // answer is the same document Go's synchronous resolver produced.
   let fetches = 0;
-  for (const sch of schemes(res)) {
+  // THE TABLE IS CAPTURED AND NOT THE NAME, which is the Go arm's `table := res`: the
+  // tables reset before the engine runs, so a closure that read the variable would
+  // read the EMPTY map the next case starts with. It cost a green gate to notice.
+  const table = res;
+  for (const sch of schemes(table)) {
     cfg.resolver(sch, async (u) => {
       fetches++;
       await new Promise((r) => setTimeout(r, 0));
-      return res.has(u) ? res.get(u) : null;
+      return table.has(u) ? table.get(u) : null;
     });
   }
+  const log = cProviderLog(prov);
+  if (prov.size > 0) cfg.provider(log);
+  for (const tag of expOrder) {
+    const part = exp.get(tag);
+    if (decl.has(tag)) {
+      cfg.expander(tag, async () => ({}));
+      continue;
+    }
+    const answer = async (ctx) => {
+      let kids = part[1];
+      // AND WHAT THE EXPANDER ASKS FOR GOES INTO ITS CHILDREN -- see the Go arm.
+      if (part[3] !== "") kids += escapeText(await cAskOf(ctx, part[3]));
+      if (part[4] !== "") {
+        const b = await ctx.resource(part[4]);
+        kids += `[${b === null ? 0 : b.length} bytes]`;
+      }
+      if (part[5] !== "") {
+        kids += escapeText("[" + cThingText(await ctx.acquire(part[5])) + "]");
+      }
+      if (part[6] !== "") {
+        const thing = await ctx.acquire(part[6]);
+        ctx.release(thing);
+        // TWICE, because a second release is a NO-OP -- see the Go arm.
+        ctx.release(thing);
+        kids += escapeText("[gave " + cThingText(thing) + "]");
+      }
+      return { shadow: part[0], children: kids, state: part[2] };
+    };
+    if (part[7] !== "") cfg.expander(tag, answer, part[7]);
+    else cfg.expander(tag, answer);
+  }
+  // AND ALL FOUR TABLES RESET -- see the Go arm's note.
+  extra = [];
+  res = new Map();
+  prov = new Map();
+  exp = new Map();
+  expOrder = [];
+  decl = new Set();
   const eng = cfg.build();
-  const doc = await eng.expand(t);
   cases++;
   out.push(`case ${name}`);
+  // A DOCUMENT THE ENGINE REFUSES PRINTS THE REFUSAL -- SPEC §2.0.1. AND THE MODULE
+  // IS FINISHED WHEN IT DOES: a refusal is a `panic!` and a panic in wasm is an
+  // abort, so the instance traps and the next case needs a new one. The SDK says so
+  // with `fatal`, and this is what an embedder would have to do.
+  let doc;
+  try {
+    doc = await eng.expand(t);
+  } catch (e) {
+    if (!e.fatal) throw e;
+    out.push(`  expand refused`);
+    nome = await load(WASM);
+    continue;
+  }
   out.push(`  resolved ${await eng.resolve(doc)}`);
   out.push(`  fetches ${fetches}`);
   out.push(`  quirks ${doc.quirks()}`);
   out.push(`  doc-element ${doc.documentElement()}`);
   out.push(`  registry-comment ${quoted(doc.registryComment())}`);
   out.push(`  resource-bytes ${doc.resourceBytes()}`);
+  out.push(`  provider got=${log.got} gave=${log.gave} ` +
+           `order=${log.order.join(",")}`);
   const els = doc.elements();
   for (let i = 0; i < els.length; i++) {
     const el = els[i];
@@ -513,18 +863,18 @@ if guarded 120 "$work/corpus.js.txt" "$work/corpus.js.err" \
 then
   jsArm=1
 else
-  echo "  FAIL the JavaScript arm does not run the corpus prefix:"
+  echo "  FAIL the JavaScript arm does not run the corpus:"
   sed 's/^/    /' < "$work/corpus.js.err" | head -20
   bad=1
 fi
 
 if [ -n "$goArm" ] && [ -n "$jsArm" ]; then
   if cmp -s "$work/corpus.go.txt" "$work/corpus.js.txt"; then
-    echo "  ok   the JS SDK and Go agree over the corpus prefix --" \
+    echo "  ok   the JS SDK and Go agree over the whole corpus --" \
          "$(grep -c '^case ' "$work/corpus.js.txt") cases," \
          "$(grep -c ' = ' "$work/corpus.js.txt") answers"
   else
-    echo "  FAIL the JS SDK and Go disagree over the corpus prefix:"
+    echo "  FAIL the JS SDK and Go disagree over the corpus:"
     diff "$work/corpus.go.txt" "$work/corpus.js.txt" | sed 's/^/    /' | head -20
     bad=1
   fi
@@ -1190,6 +1540,11 @@ dts = open(sys.argv[2]).read()
 # methods that are neither `#private` nor `_`-prefixed. The underscore ones are the
 # seam between the classes in one file and are not the SDK's -- the same reason the
 # C# extractor takes `public sealed class` and not `internal`.
+# A GETTER IS NOT A METHOD, and the declarations are right to spell it differently:
+# `get dead()` in the module is `readonly dead: boolean` in the `.d.ts`, because a
+# consumer writes `nome.dead` and not `nome.dead()`. So the two are collected
+# separately and compared separately -- a gate that lumped them together would accept
+# a method declared as a property, which is a type error at every call site.
 def methods(text, cls):
     m = re.search(r"^export (?:declare )?class %s \{(.*?)^\}" % cls, text,
                   re.S | re.M)
@@ -1198,9 +1553,40 @@ def methods(text, cls):
     out = set()
     for line in m.group(1).split("\n"):
         t = line.strip()
-        g = re.match(r"^(?:async |get |set )?([A-Za-z][A-Za-z0-9]*)\s*\(", t)
+        if re.match(r"^(?:get|set) [A-Za-z]", t):
+            continue
+        g = re.match(r"^(?:async )?([A-Za-z][A-Za-z0-9]*)\s*\(", t)
         if g and g.group(1) not in ("if", "for", "while", "return", "constructor",
                                     "catch", "switch"):
+            out.add(g.group(1))
+    return out
+
+# THE MODULE SIDE IS GETTERS AND NOTHING ELSE.
+def getters(text, cls):
+    m = re.search(r"^export (?:declare )?class %s \{(.*?)^\}" % cls, text,
+                  re.S | re.M)
+    if not m:
+        return set()
+    return {g.group(1) for g in
+            (re.match(r"^get ([A-Za-z][A-Za-z0-9]*)\s*\(", l.strip())
+             for l in m.group(1).split("\n")) if g}
+
+# AND THE DECLARATION SIDE IS A PROPERTY LINE: `readonly dead: boolean;`. Three things
+# rule out the lines that merely CONTAIN a colon -- it must end the statement, the type
+# must not start with `(` (which is a wrapped parameter of a method signature, like
+# `f: (ctx) => ...`), and there must be no `=>` in it.
+def dprops(text, cls):
+    m = re.search(r"^export (?:declare )?class %s \{(.*?)^\}" % cls, text,
+                  re.S | re.M)
+    if not m:
+        return set()
+    out = set()
+    for line in m.group(1).split("\n"):
+        t = line.strip()
+        if not t.endswith(";") or "=>" in t:
+            continue
+        g = re.match(r"^(?:readonly )?([A-Za-z][A-Za-z0-9]*)\s*:\s*[^(\s]", t)
+        if g:
             out.add(g.group(1))
     return out
 
@@ -1234,7 +1620,13 @@ for c in sorted(classes(mjs) & classes(dts)):
         bad.append("%s.%s is in the module and not declared" % (c, x))
     for x in sorted(b - a):
         bad.append("%s.%s is declared and not in the module" % (c, x))
-    n += len(a)
+    pa = {x for x in getters(mjs, c) if not x.startswith("_")}
+    pb = dprops(dts, c)
+    for x in sorted(pa - pb):
+        bad.append("%s.%s is a getter in the module and not declared" % (c, x))
+    for x in sorted(pb - pa):
+        bad.append("%s.%s is declared as a property and is not a getter" % (c, x))
+    n += len(a) + len(pa)
 if bad:
     print("\n".join(bad))
     sys.exit(1)

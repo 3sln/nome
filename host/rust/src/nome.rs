@@ -547,6 +547,17 @@ pub struct Document {
     /// EVERYTHING AN EXPANDER TOOK FROM THE PROVIDER during this document's run,
     /// in the order it was taken -- SPEC §2.0.2's lifecycle.
     acquired: Vec<Acquisition>,
+    /// THE DOCUMENT'S RESOURCE REGISTRY, built once and kept.
+    ///
+    /// ONE PER DOCUMENT AND NOT ONE PER CALL, which is SPEC §5.3 rule 4 read
+    /// exactly: "results are cached by resolved URL FOR THE RUN", and a run is a
+    /// document. The first version built a fresh registry inside every `resolve`
+    /// call, which was harmless while `resolve` was called once and became wrong
+    /// the moment the resolve phase ran in ROUNDS (D802) -- a URL fetched in one
+    /// round was fetched and CHARGED AGAIN in the next, because each round had its
+    /// own cache. The corpus arm found it as a document that had spent 110 bytes
+    /// where Go said 73. D805.
+    res: Option<resources::Resources>,
     /// THE DOCUMENT'S RUNNING TOTAL OF RESOURCE BYTES -- SPEC §5.5.
     ///
     /// ON THE DOCUMENT AND NOT ON THE REGISTRY, which is the whole point: a
@@ -770,6 +781,7 @@ impl Document {
         Document {
             was: port::Cells::new(),
             deferred: 0,
+            res: None,
             res_bytes: 0,
             acquired: Vec::new(),
             nodes: port::Cells::new(),
@@ -1040,10 +1052,58 @@ impl Document {
                 port::cells_set(&mut c, r * media::mc_stride(), v);
             }
         };
-        set("width", self.cfg.viewport_width);
-        set("height", self.cfg.viewport_height);
-        set("device-width", self.cfg.viewport_width);
-        set("device-height", self.cfg.viewport_height);
+        let w = self.cfg.viewport_width;
+        let h = self.cfg.viewport_height;
+        set("width", w);
+        set("height", h);
+        set("device-width", w);
+        set("device-height", h);
+        // AND THE THREE DERIVED FROM THOSE TWO, which this host did not set at all
+        // until P7.4's full-corpus arm (D805) -- so `orientation` answered whatever an
+        // unset slot happens to mean and `@media (orientation: landscape)` did not
+        // match an 800x600 page. The Go half's comment is the argument: they are the
+        // same fact asked a different way, and an engine that answered `portrait` for
+        // an 800x600 page while answering 800 for its width would be disagreeing with
+        // itself.
+        //
+        // A KEYWORD BY ITS CODE AND NOT BY A NUMBER, because `keyword_code` is where
+        // the spelling lives -- a position written here would drift the moment webref
+        // reordered an alternative, silently.
+        let mut key = |name: &str, word: &str| {
+            let nb = name.as_bytes();
+            let r = media::feature_row(nb, 0, nb.len() as i32);
+            if r < 0 {
+                return;
+            }
+            let wb = word.as_bytes();
+            let k = media::keyword_code(wb, 0, wb.len() as i32, r);
+            if k < 0 {
+                return;
+            }
+            port::cells_set(&mut c, r * media::mc_stride(), k);
+        };
+        if w > h {
+            key("orientation", "landscape");
+        } else {
+            key("orientation", "portrait");
+        }
+        // A RATIO IS A QUOTIENT AND NOT A PAIR, at a millionth, for the reason
+        // `ratio-at` gives: cross-multiplying two ratios at any useful scale does not
+        // fit an i32. In i64 here and narrowed once, because 800px at a sixty-fourth
+        // times a million is eleven digits.
+        let mut ratio = |name: &str, w: i32, h: i32| {
+            if h <= 0 {
+                return;
+            }
+            let nb = name.as_bytes();
+            let r = media::feature_row(nb, 0, nb.len() as i32);
+            if r >= 0 {
+                let q = w as i64 * 1000000 / h as i64;
+                port::cells_set(&mut c, r * media::mc_stride(), q as i32);
+            }
+        };
+        ratio("aspect-ratio", w, h);
+        ratio("device-aspect-ratio", w, h);
         port::cells_set(&mut c, media::media_type_slot(), media::mc_print());
         c
     }
@@ -2069,7 +2129,25 @@ impl Engine {
             d.inline.push(is);
         }
         let props = declared_properties(d);
-        let mut reg = port::Cells::new();
+        // WHAT `:defined` IS ASKED AGAINST: what this engine has registered, UNIONED
+        // with what the document RECORDS it was expanded under (SPEC §2.0.1).
+        //
+        // BOTH HALVES MATTER AND IN OPPOSITE DIRECTIONS. Without the engine's, a tag
+        // it registered and expanded still reads undefined. Without the document's, a
+        // tag some earlier pass defined stops being defined when a second engine that
+        // has no expander for it reads the document -- and absence is meaningful in a
+        // selector, so that is a visible change in rendering rather than a detail.
+        //
+        // THIS WAS AN EMPTY ARENA UNTIL P7.4's FULL-CORPUS ARM (D805), which means
+        // `:defined` matched NOTHING in this host: every custom element read as
+        // undefined however it was registered, and `x-card:not(:defined)` matched a
+        // card the engine had just expanded -- the exact opposite of what SPEC §2.0.1
+        // calls the point of the idiom. The Go half has had it since D260 and says so
+        // in the same words. No gate reached it because `bb identity`'s fixtures
+        // register no expanders, and the cascade corpus arm that does had never been
+        // run against this host.
+        let mut reg = self.registry_for(d);
+        registry::reg_union(&mut reg, &mut d.text, &mut d.was.clone());
         // THE WRITING MODE EACH ELEMENT RESOLVES ITS LOGICAL NAMES THROUGH.
         // Both properties inherit, so this is a walk in document order with
         // the parent's answer standing when the element declares nothing.
@@ -2391,15 +2469,10 @@ impl Document {
         // to tell a caller whether to come back -- and a caller that came back
         // would otherwise be told about the round before.
         self.deferred = 0;
-        let base = self.base_url();
-        let mut res = resources::Resources::new(&base);
-        // THE TOTAL THIS DOCUMENT HAS ALREADY SPENT, carried in -- SPEC §5.5. Every
-        // registry a document builds charges against one budget.
-        res.charge_from(self.res_bytes);
-        for (scheme, f) in e.cfg.resolvers.iter() {
-            let f = f.clone();
-            res.resolver(scheme, Box::new(move |u: &str| f(u)));
-        }
+        // THE DOCUMENT'S OWN REGISTRY, so a URL fetched in an earlier round is not
+        // fetched again in this one -- SPEC §5.3 rule 4, which is about the RUN.
+        self.ensure_resources(e);
+        let mut res = self.res.take().unwrap();
         // THE PARSED FORM, KEYED BY THE RESOLVED URL — SPEC §5.3 rule 7. Two
         // `<link>`s to one URL are two positions in the cascade over ONE
         // parsed sheet; caching only the bytes would parse identical bytes
@@ -2507,8 +2580,10 @@ impl Document {
         loaded += self.resolve_images(&mut res);
         loaded += self.resolve_css_images(e, &mut res);
         loaded += self.resolve_fonts(&mut res);
-        // AND WRITTEN BACK, so the next round starts where this one stopped.
+        // AND WRITTEN BACK, so the next round starts where this one stopped -- and
+        // the registry goes back too, cache and all.
         self.res_bytes = res.charged();
+        self.res = Some(res);
         loaded
     }
 
@@ -2631,6 +2706,23 @@ impl Document {
     /// what rule 3 means.
     pub fn resource(&mut self, e: &Engine, reference: &str)
                     -> resources::Outcome {
+        self.ensure_resources(e);
+        let mut res = self.res.take().unwrap();
+        let out = res.get(reference);
+        self.res_bytes = res.charged();
+        self.res = Some(res);
+        out
+    }
+
+    /// Builds the document's registry if it has none yet.
+    ///
+    /// TAKEN AND PUT BACK by every caller, because a registry holds closures and a
+    /// `&mut self` method cannot lend one out while `self` is also borrowed. The Go
+    /// half keeps a pointer and never has to say so.
+    fn ensure_resources(&mut self, e: &Engine) {
+        if self.res.is_some() {
+            return;
+        }
         let base = self.base_url();
         let mut res = resources::Resources::new(&base);
         res.charge_from(self.res_bytes);
@@ -2638,9 +2730,7 @@ impl Document {
             let f = f.clone();
             res.resolver(scheme, Box::new(move |u: &str| f(u)));
         }
-        let out = res.get(reference);
-        self.res_bytes = res.charged();
-        out
+        self.res = Some(res);
     }
 
     /// How many resource bytes this document has charged against SPEC 5.5's total.

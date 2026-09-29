@@ -12,8 +12,26 @@
 /** Load the module and answer a handle to it. */
 export function load(wasmPath: string): Promise<Nome>;
 
+/** The module from bytes already in hand -- a browser fetches its own. */
+export function loadFrom(bytes: BufferSource): Promise<Nome>;
+
+/**
+ * An error carrying nome's own wording for a named failure -- a breached limit (SPEC
+ * §5.5) or a refused document (SPEC §2.0.1).
+ *
+ * `fatal` means the module instance TRAPPED and cannot be called again. That is the
+ * truth of this build rather than a limitation the SDK papers over: a panic in
+ * `wasm32-unknown-unknown` is an abort. An embedder that wants to carry on loads
+ * another module.
+ */
+export interface NomeError extends Error {
+  fatal?: boolean;
+}
+
 /** An instantiated module. One instance holds many configs, engines and documents. */
 export declare class Nome {
+  /** Whether this module has trapped. A trapped instance cannot be called again. */
+  readonly dead: boolean;
   /** An engine with the defaults, including the user-agent sheet. */
   engine(): Engine;
   /** A config to configure, then `build()`. */

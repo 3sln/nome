@@ -17,6 +17,11 @@ const FROM = new TextDecoder();
 
 export async function load(wasmPath) {
   const bytes = await (await import("node:fs/promises")).readFile(wasmPath);
+  return loadFrom(bytes);
+}
+
+// The module from bytes already in hand -- a browser fetches its own.
+export async function loadFrom(bytes) {
   const { instance } = await WebAssembly.instantiate(bytes, {});
   return new Nome(instance);
 }
@@ -27,6 +32,50 @@ export class Nome {
   #x;
   constructor(instance) {
     this.#x = instance.exports;
+    // THE PANIC CHANNEL, READ WHILE THE MODULE IS STILL HEALTHY. nome reports a
+    // breached limit and a refused document by name (SPEC §5.5, §2.0.1), which in
+    // this build is a `panic!` -- and a panic in wasm is an ABORT, so the trap takes
+    // the message with it unless it has been written into memory first. The hook does
+    // that; these two addresses are where. Asked for NOW because after the trap
+    // nothing can be called.
+    this.#x.nome_install_panic_hook();
+    this._panicAt = this.#x.nome_panic_ptr();
+    this._panicLenAt = this.#x.nome_panic_len_ptr();
+    this._dead = false;
+  }
+
+  // Whether this module has trapped. A trapped instance cannot be called again, so an
+  // embedder that wants to carry on loads another -- which is the truth rather than a
+  // limitation the SDK could paper over.
+  get dead() { return this._dead; }
+
+  // Runs `f`, and turns a trap into an error carrying NOME'S OWN WORDING. The message
+  // is read out of linear memory, which a trap does not invalidate.
+  _guard(f) {
+    try {
+      return f();
+    } catch (e) {
+      // A TRAP AND NOT ANY OTHER THROW. DEFENSIVE AND UNREACHABLE, which is worth
+      // saying: `_guard` wraps calls into the module and nothing else, and a wasm
+      // export can only fail by trapping -- so no gate can distinguish this from
+      // treating every exception as a trap, and a mutation that removes the check
+      // survives. It is here because the guard is easy to wrap around something
+      // else later, and reading a panic buffer that was never written would report
+      // a stale message as this error's own.
+      if (!(e instanceof WebAssembly.RuntimeError)) throw e;
+      this._dead = true;
+      const mem = this.#x.memory.buffer;
+      const n = new Int32Array(mem, this._panicLenAt, 1)[0];
+      const said = n > 0
+        ? FROM.decode(new Uint8Array(mem, this._panicAt, n))
+        : "the module trapped and said nothing";
+      const err = new Error("nome: " + said);
+      // FATAL AND SAID TO BE: the instance is finished, and an embedder that treated
+      // this like an ordinary exception would call into a dead module.
+      err.fatal = true;
+      err.cause = e;
+      throw err;
+    }
   }
 
   // A string into the module's memory, as a pointer it then owns reading.
@@ -77,6 +126,7 @@ export class Nome {
     return new Config(this, this.#x, this.#x.nome_config());
   }
 
+  _guardCall(f) { return this._guard(f); }
   _send(s) { return this.#send(s); }
   _said(n) { return this.#said(n); }
   _saidInts(n) { return this.#saidInts(n); }
@@ -208,7 +258,7 @@ export class Engine {
   async expand(source) {
     if (this._expanders.size === 0) return this.expandSync(source);
     const [p, n] = this._nome._send(source);
-    const h = this._x.nome_parse(this._id, p, n);
+    const h = this._nome._guardCall(() => this._x.nome_parse(this._id, p, n));
     this._nome._free(p, n);
     if (h < 0) throw new Error("nome: the engine refused the document");
     const doc = new Document(this._nome, this._x, h);
@@ -216,7 +266,8 @@ export class Engine {
     if (dr < 0) throw new Error("nome: the document has no driver");
     try {
       for (;;) {
-        const el = this._x.nome_driver_next(dr, h);
+        const el = this._nome._guardCall(
+          () => this._x.nome_driver_next(dr, h));
         // A CYCLE IS A REFUSAL AND A FIXPOINT IS A SUCCESS (SPEC §2.0.1), and an SDK
         // that answered a document for both would hide the one error expansion has.
         //
@@ -240,7 +291,7 @@ export class Engine {
       this._x.nome_release_all(h);
       this._giveBack();
     }
-    this._x.nome_settle(this._id, h);
+    this._nome._guardCall(() => this._x.nome_settle(this._id, h));
     return doc;
   }
 
@@ -289,9 +340,12 @@ export class Engine {
     const live = this._x.nome_is_live(doc._h, el) === 1;
     const parts = (live ? [a && a.shadow, a && a.children, a && a.state] : ["", "", ""])
       .map((t) => this._nome._send(t || ""));
-    this._x.nome_driver_apply(dr, doc._h, el, parts[0][0], parts[0][1],
-                              parts[1][0], parts[1][1],
-                              parts[2][0], parts[2][1]);
+    // GUARDED because this is where the EXPANSION BUDGET breaches (SPEC §5.5): the
+    // count grows where an answer is applied.
+    this._nome._guardCall(() =>
+      this._x.nome_driver_apply(dr, doc._h, el, parts[0][0], parts[0][1],
+                                parts[1][0], parts[1][1],
+                                parts[2][0], parts[2][1]));
     for (const [q, m] of parts) this._nome._free(q, m);
   }
 
@@ -299,7 +353,10 @@ export class Engine {
   // stage 1 inside the module, which is what the four blocking hosts do.
   expandSync(source) {
     const [p, n] = this._nome._send(source);
-    const h = this._x.nome_expand(this._id, p, n);
+    // GUARDED, because this is where nome's named errors come from: a document
+    // carrying two registry comments is REFUSED (SPEC §2.0.1) and a breached limit is
+    // reported by name (SPEC §5.5), and both are a trap in this build.
+    const h = this._nome._guardCall(() => this._x.nome_expand(this._id, p, n));
     this._nome._free(p, n);
     if (h < 0) throw new Error("nome: the engine refused the document");
     return new Document(this._nome, this._x, h);
@@ -361,7 +418,9 @@ async function supplyWanted(engine, doc) {
 async function resolveRounds(engine, doc) {
   let filled = 0;
   for (;;) {
-    filled += engine._x.nome_resolve(engine._id, doc._h);
+    // GUARDED because this is where the RESOURCE BYTE limits breach (SPEC §5.5).
+    filled += engine._nome._guardCall(
+      () => engine._x.nome_resolve(engine._id, doc._h));
     // ONE TERMINATION CONDITION AND NOT TWO, which is a correction: this loop
     // used to stop either when nothing was deferred OR when nothing was wanted,
     // and the second was redundant in a way that HID A BUG -- a mutation that
