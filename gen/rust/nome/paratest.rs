@@ -12,6 +12,7 @@ use crate::nome::lines::*;
 use crate::nome::lu::*;
 use crate::nome::para::*;
 use crate::nome::round::*;
+use crate::nome::shape::*;
 use crate::nome::sizing::*;
 use crate::nome::tags::*;
 use crate::nome::wm::*;
@@ -880,4 +881,61 @@ fn test_all_four_cells_reach_the_rules() {
     shape_evenly(buf, run, 10);
     crate::port::assert_eq(pa_lines_box(run, buf, 15, out, props, 4), 3, "one letter to a line");
     crate::port::assert_eq(pa_lines_box(run, buf, 15, out, props, 5), 1, "where a box with `normal` wrapping overflows on one");
+}
+#[test]
+fn test_the_advances_are_scaled_into_layout_units() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(run, 97);
+    crate::port::cells_push(run, 98);
+    shape_evenly(buf, run, 1000);
+    // a 1000-unit em at 16px, which is 1024 in 64ths of a pixel
+    crate::port::assert_eq(sh_rescale(buf, 1024, 1000), 2, "both glyphs are rescaled");
+    crate::port::assert_eq(sh_advance_at(buf, 0), 1024, "an advance of a whole em becomes the font size");
+    crate::port::assert_eq(sh_advance_at(buf, 1), 1024, "and so does the second");
+    // AND THE GLYPH AND THE CLUSTER ARE NOT POSITIONS, which is why
+    // this cannot be a loop over every cell: a glyph id scaled by a
+    // font size is a glyph that is not in the font.
+    crate::port::assert_eq(sh_glyph_at(buf, 0), 97, "the glyph id is untouched");
+    crate::port::assert_eq(sh_cluster_at(buf, 1), 1, "and so is the cluster");
+}
+#[test]
+fn test_the_scale_is_the_size_over_the_em() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(run, 97);
+    shape_evenly(buf, run, 500);
+    crate::port::assert_eq(sh_rescale(buf, 512, 1000), 1, "one glyph");
+    crate::port::assert_eq(sh_advance_at(buf, 0), 256, "half an em at eight pixels is a quarter of sixteen");
+}
+#[test]
+fn test_a_font_with_no_em_square_is_not_scaled() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(run, 97);
+    shape_evenly(buf, run, 500);
+    crate::port::assert_eq(sh_rescale(buf, 1024, 0), 0, "nothing is rescaled");
+    crate::port::assert_eq(sh_advance_at(buf, 0), 500, "and the advance is the one the shaper wrote");
+    // AND A NEGATIVE EM IS THE SAME REFUSAL, because the only thing a
+    // sign could mean here is a `head` read at the wrong offset.
+    crate::port::assert_eq(sh_rescale(buf, 1024, 0 - 1000), 0, "nor for a negative em");
+    crate::port::assert_eq(sh_advance_at(buf, 0), 500, "still the shaper's");
+}
+#[test]
+fn test_the_offsets_are_scaled_too() {
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(buf, 97);
+    crate::port::cells_push(buf, 0);
+    crate::port::cells_push(buf, 0);
+    crate::port::cells_push(buf, 1000);
+    crate::port::cells_push(buf, 500);
+    crate::port::cells_push(buf, 0 - 250);
+    let mut f: i32 = 0;
+    while f < 6 {
+        crate::port::cells_push(buf, 0);
+        f += 1;
+    }
+    crate::port::assert_eq(sh_rescale(buf, 1024, 1000), 1, "one glyph");
+    crate::port::assert_eq(sh_x_offset_at(buf, 0), 512, "the x offset is scaled");
+    crate::port::assert_eq(sh_y_offset_at(buf, 0), 0 - 256, "and a negative y offset keeps its sign");
 }

@@ -870,4 +870,61 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaLinesBox(run, buf, 15, @out, props, 4), 3, "one letter to a line");
         nome.Port.AssertEq(Para.PaLinesBox(run, buf, 15, @out, props, 5), 1, "where a box with `normal` wrapping overflows on one");
     }
+    [Xunit.Fact]
+    public static void TestTheAdvancesAreScaledIntoLayoutUnits() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.CellsPush(run, 97);
+        nome.Port.CellsPush(run, 98);
+        ShapeEvenly(buf, run, 1000);
+        // a 1000-unit em at 16px, which is 1024 in 64ths of a pixel
+        nome.Port.AssertEq(Shape.ShRescale(buf, 1024, 1000), 2, "both glyphs are rescaled");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 0), 1024, "an advance of a whole em becomes the font size");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 1024, "and so does the second");
+        // AND THE GLYPH AND THE CLUSTER ARE NOT POSITIONS, which is why
+        // this cannot be a loop over every cell: a glyph id scaled by a
+        // font size is a glyph that is not in the font.
+        nome.Port.AssertEq(Shape.ShGlyphAt(buf, 0), 97, "the glyph id is untouched");
+        nome.Port.AssertEq(Shape.ShClusterAt(buf, 1), 1, "and so is the cluster");
+    }
+    [Xunit.Fact]
+    public static void TestTheScaleIsTheSizeOverTheEm() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.CellsPush(run, 97);
+        ShapeEvenly(buf, run, 500);
+        nome.Port.AssertEq(Shape.ShRescale(buf, 512, 1000), 1, "one glyph");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 0), 256, "half an em at eight pixels is a quarter of sixteen");
+    }
+    [Xunit.Fact]
+    public static void TestAFontWithNoEmSquareIsNotScaled() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.CellsPush(run, 97);
+        ShapeEvenly(buf, run, 500);
+        nome.Port.AssertEq(Shape.ShRescale(buf, 1024, 0), 0, "nothing is rescaled");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 0), 500, "and the advance is the one the shaper wrote");
+        // AND A NEGATIVE EM IS THE SAME REFUSAL, because the only thing a
+        // sign could mean here is a `head` read at the wrong offset.
+        nome.Port.AssertEq(Shape.ShRescale(buf, 1024, 0 - 1000), 0, "nor for a negative em");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 0), 500, "still the shaper's");
+    }
+    [Xunit.Fact]
+    public static void TestTheOffsetsAreScaledToo() {
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.CellsPush(buf, 97);
+        nome.Port.CellsPush(buf, 0);
+        nome.Port.CellsPush(buf, 0);
+        nome.Port.CellsPush(buf, 1000);
+        nome.Port.CellsPush(buf, 500);
+        nome.Port.CellsPush(buf, 0 - 250);
+        int f = 0;
+        while (f < 6) {
+            nome.Port.CellsPush(buf, 0);
+            f += 1;
+        }
+        nome.Port.AssertEq(Shape.ShRescale(buf, 1024, 1000), 1, "one glyph");
+        nome.Port.AssertEq(Shape.ShXOffsetAt(buf, 0), 512, "the x offset is scaled");
+        nome.Port.AssertEq(Shape.ShYOffsetAt(buf, 0), 0 - 256, "and a negative y offset keeps its sign");
+    }
 }

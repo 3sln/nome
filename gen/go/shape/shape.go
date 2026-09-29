@@ -7,6 +7,7 @@ import (
 	"nome/cmap"
 	"nome/igtable"
 	"nome/jntable"
+	"nome/lu"
 	"nome/metrics"
 	"nome/normalize"
 	"nome/port"
@@ -1052,6 +1053,44 @@ func ShAttachedTo(buf *port.Cells, i int32) int32 {
 	// end -- because a mark on a mark on a base has to inherit both,
 	// and the pen has moved in between.
 	return port.CellsAt(buf, (i*12)+6)
+}
+
+func ShRescale(buf *port.Cells, num int32, den int32) int32 {
+	// The buffer's positions from FONT UNITS into the caller's unit:
+	// every advance and every offset times `num` over `den`, which for
+	// a text pass is the used `font-size` over the em square.
+	//
+	// WHY THIS EXISTS AT ALL, and it is worth stating because the
+	// absence was invisible: `advance` reads `hmtx`, which is in font
+	// units, and `ln-fit` compares a line's width against the box's
+	// AVAILABLE INLINE SIZE, which is in layout units. Nothing between
+	// them converted, and for a 1000-unit em at sixteen pixels one font
+	// unit is 1.024 layout units -- so the two agreed to within three
+	// per cent at the one size every fixture used, and disagreed by a
+	// factor of four at eight pixels. A gate row that asks the SAME text
+	// at two sizes is what found it.
+	//
+	// IT REWRITES THE BUFFER RATHER THAN ANSWERING A FACTOR, because a
+	// factor is a thing every later reader has to remember to apply:
+	// `ln-width`, `ln-fit`, `sh-slice-width` and a glyph run all read
+	// the advances, and four readers that each scale are four places to
+	// get it wrong. The buffer has one unit at a time.
+	//
+	// AND THE GLYPH, THE CLUSTER AND THE FLAGS ARE NOT POSITIONS, so
+	// they are left alone -- which is why this cannot be a loop over
+	// every cell.
+	if den <= 0 {
+		return 0
+	}
+	var n int32 = ShBufferLen(buf)
+	var i int32 = 0
+	for i < n {
+		port.CellsSet(buf, (i*12)+3, lu.LuScale(port.CellsAt(buf, (i*12)+3), num, den))
+		port.CellsSet(buf, (i*12)+4, lu.LuScale(port.CellsAt(buf, (i*12)+4), num, den))
+		port.CellsSet(buf, (i*12)+5, lu.LuScale(port.CellsAt(buf, (i*12)+5), num, den))
+		i += 1
+	}
+	return n
 }
 
 func shSetRow(buf *port.Cells, i int32, g int32, cl int32, h int32, adv int32, xo int32, yo int32) int32 {

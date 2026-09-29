@@ -4,6 +4,7 @@
 use crate::nome::cmap::*;
 use crate::nome::igtable::*;
 use crate::nome::jntable::*;
+use crate::nome::lu::*;
 use crate::nome::metrics::*;
 use crate::nome::normalize::*;
 
@@ -998,6 +999,43 @@ pub fn sh_attached_to(buf: &mut crate::port::Cells, i: i32) -> i32 {
     // end -- because a mark on a mark on a base has to inherit both,
     // and the pen has moved in between.
     return crate::port::cells_at(buf, (i * 12) + 6);
+}
+pub fn sh_rescale(mut buf: &mut crate::port::Cells, num: i32, den: i32) -> i32 {
+    // The buffer's positions from FONT UNITS into the caller's unit:
+    // every advance and every offset times `num` over `den`, which for
+    // a text pass is the used `font-size` over the em square.
+    // 
+    // WHY THIS EXISTS AT ALL, and it is worth stating because the
+    // absence was invisible: `advance` reads `hmtx`, which is in font
+    // units, and `ln-fit` compares a line's width against the box's
+    // AVAILABLE INLINE SIZE, which is in layout units. Nothing between
+    // them converted, and for a 1000-unit em at sixteen pixels one font
+    // unit is 1.024 layout units -- so the two agreed to within three
+    // per cent at the one size every fixture used, and disagreed by a
+    // factor of four at eight pixels. A gate row that asks the SAME text
+    // at two sizes is what found it.
+    // 
+    // IT REWRITES THE BUFFER RATHER THAN ANSWERING A FACTOR, because a
+    // factor is a thing every later reader has to remember to apply:
+    // `ln-width`, `ln-fit`, `sh-slice-width` and a glyph run all read
+    // the advances, and four readers that each scale are four places to
+    // get it wrong. The buffer has one unit at a time.
+    // 
+    // AND THE GLYPH, THE CLUSTER AND THE FLAGS ARE NOT POSITIONS, so
+    // they are left alone -- which is why this cannot be a loop over
+    // every cell.
+    if den <= 0 {
+        return 0;
+    }
+    let n: i32 = sh_buffer_len(buf);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_set(buf, (i * 12) + 3, lu_scale(crate::port::cells_at(buf, (i * 12) + 3), num, den));
+        crate::port::cells_set(buf, (i * 12) + 4, lu_scale(crate::port::cells_at(buf, (i * 12) + 4), num, den));
+        crate::port::cells_set(buf, (i * 12) + 5, lu_scale(crate::port::cells_at(buf, (i * 12) + 5), num, den));
+        i += 1;
+    }
+    return n;
 }
 pub(crate) fn sh_set_row(mut buf: &mut crate::port::Cells, i: i32, g: i32, cl: i32, h: i32, adv: i32, xo: i32, yo: i32) -> i32 {
     // Everything but the attachment, which only a mark lookup writes.

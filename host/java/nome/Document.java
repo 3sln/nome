@@ -1022,6 +1022,18 @@ public final class Document {
             nome.Shape.shDefaultFeatures(want);
             nome.Shape.shShape(faceBytes(0), cps, LATN_TAG, DFLT_TAG, want, buf,
                 norm, work, plan, 0);
+            // AND THE ADVANCES ARE BROUGHT INTO LAYOUT UNITS, which is the
+            // step that was missing: `hmtx` is in FONT units and `lnFit`
+            // compares a line's width against `avail`, which is in LAYOUT
+            // units. A 1000-unit em at sixteen pixels makes one font unit 1.024
+            // layout units, so the two agreed to within three per cent at the
+            // one size every fixture used. A FONT WITH NO EM SQUARE IS NOT
+            // SCALED rather than scaled by nought.
+            int upem = Integer.parseInt(faceAt(0)[1]);
+            int fsize = lengthLu(value(el, "font-size"));
+            if (fsize > 0) {
+                nome.Shape.shRescale(buf, fsize, upem);
+            }
             int avail = nome.Blocklayout.bmAt(model, b,
                 nome.Blocklayout.bmInlineSize());
             nome.Port.Cells out = nome.Port.newCells();

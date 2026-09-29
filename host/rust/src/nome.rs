@@ -5027,6 +5027,19 @@ impl Document {
             let face = self.face_bytes(0);
             shape::sh_shape(&face, &mut cps, LATN_TAG, DFLT_TAG, &mut want,
                             &mut buf, &mut norm, &mut work, &mut plan, 0);
+            // AND THE ADVANCES ARE BROUGHT INTO LAYOUT UNITS, which is the step
+            // that was missing: `hmtx` is in FONT units and `ln_fit` compares a
+            // line's width against `avail`, which is in LAYOUT units. A
+            // 1000-unit em at sixteen pixels makes one font unit 1.024 layout
+            // units, so the two agreed to within three per cent at the one size
+            // every fixture used. A FONT WITH NO EM SQUARE IS NOT SCALED rather
+            // than scaled by nought.
+            let (_, upem, _) = self.face_at(0);
+            let fs = self.value(el, "font-size");
+            let size = self.length_lu(&fs);
+            if size > 0 {
+                shape::sh_rescale(&mut buf, size, upem);
+            }
             // THE AVAILABLE INLINE SIZE IS THE BOX'S OWN, out of the model the
             // facts pass wrote -- which is why that pass has to have run.
             let avail = blocklayout::bm_at(model, b, blocklayout::bm_inline_size());

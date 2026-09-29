@@ -27,6 +27,9 @@
                                   pg-stride pg-size pg-before]]
             [nome.display :refer [ot-block ot-inline it-flow it-flow-root lp-outside dp-size]]
             [nome.tags :refer [un-none]]
+            [nome.shape :refer [sh-rescale sh-advance-at sh-x-offset-at
+                                sh-y-offset-at sh-glyph-at
+                                sh-cluster-at sh-buffer-len]]
             [nome.lines :refer [ln-line-count ln-line-start ln-line-end
                                 ln-line-width]]
             [nome.para :refer [pa-context pa-inline-box pa-gather pa-lines
@@ -1059,3 +1062,76 @@
                "one letter to a line")
     (assert-eq (pa-lines-box run buf 15 out props 5) 1
                "where a box with `normal` wrapping overflows on one")))
+
+;; ------------------------------------------- the unit the advances are in
+;;
+;; THE SHAPED BUFFER ARRIVES IN FONT UNITS AND THE BREAKER WORKS IN LAYOUT UNITS,
+;; and for a long time nothing converted between them. `advance` reads `hmtx`,
+;; which is in units of the em square; `ln-fit` compares a line's width against
+;; the box's available inline size, which is in 64ths of a pixel. A 1000-unit em
+;; at sixteen pixels makes one font unit 1.024 layout units, so the two agreed to
+;; within three per cent at the one size every fixture used -- and disagreed by a
+;; factor of four at eight pixels.
+;;
+;; THESE LAWS ARE HERE AND NOT IN A `shapetest` because the unit is the TEXT
+;; STAGE's question: `nome.shape` owns the buffer's row and so owns the rewrite,
+;; and what makes the rewrite necessary is what the breaker compares against.
+
+(deftest test-the-advances-are-scaled-into-layout-units
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)]
+    (cells-push run 97) (cells-push run 98)
+    (shape-evenly buf run 1000)
+    (comment "a 1000-unit em at 16px, which is 1024 in 64ths of a pixel")
+    (assert-eq (sh-rescale buf 1024 1000) 2 "both glyphs are rescaled")
+    (assert-eq (sh-advance-at buf 0) 1024
+               "an advance of a whole em becomes the font size")
+    (assert-eq (sh-advance-at buf 1) 1024 "and so does the second")
+    (comment "AND THE GLYPH AND THE CLUSTER ARE NOT POSITIONS, which is why")
+    (comment "this cannot be a loop over every cell: a glyph id scaled by a")
+    (comment "font size is a glyph that is not in the font.")
+    (assert-eq (sh-glyph-at buf 0) 97 "the glyph id is untouched")
+    (assert-eq (sh-cluster-at buf 1) 1 "and so is the cluster")))
+
+;; AND HALF AN EM AT HALF THE SIZE IS A QUARTER, which is the row that says both
+;; operands are read: a rescale that used only the size, or only the em, would
+;; agree with the law above and with nothing else.
+(deftest test-the-scale-is-the-size-over-the-em
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)]
+    (cells-push run 97)
+    (shape-evenly buf run 500)
+    (assert-eq (sh-rescale buf 512 1000) 1 "one glyph")
+    (assert-eq (sh-advance-at buf 0) 256
+               "half an em at eight pixels is a quarter of sixteen")))
+
+;; AND A FONT WITH NO EM SQUARE IS NOT SCALED, rather than scaled by nought. A
+;; malformed `head` is a real thing -- D630 found one in this repo's own fixture,
+;; where `unitsPerEm` read as zero and every arm agreed about it -- and the two
+;; ways to answer it are not equally wrong: a paragraph measured in font units
+;; breaks in the wrong place, and one measured in noughts is ONE LINE however long
+;; it is, which is a page with everything printed on top of everything.
+(deftest test-a-font-with-no-em-square-is-not-scaled
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)]
+    (cells-push run 97)
+    (shape-evenly buf run 500)
+    (assert-eq (sh-rescale buf 1024 0) 0 "nothing is rescaled")
+    (assert-eq (sh-advance-at buf 0) 500
+               "and the advance is the one the shaper wrote")
+    (comment "AND A NEGATIVE EM IS THE SAME REFUSAL, because the only thing a")
+    (comment "sign could mean here is a `head` read at the wrong offset.")
+    (assert-eq (sh-rescale buf 1024 (- 0 1000)) 0 "nor for a negative em")
+    (assert-eq (sh-advance-at buf 0) 500 "still the shaper's")))
+
+;; AND THE OFFSETS TRAVEL WITH THE ADVANCES, because a mark's displacement from
+;; its base is a length in the same units and a mark left in font units would sit
+;; a thousand pixels from the letter it belongs to.
+(deftest test-the-offsets-are-scaled-too
+  (let [^Cells buf (new-cells)]
+    (cells-push buf 97) (cells-push buf 0) (cells-push buf 0)
+    (cells-push buf 1000) (cells-push buf 500) (cells-push buf (- 0 250))
+    (let [^:mut ^I32 f 0]
+      (while (< f 6)
+        (do (cells-push buf 0) (set f (+ f 1)))))
+    (assert-eq (sh-rescale buf 1024 1000) 1 "one glyph")
+    (assert-eq (sh-x-offset-at buf 0) 512 "the x offset is scaled")
+    (assert-eq (sh-y-offset-at buf 0) (- 0 256)
+               "and a negative y offset keeps its sign")))

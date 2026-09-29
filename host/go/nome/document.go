@@ -3427,6 +3427,23 @@ func (d *Document) TextPass(e *Engine, facts, model, lines,
 		shape.ShDefaultFeatures(want)
 		shape.ShShape(d.FaceBytes(0), cps, latnTag, dfltTag, want, buf, norm,
 			work, plan, 0)
+		// AND THE ADVANCES ARE BROUGHT INTO LAYOUT UNITS, which is the step that
+		// was missing: `hmtx` is in FONT units and `ln-fit` compares a line's
+		// width against `avail`, which is in LAYOUT units. Nothing converted, and
+		// a 1000-unit em at sixteen pixels makes one font unit 1.024 layout
+		// units -- so the two agreed to within three per cent at the one size
+		// every fixture used. The row that found it asks the same text at eight
+		// pixels and at thirty-two.
+		//
+		// A FONT WITH NO EM SQUARE IS NOT SCALED rather than scaled by nought:
+		// `sh-rescale` answers nothing for a nonpositive divisor, so a malformed
+		// face leaves the buffer as it found it -- and a paragraph measured in
+		// font units is wrong, where one measured in noughts is one line however
+		// long it is.
+		_, upem, _ := d.FaceAt(0)
+		if size := d.lengthLu(d.Value(el, "font-size")); size > 0 {
+			shape.ShRescale(buf, size, upem)
+		}
 		out := port.NewCells()
 		// THE AVAILABLE INLINE SIZE IS THE BOX'S OWN, out of the model the facts
 		// pass wrote -- which is why that pass has to have run.

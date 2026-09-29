@@ -1017,6 +1017,22 @@ func main() {
 		`<p>one two three four five six seven eight</p></body></html>`)
 	check("and a narrow paragraph is broken into several",
 		fmt.Sprint(len(many) == 1 && many[0] > 3), "true")
+	// AND THE FONT SIZE CHANGES WHERE IT BREAKS, which is the row that says the
+	// advances reach the breaker in LAYOUT UNITS and not in font units. The same
+	// words in the same box at twice the size take about twice as many lines; a
+	// breaker comparing font units against a layout-unit width would answer the
+	// same count for every size, because the advances would not have moved.
+	atSize := func(px string) []int32 {
+		return lc(`<html><head><style>` + fontCSS +
+			`p{font:` + px + ` A;line-height:20px;width:200px}` +
+			`</style></head><body>` +
+			`<p>one two three four five six seven eight nine ten</p>` +
+			`</body></html>`)
+	}
+	small, big := atSize("8px"), atSize("32px")
+	check("and the font size changes where a line breaks",
+		fmt.Sprint(len(small) == 1 && len(big) == 1 && big[0] > small[0]),
+		"true")
 	// AND THREE PARAGRAPHS ARE THREE, each measured on its own -- the loop over
 	// paragraphs is the whole reason this stage is the host's.
 	check("and every paragraph is measured",

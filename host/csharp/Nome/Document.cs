@@ -1687,6 +1687,18 @@ public sealed class Document {
             nome.Shape.ShDefaultFeatures(want);
             nome.Shape.ShShape(FaceBytes(0), cps, LatnTag, DfltTag, want, buf,
                 norm, work, plan, 0);
+            // AND THE ADVANCES ARE BROUGHT INTO LAYOUT UNITS, which is the
+            // step that was missing: `hmtx` is in FONT units and `LnFit`
+            // compares a line's width against `avail`, which is in LAYOUT
+            // units. A 1000-unit em at sixteen pixels makes one font unit 1.024
+            // layout units, so the two agreed to within three per cent at the
+            // one size every fixture used. A FONT WITH NO EM SQUARE IS NOT
+            // SCALED rather than scaled by nought.
+            int upem = int.Parse(FaceAt(0)[1]);
+            int fsize = LengthLu(Value(el, "font-size"));
+            if (fsize > 0) {
+                nome.Shape.ShRescale(buf, fsize, upem);
+            }
             int avail = nome.Blocklayout.BmAt(model, b,
                 nome.Blocklayout.BmInlineSize());
             nome.Port.Cells outp = nome.Port.NewCells();

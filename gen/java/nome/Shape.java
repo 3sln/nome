@@ -997,6 +997,43 @@ public final class Shape {
         // and the pen has moved in between.
         return nome.Port.cellsAt(buf, (i * 12) + 6);
     }
+    public static int shRescale(nome.Port.Cells buf, int num, int den) {
+        // The buffer's positions from FONT UNITS into the caller's unit:
+        // every advance and every offset times `num` over `den`, which for
+        // a text pass is the used `font-size` over the em square.
+        // 
+        // WHY THIS EXISTS AT ALL, and it is worth stating because the
+        // absence was invisible: `advance` reads `hmtx`, which is in font
+        // units, and `ln-fit` compares a line's width against the box's
+        // AVAILABLE INLINE SIZE, which is in layout units. Nothing between
+        // them converted, and for a 1000-unit em at sixteen pixels one font
+        // unit is 1.024 layout units -- so the two agreed to within three
+        // per cent at the one size every fixture used, and disagreed by a
+        // factor of four at eight pixels. A gate row that asks the SAME text
+        // at two sizes is what found it.
+        // 
+        // IT REWRITES THE BUFFER RATHER THAN ANSWERING A FACTOR, because a
+        // factor is a thing every later reader has to remember to apply:
+        // `ln-width`, `ln-fit`, `sh-slice-width` and a glyph run all read
+        // the advances, and four readers that each scale are four places to
+        // get it wrong. The buffer has one unit at a time.
+        // 
+        // AND THE GLYPH, THE CLUSTER AND THE FLAGS ARE NOT POSITIONS, so
+        // they are left alone -- which is why this cannot be a loop over
+        // every cell.
+        if (den <= 0) {
+            return 0;
+        }
+        int n = shBufferLen(buf);
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsSet(buf, (i * 12) + 3, Lu.luScale(nome.Port.cellsAt(buf, (i * 12) + 3), num, den));
+            nome.Port.cellsSet(buf, (i * 12) + 4, Lu.luScale(nome.Port.cellsAt(buf, (i * 12) + 4), num, den));
+            nome.Port.cellsSet(buf, (i * 12) + 5, Lu.luScale(nome.Port.cellsAt(buf, (i * 12) + 5), num, den));
+            i += 1;
+        }
+        return n;
+    }
     public static int shSetRow(nome.Port.Cells buf, int i, int g, int cl, int h, int adv, int xo, int yo) {
         // Everything but the attachment, which only a mark lookup writes.
         nome.Port.cellsSet(buf, i * 12, g);

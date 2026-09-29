@@ -16,6 +16,7 @@ import (
 	"nome/para"
 	"nome/port"
 	"nome/round"
+	"nome/shape"
 	"nome/sizing"
 	"nome/tags"
 	"nome/wm"
@@ -896,4 +897,61 @@ func TestAllFourCellsReachTheRules(t *testing.T) {
 	shapeEvenly(buf, run, 10)
 	port.AssertEq(t, para.PaLinesBox(run, buf, 15, out, props, 4), 3, "one letter to a line")
 	port.AssertEq(t, para.PaLinesBox(run, buf, 15, out, props, 5), 1, "where a box with `normal` wrapping overflows on one")
+}
+
+func TestTheAdvancesAreScaledIntoLayoutUnits(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	port.CellsPush(run, 97)
+	port.CellsPush(run, 98)
+	shapeEvenly(buf, run, 1000)
+	// a 1000-unit em at 16px, which is 1024 in 64ths of a pixel
+	port.AssertEq(t, shape.ShRescale(buf, 1024, 1000), 2, "both glyphs are rescaled")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 0), 1024, "an advance of a whole em becomes the font size")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 1024, "and so does the second")
+	// AND THE GLYPH AND THE CLUSTER ARE NOT POSITIONS, which is why
+	// this cannot be a loop over every cell: a glyph id scaled by a
+	// font size is a glyph that is not in the font.
+	port.AssertEq(t, shape.ShGlyphAt(buf, 0), 97, "the glyph id is untouched")
+	port.AssertEq(t, shape.ShClusterAt(buf, 1), 1, "and so is the cluster")
+}
+
+func TestTheScaleIsTheSizeOverTheEm(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	port.CellsPush(run, 97)
+	shapeEvenly(buf, run, 500)
+	port.AssertEq(t, shape.ShRescale(buf, 512, 1000), 1, "one glyph")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 0), 256, "half an em at eight pixels is a quarter of sixteen")
+}
+
+func TestAFontWithNoEmSquareIsNotScaled(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	port.CellsPush(run, 97)
+	shapeEvenly(buf, run, 500)
+	port.AssertEq(t, shape.ShRescale(buf, 1024, 0), 0, "nothing is rescaled")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 0), 500, "and the advance is the one the shaper wrote")
+	// AND A NEGATIVE EM IS THE SAME REFUSAL, because the only thing a
+	// sign could mean here is a `head` read at the wrong offset.
+	port.AssertEq(t, shape.ShRescale(buf, 1024, 0-1000), 0, "nor for a negative em")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 0), 500, "still the shaper's")
+}
+
+func TestTheOffsetsAreScaledToo(t *testing.T) {
+	var buf *port.Cells = port.NewCells()
+	port.CellsPush(buf, 97)
+	port.CellsPush(buf, 0)
+	port.CellsPush(buf, 0)
+	port.CellsPush(buf, 1000)
+	port.CellsPush(buf, 500)
+	port.CellsPush(buf, 0-250)
+	var f int32 = 0
+	for f < 6 {
+		port.CellsPush(buf, 0)
+		f += 1
+	}
+	port.AssertEq(t, shape.ShRescale(buf, 1024, 1000), 1, "one glyph")
+	port.AssertEq(t, shape.ShXOffsetAt(buf, 0), 512, "the x offset is scaled")
+	port.AssertEq(t, shape.ShYOffsetAt(buf, 0), 0-256, "and a negative y offset keeps its sign")
 }
