@@ -136,7 +136,13 @@ for f in kin/scripts/*.go; do
   fi
   rm -rf "$work/harness"
   mkdir -p "$work/harness"
-  for g in $(sed -n 's|^cp kin/scripts/\(.*\.go\) .*|\1|p' "$w"); do
+  # LEADING WHITESPACE ALLOWED, because a gate may copy its arm inside an `if`.
+  # `bb taskport` does -- it builds each language only when that toolchain is on
+  # PATH -- and the anchor at column 0 matched nothing, so the harness directory
+  # stayed empty and the `mv` below failed with `No such file or directory`. That
+  # is a gate broken by the SHAPE of a script rather than by anything it says,
+  # which is the failure mode one level up from the one this gate exists for.
+  for g in $(sed -n 's|^ *cp kin/scripts/\(.*\.go\) .*|\1|p' "$w"); do
     cp "kin/scripts/$g" "$work/harness/$g"
   done
   mv "$work/harness/$name.go" "$work/harness/main.go"
@@ -189,7 +195,14 @@ road = open(os.path.join(repo, "ROADMAP.md")).read()
 cut = re.search(r"\n\| \[ \] \| D\d+ \|", road)
 live = road[:cut.start()] if cut else road
 
-tasks = set(re.findall(r"\n  ([a-z][a-z0-9-]*) \{:doc",
+# ONE SPACE OR SEVERAL, because `bb.edn` column-aligns some of its `{:doc`s and
+# this pattern wanted exactly one. Six tasks were invisible to the check below --
+# `emit`, `wasm`, `capi`, `pod`, `repeat`, `fuzz`, which is to say the six most
+# recently added -- so a roadmap item naming any of them would have been reported
+# as naming a task that is GONE. A check that cannot see a name it is checking for
+# reports the opposite of the truth, and this one did not fail only because the
+# `mv` above aborted the gate before it ran.
+tasks = set(re.findall(r"\n  ([a-z][a-z0-9-]*) +\{:doc",
                        open(os.path.join(repo, "bb.edn")).read()))
 
 def block_items(text):
