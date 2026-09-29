@@ -1,4 +1,4 @@
-;; P5.14's CONSUMER: a display list into a PDF content stream.
+;; P5.14's CONSUMER: a display list into a PDF.
 ;;
 ;; ISO 32000-1 §8.5 (path construction and painting) and §8.6 (colour), with the
 ;; sections extracted to `test/pdf/iso32000-extract.txt` like the rest of P5.3's.
@@ -33,7 +33,10 @@
                                       dl-image dl-tile dl-clip-push
                                       dl-clip-pop dl-fill-rule dl-fill-colour
                                       dl-fill-path-at]]
-            [nome.pdfwrite :refer [pw-lu pw-real]]
+            [nome.pdfwrite :refer [pw-lu pw-real pw-int pw-begin pw-open
+                                   pw-close pw-ref pw-dict-open pw-dict-close
+                                   pw-array-open pw-array-close pw-space
+                                   pw-line pw-stream pw-xref pw-trailer]]
             [nome.raster :refer [ra-evenodd]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
@@ -97,6 +100,31 @@
   (pw-real out b (pd-byte-shift))
   (return 0))
 
+(defn ^I32 pd-low [^I32 v]
+  (comment "The low byte of a word, as a number from nought to 255.")
+  (comment "")
+  (comment "A COLOUR WORD IS A 32-BIT PATTERN AND kin's `I32` IS SIGNED, which")
+  (comment "is the whole reason this function exists: `0xFFFF0000` -- opaque")
+  (comment "red -- is NEGATIVE, and `rem` of a negative is negative in every")
+  (comment "language this emits to. So `(rem word 256)` answers -1 where the")
+  (comment "byte is 255, and a channel comes out as `-0.00390625`.")
+  (comment "")
+  (comment "AND EVERY OPAQUE COLOUR HAS THE HIGH BIT SET, which is why this is")
+  (comment "not an edge case: alpha 255 is the common case and the only colours")
+  (comment "that worked were the transparent ones. A law whose fixture had an")
+  (comment "alpha of nought could not see it, and mine did not -- the row that")
+  (comment "found it renders a whole document and looks for `rg` in the bytes.")
+  (let [^I32 b (rem v 256)]
+    (if (< b 0)
+      (return (+ b 256)))
+    (return b)))
+
+(defn ^I32 pd-shifted [^I32 v]
+  (comment "The word without its low byte, which is an EXACT division because")
+  (comment "the byte was subtracted first -- so this works the same way for a")
+  (comment "negative word as for a positive one, where `quot` alone does not.")
+  (return (quot (- v (pd-low v)) 256)))
+
 (defn ^I32 pd-rgb [^:mut ^Cells out ^I32 word]
   (comment "`r g b rg` from a `0xAARRGGBB` word. The ALPHA IS NOT WRITTEN:")
   (comment "transparency in PDF is an `/ExtGState` with a `/ca` entry, which")
@@ -104,11 +132,19 @@
   (comment "groups are where it belongs. An opaque fill of a colour whose")
   (comment "alpha was meant to be half is WRONG AND VISIBLE, which is the")
   (comment "right kind of wrong for a stated gap.")
-  (pd-channel out (rem (quot word 65536) 256))
-  (pd-sp out)
-  (pd-channel out (rem (quot word 256) 256))
-  (pd-sp out)
-  (pd-channel out (rem word 256))
+  (comment "PEELED FROM THE BOTTOM rather than divided out, which is what")
+  (comment "makes a signed word safe: each byte is taken with `pd-low` and the")
+  (comment "rest shifted by an exact division.")
+  (let [^I32 blue (pd-low word)
+        ^I32 rest (pd-shifted word)]
+    (let [^I32 green (pd-low rest)
+          ^I32 more (pd-shifted rest)]
+      (let [^I32 red (pd-low more)]
+        (pd-channel out red)
+        (pd-sp out)
+        (pd-channel out green)
+        (pd-sp out)
+        (pd-channel out blue))))
   (pd-sp out)
   (pd-op2 out 114 103)
   (return 0))
@@ -225,7 +261,12 @@
     (cells-push tape 13)
     (cells-push tape 0)
     (cells-push tape 0)
-    (cells-push tape 8388736)
+    (comment "AN OPAQUE COLOUR, which is a NEGATIVE word -- `0xFF008080` --")
+    (comment "and is the case every fixture in this module missed at first: the")
+    (comment "expected stream did not move when the sign correction landed,")
+    (comment "because every colour here was positive. A four-language gate")
+    (comment "cannot see a branch none of the four takes.")
+    (cells-push tape (- 0 16744576))
     (cells-push tape 1) (cells-push tape 4)
     (cells-push tape 128) (cells-push tape 256)
     (cells-push tape 6528) (cells-push tape 256)
@@ -279,3 +320,247 @@
         (do (set acc (+ (* acc 31) (+ (cells-at out j) 1)))
             (set j (+ j 1)))))
     (return acc)))
+
+;; ================================================== the objects around it
+;;
+;; §7.7.2's document catalog, §7.7.3's page tree, and one content stream an object.
+;; THIS IS BOOKKEEPING AND NOT A DECISION, which is worth saying because the file
+;; above is the opposite: every number here is an OBJECT NUMBER, and the one
+;; judgement -- what a page IS -- was made by the producer.
+;;
+;; THE NUMBERING IS DECIDED IN ADVANCE AND CHECKED BY CONSTRUCTION. `pw-open`
+;; allocates sequentially and answers the number it gave, so for `n` pages:
+;;
+;;     1 .. n         one content stream each
+;;     n + 1          the `Pages` node
+;;     n + 2 .. 2n+1  one page object each
+;;     2n + 2         the catalog
+;;
+;; and every `/Parent` and `/Contents` is a number ALREADY ALLOCATED when it is
+;; written. Only `/Kids` looks forward, which is why the `Pages` node comes before
+;; the pages rather than after them: one forward reference instead of n.
+
+(defn ^I32 pd-n-type [^:mut ^Cells out]
+  (comment "A NAME IS WRITTEN AS ITS BYTES, one function to a name. There is")
+  (comment "no string type here, and `pw-name` takes an arena a caller would")
+  (comment "have to fill a byte at a time anyway -- so these ARE that filling,")
+  (comment "named. §7.3.5's solidus and then ASCII.")
+  (cells-push out 47)
+  (cells-push out 84) (cells-push out 121) (cells-push out 112)
+  (cells-push out 101)
+  (return 0))
+
+(defn ^I32 pd-n-page [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 80) (cells-push out 97) (cells-push out 103)
+  (cells-push out 101)
+  (return 0))
+
+(defn ^I32 pd-n-pages [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 80) (cells-push out 97) (cells-push out 103)
+  (cells-push out 101) (cells-push out 115)
+  (return 0))
+
+(defn ^I32 pd-n-catalog [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 67) (cells-push out 97) (cells-push out 116)
+  (cells-push out 97) (cells-push out 108) (cells-push out 111)
+  (cells-push out 103)
+  (return 0))
+
+(defn ^I32 pd-n-contents [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 67) (cells-push out 111) (cells-push out 110)
+  (cells-push out 116) (cells-push out 101) (cells-push out 110)
+  (cells-push out 116) (cells-push out 115)
+  (return 0))
+
+(defn ^I32 pd-n-parent [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 80) (cells-push out 97) (cells-push out 114)
+  (cells-push out 101) (cells-push out 110) (cells-push out 116)
+  (return 0))
+
+(defn ^I32 pd-n-kids [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 75) (cells-push out 105) (cells-push out 100)
+  (cells-push out 115)
+  (return 0))
+
+(defn ^I32 pd-n-count [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 67) (cells-push out 111) (cells-push out 117)
+  (cells-push out 110) (cells-push out 116)
+  (return 0))
+
+(defn ^I32 pd-n-mediabox [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 77) (cells-push out 101) (cells-push out 100)
+  (cells-push out 105) (cells-push out 97) (cells-push out 66)
+  (cells-push out 111) (cells-push out 120)
+  (return 0))
+
+(defn ^I32 pd-n-length [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 76) (cells-push out 101) (cells-push out 110)
+  (cells-push out 103) (cells-push out 116) (cells-push out 104)
+  (return 0))
+
+;; ------------------------------------------------------------- the index
+;;
+;; TWO CELLS A PAGE: where that page's content stream begins in the `streams`
+;; arena, and how many bytes long it is. The same shape `tx-*` uses and for the
+;; same reason: a kin module cannot hold a collection of arenas (D208), so the
+;; host concatenates and this says where each one is.
+
+(defn ^:pub ^I32 pd-index-stride [] (return 2))
+(defn ^:pub ^I32 pd-size-stride [] (return 2))
+
+(defn ^:pub ^I32 pd-pages [^Cells index]
+  (return (quot (cells-len index) (pd-index-stride))))
+
+(defn ^I32 pd-stream-of [^:mut ^Cells out ^Cells streams ^Cells index
+                         ^I32 page]
+  (comment "One page's content stream, as a stream object's body. The")
+  (comment "dictionary is written by the caller because §7.3.8 says so -- `the")
+  (comment "caller writes the dictionary; it is the caller who knows what")
+  (comment "filters and what subtype the stream has` -- and here that means")
+  (comment "`/Length` and nothing else: no filter, because P5.4's compression")
+  (comment "is a separate item and an uncompressed stream is valid.")
+  (let [^I32 many (cells-at index (+ (* page (pd-index-stride)) 1))]
+    (pw-dict-open out)
+    (pw-space out)
+    (pd-n-length out)
+    (pw-space out)
+    (pw-int out many)
+    (pw-space out)
+    (pw-dict-close out)
+    (pw-line out)
+    (return many)))
+
+(defn ^I32 pd-copy [^:mut ^Cells buf ^Cells streams ^I32 at ^I32 many]
+  (comment "One page's bytes on their own. COPIED RATHER THAN SLICED, because")
+  (comment "`pw-stream` takes an arena and this one holds every page -- a slice")
+  (comment "type would be the alternative and this language has none.")
+  (cells-drop buf 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i many)
+      (do (cells-push buf (cells-at streams (+ at i)))
+          (set i (+ i 1)))))
+  (return many))
+
+;; ---------------------------------------------------------------- the file
+
+(defn ^:pub ^I32 pd-file [^Cells streams ^Cells index ^Cells sizes
+                          ^:mut ^Cells buf ^:mut ^Cells out
+                          ^:mut ^Cells xref]
+  (comment "A whole PDF from one content stream a page. Answers the CATALOG's")
+  (comment "object number, which is what `/Root` in the trailer points at and")
+  (comment "what a law can check the numbering against.")
+  (comment "")
+  (comment "A DOCUMENT OF NO PAGES IS REFUSED, answering -1: §7.7.3.3 says a")
+  (comment "`Pages` node's `/Kids` is `an array of indirect references to the")
+  (comment "immediate children of this node`, and a catalog must name a page")
+  (comment "tree. An empty file would be a file no reader will open, which is")
+  (comment "worse than no file.")
+  (let [^I32 n (pd-pages index)]
+    (if (<= n 0)
+      (return -1))
+    (pw-begin out xref)
+    (comment "1..n: the content streams.")
+    (let [^:mut ^I32 p 0]
+      (while (< p n)
+        (do (pw-open out xref)
+            (let [^I32 many (pd-stream-of out streams index p)
+                  ^I32 at (cells-at index (* p (pd-index-stride)))]
+              (pd-copy buf streams at many)
+              (pw-stream out buf))
+            (pw-close out)
+            (set p (+ p 1)))))
+    (comment "n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only")
+    (comment "forward reference in the file rather than one per page.")
+    (let [^I32 tree (pw-open out xref)]
+      (pw-dict-open out)
+      (pd-n-type out)
+      (pw-space out)
+      (pd-n-pages out)
+      (pw-space out)
+      (pd-n-count out)
+      (pw-space out)
+      (comment "§7.7.3.3's `/Count` is `the number of LEAF NODES that are")
+      (comment "descendants of this node`, and a flat tree's leaves are its")
+      (comment "kids -- which is the one case where the two numbers agree.")
+      (pw-int out n)
+      (pw-space out)
+      (pd-n-kids out)
+      (pw-space out)
+      (pw-array-open out)
+      (let [^:mut ^I32 k 0]
+        (while (< k n)
+          (do (if (> k 0)
+                (pw-space out))
+              (pw-ref out (+ (+ tree 1) k))
+              (set k (+ k 1)))))
+      (pw-array-close out)
+      (pw-space out)
+      (pw-dict-close out)
+      (pw-close out)
+      (comment "n+2..2n+1: the pages.")
+      (let [^:mut ^I32 q 0]
+        (while (< q n)
+          (do (pw-open out xref)
+              (pw-dict-open out)
+              (pd-n-type out)
+              (pw-space out)
+              (pd-n-page out)
+              (pw-space out)
+              (pd-n-parent out)
+              (pw-space out)
+              (pw-ref out tree)
+              (pw-space out)
+              (comment "§7.7.3.3's `/MediaBox` is `the boundaries of the")
+              (comment "physical medium`, and its origin is the page's own --")
+              (comment "so it is `0 0 w h` and the flip does not reach it.")
+              (pd-n-mediabox out)
+              (pw-space out)
+              (pw-array-open out)
+              (pw-int out 0)
+              (pw-space out)
+              (pw-int out 0)
+              (pw-space out)
+              (pw-lu out (cells-at sizes (* q (pd-size-stride))))
+              (pw-space out)
+              (pw-lu out (cells-at sizes (+ (* q (pd-size-stride)) 1)))
+              (pw-array-close out)
+              (pw-space out)
+              (pd-n-contents out)
+              (pw-space out)
+              (comment "A PAGE'S STREAM IS OBJECT `q + 1`, which is a number")
+              (comment "already allocated -- the streams were written first.")
+              (pw-ref out (+ q 1))
+              (pw-space out)
+              (pw-dict-close out)
+              (pw-close out)
+              (set q (+ q 1)))))
+      (comment "2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two")
+      (comment "REQUIRED entries and this writes those and no others.")
+      (let [^I32 root (pw-open out xref)]
+        (pw-dict-open out)
+        (pd-n-type out)
+        (pw-space out)
+        (pd-n-catalog out)
+        (pw-space out)
+        (pd-n-pages out)
+        (pw-space out)
+        (pw-ref out tree)
+        (pw-space out)
+        (pw-dict-close out)
+        (pw-close out)
+        (comment "AND THE TABLE'S OWN OFFSET IS NAMED `table-at` AND NOT `at`,")
+        (comment "because C# refuses a local that shadows one in an enclosing")
+        (comment "scope and the stream loop above has an `at`. Three languages")
+        (comment "allow it; the fourth is the one that decides the name.")
+        (let [^I32 table-at (pw-xref out xref)]
+          (pw-trailer out xref root table-at))
+        (return root)))))

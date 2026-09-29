@@ -315,4 +315,330 @@ public static class Pdfdltest {
         nome.Port.AssertEq(Pdfdl.PdOps(tape, 128, @out), 1, "and one of them becomes operators");
         nome.Port.AssertThat(nome.Port.CellsLen(@out) > 0, "which wrote bytes");
     }
+    internal static int PushPage(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, int @byte, int many, int w, int h) {
+        // One page: `many` copies of one byte as its content stream, and a
+        // size. THE BYTE IS ARBITRARY because these laws are about the
+        // objects and not the operators -- `pd-ops` has its own laws above.
+        nome.Port.CellsPush(index, nome.Port.CellsLen(streams));
+        nome.Port.CellsPush(index, many);
+        nome.Port.CellsPush(sizes, w);
+        nome.Port.CellsPush(sizes, h);
+        int i = 0;
+        while (i < many) {
+            nome.Port.CellsPush(streams, @byte);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int FindBytes(nome.Port.Cells hay, nome.Port.Cells needle, int from) {
+        // Where `needle` next occurs in `hay`, or -1. A law over a FILE has
+        // to look for a dictionary key somewhere in it, and the position is
+        // what says `before` and `after`.
+        int n = nome.Port.CellsLen(hay);
+        int m = nome.Port.CellsLen(needle);
+        if (m == 0) {
+            return -1;
+        }
+        int i = from;
+        while ((i + m) <= n) {
+            int k = 0;
+            int same = 1;
+            while (k < m) {
+                if (nome.Port.CellsAt(hay, i + k) != nome.Port.CellsAt(needle, k)) {
+                    same = 0;
+                }
+                k += 1;
+            }
+            if (same == 1) {
+                return i;
+            }
+            i += 1;
+        }
+        return -1;
+    }
+    [Xunit.Fact]
+    public static void TestOnePageIsFourObjects() {
+        nome.Port.Cells streams = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells xref = nome.Port.NewCells();
+        PushPage(streams, index, sizes, 65, 10, 40800, 52800);
+        nome.Port.AssertEq(Pdfdl.PdPages(index), 1, "one page");
+        nome.Port.AssertEq(Pdfdl.PdFile(streams, index, sizes, buf, @out, xref), 4, "and the catalog is object four");
+        // 1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the
+        // xref counts object zero too, so `pw-objects` answers five.
+        nome.Port.AssertEq(Pdfwrite.PwObjects(xref), 5, "five entries including the free one");
+        nome.Port.AssertThat(nome.Port.CellsLen(@out) > 100, "and the file has bytes in it");
+    }
+    [Xunit.Fact]
+    public static void TestTheNumberingIsStreamsThenTreeThenPages() {
+        nome.Port.Cells streams = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells xref = nome.Port.NewCells();
+        PushPage(streams, index, sizes, 65, 4, 40800, 52800);
+        PushPage(streams, index, sizes, 66, 4, 40800, 52800);
+        PushPage(streams, index, sizes, 67, 4, 40800, 52800);
+        nome.Port.AssertEq(Pdfdl.PdPages(index), 3, "three pages");
+        nome.Port.AssertEq(Pdfdl.PdFile(streams, index, sizes, buf, @out, xref), 8, "and the catalog is object 2n+2");
+        nome.Port.AssertEq(Pdfwrite.PwObjects(xref), 9, "nine entries including the free one");
+    }
+    [Xunit.Fact]
+    public static void TestEachPagesBytesAreItsOwn() {
+        nome.Port.Cells streams = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells xref = nome.Port.NewCells();
+        nome.Port.Cells aaa = nome.Port.NewCells();
+        nome.Port.Cells bbb = nome.Port.NewCells();
+        PushPage(streams, index, sizes, 65, 3, 40800, 52800);
+        PushPage(streams, index, sizes, 66, 5, 40800, 52800);
+        Pdfdl.PdFile(streams, index, sizes, buf, @out, xref);
+        // `AAA` appears and so does `BBBBB`, which is only true if each
+        // stream was copied from its own offset for its own length.
+        nome.Port.CellsPush(aaa, 65);
+        nome.Port.CellsPush(aaa, 65);
+        nome.Port.CellsPush(aaa, 65);
+        nome.Port.CellsPush(bbb, 66);
+        nome.Port.CellsPush(bbb, 66);
+        nome.Port.CellsPush(bbb, 66);
+        nome.Port.CellsPush(bbb, 66);
+        nome.Port.CellsPush(bbb, 66);
+        nome.Port.AssertThat(FindBytes(@out, aaa, 0) >= 0, "the first page's bytes");
+        nome.Port.AssertThat(FindBytes(@out, bbb, 0) >= 0, "and the second's, in full");
+        // AND FOUR As DO NOT, which is the half that says the LENGTH was
+        // read rather than the whole arena copied.
+        nome.Port.CellsPush(aaa, 65);
+        nome.Port.AssertEq(FindBytes(@out, aaa, 0), -1, "and not one byte more of the first");
+    }
+    [Xunit.Fact]
+    public static void TestADocumentOfNoPagesIsRefused() {
+        nome.Port.Cells streams = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells xref = nome.Port.NewCells();
+        nome.Port.AssertEq(Pdfdl.PdPages(index), 0, "no pages");
+        nome.Port.AssertEq(Pdfdl.PdFile(streams, index, sizes, buf, @out, xref), -1, "and no file");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "not even a header");
+    }
+    [Xunit.Fact]
+    public static void TestThePageSizeReachesTheMediabox() {
+        nome.Port.Cells streams = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells xref = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        // A5 at 64 layout units to the pixel: 420 by 595 CSS pixels, which
+        // is 26880 by 38080 units and 315 by 446.25 PDF units.
+        PushPage(streams, index, sizes, 65, 4, 26880, 38080);
+        Pdfdl.PdFile(streams, index, sizes, buf, @out, xref);
+        // `[0 0 315 446.25]`
+        nome.Port.CellsPush(want, 91);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 51);
+        nome.Port.CellsPush(want, 49);
+        nome.Port.CellsPush(want, 53);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 52);
+        nome.Port.CellsPush(want, 52);
+        nome.Port.CellsPush(want, 54);
+        nome.Port.CellsPush(want, 46);
+        nome.Port.CellsPush(want, 50);
+        nome.Port.CellsPush(want, 53);
+        nome.Port.CellsPush(want, 93);
+        nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "the media box is the page's size in PDF units");
+    }
+    [Xunit.Fact]
+    public static void TestTheTreeIsWrittenBeforeThePages() {
+        nome.Port.Cells streams = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells xref = nome.Port.NewCells();
+        nome.Port.Cells countKey = nome.Port.NewCells();
+        nome.Port.Cells mediaKey = nome.Port.NewCells();
+        PushPage(streams, index, sizes, 65, 4, 40800, 52800);
+        PushPage(streams, index, sizes, 66, 4, 40800, 52800);
+        Pdfdl.PdFile(streams, index, sizes, buf, @out, xref);
+        nome.Port.CellsPush(countKey, 47);
+        nome.Port.CellsPush(countKey, 67);
+        nome.Port.CellsPush(countKey, 111);
+        nome.Port.CellsPush(countKey, 117);
+        nome.Port.CellsPush(countKey, 110);
+        nome.Port.CellsPush(countKey, 116);
+        nome.Port.CellsPush(mediaKey, 47);
+        nome.Port.CellsPush(mediaKey, 77);
+        nome.Port.CellsPush(mediaKey, 101);
+        nome.Port.CellsPush(mediaKey, 100);
+        nome.Port.CellsPush(mediaKey, 105);
+        nome.Port.CellsPush(mediaKey, 97);
+        nome.Port.CellsPush(mediaKey, 66);
+        nome.Port.CellsPush(mediaKey, 111);
+        nome.Port.CellsPush(mediaKey, 120);
+        int treeAt = FindBytes(@out, countKey, 0);
+        int pageAt = FindBytes(@out, mediaKey, 0);
+        nome.Port.AssertThat(treeAt >= 0, "the tree has a `/Count`");
+        nome.Port.AssertThat(pageAt >= 0, "and a page has a `/MediaBox`");
+        nome.Port.AssertThat(treeAt < pageAt, "and the tree comes first");
+    }
+    [Xunit.Fact]
+    public static void TestAnOpaqueColourIsANegativeWord() {
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        PushRect(path, 0, 0, 64, 64);
+        // Opaque red: `0xFFFF0000`, which is -65536.
+        Displaylist.DlPutFill(tape, Raster.RaNonzero(), 0, 0 - 65536, path);
+        Pdfdl.PdOps(tape, 128, @out);
+        // `0.99609375 0 0 rg`
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 46);
+        nome.Port.CellsPush(want, 57);
+        nome.Port.CellsPush(want, 57);
+        nome.Port.CellsPush(want, 54);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 57);
+        nome.Port.CellsPush(want, 51);
+        nome.Port.CellsPush(want, 55);
+        nome.Port.CellsPush(want, 53);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 114);
+        nome.Port.CellsPush(want, 103);
+        nome.Port.CellsPush(want, 10);
+        int i = 0;
+        int m = nome.Port.CellsLen(want);
+        nome.Port.Cells head = nome.Port.NewCells();
+        while (i < m) {
+            nome.Port.CellsPush(head, nome.Port.CellsAt(@out, i));
+            i += 1;
+        }
+        nome.Port.AssertEq(SameBytes(head, want), -1, "red is 255 and not -1");
+        // AND OPAQUE WHITE IS THREE CHANNELS AT 255, which is the word with
+        // every bit set -- and the one a byte-peeling writer gets right only
+        // if it corrects the sign at every byte and not just the top one.
+        nome.Port.CellsDrop(tape, 0);
+        PushRect(path, 0, 0, 64, 64);
+        Displaylist.DlPutFill(tape, Raster.RaNonzero(), 0, 0 - 1, path);
+        Pdfdl.PdOps(tape, 128, @out);
+        nome.Port.CellsDrop(want, 0);
+        int c = 0;
+        while (c < 3) {
+            nome.Port.CellsPush(want, 48);
+            nome.Port.CellsPush(want, 46);
+            nome.Port.CellsPush(want, 57);
+            nome.Port.CellsPush(want, 57);
+            nome.Port.CellsPush(want, 54);
+            nome.Port.CellsPush(want, 48);
+            nome.Port.CellsPush(want, 57);
+            nome.Port.CellsPush(want, 51);
+            nome.Port.CellsPush(want, 55);
+            nome.Port.CellsPush(want, 53);
+            nome.Port.CellsPush(want, 32);
+            c += 1;
+        }
+        nome.Port.CellsPush(want, 114);
+        nome.Port.CellsPush(want, 103);
+        nome.Port.CellsPush(want, 10);
+        int j = 0;
+        int m2 = nome.Port.CellsLen(want);
+        nome.Port.Cells head2 = nome.Port.NewCells();
+        while (j < m2) {
+            nome.Port.CellsPush(head2, nome.Port.CellsAt(@out, j));
+            j += 1;
+        }
+        nome.Port.AssertEq(SameBytes(head2, want), -1, "every channel of white is 255");
+    }
+    [Xunit.Fact]
+    public static void TestEveryReferenceNamesItsOwnObject() {
+        nome.Port.Cells streams = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells xref = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        // Page 0 is 64 by 128 units, page 1 is 192 by 256 -- 0.75 by 1.5
+        // and 2.25 by 3 in PDF units, all four exact and all four short.
+        PushPage(streams, index, sizes, 65, 3, 64, 128);
+        PushPage(streams, index, sizes, 66, 5, 192, 256);
+        nome.Port.AssertEq(Pdfdl.PdFile(streams, index, sizes, buf, @out, xref), 6, "two pages make the catalog object six");
+        // `/Count 2`, which a tree that counted one would not have.
+        nome.Port.CellsDrop(want, 0);
+        nome.Port.CellsPush(want, 47);
+        nome.Port.CellsPush(want, 67);
+        nome.Port.CellsPush(want, 111);
+        nome.Port.CellsPush(want, 117);
+        nome.Port.CellsPush(want, 110);
+        nome.Port.CellsPush(want, 116);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 50);
+        nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "the tree counts two");
+        // `[4 0 R 5 0 R]` -- the two pages, and not one of them twice.
+        nome.Port.CellsDrop(want, 0);
+        nome.Port.CellsPush(want, 91);
+        nome.Port.CellsPush(want, 52);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 82);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 53);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 82);
+        nome.Port.CellsPush(want, 93);
+        nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "and its kids are objects four and five");
+        // AND EACH PAGE'S `/Contents` IS ITS OWN STREAM: object 1 and
+        // object 2, which a writer that always named the first would not
+        // have.
+        nome.Port.CellsDrop(want, 0);
+        nome.Port.CellsPush(want, 50);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 82);
+        nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "the second page names stream two");
+        // AND EACH PAGE'S `/MediaBox` IS ITS OWN SIZE, which is the
+        // assertion a fixture of two alike pages could not make.
+        nome.Port.CellsDrop(want, 0);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 46);
+        nome.Port.CellsPush(want, 55);
+        nome.Port.CellsPush(want, 53);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 49);
+        nome.Port.CellsPush(want, 46);
+        nome.Port.CellsPush(want, 53);
+        nome.Port.CellsPush(want, 93);
+        nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "the first page is 0.75 by 1.5");
+        nome.Port.CellsDrop(want, 0);
+        nome.Port.CellsPush(want, 50);
+        nome.Port.CellsPush(want, 46);
+        nome.Port.CellsPush(want, 50);
+        nome.Port.CellsPush(want, 53);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 51);
+        nome.Port.CellsPush(want, 93);
+        nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "and the second is 2.25 by 3");
+    }
 }

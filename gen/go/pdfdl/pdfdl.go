@@ -57,6 +57,34 @@ func pdChannel(out *port.Cells, b int32) int32 {
 	return 0
 }
 
+func pdLow(v int32) int32 {
+	// The low byte of a word, as a number from nought to 255.
+	//
+	// A COLOUR WORD IS A 32-BIT PATTERN AND kin's `I32` IS SIGNED, which
+	// is the whole reason this function exists: `0xFFFF0000` -- opaque
+	// red -- is NEGATIVE, and `rem` of a negative is negative in every
+	// language this emits to. So `(rem word 256)` answers -1 where the
+	// byte is 255, and a channel comes out as `-0.00390625`.
+	//
+	// AND EVERY OPAQUE COLOUR HAS THE HIGH BIT SET, which is why this is
+	// not an edge case: alpha 255 is the common case and the only colours
+	// that worked were the transparent ones. A law whose fixture had an
+	// alpha of nought could not see it, and mine did not -- the row that
+	// found it renders a whole document and looks for `rg` in the bytes.
+	var b int32 = v % 256
+	if b < 0 {
+		return b + 256
+	}
+	return b
+}
+
+func pdShifted(v int32) int32 {
+	// The word without its low byte, which is an EXACT division because
+	// the byte was subtracted first -- so this works the same way for a
+	// negative word as for a positive one, where `quot` alone does not.
+	return (v - pdLow(v)) / 256
+}
+
 func pdRgb(out *port.Cells, word int32) int32 {
 	// `r g b rg` from a `0xAARRGGBB` word. The ALPHA IS NOT WRITTEN:
 	// transparency in PDF is an `/ExtGState` with a `/ca` entry, which
@@ -64,11 +92,19 @@ func pdRgb(out *port.Cells, word int32) int32 {
 	// groups are where it belongs. An opaque fill of a colour whose
 	// alpha was meant to be half is WRONG AND VISIBLE, which is the
 	// right kind of wrong for a stated gap.
-	pdChannel(out, (word/65536)%256)
+	// PEELED FROM THE BOTTOM rather than divided out, which is what
+	// makes a signed word safe: each byte is taken with `pd-low` and the
+	// rest shifted by an exact division.
+	var blue int32 = pdLow(word)
+	var rest int32 = pdShifted(word)
+	var green int32 = pdLow(rest)
+	var more int32 = pdShifted(rest)
+	var red int32 = pdLow(more)
+	pdChannel(out, red)
 	pdSp(out)
-	pdChannel(out, (word/256)%256)
+	pdChannel(out, green)
 	pdSp(out)
-	pdChannel(out, word%256)
+	pdChannel(out, blue)
 	pdSp(out)
 	pdOp2(out, 114, 103)
 	return 0
@@ -178,7 +214,12 @@ func Probe(tape *port.Cells, out *port.Cells) int32 {
 	port.CellsPush(tape, 13)
 	port.CellsPush(tape, 0)
 	port.CellsPush(tape, 0)
-	port.CellsPush(tape, 8388736)
+	// AN OPAQUE COLOUR, which is a NEGATIVE word -- `0xFF008080` --
+	// and is the case every fixture in this module missed at first: the
+	// expected stream did not move when the sign correction landed,
+	// because every colour here was positive. A four-language gate
+	// cannot see a branch none of the four takes.
+	port.CellsPush(tape, 0-16744576)
 	port.CellsPush(tape, 1)
 	port.CellsPush(tape, 4)
 	port.CellsPush(tape, 128)
@@ -259,4 +300,276 @@ func Probe(tape *port.Cells, out *port.Cells) int32 {
 		j += 1
 	}
 	return acc
+}
+
+func pdNType(out *port.Cells) int32 {
+	// A NAME IS WRITTEN AS ITS BYTES, one function to a name. There is
+	// no string type here, and `pw-name` takes an arena a caller would
+	// have to fill a byte at a time anyway -- so these ARE that filling,
+	// named. §7.3.5's solidus and then ASCII.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 121)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 101)
+	return 0
+}
+
+func pdNPage(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 80)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 103)
+	port.CellsPush(out, 101)
+	return 0
+}
+
+func pdNPages(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 80)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 103)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 115)
+	return 0
+}
+
+func pdNCatalog(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 67)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 108)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 103)
+	return 0
+}
+
+func pdNContents(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 67)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 115)
+	return 0
+}
+
+func pdNParent(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 80)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 116)
+	return 0
+}
+
+func pdNKids(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 75)
+	port.CellsPush(out, 105)
+	port.CellsPush(out, 100)
+	port.CellsPush(out, 115)
+	return 0
+}
+
+func pdNCount(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 67)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 117)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 116)
+	return 0
+}
+
+func pdNMediabox(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 77)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 100)
+	port.CellsPush(out, 105)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 66)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 120)
+	return 0
+}
+
+func pdNLength(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 76)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 103)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 104)
+	return 0
+}
+
+func PdIndexStride() int32 {
+	return 2
+}
+
+func PdSizeStride() int32 {
+	return 2
+}
+
+func PdPages(index *port.Cells) int32 {
+	return port.CellsLen(index) / PdIndexStride()
+}
+
+func pdStreamOf(out *port.Cells, streams *port.Cells, index *port.Cells, page int32) int32 {
+	// One page's content stream, as a stream object's body. The
+	// dictionary is written by the caller because §7.3.8 says so -- `the
+	// caller writes the dictionary; it is the caller who knows what
+	// filters and what subtype the stream has` -- and here that means
+	// `/Length` and nothing else: no filter, because P5.4's compression
+	// is a separate item and an uncompressed stream is valid.
+	var many int32 = port.CellsAt(index, (page*PdIndexStride())+1)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdNLength(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, many)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwLine(out)
+	return many
+}
+
+func pdCopy(buf *port.Cells, streams *port.Cells, at int32, many int32) int32 {
+	// One page's bytes on their own. COPIED RATHER THAN SLICED, because
+	// `pw-stream` takes an arena and this one holds every page -- a slice
+	// type would be the alternative and this language has none.
+	port.CellsDrop(buf, 0)
+	var i int32 = 0
+	for i < many {
+		port.CellsPush(buf, port.CellsAt(streams, at+i))
+		i += 1
+	}
+	return many
+}
+
+func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+	// A whole PDF from one content stream a page. Answers the CATALOG's
+	// object number, which is what `/Root` in the trailer points at and
+	// what a law can check the numbering against.
+	//
+	// A DOCUMENT OF NO PAGES IS REFUSED, answering -1: §7.7.3.3 says a
+	// `Pages` node's `/Kids` is `an array of indirect references to the
+	// immediate children of this node`, and a catalog must name a page
+	// tree. An empty file would be a file no reader will open, which is
+	// worse than no file.
+	var n int32 = PdPages(index)
+	if n <= 0 {
+		return -1
+	}
+	pdfwrite.PwBegin(out, xref)
+	// 1..n: the content streams.
+	var p int32 = 0
+	for p < n {
+		pdfwrite.PwOpen(out, xref)
+		var many int32 = pdStreamOf(out, streams, index, p)
+		var at int32 = port.CellsAt(index, p*PdIndexStride())
+		pdCopy(buf, streams, at, many)
+		pdfwrite.PwStream(out, buf)
+		pdfwrite.PwClose(out)
+		p += 1
+	}
+	// n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only
+	// forward reference in the file rather than one per page.
+	var tree int32 = pdfwrite.PwOpen(out, xref)
+	pdfwrite.PwDictOpen(out)
+	pdNType(out)
+	pdfwrite.PwSpace(out)
+	pdNPages(out)
+	pdfwrite.PwSpace(out)
+	pdNCount(out)
+	pdfwrite.PwSpace(out)
+	// §7.7.3.3's `/Count` is `the number of LEAF NODES that are
+	// descendants of this node`, and a flat tree's leaves are its
+	// kids -- which is the one case where the two numbers agree.
+	pdfwrite.PwInt(out, n)
+	pdfwrite.PwSpace(out)
+	pdNKids(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwArrayOpen(out)
+	var k int32 = 0
+	for k < n {
+		if k > 0 {
+			pdfwrite.PwSpace(out)
+		}
+		pdfwrite.PwRef(out, (tree+1)+k)
+		k += 1
+	}
+	pdfwrite.PwArrayClose(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwClose(out)
+	// n+2..2n+1: the pages.
+	var q int32 = 0
+	for q < n {
+		pdfwrite.PwOpen(out, xref)
+		pdfwrite.PwDictOpen(out)
+		pdNType(out)
+		pdfwrite.PwSpace(out)
+		pdNPage(out)
+		pdfwrite.PwSpace(out)
+		pdNParent(out)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwRef(out, tree)
+		pdfwrite.PwSpace(out)
+		// §7.7.3.3's `/MediaBox` is `the boundaries of the
+		// physical medium`, and its origin is the page's own --
+		// so it is `0 0 w h` and the flip does not reach it.
+		pdNMediabox(out)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwArrayOpen(out)
+		pdfwrite.PwInt(out, 0)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwInt(out, 0)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwLu(out, port.CellsAt(sizes, q*PdSizeStride()))
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwLu(out, port.CellsAt(sizes, (q*PdSizeStride())+1))
+		pdfwrite.PwArrayClose(out)
+		pdfwrite.PwSpace(out)
+		pdNContents(out)
+		pdfwrite.PwSpace(out)
+		// A PAGE'S STREAM IS OBJECT `q + 1`, which is a number
+		// already allocated -- the streams were written first.
+		pdfwrite.PwRef(out, q+1)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwDictClose(out)
+		pdfwrite.PwClose(out)
+		q += 1
+	}
+	// 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
+	// REQUIRED entries and this writes those and no others.
+	var root int32 = pdfwrite.PwOpen(out, xref)
+	pdfwrite.PwDictOpen(out)
+	pdNType(out)
+	pdfwrite.PwSpace(out)
+	pdNCatalog(out)
+	pdfwrite.PwSpace(out)
+	pdNPages(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwRef(out, tree)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwClose(out)
+	// AND THE TABLE'S OWN OFFSET IS NAMED `table-at` AND NOT `at`,
+	// because C# refuses a local that shadows one in an enclosing
+	// scope and the stream loop above has an `at`. Three languages
+	// allow it; the fourth is the one that decides the name.
+	var tableAt int32 = pdfwrite.PwXref(out, xref)
+	pdfwrite.PwTrailer(out, xref, root, tableAt)
+	return root
 }

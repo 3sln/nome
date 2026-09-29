@@ -3,6 +3,7 @@
 
 use crate::nome::displaylist::*;
 use crate::nome::pdfdl::*;
+use crate::nome::pdfwrite::*;
 use crate::nome::raster::*;
 
 pub(crate) fn push_ascii(mut want: &mut crate::port::Cells, c: i32) -> i32 {
@@ -314,4 +315,330 @@ fn test_a_command_from_the_future_is_walked_past() {
     crate::port::assert_eq(dl_count(tape), 2, "the tape holds two commands");
     crate::port::assert_eq(pd_ops(tape, 128, out), 1, "and one of them becomes operators");
     crate::port::assert_that(crate::port::cells_len(out) > 0, "which wrote bytes");
+}
+pub(crate) fn push_page(mut streams: &mut crate::port::Cells, mut index: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, byte: i32, many: i32, w: i32, h: i32) -> i32 {
+    // One page: `many` copies of one byte as its content stream, and a
+    // size. THE BYTE IS ARBITRARY because these laws are about the
+    // objects and not the operators -- `pd-ops` has its own laws above.
+    crate::port::cells_push(index, crate::port::cells_len(streams));
+    crate::port::cells_push(index, many);
+    crate::port::cells_push(sizes, w);
+    crate::port::cells_push(sizes, h);
+    let mut i: i32 = 0;
+    while i < many {
+        crate::port::cells_push(streams, byte);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn find_bytes(hay: &mut crate::port::Cells, needle: &mut crate::port::Cells, from: i32) -> i32 {
+    // Where `needle` next occurs in `hay`, or -1. A law over a FILE has
+    // to look for a dictionary key somewhere in it, and the position is
+    // what says `before` and `after`.
+    let n: i32 = crate::port::cells_len(hay);
+    let m: i32 = crate::port::cells_len(needle);
+    if m == 0 {
+        return -1;
+    }
+    let mut i: i32 = from;
+    while (i + m) <= n {
+        let mut k: i32 = 0;
+        let mut same: i32 = 1;
+        while k < m {
+            if crate::port::cells_at(hay, i + k) != crate::port::cells_at(needle, k) {
+                same = 0;
+            }
+            k += 1;
+        }
+        if same == 1 {
+            return i;
+        }
+        i += 1;
+    }
+    return -1;
+}
+#[test]
+fn test_one_page_is_four_objects() {
+    let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_page(streams, index, sizes, 65, 10, 40800, 52800);
+    crate::port::assert_eq(pd_pages(index), 1, "one page");
+    crate::port::assert_eq(pd_file(streams, index, sizes, buf, out, xref), 4, "and the catalog is object four");
+    // 1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the
+    // xref counts object zero too, so `pw-objects` answers five.
+    crate::port::assert_eq(pw_objects(xref), 5, "five entries including the free one");
+    crate::port::assert_that(crate::port::cells_len(out) > 100, "and the file has bytes in it");
+}
+#[test]
+fn test_the_numbering_is_streams_then_tree_then_pages() {
+    let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_page(streams, index, sizes, 65, 4, 40800, 52800);
+    push_page(streams, index, sizes, 66, 4, 40800, 52800);
+    push_page(streams, index, sizes, 67, 4, 40800, 52800);
+    crate::port::assert_eq(pd_pages(index), 3, "three pages");
+    crate::port::assert_eq(pd_file(streams, index, sizes, buf, out, xref), 8, "and the catalog is object 2n+2");
+    crate::port::assert_eq(pw_objects(xref), 9, "nine entries including the free one");
+}
+#[test]
+fn test_each_pages_bytes_are_its_own() {
+    let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let aaa: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bbb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_page(streams, index, sizes, 65, 3, 40800, 52800);
+    push_page(streams, index, sizes, 66, 5, 40800, 52800);
+    pd_file(streams, index, sizes, buf, out, xref);
+    // `AAA` appears and so does `BBBBB`, which is only true if each
+    // stream was copied from its own offset for its own length.
+    crate::port::cells_push(aaa, 65);
+    crate::port::cells_push(aaa, 65);
+    crate::port::cells_push(aaa, 65);
+    crate::port::cells_push(bbb, 66);
+    crate::port::cells_push(bbb, 66);
+    crate::port::cells_push(bbb, 66);
+    crate::port::cells_push(bbb, 66);
+    crate::port::cells_push(bbb, 66);
+    crate::port::assert_that(find_bytes(out, aaa, 0) >= 0, "the first page's bytes");
+    crate::port::assert_that(find_bytes(out, bbb, 0) >= 0, "and the second's, in full");
+    // AND FOUR As DO NOT, which is the half that says the LENGTH was
+    // read rather than the whole arena copied.
+    crate::port::cells_push(aaa, 65);
+    crate::port::assert_eq(find_bytes(out, aaa, 0), -1, "and not one byte more of the first");
+}
+#[test]
+fn test_a_document_of_no_pages_is_refused() {
+    let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(pd_pages(index), 0, "no pages");
+    crate::port::assert_eq(pd_file(streams, index, sizes, buf, out, xref), -1, "and no file");
+    crate::port::assert_eq(crate::port::cells_len(out), 0, "not even a header");
+}
+#[test]
+fn test_the_page_size_reaches_the_mediabox() {
+    let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // A5 at 64 layout units to the pixel: 420 by 595 CSS pixels, which
+    // is 26880 by 38080 units and 315 by 446.25 PDF units.
+    push_page(streams, index, sizes, 65, 4, 26880, 38080);
+    pd_file(streams, index, sizes, buf, out, xref);
+    // `[0 0 315 446.25]`
+    crate::port::cells_push(want, 91);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 51);
+    crate::port::cells_push(want, 49);
+    crate::port::cells_push(want, 53);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 52);
+    crate::port::cells_push(want, 52);
+    crate::port::cells_push(want, 54);
+    crate::port::cells_push(want, 46);
+    crate::port::cells_push(want, 50);
+    crate::port::cells_push(want, 53);
+    crate::port::cells_push(want, 93);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "the media box is the page's size in PDF units");
+}
+#[test]
+fn test_the_tree_is_written_before_the_pages() {
+    let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let count_key: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let media_key: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_page(streams, index, sizes, 65, 4, 40800, 52800);
+    push_page(streams, index, sizes, 66, 4, 40800, 52800);
+    pd_file(streams, index, sizes, buf, out, xref);
+    crate::port::cells_push(count_key, 47);
+    crate::port::cells_push(count_key, 67);
+    crate::port::cells_push(count_key, 111);
+    crate::port::cells_push(count_key, 117);
+    crate::port::cells_push(count_key, 110);
+    crate::port::cells_push(count_key, 116);
+    crate::port::cells_push(media_key, 47);
+    crate::port::cells_push(media_key, 77);
+    crate::port::cells_push(media_key, 101);
+    crate::port::cells_push(media_key, 100);
+    crate::port::cells_push(media_key, 105);
+    crate::port::cells_push(media_key, 97);
+    crate::port::cells_push(media_key, 66);
+    crate::port::cells_push(media_key, 111);
+    crate::port::cells_push(media_key, 120);
+    let tree_at: i32 = find_bytes(out, count_key, 0);
+    let page_at: i32 = find_bytes(out, media_key, 0);
+    crate::port::assert_that(tree_at >= 0, "the tree has a `/Count`");
+    crate::port::assert_that(page_at >= 0, "and a page has a `/MediaBox`");
+    crate::port::assert_that(tree_at < page_at, "and the tree comes first");
+}
+#[test]
+fn test_an_opaque_colour_is_a_negative_word() {
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_rect(path, 0, 0, 64, 64);
+    // Opaque red: `0xFFFF0000`, which is -65536.
+    dl_put_fill(tape, ra_nonzero(), 0, 0 - 65536, path);
+    pd_ops(tape, 128, out);
+    // `0.99609375 0 0 rg`
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 46);
+    crate::port::cells_push(want, 57);
+    crate::port::cells_push(want, 57);
+    crate::port::cells_push(want, 54);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 57);
+    crate::port::cells_push(want, 51);
+    crate::port::cells_push(want, 55);
+    crate::port::cells_push(want, 53);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 114);
+    crate::port::cells_push(want, 103);
+    crate::port::cells_push(want, 10);
+    let mut i: i32 = 0;
+    let m: i32 = crate::port::cells_len(want);
+    let head: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while i < m {
+        crate::port::cells_push(head, crate::port::cells_at(out, i));
+        i += 1;
+    }
+    crate::port::assert_eq(same_bytes(head, want), -1, "red is 255 and not -1");
+    // AND OPAQUE WHITE IS THREE CHANNELS AT 255, which is the word with
+    // every bit set -- and the one a byte-peeling writer gets right only
+    // if it corrects the sign at every byte and not just the top one.
+    crate::port::cells_drop(tape, 0);
+    push_rect(path, 0, 0, 64, 64);
+    dl_put_fill(tape, ra_nonzero(), 0, 0 - 1, path);
+    pd_ops(tape, 128, out);
+    crate::port::cells_drop(want, 0);
+    let mut c: i32 = 0;
+    while c < 3 {
+        crate::port::cells_push(want, 48);
+        crate::port::cells_push(want, 46);
+        crate::port::cells_push(want, 57);
+        crate::port::cells_push(want, 57);
+        crate::port::cells_push(want, 54);
+        crate::port::cells_push(want, 48);
+        crate::port::cells_push(want, 57);
+        crate::port::cells_push(want, 51);
+        crate::port::cells_push(want, 55);
+        crate::port::cells_push(want, 53);
+        crate::port::cells_push(want, 32);
+        c += 1;
+    }
+    crate::port::cells_push(want, 114);
+    crate::port::cells_push(want, 103);
+    crate::port::cells_push(want, 10);
+    let mut j: i32 = 0;
+    let m2: i32 = crate::port::cells_len(want);
+    let head2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    while j < m2 {
+        crate::port::cells_push(head2, crate::port::cells_at(out, j));
+        j += 1;
+    }
+    crate::port::assert_eq(same_bytes(head2, want), -1, "every channel of white is 255");
+}
+#[test]
+fn test_every_reference_names_its_own_object() {
+    let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // Page 0 is 64 by 128 units, page 1 is 192 by 256 -- 0.75 by 1.5
+    // and 2.25 by 3 in PDF units, all four exact and all four short.
+    push_page(streams, index, sizes, 65, 3, 64, 128);
+    push_page(streams, index, sizes, 66, 5, 192, 256);
+    crate::port::assert_eq(pd_file(streams, index, sizes, buf, out, xref), 6, "two pages make the catalog object six");
+    // `/Count 2`, which a tree that counted one would not have.
+    crate::port::cells_drop(want, 0);
+    crate::port::cells_push(want, 47);
+    crate::port::cells_push(want, 67);
+    crate::port::cells_push(want, 111);
+    crate::port::cells_push(want, 117);
+    crate::port::cells_push(want, 110);
+    crate::port::cells_push(want, 116);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 50);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "the tree counts two");
+    // `[4 0 R 5 0 R]` -- the two pages, and not one of them twice.
+    crate::port::cells_drop(want, 0);
+    crate::port::cells_push(want, 91);
+    crate::port::cells_push(want, 52);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 82);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 53);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 82);
+    crate::port::cells_push(want, 93);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "and its kids are objects four and five");
+    // AND EACH PAGE'S `/Contents` IS ITS OWN STREAM: object 1 and
+    // object 2, which a writer that always named the first would not
+    // have.
+    crate::port::cells_drop(want, 0);
+    crate::port::cells_push(want, 50);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 82);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "the second page names stream two");
+    // AND EACH PAGE'S `/MediaBox` IS ITS OWN SIZE, which is the
+    // assertion a fixture of two alike pages could not make.
+    crate::port::cells_drop(want, 0);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 46);
+    crate::port::cells_push(want, 55);
+    crate::port::cells_push(want, 53);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 49);
+    crate::port::cells_push(want, 46);
+    crate::port::cells_push(want, 53);
+    crate::port::cells_push(want, 93);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "the first page is 0.75 by 1.5");
+    crate::port::cells_drop(want, 0);
+    crate::port::cells_push(want, 50);
+    crate::port::cells_push(want, 46);
+    crate::port::cells_push(want, 50);
+    crate::port::cells_push(want, 53);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 51);
+    crate::port::cells_push(want, 93);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "and the second is 2.25 by 3");
 }

@@ -7,9 +7,9 @@ import (
 
 	"nome/adjoin"
 	"nome/annot"
+	"nome/background"
 	"nome/blocklayout"
 	"nome/border"
-	"nome/background"
 	"nome/boxtree"
 	"nome/bundle"
 	"nome/cascade"
@@ -31,14 +31,15 @@ import (
 	"nome/jpeg"
 	"nome/layers"
 	"nome/linebox"
-	"nome/lu"
 	"nome/logical"
+	"nome/lu"
 	"nome/marker"
 	"nome/media"
 	"nome/metrics"
 	"nome/objectfit"
 	"nome/paint"
 	"nome/para"
+	"nome/pdfdl"
 	"nome/pngread"
 	"nome/port"
 	"nome/propname"
@@ -5439,6 +5440,28 @@ type Projection struct {
 	// the producer draws them once per page the box reaches.
 	texts *port.Cells
 	runs  *port.Cells
+	// AND THE MEDIUM'S GEOMETRY, because SPEC §8's `emit(projection) → bytes`
+	// takes no medium: a page's `/MediaBox` is its size, and a projection that
+	// could not answer that could not be emitted from. `@page`'s own geometry is
+	// P4's and will replace these three numbers with an arena.
+	inline    int32
+	firstRoom int32
+	nextRoom  int32
+}
+
+// PageWidth is a page's inline size in LayoutUnits, which for a horizontal medium
+// is its width. ONE NUMBER FOR EVERY PAGE, because a medium has one available
+// inline size -- `@page`'s per-page geometry is P4's.
+func (p *Projection) PageWidth(page int32) int32 { return p.inline }
+
+// PageHeight is a page's block room. THE FIRST PAGE MAY DIFFER FROM THE REST,
+// which is the same asymmetry `rd-break` takes and the `sizes` arena carries: page
+// 0 gets its own room and every page after it the fallback.
+func (p *Projection) PageHeight(page int32) int32 {
+	if page == 0 {
+		return p.firstRoom
+	}
+	return p.nextRoom
 }
 
 // Boxes is how many boxes the state covers.
@@ -5503,6 +5526,60 @@ func (p *Projection) PageOf(box int32) int32 {
 		return -1
 	}
 	return port.CellsAt(p.state, box)
+}
+
+// Emit is SPEC §8's `emit(projection) → bytes`: a projection as a PDF file.
+//
+// THE LOOP OVER PAGES IS THE HOST'S, for the same reason the loop over rounds and
+// the loop over paragraphs are (D208, D824): each page's display list is an arena,
+// and a kin module cannot hold a collection of arenas. So this builds one tape a
+// page, turns each into content-stream operators, concatenates them with an index,
+// and hands the whole thing to `pd-file` -- which is the shape `TextPass` uses for
+// its glyph runs and `pa-order` for its steps.
+//
+// AND EVERY DECISION IN IT IS ALREADY MADE. The coordinate flip is `pd-ops`'
+// (D842), what a page contains is the producer's (D836 to D841), and the object
+// numbering is `pd-file`'s. What is left here is the sequence.
+func (e *Engine) Emit(p *Projection, d *Document) []byte {
+	streams, index, sizes := port.NewCells(), port.NewCells(), port.NewCells()
+	ops := port.NewCells()
+	for pg := int32(0); pg < p.Pages(); pg++ {
+		tape := port.NewCells()
+		p.DisplayList(e, d, pg, tape)
+		pdfdl.PdOps(tape, p.PageHeight(pg), ops)
+		port.CellsPush(index, port.CellsLen(streams))
+		port.CellsPush(index, port.CellsLen(ops))
+		for i := int32(0); i < port.CellsLen(ops); i++ {
+			port.CellsPush(streams, port.CellsAt(ops, i))
+		}
+		port.CellsPush(sizes, p.PageWidth(pg))
+		port.CellsPush(sizes, p.PageHeight(pg))
+	}
+	buf, out, xref := port.NewCells(), port.NewCells(), port.NewCells()
+	if pdfdl.PdFile(streams, index, sizes, buf, out, xref) < 0 {
+		// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-file` decides and this
+		// reports as it was given: nought bytes rather than a header with
+		// nothing after it.
+		return nil
+	}
+	file := make([]byte, port.CellsLen(out))
+	for i := range file {
+		file[i] = byte(port.CellsAt(out, int32(i)))
+	}
+	return file
+}
+
+// Render is SPEC §8's `render(source, medium) → bytes`, which is the whole engine
+// in one call: expand, project, emit.
+//
+// IT IS A CONVENIENCE AND NOT A FIFTH STAGE, which is why it is three lines: SPEC
+// §8 names it beside the other three because a caller that wants a PDF from a
+// string should not have to know there are stages, and a caller that wants to look
+// between them still can.
+func (e *Engine) Render(source string, m Medium) []byte {
+	d := e.Expand(source)
+	d.Resolve(e)
+	return e.Emit(e.Project(d, m), d)
 }
 
 // Project runs SPEC 2.2's loop and answers the `Projection` it settled on.
@@ -5633,13 +5710,16 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	placed := port.NewCells()
 	round.RdPlacements(frags, links, pagefrags, placed)
 	return &Projection{
-		state: out,
-		boxes: width,
-		frags:  frags,
-		placed: placed,
-		mode:   m.Mode,
-		texts:  texts,
-		runs:   runs,
+		state:     out,
+		boxes:     width,
+		frags:     frags,
+		placed:    placed,
+		mode:      m.Mode,
+		texts:     texts,
+		runs:      runs,
+		inline:    m.Inline,
+		firstRoom: m.FirstRoom,
+		nextRoom:  m.NextRoom,
 		// THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page, which is what
 		// `rd-page-frags` fills -- where the fill path counted fragmentainers.
 		pages:   port.CellsLen(pagefrags),

@@ -6,6 +6,7 @@ package pdfdltest
 import (
 	"nome/displaylist"
 	"nome/pdfdl"
+	"nome/pdfwrite"
 	"nome/port"
 	"nome/raster"
 	"testing"
@@ -322,4 +323,332 @@ func TestACommandFromTheFutureIsWalkedPast(t *testing.T) {
 	port.AssertEq(t, displaylist.DlCount(tape), 2, "the tape holds two commands")
 	port.AssertEq(t, pdfdl.PdOps(tape, 128, out), 1, "and one of them becomes operators")
 	port.AssertThat(t, port.CellsLen(out) > 0, "which wrote bytes")
+}
+
+func pushPage(streams *port.Cells, index *port.Cells, sizes *port.Cells, byte int32, many int32, w int32, h int32) int32 {
+	// One page: `many` copies of one byte as its content stream, and a
+	// size. THE BYTE IS ARBITRARY because these laws are about the
+	// objects and not the operators -- `pd-ops` has its own laws above.
+	port.CellsPush(index, port.CellsLen(streams))
+	port.CellsPush(index, many)
+	port.CellsPush(sizes, w)
+	port.CellsPush(sizes, h)
+	var i int32 = 0
+	for i < many {
+		port.CellsPush(streams, byte)
+		i += 1
+	}
+	return 0
+}
+
+func findBytes(hay *port.Cells, needle *port.Cells, from int32) int32 {
+	// Where `needle` next occurs in `hay`, or -1. A law over a FILE has
+	// to look for a dictionary key somewhere in it, and the position is
+	// what says `before` and `after`.
+	var n int32 = port.CellsLen(hay)
+	var m int32 = port.CellsLen(needle)
+	if m == 0 {
+		return -1
+	}
+	var i int32 = from
+	for (i + m) <= n {
+		var k int32 = 0
+		var same int32 = 1
+		for k < m {
+			if port.CellsAt(hay, i+k) != port.CellsAt(needle, k) {
+				same = 0
+			}
+			k += 1
+		}
+		if same == 1 {
+			return i
+		}
+		i += 1
+	}
+	return -1
+}
+
+func TestOnePageIsFourObjects(t *testing.T) {
+	var streams *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	pushPage(streams, index, sizes, 65, 10, 40800, 52800)
+	port.AssertEq(t, pdfdl.PdPages(index), 1, "one page")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, buf, out, xref), 4, "and the catalog is object four")
+	// 1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the
+	// xref counts object zero too, so `pw-objects` answers five.
+	port.AssertEq(t, pdfwrite.PwObjects(xref), 5, "five entries including the free one")
+	port.AssertThat(t, port.CellsLen(out) > 100, "and the file has bytes in it")
+}
+
+func TestTheNumberingIsStreamsThenTreeThenPages(t *testing.T) {
+	var streams *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	pushPage(streams, index, sizes, 65, 4, 40800, 52800)
+	pushPage(streams, index, sizes, 66, 4, 40800, 52800)
+	pushPage(streams, index, sizes, 67, 4, 40800, 52800)
+	port.AssertEq(t, pdfdl.PdPages(index), 3, "three pages")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, buf, out, xref), 8, "and the catalog is object 2n+2")
+	port.AssertEq(t, pdfwrite.PwObjects(xref), 9, "nine entries including the free one")
+}
+
+func TestEachPagesBytesAreItsOwn(t *testing.T) {
+	var streams *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	var aaa *port.Cells = port.NewCells()
+	var bbb *port.Cells = port.NewCells()
+	pushPage(streams, index, sizes, 65, 3, 40800, 52800)
+	pushPage(streams, index, sizes, 66, 5, 40800, 52800)
+	pdfdl.PdFile(streams, index, sizes, buf, out, xref)
+	// `AAA` appears and so does `BBBBB`, which is only true if each
+	// stream was copied from its own offset for its own length.
+	port.CellsPush(aaa, 65)
+	port.CellsPush(aaa, 65)
+	port.CellsPush(aaa, 65)
+	port.CellsPush(bbb, 66)
+	port.CellsPush(bbb, 66)
+	port.CellsPush(bbb, 66)
+	port.CellsPush(bbb, 66)
+	port.CellsPush(bbb, 66)
+	port.AssertThat(t, findBytes(out, aaa, 0) >= 0, "the first page's bytes")
+	port.AssertThat(t, findBytes(out, bbb, 0) >= 0, "and the second's, in full")
+	// AND FOUR As DO NOT, which is the half that says the LENGTH was
+	// read rather than the whole arena copied.
+	port.CellsPush(aaa, 65)
+	port.AssertEq(t, findBytes(out, aaa, 0), -1, "and not one byte more of the first")
+}
+
+func TestADocumentOfNoPagesIsRefused(t *testing.T) {
+	var streams *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	port.AssertEq(t, pdfdl.PdPages(index), 0, "no pages")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, buf, out, xref), -1, "and no file")
+	port.AssertEq(t, port.CellsLen(out), 0, "not even a header")
+}
+
+func TestThePageSizeReachesTheMediabox(t *testing.T) {
+	var streams *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	// A5 at 64 layout units to the pixel: 420 by 595 CSS pixels, which
+	// is 26880 by 38080 units and 315 by 446.25 PDF units.
+	pushPage(streams, index, sizes, 65, 4, 26880, 38080)
+	pdfdl.PdFile(streams, index, sizes, buf, out, xref)
+	// `[0 0 315 446.25]`
+	port.CellsPush(want, 91)
+	port.CellsPush(want, 48)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 48)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 51)
+	port.CellsPush(want, 49)
+	port.CellsPush(want, 53)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 52)
+	port.CellsPush(want, 52)
+	port.CellsPush(want, 54)
+	port.CellsPush(want, 46)
+	port.CellsPush(want, 50)
+	port.CellsPush(want, 53)
+	port.CellsPush(want, 93)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the media box is the page's size in PDF units")
+}
+
+func TestTheTreeIsWrittenBeforeThePages(t *testing.T) {
+	var streams *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	var countKey *port.Cells = port.NewCells()
+	var mediaKey *port.Cells = port.NewCells()
+	pushPage(streams, index, sizes, 65, 4, 40800, 52800)
+	pushPage(streams, index, sizes, 66, 4, 40800, 52800)
+	pdfdl.PdFile(streams, index, sizes, buf, out, xref)
+	port.CellsPush(countKey, 47)
+	port.CellsPush(countKey, 67)
+	port.CellsPush(countKey, 111)
+	port.CellsPush(countKey, 117)
+	port.CellsPush(countKey, 110)
+	port.CellsPush(countKey, 116)
+	port.CellsPush(mediaKey, 47)
+	port.CellsPush(mediaKey, 77)
+	port.CellsPush(mediaKey, 101)
+	port.CellsPush(mediaKey, 100)
+	port.CellsPush(mediaKey, 105)
+	port.CellsPush(mediaKey, 97)
+	port.CellsPush(mediaKey, 66)
+	port.CellsPush(mediaKey, 111)
+	port.CellsPush(mediaKey, 120)
+	var treeAt int32 = findBytes(out, countKey, 0)
+	var pageAt int32 = findBytes(out, mediaKey, 0)
+	port.AssertThat(t, treeAt >= 0, "the tree has a `/Count`")
+	port.AssertThat(t, pageAt >= 0, "and a page has a `/MediaBox`")
+	port.AssertThat(t, treeAt < pageAt, "and the tree comes first")
+}
+
+func TestAnOpaqueColourIsANegativeWord(t *testing.T) {
+	var path *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	pushRect(path, 0, 0, 64, 64)
+	// Opaque red: `0xFFFF0000`, which is -65536.
+	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-65536, path)
+	pdfdl.PdOps(tape, 128, out)
+	// `0.99609375 0 0 rg`
+	port.CellsPush(want, 48)
+	port.CellsPush(want, 46)
+	port.CellsPush(want, 57)
+	port.CellsPush(want, 57)
+	port.CellsPush(want, 54)
+	port.CellsPush(want, 48)
+	port.CellsPush(want, 57)
+	port.CellsPush(want, 51)
+	port.CellsPush(want, 55)
+	port.CellsPush(want, 53)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 48)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 48)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 114)
+	port.CellsPush(want, 103)
+	port.CellsPush(want, 10)
+	var i int32 = 0
+	var m int32 = port.CellsLen(want)
+	var head *port.Cells = port.NewCells()
+	for i < m {
+		port.CellsPush(head, port.CellsAt(out, i))
+		i += 1
+	}
+	port.AssertEq(t, sameBytes(head, want), -1, "red is 255 and not -1")
+	// AND OPAQUE WHITE IS THREE CHANNELS AT 255, which is the word with
+	// every bit set -- and the one a byte-peeling writer gets right only
+	// if it corrects the sign at every byte and not just the top one.
+	port.CellsDrop(tape, 0)
+	pushRect(path, 0, 0, 64, 64)
+	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-1, path)
+	pdfdl.PdOps(tape, 128, out)
+	port.CellsDrop(want, 0)
+	var c int32 = 0
+	for c < 3 {
+		port.CellsPush(want, 48)
+		port.CellsPush(want, 46)
+		port.CellsPush(want, 57)
+		port.CellsPush(want, 57)
+		port.CellsPush(want, 54)
+		port.CellsPush(want, 48)
+		port.CellsPush(want, 57)
+		port.CellsPush(want, 51)
+		port.CellsPush(want, 55)
+		port.CellsPush(want, 53)
+		port.CellsPush(want, 32)
+		c += 1
+	}
+	port.CellsPush(want, 114)
+	port.CellsPush(want, 103)
+	port.CellsPush(want, 10)
+	var j int32 = 0
+	var m2 int32 = port.CellsLen(want)
+	var head2 *port.Cells = port.NewCells()
+	for j < m2 {
+		port.CellsPush(head2, port.CellsAt(out, j))
+		j += 1
+	}
+	port.AssertEq(t, sameBytes(head2, want), -1, "every channel of white is 255")
+}
+
+func TestEveryReferenceNamesItsOwnObject(t *testing.T) {
+	var streams *port.Cells = port.NewCells()
+	var index *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var xref *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	// Page 0 is 64 by 128 units, page 1 is 192 by 256 -- 0.75 by 1.5
+	// and 2.25 by 3 in PDF units, all four exact and all four short.
+	pushPage(streams, index, sizes, 65, 3, 64, 128)
+	pushPage(streams, index, sizes, 66, 5, 192, 256)
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, buf, out, xref), 6, "two pages make the catalog object six")
+	// `/Count 2`, which a tree that counted one would not have.
+	port.CellsDrop(want, 0)
+	port.CellsPush(want, 47)
+	port.CellsPush(want, 67)
+	port.CellsPush(want, 111)
+	port.CellsPush(want, 117)
+	port.CellsPush(want, 110)
+	port.CellsPush(want, 116)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 50)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the tree counts two")
+	// `[4 0 R 5 0 R]` -- the two pages, and not one of them twice.
+	port.CellsDrop(want, 0)
+	port.CellsPush(want, 91)
+	port.CellsPush(want, 52)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 48)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 82)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 53)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 48)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 82)
+	port.CellsPush(want, 93)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "and its kids are objects four and five")
+	// AND EACH PAGE'S `/Contents` IS ITS OWN STREAM: object 1 and
+	// object 2, which a writer that always named the first would not
+	// have.
+	port.CellsDrop(want, 0)
+	port.CellsPush(want, 50)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 48)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 82)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the second page names stream two")
+	// AND EACH PAGE'S `/MediaBox` IS ITS OWN SIZE, which is the
+	// assertion a fixture of two alike pages could not make.
+	port.CellsDrop(want, 0)
+	port.CellsPush(want, 48)
+	port.CellsPush(want, 46)
+	port.CellsPush(want, 55)
+	port.CellsPush(want, 53)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 49)
+	port.CellsPush(want, 46)
+	port.CellsPush(want, 53)
+	port.CellsPush(want, 93)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the first page is 0.75 by 1.5")
+	port.CellsDrop(want, 0)
+	port.CellsPush(want, 50)
+	port.CellsPush(want, 46)
+	port.CellsPush(want, 50)
+	port.CellsPush(want, 53)
+	port.CellsPush(want, 32)
+	port.CellsPush(want, 51)
+	port.CellsPush(want, 93)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "and the second is 2.25 by 3")
 }

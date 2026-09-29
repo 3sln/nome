@@ -637,7 +637,52 @@ public sealed class Engine {
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(outp, width, nome.Port.CellsLen(pagefrags),
             rounds, status == nome.Settle.SeSettled(), frags, placed, m.Mode,
-            texts, runs);
+            texts, runs, m.Inline, m.FirstRoom, m.NextRoom);
+    }
+
+    /// <summary>SPEC 8's `emit(projection) -> bytes`: a projection as a PDF
+    /// file.</summary>
+    ///
+    /// THE LOOP OVER PAGES IS THE HOST'S, for the same reason the loop over rounds
+    /// and the loop over paragraphs are (D208, D824): each page's display list is
+    /// an arena, and a kin module cannot hold a collection of arenas.
+    public byte[] Emit(nome.Projection p, nome.Document d) {
+        nome.Port.Cells streams = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells ops = nome.Port.NewCells();
+        for (int pg = 0; pg < p.Pages(); pg++) {
+            nome.Port.Cells tape = nome.Port.NewCells();
+            p.DisplayList(this, d, pg, tape);
+            int h = p.PageHeight(pg);
+            nome.Pdfdl.PdOps(tape, h, ops);
+            nome.Port.CellsPush(index, nome.Port.CellsLen(streams));
+            nome.Port.CellsPush(index, nome.Port.CellsLen(ops));
+            for (int i = 0; i < nome.Port.CellsLen(ops); i++) {
+                nome.Port.CellsPush(streams, nome.Port.CellsAt(ops, i));
+            }
+            nome.Port.CellsPush(sizes, p.PageWidth(pg));
+            nome.Port.CellsPush(sizes, h);
+        }
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells outp = nome.Port.NewCells();
+        nome.Port.Cells xref = nome.Port.NewCells();
+        if (nome.Pdfdl.PdFile(streams, index, sizes, buf, outp, xref) < 0) {
+            return new byte[0];
+        }
+        byte[] file = new byte[nome.Port.CellsLen(outp)];
+        for (int i = 0; i < file.Length; i++) {
+            file[i] = (byte) nome.Port.CellsAt(outp, i);
+        }
+        return file;
+    }
+
+    /// <summary>SPEC 8's `render(source, medium) -> bytes`: the whole engine in
+    /// one call. A CONVENIENCE AND NOT A FIFTH STAGE.</summary>
+    public byte[] Render(string source, nome.Medium m) {
+        nome.Document d = Expand(source);
+        d.Resolve(this);
+        return Emit(Project(d, m), d);
     }
 
     public Document Expand(string source) {

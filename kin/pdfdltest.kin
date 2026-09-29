@@ -10,7 +10,9 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
-            [nome.pdfdl :refer [pd-ops pd-byte-shift]]
+            [nome.pdfdl :refer [pd-ops pd-byte-shift pd-file pd-pages
+                                pd-index-stride pd-size-stride]]
+            [nome.pdfwrite :refer [pw-objects]]
             [nome.displaylist :refer [dl-fill dl-glyphs dl-image dl-tile
                                       dl-put-fill dl-put-glyphs dl-put-image
                                       dl-put-tile dl-count]]
@@ -278,3 +280,295 @@
     (assert-eq (pd-ops tape 128 out) 1
                "and one of them becomes operators")
     (assert-that (> (cells-len out) 0) "which wrote bytes")))
+
+;; ================================================== the objects around it
+;;
+;; WHAT THESE LAWS ASK IS THE NUMBERING AND THE SHAPE, not the bytes: the bytes of
+;; a dictionary are `nome.pdfwrite`'s and `bb pdfwrite` reads a whole file back
+;; with pypdf. What no gate asked before is whether the objects a PROJECTION turns
+;; into are the right objects in the right order with the right references.
+
+(defn ^I32 push-page [^:mut ^Cells streams ^:mut ^Cells index
+                      ^:mut ^Cells sizes ^I32 byte ^I32 many
+                      ^I32 w ^I32 h]
+  (comment "One page: `many` copies of one byte as its content stream, and a")
+  (comment "size. THE BYTE IS ARBITRARY because these laws are about the")
+  (comment "objects and not the operators -- `pd-ops` has its own laws above.")
+  (cells-push index (cells-len streams))
+  (cells-push index many)
+  (cells-push sizes w)
+  (cells-push sizes h)
+  (let [^:mut ^I32 i 0]
+    (while (< i many)
+      (do (cells-push streams byte)
+          (set i (+ i 1)))))
+  (return 0))
+
+(defn ^I32 find-bytes [^Cells hay ^Cells needle ^I32 from]
+  (comment "Where `needle` next occurs in `hay`, or -1. A law over a FILE has")
+  (comment "to look for a dictionary key somewhere in it, and the position is")
+  (comment "what says `before` and `after`.")
+  (let [^I32 n (cells-len hay)
+        ^I32 m (cells-len needle)]
+    (if (== m 0)
+      (return -1))
+    (let [^:mut ^I32 i from]
+      (while (<= (+ i m) n)
+        (do (let [^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (< k m)
+                (do (if (!= (cells-at hay (+ i k)) (cells-at needle k))
+                      (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (return i)))
+            (set i (+ i 1)))))
+    (return -1)))
+
+;; A PROJECTION OF ONE PAGE IS SIX OBJECTS AND A TRAILER. §7.7.2's catalog,
+;; §7.7.3's `Pages` node, one page and one content stream -- four objects, which
+;; with object zero makes the cross-reference table five entries.
+(deftest test-one-page-is-four-objects
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells xref (new-cells)]
+    (push-page streams index sizes 65 10 40800 52800)
+    (assert-eq (pd-pages index) 1 "one page")
+    (assert-eq (pd-file streams index sizes buf out xref) 4
+               "and the catalog is object four")
+    (comment "1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the")
+    (comment "xref counts object zero too, so `pw-objects` answers five.")
+    (assert-eq (pw-objects xref) 5 "five entries including the free one")
+    (assert-that (> (cells-len out) 100) "and the file has bytes in it")))
+
+;; AND THE NUMBERING IS `1..n`, `n+1`, `n+2..2n+1`, `2n+2`, which is what lets
+;; every `/Parent` and `/Contents` name an object ALREADY ALLOCATED: only `/Kids`
+;; looks forward, which is why the tree is written before the pages. Three pages
+;; makes the catalog object eight.
+(deftest test-the-numbering-is-streams-then-tree-then-pages
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells xref (new-cells)]
+    (push-page streams index sizes 65 4 40800 52800)
+    (push-page streams index sizes 66 4 40800 52800)
+    (push-page streams index sizes 67 4 40800 52800)
+    (assert-eq (pd-pages index) 3 "three pages")
+    (assert-eq (pd-file streams index sizes buf out xref) 8
+               "and the catalog is object 2n+2")
+    (assert-eq (pw-objects xref) 9 "nine entries including the free one")))
+
+;; AND EACH PAGE'S BYTES ARE ITS OWN, which is the one thing the index is for: the
+;; streams arena holds every page's bytes end to end, and a writer that copied from
+;; the wrong offset would produce a valid file with the wrong pages in it.
+(deftest test-each-pages-bytes-are-its-own
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells aaa (new-cells) ^Cells bbb (new-cells)]
+    (push-page streams index sizes 65 3 40800 52800)
+    (push-page streams index sizes 66 5 40800 52800)
+    (pd-file streams index sizes buf out xref)
+    (comment "`AAA` appears and so does `BBBBB`, which is only true if each")
+    (comment "stream was copied from its own offset for its own length.")
+    (cells-push aaa 65) (cells-push aaa 65) (cells-push aaa 65)
+    (cells-push bbb 66) (cells-push bbb 66) (cells-push bbb 66)
+    (cells-push bbb 66) (cells-push bbb 66)
+    (assert-that (>= (find-bytes out aaa 0) 0) "the first page's bytes")
+    (assert-that (>= (find-bytes out bbb 0) 0) "and the second's, in full")
+    (comment "AND FOUR As DO NOT, which is the half that says the LENGTH was")
+    (comment "read rather than the whole arena copied.")
+    (cells-push aaa 65)
+    (assert-eq (find-bytes out aaa 0) -1
+               "and not one byte more of the first")))
+
+;; AND A DOCUMENT OF NO PAGES IS REFUSED. §7.7.3.3's `/Kids` is `an array of
+;; indirect references to the immediate children of this node` and a catalog must
+;; name a page tree, so an empty file is a file no reader will open -- which is
+;; worse than no file, and worth -1 rather than a header with nothing after it.
+(deftest test-a-document-of-no-pages-is-refused
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells xref (new-cells)]
+    (assert-eq (pd-pages index) 0 "no pages")
+    (assert-eq (pd-file streams index sizes buf out xref) -1 "and no file")
+    (assert-eq (cells-len out) 0 "not even a header")))
+
+;; AND THE PAGE SIZE REACHES THE `/MediaBox`, which is the one number in these
+;; objects that comes from the document rather than from the numbering. §7.7.3.3
+;; calls it `the boundaries of the physical medium` and its origin is the page's
+;; own, so the flip does not reach it: `0 0 w h`.
+(deftest test-the-page-size-reaches-the-mediabox
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells want (new-cells)]
+    (comment "A5 at 64 layout units to the pixel: 420 by 595 CSS pixels, which")
+    (comment "is 26880 by 38080 units and 315 by 446.25 PDF units.")
+    (push-page streams index sizes 65 4 26880 38080)
+    (pd-file streams index sizes buf out xref)
+    (comment "`[0 0 315 446.25]`")
+    (cells-push want 91)
+    (cells-push want 48) (cells-push want 32)
+    (cells-push want 48) (cells-push want 32)
+    (cells-push want 51) (cells-push want 49) (cells-push want 53)
+    (cells-push want 32)
+    (cells-push want 52) (cells-push want 52) (cells-push want 54)
+    (cells-push want 46)
+    (cells-push want 50) (cells-push want 53)
+    (cells-push want 93)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "the media box is the page's size in PDF units")))
+
+;; AND THE TREE COMES BEFORE THE PAGES IN THE FILE, which is the numbering's whole
+;; reason: `/Kids` is one forward reference and `/Parent` is n backward ones, so
+;; writing the pages first would make every one of them name an object that does
+;; not exist yet. The order is observable because `/Count` is in the tree and
+;; `/MediaBox` is in a page.
+(deftest test-the-tree-is-written-before-the-pages
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells count-key (new-cells) ^Cells media-key (new-cells)]
+    (push-page streams index sizes 65 4 40800 52800)
+    (push-page streams index sizes 66 4 40800 52800)
+    (pd-file streams index sizes buf out xref)
+    (cells-push count-key 47)
+    (cells-push count-key 67) (cells-push count-key 111)
+    (cells-push count-key 117) (cells-push count-key 110)
+    (cells-push count-key 116)
+    (cells-push media-key 47)
+    (cells-push media-key 77) (cells-push media-key 101)
+    (cells-push media-key 100) (cells-push media-key 105)
+    (cells-push media-key 97) (cells-push media-key 66)
+    (cells-push media-key 111) (cells-push media-key 120)
+    (let [^I32 tree-at (find-bytes out count-key 0)
+          ^I32 page-at (find-bytes out media-key 0)]
+      (assert-that (>= tree-at 0) "the tree has a `/Count`")
+      (assert-that (>= page-at 0) "and a page has a `/MediaBox`")
+      (assert-that (< tree-at page-at) "and the tree comes first"))))
+
+;; AND AN OPAQUE COLOUR IS A NEGATIVE WORD, which is the law my other colour law
+;; could not be: its fixture was `0x8000FF`, an alpha of NOUGHT, which is positive
+;; and divides correctly. Every opaque colour has the high bit set -- alpha 255 --
+;; so `0xFFFF0000` is -65536 and `rem` of it is negative in every language this
+;; emits to. The only colours that worked were the transparent ones.
+;;
+;; THE ROW THAT FOUND IT RENDERS A WHOLE DOCUMENT, which is the argument for having
+;; an end-to-end gate at all: no fixture written from the inside had an opaque
+;; colour in it, because the arenas are filled by hand and a hand writes small
+;; numbers.
+(deftest test-an-opaque-colour-is-a-negative-word
+  (let [^Cells path (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells) ^Cells want (new-cells)]
+    (push-rect path 0 0 64 64)
+    (comment "Opaque red: `0xFFFF0000`, which is -65536.")
+    (dl-put-fill tape (ra-nonzero) 0 (- 0 65536) path)
+    (pd-ops tape 128 out)
+    (comment "`0.99609375 0 0 rg`")
+    (cells-push want 48) (cells-push want 46)
+    (cells-push want 57) (cells-push want 57)
+    (cells-push want 54) (cells-push want 48)
+    (cells-push want 57) (cells-push want 51)
+    (cells-push want 55) (cells-push want 53)
+    (cells-push want 32)
+    (cells-push want 48) (cells-push want 32)
+    (cells-push want 48) (cells-push want 32)
+    (cells-push want 114) (cells-push want 103) (cells-push want 10)
+    (let [^:mut ^I32 i 0
+          ^I32 m (cells-len want)
+          ^Cells head (new-cells)]
+      (while (< i m)
+        (do (cells-push head (cells-at out i))
+            (set i (+ i 1))))
+      (assert-eq (same-bytes head want) -1
+                 "red is 255 and not -1"))
+    (comment "AND OPAQUE WHITE IS THREE CHANNELS AT 255, which is the word with")
+    (comment "every bit set -- and the one a byte-peeling writer gets right only")
+    (comment "if it corrects the sign at every byte and not just the top one.")
+    (cells-drop tape 0)
+    (push-rect path 0 0 64 64)
+    (dl-put-fill tape (ra-nonzero) 0 (- 0 1) path)
+    (pd-ops tape 128 out)
+    (cells-drop want 0)
+    (let [^:mut ^I32 c 0]
+      (while (< c 3)
+        (do (cells-push want 48) (cells-push want 46)
+            (cells-push want 57) (cells-push want 57)
+            (cells-push want 54) (cells-push want 48)
+            (cells-push want 57) (cells-push want 51)
+            (cells-push want 55) (cells-push want 53)
+            (cells-push want 32)
+            (set c (+ c 1)))))
+    (cells-push want 114) (cells-push want 103) (cells-push want 10)
+    (let [^:mut ^I32 j 0
+          ^I32 m2 (cells-len want)
+          ^Cells head2 (new-cells)]
+      (while (< j m2)
+        (do (cells-push head2 (cells-at out j))
+            (set j (+ j 1))))
+      (assert-eq (same-bytes head2 want) -1
+                 "every channel of white is 255"))))
+
+;; AND EVERY REFERENCE NAMES ITS OWN OBJECT, which four surviving mutations asked
+;; for together: the laws above check the NUMBERING and that the bytes are present,
+;; and neither of those sees a `/Kids` whose entries all point at one page, a
+;; `/Contents` that always names stream one, a `/Count` that is always one, or a
+;; `/MediaBox` that is always the first page's. All four produce a FILE A READER
+;; OPENS, showing the wrong thing.
+;;
+;; TWO PAGES OF DIFFERENT SIZES is what discriminates, because a fixture whose
+;; pages are alike cannot tell `its own` from `the first one's` -- the same lesson
+;; D841's `background-size` row taught one slice earlier.
+(deftest test-every-reference-names-its-own-object
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells want (new-cells)]
+    (comment "Page 0 is 64 by 128 units, page 1 is 192 by 256 -- 0.75 by 1.5")
+    (comment "and 2.25 by 3 in PDF units, all four exact and all four short.")
+    (push-page streams index sizes 65 3 64 128)
+    (push-page streams index sizes 66 5 192 256)
+    (assert-eq (pd-file streams index sizes buf out xref) 6
+               "two pages make the catalog object six")
+    (comment "`/Count 2`, which a tree that counted one would not have.")
+    (cells-drop want 0)
+    (cells-push want 47)
+    (cells-push want 67) (cells-push want 111) (cells-push want 117)
+    (cells-push want 110) (cells-push want 116)
+    (cells-push want 32) (cells-push want 50)
+    (assert-that (>= (find-bytes out want 0) 0) "the tree counts two")
+    (comment "`[4 0 R 5 0 R]` -- the two pages, and not one of them twice.")
+    (cells-drop want 0)
+    (cells-push want 91)
+    (cells-push want 52) (cells-push want 32) (cells-push want 48)
+    (cells-push want 32) (cells-push want 82) (cells-push want 32)
+    (cells-push want 53) (cells-push want 32) (cells-push want 48)
+    (cells-push want 32) (cells-push want 82)
+    (cells-push want 93)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "and its kids are objects four and five")
+    (comment "AND EACH PAGE'S `/Contents` IS ITS OWN STREAM: object 1 and")
+    (comment "object 2, which a writer that always named the first would not")
+    (comment "have.")
+    (cells-drop want 0)
+    (cells-push want 50) (cells-push want 32) (cells-push want 48)
+    (cells-push want 32) (cells-push want 82)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "the second page names stream two")
+    (comment "AND EACH PAGE'S `/MediaBox` IS ITS OWN SIZE, which is the")
+    (comment "assertion a fixture of two alike pages could not make.")
+    (cells-drop want 0)
+    (cells-push want 48) (cells-push want 46)
+    (cells-push want 55) (cells-push want 53)
+    (cells-push want 32)
+    (cells-push want 49) (cells-push want 46) (cells-push want 53)
+    (cells-push want 93)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "the first page is 0.75 by 1.5")
+    (cells-drop want 0)
+    (cells-push want 50) (cells-push want 46)
+    (cells-push want 50) (cells-push want 53)
+    (cells-push want 32) (cells-push want 51)
+    (cells-push want 93)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "and the second is 2.25 by 3")))

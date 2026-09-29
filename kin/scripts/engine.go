@@ -8,6 +8,7 @@ package main
 // first two things it found were that they did not.
 
 import (
+	"bytes"
 	"fmt"
 	"hash/crc32"
 	"os"
@@ -1385,6 +1386,61 @@ func main() {
 			fmt.Sprint(displaylist.DlOp(tapeBoth3, 0))+" "+
 			fmt.Sprint(displaylist.DlOp(tapeBoth3,
 				displaylist.DlNext(tapeBoth3, 0))), "2 1 6")
+
+	// AND THE BYTES, which is SPEC 8's `emit(projection) -> bytes` and the end of
+	// the pipeline: a string of HTML in and a PDF out. Every stage runs.
+	render := func(html string) []byte {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/e/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(40, 20)}
+		})
+		g := nomeapi.New(cfg)
+		return g.Render(html, nomeapi.Medium{
+			Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+		})
+	}
+	pdf := render(`<html><head><style>body{margin:0;display:contents}` +
+		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
+		`</style></head><body><p>a</p></body></html>`)
+	// §7.5.2: `the first line of a PDF file shall be a header consisting of the 5
+	// characters %PDF- followed by a version number`, and then four high bytes so
+	// that a transfer application treats the file as binary.
+	check("a document renders to a PDF",
+		fmt.Sprint(bytes.HasPrefix(pdf, []byte("%PDF-1.7\n%"))), "true")
+	// §7.5.5: `the last line of the file shall contain only the end-of-file
+	// marker, %%EOF`.
+	check("and it ends with the end-of-file marker",
+		fmt.Sprint(bytes.HasSuffix(pdf, []byte("%%EOF\n"))), "true")
+	// AND THE FOUR OBJECTS ARE THERE, which is what a reader walks: a catalog, a
+	// page tree, a page and a content stream.
+	for _, want := range []string{"/Type /Catalog", "/Type /Pages",
+		"/Type /Page ", "/Contents ", "/MediaBox", "startxref"} {
+		check("and it carries "+want,
+			fmt.Sprint(bytes.Contains(pdf, []byte(want))), "true")
+	}
+	// AND THE BACKGROUND IS IN THE CONTENT STREAM, as `rg` and a subpath and `f`
+	// -- which is the row that says the whole pipeline ran rather than that a
+	// skeleton was written. Red at 255 over 256 is `0.99609375`.
+	check("and the background is a fill in the content stream",
+		fmt.Sprint(bytes.Contains(pdf, []byte("0.99609375 0 0 rg"))), "true")
+	check("and the fill is painted",
+		fmt.Sprint(bytes.Contains(pdf, []byte("\nf\n"))), "true")
+	// AND THE MEDIA BOX IS THE MEDIUM'S, in PDF units: 40800 layout units is 478.125
+	// and 52800 is 618.75.
+	check("and the media box is the medium's page",
+		fmt.Sprint(bytes.Contains(pdf,
+			[]byte("/MediaBox [0 0 478.125 618.75]"))), "true")
+	// AND A DOCUMENT OF THREE PAGES IS THREE PAGES IN THE FILE, which is the row
+	// that says the loop over pages is a loop.
+	manyPages := render(`<html><head><style>body{margin:0;display:contents}` +
+		`p{height:700px;width:200px;margin:0;background-color:#00ff00}` +
+		`</style></head><body><p>a</p><p>b</p><p>c</p></body></html>`)
+	check("and three pages are three page objects",
+		fmt.Sprint(bytes.Count(manyPages, []byte("/Type /Page "))), "3")
+	check("and the page tree counts them",
+		fmt.Sprint(bytes.Contains(manyPages, []byte("/Count 3"))), "true")
 
 	// 15.4's `object` CONDITION, the last of the four a name cannot answer.
 	// `An object element that represents an image, plugin, or its content

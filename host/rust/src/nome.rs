@@ -28,6 +28,7 @@ use crate::nome::lu;
 use crate::nome::round;
 use crate::nome::settle;
 use crate::nome::para;
+use crate::nome::pdfdl;
 use crate::nome::shape;
 use crate::nome::sizing;
 use crate::nome::geom;
@@ -868,6 +869,11 @@ pub struct Projection {
     /// AND THE TEXT, which is the TEXT stage's output rather than a round's.
     texts: port::Cells,
     runs: port::Cells,
+    /// AND THE MEDIUM'S GEOMETRY, because SPEC §8's `emit(projection) → bytes`
+    /// takes no medium: a page's `/MediaBox` is its size.
+    inline: i32,
+    first_room: i32,
+    next_room: i32,
 }
 
 impl Projection {
@@ -879,6 +885,16 @@ impl Projection {
     /// Whether it ended by settling rather than cycling. A cycling loop has an
     /// answer too; the difference is that the document is AMBIGUOUS, not runaway.
     pub fn settled(&self) -> bool { self.settled }
+    /// A page's inline size in LayoutUnits. ONE NUMBER FOR EVERY PAGE, because a
+    /// medium has one available inline size -- `@page`'s per-page geometry is P4's.
+    pub fn page_width(&self, _page: i32) -> i32 { self.inline }
+
+    /// A page's block room. THE FIRST PAGE MAY DIFFER FROM THE REST, which is the
+    /// same asymmetry `rd_break` takes.
+    pub fn page_height(&self, page: i32) -> i32 {
+        if page == 0 { self.first_room } else { self.next_room }
+    }
+
     /// One page's backgrounds as `nome.displaylist`'s tape, in paint order, and
     /// how many commands it wrote.
     ///
@@ -1792,6 +1808,58 @@ impl Engine {
     /// means every box at its INITIAL break values, which `bl_break_at` answers by
     /// reading off the end deliberately; `flts` empty means no floats; `lines` empty
     /// is the TEXT gap. None is a placeholder for a number nobody computed.
+    /// SPEC §8's `emit(projection) → bytes`: a projection as a PDF file.
+    ///
+    /// THE LOOP OVER PAGES IS THE HOST'S, for the same reason the loop over rounds
+    /// and the loop over paragraphs are (D208, D824): each page's display list is
+    /// an arena, and a kin module cannot hold a collection of arenas.
+    pub fn emit(&self, p: &mut Projection, d: &mut Document) -> Vec<u8> {
+        let mut streams = port::Cells::new();
+        let mut index = port::Cells::new();
+        let mut sizes = port::Cells::new();
+        let mut ops = port::Cells::new();
+        let pages = p.pages();
+        for pg in 0..pages {
+            let mut tape = port::Cells::new();
+            p.display_list(self, d, pg, &mut tape);
+            let h = p.page_height(pg);
+            pdfdl::pd_ops(&mut tape, h, &mut ops);
+            let at = port::cells_len(&mut streams);
+            let many = port::cells_len(&mut ops);
+            port::cells_push(&mut index, at);
+            port::cells_push(&mut index, many);
+            for i in 0..many {
+                let v = port::cells_at(&mut ops, i);
+                port::cells_push(&mut streams, v);
+            }
+            let w = p.page_width(pg);
+            port::cells_push(&mut sizes, w);
+            port::cells_push(&mut sizes, h);
+        }
+        let mut buf = port::Cells::new();
+        let mut out = port::Cells::new();
+        let mut xref = port::Cells::new();
+        if pdfdl::pd_file(&mut streams, &mut index, &mut sizes, &mut buf,
+                          &mut out, &mut xref) < 0 {
+            return Vec::new();
+        }
+        let n = port::cells_len(&mut out);
+        let mut file = Vec::with_capacity(n as usize);
+        for i in 0..n {
+            file.push(port::cells_at(&mut out, i) as u8);
+        }
+        file
+    }
+
+    /// SPEC §8's `render(source, medium) → bytes`: the whole engine in one call.
+    /// A CONVENIENCE AND NOT A FIFTH STAGE.
+    pub fn render(&self, source: &str, m: Medium) -> Vec<u8> {
+        let mut d = self.expand(source);
+        d.resolve(self);
+        let mut p = self.project(&mut d, m);
+        self.emit(&mut p, &mut d)
+    }
+
     pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
         d.box_tree(self);
         let mut facts = port::Cells::new();
@@ -1894,6 +1962,9 @@ impl Engine {
             mode: m.mode,
             texts,
             runs,
+            inline: m.inline,
+            first_room: m.first_room,
+            next_room: m.next_room,
         }
     }
 

@@ -501,7 +501,55 @@ public final class Engine {
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(out, width, nome.Port.cellsLen(pagefrags),
             rounds, status == nome.Settle.seSettled(), frags, placed, m.mode,
-            texts, runs);
+            texts, runs, m.inline, m.firstRoom, m.nextRoom);
+    }
+
+    /**
+     * SPEC 8's `emit(projection) -> bytes`: a projection as a PDF file.
+     *
+     * THE LOOP OVER PAGES IS THE HOST'S, for the same reason the loop over rounds
+     * and the loop over paragraphs are (D208, D824): each page's display list is
+     * an arena, and a kin module cannot hold a collection of arenas.
+     */
+    public byte[] emit(nome.Projection p, nome.Document d) {
+        nome.Port.Cells streams = nome.Port.newCells();
+        nome.Port.Cells index = nome.Port.newCells();
+        nome.Port.Cells sizes = nome.Port.newCells();
+        nome.Port.Cells ops = nome.Port.newCells();
+        for (int pg = 0; pg < p.pages(); pg++) {
+            nome.Port.Cells tape = nome.Port.newCells();
+            p.displayList(this, d, pg, tape);
+            int h = p.pageHeight(pg);
+            nome.Pdfdl.pdOps(tape, h, ops);
+            nome.Port.cellsPush(index, nome.Port.cellsLen(streams));
+            nome.Port.cellsPush(index, nome.Port.cellsLen(ops));
+            for (int i = 0; i < nome.Port.cellsLen(ops); i++) {
+                nome.Port.cellsPush(streams, nome.Port.cellsAt(ops, i));
+            }
+            nome.Port.cellsPush(sizes, p.pageWidth(pg));
+            nome.Port.cellsPush(sizes, h);
+        }
+        nome.Port.Cells buf = nome.Port.newCells();
+        nome.Port.Cells out = nome.Port.newCells();
+        nome.Port.Cells xref = nome.Port.newCells();
+        if (nome.Pdfdl.pdFile(streams, index, sizes, buf, out, xref) < 0) {
+            return new byte[0];
+        }
+        byte[] file = new byte[nome.Port.cellsLen(out)];
+        for (int i = 0; i < file.length; i++) {
+            file[i] = (byte) nome.Port.cellsAt(out, i);
+        }
+        return file;
+    }
+
+    /**
+     * SPEC 8's `render(source, medium) -> bytes`: the whole engine in one call.
+     * A CONVENIENCE AND NOT A FIFTH STAGE.
+     */
+    public byte[] render(String source, nome.Medium m) {
+        nome.Document d = expand(source);
+        d.resolve(this);
+        return emit(project(d, m), d);
     }
 
     public Document expand(String source) {

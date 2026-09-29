@@ -46,6 +46,32 @@ public static class Pdfdl {
         Pdfwrite.PwReal(@out, b, PdByteShift());
         return 0;
     }
+    internal static int PdLow(int v) {
+        // The low byte of a word, as a number from nought to 255.
+        // 
+        // A COLOUR WORD IS A 32-BIT PATTERN AND kin's `I32` IS SIGNED, which
+        // is the whole reason this function exists: `0xFFFF0000` -- opaque
+        // red -- is NEGATIVE, and `rem` of a negative is negative in every
+        // language this emits to. So `(rem word 256)` answers -1 where the
+        // byte is 255, and a channel comes out as `-0.00390625`.
+        // 
+        // AND EVERY OPAQUE COLOUR HAS THE HIGH BIT SET, which is why this is
+        // not an edge case: alpha 255 is the common case and the only colours
+        // that worked were the transparent ones. A law whose fixture had an
+        // alpha of nought could not see it, and mine did not -- the row that
+        // found it renders a whole document and looks for `rg` in the bytes.
+        int b = v % 256;
+        if (b < 0) {
+            return b + 256;
+        }
+        return b;
+    }
+    internal static int PdShifted(int v) {
+        // The word without its low byte, which is an EXACT division because
+        // the byte was subtracted first -- so this works the same way for a
+        // negative word as for a positive one, where `quot` alone does not.
+        return (v - PdLow(v)) / 256;
+    }
     internal static int PdRgb(nome.Port.Cells @out, int word) {
         // `r g b rg` from a `0xAARRGGBB` word. The ALPHA IS NOT WRITTEN:
         // transparency in PDF is an `/ExtGState` with a `/ca` entry, which
@@ -53,11 +79,19 @@ public static class Pdfdl {
         // groups are where it belongs. An opaque fill of a colour whose
         // alpha was meant to be half is WRONG AND VISIBLE, which is the
         // right kind of wrong for a stated gap.
-        PdChannel(@out, (word / 65536) % 256);
+        // PEELED FROM THE BOTTOM rather than divided out, which is what
+        // makes a signed word safe: each byte is taken with `pd-low` and the
+        // rest shifted by an exact division.
+        int blue = PdLow(word);
+        int rest = PdShifted(word);
+        int green = PdLow(rest);
+        int more = PdShifted(rest);
+        int red = PdLow(more);
+        PdChannel(@out, red);
         PdSp(@out);
-        PdChannel(@out, (word / 256) % 256);
+        PdChannel(@out, green);
         PdSp(@out);
-        PdChannel(@out, word % 256);
+        PdChannel(@out, blue);
         PdSp(@out);
         PdOp2(@out, 114, 103);
         return 0;
@@ -163,7 +197,12 @@ public static class Pdfdl {
         nome.Port.CellsPush(tape, 13);
         nome.Port.CellsPush(tape, 0);
         nome.Port.CellsPush(tape, 0);
-        nome.Port.CellsPush(tape, 8388736);
+        // AN OPAQUE COLOUR, which is a NEGATIVE word -- `0xFF008080` --
+        // and is the case every fixture in this module missed at first: the
+        // expected stream did not move when the sign correction landed,
+        // because every colour here was positive. A four-language gate
+        // cannot see a branch none of the four takes.
+        nome.Port.CellsPush(tape, 0 - 16744576);
         nome.Port.CellsPush(tape, 1);
         nome.Port.CellsPush(tape, 4);
         nome.Port.CellsPush(tape, 128);
@@ -244,5 +283,261 @@ public static class Pdfdl {
             j += 1;
         }
         return acc;
+    }
+    internal static int PdNType(nome.Port.Cells @out) {
+        // A NAME IS WRITTEN AS ITS BYTES, one function to a name. There is
+        // no string type here, and `pw-name` takes an arena a caller would
+        // have to fill a byte at a time anyway -- so these ARE that filling,
+        // named. §7.3.5's solidus and then ASCII.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 121);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 101);
+        return 0;
+    }
+    internal static int PdNPage(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 80);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 103);
+        nome.Port.CellsPush(@out, 101);
+        return 0;
+    }
+    internal static int PdNPages(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 80);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 103);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 115);
+        return 0;
+    }
+    internal static int PdNCatalog(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 67);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 108);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 103);
+        return 0;
+    }
+    internal static int PdNContents(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 67);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 115);
+        return 0;
+    }
+    internal static int PdNParent(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 80);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 116);
+        return 0;
+    }
+    internal static int PdNKids(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 75);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 100);
+        nome.Port.CellsPush(@out, 115);
+        return 0;
+    }
+    internal static int PdNCount(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 67);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 117);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 116);
+        return 0;
+    }
+    internal static int PdNMediabox(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 77);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 100);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 66);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 120);
+        return 0;
+    }
+    internal static int PdNLength(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 76);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 103);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 104);
+        return 0;
+    }
+    public static int PdIndexStride() {
+        return 2;
+    }
+    public static int PdSizeStride() {
+        return 2;
+    }
+    public static int PdPages(nome.Port.Cells index) {
+        return nome.Port.CellsLen(index) / PdIndexStride();
+    }
+    internal static int PdStreamOf(nome.Port.Cells @out, nome.Port.Cells streams, nome.Port.Cells index, int page) {
+        // One page's content stream, as a stream object's body. The
+        // dictionary is written by the caller because §7.3.8 says so -- `the
+        // caller writes the dictionary; it is the caller who knows what
+        // filters and what subtype the stream has` -- and here that means
+        // `/Length` and nothing else: no filter, because P5.4's compression
+        // is a separate item and an uncompressed stream is valid.
+        int many = nome.Port.CellsAt(index, (page * PdIndexStride()) + 1);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNLength(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, many);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwLine(@out);
+        return many;
+    }
+    internal static int PdCopy(nome.Port.Cells buf, nome.Port.Cells streams, int at, int many) {
+        // One page's bytes on their own. COPIED RATHER THAN SLICED, because
+        // `pw-stream` takes an arena and this one holds every page -- a slice
+        // type would be the alternative and this language has none.
+        nome.Port.CellsDrop(buf, 0);
+        int i = 0;
+        while (i < many) {
+            nome.Port.CellsPush(buf, nome.Port.CellsAt(streams, at + i));
+            i += 1;
+        }
+        return many;
+    }
+    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref) {
+        // A whole PDF from one content stream a page. Answers the CATALOG's
+        // object number, which is what `/Root` in the trailer points at and
+        // what a law can check the numbering against.
+        // 
+        // A DOCUMENT OF NO PAGES IS REFUSED, answering -1: §7.7.3.3 says a
+        // `Pages` node's `/Kids` is `an array of indirect references to the
+        // immediate children of this node`, and a catalog must name a page
+        // tree. An empty file would be a file no reader will open, which is
+        // worse than no file.
+        int n = PdPages(index);
+        if (n <= 0) {
+            return -1;
+        }
+        Pdfwrite.PwBegin(@out, xref);
+        // 1..n: the content streams.
+        int p = 0;
+        while (p < n) {
+            Pdfwrite.PwOpen(@out, xref);
+            int many = PdStreamOf(@out, streams, index, p);
+            int at = nome.Port.CellsAt(index, p * PdIndexStride());
+            PdCopy(buf, streams, at, many);
+            Pdfwrite.PwStream(@out, buf);
+            Pdfwrite.PwClose(@out);
+            p += 1;
+        }
+        // n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only
+        // forward reference in the file rather than one per page.
+        int tree = Pdfwrite.PwOpen(@out, xref);
+        Pdfwrite.PwDictOpen(@out);
+        PdNType(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNPages(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNCount(@out);
+        Pdfwrite.PwSpace(@out);
+        // §7.7.3.3's `/Count` is `the number of LEAF NODES that are
+        // descendants of this node`, and a flat tree's leaves are its
+        // kids -- which is the one case where the two numbers agree.
+        Pdfwrite.PwInt(@out, n);
+        Pdfwrite.PwSpace(@out);
+        PdNKids(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwArrayOpen(@out);
+        int k = 0;
+        while (k < n) {
+            if (k > 0) {
+                Pdfwrite.PwSpace(@out);
+            }
+            Pdfwrite.PwRef(@out, (tree + 1) + k);
+            k += 1;
+        }
+        Pdfwrite.PwArrayClose(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwClose(@out);
+        // n+2..2n+1: the pages.
+        int q = 0;
+        while (q < n) {
+            Pdfwrite.PwOpen(@out, xref);
+            Pdfwrite.PwDictOpen(@out);
+            PdNType(@out);
+            Pdfwrite.PwSpace(@out);
+            PdNPage(@out);
+            Pdfwrite.PwSpace(@out);
+            PdNParent(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwRef(@out, tree);
+            Pdfwrite.PwSpace(@out);
+            // §7.7.3.3's `/MediaBox` is `the boundaries of the
+            // physical medium`, and its origin is the page's own --
+            // so it is `0 0 w h` and the flip does not reach it.
+            PdNMediabox(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwArrayOpen(@out);
+            Pdfwrite.PwInt(@out, 0);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwInt(@out, 0);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, q * PdSizeStride()));
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (q * PdSizeStride()) + 1));
+            Pdfwrite.PwArrayClose(@out);
+            Pdfwrite.PwSpace(@out);
+            PdNContents(@out);
+            Pdfwrite.PwSpace(@out);
+            // A PAGE'S STREAM IS OBJECT `q + 1`, which is a number
+            // already allocated -- the streams were written first.
+            Pdfwrite.PwRef(@out, q + 1);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictClose(@out);
+            Pdfwrite.PwClose(@out);
+            q += 1;
+        }
+        // 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
+        // REQUIRED entries and this writes those and no others.
+        int root = Pdfwrite.PwOpen(@out, xref);
+        Pdfwrite.PwDictOpen(@out);
+        PdNType(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNCatalog(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNPages(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwRef(@out, tree);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwClose(@out);
+        // AND THE TABLE'S OWN OFFSET IS NAMED `table-at` AND NOT `at`,
+        // because C# refuses a local that shadows one in an enclosing
+        // scope and the stream loop above has an `at`. Three languages
+        // allow it; the fourth is the one that decides the name.
+        int tableAt = Pdfwrite.PwXref(@out, xref);
+        Pdfwrite.PwTrailer(@out, xref, root, tableAt);
+        return root;
     }
 }

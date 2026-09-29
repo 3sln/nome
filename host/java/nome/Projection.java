@@ -28,10 +28,16 @@ public final class Projection {
     /** AND THE TEXT, which is the TEXT stage's output rather than a round's. */
     private final nome.Port.Cells texts;
     private final nome.Port.Cells runs;
+    /** AND THE MEDIUM'S GEOMETRY: a page's `/MediaBox` is its size, and SPEC 8's
+     * `emit(projection) -> bytes` takes no medium. */
+    private final int inlineSize;
+    private final int firstRoom;
+    private final int nextRoom;
 
     Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
                boolean settled, nome.Port.Cells frags, nome.Port.Cells placed,
-               int mode, nome.Port.Cells texts, nome.Port.Cells runs) {
+               int mode, nome.Port.Cells texts, nome.Port.Cells runs,
+               int inlineSize, int firstRoom, int nextRoom) {
         this.state = state;
         this.boxes = boxes;
         this.pages = pages;
@@ -42,6 +48,18 @@ public final class Projection {
         this.mode = mode;
         this.texts = texts;
         this.runs = runs;
+        this.inlineSize = inlineSize;
+        this.firstRoom = firstRoom;
+        this.nextRoom = nextRoom;
+    }
+
+    /** A page's inline size in LayoutUnits. ONE NUMBER FOR EVERY PAGE, because a
+     * medium has one available inline size -- `@page`'s is P4's. */
+    public int pageWidth(int page) { return inlineSize; }
+
+    /** A page's block room. THE FIRST PAGE MAY DIFFER FROM THE REST. */
+    public int pageHeight(int page) {
+        return page == 0 ? firstRoom : nextRoom;
     }
 
     public int boxes() { return boxes; }

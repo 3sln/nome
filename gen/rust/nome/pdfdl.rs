@@ -46,6 +46,32 @@ pub(crate) fn pd_channel(mut out: &mut crate::port::Cells, b: i32) -> i32 {
     pw_real(out, b, pd_byte_shift());
     return 0;
 }
+pub(crate) fn pd_low(v: i32) -> i32 {
+    // The low byte of a word, as a number from nought to 255.
+    // 
+    // A COLOUR WORD IS A 32-BIT PATTERN AND kin's `I32` IS SIGNED, which
+    // is the whole reason this function exists: `0xFFFF0000` -- opaque
+    // red -- is NEGATIVE, and `rem` of a negative is negative in every
+    // language this emits to. So `(rem word 256)` answers -1 where the
+    // byte is 255, and a channel comes out as `-0.00390625`.
+    // 
+    // AND EVERY OPAQUE COLOUR HAS THE HIGH BIT SET, which is why this is
+    // not an edge case: alpha 255 is the common case and the only colours
+    // that worked were the transparent ones. A law whose fixture had an
+    // alpha of nought could not see it, and mine did not -- the row that
+    // found it renders a whole document and looks for `rg` in the bytes.
+    let b: i32 = v % 256;
+    if b < 0 {
+        return b + 256;
+    }
+    return b;
+}
+pub(crate) fn pd_shifted(v: i32) -> i32 {
+    // The word without its low byte, which is an EXACT division because
+    // the byte was subtracted first -- so this works the same way for a
+    // negative word as for a positive one, where `quot` alone does not.
+    return (v - pd_low(v)) / 256;
+}
 pub(crate) fn pd_rgb(mut out: &mut crate::port::Cells, word: i32) -> i32 {
     // `r g b rg` from a `0xAARRGGBB` word. The ALPHA IS NOT WRITTEN:
     // transparency in PDF is an `/ExtGState` with a `/ca` entry, which
@@ -53,11 +79,19 @@ pub(crate) fn pd_rgb(mut out: &mut crate::port::Cells, word: i32) -> i32 {
     // groups are where it belongs. An opaque fill of a colour whose
     // alpha was meant to be half is WRONG AND VISIBLE, which is the
     // right kind of wrong for a stated gap.
-    pd_channel(out, (word / 65536) % 256);
+    // PEELED FROM THE BOTTOM rather than divided out, which is what
+    // makes a signed word safe: each byte is taken with `pd-low` and the
+    // rest shifted by an exact division.
+    let blue: i32 = pd_low(word);
+    let rest: i32 = pd_shifted(word);
+    let green: i32 = pd_low(rest);
+    let more: i32 = pd_shifted(rest);
+    let red: i32 = pd_low(more);
+    pd_channel(out, red);
     pd_sp(out);
-    pd_channel(out, (word / 256) % 256);
+    pd_channel(out, green);
     pd_sp(out);
-    pd_channel(out, word % 256);
+    pd_channel(out, blue);
     pd_sp(out);
     pd_op2(out, 114, 103);
     return 0;
@@ -163,7 +197,12 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells
     crate::port::cells_push(tape, 13);
     crate::port::cells_push(tape, 0);
     crate::port::cells_push(tape, 0);
-    crate::port::cells_push(tape, 8388736);
+    // AN OPAQUE COLOUR, which is a NEGATIVE word -- `0xFF008080` --
+    // and is the case every fixture in this module missed at first: the
+    // expected stream did not move when the sign correction landed,
+    // because every colour here was positive. A four-language gate
+    // cannot see a branch none of the four takes.
+    crate::port::cells_push(tape, 0 - 16744576);
     crate::port::cells_push(tape, 1);
     crate::port::cells_push(tape, 4);
     crate::port::cells_push(tape, 128);
@@ -244,4 +283,260 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells
         j += 1;
     }
     return acc;
+}
+pub(crate) fn pd_n_type(mut out: &mut crate::port::Cells) -> i32 {
+    // A NAME IS WRITTEN AS ITS BYTES, one function to a name. There is
+    // no string type here, and `pw-name` takes an arena a caller would
+    // have to fill a byte at a time anyway -- so these ARE that filling,
+    // named. §7.3.5's solidus and then ASCII.
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 121);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 101);
+    return 0;
+}
+pub(crate) fn pd_n_page(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 80);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 103);
+    crate::port::cells_push(out, 101);
+    return 0;
+}
+pub(crate) fn pd_n_pages(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 80);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 103);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 115);
+    return 0;
+}
+pub(crate) fn pd_n_catalog(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 67);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 108);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 103);
+    return 0;
+}
+pub(crate) fn pd_n_contents(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 67);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 115);
+    return 0;
+}
+pub(crate) fn pd_n_parent(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 80);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 114);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 116);
+    return 0;
+}
+pub(crate) fn pd_n_kids(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 75);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 100);
+    crate::port::cells_push(out, 115);
+    return 0;
+}
+pub(crate) fn pd_n_count(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 67);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 117);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 116);
+    return 0;
+}
+pub(crate) fn pd_n_mediabox(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 77);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 100);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 66);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 120);
+    return 0;
+}
+pub(crate) fn pd_n_length(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 76);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 103);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 104);
+    return 0;
+}
+pub fn pd_index_stride() -> i32 {
+    return 2;
+}
+pub fn pd_size_stride() -> i32 {
+    return 2;
+}
+pub fn pd_pages(index: &mut crate::port::Cells) -> i32 {
+    return crate::port::cells_len(index) / pd_index_stride();
+}
+pub(crate) fn pd_stream_of(mut out: &mut crate::port::Cells, streams: &mut crate::port::Cells, index: &mut crate::port::Cells, page: i32) -> i32 {
+    // One page's content stream, as a stream object's body. The
+    // dictionary is written by the caller because §7.3.8 says so -- `the
+    // caller writes the dictionary; it is the caller who knows what
+    // filters and what subtype the stream has` -- and here that means
+    // `/Length` and nothing else: no filter, because P5.4's compression
+    // is a separate item and an uncompressed stream is valid.
+    let many: i32 = crate::port::cells_at(index, (page * pd_index_stride()) + 1);
+    pw_dict_open(out);
+    pw_space(out);
+    pd_n_length(out);
+    pw_space(out);
+    pw_int(out, many);
+    pw_space(out);
+    pw_dict_close(out);
+    pw_line(out);
+    return many;
+}
+pub(crate) fn pd_copy(mut buf: &mut crate::port::Cells, streams: &mut crate::port::Cells, at: i32, many: i32) -> i32 {
+    // One page's bytes on their own. COPIED RATHER THAN SLICED, because
+    // `pw-stream` takes an arena and this one holds every page -- a slice
+    // type would be the alternative and this language has none.
+    crate::port::cells_drop(buf, 0);
+    let mut i: i32 = 0;
+    while i < many {
+        crate::port::cells_push(buf, crate::port::cells_at(streams, at + i));
+        i += 1;
+    }
+    return many;
+}
+pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+    // A whole PDF from one content stream a page. Answers the CATALOG's
+    // object number, which is what `/Root` in the trailer points at and
+    // what a law can check the numbering against.
+    // 
+    // A DOCUMENT OF NO PAGES IS REFUSED, answering -1: §7.7.3.3 says a
+    // `Pages` node's `/Kids` is `an array of indirect references to the
+    // immediate children of this node`, and a catalog must name a page
+    // tree. An empty file would be a file no reader will open, which is
+    // worse than no file.
+    let n: i32 = pd_pages(index);
+    if n <= 0 {
+        return -1;
+    }
+    pw_begin(out, xref);
+    // 1..n: the content streams.
+    let mut p: i32 = 0;
+    while p < n {
+        pw_open(out, xref);
+        let many: i32 = pd_stream_of(out, streams, index, p);
+        let at: i32 = crate::port::cells_at(index, p * pd_index_stride());
+        pd_copy(buf, streams, at, many);
+        pw_stream(out, buf);
+        pw_close(out);
+        p += 1;
+    }
+    // n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only
+    // forward reference in the file rather than one per page.
+    let tree: i32 = pw_open(out, xref);
+    pw_dict_open(out);
+    pd_n_type(out);
+    pw_space(out);
+    pd_n_pages(out);
+    pw_space(out);
+    pd_n_count(out);
+    pw_space(out);
+    // §7.7.3.3's `/Count` is `the number of LEAF NODES that are
+    // descendants of this node`, and a flat tree's leaves are its
+    // kids -- which is the one case where the two numbers agree.
+    pw_int(out, n);
+    pw_space(out);
+    pd_n_kids(out);
+    pw_space(out);
+    pw_array_open(out);
+    let mut k: i32 = 0;
+    while k < n {
+        if k > 0 {
+            pw_space(out);
+        }
+        pw_ref(out, (tree + 1) + k);
+        k += 1;
+    }
+    pw_array_close(out);
+    pw_space(out);
+    pw_dict_close(out);
+    pw_close(out);
+    // n+2..2n+1: the pages.
+    let mut q: i32 = 0;
+    while q < n {
+        pw_open(out, xref);
+        pw_dict_open(out);
+        pd_n_type(out);
+        pw_space(out);
+        pd_n_page(out);
+        pw_space(out);
+        pd_n_parent(out);
+        pw_space(out);
+        pw_ref(out, tree);
+        pw_space(out);
+        // §7.7.3.3's `/MediaBox` is `the boundaries of the
+        // physical medium`, and its origin is the page's own --
+        // so it is `0 0 w h` and the flip does not reach it.
+        pd_n_mediabox(out);
+        pw_space(out);
+        pw_array_open(out);
+        pw_int(out, 0);
+        pw_space(out);
+        pw_int(out, 0);
+        pw_space(out);
+        pw_lu(out, crate::port::cells_at(sizes, q * pd_size_stride()));
+        pw_space(out);
+        pw_lu(out, crate::port::cells_at(sizes, (q * pd_size_stride()) + 1));
+        pw_array_close(out);
+        pw_space(out);
+        pd_n_contents(out);
+        pw_space(out);
+        // A PAGE'S STREAM IS OBJECT `q + 1`, which is a number
+        // already allocated -- the streams were written first.
+        pw_ref(out, q + 1);
+        pw_space(out);
+        pw_dict_close(out);
+        pw_close(out);
+        q += 1;
+    }
+    // 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
+    // REQUIRED entries and this writes those and no others.
+    let root: i32 = pw_open(out, xref);
+    pw_dict_open(out);
+    pd_n_type(out);
+    pw_space(out);
+    pd_n_catalog(out);
+    pw_space(out);
+    pd_n_pages(out);
+    pw_space(out);
+    pw_ref(out, tree);
+    pw_space(out);
+    pw_dict_close(out);
+    pw_close(out);
+    // AND THE TABLE'S OWN OFFSET IS NAMED `table-at` AND NOT `at`,
+    // because C# refuses a local that shadows one in an enclosing
+    // scope and the stream loop above has an `at`. Three languages
+    // allow it; the fourth is the one that decides the name.
+    let table_at: i32 = pw_xref(out, xref);
+    pw_trailer(out, xref, root, table_at);
+    return root;
 }
