@@ -1011,6 +1011,12 @@ public final class Document {
         return nome.Cssvalues.mathValue(stack);
     }
 
+    /** The box arena, for `Engine.project` -- package-private on purpose. */
+    nome.Port.Cells boxesArena() { return boxes; }
+
+    /** And the kid arena beside it. */
+    nome.Port.Cells boxKidsArena() { return boxKids; }
+
     /** How many boxes the tree has. */
     public int boxCount(nome.Engine e) {
         boxTree(e);

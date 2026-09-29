@@ -26,6 +26,7 @@ import (
 	"nome/sizing"
 	"nome/srcset"
 	"nome/tags"
+	"nome/wm"
 )
 
 func main() {
@@ -618,6 +619,97 @@ func main() {
 	check("and no other box is",
 		fmt.Sprint(adjoin.AfAt(factsR,
 			dR.BoxKid(gR, dR.BoxTree(gR), 0), adjoin.AfRoot())), "0")
+
+	// THE PROJECTION, which is SPEC 8's `project(doc, medium) -> Projection` and
+	// SPEC 2.2's stage 2. THE LOOP IS THE HOST'S (D824), and these rows are the
+	// first time it has run outside a law.
+	pj := func(html string, first, next int32) *nomeapi.Projection {
+		g := nomeapi.New(nomeapi.NewConfig())
+		doc := g.Expand(html)
+		return g.Project(doc, nomeapi.Medium{
+			Inline: 12800, FirstRoom: first, NextRoom: next,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+		})
+	}
+	// TWO ROUNDS IS THE FLOOR AND NOT ONE, because settling is a cycle of length
+	// one: it takes two states to see it. A loop that stopped after round 0 would
+	// answer the same pages having checked nothing.
+	p1 := pj(`<html><head><style>body{margin:0}p{height:100px}</style></head>`+
+		`<body><p>a</p></body></html>`, 6400, 6400)
+	check("the projection loop settles", fmt.Sprint(p1.Settled()), "true")
+	check("and it takes two rounds to see it", fmt.Sprint(p1.Rounds()), "2")
+	check("and every box has a page", fmt.Sprint(p1.PageOf(0) >= 0), "true")
+	check("and the document is one page", fmt.Sprint(p1.Pages()), "1")
+	// AND A DOCUMENT TALLER THAN ITS PAGE TAKES MORE OF THEM, which is the row
+	// that says the medium is read at all.
+	//
+	// `display: contents` ON THE BODY IS LOAD-BEARING AND NOT A TRICK. This slice
+	// paginates by distributing the FLOW -- the root fragment's own children --
+	// and `rd-run` says so: `the whole document is laid out at once and fg-fill
+	// distributes the finished blocks. A round that handed layout a page's room
+	// instead is P3.14's leaf.` In real HTML the root's one child is `body`, so a
+	// nested document is ONE block to the fragmentainer and a block is not split.
+	// `contents` lifts the paragraphs into the root's child list, which is what
+	// makes them three blocks in the flow. The row below states the other half.
+	p2 := pj(`<html><head><style>body{margin:0;display:contents}`+
+		`p{height:100px;margin:0}</style></head>`+
+		`<body><p>a</p><p>b</p><p>c</p></body></html>`, 6400, 6400)
+	check("and three page-tall blocks in the flow take three pages",
+		fmt.Sprint(p2.Pages()), "3")
+	// AND A BOX ON A LATER PAGE SAYS SO, which is the state vector doing its job:
+	// SPEC 2.2.1 compares the page of every box, so boxes on different pages is
+	// what a round's answer IS.
+	pages := map[int32]bool{}
+	for b := int32(0); b < p2.Boxes(); b++ {
+		if pg := p2.PageOf(b); pg >= 0 {
+			pages[pg] = true
+		}
+	}
+	check("and the boxes land on three different pages", fmt.Sprint(len(pages)),
+		"3")
+	// AND THE BOUNDARY, STATED AS A ROW so that whoever does P3.14's leaf finds it
+	// asserted rather than described: the SAME three paragraphs nested inside a
+	// `body` that generates a box are one block in the flow, and this slice does
+	// not break a block. One page, overflowing. When the leaf lands, this row is
+	// the one that changes.
+	p3 := pj(`<html><head><style>body{margin:0}`+
+		`p{height:100px;margin:0}</style></head>`+
+		`<body><p>a</p><p>b</p><p>c</p></body></html>`, 6400, 6400)
+	check("and a block taller than the page is not split by this slice",
+		fmt.Sprint(p3.Pages()), "1")
+	// AND A VERTICAL DOCUMENT PAGINATES BY ITS `width`, which is the row a
+	// surviving mutation asked for: `wm-horizontal-tb` is NOUGHT, so a projection
+	// that dropped the medium's mode on the floor answered the same pages for
+	// every row above. The same three paragraphs, sized by `width` rather than
+	// `height` because the BLOCK axis is horizontal here -- and the mode has to
+	// reach `rd-run` AND the cascade for that to be true, which is two different
+	// facts meeting: the medium's mode is the PAGE's and `wm-of` is each
+	// ELEMENT's.
+	pv := func(html string) *nomeapi.Projection {
+		g := nomeapi.New(nomeapi.NewConfig())
+		doc := g.Expand(html)
+		return g.Project(doc, nomeapi.Medium{
+			Inline: 12800, FirstRoom: 6400, NextRoom: 6400,
+			Mode: wm.WmVerticalRl(), Dir: wm.WmLtr(),
+		})
+	}
+	check("and a vertical document paginates by its width",
+		fmt.Sprint(pv(`<html><head><style>html{writing-mode:vertical-rl}`+
+			`body{margin:0;display:contents}p{width:100px;margin:0}`+
+			`</style></head><body><p>a</p><p>b</p><p>c</p></body></html>`).Pages()),
+		"3")
+	// AND THE SAME MARKUP IN A HORIZONTAL MODE IS ONE PAGE, because `width` is
+	// not the block axis there and the height is auto. One row asserting three
+	// could be three of anything.
+	check("and the same markup laid out horizontally is one",
+		fmt.Sprint(pj(`<html><head><style>body{margin:0;display:contents}`+
+			`p{width:100px;margin:0}</style></head>`+
+			`<body><p>a</p><p>b</p><p>c</p></body></html>`, 6400, 6400).Pages()),
+		"1")
+	// AND A BOX OUT OF RANGE IS -1 AND NOT A PANIC, which the vector's own rule
+	// asks for: a box with no fragment has no page, and that is a value.
+	check("and a box outside the vector has no page",
+		fmt.Sprint(p1.PageOf(p1.Boxes())), "-1")
 
 	// 15.4's `object` CONDITION, the last of the four a name cannot answer.
 	// `An object element that represents an image, plugin, or its content

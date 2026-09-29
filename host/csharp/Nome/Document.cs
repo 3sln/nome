@@ -1679,6 +1679,12 @@ public sealed class Document {
         return nome.Cssvalues.MathValue(stack);
     }
 
+    /// <summary>The box arena, for `Engine.Project`.</summary>
+    internal nome.Port.Cells BoxesArena() { return boxes; }
+
+    /// <summary>And the kid arena beside it.</summary>
+    internal nome.Port.Cells BoxKidsArena() { return boxKids; }
+
     /// <summary>How many boxes the tree has.</summary>
     public int BoxCount(nome.Engine e) {
         BoxTree(e);

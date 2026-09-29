@@ -20,6 +20,8 @@ use crate::nome::bundle;
 use crate::nome::boxtree;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
+use crate::nome::round;
+use crate::nome::settle;
 use crate::nome::sizing;
 use crate::nome::geom;
 use crate::nome::cascade;
@@ -800,6 +802,57 @@ fn decode_image(bytes: &[u8]) -> (String, i32, i32) {
         ("jpeg".to_string(), jpeg::jg_width(bytes), jpeg::jg_height(bytes))
     } else {
         (String::new(), 0, 0)
+    }
+}
+
+/// What a `Document` is projected ONTO -- SPEC §8: "`Document`, `Projection` and
+/// the medium are values."
+///
+/// FIVE NUMBERS AND NOT A PAGE BOX YET, a stated boundary rather than a
+/// simplification: `@page`'s geometry is P4's and nothing in a host reads it, so a
+/// caller says how much inline space there is and how much block room the first and
+/// later pages have.
+#[derive(Clone, Copy)]
+pub struct Medium {
+    pub inline: i32,
+    pub first_room: i32,
+    pub next_room: i32,
+    /// The PAGE's writing mode, not an element's -- `wm_of` holds each element's
+    /// and that is what sizes a box. A `Projection` carries PAGES, and this decides
+    /// fragment GEOMETRY, so nothing can yet observe it.
+    pub mode: i32,
+    pub dir: i32,
+}
+
+/// What a medium makes of a `Document` -- SPEC §8's second value, SPEC §2.2's
+/// stage 2.
+///
+/// IT HOLDS THE STATE THE LOOP SETTLED ON, which is SPEC §2.2.1's vector: the page
+/// of every box in box order, -1 for a box that produced no fragment.
+pub struct Projection {
+    state: port::Cells,
+    boxes: i32,
+    pages: i32,
+    rounds: i32,
+    settled: bool,
+}
+
+impl Projection {
+    pub fn boxes(&self) -> i32 { self.boxes }
+    pub fn pages(&self) -> i32 { self.pages }
+    /// How many rounds the loop ran. TWO IS THE FLOOR: settling is a cycle of
+    /// length one, so it takes two states to see it.
+    pub fn rounds(&self) -> i32 { self.rounds }
+    /// Whether it ended by settling rather than cycling. A cycling loop has an
+    /// answer too; the difference is that the document is AMBIGUOUS, not runaway.
+    pub fn settled(&self) -> bool { self.settled }
+    /// The page a box's first fragment landed on, or -1 for a box that produced
+    /// none -- a value in the vector like any other (SPEC §2.2.1).
+    pub fn page_of(&mut self, b: i32) -> i32 {
+        if b < 0 || b >= self.boxes {
+            return -1;
+        }
+        port::cells_at(&mut self.state, b)
     }
 }
 
@@ -1649,6 +1702,97 @@ impl Engine {
     /// the middle itself, through `Driver`. This one still does all three in a
     /// row, because Rust can block and an expander written against this binding
     /// should read as straight-line code.
+    /// Runs SPEC §2.2's loop and answers the `Projection` it settled on.
+    ///
+    /// THE LOOP IS THE HOST'S, which SPEC §2.2.1 says and D824 established: TEXT is
+    /// one of the five stages, shaping needs a font, and the pass is a loop over
+    /// paragraphs a kin module cannot hold -- so no kin function can run a whole
+    /// round. kin owns the three stages in the middle (`rd_run`), the comparison,
+    /// the cap and the tie-break (`nome.settle`); this owns the sequence.
+    ///
+    /// AND TEXT IS NOT WIRED YET, the one stage missing and stated rather than
+    /// hidden: `lines` goes in empty, so a paragraph contributes no line boxes.
+    /// `nome.para` exists (D682) and the loop over paragraphs that feeds it is the
+    /// next slice; a document of BLOCKS is unaffected.
+    ///
+    /// THREE ARENAS GO IN EMPTY ON PURPOSE and each means something: `brk` empty
+    /// means every box at its INITIAL break values, which `bl_break_at` answers by
+    /// reading off the end deliberately; `flts` empty means no floats; `lines` empty
+    /// is the TEXT gap. None is a placeholder for a number nobody computed.
+    pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
+        d.box_tree(self);
+        let mut facts = port::Cells::new();
+        let mut model = port::Cells::new();
+        d.layout_facts(self, &mut facts, &mut model);
+        let root_box = d.box_tree(self);
+        let (mut boxes, mut kids, _) = d.boxes.take().unwrap();
+
+        let mut frags = port::Cells::new();
+        let mut links = port::Cells::new();
+        let mut results = port::Cells::new();
+        let mut struts = port::Cells::new();
+        let mut blocks = port::Cells::new();
+        let mut rows = port::Cells::new();
+        let mut fill = port::Cells::new();
+        let mut pages = port::Cells::new();
+        let mut state = port::Cells::new();
+        let mut kidbuf = port::Cells::new();
+        let mut cands = port::Cells::new();
+        let mut tokens = port::Cells::new();
+        let mut intr = port::Cells::new();
+        let mut heights = port::Cells::new();
+        let mut flts = port::Cells::new();
+        let mut brk = port::Cells::new();
+        let mut lines = port::Cells::new();
+        let mut history = port::Cells::new();
+
+        let mut width = 0;
+        let mut rounds = 0;
+        let mut status = settle::se_running();
+        loop {
+            // THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why
+            // `se_push` copies out of `state`: the next round writes over it.
+            round::rd_run(&mut frags, &mut links, &mut results, &mut struts,
+                          &mut blocks, &mut rows, &mut fill, &mut pages,
+                          &mut state, &mut kidbuf, &mut cands, &mut tokens,
+                          &mut intr, &mut heights, &mut boxes, &mut kids,
+                          &mut facts, &mut model, &mut flts, &mut brk,
+                          &mut lines, root_box, m.inline, m.first_room,
+                          m.next_room, m.mode, m.dir);
+            if width == 0 {
+                width = port::cells_len(&mut state);
+            }
+            settle::se_push(&mut history, &mut state, width);
+            rounds += 1;
+            // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC §2.2), and
+            // nothing here can make it fire: only a loop still MOVING when the
+            // rounds run out reaches it, and nothing in this pipeline can change
+            // a state between rounds. Its behaviour is gated in `settletest`.
+            settle::se_check_cap(&mut history, width);
+            status = settle::se_status(&mut history, width);
+            if status != settle::se_running() {
+                break;
+            }
+        }
+        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE. For a settled loop
+        // the last round would do -- D825's argument -- and the two differ only
+        // for a CYCLING loop, which is exactly the case not to get wrong later.
+        let won = settle::se_winner(&mut history, width);
+        let mut out = port::Cells::new();
+        for i in 0..width {
+            port::cells_push(&mut out, port::cells_at(&mut history, won * width + i));
+        }
+        let used = round::rd_pages_used(&mut fill);
+        d.boxes = Some((boxes, kids, root_box));
+        Projection {
+            state: out,
+            boxes: width,
+            pages: used,
+            rounds,
+            settled: status == settle::se_settled(),
+        }
+    }
+
     pub fn expand(&self, source: &str) -> Document {
         let mut d = self.parse(source);
         // EVERY ACQUISITION RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT ENDS IN AN

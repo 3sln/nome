@@ -409,6 +409,80 @@ public final class Engine {
     /// document's quirks mode into it while parsing, and a caller that handed
     /// `build` a fresh arena and dropped it on the floor is why five blocks of
     /// HTML's rendering section had nothing to ask (D-note in the Go half).
+    /**
+     * Runs SPEC 2.2's loop and answers the `Projection` it settled on.
+     *
+     * THE LOOP IS THE HOST'S (SPEC 2.2.1, D824): TEXT is one of the five stages,
+     * shaping needs a font, and the pass is a loop over paragraphs a kin module
+     * cannot hold -- so no kin function can run a whole round. kin owns the three
+     * stages in the middle, the comparison, the cap and the tie-break.
+     *
+     * AND TEXT IS NOT WIRED YET, stated rather than hidden: `lines` goes in empty,
+     * so a paragraph contributes no line boxes. A document of BLOCKS is unaffected.
+     *
+     * THREE ARENAS GO IN EMPTY ON PURPOSE: `brk` empty means every box at its
+     * INITIAL break values, which `blBreakAt` answers by reading off the end
+     * deliberately; `flts` empty means no floats; `lines` empty is the TEXT gap.
+     */
+    public nome.Projection project(nome.Document d, nome.Medium m) {
+        d.boxTree(this);
+        nome.Port.Cells facts = nome.Port.newCells();
+        nome.Port.Cells model = nome.Port.newCells();
+        d.layoutFacts(this, facts, model);
+        int rootBox = d.boxTree(this);
+
+        nome.Port.Cells frags = nome.Port.newCells();
+        nome.Port.Cells links = nome.Port.newCells();
+        nome.Port.Cells results = nome.Port.newCells();
+        nome.Port.Cells struts = nome.Port.newCells();
+        nome.Port.Cells blocks = nome.Port.newCells();
+        nome.Port.Cells rows = nome.Port.newCells();
+        nome.Port.Cells fill = nome.Port.newCells();
+        nome.Port.Cells pages = nome.Port.newCells();
+        nome.Port.Cells state = nome.Port.newCells();
+        nome.Port.Cells kidbuf = nome.Port.newCells();
+        nome.Port.Cells cands = nome.Port.newCells();
+        nome.Port.Cells tokens = nome.Port.newCells();
+        nome.Port.Cells intr = nome.Port.newCells();
+        nome.Port.Cells heights = nome.Port.newCells();
+        nome.Port.Cells flts = nome.Port.newCells();
+        nome.Port.Cells brk = nome.Port.newCells();
+        nome.Port.Cells lines = nome.Port.newCells();
+        nome.Port.Cells history = nome.Port.newCells();
+
+        int width = 0;
+        int rounds = 0;
+        int status = nome.Settle.seRunning();
+        while (true) {
+            nome.Round.rdRun(frags, links, results, struts, blocks, rows, fill,
+                pages, state, kidbuf, cands, tokens, intr, heights,
+                d.boxesArena(), d.boxKidsArena(), facts, model, flts, brk, lines,
+                rootBox, m.inline, m.firstRoom, m.nextRoom, m.mode, m.dir);
+            if (width == 0) {
+                width = nome.Port.cellsLen(state);
+            }
+            nome.Settle.sePush(history, state, width);
+            rounds++;
+            // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC 2.2), and
+            // nothing here can make it fire: only a loop still MOVING when the
+            // rounds run out reaches it. Its behaviour is gated in `settletest`.
+            nome.Settle.seCheckCap(history, width);
+            status = nome.Settle.seStatus(history, width);
+            if (status != nome.Settle.seRunning()) {
+                break;
+            }
+        }
+        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE. For a settled loop the
+        // last round would do (D825); the two differ only for a CYCLING loop.
+        int won = nome.Settle.seWinner(history, width);
+        nome.Port.Cells out = nome.Port.newCells();
+        for (int i = 0; i < width; i++) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(history, won * width + i));
+        }
+        return new nome.Projection(out, width, nome.Round.rdPagesUsed(fill),
+            rounds, status == nome.Settle.seSettled());
+    }
+
     public Document expand(String source) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced
         // into the tree (P7.1 slice 5), because a comment is a NODE and building

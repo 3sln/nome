@@ -35,7 +35,9 @@ import (
 	"nome/propname"
 	"nome/registry"
 	"nome/resources"
+	"nome/round"
 	"nome/selectors"
+	"nome/settle"
 	"nome/sheet"
 	"nome/shorthand"
 	"nome/sizing"
@@ -4541,4 +4543,169 @@ func (d *Document) ExpandedState(el int32) string {
 func (d *Document) ChildTextOf(n int32) string {
 	return d.text(dom.NodeAt(d.Nodes, n, dom.NfStart()),
 		dom.NodeAt(d.Nodes, n, dom.NfSpan()))
+}
+
+// ---------------------------------------------------------- the projection
+
+// Medium is what a `Document` is projected ONTO -- SPEC 8: "`Document`,
+// `Projection` and the medium are values."
+//
+// FIVE NUMBERS AND NOT A PAGE BOX YET, which is a stated boundary rather than a
+// simplification: `@page`'s geometry is P4's and nothing in a host reads it, so a
+// caller says how much inline space there is and how much block room the first and
+// later pages have. A page box will fill this in; what it will not do is change
+// what a round means, because `rd-run` has taken exactly these five since D680.
+type Medium struct {
+	Inline    int32 // available inline size, in LayoutUnits
+	FirstRoom int32 // block room on the first page
+	NextRoom  int32 // and on every page after it
+	Mode      int32 // nome.wm's writing mode
+	Dir       int32 // and its direction
+	// AND THE MODE HERE IS THE PAGE'S, not an element's -- `wm-of` holds each
+	// element's and that is what sizes a box. A mutation that drops this one on
+	// the floor survives every row, because a `Projection` carries PAGES and the
+	// medium's mode decides fragment GEOMETRY: the x and y a fragment landed at,
+	// which nothing can yet ask for. That is a statement about what a
+	// `Projection` holds rather than about the mode being unused, and it is the
+	// first thing a fragment rectangle would make observable.
+}
+
+// Projection is what a medium makes of a `Document` -- SPEC 8's second value, and
+// SPEC 2.2's stage 2.
+//
+// IT HOLDS THE STATE THE LOOP SETTLED ON, which is SPEC 2.2.1's vector: the page
+// of every box in box order, -1 for a box that produced no fragment. That is the
+// whole of what a round answers and the whole of what two rounds are compared on,
+// so it is the whole of what a `Projection` has to carry to be replayable.
+type Projection struct {
+	state   *port.Cells
+	boxes   int32
+	pages   int32
+	rounds  int32
+	settled bool
+}
+
+// Boxes is how many boxes the state covers.
+func (p *Projection) Boxes() int32 { return p.boxes }
+
+// Pages is how many pages the document occupies.
+func (p *Projection) Pages() int32 { return p.pages }
+
+// Rounds is how many rounds the loop ran. TWO IS THE FLOOR, not one: settling is
+// a cycle of length one, so it takes two states to see it.
+func (p *Projection) Rounds() int32 { return p.rounds }
+
+// Settled is whether the loop ended by settling rather than by cycling. A cycling
+// loop has an answer too -- the tie-break picks it -- and the difference is that
+// the document is AMBIGUOUS rather than runaway.
+func (p *Projection) Settled() bool { return p.settled }
+
+// PageOf is the page a box's first fragment landed on, or -1 for a box that
+// produced none. A box appearing or disappearing IS a change of state (SPEC
+// 2.2.1), so -1 is a value in the vector like any other.
+func (p *Projection) PageOf(box int32) int32 {
+	if box < 0 || box >= p.boxes {
+		return -1
+	}
+	return port.CellsAt(p.state, box)
+}
+
+// Project runs SPEC 2.2's loop and answers the `Projection` it settled on.
+//
+// THE LOOP IS THE HOST'S, which SPEC 2.2.1 says and D824 established: TEXT is one
+// of the five stages, shaping needs a font, and the pass is a loop over paragraphs
+// a kin module cannot hold -- so no kin function can run a whole round, and
+// nothing that cannot run a round can run the loop over rounds. kin owns the three
+// stages in the middle (`rd-run`), the comparison, the cap and the tie-break
+// (`nome.settle`); this owns the sequence.
+//
+// AND TEXT IS NOT WIRED YET, which is the one stage missing and is stated rather
+// than hidden: `lines` goes in empty, so a paragraph contributes no line boxes and
+// a document of text paginates as though its text had no height. `nome.para`
+// exists (D682) and the loop over paragraphs that feeds it is the next slice. A
+// document of BLOCKS -- which is what `roundtest` models and what this can be
+// gated on -- is unaffected, because its heights come from the cascade.
+//
+// THREE ARENAS GO IN EMPTY ON PURPOSE and each means something: `brk` empty means
+// every box at its INITIAL break values, which `bl-break-at` answers by reading
+// off the end deliberately; `flts` empty means no floats; `lines` empty is the
+// TEXT gap above. None of the three is a placeholder for a number nobody computed.
+func (e *Engine) Project(d *Document, m Medium) *Projection {
+	d.BoxTree(e)
+	facts, model := port.NewCells(), port.NewCells()
+	d.LayoutFacts(e, facts, model)
+	rootBox := d.BoxTree(e)
+
+	frags, links, results := port.NewCells(), port.NewCells(), port.NewCells()
+	struts, blocks, rows := port.NewCells(), port.NewCells(), port.NewCells()
+	fill, pages, state := port.NewCells(), port.NewCells(), port.NewCells()
+	kidbuf, cands, tokens := port.NewCells(), port.NewCells(), port.NewCells()
+	intr, heights := port.NewCells(), port.NewCells()
+	flts, brk, lines := port.NewCells(), port.NewCells(), port.NewCells()
+	history := port.NewCells()
+
+	width := int32(0)
+	rounds := int32(0)
+	status := settle.SeRunning()
+	for {
+		// THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why `se-push`
+		// copies out of `state` rather than keeping it: the next round writes
+		// over it.
+		round.RdRun(frags, links, results, struts, blocks, rows, fill, pages,
+			state, kidbuf, cands, tokens, intr, heights,
+			d.boxes, d.boxKids, facts, model, flts, brk, lines,
+			rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir)
+		if width == 0 {
+			width = port.CellsLen(state)
+		}
+		settle.SePush(history, state, width)
+		rounds++
+		// THE CAP IS A NAMED ERROR AND NOT A SILENT STOP, which SPEC 2.2
+		// requires: `se-check-cap` raises rather than returning, so this cannot
+		// forget to check the answer.
+		//
+		// AND NOTHING HERE CAN MAKE IT FIRE, which a surviving mutation
+		// established and which is worth stating rather than arguing away: the
+		// cap is reached only by a loop still MOVING when the rounds run out,
+		// and nothing in this pipeline can make a state change between rounds
+		// -- that is P6.1's running headers and P6.4's page references. The
+		// cap's own behaviour is gated in `kin/settletest.kin` over states
+		// written by hand; what is untested is this call, and it will stay so
+		// until a document can fail to settle.
+		//
+		// THE LOOP'S ONLY BOUND IS THE CAP, and the cap counts what `se-push`
+		// pushed -- so a loop that stopped pushing would spin forever. The
+		// mutation that removes the push does not terminate, which is the
+		// honest shape of the dependency rather than a defect: pushing IS the
+		// progress, and a bound that did not count progress would be a
+		// different bound.
+		settle.SeCheckCap(history, width)
+		status = settle.SeStatus(history, width)
+		if status != settle.SeRunning() {
+			break
+		}
+	}
+	// THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE: for a settled loop the
+	// two are interchangeable (D825), and for a cycling one the tie-break is the
+	// whole point -- the answer must not depend on where the cycle was noticed.
+	//
+	// SO TAKING THE LAST ROUND INSTEAD SURVIVES EVERY GATE HERE, and for the
+	// reason D825 wrote down: a round is a pure function of the previous state,
+	// so `f(A) = A` makes every round in a settled loop's cycle hold the same
+	// state. The two differ only for a CYCLING loop, which nothing in this
+	// pipeline can produce. Asking `se-winner` is still what the code does,
+	// because the day a document cycles is not the day to discover that the
+	// answer depended on where the cycle was noticed.
+	won := settle.SeWinner(history, width)
+	out := port.NewCells()
+	for i := int32(0); i < width; i++ {
+		port.CellsPush(out, port.CellsAt(history, won*width+i))
+	}
+	return &Projection{
+		state:   out,
+		boxes:   width,
+		pages:   int32(round.RdPagesUsed(fill)),
+		rounds:  rounds,
+		settled: status == settle.SeSettled(),
+	}
 }

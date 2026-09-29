@@ -551,6 +551,76 @@ public sealed class Engine {
     // Parses a document. SPEC §2.0's stage 0 ends with an artefact that is
     // ordinary HTML text, and this is the half of it that turns text into a tree
     // -- the expansion loop itself is a later slice.
+    /// <summary>Runs SPEC 2.2's loop and answers the `Projection` it settled
+    /// on.</summary>
+    ///
+    /// THE LOOP IS THE HOST'S (SPEC 2.2.1, D824): TEXT is one of the five stages,
+    /// shaping needs a font, and the pass is a loop over paragraphs a kin module
+    /// cannot hold. kin owns the three stages in the middle, the comparison, the
+    /// cap and the tie-break.
+    ///
+    /// AND TEXT IS NOT WIRED YET, stated rather than hidden: `lines` goes in empty.
+    /// THREE ARENAS GO IN EMPTY ON PURPOSE -- `brk` empty means every box at its
+    /// INITIAL break values, `flts` empty means no floats, `lines` empty is the
+    /// TEXT gap.
+    public nome.Projection Project(nome.Document d, nome.Medium m) {
+        d.BoxTree(this);
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        d.LayoutFacts(this, facts, model);
+        int rootBox = d.BoxTree(this);
+
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells blocks = nome.Port.NewCells();
+        nome.Port.Cells rows = nome.Port.NewCells();
+        nome.Port.Cells fill = nome.Port.NewCells();
+        nome.Port.Cells pages = nome.Port.NewCells();
+        nome.Port.Cells state = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells history = nome.Port.NewCells();
+
+        int width = 0;
+        int rounds = 0;
+        int status = nome.Settle.SeRunning();
+        while (true) {
+            nome.Round.RdRun(frags, links, results, struts, blocks, rows, fill,
+                pages, state, kidbuf, cands, tokens, intr, heights,
+                d.BoxesArena(), d.BoxKidsArena(), facts, model, flts, brk, lines,
+                rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir);
+            if (width == 0) {
+                width = nome.Port.CellsLen(state);
+            }
+            nome.Settle.SePush(history, state, width);
+            rounds++;
+            // THE CAP IS A NAMED ERROR AND NOT A SILENT STOP (SPEC 2.2), and
+            // nothing here can make it fire: only a loop still MOVING when the
+            // rounds run out reaches it.
+            nome.Settle.SeCheckCap(history, width);
+            status = nome.Settle.SeStatus(history, width);
+            if (status != nome.Settle.SeRunning()) {
+                break;
+            }
+        }
+        // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE (D825).
+        int won = nome.Settle.SeWinner(history, width);
+        nome.Port.Cells outp = nome.Port.NewCells();
+        for (int i = 0; i < width; i++) {
+            nome.Port.CellsPush(outp, nome.Port.CellsAt(history, won * width + i));
+        }
+        return new nome.Projection(outp, width, nome.Round.RdPagesUsed(fill),
+            rounds, status == nome.Settle.SeSettled());
+    }
+
     public Document Expand(string source) {
         // THE REGISTRY COMMENT IS PREPENDED TO THE SOURCE rather than spliced into
         // the tree, because a comment is a NODE and building one by hand is DOM
