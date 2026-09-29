@@ -1,0 +1,280 @@
+;; The laws of P5.14's consumer -- `nome.pdfdl`.
+;;
+;; WHAT THEY ASK IS THAT THE BYTES ARE THE RIGHT BYTES, which is a different kind
+;; of law from most here: everything else in this repository checks an integer
+;; against an integer, and a content stream is checked against a STRING OF ASCII.
+;; So the fixtures spell the expected operators out and the assertions compare the
+;; arena to them character by character -- which is what makes a wrong operator a
+;; named failure rather than a hash that moved.
+(ns nome.pdfdltest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.pdfdl :refer [pd-ops pd-byte-shift]]
+            [nome.displaylist :refer [dl-fill dl-glyphs dl-image dl-tile
+                                      dl-put-fill dl-put-glyphs dl-put-image
+                                      dl-put-tile dl-count]]
+            [nome.raster :refer [ra-nonzero ra-evenodd]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ---------------------------------------------------------- reading it back
+;;
+;; A CONTENT STREAM IS COMPARED AS TEXT, so a law needs to say what text it
+;; expects. There is no string type, so an expectation is a run of ASCII codes
+;; pushed into an arena -- and `same-bytes` is the comparison.
+
+(defn ^I32 push-ascii [^:mut ^Cells want ^I32 c]
+  (cells-push want c)
+  (return 0))
+
+(defn ^I32 same-bytes [^Cells got ^Cells want]
+  (comment "Are the two arenas the same run of bytes? Answers the index of the")
+  (comment "first difference, or -1 when they agree -- which makes a failure")
+  (comment "name a POSITION and not just `no`.")
+  (let [^I32 n (cells-len got)
+        ^I32 m (cells-len want)]
+    (if (!= n m)
+      (do (if (< n m)
+            (return n))
+          (return m)))
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (if (!= (cells-at got i) (cells-at want i))
+              (return i))
+            (set i (+ i 1)))))
+    (return -1)))
+
+(defn ^I32 push-rect [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h]
+  (cells-drop path 0)
+  (cells-push path 1)
+  (cells-push path 4)
+  (cells-push path x) (cells-push path y)
+  (cells-push path (+ x w)) (cells-push path y)
+  (cells-push path (+ x w)) (cells-push path (+ y h))
+  (cells-push path x) (cells-push path (+ y h))
+  (return 0))
+
+;; A FILL BECOMES A COLOUR, A SUBPATH AND A PAINT, which is §8.5's shape: colour
+;; is graphics state (§8.6.8's `rg`), the path is constructed (§8.5.2's `m` and
+;; `l` and `h`) and then painted (§8.5.3's `f`). Three things and in that order,
+;; because a path is painted with the colour that was set BEFORE it.
+(deftest test-a-fill-becomes-a-colour-a-subpath-and-a-paint
+  (let [^Cells path (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells) ^Cells want (new-cells)]
+    (comment "A 64 by 64 unit square at the page's top left corner, black, in")
+    (comment "a page 128 units tall. 64 layout units is 0.75 PDF units and 128")
+    (comment "is 1.5, so every number here is exact and short.")
+    (push-rect path 0 0 64 64)
+    (dl-put-fill tape (ra-nonzero) 0 0 path)
+    (assert-eq (pd-ops tape 128 out) 1 "one fill is one command")
+    (comment "`0 0 0 rg` then the four corners then `h` then `f`. The Y IS")
+    (comment "FLIPPED: the tape's top edge at 0 is the page's 1.5, and its")
+    (comment "bottom edge at 64 is 0.75.")
+    (push-ascii want 48) (push-ascii want 32)
+    (push-ascii want 48) (push-ascii want 32)
+    (push-ascii want 48) (push-ascii want 32)
+    (push-ascii want 114) (push-ascii want 103) (push-ascii want 10)
+    (push-ascii want 48) (push-ascii want 32)
+    (push-ascii want 49) (push-ascii want 46) (push-ascii want 53)
+    (push-ascii want 32) (push-ascii want 109) (push-ascii want 10)
+    (push-ascii want 48) (push-ascii want 46)
+    (push-ascii want 55) (push-ascii want 53) (push-ascii want 32)
+    (push-ascii want 49) (push-ascii want 46) (push-ascii want 53)
+    (push-ascii want 32) (push-ascii want 108) (push-ascii want 10)
+    (push-ascii want 48) (push-ascii want 46)
+    (push-ascii want 55) (push-ascii want 53) (push-ascii want 32)
+    (push-ascii want 48) (push-ascii want 46)
+    (push-ascii want 55) (push-ascii want 53) (push-ascii want 32)
+    (push-ascii want 108) (push-ascii want 10)
+    (push-ascii want 48) (push-ascii want 32)
+    (push-ascii want 48) (push-ascii want 46)
+    (push-ascii want 55) (push-ascii want 53) (push-ascii want 32)
+    (push-ascii want 108) (push-ascii want 10)
+    (push-ascii want 104) (push-ascii want 10)
+    (push-ascii want 102) (push-ascii want 10)
+    (assert-eq (same-bytes out want) -1
+               "the stream is `0 0 0 rg`, four points, `h`, `f`")))
+
+;; AND THE Y IS FLIPPED AND THE X IS NOT, which is §8.3.2.3 against SPEC §7: `the
+;; default coordinate system of a page has the origin at the LOWER-LEFT corner,
+;; with x increasing to the right and y increasing UPWARD`, and a display list's
+;; origin is the top left with y increasing downward. A writer that flipped both
+;; would mirror the page and one that flipped neither would turn it upside down --
+;; and a SQUARE at the centre of a square page is the fixture that catches
+;; neither, so this one is off-centre in both axes.
+(deftest test-the-y-is-flipped-and-the-x-is-not
+  (let [^Cells path (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells)
+        ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
+    (push-rect path 64 128 64 64)
+    (dl-put-fill tape (ra-nonzero) 0 0 path)
+    (pd-ops tape 1280 out)
+    (comment "AND THE SAME BOX ON A TALLER PAGE, which moves every y and no x.")
+    (push-rect path 64 128 64 64)
+    (dl-put-fill tape2 (ra-nonzero) 0 0 path)
+    (pd-ops tape2 2560 out2)
+    (assert-eq (cells-len out) (cells-len out2)
+               "the two streams are the same length, since only numbers moved")
+    (comment "THE FIRST POINT'S X IS THE SAME BYTE IN BOTH and its Y is not,")
+    (comment "which is the claim without spelling either number out: the `rg`")
+    (comment "line is nine bytes, so the point begins at index nine.")
+    (assert-eq (cells-at out 9) (cells-at out2 9)
+               "the x of the first point is the same")
+    (assert-that (!= (same-bytes out out2) -1)
+                 "and the two streams differ, because the y moved")))
+
+;; AND THE EVEN-ODD RULE IS `f*`, which §8.5.3.1 names and which the display list
+;; carries per command because `nome.raster` does. One byte apart from `f`, and the
+;; one byte is the difference between a ring inside a ring being a hole and being
+;; solid.
+(deftest test-the-even-odd-rule-is-a-different-operator
+  (let [^Cells path (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells)
+        ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
+    (push-rect path 0 0 64 64)
+    (dl-put-fill tape (ra-nonzero) 0 0 path)
+    (pd-ops tape 128 out)
+    (push-rect path 0 0 64 64)
+    (dl-put-fill tape2 (ra-evenodd) 0 0 path)
+    (pd-ops tape2 128 out2)
+    (assert-eq (+ (cells-len out) 1) (cells-len out2)
+               "`f*` is one byte longer than `f`")
+    (assert-eq (cells-at out2 (- (cells-len out2) 2)) 42
+               "and the extra byte is a star")))
+
+;; AND A COLOUR IS THREE CHANNELS OVER 256, which is the packing this module is the
+;; first to look inside: `0xAARRGGBB`. A byte over 256 rather than over 255 is what
+;; makes every value an EXACT decimal -- 128 is `0.5` -- and the cost is that 255
+;; is `0.99609375` and not `1`.
+(deftest test-a-colour-is-three-channels-over-two-hundred-and-fifty-six
+  (let [^Cells path (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells) ^Cells want (new-cells)]
+    (push-rect path 0 0 64 64)
+    (comment "Red at half, green at nought, blue whole: 0x80_00_FF.")
+    (dl-put-fill tape (ra-nonzero) 0 8388863 path)
+    (pd-ops tape 128 out)
+    (comment "`0.5 0 0.99609375 rg`")
+    (push-ascii want 48) (push-ascii want 46) (push-ascii want 53)
+    (push-ascii want 32)
+    (push-ascii want 48) (push-ascii want 32)
+    (push-ascii want 48) (push-ascii want 46)
+    (push-ascii want 57) (push-ascii want 57)
+    (push-ascii want 54) (push-ascii want 48)
+    (push-ascii want 57) (push-ascii want 51)
+    (push-ascii want 55) (push-ascii want 53)
+    (push-ascii want 32)
+    (push-ascii want 114) (push-ascii want 103) (push-ascii want 10)
+    (let [^:mut ^I32 i 0
+          ^I32 m (cells-len want)
+          ^Cells head (new-cells)]
+      (while (< i m)
+        (do (cells-push head (cells-at out i))
+            (set i (+ i 1))))
+      (assert-eq (same-bytes head want) -1
+                 "half a byte is `0.5` and a whole one is `0.99609375`"))
+    (assert-eq (pd-byte-shift) 8 "because the shift is eight and not 255")))
+
+;; AND A RING OF MORE THAN FOUR POINTS IS THE SAME SHAPE, which is why this writes
+;; `m l h` and not §8.5.2.1's `re`: a background is a rectangle, a border band is a
+;; TRAPEZIUM (D837), and a radius corner will be a curve. A writer built on the
+;; rectangle operator would need a second path writer the first time either landed.
+(deftest test-a-ring-of-any-length-is-one-subpath
+  (let [^Cells path (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (comment "Five points, which no rectangle operator could carry.")
+    (cells-push path 1)
+    (cells-push path 5)
+    (cells-push path 0) (cells-push path 0)
+    (cells-push path 640) (cells-push path 0)
+    (cells-push path 640) (cells-push path 320)
+    (cells-push path 320) (cells-push path 448)
+    (cells-push path 0) (cells-push path 320)
+    (dl-put-fill tape (ra-nonzero) 0 0 path)
+    (assert-eq (pd-ops tape 1280 out) 1 "one fill")
+    (comment "ONE `m`, FOUR `l`s AND ONE `h`, counted rather than spelled: the")
+    (comment "point count is what varies and the operators are what follow it.")
+    (let [^:mut ^I32 i 0
+          ^I32 n (cells-len out)
+          ^:mut ^I32 moves 0
+          ^:mut ^I32 lines 0
+          ^:mut ^I32 closes 0]
+      (while (< i n)
+        (do (if (== (cells-at out i) 10)
+              (do (if (== (cells-at out (- i 1)) 109)
+                    (set moves (+ moves 1)))
+                  (if (== (cells-at out (- i 1)) 108)
+                    (set lines (+ lines 1)))
+                  (if (== (cells-at out (- i 1)) 104)
+                    (set closes (+ closes 1)))))
+            (set i (+ i 1))))
+      (assert-eq moves 1 "one move")
+      (assert-eq lines 4 "four lines")
+      (assert-eq closes 1 "and one close"))))
+
+;; AND TWO RINGS ARE TWO SUBPATHS, which is what a hole is: §8.5.2 says a path is
+;; made of subpaths and the fill rule decides what the second one means.
+(deftest test-two-rings-are-two-subpaths
+  (let [^Cells path (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (cells-push path 2)
+    (cells-push path 4)
+    (cells-push path 0) (cells-push path 0)
+    (cells-push path 640) (cells-push path 0)
+    (cells-push path 640) (cells-push path 640)
+    (cells-push path 0) (cells-push path 640)
+    (cells-push path 4)
+    (cells-push path 160) (cells-push path 160)
+    (cells-push path 480) (cells-push path 160)
+    (cells-push path 480) (cells-push path 480)
+    (cells-push path 160) (cells-push path 480)
+    (dl-put-fill tape (ra-evenodd) 0 0 path)
+    (pd-ops tape 1280 out)
+    (let [^:mut ^I32 i 0
+          ^I32 n (cells-len out)
+          ^:mut ^I32 moves 0
+          ^:mut ^I32 closes 0]
+      (while (< i n)
+        (do (if (== (cells-at out i) 10)
+              (do (if (== (cells-at out (- i 1)) 109)
+                    (set moves (+ moves 1)))
+                  (if (== (cells-at out (- i 1)) 104)
+                    (set closes (+ closes 1)))))
+            (set i (+ i 1))))
+      (assert-eq moves 2 "two moves, one a ring")
+      (assert-eq closes 2 "and two closes"))))
+
+;; AND THE THREE COMMANDS THAT NEED A RESOURCE DICTIONARY WRITE NOTHING, which is
+;; the boundary stated as a law: a glyph run names a FONT, an image and a tile name
+;; an XOBJECT, and both are entries in the page's `/Resources` -- so they belong
+;; with the object assembler and not with the operators. When they land, these are
+;; the assertions that change.
+(deftest test-the-commands-needing-a-resource-write-nothing
+  (let [^Cells run (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (cells-push run 40) (cells-push run 0) (cells-push run 800)
+    (dl-put-glyphs tape 0 1024 0 99 run)
+    (assert-eq (pd-ops tape 1280 out) 0 "a glyph run writes no operator yet")
+    (assert-eq (cells-len out) 0 "and no byte")
+    (cells-drop tape 0)
+    (dl-put-image tape 3 10 20 300 400)
+    (assert-eq (pd-ops tape 1280 out) 0 "nor an image")
+    (cells-drop tape 0)
+    (dl-put-tile tape 9 0 0 3000 4000 500 600 500 600 0 0)
+    (assert-eq (pd-ops tape 1280 out) 0 "nor a tile")))
+
+;; AND A COMMAND FROM THE FUTURE IS WALKED PAST, which is the length field's whole
+;; purpose and is what makes a new opcode an addition rather than a version: a tape
+;; from a later producer still yields a valid stream of what this writer knows.
+(deftest test-a-command-from-the-future-is-walked-past
+  (let [^Cells path (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (cells-push tape 99)
+    (cells-push tape 3)
+    (cells-push tape 1) (cells-push tape 2) (cells-push tape 3)
+    (push-rect path 0 0 64 64)
+    (dl-put-fill tape (ra-nonzero) 0 0 path)
+    (assert-eq (dl-count tape) 2 "the tape holds two commands")
+    (assert-eq (pd-ops tape 128 out) 1
+               "and one of them becomes operators")
+    (assert-that (> (cells-len out) 0) "which wrote bytes")))

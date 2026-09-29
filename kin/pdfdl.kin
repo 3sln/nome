@@ -1,0 +1,281 @@
+;; P5.14's CONSUMER: a display list into a PDF content stream.
+;;
+;; ISO 32000-1 §8.5 (path construction and painting) and §8.6 (colour), with the
+;; sections extracted to `test/pdf/iso32000-extract.txt` like the rest of P5.3's.
+;; `nome.pdfwrite` writes BYTES and knows nothing of pages; `nome.displaylist`
+;; holds the tape and knows nothing of formats. This is the join, and it is the
+;; first thing in nome that turns a page into something a reader can open.
+;;
+;; THE ONE HARD FACT IS THAT THE TWO SPACES DISAGREE ABOUT WHICH WAY IS DOWN.
+;; §8.3.2.3: `the default coordinate system of a page ... has the origin at the
+;; LOWER-LEFT CORNER of the page, with x increasing to the right and y increasing
+;; UPWARD.` A display list is a page as CSS describes one -- the origin at the top
+;; left, y increasing DOWNWARD (SPEC §7) -- so every y is `page height minus y`
+;; and every RECTANGLE also swaps which of its edges is named.
+;;
+;; A FLIP AND NOT A `cm`, which is the decision worth writing down. A content
+;; stream could begin `1 0 0 -1 0 H cm` and then carry nome's own coordinates
+;; unchanged, and that is what a naive writer does. It is wrong for TEXT: the
+;; matrix applies to glyph outlines too, so every letter comes out mirrored, and
+;; the fix is a second inverted matrix around every text object. Flipping the
+;; NUMBERS costs one subtraction per coordinate and leaves the page's space the
+;; one the format describes.
+;;
+;; WHAT IS NOT HERE NEEDS A RESOURCE DICTIONARY, which is why it is not here: a
+;; glyph run names a font, an image and a tile name an XObject, and both are
+;; entries in the page's `/Resources` -- so they belong with the object assembler
+;; and not with the operators. A law asserts that each of the three writes
+;; NOTHING, so landing them fails a law rather than needing this paragraph read.
+(ns nome.pdfdl
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.displaylist :refer [dl-op dl-len dl-next dl-fill dl-glyphs
+                                      dl-image dl-tile dl-clip-push
+                                      dl-clip-pop dl-fill-rule dl-fill-colour
+                                      dl-fill-path-at]]
+            [nome.pdfwrite :refer [pw-lu pw-real]]
+            [nome.raster :refer [ra-evenodd]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot rem]]))
+
+;; ----------------------------------------------------------- the operators
+;;
+;; An operator is its letters and a space, and every one of them is ASCII -- so
+;; they are written as codes rather than through a string type this language does
+;; not have. One function per operator, which is also where its section goes.
+;;
+;; AND A BYTE IS PUSHED DIRECTLY rather than through a door in `nome.pdfwrite`,
+;; because that module's own byte writer is `cells-push` and nothing else: a byte
+;; arena IS a `Cells`, and widening its public surface to re-export a push would
+;; add a name without adding a fact. What this module does take from there is the
+;; two NUMBER writers, which are where the format's rules live.
+
+(defn ^I32 pd-sp [^:mut ^Cells out]
+  (cells-push out 32)
+  (return 0))
+
+(defn ^I32 pd-nl [^:mut ^Cells out]
+  (comment "§7.2.3: a line ending in a content stream is whitespace like any")
+  (comment "other, so one byte is enough and the stream stays readable.")
+  (cells-push out 10)
+  (return 0))
+
+(defn ^I32 pd-op1 [^:mut ^Cells out ^I32 a]
+  (cells-push out a)
+  (pd-nl out)
+  (return 0))
+
+(defn ^I32 pd-op2 [^:mut ^Cells out ^I32 a ^I32 b]
+  (cells-push out a)
+  (cells-push out b)
+  (pd-nl out)
+  (return 0))
+
+;; ------------------------------------------------------------- the colour
+;;
+;; §8.6.8's `rg` sets a NON-STROKING colour in DeviceRGB, and its operands are
+;; `numbers in the range 0.0 to 1.0`. The display list carries a colour as an
+;; opaque word which this module is the first to look inside, so the packing is
+;; named here as well as where it is filled: `0xAARRGGBB`.
+
+(defn ^:pub ^I32 pd-byte-shift [] (return 8))
+
+(defn ^I32 pd-channel [^:mut ^Cells out ^I32 b]
+  (comment "One channel as a number from nought to one. A BYTE OVER 256 AND")
+  (comment "NOT OVER 255, which is a choice and not a slip: `pw-real` writes")
+  (comment "`v / 2^shift` exactly, and a shift of eight makes every byte an")
+  (comment "exact decimal -- 128 is `0.5`, 1 is `0.00390625`. Over 255 the")
+  (comment "value would be a repeating fraction that has to be rounded, and")
+  (comment "the difference at the top of the range is one part in 256.")
+  (comment "")
+  (comment "SO 255 IS WRITTEN AS `0.99609375` AND NOT AS `1`, and that is the")
+  (comment "cost of the choice, stated: white is very slightly off-white. The")
+  (comment "alternative is rounding every other value instead, which trades an")
+  (comment "exact writer for a pretty one -- and P5.7's colour management is")
+  (comment "where a real answer belongs, because it has a profile to be exact")
+  (comment "WITH RESPECT TO.")
+  (pw-real out b (pd-byte-shift))
+  (return 0))
+
+(defn ^I32 pd-rgb [^:mut ^Cells out ^I32 word]
+  (comment "`r g b rg` from a `0xAARRGGBB` word. The ALPHA IS NOT WRITTEN:")
+  (comment "transparency in PDF is an `/ExtGState` with a `/ca` entry, which")
+  (comment "is a resource and so the assembler's, and P5.7's transparency")
+  (comment "groups are where it belongs. An opaque fill of a colour whose")
+  (comment "alpha was meant to be half is WRONG AND VISIBLE, which is the")
+  (comment "right kind of wrong for a stated gap.")
+  (pd-channel out (rem (quot word 65536) 256))
+  (pd-sp out)
+  (pd-channel out (rem (quot word 256) 256))
+  (pd-sp out)
+  (pd-channel out (rem word 256))
+  (pd-sp out)
+  (pd-op2 out 114 103)
+  (return 0))
+
+;; --------------------------------------------------------------- the path
+;;
+;; §8.5.2's path construction operators: `m` begins a subpath at a point, `l`
+;; appends a line to it, `h` closes it.
+;;
+;; A RING BECOMES `m l ... h` AND NOT `re`, which matters beyond tidiness. §8.5.2.1
+;; has a rectangle operator and a background IS a rectangle -- but a border band is
+;; a TRAPEZIUM (D837) and a radius corner will be a curve, so a writer built on `re`
+;; would need a second path writer the first time either landed. One shape, and the
+;; rectangle is the case where it has four points.
+
+(defn ^I32 pd-point [^:mut ^Cells out ^I32 x ^I32 y ^I32 height ^I32 op]
+  (comment "One point, with the Y FLIPPED: `height - y`, because §8.3.2.3 puts")
+  (comment "the origin at the page's LOWER-LEFT corner and SPEC §7 puts the")
+  (comment "display list's at the top.")
+  (pw-lu out x)
+  (pd-sp out)
+  (pw-lu out (- height y))
+  (pd-sp out)
+  (pd-op1 out op)
+  (return 0))
+
+(defn ^I32 pd-ring [^:mut ^Cells out ^Cells tape ^I32 from ^I32 height]
+  (comment "Every ring of a fill's path, as subpaths. The path is rings of")
+  (comment "points -- `rings, then per ring: points, then x and y of each` --")
+  (comment "and each ring is one subpath, closed.")
+  (comment "")
+  (comment "`from` IS A TAPE INDEX AND NOT AN OPERAND ONE, which is what")
+  (comment "`dl-fill-path-at` answers -- `where the path's cells begin, so a")
+  (comment "writer can hand the run straight to a rasteriser without copying")
+  (comment "it` -- so the cells are read with `cells-at` and not `dl-arg`.")
+  (comment "Reading them as operands ran off the end, which is the shape of")
+  (comment "mistake an accessor named `at` invites.")
+  (let [^I32 rings (cells-at tape from)
+        ^:mut ^I32 r 0
+        ^:mut ^I32 i (+ from 1)]
+    (while (< r rings)
+      (do (let [^I32 points (cells-at tape i)
+                ^:mut ^I32 p 0]
+            (set i (+ i 1))
+            (while (< p points)
+              (do (let [^I32 x (cells-at tape (+ i (* p 2)))
+                        ^I32 y (cells-at tape (+ i (+ (* p 2) 1)))]
+                    (comment "THE FIRST POINT IS A MOVE AND THE REST ARE")
+                    (comment "LINES, which is what makes a ring a subpath.")
+                    (if (== p 0)
+                      (pd-point out x y height 109)
+                      (pd-point out x y height 108)))
+                  (set p (+ p 1))))
+            (set i (+ i (* points 2))))
+          (comment "AND `h` CLOSES IT, which the display list requires rather")
+          (comment "than permits: it does not store the closing edge, `because")
+          (comment "a ring that had to carry it could be given one that did")
+          (comment "not close`.")
+          (pd-op1 out 104)
+          (set r (+ r 1))))
+    (return rings)))
+
+;; ---------------------------------------------------------------- the page
+
+(defn ^:pub ^I32 pd-ops [^Cells tape ^I32 height ^:mut ^Cells out]
+  (comment "One page's display list as a content stream's operators. Answers")
+  (comment "how many commands it turned into operators -- which is not how")
+  (comment "many the tape holds, because the ones needing a resource are")
+  (comment "skipped.")
+  (comment "")
+  (comment "THE HEIGHT IS THE PAGE'S AND IN LAYOUT UNITS, because the flip is")
+  (comment "`height - y` and both are the engine's unit; `pw-lu` converts to")
+  (comment "the format's afterwards. Subtracting in one unit and converting in")
+  (comment "the other is the same number, and doing it in this order keeps the")
+  (comment "conversion in the one module that knows the scale (D760).")
+  (comment "")
+  (comment "AND A COMMAND THIS DOES NOT UNDERSTAND IS WALKED PAST rather than")
+  (comment "refused, which is the length field's whole purpose: a tape from a")
+  (comment "later version of the producer still yields a valid stream of what")
+  (comment "this version does know.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len tape)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 wrote 0]
+    (while (< at n)
+      (do (if (== (dl-op tape at) (dl-fill))
+            (do (pd-rgb out (dl-fill-colour tape at))
+                (let [^I32 from (dl-fill-path-at tape at)]
+                  (pd-ring out tape from height))
+                (comment "§8.5.3.1: `f` fills with the NONZERO winding number")
+                (comment "rule and `f*` with the EVEN-ODD rule. The display")
+                (comment "list carries the rule per command because")
+                (comment "`nome.raster` does, and the two modules agree here.")
+                (if (== (dl-fill-rule tape at) (ra-evenodd))
+                  (pd-op2 out 102 42)
+                  (pd-op1 out 102))
+                (set wrote (+ wrote 1))))
+          (set at (dl-next tape at))))
+    (return wrote)))
+
+;; ------------------------------------------------------------- the probe
+;;
+;; Through the identity gate: a tape of two fills -- one a rectangle under the
+;; nonzero rule, one a trapezium under even-odd -- plus a glyph run, an image, a
+;; tile and a command from the future, none of which this answers. The BYTES are
+;; hashed, because bytes are what this module makes.
+(defn ^:pub ^I32 probe [^:mut ^Cells tape ^:mut ^Cells out]
+  (let [^:mut ^I32 acc 5417]
+    (cells-drop tape 0)
+    (comment "A FILL: opcode, length, rule, space, colour, then one ring of")
+    (comment "four points -- pushed by hand so the probe does not depend on")
+    (comment "`dl-put-fill`, which has a probe of its own.")
+    (cells-push tape (dl-fill))
+    (cells-push tape 13)
+    (cells-push tape 0)
+    (cells-push tape 0)
+    (cells-push tape 8388736)
+    (cells-push tape 1) (cells-push tape 4)
+    (cells-push tape 128) (cells-push tape 256)
+    (cells-push tape 6528) (cells-push tape 256)
+    (cells-push tape 6528) (cells-push tape 3456)
+    (cells-push tape 128) (cells-push tape 3456)
+    (comment "AND A TRAPEZIUM UNDER THE EVEN-ODD RULE, which is a border band")
+    (comment "and the case `re` could not have written.")
+    (cells-push tape (dl-fill))
+    (cells-push tape 13)
+    (cells-push tape (ra-evenodd))
+    (cells-push tape 0)
+    (cells-push tape 16711935)
+    (cells-push tape 1) (cells-push tape 4)
+    (cells-push tape 0) (cells-push tape 0)
+    (cells-push tape 6400) (cells-push tape 0)
+    (cells-push tape 6304) (cells-push tape 64)
+    (cells-push tape 160) (cells-push tape 64)
+    (comment "AND THREE COMMANDS THAT NEED A RESOURCE DICTIONARY, plus one")
+    (comment "nothing defines -- all four walked past by the length field.")
+    (cells-push tape (dl-glyphs))
+    (cells-push tape 7)
+    (cells-push tape 0) (cells-push tape 1024) (cells-push tape 0)
+    (cells-push tape 99) (cells-push tape 40) (cells-push tape 0)
+    (cells-push tape 800)
+    (cells-push tape (dl-image))
+    (cells-push tape 5)
+    (cells-push tape 3) (cells-push tape 10) (cells-push tape 20)
+    (cells-push tape 300) (cells-push tape 400)
+    (cells-push tape (dl-tile))
+    (cells-push tape 11)
+    (cells-push tape 9) (cells-push tape 100) (cells-push tape 200)
+    (cells-push tape 3000) (cells-push tape 4000) (cells-push tape 500)
+    (cells-push tape 600) (cells-push tape 700) (cells-push tape 800)
+    (cells-push tape 111) (cells-push tape 222)
+    (cells-push tape 99)
+    (cells-push tape 2)
+    (cells-push tape 1) (cells-push tape 2)
+    (set acc (+ (* acc 31) (+ (pd-ops tape 50000 out) 1)))
+    (let [^I32 m (cells-len out)
+          ^:mut ^I32 i 0]
+      (while (< i m)
+        (do (set acc (+ (* acc 31) (+ (cells-at out i) 1)))
+            (set i (+ i 1)))))
+    (comment "AND A SECOND PAGE HEIGHT, because the flip is the one thing here")
+    (comment "that the height reaches and a probe at one height could not tell")
+    (comment "a subtraction from a copy.")
+    (set acc (+ (* acc 31) (+ (pd-ops tape 12345 out) 1)))
+    (let [^I32 m2 (cells-len out)
+          ^:mut ^I32 j 0]
+      (while (< j m2)
+        (do (set acc (+ (* acc 31) (+ (cells-at out j) 1)))
+            (set j (+ j 1)))))
+    (return acc)))
