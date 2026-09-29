@@ -246,7 +246,10 @@ pub unsafe extern "C" fn nome_config_expander(cfg: i32, np: *const u8, nn: i32,
                                               has_token: i32) {
     let name = text(np, nn);
     let token = text(tp, tn);
-    fn answers_nothing(_: &nome_api::Context) -> nome_api::Answer {
+    // ANSWERS NOTHING AND IS NEVER CALLED: the wasm path steps `Driver` from the
+    // other side and never runs `run_fixpoint`, so what is registered against the
+    // tag only has to exist. The registry is what the module needs the tag FOR.
+    fn answers_nothing(_: &mut nome_api::Context) -> nome_api::Answer {
         nome_api::Answer::default()
     }
     CONFIGS.with(|c| {
@@ -711,13 +714,14 @@ pub unsafe extern "C" fn nome_ctx_resource(eng: i32, h: i32, p: *const u8,
                                           len: i32) -> i32 {
     let reference = text(p, len);
     RESOLVING.with(|c| c.set(h));
-    let out = ENGINES.with(|e| {
-        let e = e.borrow();
-        match e.get(eng as usize) {
-            None => None,
-            Some(engine) => with(h, None, |d| Some(d.resource(engine, &reference))),
-        }
-    });
+    // THE ENGINE IS STILL CHECKED even though `resource` no longer takes one: an
+    // `eng` the SDK made up should answer nothing rather than reach the document.
+    let ok = ENGINES.with(|e| e.borrow().get(eng as usize).is_some());
+    let out = if ok {
+        with(h, None, |d| Some(d.resource(&reference)))
+    } else {
+        None
+    };
     RESOLVING.with(|c| c.set(-1));
     match out {
         Some(resources::Outcome::Found(b)) => {

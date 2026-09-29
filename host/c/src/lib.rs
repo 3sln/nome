@@ -1,0 +1,666 @@
+// nome's C ABI -- the implementation behind `host/c/nome.h`.
+//
+// THREE RULES AND THE CODE IS A CONSEQUENCE OF THEM.
+//
+// 1. A PANIC MAY NOT CROSS THIS BOUNDARY. An `extern "C"` function that unwinds is
+//    aborted by Rust, so nome's named errors -- a breached limit (SPEC §5.5), a
+//    refused document (SPEC §2.0.1), a refused cycle (SPEC §2.0.2) -- would become
+//    a process death with no message. Every entry point is wrapped: the call
+//    answers NULL or -1, and `nome_last_error` has the sentence. `guard` is where.
+//
+// 2. WHAT WE HAND OUT IS OWNED AND WHAT WE TAKE IN IS BORROWED. A `nome_str` is a
+//    leaked Rust allocation the caller frees; a `const char*` argument is copied if
+//    nome keeps it. There is no third case, so there is nothing to remember.
+//
+// 3. A HANDLE IS A POINTER. Not an index into a table -- that is a wasm workaround
+//    (a pointer cannot cross linear memory) and C has no such limit. So the
+//    compiler catches passing an engine where a document belongs, and freeing is
+//    `Box::from_raw` rather than a slot that has to be invalidated.
+//
+// AND CALLBACKS ARE CALLED INLINE, because C can block. SPEC §2.0.3's state machine
+// exists for the one target that cannot; here an expander is a function pointer on
+// nome's own stack, exactly as in the Go, Java and C# bindings.
+
+use std::cell::RefCell;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::rc::Rc;
+
+thread_local! {
+    static LAST_ERROR: RefCell<String> = RefCell::new(String::new());
+    /// WHAT AN EXPANDER SAID WENT WRONG, if it did -- see `nome_ctx_fail`.
+    static FAILED: RefCell<Option<String>> = RefCell::new(None);
+}
+
+#[repr(C)]
+pub struct NomeStr {
+    ptr: *const u8,
+    len: i32,
+}
+
+impl NomeStr {
+    /// NUL-TERMINATED AND LENGTH-CARRYING AT ONCE. The NUL is for convenience --
+    /// `printf("%s")` works -- and the length is authoritative, because a
+    /// document's text may contain a NUL and a C string cannot say so.
+    fn new(s: String) -> NomeStr {
+        let mut b = s.into_bytes();
+        let len = b.len() as i32;
+        b.push(0);
+        let mut b = b.into_boxed_slice();
+        let ptr = b.as_mut_ptr();
+        std::mem::forget(b);
+        NomeStr { ptr, len }
+    }
+
+    fn empty() -> NomeStr {
+        NomeStr::new(String::new())
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_str_free(s: NomeStr) {
+    if !s.ptr.is_null() {
+        drop(Vec::from_raw_parts(s.ptr as *mut u8, s.len as usize + 1,
+                                 s.len as usize + 1));
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn nome_last_error() -> NomeStr {
+    NomeStr::new(LAST_ERROR.with(|e| e.borrow().clone()))
+}
+
+/// Runs `f` and turns a panic into a message plus `absent`.
+///
+/// THE MESSAGE IS THE PAYLOAD, not the hook's string: `panicked at nome.rs:1295`
+/// is this host's internals and an embedder cannot act on it. What SPEC §5.5
+/// promises is a NAMED error, and the name is what nome wrote.
+fn guard<T>(absent: T, f: impl FnOnce() -> T) -> T {
+    LAST_ERROR.with(|e| e.borrow_mut().clear());
+    match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(v) => v,
+        Err(p) => {
+            let msg = match p.downcast_ref::<&str>() {
+                Some(s) => (*s).to_string(),
+                None => match p.downcast_ref::<String>() {
+                    Some(s) => s.clone(),
+                    None => "nome stopped and said nothing".to_string(),
+                },
+            };
+            LAST_ERROR.with(|e| *e.borrow_mut() = msg);
+            absent
+        }
+    }
+}
+
+unsafe fn text(p: *const u8, len: i32) -> String {
+    if p.is_null() || len <= 0 {
+        return String::new();
+    }
+    String::from_utf8_lossy(std::slice::from_raw_parts(p, len as usize)).into_owned()
+}
+
+// --- the config --------------------------------------------------------------
+
+#[no_mangle]
+pub extern "C" fn nome_config_new() -> *mut nome_api::Config {
+    Box::into_raw(Box::new(nome_api::Config::new()))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_free(cfg: *mut nome_api::Config) {
+    if !cfg.is_null() {
+        drop(Box::from_raw(cfg));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_sheet(cfg: *mut nome_api::Config,
+                                           css: *const u8, len: i32,
+                                           origin: i32) {
+    if let Some(k) = cfg.as_mut() {
+        let s = text(css, len);
+        k.sheet(&s, origin);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_base_url(cfg: *mut nome_api::Config,
+                                              url: *const u8, len: i32) {
+    if let Some(k) = cfg.as_mut() {
+        k.base_url = text(url, len);
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_viewport(cfg: *mut nome_api::Config,
+                                              w: i32, h: i32) {
+    if let Some(k) = cfg.as_mut() {
+        k.viewport_width = w;
+        k.viewport_height = h;
+    }
+}
+
+#[repr(C)]
+pub struct NomeAnswer {
+    shadow: *const u8,
+    shadow_len: i32,
+    children: *const u8,
+    children_len: i32,
+    state: *const u8,
+    state_len: i32,
+}
+
+pub type ExpanderFn = extern "C" fn(*mut nome_api::Context, *mut NomeAnswer,
+                                    *mut std::ffi::c_void);
+
+/// A `void *` CARRIED THROUGH A CLOSURE, which is the whole reason Rust's
+/// `Expander` stopped being a bare `fn` pointer: there was nowhere to put this.
+///
+/// AND IT IS `Send`-UNSAFE BY CONSTRUCTION AND THAT IS FINE. The core is
+/// single-threaded (SPEC §6) and this pointer never leaves the thread that
+/// registered it.
+struct UserPtr(*mut std::ffi::c_void);
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_expander(cfg: *mut nome_api::Config,
+                                              tag: *const u8, tag_len: i32,
+                                              f: ExpanderFn,
+                                              user: *mut std::ffi::c_void,
+                                              token: *const u8,
+                                              token_len: i32) {
+    let Some(k) = cfg.as_mut() else { return };
+    let name = text(tag, tag_len);
+    let u = UserPtr(user);
+    let call: nome_api::Expander = Rc::new(move |ctx: &mut nome_api::Context| {
+        let mut out = NomeAnswer {
+            shadow: std::ptr::null(), shadow_len: 0,
+            children: std::ptr::null(), children_len: 0,
+            state: std::ptr::null(), state_len: 0,
+        };
+        f(ctx as *mut nome_api::Context, &mut out, u.0);
+        // AND IF THE EXPANDER SAID IT COULD NOT GO ON, THIS IS WHERE THE RUN STOPS.
+        //
+        // AFTER THE C FRAME HAS RETURNED, which is the whole reason `nome_ctx_fail`
+        // sets a flag rather than raising: unwinding Rust through a C frame is
+        // undefined, so the expander says so, returns, and nome raises here. What
+        // follows is SPEC §2.0.2's error path -- `ReleaseGuard` sweeps the
+        // acquisitions and `nome_expand` answers NULL with the message.
+        if let Some(why) = FAILED.with(|f| f.borrow_mut().take()) {
+            panic!("{}", why);
+        }
+        nome_api::Answer {
+            shadow: text(out.shadow, out.shadow_len),
+            children: text(out.children, out.children_len),
+            state: text(out.state, out.state_len),
+        }
+    });
+    // A NULL TOKEN IS NOT AN EMPTY ONE (SPEC §2.0.1): no token is itself a token
+    // value, so a document recorded under one is stale under the other.
+    if token.is_null() {
+        k.expander_rc(&name, call, None);
+    } else {
+        let t = text(token, token_len);
+        k.expander_rc(&name, call, Some(&t));
+    }
+}
+
+pub type ResolverFn = extern "C" fn(*const u8, i32, *mut i32,
+                                    *mut std::ffi::c_void) -> *const u8;
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_resolver(cfg: *mut nome_api::Config,
+                                              scheme: *const u8, len: i32,
+                                              f: ResolverFn,
+                                              user: *mut std::ffi::c_void) {
+    let Some(k) = cfg.as_mut() else { return };
+    let s = text(scheme, len);
+    let u = UserPtr(user);
+    k.resolver(&s, move |url: &str| {
+        let mut n: i32 = 0;
+        let p = f(url.as_ptr(), url.len() as i32, &mut n, u.0);
+        if p.is_null() {
+            // ABSENT AND NOT DEFERRED. "Not yet" is SPEC §5.3 rule 8 and exists
+            // for a host that cannot block; this one can, so a resolver that has
+            // nothing says so finally.
+            return resources::Outcome::Absent;
+        }
+        resources::Outcome::Found(
+            std::slice::from_raw_parts(p, n.max(0) as usize).to_vec())
+    });
+}
+
+pub type AcquireFn = extern "C" fn(*const u8, i32, *mut std::ffi::c_void)
+                                   -> *mut std::ffi::c_void;
+pub type ReleaseFn = extern "C" fn(*mut std::ffi::c_void,
+                                   *mut std::ffi::c_void);
+
+/// The provider, as the pair SPEC §2.0.2 asks for.
+///
+/// A THING IS AN `Rc<*mut c_void>` here, so that the identity the release rule is
+/// decided by is the ACQUISITION and not the pointer: a provider that answers the
+/// same pointer twice has made two acquisitions, and releasing once must give back
+/// one of them. Wrapping each answer is what keeps those distinguishable.
+struct CProvider {
+    acquire: AcquireFn,
+    release: ReleaseFn,
+    user: UserPtr,
+}
+
+impl nome_api::Provider for CProvider {
+    fn acquire(&self, key: &str, _options: Option<nome_api::Thing>)
+               -> Option<nome_api::Thing> {
+        let p = (self.acquire)(key.as_ptr(), key.len() as i32, self.user.0);
+        // AND A NULL ANSWER IS STILL AN ACQUISITION (SPEC §2.0.2): every acquire
+        // CALL is paired with a release, so a provider can count its own calls.
+        let t: nome_api::Thing = Rc::new(PtrThing(p));
+        ACQUIRED.with(|a| a.borrow_mut().push((p as usize, t.clone())));
+        Some(t)
+    }
+
+    fn release(&self, thing: nome_api::Thing) {
+        if let Some(p) = thing.downcast_ref::<PtrThing>() {
+            (self.release)(p.0, self.user.0);
+        }
+    }
+}
+
+struct PtrThing(*mut std::ffi::c_void);
+
+thread_local! {
+    /// THE `Rc` FOR EVERY ACQUISITION, kept so that `nome_ctx_release` can find the
+    /// one the document's list holds. A C caller has a `void *` and the release rule
+    /// is decided on the `Rc`'s identity, so something has to bridge the two -- and
+    /// it is here rather than in the Rust host, because a host whose things are
+    /// pointers is this binding and not that one.
+    static ACQUIRED: RefCell<Vec<(usize, nome_api::Thing)>> =
+        RefCell::new(Vec::new());
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_provider(cfg: *mut nome_api::Config,
+                                              acquire: AcquireFn,
+                                              release: ReleaseFn,
+                                              user: *mut std::ffi::c_void) {
+    if let Some(k) = cfg.as_mut() {
+        k.provider(Rc::new(CProvider { acquire, release, user: UserPtr(user) }));
+    }
+}
+
+// --- the engine and the document ---------------------------------------------
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_engine_new(cfg: *const nome_api::Config)
+                                         -> *mut nome_api::Engine {
+    match cfg.as_ref() {
+        None => std::ptr::null_mut(),
+        Some(k) => Box::into_raw(Box::new(nome_api::Engine::new(k))),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_engine_free(eng: *mut nome_api::Engine) {
+    if !eng.is_null() {
+        drop(Box::from_raw(eng));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_expand(eng: *const nome_api::Engine,
+                                     src: *const u8, len: i32)
+                                     -> *mut nome_api::Document {
+    let Some(e) = eng.as_ref() else { return std::ptr::null_mut() };
+    let s = text(src, len);
+    guard(std::ptr::null_mut(), || Box::into_raw(Box::new(e.expand(&s))))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_document_free(doc: *mut nome_api::Document) {
+    if !doc.is_null() {
+        drop(Box::from_raw(doc));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_resolve(doc: *mut nome_api::Document,
+                                      eng: *const nome_api::Engine) -> i32 {
+    let (Some(d), Some(e)) = (doc.as_mut(), eng.as_ref()) else { return -1 };
+    guard(-1, || d.resolve(e))
+}
+
+// --- what a document answers -------------------------------------------------
+
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_elements(doc: *mut nome_api::Document,
+                                       out_len: *mut i32) -> *mut i32 {
+    let Some(d) = doc.as_mut() else { return std::ptr::null_mut() };
+    let v = guard(Vec::new(), || d.elements());
+    let n = v.len() as i32;
+    if !out_len.is_null() {
+        *out_len = n;
+    }
+    let mut b = v.into_boxed_slice();
+    let p = b.as_mut_ptr();
+    std::mem::forget(b);
+    p
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_i32s_free(p: *mut i32, len: i32) {
+    if !p.is_null() {
+        drop(Vec::from_raw_parts(p, len as usize, len as usize));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_document_element(doc: *mut nome_api::Document)
+                                               -> i32 {
+    match doc.as_mut() {
+        None => -1,
+        Some(d) => guard(-1, || d.document_element()),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_quirks(doc: *mut nome_api::Document) -> i32 {
+    match doc.as_mut() {
+        None => 0,
+        Some(d) => if d.quirks() { 1 } else { 0 },
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_tag_name(doc: *mut nome_api::Document, el: i32)
+                                       -> NomeStr {
+    match doc.as_mut() {
+        None => NomeStr::empty(),
+        Some(d) => guard(NomeStr::empty(), || NomeStr::new(d.tag_name(el))),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_attr(doc: *mut nome_api::Document, el: i32,
+                                   name: *const u8, len: i32) -> NomeStr {
+    let n = text(name, len);
+    match doc.as_mut() {
+        None => NomeStr::empty(),
+        Some(d) => guard(NomeStr::empty(), || NomeStr::new(d.attr(el, &n))),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_child_text(doc: *mut nome_api::Document, el: i32)
+                                         -> NomeStr {
+    match doc.as_mut() {
+        None => NomeStr::empty(),
+        Some(d) => guard(NomeStr::empty(), || NomeStr::new(d.child_text(el))),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_shadow_text(doc: *mut nome_api::Document, el: i32)
+                                          -> NomeStr {
+    match doc.as_mut() {
+        None => NomeStr::empty(),
+        Some(d) => guard(NomeStr::empty(), || NomeStr::new(d.shadow_text(el))),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_shadow_root(doc: *mut nome_api::Document, el: i32)
+                                          -> i32 {
+    match doc.as_mut() {
+        None => -1,
+        Some(d) => guard(-1, || d.shadow_root(el)),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_value(doc: *mut nome_api::Document, el: i32,
+                                    prop: *const u8, len: i32) -> NomeStr {
+    let p = text(prop, len);
+    match doc.as_mut() {
+        None => NomeStr::empty(),
+        Some(d) => guard(NomeStr::empty(), || NomeStr::new(d.value(el, &p))),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_registry_comment(doc: *mut nome_api::Document)
+                                               -> NomeStr {
+    match doc.as_mut() {
+        None => NomeStr::empty(),
+        Some(d) => guard(NomeStr::empty(), || NomeStr::new(d.registry_comment())),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_expanded(doc: *mut nome_api::Document, el: i32)
+                                       -> i32 {
+    match doc.as_mut() {
+        None => 0,
+        Some(d) => guard(0, || d.expanded(el)),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_expanded_state(doc: *mut nome_api::Document,
+                                             el: i32) -> NomeStr {
+    match doc.as_mut() {
+        None => NomeStr::empty(),
+        Some(d) => guard(NomeStr::empty(),
+                         || NomeStr::new(d.expanded_state(el))),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_outstanding(doc: *mut nome_api::Document) -> i32 {
+    match doc.as_mut() {
+        None => 0,
+        Some(d) => d.outstanding(),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_resource_bytes(doc: *mut nome_api::Document)
+                                             -> i64 {
+    match doc.as_mut() {
+        None => 0,
+        Some(d) => d.resource_bytes(),
+    }
+}
+
+// --- what an expander may ask ------------------------------------------------
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_element(ctx: *mut nome_api::Context) -> i32 {
+    match ctx.as_ref() {
+        None => -1,
+        Some(c) => c.element(),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_tag_name(ctx: *mut nome_api::Context)
+                                           -> NomeStr {
+    match ctx.as_mut() {
+        None => NomeStr::empty(),
+        Some(c) => NomeStr::new(c.tag_name()),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_attr(ctx: *mut nome_api::Context,
+                                       name: *const u8, len: i32) -> NomeStr {
+    let n = text(name, len);
+    match ctx.as_mut() {
+        None => NomeStr::empty(),
+        Some(c) => NomeStr::new(c.attr(&n)),
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_live(ctx: *mut nome_api::Context) -> i32 {
+    match ctx.as_mut() {
+        None => 0,
+        Some(c) => if c.live() { 1 } else { 0 },
+    }
+}
+
+/// BORROWED AND NOT OWNED, which is this one function's exception to rule 2 -- and
+/// it is the caller's own document rather than a new one, so there is nothing to
+/// free. Valid until the expander returns.
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_document(ctx: *mut nome_api::Context)
+                                           -> *mut nome_api::Document {
+    match ctx.as_mut() {
+        None => std::ptr::null_mut(),
+        Some(c) => c.document() as *mut nome_api::Document,
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_state(ctx: *mut nome_api::Context, node: i32,
+                                        out_has: *mut i32) -> NomeStr {
+    let Some(c) = ctx.as_mut() else { return NomeStr::empty() };
+    let (st, has) = c.state(node);
+    if !out_has.is_null() {
+        *out_has = if has { 1 } else { 0 };
+    }
+    NomeStr::new(st)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_resource(ctx: *mut nome_api::Context,
+                                           reference: *const u8, len: i32,
+                                           out_len: *mut i32) -> *const u8 {
+    let Some(c) = ctx.as_mut() else { return std::ptr::null() };
+    let r = text(reference, len);
+    let got = guard(None, || c.resource(&r));
+    match got {
+        None => std::ptr::null(),
+        Some(b) => {
+            if !out_len.is_null() {
+                *out_len = b.len() as i32;
+            }
+            let mut boxed = b.into_boxed_slice();
+            let p = boxed.as_mut_ptr();
+            std::mem::forget(boxed);
+            p
+        }
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_bytes_free(p: *const u8, len: i32) {
+    if !p.is_null() {
+        drop(Vec::from_raw_parts(p as *mut u8, len as usize, len as usize));
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_acquire(ctx: *mut nome_api::Context,
+                                          key: *const u8, len: i32)
+                                          -> *mut std::ffi::c_void {
+    let Some(c) = ctx.as_mut() else { return std::ptr::null_mut() };
+    let k = text(key, len);
+    let thing = guard(None, || c.acquire(&k, None));
+    // THE THING THE PROVIDER ANSWERED, unwrapped back to its pointer. The `Rc`
+    // that wraps it stays in the document's list, which is what the release rule
+    // is decided on.
+    match thing.as_ref().and_then(|t| t.downcast_ref::<PtrThing>()) {
+        Some(p) => p.0,
+        None => std::ptr::null_mut(),
+    }
+}
+
+/// A SECOND RELEASE IS A NO-OP (SPEC §2.0.2), and this is where that is decided:
+/// the document holds the acquisitions and answers whether this one was still out.
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_release(ctx: *mut nome_api::Context,
+                                          thing: *mut std::ffi::c_void) {
+    let Some(c) = ctx.as_mut() else { return };
+    // THE LAST MATCHING ACQUISITION, not the first: acquiring one key twice and
+    // releasing once gives back the later one, so what stays outstanding is the one
+    // held longest.
+    //
+    // AND THE DIRECTION CANNOT BE OBSERVED, for the reason D804 gives one layer up:
+    // two rows only collide when the provider answered the SAME POINTER twice, and a
+    // provider that does has made the two indistinguishable itself. A mutation that
+    // scans forward survives `bb capi`, correctly.
+    let found = ACQUIRED.with(|a| {
+        let mut a = a.borrow_mut();
+        let at = a.iter().rposition(|(p, _)| *p == thing as usize);
+        match at {
+            None => None,
+            Some(i) => Some(a.remove(i).1),
+        }
+    });
+    if let Some(t) = found {
+        c.release(&t);
+    }
+}
+
+/// An expander saying it cannot go on -- SPEC §2.0.2's "including when the run ends
+/// in an error", from the embedder's side.
+///
+/// WHY THE C API NEEDS THIS AND THE OTHERS DO NOT: an expander in Go, Java, C# or
+/// Rust fails by raising, and its own language carries that out through nome's frames
+/// to the sweep. A C callback cannot -- unwinding Rust through a C frame is
+/// undefined -- so without this, a C embedder whose data source was down had no way
+/// to stop a run, and the one half of the lifecycle that says "even in an error" had
+/// no trigger on this side at all.
+///
+/// RECORDED AND NOT RAISED: the expander returns first, and nome raises once the C
+/// frame is gone. What it answers is discarded.
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_fail(_ctx: *mut nome_api::Context,
+                                       why: *const u8, len: i32) {
+    let msg = text(why, len);
+    FAILED.with(|f| {
+        *f.borrow_mut() = Some(if msg.is_empty() {
+            "an expander stopped the run and said nothing".to_string()
+        } else {
+            msg
+        })
+    });
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_ctx_expand(ctx: *mut nome_api::Context,
+                                         node: i32, out_state: *mut NomeStr,
+                                         out_has: *mut i32,
+                                         out_live: *mut i32) -> i32 {
+    let Some(c) = ctx.as_mut() else { return -1 };
+    // A CYCLE IS A REFUSAL AND IT RAISES, so this is the one context call that has
+    // to catch: -1 and a message, rather than an outcome an embedder could mistake
+    // for an answer.
+    let r = guard(None, || Some(e_expand(c, node)));
+    match r {
+        None => -1,
+        Some((code, st, has, live)) => {
+            if !out_state.is_null() {
+                *out_state = NomeStr::new(st);
+            }
+            if !out_has.is_null() {
+                *out_has = if has { 1 } else { 0 };
+            }
+            if !out_live.is_null() {
+                *out_live = if live { 1 } else { 0 };
+            }
+            code
+        }
+    }
+}
+
+fn e_expand(c: &mut nome_api::Context, node: i32)
+            -> (i32, String, bool, bool) {
+    let r = c.expand(node);
+    let code = match r.outcome {
+        nome_api::Outcome::Expanded => 0,
+        nome_api::Outcome::AlreadyExpanded => 1,
+        nome_api::Outcome::NoExpander => 2,
+        nome_api::Outcome::NotCustom => 3,
+    };
+    (code, r.state, r.has_state, r.live)
+}

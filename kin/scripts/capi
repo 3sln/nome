@@ -1,0 +1,1032 @@
+#!/bin/sh
+# `bb capi` -- THE C ARM.
+#
+# P7.5. `host/c/nome.h` and `host/c/src/lib.rs` are nome's C API over the Rust host,
+# and this gate builds them and runs a C program against the same corpus the Go host
+# answers.
+#
+# AND IT IS NOT THE WASM FACADE WITH A HEADER, which is the question P7.5 was raised
+# to answer. C CAN BLOCK, so an expander is a function pointer called inline and
+# SPEC §2.0.3's state machine -- the whole driver and rounds apparatus -- is absent
+# on purpose: it exists for the one target that cannot. The header says so at the
+# top, at length, because the temptation to reuse the facade is real and the reason
+# not to is not obvious from either file alone.
+set -e
+repo=$(pwd)
+work="${TMPDIR:-/tmp}/nome-capi"
+bad=
+
+CC=${CC:-cc}
+command -v "$CC" > /dev/null || { echo "  SKIP no C compiler"; exit 0; }
+command -v rustc > /dev/null || { echo "  SKIP no rustc"; exit 0; }
+
+# A WALL-CLOCK GUARD, for `bb wasm`'s reason: a mutation that stops an element being
+# annotated runs to the expansion budget, and a gate that hangs says less than one
+# that fails. `timeout` is not on macOS.
+guarded() {
+  secs=$1; out=$2; err=$3
+  shift 3
+  "$@" > "$out" 2> "$err" &
+  gpid=$!
+  ticks=0
+  while kill -0 "$gpid" 2>/dev/null; do
+    ticks=$((ticks + 1))
+    if [ "$ticks" -gt "$((secs * 5))" ]; then
+      kill -9 "$gpid" 2>/dev/null
+      wait "$gpid" 2>/dev/null
+      echo "the run did not finish in ${secs}s" >> "$err"
+      return 124
+    fi
+    sleep 0.2
+  done
+  wait "$gpid"
+}
+
+# --- the static library ------------------------------------------------------
+#
+# ASSEMBLED THE WAY EVERY OTHER RUST ARM IS: the generated modules, the port, the
+# resources shim and the host layer, with the module declarations written rather
+# than kept in a checked-in file. A `staticlib` and not a `cdylib`, so the C program
+# links one file and needs no loader path at run time.
+rm -rf "$work"
+mkdir -p "$work/c/nome"
+cp gen/rust/nome/*.rs "$work/c/nome/"
+cp host/rust/src/port.rs "$work/c/port.rs"
+cp host/rust/src/resources.rs "$work/c/resources.rs"
+cp host/rust/src/nome.rs "$work/c/nome_api.rs"
+cp host/c/src/lib.rs "$work/c/facade.rs"
+{ echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
+  echo "pub mod port;"
+  echo "pub mod resources;"
+  echo "pub mod nome_api;"
+  echo "pub mod nome {"
+  for f in gen/rust/nome/*.rs; do echo "  pub mod $(basename "$f" .rs);"; done
+  echo "}"
+  cat "$work/c/facade.rs"
+} > "$work/c/lib.rs"
+if (cd "$work/c" && rustc --crate-type staticlib --edition 2021 -A warnings \
+      -C panic=unwind -o libnome.a lib.rs > "$work/build.err" 2>&1); then
+  echo "  ok   the C library builds -- $(wc -c < "$work/c/libnome.a" \
+    | tr -d ' ') bytes"
+else
+  echo "  FAIL the C library does not build:"
+  grep -E "^error" -A6 < "$work/build.err" | sed 's/^/    /' | head -30
+  exit 1
+fi
+
+# --- the header describes it -------------------------------------------------
+#
+# A HEADER IS A SECOND STATEMENT OF THE SAME SHAPE, which is exactly the kind of
+# file that drifts: nothing checks it at run time, so a function renamed in the Rust
+# and not in the header is a link error for the EMBEDDER and a green gate here. So
+# this compares the two name sets, which is `bb embedders`' argument one language
+# further out -- and it is stricter than the linker, because the linker only notices
+# the names a program happens to call.
+if out=$(python3 - "$repo/host/c/nome.h" "$repo/host/c/src/lib.rs" <<'PY'
+import re, sys
+
+hdr = open(sys.argv[1]).read()
+rs = open(sys.argv[2]).read()
+
+# THE HEADER'S DECLARATIONS: a line ending in `;` whose name is followed by `(`, with
+# the comments and the typedefs left out.
+hn = set()
+for m in re.finditer(r"\b(nome_[a-z0-9_]+)\s*\(", hdr):
+    hn.add(m.group(1))
+# `typedef ... (*nome_x_fn)(...)` is a TYPE and not an entry point.
+for m in re.finditer(r"\(\*(nome_[a-z0-9_]+)\)", hdr):
+    hn.discard(m.group(1))
+
+rn = set(re.findall(r'#\[no_mangle\]\s*pub (?:unsafe )?extern "C" fn (\w+)', rs))
+
+bad = []
+for x in sorted(rn - hn):
+    bad.append("%s is exported and not declared in the header" % x)
+for x in sorted(hn - rn):
+    bad.append("%s is declared in the header and not exported" % x)
+if bad:
+    print("\n".join(bad))
+    sys.exit(1)
+print("%d entry points" % len(rn))
+PY
+); then
+  echo "  ok   the header declares what the library exports -- $out"
+else
+  echo "  FAIL the header and the library have drifted:"
+  echo "$out" | sed 's/^/    /' | head -12
+  bad=1
+fi
+
+# --- the corpus, through C and through Go -------------------------------------
+#
+# AND A SECOND GO ARM, which is duplication and is the lesser cost. `bb embedders`
+# and `bb wasm` each carry their own, for the reason this one does: a gate that
+# borrowed another gate's program would fail when that gate changed, and the two
+# would stop being independent checks of the same claim.
+mkdir -p "$work/carm"
+cat > "$work/carm/arm.c" <<'CARM'
+/* The C arm of `bb capi`: `test/engine/expanders.txt`, answered through nome's C
+ * API and printed in the same shape the Go arm prints.
+ *
+ * WHY THIS FILE AND NOT THE CASCADE CORPUS: every callback the C API offers is
+ * exercised here -- an expander called inline, `ctx.expand`, `ctx.resource`,
+ * `ctx.acquire`, `ctx.release`, and the end-of-run sweep -- and none of them is
+ * reachable from a document with no custom elements in it. The cascade corpus asks
+ * more about the cascade and less about the seam this gate is for.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "nome.h"
+
+#define MAXTAG 32
+#define MAXRES 32
+#define MAXPROV 32
+#define BIG 8192
+
+/* One tag's registration, in the order the file gave them. */
+typedef struct {
+    char tag[128];
+    char shadow[BIG], children[BIG], state[BIG];
+    char from_attr[128];
+    int from_tag;
+    char ask[128], fetch[512], acquire[128], give[128], throw_after[128];
+    char hold_two[256];
+    char token[128];
+    int has_token, declined;
+} reg;
+
+typedef struct {
+    char url[512];
+    unsigned char *bytes;
+    int len;
+} res_row;
+
+typedef struct { char key[256]; char val[BIG]; } prov_row;
+
+static reg regs[MAXTAG];
+static int nregs;
+static res_row ress[MAXRES];
+static int nress;
+static prov_row provs[MAXPROV];
+static int nprovs;
+
+static int got, gave;
+static char order[BIG];
+
+/* The engine, needed by nothing the callbacks do -- which is the point: a C
+ * expander is handed a context and reaches the document through it. */
+static nome_engine *eng;
+
+static reg *find_reg(const char *tag) {
+    for (int i = 0; i < nregs; i++) {
+        if (strcmp(regs[i].tag, tag) == 0) return &regs[i];
+    }
+    if (nregs >= MAXTAG) return NULL;
+    memset(&regs[nregs], 0, sizeof(reg));
+    snprintf(regs[nregs].tag, sizeof regs[nregs].tag, "%s", tag);
+    return &regs[nregs++];
+}
+
+/* GO'S `%q`, which is what every other arm reimplements: the answers are compared
+ * as BYTES, so a quoting that differs is a gate that fails on a case where nothing
+ * else did. */
+static const char *quoted(const char *in) {
+    static char buf[BIG * 2];
+    size_t o = 0;
+    buf[o++] = '"';
+    for (const unsigned char *p = (const unsigned char *)in;
+         *p && o + 8 < sizeof buf; p++) {
+        if (*p == '"') { buf[o++] = '\\'; buf[o++] = '"'; }
+        else if (*p == '\\') { buf[o++] = '\\'; buf[o++] = '\\'; }
+        else if (*p == '\n') { buf[o++] = '\\'; buf[o++] = 'n'; }
+        else if (*p == '\t') { buf[o++] = '\\'; buf[o++] = 't'; }
+        else if (*p == '\r') { buf[o++] = '\\'; buf[o++] = 'r'; }
+        else if (*p < 0x20 || *p == 0x7f) {
+            o += (size_t)snprintf(buf + o, sizeof buf - o, "\\x%02x", *p);
+        } else buf[o++] = (char)*p;
+    }
+    buf[o++] = '"';
+    buf[o] = 0;
+    return buf;
+}
+
+/* TEXT GOING INTO A DOCUMENT IS ESCAPED, because what an expander answers is
+ * parsed: an unescaped `<` would open a tag. */
+static void escape_into(char *dst, size_t cap, const char *src) {
+    size_t o = 0;
+    for (const char *p = src; *p && o + 8 < cap; p++) {
+        if (*p == '&') { memcpy(dst + o, "&amp;", 5); o += 5; }
+        else if (*p == '<') { memcpy(dst + o, "&lt;", 4); o += 4; }
+        else if (*p == '>') { memcpy(dst + o, "&gt;", 4); o += 4; }
+        else dst[o++] = *p;
+    }
+    dst[o] = 0;
+}
+
+/* --- the callbacks ------------------------------------------------------- */
+
+static void *c_acquire(const char *key, int32_t len, void *user) {
+    (void)user;
+    got++;
+    for (int i = 0; i < nprovs; i++) {
+        if ((int)strlen(provs[i].key) == len &&
+            memcmp(provs[i].key, key, (size_t)len) == 0) {
+            /* A FRESH BOX PER ACQUISITION, so acquiring one key twice is two
+             * things: the release rule is about identity. */
+            return strdup(provs[i].val);
+        }
+    }
+    return NULL;
+}
+
+static void c_release(void *thing, void *user) {
+    (void)user;
+    gave++;
+    if (order[0]) strncat(order, ",", sizeof order - strlen(order) - 1);
+    /* NOTHING IS THE EMPTY STRING and not a word a language prints for it. */
+    if (thing) strncat(order, (char *)thing, sizeof order - strlen(order) - 1);
+    free(thing);
+}
+
+static const uint8_t *c_resolve(const char *url, int32_t len, int32_t *out_len,
+                                void *user) {
+    (void)user;
+    for (int i = 0; i < nress; i++) {
+        if ((int)strlen(ress[i].url) == len &&
+            memcmp(ress[i].url, url, (size_t)len) == 0) {
+            *out_len = ress[i].len;
+            return ress[i].bytes;
+        }
+    }
+    *out_len = 0;
+    return NULL;
+}
+
+/* `ctx.expand` on the first element with a tag -- AND A REFUSAL REPORTED AS THE
+ * FACT. The message is each host's own, so what both arms print is that it was
+ * refused. */
+static void ask_of(nome_context *ctx, const char *tag, char *out, size_t cap) {
+    nome_document *d = nome_ctx_document(ctx);
+    int32_t n = 0;
+    int32_t *els = nome_elements(d, &n);
+    int32_t target = -1;
+    for (int32_t i = 0; i < n; i++) {
+        nome_str t = nome_tag_name(d, els[i]);
+        int hit = strcmp(t.ptr, tag) == 0;
+        nome_str_free(t);
+        if (hit) { target = els[i]; break; }
+    }
+    nome_i32s_free(els, n);
+    if (target < 0) { snprintf(out, cap, "[no such element]"); return; }
+    nome_str st = { NULL, 0 };
+    int32_t has = 0, live = 0;
+    int32_t code = nome_ctx_expand(ctx, target, &st, &has, &live);
+    /* THE GO ARM'S WORD FOR IT: a cycle is a REFUSAL (SPEC §2.0.2) and the MESSAGE
+     * is each host's own, so what both arms print is that it was refused. */
+    if (code < 0) { snprintf(out, cap, "refused"); return; }
+    static const char *names[] = { "expanded", "already-expanded",
+                                   "no-expander", "not-custom" };
+    /* THE GO ARM'S WORDING, because the answers are compared as bytes. */
+    snprintf(out, cap, "%s has=%s state=%s live=%s", names[code],
+             has ? "true" : "false", quoted(st.ptr ? st.ptr : ""),
+             live ? "true" : "false");
+    nome_str_free(st);
+}
+
+static void c_expander(nome_context *ctx, nome_answer *out, void *user) {
+    reg *r = (reg *)user;
+    /* ON THE STACK AND NOT `static`, WHICH COST A GREEN GATE TO LEARN. An expander
+     * that calls `nome_ctx_expand` is RE-ENTERED: the callee's expander runs on this
+     * same stack before this one returns, so a shared scratch buffer is written by
+     * the callee and read by the caller. It showed up as `x-ask` answering
+     * `x-note`'s shadow root as its own. */
+    char shadow[BIG], kids[BIG], tmp[BIG], esc[BIG];
+    shadow[0] = kids[0] = 0;
+    snprintf(shadow, sizeof shadow, "%s", r->shadow);
+    snprintf(kids, sizeof kids, "%s", r->children);
+    if (r->from_attr[0]) {
+        nome_str v = nome_ctx_attr(ctx, r->from_attr,
+                                   (int32_t)strlen(r->from_attr));
+        snprintf(shadow, sizeof shadow, "<i>%s</i>", v.ptr);
+        nome_str_free(v);
+    }
+    if (r->from_tag) {
+        nome_str v = nome_ctx_tag_name(ctx);
+        snprintf(shadow, sizeof shadow, "<i>%s</i>", v.ptr);
+        nome_str_free(v);
+    }
+    if (r->ask[0]) {
+        /* NOT ESCAPED, because the Go arm does not escape it either: what `askOf`
+         * answers contains a quote and no angle bracket, so it is text either way
+         * -- and the two arms must agree about the bytes and not about which of
+         * them is more careful. */
+        ask_of(ctx, r->ask, tmp, sizeof tmp);
+        snprintf(kids, sizeof kids, "<b>%s</b>", tmp);
+    }
+    if (r->hold_two[0]) {
+        char a[128], b[128];
+        if (sscanf(r->hold_two, "%127s %127s", a, b) == 2) {
+            void *first = nome_ctx_acquire(ctx, a, (int32_t)strlen(a));
+            nome_ctx_acquire(ctx, b, (int32_t)strlen(b));
+            nome_document *d = nome_ctx_document(ctx);
+            int held = nome_outstanding(d);
+            /* COPIED BEFORE IT IS GIVEN BACK, because `release` is the provider's
+             * own code and this one frees what it is handed: reading the thing
+             * after releasing it is a use-after-free, and it printed as garbage. */
+            char had[256];
+            snprintf(had, sizeof had, "%s", first ? (char *)first : "");
+            /* THE FIRST AND NOT THE LAST: a release that gave back whatever was
+             * most recently acquired would pass every case with one in it. */
+            nome_ctx_release(ctx, first);
+            snprintf(kids, sizeof kids, "<b>%s held=%d then=%d</b>",
+                     had, held, nome_outstanding(d));
+        }
+    }
+    if (r->throw_after[0]) {
+        nome_ctx_acquire(ctx, r->throw_after,
+                         (int32_t)strlen(r->throw_after));
+        /* AND THE RUN STOPS. A C expander cannot raise -- unwinding Rust through a
+         * C frame is undefined -- so it says so and returns, and nome raises once
+         * this frame is gone. What follows is SPEC §2.0.2's error path. */
+        nome_ctx_fail(ctx, "the expander gave up", 20);
+        out->shadow = NULL; out->shadow_len = 0;
+        out->children = NULL; out->children_len = 0;
+        out->state = NULL; out->state_len = 0;
+        return;
+    }
+    if (r->fetch[0]) {
+        int32_t n = 0;
+        const uint8_t *b = nome_ctx_resource(ctx, r->fetch,
+                                            (int32_t)strlen(r->fetch), &n);
+        snprintf(kids, sizeof kids, "<b>%s %d %.*s</b>",
+                 b ? "true" : "false", b ? n : 0, b ? n : 0,
+                 b ? (const char *)b : "");
+        if (b) nome_bytes_free(b, n);
+    }
+    if (r->acquire[0]) {
+        void *t = nome_ctx_acquire(ctx, r->acquire,
+                                   (int32_t)strlen(r->acquire));
+        snprintf(tmp, sizeof tmp, "%s", t ? (char *)t : "");
+        escape_into(esc, sizeof esc, tmp);
+        snprintf(kids, sizeof kids, "<b>%s</b>", esc);
+    }
+    if (r->give[0]) {
+        void *t = nome_ctx_acquire(ctx, r->give, (int32_t)strlen(r->give));
+        /* COPIED FIRST -- see `hold-two`. */
+        snprintf(tmp, sizeof tmp, "%s", t ? (char *)t : "");
+        nome_ctx_release(ctx, t);
+        /* TWICE, because a second release is a NO-OP and `gave` counting the
+         * PROVIDER's calls is the only way to see it. */
+        nome_ctx_release(ctx, t);
+        escape_into(esc, sizeof esc, tmp);
+        snprintf(kids, sizeof kids, "<b>%s</b>", esc);
+    }
+    out->shadow = shadow;
+    out->shadow_len = (int32_t)strlen(shadow);
+    out->children = kids;
+    out->children_len = (int32_t)strlen(kids);
+    out->state = r->state;
+    out->state_len = (int32_t)strlen(r->state);
+}
+
+/* --- the file ------------------------------------------------------------ */
+
+static char *props[64];
+static int nprops;
+
+static void reset_case(void) {
+    for (int i = 0; i < nress; i++) free(ress[i].bytes);
+    nregs = nress = nprovs = 0;
+}
+
+static void split_verb(const char *rest, char *tag, char *verb, char *body) {
+    tag[0] = verb[0] = body[0] = 0;
+    const char *a = strchr(rest, ' ');
+    if (!a) { snprintf(tag, 128, "%s", rest); return; }
+    snprintf(tag, 128, "%.*s", (int)(a - rest), rest);
+    const char *after = a + 1;
+    const char *b = strchr(after, ' ');
+    if (!b) { snprintf(verb, 64, "%s", after); return; }
+    snprintf(verb, 64, "%.*s", (int)(b - after), after);
+    snprintf(body, BIG, "%s", b + 1);
+}
+
+static char *trim(char *s) {
+    while (*s == ' ' || *s == '\t') s++;
+    size_t n = strlen(s);
+    while (n && (s[n - 1] == '\n' || s[n - 1] == '\r' || s[n - 1] == ' ')) {
+        s[--n] = 0;
+    }
+    return s;
+}
+
+int main(int argc, char **argv) {
+    if (argc < 2) return 1;
+    FILE *fh = fopen(argv[1], "r");
+    if (!fh) { perror("open"); return 1; }
+    static char line[1 << 16];
+    char name[256] = "";
+    int cases = 0;
+    while (fgets(line, sizeof line, fh)) {
+        char *t = trim(line);
+        if (!*t || *t == '#') continue;
+        if (strncmp(t, "props ", 6) == 0) {
+            for (int i = 0; i < nprops; i++) free(props[i]);
+            nprops = 0;
+            char *p = strtok(t + 6, " ");
+            while (p && nprops < 64) { props[nprops++] = strdup(p);
+                                       p = strtok(NULL, " "); }
+            continue;
+        }
+        if (strncmp(t, "case ", 5) == 0) {
+            snprintf(name, sizeof name, "%s", t + 5);
+            reset_case();
+            continue;
+        }
+        if (strncmp(t, "resource ", 9) == 0) {
+            char *sp = strchr(t + 9, ' ');
+            if (sp && nress < MAXRES) {
+                snprintf(ress[nress].url, sizeof ress[nress].url, "%.*s",
+                         (int)(sp - (t + 9)), t + 9);
+                ress[nress].len = (int)strlen(sp + 1);
+                ress[nress].bytes = (unsigned char *)strdup(sp + 1);
+                nress++;
+            }
+            continue;
+        }
+        if (strncmp(t, "provider ", 9) == 0) {
+            char *sp = strchr(t + 9, ' ');
+            if (sp && nprovs < MAXPROV) {
+                snprintf(provs[nprovs].key, sizeof provs[nprovs].key, "%.*s",
+                         (int)(sp - (t + 9)), t + 9);
+                snprintf(provs[nprovs].val, sizeof provs[nprovs].val, "%s",
+                         sp + 1);
+                nprovs++;
+            }
+            continue;
+        }
+        if (strncmp(t, "expander ", 9) == 0) {
+            char tag[128], verb[64], body[BIG];
+            split_verb(t + 9, tag, verb, body);
+            reg *r = find_reg(tag);
+            if (!r) continue;
+            if (strcmp(verb, "shadow") == 0)
+                snprintf(r->shadow, BIG, "%s", body);
+            else if (strcmp(verb, "children") == 0)
+                snprintf(r->children, BIG, "%s", body);
+            else if (strcmp(verb, "state") == 0)
+                snprintf(r->state, BIG, "%s", body);
+            else if (strcmp(verb, "shadow-attr") == 0)
+                snprintf(r->from_attr, 128, "%s", body);
+            else if (strcmp(verb, "shadow-tag") == 0) r->from_tag = 1;
+            else if (strcmp(verb, "ask") == 0)
+                snprintf(r->ask, 128, "%s", body);
+            else if (strcmp(verb, "fetch") == 0)
+                snprintf(r->fetch, 512, "%s", body);
+            else if (strcmp(verb, "acquire") == 0)
+                snprintf(r->acquire, 128, "%s", body);
+            else if (strcmp(verb, "give") == 0)
+                snprintf(r->give, 128, "%s", body);
+            else if (strcmp(verb, "throw") == 0)
+                snprintf(r->throw_after, 128, "%s", body);
+            else if (strcmp(verb, "hold-two") == 0)
+                snprintf(r->hold_two, 256, "%s", body);
+            else if (strcmp(verb, "token") == 0) {
+                snprintf(r->token, 128, "%s", body);
+                r->has_token = 1;
+            } else if (strcmp(verb, "decline") == 0) r->declined = 1;
+            continue;
+        }
+        /* THE HTML LINE RUNS THE CASE. */
+        nome_config *cfg = nome_config_new();
+        nome_config_base_url(cfg, "https://example.org/e/", 22);
+        got = gave = 0;
+        order[0] = 0;
+        if (nprovs > 0) nome_config_provider(cfg, c_acquire, c_release, NULL);
+        for (int i = 0; i < nress; i++) {
+            /* ONE RESOLVER PER SCHEME, and the table answers all of them. */
+            char *colon = strchr(ress[i].url, ':');
+            if (!colon) continue;
+            int seen = 0;
+            for (int j = 0; j < i; j++) {
+                char *c2 = strchr(ress[j].url, ':');
+                if (c2 && c2 - ress[j].url == colon - ress[i].url &&
+                    memcmp(ress[j].url, ress[i].url,
+                           (size_t)(colon - ress[i].url)) == 0) seen = 1;
+            }
+            if (!seen) {
+                nome_config_resolver(cfg, ress[i].url,
+                                     (int32_t)(colon - ress[i].url),
+                                     c_resolve, NULL);
+            }
+        }
+        for (int i = 0; i < nregs; i++) {
+            reg *r = &regs[i];
+            if (r->declined) {
+                /* A DECLINED EXPANDER ANSWERS NOTHING, which an empty answer
+                 * already is -- `Declined` is documentation and not behaviour. */
+                static reg empty;
+                memset(&empty, 0, sizeof empty);
+                nome_config_expander(cfg, r->tag, (int32_t)strlen(r->tag),
+                                     c_expander, &empty, NULL, 0);
+                continue;
+            }
+            nome_config_expander(cfg, r->tag, (int32_t)strlen(r->tag),
+                                 c_expander, r,
+                                 r->has_token ? r->token : NULL,
+                                 r->has_token ? (int32_t)strlen(r->token) : 0);
+        }
+        eng = nome_engine_new(cfg);
+        nome_config_free(cfg);
+        cases++;
+        printf("case %s\n", name);
+        nome_document *doc = nome_expand(eng, t, (int32_t)strlen(t));
+        if (!doc) {
+            /* A RUN THAT ENDED IN AN ERROR IS STILL A CASE: the provider's log
+             * is what says the sweep ran, and there is no document left. */
+            nome_str why = nome_last_error();
+            printf("  run-failed %s\n", quoted(why.ptr));
+            nome_str_free(why);
+            printf("  provider got=%d gave=%d order=%s\n", got, gave, order);
+            nome_engine_free(eng);
+            continue;
+        }
+        nome_str rc = nome_registry_comment(doc);
+        printf("  registry-comment %s\n", quoted(rc.ptr));
+        nome_str_free(rc);
+        printf("  resource-bytes %lld\n", (long long)nome_resource_bytes(doc));
+        printf("  provider got=%d gave=%d order=%s outstanding=%d\n", got, gave,
+               order, nome_outstanding(doc));
+        int32_t n = 0;
+        int32_t *els = nome_elements(doc, &n);
+        for (int32_t i = 0; i < n; i++) {
+            int32_t el = els[i];
+            nome_str tg = nome_tag_name(doc, el);
+            printf("  %d %s\n", i, tg.ptr);
+            nome_str_free(tg);
+            nome_str tx = nome_child_text(doc, el);
+            printf("    text = %s\n", quoted(tx.ptr));
+            nome_str_free(tx);
+            printf("    shadow-root = %s\n",
+                   nome_shadow_root(doc, el) >= 0 ? "true" : "false");
+            nome_str sh = nome_shadow_text(doc, el);
+            printf("    shadow = %s\n", quoted(sh.ptr));
+            nome_str_free(sh);
+            nome_str xs = nome_expanded_state(doc, el);
+            printf("    expanded = %d %s\n", nome_expanded(doc, el), quoted(xs.ptr));
+            nome_str_free(xs);
+            for (int k = 0; k < nprops; k++) {
+                nome_str v = nome_value(doc, el, props[k],
+                                       (int32_t)strlen(props[k]));
+                printf("    %s = %s\n", props[k], quoted(v.ptr));
+                nome_str_free(v);
+            }
+        }
+        nome_i32s_free(els, n);
+        nome_document_free(doc);
+        nome_engine_free(eng);
+    }
+    fclose(fh);
+    printf("ran %d\n", cases);
+    return 0;
+}
+CARM
+if "$CC" -std=c11 -O1 -I"$repo/host/c" -o "$work/carm/arm" \
+     "$work/carm/arm.c" "$work/c/libnome.a" \
+     > "$work/cc.err" 2>&1; then
+  echo "  ok   the C arm compiles and links against the library"
+else
+  echo "  FAIL the C arm does not build:"
+  sed 's/^/    /' < "$work/cc.err" | head -20
+  exit 1
+fi
+
+if guarded 120 "$work/exp.c.txt" "$work/exp.c.err" \
+     "$work/carm/arm" "$repo/test/engine/expanders.txt"; then
+  cArm=1
+else
+  echo "  FAIL the C arm does not run the expander fixtures:"
+  sed 's/^/    /' < "$work/exp.c.err" | head -20
+  bad=1
+fi
+
+if command -v go > /dev/null; then
+  for m in $(ls gen/go); do
+    mkdir -p "$work/go/$m"
+    cp "gen/go/$m/$m.go" "$work/go/$m/"
+  done
+  for h in host/go/*/; do
+    m=$(basename "$h")
+    mkdir -p "$work/go/$m"
+    cp "$h"*.go "$work/go/$m/"
+  done
+  printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
+  mkdir -p "$work/go/gcheck"
+  cat > "$work/go/gcheck/main.go" <<'GOARM'
+// The Go side of `bb capi`: the same questions the C arm asks, asked of the Go host
+// directly.
+//
+// A SECOND COPY OF `bb wasm`'s ARM, deliberately. Two gates sharing one program stop
+// being independent checks of the same claim: a change made for one would silently
+// change the other's answers, and a gate whose reference moves is not a reference.
+// `bb embedders` and `bb wasm` each carry their own for the same reason.
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"sort"
+	"strings"
+
+	"nome/nome"
+	"nome/resources"
+)
+
+// One case's registrations, in the ORDER THE FILE GAVE THEM, because the registry
+// comment records them in that order and a map's iteration order is unspecified.
+type reg struct {
+	tag                  string
+	shadow, kids, state  string
+	// `shadow-attr <name>` and `shadow-tag` are answers that READ THE CONTEXT, which
+	// is the only way a fixture can say the context reached the right element.
+	fromAttr             string
+	fromTag              bool
+	// `ask <tag>` makes the expander call `ctx.expand` on the first element with
+	// that tag and write the ANSWER into its own children.
+	ask                  string
+	// `fetch <ref>` makes it call `ctx.resource` and write what came back.
+	fetch                string
+	// `acquire <key>` takes something from the provider and writes it; `give
+	// <key>` takes it and gives it back EARLY, which is the half of SPEC §2.0.2's
+	// lifecycle the end-of-run sweep cannot show.
+	acquire              string
+	give                 string
+	// `throw <key>` makes the expander acquire and then FAIL, which is the only
+	// way to state the half of SPEC §2.0.2 that says the sweep runs even when
+	// the run ends in an error.
+	throwAfter           string
+	// `hold-two <a> <b>` acquires two things and gives back THE FIRST -- the only
+	// shape that can say `release` goes by IDENTITY rather than by recency.
+	holdTwo              string
+	token                string
+	hasToken             bool
+}
+
+// `ctx.expand` on the first element with a tag, as text -- AND A REFUSAL CAUGHT,
+// because a cycle raises (SPEC §2.0.2 refuses rather than breaking one) and what the
+// two arms must agree about is THAT it was refused. The message is each host's own:
+// two languages' error text is not the claim, and comparing it would make this gate
+// fail on wording.
+// WHAT A RELATIVE REFERENCE IN `ctx.resource` RESOLVES AGAINST (SPEC §5.3 rule 3),
+// the same in both arms.
+const expanderBase = "https://example.org/e/"
+
+// The schemes a resource table names, sorted, because a resolver is registered per
+// scheme and two arms must register the same ones.
+func expSchemes(table map[string]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for u := range table {
+		if i := strings.Index(u, ":"); i > 0 && !seen[u[:i]] {
+			seen[u[:i]] = true
+			out = append(out, u[:i])
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// A provider that answers from the case's table and LOGS, because the lifecycle --
+// every acquisition released, newest first, by the time the run has ended -- is
+// otherwise invisible from outside.
+type providerLog struct {
+	answers   map[string]string
+	got, gave int
+	order     []string
+}
+
+func (p *providerLog) Acquire(key string, options any) any {
+	p.got++
+	v, ok := p.answers[key]
+	if !ok {
+		return nil
+	}
+	// A FRESH POINTER PER ACQUISITION, so that acquiring one key twice is two
+	// things: SPEC §2.0.2's release rule is about identity and a shared value
+	// would make the two indistinguishable.
+	s := v
+	return &s
+}
+
+func (p *providerLog) Release(thing any) {
+	p.gave++
+	p.order = append(p.order, thingText(thing))
+}
+
+// `Expand` with a failure caught. THE SWEEP HAS ALREADY RUN by the time this
+// returns, because `Expand` defers it -- which is the claim, and the provider's log is
+// the only thing outside that can see it.
+func tryExpand(eng *nome.Engine, src string) (d *nome.Document, why string) {
+	defer func() {
+		if r := recover(); r != nil {
+			why = fmt.Sprintf("%v", r)
+		}
+	}()
+	return eng.Expand(src), ""
+}
+
+func thingText(t any) string {
+	if t == nil {
+		return ""
+	}
+	if s, ok := t.(*string); ok {
+		return *s
+	}
+	return fmt.Sprintf("%v", t)
+}
+
+func askOf(ctx *nome.Context, d *nome.Document, tag string) (out string) {
+	defer func() {
+		if r := recover(); r != nil {
+			out = "refused"
+		}
+	}()
+	target := int32(-1)
+	for _, el := range d.Elements() {
+		if d.TagName(el) == tag {
+			target = el
+			break
+		}
+	}
+	if target < 0 {
+		return "no-such-tag"
+	}
+	r := ctx.Expand(target)
+	return fmt.Sprintf("%s has=%v state=%q live=%v", r.Outcome, r.HasState,
+		r.State, r.Live)
+}
+
+func main() {
+	fh, err := os.Open(os.Args[1])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer fh.Close()
+	var props []string
+	name := ""
+	var regs []*reg
+	// A RESOURCE TABLE, RESET PER CASE like the registry above -- what
+	// `ctx.resource` reads through.
+	res := map[string]string{}
+	// AND WHAT THE PROVIDER ANSWERS, also per case.
+	prov := map[string]string{}
+	find := func(tag string) *reg {
+		for _, r := range regs {
+			if r.tag == tag {
+				return r
+			}
+		}
+		r := &reg{tag: tag}
+		regs = append(regs, r)
+		return r
+	}
+	cases := 0
+	sc := bufio.NewScanner(fh)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		t := strings.TrimSpace(sc.Text())
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		if strings.HasPrefix(t, "props ") {
+			props = strings.Fields(t[6:])
+			continue
+		}
+		if strings.HasPrefix(t, "case ") {
+			name = strings.TrimSpace(t[5:])
+			// THE TABLE RESETS, which is this file's difference from cascade.txt.
+			regs = nil
+			res = map[string]string{}
+			prov = map[string]string{}
+			continue
+		}
+		if strings.HasPrefix(t, "expander ") {
+			f := strings.SplitN(strings.TrimSpace(t[9:]), " ", 3)
+			r := find(f[0])
+			body := ""
+			if len(f) == 3 {
+				body = f[2]
+			}
+			if len(f) >= 2 {
+				switch f[1] {
+				case "shadow":
+					r.shadow = body
+				case "children":
+					r.kids = body
+				case "state":
+					r.state = body
+				case "shadow-attr":
+					r.fromAttr = body
+				case "shadow-tag":
+					r.fromTag = true
+				case "ask":
+					r.ask = body
+				case "fetch":
+					r.fetch = body
+				case "acquire":
+					r.acquire = body
+				case "give":
+					r.give = body
+				case "throw":
+					r.throwAfter = body
+				case "hold-two":
+					r.holdTwo = body
+				case "token":
+					r.token = body
+					r.hasToken = true
+				}
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "resource ") {
+			f := strings.SplitN(strings.TrimSpace(t[9:]), " ", 2)
+			if len(f) == 2 {
+				res[f[0]] = f[1]
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "provider ") {
+			f := strings.SplitN(strings.TrimSpace(t[9:]), " ", 2)
+			if len(f) == 2 {
+				prov[f[0]] = f[1]
+			}
+			continue
+		}
+		cfg := nome.NewConfig()
+		cfg.BaseURL = expanderBase
+		log := &providerLog{answers: prov}
+		if len(prov) > 0 {
+			cfg = cfg.Provider(log)
+		}
+		table := res
+		for _, sch := range expSchemes(table) {
+			cfg.Resolver(sch, func(u string) resources.Outcome {
+				if b, ok := table[u]; ok {
+					return resources.Outcome{Kind: resources.Found,
+						Bytes: []byte(b)}
+				}
+				return resources.Outcome{Kind: resources.Absent}
+			})
+		}
+		for _, r := range regs {
+			r := r
+			f := func(ctx *nome.Context) nome.Answer {
+				a := nome.Answer{Shadow: r.shadow, Children: r.kids,
+					State: r.state}
+				if r.fromAttr != "" {
+					a.Shadow = "<i>" + ctx.Attr(r.fromAttr) + "</i>"
+				}
+				if r.fromTag {
+					a.Shadow = "<i>" + ctx.TagName() + "</i>"
+				}
+				if r.ask != "" {
+					a.Children = "<b>" + askOf(ctx, ctx.Document(),
+						r.ask) + "</b>"
+				}
+				if r.acquire != "" {
+					t := ctx.Acquire(r.acquire, nil)
+					a.Children = fmt.Sprintf("<b>%s</b>", thingText(t))
+				}
+				if r.give != "" {
+					t := ctx.Acquire(r.give, nil)
+					ctx.Release(t)
+					// AND RELEASED TWICE ON PURPOSE: SPEC §2.0.2 says a
+					// second release is a NO-OP, and the provider's `gave`
+					// count is the only thing that can say so.
+					ctx.Release(t)
+					a.Children = fmt.Sprintf("<b>%s</b>", thingText(t))
+				}
+				if r.holdTwo != "" {
+					keys := strings.Fields(r.holdTwo)
+					first := ctx.Acquire(keys[0], nil)
+					ctx.Acquire(keys[1], nil)
+					// THE FIRST AND NOT THE LAST: a `release` that gave back
+					// whatever was most recently acquired would pass every
+					// case with one acquisition in it.
+					// AND HOW MANY ARE OUTSTANDING WHILE ONE STILL IS,
+					// which is the only moment the count can differ from
+					// nought: after the run it is always nought, so an
+					// `outstanding` that counted every acquisition rather
+					// than the unreleased ones would answer the same.
+					held := ctx.Document().Outstanding()
+					ctx.Release(first)
+					a.Children = fmt.Sprintf("<b>%s held=%d then=%d</b>",
+						thingText(first), held,
+						ctx.Document().Outstanding())
+				}
+				if r.throwAfter != "" {
+					ctx.Acquire(r.throwAfter, nil)
+					panic("the expander gave up")
+				}
+				if r.fetch != "" {
+					// THE BYTES AND NOT ONLY THEIR LENGTH, which the first
+					// version printed: a mutation that read the result at
+					// the wrong offset survived, because a wrong offset is
+					// the same LENGTH. What a resource read can get wrong
+					// is which bytes come back.
+					b, ok := ctx.Resource(r.fetch)
+					a.Children = fmt.Sprintf("<b>%v %d %s</b>", ok, len(b),
+						string(b))
+				}
+				return a
+			}
+			if r.hasToken {
+				cfg = cfg.Expander(r.tag, f, r.token)
+			} else {
+				cfg = cfg.Expander(r.tag, f)
+			}
+		}
+		cases++
+		fmt.Printf("case %s\n", name)
+		// AND A RUN THAT ENDED IN AN ERROR IS STILL A CASE, because SPEC §2.0.2's
+		// lifecycle is at its most interesting exactly then: the provider's log
+		// is what says the sweep ran, and there is no document left to ask
+		// anything else of.
+		doc, why := tryExpand(nome.New(cfg), t)
+		if why != "" {
+			// AND WHAT IT SAID, because a failed run's MESSAGE is the only
+			// thing either host answers about it -- and when the reason is the
+			// EMBEDDER's own words, both halves can print them, so a host that
+			// mangled or dropped them would differ here.
+			fmt.Printf("  run-failed %q\n", why)
+			fmt.Printf("  provider got=%d gave=%d order=%s\n", log.got,
+				log.gave, strings.Join(log.order, ","))
+			continue
+		}
+		fmt.Printf("  registry-comment %q\n", doc.RegistryComment())
+		// AND WHAT THE DOCUMENT HAS CHARGED (SPEC §5.5), which is how these
+		// arms see that the total is the DOCUMENT'S and not any one
+		// registry's: the resolve phase builds one per ROUND and a
+		// `ctx.resource` read builds another, so a total that was not carried
+		// between them would answer nought here.
+		fmt.Printf("  resource-bytes %d\n", doc.ResourceBytes())
+		// AND THE LIFECYCLE: how many were taken, how many given back, in what
+		// order, and how many are still out by the time the run has ended --
+		// which SPEC §2.0.2 says must be nought.
+		fmt.Printf("  provider got=%d gave=%d order=%s outstanding=%d\n",
+			log.got, log.gave, strings.Join(log.order, ","),
+			doc.Outstanding())
+		for i, el := range doc.Elements() {
+			fmt.Printf("  %d %s\n", i, doc.TagName(el))
+			fmt.Printf("    text = %q\n", doc.ChildText(el))
+			// WHETHER THERE IS ONE AT ALL, which is a different question from
+			// what is in it: an expander that DECLINED a shadow root and one
+			// that answered an EMPTY one both give `shadow = ""`, and SPEC
+			// §2.0.1 makes those different documents -- the first lets the
+			// light children render and the second replaces them with
+			// nothing.
+			fmt.Printf("    shadow-root = %v\n", doc.ShadowRoot(el) >= 0)
+			fmt.Printf("    shadow = %q\n", doc.ShadowText(el))
+			// THE RECORD IS A COMMENT AND NOT AN ATTRIBUTE, which the
+			// first version of this line got wrong: it read
+			// `Attr(el, "nome:expanded")`, got "" for every element of
+			// every case, and could not have failed. `Expanded` answers
+			// 0, 1 or 2 because SPEC §2.0.1 makes recording NOTHING and
+			// recording the EMPTY STRING different facts.
+			fmt.Printf("    expanded = %d %q\n", doc.Expanded(el),
+				doc.ExpandedState(el))
+			for _, p := range props {
+				fmt.Printf("    %s = %q\n", p, doc.Value(el, p))
+			}
+		}
+	}
+	fmt.Printf("ran %d\n", cases)
+}
+GOARM
+  if (cd "$work/go" && guarded 180 "$work/exp.go.txt" "$work/exp.go.err" \
+        go run ./gcheck "$repo/test/engine/expanders.txt"); then
+    goArm=1
+  else
+    echo "  FAIL the Go arm does not run the expander fixtures:"
+    sed 's/^/    /' < "$work/exp.go.err" | head -10
+    bad=1
+  fi
+fi
+
+if [ -n "$cArm" ] && [ -n "$goArm" ]; then
+  if cmp -s "$work/exp.go.txt" "$work/exp.c.txt"; then
+    echo "  ok   a C expander answers what a Go one does --" \
+         "$(grep -c '^case ' "$work/exp.c.txt") cases," \
+         "$(grep -c ' = ' "$work/exp.c.txt") answers"
+  else
+    echo "  FAIL a C expander and a Go one disagree:"
+    diff "$work/exp.go.txt" "$work/exp.c.txt" | sed 's/^/    /' | head -20
+    bad=1
+  fi
+fi
+
+[ -n "$bad" ] && exit 1
+exit 0

@@ -1003,9 +1003,18 @@ func tryExpand(eng *nome.Engine, src string) (d *nome.Document, failed bool) {
 	return eng.Expand(src), false
 }
 
+// AN ACQUISITION AS TEXT, and NOTHING IS THE EMPTY STRING rather than whatever word
+// a language prints for it.
+//
+// THIS SAID `<nil>` UNTIL P7.5 AND BOTH ARMS AGREED ON IT, which is the failure mode
+// two-arm agreement does not catch: what an expander answers is PARSED, so `<nil>`
+// in a child became an ELEMENT NAMED `nil` and the case grew a sixth element that
+// no host should have. `bb embedders`' arm has a comment saying exactly this and
+// avoiding it; this gate reimplemented the hazard and its JavaScript half copied it.
+// The C arm printing "" is what disagreed.
 func thingText(t any) string {
 	if t == nil {
-		return "<nil>"
+		return ""
 	}
 	if s, ok := t.(*string); ok {
 		return *s
@@ -1347,8 +1356,10 @@ function providerLog(answers) {
   return log;
 }
 
+// NOTHING IS THE EMPTY STRING -- see the Go arm's note. This said `<nil>` and agreed
+// with a Go arm that also said it, and the tree grew an element named `nil`.
 const thingText = (t) =>
-  t === null || t === undefined ? "<nil>" : t.v;
+  t === null || t === undefined ? "" : t.v;
 
 let props = [];
 let name = "";

@@ -331,6 +331,8 @@
             :task (apply shell "kin/scripts/identity" *command-line-args*)}
   wasm     {:doc "Does the WASM module build, and does the JS SDK agree with Go?"
             :task (shell "kin/scripts/wasm")}
+  capi     {:doc "Does the C library build, and does the C SDK agree with Go?"
+            :task (shell "kin/scripts/capi")}
   engine {:doc "Does the embedder-facing API do what SPEC 8 says?"
           :task (apply shell "kin/scripts/engine" (concat *command-line-args* ["" ""]))}
   fontmatch {:doc "Does nome choose the face CSS Fonts 4 5.2 says?"

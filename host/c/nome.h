@@ -1,0 +1,220 @@
+/* nome's C API -- SPEC §8's host layer, for a host that can block.
+ *
+ * WHY THIS IS NOT THE WASM FACADE WITH A HEADER, which is the question P7.5 was
+ * raised to answer. `host/wasm/src/lib.rs` is already a C ABI over the same Rust
+ * host, so reusing it would have been a morning's work -- and it would have
+ * imposed wasm's limits on a language that does not have them:
+ *
+ *   - A wasm export answers ONE i32, so every string comes back as a LENGTH and
+ *     the bytes live in a scratch buffer that the next call overwrites. That is a
+ *     contract a C programmer can keep, but it is a nasty one to hand out when
+ *     `nome_str` with an explicit free is available.
+ *   - A wasm module cannot be called back into while it is running, so the WASM
+ *     binding turns expansion and resolution into STATE MACHINES the caller steps
+ *     (SPEC §2.0.3). C CAN BLOCK. So an expander here is a function pointer
+ *     called inline, exactly as in the Rust, Go, Java and C# bindings, and none of
+ *     the driver or round machinery is needed or offered.
+ *   - A wasm handle is an index into a table, because a pointer cannot cross. Here
+ *     a handle IS a pointer, which is what C expects and what lets the compiler
+ *     catch passing an engine where a document belongs.
+ *
+ * So the shape below is the four blocking bindings' shape in C's spelling, and
+ * §2.0.3's continuation path is absent on purpose: it exists for the one target
+ * that cannot block.
+ *
+ * MEMORY. Every `nome_str` this library returns is OWNED BY THE CALLER and freed
+ * with `nome_str_free`. Every string the caller passes in is BORROWED for the
+ * length of the call and copied if nome keeps it. There is no third rule.
+ *
+ * ERRORS. nome reports a breached limit (SPEC §5.5) and a refused document (SPEC
+ * §2.0.1) by name. A Rust panic may not cross this boundary, so every entry point
+ * catches it: the call answers NULL or -1 and `nome_last_error` has the sentence.
+ * An embedder that ignores the return value gets no crash and no silence -- it
+ * gets a document that is not there.
+ */
+
+#ifndef NOME_H
+#define NOME_H
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* A string nome answered. `ptr` is NUL-terminated for convenience AND `len` is
+ * authoritative, because a document's text may contain a NUL and a C string
+ * cannot. Free with `nome_str_free`. */
+typedef struct {
+    const char *ptr;
+    int32_t len;
+} nome_str;
+
+void nome_str_free(nome_str s);
+
+/* What the last failing call said, or a zero-length string. Owned by the caller. */
+nome_str nome_last_error(void);
+
+typedef struct nome_config nome_config;
+typedef struct nome_engine nome_engine;
+typedef struct nome_document nome_document;
+typedef struct nome_context nome_context;
+
+/* --- the config ---------------------------------------------------------- */
+
+nome_config *nome_config_new(void);
+void nome_config_free(nome_config *cfg);
+
+/* An extra sheet at an origin: 0 user-agent, 1 user, 2 author (SPEC §3.1). */
+void nome_config_sheet(nome_config *cfg, const char *css, int32_t len,
+                       int32_t origin);
+/* What a relative reference resolves against (SPEC §5.3 rule 3). */
+void nome_config_base_url(nome_config *cfg, const char *url, int32_t len);
+void nome_config_viewport(nome_config *cfg, int32_t width, int32_t height);
+
+/* What an expander answers. EVERY PART IS OPTIONAL and an empty part is a part
+ * DECLINED (SPEC §2.0.1): a declined shadow root is not a failure, and the
+ * element is still recorded as expanded. The pointers are the expander's and are
+ * copied before it returns. */
+typedef struct {
+    const char *shadow;
+    int32_t shadow_len;
+    const char *children;
+    int32_t children_len;
+    const char *state;
+    int32_t state_len;
+} nome_answer;
+
+/* CALLED INLINE, ON NOME'S STACK. Fill `*out` and return.
+ *
+ * AND RE-ENTRANTLY, if it calls `nome_ctx_expand`: that runs the chain above the
+ * element it asks for, which means OTHER EXPANDERS RUN ON THIS SAME STACK before
+ * this call returns. So scratch storage an expander writes its answer into must be
+ * per-call and not `static` -- a shared buffer is written by the callee and read by
+ * the caller, and the symptom is one element answering another's shadow root. The
+ * `out` pointers need only stay valid until this returns; nome copies them. */
+typedef void (*nome_expander_fn)(nome_context *ctx, nome_answer *out,
+                                 void *user);
+
+/* Registers an expander for a tag. `token` may be NULL, AND THAT IS NOT THE SAME
+ * AS AN EMPTY TOKEN: SPEC §2.0.1 makes no token a token VALUE, so a document
+ * recorded under one is stale under the other. */
+void nome_config_expander(nome_config *cfg, const char *tag, int32_t tag_len,
+                          nome_expander_fn f, void *user,
+                          const char *token, int32_t token_len);
+
+/* A resolver for a scheme (SPEC §5.3). Answers the bytes, or NULL with
+ * `*out_len` 0 for "there is nothing there" -- which is FINAL. */
+typedef const uint8_t *(*nome_resolver_fn)(const char *url, int32_t url_len,
+                                           int32_t *out_len, void *user);
+void nome_config_resolver(nome_config *cfg, const char *scheme, int32_t len,
+                          nome_resolver_fn f, void *user);
+
+/* The expansion provider (SPEC §2.0.2). `acquire` answers an opaque pointer, or
+ * NULL for a key it does not have -- WHICH IS STILL AN ACQUISITION and is still
+ * released. The engine releases everything when the run ends, newest first,
+ * including when the run ends in an error. */
+typedef void *(*nome_acquire_fn)(const char *key, int32_t key_len, void *user);
+typedef void (*nome_release_fn)(void *thing, void *user);
+void nome_config_provider(nome_config *cfg, nome_acquire_fn acquire,
+                          nome_release_fn release, void *user);
+
+/* --- the engine and the document ----------------------------------------- */
+
+/* Reads the config ONCE; a later change to it does not reach this engine. */
+nome_engine *nome_engine_new(const nome_config *cfg);
+void nome_engine_free(nome_engine *eng);
+
+/* SPEC §8's stage 0 and stage 1. NULL on a refusal -- see `nome_last_error`. */
+nome_document *nome_expand(const nome_engine *eng, const char *src,
+                           int32_t len);
+void nome_document_free(nome_document *doc);
+
+/* Stage 2: the positions a `<link>` or an `@import` reserved, filled. Answers
+ * how many, or -1 on a breached limit. */
+int32_t nome_resolve(nome_document *doc, const nome_engine *eng);
+
+/* --- what a document answers --------------------------------------------- */
+
+/* Every element in document order, shadow trees included. `*out_len` is how
+ * many; the array is owned by the caller and freed with `nome_i32s_free`. */
+int32_t *nome_elements(nome_document *doc, int32_t *out_len);
+void nome_i32s_free(int32_t *p, int32_t len);
+
+int32_t nome_document_element(nome_document *doc);
+int32_t nome_quirks(nome_document *doc);
+nome_str nome_tag_name(nome_document *doc, int32_t el);
+nome_str nome_attr(nome_document *doc, int32_t el, const char *name,
+                   int32_t len);
+/* The text of an element's light children, flattened. */
+nome_str nome_child_text(nome_document *doc, int32_t el);
+/* Its shadow root's text, or "" for an element with none -- which
+ * `nome_shadow_root` tells apart, because an EMPTY shadow root and no shadow
+ * root are different documents. */
+nome_str nome_shadow_text(nome_document *doc, int32_t el);
+int32_t nome_shadow_root(nome_document *doc, int32_t el);
+/* A property's computed value as CSS text, or its initial value. */
+nome_str nome_value(nome_document *doc, int32_t el, const char *prop,
+                    int32_t len);
+nome_str nome_registry_comment(nome_document *doc);
+/* 0 no annotation, 1 annotated with no payload, 2 annotated with one -- three
+ * and not two, because SPEC §2.0.1 makes recording nothing and recording the
+ * empty string different facts. */
+int32_t nome_expanded(nome_document *doc, int32_t el);
+nome_str nome_expanded_state(nome_document *doc, int32_t el);
+int32_t nome_outstanding(nome_document *doc);
+int64_t nome_resource_bytes(nome_document *doc);
+
+/* --- what an expander may ask -------------------------------------------- */
+
+int32_t nome_ctx_element(nome_context *ctx);
+nome_str nome_ctx_tag_name(nome_context *ctx);
+nome_str nome_ctx_attr(nome_context *ctx, const char *name, int32_t len);
+/* Whether the CALLER is still in the tree. 0 means stop: anything computed now
+ * is discarded (SPEC §2.0.2). */
+int32_t nome_ctx_live(nome_context *ctx);
+/* The document being expanded -- available MID-EXPANSION, which is the point:
+ * `nome_expand` has not returned, and `nome_ctx_expand` needs a node. */
+nome_document *nome_ctx_document(nome_context *ctx);
+/* Another element's recorded state; `*out_has` distinguishes absent from empty. */
+nome_str nome_ctx_state(nome_context *ctx, int32_t node, int32_t *out_has);
+/* A resource, through the registry so that caching and determinism hold (SPEC
+ * §2.0.2). NULL when it does not resolve. */
+const uint8_t *nome_ctx_resource(nome_context *ctx, const char *ref,
+                                 int32_t len, int32_t *out_len);
+void nome_bytes_free(const uint8_t *p, int32_t len);
+void *nome_ctx_acquire(nome_context *ctx, const char *key, int32_t len);
+void nome_ctx_release(nome_context *ctx, void *thing);
+
+/* `ctx.expand(node)`: another element expanded to COMPLETION before this one
+ * resumes (SPEC §2.0.2). Answers one of `nome_outcome`, or -1 when the expansion
+ * was refused because it would cycle -- `nome_last_error` says which chain. */
+enum nome_outcome {
+    NOME_EXPANDED = 0,
+    NOME_ALREADY_EXPANDED = 1,
+    NOME_NO_EXPANDER = 2,
+    NOME_NOT_CUSTOM = 3
+};
+/* An expander saying it cannot go on -- SPEC §2.0.2's "including when the run
+ * ends in an error", from the embedder's side.
+ *
+ * WHY THE C API HAS THIS AND THE OTHER BINDINGS DO NOT: an expander in Go, Java,
+ * C# or Rust fails by raising, and its own language carries that through nome's
+ * frames to the end-of-run sweep. A C callback cannot -- unwinding Rust through a
+ * C frame is undefined. So without this, a C embedder whose data source was down
+ * had no way to stop a run.
+ *
+ * RECORDED AND NOT RAISED. Return from the expander as usual; what it answered is
+ * discarded, every acquisition is released, and `nome_expand` answers NULL with
+ * this message in `nome_last_error`. */
+void nome_ctx_fail(nome_context *ctx, const char *why, int32_t len);
+
+int32_t nome_ctx_expand(nome_context *ctx, int32_t node,
+                        nome_str *out_state, int32_t *out_has,
+                        int32_t *out_live);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* NOME_H */

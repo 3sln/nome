@@ -72,30 +72,183 @@ pub struct Answer {
 /// window by design: an expander that could reach anything could depend on
 /// anything, and SPEC §7 needs expansion to be a pure function of what it
 /// was given.
-pub struct Context {
+/// AND IT REACHES THE DOCUMENT NOW, which it did not until P7.5. The element, its
+/// tag and its attributes were all it carried, so SPEC §2.0.2's other five
+/// operations -- `document`, `state`, `expand`, `acquire`, `release` -- had nowhere
+/// to live: `host/api-differences.txt` listed four of them, `Document::acquire` was
+/// reachable by an embedder and not by an expander, and `ReleaseGuard` swept a list
+/// nothing could add to. Three parked findings pointed here.
+///
+/// WHAT IT TOOK WAS TWO REBORROWS AND A SIGNATURE CHANGE. `Expander` is
+/// `fn(&mut Context)` now, and a `Context` borrows the document and the driver for
+/// exactly as long as the call: the fixpoint loop lends both, the expander answers,
+/// the context is dropped, and the loop goes on using them. What the borrow checker
+/// makes hard is holding that borrow in a value which OUTLIVES the call -- which is
+/// a thing no binding wants.
+pub struct Context<'a> {
+    /// THE ENGINE TOO, because `ctx.expand` runs another expander and the table of
+    /// them is the engine's -- and because making a caller pass it back in would be
+    /// a parameter Go's binding does not have. Go's `Context` reaches it through the
+    /// run; this reaches it directly.
+    e: &'a Engine,
+    d: &'a mut Document,
+    dr: &'a mut Driver,
     el: i32,
-    tag: String,
-    attrs: Vec<(String, String)>,
 }
 
-impl Context {
+impl<'a> Context<'a> {
     pub fn element(&self) -> i32 {
         self.el
     }
-    pub fn tag_name(&self) -> String {
-        self.tag.clone()
+
+    pub fn tag_name(&mut self) -> String {
+        self.d.tag_name(self.el)
     }
-    pub fn attr(&self, name: &str) -> String {
-        for (k, v) in self.attrs.iter() {
-            if k == name {
-                return v.clone();
-            }
+
+    pub fn attr(&mut self, name: &str) -> String {
+        self.d.attr(self.el, name)
+    }
+
+    /// The document being expanded. AVAILABLE MID-EXPANSION AND THAT IS THE POINT:
+    /// `expand` has not returned yet, so an expander has no other way to reach the
+    /// tree it is part of -- and `ctx.expand(node)` takes a node, which has to come
+    /// from somewhere.
+    pub fn document(&mut self) -> &mut Document {
+        self.d
+    }
+
+    /// Whether the CALLER is still in the tree. False means stop: anything computed
+    /// now is discarded, and that is a rule rather than a courtesy (SPEC §2.0.2).
+    pub fn live(&mut self) -> bool {
+        self.d.live(self.el) == 1
+    }
+
+    /// Another element's recorded state, and whether it HAS one. ABSENT IS NOT
+    /// EMPTY, which the annotation is careful about and so is this.
+    pub fn state(&mut self, node: i32) -> (String, bool) {
+        (self.d.expanded_state(node), self.d.expanded(node) == 2)
+    }
+
+    /// Reads a resource through the registry -- SPEC §2.0.2's fourth point, which is
+    /// a correctness rule and not a convenience: anything an expander needs comes
+    /// through the context "so that caching and determinism hold".
+    pub fn resource(&mut self, reference: &str) -> Option<Vec<u8>> {
+        match self.d.resource(reference) {
+            resources::Outcome::Found(b) => Some(b),
+            _ => None,
         }
-        String::new()
+    }
+
+    /// Obtains something from the provider -- SPEC §2.0.2.
+    pub fn acquire(&mut self, key: &str, options: Option<Thing>) -> Option<Thing> {
+        self.d.acquire(key, options)
+    }
+
+    /// Gives one back early. A second release is a no-op.
+    pub fn release(&mut self, thing: &Thing) {
+        self.d.release(thing)
+    }
+
+    /// `ctx.expand(node)`: ANOTHER ELEMENT EXPANDED TO COMPLETION BEFORE THIS ONE
+    /// RESUMES (SPEC §2.0.2), so that what this expander then reads is finished
+    /// rather than half-built.
+    ///
+    /// FORCED A STEP AT A TIME, because `xd-force` names ONE element -- the
+    /// outermost still waiting -- so the chain above the target runs one element per
+    /// turn. A CYCLE IS REFUSED rather than broken: breaking one arbitrarily, or
+    /// answering "already expanded", would make the output depend on which element
+    /// the traversal reached first, which is what SPEC §7 cannot allow.
+    pub fn expand(&mut self, node: i32) -> Result {
+        let mut r = Result {
+            outcome: Outcome::Expanded,
+            state: String::new(),
+            has_state: false,
+            live: self.live(),
+        };
+        if self.d.is_custom(node) != 1 {
+            r.outcome = Outcome::NotCustom;
+            return r;
+        }
+        if self.dr.has_expander(self.d, node) != 1 {
+            r.outcome = Outcome::NoExpander;
+            let (st, has) = self.state(node);
+            r.state = st;
+            r.has_state = has;
+            return r;
+        }
+        if self.dr.pending(self.d, node) != 1 {
+            r.outcome = Outcome::AlreadyExpanded;
+            let (st, has) = self.state(node);
+            r.state = st;
+            r.has_state = has;
+            return r;
+        }
+        while self.dr.pending(self.d, node) == 1 {
+            let want = self.dr.force(self.d, node);
+            if want == expand::xd_cycle() {
+                panic!("`{}` is already being expanded, and a cycle is refused \
+                        rather than broken: which element a traversal reached \
+                        first would otherwise decide the document.",
+                       self.d.tag_name(node));
+            }
+            if want < 0 {
+                break;
+            }
+            self.e.step(self.d, self.dr, want);
+        }
+        r.live = self.live();
+        let (st, has) = self.state(node);
+        r.state = st;
+        r.has_state = has;
+        r
     }
 }
 
-pub type Expander = fn(&Context) -> Answer;
+/// What `ctx.expand` answers about the element it was asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Outcome {
+    /// It was waiting, and it has now run.
+    Expanded,
+    /// It had run before this call, in this run or an earlier one.
+    AlreadyExpanded,
+    /// A custom element name with nothing registered for it.
+    NoExpander,
+    /// Not a custom element name at all (HTML's `PCENChar`).
+    NotCustom,
+}
+
+impl Outcome {
+    pub fn name(&self) -> &'static str {
+        match self {
+            Outcome::Expanded => "expanded",
+            Outcome::AlreadyExpanded => "already-expanded",
+            Outcome::NoExpander => "no-expander",
+            Outcome::NotCustom => "not-custom",
+        }
+    }
+}
+
+/// A RESULT AND NOT A VALUE, because the interesting answer is often that the
+/// CALLER is gone -- SPEC §2.0.2's `{ outcome, state, live }`.
+pub struct Result {
+    pub outcome: Outcome,
+    /// The callee's recorded state. ABSENT IS NOT EMPTY, so `has_state` is the first
+    /// question and the string alone cannot say.
+    pub state: String,
+    pub has_state: bool,
+    /// Whether the CALLER is still in the tree. False means stop.
+    pub live: bool,
+}
+
+/// AN `Rc` AND NOT A BARE `fn` POINTER, and the difference is capability rather
+/// than spelling: a `fn` pointer captures NOTHING, so a Rust expander could not be
+/// written against anything it was configured with -- no table, no connection, no
+/// `user` pointer. Go's is a closure, Java's and C#'s are objects, and this was the
+/// one binding where an expander had to be a top-level function. The C SDK is what
+/// made it impossible to ignore: a C callback carries `void *user` and there was
+/// nowhere to put it. `Rc` for the reason the resolvers use one -- a config is
+/// copied, and a boxed closure cannot be.
+pub type Expander = Rc<dyn Fn(&mut Context) -> Answer>;
 
 /// THE EXPANSION LOOP, AS A VALUE A HOST CAN STEP.
 ///
@@ -390,7 +543,17 @@ impl Config {
     /// Registers an expander, with an optional version token. A second
     /// registration of one name REPLACES the first, because a config is
     /// built up and the last word is the embedder's.
-    pub fn expander(&mut self, name: &str, f: Expander, token: Option<&str>) {
+    pub fn expander<F>(&mut self, name: &str, f: F, token: Option<&str>)
+    where
+        F: Fn(&mut Context) -> Answer + 'static,
+    {
+        self.expander_rc(name, Rc::new(f), token)
+    }
+
+    /// The same registration with the closure already shared, which is what a
+    /// binding built on top of this one has: the C layer hands over an `Rc` it
+    /// made, and wrapping it again would be a second allocation for nothing.
+    pub fn expander_rc(&mut self, name: &str, f: Expander, token: Option<&str>) {
         let r = Registration {
             name: name.to_string(),
             token: token.unwrap_or("").to_string(),
@@ -422,7 +585,7 @@ impl Engine {
         let cfg = cfg.clone();
         let mut by_name = HashMap::new();
         for r in cfg.expanders.iter() {
-            by_name.insert(r.name.clone(), r.f);
+            by_name.insert(r.name.clone(), r.f.clone());
         }
         Engine { cfg, by_name }
     }
@@ -1277,26 +1440,49 @@ impl Engine {
             if el < 0 {
                 return;
             }
-            // THE CONTEXT IS BUILT BEFORE THE CALL and owns what it
-            // answers. kin emits `&mut Cells` for a read-only parameter
-            // too, so nothing can read the document through a shared
-            // borrow — which the Go half never has to think about, and
-            // which does not change what an expander sees.
-            let ctx = context_for(d, el);
-            let a = match self.by_name.get(&ctx.tag) {
-                Some(f) => f(&ctx),
-                // AN UNREGISTERED TAG IS NOT PENDING, so this branch is
-                // unreachable — and answering an empty expansion rather
-                // than panicking keeps it that way if it ever is.
-                None => Answer::default(),
-            };
-            let (sh, kd, st) = (
-                a.shadow.as_bytes().to_vec(),
-                a.children.as_bytes().to_vec(),
-                a.state.as_bytes().to_vec(),
-            );
-            dr.apply(d, el, &sh, &kd, &st);
+            self.step(d, &mut dr, el);
         }
+    }
+
+    /// ONE ELEMENT RUN AND ITS ANSWER APPLIED -- the body the fixpoint loop and
+    /// `ctx.expand` SHARE, so that neither can expand out of turn, skip the cycle
+    /// check or forget to count. The Go half factored the same body out at D190 and
+    /// the reason is the same: two copies of "run an expander" are two chances to
+    /// disagree about what running one means.
+    ///
+    /// AND THE CONTEXT BORROWS BOTH FOR THE LENGTH OF THE CALL. It is built here and
+    /// dropped here, which is what lets an expander reach the document without
+    /// anything holding that borrow afterwards.
+    pub fn step(&self, d: &mut Document, dr: &mut Driver, el: i32) {
+        let tag = d.tag_name(el);
+        let a = match self.by_name.get(&tag) {
+            Some(f) => {
+                let mut ctx = Context { e: self, d, dr, el };
+                let answered = f(&mut ctx);
+                // AND AN ANSWER FROM A DISCONNECTED EXPANDER IS DISCARDED, IN FULL
+                // (SPEC §2.0.2): the element it describes is no longer in the
+                // document, so applying it would write into a tree nothing can
+                // reach -- and keeping it silently would make the output depend on
+                // the traversal order that orphaned it. The element is still applied
+                // with NO parts, because that is what pops it off the path and
+                // counts it.
+                if ctx.live() {
+                    answered
+                } else {
+                    Answer::default()
+                }
+            }
+            // AN UNREGISTERED TAG IS NOT PENDING, so this branch is unreachable --
+            // and answering an empty expansion rather than panicking keeps it that
+            // way if it ever is.
+            None => Answer::default(),
+        };
+        let (sh, kd, st) = (
+            a.shadow.as_bytes().to_vec(),
+            a.children.as_bytes().to_vec(),
+            a.state.as_bytes().to_vec(),
+        );
+        dr.apply(d, el, &sh, &kd, &st);
     }
 
     /// THE EXPANSION LOOP'S STATE, for a host that owns the loop.
@@ -2471,7 +2657,7 @@ impl Document {
         self.deferred = 0;
         // THE DOCUMENT'S OWN REGISTRY, so a URL fetched in an earlier round is not
         // fetched again in this one -- SPEC §5.3 rule 4, which is about the RUN.
-        self.ensure_resources(e);
+        self.ensure_resources();
         let mut res = self.res.take().unwrap();
         // THE PARSED FORM, KEYED BY THE RESOLVED URL — SPEC §5.3 rule 7. Two
         // `<link>`s to one URL are two positions in the cascade over ONE
@@ -2704,9 +2890,12 @@ impl Document {
     /// against the base it was built with -- resolving first and handing over the
     /// answer would be a second place that could disagree with the registry about
     /// what rule 3 means.
-    pub fn resource(&mut self, e: &Engine, reference: &str)
-                    -> resources::Outcome {
-        self.ensure_resources(e);
+    /// NO ENGINE PARAMETER, because a document carries the config it was expanded
+    /// under and the resolvers are the CONFIG's -- so asking for the engine back
+    /// would be a parameter the Go binding does not have and could not disagree
+    /// with.
+    pub fn resource(&mut self, reference: &str) -> resources::Outcome {
+        self.ensure_resources();
         let mut res = self.res.take().unwrap();
         let out = res.get(reference);
         self.res_bytes = res.charged();
@@ -2719,14 +2908,14 @@ impl Document {
     /// TAKEN AND PUT BACK by every caller, because a registry holds closures and a
     /// `&mut self` method cannot lend one out while `self` is also borrowed. The Go
     /// half keeps a pointer and never has to say so.
-    fn ensure_resources(&mut self, e: &Engine) {
+    fn ensure_resources(&mut self) {
         if self.res.is_some() {
             return;
         }
         let base = self.base_url();
         let mut res = resources::Resources::new(&base);
         res.charge_from(self.res_bytes);
-        for (scheme, f) in e.cfg.resolvers.iter() {
+        for (scheme, f) in self.cfg.resolvers.clone().iter() {
             let f = f.clone();
             res.resolver(scheme, Box::new(move |u: &str| f(u)));
         }
@@ -4837,20 +5026,3 @@ pub fn unmarshal(text: &str) -> Option<Document> {
     Some(d)
 }
 
-fn context_for(d: &mut Document, el: i32) -> Context {
-    let tag = d.tag_name(el);
-    let mut attrs = Vec::new();
-    let mut a = dom::node_at(&mut d.nodes, el, dom::nf_attrs());
-    while a >= 0 {
-        let nat = dom::attr_at(&mut d.attrs, a, dom::af_name());
-        let nsp = dom::attr_at(&mut d.attrs, a, dom::af_name_span());
-        let vat = dom::attr_at(&mut d.attrs, a, dom::af_value());
-        let vsp = dom::attr_at(&mut d.attrs, a, dom::af_value_span());
-        let nx = dom::attr_at(&mut d.attrs, a, dom::af_next());
-        let k = d.str_at(nat, nsp);
-        let v = d.str_at(vat, vsp);
-        attrs.push((k, v));
-        a = nx;
-    }
-    Context { el, tag, attrs }
-}
