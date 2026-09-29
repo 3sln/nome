@@ -435,9 +435,7 @@ public final class Engine {
         nome.Port.Cells links = nome.Port.newCells();
         nome.Port.Cells results = nome.Port.newCells();
         nome.Port.Cells struts = nome.Port.newCells();
-        nome.Port.Cells blocks = nome.Port.newCells();
-        nome.Port.Cells rows = nome.Port.newCells();
-        nome.Port.Cells fill = nome.Port.newCells();
+        nome.Port.Cells pagefrags = nome.Port.newCells();
         nome.Port.Cells pages = nome.Port.newCells();
         nome.Port.Cells state = nome.Port.newCells();
         nome.Port.Cells kidbuf = nome.Port.newCells();
@@ -449,6 +447,12 @@ public final class Engine {
         nome.Port.Cells brk = nome.Port.newCells();
         nome.Port.Cells lines = nome.Port.newCells();
         nome.Port.Cells history = nome.Port.newCells();
+        // THE PAGE SIZES, an arena rather than two numbers because `rdPageAvail`
+        // and `rdPageRoom` answer a FALLBACK for any page the arena does not
+        // describe. ONE ROW is all a medium with a first page and a rest needs.
+        nome.Port.Cells sizes = nome.Port.newCells();
+        nome.Port.cellsPush(sizes, m.inline);
+        nome.Port.cellsPush(sizes, m.firstRoom);
         // STAGE TWO OF THE FIVE, BEFORE THE THREE `rd-run` HOLDS (SPEC 2.2.1). It
         // runs ONCE and not per round: a paragraph's lines depend on the box tree
         // and the cascade and on neither the pages nor the previous round.
@@ -458,10 +462,14 @@ public final class Engine {
         int rounds = 0;
         int status = nome.Settle.seRunning();
         while (true) {
-            nome.Round.rdRun(frags, links, results, struts, blocks, rows, fill,
-                pages, state, kidbuf, cands, tokens, intr, heights,
+            // AND IT IS `rd-break` AND NOT `rd-run`: the two are INDEPENDENT
+            // IMPLEMENTATIONS OF ONE QUESTION (D685) -- `rd-run` fills finished
+            // blocks into fragmentainers and cannot split a block, `rd-break`
+            // calls layout with a page's ROOM and takes the token.
+            nome.Round.rdBreak(frags, links, results, struts, kidbuf, pagefrags,
+                cands, tokens, intr, heights, pages, state,
                 d.boxesArena(), d.boxKidsArena(), facts, model, flts, brk, lines,
-                rootBox, m.inline, m.firstRoom, m.nextRoom, m.mode, m.dir);
+                sizes, rootBox, m.inline, m.nextRoom, m.mode, m.dir);
             if (width == 0) {
                 width = nome.Port.cellsLen(state);
             }
@@ -483,7 +491,8 @@ public final class Engine {
         for (int i = 0; i < width; i++) {
             nome.Port.cellsPush(out, nome.Port.cellsAt(history, won * width + i));
         }
-        return new nome.Projection(out, width, nome.Round.rdPagesUsed(fill),
+        // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
+        return new nome.Projection(out, width, nome.Port.cellsLen(pagefrags),
             rounds, status == nome.Settle.seSettled());
     }
 

@@ -668,16 +668,41 @@ func main() {
 	}
 	check("and the boxes land on three different pages", fmt.Sprint(len(pages)),
 		"3")
-	// AND THE BOUNDARY, STATED AS A ROW so that whoever does P3.14's leaf finds it
-	// asserted rather than described: the SAME three paragraphs nested inside a
-	// `body` that generates a box are one block in the flow, and this slice does
-	// not break a block. One page, overflowing. When the leaf lands, this row is
-	// the one that changes.
+	// AND A BLOCK TALLER THAN THE PAGE IS SPLIT, which is the row D828 wrote as
+	// the BOUNDARY -- `and a block taller than the page is not split by this
+	// slice`, one page -- so that whoever landed the token loop would find it
+	// asserted rather than described. It landed, and this is the row that changed:
+	// the same three paragraphs nested inside a `body` that generates a box are
+	// ONE block in the flow, and `rd-break` breaks it across three pages where
+	// `fg-fill` could not.
 	p3 := pj(`<html><head><style>body{margin:0}`+
 		`p{height:100px;margin:0}</style></head>`+
 		`<body><p>a</p><p>b</p><p>c</p></body></html>`, 6400, 6400)
-	check("and a block taller than the page is not split by this slice",
-		fmt.Sprint(p3.Pages()), "1")
+	check("and a block taller than the page is split across pages",
+		fmt.Sprint(p3.Pages()), "3")
+	// AND THE FIRST PAGE MAY HAVE A ROOM OF ITS OWN, which is what the `sizes`
+	// arena is for and which two surviving mutations asked for: every row until
+	// now passed the same room twice, so a medium whose first page differs was
+	// untested and the arena could have been dropped entirely. Three
+	// hundred-pixel blocks in a first page that holds TWO and later pages that
+	// hold one is two pages, where the same document in uniform pages is three.
+	pFirst := pj(`<html><head><style>body{margin:0}`+
+		`p{height:100px;margin:0}</style></head>`+
+		`<body><p>a</p><p>b</p><p>c</p></body></html>`, 12800, 6400)
+	check("and a first page with a room of its own takes fewer",
+		fmt.Sprint(pFirst.Pages()), "2")
+	// AND THE LATER PAGES MAY HOLD MORE THAN THE FIRST, which is the row that
+	// pins WHICH room is the fallback: the one above cannot tell, because a first
+	// page of two and a fallback of two give the same count as a first page of two
+	// and a fallback of one. Five blocks, a first page holding ONE and later pages
+	// holding TWO, is three pages -- and is five if the fallback is the first
+	// page's room.
+	pWide := pj(`<html><head><style>body{margin:0}`+
+		`p{height:100px;margin:0}</style></head>`+
+		`<body><p>a</p><p>b</p><p>c</p><p>d</p><p>e</p></body></html>`,
+		6400, 12800)
+	check("and later pages may hold more than the first",
+		fmt.Sprint(pWide.Pages()), "3")
 	// AND A VERTICAL DOCUMENT PAGINATES BY ITS `width`, which is the row a
 	// surviving mutation asked for: `wm-horizontal-tb` is NOUGHT, so a projection
 	// that dropped the medium's mode on the floor answered the same pages for
@@ -796,6 +821,42 @@ func main() {
 			`</style></head><body><div><p>one</p><p>two</p></div>`+
 			`</body></html>`)),
 		"[1 1]")
+
+	// AND A PARAGRAPH BREAKS ACROSS PAGES, which is what the TEXT stage was for
+	// and is the first time text reaches pagination. Eight lines at 20px in a page
+	// two lines tall: `rd-break` asks `bl-layout` for as many lines as the room
+	// holds and takes the token for the rest, which is the path `fg-fill` had no
+	// way to reach.
+	txtPages := func(html string, room int32) int32 {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/f/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		g := nomeapi.New(cfg)
+		doc := g.Expand(html)
+		doc.Resolve(g)
+		return g.Project(doc, nomeapi.Medium{Inline: 25600, FirstRoom: room,
+			NextRoom: room, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}).Pages()
+	}
+	//
+	// AND IT DOES NOT YET, which is the NEXT boundary and is asserted here in the
+	// same shape D828 used for the last one. A BLOCK breaks now -- three
+	// hundred-pixel paragraphs nested in a body split across three pages, which is
+	// the row above that changed -- and a PARAGRAPH does not: eight measured lines
+	// in a room two lines tall is still one page. What separates the two is that a
+	// block's height is in the model and a paragraph's is in the LINES, and
+	// `bl-layout` takes lines only in the branch its `paralines` guard reaches. The
+	// measurement is right and the consumer is not there yet.
+	//
+	// WHOEVER LANDS IT FINDS THIS ROW FAILING, which is the point of writing it
+	// down as a number rather than a sentence.
+	check("and a paragraph of many lines does not break across pages yet",
+		fmt.Sprint(txtPages(`<html><head><style>`+fontCSS+
+			`body{margin:0}p{margin:0;font:16px A;line-height:20px;width:60px}`+
+			`</style></head><body>`+
+			`<p>one two three four five six seven eight</p></body></html>`,
+			2560)), "1")
 
 	// AND WITHOUT A FONT NOTHING IS MEASURED, which is the boundary stated as a
 	// row: nome has no system font source, so a paragraph with no `@font-face` gets

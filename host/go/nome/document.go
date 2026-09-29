@@ -4734,12 +4734,20 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	rootBox := d.BoxTree(e)
 
 	frags, links, results := port.NewCells(), port.NewCells(), port.NewCells()
-	struts, blocks, rows := port.NewCells(), port.NewCells(), port.NewCells()
-	fill, pages, state := port.NewCells(), port.NewCells(), port.NewCells()
+	struts, pagefrags := port.NewCells(), port.NewCells()
+	pages, state := port.NewCells(), port.NewCells()
 	kidbuf, cands, tokens := port.NewCells(), port.NewCells(), port.NewCells()
 	intr, heights := port.NewCells(), port.NewCells()
 	flts, brk, lines := port.NewCells(), port.NewCells(), port.NewCells()
 	history := port.NewCells()
+	// THE PAGE SIZES, and an arena rather than two numbers because a page's two
+	// axes come from one `size` and `rd-page-avail`/`rd-page-room` answer a
+	// FALLBACK for any page the arena does not describe. So ONE ROW is all a
+	// medium with a first page and a rest needs: page 0 gets its own room, and
+	// every page after it falls back to `NextRoom`.
+	sizes := port.NewCells()
+	port.CellsPush(sizes, m.Inline)
+	port.CellsPush(sizes, m.FirstRoom)
 	// STAGE TWO OF THE FIVE, BEFORE THE THREE `rd-run` HOLDS. SPEC 2.2.1 fixes
 	// the order -- box tree, text, layout, fragmentation, sheeting -- and this is
 	// where text goes: after the facts that `pa-context` reads and before the
@@ -4759,10 +4767,20 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		// THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why `se-push`
 		// copies out of `state` rather than keeping it: the next round writes
 		// over it.
-		round.RdRun(frags, links, results, struts, blocks, rows, fill, pages,
-			state, kidbuf, cands, tokens, intr, heights,
-			d.boxes, d.boxKids, facts, model, flts, brk, lines,
-			rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir)
+		//
+		// AND IT IS `rd-break` AND NOT `rd-run`, which is the whole of this
+		// slice. The two are INDEPENDENT IMPLEMENTATIONS OF ONE QUESTION and
+		// D685 kept both on purpose: `rd-run` fills a flow of FINISHED blocks
+		// into fragmentainers, which is what multicol needs and which cannot
+		// split a block; `rd-break` calls layout with a page's ROOM, takes the
+		// token it gives back and calls again, which is what a breakable
+		// document needs. A law asserts they agree box for box over eight room
+		// sizes wherever a block is unbreakable, so this is a change of answer
+		// only where the old one was wrong.
+		round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands,
+			tokens, intr, heights, pages, state,
+			d.boxes, d.boxKids, facts, model, flts, brk, lines, sizes,
+			rootBox, m.Inline, m.NextRoom, m.Mode, m.Dir)
 		if width == 0 {
 			width = port.CellsLen(state)
 		}
@@ -4810,9 +4828,11 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		port.CellsPush(out, port.CellsAt(history, won*width+i))
 	}
 	return &Projection{
-		state:   out,
-		boxes:   width,
-		pages:   int32(round.RdPagesUsed(fill)),
+		state: out,
+		boxes: width,
+		// THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page, which is what
+		// `rd-page-frags` fills -- where the fill path counted fragmentainers.
+		pages:   port.CellsLen(pagefrags),
 		rounds:  rounds,
 		settled: status == settle.SeSettled(),
 	}

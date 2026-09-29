@@ -1741,9 +1741,7 @@ impl Engine {
         let mut links = port::Cells::new();
         let mut results = port::Cells::new();
         let mut struts = port::Cells::new();
-        let mut blocks = port::Cells::new();
-        let mut rows = port::Cells::new();
-        let mut fill = port::Cells::new();
+        let mut pagefrags = port::Cells::new();
         let mut pages = port::Cells::new();
         let mut state = port::Cells::new();
         let mut kidbuf = port::Cells::new();
@@ -1755,6 +1753,13 @@ impl Engine {
         let mut brk = port::Cells::new();
         let mut lines = port::Cells::new();
         let mut history = port::Cells::new();
+        // THE PAGE SIZES, an arena rather than two numbers because
+        // `rd_page_avail`/`rd_page_room` answer a FALLBACK for any page the arena
+        // does not describe. So ONE ROW is all a medium with a first page and a
+        // rest needs: page 0 gets its own room and the rest fall back.
+        let mut sizes = port::Cells::new();
+        port::cells_push(&mut sizes, m.inline);
+        port::cells_push(&mut sizes, m.first_room);
         // STAGE TWO OF THE FIVE, BEFORE THE THREE `rd_run` HOLDS -- SPEC §2.2.1
         // fixes the order. It runs ONCE and not per round: a paragraph's lines
         // depend on the box tree and the cascade and on neither the page
@@ -1767,13 +1772,21 @@ impl Engine {
         loop {
             // THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why
             // `se_push` copies out of `state`: the next round writes over it.
-            round::rd_run(&mut frags, &mut links, &mut results, &mut struts,
-                          &mut blocks, &mut rows, &mut fill, &mut pages,
-                          &mut state, &mut kidbuf, &mut cands, &mut tokens,
-                          &mut intr, &mut heights, &mut boxes, &mut kids,
-                          &mut facts, &mut model, &mut flts, &mut brk,
-                          &mut lines, root_box, m.inline, m.first_room,
-                          m.next_room, m.mode, m.dir);
+            // AND IT IS `rd_break` AND NOT `rd_run`. The two are INDEPENDENT
+            // IMPLEMENTATIONS OF ONE QUESTION and D685 kept both on purpose:
+            // `rd_run` fills a flow of FINISHED blocks into fragmentainers, which
+            // is what multicol needs and cannot split a block; `rd_break` calls
+            // layout with a page's ROOM, takes the token and calls again, which is
+            // what a breakable document needs. A law asserts they agree wherever a
+            // block is unbreakable, so this changes the answer only where the old
+            // one was wrong.
+            round::rd_break(&mut frags, &mut links, &mut results, &mut struts,
+                            &mut kidbuf, &mut pagefrags, &mut cands,
+                            &mut tokens, &mut intr, &mut heights, &mut pages,
+                            &mut state, &mut boxes, &mut kids, &mut facts,
+                            &mut model, &mut flts, &mut brk, &mut lines,
+                            &mut sizes, root_box, m.inline, m.next_room,
+                            m.mode, m.dir);
             if width == 0 {
                 width = port::cells_len(&mut state);
             }
@@ -1797,7 +1810,8 @@ impl Engine {
         for i in 0..width {
             port::cells_push(&mut out, port::cells_at(&mut history, won * width + i));
         }
-        let used = round::rd_pages_used(&mut fill);
+        // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
+        let used = port::cells_len(&mut pagefrags);
         d.boxes = Some((boxes, kids, root_box));
         Projection {
             state: out,

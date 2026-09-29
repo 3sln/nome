@@ -574,9 +574,7 @@ public sealed class Engine {
         nome.Port.Cells links = nome.Port.NewCells();
         nome.Port.Cells results = nome.Port.NewCells();
         nome.Port.Cells struts = nome.Port.NewCells();
-        nome.Port.Cells blocks = nome.Port.NewCells();
-        nome.Port.Cells rows = nome.Port.NewCells();
-        nome.Port.Cells fill = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
         nome.Port.Cells pages = nome.Port.NewCells();
         nome.Port.Cells state = nome.Port.NewCells();
         nome.Port.Cells kidbuf = nome.Port.NewCells();
@@ -588,6 +586,12 @@ public sealed class Engine {
         nome.Port.Cells brk = nome.Port.NewCells();
         nome.Port.Cells lines = nome.Port.NewCells();
         nome.Port.Cells history = nome.Port.NewCells();
+        // THE PAGE SIZES, an arena because `RdPageAvail`/`RdPageRoom` answer a
+        // FALLBACK for any page it does not describe. One row is all a medium with
+        // a first page and a rest needs.
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.CellsPush(sizes, m.Inline);
+        nome.Port.CellsPush(sizes, m.FirstRoom);
         // STAGE TWO OF THE FIVE, BEFORE THE THREE `rd-run` HOLDS (SPEC 2.2.1), and
         // it runs ONCE and not per round.
         d.TextPass(this, facts, model, lines, heights);
@@ -596,10 +600,13 @@ public sealed class Engine {
         int rounds = 0;
         int status = nome.Settle.SeRunning();
         while (true) {
-            nome.Round.RdRun(frags, links, results, struts, blocks, rows, fill,
-                pages, state, kidbuf, cands, tokens, intr, heights,
+            // AND IT IS `rd-break` AND NOT `rd-run`: INDEPENDENT
+            // IMPLEMENTATIONS OF ONE QUESTION (D685) -- the fill cannot split a
+            // block, the token loop can.
+            nome.Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags,
+                cands, tokens, intr, heights, pages, state,
                 d.BoxesArena(), d.BoxKidsArena(), facts, model, flts, brk, lines,
-                rootBox, m.Inline, m.FirstRoom, m.NextRoom, m.Mode, m.Dir);
+                sizes, rootBox, m.Inline, m.NextRoom, m.Mode, m.Dir);
             if (width == 0) {
                 width = nome.Port.CellsLen(state);
             }
@@ -620,7 +627,8 @@ public sealed class Engine {
         for (int i = 0; i < width; i++) {
             nome.Port.CellsPush(outp, nome.Port.CellsAt(history, won * width + i));
         }
-        return new nome.Projection(outp, width, nome.Round.RdPagesUsed(fill),
+        // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
+        return new nome.Projection(outp, width, nome.Port.CellsLen(pagefrags),
             rounds, status == nome.Settle.SeSettled());
     }
 
