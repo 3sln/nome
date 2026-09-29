@@ -29,6 +29,8 @@ import (
 	"nome/imageset"
 	"nome/jpeg"
 	"nome/layers"
+	"nome/linebox"
+	"nome/lu"
 	"nome/logical"
 	"nome/marker"
 	"nome/media"
@@ -3381,10 +3383,27 @@ const (
 // `heights` holds one height per line. `bl-line-height-at` answers NOUGHT past the
 // end, so a paragraph nobody measured behaves as a paragraph of no height, which is
 // exactly what a document got before this existed.
-func (d *Document) TextPass(e *Engine, facts, model, lines,
-	heights *port.Cells) int32 {
+func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
+	texts, runs *port.Cells) int32 {
 	d.BoxTree(e)
 	n := boxtree.BxCount(d.boxes)
+	// THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP AND NOT INSIDE IT,
+	// which is forced by which box a row belongs to: a paragraph's row is filed
+	// under its TEXT box, and a text box comes AFTER its paragraph in box order.
+	// Pushing a row per box as the loop reached it wrote past the end.
+	//
+	// `bg-none` IN THE SPACE IS WHAT MAKES AN UNFILLED ROW SAFE, so a box that is
+	// not a paragraph reads as a box that paints no text rather than reading off
+	// the end and getting the same answer by accident.
+	for b := int32(0); b < n; b++ {
+		port.CellsPush(texts, -1)
+		port.CellsPush(texts, 0)
+		port.CellsPush(texts, -1)
+		port.CellsPush(texts, 0)
+		port.CellsPush(texts, dlbuild.BgNone())
+		port.CellsPush(texts, 0)
+		port.CellsPush(texts, -1)
+	}
 	measured := int32(0)
 	for b := int32(0); b < n; b++ {
 		// THE ARENA IS WIDENED FOR EVERY BOX, so `bl-line-count` reads a real
@@ -3484,9 +3503,109 @@ func (d *Document) TextPass(e *Engine, facts, model, lines,
 			port.CellsSet(model, b*blocklayout.BmStride()+
 				blocklayout.BmBlockSize(), h*count)
 		}
+		// AND THE GLYPH RUNS, one per line, which is the last thing the TEXT
+		// stage owes a backend: everything above says where a line IS, and this
+		// says which glyphs are on it.
+		//
+		// THE POSITIONS ARE RELATIVE TO THE BOX and not to the page, because this
+		// stage runs ONCE and a box may land on any page (D836's loop). The
+		// producer adds the fragment's origin when it draws.
+		//
+		// AND THE ORIGIN IS THE CONTENT BOX INSIDE THE BORDER BOX, because the
+		// fragment's rectangle is the border box -- the same rectangle a
+		// background fills -- so the text starts one edge in on each axis.
+		if colour, ok := d.colourOf(el, "color"); ok {
+			face := d.FaceBytes(0)
+			size := d.lengthLu(d.Value(el, "font-size"))
+			// THE ASCENT AND THE DESCENT COME FROM `hhea` AND ARE SCALED LIKE THE
+			// ADVANCES (D838), and the descender is NEGATIVE there where
+			// `lb-above` wants a magnitude -- `hhea`'s sign convention is `up is
+			// positive` and a descent goes down.
+			ascent := lu.LuScale(metrics.HheaAscender(face), size, upem)
+			descent := lu.LuScale(-metrics.HheaDescender(face), size, upem)
+			x0 := blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
+			y0 := blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
+			above := linebox.LbAbove(lh, ascent, descent)
+			at := port.CellsLen(runs)
+			run := port.NewCells()
+			for i := int32(0); i < count; i++ {
+				// A BASELINE AND NOT A LINE TOP: a glyph's origin sits on the
+				// baseline, which is `lb-above` down from the line box's top.
+				n := para.PaRun(cps, buf, out, i, x0,
+					y0+para.PaLineTop(out, lh, i)+above, run)
+				port.CellsPush(runs, n)
+				for c := int32(0); c < port.CellsLen(run); c++ {
+					port.CellsPush(runs, port.CellsAt(run, c))
+				}
+			}
+			// AND THE ROW IS THE TEXT BOX'S, NOT THE PARAGRAPH'S, because that
+			// is the box Appendix E emits `pa-content` for -- while the RUNS are
+			// the paragraph's and are positioned in the paragraph's border box.
+			// So the row records both: it is filed under the text box and names
+			// the paragraph as its owner.
+			//
+			// ONE TEXT BOX OR NOTHING, which is this slice's boundary: a
+			// paragraph of `a <span>b</span> c` has three text boxes and one set
+			// of runs, and attributing all of them to one box would draw the
+			// paragraph three times. `nome.fontrun` splitting a paragraph into
+			// runs is the slice that makes this a loop.
+			tb := d.soleTextBox(b)
+			if tb < 0 {
+				measured++
+				continue
+			}
+			row := tb * dlbuild.TxStride()
+			port.CellsSet(texts, row, at)
+			port.CellsSet(texts, row+1, count)
+			// FACE NOUGHT, because that is the face the shaper was given four
+			// lines up -- `nome.fontrun` picking a face per run is the slice that
+			// makes this a real id rather than a constant.
+			port.CellsSet(texts, row+2, 0)
+			port.CellsSet(texts, row+3, size)
+			port.CellsSet(texts, row+4, displaylist.DlSrgb())
+			port.CellsSet(texts, row+5, colour)
+			port.CellsSet(texts, row+6, b)
+		}
 		measured++
 	}
 	return measured
+}
+
+// soleTextBox is the one text box among a box's descendants, or -1 when there is
+// none or more than one.
+//
+// A DESCENDANT AND NOT A CHILD, because an inline box is transparent to a line:
+// `<p>a <em>b</em></p>` puts the `b` inside the `<em>`'s box and both texts are in
+// the paragraph's line boxes. `pa-line-owner` is the same walk from the other end.
+//
+// AND MORE THAN ONE IS -1 RATHER THAN THE FIRST, which is the boundary rather than
+// a guess: the runs cover the whole paragraph, so filing them under one of several
+// text boxes would draw the paragraph once per box.
+func (d *Document) soleTextBox(box int32) int32 {
+	found := int32(-1)
+	n := boxtree.BxCount(d.boxes)
+	stack := []int32{box}
+	for len(stack) > 0 {
+		at := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if at != box {
+			el := boxtree.BxAt(d.boxes, at, boxtree.BfEl())
+			if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
+				if found >= 0 {
+					return -1
+				}
+				found = at
+				continue
+			}
+		}
+		for k := int32(0); k < boxtree.BxAt(d.boxes, at, boxtree.BfCount()); k++ {
+			if kid := boxtree.BxKid(d.boxes, d.boxKids, at, k); kid >= 0 &&
+				kid < n {
+				stack = append(stack, kid)
+			}
+		}
+	}
+	return found
 }
 
 // sideName is the physical side `wm-physical` answered, as CSS spells it.
@@ -3586,6 +3705,18 @@ func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 		kind := paint.PaBlock()
 		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtInline() {
 			kind = paint.PaInline()
+		}
+		// AND A TEXT BOX IS `pa-text`, WHICH IS WHAT MAKES A CONTENT STEP EXIST.
+		// Appendix E's step 6 walks a block's line boxes and emits `pa-content`
+		// for each TEXT box in them; a paint arena that called text an ordinary
+		// inline box got a background step for it and no content step at all, so
+		// no glyph could be drawn however well the run was built.
+		//
+		// `bf-el` HOLDS THE NODE FOR A TEXT BOX, which is the box tree's own
+		// convention and the only way to tell one: it is not a different field,
+		// so the question is asked of the DOM.
+		if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
+			kind = paint.PaText()
 		}
 		// AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block that
 		// makes no stacking context. That is what it IS rather than a default:
@@ -4982,6 +5113,12 @@ type Projection struct {
 	frags  *port.Cells
 	placed *port.Cells
 	mode   int32
+	// AND THE TEXT, which is the TEXT stage's output rather than a round's: the
+	// runs are positions relative to each box and the index says where each
+	// box's begin. They are the projection's because the stage runs once and
+	// the producer draws them once per page the box reaches.
+	texts *port.Cells
+	runs  *port.Cells
 }
 
 // Boxes is how many boxes the state covers.
@@ -5031,8 +5168,8 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	// ahead of it. Cells only push, so the header cannot be put in front of
 	// points that are already there.
 	path, quad := port.NewCells(), port.NewCells()
-	return dlbuild.DbPage(steps, p.placed, p.frags, colours, borders, page,
-		p.mode, path, quad, tape)
+	return dlbuild.DbPage(steps, p.placed, p.frags, colours, borders, p.texts,
+		p.runs, page, p.mode, path, quad, tape)
 }
 
 // PageOf is the page a box's first fragment landed on, or -1 for a box that
@@ -5096,7 +5233,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// and on neither the page assignments nor the previous round. If that ever
 	// stops being true -- a running header whose text changes between rounds --
 	// this moves inside the loop, and the state vector is what will say so.
-	d.TextPass(e, facts, model, lines, heights)
+	texts, runs := port.NewCells(), port.NewCells()
+	d.TextPass(e, facts, model, lines, heights, texts, runs)
 
 	width := int32(0)
 	rounds := int32(0)
@@ -5177,6 +5315,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		frags:  frags,
 		placed: placed,
 		mode:   m.Mode,
+		texts:  texts,
+		runs:   runs,
 		// THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page, which is what
 		// `rd-page-frags` fills -- where the fill path counted fragmentainers.
 		pages:   port.CellsLen(pagefrags),

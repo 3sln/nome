@@ -22,10 +22,14 @@ public sealed class Projection {
     private readonly nome.Port.Cells frags;
     private readonly nome.Port.Cells placed;
     private readonly int mode;
+    /// AND THE TEXT, which is the TEXT stage's output rather than a round's.
+    private readonly nome.Port.Cells texts;
+    private readonly nome.Port.Cells runs;
 
     internal Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
                         bool settled, nome.Port.Cells frags,
-                        nome.Port.Cells placed, int mode) {
+                        nome.Port.Cells placed, int mode,
+                        nome.Port.Cells texts, nome.Port.Cells runs) {
         this.state = state;
         this.boxes = boxes;
         this.pages = pages;
@@ -34,6 +38,8 @@ public sealed class Projection {
         this.frags = frags;
         this.placed = placed;
         this.mode = mode;
+        this.texts = texts;
+        this.runs = runs;
     }
 
     public int Boxes() { return boxes; }
@@ -73,8 +79,8 @@ public sealed class Projection {
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
-        return nome.Dlbuild.DbPage(steps, placed, frags, colours, borders, page,
-            mode, path, quad, tape);
+        return nome.Dlbuild.DbPage(steps, placed, frags, colours, borders, texts,
+            runs, page, mode, path, quad, tape);
     }
 
     /// <summary>The page a box's first fragment landed on, or -1.</summary>

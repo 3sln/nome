@@ -40,7 +40,7 @@
                                pa-object pa-lines-t pa-text-stride
                                pa-text-strictness pa-text-words pa-text-cjk
                                pa-text-wrap pa-text-at pa-text-tailor
-                               pa-text-overflow pa-lines-box]]
+                               pa-text-overflow pa-lines-box pa-run]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
                                     lb-wb-break-all lb-wb-break-word]]
@@ -1135,3 +1135,94 @@
     (assert-eq (sh-x-offset-at buf 0) 512 "the x offset is scaled")
     (assert-eq (sh-y-offset-at buf 0) (- 0 256)
                "and a negative y offset keeps its sign")))
+
+;; --------------------------------------------------- one line's glyph run
+;;
+;; `pa-run` IS THE LAST THING THE TEXT STAGE OWES A BACKEND: everything above says
+;; where a line IS and how tall, and this says which glyphs are on it and where
+;; each one goes. Two of its rules cannot be seen from a document of plain Latin
+;; text, and both were surviving mutations until these laws asked for them.
+
+(defn ^I32 push-glyph [^:mut ^Cells buf ^I32 g ^I32 cluster ^I32 hidden
+                       ^I32 advance ^I32 xo ^I32 yo]
+  (comment "One buffer row with its POSITIONS filled, which `shape-evenly`")
+  (comment "leaves at nought -- and nought is exactly the value that hides a")
+  (comment "sign error.")
+  (cells-push buf g)
+  (cells-push buf cluster)
+  (cells-push buf hidden)
+  (cells-push buf advance)
+  (cells-push buf xo)
+  (cells-push buf yo)
+  (let [^:mut ^I32 f 0]
+    (while (< f 6)
+      (do (cells-push buf 0) (set f (+ f 1)))))
+  (return 0))
+
+(defn ^I32 push-line [^:mut ^Cells out ^I32 from ^I32 to ^I32 width]
+  (cells-push out from)
+  (cells-push out to)
+  (cells-push out width)
+  (return 0))
+
+;; A FONT MEASURES UP FROM THE BASELINE AND A PAGE MEASURES DOWN FROM ITS TOP, so
+;; a glyph RAISED in font space moves toward the top of the page -- which is a
+;; SUBTRACTION. Every fixture of plain Latin text has a y offset of nought, which
+;; is the one value that makes the two directions agree, so the sign survived
+;; until this law.
+(deftest test-a-raised-glyph-moves-up-the-page
+  (let [^Cells text (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells run (new-cells)]
+    (cells-push text 97) (cells-push text 98)
+    (push-glyph buf 40 0 0 512 0 0)
+    (push-glyph buf 41 1 0 512 0 100)
+    (push-line out 0 2 1024)
+    (assert-eq (pa-run text buf out 0 0 1000 run) 2 "two glyphs")
+    (assert-eq (cells-at run 2) 1000
+               "a glyph with no offset sits on the baseline")
+    (assert-eq (cells-at run 5) 900
+               "and one raised a hundred sits a hundred ABOVE it")
+    (comment "AND THE X OFFSET IS ADDED, which is the other axis and the same")
+    (comment "question asked where the answer is the opposite: font space and")
+    (comment "page space both measure x to the right.")
+    (cells-drop buf 0)
+    (push-glyph buf 40 0 0 512 64 0)
+    (cells-drop out 0)
+    (push-line out 0 1 512)
+    (assert-eq (pa-run text buf out 0 0 1000 run) 1 "one glyph")
+    (assert-eq (cells-at run 1) 64 "displaced to the RIGHT by its x offset")))
+
+;; AND THE TRAILING SPACES ARE NOT DRAWN, which is the same `ln-visible-end` the
+;; WIDTH uses: a line measured without its trailing spaces that drew them would
+;; draw past its own end, and a centred line would be centred on the wrong number.
+;; No fixture of a single unwrapped word has a trailing space, so this survived too.
+(deftest test-the-trailing-spaces-are-not-drawn
+  (let [^Cells text (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells run (new-cells)]
+    (cells-push text 97) (cells-push text 98) (cells-push text 32)
+    (push-glyph buf 40 0 0 512 0 0)
+    (push-glyph buf 41 1 0 512 0 0)
+    (push-glyph buf 3 2 0 256 0 0)
+    (push-line out 0 3 1280)
+    (assert-eq (pa-run text buf out 0 0 0 run) 2
+               "the line covers three characters and draws two")
+    (assert-eq (cells-at run 0) 40 "the first letter")
+    (assert-eq (cells-at run 3) 41 "and the second, and not the space")))
+
+;; AND A GLYPH THE SHAPER SAYS NOT TO DRAW IS NOT DRAWN, BUT THE PEN STILL MOVES
+;; PAST IT -- which is what `sh-slice-width` also does. The two have to agree, or a
+;; line's width and the sum of its pen movements would be different numbers and a
+;; centred line would not be centred.
+(deftest test-a-hidden-glyph-moves-the-pen-and-is-not-drawn
+  (let [^Cells text (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells run (new-cells)]
+    (cells-push text 97) (cells-push text 8203) (cells-push text 98)
+    (push-glyph buf 40 0 0 512 0 0)
+    (push-glyph buf 0 1 1 128 0 0)
+    (push-glyph buf 41 2 0 512 0 0)
+    (push-line out 0 3 1152)
+    (assert-eq (pa-run text buf out 0 0 0 run) 2 "two of the three are drawn")
+    (assert-eq (cells-at run 0) 40 "the first letter")
+    (assert-eq (cells-at run 3) 41 "then the last")
+    (assert-eq (cells-at run 4) 640
+               "which is past the hidden one's advance as well as the first's")))

@@ -5,6 +5,7 @@ use crate::nome::border::*;
 use crate::nome::displaylist::*;
 use crate::nome::fragment::*;
 use crate::nome::geom::*;
+use crate::nome::lu::*;
 use crate::nome::paint::*;
 use crate::nome::raster::*;
 use crate::nome::round::*;
@@ -101,6 +102,58 @@ pub fn bs_paints(borders: &mut crate::port::Cells, r#box: i32, side: i32) -> i32
     }
     return 1;
 }
+pub fn tx_stride() -> i32 {
+    return 7;
+}
+pub(crate) fn tx_cell(texts: &mut crate::port::Cells, r#box: i32, field: i32, absent: i32) -> i32 {
+    if r#box < 0 {
+        return absent;
+    }
+    let at: i32 = (r#box * tx_stride()) + field;
+    if at >= crate::port::cells_len(texts) {
+        return absent;
+    }
+    return crate::port::cells_at(texts, at);
+}
+pub fn tx_runs_at(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Where this box's first run begins, or -1 for a box with no text.
+    return tx_cell(texts, r#box, 0, -1);
+}
+pub fn tx_lines(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return tx_cell(texts, r#box, 1, 0);
+}
+pub fn tx_font(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return tx_cell(texts, r#box, 2, -1);
+}
+pub fn tx_size(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return tx_cell(texts, r#box, 3, 0);
+}
+pub fn tx_space(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // AND THE ABSENT SPACE IS `bg-none`, which is what makes a box past
+    // the end of the arena paint no text -- the same rule the colour and
+    // the border arenas follow.
+    return tx_cell(texts, r#box, 4, bg_none());
+}
+pub fn tx_colour(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return tx_cell(texts, r#box, 5, 0);
+}
+pub fn tx_owner(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // WHOSE FRAGMENT THIS TEXT IS DRAWN IN, which is a cell and not the
+    // box itself because the two are different boxes.
+    // 
+    // APPENDIX E EMITS `pa-content` FOR THE TEXT BOX and layout gives
+    // the text box no fragment: a run of characters is painted inside
+    // the LINE BOXES of the block that established the inline formatting
+    // context, and that block is what has a page and a position. So the
+    // step names one box and the geometry belongs to another, and
+    // `pa-line-owner` is the walk that relates them -- a walk over the
+    // PAINT arena, which this module is not given.
+    // 
+    // SO THE HOST STATES IT. It has the box tree in hand when it fills
+    // this arena, and writing the answer down is cheaper than giving the
+    // producer a second tree to walk.
+    return tx_cell(texts, r#box, 6, -1);
+}
 pub(crate) fn db_rect(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32) -> i32 {
     // One rectangle as `nome.displaylist`'s path: one ring of four
     // points, clockwise from the top-left.
@@ -162,7 +215,8 @@ pub(crate) fn db_answers(phase: i32) -> i32 {
     // Is this a phase this producer writes commands for? THE LIST IS
     // SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the
     // lattice `nome.background` answers and a resource id, and
-    // `pa-content` needs the shaped buffer the TEXT stage holds.
+    // `pa-table-backgrounds` and `pa-outline` are their own sections of
+    // Appendix E.
     // 
     // IT IS ASKED BEFORE THE PLACEMENT IS LOOKED UP, because that
     // lookup is a walk over every placement on the page and a step this
@@ -173,7 +227,77 @@ pub(crate) fn db_answers(phase: i32) -> i32 {
     if phase == pa_border() {
         return 1;
     }
+    if phase == pa_content() {
+        return 1;
+    }
     return 0;
+}
+pub(crate) fn db_target(texts: &mut crate::port::Cells, r#box: i32, phase: i32) -> i32 {
+    // Whose placement a step is drawn at. For every phase but the
+    // content it is the step's own box; for the content it is the block
+    // whose line boxes hold it, because a text box has no fragment.
+    if phase == pa_content() {
+        return tx_owner(texts, r#box);
+    }
+    return r#box;
+}
+pub(crate) fn db_shift(runs: &mut crate::port::Cells, from: i32, count: i32, dx: i32, dy: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // One run moved onto the page: `count` glyphs of three cells, each
+    // displaced by the fragment's own origin.
+    // 
+    // A COPY AND NOT AN EDIT, because the run arena is the TEXT stage's
+    // answer and the stage ran ONCE: the same run is drawn on whatever
+    // page its box landed on, and a producer that shifted it in place
+    // would move it again on the next round.
+    crate::port::cells_drop(out, 0);
+    let mut i: i32 = 0;
+    while i < count {
+        crate::port::cells_push(out, crate::port::cells_at(runs, from + (i * 3)));
+        crate::port::cells_push(out, lu_add(crate::port::cells_at(runs, (from + (i * 3)) + 1), dx));
+        crate::port::cells_push(out, lu_add(crate::port::cells_at(runs, (from + (i * 3)) + 2), dy));
+        i += 1;
+    }
+    return count;
+}
+pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // One box's text, as one glyph run per line. Answers how many
+    // commands it wrote.
+    // 
+    // ONE COMMAND A LINE AND NOT ONE A PARAGRAPH, because a run is `one
+    // font at one size` and a line is where a backend can put a pen
+    // down: `dl-put-glyphs` carries every glyph's own origin, so a
+    // paragraph COULD be one command -- and a page that broke between
+    // two lines of it could not then be cut, which is the whole reason
+    // the tape is flat.
+    // 
+    // AND A LINE WITH NO GLYPHS WRITES NOTHING, which is a line of
+    // nothing but spaces: `pa-run` drops the trailing ones, so such a
+    // line is a real line with a real height and no marks on it.
+    let space: i32 = tx_space(texts, r#box);
+    if space == bg_none() {
+        return 0;
+    }
+    let lines: i32 = tx_lines(texts, r#box);
+    let font: i32 = tx_font(texts, r#box);
+    let size: i32 = tx_size(texts, r#box);
+    let colour: i32 = tx_colour(texts, r#box);
+    let mut at: i32 = tx_runs_at(texts, r#box);
+    let mut li: i32 = 0;
+    let mut wrote: i32 = 0;
+    if at < 0 {
+        return 0;
+    }
+    while li < lines {
+        let count: i32 = crate::port::cells_at(runs, at);
+        if count > 0 {
+            db_shift(runs, at + 1, count, x, y, quad);
+            dl_put_glyphs(tape, font, size, space, colour, quad);
+            wrote += 1;
+        }
+        at = (at + 1) + (count * 3);
+        li += 1;
+    }
+    return wrote;
 }
 pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's border, as up to four bands. Answers how many it wrote.
@@ -205,7 +329,7 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: 
     }
     return wrote;
 }
-pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
     // 
@@ -236,7 +360,7 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
         let r#box: i32 = pa_box_at(order, i);
         let phase: i32 = pa_phase_at(order, i);
         if db_answers(phase) == 1 {
-            let p: i32 = db_placement_of(placed, page, r#box);
+            let p: i32 = db_placement_of(placed, page, db_target(texts, r#box, phase));
             if p >= 0 {
                 let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
                 let isize: i32 = fr_at(frags, f, ff_inline_size());
@@ -258,19 +382,25 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
                     let n: i32 = db_bands(borders, r#box, x, y, w, h, path, quad, tape);
                     wrote += n;
                 }
+                if phase == pa_content() {
+                    let g: i32 = db_glyphs(texts, runs, r#box, x, y, quad, tape);
+                    wrote += g;
+                }
             }
         }
         i += 1;
     }
     return wrote;
 }
-pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let mut acc: i32 = 7351;
     crate::port::cells_drop(order, 0);
     crate::port::cells_drop(placed, 0);
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(colours, 0);
     crate::port::cells_drop(borders, 0);
+    crate::port::cells_drop(texts, 0);
+    crate::port::cells_drop(runs, 0);
     // THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
     // describes, of which this module reads two.
     let mut f: i32 = 0;
@@ -300,6 +430,10 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(order, pa_bg_color());
     crate::port::cells_push(order, 2);
     crate::port::cells_push(order, 3);
+    crate::port::cells_push(order, 0);
+    crate::port::cells_push(order, pa_content());
+    crate::port::cells_push(order, 2);
+    crate::port::cells_push(order, pa_content());
     // AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
     crate::port::cells_push(placed, 0);
     crate::port::cells_push(placed, 0);
@@ -356,9 +490,54 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(borders, bd_solid());
     crate::port::cells_push(borders, 1);
     crate::port::cells_push(borders, 255);
+    // AND THE TEXT: box 0 has two lines of two glyphs, box 1 has none,
+    // and box 2 has one line that is EMPTY -- a line of nothing but
+    // spaces, which is a real line with no marks on it and writes no
+    // command. So the content steps write two and nought.
+    crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, 2);
+    crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, 1024);
+    crate::port::cells_push(texts, 1);
+    crate::port::cells_push(texts, 4096);
+    crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, -1);
+    crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, -1);
+    crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, bg_none());
+    crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, -1);
+    // AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the
+    // arithmetic an index makes the fixture responsible for: box 0's
+    // two lines are a count and six cells, twice.
+    crate::port::cells_push(texts, 14);
+    crate::port::cells_push(texts, 1);
+    crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, 512);
+    crate::port::cells_push(texts, 1);
+    crate::port::cells_push(texts, 8192);
+    crate::port::cells_push(texts, 2);
+    // box 0's runs: two glyphs on each of two lines.
+    crate::port::cells_push(runs, 2);
+    crate::port::cells_push(runs, 40);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 800);
+    crate::port::cells_push(runs, 41);
+    crate::port::cells_push(runs, 512);
+    crate::port::cells_push(runs, 800);
+    crate::port::cells_push(runs, 2);
+    crate::port::cells_push(runs, 42);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 2080);
+    crate::port::cells_push(runs, 43);
+    crate::port::cells_push(runs, 512);
+    crate::port::cells_push(runs, 2080);
+    // and box 2's one line, which has nought glyphs on it.
+    crate::port::cells_push(runs, 0);
     let mut p: i32 = 0;
     while p < 2 {
-        acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, p, wm_horizontal_tb(), path, quad, tape) + 1);
+        acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, p, wm_horizontal_tb(), path, quad, tape) + 1);
         let n: i32 = crate::port::cells_len(tape);
         let mut i: i32 = 0;
         while i < n {
@@ -370,7 +549,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
     // in `horizontal-tb` and a probe that never left it could not
     // tell a converted size from an unconverted one.
-    acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, 0, wm_vertical_rl(), path, quad, tape) + 1);
+    acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_vertical_rl(), path, quad, tape) + 1);
     let vn: i32 = crate::port::cells_len(tape);
     let mut vi: i32 = 0;
     while vi < vn {

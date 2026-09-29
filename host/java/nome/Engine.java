@@ -456,7 +456,9 @@ public final class Engine {
         // STAGE TWO OF THE FIVE, BEFORE THE THREE `rd-run` HOLDS (SPEC 2.2.1). It
         // runs ONCE and not per round: a paragraph's lines depend on the box tree
         // and the cascade and on neither the pages nor the previous round.
-        d.textPass(this, facts, model, lines, heights);
+        nome.Port.Cells texts = nome.Port.newCells();
+        nome.Port.Cells runs = nome.Port.newCells();
+        d.textPass(this, facts, model, lines, heights, texts, runs);
 
         int width = 0;
         int rounds = 0;
@@ -498,7 +500,8 @@ public final class Engine {
         nome.Round.rdPlacements(frags, links, pagefrags, placed);
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(out, width, nome.Port.cellsLen(pagefrags),
-            rounds, status == nome.Settle.seSettled(), frags, placed, m.mode);
+            rounds, status == nome.Settle.seSettled(), frags, placed, m.mode,
+            texts, runs);
     }
 
     public Document expand(String source) {

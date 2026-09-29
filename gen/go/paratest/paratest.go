@@ -955,3 +955,87 @@ func TestTheOffsetsAreScaledToo(t *testing.T) {
 	port.AssertEq(t, shape.ShXOffsetAt(buf, 0), 512, "the x offset is scaled")
 	port.AssertEq(t, shape.ShYOffsetAt(buf, 0), 0-256, "and a negative y offset keeps its sign")
 }
+
+func pushGlyph(buf *port.Cells, g int32, cluster int32, hidden int32, advance int32, xo int32, yo int32) int32 {
+	// One buffer row with its POSITIONS filled, which `shape-evenly`
+	// leaves at nought -- and nought is exactly the value that hides a
+	// sign error.
+	port.CellsPush(buf, g)
+	port.CellsPush(buf, cluster)
+	port.CellsPush(buf, hidden)
+	port.CellsPush(buf, advance)
+	port.CellsPush(buf, xo)
+	port.CellsPush(buf, yo)
+	var f int32 = 0
+	for f < 6 {
+		port.CellsPush(buf, 0)
+		f += 1
+	}
+	return 0
+}
+
+func pushLine(out *port.Cells, from int32, to int32, width int32) int32 {
+	port.CellsPush(out, from)
+	port.CellsPush(out, to)
+	port.CellsPush(out, width)
+	return 0
+}
+
+func TestARaisedGlyphMovesUpThePage(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var run *port.Cells = port.NewCells()
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 98)
+	pushGlyph(buf, 40, 0, 0, 512, 0, 0)
+	pushGlyph(buf, 41, 1, 0, 512, 0, 100)
+	pushLine(out, 0, 2, 1024)
+	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 1000, run), 2, "two glyphs")
+	port.AssertEq(t, port.CellsAt(run, 2), 1000, "a glyph with no offset sits on the baseline")
+	port.AssertEq(t, port.CellsAt(run, 5), 900, "and one raised a hundred sits a hundred ABOVE it")
+	// AND THE X OFFSET IS ADDED, which is the other axis and the same
+	// question asked where the answer is the opposite: font space and
+	// page space both measure x to the right.
+	port.CellsDrop(buf, 0)
+	pushGlyph(buf, 40, 0, 0, 512, 64, 0)
+	port.CellsDrop(out, 0)
+	pushLine(out, 0, 1, 512)
+	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 1000, run), 1, "one glyph")
+	port.AssertEq(t, port.CellsAt(run, 1), 64, "displaced to the RIGHT by its x offset")
+}
+
+func TestTheTrailingSpacesAreNotDrawn(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var run *port.Cells = port.NewCells()
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 98)
+	port.CellsPush(text, 32)
+	pushGlyph(buf, 40, 0, 0, 512, 0, 0)
+	pushGlyph(buf, 41, 1, 0, 512, 0, 0)
+	pushGlyph(buf, 3, 2, 0, 256, 0, 0)
+	pushLine(out, 0, 3, 1280)
+	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 0, run), 2, "the line covers three characters and draws two")
+	port.AssertEq(t, port.CellsAt(run, 0), 40, "the first letter")
+	port.AssertEq(t, port.CellsAt(run, 3), 41, "and the second, and not the space")
+}
+
+func TestAHiddenGlyphMovesThePenAndIsNotDrawn(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var run *port.Cells = port.NewCells()
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 8203)
+	port.CellsPush(text, 98)
+	pushGlyph(buf, 40, 0, 0, 512, 0, 0)
+	pushGlyph(buf, 0, 1, 1, 128, 0, 0)
+	pushGlyph(buf, 41, 2, 0, 512, 0, 0)
+	pushLine(out, 0, 3, 1152)
+	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 0, run), 2, "two of the three are drawn")
+	port.AssertEq(t, port.CellsAt(run, 0), 40, "the first letter")
+	port.AssertEq(t, port.CellsAt(run, 3), 41, "then the last")
+	port.AssertEq(t, port.CellsAt(run, 4), 640, "which is past the hidden one's advance as well as the first's")
+}

@@ -192,6 +192,55 @@ public static class Para {
         }
         return Lu.LuMul(PaLineHeight(lineHeight), line);
     }
+    public static int PaRun(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells @out, int line, int x0, int y0, nome.Port.Cells run) {
+        // One line's glyphs as three cells each -- the id, and where its
+        // origin goes -- with `x0` the line's start and `y0` its BASELINE.
+        // Answers how many glyphs it wrote.
+        // 
+        // A BASELINE AND NOT A LINE TOP, because that is where a glyph's
+        // origin is: every outline in a font is drawn from the baseline, so
+        // a caller that passed the top would be asking this to know the
+        // font's ascent -- which is the caller's, out of `lb-above`.
+        // 
+        // THE BUFFER IS ALREADY IN LAYOUT UNITS, which `sh-rescale` does and
+        // D838 explains: `hmtx` is in units of the em square and a page is
+        // in 64ths of a pixel. This adds no conversion of its own, and a
+        // buffer that had not been rescaled would put the glyphs a
+        // thousandfold too far apart rather than slightly wrong.
+        nome.Port.CellsDrop(run, 0);
+        int from = Lines.LnLineStart(@out, line);
+        int to = Lines.LnVisibleEnd(text, from, Lines.LnLineEnd(@out, line));
+        // THE TRAILING SPACES ARE NOT DRAWN, which is the same
+        // `ln-visible-end` the WIDTH uses -- a line that measured without
+        // its trailing spaces and drew them would draw past its own end.
+        int first = Shape.ShSliceFirst(buf, from, to);
+        int last = Shape.ShSliceLast(buf, from, to);
+        if (first < 0) {
+            return 0;
+        }
+        int pen = x0;
+        int n = 0;
+        int i = first;
+        while (i < last) {
+            if (Shape.ShHiddenAt(buf, i) == 0) {
+                nome.Port.CellsPush(run, Shape.ShGlyphAt(buf, i));
+                nome.Port.CellsPush(run, Lu.LuAdd(pen, Shape.ShXOffsetAt(buf, i)));
+                // AND THE Y OFFSET IS SUBTRACTED, because a font
+                // measures up from the baseline and a page
+                // measures down from its top. A mark raised in
+                // font space moves toward the top of the page.
+                nome.Port.CellsPush(run, Lu.LuSub(y0, Shape.ShYOffsetAt(buf, i)));
+                n += 1;
+            }
+            // AND THE PEN MOVES FOR A GLYPH THAT IS NOT DRAWN, which
+            // `sh-slice-width` also does: the width of a line and the
+            // sum of its pen movements have to be the same number, or
+            // a centred line would not be centred.
+            pen = Lu.LuAdd(pen, Shape.ShAdvanceAt(buf, i));
+            i += 1;
+        }
+        return n;
+    }
     public static int PaFirstLine(nome.Port.Cells @out, nome.Port.Cells owner, int box) {
         // The first line any of this box's text appears on, or -1 for a box
         // that contributed no characters -- an empty `<span>`, or a box

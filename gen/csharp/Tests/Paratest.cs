@@ -927,4 +927,86 @@ public static class Paratest {
         nome.Port.AssertEq(Shape.ShXOffsetAt(buf, 0), 512, "the x offset is scaled");
         nome.Port.AssertEq(Shape.ShYOffsetAt(buf, 0), 0 - 256, "and a negative y offset keeps its sign");
     }
+    internal static int PushGlyph(nome.Port.Cells buf, int g, int cluster, int hidden, int advance, int xo, int yo) {
+        // One buffer row with its POSITIONS filled, which `shape-evenly`
+        // leaves at nought -- and nought is exactly the value that hides a
+        // sign error.
+        nome.Port.CellsPush(buf, g);
+        nome.Port.CellsPush(buf, cluster);
+        nome.Port.CellsPush(buf, hidden);
+        nome.Port.CellsPush(buf, advance);
+        nome.Port.CellsPush(buf, xo);
+        nome.Port.CellsPush(buf, yo);
+        int f = 0;
+        while (f < 6) {
+            nome.Port.CellsPush(buf, 0);
+            f += 1;
+        }
+        return 0;
+    }
+    internal static int PushLine(nome.Port.Cells @out, int from, int to, int width) {
+        nome.Port.CellsPush(@out, from);
+        nome.Port.CellsPush(@out, to);
+        nome.Port.CellsPush(@out, width);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestARaisedGlyphMovesUpThePage() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 98);
+        PushGlyph(buf, 40, 0, 0, 512, 0, 0);
+        PushGlyph(buf, 41, 1, 0, 512, 0, 100);
+        PushLine(@out, 0, 2, 1024);
+        nome.Port.AssertEq(Para.PaRun(text, buf, @out, 0, 0, 1000, run), 2, "two glyphs");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 2), 1000, "a glyph with no offset sits on the baseline");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 5), 900, "and one raised a hundred sits a hundred ABOVE it");
+        // AND THE X OFFSET IS ADDED, which is the other axis and the same
+        // question asked where the answer is the opposite: font space and
+        // page space both measure x to the right.
+        nome.Port.CellsDrop(buf, 0);
+        PushGlyph(buf, 40, 0, 0, 512, 64, 0);
+        nome.Port.CellsDrop(@out, 0);
+        PushLine(@out, 0, 1, 512);
+        nome.Port.AssertEq(Para.PaRun(text, buf, @out, 0, 0, 1000, run), 1, "one glyph");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 1), 64, "displaced to the RIGHT by its x offset");
+    }
+    [Xunit.Fact]
+    public static void TestTheTrailingSpacesAreNotDrawn() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 98);
+        nome.Port.CellsPush(text, 32);
+        PushGlyph(buf, 40, 0, 0, 512, 0, 0);
+        PushGlyph(buf, 41, 1, 0, 512, 0, 0);
+        PushGlyph(buf, 3, 2, 0, 256, 0, 0);
+        PushLine(@out, 0, 3, 1280);
+        nome.Port.AssertEq(Para.PaRun(text, buf, @out, 0, 0, 0, run), 2, "the line covers three characters and draws two");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 0), 40, "the first letter");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 3), 41, "and the second, and not the space");
+    }
+    [Xunit.Fact]
+    public static void TestAHiddenGlyphMovesThePenAndIsNotDrawn() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 8203);
+        nome.Port.CellsPush(text, 98);
+        PushGlyph(buf, 40, 0, 0, 512, 0, 0);
+        PushGlyph(buf, 0, 1, 1, 128, 0, 0);
+        PushGlyph(buf, 41, 2, 0, 512, 0, 0);
+        PushLine(@out, 0, 3, 1152);
+        nome.Port.AssertEq(Para.PaRun(text, buf, @out, 0, 0, 0, run), 2, "two of the three are drawn");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 0), 40, "the first letter");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 3), 41, "then the last");
+        nome.Port.AssertEq(nome.Port.CellsAt(run, 4), 640, "which is past the hidden one's advance as well as the first's");
+    }
 }

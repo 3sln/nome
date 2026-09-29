@@ -55,6 +55,8 @@ fn test_a_background_becomes_a_fill() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -62,7 +64,7 @@ fn test_a_background_becomes_a_fill() {
     push_step(order, 0, pa_bg_color());
     push_place(placed, 0, 0, 0, 128, 256);
     push_bg(colours, 1, 99);
-    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, 0, wm_horizontal_tb(), path, quad, tape), 1, "one background is one command");
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 1, "one background is one command");
     crate::port::assert_eq(dl_walkable(tape), 1, "and the tape walks");
     crate::port::assert_eq(dl_count(tape), 1, "and holds one command");
     crate::port::assert_eq(dl_op(tape, 0), dl_fill(), "which is a fill");
@@ -76,6 +78,8 @@ fn test_the_fill_is_the_fragments_rectangle() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -83,7 +87,7 @@ fn test_the_fill_is_the_fragments_rectangle() {
     push_step(order, 0, pa_bg_color());
     push_place(placed, 0, 0, 0, 128, 256);
     push_bg(colours, 1, 99);
-    db_page(order, placed, frags, colours, borders, 0, wm_horizontal_tb(), path, quad, tape);
+    db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape);
     let at: i32 = dl_fill_path_at(tape, 0);
     crate::port::assert_eq(dl_arg(tape, 0, at - 2), 1, "one ring");
     crate::port::assert_eq(dl_arg(tape, 0, at - 1), 4, "of four points");
@@ -99,6 +103,8 @@ fn test_a_vertical_fragment_swaps_its_axes() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -106,7 +112,7 @@ fn test_a_vertical_fragment_swaps_its_axes() {
     push_step(order, 0, pa_bg_color());
     push_place(placed, 0, 0, 0, 0, 0);
     push_bg(colours, 1, 99);
-    db_page(order, placed, frags, colours, borders, 0, wm_vertical_rl(), path, quad, tape);
+    db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_vertical_rl(), path, quad, tape);
     let at: i32 = dl_fill_path_at(tape, 0);
     crate::port::assert_eq(dl_arg(tape, 0, at + 2), 3200, "the width is the BLOCK size in a vertical mode");
     crate::port::assert_eq(dl_arg(tape, 0, at + 5), 6400, "and the height is the inline size");
@@ -118,6 +124,8 @@ fn test_a_box_on_another_page_is_skipped() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -129,9 +137,9 @@ fn test_a_box_on_another_page_is_skipped() {
     push_place(placed, 1, 1, 1, 0, 0);
     push_bg(colours, 1, 11);
     push_bg(colours, 1, 22);
-    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, 0, wm_horizontal_tb(), path, quad, tape), 1, "page 0 paints one of the two");
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 1, "page 0 paints one of the two");
     crate::port::assert_eq(dl_fill_colour(tape, 0), 11, "and it is the one placed there");
-    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, 1, wm_horizontal_tb(), path, quad, tape), 1, "and page 1 paints the other");
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 1, wm_horizontal_tb(), path, quad, tape), 1, "and page 1 paints the other");
     crate::port::assert_eq(dl_fill_colour(tape, 0), 22, "which is the one placed THERE");
 }
 #[test]
@@ -141,6 +149,8 @@ fn test_no_background_is_no_command() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -148,10 +158,10 @@ fn test_no_background_is_no_command() {
     push_step(order, 0, pa_bg_color());
     push_place(placed, 0, 0, 0, 0, 0);
     push_bg(colours, bg_none(), 0);
-    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, 0, wm_horizontal_tb(), path, quad, tape), 0, "a box with no background writes nothing");
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 0, "a box with no background writes nothing");
     crate::port::assert_eq(crate::port::cells_len(tape), 0, "and the tape is empty");
     let empty: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    crate::port::assert_eq(db_page(order, placed, frags, empty, borders, 0, wm_horizontal_tb(), path, quad, tape), 0, "and so does a colour arena nobody filled");
+    crate::port::assert_eq(db_page(order, placed, frags, empty, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 0, "and so does a colour arena nobody filled");
 }
 #[test]
 fn test_a_phase_not_answered_writes_nothing() {
@@ -160,6 +170,8 @@ fn test_a_phase_not_answered_writes_nothing() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -171,7 +183,7 @@ fn test_a_phase_not_answered_writes_nothing() {
     push_band(borders, bd_solid(), 64, 1, 7);
     push_band(borders, bd_solid(), 64, 1, 7);
     push_band(borders, bd_solid(), 64, 1, 7);
-    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, 0, wm_horizontal_tb(), path, quad, tape), 0, "an image step writes no command yet");
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 0, "an image step writes no command yet");
 }
 #[test]
 fn test_a_border_becomes_four_bands() {
@@ -180,6 +192,8 @@ fn test_a_border_becomes_four_bands() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -190,7 +204,7 @@ fn test_a_border_becomes_four_bands() {
     push_band(borders, bd_solid(), 96, 1, 22);
     push_band(borders, bd_solid(), 128, 1, 33);
     push_band(borders, bd_solid(), 160, 1, 44);
-    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, 0, wm_horizontal_tb(), path, quad, tape), 4, "four sides are four commands");
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 4, "four sides are four commands");
     crate::port::assert_eq(dl_walkable(tape), 1, "and the tape walks");
     crate::port::assert_eq(dl_count(tape), 4, "and holds four");
     crate::port::assert_eq(dl_fill_colour(tape, 0), 11, "the first is the TOP's colour");
@@ -204,6 +218,8 @@ fn test_a_band_is_cut_by_its_neighbours() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -214,7 +230,7 @@ fn test_a_band_is_cut_by_its_neighbours() {
     push_band(borders, bd_solid(), 96, 1, 22);
     push_band(borders, bd_solid(), 128, 1, 33);
     push_band(borders, bd_solid(), 160, 1, 44);
-    db_page(order, placed, frags, colours, borders, 0, wm_horizontal_tb(), path, quad, tape);
+    db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape);
     let at: i32 = dl_fill_path_at(tape, 0);
     crate::port::assert_eq(dl_arg(tape, 0, at - 2), 1, "one ring");
     crate::port::assert_eq(dl_arg(tape, 0, at - 1), 4, "of four points");
@@ -231,6 +247,8 @@ fn test_three_ways_a_side_paints_nothing() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -241,7 +259,7 @@ fn test_three_ways_a_side_paints_nothing() {
     push_band(borders, bd_none(), 96, 1, 22);
     push_band(borders, bd_solid(), 128, bg_none(), 33);
     push_band(borders, bd_hidden(), 160, 1, 44);
-    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, 0, wm_horizontal_tb(), path, quad, tape), 0, "no width, no style, no colour and no band");
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 0, "no width, no style, no colour and no band");
     crate::port::assert_eq(crate::port::cells_len(tape), 0, "and the tape is empty");
     crate::port::assert_eq(bs_paints(borders, 0, bd_top()), 0, "a width of nought paints not");
     crate::port::assert_eq(bs_paints(borders, 0, bd_right()), 0, "nor does `none`");
@@ -255,6 +273,8 @@ fn test_a_style_not_answered_writes_nothing() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -265,7 +285,7 @@ fn test_a_style_not_answered_writes_nothing() {
     push_band(borders, bd_solid(), 96, 1, 22);
     push_band(borders, bd_dashed(), 128, 1, 33);
     push_band(borders, bd_dashed(), 160, 1, 44);
-    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, 0, wm_horizontal_tb(), path, quad, tape), 1, "only the solid side of four is a band yet");
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 1, "only the solid side of four is a band yet");
     crate::port::assert_eq(dl_fill_colour(tape, 0), 22, "and it is the one that is solid");
 }
 #[test]
@@ -275,13 +295,191 @@ fn test_a_border_arena_nobody_filled_paints_nothing() {
     let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_frag(frags, 6400, 3200);
     push_step(order, 0, pa_border());
     push_place(placed, 0, 0, 0, 0, 0);
-    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, 0, wm_horizontal_tb(), path, quad, tape), 0, "an empty border arena writes nothing");
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 0, "an empty border arena writes nothing");
     crate::port::assert_eq(bs_style(borders, 0, bd_top()), bd_none(), "because the style a box past the end reads is `none`");
     crate::port::assert_eq(bs_space(borders, 0, bd_top()), bg_none(), "and its space is `nobody said`");
+}
+pub(crate) fn push_text(mut texts: &mut crate::port::Cells, at: i32, lines: i32, font: i32, size: i32, space: i32, colour: i32, owner: i32) -> i32 {
+    // One box's text index: where its runs begin, how many lines, the
+    // four numbers every one of them is drawn with, and whose fragment
+    // they are drawn in.
+    crate::port::cells_push(texts, at);
+    crate::port::cells_push(texts, lines);
+    crate::port::cells_push(texts, font);
+    crate::port::cells_push(texts, size);
+    crate::port::cells_push(texts, space);
+    crate::port::cells_push(texts, colour);
+    crate::port::cells_push(texts, owner);
+    return 0;
+}
+pub(crate) fn push_run(mut runs: &mut crate::port::Cells, g: i32, x: i32, y: i32) -> i32 {
+    crate::port::cells_push(runs, g);
+    crate::port::cells_push(runs, x);
+    crate::port::cells_push(runs, y);
+    return 0;
+}
+#[test]
+fn test_a_line_becomes_a_glyph_run() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_step(order, 0, pa_content());
+    push_place(placed, 0, 0, 0, 128, 256);
+    push_text(texts, 0, 1, 3, 1024, 1, 99, 0);
+    crate::port::cells_push(runs, 2);
+    push_run(runs, 40, 0, 800);
+    push_run(runs, 41, 512, 800);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 1, "one line is one command");
+    crate::port::assert_eq(dl_walkable(tape), 1, "and the tape walks");
+    crate::port::assert_eq(dl_op(tape, 0), dl_glyphs(), "which is a glyph run");
+    crate::port::assert_eq(dl_glyph_font(tape, 0), 3, "in the font the host named");
+    crate::port::assert_eq(dl_glyph_size(tape, 0), 1024, "at the size it named");
+    crate::port::assert_eq(dl_glyph_colour(tape, 0), 99, "and the colour");
+    crate::port::assert_eq(dl_glyph_count(tape, 0), 2, "with two glyphs on it");
+    crate::port::assert_eq(dl_glyph_id(tape, 0, 0), 40, "the first is the first");
+    crate::port::assert_eq(dl_glyph_id(tape, 0, 1), 41, "and the second the second");
+}
+#[test]
+fn test_a_run_is_shifted_onto_the_page() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_step(order, 0, pa_content());
+    push_place(placed, 0, 0, 0, 128, 256);
+    push_text(texts, 0, 1, 0, 1024, 1, 99, 0);
+    crate::port::cells_push(runs, 2);
+    push_run(runs, 40, 0, 800);
+    push_run(runs, 41, 512, 800);
+    db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape);
+    crate::port::assert_eq(dl_glyph_x(tape, 0, 0), 128, "the first glyph sits at the fragment's inline offset");
+    crate::port::assert_eq(dl_glyph_y(tape, 0, 0), 1056, "and its baseline is the block offset plus the line's");
+    crate::port::assert_eq(dl_glyph_x(tape, 0, 1), 640, "and the second is its own advance further along");
+}
+#[test]
+fn test_every_line_is_its_own_command() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_step(order, 0, pa_content());
+    push_place(placed, 0, 0, 0, 0, 0);
+    push_text(texts, 0, 2, 0, 1024, 1, 99, 0);
+    crate::port::cells_push(runs, 1);
+    push_run(runs, 40, 0, 800);
+    crate::port::cells_push(runs, 1);
+    push_run(runs, 41, 0, 2080);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 2, "two lines are two commands");
+    crate::port::assert_eq(dl_count(tape), 2, "and the tape holds two");
+    crate::port::assert_eq(dl_glyph_id(tape, 0, 0), 40, "the first line's glyph");
+    let second: i32 = dl_next(tape, 0);
+    crate::port::assert_eq(dl_glyph_id(tape, second, 0), 41, "then the second line's");
+    crate::port::assert_eq(dl_glyph_y(tape, second, 0), 2080, "on its own baseline");
+}
+#[test]
+fn test_a_line_with_no_glyphs_writes_nothing() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_step(order, 0, pa_content());
+    push_place(placed, 0, 0, 0, 0, 0);
+    push_text(texts, 0, 2, 0, 1024, 1, 99, 0);
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 1);
+    push_run(runs, 41, 0, 2080);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 1, "the empty line writes nothing and the other one does");
+    crate::port::assert_eq(dl_glyph_id(tape, 0, 0), 41, "and the command is the line that has a glyph on it");
+}
+#[test]
+fn test_text_is_drawn_in_its_owners_fragment() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    // The step names box 1 -- the text box -- and only box 0 is placed.
+    push_step(order, 1, pa_content());
+    push_place(placed, 0, 0, 0, 128, 256);
+    push_text(texts, -1, 0, -1, 0, bg_none(), 0, -1);
+    push_text(texts, 0, 1, 0, 1024, 1, 99, 0);
+    crate::port::cells_push(runs, 1);
+    push_run(runs, 40, 0, 800);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 1, "the text box has no fragment and its text is drawn anyway");
+    crate::port::assert_eq(dl_glyph_x(tape, 0, 0), 128, "at the OWNER's inline offset");
+    crate::port::assert_eq(tx_owner(texts, 1), 0, "which is the box the host named");
+    // AND AN OWNER THAT IS NOT PLACED ON THIS PAGE DRAWS NOTHING, which
+    // is the same page filter every other phase gets -- asked of the
+    // owner, because that is the box with a page.
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 1, wm_horizontal_tb(), path, quad, tape), 0, "page 1 holds neither");
+}
+#[test]
+fn test_a_text_arena_nobody_filled_paints_nothing() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_step(order, 0, pa_content());
+    push_place(placed, 0, 0, 0, 0, 0);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 0, "an empty text arena writes nothing");
+    crate::port::assert_eq(tx_space(texts, 0), bg_none(), "because the space a box past the end reads is `nobody said`");
+    crate::port::assert_eq(tx_runs_at(texts, 0), -1, "and it has no runs");
+    crate::port::assert_eq(tx_owner(texts, 0), -1, "and no box to be drawn in");
+    // AND A BOX WITH AN INDEX BUT NO COLOUR IS STILL NOTHING, which is
+    // the sentinel doing its job rather than the index being absent.
+    crate::port::cells_drop(texts, 0);
+    push_text(texts, 0, 1, 0, 1024, bg_none(), 99, 0);
+    crate::port::cells_push(runs, 1);
+    push_run(runs, 40, 0, 800);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_horizontal_tb(), path, quad, tape), 0, "a box with glyphs and no colour writes nothing");
 }

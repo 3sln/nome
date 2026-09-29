@@ -984,9 +984,22 @@ public final class Document {
      */
     public int textPass(nome.Engine e, nome.Port.Cells facts,
                         nome.Port.Cells model, nome.Port.Cells lines,
-                        nome.Port.Cells heights) {
+                        nome.Port.Cells heights, nome.Port.Cells texts,
+                        nome.Port.Cells runs) {
         boxTree(e);
         int n = boxCount(e);
+        // THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP, which is forced
+        // by which box a row belongs to: a paragraph's row is filed under its TEXT
+        // box, and a text box comes AFTER its paragraph in box order.
+        for (int b = 0; b < n; b++) {
+            nome.Port.cellsPush(texts, -1);
+            nome.Port.cellsPush(texts, 0);
+            nome.Port.cellsPush(texts, -1);
+            nome.Port.cellsPush(texts, 0);
+            nome.Port.cellsPush(texts, nome.Dlbuild.bgNone());
+            nome.Port.cellsPush(texts, 0);
+            nome.Port.cellsPush(texts, -1);
+        }
         int measured = 0;
         for (int b = 0; b < n; b++) {
             nome.Port.cellsPush(lines, 0);
@@ -1062,9 +1075,81 @@ public final class Document {
                 nome.Port.cellsSet(model, b * nome.Blocklayout.bmStride()
                     + nome.Blocklayout.bmBlockSize(), h * count);
             }
+            // AND THE GLYPH RUNS, one per line -- the last thing the TEXT stage
+            // owes a backend. The positions are relative to the BOX and not the
+            // page, because this stage runs once and a box may land on any page.
+            long gotColour = colourOf(el, "color");
+            int tb = soleTextBox(b);
+            if (gotColour != NO_COLOUR && tb >= 0) {
+                byte[] face = faceBytes(0);
+                int ascent = nome.Lu.luScale(nome.Metrics.hheaAscender(face),
+                    fsize, upem);
+                int descent = nome.Lu.luScale(-nome.Metrics.hheaDescender(face),
+                    fsize, upem);
+                int x0 = nome.Blocklayout.bmAt(model, b,
+                    nome.Blocklayout.bmEdgesInlineStart());
+                int y0 = nome.Blocklayout.bmAt(model, b,
+                    nome.Blocklayout.bmEdgesBlockStart());
+                int above = nome.Linebox.lbAbove(lh, ascent, descent);
+                int at = nome.Port.cellsLen(runs);
+                nome.Port.Cells run = nome.Port.newCells();
+                for (int i = 0; i < count; i++) {
+                    int ng = nome.Para.paRun(cps, buf, out, i, x0,
+                        y0 + nome.Para.paLineTop(out, lh, i) + above, run);
+                    nome.Port.cellsPush(runs, ng);
+                    for (int c = 0; c < nome.Port.cellsLen(run); c++) {
+                        nome.Port.cellsPush(runs, nome.Port.cellsAt(run, c));
+                    }
+                }
+                int row = tb * nome.Dlbuild.txStride();
+                nome.Port.cellsSet(texts, row, at);
+                nome.Port.cellsSet(texts, row + 1, count);
+                nome.Port.cellsSet(texts, row + 2, 0);
+                nome.Port.cellsSet(texts, row + 3, fsize);
+                nome.Port.cellsSet(texts, row + 4, nome.Displaylist.dlSrgb());
+                nome.Port.cellsSet(texts, row + 5, (int) gotColour);
+                nome.Port.cellsSet(texts, row + 6, b);
+            }
             measured++;
         }
         return measured;
+    }
+
+    /**
+     * The one text box among a box's descendants, or -1 for none or more than one.
+     *
+     * A DESCENDANT AND NOT A CHILD, because an inline box is transparent to a
+     * line. AND MORE THAN ONE IS -1 RATHER THAN THE FIRST: the runs cover the
+     * whole paragraph, so filing them under one of several text boxes would draw
+     * the paragraph once per box.
+     */
+    private int soleTextBox(int box) {
+        int n = nome.Boxtree.bxCount(boxes);
+        int found = -1;
+        java.util.ArrayDeque<Integer> stack = new java.util.ArrayDeque<>();
+        stack.push(box);
+        while (!stack.isEmpty()) {
+            int at = stack.pop();
+            if (at != box) {
+                int el = nome.Boxtree.bxAt(boxes, at, nome.Boxtree.bfEl());
+                if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind())
+                        == nome.Dom.nkText()) {
+                    if (found >= 0) {
+                        return -1;
+                    }
+                    found = at;
+                    continue;
+                }
+            }
+            int kids = nome.Boxtree.bxAt(boxes, at, nome.Boxtree.bfCount());
+            for (int k = 0; k < kids; k++) {
+                int kid = nome.Boxtree.bxKid(boxes, boxKids, at, k);
+                if (kid >= 0 && kid < n) {
+                    stack.push(kid);
+                }
+            }
+        }
+        return found;
     }
 
     private static String sideName(int px) {
@@ -1156,6 +1241,13 @@ public final class Document {
             int kind = nome.Paint.paBlock();
             if (boxAt(e, b, nome.Boxtree.bfOuter()) == nome.Display.otInline()) {
                 kind = nome.Paint.paInline();
+            }
+            // AND A TEXT BOX IS `paText`, WHICH IS WHAT MAKES A CONTENT STEP
+            // EXIST: Appendix E's step 6 emits `paContent` for each TEXT box in a
+            // block's line boxes. `bfEl` holds the NODE for a text box.
+            if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind())
+                    == nome.Dom.nkText()) {
+                kind = nome.Paint.paText();
             }
             // AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block
             // that makes no stacking context -- which is what it IS rather than

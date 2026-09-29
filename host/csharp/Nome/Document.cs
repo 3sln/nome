@@ -1649,9 +1649,22 @@ public sealed class Document {
     /// paragraph nobody measured behaves as a paragraph of no height.
     public int TextPass(nome.Engine e, nome.Port.Cells facts,
                         nome.Port.Cells model, nome.Port.Cells lines,
-                        nome.Port.Cells heights) {
+                        nome.Port.Cells heights, nome.Port.Cells texts,
+                        nome.Port.Cells runs) {
         BoxTree(e);
         int n = BoxCount(e);
+        // THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP, which is forced
+        // by which box a row belongs to: a paragraph's row is filed under its TEXT
+        // box, and a text box comes AFTER its paragraph in box order.
+        for (int b = 0; b < n; b++) {
+            nome.Port.CellsPush(texts, -1);
+            nome.Port.CellsPush(texts, 0);
+            nome.Port.CellsPush(texts, -1);
+            nome.Port.CellsPush(texts, 0);
+            nome.Port.CellsPush(texts, nome.Dlbuild.BgNone());
+            nome.Port.CellsPush(texts, 0);
+            nome.Port.CellsPush(texts, -1);
+        }
         int measured = 0;
         for (int b = 0; b < n; b++) {
             nome.Port.CellsPush(lines, 0);
@@ -1725,9 +1738,80 @@ public sealed class Document {
                 nome.Port.CellsSet(model, b * nome.Blocklayout.BmStride()
                     + nome.Blocklayout.BmBlockSize(), h * count);
             }
+            // AND THE GLYPH RUNS, one per line -- the last thing the TEXT stage
+            // owes a backend. The positions are relative to the BOX and not the
+            // page, because this stage runs once and a box may land on any page.
+            long gotColour = ColourOf(el, "color");
+            int tb = SoleTextBox(b);
+            if (gotColour != NoColour && tb >= 0) {
+                byte[] face = FaceBytes(0);
+                int ascent = nome.Lu.LuScale(nome.Metrics.HheaAscender(face),
+                    fsize, upem);
+                int descent = nome.Lu.LuScale(-nome.Metrics.HheaDescender(face),
+                    fsize, upem);
+                int x0 = nome.Blocklayout.BmAt(model, b,
+                    nome.Blocklayout.BmEdgesInlineStart());
+                int y0 = nome.Blocklayout.BmAt(model, b,
+                    nome.Blocklayout.BmEdgesBlockStart());
+                int above = nome.Linebox.LbAbove(lh, ascent, descent);
+                int at = nome.Port.CellsLen(runs);
+                nome.Port.Cells run = nome.Port.NewCells();
+                for (int i = 0; i < count; i++) {
+                    int ng = nome.Para.PaRun(cps, buf, outp, i, x0,
+                        y0 + nome.Para.PaLineTop(outp, lh, i) + above, run);
+                    nome.Port.CellsPush(runs, ng);
+                    for (int c = 0; c < nome.Port.CellsLen(run); c++) {
+                        nome.Port.CellsPush(runs, nome.Port.CellsAt(run, c));
+                    }
+                }
+                int row = tb * nome.Dlbuild.TxStride();
+                nome.Port.CellsSet(texts, row, at);
+                nome.Port.CellsSet(texts, row + 1, count);
+                nome.Port.CellsSet(texts, row + 2, 0);
+                nome.Port.CellsSet(texts, row + 3, fsize);
+                nome.Port.CellsSet(texts, row + 4, nome.Displaylist.DlSrgb());
+                nome.Port.CellsSet(texts, row + 5, (int) gotColour);
+                nome.Port.CellsSet(texts, row + 6, b);
+            }
             measured++;
         }
         return measured;
+    }
+
+    /// <summary>The one text box among a box's descendants, or -1 for none or
+    /// more than one.</summary>
+    ///
+    /// A DESCENDANT AND NOT A CHILD, because an inline box is transparent to a
+    /// line. AND MORE THAN ONE IS -1 RATHER THAN THE FIRST: the runs cover the
+    /// whole paragraph, so filing them under one of several text boxes would draw
+    /// the paragraph once per box.
+    private int SoleTextBox(int box) {
+        int n = nome.Boxtree.BxCount(boxes);
+        int found = -1;
+        var stack = new System.Collections.Generic.Stack<int>();
+        stack.Push(box);
+        while (stack.Count > 0) {
+            int at = stack.Pop();
+            if (at != box) {
+                int el2 = nome.Boxtree.BxAt(boxes, at, nome.Boxtree.BfEl());
+                if (el2 >= 0 && nome.Dom.NodeAt(Nodes, el2, nome.Dom.NfKind())
+                        == nome.Dom.NkText()) {
+                    if (found >= 0) {
+                        return -1;
+                    }
+                    found = at;
+                    continue;
+                }
+            }
+            int kids = nome.Boxtree.BxAt(boxes, at, nome.Boxtree.BfCount());
+            for (int k = 0; k < kids; k++) {
+                int kid = nome.Boxtree.BxKid(boxes, boxKids, at, k);
+                if (kid >= 0 && kid < n) {
+                    stack.Push(kid);
+                }
+            }
+        }
+        return found;
     }
 
     private static string SideName(int px) {
@@ -1815,6 +1899,13 @@ public sealed class Document {
             int kind = nome.Paint.PaBlock();
             if (BoxAt(e, b, nome.Boxtree.BfOuter()) == nome.Display.OtInline()) {
                 kind = nome.Paint.PaInline();
+            }
+            // AND A TEXT BOX IS `PaText`, WHICH IS WHAT MAKES A CONTENT STEP
+            // EXIST: Appendix E's step 6 emits `PaContent` for each TEXT box in a
+            // block's line boxes. `BfEl` holds the NODE for a text box.
+            if (el >= 0 && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind())
+                    == nome.Dom.NkText()) {
+                kind = nome.Paint.PaText();
             }
             // AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block
             // that makes no stacking context -- which is what it IS rather than a

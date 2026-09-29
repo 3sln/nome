@@ -38,10 +38,13 @@
             [nome.adjoin :refer [af-at af-flow]]
             [nome.lines :refer [ln-fit ln-fit-t ln-line-count ln-line-start
                                 ln-line-end ln-line-width ln-ow-normal
-                                ln-ow-anywhere]]
+                                ln-ow-anywhere ln-visible-end]]
             [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
             [nome.linebox :refer [lb-stride lb-count lb-height]]
-            [nome.lu :refer [lu-mul lu-add]]
+            [nome.lu :refer [lu-mul lu-add lu-sub]]
+            [nome.shape :refer [sh-glyph-at sh-advance-at sh-hidden-at
+                                sh-x-offset-at sh-y-offset-at
+                                sh-slice-first sh-slice-last]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -241,6 +244,65 @@
   (if (< line 0)
     (return 0))
   (return (lu-mul (pa-line-height line-height) line)))
+
+;; ------------------------------------------------------- one line's glyphs
+;;
+;; THE LAST THING THE TEXT STAGE OWES A BACKEND. Everything above answers WHERE a
+;; line is and how tall; this answers WHICH GLYPHS are on it and where each one
+;; goes -- which is `dl-put-glyphs`' operand list and the only part of a page that
+;; the display list cannot get from geometry.
+;;
+;; IT IS HERE AND NOT IN `nome.dlbuild` because it is the TEXT stage's arithmetic:
+;; the pen, the cluster-to-glyph mapping and the ignorable characters are all
+;; questions about a shaped paragraph, and the producer's job is to place the
+;; ANSWER on a page.
+
+(defn ^:pub ^I32 pa-run [^Cells text ^Cells buf ^Cells out ^I32 line
+                         ^I32 x0 ^I32 y0 ^:mut ^Cells run]
+  (comment "One line's glyphs as three cells each -- the id, and where its")
+  (comment "origin goes -- with `x0` the line's start and `y0` its BASELINE.")
+  (comment "Answers how many glyphs it wrote.")
+  (comment "")
+  (comment "A BASELINE AND NOT A LINE TOP, because that is where a glyph's")
+  (comment "origin is: every outline in a font is drawn from the baseline, so")
+  (comment "a caller that passed the top would be asking this to know the")
+  (comment "font's ascent -- which is the caller's, out of `lb-above`.")
+  (comment "")
+  (comment "THE BUFFER IS ALREADY IN LAYOUT UNITS, which `sh-rescale` does and")
+  (comment "D838 explains: `hmtx` is in units of the em square and a page is")
+  (comment "in 64ths of a pixel. This adds no conversion of its own, and a")
+  (comment "buffer that had not been rescaled would put the glyphs a")
+  (comment "thousandfold too far apart rather than slightly wrong.")
+  (cells-drop run 0)
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-end text from (ln-line-end out line))]
+    (comment "THE TRAILING SPACES ARE NOT DRAWN, which is the same")
+    (comment "`ln-visible-end` the WIDTH uses -- a line that measured without")
+    (comment "its trailing spaces and drew them would draw past its own end.")
+    (let [^I32 first (sh-slice-first buf from to)
+          ^I32 last (sh-slice-last buf from to)]
+      (if (< first 0)
+        (return 0))
+      (let [^:mut ^I32 pen x0
+            ^:mut ^I32 n 0
+            ^:mut ^I32 i first]
+        (while (< i last)
+          (do (if (== (sh-hidden-at buf i) 0)
+                (do (cells-push run (sh-glyph-at buf i))
+                    (cells-push run (lu-add pen (sh-x-offset-at buf i)))
+                    (comment "AND THE Y OFFSET IS SUBTRACTED, because a font")
+                    (comment "measures up from the baseline and a page")
+                    (comment "measures down from its top. A mark raised in")
+                    (comment "font space moves toward the top of the page.")
+                    (cells-push run (lu-sub y0 (sh-y-offset-at buf i)))
+                    (set n (+ n 1))))
+              (comment "AND THE PEN MOVES FOR A GLYPH THAT IS NOT DRAWN, which")
+              (comment "`sh-slice-width` also does: the width of a line and the")
+              (comment "sum of its pen movements have to be the same number, or")
+              (comment "a centred line would not be centred.")
+              (set pen (lu-add pen (sh-advance-at buf i)))
+              (set i (+ i 1))))
+        (return n)))))
 
 ;; ------------------------------------------------ which lines a box covers
 

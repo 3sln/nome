@@ -192,6 +192,55 @@ public final class Para {
         }
         return Lu.luMul(paLineHeight(lineHeight), line);
     }
+    public static int paRun(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int line, int x0, int y0, nome.Port.Cells run) {
+        // One line's glyphs as three cells each -- the id, and where its
+        // origin goes -- with `x0` the line's start and `y0` its BASELINE.
+        // Answers how many glyphs it wrote.
+        // 
+        // A BASELINE AND NOT A LINE TOP, because that is where a glyph's
+        // origin is: every outline in a font is drawn from the baseline, so
+        // a caller that passed the top would be asking this to know the
+        // font's ascent -- which is the caller's, out of `lb-above`.
+        // 
+        // THE BUFFER IS ALREADY IN LAYOUT UNITS, which `sh-rescale` does and
+        // D838 explains: `hmtx` is in units of the em square and a page is
+        // in 64ths of a pixel. This adds no conversion of its own, and a
+        // buffer that had not been rescaled would put the glyphs a
+        // thousandfold too far apart rather than slightly wrong.
+        nome.Port.cellsDrop(run, 0);
+        int from = Lines.lnLineStart(out, line);
+        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        // THE TRAILING SPACES ARE NOT DRAWN, which is the same
+        // `ln-visible-end` the WIDTH uses -- a line that measured without
+        // its trailing spaces and drew them would draw past its own end.
+        int first = Shape.shSliceFirst(buf, from, to);
+        int last = Shape.shSliceLast(buf, from, to);
+        if (first < 0) {
+            return 0;
+        }
+        int pen = x0;
+        int n = 0;
+        int i = first;
+        while (i < last) {
+            if (Shape.shHiddenAt(buf, i) == 0) {
+                nome.Port.cellsPush(run, Shape.shGlyphAt(buf, i));
+                nome.Port.cellsPush(run, Lu.luAdd(pen, Shape.shXOffsetAt(buf, i)));
+                // AND THE Y OFFSET IS SUBTRACTED, because a font
+                // measures up from the baseline and a page
+                // measures down from its top. A mark raised in
+                // font space moves toward the top of the page.
+                nome.Port.cellsPush(run, Lu.luSub(y0, Shape.shYOffsetAt(buf, i)));
+                n += 1;
+            }
+            // AND THE PEN MOVES FOR A GLYPH THAT IS NOT DRAWN, which
+            // `sh-slice-width` also does: the width of a line and the
+            // sum of its pen movements have to be the same number, or
+            // a centred line would not be centred.
+            pen = Lu.luAdd(pen, Shape.shAdvanceAt(buf, i));
+            i += 1;
+        }
+        return n;
+    }
     public static int paFirstLine(nome.Port.Cells out, nome.Port.Cells owner, int box) {
         // The first line any of this box's text appears on, or -1 for a box
         // that contributed no characters -- an empty `<span>`, or a box

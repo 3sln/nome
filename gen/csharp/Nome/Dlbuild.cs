@@ -96,6 +96,58 @@ public static class Dlbuild {
         }
         return 1;
     }
+    public static int TxStride() {
+        return 7;
+    }
+    internal static int TxCell(nome.Port.Cells texts, int box, int field, int absent) {
+        if (box < 0) {
+            return absent;
+        }
+        int at = (box * TxStride()) + field;
+        if (at >= nome.Port.CellsLen(texts)) {
+            return absent;
+        }
+        return nome.Port.CellsAt(texts, at);
+    }
+    public static int TxRunsAt(nome.Port.Cells texts, int box) {
+        // Where this box's first run begins, or -1 for a box with no text.
+        return TxCell(texts, box, 0, -1);
+    }
+    public static int TxLines(nome.Port.Cells texts, int box) {
+        return TxCell(texts, box, 1, 0);
+    }
+    public static int TxFont(nome.Port.Cells texts, int box) {
+        return TxCell(texts, box, 2, -1);
+    }
+    public static int TxSize(nome.Port.Cells texts, int box) {
+        return TxCell(texts, box, 3, 0);
+    }
+    public static int TxSpace(nome.Port.Cells texts, int box) {
+        // AND THE ABSENT SPACE IS `bg-none`, which is what makes a box past
+        // the end of the arena paint no text -- the same rule the colour and
+        // the border arenas follow.
+        return TxCell(texts, box, 4, BgNone());
+    }
+    public static int TxColour(nome.Port.Cells texts, int box) {
+        return TxCell(texts, box, 5, 0);
+    }
+    public static int TxOwner(nome.Port.Cells texts, int box) {
+        // WHOSE FRAGMENT THIS TEXT IS DRAWN IN, which is a cell and not the
+        // box itself because the two are different boxes.
+        // 
+        // APPENDIX E EMITS `pa-content` FOR THE TEXT BOX and layout gives
+        // the text box no fragment: a run of characters is painted inside
+        // the LINE BOXES of the block that established the inline formatting
+        // context, and that block is what has a page and a position. So the
+        // step names one box and the geometry belongs to another, and
+        // `pa-line-owner` is the walk that relates them -- a walk over the
+        // PAINT arena, which this module is not given.
+        // 
+        // SO THE HOST STATES IT. It has the box tree in hand when it fills
+        // this arena, and writing the answer down is cheaper than giving the
+        // producer a second tree to walk.
+        return TxCell(texts, box, 6, -1);
+    }
     internal static int DbRect(nome.Port.Cells path, int x, int y, int w, int h) {
         // One rectangle as `nome.displaylist`'s path: one ring of four
         // points, clockwise from the top-left.
@@ -157,7 +209,8 @@ public static class Dlbuild {
         // Is this a phase this producer writes commands for? THE LIST IS
         // SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the
         // lattice `nome.background` answers and a resource id, and
-        // `pa-content` needs the shaped buffer the TEXT stage holds.
+        // `pa-table-backgrounds` and `pa-outline` are their own sections of
+        // Appendix E.
         // 
         // IT IS ASKED BEFORE THE PLACEMENT IS LOOKED UP, because that
         // lookup is a walk over every placement on the page and a step this
@@ -168,7 +221,77 @@ public static class Dlbuild {
         if (phase == Paint.PaBorder()) {
             return 1;
         }
+        if (phase == Paint.PaContent()) {
+            return 1;
+        }
         return 0;
+    }
+    internal static int DbTarget(nome.Port.Cells texts, int box, int phase) {
+        // Whose placement a step is drawn at. For every phase but the
+        // content it is the step's own box; for the content it is the block
+        // whose line boxes hold it, because a text box has no fragment.
+        if (phase == Paint.PaContent()) {
+            return TxOwner(texts, box);
+        }
+        return box;
+    }
+    internal static int DbShift(nome.Port.Cells runs, int from, int count, int dx, int dy, nome.Port.Cells @out) {
+        // One run moved onto the page: `count` glyphs of three cells, each
+        // displaced by the fragment's own origin.
+        // 
+        // A COPY AND NOT AN EDIT, because the run arena is the TEXT stage's
+        // answer and the stage ran ONCE: the same run is drawn on whatever
+        // page its box landed on, and a producer that shifted it in place
+        // would move it again on the next round.
+        nome.Port.CellsDrop(@out, 0);
+        int i = 0;
+        while (i < count) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(runs, from + (i * 3)));
+            nome.Port.CellsPush(@out, Lu.LuAdd(nome.Port.CellsAt(runs, (from + (i * 3)) + 1), dx));
+            nome.Port.CellsPush(@out, Lu.LuAdd(nome.Port.CellsAt(runs, (from + (i * 3)) + 2), dy));
+            i += 1;
+        }
+        return count;
+    }
+    internal static int DbGlyphs(nome.Port.Cells texts, nome.Port.Cells runs, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // One box's text, as one glyph run per line. Answers how many
+        // commands it wrote.
+        // 
+        // ONE COMMAND A LINE AND NOT ONE A PARAGRAPH, because a run is `one
+        // font at one size` and a line is where a backend can put a pen
+        // down: `dl-put-glyphs` carries every glyph's own origin, so a
+        // paragraph COULD be one command -- and a page that broke between
+        // two lines of it could not then be cut, which is the whole reason
+        // the tape is flat.
+        // 
+        // AND A LINE WITH NO GLYPHS WRITES NOTHING, which is a line of
+        // nothing but spaces: `pa-run` drops the trailing ones, so such a
+        // line is a real line with a real height and no marks on it.
+        int space = TxSpace(texts, box);
+        if (space == BgNone()) {
+            return 0;
+        }
+        int lines = TxLines(texts, box);
+        int font = TxFont(texts, box);
+        int size = TxSize(texts, box);
+        int colour = TxColour(texts, box);
+        int at = TxRunsAt(texts, box);
+        int li = 0;
+        int wrote = 0;
+        if (at < 0) {
+            return 0;
+        }
+        while (li < lines) {
+            int count = nome.Port.CellsAt(runs, at);
+            if (count > 0) {
+                DbShift(runs, at + 1, count, x, y, quad);
+                Displaylist.DlPutGlyphs(tape, font, size, space, colour, quad);
+                wrote += 1;
+            }
+            at = (at + 1) + (count * 3);
+            li += 1;
+        }
+        return wrote;
     }
     internal static int DbBands(nome.Port.Cells borders, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's border, as up to four bands. Answers how many it wrote.
@@ -200,7 +323,7 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    public static int DbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int DbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -231,7 +354,7 @@ public static class Dlbuild {
             int box = Paint.PaBoxAt(order, i);
             int phase = Paint.PaPhaseAt(order, i);
             if (DbAnswers(phase) == 1) {
-                int p = DbPlacementOf(placed, page, box);
+                int p = DbPlacementOf(placed, page, DbTarget(texts, box, phase));
                 if (p >= 0) {
                     int f = Round.RdFpAt(placed, p, Round.RdFpFrag());
                     int isize = Fragment.FrAt(frags, f, Fragment.FfInlineSize());
@@ -253,19 +376,25 @@ public static class Dlbuild {
                         int n = DbBands(borders, box, x, y, w, h, path, quad, tape);
                         wrote += n;
                     }
+                    if (phase == Paint.PaContent()) {
+                        int g = DbGlyphs(texts, runs, box, x, y, quad, tape);
+                        wrote += g;
+                    }
                 }
             }
             i += 1;
         }
         return wrote;
     }
-    public static int Probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int Probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int acc = 7351;
         nome.Port.CellsDrop(order, 0);
         nome.Port.CellsDrop(placed, 0);
         nome.Port.CellsDrop(frags, 0);
         nome.Port.CellsDrop(colours, 0);
         nome.Port.CellsDrop(borders, 0);
+        nome.Port.CellsDrop(texts, 0);
+        nome.Port.CellsDrop(runs, 0);
         // THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
         // describes, of which this module reads two.
         int f = 0;
@@ -295,6 +424,10 @@ public static class Dlbuild {
         nome.Port.CellsPush(order, Paint.PaBgColor());
         nome.Port.CellsPush(order, 2);
         nome.Port.CellsPush(order, 3);
+        nome.Port.CellsPush(order, 0);
+        nome.Port.CellsPush(order, Paint.PaContent());
+        nome.Port.CellsPush(order, 2);
+        nome.Port.CellsPush(order, Paint.PaContent());
         // AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
         nome.Port.CellsPush(placed, 0);
         nome.Port.CellsPush(placed, 0);
@@ -351,9 +484,54 @@ public static class Dlbuild {
         nome.Port.CellsPush(borders, Border.BdSolid());
         nome.Port.CellsPush(borders, 1);
         nome.Port.CellsPush(borders, 255);
+        // AND THE TEXT: box 0 has two lines of two glyphs, box 1 has none,
+        // and box 2 has one line that is EMPTY -- a line of nothing but
+        // spaces, which is a real line with no marks on it and writes no
+        // command. So the content steps write two and nought.
+        nome.Port.CellsPush(texts, 0);
+        nome.Port.CellsPush(texts, 2);
+        nome.Port.CellsPush(texts, 0);
+        nome.Port.CellsPush(texts, 1024);
+        nome.Port.CellsPush(texts, 1);
+        nome.Port.CellsPush(texts, 4096);
+        nome.Port.CellsPush(texts, 0);
+        nome.Port.CellsPush(texts, -1);
+        nome.Port.CellsPush(texts, 0);
+        nome.Port.CellsPush(texts, -1);
+        nome.Port.CellsPush(texts, 0);
+        nome.Port.CellsPush(texts, BgNone());
+        nome.Port.CellsPush(texts, 0);
+        nome.Port.CellsPush(texts, -1);
+        // AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the
+        // arithmetic an index makes the fixture responsible for: box 0's
+        // two lines are a count and six cells, twice.
+        nome.Port.CellsPush(texts, 14);
+        nome.Port.CellsPush(texts, 1);
+        nome.Port.CellsPush(texts, 0);
+        nome.Port.CellsPush(texts, 512);
+        nome.Port.CellsPush(texts, 1);
+        nome.Port.CellsPush(texts, 8192);
+        nome.Port.CellsPush(texts, 2);
+        // box 0's runs: two glyphs on each of two lines.
+        nome.Port.CellsPush(runs, 2);
+        nome.Port.CellsPush(runs, 40);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 800);
+        nome.Port.CellsPush(runs, 41);
+        nome.Port.CellsPush(runs, 512);
+        nome.Port.CellsPush(runs, 800);
+        nome.Port.CellsPush(runs, 2);
+        nome.Port.CellsPush(runs, 42);
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 2080);
+        nome.Port.CellsPush(runs, 43);
+        nome.Port.CellsPush(runs, 512);
+        nome.Port.CellsPush(runs, 2080);
+        // and box 2's one line, which has nought glyphs on it.
+        nome.Port.CellsPush(runs, 0);
         int p = 0;
         while (p < 2) {
-            acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, p, Wm.WmHorizontalTb(), path, quad, tape) + 1);
+            acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, texts, runs, p, Wm.WmHorizontalTb(), path, quad, tape) + 1);
             int n = nome.Port.CellsLen(tape);
             int i = 0;
             while (i < n) {
@@ -365,7 +543,7 @@ public static class Dlbuild {
         // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
         // in `horizontal-tb` and a probe that never left it could not
         // tell a converted size from an unconverted one.
-        acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, 0, Wm.WmVerticalRl(), path, quad, tape) + 1);
+        acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, texts, runs, 0, Wm.WmVerticalRl(), path, quad, tape) + 1);
         int vn = nome.Port.CellsLen(tape);
         int vi = 0;
         while (vi < vn) {

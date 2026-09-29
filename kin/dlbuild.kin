@@ -23,13 +23,14 @@
 (ns nome.dlbuild
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [nome.displaylist :refer [dl-put-fill]]
+            [nome.displaylist :refer [dl-put-fill dl-put-glyphs]]
             [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color
-                               pa-border]]
+                               pa-border pa-content]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size]]
             [nome.geom :refer [gm-width gm-height]]
+            [nome.lu :refer [lu-add]]
             [nome.border :refer [bd-side bd-sides bd-top bd-right
                                  bd-bottom bd-left bd-none bd-hidden
                                  bd-solid bd-dashed]]
@@ -133,6 +134,73 @@
     (return 0))
   (return 1))
 
+;; ------------------------------------------------------------- the text
+;;
+;; SIX CELLS PER BOX, and they are an INDEX rather than the thing: where this
+;; box's runs begin in the run arena, how many lines it has, and then the four
+;; numbers every one of those runs is drawn with -- the font, the size, the colour
+;; space and the word.
+;;
+;; WHY AN INDEX AND NOT AN ARENA PER BOX: a kin module cannot hold a collection of
+;; arenas (D208), and a paragraph's glyphs are a variable-length run. So the host
+;; concatenates every paragraph's runs into one arena and this says where each
+;; one's begin -- the same shape `bl-lines` uses for its heights.
+;;
+;; AND THE RUNS ARE POSITIONED RELATIVE TO THE BOX rather than to the page,
+;; because the TEXT stage runs ONCE and a box may be placed on any page: a run
+;; built at page coordinates would have to be rebuilt per round. `db-glyphs`
+;; shifts a copy by the fragment's origin, which is what makes one text pass serve
+;; every page.
+
+(defn ^:pub ^I32 tx-stride [] (return 7))
+
+(defn ^I32 tx-cell [^Cells texts ^I32 box ^I32 field ^I32 absent]
+  (if (< box 0)
+    (return absent))
+  (let [^I32 at (+ (* box (tx-stride)) field)]
+    (if (>= at (cells-len texts))
+      (return absent))
+    (return (cells-at texts at))))
+
+(defn ^:pub ^I32 tx-runs-at [^Cells texts ^I32 box]
+  (comment "Where this box's first run begins, or -1 for a box with no text.")
+  (return (tx-cell texts box 0 -1)))
+
+(defn ^:pub ^I32 tx-lines [^Cells texts ^I32 box]
+  (return (tx-cell texts box 1 0)))
+
+(defn ^:pub ^I32 tx-font [^Cells texts ^I32 box]
+  (return (tx-cell texts box 2 -1)))
+
+(defn ^:pub ^I32 tx-size [^Cells texts ^I32 box]
+  (return (tx-cell texts box 3 0)))
+
+(defn ^:pub ^I32 tx-space [^Cells texts ^I32 box]
+  (comment "AND THE ABSENT SPACE IS `bg-none`, which is what makes a box past")
+  (comment "the end of the arena paint no text -- the same rule the colour and")
+  (comment "the border arenas follow.")
+  (return (tx-cell texts box 4 (bg-none))))
+
+(defn ^:pub ^I32 tx-colour [^Cells texts ^I32 box]
+  (return (tx-cell texts box 5 0)))
+
+(defn ^:pub ^I32 tx-owner [^Cells texts ^I32 box]
+  (comment "WHOSE FRAGMENT THIS TEXT IS DRAWN IN, which is a cell and not the")
+  (comment "box itself because the two are different boxes.")
+  (comment "")
+  (comment "APPENDIX E EMITS `pa-content` FOR THE TEXT BOX and layout gives")
+  (comment "the text box no fragment: a run of characters is painted inside")
+  (comment "the LINE BOXES of the block that established the inline formatting")
+  (comment "context, and that block is what has a page and a position. So the")
+  (comment "step names one box and the geometry belongs to another, and")
+  (comment "`pa-line-owner` is the walk that relates them -- a walk over the")
+  (comment "PAINT arena, which this module is not given.")
+  (comment "")
+  (comment "SO THE HOST STATES IT. It has the box tree in hand when it fills")
+  (comment "this arena, and writing the answer down is cheaper than giving the")
+  (comment "producer a second tree to walk.")
+  (return (tx-cell texts box 6 -1)))
+
 ;; ------------------------------------------------------------- the rectangle
 
 (defn ^I32 db-rect [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h]
@@ -194,7 +262,8 @@
   (comment "Is this a phase this producer writes commands for? THE LIST IS")
   (comment "SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the")
   (comment "lattice `nome.background` answers and a resource id, and")
-  (comment "`pa-content` needs the shaped buffer the TEXT stage holds.")
+  (comment "`pa-table-backgrounds` and `pa-outline` are their own sections of")
+  (comment "Appendix E.")
   (comment "")
   (comment "IT IS ASKED BEFORE THE PLACEMENT IS LOOKED UP, because that")
   (comment "lookup is a walk over every placement on the page and a step this")
@@ -203,7 +272,72 @@
     (return 1))
   (if (== phase (pa-border))
     (return 1))
+  (if (== phase (pa-content))
+    (return 1))
   (return 0))
+
+(defn ^I32 db-target [^Cells texts ^I32 box ^I32 phase]
+  (comment "Whose placement a step is drawn at. For every phase but the")
+  (comment "content it is the step's own box; for the content it is the block")
+  (comment "whose line boxes hold it, because a text box has no fragment.")
+  (if (== phase (pa-content))
+    (return (tx-owner texts box)))
+  (return box))
+
+(defn ^I32 db-shift [^Cells runs ^I32 from ^I32 count ^I32 dx ^I32 dy
+                     ^:mut ^Cells out]
+  (comment "One run moved onto the page: `count` glyphs of three cells, each")
+  (comment "displaced by the fragment's own origin.")
+  (comment "")
+  (comment "A COPY AND NOT AN EDIT, because the run arena is the TEXT stage's")
+  (comment "answer and the stage ran ONCE: the same run is drawn on whatever")
+  (comment "page its box landed on, and a producer that shifted it in place")
+  (comment "would move it again on the next round.")
+  (cells-drop out 0)
+  (let [^:mut ^I32 i 0]
+    (while (< i count)
+      (do (cells-push out (cells-at runs (+ from (* i 3))))
+          (cells-push out (lu-add (cells-at runs (+ (+ from (* i 3)) 1)) dx))
+          (cells-push out (lu-add (cells-at runs (+ (+ from (* i 3)) 2)) dy))
+          (set i (+ i 1)))))
+  (return count))
+
+(defn ^I32 db-glyphs [^Cells texts ^Cells runs ^I32 box ^I32 x ^I32 y
+                      ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "One box's text, as one glyph run per line. Answers how many")
+  (comment "commands it wrote.")
+  (comment "")
+  (comment "ONE COMMAND A LINE AND NOT ONE A PARAGRAPH, because a run is `one")
+  (comment "font at one size` and a line is where a backend can put a pen")
+  (comment "down: `dl-put-glyphs` carries every glyph's own origin, so a")
+  (comment "paragraph COULD be one command -- and a page that broke between")
+  (comment "two lines of it could not then be cut, which is the whole reason")
+  (comment "the tape is flat.")
+  (comment "")
+  (comment "AND A LINE WITH NO GLYPHS WRITES NOTHING, which is a line of")
+  (comment "nothing but spaces: `pa-run` drops the trailing ones, so such a")
+  (comment "line is a real line with a real height and no marks on it.")
+  (let [^I32 space (tx-space texts box)]
+    (if (== space (bg-none))
+      (return 0))
+    (let [^I32 lines (tx-lines texts box)
+          ^I32 font (tx-font texts box)
+          ^I32 size (tx-size texts box)
+          ^I32 colour (tx-colour texts box)
+          ^:mut ^I32 at (tx-runs-at texts box)
+          ^:mut ^I32 li 0
+          ^:mut ^I32 wrote 0]
+      (if (< at 0)
+        (return 0))
+      (while (< li lines)
+        (do (let [^I32 count (cells-at runs at)]
+              (if (> count 0)
+                (do (db-shift runs (+ at 1) count x y quad)
+                    (dl-put-glyphs tape font size space colour quad)
+                    (set wrote (+ wrote 1))))
+              (set at (+ (+ at 1) (* count 3))))
+            (set li (+ li 1))))
+      (return wrote))))
 
 (defn ^I32 db-bands [^Cells borders ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
                      ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
@@ -235,7 +369,8 @@
     (return wrote)))
 
 (defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells frags
-                          ^Cells colours ^Cells borders ^I32 page ^I32 mode
+                          ^Cells colours ^Cells borders ^Cells texts
+                          ^Cells runs ^I32 page ^I32 mode
                           ^:mut ^Cells path ^:mut ^Cells quad
                           ^:mut ^Cells tape]
   (comment "One page's display list, in PAINT ORDER. Answers how many")
@@ -268,7 +403,8 @@
       (do (let [^I32 box (pa-box-at order i)
                 ^I32 phase (pa-phase-at order i)]
             (if (== (db-answers phase) 1)
-              (let [^I32 p (db-placement-of placed page box)]
+              (let [^I32 p (db-placement-of placed page
+                                           (db-target texts box phase))]
                 (if (>= p 0)
                   (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
                         ^I32 isize (fr-at frags f (ff-inline-size))
@@ -288,7 +424,10 @@
                     (if (== phase (pa-border))
                       (let [^I32 n (db-bands borders box x y w h path quad
                                              tape)]
-                        (set wrote (+ wrote n))))))))) 
+                        (set wrote (+ wrote n))))
+                    (if (== phase (pa-content))
+                      (let [^I32 g (db-glyphs texts runs box x y quad tape)]
+                        (set wrote (+ wrote g))))))))) 
           (set i (+ i 1))))
     (return wrote)))
 
@@ -303,7 +442,8 @@
 ;; that one order serves every page and a probe over one page would not see it.
 (defn ^:pub ^I32 probe [^:mut ^Cells order ^:mut ^Cells placed
                         ^:mut ^Cells frags ^:mut ^Cells colours
-                        ^:mut ^Cells borders ^:mut ^Cells path
+                        ^:mut ^Cells borders ^:mut ^Cells texts
+                        ^:mut ^Cells runs ^:mut ^Cells path
                         ^:mut ^Cells quad ^:mut ^Cells tape]
   (let [^:mut ^I32 acc 7351]
     (cells-drop order 0)
@@ -311,6 +451,8 @@
     (cells-drop frags 0)
     (cells-drop colours 0)
     (cells-drop borders 0)
+    (cells-drop texts 0)
+    (cells-drop runs 0)
     (comment "THREE FRAGMENTS, nine cells each -- the row `nome.fragment`")
     (comment "describes, of which this module reads two.")
     (let [^:mut ^I32 f 0]
@@ -333,6 +475,8 @@
     (cells-push order 0) (cells-push order (pa-border))
     (cells-push order 2) (cells-push order (pa-bg-color))
     (cells-push order 2) (cells-push order 3)
+    (cells-push order 0) (cells-push order (pa-content))
+    (cells-push order 2) (cells-push order (pa-content))
     (comment "AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.")
     (cells-push placed 0) (cells-push placed 0) (cells-push placed 0)
     (cells-push placed 128) (cells-push placed 256)
@@ -368,11 +512,40 @@
     (cells-push borders 1) (cells-push borders 255)
     (cells-push borders 0) (cells-push borders (bd-solid))
     (cells-push borders 1) (cells-push borders 255)
+    (comment "AND THE TEXT: box 0 has two lines of two glyphs, box 1 has none,")
+    (comment "and box 2 has one line that is EMPTY -- a line of nothing but")
+    (comment "spaces, which is a real line with no marks on it and writes no")
+    (comment "command. So the content steps write two and nought.")
+    (cells-push texts 0) (cells-push texts 2)
+    (cells-push texts 0) (cells-push texts 1024)
+    (cells-push texts 1) (cells-push texts 4096)
+    (cells-push texts 0)
+    (cells-push texts -1) (cells-push texts 0)
+    (cells-push texts -1) (cells-push texts 0)
+    (cells-push texts (bg-none)) (cells-push texts 0)
+    (cells-push texts -1)
+    (comment "AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the")
+    (comment "arithmetic an index makes the fixture responsible for: box 0's")
+    (comment "two lines are a count and six cells, twice.")
+    (cells-push texts 14) (cells-push texts 1)
+    (cells-push texts 0) (cells-push texts 512)
+    (cells-push texts 1) (cells-push texts 8192)
+    (cells-push texts 2)
+    (comment "box 0's runs: two glyphs on each of two lines.")
+    (cells-push runs 2)
+    (cells-push runs 40) (cells-push runs 0) (cells-push runs 800)
+    (cells-push runs 41) (cells-push runs 512) (cells-push runs 800)
+    (cells-push runs 2)
+    (cells-push runs 42) (cells-push runs 0) (cells-push runs 2080)
+    (cells-push runs 43) (cells-push runs 512) (cells-push runs 2080)
+    (comment "and box 2's one line, which has nought glyphs on it.")
+    (cells-push runs 0)
     (let [^:mut ^I32 p 0]
       (while (< p 2)
         (do (set acc (+ (* acc 31)
-                        (+ (db-page order placed frags colours borders p
-                                    (wm-horizontal-tb) path quad tape) 1)))
+                        (+ (db-page order placed frags colours borders texts
+                                    runs p (wm-horizontal-tb) path quad tape)
+                           1)))
             (let [^I32 n (cells-len tape)
                   ^:mut ^I32 i 0]
               (while (< i n)
@@ -383,7 +556,7 @@
       (comment "in `horizontal-tb` and a probe that never left it could not")
       (comment "tell a converted size from an unconverted one.")
       (set acc (+ (* acc 31)
-                  (+ (db-page order placed frags colours borders 0
+                  (+ (db-page order placed frags colours borders texts runs 0
                               (wm-vertical-rl) path quad tape) 1)))
       (let [^I32 vn (cells-len tape)
             ^:mut ^I32 vi 0]

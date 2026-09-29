@@ -594,7 +594,9 @@ public sealed class Engine {
         nome.Port.CellsPush(sizes, m.FirstRoom);
         // STAGE TWO OF THE FIVE, BEFORE THE THREE `rd-run` HOLDS (SPEC 2.2.1), and
         // it runs ONCE and not per round.
-        d.TextPass(this, facts, model, lines, heights);
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        d.TextPass(this, facts, model, lines, heights, texts, runs);
 
         int width = 0;
         int rounds = 0;
@@ -634,7 +636,8 @@ public sealed class Engine {
         nome.Round.RdPlacements(frags, links, pagefrags, placed);
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(outp, width, nome.Port.CellsLen(pagefrags),
-            rounds, status == nome.Settle.SeSettled(), frags, placed, m.Mode);
+            rounds, status == nome.Settle.SeSettled(), frags, placed, m.Mode,
+            texts, runs);
     }
 
     public Document Expand(string source) {

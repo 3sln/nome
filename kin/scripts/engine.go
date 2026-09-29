@@ -992,7 +992,8 @@ func main() {
 		facts, model := port.NewCells(), port.NewCells()
 		doc.LayoutFacts(g, facts, model)
 		lines, heights := port.NewCells(), port.NewCells()
-		doc.TextPass(g, facts, model, lines, heights)
+		doc.TextPass(g, facts, model, lines, heights,
+			port.NewCells(), port.NewCells())
 		var out []int32
 		for b := int32(0); b < doc.BoxCount(g); b++ {
 			if n := blocklayout.BlLineCount(lines, b); n > 0 {
@@ -1128,6 +1129,101 @@ func main() {
 			`p{font:16px A;width:60px}</style></head><body>`+
 			`<p>one two three four five six seven eight</p></body></html>`))),
 		"0")
+
+	// AND GLYPH RUNS, which is the third phase the producer answers and the only
+	// one whose operands cannot be derived from geometry: a fill comes out of a
+	// rectangle, and which glyph goes where comes out of the shaper and nothing
+	// else. THE TEXT STAGE KEEPS ITS RUNS NOW -- it shaped and broke and threw
+	// both away until this slice.
+	dlText := func(html string, page int32) *port.Cells {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/f/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		g := nomeapi.New(cfg)
+		doc := g.Expand(html)
+		doc.Resolve(g)
+		pr := g.Project(doc, nomeapi.Medium{
+			Inline: 25600, FirstRoom: 25600, NextRoom: 25600,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+		})
+		tape := port.NewCells()
+		pr.DisplayList(g, doc, page, tape)
+		return tape
+	}
+	tapeTxt := dlText(`<html><head><style>`+fontCSS+
+		`body{margin:0;display:contents}`+
+		`p{font:16px A;line-height:20px;width:400px;margin:0;color:#ff0000}`+
+		`</style></head><body><p>hello</p></body></html>`, 0)
+	check("a paragraph's text becomes a glyph run",
+		fmt.Sprint(displaylist.DlCount(tapeTxt)), "1")
+	check("and the tape walks",
+		fmt.Sprint(displaylist.DlWalkable(tapeTxt)), "1")
+	check("and it is a glyph run",
+		fmt.Sprint(displaylist.DlOp(tapeTxt, 0)), "2")
+	// FIVE GLYPHS FOR FIVE LETTERS, which is the row that says the SHAPER's
+	// buffer reached the tape rather than a count of characters: `hello` is five
+	// codepoints and five glyphs in this font.
+	check("and it carries one glyph per letter",
+		fmt.Sprint(displaylist.DlGlyphCount(tapeTxt, 0)), "5")
+	check("and the colour is the element's own",
+		fmt.Sprint(displaylist.DlGlyphColour(tapeTxt, 0)), "-65536")
+	check("and the size is the used font size",
+		fmt.Sprint(displaylist.DlGlyphSize(tapeTxt, 0)), "1024")
+	// AND THE GLYPHS ADVANCE, which is the row that says the buffer's advances
+	// reached it in LAYOUT UNITS (D838): a second glyph at the same x as the
+	// first is a run with no pen in it, and one a thousand units along is a run
+	// still in font units.
+	pen0 := displaylist.DlGlyphX(tapeTxt, 0, 0)
+	pen1 := displaylist.DlGlyphX(tapeTxt, 0, 1)
+	check("and the pen moves between two glyphs",
+		fmt.Sprint(pen1 > pen0 && pen1-pen0 < 1024), "true")
+	// AND THE BASELINE IS BELOW THE LINE'S TOP, which is where a glyph origin
+	// sits: `lb-above` down from the box's top, which for a 20px line box and a
+	// font whose ascent is most of its em is between the two.
+	y := displaylist.DlGlyphY(tapeTxt, 0, 0)
+	check("and the baseline is inside the first line box",
+		fmt.Sprint(y > 0 && y <= 20*64), "true")
+	// AND A PARAGRAPH OF TWO LINES IS TWO RUNS, each on its own baseline -- which
+	// is the row that says a run is a LINE and not a paragraph.
+	tapeTwo := dlText(`<html><head><style>`+fontCSS+
+		`body{margin:0;display:contents}`+
+		`p{font:16px A;line-height:20px;width:60px;margin:0;color:#0000ff}`+
+		`</style></head><body><p>one two three four</p></body></html>`, 0)
+	twoLines := displaylist.DlCount(tapeTwo)
+	check("and a paragraph that wraps is a run a line",
+		fmt.Sprint(twoLines > 1), "true")
+	second := displaylist.DlNext(tapeTwo, 0)
+	check("and the second line's baseline is a line box lower",
+		fmt.Sprint(displaylist.DlGlyphY(tapeTwo, second, 0)-
+			displaylist.DlGlyphY(tapeTwo, 0, 0)), "1280")
+	// AND A PARAGRAPH WITH NO FONT PAINTS NO TEXT, which is the same boundary the
+	// TEXT stage states: nome has no system font source, so a document that
+	// resolved no face has no glyphs to place. Not one guessed glyph.
+	g2 := nomeapi.New(nomeapi.NewConfig())
+	d2 := g2.Expand(`<html><head><style>body{margin:0;display:contents}` +
+		`p{line-height:20px;width:400px;margin:0;color:#ff0000}` +
+		`</style></head><body><p>hello</p></body></html>`)
+	pr2 := g2.Project(d2, nomeapi.Medium{
+		Inline: 25600, FirstRoom: 25600, NextRoom: 25600,
+		Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+	})
+	tapeNoFont := port.NewCells()
+	pr2.DisplayList(g2, d2, 0, tapeNoFont)
+	check("and a paragraph with no font paints no text",
+		fmt.Sprint(displaylist.DlCount(tapeNoFont)), "0")
+	// AND A BACKGROUND IS PAINTED BEFORE THE TEXT, which is Appendix E's step 2
+	// before its step 7 and the row that says one walk serves every phase.
+	tapeBoth2 := dlText(`<html><head><style>`+fontCSS+
+		`body{margin:0;display:contents}`+
+		`p{font:16px A;line-height:20px;width:400px;margin:0;`+
+		`color:#0000ff;background-color:#00ff00}`+
+		`</style></head><body><p>hi</p></body></html>`, 0)
+	check("and a background comes before the text that sits on it",
+		fmt.Sprint(displaylist.DlOp(tapeBoth2, 0))+" "+
+			fmt.Sprint(displaylist.DlOp(tapeBoth2,
+				displaylist.DlNext(tapeBoth2, 0))), "1 2")
 
 	// 15.4's `object` CONDITION, the last of the four a name cannot answer.
 	// `An object element that represents an image, plugin, or its content

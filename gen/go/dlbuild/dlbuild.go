@@ -8,6 +8,7 @@ import (
 	"nome/displaylist"
 	"nome/fragment"
 	"nome/geom"
+	"nome/lu"
 	"nome/paint"
 	"nome/port"
 	"nome/raster"
@@ -118,6 +119,67 @@ func BsPaints(borders *port.Cells, box int32, side int32) int32 {
 	return 1
 }
 
+func TxStride() int32 {
+	return 7
+}
+
+func txCell(texts *port.Cells, box int32, field int32, absent int32) int32 {
+	if box < 0 {
+		return absent
+	}
+	var at int32 = (box * TxStride()) + field
+	if at >= port.CellsLen(texts) {
+		return absent
+	}
+	return port.CellsAt(texts, at)
+}
+
+func TxRunsAt(texts *port.Cells, box int32) int32 {
+	// Where this box's first run begins, or -1 for a box with no text.
+	return txCell(texts, box, 0, -1)
+}
+
+func TxLines(texts *port.Cells, box int32) int32 {
+	return txCell(texts, box, 1, 0)
+}
+
+func TxFont(texts *port.Cells, box int32) int32 {
+	return txCell(texts, box, 2, -1)
+}
+
+func TxSize(texts *port.Cells, box int32) int32 {
+	return txCell(texts, box, 3, 0)
+}
+
+func TxSpace(texts *port.Cells, box int32) int32 {
+	// AND THE ABSENT SPACE IS `bg-none`, which is what makes a box past
+	// the end of the arena paint no text -- the same rule the colour and
+	// the border arenas follow.
+	return txCell(texts, box, 4, BgNone())
+}
+
+func TxColour(texts *port.Cells, box int32) int32 {
+	return txCell(texts, box, 5, 0)
+}
+
+func TxOwner(texts *port.Cells, box int32) int32 {
+	// WHOSE FRAGMENT THIS TEXT IS DRAWN IN, which is a cell and not the
+	// box itself because the two are different boxes.
+	//
+	// APPENDIX E EMITS `pa-content` FOR THE TEXT BOX and layout gives
+	// the text box no fragment: a run of characters is painted inside
+	// the LINE BOXES of the block that established the inline formatting
+	// context, and that block is what has a page and a position. So the
+	// step names one box and the geometry belongs to another, and
+	// `pa-line-owner` is the walk that relates them -- a walk over the
+	// PAINT arena, which this module is not given.
+	//
+	// SO THE HOST STATES IT. It has the box tree in hand when it fills
+	// this arena, and writing the answer down is cheaper than giving the
+	// producer a second tree to walk.
+	return txCell(texts, box, 6, -1)
+}
+
 func dbRect(path *port.Cells, x int32, y int32, w int32, h int32) int32 {
 	// One rectangle as `nome.displaylist`'s path: one ring of four
 	// points, clockwise from the top-left.
@@ -182,7 +244,8 @@ func dbAnswers(phase int32) int32 {
 	// Is this a phase this producer writes commands for? THE LIST IS
 	// SHORT AND THE REST IS THE ROADMAP'S: `pa-bg-image` needs the
 	// lattice `nome.background` answers and a resource id, and
-	// `pa-content` needs the shaped buffer the TEXT stage holds.
+	// `pa-table-backgrounds` and `pa-outline` are their own sections of
+	// Appendix E.
 	//
 	// IT IS ASKED BEFORE THE PLACEMENT IS LOOKED UP, because that
 	// lookup is a walk over every placement on the page and a step this
@@ -193,7 +256,80 @@ func dbAnswers(phase int32) int32 {
 	if phase == paint.PaBorder() {
 		return 1
 	}
+	if phase == paint.PaContent() {
+		return 1
+	}
 	return 0
+}
+
+func dbTarget(texts *port.Cells, box int32, phase int32) int32 {
+	// Whose placement a step is drawn at. For every phase but the
+	// content it is the step's own box; for the content it is the block
+	// whose line boxes hold it, because a text box has no fragment.
+	if phase == paint.PaContent() {
+		return TxOwner(texts, box)
+	}
+	return box
+}
+
+func dbShift(runs *port.Cells, from int32, count int32, dx int32, dy int32, out *port.Cells) int32 {
+	// One run moved onto the page: `count` glyphs of three cells, each
+	// displaced by the fragment's own origin.
+	//
+	// A COPY AND NOT AN EDIT, because the run arena is the TEXT stage's
+	// answer and the stage ran ONCE: the same run is drawn on whatever
+	// page its box landed on, and a producer that shifted it in place
+	// would move it again on the next round.
+	port.CellsDrop(out, 0)
+	var i int32 = 0
+	for i < count {
+		port.CellsPush(out, port.CellsAt(runs, from+(i*3)))
+		port.CellsPush(out, lu.LuAdd(port.CellsAt(runs, (from+(i*3))+1), dx))
+		port.CellsPush(out, lu.LuAdd(port.CellsAt(runs, (from+(i*3))+2), dy))
+		i += 1
+	}
+	return count
+}
+
+func dbGlyphs(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, quad *port.Cells, tape *port.Cells) int32 {
+	// One box's text, as one glyph run per line. Answers how many
+	// commands it wrote.
+	//
+	// ONE COMMAND A LINE AND NOT ONE A PARAGRAPH, because a run is `one
+	// font at one size` and a line is where a backend can put a pen
+	// down: `dl-put-glyphs` carries every glyph's own origin, so a
+	// paragraph COULD be one command -- and a page that broke between
+	// two lines of it could not then be cut, which is the whole reason
+	// the tape is flat.
+	//
+	// AND A LINE WITH NO GLYPHS WRITES NOTHING, which is a line of
+	// nothing but spaces: `pa-run` drops the trailing ones, so such a
+	// line is a real line with a real height and no marks on it.
+	var space int32 = TxSpace(texts, box)
+	if space == BgNone() {
+		return 0
+	}
+	var lines int32 = TxLines(texts, box)
+	var font int32 = TxFont(texts, box)
+	var size int32 = TxSize(texts, box)
+	var colour int32 = TxColour(texts, box)
+	var at int32 = TxRunsAt(texts, box)
+	var li int32 = 0
+	var wrote int32 = 0
+	if at < 0 {
+		return 0
+	}
+	for li < lines {
+		var count int32 = port.CellsAt(runs, at)
+		if count > 0 {
+			dbShift(runs, at+1, count, x, y, quad)
+			displaylist.DlPutGlyphs(tape, font, size, space, colour, quad)
+			wrote += 1
+		}
+		at = (at + 1) + (count * 3)
+		li += 1
+	}
+	return wrote
 }
 
 func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
@@ -227,7 +363,7 @@ func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32,
 	return wrote
 }
 
-func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, texts *port.Cells, runs *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
 	//
@@ -258,7 +394,7 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 		var box int32 = paint.PaBoxAt(order, i)
 		var phase int32 = paint.PaPhaseAt(order, i)
 		if dbAnswers(phase) == 1 {
-			var p int32 = dbPlacementOf(placed, page, box)
+			var p int32 = dbPlacementOf(placed, page, dbTarget(texts, box, phase))
 			if p >= 0 {
 				var f int32 = round.RdFpAt(placed, p, round.RdFpFrag())
 				var isize int32 = fragment.FrAt(frags, f, fragment.FfInlineSize())
@@ -280,6 +416,10 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 					var n int32 = dbBands(borders, box, x, y, w, h, path, quad, tape)
 					wrote += n
 				}
+				if phase == paint.PaContent() {
+					var g int32 = dbGlyphs(texts, runs, box, x, y, quad, tape)
+					wrote += g
+				}
 			}
 		}
 		i += 1
@@ -287,13 +427,15 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 	return wrote
 }
 
-func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, texts *port.Cells, runs *port.Cells, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	var acc int32 = 7351
 	port.CellsDrop(order, 0)
 	port.CellsDrop(placed, 0)
 	port.CellsDrop(frags, 0)
 	port.CellsDrop(colours, 0)
 	port.CellsDrop(borders, 0)
+	port.CellsDrop(texts, 0)
+	port.CellsDrop(runs, 0)
 	// THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
 	// describes, of which this module reads two.
 	var f int32 = 0
@@ -323,6 +465,10 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	port.CellsPush(order, paint.PaBgColor())
 	port.CellsPush(order, 2)
 	port.CellsPush(order, 3)
+	port.CellsPush(order, 0)
+	port.CellsPush(order, paint.PaContent())
+	port.CellsPush(order, 2)
+	port.CellsPush(order, paint.PaContent())
 	// AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
 	port.CellsPush(placed, 0)
 	port.CellsPush(placed, 0)
@@ -379,9 +525,54 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	port.CellsPush(borders, border.BdSolid())
 	port.CellsPush(borders, 1)
 	port.CellsPush(borders, 255)
+	// AND THE TEXT: box 0 has two lines of two glyphs, box 1 has none,
+	// and box 2 has one line that is EMPTY -- a line of nothing but
+	// spaces, which is a real line with no marks on it and writes no
+	// command. So the content steps write two and nought.
+	port.CellsPush(texts, 0)
+	port.CellsPush(texts, 2)
+	port.CellsPush(texts, 0)
+	port.CellsPush(texts, 1024)
+	port.CellsPush(texts, 1)
+	port.CellsPush(texts, 4096)
+	port.CellsPush(texts, 0)
+	port.CellsPush(texts, -1)
+	port.CellsPush(texts, 0)
+	port.CellsPush(texts, -1)
+	port.CellsPush(texts, 0)
+	port.CellsPush(texts, BgNone())
+	port.CellsPush(texts, 0)
+	port.CellsPush(texts, -1)
+	// AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the
+	// arithmetic an index makes the fixture responsible for: box 0's
+	// two lines are a count and six cells, twice.
+	port.CellsPush(texts, 14)
+	port.CellsPush(texts, 1)
+	port.CellsPush(texts, 0)
+	port.CellsPush(texts, 512)
+	port.CellsPush(texts, 1)
+	port.CellsPush(texts, 8192)
+	port.CellsPush(texts, 2)
+	// box 0's runs: two glyphs on each of two lines.
+	port.CellsPush(runs, 2)
+	port.CellsPush(runs, 40)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 800)
+	port.CellsPush(runs, 41)
+	port.CellsPush(runs, 512)
+	port.CellsPush(runs, 800)
+	port.CellsPush(runs, 2)
+	port.CellsPush(runs, 42)
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 2080)
+	port.CellsPush(runs, 43)
+	port.CellsPush(runs, 512)
+	port.CellsPush(runs, 2080)
+	// and box 2's one line, which has nought glyphs on it.
+	port.CellsPush(runs, 0)
 	var p int32 = 0
 	for p < 2 {
-		acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, p, wm.WmHorizontalTb(), path, quad, tape) + 1)
+		acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, texts, runs, p, wm.WmHorizontalTb(), path, quad, tape) + 1)
 		var n int32 = port.CellsLen(tape)
 		var i int32 = 0
 		for i < n {
@@ -393,7 +584,7 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	// AND THE VERTICAL MODE TOO, because `gm-width` is the identity
 	// in `horizontal-tb` and a probe that never left it could not
 	// tell a converted size from an unconverted one.
-	acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, 0, wm.WmVerticalRl(), path, quad, tape) + 1)
+	acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmVerticalRl(), path, quad, tape) + 1)
 	var vn int32 = port.CellsLen(tape)
 	var vi int32 = 0
 	for vi < vn {

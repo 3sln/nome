@@ -13,6 +13,7 @@ import (
 	"nome/lines"
 	"nome/lu"
 	"nome/port"
+	"nome/shape"
 )
 
 func PaInlineBox(boxes *port.Cells, box int32) int32 {
@@ -212,6 +213,56 @@ func PaLineTop(out *port.Cells, lineHeight int32, line int32) int32 {
 		return 0
 	}
 	return lu.LuMul(PaLineHeight(lineHeight), line)
+}
+
+func PaRun(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, x0 int32, y0 int32, run *port.Cells) int32 {
+	// One line's glyphs as three cells each -- the id, and where its
+	// origin goes -- with `x0` the line's start and `y0` its BASELINE.
+	// Answers how many glyphs it wrote.
+	//
+	// A BASELINE AND NOT A LINE TOP, because that is where a glyph's
+	// origin is: every outline in a font is drawn from the baseline, so
+	// a caller that passed the top would be asking this to know the
+	// font's ascent -- which is the caller's, out of `lb-above`.
+	//
+	// THE BUFFER IS ALREADY IN LAYOUT UNITS, which `sh-rescale` does and
+	// D838 explains: `hmtx` is in units of the em square and a page is
+	// in 64ths of a pixel. This adds no conversion of its own, and a
+	// buffer that had not been rescaled would put the glyphs a
+	// thousandfold too far apart rather than slightly wrong.
+	port.CellsDrop(run, 0)
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	// THE TRAILING SPACES ARE NOT DRAWN, which is the same
+	// `ln-visible-end` the WIDTH uses -- a line that measured without
+	// its trailing spaces and drew them would draw past its own end.
+	var first int32 = shape.ShSliceFirst(buf, from, to)
+	var last int32 = shape.ShSliceLast(buf, from, to)
+	if first < 0 {
+		return 0
+	}
+	var pen int32 = x0
+	var n int32 = 0
+	var i int32 = first
+	for i < last {
+		if shape.ShHiddenAt(buf, i) == 0 {
+			port.CellsPush(run, shape.ShGlyphAt(buf, i))
+			port.CellsPush(run, lu.LuAdd(pen, shape.ShXOffsetAt(buf, i)))
+			// AND THE Y OFFSET IS SUBTRACTED, because a font
+			// measures up from the baseline and a page
+			// measures down from its top. A mark raised in
+			// font space moves toward the top of the page.
+			port.CellsPush(run, lu.LuSub(y0, shape.ShYOffsetAt(buf, i)))
+			n += 1
+		}
+		// AND THE PEN MOVES FOR A GLYPH THAT IS NOT DRAWN, which
+		// `sh-slice-width` also does: the width of a line and the
+		// sum of its pen movements have to be the same number, or
+		// a centred line would not be centred.
+		pen = lu.LuAdd(pen, shape.ShAdvanceAt(buf, i))
+		i += 1
+	}
+	return n
 }
 
 func PaFirstLine(out *port.Cells, owner *port.Cells, box int32) int32 {

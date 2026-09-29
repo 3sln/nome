@@ -9,6 +9,7 @@ use crate::nome::linebox::*;
 use crate::nome::linebreak::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
+use crate::nome::shape::*;
 
 pub fn pa_inline_box(boxes: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Whether this box is an inline box. A TEXT BOX IS ONE: `bt-build`
@@ -196,6 +197,55 @@ pub fn pa_line_top(out: &mut crate::port::Cells, line_height: i32, line: i32) ->
         return 0;
     }
     return lu_mul(pa_line_height(line_height), line);
+}
+pub fn pa_run(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, x0: i32, y0: i32, mut run: &mut crate::port::Cells) -> i32 {
+    // One line's glyphs as three cells each -- the id, and where its
+    // origin goes -- with `x0` the line's start and `y0` its BASELINE.
+    // Answers how many glyphs it wrote.
+    // 
+    // A BASELINE AND NOT A LINE TOP, because that is where a glyph's
+    // origin is: every outline in a font is drawn from the baseline, so
+    // a caller that passed the top would be asking this to know the
+    // font's ascent -- which is the caller's, out of `lb-above`.
+    // 
+    // THE BUFFER IS ALREADY IN LAYOUT UNITS, which `sh-rescale` does and
+    // D838 explains: `hmtx` is in units of the em square and a page is
+    // in 64ths of a pixel. This adds no conversion of its own, and a
+    // buffer that had not been rescaled would put the glyphs a
+    // thousandfold too far apart rather than slightly wrong.
+    crate::port::cells_drop(run, 0);
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    // THE TRAILING SPACES ARE NOT DRAWN, which is the same
+    // `ln-visible-end` the WIDTH uses -- a line that measured without
+    // its trailing spaces and drew them would draw past its own end.
+    let first: i32 = sh_slice_first(buf, from, to);
+    let last: i32 = sh_slice_last(buf, from, to);
+    if first < 0 {
+        return 0;
+    }
+    let mut pen: i32 = x0;
+    let mut n: i32 = 0;
+    let mut i: i32 = first;
+    while i < last {
+        if sh_hidden_at(buf, i) == 0 {
+            crate::port::cells_push(run, sh_glyph_at(buf, i));
+            crate::port::cells_push(run, lu_add(pen, sh_x_offset_at(buf, i)));
+            // AND THE Y OFFSET IS SUBTRACTED, because a font
+            // measures up from the baseline and a page
+            // measures down from its top. A mark raised in
+            // font space moves toward the top of the page.
+            crate::port::cells_push(run, lu_sub(y0, sh_y_offset_at(buf, i)));
+            n += 1;
+        }
+        // AND THE PEN MOVES FOR A GLYPH THAT IS NOT DRAWN, which
+        // `sh-slice-width` also does: the width of a line and the
+        // sum of its pen movements have to be the same number, or
+        // a centred line would not be centred.
+        pen = lu_add(pen, sh_advance_at(buf, i));
+        i += 1;
+    }
+    return n;
 }
 pub fn pa_first_line(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The first line any of this box's text appears on, or -1 for a box

@@ -21,6 +21,8 @@ use crate::nome::boxtree;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
 use crate::nome::border;
+use crate::nome::linebox;
+use crate::nome::lu;
 use crate::nome::round;
 use crate::nome::settle;
 use crate::nome::para;
@@ -861,6 +863,9 @@ pub struct Projection {
     frags: port::Cells,
     placed: port::Cells,
     mode: i32,
+    /// AND THE TEXT, which is the TEXT stage's output rather than a round's.
+    texts: port::Cells,
+    runs: port::Cells,
 }
 
 impl Projection {
@@ -903,8 +908,9 @@ impl Projection {
         let mut path = port::Cells::new();
         let mut quad = port::Cells::new();
         dlbuild::db_page(&mut steps, &mut self.placed, &mut self.frags,
-                         &mut colours, &mut borders, page, self.mode,
-                         &mut path, &mut quad, tape)
+                         &mut colours, &mut borders, &mut self.texts,
+                         &mut self.runs, page, self.mode, &mut path, &mut quad,
+                         tape)
     }
 
     /// The page a box's first fragment landed on, or -1 for a box that produced
@@ -1815,7 +1821,10 @@ impl Engine {
         // fixes the order. It runs ONCE and not per round: a paragraph's lines
         // depend on the box tree and the cascade and on neither the page
         // assignments nor the previous round.
-        d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights);
+        let mut texts = port::Cells::new();
+        let mut runs = port::Cells::new();
+        d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
+                    &mut texts, &mut runs);
 
         let mut width = 0;
         let mut rounds = 0;
@@ -1877,6 +1886,8 @@ impl Engine {
             frags,
             placed,
             mode: m.mode,
+            texts,
+            runs,
         }
     }
 
@@ -4974,9 +4985,22 @@ impl Document {
     /// the end, so a paragraph nobody measured behaves as a paragraph of no height.
     pub fn text_pass(&mut self, e: &Engine, facts: &mut port::Cells,
                      model: &mut port::Cells, lines: &mut port::Cells,
-                     heights: &mut port::Cells) -> i32 {
+                     heights: &mut port::Cells, texts: &mut port::Cells,
+                     runs: &mut port::Cells) -> i32 {
         self.box_tree(e);
         let n = self.box_count(e);
+        // THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP, which is forced
+        // by which box a row belongs to: a paragraph's row is filed under its TEXT
+        // box, and a text box comes AFTER its paragraph in box order.
+        for _ in 0..n {
+            port::cells_push(texts, -1);
+            port::cells_push(texts, 0);
+            port::cells_push(texts, -1);
+            port::cells_push(texts, 0);
+            port::cells_push(texts, dlbuild::bg_none());
+            port::cells_push(texts, 0);
+            port::cells_push(texts, -1);
+        }
         let mut measured = 0;
         for b in 0..n {
             // THE ARENA IS WIDENED FOR EVERY BOX, so `bl_line_count` reads a real
@@ -5074,9 +5098,87 @@ impl Document {
                 port::cells_set(model, b * blocklayout::bm_stride()
                     + blocklayout::bm_block_size(), h * count);
             }
+            // AND THE GLYPH RUNS, one per line -- the last thing the TEXT stage
+            // owes a backend. The positions are relative to the BOX and not the
+            // page, because this stage runs once and a box may land on any page.
+            if let Some(colour) = self.colour_of(el, "color") {
+                let face = self.face_bytes(0);
+                let ascent = lu::lu_scale(metrics::hhea_ascender(&face), size, upem);
+                let descent = lu::lu_scale(-metrics::hhea_descender(&face), size,
+                                           upem);
+                let x0 = blocklayout::bm_at(model, b,
+                                            blocklayout::bm_edges_inline_start());
+                let y0 = blocklayout::bm_at(model, b,
+                                            blocklayout::bm_edges_block_start());
+                let above = linebox::lb_above(lh, ascent, descent);
+                let tb = self.sole_text_box(b);
+                if tb >= 0 {
+                    let at = port::cells_len(runs);
+                    let mut run = port::Cells::new();
+                    for i in 0..count {
+                        let top = para::pa_line_top(&mut out, lh, i);
+                        let nglyphs = para::pa_run(&mut cps, &mut buf, &mut out, i,
+                                                   x0, y0 + top + above, &mut run);
+                        port::cells_push(runs, nglyphs);
+                        let rn = port::cells_len(&mut run);
+                        for c in 0..rn {
+                            let v = port::cells_at(&mut run, c);
+                            port::cells_push(runs, v);
+                        }
+                    }
+                    let row = tb * dlbuild::tx_stride();
+                    port::cells_set(texts, row, at);
+                    port::cells_set(texts, row + 1, count);
+                    port::cells_set(texts, row + 2, 0);
+                    port::cells_set(texts, row + 3, size);
+                    port::cells_set(texts, row + 4, displaylist::dl_srgb());
+                    port::cells_set(texts, row + 5, colour);
+                    port::cells_set(texts, row + 6, b);
+                }
+            }
             measured += 1;
         }
         measured
+    }
+
+    /// The one text box among a box's descendants, or -1 for none or more than one.
+    ///
+    /// A DESCENDANT AND NOT A CHILD, because an inline box is transparent to a
+    /// line: `<p>a <em>b</em></p>` puts the `b` inside the `<em>`'s box and both
+    /// texts are in the paragraph's line boxes.
+    ///
+    /// AND MORE THAN ONE IS -1 RATHER THAN THE FIRST, which is the boundary: the
+    /// runs cover the whole paragraph, so filing them under one of several text
+    /// boxes would draw the paragraph once per box.
+    fn sole_text_box(&mut self, box_: i32) -> i32 {
+        let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+        let n = boxtree::bx_count(&mut boxes);
+        let mut found = -1;
+        let mut stack = vec![box_];
+        while let Some(at) = stack.pop() {
+            if at != box_ {
+                let el = boxtree::bx_at(&mut boxes, at, boxtree::bf_el());
+                if el >= 0
+                    && dom::node_at(&mut self.nodes, el, dom::nf_kind())
+                        == dom::nk_text() {
+                    if found >= 0 {
+                        self.boxes = Some((boxes, kids, root));
+                        return -1;
+                    }
+                    found = at;
+                    continue;
+                }
+            }
+            let count = boxtree::bx_at(&mut boxes, at, boxtree::bf_count());
+            for k in 0..count {
+                let kid = boxtree::bx_kid(&mut boxes, &mut kids, at, k);
+                if kid >= 0 && kid < n {
+                    stack.push(kid);
+                }
+            }
+        }
+        self.boxes = Some((boxes, kids, root));
+        found
     }
 
     /// One side of `margin`, `border` or `padding` in LayoutUnits, asked for by the
@@ -5169,6 +5271,15 @@ impl Document {
             let mut kind = paint::pa_block();
             if self.box_at(e, b, boxtree::bf_outer()) == display::ot_inline() {
                 kind = paint::pa_inline();
+            }
+            // AND A TEXT BOX IS `pa_text`, WHICH IS WHAT MAKES A CONTENT STEP
+            // EXIST: Appendix E's step 6 walks a block's line boxes and emits
+            // `pa_content` for each TEXT box in them. `bf_el` holds the NODE for a
+            // text box, so the question is asked of the DOM.
+            if el >= 0
+                && dom::node_at(&mut self.nodes, el, dom::nf_kind())
+                    == dom::nk_text() {
+                kind = paint::pa_text();
             }
             // AN ANONYMOUS BOX HAS NO STYLE TO ASK, so it is an in-flow block
             // that makes no stacking context -- which is what it IS rather than
