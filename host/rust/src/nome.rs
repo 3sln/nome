@@ -3663,7 +3663,16 @@ impl Document {
     ///
     /// AND THE ORDER OF EVERY ANSWER IS UNCHANGED FROM THE SERIAL VERSION, which is
     /// the point of the exercise: `bb repeat`'s fifth pass runs the 180-document
-    /// corpus under both runners and requires one hash.
+    /// corpus under both runners and requires one hash.    ///
+    /// AND IT STAYS A CALLER THOUGH THE BENCHMARK SAYS PARALLEL LOSES. `bb bench-tasks`
+    /// makes the parallel runner twice as slow over 4,096 images and slower at every
+    /// scale down to eight, because `pr_find` reaches IHDR on the first chunk and the
+    /// work per unit is O(1) -- SPEC §6 has image decoding struck off its candidate
+    /// list now. What this caller is FOR is the gate: serial is the default, so
+    /// `task_run` here is a plain map and costs nothing, and it is the only thing that
+    /// makes `bb repeat`'s fifth pass ask about real documents instead of a harness.
+    /// Deleting it would make that pass vacuous, which is a worse trade than a call
+    /// that is a map.
     fn resolve_images(&mut self, res: &mut resources::Resources) -> i32 {
         let base = self.base_url();
         // STEP 1a: which elements name what, in document order.

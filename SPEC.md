@@ -1422,8 +1422,27 @@ host layer's to keep. That is why `Task` is in §5's list of ports and has no
 kin-side form.
 
 Candidate units, to be confirmed by measurement and not before: per-page
-emission, intrinsic sizing of independent formatting contexts, image decoding,
-font parsing and subsetting.
+emission, intrinsic sizing of independent formatting contexts, ~~image
+decoding~~, font parsing and subsetting.
+
+**And "image decoding" is struck off that list by measurement**, not deleted, so
+nobody reads the list and tries it again. nome does not decompress pixels; it
+reads an intrinsic size, and `pr_find` reaches IHDR on the FIRST chunk, so the
+work per image is O(1) in the file's size. `bb bench-tasks` over 4,096 distinct
+images makes the parallel runner twice as slow (364 ms against 744 ms), and it is
+slower at every scale down to eight units. Enlarging the images does not help and
+is the clearest statement of why: bytes lengthen the SERIAL part, where the
+resolver copies them, and leave the parallel part exactly as it was. The list was
+written from what an engine usually does rather than from what this one does.
+
+**A unit must be coarser than the port's own cost, and the port grants no
+chunking.** Each implementation is fork/join with a join per unit — a thread, a
+`WaitGroup` entry, a `Parallel.For` body — so the port's cost is linear in the
+NUMBER of units with a constant far larger than an O(1) unit of work. Choosing
+granularity is therefore the CALLER's, not the port's: a caller with many cheap
+units must group them itself before submitting, and a caller whose units are
+each already substantial (a page) need not. This is why the surviving candidates
+are the coarse ones.
 
 ---
 

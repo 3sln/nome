@@ -1846,7 +1846,13 @@ func (d *Document) faceFrom(res *resources.Resources, s *Sheet, r int32, base st
 //
 // AND THE ORDER OF EVERY ANSWER IS UNCHANGED FROM THE SERIAL VERSION, which is the
 // point: `bb repeat`'s fifth pass runs the corpus under both runners and requires one
-// hash.
+// hash.//
+// AND IT STAYS A CALLER THOUGH THE BENCHMARK SAYS PARALLEL LOSES. `bb bench-tasks`
+// makes the parallel runner twice as slow over 4,096 images, because `pr_find` reaches
+// IHDR on the first chunk and the work per unit is O(1) -- SPEC 6 has image decoding
+// struck off its candidate list now. What this caller is FOR is the gate: serial is
+// the default, so `TaskRun` here is a plain map and costs nothing, and it is the only
+// thing that makes `bb repeat`'s fifth pass ask about real documents.
 func (d *Document) resolveImages(res *resources.Resources) int {
 	base := d.baseURL()
 	// STEP 1a: which elements name what, in document order.

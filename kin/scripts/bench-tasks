@@ -1,0 +1,28 @@
+#!/bin/sh
+# `bb bench-tasks` -- see `benchtasks.rs`. Rust only: SPEC §6 says benchmarks are
+# stated against Rust (P8.6), and a second language would measure the language.
+set -e
+repo=$(pwd)
+work=$(mktemp -d "${TMPDIR:-/tmp}/nome-bench.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+./kin/scripts/emit > /dev/null
+command -v rustc > /dev/null || { echo "  SKIP rustc not on PATH"; exit 0; }
+mkdir -p "$work/nome"
+cp gen/rust/nome/*.rs "$work/nome/"
+cp host/rust/src/port.rs host/rust/src/resources.rs "$work/"
+cp host/rust/src/nome.rs "$work/nome_api.rs"
+( echo "#![allow(dead_code, unused_mut, unused_variables, unused_parens)]"
+  echo "mod port;"; echo "mod resources;"; echo "mod nome_api;"
+  echo "mod nome {"
+  for f in gen/rust/nome/*.rs; do echo "  pub mod $(basename "$f" .rs);"; done
+  echo "}"
+  cat kin/scripts/benchtasks.rs ) > "$work/prog.rs"
+# `-O`, BECAUSE A DEBUG BUILD MEASURES THE BOUNDS CHECKS AND NOT THE DECISION.
+(cd "$work" && rustc --edition 2021 -O -A warnings -o prog prog.rs)
+# THE BYTE LIMIT IS RAISED, AND ON PURPOSE. SPEC §5.5's default is 64 MiB for a
+# DOCUMENT, and this document is a few hundred megabytes of deliberately distinct
+# images because that is what makes the units real. A limit is a bound on nome and not
+# a statement about the document, so a benchmark that chooses its own document may
+# choose its own bound -- and it says so out loud rather than shrinking the document
+# until the number stops meaning anything.
+NOME_LIMIT_BYTES=${NOME_LIMIT_BYTES:-4294967296} "$work/prog" "$@"
