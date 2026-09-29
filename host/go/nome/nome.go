@@ -404,6 +404,19 @@ func sameThing(a, b any) bool {
 // IT RUNS EVEN WHEN THE RUN ENDS IN AN ERROR, which is the half that makes
 // this a lifecycle rather than a convention -- so it is deferred rather than
 // called after the loop.
+// Outstanding is how many WORTH EXPOSING because the lifecycle is otherwise invisible from outside:
+// "every acquisition released by the time the run has ended" (SPEC 2.0.2) is a
+// claim a gate can only check by asking.
+func (d *Document) Outstanding() int {
+	n := 0
+	for _, a := range d.acquired {
+		if !a.released {
+			n++
+		}
+	}
+	return n
+}
+
 func (d *Document) releaseAll() {
 	p := d.cfg.provider
 	for i := len(d.acquired) - 1; i >= 0; i-- {

@@ -54,6 +54,22 @@ thread_local! {
     /// and the resolver reads it. One document at a time, which is what a
     /// single-threaded module can promise -- and the resolve phase never reenters.
     static RESOLVING: std::cell::Cell<i32> = std::cell::Cell::new(-1);
+    /// THE THINGS THE SDK HAS ACQUIRED, by the handle it knows them as. The VALUES
+    /// live in JavaScript; what lives here is the `Rc` whose pointer identity SPEC
+    /// §2.0.2's release rule is decided by, so that the same handle always maps to
+    /// the same `Rc` and `release` can find it.
+    static THINGS: RefCell<std::collections::HashMap<i32, nome_api::Thing>> =
+        RefCell::new(std::collections::HashMap::new());
+    /// WHAT THE SDK IS ABOUT TO HAND OVER. `Provider::acquire` must answer
+    /// synchronously and the SDK's provider may await, so the SDK awaits FIRST, puts
+    /// the handle here, and then calls `nome_acquire` -- which runs the ordinary
+    /// `Document::acquire` path, so the lifecycle list is built by the same code a
+    /// blocking host uses. -1 means the SDK has nothing to give, which is how "no
+    /// provider answered" crosses the boundary.
+    static INCOMING: std::cell::Cell<i32> = std::cell::Cell::new(-1);
+    /// AND WHAT THE MODULE WANTS GIVEN BACK, in the order it decided -- newest first
+    /// at the end of a run. The SDK reads this and calls its provider for each.
+    static RELEASED: RefCell<Vec<i32>> = RefCell::new(Vec::new());
     static RESULT: RefCell<Vec<u8>> = RefCell::new(Vec::new());
 }
 
@@ -179,6 +195,103 @@ pub unsafe extern "C" fn nome_config_expander(cfg: i32, np: *const u8, nn: i32,
                        if has_token == 1 { Some(&token) } else { None });
         }
     });
+}
+
+// THE EXPANSION PROVIDER, SPLIT THE WAY THE EXPANDERS ARE -- SPEC §2.0.2.
+//
+// THE LIFECYCLE IS THE MODULE'S AND THE VALUES ARE JAVASCRIPT'S, and that division is
+// the specification's rather than a convenience: §2.0.2 says the ENGINE releases every
+// acquisition when the run ends, newest first, including when the run ends in an error
+// -- so the list and its order cannot live on the embedder's side, or an embedder that
+// forgot would leak and one that threw would leak differently. What JavaScript keeps is
+// the things themselves, because they are JavaScript values and because acquiring one
+// may AWAIT (§2.0.3).
+//
+// SO `acquire` IS TWO CALLS AND ONE PATH. The SDK awaits its provider, stashes the
+// value under a handle, sets `INCOMING`, and calls `nome_acquire` -- which runs the
+// ordinary `Document::acquire`, so the list is built by exactly the code a blocking
+// host uses. `Provider::acquire` here does not fetch anything; it hands back the `Rc`
+// for the handle the SDK already has.
+struct SdkProvider;
+
+impl nome_api::Provider for SdkProvider {
+    fn acquire(&self, _key: &str, _options: Option<nome_api::Thing>)
+               -> Option<nome_api::Thing> {
+        let h = INCOMING.with(|c| c.replace(-1));
+        if h < 0 {
+            return None;
+        }
+        Some(THINGS.with(|t| {
+            t.borrow_mut()
+                .entry(h)
+                .or_insert_with(|| std::rc::Rc::new(h) as nome_api::Thing)
+                .clone()
+        }))
+    }
+
+    // AND RELEASE RECORDS RATHER THAN ACTS, for the same reason: giving a thing back
+    // is the embedder's code, and the SDK runs it after this returns.
+    fn release(&self, thing: nome_api::Thing) {
+        if let Some(h) = thing.downcast_ref::<i32>() {
+            RELEASED.with(|r| r.borrow_mut().push(*h));
+            THINGS.with(|t| {
+                t.borrow_mut().remove(h);
+            });
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn nome_config_provider(cfg: i32) {
+    CONFIGS.with(|c| {
+        if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+            k.provider(std::rc::Rc::new(SdkProvider));
+        }
+    });
+}
+
+// `ctx.acquire`'s second half: the SDK has the value, this records the acquisition.
+// Answers 1 when the document took it and 0 when no provider is registered.
+#[no_mangle]
+pub unsafe extern "C" fn nome_acquire(h: i32, handle: i32, p: *const u8,
+                                      len: i32) -> i32 {
+    let key = text(p, len);
+    INCOMING.with(|c| c.set(handle));
+    let got = with(h, false, |d| d.acquire(&key, None).is_some());
+    INCOMING.with(|c| c.set(-1));
+    if got { 1 } else { 0 }
+}
+
+// `ctx.release`: give one back early. A SECOND RELEASE IS A NO-OP (SPEC §2.0.2), so an
+// expander that releases and is then swept at the end of the run does not see its
+// provider called twice -- which is why this answers nothing and the SDK reads
+// `nome_released` to learn what actually happened.
+#[no_mangle]
+pub extern "C" fn nome_release(h: i32, handle: i32) {
+    let thing = THINGS.with(|t| t.borrow().get(&handle).cloned());
+    if let Some(t) = thing {
+        with(h, (), |d| d.release(&t));
+    }
+}
+
+// Everything still outstanding, released -- SPEC §2.0.2's end-of-run sweep.
+#[no_mangle]
+pub extern "C" fn nome_release_all(h: i32) {
+    with(h, (), |d| d.release_all());
+}
+
+// The handles the module has decided to give back since this was last asked, IN THE
+// ORDER IT DECIDED -- newest first for the end-of-run sweep. Cleared by reading, so a
+// caller cannot release one twice.
+#[no_mangle]
+pub extern "C" fn nome_released() -> i32 {
+    let v = RELEASED.with(|r| std::mem::take(&mut *r.borrow_mut()));
+    said_i32s(v)
+}
+
+#[no_mangle]
+pub extern "C" fn nome_outstanding(h: i32) -> i32 {
+    with(h, 0, |d| d.outstanding())
 }
 
 // A DEFERRING RESOLVER FOR A SCHEME -- SPEC §5.3's `config.resolver(scheme, ...)`

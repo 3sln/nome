@@ -296,11 +296,41 @@ pub struct Config {
     /// configuring one without changing an engine already made, and a boxed
     /// closure cannot be cloned. The Go half gets this for nothing.
     resolvers: Vec<(String, Rc<dyn Fn(&str) -> resources::Outcome>)>,
+    /// THE EXPANSION PROVIDER (SPEC §2.0.2), or none. `Rc` for the reason the
+    /// resolvers are: a config is copied, and a trait object in a `Box` cannot be.
+    provider: Option<Rc<dyn Provider>>,
+}
+
+/// AN OPAQUE THING AN EMBEDDER HANDED OVER, which nome carries and never looks
+/// inside — the same line drawn around recorded state and around a kin tag.
+///
+/// `Rc<dyn Any>` IS THE RUST SPELLING OF GO'S `any`, and the `Rc` is not
+/// incidental: SPEC §2.0.2's lifecycle needs to know whether the thing being
+/// released is one that was acquired, and pointer identity is the only test that
+/// does not require the embedder's type to be comparable. Go reaches for
+/// reflection to answer the same question.
+pub type Thing = Rc<dyn std::any::Any>;
+
+/// Where an expander gets something it does not own — SPEC §2.0.2.
+///
+/// `key` IS A STRING AND EVERYTHING ELSE IS OPAQUE. nome carries `options` and the
+/// thing and never looks inside either, which is what lets a provider be a database
+/// handle, a connection pool or a file descriptor without nome knowing.
+pub trait Provider {
+    fn acquire(&self, key: &str, options: Option<Thing>) -> Option<Thing>;
+    fn release(&self, thing: Thing);
+}
+
+/// One outstanding acquisition, in the order it was made.
+struct Acquisition {
+    thing: Thing,
+    released: bool,
 }
 
 impl Default for Config {
     fn default() -> Config {
         Config {
+            provider: None,
             expanders: Vec::new(),
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
@@ -343,6 +373,13 @@ impl Config {
     /// Registers where a scheme's bytes come from — SPEC §5.3 rule 1's
     /// other side. Nothing is registered by default, and an unregistered
     /// scheme is a NAMED ERROR rather than an empty resource (rule 2).
+    /// Registers the expansion provider — SPEC §2.0.2. One per config: a second
+    /// call replaces the first, because "where does a component get its data" is a
+    /// question with one answer per embedder and a list would make the order matter.
+    pub fn provider(&mut self, p: Rc<dyn Provider>) {
+        self.provider = Some(p);
+    }
+
     pub fn resolver<F>(&mut self, scheme: &str, f: F)
     where
         F: Fn(&str) -> resources::Outcome + 'static,
@@ -446,6 +483,35 @@ pub struct Sheet {
 }
 
 /// Stage 1's value: the DOM, the stylesheets, and the cascade's answers.
+/// SPEC §2.0.2's "released even when the run ends in an error", as a Drop.
+///
+/// A GUARD AND NOT A CALL AFTER THE LOOP, because "including in an error" is the half
+/// that makes it a lifecycle rather than a convention: an expander that panics, a
+/// limit that breaches, anything that unwinds -- the provider still gets its things
+/// back. Go spells it `defer`, Java and C# spell it `finally`, and Rust spells it
+/// this.
+///
+/// AND IT IS CORRECT AND UNREACHABLE IN THIS HOST, which is worth saying rather than
+/// leaving to be discovered. An `Expander` here is `fn(&Context)`, and a `Context`
+/// carries the element and its attributes and no way back to the document -- so
+/// nothing can call `Document::acquire` DURING a run, and the list this sweeps is
+/// always empty. A mutation that emptied this `drop` survives every gate, correctly.
+///
+/// The provider is reachable, just not from where SPEC §2.0.2 puts it: an EMBEDDER can
+/// call `acquire` and `release` on a document, and the WASM binding does exactly that
+/// -- its context is JavaScript and steps the module. Closing the gap means giving
+/// Rust's `Context` a way to reach the document, which is the same blocker
+/// `host/api-differences.txt` lists `document` and `state` for. D804.
+struct ReleaseGuard<'a> {
+    d: &'a mut Document,
+}
+
+impl<'a> Drop for ReleaseGuard<'a> {
+    fn drop(&mut self) {
+        self.d.release_all();
+    }
+}
+
 pub struct Document {
     pub nodes: port::Cells,
     pub attrs: port::Cells,
@@ -478,6 +544,9 @@ pub struct Document {
     /// How many positions the LAST `resolve` left unfilled because the host said
     /// "not yet" (SPEC §5.3 rule 8). Zero for every host that can block.
     deferred: i32,
+    /// EVERYTHING AN EXPANDER TOOK FROM THE PROVIDER during this document's run,
+    /// in the order it was taken -- SPEC §2.0.2's lifecycle.
+    acquired: Vec<Acquisition>,
     /// THE DOCUMENT'S RUNNING TOTAL OF RESOURCE BYTES -- SPEC §5.5.
     ///
     /// ON THE DOCUMENT AND NOT ON THE REGISTRY, which is the whole point: a
@@ -702,6 +771,7 @@ impl Document {
             was: port::Cells::new(),
             deferred: 0,
             res_bytes: 0,
+            acquired: Vec::new(),
             nodes: port::Cells::new(),
             attrs: port::Cells::new(),
             text: port::Cells::new(),
@@ -1062,7 +1132,16 @@ impl Engine {
     /// should read as straight-line code.
     pub fn expand(&self, source: &str) -> Document {
         let mut d = self.parse(source);
-        self.run_fixpoint(&mut d);
+        // EVERY ACQUISITION RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT ENDS IN AN
+        // ERROR -- SPEC §2.0.2. Rust has no `defer`, so the sweep is a Drop: a panic
+        // inside an expander unwinds through this and the provider still gets its
+        // things back. Scoped to the FIXPOINT and nothing else, which is what the Go
+        // half's deferred `releaseAll` is scoped to as well -- stage 1 is where an
+        // expander runs and therefore the only place one can acquire.
+        {
+            let mut guard = ReleaseGuard { d: &mut d };
+            self.run_fixpoint(guard.d);
+        }
         self.settle(&mut d);
         d
     }
@@ -2454,6 +2533,91 @@ impl Document {
     /// An element's intrinsic image size, and false when the element is not
     /// an `<img>`, or its `src` did not resolve, or what came back was not
     /// an image this build reads.
+    /// Obtains something from the provider -- SPEC §2.0.2. `None` when no provider
+    /// is registered, which is a component asking for something this embedder does
+    /// not supply and is not an error.
+    ///
+    /// SPEC §2.0.3 makes this continuation-passing in the binding an expander is
+    /// written against, because JavaScript cannot block on a promise. THIS HOST CAN
+    /// BLOCK, so the provider answers inline and this reads as an ordinary call --
+    /// which is what §2.0.3 says the Rust, Go, Java and C# bindings do.
+    pub fn acquire(&mut self, key: &str, options: Option<Thing>) -> Option<Thing> {
+        let p = match self.cfg.provider.clone() {
+            None => return None,
+            Some(p) => p,
+        };
+        let thing = p.acquire(key, options);
+        if let Some(t) = thing.clone() {
+            self.acquired.push(Acquisition { thing: t, released: false });
+        }
+        thing
+    }
+
+    /// Gives one back early. SPEC §2.0.2: A SECOND RELEASE IS A NO-OP rather than an
+    /// error, so an expander that releases and is then swept at the end of the run
+    /// does not see its provider called twice.
+    pub fn release(&mut self, thing: &Thing) {
+        // THE LAST MATCHING ACQUISITION, not the first: acquiring one key twice and
+        // releasing once should give back the later one, so that what is left
+        // outstanding is the one that was held longest.
+        //
+        // AND THE DIRECTION CANNOT BE OBSERVED FROM OUTSIDE, which is stated rather
+        // than left for a mutation to find. Two acquisitions only race here when they
+        // are THE SAME THING -- `Rc::ptr_eq` is the test -- and then whichever slot is
+        // marked, the other is swept at the end of the run and the provider is handed
+        // an identical value both times. So a scan in either direction produces the
+        // same sequence of `release` calls. A mutation that reverses it survives
+        // `bb wasm`, correctly; what the direction buys is that the document's own
+        // list stays in the order SPEC §2.0.2 describes, which matters to a reader
+        // and to any future rule that looks at WHICH acquisition is outstanding.
+        // D804.
+        let mut found = None;
+        for i in (0..self.acquired.len()).rev() {
+            if self.acquired[i].released {
+                continue;
+            }
+            if Rc::ptr_eq(&self.acquired[i].thing, thing) {
+                found = Some(i);
+                break;
+            }
+        }
+        if let Some(i) = found {
+            self.acquired[i].released = true;
+            let t = self.acquired[i].thing.clone();
+            if let Some(p) = self.cfg.provider.clone() {
+                p.release(t);
+            }
+        }
+    }
+
+    /// Releases everything still outstanding, NEWEST FIRST -- SPEC §2.0.2, so an
+    /// expander that forgets does not leak.
+    ///
+    /// REVERSE because an acquisition made while another was held may depend on it,
+    /// exactly as a stack of drops does. AND IT RUNS EVEN WHEN THE RUN ENDS IN AN
+    /// ERROR, which is the half that makes this a lifecycle rather than a convention
+    /// -- `ReleaseGuard` is how, because Rust has no `defer`.
+    pub fn release_all(&mut self) {
+        let p = self.cfg.provider.clone();
+        for i in (0..self.acquired.len()).rev() {
+            if self.acquired[i].released {
+                continue;
+            }
+            self.acquired[i].released = true;
+            if let Some(ref p) = p {
+                p.release(self.acquired[i].thing.clone());
+            }
+        }
+        self.acquired.clear();
+    }
+
+    /// How many acquisitions are still outstanding. WORTH EXPOSING because the
+    /// lifecycle is otherwise invisible from outside: "every acquisition released by
+    /// the time the run has ended" is a claim a gate can only check by asking.
+    pub fn outstanding(&mut self) -> i32 {
+        self.acquired.iter().filter(|a| !a.released).count() as i32
+    }
+
     /// A resource registry for THIS document, built from an engine's resolvers --
     /// what `ctx.resource` reads through.
     ///

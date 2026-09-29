@@ -57,8 +57,28 @@ export declare class Config {
   resolver(scheme: string,
            f: (url: string) => Uint8Array | null
               | Promise<Uint8Array | null>): this;
+  /**
+   * The expansion provider (SPEC §2.0.2) -- where an expander gets something it does
+   * not own. `acquire` MAY be `async`. One per config; a second call replaces the
+   * first.
+   *
+   * WHAT NOME KEEPS IS THE LIFECYCLE AND NOT THE THINGS: the engine releases every
+   * acquisition when the run ends, newest first, including when the run ends in an
+   * error, so the order lives in the module and the values stay on this side.
+   */
+  provider(p: Provider): this;
   /** An engine reads the config ONCE; a later change does not reach it. */
   build(): Engine;
+}
+
+/**
+ * Where an expander gets something it does not own (SPEC §2.0.2). `key` is a string
+ * and `options` and the thing are OPAQUE TO NOME, which carries them and never looks
+ * inside.
+ */
+export interface Provider {
+  acquire(key: string, options?: unknown): unknown | Promise<unknown>;
+  release(thing: unknown): void;
 }
 
 /** What an expander answers. Any part omitted is a part declined (SPEC §2.0.1). */
@@ -137,6 +157,22 @@ export declare class ExpandContext {
    */
   resource(ref: string): Promise<Uint8Array | null>;
   /**
+   * Obtain something from the provider (SPEC §2.0.2). Awaited, which is why §2.0.3
+   * makes it continuation-passing: a data source is asynchronous in every language an
+   * embedder is likely to use.
+   *
+   * Recorded with the engine before it is handed back, so an expander that forgets to
+   * release does not leak. `undefined` when no provider is registered, which is not an
+   * error.
+   */
+  acquire(key: string, options?: unknown): Promise<unknown>;
+  /**
+   * Give one back early. A second release is a no-op (SPEC §2.0.2), so an expander
+   * that releases and is then swept at the end of the run does not see its provider
+   * called twice.
+   */
+  release(thing: unknown): void;
+  /**
    * Expand another element to COMPLETION before this one resumes (SPEC §2.0.2), so
    * that what this expander then reads is finished rather than half-built.
    *
@@ -189,6 +225,11 @@ export declare class Document {
    * runs in rounds and `ctx.resource` has a registry of its own.
    */
   resourceBytes(): number;
+  /**
+   * How many acquisitions are still outstanding (SPEC §2.0.2). Nought once a run has
+   * ended, which is the claim the lifecycle makes and the only way to check it.
+   */
+  outstanding(): number;
   /** What the document records it was expanded under (SPEC §2.0.1). */
   registryComment(): string;
   /** An attribute's value, matched by its whole name, or "" when absent. */

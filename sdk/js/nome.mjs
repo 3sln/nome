@@ -94,6 +94,7 @@ export class Config {
     this._id = id;
     this._expanders = new Map();
     this._resolvers = new Map();
+    this._provider = null;
   }
 
   // An expander for a tag, in ONE CALL like the other four hosts' -- even though the
@@ -150,6 +151,24 @@ export class Config {
     return this;
   }
 
+  // The expansion provider -- SPEC §2.0.2, where an expander gets something it does
+  // not own. `{ acquire(key, options), release(thing) }`, and `acquire` MAY BE
+  // `async`.
+  //
+  // ONE PER CONFIG: a second call replaces the first, because "where does a component
+  // get its data" is a question with one answer per embedder and a list would make the
+  // order matter.
+  //
+  // WHAT NOME KEEPS IS THE LIFECYCLE AND NOT THE THINGS. §2.0.2 makes the engine
+  // release every acquisition when the run ends, newest first, including when the run
+  // ends in an error -- so the list and its order live in the module, and the things
+  // themselves stay here, because they are JavaScript values.
+  provider(p) {
+    this._x.nome_config_provider(this._id);
+    this._provider = p;
+    return this;
+  }
+
   // AND THE ENGINE READS THE CONFIG ONCE: a later `sheet()` on this config does not
   // reach an engine already built.
   build() {
@@ -158,6 +177,7 @@ export class Config {
     const e = new Engine(this._nome, this._x, id);
     for (const [tag, f] of this._expanders) e._expanders.set(tag, f);
     for (const [scheme, f] of this._resolvers) e._resolvers.set(scheme, f);
+    e._provider = this._provider;
     return e;
   }
 }
@@ -169,6 +189,11 @@ export class Engine {
     this._id = id;
     this._expanders = new Map();
     this._resolvers = new Map();
+    this._provider = null;
+    // HANDLE -> THING. The module knows acquisitions by handle and decides the ORDER
+    // they are given back in; the values are ours.
+    this._things = new Map();
+    this._nextThing = 1;
   }
 
   // A document, expanded to the fixpoint. `await`ED AND NOT BLOCKING, and the two
@@ -207,6 +232,13 @@ export class Engine {
       }
     } finally {
       this._x.nome_driver_drop(dr);
+      // EVERY ACQUISITION RELEASED WHEN THE RUN ENDS, INCLUDING WHEN IT ENDS IN AN
+      // ERROR -- SPEC §2.0.2. In a `finally` for exactly that reason: an expander
+      // that throws, a cycle that is refused, anything at all, and the provider
+      // still gets its things back. The module decides the ORDER (newest first) and
+      // this runs the embedder's code for each.
+      this._x.nome_release_all(h);
+      this._giveBack();
     }
     this._x.nome_settle(this._id, h);
     return doc;
@@ -217,6 +249,26 @@ export class Engine {
   // is the same number the four blocking hosts' `Resolve` answers.
   async resolve(doc) {
     return resolveRounds(this, doc);
+  }
+
+  // WHATEVER THE MODULE HAS DECIDED TO GIVE BACK, given back. Reading the list
+  // clears it, so nothing is released twice -- which is SPEC §2.0.2's "a second
+  // release is a no-op" enforced at the boundary rather than trusted.
+  _giveBack() {
+    const handles = this._nome._saidInts(this._x.nome_released());
+    for (const k of handles) {
+      const thing = this._things.get(k);
+      this._things.delete(k);
+      if (this._provider && thing !== undefined) {
+        try {
+          this._provider.release(thing);
+        } catch {
+          // A PROVIDER THAT THROWS ON RELEASE DOES NOT STOP THE SWEEP, because the
+          // rest of the acquisitions are still outstanding and SPEC §2.0.2 says they
+          // come back.
+        }
+      }
+    }
   }
 
   // ONE ELEMENT RUN AND ITS ANSWER APPLIED -- the body the fixpoint loop and
@@ -402,6 +454,44 @@ export class ExpandContext {
     return new Uint8Array(x.memory.buffer, at, r).slice();
   }
 
+  // `ctx.acquire(key, options)` -- SPEC §2.0.2. AWAITED, which is why §2.0.3 makes it
+  // continuation-passing in the first place: a data source is asynchronous in every
+  // language an embedder is likely to use.
+  //
+  // THE THING IS RECORDED WITH THE MODULE BEFORE IT IS HANDED BACK, so that an
+  // expander which forgets to release does not leak: the end-of-run sweep knows about
+  // it either way. `undefined` when no provider is registered, which is a component
+  // asking for something this embedder does not supply and is not an error.
+  async acquire(key, options) {
+    const eng = this._eng;
+    if (!eng._provider) return undefined;
+    const thing = await eng._provider.acquire(key, options);
+    const handle = eng._nextThing++;
+    eng._things.set(handle, thing);
+    const [p, n] = eng._nome._send(key);
+    const took = eng._x.nome_acquire(this._doc._h, handle, p, n);
+    eng._nome._free(p, n);
+    if (took !== 1) {
+      eng._things.delete(handle);
+      return undefined;
+    }
+    return thing;
+  }
+
+  // `ctx.release(thing)` -- give one back early. A SECOND RELEASE IS A NO-OP (SPEC
+  // §2.0.2): the module decides whether this acquisition was still outstanding, and
+  // the embedder's `release` runs only if it was.
+  release(thing) {
+    const eng = this._eng;
+    for (const [k, v] of eng._things) {
+      if (v === thing) {
+        eng._x.nome_release(this._doc._h, k);
+        eng._giveBack();
+        return;
+      }
+    }
+  }
+
   // `ctx.expand(node)` -- SPEC §2.0.2: ANOTHER ELEMENT EXPANDED TO COMPLETION BEFORE
   // THIS ONE RESUMES, so that what this expander then reads is finished rather than
   // half-built.
@@ -505,6 +595,11 @@ export class Document {
   // which is the DOCUMENT'S and not any one registry's, because the resolve phase runs
   // in rounds and `ctx.resource` has a registry of its own.
   resourceBytes() { return this._x.nome_resource_bytes(this._h); }
+
+  // How many acquisitions are still outstanding -- SPEC §2.0.2's lifecycle, which is
+  // otherwise invisible from outside: "every acquisition released by the time the run
+  // has ended" is a claim only asking can check.
+  outstanding() { return this._x.nome_outstanding(this._h); }
 
   registryComment() {
     return this._nome._said(this._x.nome_registry_comment(this._h));

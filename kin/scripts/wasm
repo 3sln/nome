@@ -574,6 +574,18 @@ type reg struct {
 	ask                  string
 	// `fetch <ref>` makes it call `ctx.resource` and write what came back.
 	fetch                string
+	// `acquire <key>` takes something from the provider and writes it; `give
+	// <key>` takes it and gives it back EARLY, which is the half of SPEC §2.0.2's
+	// lifecycle the end-of-run sweep cannot show.
+	acquire              string
+	give                 string
+	// `throw <key>` makes the expander acquire and then FAIL, which is the only
+	// way to state the half of SPEC §2.0.2 that says the sweep runs even when
+	// the run ends in an error.
+	throwAfter           string
+	// `hold-two <a> <b>` acquires two things and gives back THE FIRST -- the only
+	// shape that can say `release` goes by IDENTITY rather than by recency.
+	holdTwo              string
 	token                string
 	hasToken             bool
 }
@@ -600,6 +612,55 @@ func expSchemes(table map[string]string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// A provider that answers from the case's table and LOGS, because the lifecycle --
+// every acquisition released, newest first, by the time the run has ended -- is
+// otherwise invisible from outside.
+type providerLog struct {
+	answers   map[string]string
+	got, gave int
+	order     []string
+}
+
+func (p *providerLog) Acquire(key string, options any) any {
+	p.got++
+	v, ok := p.answers[key]
+	if !ok {
+		return nil
+	}
+	// A FRESH POINTER PER ACQUISITION, so that acquiring one key twice is two
+	// things: SPEC §2.0.2's release rule is about identity and a shared value
+	// would make the two indistinguishable.
+	s := v
+	return &s
+}
+
+func (p *providerLog) Release(thing any) {
+	p.gave++
+	p.order = append(p.order, thingText(thing))
+}
+
+// `Expand` with a failure caught. THE SWEEP HAS ALREADY RUN by the time this
+// returns, because `Expand` defers it -- which is the claim, and the provider's log is
+// the only thing outside that can see it.
+func tryExpand(eng *nome.Engine, src string) (d *nome.Document, failed bool) {
+	defer func() {
+		if r := recover(); r != nil {
+			failed = true
+		}
+	}()
+	return eng.Expand(src), false
+}
+
+func thingText(t any) string {
+	if t == nil {
+		return "<nil>"
+	}
+	if s, ok := t.(*string); ok {
+		return *s
+	}
+	return fmt.Sprintf("%v", t)
 }
 
 func askOf(ctx *nome.Context, d *nome.Document, tag string) (out string) {
@@ -636,6 +697,8 @@ func main() {
 	// A RESOURCE TABLE, RESET PER CASE like the registry above -- what
 	// `ctx.resource` reads through.
 	res := map[string]string{}
+	// AND WHAT THE PROVIDER ANSWERS, also per case.
+	prov := map[string]string{}
 	find := func(tag string) *reg {
 		for _, r := range regs {
 			if r.tag == tag {
@@ -663,6 +726,7 @@ func main() {
 			// THE TABLE RESETS, which is this file's difference from cascade.txt.
 			regs = nil
 			res = map[string]string{}
+			prov = map[string]string{}
 			continue
 		}
 		if strings.HasPrefix(t, "expander ") {
@@ -688,6 +752,14 @@ func main() {
 					r.ask = body
 				case "fetch":
 					r.fetch = body
+				case "acquire":
+					r.acquire = body
+				case "give":
+					r.give = body
+				case "throw":
+					r.throwAfter = body
+				case "hold-two":
+					r.holdTwo = body
 				case "token":
 					r.token = body
 					r.hasToken = true
@@ -702,8 +774,19 @@ func main() {
 			}
 			continue
 		}
+		if strings.HasPrefix(t, "provider ") {
+			f := strings.SplitN(strings.TrimSpace(t[9:]), " ", 2)
+			if len(f) == 2 {
+				prov[f[0]] = f[1]
+			}
+			continue
+		}
 		cfg := nome.NewConfig()
 		cfg.BaseURL = expanderBase
+		log := &providerLog{answers: prov}
+		if len(prov) > 0 {
+			cfg = cfg.Provider(log)
+		}
 		table := res
 		for _, sch := range expSchemes(table) {
 			cfg.Resolver(sch, func(u string) resources.Outcome {
@@ -729,6 +812,41 @@ func main() {
 					a.Children = "<b>" + askOf(ctx, ctx.Document(),
 						r.ask) + "</b>"
 				}
+				if r.acquire != "" {
+					t := ctx.Acquire(r.acquire, nil)
+					a.Children = fmt.Sprintf("<b>%s</b>", thingText(t))
+				}
+				if r.give != "" {
+					t := ctx.Acquire(r.give, nil)
+					ctx.Release(t)
+					// AND RELEASED TWICE ON PURPOSE: SPEC §2.0.2 says a
+					// second release is a NO-OP, and the provider's `gave`
+					// count is the only thing that can say so.
+					ctx.Release(t)
+					a.Children = fmt.Sprintf("<b>%s</b>", thingText(t))
+				}
+				if r.holdTwo != "" {
+					keys := strings.Fields(r.holdTwo)
+					first := ctx.Acquire(keys[0], nil)
+					ctx.Acquire(keys[1], nil)
+					// THE FIRST AND NOT THE LAST: a `release` that gave back
+					// whatever was most recently acquired would pass every
+					// case with one acquisition in it.
+					// AND HOW MANY ARE OUTSTANDING WHILE ONE STILL IS,
+					// which is the only moment the count can differ from
+					// nought: after the run it is always nought, so an
+					// `outstanding` that counted every acquisition rather
+					// than the unreleased ones would answer the same.
+					held := ctx.Document().Outstanding()
+					ctx.Release(first)
+					a.Children = fmt.Sprintf("<b>%s held=%d then=%d</b>",
+						thingText(first), held,
+						ctx.Document().Outstanding())
+				}
+				if r.throwAfter != "" {
+					ctx.Acquire(r.throwAfter, nil)
+					panic("the expander gave up")
+				}
 				if r.fetch != "" {
 					// THE BYTES AND NOT ONLY THEIR LENGTH, which the first
 					// version printed: a mutation that read the result at
@@ -747,9 +865,19 @@ func main() {
 				cfg = cfg.Expander(r.tag, f)
 			}
 		}
-		doc := nome.New(cfg).Expand(t)
 		cases++
 		fmt.Printf("case %s\n", name)
+		// AND A RUN THAT ENDED IN AN ERROR IS STILL A CASE, because SPEC §2.0.2's
+		// lifecycle is at its most interesting exactly then: the provider's log
+		// is what says the sweep ran, and there is no document left to ask
+		// anything else of.
+		doc, failed := tryExpand(nome.New(cfg), t)
+		if failed {
+			fmt.Printf("  run-failed\n")
+			fmt.Printf("  provider got=%d gave=%d order=%s\n", log.got,
+				log.gave, strings.Join(log.order, ","))
+			continue
+		}
 		fmt.Printf("  registry-comment %q\n", doc.RegistryComment())
 		// AND WHAT THE DOCUMENT HAS CHARGED (SPEC §5.5), which is how these
 		// arms see that the total is the DOCUMENT'S and not any one
@@ -757,6 +885,12 @@ func main() {
 		// `ctx.resource` read builds another, so a total that was not carried
 		// between them would answer nought here.
 		fmt.Printf("  resource-bytes %d\n", doc.ResourceBytes())
+		// AND THE LIFECYCLE: how many were taken, how many given back, in what
+		// order, and how many are still out by the time the run has ended --
+		// which SPEC §2.0.2 says must be nought.
+		fmt.Printf("  provider got=%d gave=%d order=%s outstanding=%d\n",
+			log.got, log.gave, strings.Join(log.order, ","),
+			doc.Outstanding())
 		for i, el := range doc.Elements() {
 			fmt.Printf("  %d %s\n", i, doc.TagName(el))
 			fmt.Printf("    text = %q\n", doc.ChildText(el))
@@ -842,15 +976,42 @@ async function askOf(ctx, doc, tag) {
 const BASE = "https://example.org/e/";
 const ENC2 = new TextEncoder();
 
+// A provider that answers from the case's table and LOGS -- the same shape the Go arm
+// uses, because the lifecycle is otherwise invisible from outside.
+//
+// A FRESH BOX PER ACQUISITION, so acquiring one key twice is two things: SPEC §2.0.2's
+// release rule is about identity and a shared value would make the two
+// indistinguishable.
+function providerLog(answers) {
+  const log = { got: 0, gave: 0, order: [] };
+  log.acquire = async (key) => {
+    log.got++;
+    await tick();
+    if (!answers.has(key)) return null;
+    return { v: answers.get(key) };
+  };
+  log.release = (thing) => {
+    log.gave++;
+    log.order.push(thingText(thing));
+  };
+  return log;
+}
+
+const thingText = (t) =>
+  t === null || t === undefined ? "<nil>" : t.v;
+
 let props = [];
 let name = "";
 let regs = [];
 // A RESOURCE TABLE, RESET PER CASE like the registry -- what `ctx.resource` reads.
 let res = new Map();
+// AND WHAT THE PROVIDER ANSWERS, also per case.
+let prov = new Map();
 const find = (tag) => {
   for (const r of regs) if (r.tag === tag) return r;
   const r = { tag: tag, shadow: "", kids: "", state: "", fromAttr: "",
-              fromTag: false, ask: "", fetch: "", token: "", hasToken: false };
+              fromTag: false, ask: "", fetch: "", acquire: "", give: "",
+              throwAfter: "", holdTwo: "", token: "", hasToken: false };
   regs.push(r);
   return r;
 };
@@ -864,6 +1025,13 @@ for (const raw of readFileSync(FIXTURES, "utf8").split("\n")) {
     name = t.slice(5).trim();
     regs = [];
     res = new Map();
+    prov = new Map();
+    continue;
+  }
+  if (t.startsWith("provider ")) {
+    const b = t.slice(9).trim();
+    const i = b.indexOf(" ");
+    if (i > 0) prov.set(b.slice(0, i), b.slice(i + 1));
     continue;
   }
   if (t.startsWith("resource ")) {
@@ -887,10 +1055,16 @@ for (const raw of readFileSync(FIXTURES, "utf8").split("\n")) {
     else if (verb === "shadow-tag") r.fromTag = true;
     else if (verb === "ask") r.ask = body;
     else if (verb === "fetch") r.fetch = body;
+    else if (verb === "acquire") r.acquire = body;
+    else if (verb === "give") r.give = body;
+    else if (verb === "throw") r.throwAfter = body;
+    else if (verb === "hold-two") r.holdTwo = body;
     else if (verb === "token") { r.token = body; r.hasToken = true; }
     continue;
   }
   const cfg = nome.config().baseURL(BASE);
+  const log = providerLog(prov);
+  if (prov.size > 0) cfg.provider(log);
   for (const u of res.keys()) {
     const scheme = u.slice(0, u.indexOf(":"));
     if (!cfg._resolvers.has(scheme)) {
@@ -908,6 +1082,33 @@ for (const raw of readFileSync(FIXTURES, "utf8").split("\n")) {
       if (r.fromAttr !== "") a.shadow = "<i>" + ctx.attr(r.fromAttr) + "</i>";
       if (r.fromTag) a.shadow = "<i>" + ctx.tagName() + "</i>";
       if (r.ask !== "") a.children = "<b>" + (await askOf(ctx, ctx.document(), r.ask)) + "</b>";
+      if (r.acquire !== "") {
+        const t = await ctx.acquire(r.acquire);
+        a.children = `<b>${thingText(t)}</b>`;
+      }
+      if (r.give !== "") {
+        const t = await ctx.acquire(r.give);
+        ctx.release(t);
+        // AND RELEASED TWICE ON PURPOSE: SPEC §2.0.2 says a second release is a
+        // NO-OP, and the provider's `gave` count is the only thing that can say so.
+        ctx.release(t);
+        a.children = `<b>${thingText(t)}</b>`;
+      }
+      if (r.holdTwo !== "") {
+        const keys = r.holdTwo.trim().split(/\s+/);
+        const first = await ctx.acquire(keys[0]);
+        await ctx.acquire(keys[1]);
+        // THE FIRST AND NOT THE LAST -- see the Go arm's note.
+        // AND HOW MANY ARE OUTSTANDING WHILE ONE STILL IS -- see the Go arm's note.
+        const held = ctx.document().outstanding();
+        ctx.release(first);
+        a.children = `<b>${thingText(first)} held=${held} ` +
+          `then=${ctx.document().outstanding()}</b>`;
+      }
+      if (r.throwAfter !== "") {
+        await ctx.acquire(r.throwAfter);
+        throw new Error("the expander gave up");
+      }
       if (r.fetch !== "") {
         // THE BYTES AND NOT ONLY THEIR LENGTH -- see the Go arm's note.
         const b = await ctx.resource(r.fetch);
@@ -919,11 +1120,23 @@ for (const raw of readFileSync(FIXTURES, "utf8").split("\n")) {
     if (r.hasToken) cfg.expander(r.tag, answer, r.token);
     else cfg.expander(r.tag, answer);
   }
-  const doc = await cfg.build().expand(t);
+  const eng = cfg.build();
   cases++;
   out.push(`case ${name}`);
+  // AND A RUN THAT ENDED IN AN ERROR IS STILL A CASE -- see the Go arm's note.
+  let doc;
+  try {
+    doc = await eng.expand(t);
+  } catch {
+    out.push(`  run-failed`);
+    out.push(`  provider got=${log.got} gave=${log.gave} ` +
+             `order=${log.order.join(",")}`);
+    continue;
+  }
   out.push(`  registry-comment ${quoted(doc.registryComment())}`);
   out.push(`  resource-bytes ${doc.resourceBytes()}`);
+  out.push(`  provider got=${log.got} gave=${log.gave} ` +
+           `order=${log.order.join(",")} outstanding=${doc.outstanding()}`);
   const els = doc.elements();
   for (let i = 0; i < els.length; i++) {
     const el = els[i];

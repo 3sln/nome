@@ -353,3 +353,97 @@ case fetch-an-unregistered-scheme
 resource https://example.org/e/a.txt hello
 expander x-card fetch org://thing
 <x-card>a</x-card>
+
+# --------------------------------------------- `ctx.acquire`, and the lifecycle
+
+# SPEC §2.0.2: where an expander gets something it does not own, and -- the half that
+# matters more -- WHO GIVES IT BACK. The engine does, every acquisition, newest first,
+# by the time the run has ended, INCLUDING WHEN THE RUN ENDS IN AN ERROR. So the list
+# and its order are nome's and not the embedder's, and these cases print `got`, `gave`,
+# the order they came back in, and how many are still out.
+#
+# AND `outstanding` MUST BE NOUGHT IN EVERY CASE BELOW, which is the whole claim. A
+# case where it is not is a leak.
+
+# ONE ACQUISITION, FORGOTTEN: the expander takes something and never gives it back, and
+# the end-of-run sweep does. `got=1 gave=1`.
+case acquire-and-forget
+provider db postgres
+expander x-card acquire db
+<x-card>a</x-card>
+
+# AND ONE GIVEN BACK EARLY, then released a SECOND time on purpose: SPEC §2.0.2 says a
+# second release is a no-op, so `gave` is 1 and not 2 -- and the sweep finds nothing
+# left, which is what makes the no-op observable rather than merely claimed.
+case acquire-and-give-back
+provider db postgres
+expander x-card give db
+<x-card>a</x-card>
+
+# A KEY THE PROVIDER DOES NOT ANSWER is not an error -- and the EMPTY ANSWER IS STILL
+# AN ACQUISITION: `got=1 gave=1`, with the empty thing handed to `release` like any
+# other.
+#
+# I HAD THIS THE OTHER WAY ROUND AT FIRST and the arms agreeing is what corrected me:
+# all four hosts pair every `acquire` CALL with a release rather than every acquire that
+# answered something, which is the right way round -- a rule about the answer would mean
+# a provider could no longer count its own calls to know what is outstanding. SPEC
+# §2.0.2 says so now, and says what it costs: a `release` must tolerate the empty value.
+case acquire-an-unknown-key
+provider db postgres
+expander x-card acquire nothing
+<x-card>a</x-card>
+
+# TWO EXPANDERS, TWO ACQUISITIONS, GIVEN BACK NEWEST FIRST -- which is the order rule
+# and the one thing a single acquisition cannot state. `order=two,one`.
+case acquire-twice-released-in-reverse
+provider one first
+provider two second
+expander x-one acquire one
+expander x-two acquire two
+<x-one>a</x-one><x-two>b</x-two>
+
+# AND ACQUIRING ONE KEY TWICE IS TWO THINGS, not one shared thing: the provider is
+# asked twice and gives back twice. A provider that returned the same value for both
+# would make them indistinguishable, which is why the fixtures box each answer.
+case acquire-one-key-twice
+provider db postgres
+expander x-one acquire db
+expander x-two acquire db
+<x-one>a</x-one><x-two>b</x-two>
+
+# AND A DOCUMENT WITH A PROVIDER AND NOTHING THAT ASKS leaves it untouched: `got=0`,
+# which is the case that says asking is the expander's choice and not the engine's.
+case a-provider-nothing-asks
+provider db postgres
+expander x-card shadow <i>s</i>
+<x-card>a</x-card>
+
+# AND A RUN THAT ENDS IN AN ERROR STILL GIVES EVERYTHING BACK, which is the half of
+# SPEC §2.0.2 that makes the lifecycle a lifecycle rather than a convention. The
+# expander acquires and then fails; there is no document afterwards, so the provider's
+# log is the only thing that can say what happened -- `got=1 gave=1`.
+#
+# THREE HOSTS SPELL THIS THREE WAYS AND THE CLAIM IS ONE. Go defers the sweep, Java and
+# C# put it in a `finally`, Rust hangs it on a `Drop` because it has no `defer`, and the
+# JavaScript SDK puts it in a `finally` of its own around the loop it owns. A mutation
+# that emptied Rust's `Drop` survived until this case existed, because the WASM arm
+# never runs Rust's own fixpoint loop -- it steps the driver from the other side.
+case acquire-then-fail
+provider db postgres
+expander x-card throw db
+<x-card>a</x-card>
+
+# AND `release` GOES BY IDENTITY AND NOT BY RECENCY, which no case with one acquisition
+# in it can say. The expander takes two things and gives back THE FIRST: `gave=1` during
+# the run with `first`, and the sweep then returns `second` -- so `order=first,second`,
+# which is the one ordering that says the right thing was released.
+#
+# A `release` THAT GAVE BACK WHATEVER WAS MOST RECENTLY ACQUIRED would answer
+# `second,first` here and would have passed every case above. Two mutations survived
+# until this existed.
+case release-the-older-of-two
+provider one first
+provider two second
+expander x-card hold-two one two
+<x-card>a</x-card>

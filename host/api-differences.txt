@@ -52,11 +52,17 @@ encoding_sheet   private in Rust, exported in Go
 # operations, Rust's `Context` has three methods and none of them was one, so
 # they went on `Document` -- and the gate reported them as Rust-only for
 # operations Go has had all along under a different receiver.
-acquire          Go's `Context.Acquire` reaches the expansion provider; Rust's
-                 `Config` has no provider slot, which `provider` above is the
-                 same absence seen from the config's side
-release          and its other half -- SPEC §2.0.2's lifecycle is what the pair
-                 is for, so neither arrives without the other
+# SHORTER BY THREE, P7.4 SLICE 5 (D804): `acquire`, `release` and `provider`
+# left, because Rust's `Config` has a provider slot now and its `Document` has
+# the pair. They were listed here for one phase and are the reason the WASM
+# binding could not offer `ctx.acquire` -- the JavaScript SDK needed them and the
+# deferral's own cause went away, exactly as it did for the three that left in
+# D800.
+#
+# THE RECEIVER STILL DIFFERS AND THAT IS WHAT IS LEFT BELOW. Go puts them on
+# `Context`; Rust puts them on `Document`, because Rust's `Context` carries the
+# element and its attributes and no way back to the document -- which is also
+# why `document` and `state` are still here.
 document         Go's `Context.Document` hands an expander the tree it is part
                  of, mid-expansion; Rust's `Context` carries the element and
                  its attributes and no way back to the document
@@ -77,8 +83,6 @@ registry_count   Rust has no count of the custom-element registry
 same_image       Rust cannot be asked whether two elements share one image
 resolver_for     Go's `ResolverFor` builds the `var()` resolver closure for
                  `bb absolute` and `bb computed`; Rust's is inline
-provider         Go's `Config.Provider` registers an expansion provider;
-                 Rust's `Config` has no provider slot yet
 
 # --- in RUST and not in GO, which is the direction this list had never had ----
 #
@@ -107,6 +111,9 @@ is_custom        Rust exposes HTML's `PCENChar` test as a question an embedder
                  may ask; Go decides it inside `ctx.Expand` and answers
                  `NotCustom`, so the predicate has no name of its own there
 parse            Rust splits SPEC §8's stage 0 out of `expand`; Go's is inline
+release_all      Rust names the end-of-run sweep because a host with no `defer`
+                 needs a value to hang it on -- `ReleaseGuard`'s `Drop` calls
+                 it, where Go's `defer releaseAll()` keeps the method private
 settle           and the remainder of stage 1, for the same reason
 driver           Rust exposes the expansion loop's state as a value a host can
                  step; Go runs it to the fixpoint inside `Expand`

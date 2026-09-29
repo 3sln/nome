@@ -2972,6 +2972,22 @@ public final class Document {
         }
     }
 
+    /** How many acquisitions are still outstanding.
+     * 
+     * WORTH EXPOSING because the lifecycle is otherwise invisible from outside:
+     * "every acquisition released by the time the run has ended" (SPEC 2.0.2) is
+     * a claim a gate can only check by asking.
+     */
+    public int outstanding() {
+        int n = 0;
+        for (Acquisition a : acquired) {
+            if (!a.released) {
+                n++;
+            }
+        }
+        return n;
+    }
+
     /// Everything still outstanding, given back IN REVERSE ORDER -- SPEC
     /// §2.0.2, so an expander that forgets does not leak. Reverse because an
     /// acquisition made while another was held may depend on it, exactly as a

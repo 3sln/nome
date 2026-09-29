@@ -202,6 +202,20 @@ Two rules make the lifecycle safe rather than a leak waiting to happen:
   including when it ends in an error. An expander that forgets does not leak, and
   one that wants to release early may, with a second release being a no-op
   rather than an error.
+
+  **An `acquire` that answered NOTHING is still an acquisition, and is still
+  released.** A provider asked for a key it does not have gives back its
+  empty answer — null, nil, `None`, whatever the language spells it — and nome
+  records that and hands it to `release` at the end of the run like any other.
+  This is deliberate and it is the only rule here that costs the embedder
+  something: a `release` must tolerate the empty value. The alternative is worse,
+  because it makes the pairing conditional — a provider could no longer count its
+  own calls to know what is outstanding, and "every acquisition is released" would
+  become "every acquisition that returned something", which is a rule about the
+  ANSWER where every other rule here is about the CALL.
+
+  It is also, for a provider that hands out a sentinel rather than a null, the
+  only way to learn the run is done with it.
 * **Reproducibility across runs is the embedder's**, exactly as for custom URL
   schemes (§5.3 rule 6). nome guarantees identical output for identical inputs;
   whether a data source answers the same thing twice is not something it can

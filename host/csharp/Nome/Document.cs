@@ -3295,6 +3295,21 @@ public sealed class Document {
     // an expander that forgets does not leak. Reverse because an acquisition made
     // while another was held may depend on it, exactly as a stack of `finally`s
     // does.
+    /// How many acquisitions are still outstanding.
+    /// 
+    /// WORTH EXPOSING because the lifecycle is otherwise invisible from outside:
+    /// "every acquisition released by the time the run has ended" (SPEC 2.0.2) is
+    /// a claim a gate can only check by asking.
+    public int Outstanding() {
+        int n = 0;
+        foreach (var a in acquired) {
+            if (!a.Released) {
+                n++;
+            }
+        }
+        return n;
+    }
+
     internal void ReleaseAll() {
         for (int i = acquired.Count - 1; i >= 0; i--) {
             Acquisition a = acquired[i];
