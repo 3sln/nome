@@ -338,4 +338,95 @@ public static class Displaylisttest {
             s += 1;
         }
     }
+    [Xunit.Fact]
+    public static void TestAnEmptyClipScopeIsRemoved() {
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        ShapeAt(p, 0);
+        Displaylist.DlPutClip(tape, 1, p);
+        Displaylist.DlPutUnclip(tape);
+        nome.Port.AssertEq(Displaylist.DlPruneEmptyClips(tape, @out), 1, "one empty scope is one drop");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "and the tape is empty after it");
+        nome.Port.AssertEq(Displaylist.DlWalkable(@out), 1, "and what is left still walks");
+    }
+    [Xunit.Fact]
+    public static void TestAClipWithSomethingInItIsKept() {
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        ShapeAt(p, 0);
+        Displaylist.DlPutClip(tape, 1, p);
+        Displaylist.DlPutFill(tape, 1, 1, 7, p);
+        Displaylist.DlPutUnclip(tape);
+        nome.Port.AssertEq(Displaylist.DlPruneEmptyClips(tape, @out), 0, "a scope with a fill in it is not empty");
+        nome.Port.AssertEq(Displaylist.DlCount(@out), Displaylist.DlCount(tape), "so every command survives");
+        nome.Port.AssertEq(Displaylist.DlClips(@out), 0, "and the tape is still balanced");
+    }
+    [Xunit.Fact]
+    public static void TestNestedEmptyClipsAllGo() {
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        ShapeAt(p, 0);
+        Displaylist.DlPutClip(tape, 1, p);
+        Displaylist.DlPutClip(tape, 1, p);
+        Displaylist.DlPutClip(tape, 1, p);
+        Displaylist.DlPutUnclip(tape);
+        Displaylist.DlPutUnclip(tape);
+        Displaylist.DlPutUnclip(tape);
+        nome.Port.AssertEq(Displaylist.DlPruneEmptyClips(tape, @out), 3, "three nested empty scopes are three drops");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "and nothing is left");
+    }
+    [Xunit.Fact]
+    public static void TestAScopeEmptiedByThePassGoesToo() {
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        ShapeAt(p, 0);
+        Displaylist.DlPutFill(tape, 1, 1, 7, p);
+        Displaylist.DlPutClip(tape, 1, p);
+        Displaylist.DlPutClip(tape, 1, p);
+        Displaylist.DlPutUnclip(tape);
+        Displaylist.DlPutUnclip(tape);
+        nome.Port.AssertEq(Displaylist.DlPruneEmptyClips(tape, @out), 2, "the inner pair and then the outer");
+        nome.Port.AssertEq(Displaylist.DlCount(@out), 1, "and the fill beside them is all that is left");
+        nome.Port.AssertEq(Displaylist.DlOp(@out, 0), Displaylist.DlFill(), "and it is the fill");
+    }
+    [Xunit.Fact]
+    public static void TestACommandThePassNeverHeardOfSurvives() {
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        ShapeAt(p, 0);
+        nome.Port.CellsPush(tape, 99);
+        nome.Port.CellsPush(tape, 3);
+        nome.Port.CellsPush(tape, 11);
+        nome.Port.CellsPush(tape, 22);
+        nome.Port.CellsPush(tape, 33);
+        Displaylist.DlPutClip(tape, 1, p);
+        Displaylist.DlPutUnclip(tape);
+        nome.Port.AssertEq(Displaylist.DlWalkable(tape), 1, "the tape with an unknown command walks");
+        nome.Port.AssertEq(Displaylist.DlPruneEmptyClips(tape, @out), 1, "and the empty scope beside it is still found");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 5, "and only the unknown command is left");
+        nome.Port.AssertEq(Displaylist.DlOp(@out, 0), 99, "with its opcode");
+        nome.Port.AssertEq(Displaylist.DlLen(@out, 0), 3, "its length");
+        nome.Port.AssertEq(Displaylist.DlArg(@out, 0, 0), 11, "and every operand");
+        nome.Port.AssertEq(Displaylist.DlArg(@out, 0, 1), 22, "untouched");
+        nome.Port.AssertEq(Displaylist.DlArg(@out, 0, 2), 33, "by a pass that cannot read it");
+    }
+    [Xunit.Fact]
+    public static void TestATapeEndingInABarePushIsCopiedThrough() {
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        ShapeAt(p, 0);
+        Displaylist.DlPutFill(tape, 1, 1, 7, p);
+        Displaylist.DlPutClip(tape, 1, p);
+        nome.Port.AssertEq(Displaylist.DlClips(tape), 1, "the tape is unbalanced, which is representable");
+        nome.Port.AssertEq(Displaylist.DlPruneEmptyClips(tape, @out), 0, "and there is no empty scope in it");
+        nome.Port.AssertEq(Displaylist.DlCount(@out), 2, "so both commands survive");
+        nome.Port.AssertEq(Displaylist.DlOp(@out, 0), Displaylist.DlFill(), "the fill");
+        nome.Port.AssertEq(Displaylist.DlClips(@out), 1, "and the unclosed push, still unclosed");
+    }
 }

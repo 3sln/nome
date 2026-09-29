@@ -450,3 +450,69 @@ func Probe(tape *port.Cells, path *port.Cells, edges *port.Cells) int32 {
 	acc = (acc * 31) + (DlClipPop() + 1)
 	return acc
 }
+
+func DlPruneEmptyClips(tape *port.Cells, out *port.Cells) int32 {
+	// Copies `tape` to `out` with every empty clip scope removed.
+	// Answers how many scopes it dropped.
+	//
+	// AN EMPTY SCOPE IS A PUSH WHOSE VERY NEXT COMMAND IS ITS POP, and
+	// nesting cannot hide one: an outer push whose next command is an
+	// inner push is not empty by this test, and if the inner pair is
+	// dropped the outer becomes empty -- so the pass runs to a
+	// FIXPOINT. `((...))` collapses one layer per sweep and a caller
+	// asking once would leave the outer pair behind, which is the
+	// shape a single pass gets wrong.
+	//
+	// AND EVERY COMMAND IT DOES NOT CARE ABOUT IS COPIED BY ITS
+	// LENGTH, never by its opcode -- which is the claim the length
+	// field exists to make, and is why this function names only the
+	// two opcodes it is about.
+	var dropped int32 = 0
+	var again int32 = 1
+	port.CellsDrop(out, 0)
+	var n0 int32 = port.CellsLen(tape)
+	var i int32 = 0
+	for i < n0 {
+		port.CellsPush(out, port.CellsAt(tape, i))
+		i += 1
+	}
+	for again == 1 {
+		again = 0
+		var n int32 = port.CellsLen(out)
+		var at int32 = 0
+		var keep int32 = 0
+		for at < n {
+			var skip int32 = 0
+			if DlOp(out, at) == DlClipPush() {
+				var nx int32 = DlNext(out, at)
+				if nx < n {
+					if DlOp(out, nx) == DlClipPop() {
+						skip = 1
+						dropped += 1
+						again = 1
+					}
+				}
+			}
+			// AND THE POP IS STEPPED OVER IN TWO BINDINGS and
+			// not one expression: `(dl-next out (dl-next out
+			// at))` is two borrows of one arena at once, which
+			// three of the four languages allow and Rust does
+			// not -- kin emits `&mut` for a read.
+			if skip == 1 {
+				var pop int32 = DlNext(out, at)
+				at = DlNext(out, pop)
+			} else {
+				var nx int32 = DlNext(out, at)
+				var k int32 = at
+				for k < nx {
+					port.CellsSet(out, keep, port.CellsAt(out, k))
+					keep += 1
+					k += 1
+				}
+				at = nx
+			}
+		}
+		port.CellsDrop(out, keep)
+	}
+	return dropped
+}

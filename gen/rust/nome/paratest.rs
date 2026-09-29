@@ -23,6 +23,7 @@ pub(crate) fn push_disp(mut disp: &mut crate::port::Cells, nodes: i32) -> i32 {
         crate::port::cells_push(disp, it_flow());
         crate::port::cells_push(disp, 0);
         crate::port::cells_push(disp, un_none());
+        crate::port::cells_push(disp, lp_outside());
         i += 1;
     }
     return nodes;
@@ -147,7 +148,7 @@ fn test_a_paragraph_is_gathered_in_box_order() {
     push_disp(disp, 5);
     // The SPAN is inline, which the cascade says and this says by
     // hand: `disp` is four cells a node and the span is node 3.
-    crate::port::cells_set(disp, 3 * 4, ot_inline());
+    crate::port::cells_set(disp, 3 * dp_size(), ot_inline());
     let mut b: i32 = 0;
     while b < 4 {
         push_box_facts(facts, model, lu_none(), 0);
@@ -248,8 +249,8 @@ fn test_a_generated_image_is_one_object_in_the_paragraph() {
     // replaced box is and what makes it atomic.
     let pic: i32 = new_node(nodes, nk_element(), 0, 0);
     push_disp(disp, 4);
-    crate::port::cells_set(disp, pic * 4, ot_inline());
-    crate::port::cells_set(disp, (pic * 4) + 1, it_flow_root());
+    crate::port::cells_set(disp, pic * dp_size(), ot_inline());
+    crate::port::cells_set(disp, (pic * dp_size()) + 1, it_flow_root());
     let mut c: i32 = 0;
     while c < (4 * pg_stride()) {
         crate::port::cells_push(pgen, 0);
@@ -579,8 +580,8 @@ fn test_an_atomic_inline_is_one_code_point() {
     push_disp(disp, 6);
     // Node 3 is the inline-block: `display: inline flow-root`, which
     // is what `inline-block` computes to.
-    crate::port::cells_set(disp, 3 * 4, ot_inline());
-    crate::port::cells_set(disp, (3 * 4) + 1, it_flow_root());
+    crate::port::cells_set(disp, 3 * dp_size(), ot_inline());
+    crate::port::cells_set(disp, (3 * dp_size()) + 1, it_flow_root());
     let mut b: i32 = 0;
     while b < 5 {
         push_box_facts(facts, model, lu_none(), 0);

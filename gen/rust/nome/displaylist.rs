@@ -403,3 +403,68 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut path: &mut crate::port::Cell
     acc = (acc * 31) + (dl_clip_pop() + 1);
     return acc;
 }
+pub fn dl_prune_empty_clips(tape: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Copies `tape` to `out` with every empty clip scope removed.
+    // Answers how many scopes it dropped.
+    // 
+    // AN EMPTY SCOPE IS A PUSH WHOSE VERY NEXT COMMAND IS ITS POP, and
+    // nesting cannot hide one: an outer push whose next command is an
+    // inner push is not empty by this test, and if the inner pair is
+    // dropped the outer becomes empty -- so the pass runs to a
+    // FIXPOINT. `((...))` collapses one layer per sweep and a caller
+    // asking once would leave the outer pair behind, which is the
+    // shape a single pass gets wrong.
+    // 
+    // AND EVERY COMMAND IT DOES NOT CARE ABOUT IS COPIED BY ITS
+    // LENGTH, never by its opcode -- which is the claim the length
+    // field exists to make, and is why this function names only the
+    // two opcodes it is about.
+    let mut dropped: i32 = 0;
+    let mut again: i32 = 1;
+    crate::port::cells_drop(out, 0);
+    let n0: i32 = crate::port::cells_len(tape);
+    let mut i: i32 = 0;
+    while i < n0 {
+        crate::port::cells_push(out, crate::port::cells_at(tape, i));
+        i += 1;
+    }
+    while again == 1 {
+        again = 0;
+        let n: i32 = crate::port::cells_len(out);
+        let mut at: i32 = 0;
+        let mut keep: i32 = 0;
+        while at < n {
+            let mut skip: i32 = 0;
+            if dl_op(out, at) == dl_clip_push() {
+                let nx: i32 = dl_next(out, at);
+                if nx < n {
+                    if dl_op(out, nx) == dl_clip_pop() {
+                        skip = 1;
+                        dropped += 1;
+                        again = 1;
+                    }
+                }
+            }
+            // AND THE POP IS STEPPED OVER IN TWO BINDINGS and
+            // not one expression: `(dl-next out (dl-next out
+            // at))` is two borrows of one arena at once, which
+            // three of the four languages allow and Rust does
+            // not -- kin emits `&mut` for a read.
+            if skip == 1 {
+                let pop: i32 = dl_next(out, at);
+                at = dl_next(out, pop);
+            } else {
+                let nx: i32 = dl_next(out, at);
+                let mut k: i32 = at;
+                while k < nx {
+                    crate::port::cells_set(out, keep, crate::port::cells_at(out, k));
+                    keep += 1;
+                    k += 1;
+                }
+                at = nx;
+            }
+        }
+        crate::port::cells_drop(out, keep);
+    }
+    return dropped;
+}

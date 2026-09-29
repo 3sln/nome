@@ -25,14 +25,22 @@ import (
 
 func pushDisp(disp *port.Cells, nodes int32) int32 {
 	// `dp-size` CELLS PER NODE and not three: the outer type, the inner
-	// type, the list-item flag and whether the element is unusual. The
-	// stride is what D680 is about.
+	// type, the list-item flag, whether the element is unusual, and
+	// where its marker sits. The stride is what D680 is about.
+	//
+	// AND IT IS FIVE NOW BECAUSE D821 ADDED A FIELD, which this file did
+	// not get and `bb unit` caught: every node after the first was read
+	// at the wrong offset. The audit for that change NAMED this file as
+	// one of three in kin that stride by `dp-size` -- and the gate that
+	// covers it was not among the ones run. A list of places to change
+	// is not a list of gates to run.
 	var i int32 = 0
 	for i < nodes {
 		port.CellsPush(disp, display.OtBlock())
 		port.CellsPush(disp, display.ItFlow())
 		port.CellsPush(disp, 0)
 		port.CellsPush(disp, tags.UnNone())
+		port.CellsPush(disp, display.LpOutside())
 		i += 1
 	}
 	return nodes

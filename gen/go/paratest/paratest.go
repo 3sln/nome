@@ -29,6 +29,7 @@ func pushDisp(disp *port.Cells, nodes int32) int32 {
 		port.CellsPush(disp, display.ItFlow())
 		port.CellsPush(disp, 0)
 		port.CellsPush(disp, tags.UnNone())
+		port.CellsPush(disp, display.LpOutside())
 		i += 1
 	}
 	return nodes
@@ -156,7 +157,7 @@ func TestAParagraphIsGatheredInBoxOrder(t *testing.T) {
 	pushDisp(disp, 5)
 	// The SPAN is inline, which the cascade says and this says by
 	// hand: `disp` is four cells a node and the span is node 3.
-	port.CellsSet(disp, 3*4, display.OtInline())
+	port.CellsSet(disp, 3*display.DpSize(), display.OtInline())
 	var b int32 = 0
 	for b < 4 {
 		pushBoxFacts(facts, model, lu.LuNone(), 0)
@@ -257,8 +258,8 @@ func TestAGeneratedImageIsOneObjectInTheParagraph(t *testing.T) {
 	// replaced box is and what makes it atomic.
 	var pic int32 = dom.NewNode(nodes, dom.NkElement(), 0, 0)
 	pushDisp(disp, 4)
-	port.CellsSet(disp, pic*4, display.OtInline())
-	port.CellsSet(disp, (pic*4)+1, display.ItFlowRoot())
+	port.CellsSet(disp, pic*display.DpSize(), display.OtInline())
+	port.CellsSet(disp, (pic*display.DpSize())+1, display.ItFlowRoot())
 	var c int32 = 0
 	for c < (4 * boxtree.PgStride()) {
 		port.CellsPush(pgen, 0)
@@ -593,8 +594,8 @@ func TestAnAtomicInlineIsOneCodePoint(t *testing.T) {
 	pushDisp(disp, 6)
 	// Node 3 is the inline-block: `display: inline flow-root`, which
 	// is what `inline-block` computes to.
-	port.CellsSet(disp, 3*4, display.OtInline())
-	port.CellsSet(disp, (3*4)+1, display.ItFlowRoot())
+	port.CellsSet(disp, 3*display.DpSize(), display.OtInline())
+	port.CellsSet(disp, (3*display.DpSize())+1, display.ItFlowRoot())
 	var b int32 = 0
 	for b < 5 {
 		pushBoxFacts(facts, model, lu.LuNone(), 0)

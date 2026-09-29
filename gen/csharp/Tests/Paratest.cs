@@ -12,6 +12,7 @@ public static class Paratest {
             nome.Port.CellsPush(disp, Display.ItFlow());
             nome.Port.CellsPush(disp, 0);
             nome.Port.CellsPush(disp, Tags.UnNone());
+            nome.Port.CellsPush(disp, Display.LpOutside());
             i += 1;
         }
         return nodes;
@@ -136,7 +137,7 @@ public static class Paratest {
         PushDisp(disp, 5);
         // The SPAN is inline, which the cascade says and this says by
         // hand: `disp` is four cells a node and the span is node 3.
-        nome.Port.CellsSet(disp, 3 * 4, Display.OtInline());
+        nome.Port.CellsSet(disp, 3 * Display.DpSize(), Display.OtInline());
         int b = 0;
         while (b < 4) {
             PushBoxFacts(facts, model, Lu.LuNone(), 0);
@@ -237,8 +238,8 @@ public static class Paratest {
         // replaced box is and what makes it atomic.
         int pic = Dom.NewNode(nodes, Dom.NkElement(), 0, 0);
         PushDisp(disp, 4);
-        nome.Port.CellsSet(disp, pic * 4, Display.OtInline());
-        nome.Port.CellsSet(disp, (pic * 4) + 1, Display.ItFlowRoot());
+        nome.Port.CellsSet(disp, pic * Display.DpSize(), Display.OtInline());
+        nome.Port.CellsSet(disp, (pic * Display.DpSize()) + 1, Display.ItFlowRoot());
         int c = 0;
         while (c < (4 * Boxtree.PgStride())) {
             nome.Port.CellsPush(pgen, 0);
@@ -568,8 +569,8 @@ public static class Paratest {
         PushDisp(disp, 6);
         // Node 3 is the inline-block: `display: inline flow-root`, which
         // is what `inline-block` computes to.
-        nome.Port.CellsSet(disp, 3 * 4, Display.OtInline());
-        nome.Port.CellsSet(disp, (3 * 4) + 1, Display.ItFlowRoot());
+        nome.Port.CellsSet(disp, 3 * Display.DpSize(), Display.OtInline());
+        nome.Port.CellsSet(disp, (3 * Display.DpSize()) + 1, Display.ItFlowRoot());
         int b = 0;
         while (b < 5) {
             PushBoxFacts(facts, model, Lu.LuNone(), 0);

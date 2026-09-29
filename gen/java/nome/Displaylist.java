@@ -406,4 +406,69 @@ public final class Displaylist {
         acc = (acc * 31) + (dlClipPop() + 1);
         return acc;
     }
+    public static int dlPruneEmptyClips(nome.Port.Cells tape, nome.Port.Cells out) {
+        // Copies `tape` to `out` with every empty clip scope removed.
+        // Answers how many scopes it dropped.
+        // 
+        // AN EMPTY SCOPE IS A PUSH WHOSE VERY NEXT COMMAND IS ITS POP, and
+        // nesting cannot hide one: an outer push whose next command is an
+        // inner push is not empty by this test, and if the inner pair is
+        // dropped the outer becomes empty -- so the pass runs to a
+        // FIXPOINT. `((...))` collapses one layer per sweep and a caller
+        // asking once would leave the outer pair behind, which is the
+        // shape a single pass gets wrong.
+        // 
+        // AND EVERY COMMAND IT DOES NOT CARE ABOUT IS COPIED BY ITS
+        // LENGTH, never by its opcode -- which is the claim the length
+        // field exists to make, and is why this function names only the
+        // two opcodes it is about.
+        int dropped = 0;
+        int again = 1;
+        nome.Port.cellsDrop(out, 0);
+        int n0 = nome.Port.cellsLen(tape);
+        int i = 0;
+        while (i < n0) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(tape, i));
+            i += 1;
+        }
+        while (again == 1) {
+            again = 0;
+            int n = nome.Port.cellsLen(out);
+            int at = 0;
+            int keep = 0;
+            while (at < n) {
+                int skip = 0;
+                if (dlOp(out, at) == dlClipPush()) {
+                    int nx = dlNext(out, at);
+                    if (nx < n) {
+                        if (dlOp(out, nx) == dlClipPop()) {
+                            skip = 1;
+                            dropped += 1;
+                            again = 1;
+                        }
+                    }
+                }
+                // AND THE POP IS STEPPED OVER IN TWO BINDINGS and
+                // not one expression: `(dl-next out (dl-next out
+                // at))` is two borrows of one arena at once, which
+                // three of the four languages allow and Rust does
+                // not -- kin emits `&mut` for a read.
+                if (skip == 1) {
+                    int pop = dlNext(out, at);
+                    at = dlNext(out, pop);
+                } else {
+                    int nx = dlNext(out, at);
+                    int k = at;
+                    while (k < nx) {
+                        nome.Port.cellsSet(out, keep, nome.Port.cellsAt(out, k));
+                        keep += 1;
+                        k += 1;
+                    }
+                    at = nx;
+                }
+            }
+            nome.Port.cellsDrop(out, keep);
+        }
+        return dropped;
+    }
 }

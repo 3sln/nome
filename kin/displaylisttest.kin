@@ -45,7 +45,7 @@
                                       dl-glyph-count dl-glyph-id dl-glyph-x
                                       dl-glyph-y dl-image-id dl-image-x
                                       dl-image-y dl-image-w dl-image-h
-                                      dl-edges]]
+                                      dl-edges dl-prune-empty-clips]]
             [nome.raster :refer [ra-nonzero ra-evenodd ra-row]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == != quot]]))
@@ -354,3 +354,126 @@
                               "and they rasterise the same" s py 0)
                 (set py (+ py 1)))))
         (set s (+ s 1))))))
+
+;; ------------------------------------------ the first display-list-to-display-list pass
+;;
+;; SPEC §2.3 says a transform a backend needs is a pass over the list rather than
+;; something inside a writer, `testable on its own`. These are that test.
+;;
+;; THE CLAIM THE LENGTH FIELD EXISTS TO MAKE is the one the last law asks: a pass
+;; written against two opcodes copies a command it has never heard of through
+;; untouched. Until this file, nothing asked it -- the field was carried by every
+;; command since D363 on an argument nobody had run.
+(deftest test-an-empty-clip-scope-is-removed
+  (let [^Cells p (new-cells)
+        ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (shape-at p 0)
+    (dl-put-clip tape 1 p)
+    (dl-put-unclip tape)
+    (assert-eq (dl-prune-empty-clips tape out) 1
+               "one empty scope is one drop")
+    (assert-eq (cells-len out) 0 "and the tape is empty after it")
+    (assert-eq (dl-walkable out) 1 "and what is left still walks")))
+
+(deftest test-a-clip-with-something-in-it-is-kept
+  (let [^Cells p (new-cells)
+        ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (shape-at p 0)
+    (dl-put-clip tape 1 p)
+    (dl-put-fill tape 1 1 7 p)
+    (dl-put-unclip tape)
+    (assert-eq (dl-prune-empty-clips tape out) 0
+               "a scope with a fill in it is not empty")
+    (assert-eq (dl-count out) (dl-count tape)
+               "so every command survives")
+    (assert-eq (dl-clips out) 0 "and the tape is still balanced")))
+
+;; NESTING IS WHY THE PASS RUNS TO A FIXPOINT. `((...))` has an outer scope whose
+;; next command is the INNER push, so it is not empty by the test -- until the
+;; inner pair goes, and then it is. A pass that swept once would leave the outer
+;; pair behind, which is the shape a single sweep gets wrong.
+(deftest test-nested-empty-clips-all-go
+  (let [^Cells p (new-cells)
+        ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (shape-at p 0)
+    (dl-put-clip tape 1 p)
+    (dl-put-clip tape 1 p)
+    (dl-put-clip tape 1 p)
+    (dl-put-unclip tape)
+    (dl-put-unclip tape)
+    (dl-put-unclip tape)
+    (assert-eq (dl-prune-empty-clips tape out) 3
+               "three nested empty scopes are three drops")
+    (assert-eq (cells-len out) 0 "and nothing is left")))
+
+;; AND A SCOPE THAT IS EMPTY ONLY AFTER AN INNER ONE GOES is the same rule from
+;; the other side: the inner pair is dropped, and the outer -- which held only
+;; that pair -- becomes empty and goes too, leaving the fill beside it.
+(deftest test-a-scope-emptied-by-the-pass-goes-too
+  (let [^Cells p (new-cells)
+        ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (shape-at p 0)
+    (dl-put-fill tape 1 1 7 p)
+    (dl-put-clip tape 1 p)
+    (dl-put-clip tape 1 p)
+    (dl-put-unclip tape)
+    (dl-put-unclip tape)
+    (assert-eq (dl-prune-empty-clips tape out) 2
+               "the inner pair and then the outer")
+    (assert-eq (dl-count out) 1 "and the fill beside them is all that is left")
+    (assert-eq (dl-op out 0) (dl-fill) "and it is the fill")))
+
+;; THE CLAIM THE LENGTH FIELD EXISTS TO MAKE. A command with an opcode this pass
+;; has never heard of is copied through by its LENGTH alone -- the pass names
+;; `dl-clip-push` and `dl-clip-pop` and nothing else, so an unknown command is
+;; neither read nor dropped. A tape a future version writes still survives a pass
+;; this version runs, which is the whole reason the field is there.
+(deftest test-a-command-the-pass-never-heard-of-survives
+  (let [^Cells p (new-cells)
+        ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (shape-at p 0)
+    ;; AN OPCODE FROM THE FUTURE, with three operands nobody can interpret.
+    (cells-push tape 99)
+    (cells-push tape 3)
+    (cells-push tape 11)
+    (cells-push tape 22)
+    (cells-push tape 33)
+    (dl-put-clip tape 1 p)
+    (dl-put-unclip tape)
+    (assert-eq (dl-walkable tape) 1 "the tape with an unknown command walks")
+    (assert-eq (dl-prune-empty-clips tape out) 1
+               "and the empty scope beside it is still found")
+    (assert-eq (cells-len out) 5 "and only the unknown command is left")
+    (assert-eq (dl-op out 0) 99 "with its opcode")
+    (assert-eq (dl-len out 0) 3 "its length")
+    (assert-eq (dl-arg out 0 0) 11 "and every operand")
+    (assert-eq (dl-arg out 0 1) 22 "untouched")
+    (assert-eq (dl-arg out 0 2) 33 "by a pass that cannot read it")))
+
+;; AND A TAPE ENDING IN A BARE PUSH MUST NOT BE READ PAST. An unclosed clip is
+;; representable -- `dl-clips` reports a depth of one for it rather than calling
+;; it invalid -- and the emptiness test asks what the NEXT command is, so the
+;; last command in a tape has no next to ask about. `cells-at` is not
+;; bounds-safe, so the guard is not tidiness: without it this reads one cell past
+;; the arena.
+;;
+;; THE MUTATION THAT SURVIVED ASKED FOR THIS LAW. Widening the guard to `<=`
+;; survived every case above, because none of them ended in a push.
+(deftest test-a-tape-ending-in-a-bare-push-is-copied-through
+  (let [^Cells p (new-cells)
+        ^Cells tape (new-cells)
+        ^Cells out (new-cells)]
+    (shape-at p 0)
+    (dl-put-fill tape 1 1 7 p)
+    (dl-put-clip tape 1 p)
+    (assert-eq (dl-clips tape) 1 "the tape is unbalanced, which is representable")
+    (assert-eq (dl-prune-empty-clips tape out) 0
+               "and there is no empty scope in it")
+    (assert-eq (dl-count out) 2 "so both commands survive")
+    (assert-eq (dl-op out 0) (dl-fill) "the fill")
+    (assert-eq (dl-clips out) 1 "and the unclosed push, still unclosed")))

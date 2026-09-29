@@ -351,3 +351,94 @@ func TestAPathBecomesTheEdgesTheRasteriserTakes(t *testing.T) {
 		s += 1
 	}
 }
+
+func TestAnEmptyClipScopeIsRemoved(t *testing.T) {
+	var p *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	shapeAt(p, 0)
+	displaylist.DlPutClip(tape, 1, p)
+	displaylist.DlPutUnclip(tape)
+	port.AssertEq(t, displaylist.DlPruneEmptyClips(tape, out), 1, "one empty scope is one drop")
+	port.AssertEq(t, port.CellsLen(out), 0, "and the tape is empty after it")
+	port.AssertEq(t, displaylist.DlWalkable(out), 1, "and what is left still walks")
+}
+
+func TestAClipWithSomethingInItIsKept(t *testing.T) {
+	var p *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	shapeAt(p, 0)
+	displaylist.DlPutClip(tape, 1, p)
+	displaylist.DlPutFill(tape, 1, 1, 7, p)
+	displaylist.DlPutUnclip(tape)
+	port.AssertEq(t, displaylist.DlPruneEmptyClips(tape, out), 0, "a scope with a fill in it is not empty")
+	port.AssertEq(t, displaylist.DlCount(out), displaylist.DlCount(tape), "so every command survives")
+	port.AssertEq(t, displaylist.DlClips(out), 0, "and the tape is still balanced")
+}
+
+func TestNestedEmptyClipsAllGo(t *testing.T) {
+	var p *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	shapeAt(p, 0)
+	displaylist.DlPutClip(tape, 1, p)
+	displaylist.DlPutClip(tape, 1, p)
+	displaylist.DlPutClip(tape, 1, p)
+	displaylist.DlPutUnclip(tape)
+	displaylist.DlPutUnclip(tape)
+	displaylist.DlPutUnclip(tape)
+	port.AssertEq(t, displaylist.DlPruneEmptyClips(tape, out), 3, "three nested empty scopes are three drops")
+	port.AssertEq(t, port.CellsLen(out), 0, "and nothing is left")
+}
+
+func TestAScopeEmptiedByThePassGoesToo(t *testing.T) {
+	var p *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	shapeAt(p, 0)
+	displaylist.DlPutFill(tape, 1, 1, 7, p)
+	displaylist.DlPutClip(tape, 1, p)
+	displaylist.DlPutClip(tape, 1, p)
+	displaylist.DlPutUnclip(tape)
+	displaylist.DlPutUnclip(tape)
+	port.AssertEq(t, displaylist.DlPruneEmptyClips(tape, out), 2, "the inner pair and then the outer")
+	port.AssertEq(t, displaylist.DlCount(out), 1, "and the fill beside them is all that is left")
+	port.AssertEq(t, displaylist.DlOp(out, 0), displaylist.DlFill(), "and it is the fill")
+}
+
+func TestACommandThePassNeverHeardOfSurvives(t *testing.T) {
+	var p *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	shapeAt(p, 0)
+	port.CellsPush(tape, 99)
+	port.CellsPush(tape, 3)
+	port.CellsPush(tape, 11)
+	port.CellsPush(tape, 22)
+	port.CellsPush(tape, 33)
+	displaylist.DlPutClip(tape, 1, p)
+	displaylist.DlPutUnclip(tape)
+	port.AssertEq(t, displaylist.DlWalkable(tape), 1, "the tape with an unknown command walks")
+	port.AssertEq(t, displaylist.DlPruneEmptyClips(tape, out), 1, "and the empty scope beside it is still found")
+	port.AssertEq(t, port.CellsLen(out), 5, "and only the unknown command is left")
+	port.AssertEq(t, displaylist.DlOp(out, 0), 99, "with its opcode")
+	port.AssertEq(t, displaylist.DlLen(out, 0), 3, "its length")
+	port.AssertEq(t, displaylist.DlArg(out, 0, 0), 11, "and every operand")
+	port.AssertEq(t, displaylist.DlArg(out, 0, 1), 22, "untouched")
+	port.AssertEq(t, displaylist.DlArg(out, 0, 2), 33, "by a pass that cannot read it")
+}
+
+func TestATapeEndingInABarePushIsCopiedThrough(t *testing.T) {
+	var p *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	shapeAt(p, 0)
+	displaylist.DlPutFill(tape, 1, 1, 7, p)
+	displaylist.DlPutClip(tape, 1, p)
+	port.AssertEq(t, displaylist.DlClips(tape), 1, "the tape is unbalanced, which is representable")
+	port.AssertEq(t, displaylist.DlPruneEmptyClips(tape, out), 0, "and there is no empty scope in it")
+	port.AssertEq(t, displaylist.DlCount(out), 2, "so both commands survive")
+	port.AssertEq(t, displaylist.DlOp(out, 0), displaylist.DlFill(), "the fill")
+	port.AssertEq(t, displaylist.DlClips(out), 1, "and the unclosed push, still unclosed")
+}

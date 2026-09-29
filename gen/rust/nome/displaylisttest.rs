@@ -337,3 +337,94 @@ fn test_a_path_becomes_the_edges_the_rasteriser_takes() {
         s += 1;
     }
 }
+#[test]
+fn test_an_empty_clip_scope_is_removed() {
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    shape_at(p, 0);
+    dl_put_clip(tape, 1, p);
+    dl_put_unclip(tape);
+    crate::port::assert_eq(dl_prune_empty_clips(tape, out), 1, "one empty scope is one drop");
+    crate::port::assert_eq(crate::port::cells_len(out), 0, "and the tape is empty after it");
+    crate::port::assert_eq(dl_walkable(out), 1, "and what is left still walks");
+}
+#[test]
+fn test_a_clip_with_something_in_it_is_kept() {
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    shape_at(p, 0);
+    dl_put_clip(tape, 1, p);
+    dl_put_fill(tape, 1, 1, 7, p);
+    dl_put_unclip(tape);
+    crate::port::assert_eq(dl_prune_empty_clips(tape, out), 0, "a scope with a fill in it is not empty");
+    crate::port::assert_eq(dl_count(out), dl_count(tape), "so every command survives");
+    crate::port::assert_eq(dl_clips(out), 0, "and the tape is still balanced");
+}
+#[test]
+fn test_nested_empty_clips_all_go() {
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    shape_at(p, 0);
+    dl_put_clip(tape, 1, p);
+    dl_put_clip(tape, 1, p);
+    dl_put_clip(tape, 1, p);
+    dl_put_unclip(tape);
+    dl_put_unclip(tape);
+    dl_put_unclip(tape);
+    crate::port::assert_eq(dl_prune_empty_clips(tape, out), 3, "three nested empty scopes are three drops");
+    crate::port::assert_eq(crate::port::cells_len(out), 0, "and nothing is left");
+}
+#[test]
+fn test_a_scope_emptied_by_the_pass_goes_too() {
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    shape_at(p, 0);
+    dl_put_fill(tape, 1, 1, 7, p);
+    dl_put_clip(tape, 1, p);
+    dl_put_clip(tape, 1, p);
+    dl_put_unclip(tape);
+    dl_put_unclip(tape);
+    crate::port::assert_eq(dl_prune_empty_clips(tape, out), 2, "the inner pair and then the outer");
+    crate::port::assert_eq(dl_count(out), 1, "and the fill beside them is all that is left");
+    crate::port::assert_eq(dl_op(out, 0), dl_fill(), "and it is the fill");
+}
+#[test]
+fn test_a_command_the_pass_never_heard_of_survives() {
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    shape_at(p, 0);
+    crate::port::cells_push(tape, 99);
+    crate::port::cells_push(tape, 3);
+    crate::port::cells_push(tape, 11);
+    crate::port::cells_push(tape, 22);
+    crate::port::cells_push(tape, 33);
+    dl_put_clip(tape, 1, p);
+    dl_put_unclip(tape);
+    crate::port::assert_eq(dl_walkable(tape), 1, "the tape with an unknown command walks");
+    crate::port::assert_eq(dl_prune_empty_clips(tape, out), 1, "and the empty scope beside it is still found");
+    crate::port::assert_eq(crate::port::cells_len(out), 5, "and only the unknown command is left");
+    crate::port::assert_eq(dl_op(out, 0), 99, "with its opcode");
+    crate::port::assert_eq(dl_len(out, 0), 3, "its length");
+    crate::port::assert_eq(dl_arg(out, 0, 0), 11, "and every operand");
+    crate::port::assert_eq(dl_arg(out, 0, 1), 22, "untouched");
+    crate::port::assert_eq(dl_arg(out, 0, 2), 33, "by a pass that cannot read it");
+}
+#[test]
+fn test_a_tape_ending_in_a_bare_push_is_copied_through() {
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    shape_at(p, 0);
+    dl_put_fill(tape, 1, 1, 7, p);
+    dl_put_clip(tape, 1, p);
+    crate::port::assert_eq(dl_clips(tape), 1, "the tape is unbalanced, which is representable");
+    crate::port::assert_eq(dl_prune_empty_clips(tape, out), 0, "and there is no empty scope in it");
+    crate::port::assert_eq(dl_count(out), 2, "so both commands survive");
+    crate::port::assert_eq(dl_op(out, 0), dl_fill(), "the fill");
+    crate::port::assert_eq(dl_clips(out), 1, "and the unclosed push, still unclosed");
+}
