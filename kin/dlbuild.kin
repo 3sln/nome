@@ -1,0 +1,149 @@
+;; P5.14's PRODUCER: a page's placements and a paint order, into a display list.
+;;
+;; SPEC §2.3 names the display list `the backend contract` and says paint-order
+;; resolution PRODUCES it. `nome.paint` answers the order, `nome.round`'s
+;; `rd-placements` answers where every fragment landed, and `nome.displaylist`
+;; holds the tape. Nothing joined the three, which is what this is.
+;;
+;; A MODULE OF ITS OWN AND NOT A FUNCTION IN ANY OF THE THREE, because it is the
+;; only place that knows all of them: `nome.displaylist`'s header says it is the
+;; CONTRACT and a contract that imported the projection would be a contract with a
+;; producer in it, and `nome.paint` answers an order without knowing what a
+;; command is.
+;;
+;; WHAT IT EMITS SO FAR IS BACKGROUNDS, and the list of what it does not is the
+;; roadmap's rather than an oversight: borders are P5.8's, glyph runs need the
+;; shaped buffer the TEXT stage holds, and images need the resource ids. Each is a
+;; phase `nome.paint` already names and this does not yet answer.
+;;
+;; THE COLOURS ARRIVE IN AN ARENA, one row per box, because they are CASCADE
+;; answers and a kin module cannot ask the cascade (D208). That is the same
+;; division the box model and the adjoining facts already use: the host reads the
+;; declarations, kin does the arithmetic.
+(ns nome.dlbuild
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.displaylist :refer [dl-put-fill]]
+            [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color]]
+            [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
+                                rd-fp-frag rd-fp-inline rd-fp-block]]
+            [nome.fragment :refer [fr-at ff-inline-size ff-block-size]]
+            [nome.geom :refer [gm-width gm-height]]
+            [nome.raster :refer [ra-nonzero]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; ----------------------------------------------------------- the colours
+;;
+;; TWO CELLS PER BOX: the colour space and the colour word. A box with no
+;; background is `bg-none`, which is NOT a colour -- `transparent` is a colour and
+;; paints nothing, and a box that declared none is a box the producer skips. The
+;; two are different documents and a single sentinel would conflate them.
+
+(defn ^:pub ^I32 bg-stride [] (return 2))
+(defn ^:pub ^I32 bg-none [] (return -1))
+
+(defn ^:pub ^I32 bg-space [^Cells colours ^I32 box]
+  (comment "The colour space of a box's background, or `bg-none`.")
+  (if (< box 0)
+    (return (bg-none)))
+  (let [^I32 at (* box (bg-stride))]
+    (if (>= (+ at 1) (cells-len colours))
+      (return (bg-none)))
+    (return (cells-at colours at))))
+
+(defn ^:pub ^I32 bg-colour [^Cells colours ^I32 box]
+  (comment "And the colour word. A box past the end of the arena has no")
+  (comment "background, which is what a host that filled nothing gets -- the")
+  (comment "same rule `bl-break-at` and `marker-of` follow.")
+  (if (< box 0)
+    (return 0))
+  (let [^I32 at (+ (* box (bg-stride)) 1)]
+    (if (>= at (cells-len colours))
+      (return 0))
+    (return (cells-at colours at))))
+
+;; ------------------------------------------------------------- the rectangle
+
+(defn ^I32 db-rect [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h]
+  (comment "One rectangle as `nome.displaylist`'s path: one ring of four")
+  (comment "points, clockwise from the top-left.")
+  (comment "")
+  (comment "AND THE CLOSING EDGE IS NOT STORED, which the display list asks")
+  (comment "for: a ring that carried it could be given one that did not close.")
+  (cells-drop path 0)
+  (cells-push path 1)
+  (cells-push path 4)
+  (cells-push path x)
+  (cells-push path y)
+  (cells-push path (+ x w))
+  (cells-push path y)
+  (cells-push path (+ x w))
+  (cells-push path (+ y h))
+  (cells-push path x)
+  (cells-push path (+ y h))
+  (return 0))
+
+;; --------------------------------------------------------------- the walk
+
+(defn ^I32 db-placement-of [^Cells placed ^I32 page ^I32 box]
+  (comment "The first placement of `box` on `page`, or -1.")
+  (comment "")
+  (comment "THE FIRST AND NOT THE ONLY, because a box that broke has a")
+  (comment "fragment on each page it reaches -- and this asks about one page,")
+  (comment "so on that page it has one. A box with two fragments on ONE page")
+  (comment "is a column and is P4's, not this walk's.")
+  (let [^I32 n (rd-fp-count placed)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (rd-fp-at placed i (rd-fp-page)) page)
+            (if (== (rd-fp-at placed i (rd-fp-box)) box)
+              (return i)))
+          (set i (+ i 1))))
+    (return -1)))
+
+(defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells frags
+                          ^Cells colours ^I32 page ^I32 mode
+                          ^:mut ^Cells path ^:mut ^Cells tape]
+  (comment "One page's display list, in PAINT ORDER. Answers how many")
+  (comment "commands it wrote.")
+  (comment "")
+  (comment "THE ORDER IS `nome.paint`'s AND THE GEOMETRY IS THE PROJECTION'S,")
+  (comment "and neither could answer the other: `pa-order` walks boxes and")
+  (comment "knows nothing about pages, `rd-placements` walks fragments and")
+  (comment "knows nothing about what is painted first. A step that names a box")
+  (comment "with no fragment on this page is SKIPPED, which is how one order")
+  (comment "serves every page.")
+  (comment "")
+  (comment "AND THE SIZE IS CONVERTED AND THE OFFSET IS NOT, which is the one")
+  (comment "asymmetry worth naming: a fragment's size is logical in its own")
+  (comment "mode and `nome.geom` turns it into a width and a height, while the")
+  (comment "offset is already the sum along the path and is a position on the")
+  (comment "page. A document mixing writing modes needs the offset converted")
+  (comment "per step too, and that is a stated gap rather than a rounding --")
+  (comment "`rd-placements` accumulates in each parent's mode.")
+  (cells-drop tape 0)
+  (let [^I32 steps (pa-steps order)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 wrote 0]
+    (while (< i steps)
+      (do (let [^I32 box (pa-box-at order i)
+                ^I32 phase (pa-phase-at order i)]
+            (if (== phase (pa-bg-color))
+              (let [^I32 space (bg-space colours box)]
+                (if (!= space (bg-none))
+                  (let [^I32 p (db-placement-of placed page box)]
+                    (if (>= p 0)
+                      (let [^I32 f (rd-fp-at placed p (rd-fp-frag))
+                            ^I32 isize (fr-at frags f (ff-inline-size))
+                            ^I32 bsize (fr-at frags f (ff-block-size))
+                            ^I32 x (rd-fp-at placed p (rd-fp-inline))
+                            ^I32 y (rd-fp-at placed p (rd-fp-block))]
+                        (db-rect path x y
+                                 (gm-width isize bsize mode)
+                                 (gm-height isize bsize mode))
+                        (dl-put-fill tape (ra-nonzero) space
+                                     (bg-colour colours box) path)
+                        (set wrote (+ wrote 1)))))))))
+          (set i (+ i 1))))
+    (return wrote)))

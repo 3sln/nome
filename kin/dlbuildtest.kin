@@ -1,0 +1,181 @@
+;; The laws of P5.14's producer -- `nome.dlbuild`.
+;;
+;; WHAT THEY ASK IS THAT THREE MODULES MEET CORRECTLY, because that is all this
+;; one does: `nome.paint` answers an order, `rd-placements` answers where a
+;; fragment landed, and the tape has to carry one command per (step, page) pair
+;; that has both. Each of the three is gated on its own; nothing asked whether the
+;; join was right.
+(ns nome.dlbuildtest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.dlbuild :refer [db-page bg-stride bg-none bg-space
+                                  bg-colour]]
+            [nome.displaylist :refer [dl-walkable dl-count dl-op dl-fill
+                                      dl-fill-colour dl-fill-space
+                                      dl-fill-path-at dl-fill-path-len
+                                      dl-arg]]
+            [nome.paint :refer [pa-bg-color pa-border]]
+            [nome.round :refer [rd-fp-stride]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
+            [kin.lang :refer [defn return let set while if comment do
+                              + - * < > <= >= == != quot]]))
+
+;; THE FIXTURES ARE ARENAS AND NOT A DOCUMENT, which is the point of testing the
+;; JOIN: a real projection would exercise layout again and tell us nothing new
+;; about whether the three were wired together. A paint order, a placement list
+;; and a fragment arena written by hand say exactly what this module reads.
+
+(defn ^I32 push-step [^:mut ^Cells order ^I32 box ^I32 phase]
+  (cells-push order box)
+  (cells-push order phase)
+  (return 0))
+
+(defn ^I32 push-place [^:mut ^Cells placed ^I32 page ^I32 box ^I32 frag
+                       ^I32 inline-at ^I32 block-at]
+  (cells-push placed page)
+  (cells-push placed box)
+  (cells-push placed frag)
+  (cells-push placed inline-at)
+  (cells-push placed block-at)
+  (return 0))
+
+(defn ^I32 push-frag [^:mut ^Cells frags ^I32 isize ^I32 bsize]
+  (comment "A fragment row: box, inline size, block size, mode, and the five")
+  (comment "cells after them that this module never reads.")
+  (cells-push frags 0)
+  (cells-push frags isize)
+  (cells-push frags bsize)
+  (cells-push frags 0)
+  (cells-push frags 0)
+  (cells-push frags 0)
+  (cells-push frags -1)
+  (cells-push frags -1)
+  (cells-push frags -1)
+  (return 0))
+
+(defn ^I32 push-bg [^:mut ^Cells colours ^I32 space ^I32 colour]
+  (cells-push colours space)
+  (cells-push colours colour)
+  (return 0))
+
+(deftest test-a-background-becomes-a-fill
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells path (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-bg-color))
+    (push-place placed 0 0 0 128 256)
+    (push-bg colours 1 99)
+    (assert-eq (db-page order placed frags colours 0 (wm-horizontal-tb)
+                        path tape) 1
+               "one background is one command")
+    (assert-eq (dl-walkable tape) 1 "and the tape walks")
+    (assert-eq (dl-count tape) 1 "and holds one command")
+    (assert-eq (dl-op tape 0) (dl-fill) "which is a fill")
+    (assert-eq (dl-fill-space tape 0) 1 "in the space the host said")
+    (assert-eq (dl-fill-colour tape 0) 99 "and the colour")))
+
+;; THE RECTANGLE IS THE PLACEMENT AND THE FRAGMENT'S SIZE, which is the join this
+;; module exists for: neither arena holds a rectangle and both are needed to make
+;; one.
+(deftest test-the-fill-is-the-fragments-rectangle
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells path (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-bg-color))
+    (push-place placed 0 0 0 128 256)
+    (push-bg colours 1 99)
+    (db-page order placed frags colours 0 (wm-horizontal-tb) path tape)
+    (let [^I32 at (dl-fill-path-at tape 0)]
+      ;; rings, points, then four (x, y) pairs
+      (assert-eq (dl-arg tape 0 (- at 2)) 1 "one ring")
+      (assert-eq (dl-arg tape 0 (- at 1)) 4 "of four points")
+      (assert-eq (dl-arg tape 0 at) 128 "the left edge is the inline offset")
+      (assert-eq (dl-arg tape 0 (+ at 1)) 256 "the top is the block offset")
+      ;; AND IN `horizontal-tb` THE INLINE SIZE IS THE WIDTH, which is the one
+      ;; thing `nome.geom` is asked here and the reason a vertical document
+      ;; needs its own row.
+      (assert-eq (dl-arg tape 0 (+ at 2)) 6528 "the right is a width along")
+      (assert-eq (dl-arg tape 0 (+ at 5)) 3456 "and the bottom a height down"))))
+
+;; AND A VERTICAL DOCUMENT SWAPS THEM, which is the row the identity hides: in
+;; `horizontal-tb` the inline size IS the width and `gm-width` is the identity, so
+;; a producer that never converted would pass every law above. In `vertical-rl` the
+;; block axis is horizontal and the same fragment is as wide as its BLOCK size.
+(deftest test-a-vertical-fragment-swaps-its-axes
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells path (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-bg-color))
+    (push-place placed 0 0 0 0 0)
+    (push-bg colours 1 99)
+    (db-page order placed frags colours 0 (wm-vertical-rl) path tape)
+    (let [^I32 at (dl-fill-path-at tape 0)]
+      (assert-eq (dl-arg tape 0 (+ at 2)) 3200
+                 "the width is the BLOCK size in a vertical mode")
+      (assert-eq (dl-arg tape 0 (+ at 5)) 6400
+                 "and the height is the inline size"))))
+
+;; A STEP WHOSE BOX IS NOT ON THIS PAGE IS SKIPPED, which is how ONE paint order
+;; serves every page: `pa-order` walks boxes and knows nothing about pages.
+(deftest test-a-box-on-another-page-is-skipped
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells path (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-bg-color))
+    (push-step order 1 (pa-bg-color))
+    (push-place placed 0 0 0 0 0)
+    (push-place placed 1 1 1 0 0)
+    (push-bg colours 1 11)
+    (push-bg colours 1 22)
+    (assert-eq (db-page order placed frags colours 0 (wm-horizontal-tb)
+                        path tape) 1
+               "page 0 paints one of the two")
+    (assert-eq (dl-fill-colour tape 0) 11 "and it is the one placed there")
+    (assert-eq (db-page order placed frags colours 1 (wm-horizontal-tb)
+                        path tape) 1
+               "and page 1 paints the other")
+    (assert-eq (dl-fill-colour tape 0) 22 "which is the one placed THERE")))
+
+;; AND A BOX WITH NO BACKGROUND PAINTS NOTHING, which is not the same as painting
+;; `transparent`: a box that declared none is skipped, and one that declared a
+;; transparent colour is a fill the backend may still have to honour.
+(deftest test-no-background-is-no-command
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells path (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-bg-color))
+    (push-place placed 0 0 0 0 0)
+    (push-bg colours (bg-none) 0)
+    (assert-eq (db-page order placed frags colours 0 (wm-horizontal-tb)
+                        path tape) 0
+               "a box with no background writes nothing")
+    (assert-eq (cells-len tape) 0 "and the tape is empty")
+    ;; AND A HOST THAT FILLED NOTHING AT ALL gets the same answer, which is the
+    ;; rule every box-indexed arena in this engine follows: a box past the end
+    ;; reads as the value that means `nobody said`.
+    (let [^Cells empty (new-cells)]
+      (assert-eq (db-page order placed frags empty 0 (wm-horizontal-tb)
+                          path tape) 0
+                 "and so does a colour arena nobody filled"))))
+
+;; AND A PHASE THIS PRODUCER DOES NOT ANSWER WRITES NOTHING, which is the boundary
+;; stated as a law: borders are P5.8's and `pa-border` is a step `pa-order`
+;; already emits. When they land, this law is the one that changes.
+(deftest test-a-phase-not-answered-writes-nothing
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells path (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-border))
+    (push-place placed 0 0 0 0 0)
+    (push-bg colours 1 99)
+    (assert-eq (db-page order placed frags colours 0 (wm-horizontal-tb)
+                        path tape) 0
+               "a border step writes no command yet")))
