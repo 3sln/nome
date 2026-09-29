@@ -2,6 +2,7 @@
 // source: nome.pdfdl
 
 use crate::nome::displaylist::*;
+use crate::nome::pdffont::*;
 use crate::nome::pdfwrite::*;
 use crate::nome::raster::*;
 
@@ -147,6 +148,87 @@ pub(crate) fn pd_ring(mut out: &mut crate::port::Cells, tape: &mut crate::port::
     }
     return rings;
 }
+pub(crate) fn pd_hex_digit(mut out: &mut crate::port::Cells, v: i32) -> i32 {
+    if v < 10 {
+        crate::port::cells_push(out, 48 + v);
+        return 0;
+    }
+    crate::port::cells_push(out, 55 + v);
+    return 0;
+}
+pub(crate) fn pd_glyph_string(mut out: &mut crate::port::Cells, g: i32) -> i32 {
+    // One glyph as `<ABCD>`: §7.3.4.3's hexadecimal string, two bytes
+    // big-endian, which is a CID under `Identity-H`.
+    // 
+    // A HEXADECIMAL STRING AND NOT A LITERAL ONE, because a glyph id's
+    // bytes are arbitrary and §7.3.4.2's literal form would have to
+    // escape a parenthesis, a backslash and every unbalanced bracket. A
+    // hex string has no escapes to get wrong.
+    crate::port::cells_push(out, 60);
+    pd_hex_digit(out, (g / 4096) % 16);
+    pd_hex_digit(out, (g / 256) % 16);
+    pd_hex_digit(out, (g / 16) % 16);
+    pd_hex_digit(out, g % 16);
+    crate::port::cells_push(out, 62);
+    return 0;
+}
+pub(crate) fn pd_font_name(mut out: &mut crate::port::Cells, n: i32) -> i32 {
+    // `/F0` -- one font a document, which is what a single face makes
+    // and what the TEXT stage's ONE-FONT boundary already says. A
+    // document in two faces wants `nome.fontrun` and a name per face.
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 70);
+    pw_int(out, n);
+    return 0;
+}
+pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // One glyph run as a text object. Answers 1, or nought for a run
+    // with no glyphs on it.
+    let n: i32 = dl_glyph_count(tape, at);
+    if n <= 0 {
+        return 0;
+    }
+    // THE COLOUR IS SET OUTSIDE THE TEXT OBJECT, which §9.4 permits
+    // and §8.6 requires: a colour is graphics state, and `BT` does not
+    // reset it. Setting it inside would work and setting it once
+    // before is where every other painting operator has it.
+    pd_rgb(out, dl_glyph_colour(tape, at));
+    crate::port::cells_push(out, 66);
+    crate::port::cells_push(out, 84);
+    pd_nl(out);
+    pd_font_name(out, dl_glyph_font(tape, at));
+    pd_sp(out);
+    pw_lu(out, dl_glyph_size(tape, at));
+    pd_sp(out);
+    pd_op2(out, 84, 102);
+    let mut i: i32 = 0;
+    while i < n {
+        // `1 0 0 1 x y Tm` -- the size is on the `Tf` and the
+        // matrix is a pure translation, which keeps every number
+        // in the stream a coordinate a reader can check by eye.
+        pw_int(out, 1);
+        pd_sp(out);
+        pw_int(out, 0);
+        pd_sp(out);
+        pw_int(out, 0);
+        pd_sp(out);
+        pw_int(out, 1);
+        pd_sp(out);
+        pw_lu(out, dl_glyph_x(tape, at, i));
+        pd_sp(out);
+        pw_lu(out, height - dl_glyph_y(tape, at, i));
+        pd_sp(out);
+        pd_op2(out, 84, 109);
+        pd_glyph_string(out, dl_glyph_id(tape, at, i));
+        pd_sp(out);
+        pd_op2(out, 84, 106);
+        i += 1;
+    }
+    crate::port::cells_push(out, 69);
+    crate::port::cells_push(out, 84);
+    pd_nl(out);
+    return 1;
+}
 pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, mut out: &mut crate::port::Cells) -> i32 {
     // One page's display list as a content stream's operators. Answers
     // how many commands it turned into operators -- which is not how
@@ -182,6 +264,9 @@ pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, mut out: &mut crate::p
                 pd_op1(out, 102);
             }
             wrote += 1;
+        }
+        if dl_op(tape, at) == dl_glyphs() {
+            wrote += pd_text(tape, at, height, out);
         }
         at = dl_next(tape, at);
     }
@@ -375,6 +460,27 @@ pub(crate) fn pd_n_mediabox(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 120);
     return 0;
 }
+pub(crate) fn pd_n_resources(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 82);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 115);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 117);
+    crate::port::cells_push(out, 114);
+    crate::port::cells_push(out, 99);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 115);
+    return 0;
+}
+pub(crate) fn pd_n_font(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 70);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 116);
+    return 0;
+}
 pub(crate) fn pd_n_length(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 47);
     crate::port::cells_push(out, 76);
@@ -424,7 +530,41 @@ pub(crate) fn pd_copy(mut buf: &mut crate::port::Cells, streams: &mut crate::por
     }
     return many;
 }
-pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32) -> i32 {
+    // A page's `/Resources`, §7.8.3's `a dictionary containing any
+    // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
+    // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
+    // and not `stream` -- and which is one object fewer to number.
+    // 
+    // AND A PAGE WITH NO FONT GETS NO `/Resources` AT ALL. §7.7.3.3 makes
+    // the key `required; inheritable`, and a document of nothing but
+    // backgrounds needs no resource -- so an empty dictionary would be a
+    // key written to say nothing. A reader that inherits finds none in an
+    // ancestor either, which is what `no resources` means.
+    if font < 0 {
+        return 0;
+    }
+    pd_n_resources(out);
+    pw_space(out);
+    pw_dict_open(out);
+    pw_space(out);
+    pd_n_font(out);
+    pw_space(out);
+    pw_dict_open(out);
+    pw_space(out);
+    // `/F0 n 0 R` -- one font a document, which the TEXT stage's
+    // ONE-FONT boundary already decided.
+    pd_font_name(out, 0);
+    pw_space(out);
+    pw_ref(out, font);
+    pw_space(out);
+    pw_dict_close(out);
+    pw_space(out);
+    pw_dict_close(out);
+    pw_space(out);
+    return 1;
+}
+pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
     // A whole PDF from one content stream a page. Answers the CATALOG's
     // object number, which is what `/Root` in the trailer points at and
     // what a law can check the numbering against.
@@ -439,10 +579,40 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
         return -1;
     }
     pw_begin(out, xref);
-    // 1..n: the content streams.
+    // THE FONT FIRST, when there is one: `pf-embed` writes five objects
+    // and answers the Type 0 font's number, which is `what a page's
+    // resource dictionary names` in its own words. Before the pages for
+    // the same reason the tree is: a page names it and a forward
+    // reference is one more thing to get wrong.
+    // 
+    // AND NO GLYPHS MEANS NO FONT, which is the rule that keeps a
+    // document of backgrounds from carrying a typeface: `keep` is the
+    // set of glyphs the pages use, and an empty one is a caller saying
+    // there is no text.
+    // 
+    // A REFUSED FONT REFUSES THE FILE, answering -1: `pf-embed` declines
+    // a VERTICAL font with no vertical metrics, and a page naming an
+    // object that was never written is a file a reader cannot open --
+    // which is worse than no file, the same judgement as no pages.
+    let mut font: i32 = -1;
+    if crate::port::cells_len(keep) > 0 {
+        font = pf_embed(face, sub, crate::port::cells_len(sub), 0, keep, fname, uni, 0, out, xref, base, tmp);
+        if font < 0 {
+            return -1;
+        }
+    }
+    // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
+    // rather than assumed to be 1: the font's five objects come before
+    // them when there is a font, so a `/Contents` that counted from one
+    // would name a font object. `pw-open` answers the number it gave,
+    // which is the only reliable way to know.
+    let mut first_stream: i32 = -1;
     let mut p: i32 = 0;
     while p < n {
-        pw_open(out, xref);
+        let num: i32 = pw_open(out, xref);
+        if first_stream < 0 {
+            first_stream = num;
+        }
         let many: i32 = pd_stream_of(out, streams, index, p);
         let at: i32 = crate::port::cells_at(index, p * pd_index_stride());
         pd_copy(buf, streams, at, many);
@@ -508,11 +678,13 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
         pw_lu(out, crate::port::cells_at(sizes, (q * pd_size_stride()) + 1));
         pw_array_close(out);
         pw_space(out);
+        pd_resources(out, font);
         pd_n_contents(out);
         pw_space(out);
-        // A PAGE'S STREAM IS OBJECT `q + 1`, which is a number
-        // already allocated -- the streams were written first.
-        pw_ref(out, q + 1);
+        // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from
+        // the number the first `pw-open` gave -- a number already
+        // allocated, because the streams came before the tree.
+        pw_ref(out, first_stream + q);
         pw_space(out);
         pw_dict_close(out);
         pw_close(out);

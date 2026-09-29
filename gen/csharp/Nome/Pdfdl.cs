@@ -147,6 +147,87 @@ public static class Pdfdl {
         }
         return rings;
     }
+    internal static int PdHexDigit(nome.Port.Cells @out, int v) {
+        if (v < 10) {
+            nome.Port.CellsPush(@out, 48 + v);
+            return 0;
+        }
+        nome.Port.CellsPush(@out, 55 + v);
+        return 0;
+    }
+    internal static int PdGlyphString(nome.Port.Cells @out, int g) {
+        // One glyph as `<ABCD>`: §7.3.4.3's hexadecimal string, two bytes
+        // big-endian, which is a CID under `Identity-H`.
+        // 
+        // A HEXADECIMAL STRING AND NOT A LITERAL ONE, because a glyph id's
+        // bytes are arbitrary and §7.3.4.2's literal form would have to
+        // escape a parenthesis, a backslash and every unbalanced bracket. A
+        // hex string has no escapes to get wrong.
+        nome.Port.CellsPush(@out, 60);
+        PdHexDigit(@out, (g / 4096) % 16);
+        PdHexDigit(@out, (g / 256) % 16);
+        PdHexDigit(@out, (g / 16) % 16);
+        PdHexDigit(@out, g % 16);
+        nome.Port.CellsPush(@out, 62);
+        return 0;
+    }
+    internal static int PdFontName(nome.Port.Cells @out, int n) {
+        // `/F0` -- one font a document, which is what a single face makes
+        // and what the TEXT stage's ONE-FONT boundary already says. A
+        // document in two faces wants `nome.fontrun` and a name per face.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 70);
+        Pdfwrite.PwInt(@out, n);
+        return 0;
+    }
+    internal static int PdText(nome.Port.Cells tape, int at, int height, nome.Port.Cells @out) {
+        // One glyph run as a text object. Answers 1, or nought for a run
+        // with no glyphs on it.
+        int n = Displaylist.DlGlyphCount(tape, at);
+        if (n <= 0) {
+            return 0;
+        }
+        // THE COLOUR IS SET OUTSIDE THE TEXT OBJECT, which §9.4 permits
+        // and §8.6 requires: a colour is graphics state, and `BT` does not
+        // reset it. Setting it inside would work and setting it once
+        // before is where every other painting operator has it.
+        PdRgb(@out, Displaylist.DlGlyphColour(tape, at));
+        nome.Port.CellsPush(@out, 66);
+        nome.Port.CellsPush(@out, 84);
+        PdNl(@out);
+        PdFontName(@out, Displaylist.DlGlyphFont(tape, at));
+        PdSp(@out);
+        Pdfwrite.PwLu(@out, Displaylist.DlGlyphSize(tape, at));
+        PdSp(@out);
+        PdOp2(@out, 84, 102);
+        int i = 0;
+        while (i < n) {
+            // `1 0 0 1 x y Tm` -- the size is on the `Tf` and the
+            // matrix is a pure translation, which keeps every number
+            // in the stream a coordinate a reader can check by eye.
+            Pdfwrite.PwInt(@out, 1);
+            PdSp(@out);
+            Pdfwrite.PwInt(@out, 0);
+            PdSp(@out);
+            Pdfwrite.PwInt(@out, 0);
+            PdSp(@out);
+            Pdfwrite.PwInt(@out, 1);
+            PdSp(@out);
+            Pdfwrite.PwLu(@out, Displaylist.DlGlyphX(tape, at, i));
+            PdSp(@out);
+            Pdfwrite.PwLu(@out, height - Displaylist.DlGlyphY(tape, at, i));
+            PdSp(@out);
+            PdOp2(@out, 84, 109);
+            PdGlyphString(@out, Displaylist.DlGlyphId(tape, at, i));
+            PdSp(@out);
+            PdOp2(@out, 84, 106);
+            i += 1;
+        }
+        nome.Port.CellsPush(@out, 69);
+        nome.Port.CellsPush(@out, 84);
+        PdNl(@out);
+        return 1;
+    }
     public static int PdOps(nome.Port.Cells tape, int height, nome.Port.Cells @out) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
@@ -182,6 +263,9 @@ public static class Pdfdl {
                     PdOp1(@out, 102);
                 }
                 wrote += 1;
+            }
+            if (Displaylist.DlOp(tape, at) == Displaylist.DlGlyphs()) {
+                wrote += PdText(tape, at, height, @out);
             }
             at = Displaylist.DlNext(tape, at);
         }
@@ -375,6 +459,27 @@ public static class Pdfdl {
         nome.Port.CellsPush(@out, 120);
         return 0;
     }
+    internal static int PdNResources(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 82);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 115);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 117);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 99);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 115);
+        return 0;
+    }
+    internal static int PdNFont(nome.Port.Cells @out) {
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 70);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 116);
+        return 0;
+    }
     internal static int PdNLength(nome.Port.Cells @out) {
         nome.Port.CellsPush(@out, 47);
         nome.Port.CellsPush(@out, 76);
@@ -424,7 +529,41 @@ public static class Pdfdl {
         }
         return many;
     }
-    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref) {
+    internal static int PdResources(nome.Port.Cells @out, int font) {
+        // A page's `/Resources`, §7.8.3's `a dictionary containing any
+        // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
+        // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
+        // and not `stream` -- and which is one object fewer to number.
+        // 
+        // AND A PAGE WITH NO FONT GETS NO `/Resources` AT ALL. §7.7.3.3 makes
+        // the key `required; inheritable`, and a document of nothing but
+        // backgrounds needs no resource -- so an empty dictionary would be a
+        // key written to say nothing. A reader that inherits finds none in an
+        // ancestor either, which is what `no resources` means.
+        if (font < 0) {
+            return 0;
+        }
+        PdNResources(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNFont(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        // `/F0 n 0 R` -- one font a document, which the TEXT stage's
+        // ONE-FONT boundary already decided.
+        PdFontName(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwRef(@out, font);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwSpace(@out);
+        return 1;
+    }
+    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -439,10 +578,40 @@ public static class Pdfdl {
             return -1;
         }
         Pdfwrite.PwBegin(@out, xref);
-        // 1..n: the content streams.
+        // THE FONT FIRST, when there is one: `pf-embed` writes five objects
+        // and answers the Type 0 font's number, which is `what a page's
+        // resource dictionary names` in its own words. Before the pages for
+        // the same reason the tree is: a page names it and a forward
+        // reference is one more thing to get wrong.
+        // 
+        // AND NO GLYPHS MEANS NO FONT, which is the rule that keeps a
+        // document of backgrounds from carrying a typeface: `keep` is the
+        // set of glyphs the pages use, and an empty one is a caller saying
+        // there is no text.
+        // 
+        // A REFUSED FONT REFUSES THE FILE, answering -1: `pf-embed` declines
+        // a VERTICAL font with no vertical metrics, and a page naming an
+        // object that was never written is a file a reader cannot open --
+        // which is worse than no file, the same judgement as no pages.
+        int font = -1;
+        if (nome.Port.CellsLen(keep) > 0) {
+            font = Pdffont.PfEmbed(face, sub, nome.Port.CellsLen(sub), 0, keep, fname, uni, 0, @out, xref, @base, tmp);
+            if (font < 0) {
+                return -1;
+            }
+        }
+        // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
+        // rather than assumed to be 1: the font's five objects come before
+        // them when there is a font, so a `/Contents` that counted from one
+        // would name a font object. `pw-open` answers the number it gave,
+        // which is the only reliable way to know.
+        int firstStream = -1;
         int p = 0;
         while (p < n) {
-            Pdfwrite.PwOpen(@out, xref);
+            int num = Pdfwrite.PwOpen(@out, xref);
+            if (firstStream < 0) {
+                firstStream = num;
+            }
             int many = PdStreamOf(@out, streams, index, p);
             int at = nome.Port.CellsAt(index, p * PdIndexStride());
             PdCopy(buf, streams, at, many);
@@ -508,11 +677,13 @@ public static class Pdfdl {
             Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (q * PdSizeStride()) + 1));
             Pdfwrite.PwArrayClose(@out);
             Pdfwrite.PwSpace(@out);
+            PdResources(@out, font);
             PdNContents(@out);
             Pdfwrite.PwSpace(@out);
-            // A PAGE'S STREAM IS OBJECT `q + 1`, which is a number
-            // already allocated -- the streams were written first.
-            Pdfwrite.PwRef(@out, q + 1);
+            // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from
+            // the number the first `pw-open` gave -- a number already
+            // allocated, because the streams came before the tree.
+            Pdfwrite.PwRef(@out, firstStream + q);
             Pdfwrite.PwSpace(@out);
             Pdfwrite.PwDictClose(@out);
             Pdfwrite.PwClose(@out);

@@ -529,10 +529,50 @@ public final class Engine {
             nome.Port.cellsPush(sizes, p.pageWidth(pg));
             nome.Port.cellsPush(sizes, h);
         }
+        // AND THE FONT, when any page drew a glyph. `keep` is the set of glyph
+        // ids the document used, and an EMPTY one is how `pdFile` is told there is
+        // no text. THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET.
+        nome.Port.Cells keep = nome.Port.newCells();
+        nome.Port.Cells uni = nome.Port.newCells();
+        java.util.HashSet<Integer> seen = new java.util.HashSet<>();
+        for (int pg = 0; pg < p.pages(); pg++) {
+            nome.Port.Cells tape = nome.Port.newCells();
+            p.displayList(this, d, pg, tape);
+            int at = 0;
+            int len = nome.Port.cellsLen(tape);
+            while (at < len) {
+                if (nome.Displaylist.dlOp(tape, at) ==
+                        nome.Displaylist.dlGlyphs()) {
+                    int g = nome.Displaylist.dlGlyphCount(tape, at);
+                    for (int k = 0; k < g; k++) {
+                        int id = nome.Displaylist.dlGlyphId(tape, at, k);
+                        if (seen.add(id)) {
+                            nome.Port.cellsPush(keep, id);
+                        }
+                    }
+                }
+                at = nome.Displaylist.dlNext(tape, at);
+            }
+        }
+        byte[] face = new byte[0];
+        if (nome.Port.cellsLen(keep) > 0 && d.faceCount() > 0) {
+            face = d.faceBytes(0);
+        }
+        nome.Port.Cells sub = nome.Port.newCells();
+        for (byte b : face) {
+            nome.Port.cellsPush(sub, b & 0xFF);
+        }
+        nome.Port.Cells fname = nome.Port.newCells();
+        for (byte b : "Nome".getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+            nome.Port.cellsPush(fname, b & 0xFF);
+        }
+        nome.Port.Cells base = nome.Port.newCells();
+        nome.Port.Cells tmp = nome.Port.newCells();
         nome.Port.Cells buf = nome.Port.newCells();
         nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells xref = nome.Port.newCells();
-        if (nome.Pdfdl.pdFile(streams, index, sizes, buf, out, xref) < 0) {
+        if (nome.Pdfdl.pdFile(streams, index, sizes, face, sub, keep, fname, uni,
+                buf, out, xref, base, tmp) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.cellsLen(out)];

@@ -5,6 +5,7 @@ package pdfdl
 
 import (
 	"nome/displaylist"
+	"nome/pdffont"
 	"nome/pdfwrite"
 	"nome/port"
 	"nome/raster"
@@ -163,6 +164,91 @@ func pdRing(out *port.Cells, tape *port.Cells, from int32, height int32) int32 {
 	return rings
 }
 
+func pdHexDigit(out *port.Cells, v int32) int32 {
+	if v < 10 {
+		port.CellsPush(out, 48+v)
+		return 0
+	}
+	port.CellsPush(out, 55+v)
+	return 0
+}
+
+func pdGlyphString(out *port.Cells, g int32) int32 {
+	// One glyph as `<ABCD>`: §7.3.4.3's hexadecimal string, two bytes
+	// big-endian, which is a CID under `Identity-H`.
+	//
+	// A HEXADECIMAL STRING AND NOT A LITERAL ONE, because a glyph id's
+	// bytes are arbitrary and §7.3.4.2's literal form would have to
+	// escape a parenthesis, a backslash and every unbalanced bracket. A
+	// hex string has no escapes to get wrong.
+	port.CellsPush(out, 60)
+	pdHexDigit(out, (g/4096)%16)
+	pdHexDigit(out, (g/256)%16)
+	pdHexDigit(out, (g/16)%16)
+	pdHexDigit(out, g%16)
+	port.CellsPush(out, 62)
+	return 0
+}
+
+func pdFontName(out *port.Cells, n int32) int32 {
+	// `/F0` -- one font a document, which is what a single face makes
+	// and what the TEXT stage's ONE-FONT boundary already says. A
+	// document in two faces wants `nome.fontrun` and a name per face.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 70)
+	pdfwrite.PwInt(out, n)
+	return 0
+}
+
+func pdText(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
+	// One glyph run as a text object. Answers 1, or nought for a run
+	// with no glyphs on it.
+	var n int32 = displaylist.DlGlyphCount(tape, at)
+	if n <= 0 {
+		return 0
+	}
+	// THE COLOUR IS SET OUTSIDE THE TEXT OBJECT, which §9.4 permits
+	// and §8.6 requires: a colour is graphics state, and `BT` does not
+	// reset it. Setting it inside would work and setting it once
+	// before is where every other painting operator has it.
+	pdRgb(out, displaylist.DlGlyphColour(tape, at))
+	port.CellsPush(out, 66)
+	port.CellsPush(out, 84)
+	pdNl(out)
+	pdFontName(out, displaylist.DlGlyphFont(tape, at))
+	pdSp(out)
+	pdfwrite.PwLu(out, displaylist.DlGlyphSize(tape, at))
+	pdSp(out)
+	pdOp2(out, 84, 102)
+	var i int32 = 0
+	for i < n {
+		// `1 0 0 1 x y Tm` -- the size is on the `Tf` and the
+		// matrix is a pure translation, which keeps every number
+		// in the stream a coordinate a reader can check by eye.
+		pdfwrite.PwInt(out, 1)
+		pdSp(out)
+		pdfwrite.PwInt(out, 0)
+		pdSp(out)
+		pdfwrite.PwInt(out, 0)
+		pdSp(out)
+		pdfwrite.PwInt(out, 1)
+		pdSp(out)
+		pdfwrite.PwLu(out, displaylist.DlGlyphX(tape, at, i))
+		pdSp(out)
+		pdfwrite.PwLu(out, height-displaylist.DlGlyphY(tape, at, i))
+		pdSp(out)
+		pdOp2(out, 84, 109)
+		pdGlyphString(out, displaylist.DlGlyphId(tape, at, i))
+		pdSp(out)
+		pdOp2(out, 84, 106)
+		i += 1
+	}
+	port.CellsPush(out, 69)
+	port.CellsPush(out, 84)
+	pdNl(out)
+	return 1
+}
+
 func PdOps(tape *port.Cells, height int32, out *port.Cells) int32 {
 	// One page's display list as a content stream's operators. Answers
 	// how many commands it turned into operators -- which is not how
@@ -198,6 +284,9 @@ func PdOps(tape *port.Cells, height int32, out *port.Cells) int32 {
 				pdOp1(out, 102)
 			}
 			wrote += 1
+		}
+		if displaylist.DlOp(tape, at) == displaylist.DlGlyphs() {
+			wrote += pdText(tape, at, height, out)
 		}
 		at = displaylist.DlNext(tape, at)
 	}
@@ -402,6 +491,29 @@ func pdNMediabox(out *port.Cells) int32 {
 	return 0
 }
 
+func pdNResources(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 82)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 115)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 117)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 99)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 115)
+	return 0
+}
+
+func pdNFont(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 70)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 116)
+	return 0
+}
+
 func pdNLength(out *port.Cells) int32 {
 	port.CellsPush(out, 47)
 	port.CellsPush(out, 76)
@@ -457,7 +569,42 @@ func pdCopy(buf *port.Cells, streams *port.Cells, at int32, many int32) int32 {
 	return many
 }
 
-func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func pdResources(out *port.Cells, font int32) int32 {
+	// A page's `/Resources`, §7.8.3's `a dictionary containing any
+	// resources required by the page`. AN INLINE DICTIONARY AND NOT AN
+	// INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
+	// and not `stream` -- and which is one object fewer to number.
+	//
+	// AND A PAGE WITH NO FONT GETS NO `/Resources` AT ALL. §7.7.3.3 makes
+	// the key `required; inheritable`, and a document of nothing but
+	// backgrounds needs no resource -- so an empty dictionary would be a
+	// key written to say nothing. A reader that inherits finds none in an
+	// ancestor either, which is what `no resources` means.
+	if font < 0 {
+		return 0
+	}
+	pdNResources(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdNFont(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	// `/F0 n 0 R` -- one font a document, which the TEXT stage's
+	// ONE-FONT boundary already decided.
+	pdFontName(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwRef(out, font)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwSpace(out)
+	return 1
+}
+
+func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells) int32 {
 	// A whole PDF from one content stream a page. Answers the CATALOG's
 	// object number, which is what `/Root` in the trailer points at and
 	// what a law can check the numbering against.
@@ -472,10 +619,40 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, buf *port
 		return -1
 	}
 	pdfwrite.PwBegin(out, xref)
-	// 1..n: the content streams.
+	// THE FONT FIRST, when there is one: `pf-embed` writes five objects
+	// and answers the Type 0 font's number, which is `what a page's
+	// resource dictionary names` in its own words. Before the pages for
+	// the same reason the tree is: a page names it and a forward
+	// reference is one more thing to get wrong.
+	//
+	// AND NO GLYPHS MEANS NO FONT, which is the rule that keeps a
+	// document of backgrounds from carrying a typeface: `keep` is the
+	// set of glyphs the pages use, and an empty one is a caller saying
+	// there is no text.
+	//
+	// A REFUSED FONT REFUSES THE FILE, answering -1: `pf-embed` declines
+	// a VERTICAL font with no vertical metrics, and a page naming an
+	// object that was never written is a file a reader cannot open --
+	// which is worse than no file, the same judgement as no pages.
+	var font int32 = -1
+	if port.CellsLen(keep) > 0 {
+		font = pdffont.PfEmbed(face, sub, port.CellsLen(sub), 0, keep, fname, uni, 0, out, xref, base, tmp)
+		if font < 0 {
+			return -1
+		}
+	}
+	// THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
+	// rather than assumed to be 1: the font's five objects come before
+	// them when there is a font, so a `/Contents` that counted from one
+	// would name a font object. `pw-open` answers the number it gave,
+	// which is the only reliable way to know.
+	var firstStream int32 = -1
 	var p int32 = 0
 	for p < n {
-		pdfwrite.PwOpen(out, xref)
+		var num int32 = pdfwrite.PwOpen(out, xref)
+		if firstStream < 0 {
+			firstStream = num
+		}
 		var many int32 = pdStreamOf(out, streams, index, p)
 		var at int32 = port.CellsAt(index, p*PdIndexStride())
 		pdCopy(buf, streams, at, many)
@@ -541,11 +718,13 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, buf *port
 		pdfwrite.PwLu(out, port.CellsAt(sizes, (q*PdSizeStride())+1))
 		pdfwrite.PwArrayClose(out)
 		pdfwrite.PwSpace(out)
+		pdResources(out, font)
 		pdNContents(out)
 		pdfwrite.PwSpace(out)
-		// A PAGE'S STREAM IS OBJECT `q + 1`, which is a number
-		// already allocated -- the streams were written first.
-		pdfwrite.PwRef(out, q+1)
+		// A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from
+		// the number the first `pw-open` gave -- a number already
+		// allocated, because the streams came before the tree.
+		pdfwrite.PwRef(out, firstStream+q)
 		pdfwrite.PwSpace(out)
 		pdfwrite.PwDictClose(out)
 		pdfwrite.PwClose(out)

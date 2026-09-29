@@ -664,10 +664,50 @@ public sealed class Engine {
             nome.Port.CellsPush(sizes, p.PageWidth(pg));
             nome.Port.CellsPush(sizes, h);
         }
+        // AND THE FONT, when any page drew a glyph. `keep` is the set of glyph
+        // ids the document used, and an EMPTY one is how `PdFile` is told there is
+        // no text. THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET.
+        nome.Port.Cells keep = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        var seen = new System.Collections.Generic.HashSet<int>();
+        for (int pg = 0; pg < p.Pages(); pg++) {
+            nome.Port.Cells tape = nome.Port.NewCells();
+            p.DisplayList(this, d, pg, tape);
+            int at = 0;
+            int len = nome.Port.CellsLen(tape);
+            while (at < len) {
+                if (nome.Displaylist.DlOp(tape, at) ==
+                        nome.Displaylist.DlGlyphs()) {
+                    int g = nome.Displaylist.DlGlyphCount(tape, at);
+                    for (int k = 0; k < g; k++) {
+                        int id = nome.Displaylist.DlGlyphId(tape, at, k);
+                        if (seen.Add(id)) {
+                            nome.Port.CellsPush(keep, id);
+                        }
+                    }
+                }
+                at = nome.Displaylist.DlNext(tape, at);
+            }
+        }
+        byte[] face = new byte[0];
+        if (nome.Port.CellsLen(keep) > 0 && d.FaceCount() > 0) {
+            face = d.FaceBytes(0);
+        }
+        nome.Port.Cells sub = nome.Port.NewCells();
+        foreach (byte b in face) {
+            nome.Port.CellsPush(sub, b);
+        }
+        nome.Port.Cells fname = nome.Port.NewCells();
+        foreach (byte b in System.Text.Encoding.UTF8.GetBytes("Nome")) {
+            nome.Port.CellsPush(fname, b);
+        }
+        nome.Port.Cells fbase = nome.Port.NewCells();
+        nome.Port.Cells ftmp = nome.Port.NewCells();
         nome.Port.Cells buf = nome.Port.NewCells();
         nome.Port.Cells outp = nome.Port.NewCells();
         nome.Port.Cells xref = nome.Port.NewCells();
-        if (nome.Pdfdl.PdFile(streams, index, sizes, buf, outp, xref) < 0) {
+        if (nome.Pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
+                buf, outp, xref, fbase, ftmp) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.CellsLen(outp)];

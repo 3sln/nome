@@ -1836,11 +1836,54 @@ impl Engine {
             port::cells_push(&mut sizes, w);
             port::cells_push(&mut sizes, h);
         }
+        // AND THE FONT, when any page drew a glyph. `keep` is the set of glyph
+        // ids the document used, and an EMPTY one is how `pd_file` is told there
+        // is no text. THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET, which is a
+        // slice of its own -- a whole face is a larger file, not a wrong one.
+        let mut keep = port::Cells::new();
+        let mut uni = port::Cells::new();
+        let mut seen: Vec<i32> = Vec::new();
+        for pg in 0..pages {
+            let mut tape = port::Cells::new();
+            p.display_list(self, d, pg, &mut tape);
+            let mut at = 0;
+            let n = port::cells_len(&mut tape);
+            while at < n {
+                if displaylist::dl_op(&mut tape, at) == displaylist::dl_glyphs() {
+                    let g = displaylist::dl_glyph_count(&mut tape, at);
+                    for k in 0..g {
+                        let id = displaylist::dl_glyph_id(&mut tape, at, k);
+                        if !seen.contains(&id) {
+                            seen.push(id);
+                            port::cells_push(&mut keep, id);
+                        }
+                    }
+                }
+                at = displaylist::dl_next(&mut tape, at);
+            }
+        }
+        let face: Vec<u8> = if port::cells_len(&mut keep) > 0
+            && d.face_count() > 0 {
+            d.face_bytes(0)
+        } else {
+            Vec::new()
+        };
+        let mut sub = port::Cells::new();
+        for b in &face {
+            port::cells_push(&mut sub, *b as i32);
+        }
+        let mut fname = port::Cells::new();
+        for b in b"Nome" {
+            port::cells_push(&mut fname, *b as i32);
+        }
         let mut buf = port::Cells::new();
         let mut out = port::Cells::new();
         let mut xref = port::Cells::new();
-        if pdfdl::pd_file(&mut streams, &mut index, &mut sizes, &mut buf,
-                          &mut out, &mut xref) < 0 {
+        let mut base = port::Cells::new();
+        let mut tmp = port::Cells::new();
+        if pdfdl::pd_file(&mut streams, &mut index, &mut sizes, &face, &mut sub,
+                          &mut keep, &mut fname, &mut uni, &mut buf,
+                          &mut out, &mut xref, &mut base, &mut tmp) < 0 {
             return Vec::new();
         }
         let n = port::cells_len(&mut out);

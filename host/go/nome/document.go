@@ -5555,8 +5555,50 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 		port.CellsPush(sizes, p.PageWidth(pg))
 		port.CellsPush(sizes, p.PageHeight(pg))
 	}
+	// AND THE FONT, when any page drew a glyph. `keep` is the set of glyph ids
+	// the document used, which is what the `/W` widths array is written from --
+	// and an EMPTY one is how `pd-file` is told there is no text, so a document
+	// of nothing but backgrounds carries no typeface.
+	//
+	// THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET. `nome.fontsubset` and
+	// `nome.cffsubset` answer what to keep and `bb pdffont` gates them; wiring
+	// one in is a slice of its own, and a whole face is a larger file rather
+	// than a wrong one.
+	keep, uni := port.NewCells(), port.NewCells()
+	seen := map[int32]bool{}
+	for pg := int32(0); pg < p.Pages(); pg++ {
+		tape := port.NewCells()
+		p.DisplayList(e, d, pg, tape)
+		for at := int32(0); at < port.CellsLen(tape); at =
+			displaylist.DlNext(tape, at) {
+			if displaylist.DlOp(tape, at) != displaylist.DlGlyphs() {
+				continue
+			}
+			for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
+				id := displaylist.DlGlyphId(tape, at, g)
+				if !seen[id] {
+					seen[id] = true
+					port.CellsPush(keep, id)
+				}
+			}
+		}
+	}
+	face := []byte{}
+	if port.CellsLen(keep) > 0 && d.FaceCount() > 0 {
+		face = d.FaceBytes(0)
+	}
+	sub := port.NewCells()
+	for _, b := range face {
+		port.CellsPush(sub, int32(b))
+	}
+	fname := port.NewCells()
+	for _, b := range []byte("Nome") {
+		port.CellsPush(fname, int32(b))
+	}
 	buf, out, xref := port.NewCells(), port.NewCells(), port.NewCells()
-	if pdfdl.PdFile(streams, index, sizes, buf, out, xref) < 0 {
+	base, tmp := port.NewCells(), port.NewCells()
+	if pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
+		buf, out, xref, base, tmp) < 0 {
 		// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-file` decides and this
 		// reports as it was given: nought bytes rather than a header with
 		// nothing after it.

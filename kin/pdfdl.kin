@@ -27,12 +27,16 @@
 ;; and not with the operators. A law asserts that each of the three writes
 ;; NOTHING, so landing them fails a law rather than needing this paragraph read.
 (ns nome.pdfdl
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.displaylist :refer [dl-op dl-len dl-next dl-fill dl-glyphs
                                       dl-image dl-tile dl-clip-push
                                       dl-clip-pop dl-fill-rule dl-fill-colour
-                                      dl-fill-path-at]]
+                                      dl-fill-path-at dl-glyph-font
+                                      dl-glyph-size dl-glyph-colour
+                                      dl-glyph-count dl-glyph-id dl-glyph-x
+                                      dl-glyph-y]]
+            [nome.pdffont :refer [pf-embed]]
             [nome.pdfwrite :refer [pw-lu pw-real pw-int pw-begin pw-open
                                    pw-close pw-ref pw-dict-open pw-dict-close
                                    pw-array-open pw-array-close pw-space
@@ -207,6 +211,111 @@
           (set r (+ r 1))))
     (return rings)))
 
+;; ---------------------------------------------------------------- the text
+;;
+;; §9.4's text objects: `BT` begins one, `ET` ends it, `Tf` picks a font and a size,
+;; `Tm` sets the text matrix and `Tj` shows a string.
+;;
+;; ONE `Tm` AND ONE `Tj` A GLYPH, which looks wasteful and is what the contract
+;; asks for. `dl-put-glyphs`' own comment says why it carries three cells a glyph:
+;; `a run is not a line, and a writer that assumed a shared baseline could not carry
+;; the results of vertical writing or of baseline shift`. So the display list
+;; deliberately does NOT promise a shared baseline, and a writer that emitted one
+;; string with the widths doing the advancing would be assuming one.
+;;
+;; AND IT MAKES THE POSITIONS NOME'S RATHER THAN THE FONT DICTIONARY'S, which is a
+;; correctness argument and not only a fidelity one: a `Tj` of several glyphs
+;; advances the pen by the `/W` array's widths, so a font whose widths disagreed
+;; with the shaper's advances would draw text nome did not lay out. Absolutely
+;; positioned glyphs cannot disagree with anything.
+;;
+;; COALESCING A RUN WHOSE GLYPHS DO SHARE A BASELINE is a display-list-to-display
+;; list pass -- SPEC §2.3's own shape -- and belongs there rather than here: it is
+;; an optimisation with a precondition, and a writer is the wrong place to decide
+;; whether the precondition holds.
+;;
+;; THE STRING IS THE GLYPH IDS AS TWO BYTES EACH, which is what `Identity-H` means
+;; and what `nome.pdffont` chose the encoding for: §9.7.4.2's `the Identity-H and
+;; Identity-V CMaps may be used to refer to glyphs directly by their CIDs when
+;; showing a text string`. Nothing between the shaper and the page has to agree
+;; about a character set.
+
+(defn ^I32 pd-hex-digit [^:mut ^Cells out ^I32 v]
+  (if (< v 10)
+    (do (cells-push out (+ 48 v))
+        (return 0)))
+  (cells-push out (+ 55 v))
+  (return 0))
+
+(defn ^I32 pd-glyph-string [^:mut ^Cells out ^I32 g]
+  (comment "One glyph as `<ABCD>`: §7.3.4.3's hexadecimal string, two bytes")
+  (comment "big-endian, which is a CID under `Identity-H`.")
+  (comment "")
+  (comment "A HEXADECIMAL STRING AND NOT A LITERAL ONE, because a glyph id's")
+  (comment "bytes are arbitrary and §7.3.4.2's literal form would have to")
+  (comment "escape a parenthesis, a backslash and every unbalanced bracket. A")
+  (comment "hex string has no escapes to get wrong.")
+  (cells-push out 60)
+  (pd-hex-digit out (rem (quot g 4096) 16))
+  (pd-hex-digit out (rem (quot g 256) 16))
+  (pd-hex-digit out (rem (quot g 16) 16))
+  (pd-hex-digit out (rem g 16))
+  (cells-push out 62)
+  (return 0))
+
+(defn ^I32 pd-font-name [^:mut ^Cells out ^I32 n]
+  (comment "`/F0` -- one font a document, which is what a single face makes")
+  (comment "and what the TEXT stage's ONE-FONT boundary already says. A")
+  (comment "document in two faces wants `nome.fontrun` and a name per face.")
+  (cells-push out 47)
+  (cells-push out 70)
+  (pw-int out n)
+  (return 0))
+
+(defn ^I32 pd-text [^Cells tape ^I32 at ^I32 height ^:mut ^Cells out]
+  (comment "One glyph run as a text object. Answers 1, or nought for a run")
+  (comment "with no glyphs on it.")
+  (let [^I32 n (dl-glyph-count tape at)]
+    (if (<= n 0)
+      (return 0))
+    (comment "THE COLOUR IS SET OUTSIDE THE TEXT OBJECT, which §9.4 permits")
+    (comment "and §8.6 requires: a colour is graphics state, and `BT` does not")
+    (comment "reset it. Setting it inside would work and setting it once")
+    (comment "before is where every other painting operator has it.")
+    (pd-rgb out (dl-glyph-colour tape at))
+    (cells-push out 66) (cells-push out 84)
+    (pd-nl out)
+    (pd-font-name out (dl-glyph-font tape at))
+    (pd-sp out)
+    (pw-lu out (dl-glyph-size tape at))
+    (pd-sp out)
+    (pd-op2 out 84 102)
+    (let [^:mut ^I32 i 0]
+      (while (< i n)
+        (do (comment "`1 0 0 1 x y Tm` -- the size is on the `Tf` and the")
+            (comment "matrix is a pure translation, which keeps every number")
+            (comment "in the stream a coordinate a reader can check by eye.")
+            (pw-int out 1)
+            (pd-sp out)
+            (pw-int out 0)
+            (pd-sp out)
+            (pw-int out 0)
+            (pd-sp out)
+            (pw-int out 1)
+            (pd-sp out)
+            (pw-lu out (dl-glyph-x tape at i))
+            (pd-sp out)
+            (pw-lu out (- height (dl-glyph-y tape at i)))
+            (pd-sp out)
+            (pd-op2 out 84 109)
+            (pd-glyph-string out (dl-glyph-id tape at i))
+            (pd-sp out)
+            (pd-op2 out 84 106)
+            (set i (+ i 1)))))
+    (cells-push out 69) (cells-push out 84)
+    (pd-nl out)
+    (return 1)))
+
 ;; ---------------------------------------------------------------- the page
 
 (defn ^:pub ^I32 pd-ops [^Cells tape ^I32 height ^:mut ^Cells out]
@@ -242,6 +351,8 @@
                   (pd-op2 out 102 42)
                   (pd-op1 out 102))
                 (set wrote (+ wrote 1))))
+          (if (== (dl-op tape at) (dl-glyphs))
+            (set wrote (+ wrote (pd-text tape at height out))))
           (set at (dl-next tape at))))
     (return wrote)))
 
@@ -401,6 +512,19 @@
   (cells-push out 111) (cells-push out 120)
   (return 0))
 
+(defn ^I32 pd-n-resources [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 82) (cells-push out 101) (cells-push out 115)
+  (cells-push out 111) (cells-push out 117) (cells-push out 114)
+  (cells-push out 99) (cells-push out 101) (cells-push out 115)
+  (return 0))
+
+(defn ^I32 pd-n-font [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 70) (cells-push out 111) (cells-push out 110)
+  (cells-push out 116)
+  (return 0))
+
 (defn ^I32 pd-n-length [^:mut ^Cells out]
   (cells-push out 47)
   (cells-push out 76) (cells-push out 101) (cells-push out 110)
@@ -452,9 +576,45 @@
 
 ;; ---------------------------------------------------------------- the file
 
+(defn ^I32 pd-resources [^:mut ^Cells out ^I32 font]
+  (comment "A page's `/Resources`, §7.8.3's `a dictionary containing any")
+  (comment "resources required by the page`. AN INLINE DICTIONARY AND NOT AN")
+  (comment "INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`")
+  (comment "and not `stream` -- and which is one object fewer to number.")
+  (comment "")
+  (comment "AND A PAGE WITH NO FONT GETS NO `/Resources` AT ALL. §7.7.3.3 makes")
+  (comment "the key `required; inheritable`, and a document of nothing but")
+  (comment "backgrounds needs no resource -- so an empty dictionary would be a")
+  (comment "key written to say nothing. A reader that inherits finds none in an")
+  (comment "ancestor either, which is what `no resources` means.")
+  (if (< font 0)
+    (return 0))
+  (pd-n-resources out)
+  (pw-space out)
+  (pw-dict-open out)
+  (pw-space out)
+  (pd-n-font out)
+  (pw-space out)
+  (pw-dict-open out)
+  (pw-space out)
+  (comment "`/F0 n 0 R` -- one font a document, which the TEXT stage's")
+  (comment "ONE-FONT boundary already decided.")
+  (pd-font-name out 0)
+  (pw-space out)
+  (pw-ref out font)
+  (pw-space out)
+  (pw-dict-close out)
+  (pw-space out)
+  (pw-dict-close out)
+  (pw-space out)
+  (return 1))
+
 (defn ^:pub ^I32 pd-file [^Cells streams ^Cells index ^Cells sizes
+                          ^Blob face ^Cells sub ^Cells keep ^Cells fname
+                          ^Cells uni
                           ^:mut ^Cells buf ^:mut ^Cells out
-                          ^:mut ^Cells xref]
+                          ^:mut ^Cells xref ^:mut ^Cells base
+                          ^:mut ^Cells tmp]
   (comment "A whole PDF from one content stream a page. Answers the CATALOG's")
   (comment "object number, which is what `/Root` in the trailer points at and")
   (comment "what a law can check the numbering against.")
@@ -468,10 +628,38 @@
     (if (<= n 0)
       (return -1))
     (pw-begin out xref)
-    (comment "1..n: the content streams.")
-    (let [^:mut ^I32 p 0]
+    (comment "THE FONT FIRST, when there is one: `pf-embed` writes five objects")
+    (comment "and answers the Type 0 font's number, which is `what a page's")
+    (comment "resource dictionary names` in its own words. Before the pages for")
+    (comment "the same reason the tree is: a page names it and a forward")
+    (comment "reference is one more thing to get wrong.")
+    (comment "")
+    (comment "AND NO GLYPHS MEANS NO FONT, which is the rule that keeps a")
+    (comment "document of backgrounds from carrying a typeface: `keep` is the")
+    (comment "set of glyphs the pages use, and an empty one is a caller saying")
+    (comment "there is no text.")
+    (comment "")
+    (comment "A REFUSED FONT REFUSES THE FILE, answering -1: `pf-embed` declines")
+    (comment "a VERTICAL font with no vertical metrics, and a page naming an")
+    (comment "object that was never written is a file a reader cannot open --")
+    (comment "which is worse than no file, the same judgement as no pages.")
+    (let [^:mut ^I32 font -1]
+      (if (> (cells-len keep) 0)
+        (do (set font (pf-embed face sub (cells-len sub) 0 keep fname uni 0
+                                out xref base tmp))
+            (if (< font 0)
+              (return -1))))
+    (comment "THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT")
+    (comment "rather than assumed to be 1: the font's five objects come before")
+    (comment "them when there is a font, so a `/Contents` that counted from one")
+    (comment "would name a font object. `pw-open` answers the number it gave,")
+    (comment "which is the only reliable way to know.")
+    (let [^:mut ^I32 first-stream -1
+          ^:mut ^I32 p 0]
       (while (< p n)
-        (do (pw-open out xref)
+        (do (let [^I32 num (pw-open out xref)]
+              (if (< first-stream 0)
+                (set first-stream num)))
             (let [^I32 many (pd-stream-of out streams index p)
                   ^I32 at (cells-at index (* p (pd-index-stride)))]
               (pd-copy buf streams at many)
@@ -534,11 +722,13 @@
               (pw-lu out (cells-at sizes (+ (* q (pd-size-stride)) 1)))
               (pw-array-close out)
               (pw-space out)
+              (pd-resources out font)
               (pd-n-contents out)
               (pw-space out)
-              (comment "A PAGE'S STREAM IS OBJECT `q + 1`, which is a number")
-              (comment "already allocated -- the streams were written first.")
-              (pw-ref out (+ q 1))
+              (comment "A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from")
+              (comment "the number the first `pw-open` gave -- a number already")
+              (comment "allocated, because the streams came before the tree.")
+              (pw-ref out (+ first-stream q))
               (pw-space out)
               (pw-dict-close out)
               (pw-close out)
@@ -563,4 +753,4 @@
         (comment "allow it; the fourth is the one that decides the name.")
         (let [^I32 table-at (pw-xref out xref)]
           (pw-trailer out xref root table-at))
-        (return root)))))
+        (return root))))))

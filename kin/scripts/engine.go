@@ -1442,6 +1442,70 @@ func main() {
 	check("and the page tree counts them",
 		fmt.Sprint(bytes.Contains(manyPages, []byte("/Count 3"))), "true")
 
+	// AND TEXT REACHES THE PAGE, which needs a FONT: §9.7's five objects and a
+	// `/Resources` entry naming the Type 0 one. `pf-embed` has written those five
+	// since D5xx's P5.5 and nothing called it.
+	renderText := func(html string) []byte {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/t/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		g := nomeapi.New(cfg)
+		return g.Render(html, nomeapi.Medium{
+			Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+		})
+	}
+	textPDF := renderText(`<html><head><style>` + fontCSS +
+		`body{margin:0;display:contents}` +
+		`p{font:16px A;line-height:20px;width:400px;margin:0;color:#000000}` +
+		`</style></head><body><p>hello</p></body></html>`)
+	check("a document of text renders to a PDF",
+		fmt.Sprint(bytes.HasPrefix(textPDF, []byte("%PDF-1.7\n%"))), "true")
+	// §9.4's text object, and §9.7.4.2's `Identity-H` means the string IS the
+	// glyph ids -- so `Tj` takes a hexadecimal string and not a literal one.
+	for _, want := range []string{"BT\n", "\nET\n", " Tf\n", " Tm\n", " Tj\n"} {
+		check("and its content stream carries "+strings.TrimSpace(want),
+			fmt.Sprint(bytes.Contains(textPDF, []byte(want))), "true")
+	}
+	// AND THE FIVE FONT OBJECTS ARE THERE, which is what makes the text visible
+	// rather than a reference to nothing.
+	for _, want := range []string{"/Type /Font", "/Subtype /Type0",
+		"/Subtype /CIDFontType2", "/Type /FontDescriptor", "/FontFile2",
+		"/Encoding /Identity-H", "/CIDToGIDMap /Identity"} {
+		check("and the font carries "+want,
+			fmt.Sprint(bytes.Contains(textPDF, []byte(want))), "true")
+	}
+	// AND THE PAGE NAMES IT, which is the join: a `/Resources` dictionary with a
+	// `/Font` sub-dictionary mapping `/F0` to the Type 0 object.
+	check("and the page's resources name the font",
+		fmt.Sprint(bytes.Contains(textPDF,
+			[]byte("/Resources << /Font << /F0 "))), "true")
+	// AND THE PAGE'S `/Contents` NAMES THE CONTENT STREAM AND NOT A FONT OBJECT,
+	// which a surviving mutation asked for: the font's FIVE objects come before
+	// the streams, so a `/Contents` counting from one would name the `FontFile2`.
+	// With one page and one font the stream is object six.
+	check("and its contents name the stream past the font's five objects",
+		fmt.Sprint(bytes.Contains(textPDF, []byte("/Contents 6 0 R"))), "true")
+	// AND WITHOUT A FONT THE STREAM IS OBJECT ONE, which is the other half: the
+	// same reference is a different number, so the row above is about the shift
+	// rather than about the constant six.
+	check("where a document with no font names object one",
+		fmt.Sprint(bytes.Contains(pdf, []byte("/Contents 1 0 R"))), "true")
+	// AND THE FONT PROGRAM IS THE FACE'S BYTES, which `/Length1` says: §9.9's
+	// `the length in bytes of the clear-text font program`.
+	check("and the embedded program weighs what the face does",
+		fmt.Sprint(bytes.Contains(textPDF,
+			[]byte("/Length1 "+fmt.Sprint(len(realFont))))), "true")
+	// AND A DOCUMENT WITH NO TEXT CARRIES NO FONT, which is the other half: an
+	// empty `keep` is how `pd-file` is told there is none, and five objects for a
+	// document of backgrounds would be five objects nothing names.
+	check("and a document of backgrounds carries no font",
+		fmt.Sprint(bytes.Contains(pdf, []byte("/FontFile2"))), "false")
+	check("and no resource dictionary either",
+		fmt.Sprint(bytes.Contains(pdf, []byte("/Resources"))), "false")
+
 	// 15.4's `object` CONDITION, the last of the four a name cannot answer.
 	// `An object element that represents an image, plugin, or its content
 	// navigable` is a replaced element and `Other object elements are expected to

@@ -8,7 +8,8 @@
 ;; named failure rather than a hash that moved.
 (ns nome.pdfdltest
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.test :refer [deftest assert-eq assert-that new-cells]]
+            [nome.test :refer [deftest assert-eq assert-that new-cells
+                              text-blob]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop]]
             [nome.pdfdl :refer [pd-ops pd-byte-shift pd-file pd-pages
                                 pd-index-stride pd-size-stride]]
@@ -44,6 +45,27 @@
       (while (< i n)
         (do (if (!= (cells-at got i) (cells-at want i))
               (return i))
+            (set i (+ i 1)))))
+    (return -1)))
+
+(defn ^I32 find-bytes [^Cells hay ^Cells needle ^I32 from]
+  (comment "Where `needle` next occurs in `hay`, or -1. A law over a FILE has")
+  (comment "to look for a dictionary key somewhere in it, and the position is")
+  (comment "what says `before` and `after`.")
+  (let [^I32 n (cells-len hay)
+        ^I32 m (cells-len needle)]
+    (if (== m 0)
+      (return -1))
+    (let [^:mut ^I32 i from]
+      (while (<= (+ i m) n)
+        (do (let [^:mut ^I32 k 0
+                  ^:mut ^I32 same 1]
+              (while (< k m)
+                (do (if (!= (cells-at hay (+ i k)) (cells-at needle k))
+                      (set same 0))
+                    (set k (+ k 1))))
+              (if (== same 1)
+                (return i)))
             (set i (+ i 1)))))
     (return -1)))
 
@@ -246,24 +268,108 @@
       (assert-eq moves 2 "two moves, one a ring")
       (assert-eq closes 2 "and two closes"))))
 
-;; AND THE THREE COMMANDS THAT NEED A RESOURCE DICTIONARY WRITE NOTHING, which is
-;; the boundary stated as a law: a glyph run names a FONT, an image and a tile name
-;; an XOBJECT, and both are entries in the page's `/Resources` -- so they belong
-;; with the object assembler and not with the operators. When they land, these are
-;; the assertions that change.
-(deftest test-the-commands-needing-a-resource-write-nothing
+;; A GLYPH RUN BECOMES A TEXT OBJECT, one `Tm` and one `Tj` a glyph. §9.4's `BT`
+;; and `ET` bracket it, `Tf` picks the font and the size, and the string is the
+;; glyph id as two hexadecimal bytes -- which is what `Identity-H` means.
+;;
+;; ONE `Tm` A GLYPH IS WHAT THE CONTRACT ASKS FOR: `dl-put-glyphs` carries three
+;; cells a glyph because `a run is not a line, and a writer that assumed a shared
+;; baseline could not carry the results of vertical writing or of baseline shift`.
+;; A writer that showed one string and let the widths advance the pen would be
+;; assuming one -- and would draw text the FONT DICTIONARY laid out rather than text
+;; nome did.
+(deftest test-a-glyph-run-becomes-a-text-object
+  (let [^Cells run (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells) ^Cells want (new-cells)]
+    (comment "Two glyphs, 40 and 65, at 64 and 128 units along a baseline 64")
+    (comment "down a page 128 units tall -- so the baseline is at 0.75.")
+    (cells-push run 40) (cells-push run 64) (cells-push run 64)
+    (cells-push run 65) (cells-push run 128) (cells-push run 64)
+    (comment "AND THE COLOUR IS NOT BLACK, which a surviving mutation asked")
+    (comment "for: a law whose text is `0 0 0` cannot tell the run's colour")
+    (comment "from a nought written in its place. Half green: `0x0080FF00`.")
+    (dl-put-glyphs tape 0 1024 0 8453888 run)
+    (assert-eq (pd-ops tape 128 out) 1 "one run is one text object")
+    (comment "`0.5 0.99609375 0 rg` then `BT` then `/F0 12 Tf` -- 1024 layout")
+    (comment "units is sixteen pixels and twelve PDF units.")
+    (cells-drop want 0)
+    (cells-push want 48) (cells-push want 46) (cells-push want 53)
+    (cells-push want 32)
+    (cells-push want 48) (cells-push want 46)
+    (cells-push want 57) (cells-push want 57)
+    (cells-push want 54) (cells-push want 48)
+    (cells-push want 57) (cells-push want 51)
+    (cells-push want 55) (cells-push want 53)
+    (cells-push want 32)
+    (cells-push want 48) (cells-push want 32)
+    (cells-push want 114) (cells-push want 103) (cells-push want 10)
+    (cells-push want 66) (cells-push want 84) (cells-push want 10)
+    (cells-push want 47) (cells-push want 70) (cells-push want 48)
+    (cells-push want 32)
+    (cells-push want 49) (cells-push want 50) (cells-push want 32)
+    (cells-push want 84) (cells-push want 102) (cells-push want 10)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "the colour, then `BT`, then the font and its size")
+    (comment "AND THE FIRST GLYPH: `1 0 0 1 0.75 0.75 Tm <0028> Tj`. 40 is 0x28.")
+    (cells-drop want 0)
+    (cells-push want 49) (cells-push want 32)
+    (cells-push want 48) (cells-push want 32)
+    (cells-push want 48) (cells-push want 32)
+    (cells-push want 49) (cells-push want 32)
+    (cells-push want 48) (cells-push want 46)
+    (cells-push want 55) (cells-push want 53) (cells-push want 32)
+    (cells-push want 48) (cells-push want 46)
+    (cells-push want 55) (cells-push want 53) (cells-push want 32)
+    (cells-push want 84) (cells-push want 109) (cells-push want 10)
+    (cells-push want 60)
+    (cells-push want 48) (cells-push want 48)
+    (cells-push want 50) (cells-push want 56)
+    (cells-push want 62) (cells-push want 32)
+    (cells-push want 84) (cells-push want 106) (cells-push want 10)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "a matrix, the glyph as two hex bytes, and `Tj`")
+    (comment "AND `ET` CLOSES IT, which §9.4 requires: `text objects shall not")
+    (comment "be nested`, so an unclosed one would swallow the next page's.")
+    (assert-eq (cells-at out (- (cells-len out) 3)) 69 "an `E`")
+    (assert-eq (cells-at out (- (cells-len out) 2)) 84 "and a `T`")))
+
+;; AND THE Y IS FLIPPED FOR A BASELINE TOO, which is the one thing a text object
+;; shares with a path: a glyph's origin is a point on the page. A writer that
+;; flipped the paths and not the text would put the words at the wrong end of it.
+(deftest test-a-baseline-is-flipped-like-any-point
+  (let [^Cells run (new-cells) ^Cells tape (new-cells)
+        ^Cells out (new-cells)
+        ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
+    (cells-push run 40) (cells-push run 0) (cells-push run 64)
+    (dl-put-glyphs tape 0 1024 0 0 run)
+    (pd-ops tape 128 out)
+    (dl-put-glyphs tape2 0 1024 0 0 run)
+    (pd-ops tape2 256 out2)
+    (assert-that (!= (same-bytes out out2) -1)
+                 "the same run on a taller page is a different stream")))
+
+;; AND A RUN WITH NO GLYPHS IS NO TEXT OBJECT, which is a `BT ET` pair a reader
+;; would have to walk past for nothing. `pa-run` drops a line's trailing spaces, so
+;; a line of nothing but spaces reaches here with a count of nought.
+(deftest test-a-run-with-no-glyphs-is-no-text-object
   (let [^Cells run (new-cells) ^Cells tape (new-cells)
         ^Cells out (new-cells)]
-    (cells-push run 40) (cells-push run 0) (cells-push run 800)
-    (dl-put-glyphs tape 0 1024 0 99 run)
-    (assert-eq (pd-ops tape 1280 out) 0 "a glyph run writes no operator yet")
-    (assert-eq (cells-len out) 0 "and no byte")
-    (cells-drop tape 0)
+    (dl-put-glyphs tape 0 1024 0 0 run)
+    (assert-eq (pd-ops tape 128 out) 0 "no glyphs is no command")
+    (assert-eq (cells-len out) 0 "and no byte")))
+
+;; AND THE TWO COMMANDS THAT NEED AN XOBJECT WRITE NOTHING, which is the boundary
+;; that is left: an image and a tile each name an XObject, which is a STREAM in the
+;; page's `/Resources` -- and its bytes are the picture's, which is P5.6's. The font
+;; half of this law expired when D844 landed the text.
+(deftest test-the-commands-needing-an-xobject-write-nothing
+  (let [^Cells tape (new-cells) ^Cells out (new-cells)]
     (dl-put-image tape 3 10 20 300 400)
-    (assert-eq (pd-ops tape 1280 out) 0 "nor an image")
+    (assert-eq (pd-ops tape 1280 out) 0 "an image writes no operator yet")
     (cells-drop tape 0)
     (dl-put-tile tape 9 0 0 3000 4000 500 600 500 600 0 0)
-    (assert-eq (pd-ops tape 1280 out) 0 "nor a tile")))
+    (assert-eq (pd-ops tape 1280 out) 0 "nor a tile")
+    (assert-eq (cells-len out) 0 "and neither wrote a byte")))
 
 ;; AND A COMMAND FROM THE FUTURE IS WALKED PAST, which is the length field's whole
 ;; purpose and is what makes a new opcode an addition rather than a version: a tape
@@ -288,6 +394,13 @@
 ;; with pypdf. What no gate asked before is whether the objects a PROJECTION turns
 ;; into are the right objects in the right order with the right references.
 
+(defn ^I32 no-font [^:mut ^Cells keep]
+  (comment "A DOCUMENT WITH NO TEXT HAS NO FONT, which is what an empty `keep`")
+  (comment "says: the laws below are about the objects around a page, and a")
+  (comment "typeface in them would be five more objects to count past.")
+  (cells-drop keep 0)
+  (return 0))
+
 (defn ^I32 push-page [^:mut ^Cells streams ^:mut ^Cells index
                       ^:mut ^Cells sizes ^I32 byte ^I32 many
                       ^I32 w ^I32 h]
@@ -304,37 +417,20 @@
           (set i (+ i 1)))))
   (return 0))
 
-(defn ^I32 find-bytes [^Cells hay ^Cells needle ^I32 from]
-  (comment "Where `needle` next occurs in `hay`, or -1. A law over a FILE has")
-  (comment "to look for a dictionary key somewhere in it, and the position is")
-  (comment "what says `before` and `after`.")
-  (let [^I32 n (cells-len hay)
-        ^I32 m (cells-len needle)]
-    (if (== m 0)
-      (return -1))
-    (let [^:mut ^I32 i from]
-      (while (<= (+ i m) n)
-        (do (let [^:mut ^I32 k 0
-                  ^:mut ^I32 same 1]
-              (while (< k m)
-                (do (if (!= (cells-at hay (+ i k)) (cells-at needle k))
-                      (set same 0))
-                    (set k (+ k 1))))
-              (if (== same 1)
-                (return i)))
-            (set i (+ i 1)))))
-    (return -1)))
-
 ;; A PROJECTION OF ONE PAGE IS SIX OBJECTS AND A TRAILER. §7.7.2's catalog,
 ;; §7.7.3's `Pages` node, one page and one content stream -- four objects, which
 ;; with object zero makes the cross-reference table five entries.
 (deftest test-one-page-is-four-objects
   (let [^Cells streams (new-cells) ^Cells index (new-cells)
         ^Cells sizes (new-cells) ^Cells buf (new-cells)
-        ^Cells out (new-cells) ^Cells xref (new-cells)]
+        ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells sub (new-cells) ^Cells keep (new-cells)
+        ^Cells fname (new-cells) ^Cells uni (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells)]
     (push-page streams index sizes 65 10 40800 52800)
     (assert-eq (pd-pages index) 1 "one page")
-    (assert-eq (pd-file streams index sizes buf out xref) 4
+    (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
+                          buf out xref base tmp) 4
                "and the catalog is object four")
     (comment "1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the")
     (comment "xref counts object zero too, so `pw-objects` answers five.")
@@ -348,12 +444,16 @@
 (deftest test-the-numbering-is-streams-then-tree-then-pages
   (let [^Cells streams (new-cells) ^Cells index (new-cells)
         ^Cells sizes (new-cells) ^Cells buf (new-cells)
-        ^Cells out (new-cells) ^Cells xref (new-cells)]
+        ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells sub (new-cells) ^Cells keep (new-cells)
+        ^Cells fname (new-cells) ^Cells uni (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells)]
     (push-page streams index sizes 65 4 40800 52800)
     (push-page streams index sizes 66 4 40800 52800)
     (push-page streams index sizes 67 4 40800 52800)
     (assert-eq (pd-pages index) 3 "three pages")
-    (assert-eq (pd-file streams index sizes buf out xref) 8
+    (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
+                          buf out xref base tmp) 8
                "and the catalog is object 2n+2")
     (assert-eq (pw-objects xref) 9 "nine entries including the free one")))
 
@@ -364,10 +464,14 @@
   (let [^Cells streams (new-cells) ^Cells index (new-cells)
         ^Cells sizes (new-cells) ^Cells buf (new-cells)
         ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells sub (new-cells) ^Cells keep (new-cells)
+        ^Cells fname (new-cells) ^Cells uni (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells)
         ^Cells aaa (new-cells) ^Cells bbb (new-cells)]
     (push-page streams index sizes 65 3 40800 52800)
     (push-page streams index sizes 66 5 40800 52800)
-    (pd-file streams index sizes buf out xref)
+    (pd-file streams index sizes (text-blob "") sub keep fname uni
+                          buf out xref base tmp)
     (comment "`AAA` appears and so does `BBBBB`, which is only true if each")
     (comment "stream was copied from its own offset for its own length.")
     (cells-push aaa 65) (cells-push aaa 65) (cells-push aaa 65)
@@ -388,9 +492,13 @@
 (deftest test-a-document-of-no-pages-is-refused
   (let [^Cells streams (new-cells) ^Cells index (new-cells)
         ^Cells sizes (new-cells) ^Cells buf (new-cells)
-        ^Cells out (new-cells) ^Cells xref (new-cells)]
+        ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells sub (new-cells) ^Cells keep (new-cells)
+        ^Cells fname (new-cells) ^Cells uni (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells)]
     (assert-eq (pd-pages index) 0 "no pages")
-    (assert-eq (pd-file streams index sizes buf out xref) -1 "and no file")
+    (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
+                          buf out xref base tmp) -1 "and no file")
     (assert-eq (cells-len out) 0 "not even a header")))
 
 ;; AND THE PAGE SIZE REACHES THE `/MediaBox`, which is the one number in these
@@ -401,11 +509,15 @@
   (let [^Cells streams (new-cells) ^Cells index (new-cells)
         ^Cells sizes (new-cells) ^Cells buf (new-cells)
         ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells sub (new-cells) ^Cells keep (new-cells)
+        ^Cells fname (new-cells) ^Cells uni (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells)
         ^Cells want (new-cells)]
     (comment "A5 at 64 layout units to the pixel: 420 by 595 CSS pixels, which")
     (comment "is 26880 by 38080 units and 315 by 446.25 PDF units.")
     (push-page streams index sizes 65 4 26880 38080)
-    (pd-file streams index sizes buf out xref)
+    (pd-file streams index sizes (text-blob "") sub keep fname uni
+                          buf out xref base tmp)
     (comment "`[0 0 315 446.25]`")
     (cells-push want 91)
     (cells-push want 48) (cells-push want 32)
@@ -428,10 +540,14 @@
   (let [^Cells streams (new-cells) ^Cells index (new-cells)
         ^Cells sizes (new-cells) ^Cells buf (new-cells)
         ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells sub (new-cells) ^Cells keep (new-cells)
+        ^Cells fname (new-cells) ^Cells uni (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells)
         ^Cells count-key (new-cells) ^Cells media-key (new-cells)]
     (push-page streams index sizes 65 4 40800 52800)
     (push-page streams index sizes 66 4 40800 52800)
-    (pd-file streams index sizes buf out xref)
+    (pd-file streams index sizes (text-blob "") sub keep fname uni
+                          buf out xref base tmp)
     (cells-push count-key 47)
     (cells-push count-key 67) (cells-push count-key 111)
     (cells-push count-key 117) (cells-push count-key 110)
@@ -523,12 +639,16 @@
   (let [^Cells streams (new-cells) ^Cells index (new-cells)
         ^Cells sizes (new-cells) ^Cells buf (new-cells)
         ^Cells out (new-cells) ^Cells xref (new-cells)
+        ^Cells sub (new-cells) ^Cells keep (new-cells)
+        ^Cells fname (new-cells) ^Cells uni (new-cells)
+        ^Cells base (new-cells) ^Cells tmp (new-cells)
         ^Cells want (new-cells)]
     (comment "Page 0 is 64 by 128 units, page 1 is 192 by 256 -- 0.75 by 1.5")
     (comment "and 2.25 by 3 in PDF units, all four exact and all four short.")
     (push-page streams index sizes 65 3 64 128)
     (push-page streams index sizes 66 5 192 256)
-    (assert-eq (pd-file streams index sizes buf out xref) 6
+    (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
+                          buf out xref base tmp) 6
                "two pages make the catalog object six")
     (comment "`/Count 2`, which a tree that counted one would not have.")
     (cells-drop want 0)
