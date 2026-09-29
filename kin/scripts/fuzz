@@ -32,7 +32,7 @@
 set -e
 repo=$(pwd)
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-fuzz.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+[ -n "$NOME_KEEP" ] || trap 'rm -rf "$work"' EXIT
 bad=
 
 command -v python3 > /dev/null || { echo "  SKIP no python3"; exit 0; }
@@ -102,19 +102,89 @@ else
   echo "  SKIP rustc not on PATH"
 fi
 
-if [ -n "$ran_go" ] && [ -n "$ran_rs" ]; then
-  if cmp -s "$work/go.txt" "$work/rs.txt"; then
-    echo "  ok   go and rust agree on every generated document --" \
-         "$cases cases, $(grep -c ' = ' "$work/go.txt") answers"
+
+ran_java=""
+JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+[ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+if [ -x "$JDK/bin/javac" ]; then
+  mkdir -p "$work/java/nome"
+  cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
+  cp kin/scripts/repeat.java "$work/java/Main.java"
+  if (cd "$work/java" && "$JDK/bin/javac" -d . nome/*.java Main.java \
+        > "$work/java.build" 2>&1 \
+      && "$JDK/bin/java" Main "$work/generated.txt" dump > "$work/java.txt" \
+           2> "$work/java.err"); then
+    ran_java=1
   else
-    echo "  FAIL go and rust disagree on a generated document:"
-    # THE SEED IS WHAT A READER NEEDS, so the first differing case is named before
-    # the diff: `fuzzcorpus.py N N` gives that one document back.
-    first=$(diff "$work/go.txt" "$work/rs.txt" | grep -m1 'seed-[0-9]*' || true)
-    echo "    first difference near: $first"
-    echo "    reproduce with: python3 kin/scripts/fuzzcorpus.py N N"
-    diff "$work/go.txt" "$work/rs.txt" | sed 's/^/    /' | head -20
+    echo "  FAIL the Java arm does not run the generated corpus:"
+    cat "$work/java.build" "$work/java.err" 2>/dev/null | sed 's/^/    /' | head -14
     bad=1
+  fi
+else
+  echo "  SKIP java -- no JDK"
+fi
+
+ran_cs=""
+if command -v dotnet > /dev/null; then
+  mkdir -p "$work/cs"
+  cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cs/"
+  cp kin/scripts/repeat.cs "$work/cs/Program.cs"
+  cat > "$work/cs/cs.csproj" <<'PROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AssemblyName>rep</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>
+PROJ
+  if (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet build -v q -o out \
+        > "$work/cs.build" 2>&1 \
+      && DOTNET_NOLOGO=1 dotnet out/rep.dll "$work/generated.txt" dump > "$work/cs.txt" \
+           2> "$work/cs.err"); then
+    ran_cs=1
+  else
+    echo "  FAIL the C# arm does not run the generated corpus:"
+    cat "$work/cs.build" "$work/cs.err" 2>/dev/null \
+      | grep -E "error|Exception" | sed 's/^/    /' | head -14
+    bad=1
+  fi
+else
+  echo "  SKIP dotnet not on PATH"
+fi
+
+# FOUR ARMS AND NOT TWO, which is what P8.5 asked for: "the four agree" is a
+# different claim from "two agree", and until now the two with corpus arms reading
+# this format were Go and Rust. EACH IS COMPARED AGAINST GO, so a disagreement names
+# the arm rather than saying two files differ.
+agreed=""
+if [ -n "$ran_go" ]; then
+  for arm in rs java cs; do
+    eval "have=\$ran_$arm"
+    [ -n "$have" ] || continue
+    case "$arm" in
+      rs) f="$work/rs.txt"; label="rust" ;;
+      java) f="$work/java.txt"; label="java" ;;
+      cs) f="$work/cs.txt"; label="csharp" ;;
+    esac
+    if cmp -s "$work/go.txt" "$f"; then
+      agreed="$agreed $label"
+    else
+      echo "  FAIL go and $label disagree on a generated document:"
+      # THE SEED IS WHAT A READER NEEDS, so the first differing case is named before
+      # the diff: `fuzzcorpus.py N N` gives that one document back.
+      first=$(diff "$work/go.txt" "$f" | grep -m1 'seed-[0-9]*' || true)
+      echo "    first difference near: $first"
+      echo "    reproduce with: python3 kin/scripts/fuzzcorpus.py N N"
+      diff "$work/go.txt" "$f" | sed 's/^/    /' | head -20
+      bad=1
+    fi
+  done
+  if [ -z "$bad" ]; then
+    echo "  ok   go and$agreed agree on every generated document --" \
+         "$cases cases, $(grep -c ' = ' "$work/go.txt") answers each"
   fi
 fi
 

@@ -274,6 +274,26 @@ resource https://example.org/d/css/b.css p { color: olive; width: 9px }
 case import-resolves-against-the-sheet
 <html><head><link rel=stylesheet href=css/a.css></head><body><p>hi</p></body></html>
 
+# TWO IMPORTS IN ONE SHEET, AND A THIRD SHEET NAMING THE FIRST ONE AGAIN.
+#
+# WHAT THIS IS FOR, precisely: rule 7's cache maps a resolved URL to the sheet that
+# already holds its parse, and splicing an `@import` INSERTS sheets into the list --
+# so every cached position at or after the insertion moves. A sheet with TWO imports
+# moves them by two, and a host that moved them by ONE would hand out a neighbouring
+# sheet's arenas. That is a document given rules it never named.
+#
+# IT TAKES ALL THREE PIECES. One import moves the cache by one and cannot tell the two
+# apart; and the stale entry has to be LOOKED UP afterwards, which a cycle cannot do
+# -- an `@import` naming a sheet in its own chain is ignored and never reaches the
+# cache. So `mm.css` reaches `kk.css` from a second, unrelated branch. A mutation that
+# moved the cache by one survived the whole corpus until this case existed. D812.
+resource https://example.org/d/kk.css @import url(ll.css); @import url(nn.css); p { color: red }
+resource https://example.org/d/ll.css p { width: 11px }
+resource https://example.org/d/nn.css @import url(ll.css); p { margin-top: 13px }
+resource https://example.org/d/mm.css @import url(kk.css); p { padding-top: 17px }
+case a-sheet-with-two-imports-and-a-cache-hit-after-it
+<html><head><link rel=stylesheet href=kk.css><link rel=stylesheet href=mm.css></head><body><p>hi</p></body></html>
+
 # A CYCLE IS IGNORED AND NOT FOLLOWED: `a.css` importing itself is legal CSS to
 # write, and what makes it terminate is the CHAIN and not a bound on sheets.
 resource https://example.org/d/a.css @import url(a.css); p { color: teal }

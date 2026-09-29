@@ -2882,7 +2882,32 @@ impl Document {
                 // AND WHAT IT IMPORTS GOES BEFORE IT, so the walk stays
                 // where it is: what was just put in front of `i` is what it
                 // should look at next.
-                if self.splice_imports(&mut res, i) > 0 {
+                let spliced = self.splice_imports(&mut res, i);
+                if spliced > 0 {
+                    // AND THE PARSE CACHE IS RE-BASED, because `splice_imports`
+                    // INSERTED sheets at `i` and `parsed` holds INDICES: every
+                    // index at or after the insertion point now names a different
+                    // sheet.
+                    //
+                    // THIS WAS A BUG UNTIL `bb repeat` DUMPED THE CORPUS (D812).
+                    // Rule 7's cache hands out the slot that already holds a
+                    // parse, and a stale slot hands out SOME OTHER SHEET'S
+                    // ARENAS -- so a document could be given rules it never
+                    // named. It showed as an import cycle whose bundle carried
+                    // one empty sheet where Go's carried the sheet twice, and
+                    // the values agreed only because the two sheets involved
+                    // held identical rules.
+                    //
+                    // GO IS IMMUNE BY ACCIDENT OF TYPE: its `parsed` maps a URL
+                    // to a `*Sheet`, and a pointer survives an insertion. Ours
+                    // maps to a `usize` because Rust will not have two owners of
+                    // one sheet's arenas -- which is the same reason the copy
+                    // below exists, and the cost of it is this.
+                    for v in parsed.values_mut() {
+                        if *v >= i {
+                            *v += spliced as usize;
+                        }
+                    }
                     continue;
                 }
             }

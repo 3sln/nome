@@ -57,6 +57,7 @@ if command -v go > /dev/null; then
     d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
     d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
     if [ "$d1" = "$d2" ]; then
+      d_go=$d1
       echo "  ok   go answers the same three times AND in a second process --" \
            "$ran_go cases, dump $d1"
     else
@@ -96,6 +97,7 @@ if command -v rustc > /dev/null; then
     d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
     d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
     if [ "$d1" = "$d2" ]; then
+      d_rs=$d1
       echo "  ok   rust answers the same three times AND in a second process --" \
            "$ran_rs cases, dump $d1"
     else
@@ -113,14 +115,130 @@ else
   echo "  SKIP rustc not on PATH"
 fi
 
-# AND THE TWO RAN THE SAME CORPUS, which is the one thing three identical passes
-# cannot tell you: a host that read half the file would be perfectly deterministic
-# about the half it read.
-if [ -n "$ran_go" ] && [ -n "$ran_rs" ]; then
-  if [ "$ran_go" = "$ran_rs" ]; then
-    echo "  ok   and both read the whole corpus -- $ran_go cases each"
+ran_java=""
+JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+[ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+if [ -x "$JDK/bin/javac" ]; then
+  mkdir -p "$work/java/nome"
+  cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
+  cp kin/scripts/repeat.java "$work/java/Main.java"
+  if (cd "$work/java" && "$JDK/bin/javac" -d . nome/*.java Main.java > /dev/null 2>&1) \
+     && out=$(cd "$work/java" && "$JDK/bin/java" Main \
+                "$repo/test/engine/cascade.txt" 2>&1) \
+     && out2=$(cd "$work/java" && "$JDK/bin/java" Main \
+                 "$repo/test/engine/cascade.txt" 2>&1); then
+    ran_java=$(printf '%s' "$out" | sed -n 's/^ran //p')
+    d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
+    d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
+    if [ "$d1" = "$d2" ]; then
+      d_java=$d1
+      echo "  ok   java answers the same three times AND in a second process --" \
+           "$ran_java cases, dump $d1"
+    else
+      echo "  FAIL java answers differently in a second process: $d1 then $d2"
+      bad=1
+    fi
   else
-    echo "  FAIL go ran $ran_go cases and rust ran $ran_rs"
+    echo "  FAIL java does not answer the same three times:"
+    printf '%s\n' "$out" | sed 's/^/  /' | head -12
+    bad=1
+  fi
+else
+  echo "  SKIP java -- no JDK"
+fi
+
+ran_cs=""
+if command -v dotnet > /dev/null; then
+  mkdir -p "$work/cs"
+  cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cs/"
+  cp kin/scripts/repeat.cs "$work/cs/Program.cs"
+  cat > "$work/cs/cs.csproj" <<'PROJ'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <AssemblyName>rep</AssemblyName>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+</Project>
+PROJ
+  if (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet build -v q -o out > /dev/null 2>&1) \
+     && out=$(cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/rep.dll \
+                "$repo/test/engine/cascade.txt" 2>&1) \
+     && out2=$(cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/rep.dll \
+                 "$repo/test/engine/cascade.txt" 2>&1); then
+    ran_cs=$(printf '%s' "$out" | sed -n 's/^ran //p')
+    d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
+    d2=$(printf '%s' "$out2" | sed -n 's/^dump //p')
+    if [ "$d1" = "$d2" ]; then
+      d_cs=$d1
+      echo "  ok   csharp answers the same three times AND in a second process --" \
+           "$ran_cs cases, dump $d1"
+    else
+      echo "  FAIL csharp answers differently in a second process: $d1 then $d2"
+      bad=1
+    fi
+  else
+    echo "  FAIL csharp does not answer the same three times:"
+    printf '%s\n' "$out" | sed 's/^/  /' | head -12
+    bad=1
+  fi
+else
+  echo "  SKIP dotnet not on PATH"
+fi
+
+# AND THEY ALL READ THE SAME CORPUS, which is the one thing identical passes cannot
+# tell you: a host that read half the file would be perfectly deterministic about the
+# half it read.
+#
+# AND THEIR DUMP HASHES ARE COMPARED WITH EACH OTHER, which this gate did NOT do at
+# first -- and the reversal is the finding.
+#
+# I wrote "not compared here, deliberately: four hosts agreeing is `bb identity`'s and
+# `bb fuzz`'s question". Both halves of that were wrong. `bb identity` compares
+# BUNDLES but over its own two fixtures; `bb embedders` compares the four over THIS
+# corpus but asks about VALUES; `bb fuzz` compares the four over GENERATED documents,
+# which contain no `@import` because the generator writes none. So nothing compared
+# the four hosts' BUNDLES over the hand-written corpus -- and when the arms were built
+# here and their hashes printed side by side, two import-cycle cases disagreed. D812.
+#
+# THE ARMS WERE ALREADY HERE. The comparison cost four lines and I had talked myself
+# out of it with a sentence about which gate owns which question.
+same=1
+hashes=""
+for pair in "go:$d_go" "rust:$d_rs" "java:$d_java" "csharp:$d_cs"; do
+  label=${pair%%:*}; h=${pair#*:}
+  [ -n "$h" ] || continue
+  hashes="$hashes $label=$h"
+done
+first=""
+for pair in "go:$d_go" "rust:$d_rs" "java:$d_java" "csharp:$d_cs"; do
+  h=${pair#*:}
+  [ -n "$h" ] || continue
+  if [ -z "$first" ]; then
+    first=$h
+  elif [ "$h" != "$first" ]; then
+    echo "  FAIL the arms do not agree on the corpus:$hashes"
+    echo "    a dump hash is over every case's answers INCLUDING ITS BUNDLE, so"
+    echo "    this differs when two hosts serialize one document differently."
+    bad=1
+    break
+  fi
+done
+if [ -z "$bad" ] && [ -n "$first" ]; then
+  echo "  ok   and every arm agrees with every other -- dump $first"
+fi
+for n in "$ran_rs" "$ran_java" "$ran_cs"; do
+  [ -n "$n" ] || continue
+  [ "$n" = "$ran_go" ] || same=0
+done
+if [ -n "$ran_go" ]; then
+  if [ "$same" -eq 1 ]; then
+    echo "  ok   and every arm read the whole corpus -- $ran_go cases each"
+  else
+    echo "  FAIL the arms read different numbers of cases:" \
+         "go $ran_go rust $ran_rs java $ran_java csharp $ran_cs"
     bad=1
   fi
 fi
