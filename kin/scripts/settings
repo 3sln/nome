@@ -38,6 +38,10 @@ cp gen/rust/nome/*.rs "$work/rust/nome/"
 cp host/rust/src/port.rs "$work/rust/port.rs"
 cp host/rust/src/resources.rs "$work/rust/resources.rs"
 ( for m in $mods; do echo "pub mod $m;"; done ) > "$work/rust/nome.rs"
+# AND THE HOST LAYER, which this gate did not build until P7.7's second half. The
+# spellings an embedder uses -- `PDF/A-2a`, `flip-long-edge` -- live THERE and not in
+# kin, so a gate that compared only the port could not see them. D809.
+cp host/rust/src/nome.rs "$work/rust/nome_api.rs"
 cp kin/scripts/settings.rs "$work/rust/main.rs"
 if out=$(cd "$work/rust" && rustc -O -o prog main.rs 2>&1); then
   have_rust=1
@@ -50,6 +54,8 @@ mkdir -p "$work/go/port" "$work/go/resources"
 cp host/go/port/port.go "$work/go/port/port.go"
 cp host/go/resources/resources.go "$work/go/resources/resources.go"
 for m in $mods; do mkdir -p "$work/go/$m"; cp "gen/go/$m/$m.go" "$work/go/$m/"; done
+mkdir -p "$work/go/nome"
+cp host/go/nome/*.go "$work/go/nome/"
 printf 'module nome\n\ngo 1.21\n' > "$work/go/go.mod"
 cp kin/scripts/settings.go "$work/go/main.go"
 if out=$(cd "$work/go" && go build -o prog . 2>&1); then
@@ -63,8 +69,7 @@ JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
 if [ -x "$JDK/bin/javac" ]; then
   mkdir -p "$work/java/nome"
-  cp gen/java/nome/*.java host/java/nome/Port.java host/java/nome/Resources.java \
-     "$work/java/nome/"
+  cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
   cp kin/scripts/settings.java "$work/java/Main.java"
   if out=$(cd "$work/java" && "$JDK/bin/javac" -d . nome/*.java Main.java 2>&1); then
     have_java=1
@@ -78,7 +83,7 @@ fi
 have_cs=0
 if command -v dotnet > /dev/null 2>&1; then
   mkdir -p "$work/cs"
-  cp gen/csharp/Nome/*.cs host/csharp/Nome/Port.cs host/csharp/Nome/Resources.cs "$work/cs/"
+  cp gen/csharp/Nome/*.cs host/csharp/Nome/*.cs "$work/cs/"
   cp kin/scripts/settings.cs "$work/cs/Program.cs"
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
@@ -170,6 +175,42 @@ for row in "extensions EXTENSIONS 1 0 7 -1" \
   agree "$name refuses $low" "NOME_SETTING_$name"
   unset "NOME_SETTING_$name"
 done
+
+# THE EMBEDDER'S SPELLINGS, which is P7.7's second leaf and the reason this gate
+# builds the host layer at all. `NOME_SETTING_PROFILE_PART=2` is the POKE a gate
+# uses from outside; an embedder says `PDF/A-2a`, and that word is two settings
+# because that is how a conformance claim is written down.
+#
+# EVERY KIND PRINTED FOR EVERY SPELLING, so a word that wrote the right number into
+# the WRONG kind would show -- which is the mistake a table of words is for making.
+#
+# AND THE LIST HAS `PDF/A-1a` IN IT ON PURPOSE, which is D678's own lesson arriving
+# again: `PDF/A-2a` is part 2 AND level 2, so a table that swapped the two fields
+# would answer it correctly. A mutation that swapped them survived until a claim
+# whose part and level DIFFER was in the list -- and 1a is part 1, level 2.
+run_all "spellings"
+agree "an embedder's spelling is the owning module's number" \
+  "PDF/A-1a=0,1,2,0,0,1,0 PDF/A-2a=0,2,2,0,0,1,0 PDF/A-3u=0,3,1,0,0,1,0"
+
+# AND WHAT AN EMBEDDER SAID, READ THE WAY KIN READS IT -- which is the whole of
+# P7.7's second leaf. `sk-claim` goes through the port, so building an engine from a
+# config must put the config's settings where the port can see them, and the answer
+# must be THE SAME NUMBER the environment poke produces: PDF/A-3u with PDF/UA-1 is
+# 23 either way.
+run_all "installed"
+agree "an embedder's claim reaches the port as the poke's does" "23"
+
+# AND AN UNKNOWN SPELLING IS A NAMED ERROR, in four languages: a host that passed a
+# word nome does not know has a bug, and a default would hide it behind a document
+# that looks finished.
+run_all "bad-spelling-conformance=PDF/A-4z"
+agree "an unknown claim is refused" "is not a conformance claim nome knows"
+run_all "bad-spelling-duplex=flip-sideways"
+agree "an unknown duplex value is refused" "is not a duplex setting nome knows"
+run_all "bad-spelling-n-up=65"
+agree "n-up beyond the grid is refused" "one side of a sheet"
+run_all "bad-spelling-paper=a4"
+agree "a setting nome does not have is refused" "is not a setting nome has"
 
 # THE RANGES, which are four languages linking the same constants: a part is
 # `nome.conform`'s, a mode is `nome.impose`'s, a flip is `nome.extension`'s.

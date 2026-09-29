@@ -25,15 +25,21 @@
 package nome
 
 import (
+	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"nome/annot"
+	"nome/conform"
 	"nome/dom"
 	"nome/expand"
+	"nome/extension"
+	"nome/impose"
 	"nome/port"
 	"nome/registry"
 	"nome/resources"
+	"nome/settings"
 	"nome/srcset"
 	"nome/ua"
 )
@@ -478,6 +484,13 @@ type registration struct {
 // clock or its own font source replaces one and keeps the rest.
 type Config struct {
 	expanders []registration
+	// settings is the JOB SETTINGS (SPEC 5.5), by kind, as the EMBEDDER named
+	// them.
+	//
+	// ON THE CONFIG AND INSTALLED BY THE ENGINE, which SPEC 5.5 spells out: a
+	// setting is read through the port by a call that takes only its own name,
+	// so nothing can hand one down the call graph. `New` installs them.
+	settings map[int32]int32
 	// Medium is what an `@media` condition is asked against. A print engine's
 	// medium is fixed for a render, which is why `nome.conds` marks rather
 	// than prunes (D216).
@@ -674,7 +687,139 @@ type Engine struct {
 // New builds an engine from a config. The config is copied, so that an
 // embedder holding one may keep configuring it without changing an engine
 // already made.
+// settingNamed is the one place the EMBEDDER'S SPELLINGS live.
+//
+// WHY HERE AND NOT IN KIN: a spelling is a fact about how people write things
+// down, and the core holds numbers. `PDF/A-2a` is two numbers and
+// `flip-long-edge` is one, and WHICH numbers is `nome.conform`'s and
+// `nome.extension`'s business -- so this maps words to those modules' own
+// constants and owns no values of its own. D809.
+func settingNamed(name, value string) map[int32]int32 {
+	bad := func(what, allowed string) map[int32]int32 {
+		panic(fmt.Sprintf("`%s` is not a %s nome knows. Say one of: %s. A "+
+			"spelling nome does not recognise is an error rather than a "+
+			"default, because the alternative is a document that looks "+
+			"finished.", value, what, allowed))
+	}
+	switch name {
+	// THE CONFORMANCE CLAIM IS TWO SETTINGS IN ONE WORD, because that is how it
+	// is written down: `PDF/A-2a` is a part AND a level, and there is no such
+	// document as `level a` on its own (`cn-claim` drops a level with no part).
+	case "conformance":
+		claims := map[string][2]int32{
+			"none":     {conform.CnNoPart(), conform.CnLevelB()},
+			"PDF/A-1b": {conform.CnPdfa1(), conform.CnLevelB()},
+			"PDF/A-1a": {conform.CnPdfa1(), conform.CnLevelA()},
+			"PDF/A-2b": {conform.CnPdfa2(), conform.CnLevelB()},
+			"PDF/A-2u": {conform.CnPdfa2(), conform.CnLevelU()},
+			"PDF/A-2a": {conform.CnPdfa2(), conform.CnLevelA()},
+			"PDF/A-3b": {conform.CnPdfa3(), conform.CnLevelB()},
+			"PDF/A-3u": {conform.CnPdfa3(), conform.CnLevelU()},
+			"PDF/A-3a": {conform.CnPdfa3(), conform.CnLevelA()},
+		}
+		if c, ok := claims[value]; ok {
+			return map[int32]int32{
+				settings.SkProfilePart():  c[0],
+				settings.SkProfileLevel(): c[1],
+			}
+		}
+		return bad("conformance claim", "none, PDF/A-1b, PDF/A-1a, PDF/A-2b, "+
+			"PDF/A-2u, PDF/A-2a, PDF/A-3b, PDF/A-3u, PDF/A-3a")
+	// AND PDF/UA IS ITS OWN SETTING, not a level of PDF/A: a document may claim
+	// both, one, or neither, which is why `cn-claim` carries it in a bit of its
+	// own rather than as a fourth level.
+	case "pdf-ua":
+		if value == "yes" {
+			return map[int32]int32{settings.SkProfileUa(): 1}
+		}
+		if value == "no" {
+			return map[int32]int32{settings.SkProfileUa(): 0}
+		}
+		return bad("PDF/UA claim", "yes, no")
+	case "duplex":
+		switch value {
+		case "simplex":
+			return map[int32]int32{settings.SkDuplex(): extension.XnDuplexSimplex()}
+		case "flip-short-edge":
+			return map[int32]int32{settings.SkDuplex(): extension.XnDuplexShort()}
+		case "flip-long-edge":
+			return map[int32]int32{settings.SkDuplex(): extension.XnDuplexLong()}
+		}
+		return bad("duplex setting", "simplex, flip-short-edge, flip-long-edge")
+	case "imposition":
+		if value == "cut" {
+			return map[int32]int32{settings.SkMode(): impose.ImCut()}
+		}
+		if value == "fold" {
+			return map[int32]int32{settings.SkMode(): impose.ImFold()}
+		}
+		return bad("imposition", "cut, fold")
+	case "extensions":
+		if value == "on" {
+			return map[int32]int32{settings.SkExtensions(): extension.XnOn()}
+		}
+		if value == "off" {
+			return map[int32]int32{settings.SkExtensions(): extension.XnOff()}
+		}
+		return bad("extensions setting", "on, off")
+	// A NUMBER AND NOT A WORD, and RANGE-CHECKED HERE because the range is
+	// `nome.settings`' own: `SkHolds` is the authority and this asks it rather
+	// than repeating the bound.
+	case "n-up":
+		n, err := strconv.Atoi(value)
+		if err != nil {
+			n = -1
+		}
+		if settings.SkHolds(settings.SkUp(), int32(n)) != 1 {
+			panic(fmt.Sprintf("`%s` is not a number of page boxes nome will put "+
+				"on one side of a sheet -- it takes %d to %d. Beyond that a "+
+				"page box is a thumbnail, and a caller that wants thumbnails "+
+				"wants an image.", value, settings.SkLeast(settings.SkUp()),
+				settings.SkMost(settings.SkUp())))
+		}
+		return map[int32]int32{settings.SkUp(): int32(n)}
+	}
+	panic(fmt.Sprintf("`%s` is not a setting nome has. It has: conformance, "+
+		"pdf-ua, duplex, imposition, extensions, n-up.", name))
+}
+
+// Setting records a job setting BY THE NAME AN EMBEDDER WOULD USE -- SPEC 2.2,
+// 2.3, 12.2. `Setting("conformance", "PDF/A-2a")`,
+// `Setting("duplex", "flip-long-edge")`, `Setting("n-up", "4")`.
+//
+// ONE WORD MAY BE TWO SETTINGS: `PDF/A-2a` is a part AND a level.
+func (c *Config) Setting(name, value string) *Config {
+	if c.settings == nil {
+		c.settings = map[int32]int32{}
+	}
+	for k, v := range settingNamed(name, value) {
+		c.settings[k] = v
+	}
+	return c
+}
+
+// SettingOf is what this config says a setting is, or the port's answer when it
+// says nothing.
+//
+// WORTH EXPOSING because a spelling that parsed to the wrong number is otherwise
+// invisible until something reads the setting -- and nothing does yet (P7.7's
+// second leaf).
+func (c *Config) SettingOf(kind int32) int32 {
+	if v, ok := c.settings[kind]; ok {
+		return v
+	}
+	return port.SettingOf(kind)
+}
+
+// AND THE CONFIG'S SETTINGS ARE INSTALLED HERE, which is SPEC 5.5's mechanism: a
+// setting is read through the port by a call that takes only its own name, so
+// nothing hands one down the call graph -- the host installs it where the port
+// can see it. Per process, and the last engine built wins, which 5.5 says
+// plainly: an embedder that wants two configurations at once wants two threads.
 func New(cfg *Config) *Engine {
+	for k, v := range cfg.settings {
+		port.InstallSetting(k, v, true)
+	}
 	if cfg == nil {
 		cfg = NewConfig()
 	}

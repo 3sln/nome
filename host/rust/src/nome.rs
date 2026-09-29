@@ -452,6 +452,103 @@ pub struct Config {
     /// THE EXPANSION PROVIDER (SPEC §2.0.2), or none. `Rc` for the reason the
     /// resolvers are: a config is copied, and a trait object in a `Box` cannot be.
     provider: Option<Rc<dyn Provider>>,
+    /// THE JOB SETTINGS (SPEC §5.5), by kind, as the EMBEDDER named them.
+    ///
+    /// ON THE CONFIG AND INSTALLED BY THE ENGINE, which SPEC §5.5 spells out: a
+    /// setting is read through the port by a call that takes only its own name, so
+    /// nothing can hand one down the call graph. `Engine::new` installs them.
+    settings: Vec<(i32, i32)>,
+}
+
+/// The one place the EMBEDDER'S SPELLINGS live.
+///
+/// WHY HERE AND NOT IN KIN: a spelling is a fact about how people write things
+/// down, and the core holds numbers. `PDF/A-2a` is two numbers and `flip-long-edge`
+/// is one, and which numbers is `nome.conform`'s and `nome.extension`'s business --
+/// so this table maps words to those modules' own constants and owns no values of
+/// its own. D809.
+///
+/// AND AN UNKNOWN NAME OR VALUE IS A NAMED ERROR, for the reason `setting-refused`
+/// gives: a host that passed a spelling nome does not know has a bug, and treating
+/// it as the default would hide the bug behind a document that looks finished.
+fn setting_named(name: &str, value: &str) -> Vec<(i32, i32)> {
+    use crate::nome::{conform as cn, extension as xn, impose as im,
+                      settings as sk};
+    let bad = |what: &str, allowed: &str| -> ! {
+        panic!("`{}` is not a {} nome knows. Say one of: {}. A spelling nome does \
+                not recognise is an error rather than a default, because the \
+                alternative is a document that looks finished.",
+               value, what, allowed)
+    };
+    match name {
+        // THE CONFORMANCE CLAIM IS TWO SETTINGS IN ONE WORD, because that is how it
+        // is written down: `PDF/A-2a` is a part and a level, and there is no such
+        // document as `level a` on its own (`cn-claim` drops a level with no part).
+        "conformance" => match value {
+            "none" => vec![(sk::sk_profile_part(), cn::cn_no_part()),
+                           (sk::sk_profile_level(), cn::cn_level_b())],
+            "PDF/A-1b" => vec![(sk::sk_profile_part(), cn::cn_pdfa_1()),
+                               (sk::sk_profile_level(), cn::cn_level_b())],
+            "PDF/A-1a" => vec![(sk::sk_profile_part(), cn::cn_pdfa_1()),
+                               (sk::sk_profile_level(), cn::cn_level_a())],
+            "PDF/A-2b" => vec![(sk::sk_profile_part(), cn::cn_pdfa_2()),
+                               (sk::sk_profile_level(), cn::cn_level_b())],
+            "PDF/A-2u" => vec![(sk::sk_profile_part(), cn::cn_pdfa_2()),
+                               (sk::sk_profile_level(), cn::cn_level_u())],
+            "PDF/A-2a" => vec![(sk::sk_profile_part(), cn::cn_pdfa_2()),
+                               (sk::sk_profile_level(), cn::cn_level_a())],
+            "PDF/A-3b" => vec![(sk::sk_profile_part(), cn::cn_pdfa_3()),
+                               (sk::sk_profile_level(), cn::cn_level_b())],
+            "PDF/A-3u" => vec![(sk::sk_profile_part(), cn::cn_pdfa_3()),
+                               (sk::sk_profile_level(), cn::cn_level_u())],
+            "PDF/A-3a" => vec![(sk::sk_profile_part(), cn::cn_pdfa_3()),
+                               (sk::sk_profile_level(), cn::cn_level_a())],
+            _ => bad("conformance claim",
+                     "none, PDF/A-1b, PDF/A-1a, PDF/A-2b, PDF/A-2u, PDF/A-2a, \
+                      PDF/A-3b, PDF/A-3u, PDF/A-3a"),
+        },
+        // AND PDF/UA IS ITS OWN SETTING, not a level of PDF/A: a document may claim
+        // both, one, or neither, which is why `cn-claim` carries it in a bit of its
+        // own rather than as a fourth level.
+        "pdf-ua" => match value {
+            "yes" => vec![(sk::sk_profile_ua(), 1)],
+            "no" => vec![(sk::sk_profile_ua(), 0)],
+            _ => bad("PDF/UA claim", "yes, no"),
+        },
+        "duplex" => match value {
+            "simplex" => vec![(sk::sk_duplex(), xn::xn_duplex_simplex())],
+            "flip-short-edge" => vec![(sk::sk_duplex(), xn::xn_duplex_short())],
+            "flip-long-edge" => vec![(sk::sk_duplex(), xn::xn_duplex_long())],
+            _ => bad("duplex setting",
+                     "simplex, flip-short-edge, flip-long-edge"),
+        },
+        "imposition" => match value {
+            "cut" => vec![(sk::sk_mode(), im::im_cut())],
+            "fold" => vec![(sk::sk_mode(), im::im_fold())],
+            _ => bad("imposition", "cut, fold"),
+        },
+        "extensions" => match value {
+            "on" => vec![(sk::sk_extensions(), xn::xn_on())],
+            "off" => vec![(sk::sk_extensions(), xn::xn_off())],
+            _ => bad("extensions setting", "on, off"),
+        },
+        // A NUMBER AND NOT A WORD, and RANGE-CHECKED HERE because the range is
+        // `nome.settings`' own: `sk-holds` is the authority and this asks it rather
+        // than repeating the bound.
+        "n-up" => {
+            let n: i32 = value.parse().unwrap_or(-1);
+            if sk::sk_holds(sk::sk_up(), n) != 1 {
+                panic!("`{}` is not a number of page boxes nome will put on one \
+                        side of a sheet -- it takes {} to {}. Beyond that a page \
+                        box is a thumbnail, and a caller that wants thumbnails \
+                        wants an image.",
+                       value, sk::sk_least(sk::sk_up()), sk::sk_most(sk::sk_up()));
+            }
+            vec![(sk::sk_up(), n)]
+        }
+        _ => panic!("`{}` is not a setting nome has. It has: conformance, pdf-ua, \
+                     duplex, imposition, extensions, n-up.", name),
+    }
 }
 
 /// AN OPAQUE THING AN EMBEDDER HANDED OVER, which nome carries and never looks
@@ -484,6 +581,7 @@ impl Default for Config {
     fn default() -> Config {
         Config {
             provider: None,
+            settings: Vec::new(),
             expanders: Vec::new(),
             viewport_width: 800 * 64,
             viewport_height: 600 * 64,
@@ -533,6 +631,32 @@ impl Config {
         self.provider = Some(p);
     }
 
+    /// A job setting, BY THE NAME AN EMBEDDER WOULD USE -- SPEC §2.2, §2.3, §12.2.
+    ///
+    /// `setting("conformance", "PDF/A-2a")`, `setting("duplex", "flip-long-edge")`,
+    /// `setting("n-up", "4")`. An unknown name or value is a named error rather
+    /// than a default, for the reason `setting-refused` gives.
+    ///
+    /// ONE WORD MAY BE TWO SETTINGS: `PDF/A-2a` is a part AND a level, because that
+    /// is how a conformance claim is written down.
+    pub fn setting(&mut self, name: &str, value: &str) {
+        for (kind, v) in setting_named(name, value) {
+            self.settings.retain(|(k, _)| *k != kind);
+            self.settings.push((kind, v));
+        }
+    }
+
+    /// What this config says a setting is, or the port's answer when it says
+    /// nothing. WORTH EXPOSING because a spelling that parsed to the wrong number
+    /// is otherwise invisible until something reads the setting -- and nothing does
+    /// yet (P7.7's second leaf).
+    pub fn setting_of(&self, kind: i32) -> i32 {
+        match self.settings.iter().find(|(k, _)| *k == kind) {
+            Some((_, v)) => *v,
+            None => port::setting_of(kind),
+        }
+    }
+
     pub fn resolver<F>(&mut self, scheme: &str, f: F)
     where
         F: Fn(&str) -> resources::Outcome + 'static,
@@ -578,7 +702,16 @@ pub struct Engine {
 }
 
 impl Engine {
+    /// AND THE CONFIG'S SETTINGS ARE INSTALLED HERE, which is SPEC §5.5's
+    /// mechanism: a setting is read through the port by a call that takes only its
+    /// own name, so nothing hands one down the call graph -- the host installs it
+    /// where the port can see it. Per thread, and the last engine built wins, which
+    /// §5.5 says plainly: an embedder that wants two configurations at once wants
+    /// two threads.
     pub fn new(cfg: &Config) -> Engine {
+        for (kind, v) in cfg.settings.iter() {
+            port::install_setting(*kind, Some(*v));
+        }
         // COPIED, for the reason the Go half gives: the func is shielded by
         // the map below, and the TOKEN is not — it reaches the document
         // through the registry comment, which is what staleness compares.

@@ -160,6 +160,14 @@ func LimitBreach(kind int32, actual int32) int32 {
 //
 // @kin:link:form:setting-of: {:template "port.SettingOf({0})" :import "nome/port" :arity 1}
 func SettingOf(kind int32) int32 {
+	// WHAT A HOST INSTALLED, FIRST. SPEC 5.5: a setting is read through the port
+	// by a call that takes only its own name, so a host cannot HAND one over --
+	// it installs it where the port can see it. An embedder's config wins over
+	// the environment because the environment is the POKE a gate uses from
+	// outside and not the surface.
+	if v, ok := installed[kind]; ok {
+		return v
+	}
 	name, def := settingSpec(kind)
 	if v, ok := os.LookupEnv("NOME_SETTING_" + name); ok {
 		n, err := strconv.Atoi(v)
@@ -168,6 +176,22 @@ func SettingOf(kind int32) int32 {
 		}
 	}
 	return def
+}
+
+// installed is the settings a host has put in force -- see SettingOf.
+//
+// PACKAGE STATE, because there is nowhere else: SPEC 6 makes the core pure and
+// single-threaded, so "the values in force" is well defined for one run, and two
+// configurations used alternately are two answers from one map.
+var installed = map[int32]int32{}
+
+// InstallSetting puts one in force, or clears it with ok=false.
+func InstallSetting(kind int32, value int32, ok bool) {
+	if ok {
+		installed[kind] = value
+	} else {
+		delete(installed, kind)
+	}
 }
 
 // AND THE ONE WAY A SETTING CAN FAIL IS A VALUE THAT IS NOT ONE OF ITS VALUES.

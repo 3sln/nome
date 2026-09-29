@@ -21,6 +21,172 @@ public final class Engine {
     /// nothing yet; it exists so that the shape is the same one the Go and
     /// Rust halves have, where the registry and the resolvers hang off it.
     public static final class Config {
+        /**
+         * The JOB SETTINGS (SPEC 5.5), by kind, as the EMBEDDER named them.
+         *
+         * ON THE CONFIG AND INSTALLED BY THE ENGINE, which SPEC 5.5 spells out:
+         * a setting is read through the port by a call that takes only its own
+         * name, so nothing can hand one down the call graph.
+         */
+        final java.util.Map<Integer, Integer> settings =
+            new java.util.LinkedHashMap<>();
+
+        /**
+         * A job setting BY THE NAME AN EMBEDDER WOULD USE -- SPEC 2.2, 2.3,
+         * 12.2. `setting("conformance", "PDF/A-2a")`,
+         * `setting("duplex", "flip-long-edge")`, `setting("n-up", "4")`.
+         *
+         * ONE WORD MAY BE TWO SETTINGS: `PDF/A-2a` is a part AND a level,
+         * because that is how a conformance claim is written down.
+         */
+        public Config setting(String name, String value) {
+            settings.putAll(settingNamed(name, value));
+            return this;
+        }
+
+        /**
+         * What this config says a setting is, or the port's answer when it says
+         * nothing.
+         *
+         * WORTH EXPOSING because a spelling that parsed to the wrong number is
+         * otherwise invisible until something reads the setting -- and nothing
+         * does yet (P7.7's second leaf).
+         */
+        public int settingOf(int kind) {
+            Integer had = settings.get(kind);
+            return had != null ? had.intValue() : nome.Port.settingOf(kind);
+        }
+
+        /**
+         * The one place the EMBEDDER'S SPELLINGS live.
+         *
+         * WHY HERE AND NOT IN KIN: a spelling is a fact about how people write
+         * things down, and the core holds numbers. `PDF/A-2a` is two numbers and
+         * `flip-long-edge` is one, and WHICH numbers is `nome.conform`'s and
+         * `nome.extension`'s business -- so this maps words to those modules'
+         * own constants and owns no values of its own. D809.
+         */
+        private static java.util.Map<Integer, Integer> settingNamed(
+                String name, String value) {
+            java.util.Map<Integer, Integer> out =
+                new java.util.LinkedHashMap<>();
+            switch (name) {
+            // THE CONFORMANCE CLAIM IS TWO SETTINGS IN ONE WORD, because that
+            // is how it is written down: `PDF/A-2a` is a part AND a level, and
+            // there is no such document as `level a` on its own.
+            case "conformance": {
+                int part, level;
+                switch (value) {
+                case "none":     part = nome.Conform.cnNoPart();
+                                 level = nome.Conform.cnLevelB(); break;
+                case "PDF/A-1b": part = nome.Conform.cnPdfa1();
+                                 level = nome.Conform.cnLevelB(); break;
+                case "PDF/A-1a": part = nome.Conform.cnPdfa1();
+                                 level = nome.Conform.cnLevelA(); break;
+                case "PDF/A-2b": part = nome.Conform.cnPdfa2();
+                                 level = nome.Conform.cnLevelB(); break;
+                case "PDF/A-2u": part = nome.Conform.cnPdfa2();
+                                 level = nome.Conform.cnLevelU(); break;
+                case "PDF/A-2a": part = nome.Conform.cnPdfa2();
+                                 level = nome.Conform.cnLevelA(); break;
+                case "PDF/A-3b": part = nome.Conform.cnPdfa3();
+                                 level = nome.Conform.cnLevelB(); break;
+                case "PDF/A-3u": part = nome.Conform.cnPdfa3();
+                                 level = nome.Conform.cnLevelU(); break;
+                case "PDF/A-3a": part = nome.Conform.cnPdfa3();
+                                 level = nome.Conform.cnLevelA(); break;
+                default: throw refused(value, "conformance claim",
+                    "none, PDF/A-1b, PDF/A-1a, PDF/A-2b, PDF/A-2u, PDF/A-2a, "
+                    + "PDF/A-3b, PDF/A-3u, PDF/A-3a");
+                }
+                out.put(nome.Settings.skProfilePart(), part);
+                out.put(nome.Settings.skProfileLevel(), level);
+                return out;
+            }
+            // AND PDF/UA IS ITS OWN SETTING, not a level of PDF/A: a document
+            // may claim both, one, or neither.
+            case "pdf-ua":
+                if (value.equals("yes")) {
+                    out.put(nome.Settings.skProfileUa(), 1);
+                    return out;
+                }
+                if (value.equals("no")) {
+                    out.put(nome.Settings.skProfileUa(), 0);
+                    return out;
+                }
+                throw refused(value, "PDF/UA claim", "yes, no");
+            case "duplex":
+                if (value.equals("simplex")) {
+                    out.put(nome.Settings.skDuplex(),
+                            nome.Extension.xnDuplexSimplex());
+                    return out;
+                }
+                if (value.equals("flip-short-edge")) {
+                    out.put(nome.Settings.skDuplex(),
+                            nome.Extension.xnDuplexShort());
+                    return out;
+                }
+                if (value.equals("flip-long-edge")) {
+                    out.put(nome.Settings.skDuplex(),
+                            nome.Extension.xnDuplexLong());
+                    return out;
+                }
+                throw refused(value, "duplex setting",
+                              "simplex, flip-short-edge, flip-long-edge");
+            case "imposition":
+                if (value.equals("cut")) {
+                    out.put(nome.Settings.skMode(), nome.Impose.imCut());
+                    return out;
+                }
+                if (value.equals("fold")) {
+                    out.put(nome.Settings.skMode(), nome.Impose.imFold());
+                    return out;
+                }
+                throw refused(value, "imposition", "cut, fold");
+            case "extensions":
+                if (value.equals("on")) {
+                    out.put(nome.Settings.skExtensions(),
+                            nome.Extension.xnOn());
+                    return out;
+                }
+                if (value.equals("off")) {
+                    out.put(nome.Settings.skExtensions(),
+                            nome.Extension.xnOff());
+                    return out;
+                }
+                throw refused(value, "extensions setting", "on, off");
+            // A NUMBER AND NOT A WORD, and RANGE-CHECKED HERE because the range
+            // is `nome.settings`' own: `skHolds` is the authority.
+            case "n-up": {
+                int n;
+                try { n = Integer.parseInt(value); }
+                catch (NumberFormatException e) { n = -1; }
+                if (nome.Settings.skHolds(nome.Settings.skUp(), n) != 1) {
+                    throw new IllegalArgumentException("`" + value + "` is not a "
+                        + "number of page boxes nome will put on one side of a "
+                        + "sheet -- it takes "
+                        + nome.Settings.skLeast(nome.Settings.skUp()) + " to "
+                        + nome.Settings.skMost(nome.Settings.skUp())
+                        + ". Beyond that a page box is a thumbnail, and a caller "
+                        + "that wants thumbnails wants an image.");
+                }
+                out.put(nome.Settings.skUp(), n);
+                return out;
+            }
+            }
+            throw new IllegalArgumentException("`" + name + "` is not a setting "
+                + "nome has. It has: conformance, pdf-ua, duplex, imposition, "
+                + "extensions, n-up.");
+        }
+
+        private static IllegalArgumentException refused(String value, String what,
+                                                        String allowed) {
+            return new IllegalArgumentException("`" + value + "` is not a " + what
+                + " nome knows. Say one of: " + allowed + ". A spelling nome does "
+                + "not recognise is an error rather than a default, because the "
+                + "alternative is a document that looks finished.");
+        }
+
         /// The viewport an `@media` condition is asked about. A print engine's
         /// medium is fixed for a render, which is why `nome.conds` marks rather
         /// than prunes (D216).
@@ -140,7 +306,19 @@ public final class Engine {
 
     private final Config cfg;
 
+    /**
+     * AND THE CONFIG'S SETTINGS ARE INSTALLED HERE, which is SPEC 5.5's
+     * mechanism: a setting is read through the port by a call that takes only its
+     * own name, so nothing hands one down the call graph -- the host installs it
+     * where the port can see it. The last engine built wins, which 5.5 says
+     * plainly: an embedder that wants two configurations at once wants two
+     * threads.
+     */
     public Engine(Config cfg) {
+        for (java.util.Map.Entry<Integer, Integer> e : cfg.settings.entrySet()) {
+            nome.Port.installSetting(e.getKey().intValue(),
+                                     e.getValue().intValue(), true);
+        }
         this.cfg = cfg;
     }
 

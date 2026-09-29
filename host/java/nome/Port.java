@@ -159,7 +159,28 @@ public final class Port {
     // is called and what it is when nobody said.
     //
     // @kin:link:form:setting-of: {:template "nome.Port.settingOf({0})" :arity 1}
+    /**
+     * The settings a host has put in force -- see settingOf.
+     *
+     * STATIC, because there is nowhere else: SPEC 6 makes the core pure and
+     * single-threaded, so "the values in force" is well defined for one run,
+     * and two configurations used alternately are two answers from one map.
+     */
+    private static final java.util.Map<Integer, Integer> installed =
+        new java.util.HashMap<>();
+
+    /** Puts one in force, or clears it when `on` is false. */
+    public static void installSetting(int kind, int value, boolean on) {
+        if (on) { installed.put(kind, value); } else { installed.remove(kind); }
+    }
+
     public static int settingOf(int kind) {
+        // WHAT A HOST INSTALLED, FIRST. SPEC 5.5: a setting is read through the
+        // port by a call that takes only its own name, so a host cannot HAND one
+        // over -- it installs it where the port can see it. An embedder's config
+        // wins over the environment, which is the POKE a gate uses from outside.
+        Integer had = installed.get(kind);
+        if (had != null) { return had.intValue(); }
         String name = settingName(kind);
         String v = System.getenv("NOME_SETTING_" + name);
         if (v != null) { try { return Integer.parseInt(v); } catch (NumberFormatException e) {} }

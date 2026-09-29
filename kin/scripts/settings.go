@@ -6,8 +6,30 @@ import (
 	"os"
 	"strings"
 
+	"nome/nome"
 	"nome/settings"
 )
+
+// THE EMBEDDER'S SPELLINGS, as a list four languages print identically -- which is
+// four languages agreeing about a table none of them owns. D809.
+var said = [][2]string{
+	{"conformance", "PDF/A-1a"},
+	{"conformance", "PDF/A-2a"},
+	{"conformance", "PDF/A-3u"},
+	{"conformance", "none"},
+	{"pdf-ua", "yes"},
+	{"pdf-ua", "no"},
+	{"duplex", "simplex"},
+	{"duplex", "flip-short-edge"},
+	{"duplex", "flip-long-edge"},
+	{"imposition", "cut"},
+	{"imposition", "fold"},
+	{"extensions", "on"},
+	{"extensions", "off"},
+	{"n-up", "1"},
+	{"n-up", "4"},
+	{"n-up", "64"},
+}
 
 func caught(f func()) (msg string) {
 	defer func() {
@@ -48,6 +70,39 @@ func main() {
 		fmt.Println(settings.SkExtensionsOn())
 	case arg == "claim":
 		fmt.Println(settings.SkClaim())
+	case arg == "spellings":
+		var out []string
+		for _, sv := range said {
+			cfg := nome.NewConfig()
+			cfg = cfg.Setting(sv[0], sv[1])
+			// EVERY KIND AND NOT JUST THE ONE SET, because a spelling that wrote
+			// the right number into the WRONG kind would otherwise read correctly.
+			var parts []string
+			for k := int32(0); k < settings.SkKinds(); k++ {
+				parts = append(parts, fmt.Sprint(cfg.SettingOf(k)))
+			}
+			out = append(out, sv[1]+"="+strings.Join(parts, ","))
+		}
+		fmt.Println(strings.Join(out, " "))
+	case arg == "installed":
+		// AN EMBEDDER'S SPELLING, READ THE WAY KIN READS IT -- see the Rust arm's
+		// note. `SkClaim` goes through the port, so building an engine must put
+		// the config's settings where the port can see them.
+		cfg := nome.NewConfig()
+		cfg = cfg.Setting("conformance", "PDF/A-3u")
+		cfg = cfg.Setting("pdf-ua", "yes")
+		nome.New(cfg)
+		fmt.Println(settings.SkClaim())
+	case strings.HasPrefix(arg, "bad-spelling-"):
+		// AND AN UNKNOWN SPELLING IS A NAMED ERROR, for the reason
+		// `setting-refused` gives.
+		rest := strings.TrimPrefix(arg, "bad-spelling-")
+		eq := strings.Index(rest, "=")
+		name, value := rest[:eq], rest[eq+1:]
+		fmt.Println(caught(func() {
+			cfg := nome.NewConfig()
+			cfg.Setting(name, value)
+		}))
 	case arg == "ranges":
 		var b strings.Builder
 		for k := int32(0); k < settings.SkKinds(); k++ {

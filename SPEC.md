@@ -1339,6 +1339,28 @@ per-resource one is checked FIRST so that a hundred-megabyte font inside a
 sixty-four-megabyte budget says which resource was too big rather than that the
 document was.
 
+**HOW A BOUND OR A SETTING REACHES THE CORE, which is not "on the config" in the
+way the rest of §8 means it.** Both are read through the port by a call that
+takes only the bound's own name — `limit-of`, `setting-of` — and nothing else.
+That is deliberate: the alternative is threading a configuration value through
+every signature in the call graph that might one day want it, and the modules
+that read a bound are the ones deepest in it.
+
+So a host layer does not HAND a config's limits and settings to the core; it
+INSTALLS them where the port can see them, and that is process state rather than
+a value. §6 makes the core pure and single-threaded, so "the values in force" is
+well defined per thread — but two configurations used alternately on one thread
+are two answers from one table, and nome cannot notice. A host installs them
+when an engine is built from a config, and an embedder that wants two
+configurations at once wants two threads.
+
+**And the environment is the POKE and not the surface.** `NOME_LIMIT_DEPTH` and
+`NOME_SETTING_PROFILE_PART` are how a gate reaches in from outside without
+building a host at all, which is what makes the four targets comparable. An
+embedder says `PDF/A-2a` and `flip-long-edge`, and the host layer is where those
+spellings live — because a spelling is a fact about how people write things down,
+and the core holds numbers.
+
 ---
 
 ## 6. Concurrency

@@ -28,7 +28,58 @@ public class Main {
         String arg = args[0];
         if (arg.equals("extensions-on")) {
             System.out.println(nome.Settings.skExtensionsOn());
-        } else if (arg.equals("claim")) {
+        } else if (arg.equals("spellings")) {
+            // THE EMBEDDER'S SPELLINGS, as a list four languages print identically
+            // -- four languages agreeing about a table none of them owns. D809.
+            String[][] said = {
+                {"conformance", "PDF/A-1a"},
+                {"conformance", "PDF/A-2a"},
+                {"conformance", "PDF/A-3u"},
+                {"conformance", "none"},
+                {"pdf-ua", "yes"},
+                {"pdf-ua", "no"},
+                {"duplex", "simplex"},
+                {"duplex", "flip-short-edge"},
+                {"duplex", "flip-long-edge"},
+                {"imposition", "cut"},
+                {"imposition", "fold"},
+                {"extensions", "on"},
+                {"extensions", "off"},
+                {"n-up", "1"},
+                {"n-up", "4"},
+                {"n-up", "64"},
+            };
+            StringBuilder out = new StringBuilder();
+            for (String[] sv : said) {
+                nome.Engine.Config cfg = nome.Engine.newConfig();
+                cfg.setting(sv[0], sv[1]);
+                if (out.length() > 0) out.append(' ');
+                out.append(sv[1]).append('=');
+                // EVERY KIND AND NOT JUST THE ONE SET, because a spelling that
+                // wrote the right number into the WRONG kind would read correctly.
+                for (int k = 0; k < nome.Settings.skKinds(); k++) {
+                    if (k > 0) out.append(',');
+                    out.append(cfg.settingOf(k));
+                }
+            }
+            System.out.println(out.toString());
+        } else if (arg.equals("installed")) {
+            // AN EMBEDDER'S SPELLING, READ THE WAY KIN READS IT -- see the Rust
+            // arm's note.
+            nome.Engine.Config cfg = nome.Engine.newConfig();
+            cfg.setting("conformance", "PDF/A-3u");
+            cfg.setting("pdf-ua", "yes");
+            new nome.Engine(cfg);
+            System.out.println(nome.Settings.skClaim());
+        } else if (arg.startsWith("bad-spelling-")) {
+            String rest = arg.substring("bad-spelling-".length());
+            int eq = rest.indexOf('=');
+            final String nm = rest.substring(0, eq);
+            final String vl = rest.substring(eq + 1);
+            System.out.println(caught(() -> {
+                nome.Engine.Config cfg = nome.Engine.newConfig();
+                cfg.setting(nm, vl);
+            }));        } else if (arg.equals("claim")) {
             System.out.println(nome.Settings.skClaim());
         } else if (arg.equals("ranges")) {
             StringBuilder b = new StringBuilder();

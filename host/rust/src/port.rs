@@ -252,11 +252,46 @@ pub fn limit_breach(kind: i32, actual: i32) -> i32 {
 
 // @kin:link:form:setting-of: {:template "crate::port::setting_of({0})" :arity 1}
 pub fn setting_of(kind: i32) -> i32 {
+    // WHAT A HOST INSTALLED, FIRST. SPEC §5.5: a setting is read through the port
+    // by a call that takes only its own name, so a host cannot HAND one over -- it
+    // installs it where the port can see it, which is process state per thread. An
+    // embedder's config wins over the environment because the environment is the
+    // POKE a gate uses from outside and not the surface.
+    if let Some(v) = INSTALLED.with(|m| m.borrow().get(&kind).copied()) {
+        return v;
+    }
     let (name, default) = setting_spec(kind);
     match std::env::var(format!("NOME_SETTING_{}", name)) {
         Ok(v) => v.parse().unwrap_or(default),
         Err(_) => default,
     }
+}
+
+thread_local! {
+    /// The settings a host has installed -- see `setting_of`. PER THREAD, because
+    /// §6 makes the core single-threaded and "the values in force" is only well
+    /// defined there; two configurations used alternately on one thread are two
+    /// answers from one table and nome cannot notice.
+    static INSTALLED: std::cell::RefCell<std::collections::HashMap<i32, i32>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
+}
+
+/// Installs a setting for this thread, or clears it with `None`.
+///
+/// NOT AN `unsafe` DOOR AND NOT A SECRET: this is the mechanism SPEC §5.5
+/// describes, and every host layer needs it because every host layer has a config.
+pub fn install_setting(kind: i32, value: Option<i32>) {
+    INSTALLED.with(|m| {
+        let mut m = m.borrow_mut();
+        match value {
+            None => {
+                m.remove(&kind);
+            }
+            Some(v) => {
+                m.insert(kind, v);
+            }
+        }
+    });
 }
 
 // AND THE ONE WAY A SETTING CAN FAIL IS A VALUE THAT IS NOT ONE OF ITS VALUES.
