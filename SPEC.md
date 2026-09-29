@@ -367,6 +367,23 @@ Three consequences, and the first is why this shape rather than the obvious one:
   out through the port, exactly as it does for recorded state and for whatever
   the `Provider` hands back.
 
+**EXPANSION IS NOT THE ONLY PLACE THIS HAPPENS**, and it took writing the WASM
+binding to notice. The RESOLVE PHASE (§2.1 stage 2) fetches: a `<link>` is a
+reserved place until then, and what fills it comes through a resolver that
+§5.3 dispatches by scheme. That resolver is called *synchronously, from inside
+the phase* — which is fine for a host that can block and impossible for one that
+cannot. So the resolve phase gets the same treatment and for the same reason:
+the host owns that loop too, a resolver may answer **not yet**, and §5.3 rule 8
+says what that outcome is and what makes it different from the five ways a fetch
+can fail. A host that can block never produces it.
+
+The two loops are not one loop, and that is deliberate. Expansion reaches a
+fixpoint over the ELEMENTS of a document and resolution fills the POSITIONS of
+its cascade; stage 1 opens nothing and reads nothing (§2.1), so the first has
+finished before the second begins. A single machine spanning both would have to
+say what it means for an expander to be waiting while a stylesheet is also
+waiting, and nothing needs that.
+
 **Resumption order is specified**: answers are applied in the document order of
 the elements they belong to, so two runs that resolve at different speeds still
 produce the same document. Several things needed at once are requested as a set
@@ -1200,7 +1217,10 @@ almost always embedded in something that already knows where its content lives
 `org://my-company-thing` resolving through the embedder's own code is how a
 document references that content without nome knowing anything about it.
 
-Six rules, each a decision:
+Eight rules, each a decision. (This said "six" for as long as there were six;
+rules 7 and 8 arrived later, and a count written next to a list is a count that
+goes stale — so the list is the authority and this sentence exists to say that
+the previous one was wrong rather than to quietly stop being wrong.)
 
 1. **An unregistered scheme is a named error**, never a silently skipped
    resource. A missing image that reports nothing is the failure mode every
@@ -1243,6 +1263,37 @@ Six rules, each a decision:
    The key is the **resolved URL**, which is the same key rule 4 uses, so the
    two caches answer the same question at two depths and cannot disagree about
    what "the same resource" means.
+
+8. **A resolver may say NOT YET, and that is the only outcome that may be asked
+   again.** Every other answer is final: absent, denied, failed, no resolver,
+   bad URL — a fetch that failed is not retried, because retrying would make the
+   output depend on how many times something was asked. "Not yet" is the one
+   answer that is *not about the resource*: it says the HOST has not finished,
+   which is a fact about the host and not about the document.
+
+   **THIS IS §2.0.3 REACHING THE RESOLVE PHASE**, and it is the other half of
+   that section rather than a new idea. A host that can block never produces this
+   outcome — it waits on its own future inside the resolver and answers bytes, so
+   Rust, Go, Java and C# will never see it. A host that cannot block has no
+   resolver it can write at all, because a resolver is called synchronously from
+   inside the resolve phase and JavaScript cannot block on a promise. So the
+   resolve phase becomes what expansion already is: the HOST owns the loop.
+
+       loop: resolve as far as it can
+             ask which URLs it wanted and could not have
+             fetch them — awaiting, if the host is one that must
+             supply them and resolve again
+
+   The loop ends when nothing more is wanted, which terminates because each
+   round either fills a position or learns that it cannot, and an `@import`
+   can only name URLs the round it arrived in.
+
+   **AND "NOT YET" IS THE ONE OUTCOME THAT IS NOT CACHED.** Rule 4 caches every
+   outcome including the failures, for a reason: a denial that depended on how
+   many times it was asked would not be auditable. Caching "not yet" would make
+   it permanent, which is the opposite of what it means — so it joins "no
+   resolver registered" as the second answer the cache does not keep, and for
+   the same underlying reason: neither is a fact about the resource.
 
 Resolution is also where the resource limits of §5.5 are enforced, because it is
 the one place every byte enters.

@@ -546,7 +546,23 @@ public sealed class Document {
     //
     // A STAGE AND NOT AN EDIT, which is why it ends with the cascade: the sheets
     // this brings in are sheets the expansion did not have.
+    /// How many positions the last Resolve left unfilled because a resolver
+    /// answered "not yet" (SPEC 5.3 rule 8). A caller that sees more than nought
+    /// supplies what was wanted and calls Resolve again.
+    ///
+    /// ALWAYS NOUGHT FOR A RESOLVER THIS HOST WOULD WRITE, because C# can block --
+    /// which is why Expand does not look at it.
+    public int Deferred() {
+        return deferredCount;
+    }
+
+    /// See Deferred. Per RESOLVE call and not per document.
+    private int deferredCount = 0;
+
     public int Resolve(nome.Engine e) {
+        // PER CALL AND NOT PER DOCUMENT: the point of the count is to tell a
+        // caller whether to come back.
+        deferredCount = 0;
         var res = new nome.Resources(BaseURL());
         for (int i = 0; i < Cfg.ResolverScheme.Count; i++) {
             res.Resolver(Cfg.ResolverScheme[i], Cfg.ResolverFn[i]);
@@ -604,6 +620,18 @@ public sealed class Document {
                         s.Loaded = true;
                         parsed[u] = s;
                         loaded++;
+                    } else if (outc.Kind == nome.Resources.DEFERRED) {
+                        // NOT YET, so the position is LEFT ALONE -- not loaded,
+                        // not scanned, and counted so the caller knows to come
+                        // back. SPEC 5.3 rule 8: every other outcome is final, and
+                        // this one is a fact about the host.
+                        //
+                        // UNREACHABLE FROM A RESOLVER THIS HOST WOULD WRITE,
+                        // because C# can block. It is here because an embedder MAY
+                        // answer it and the four halves must agree about what
+                        // happens if one does.
+                        deferredCount++;
+                        continue;
                     } else {
                         // MARKED LOADED EVEN THOUGH IT IS NOT, so that a fetch
                         // that failed is not tried again. The placeholder stays
@@ -1270,6 +1298,14 @@ public sealed class Document {
             return imgByURL[u];
         }
         nome.Resources.Outcome outc = res.Get(u);
+        // NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
+        // counted. Interning an absent image would be indistinguishable from an image
+        // that was fetched and is not one, which is a real answer this document does
+        // not have yet.
+        if (outc.Kind == nome.Resources.DEFERRED) {
+            deferredCount++;
+            return null;
+        }
         if (outc.Kind != nome.Resources.FOUND) {
             return null;
         }
@@ -1422,6 +1458,12 @@ public sealed class Document {
                 return again;
             }
             nome.Resources.Outcome outc = res.Get(u);
+            // NOT YET (SPEC 5.3 rule 8): nothing goes in imgByURL's font twin, so a
+            // later round asks again.
+            if (outc.Kind == nome.Resources.DEFERRED) {
+                deferredCount++;
+                continue;
+            }
             if (outc.Kind != nome.Resources.FOUND) {
                 continue;
             }

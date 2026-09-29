@@ -15,6 +15,9 @@
 //   4. results are cached by resolved URL for the run  `cache`
 //   5. a resolver may DENY, distinct from absence      `Denied` / `Absent`
 //   6. reproducibility is the embedder's               documented, not coded
+//   7. the PARSED form is cached, not only bytes      `nome.rs`'s sheet table
+//   8. a resolver may say NOT YET, and only that      `Deferred`, uncached
+//      outcome may be asked again
 
 use std::collections::HashMap;
 
@@ -37,6 +40,17 @@ pub enum Outcome {
     NoResolver(String),
     /// The URL itself will not parse.
     BadUrl(String),
+    /// NO ANSWER YET (rule 8). The host has not finished, which is a fact about
+    /// the HOST and not about the resource -- so this is the one outcome that may
+    /// be asked again, and the one outcome the cache does not keep.
+    ///
+    /// A HOST THAT CAN BLOCK NEVER PRODUCES IT. This arm waits on its own future
+    /// inside the resolver and answers bytes; the variant exists because a
+    /// resolver is called synchronously from inside the resolve phase and one
+    /// target cannot block there (SPEC §2.0.3). It is on the Outcome rather than
+    /// on a separate channel because the resolve phase has exactly one place it
+    /// learns what it may have, and two places would be two chances to disagree.
+    Deferred,
 }
 
 impl Outcome {
@@ -48,6 +62,7 @@ impl Outcome {
             Outcome::Failed(_) => 3,
             Outcome::NoResolver(_) => 4,
             Outcome::BadUrl(_) => 5,
+            Outcome::Deferred => 6,
         }
     }
     pub fn len(&self) -> i32 {
@@ -180,7 +195,11 @@ impl Resources {
         // twice answers the same bytes" (rule 4) is the same rule as "asked
         // twice and denied twice" -- a cache that only remembered successes
         // would make a denial depend on how many times it was asked.
-        if !matches!(out, Outcome::NoResolver(_)) {
+        // AND `Deferred` IS THE SECOND ONE IT DOES NOT KEEP, for the same
+        // underlying reason `NoResolver` is the first: neither is a fact about the
+        // resource. Caching "not yet" would make it permanent, which is the
+        // opposite of what it says. Rule 8.
+        if !matches!(out, Outcome::NoResolver(_) | Outcome::Deferred) {
             self.cache.insert(url, out.clone());
         }
         out

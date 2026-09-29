@@ -44,6 +44,19 @@ export declare class Config {
            token?: string): this;
   /** What a relative URL in a sheet resolves against. */
   baseURL(url: string): this;
+  /**
+   * A resolver for a scheme (SPEC §5.3). THE FUNCTION MAY BE `async`, and here that
+   * is not a convenience: a resolver is called synchronously from inside the resolve
+   * phase, so this binding cannot have one in the ordinary sense. What the module
+   * gets is a resolver that answers out of what this side has fetched and says NOT
+   * YET otherwise (SPEC §5.3 rule 8); `Engine.resolve` is the loop between rounds.
+   *
+   * Handed a resolved absolute URL; answers the bytes, or `null` for "there is
+   * nothing there" -- which is FINAL, where "not yet" is not.
+   */
+  resolver(scheme: string,
+           f: (url: string) => Uint8Array | null
+              | Promise<Uint8Array | null>): this;
   /** An engine reads the config ONCE; a later change does not reach it. */
   build(): Engine;
 }
@@ -64,6 +77,12 @@ export declare class Engine {
    * expander awaits. Rejects when the expansion does not terminate.
    */
   expand(source: string): Promise<Document>;
+  /**
+   * SPEC §8's stage 2: the positions a `<link>` or an `@import` reserved, filled.
+   * Awaited, in rounds -- resolve as far as it can, fetch what it wanted, go again.
+   * Answers how many positions were filled.
+   */
+  resolve(doc: Document): Promise<number>;
   /** The one-call path, for an engine with no expanders. */
   expandSync(source: string): Document;
 }

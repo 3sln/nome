@@ -65,6 +65,24 @@ func main() {
 	})
 	step("file://" + fixture)
 
+	// AND A RESOLVER THAT SAYS NOT YET (rule 8), which is the one outcome that
+	// may be asked again -- so this one defers the FIRST ask and answers the
+	// second. Three asks: deferred, found, and found from the cache. If
+	// `Deferred` were cached the second would be deferred too and the call count
+	// would be one instead of two, so the count is what says the rule holds and
+	// not just that the kind exists.
+	deferOnce := 0
+	r.Resolver("defer", func(u string) resources.Outcome {
+		deferOnce++
+		if deferOnce == 1 {
+			return resources.Outcome{Kind: resources.Deferred}
+		}
+		return resources.Outcome{Kind: resources.Found, Bytes: []byte("late")}
+	})
+	step("defer:x")
+	step("defer:x")
+	step("defer:x")
+
 	acc = append(acc, fmt.Sprintf("calls:%d", r.Calls))
 	fmt.Println(strings.Join(acc, " "))
 }

@@ -69,6 +69,24 @@ fn main() {
     }));
     step(&mut acc, &mut r, &format!("file://{}", fixture));
 
+    // AND A RESOLVER THAT SAYS NOT YET (rule 8), which is the one outcome that may
+    // be asked again -- so this one defers the FIRST ask and answers the second.
+    // Three asks: deferred, found, and found from the cache. If `Deferred` were
+    // cached the second would be deferred too and the call count would be one
+    // instead of two, so the count is what says the rule holds and not just that
+    // the variant exists.
+    let defer_once = std::cell::Cell::new(0);
+    r.resolver("defer", Box::new(move |_u: &str| {
+        defer_once.set(defer_once.get() + 1);
+        if defer_once.get() == 1 {
+            return Outcome::Deferred;
+        }
+        Outcome::Found(b"late".to_vec())
+    }));
+    step(&mut acc, &mut r, "defer:x");
+    step(&mut acc, &mut r, "defer:x");
+    step(&mut acc, &mut r, "defer:x");
+
     acc.push(format!("calls:{}", r.calls));
     println!("{}", acc.join(" "));
 }

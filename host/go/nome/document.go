@@ -135,6 +135,9 @@ type Document struct {
 	// quirks is whether `nome.tree` put the document in quirks mode --
 	// HTML's rendering section has five blocks conditional on it.
 	quirks bool
+	// deferred is how many positions the LAST Resolve left unfilled because a
+	// resolver answered "not yet" (SPEC 5.3 rule 8).
+	deferred int
 	// was is what the document RECORDED it was expanded under, read
 	// before this engine's own registry comment replaced it.
 	was *port.Cells
@@ -674,7 +677,21 @@ func hasToken(list, want string) bool {
 // do" from "nothing worked" -- a fetch that fails leaves the placeholder
 // empty and the document renders without it, which is the safe direction for
 // a print engine and is not something to discover silently.
+// Deferred is how many positions the last Resolve left unfilled because a
+// resolver answered "not yet" (SPEC 5.3 rule 8). A caller that sees more than
+// nought supplies what was wanted and calls Resolve again.
+//
+// ALWAYS NOUGHT FOR A RESOLVER THIS HOST WOULD WRITE, because Go can block --
+// which is why Expand does not look at it.
+func (d *Document) Deferred() int {
+	return d.deferred
+}
+
 func (d *Document) Resolve(e *Engine) int {
+	// PER CALL AND NOT PER DOCUMENT, because the point of the count is to tell
+	// a caller whether to come back -- and a caller that came back would
+	// otherwise be told about the round before.
+	d.deferred = 0
 	res := resources.New(d.baseURL())
 	for _, r := range e.cfg.resolvers {
 		res.Resolver(r.scheme, r.fn)
@@ -731,6 +748,18 @@ func (d *Document) Resolve(e *Engine) int {
 				s.Loaded = true
 				parsed[u] = s
 				loaded++
+			} else if out.Kind == resources.Deferred {
+				// NOT YET, so the position is LEFT ALONE -- not loaded, not
+				// scanned, and counted so the caller knows to come back.
+				// SPEC 5.3 rule 8: every other outcome is final, and this
+				// one is a fact about the host rather than the resource.
+				//
+				// UNREACHABLE FROM THIS HOST'S OWN RESOLVERS, because Go can
+				// block: a resolver here waits and answers bytes. It is
+				// written because an embedder MAY answer it and the two
+				// halves must agree about what happens if one does.
+				d.deferred++
+				continue
 			} else {
 				// MARKED LOADED EVEN THOUGH IT IS NOT, so that a fetch
 				// that failed is not tried again. The placeholder stays
@@ -1238,6 +1267,14 @@ func (d *Document) imageAt(res *resources.Resources, base, ref string) *Image {
 		return hit
 	}
 	out := res.Get(u)
+	// NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
+	// counted. Interning an absent image would be indistinguishable from an
+	// image that was fetched and is not one, which is a real answer this
+	// document does not have yet.
+	if out.Kind == resources.Deferred {
+		d.deferred++
+		return nil
+	}
 	if out.Kind != resources.Found {
 		return nil
 	}
@@ -1743,6 +1780,12 @@ func (d *Document) faceFrom(res *resources.Resources, s *Sheet, r int32, base st
 				UnitsPerEm: hit.UnitsPerEm}
 		}
 		out := res.Get(u)
+		// NOT YET (SPEC 5.3 rule 8): nothing goes in faceByURL, so a later
+		// round asks again.
+		if out.Kind == resources.Deferred {
+			d.deferred++
+			continue
+		}
 		if out.Kind != resources.Found {
 			continue
 		}

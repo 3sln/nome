@@ -18,6 +18,12 @@ public sealed class Resources {
     public const int FAILED = 3;
     public const int NO_RESOLVER = 4;
     public const int BAD_URL = 5;
+    /// NO ANSWER YET (rule 8). The host has not finished, which is a fact about
+    /// the HOST and not about the resource -- so it is the one outcome that may be
+    /// asked again, and the one the cache does not keep. A host that can block never
+    /// produces it; the constant exists because the four halves must number the
+    /// outcomes the same way or `bb resources` would compare different vocabularies.
+    public const int DEFERRED = 6;
 
     public sealed class Outcome {
         public readonly int Kind;
@@ -32,6 +38,7 @@ public sealed class Resources {
         public static Outcome Absent() { return new Outcome(ABSENT, null, ""); }
         public static Outcome Denied(string why) { return new Outcome(DENIED, null, why); }
         public static Outcome Failed(string why) { return new Outcome(FAILED, null, why); }
+        public static Outcome Deferred() { return new Outcome(DEFERRED, null, ""); }
 
         public int Length() { return Kind == FOUND ? Bytes.Length : -1; }
     }
@@ -132,7 +139,12 @@ public sealed class Resources {
         // EVERY OUTCOME IS CACHED, not only the bytes. "The same URL asked
         // twice answers the same bytes" (rule 4) is the same rule as "asked
         // twice and denied twice".
-        cache[url] = outcome;
+        // AND `DEFERRED` IS THE ONE IT DOES NOT KEEP, for the same underlying
+        // reason NO_RESOLVER returns before reaching here: neither is a fact about
+        // the resource, and caching "not yet" would make it permanent.
+        if (outcome.Kind != DEFERRED) {
+            cache[url] = outcome;
+        }
         return outcome;
     }
 

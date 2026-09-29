@@ -26,6 +26,34 @@ thread_local! {
     static ENGINES: RefCell<Vec<nome_api::Engine>> = RefCell::new(Vec::new());
     static CONFIGS: RefCell<Vec<nome_api::Config>> = RefCell::new(Vec::new());
     static DRIVERS: RefCell<Vec<Option<nome_api::Driver>>> = RefCell::new(Vec::new());
+    /// WHAT THE SDK HAS ALREADY FETCHED, by resolved URL. A deferring resolver
+    /// answers out of this, so the module never fetches anything itself.
+    /// `Some(bytes)` is what was fetched and `None` is "I looked and there is
+    /// nothing there" -- SPEC §5.3's `Absent`, which is FINAL. A MISSING KEY IS THE
+    /// THIRD STATE and the only one that means "not yet": three states and not two,
+    /// because an empty `Vec` would be an EMPTY STYLESHEET, which is a document with
+    /// a rule-less sheet in its cascade rather than a document missing one.
+    ///
+    /// AND IT IS KEYED BY DOCUMENT AND NOT BY URL ALONE. SPEC §5.3 rule 4 caches
+    /// "for the run", and a run is one document: an embedder that resolves two
+    /// documents in one module -- which the corpus arm does 93 times -- would
+    /// otherwise have the first document's bytes answer the second document's
+    /// question about the same URL. That is not a cache, it is a leak, and it showed
+    /// up as a document whose `@import` was never seen because an earlier case had
+    /// supplied different bytes for the same name.
+    static SUPPLIED: RefCell<std::collections::HashMap<(i32, String),
+                                                      Option<Vec<u8>>>> =
+        RefCell::new(std::collections::HashMap::new());
+    /// AND WHAT IT WAS ASKED FOR AND DID NOT HAVE, per document, in the order asked.
+    /// This is the list the SDK reads between rounds: it is exactly what the resolve
+    /// phase wanted, so nothing has to guess in advance what a document will need.
+    static WANTED: RefCell<std::collections::HashMap<i32, Vec<String>>> =
+        RefCell::new(std::collections::HashMap::new());
+    /// WHICH DOCUMENT IS RESOLVING. A resolver is registered on the CONFIG and knows
+    /// nothing about documents, so `nome_resolve` says who is asking before it runs
+    /// and the resolver reads it. One document at a time, which is what a
+    /// single-threaded module can promise -- and the resolve phase never reenters.
+    static RESOLVING: std::cell::Cell<i32> = std::cell::Cell::new(-1);
     static RESULT: RefCell<Vec<u8>> = RefCell::new(Vec::new());
 }
 
@@ -150,6 +178,82 @@ pub unsafe extern "C" fn nome_config_expander(cfg: i32, np: *const u8, nn: i32,
             k.expander(&name, answers_nothing,
                        if has_token == 1 { Some(&token) } else { None });
         }
+    });
+}
+
+// A DEFERRING RESOLVER FOR A SCHEME -- SPEC §5.3's `config.resolver(scheme, ...)`
+// for a host that cannot block.
+//
+// THE MODULE NEVER FETCHES. What it registers answers out of `SUPPLIED` and, on a
+// miss, records the URL in `WANTED` and answers `Deferred` -- SPEC §5.3 rule 8, the
+// one outcome that may be asked again and the one the cache does not keep. The SDK
+// then reads `WANTED`, fetches (awaiting, which is the whole point), supplies the
+// bytes and resolves again. The loop ends when nothing more is wanted.
+//
+// AND THIS IS WHY RULE 8 HAD TO EXIST rather than the resolver simply answering
+// `Absent`: absence is final, and a position marked loaded-but-empty is a position
+// no later round can fill. "Not yet" is the only answer that leaves the walk able to
+// come back.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_resolver(cfg: i32, p: *const u8, len: i32) {
+    let scheme = text(p, len);
+    CONFIGS.with(|c| {
+        if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+            k.resolver(&scheme, |u: &str| {
+                let h = RESOLVING.with(|c| c.get());
+                let key = (h, u.to_string());
+                let have = SUPPLIED.with(|s| s.borrow().get(&key).cloned());
+                match have {
+                    Some(Some(b)) => resources::Outcome::Found(b),
+                    // SAID TO BE MISSING, which is final and is not the same as an
+                    // empty stylesheet.
+                    Some(None) => resources::Outcome::Absent,
+                    None => {
+                        WANTED.with(|w| {
+                            let mut w = w.borrow_mut();
+                            let v = w.entry(h).or_insert_with(Vec::new);
+                            if !v.iter().any(|x| x == u) {
+                                v.push(u.to_string());
+                            }
+                        });
+                        resources::Outcome::Deferred
+                    }
+                }
+            });
+        }
+    });
+}
+
+// The URLs the last round wanted and could not have, newline-separated, AND THE LIST
+// IS CLEARED: a round's wants are that round's, and a caller that saw them twice
+// would fetch them twice.
+#[no_mangle]
+pub extern "C" fn nome_wanted(h: i32) -> i32 {
+    let urls = WANTED.with(|w| w.borrow_mut().remove(&h).unwrap_or_default());
+    said(urls.join("\n"))
+}
+
+// Bytes for a URL. The SDK owns the fetch and the module owns the copy.
+#[no_mangle]
+pub unsafe extern "C" fn nome_supply(h: i32, up: *const u8, ulen: i32,
+                                     bp: *const u8, blen: i32) {
+    let url = text(up, ulen);
+    let b = bytes(bp, blen);
+    SUPPLIED.with(|s| {
+        s.borrow_mut().insert((h, url), Some(b));
+    });
+}
+
+// AND A URL THAT IS NOT THERE, said so explicitly. Without this a resolver the SDK
+// knows cannot answer would be asked for ever -- the round would want it, the fetch
+// would fail, nothing would be supplied, and the next round would want it again. An
+// empty supply is what makes "I looked and there is nothing" expressible, and it is
+// what SPEC §5.3's `Absent` means: final.
+#[no_mangle]
+pub unsafe extern "C" fn nome_supply_absent(h: i32, up: *const u8, ulen: i32) {
+    let url = text(up, ulen);
+    SUPPLIED.with(|s| {
+        s.borrow_mut().insert((h, url), None);
     });
 }
 
@@ -339,6 +443,13 @@ pub extern "C" fn nome_drop(h: i32) {
             *slot = None;
         }
     });
+    // AND WHAT IT WAS SUPPLIED GOES WITH IT, because rule 4's cache is for the RUN
+    // and the run is this document. A module that answered 93 corpus cases without
+    // this would hold 93 documents' resources for as long as it lived.
+    SUPPLIED.with(|s| s.borrow_mut().retain(|(k, _), _| *k != h));
+    WANTED.with(|w| {
+        w.borrow_mut().remove(&h);
+    });
 }
 
 // A document asked one question, with the handle checked once: a handle that was
@@ -352,6 +463,34 @@ fn with<T>(h: i32, absent: T, f: impl FnOnce(&mut nome_api::Document) -> T) -> T
             _ => absent,
         }
     })
+}
+
+// --- the resolve phase -------------------------------------------------------
+//
+// STAGE 2, AND A ROUND OF IT RATHER THAN THE WHOLE THING. `resolve` answers how many
+// positions it FILLED; `nome_deferred` answers how many it left because the host had
+// not finished. A caller loops while the second is more than nought.
+
+#[no_mangle]
+pub extern "C" fn nome_resolve(eng: i32, h: i32) -> i32 {
+    // WHO IS ASKING, set before the phase runs and cleared after: a resolver is the
+    // config's and knows nothing about documents, and two documents sharing one
+    // supply table would answer each other's questions.
+    RESOLVING.with(|c| c.set(h));
+    let n = ENGINES.with(|e| {
+        let e = e.borrow();
+        match e.get(eng as usize) {
+            None => -1,
+            Some(engine) => with(h, -1, |d| d.resolve(engine)),
+        }
+    });
+    RESOLVING.with(|c| c.set(-1));
+    n
+}
+
+#[no_mangle]
+pub extern "C" fn nome_deferred(h: i32) -> i32 {
+    with(h, 0, |d| d.deferred())
 }
 
 #[no_mangle]

@@ -50,6 +50,23 @@ public class Main {
         });
         step(acc, r, "file://" + fixture);
 
+        // AND A RESOLVER THAT SAYS NOT YET (rule 8), the one outcome that may be
+        // asked again -- so this one defers the FIRST ask and answers the second.
+        // Three asks: deferred, found, and found from the cache. If DEFERRED were
+        // cached the second would be deferred too and the call count would be one
+        // instead of two, so the count is what says the rule holds and not merely
+        // that the constant exists.
+        final int[] deferOnce = {0};
+        r.resolver("defer", u -> {
+            deferOnce[0]++;
+            if (deferOnce[0] == 1) return Outcome.deferred();
+            return Outcome.found("late".getBytes(
+                java.nio.charset.StandardCharsets.UTF_8));
+        });
+        step(acc, r, "defer:x");
+        step(acc, r, "defer:x");
+        step(acc, r, "defer:x");
+
         acc.append("calls:").append(r.calls);
         System.out.println(acc.toString());
     }

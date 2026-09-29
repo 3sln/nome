@@ -52,5 +52,23 @@ r.Resolver("file", u => {
 });
 Step("file://" + fixture);
 
+// AND A RESOLVER THAT SAYS NOT YET (rule 8), the one outcome that may be asked
+// again -- so this one defers the FIRST ask and answers the second. Three asks:
+// deferred, found, and found from the cache. If DEFERRED were cached the second
+// would be deferred too and the call count would be one instead of two, so the
+// count is what says the rule holds and not merely that the constant exists.
+int deferOnce = 0;
+r.Resolver("defer", u => {
+    deferOnce++;
+    if (deferOnce == 1) {
+        return Resources.Outcome.Deferred();
+    }
+    return Resources.Outcome.Found(
+        System.Text.Encoding.UTF8.GetBytes("late"));
+});
+Step("defer:x");
+Step("defer:x");
+Step("defer:x");
+
 acc.Append("calls:").Append(r.Calls);
 System.Console.WriteLine(acc.ToString());

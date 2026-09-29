@@ -427,6 +427,9 @@ pub struct Document {
     /// EVER STALE in this host. Every fixture until then handed the engine a
     /// document it had expanded itself, where the two are the same bytes.
     was: port::Cells,
+    /// How many positions the LAST `resolve` left unfilled because the host said
+    /// "not yet" (SPEC §5.3 rule 8). Zero for every host that can block.
+    deferred: i32,
     sheets: Vec<Sheet>,
     /// One per element carrying a `style` attribute, indexed PAST the end of
     /// `sheets`. Rebuilt every cascade, because the cascade runs twice and an
@@ -641,6 +644,7 @@ impl Document {
     fn empty(cfg: Config) -> Document {
         Document {
             was: port::Cells::new(),
+            deferred: 0,
             nodes: port::Cells::new(),
             attrs: port::Cells::new(),
             text: port::Cells::new(),
@@ -2219,6 +2223,10 @@ impl Document {
     /// Answers how many sheets it loaded, so that a caller can tell "nothing
     /// to do" from "nothing worked".
     pub fn resolve(&mut self, e: &Engine) -> i32 {
+        // PER CALL AND NOT PER DOCUMENT, because the whole point of the count is
+        // to tell a caller whether to come back -- and a caller that came back
+        // would otherwise be told about the round before.
+        self.deferred = 0;
         let base = self.base_url();
         let mut res = resources::Resources::new(&base);
         for (scheme, f) in e.cfg.resolvers.iter() {
@@ -2271,24 +2279,43 @@ impl Document {
                     self.sheets[i].scanned = true;
                     i += 1;
                     continue;
-                } else if let resources::Outcome::Found(bytes) = res.get(&u) {
-                    let mut s =
-                        std::mem::replace(&mut self.sheets[i], placeholder());
-                    s.src = bytes;
-                    s.loaded = true;
-                    s.url = u.clone();
-                    let s = build_sheet(self, s);
-                    self.sheets[i] = s;
-                    parsed.insert(u, i);
-                    loaded += 1;
                 } else {
-                    // MARKED LOADED EVEN THOUGH IT IS NOT, so a fetch that
-                    // failed is not tried again. The placeholder stays
-                    // empty and contributes nothing.
-                    self.sheets[i].loaded = true;
-                    self.sheets[i].scanned = true;
-                    i += 1;
-                    continue;
+                    match res.get(&u) {
+                        resources::Outcome::Found(bytes) => {
+                            let mut s = std::mem::replace(&mut self.sheets[i],
+                                                          placeholder());
+                            s.src = bytes;
+                            s.loaded = true;
+                            s.url = u.clone();
+                            let s = build_sheet(self, s);
+                            self.sheets[i] = s;
+                            parsed.insert(u, i);
+                            loaded += 1;
+                        }
+                        // NOT YET, so the position is LEFT ALONE -- not loaded,
+                        // not scanned, and counted so the caller knows to come
+                        // back. SPEC §5.3 rule 8: every other outcome is final
+                        // and this one is a fact about the host.
+                        //
+                        // AND IT IS THE ONE BRANCH THAT DOES NOT ADVANCE `i`
+                        // PAST A DECIDED SHEET, which is what makes a second
+                        // call to `resolve` pick it up: the walk below moves on,
+                        // but the flags it moves on from still say "unloaded".
+                        resources::Outcome::Deferred => {
+                            self.deferred += 1;
+                            i += 1;
+                            continue;
+                        }
+                        _ => {
+                            // MARKED LOADED EVEN THOUGH IT IS NOT, so a fetch
+                            // that failed is not tried again. The placeholder
+                            // stays empty and contributes nothing.
+                            self.sheets[i].loaded = true;
+                            self.sheets[i].scanned = true;
+                            i += 1;
+                            continue;
+                        }
+                    }
                 }
             }
             if self.sheets[i].loaded && !self.sheets[i].scanned {
@@ -2337,6 +2364,14 @@ impl Document {
     /// An element's intrinsic image size, and false when the element is not
     /// an `<img>`, or its `src` did not resolve, or what came back was not
     /// an image this build reads.
+    /// How many positions the last `resolve` left unfilled because a resolver
+    /// answered "not yet" (SPEC §5.3 rule 8). A caller that sees more than nought
+    /// supplies what was wanted and calls `resolve` again. Always nought for a
+    /// host that can block, which is why `expand` does not look at it.
+    pub fn deferred(&mut self) -> i32 {
+        self.deferred
+    }
+
     pub fn image_of(&mut self, el: i32) -> (i32, i32, bool) {
         // AND DIVIDED BY ITS DENSITY, which is what a `2x` descriptor MEANS:
         // a two-hundred pixel picture offered at `2x` is a hundred CSS
@@ -2649,6 +2684,14 @@ impl Document {
         }
         let bytes = match res.get(&u) {
             resources::Outcome::Found(b) => b,
+            // NOT YET (SPEC §5.3 rule 8), so NOTHING IS INTERNED and the deferral
+            // is counted. Interning an absent image would be indistinguishable
+            // from an image that was fetched and is not one -- which is a real
+            // answer this document does not have yet.
+            resources::Outcome::Deferred => {
+                self.deferred += 1;
+                return None;
+            }
             _ => return None,
         };
         let mut im = Image { width: 0, height: 0, bytes: bytes.clone(),
@@ -2822,6 +2865,12 @@ impl Document {
             }
             let bytes = match res.get(&u) {
                 resources::Outcome::Found(b) => b,
+                // NOT YET (SPEC §5.3 rule 8): nothing goes in `face_by_url`, so the
+                // next round asks again.
+                resources::Outcome::Deferred => {
+                    self.deferred += 1;
+                    continue;
+                }
                 _ => continue,
             };
             let (sfnt, kind) = sfnt_of(&bytes);

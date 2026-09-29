@@ -188,19 +188,53 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
+	"sort"
 	"strings"
 
 	"nome/nome"
+	"nome/resources"
 )
 
 const corpusBase = "https://example.org/d/"
 
-// WHERE THE PREFIX ENDS: the first line that asks for a host callback. Shared
-// with the JavaScript arm as a RULE and not as a number.
+// WHERE THE PREFIX ENDS: the first line that asks for a host callback the JS SDK
+// cannot answer. Shared with the JavaScript arm as a RULE and not as a number.
+//
+// `resource` LEFT THIS LIST WHEN RULE 8 ARRIVED. A resolver IS a callback, and the
+// reason it used to end the prefix is that it is called synchronously from inside the
+// resolve phase -- which JavaScript cannot be. SPEC §5.3 rule 8 is what changed:
+// the module answers NOT YET and the SDK fetches between rounds, so the JS arm has
+// resolvers now and the prefix runs to the first `expander` or `provider` line
+// instead. 47 cases became 93.
 func needsCallback(t string) bool {
-	return strings.HasPrefix(t, "resource") ||
-		strings.HasPrefix(t, "expander ") ||
+	return strings.HasPrefix(t, "expander ") ||
 		strings.HasPrefix(t, "provider ")
+}
+
+// The schemes a resource table names, sorted, because a resolver is registered per
+// scheme and two arms must register the same ones.
+func schemes(table map[string]string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for u := range table {
+		if i := strings.Index(u, ":"); i > 0 && !seen[u[:i]] {
+			seen[u[:i]] = true
+			out = append(out, u[:i])
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func unhex(s string) []byte {
+	var out []byte
+	for i := 0; i+1 < len(s); i += 2 {
+		var v int
+		fmt.Sscanf(s[i:i+2], "%02x", &v)
+		out = append(out, byte(v))
+	}
+	return out
 }
 
 func main() {
@@ -212,6 +246,7 @@ func main() {
 	defer fh.Close()
 	var props []string
 	var extra [][]string
+	res := map[string]string{}
 	name := ""
 	cases := 0
 	sc := bufio.NewScanner(fh)
@@ -239,6 +274,33 @@ func main() {
 			}
 			continue
 		}
+		if strings.HasPrefix(t, "resource ") {
+			f := strings.SplitN(strings.TrimSpace(t[9:]), " ", 2)
+			if len(f) == 2 {
+				res[f[0]] = f[1]
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "resource-bytes ") {
+			f := strings.SplitN(strings.TrimSpace(t[15:]), " ", 2)
+			if len(f) == 2 {
+				res[f[0]] = string(unhex(f[1]))
+			}
+			continue
+		}
+		if strings.HasPrefix(t, "resource-file ") {
+			f := strings.SplitN(strings.TrimSpace(t[14:]), " ", 2)
+			if len(f) == 2 {
+				b, err := os.ReadFile(filepath.Join(
+					filepath.Dir(os.Args[1]), f[1]))
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					os.Exit(1)
+				}
+				res[f[0]] = string(b)
+			}
+			continue
+		}
 		cfg := nome.NewConfig()
 		cfg.BaseURL = corpusBase
 		for _, e := range extra {
@@ -246,10 +308,35 @@ func main() {
 			fmt.Sscanf(e[0], "%d", &o)
 			cfg = cfg.Sheet(e[1], o)
 		}
+		table := res
+		// HOW MANY TIMES THE EMBEDDER'S OWN CODE WAS CALLED, which is SPEC
+		// §5.3 rule 4 from outside: "the same URL asked twice answers the
+		// same bytes" is only worth saying if the second ask does not reach
+		// the resolver. It is printed because it is the one thing a
+		// ROUND-BASED resolver can get wrong while every value it produces
+		// stays right -- a want-list that is not cleared between rounds
+		// re-fetches what it already has and answers the same document.
+		fetches := 0
+		for _, sch := range schemes(table) {
+			cfg.Resolver(sch, func(u string) resources.Outcome {
+				fetches++
+				if b, ok := table[u]; ok {
+					return resources.Outcome{Kind: resources.Found,
+						Bytes: []byte(b)}
+				}
+				return resources.Outcome{Kind: resources.Absent}
+			})
+		}
 		eng := nome.New(cfg)
 		doc := eng.Expand(t)
 		cases++
 		fmt.Printf("case %s\n", name)
+		// STAGE 2, WHICH IS WHERE A `<link>` BECOMES A SHEET. Printed because
+		// the count is what a round-based resolver can get wrong without any
+		// single value differing: a position filled twice and a position not
+		// filled at all both leave the cascade answering something.
+		fmt.Printf("  resolved %d\n", doc.Resolve(eng))
+		fmt.Printf("  fetches %d\n", fetches)
 		fmt.Printf("  quirks %v\n", doc.Quirks())
 		fmt.Printf("  doc-element %d\n", doc.DocumentElement())
 		fmt.Printf("  registry-comment %q\n", doc.RegistryComment())
@@ -289,9 +376,11 @@ import { readFileSync } from "node:fs";
 
 const nome = await load("$work/wasm/nome.wasm");
 const CORPUS = "$repo/test/engine/cascade.txt";
+const DIR = "$repo/test/engine";
 JS
 cat >> "$work/corpus.mjs" <<'JS'
 const BASE = "https://example.org/d/";
+const ENC = new TextEncoder();
 
 // Go's `%q`, which is what the other three arms each reimplemented: the answers are
 // compared as BYTES, so a quoting that differs is a gate that fails on a case where
@@ -312,12 +401,30 @@ function quoted(s) {
   return out + '"';
 }
 
+// THE SAME RULE THE GO ARM USES, and `resource` is no longer in it: SPEC §5.3 rule
+// 8 is what let this arm have resolvers at all.
 const needsCallback = (t) =>
-  t.startsWith("resource") || t.startsWith("expander ") ||
-  t.startsWith("provider ");
+  t.startsWith("expander ") || t.startsWith("provider ");
+
+const unhex = (h) => {
+  const b = new Uint8Array(Math.floor(h.length / 2));
+  for (let i = 0; i < b.length; i++) {
+    b[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16);
+  }
+  return b;
+};
+const schemes = (table) => {
+  const out = new Set();
+  for (const u of table.keys()) {
+    const i = u.indexOf(":");
+    if (i > 0) out.add(u.slice(0, i));
+  }
+  return [...out].sort();
+};
 
 let props = [];
 const extra = [];
+const res = new Map();
 let name = "";
 let cases = 0;
 const out = [];
@@ -333,11 +440,46 @@ for (const raw of readFileSync(CORPUS, "utf8").split("\n")) {
                            t.slice(7).trim().slice(i + 1)]);
     continue;
   }
+  if (t.startsWith("resource ")) {
+    const b = t.slice(9).trim();
+    const i = b.indexOf(" ");
+    if (i > 0) res.set(b.slice(0, i), ENC.encode(b.slice(i + 1)));
+    continue;
+  }
+  if (t.startsWith("resource-bytes ")) {
+    const b = t.slice(15).trim();
+    const i = b.indexOf(" ");
+    if (i > 0) res.set(b.slice(0, i), unhex(b.slice(i + 1)));
+    continue;
+  }
+  if (t.startsWith("resource-file ")) {
+    const b = t.slice(14).trim();
+    const i = b.indexOf(" ");
+    if (i > 0) {
+      res.set(b.slice(0, i),
+              new Uint8Array(readFileSync(DIR + "/" + b.slice(i + 1))));
+    }
+    continue;
+  }
   const cfg = nome.config().baseURL(BASE);
   for (const [o, css] of extra) cfg.sheet(css, Number(o));
-  const doc = await cfg.build().expand(t);
+  // AND EVERY RESOLVER IS `async` AND AWAITS A REAL TURN OF THE EVENT LOOP, which is
+  // the claim: the module said NOT YET, this side went away and came back, and the
+  // answer is the same document Go's synchronous resolver produced.
+  let fetches = 0;
+  for (const sch of schemes(res)) {
+    cfg.resolver(sch, async (u) => {
+      fetches++;
+      await new Promise((r) => setTimeout(r, 0));
+      return res.has(u) ? res.get(u) : null;
+    });
+  }
+  const eng = cfg.build();
+  const doc = await eng.expand(t);
   cases++;
   out.push(`case ${name}`);
+  out.push(`  resolved ${await eng.resolve(doc)}`);
+  out.push(`  fetches ${fetches}`);
   out.push(`  quirks ${doc.quirks()}`);
   out.push(`  doc-element ${doc.documentElement()}`);
   out.push(`  registry-comment ${quoted(doc.registryComment())}`);

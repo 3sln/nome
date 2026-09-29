@@ -27,6 +27,8 @@ public final class Document {
     public final int root;
 
     private final boolean quirks;
+    /** See `deferred`. Per RESOLVE call and not per document. */
+    private int deferredCount = 0;
 
     /// The config this document was expanded under. The medium an `@media`
     /// condition is asked against comes out of it, which is why a document
@@ -452,6 +454,9 @@ public final class Document {
     /// phase fetches is named by a value the CASCADE decided, and the cascade
     /// is not final until the sheets are in.
     public int resolve(nome.Engine e) {
+        // PER CALL AND NOT PER DOCUMENT: the point of the count is to tell a
+        // caller whether to come back.
+        deferredCount = 0;
         nome.Resources res = new nome.Resources(baseURL());
         for (int i = 0; i < cfg.resolverScheme.size(); i++) {
             res.resolver(cfg.resolverScheme.get(i), cfg.resolverFn.get(i));
@@ -503,6 +508,18 @@ public final class Document {
                         s.loaded = true;
                         parsed.put(u, s);
                         loaded++;
+                    } else if (out.kind == nome.Resources.DEFERRED) {
+                        // NOT YET, so the position is LEFT ALONE -- not loaded,
+                        // not scanned, and counted so the caller knows to come
+                        // back. SPEC 5.3 rule 8: every other outcome is final,
+                        // and this one is a fact about the host.
+                        //
+                        // UNREACHABLE FROM A RESOLVER THIS HOST WOULD WRITE,
+                        // because Java can block. It is here because an embedder
+                        // MAY answer it and the four halves must agree about
+                        // what happens if one does.
+                        deferredCount++;
+                        continue;
                     } else {
                         // MARKED LOADED EVEN THOUGH IT IS NOT, so that a fetch
                         // that failed is not tried again. The placeholder stays
@@ -852,6 +869,12 @@ public final class Document {
                 return again;
             }
             nome.Resources.Outcome out = res.get(u);
+            // NOT YET (SPEC 5.3 rule 8): nothing goes in faceByURL, so a later
+            // round asks again.
+            if (out.kind == nome.Resources.DEFERRED) {
+                deferredCount++;
+                continue;
+            }
             if (out.kind != nome.Resources.FOUND) {
                 continue;
             }
@@ -1642,6 +1665,14 @@ public final class Document {
             return hit;
         }
         nome.Resources.Outcome out = res.get(u);
+        // NOT YET (SPEC 5.3 rule 8), so NOTHING IS INTERNED and the deferral is
+        // counted. Interning an absent image would be indistinguishable from an
+        // image that was fetched and is not one, which is a real answer this
+        // document does not have yet.
+        if (out.kind == nome.Resources.DEFERRED) {
+            deferredCount++;
+            return null;
+        }
         if (out.kind != nome.Resources.FOUND) {
             return null;
         }
@@ -3740,6 +3771,18 @@ public final class Document {
         int span = nome.Annot.commentLen(nodes, a);
         return textAt(nome.Annot.payloadAt(text, at, span),
                       nome.Annot.payloadLen(span));
+    }
+
+    /**
+     * How many positions the last `resolve` left unfilled because a resolver
+     * answered "not yet" (SPEC 5.3 rule 8). A caller that sees more than nought
+     * supplies what was wanted and calls `resolve` again.
+     *
+     * ALWAYS NOUGHT FOR A RESOLVER THIS HOST WOULD WRITE, because Java can block
+     * -- which is why `expand` does not look at it.
+     */
+    public int deferred() {
+        return deferredCount;
     }
 
     public String registryComment() {

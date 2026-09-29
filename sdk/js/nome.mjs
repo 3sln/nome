@@ -93,6 +93,7 @@ export class Config {
     this._x = x;
     this._id = id;
     this._expanders = new Map();
+    this._resolvers = new Map();
   }
 
   // An expander for a tag, in ONE CALL like the other four hosts' -- even though the
@@ -132,6 +133,23 @@ export class Config {
     return this;
   }
 
+  // A resolver for a scheme -- SPEC §5.3's `config.resolver("org", ...)`. THE
+  // FUNCTION MAY BE `async`, and here that is not a convenience: a resolver is called
+  // synchronously from inside the resolve phase, so this binding cannot have one at
+  // all in the ordinary sense. What the module gets instead is a resolver that
+  // answers out of what this side has already fetched and says NOT YET otherwise
+  // (SPEC §5.3 rule 8); `resolve` below is the loop that fetches between rounds.
+  //
+  // It is handed a resolved absolute URL and answers a `Uint8Array`, or `null` for
+  // "there is nothing there" -- which is final, where "not yet" is not.
+  resolver(scheme, f) {
+    const [p, n] = this._nome._send(scheme);
+    this._x.nome_config_resolver(this._id, p, n);
+    this._nome._free(p, n);
+    this._resolvers.set(scheme, f);
+    return this;
+  }
+
   // AND THE ENGINE READS THE CONFIG ONCE: a later `sheet()` on this config does not
   // reach an engine already built.
   build() {
@@ -139,6 +157,7 @@ export class Config {
     if (id < 0) throw new Error("nome: no such config");
     const e = new Engine(this._nome, this._x, id);
     for (const [tag, f] of this._expanders) e._expanders.set(tag, f);
+    for (const [scheme, f] of this._resolvers) e._resolvers.set(scheme, f);
     return e;
   }
 }
@@ -149,6 +168,7 @@ export class Engine {
     this._x = x;
     this._id = id;
     this._expanders = new Map();
+    this._resolvers = new Map();
   }
 
   // A document, expanded to the fixpoint. `await`ED AND NOT BLOCKING, and the two
@@ -197,6 +217,13 @@ export class Engine {
     return doc;
   }
 
+  // SPEC §8's stage 2: the positions a `<link>` or an `@import` reserved, filled.
+  // AWAITED, in rounds -- see `resolveRounds`. Answers how many were filled, which
+  // is the same number the four blocking hosts' `Resolve` answers.
+  async resolve(doc) {
+    return resolveRounds(this, doc);
+  }
+
   // The one-call path, for an engine with no expanders: the whole of stage 0 and
   // stage 1 inside the module, which is what the four blocking hosts do.
   expandSync(source) {
@@ -205,6 +232,70 @@ export class Engine {
     this._nome._free(p, n);
     if (h < 0) throw new Error("nome: the engine refused the document");
     return new Document(this._nome, this._x, h);
+  }
+}
+
+// SPEC §8's STAGE 2, as a loop this side owns -- the resolve phase's half of SPEC
+// §2.0.3, and the exact shape `expand` has for stage 1.
+//
+// EACH ROUND RESOLVES AS FAR AS IT CAN, then says what it wanted and could not have.
+// This side fetches those (awaiting), supplies them, and goes round again. It
+// terminates because a round either fills a position or learns it cannot, and an
+// `@import` can only name URLs in the round it arrived in.
+//
+// AND A FETCH THAT FAILS IS SUPPLIED AS ABSENT rather than left unanswered. Absence
+// is FINAL (SPEC §5.3) where "not yet" is not, so a URL nothing can provide has to be
+// said to be missing -- otherwise the next round wants it again and the loop does not
+// end.
+async function resolveRounds(engine, doc) {
+  let filled = 0;
+  for (;;) {
+    filled += engine._x.nome_resolve(engine._id, doc._h);
+    // ONE TERMINATION CONDITION AND NOT TWO, which is a correction: this loop
+    // used to stop either when nothing was deferred OR when nothing was wanted,
+    // and the second was redundant in a way that HID A BUG -- a mutation that
+    // stopped the deferral count from being reset per call survived the gate,
+    // because the empty want-list exited the loop anyway.
+    //
+    // THE TWO ARE THE SAME FACT. The module increments the count in exactly the
+    // places its resolver answers "not yet", and its resolver records the URL in
+    // exactly those places too -- so a positive count with an empty want-list is
+    // not a case to handle, it is a contradiction. Throwing says so; exiting
+    // quietly would answer a half-resolved document as though it were finished.
+    if (engine._x.nome_deferred(doc._h) === 0) return filled;
+    const said = engine._nome._said(engine._x.nome_wanted(doc._h));
+    const urls = said === "" ? [] : said.split("\n");
+    if (urls.length === 0) {
+      throw new Error(
+        "nome: the resolve phase deferred " +
+        engine._x.nome_deferred(doc._h) +
+        " positions and wanted nothing, which cannot both be true");
+    }
+    // ALL OF THEM AT ONCE, which is SPEC §2.0.3's rule for expansion applied here:
+    // "several things needed at once are requested as a set ... so a slow data
+    // source is not serialised behind a slow file".
+    const got = await Promise.all(urls.map(async (u) => {
+      const scheme = u.slice(0, u.indexOf(":"));
+      const f = engine._resolvers.get(scheme);
+      if (!f) return [u, null];
+      try {
+        return [u, await f(u)];
+      } catch {
+        return [u, null];
+      }
+    }));
+    for (const [u, b] of got) {
+      const [up, un] = engine._nome._send(u);
+      if (b === null || b === undefined) {
+        engine._x.nome_supply_absent(doc._h, up, un);
+      } else {
+        const bp = engine._x.nome_alloc(b.length);
+        new Uint8Array(engine._x.memory.buffer, bp, b.length).set(b);
+        engine._x.nome_supply(doc._h, up, un, bp, b.length);
+        engine._x.nome_dealloc(bp, b.length);
+      }
+      engine._nome._free(up, un);
+    }
   }
 }
 

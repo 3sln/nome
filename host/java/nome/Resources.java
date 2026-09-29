@@ -18,6 +18,14 @@ public final class Resources {
     public static final int FAILED = 3;
     public static final int NO_RESOLVER = 4;
     public static final int BAD_URL = 5;
+    /**
+     * NO ANSWER YET (rule 8). The host has not finished, which is a fact about
+     * the HOST and not about the resource -- so it is the one outcome that may be
+     * asked again, and the one the cache does not keep. A host that can block never
+     * produces it; the constant exists because the four halves must number the
+     * outcomes the same way or `bb resources` would compare different vocabularies.
+     */
+    public static final int DEFERRED = 6;
 
     public static final class Outcome {
         public final int kind;
@@ -34,6 +42,7 @@ public final class Resources {
         public static Outcome absent() { return new Outcome(ABSENT, null, ""); }
         public static Outcome denied(String why) { return new Outcome(DENIED, null, why); }
         public static Outcome failed(String why) { return new Outcome(FAILED, null, why); }
+        public static Outcome deferred() { return new Outcome(DEFERRED, null, ""); }
 
         public int length() { return kind == FOUND ? bytes.length : -1; }
     }
@@ -148,7 +157,10 @@ public final class Resources {
         // EVERY OUTCOME IS CACHED, not only the bytes. "The same URL asked
         // twice answers the same bytes" (rule 4) is the same rule as "asked
         // twice and denied twice".
-        cache.put(url, out);
+        // AND `DEFERRED` IS THE ONE IT DOES NOT KEEP, for the same underlying
+        // reason NO_RESOLVER returns before reaching here: neither is a fact
+        // about the resource, and caching "not yet" would make it permanent.
+        if (out.kind != DEFERRED) cache.put(url, out);
         return out;
     }
 

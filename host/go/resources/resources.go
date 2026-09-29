@@ -25,6 +25,17 @@ const (
 	Failed     = 3
 	NoResolver = 4
 	BadURL     = 5
+	// Deferred is NO ANSWER YET (rule 8). The host has not finished, which is
+	// a fact about the HOST and not about the resource -- so it is the one
+	// outcome that may be asked again, and the one the cache does not keep.
+	//
+	// A HOST THAT CAN BLOCK NEVER PRODUCES IT, and this one can: a Go resolver
+	// waits on its own work and answers bytes. The kind exists because a
+	// resolver is called synchronously from inside the resolve phase and one
+	// target cannot block there (SPEC 2.0.3), and because the two halves must
+	// number the outcomes the same way or `bb resources` would be comparing
+	// different vocabularies.
+	Deferred = 6
 )
 
 // Outcome is a struct rather than an interface because Go's zero value for an
@@ -154,7 +165,13 @@ func (r *Resources) Get(reference string) Outcome {
 	// answers the same bytes" (rule 4) is the same rule as "asked twice and
 	// denied twice" -- a cache that only remembered successes would make a
 	// denial depend on how many times it was asked.
-	r.cache[u] = out
+	// AND `Deferred` IS THE ONE IT DOES NOT KEEP, for the same underlying
+	// reason `NoResolver` above returns before reaching here: neither is a
+	// fact about the resource. Caching "not yet" would make it permanent,
+	// which is the opposite of what it says. Rule 8.
+	if out.Kind != Deferred {
+		r.cache[u] = out
+	}
 	return out
 }
 
