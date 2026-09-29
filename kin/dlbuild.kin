@@ -23,14 +23,16 @@
 (ns nome.dlbuild
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [nome.displaylist :refer [dl-put-fill dl-put-glyphs]]
+            [nome.displaylist :refer [dl-put-fill dl-put-glyphs
+                                      dl-put-image]]
             [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color
                                pa-border pa-content]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size]]
             [nome.geom :refer [gm-width gm-height]]
-            [nome.lu :refer [lu-add]]
+            [nome.lu :refer [lu-add lu-sub]]
+            [nome.objectfit :refer [of-place]]
             [nome.border :refer [bd-side bd-sides bd-top bd-right
                                  bd-bottom bd-left bd-none bd-hidden
                                  bd-solid bd-dashed]]
@@ -201,6 +203,53 @@
   (comment "producer a second tree to walk.")
   (return (tx-cell texts box 6 -1)))
 
+;; ------------------------------------------------------------- the images
+;;
+;; SIXTEEN CELLS PER BOX, and every one of them is something `of-place`
+;; needs or something only the host knows:
+;;
+;;     0   the resource id, or -1 for a box with no image
+;;     1-2 the image's natural width and height, 0 when it has none
+;;     3-4 its intrinsic RATIO, 0 when it has none
+;;     5   `object-fit`
+;;     6-8 `object-position`'s horizontal half: from the far edge, a length,
+;;         a percentage -- which is `bg-offset`'s triple exactly
+;;     9-11 and its vertical half
+;;     12-13 where the CONTENT BOX starts inside the border box
+;;     14-15 and how big it is
+;;
+;; A NATURAL SIZE AND A RATIO ARE DIFFERENT QUESTIONS, which css-images-3
+;; §4.3.1 is entirely about: an SVG with a `viewBox` and no `width` has a ratio
+;; and no size, and one with a `width` alone has one dimension and no ratio.
+;; `of-size` takes both because the answer depends on which it was given.
+;;
+;; AND THE CONTENT BOX IS PASSED IN RATHER THAN DERIVED, because the fragment
+;; is the BORDER box and the inset is border plus padding -- which lives in the
+;; box model, an arena this module is not given and has no reason to be.
+
+(defn ^:pub ^I32 im-stride [] (return 16))
+
+(defn ^I32 im-cell [^Cells images ^I32 box ^I32 field ^I32 absent]
+  (if (< box 0)
+    (return absent))
+  (let [^I32 at (+ (* box (im-stride)) field)]
+    (if (>= at (cells-len images))
+      (return absent))
+    (return (cells-at images at))))
+
+(defn ^:pub ^I32 im-id [^Cells images ^I32 box]
+  (comment "AND THE ABSENT ID IS -1, which is what makes a box past the end of")
+  (comment "the arena paint no picture -- the same rule every other")
+  (comment "box-indexed arena here follows.")
+  (return (im-cell images box 0 -1)))
+
+(defn ^:pub ^I32 im-at [^Cells images ^I32 box ^I32 field]
+  (comment "Any other field. NOUGHT FOR AN ABSENT ONE, which is the safe")
+  (comment "value for all of them: a natural size of nought is `no natural")
+  (comment "size`, a ratio of nought is `no ratio`, `of-fill` is nought, and a")
+  (comment "position triple of noughts is the near edge.")
+  (return (im-cell images box field 0)))
+
 ;; ------------------------------------------------------------- the rectangle
 
 (defn ^I32 db-rect [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h]
@@ -277,11 +326,27 @@
   (return 0))
 
 (defn ^I32 db-target [^Cells texts ^I32 box ^I32 phase]
-  (comment "Whose placement a step is drawn at. For every phase but the")
-  (comment "content it is the step's own box; for the content it is the block")
-  (comment "whose line boxes hold it, because a text box has no fragment.")
+  (comment "Whose placement a step is drawn at.")
+  (comment "")
+  (comment "FOR EVERY PHASE BUT THE CONTENT IT IS THE STEP'S OWN BOX. A")
+  (comment "background and a border are drawn on the box that has them.")
+  (comment "")
+  (comment "AND A CONTENT STEP IS TWO DIFFERENT THINGS. Appendix E's step 6")
+  (comment "emits one for a TEXT box, which has no fragment -- its glyphs are")
+  (comment "painted inside the line boxes of the block that established the")
+  (comment "inline formatting context, and `tx-owner` is that block. It emits")
+  (comment "one for a REPLACED element too, and that is an ordinary box with a")
+  (comment "fragment of its own.")
+  (comment "")
+  (comment "SO AN OWNER IS ASKED FOR AND NOT ASSUMED: a box the text index")
+  (comment "names an owner for is drawn in the owner's fragment, and one it")
+  (comment "does not is drawn in its own. Redirecting every content step cost")
+  (comment "an iteration -- the picture was built correctly and placed at a")
+  (comment "box that does not exist.")
   (if (== phase (pa-content))
-    (return (tx-owner texts box)))
+    (let [^I32 owner (tx-owner texts box)]
+      (if (>= owner 0)
+        (return owner))))
   (return box))
 
 (defn ^I32 db-shift [^Cells runs ^I32 from ^I32 count ^I32 dx ^I32 dy
@@ -301,6 +366,45 @@
           (cells-push out (lu-add (cells-at runs (+ (+ from (* i 3)) 2)) dy))
           (set i (+ i 1)))))
   (return count))
+
+(defn ^I32 db-picture [^Cells images ^I32 box ^I32 x ^I32 y
+                      ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "One box's replaced content, as one image command. Answers how many")
+  (comment "it wrote -- nought or one.")
+  (comment "")
+  (comment "css-images-3 §4.5's ARITHMETIC IS `of-place`'s AND NOT THIS ONE'S,")
+  (comment "which is the whole reason this function is short: `object-fit` and")
+  (comment "`object-position` are gated against Chrome by `bb objectfit`, and")
+  (comment "what was missing was a caller.")
+  (comment "")
+  (comment "AND THE RECTANGLE MAY LEAVE THE CONTENT BOX, which is not an error:")
+  (comment "`cover` reaches every edge, so unless the box has the picture's own")
+  (comment "shape it hangs over two of them. §4.5 says a replaced element")
+  (comment "always clips to its content box, and a CLIP is a pair of commands")
+  (comment "this does not write yet -- stated as a law rather than hidden.")
+  (let [^I32 id (im-id images box)]
+    (if (< id 0)
+      (return 0))
+    (of-place quad
+              (im-at images box 5)
+              (im-at images box 1) (im-at images box 2)
+              (im-at images box 3) (im-at images box 4)
+              (im-at images box 14) (im-at images box 15)
+              (im-at images box 6) (im-at images box 7) (im-at images box 8)
+              (im-at images box 9) (im-at images box 10) (im-at images box 11))
+    (comment "`of-place` answers width, height, and the corner RELATIVE TO THE")
+    (comment "CONTENT BOX -- so the page position is the fragment's origin,")
+    (comment "plus the content box's inset, plus that corner. Three additions")
+    (comment "and not one, because each is measured from a different thing.")
+    (let [^I32 w (cells-at quad 0)
+          ^I32 h (cells-at quad 1)
+          ^I32 ox (cells-at quad 2)
+          ^I32 oy (cells-at quad 3)]
+      (dl-put-image tape id
+                    (lu-add (lu-add x (im-at images box 12)) ox)
+                    (lu-add (lu-add y (im-at images box 13)) oy)
+                    w h))
+    (return 1)))
 
 (defn ^I32 db-glyphs [^Cells texts ^Cells runs ^I32 box ^I32 x ^I32 y
                       ^:mut ^Cells quad ^:mut ^Cells tape]
@@ -370,7 +474,7 @@
 
 (defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells frags
                           ^Cells colours ^Cells borders ^Cells texts
-                          ^Cells runs ^I32 page ^I32 mode
+                          ^Cells runs ^Cells images ^I32 page ^I32 mode
                           ^:mut ^Cells path ^:mut ^Cells quad
                           ^:mut ^Cells tape]
   (comment "One page's display list, in PAINT ORDER. Answers how many")
@@ -426,8 +530,21 @@
                                              tape)]
                         (set wrote (+ wrote n))))
                     (if (== phase (pa-content))
-                      (let [^I32 g (db-glyphs texts runs box x y quad tape)]
-                        (set wrote (+ wrote g))))))))) 
+                      (do (comment "A REPLACED ELEMENT'S CONTENT OR A TEXT")
+                          (comment "BOX'S, and never both: Appendix E's step")
+                          (comment "6 says `if the element is a block-level")
+                          (comment "replaced element, then: the replaced")
+                          (comment "content, ATOMICALLY` -- no line boxes and")
+                          (comment "nothing to interleave -- and otherwise")
+                          (comment "walks the line boxes. A box with an image")
+                          (comment "has no text of its own.")
+                          (let [^I32 pic (db-picture images box x y quad
+                                                     tape)]
+                            (set wrote (+ wrote pic))
+                            (if (== pic 0)
+                              (let [^I32 g (db-glyphs texts runs box x y quad
+                                                      tape)]
+                                (set wrote (+ wrote g)))))))))))) 
           (set i (+ i 1))))
     (return wrote)))
 
@@ -443,8 +560,9 @@
 (defn ^:pub ^I32 probe [^:mut ^Cells order ^:mut ^Cells placed
                         ^:mut ^Cells frags ^:mut ^Cells colours
                         ^:mut ^Cells borders ^:mut ^Cells texts
-                        ^:mut ^Cells runs ^:mut ^Cells path
-                        ^:mut ^Cells quad ^:mut ^Cells tape]
+                        ^:mut ^Cells runs ^:mut ^Cells images
+                        ^:mut ^Cells path ^:mut ^Cells quad
+                        ^:mut ^Cells tape]
   (let [^:mut ^I32 acc 7351]
     (cells-drop order 0)
     (cells-drop placed 0)
@@ -453,6 +571,7 @@
     (cells-drop borders 0)
     (cells-drop texts 0)
     (cells-drop runs 0)
+    (cells-drop images 0)
     (comment "THREE FRAGMENTS, nine cells each -- the row `nome.fragment`")
     (comment "describes, of which this module reads two.")
     (let [^:mut ^I32 f 0]
@@ -477,6 +596,10 @@
     (cells-push order 2) (cells-push order 3)
     (cells-push order 0) (cells-push order (pa-content))
     (cells-push order 2) (cells-push order (pa-content))
+    (comment "AND BOX 1'S CONTENT STEP IS A PICTURE AND NOT A RUN, which is the")
+    (comment "branch `db-target` chooses on: box 1's text row names no owner, so")
+    (comment "it is drawn in its OWN fragment, and its image row has an id.")
+    (cells-push order 1) (cells-push order (pa-content))
     (comment "AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.")
     (cells-push placed 0) (cells-push placed 0) (cells-push placed 0)
     (cells-push placed 128) (cells-push placed 256)
@@ -540,11 +663,32 @@
     (cells-push runs 43) (cells-push runs 512) (cells-push runs 2080)
     (comment "and box 2's one line, which has nought glyphs on it.")
     (cells-push runs 0)
+    (comment "AND THE IMAGES: box 1 is a replaced element and the other two are")
+    (comment "not, so box 1's content step is a picture where box 0's is a run")
+    (comment "of glyphs. `of-contain` and a position of 50% each way is the")
+    (comment "case that exercises both halves of `of-place`.")
+    (comment "BOX 0'S ROW IS AN ID OF -1 AND NOUGHTS, which is what a host")
+    (comment "that found no image writes -- and the noughts matter: they are")
+    (comment "the values `im-at` answers past the end, so a row of them and no")
+    (comment "row at all have to mean the same thing.")
+    (cells-push images -1)
+    (let [^:mut ^I32 c 1]
+      (while (< c (im-stride))
+        (do (cells-push images 0) (set c (+ c 1)))))
+    (cells-push images 4)
+    (cells-push images 1600) (cells-push images 800)
+    (cells-push images 1600) (cells-push images 800)
+    (cells-push images 1)
+    (cells-push images 0) (cells-push images 0) (cells-push images 5000)
+    (cells-push images 0) (cells-push images 0) (cells-push images 5000)
+    (cells-push images 64) (cells-push images 128)
+    (cells-push images 3200) (cells-push images 1600)
     (let [^:mut ^I32 p 0]
       (while (< p 2)
         (do (set acc (+ (* acc 31)
                         (+ (db-page order placed frags colours borders texts
-                                    runs p (wm-horizontal-tb) path quad tape)
+                                    runs images p (wm-horizontal-tb) path quad
+                                    tape)
                            1)))
             (let [^I32 n (cells-len tape)
                   ^:mut ^I32 i 0]
@@ -556,8 +700,8 @@
       (comment "in `horizontal-tb` and a probe that never left it could not")
       (comment "tell a converted size from an unconverted one.")
       (set acc (+ (* acc 31)
-                  (+ (db-page order placed frags colours borders texts runs 0
-                              (wm-vertical-rl) path quad tape) 1)))
+                  (+ (db-page order placed frags colours borders texts runs
+                              images 0 (wm-vertical-rl) path quad tape) 1)))
       (let [^I32 vn (cells-len tape)
             ^:mut ^I32 vi 0]
         (while (< vi vn)

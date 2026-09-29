@@ -1900,6 +1900,13 @@ public sealed class Document {
             if (BoxAt(e, b, nome.Boxtree.BfOuter()) == nome.Display.OtInline()) {
                 kind = nome.Paint.PaInline();
             }
+            // AND A REPLACED ELEMENT IS `PaReplaced`, WHICH IS THE OTHER HALF OF
+            // WHAT MAKES A CONTENT STEP EXIST: Appendix E's step 6 has two
+            // branches and the kind chooses between them.
+            if (el >= 0 && ImageOf(el)[2] == 1) {
+                kind = kind == nome.Paint.PaInline()
+                    ? nome.Paint.PaInlineReplaced() : nome.Paint.PaReplaced();
+            }
             // AND A TEXT BOX IS `PaText`, WHICH IS WHAT MAKES A CONTENT STEP
             // EXIST: Appendix E's step 6 emits `PaContent` for each TEXT box in a
             // block's line boxes. `BfEl` holds the NODE for a text box.
@@ -1979,6 +1986,129 @@ public sealed class Document {
     /// <summary>`NoColour` is outside the range of a 32-bit word, which is how
     /// `ColourOf` says `none` without a second return value.</summary>
     private const long NoColour = 1L << 40;
+
+    /// <summary>`nome.dlbuild`'s image arena -- sixteen cells a box -- from the
+    /// resolved images and the cascade. Answers how many boxes it wrote.</summary>
+    ///
+    /// A REPLACED ELEMENT'S CONTENT AND NOT A BACKGROUND IMAGE: `PaBgImage` is a
+    /// LATTICE, and whether a tape carries one command per tile or gains a tiling
+    /// command of its own is a decision nothing has forced yet.
+    ///
+    /// THE ID IS ONE PER ELEMENT WITH AN IMAGE, IN BOX ORDER, and two elements
+    /// given one file get two ids -- a stated boundary. A writer embeds one stream
+    /// per id, so folding them is worth doing, and `SameImage` is the question to
+    /// ask; the fold belongs with the writer, which has the stream table.
+    public int Images(nome.Engine e, nome.Port.Cells outp) {
+        int n = BoxCount(e);
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        LayoutFacts(e, facts, model);
+        int next = 0;
+        nome.Port.CellsDrop(outp, 0);
+        for (int b = 0; b < n; b++) {
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            int[] nat = el >= 0 ? ImageOf(el) : new int[] {0, 0, 0};
+            if (nat[2] == 0) {
+                nome.Port.CellsPush(outp, -1);
+                for (int c = 1; c < nome.Dlbuild.ImStride(); c++) {
+                    nome.Port.CellsPush(outp, 0);
+                }
+                continue;
+            }
+            int id = next;
+            next++;
+            // THE NATURAL SIZE IS IN CSS PIXELS AND THE ARENA IS IN LAYOUT UNITS.
+            int nwLu = nome.Lu.LuFromPx(nat[0]);
+            int nhLu = nome.Lu.LuFromPx(nat[1]);
+            int fit = ObjectFit(Value(el, "object-fit"));
+            int[] hx = PositionHalf(el, "object-position", 0);
+            int[] hy = PositionHalf(el, "object-position", 1);
+            // THE CONTENT BOX: the fragment is the BORDER box and the inset is
+            // border plus padding, which `BmEdges*` is exactly.
+            int insetX = nome.Blocklayout.BmAt(model, b,
+                nome.Blocklayout.BmEdgesInlineStart());
+            int insetY = nome.Blocklayout.BmAt(model, b,
+                nome.Blocklayout.BmEdgesBlockStart());
+            int boxW = SizeLu(el, "width");
+            int boxH = SizeLu(el, "height");
+            if (boxW == nome.Sizing.SzAuto()) {
+                boxW = nwLu;
+            }
+            if (boxH == nome.Sizing.SzAuto()) {
+                boxH = nhLu;
+            }
+            nome.Port.CellsPush(outp, id);
+            nome.Port.CellsPush(outp, nwLu);
+            nome.Port.CellsPush(outp, nhLu);
+            nome.Port.CellsPush(outp, nwLu);
+            nome.Port.CellsPush(outp, nhLu);
+            nome.Port.CellsPush(outp, fit);
+            nome.Port.CellsPush(outp, hx[0]);
+            nome.Port.CellsPush(outp, hx[1]);
+            nome.Port.CellsPush(outp, hx[2]);
+            nome.Port.CellsPush(outp, hy[0]);
+            nome.Port.CellsPush(outp, hy[1]);
+            nome.Port.CellsPush(outp, hy[2]);
+            nome.Port.CellsPush(outp, insetX);
+            nome.Port.CellsPush(outp, insetY);
+            nome.Port.CellsPush(outp, boxW);
+            nome.Port.CellsPush(outp, boxH);
+        }
+        return n;
+    }
+
+    /// <summary>One `object-fit` keyword as `nome.objectfit`'s code. ANYTHING
+    /// UNRECOGNISED IS `fill`, the initial value.</summary>
+    private static int ObjectFit(string text) {
+        switch (text.Trim()) {
+            case "contain": return nome.Objectfit.OfContain();
+            case "cover": return nome.Objectfit.OfCover();
+            case "none": return nome.Objectfit.OfNone();
+            case "scale-down": return nome.Objectfit.OfScaleDown();
+            default: return nome.Objectfit.OfFill();
+        }
+    }
+
+    /// <summary>One axis of an `object-position` as `BgOffset`'s triple: from the
+    /// far edge, a length, and a percentage in `BgWhole` units.</summary>
+    ///
+    /// `50% 50%` IS THE INITIAL VALUE, which is why an unreadable one is a HALF
+    /// and not a nought: a picture nobody positioned is centred. Only the
+    /// two-value form is read -- the three- and four-value forms are what the
+    /// `far` cell exists for and a stated gap.
+    private int[] PositionHalf(int el, string property, int axis) {
+        string[] parts = Value(el, property).Trim().Split(
+            (char[]) null, System.StringSplitOptions.RemoveEmptyEntries);
+        int half = nome.Background.BgWhole() / 2;
+        if (parts.Length == 0) {
+            return new int[] {0, 0, half};
+        }
+        int at = parts.Length == 1 ? 0 : axis;
+        if (at >= parts.Length) {
+            return new int[] {0, 0, half};
+        }
+        string t = parts[at];
+        if (t == "left" || t == "top") {
+            return new int[] {0, 0, 0};
+        }
+        if (t == "right" || t == "bottom") {
+            return new int[] {0, 0, nome.Background.BgWhole()};
+        }
+        if (t == "center") {
+            return new int[] {0, 0, half};
+        }
+        if (t.EndsWith("%")) {
+            double v;
+            if (double.TryParse(t.Substring(0, t.Length - 1),
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out v)) {
+                return new int[] {0, 0,
+                    (int) (v * nome.Background.BgWhole() / 100)};
+            }
+            return new int[] {0, 0, half};
+        }
+        return new int[] {0, LengthLu(t), 0};
+    }
 
     /// <summary>`nome.dlbuild`'s border arena -- four sides a box and four cells
     /// a side, the width, the style, the colour space and the word -- from the

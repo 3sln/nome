@@ -78,13 +78,15 @@ public final class Projection {
         d.backgrounds(e, colours);
         nome.Port.Cells borders = nome.Port.newCells();
         d.borders(e, borders);
+        nome.Port.Cells images = nome.Port.newCells();
+        d.images(e, images);
         // TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps:
         // the quadrilateral `bdSide` answers, and the path that carries a ring
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.newCells();
         nome.Port.Cells quad = nome.Port.newCells();
         return nome.Dlbuild.dbPage(steps, placed, frags, colours, borders, texts,
-            runs, page, mode, path, quad, tape);
+            runs, images, page, mode, path, quad, tape);
     }
 
     /** The page a box's first fragment landed on, or -1 (SPEC 2.2.1). */

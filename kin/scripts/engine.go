@@ -1225,6 +1225,101 @@ func main() {
 			fmt.Sprint(displaylist.DlOp(tapeBoth2,
 				displaylist.DlNext(tapeBoth2, 0))), "1 2")
 
+	// AND IMAGES, the last phase `nome.paint` emits that the producer had no
+	// answer for. A REPLACED ELEMENT'S CONTENT and not a background image: a
+	// background is a LATTICE and a tape of one command per tile is a decision
+	// nothing has forced yet.
+	dlImg := func(html string, page int32) *port.Cells {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/i/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(40, 20)}
+		})
+		g := nomeapi.New(cfg)
+		doc := g.Expand(html)
+		doc.Resolve(g)
+		pr := g.Project(doc, nomeapi.Medium{
+			Inline: 25600, FirstRoom: 25600, NextRoom: 25600,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+		})
+		tape := port.NewCells()
+		pr.DisplayList(g, doc, page, tape)
+		return tape
+	}
+	tapeImg := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`img{display:block;margin:0;width:80px;height:40px}`+
+		`</style></head><body><img src=p.png></body></html>`, 0)
+	check("a replaced element's image becomes one command",
+		fmt.Sprint(displaylist.DlCount(tapeImg)), "1")
+	check("and the tape walks",
+		fmt.Sprint(displaylist.DlWalkable(tapeImg)), "1")
+	check("and it is an image", fmt.Sprint(displaylist.DlOp(tapeImg, 0)), "3")
+	// `object-fit: fill` IS THE INITIAL VALUE, so a 40 by 20 picture in an 80 by
+	// 40 box is STRETCHED to the box -- which is the row that says the content
+	// box reached `of-place` and not the natural size.
+	check("and `fill` stretches it to the content box",
+		fmt.Sprint(displaylist.DlImageW(tapeImg, 0))+" "+
+			fmt.Sprint(displaylist.DlImageH(tapeImg, 0)), "5120 2560")
+	// AND `object-fit: none` IS ITS NATURAL SIZE, CENTRED, which is
+	// `object-position`'s initial `50% 50%` doing its job: a 40 by 20 picture in
+	// an 80 by 40 box leaves 40 by 20 of room, so it starts 20 by 10 in.
+	tapeNone2 := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`img{display:block;margin:0;width:80px;height:40px;object-fit:none}`+
+		`</style></head><body><img src=p.png></body></html>`, 0)
+	check("and `none` is its natural size",
+		fmt.Sprint(displaylist.DlImageW(tapeNone2, 0))+" "+
+			fmt.Sprint(displaylist.DlImageH(tapeNone2, 0)), "2560 1280")
+	check("centred, because `object-position` starts at fifty per cent",
+		fmt.Sprint(displaylist.DlImageX(tapeNone2, 0))+" "+
+			fmt.Sprint(displaylist.DlImageY(tapeNone2, 0)), "1280 640")
+	// AND `object-position` MOVES IT, which is the row that says the property is
+	// read at all: `left top` puts the picture in the corner.
+	tapeCorner := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`img{display:block;margin:0;width:80px;height:40px;object-fit:none;`+
+		`object-position:left top}`+
+		`</style></head><body><img src=p.png></body></html>`, 0)
+	check("and `left top` puts it in the corner",
+		fmt.Sprint(displaylist.DlImageX(tapeCorner, 0))+" "+
+			fmt.Sprint(displaylist.DlImageY(tapeCorner, 0)), "0 0")
+	// AND THE CONTENT BOX IS INSIDE THE BORDER BOX, which is the third of the
+	// three additions: a 10px border and a 5px padding move the picture 15px in
+	// on each axis, where the fragment's own origin has not moved.
+	tapeInset := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`img{display:block;margin:0;width:80px;height:40px;object-fit:none;`+
+		`object-position:left top;border:10px solid #ff0000;padding:5px}`+
+		`</style></head><body><img src=p.png></body></html>`, 0)
+	// THE IMAGE IS NOT THE FIRST COMMAND HERE, because the four border bands come
+	// before it -- Appendix E's step 4 before its step 6 -- so the tape is walked
+	// to the image rather than read at nought.
+	imgAt := int32(-1)
+	for at := int32(0); at < port.CellsLen(tapeInset); at =
+		displaylist.DlNext(tapeInset, at) {
+		if displaylist.DlOp(tapeInset, at) == displaylist.DlImage() {
+			imgAt = at
+			break
+		}
+	}
+	check("and the bands come before the picture",
+		fmt.Sprint(displaylist.DlCount(tapeInset))+" "+fmt.Sprint(imgAt > 0),
+		"5 true")
+	check("and a border and a padding move it in by their sum",
+		fmt.Sprint(displaylist.DlImageX(tapeInset, imgAt)), "960")
+	// AND AN ELEMENT WITH NO IMAGE IS NO COMMAND, which is the same `-1` every
+	// other arena uses: a `<div>` is not a replaced element.
+	tapeNoImg := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{margin:0;width:80px;height:40px}`+
+		`</style></head><body><div></div></body></html>`, 0)
+	check("and an element with no image paints nothing",
+		fmt.Sprint(displaylist.DlCount(tapeNoImg)), "0")
+	// AND A BACKGROUND IMAGE IS STILL NOT ANSWERED, which is the boundary this
+	// slice does not close, stated as a row: a `background-image` on a div is a
+	// LATTICE and the tape has no tiling command.
+	tapeBgImg := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{margin:0;width:80px;height:40px;background-image:url(p.png)}`+
+		`</style></head><body><div></div></body></html>`, 0)
+	check("and a background image is not answered yet",
+		fmt.Sprint(displaylist.DlCount(tapeBgImg)), "0")
+
 	// 15.4's `object` CONDITION, the last of the four a name cannot answer.
 	// `An object element that represents an image, plugin, or its content
 	// navigable` is a replaced element and `Other object elements are expected to

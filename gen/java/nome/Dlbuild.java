@@ -148,6 +148,32 @@ public final class Dlbuild {
         // producer a second tree to walk.
         return txCell(texts, box, 6, -1);
     }
+    public static int imStride() {
+        return 16;
+    }
+    public static int imCell(nome.Port.Cells images, int box, int field, int absent) {
+        if (box < 0) {
+            return absent;
+        }
+        int at = (box * imStride()) + field;
+        if (at >= nome.Port.cellsLen(images)) {
+            return absent;
+        }
+        return nome.Port.cellsAt(images, at);
+    }
+    public static int imId(nome.Port.Cells images, int box) {
+        // AND THE ABSENT ID IS -1, which is what makes a box past the end of
+        // the arena paint no picture -- the same rule every other
+        // box-indexed arena here follows.
+        return imCell(images, box, 0, -1);
+    }
+    public static int imAt(nome.Port.Cells images, int box, int field) {
+        // Any other field. NOUGHT FOR AN ABSENT ONE, which is the safe
+        // value for all of them: a natural size of nought is `no natural
+        // size`, a ratio of nought is `no ratio`, `of-fill` is nought, and a
+        // position triple of noughts is the near edge.
+        return imCell(images, box, field, 0);
+    }
     public static int dbRect(nome.Port.Cells path, int x, int y, int w, int h) {
         // One rectangle as `nome.displaylist`'s path: one ring of four
         // points, clockwise from the top-left.
@@ -227,11 +253,28 @@ public final class Dlbuild {
         return 0;
     }
     public static int dbTarget(nome.Port.Cells texts, int box, int phase) {
-        // Whose placement a step is drawn at. For every phase but the
-        // content it is the step's own box; for the content it is the block
-        // whose line boxes hold it, because a text box has no fragment.
+        // Whose placement a step is drawn at.
+        // 
+        // FOR EVERY PHASE BUT THE CONTENT IT IS THE STEP'S OWN BOX. A
+        // background and a border are drawn on the box that has them.
+        // 
+        // AND A CONTENT STEP IS TWO DIFFERENT THINGS. Appendix E's step 6
+        // emits one for a TEXT box, which has no fragment -- its glyphs are
+        // painted inside the line boxes of the block that established the
+        // inline formatting context, and `tx-owner` is that block. It emits
+        // one for a REPLACED element too, and that is an ordinary box with a
+        // fragment of its own.
+        // 
+        // SO AN OWNER IS ASKED FOR AND NOT ASSUMED: a box the text index
+        // names an owner for is drawn in the owner's fragment, and one it
+        // does not is drawn in its own. Redirecting every content step cost
+        // an iteration -- the picture was built correctly and placed at a
+        // box that does not exist.
         if (phase == Paint.paContent()) {
-            return txOwner(texts, box);
+            int owner = txOwner(texts, box);
+            if (owner >= 0) {
+                return owner;
+            }
         }
         return box;
     }
@@ -252,6 +295,36 @@ public final class Dlbuild {
             i += 1;
         }
         return count;
+    }
+    public static int dbPicture(nome.Port.Cells images, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // One box's replaced content, as one image command. Answers how many
+        // it wrote -- nought or one.
+        // 
+        // css-images-3 §4.5's ARITHMETIC IS `of-place`'s AND NOT THIS ONE'S,
+        // which is the whole reason this function is short: `object-fit` and
+        // `object-position` are gated against Chrome by `bb objectfit`, and
+        // what was missing was a caller.
+        // 
+        // AND THE RECTANGLE MAY LEAVE THE CONTENT BOX, which is not an error:
+        // `cover` reaches every edge, so unless the box has the picture's own
+        // shape it hangs over two of them. §4.5 says a replaced element
+        // always clips to its content box, and a CLIP is a pair of commands
+        // this does not write yet -- stated as a law rather than hidden.
+        int id = imId(images, box);
+        if (id < 0) {
+            return 0;
+        }
+        Objectfit.ofPlace(quad, imAt(images, box, 5), imAt(images, box, 1), imAt(images, box, 2), imAt(images, box, 3), imAt(images, box, 4), imAt(images, box, 14), imAt(images, box, 15), imAt(images, box, 6), imAt(images, box, 7), imAt(images, box, 8), imAt(images, box, 9), imAt(images, box, 10), imAt(images, box, 11));
+        // `of-place` answers width, height, and the corner RELATIVE TO THE
+        // CONTENT BOX -- so the page position is the fragment's origin,
+        // plus the content box's inset, plus that corner. Three additions
+        // and not one, because each is measured from a different thing.
+        int w = nome.Port.cellsAt(quad, 0);
+        int h = nome.Port.cellsAt(quad, 1);
+        int ox = nome.Port.cellsAt(quad, 2);
+        int oy = nome.Port.cellsAt(quad, 3);
+        Displaylist.dlPutImage(tape, id, Lu.luAdd(Lu.luAdd(x, imAt(images, box, 12)), ox), Lu.luAdd(Lu.luAdd(y, imAt(images, box, 13)), oy), w, h);
+        return 1;
     }
     public static int dbGlyphs(nome.Port.Cells texts, nome.Port.Cells runs, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's text, as one glyph run per line. Answers how many
@@ -323,7 +396,7 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -377,8 +450,20 @@ public final class Dlbuild {
                         wrote += n;
                     }
                     if (phase == Paint.paContent()) {
-                        int g = dbGlyphs(texts, runs, box, x, y, quad, tape);
-                        wrote += g;
+                        // A REPLACED ELEMENT'S CONTENT OR A TEXT
+                        // BOX'S, and never both: Appendix E's step
+                        // 6 says `if the element is a block-level
+                        // replaced element, then: the replaced
+                        // content, ATOMICALLY` -- no line boxes and
+                        // nothing to interleave -- and otherwise
+                        // walks the line boxes. A box with an image
+                        // has no text of its own.
+                        int pic = dbPicture(images, box, x, y, quad, tape);
+                        wrote += pic;
+                        if (pic == 0) {
+                            int g = dbGlyphs(texts, runs, box, x, y, quad, tape);
+                            wrote += g;
+                        }
                     }
                 }
             }
@@ -386,7 +471,7 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int acc = 7351;
         nome.Port.cellsDrop(order, 0);
         nome.Port.cellsDrop(placed, 0);
@@ -395,6 +480,7 @@ public final class Dlbuild {
         nome.Port.cellsDrop(borders, 0);
         nome.Port.cellsDrop(texts, 0);
         nome.Port.cellsDrop(runs, 0);
+        nome.Port.cellsDrop(images, 0);
         // THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
         // describes, of which this module reads two.
         int f = 0;
@@ -427,6 +513,11 @@ public final class Dlbuild {
         nome.Port.cellsPush(order, 0);
         nome.Port.cellsPush(order, Paint.paContent());
         nome.Port.cellsPush(order, 2);
+        nome.Port.cellsPush(order, Paint.paContent());
+        // AND BOX 1'S CONTENT STEP IS A PICTURE AND NOT A RUN, which is the
+        // branch `db-target` chooses on: box 1's text row names no owner, so
+        // it is drawn in its OWN fragment, and its image row has an id.
+        nome.Port.cellsPush(order, 1);
         nome.Port.cellsPush(order, Paint.paContent());
         // AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
         nome.Port.cellsPush(placed, 0);
@@ -529,9 +620,39 @@ public final class Dlbuild {
         nome.Port.cellsPush(runs, 2080);
         // and box 2's one line, which has nought glyphs on it.
         nome.Port.cellsPush(runs, 0);
+        // AND THE IMAGES: box 1 is a replaced element and the other two are
+        // not, so box 1's content step is a picture where box 0's is a run
+        // of glyphs. `of-contain` and a position of 50% each way is the
+        // case that exercises both halves of `of-place`.
+        // BOX 0'S ROW IS AN ID OF -1 AND NOUGHTS, which is what a host
+        // that found no image writes -- and the noughts matter: they are
+        // the values `im-at` answers past the end, so a row of them and no
+        // row at all have to mean the same thing.
+        nome.Port.cellsPush(images, -1);
+        int c = 1;
+        while (c < imStride()) {
+            nome.Port.cellsPush(images, 0);
+            c += 1;
+        }
+        nome.Port.cellsPush(images, 4);
+        nome.Port.cellsPush(images, 1600);
+        nome.Port.cellsPush(images, 800);
+        nome.Port.cellsPush(images, 1600);
+        nome.Port.cellsPush(images, 800);
+        nome.Port.cellsPush(images, 1);
+        nome.Port.cellsPush(images, 0);
+        nome.Port.cellsPush(images, 0);
+        nome.Port.cellsPush(images, 5000);
+        nome.Port.cellsPush(images, 0);
+        nome.Port.cellsPush(images, 0);
+        nome.Port.cellsPush(images, 5000);
+        nome.Port.cellsPush(images, 64);
+        nome.Port.cellsPush(images, 128);
+        nome.Port.cellsPush(images, 3200);
+        nome.Port.cellsPush(images, 1600);
         int p = 0;
         while (p < 2) {
-            acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, texts, runs, p, Wm.wmHorizontalTb(), path, quad, tape) + 1);
+            acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, texts, runs, images, p, Wm.wmHorizontalTb(), path, quad, tape) + 1);
             int n = nome.Port.cellsLen(tape);
             int i = 0;
             while (i < n) {
@@ -543,7 +664,7 @@ public final class Dlbuild {
         // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
         // in `horizontal-tb` and a probe that never left it could not
         // tell a converted size from an unconverted one.
-        acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, texts, runs, 0, Wm.wmVerticalRl(), path, quad, tape) + 1);
+        acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, texts, runs, images, 0, Wm.wmVerticalRl(), path, quad, tape) + 1);
         int vn = nome.Port.cellsLen(tape);
         int vi = 0;
         while (vi < vn) {

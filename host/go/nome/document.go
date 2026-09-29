@@ -9,6 +9,7 @@ import (
 	"nome/annot"
 	"nome/blocklayout"
 	"nome/border"
+	"nome/background"
 	"nome/boxtree"
 	"nome/bundle"
 	"nome/cascade"
@@ -35,6 +36,7 @@ import (
 	"nome/marker"
 	"nome/media"
 	"nome/metrics"
+	"nome/objectfit"
 	"nome/paint"
 	"nome/para"
 	"nome/pngread"
@@ -3706,6 +3708,25 @@ func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtInline() {
 			kind = paint.PaInline()
 		}
+		// AND A REPLACED ELEMENT IS `pa-replaced`, WHICH IS THE OTHER HALF OF WHAT
+		// MAKES A CONTENT STEP EXIST. Appendix E's step 6 has two branches and
+		// the kind is what chooses between them: `if the element is a block-level
+		// replaced element, then: the replaced content, ATOMICALLY`, and
+		// otherwise the line boxes. A paint arena that called an `<img>` an
+		// ordinary block got no content step for it at all.
+		//
+		// AN ELEMENT WITH AN IMAGE IS WHAT `replaced` MEANS HERE, which is narrow
+		// and says so: §15.4's `<object>` that represents a plugin or a nested
+		// navigable is replaced too, and nome resolves neither.
+		if el >= 0 {
+			if _, _, ok := d.ImageOf(el); ok {
+				if kind == paint.PaInline() {
+					kind = paint.PaInlineReplaced()
+				} else {
+					kind = paint.PaReplaced()
+				}
+			}
+		}
 		// AND A TEXT BOX IS `pa-text`, WHICH IS WHAT MAKES A CONTENT STEP EXIST.
 		// Appendix E's step 6 walks a block's line boxes and emits `pa-content`
 		// for each TEXT box in them; a paint arena that called text an ordinary
@@ -3784,6 +3805,149 @@ func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 		port.CellsPush(out, word)
 	}
 	return n
+}
+
+// Images fills `nome.dlbuild`'s image arena -- sixteen cells a box -- from the
+// resolved images and the cascade. Answers how many boxes it wrote.
+//
+// A REPLACED ELEMENT'S CONTENT AND NOT A BACKGROUND IMAGE. `pa-bg-image` is a
+// LATTICE: `nome.background` answers a tile size, a step and a first origin, and
+// whether a tape carries one command per tile or gains a tiling command of its own
+// is a decision nothing has forced yet. A law asserts a `pa-bg-image` step writes
+// nothing, so landing it fails that law.
+//
+// THE ID IS ONE PER ELEMENT WITH AN IMAGE, IN BOX ORDER, and two elements given
+// one file get two ids. That is a stated boundary and not an oversight: a writer
+// embeds one stream per id, so folding them is worth doing -- and `SameImage` is
+// the question to ask (SPEC 5.3 rule 7, and not a comparison of sizes, since two
+// fetches of one file hold the same numbers). The fold belongs with the writer,
+// which is the thing that has a stream table; doing it here would mean four hosts
+// agreeing on an order of discovery as well as on an answer.
+func (d *Document) Images(e *Engine, out *port.Cells) int32 {
+	d.BoxTree(e)
+	n := boxtree.BxCount(d.boxes)
+	facts, model := port.NewCells(), port.NewCells()
+	d.LayoutFacts(e, facts, model)
+	next := int32(0)
+	port.CellsDrop(out, 0)
+	for b := int32(0); b < n; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		nw, nh, ok := int32(0), int32(0), false
+		if el >= 0 {
+			nw, nh, ok = d.ImageOf(el)
+		}
+		if !ok {
+			port.CellsPush(out, -1)
+			for c := int32(1); c < dlbuild.ImStride(); c++ {
+				port.CellsPush(out, 0)
+			}
+			continue
+		}
+		id := next
+		next++
+		// THE NATURAL SIZE IS IN CSS PIXELS AND THE ARENA IS IN LAYOUT UNITS,
+		// which is the one conversion here: `ImageOf` answers a picture's size
+		// after its density, and everything else on a page is in 64ths.
+		nwLu := lu.LuFromPx(nw)
+		nhLu := lu.LuFromPx(nh)
+		// AND THE RATIO IS THE NATURAL SIZE FOR A RASTER PICTURE, which is what
+		// css-images-3 §4.3.1 means by one: a PNG's ratio is its own dimensions.
+		// An SVG with a `viewBox` and no `width` has a ratio and no size, and
+		// answering that needs `ImageIn`'s later branches -- a stated gap.
+		fit := objectFit(d.Value(el, "object-fit"))
+		fx, lx, px := d.positionHalf(el, "object-position", 0)
+		fy, ly, py := d.positionHalf(el, "object-position", 1)
+		// THE CONTENT BOX, out of the model the facts pass wrote: the fragment is
+		// the BORDER box and the inset is border plus padding, which `bm-edges-*`
+		// is exactly.
+		insetX := blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
+		insetY := blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
+		boxW := d.sizeLen(el, "width")
+		boxH := d.sizeLen(el, "height")
+		if boxW == sizing.SzAuto() {
+			boxW = nwLu
+		}
+		if boxH == sizing.SzAuto() {
+			boxH = nhLu
+		}
+		port.CellsPush(out, id)
+		port.CellsPush(out, nwLu)
+		port.CellsPush(out, nhLu)
+		port.CellsPush(out, nwLu)
+		port.CellsPush(out, nhLu)
+		port.CellsPush(out, fit)
+		port.CellsPush(out, fx)
+		port.CellsPush(out, lx)
+		port.CellsPush(out, px)
+		port.CellsPush(out, fy)
+		port.CellsPush(out, ly)
+		port.CellsPush(out, py)
+		port.CellsPush(out, insetX)
+		port.CellsPush(out, insetY)
+		port.CellsPush(out, boxW)
+		port.CellsPush(out, boxH)
+	}
+	return n
+}
+
+// objectFit is one `object-fit` keyword as `nome.objectfit`'s code. ANYTHING
+// UNRECOGNISED IS `fill`, which is the initial value.
+func objectFit(text string) int32 {
+	switch strings.TrimSpace(text) {
+	case "contain":
+		return objectfit.OfContain()
+	case "cover":
+		return objectfit.OfCover()
+	case "none":
+		return objectfit.OfNone()
+	case "scale-down":
+		return objectfit.OfScaleDown()
+	}
+	return objectfit.OfFill()
+}
+
+// positionHalf is one axis of an `object-position` as `bg-offset`'s triple: from
+// the far edge, a length, and a percentage in `bg-whole` units.
+//
+// `50% 50%` IS THE INITIAL VALUE, which is why an unreadable one is a half and not
+// a nought: a picture nobody positioned is centred, and answering the near edge
+// would move every image on every page.
+//
+// AND ONLY THE TWO-VALUE LENGTH-OR-PERCENTAGE FORM IS READ. `object-position: right
+// 10px bottom 20px` is css-backgrounds-3 §2.4's four-value syntax, which is what
+// the `far` cell exists for and what nothing here fills yet -- a stated gap rather
+// than a wrong answer, because the three-and-four-value forms are the ones that
+// name an edge.
+func (d *Document) positionHalf(el int32, property string, axis int) (int32, int32,
+	int32) {
+	parts := strings.Fields(strings.TrimSpace(d.Value(el, property)))
+	half := background.BgWhole() / 2
+	if len(parts) == 0 {
+		return 0, 0, half
+	}
+	at := axis
+	if len(parts) == 1 {
+		at = 0
+	}
+	if at >= len(parts) {
+		return 0, 0, half
+	}
+	t := parts[at]
+	switch t {
+	case "left", "top":
+		return 0, 0, 0
+	case "right", "bottom":
+		return 0, 0, background.BgWhole()
+	case "center":
+		return 0, 0, half
+	}
+	if strings.HasSuffix(t, "%") {
+		if v, err := strconv.ParseFloat(strings.TrimSuffix(t, "%"), 64); err == nil {
+			return 0, 0, int32(v * float64(background.BgWhole()) / 100)
+		}
+		return 0, 0, half
+	}
+	return 0, d.lengthLu(t), 0
 }
 
 // Borders fills `nome.dlbuild`'s border arena -- four sides a box and four cells
@@ -5155,6 +5319,7 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	tape *port.Cells) int32 {
 	order, colours, borders := port.NewCells(), port.NewCells(),
 		port.NewCells()
+	images := port.NewCells()
 	d.PaintBoxes(e, order)
 	// THE ORDER ARENA IS NOT THE BOX ARENA, and reusing the name would be the
 	// bug: `pa-order` READS six cells a box and WRITES two cells a step, so the
@@ -5163,13 +5328,14 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	paint.PaOrder(order, steps)
 	d.Backgrounds(e, colours)
 	d.Borders(e, borders)
+	d.Images(e, images)
 	// TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps: the
 	// quadrilateral `bd-side` answers, and the path that carries a ring count
 	// ahead of it. Cells only push, so the header cannot be put in front of
 	// points that are already there.
 	path, quad := port.NewCells(), port.NewCells()
 	return dlbuild.DbPage(steps, p.placed, p.frags, colours, borders, p.texts,
-		p.runs, page, p.mode, path, quad, tape)
+		p.runs, images, page, p.mode, path, quad, tape)
 }
 
 // PageOf is the page a box's first fragment landed on, or -1 for a box that

@@ -6,6 +6,7 @@ use crate::nome::displaylist::*;
 use crate::nome::fragment::*;
 use crate::nome::geom::*;
 use crate::nome::lu::*;
+use crate::nome::objectfit::*;
 use crate::nome::paint::*;
 use crate::nome::raster::*;
 use crate::nome::round::*;
@@ -154,6 +155,32 @@ pub fn tx_owner(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
     // producer a second tree to walk.
     return tx_cell(texts, r#box, 6, -1);
 }
+pub fn im_stride() -> i32 {
+    return 16;
+}
+pub(crate) fn im_cell(images: &mut crate::port::Cells, r#box: i32, field: i32, absent: i32) -> i32 {
+    if r#box < 0 {
+        return absent;
+    }
+    let at: i32 = (r#box * im_stride()) + field;
+    if at >= crate::port::cells_len(images) {
+        return absent;
+    }
+    return crate::port::cells_at(images, at);
+}
+pub fn im_id(images: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // AND THE ABSENT ID IS -1, which is what makes a box past the end of
+    // the arena paint no picture -- the same rule every other
+    // box-indexed arena here follows.
+    return im_cell(images, r#box, 0, -1);
+}
+pub fn im_at(images: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // Any other field. NOUGHT FOR AN ABSENT ONE, which is the safe
+    // value for all of them: a natural size of nought is `no natural
+    // size`, a ratio of nought is `no ratio`, `of-fill` is nought, and a
+    // position triple of noughts is the near edge.
+    return im_cell(images, r#box, field, 0);
+}
 pub(crate) fn db_rect(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32) -> i32 {
     // One rectangle as `nome.displaylist`'s path: one ring of four
     // points, clockwise from the top-left.
@@ -233,11 +260,28 @@ pub(crate) fn db_answers(phase: i32) -> i32 {
     return 0;
 }
 pub(crate) fn db_target(texts: &mut crate::port::Cells, r#box: i32, phase: i32) -> i32 {
-    // Whose placement a step is drawn at. For every phase but the
-    // content it is the step's own box; for the content it is the block
-    // whose line boxes hold it, because a text box has no fragment.
+    // Whose placement a step is drawn at.
+    // 
+    // FOR EVERY PHASE BUT THE CONTENT IT IS THE STEP'S OWN BOX. A
+    // background and a border are drawn on the box that has them.
+    // 
+    // AND A CONTENT STEP IS TWO DIFFERENT THINGS. Appendix E's step 6
+    // emits one for a TEXT box, which has no fragment -- its glyphs are
+    // painted inside the line boxes of the block that established the
+    // inline formatting context, and `tx-owner` is that block. It emits
+    // one for a REPLACED element too, and that is an ordinary box with a
+    // fragment of its own.
+    // 
+    // SO AN OWNER IS ASKED FOR AND NOT ASSUMED: a box the text index
+    // names an owner for is drawn in the owner's fragment, and one it
+    // does not is drawn in its own. Redirecting every content step cost
+    // an iteration -- the picture was built correctly and placed at a
+    // box that does not exist.
     if phase == pa_content() {
-        return tx_owner(texts, r#box);
+        let owner: i32 = tx_owner(texts, r#box);
+        if owner >= 0 {
+            return owner;
+        }
     }
     return r#box;
 }
@@ -258,6 +302,36 @@ pub(crate) fn db_shift(runs: &mut crate::port::Cells, from: i32, count: i32, dx:
         i += 1;
     }
     return count;
+}
+pub(crate) fn db_picture(images: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // One box's replaced content, as one image command. Answers how many
+    // it wrote -- nought or one.
+    // 
+    // css-images-3 §4.5's ARITHMETIC IS `of-place`'s AND NOT THIS ONE'S,
+    // which is the whole reason this function is short: `object-fit` and
+    // `object-position` are gated against Chrome by `bb objectfit`, and
+    // what was missing was a caller.
+    // 
+    // AND THE RECTANGLE MAY LEAVE THE CONTENT BOX, which is not an error:
+    // `cover` reaches every edge, so unless the box has the picture's own
+    // shape it hangs over two of them. §4.5 says a replaced element
+    // always clips to its content box, and a CLIP is a pair of commands
+    // this does not write yet -- stated as a law rather than hidden.
+    let id: i32 = im_id(images, r#box);
+    if id < 0 {
+        return 0;
+    }
+    of_place(quad, im_at(images, r#box, 5), im_at(images, r#box, 1), im_at(images, r#box, 2), im_at(images, r#box, 3), im_at(images, r#box, 4), im_at(images, r#box, 14), im_at(images, r#box, 15), im_at(images, r#box, 6), im_at(images, r#box, 7), im_at(images, r#box, 8), im_at(images, r#box, 9), im_at(images, r#box, 10), im_at(images, r#box, 11));
+    // `of-place` answers width, height, and the corner RELATIVE TO THE
+    // CONTENT BOX -- so the page position is the fragment's origin,
+    // plus the content box's inset, plus that corner. Three additions
+    // and not one, because each is measured from a different thing.
+    let w: i32 = crate::port::cells_at(quad, 0);
+    let h: i32 = crate::port::cells_at(quad, 1);
+    let ox: i32 = crate::port::cells_at(quad, 2);
+    let oy: i32 = crate::port::cells_at(quad, 3);
+    dl_put_image(tape, id, lu_add(lu_add(x, im_at(images, r#box, 12)), ox), lu_add(lu_add(y, im_at(images, r#box, 13)), oy), w, h);
+    return 1;
 }
 pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's text, as one glyph run per line. Answers how many
@@ -329,7 +403,7 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: 
     }
     return wrote;
 }
-pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
     // 
@@ -383,8 +457,20 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
                     wrote += n;
                 }
                 if phase == pa_content() {
-                    let g: i32 = db_glyphs(texts, runs, r#box, x, y, quad, tape);
-                    wrote += g;
+                    // A REPLACED ELEMENT'S CONTENT OR A TEXT
+                    // BOX'S, and never both: Appendix E's step
+                    // 6 says `if the element is a block-level
+                    // replaced element, then: the replaced
+                    // content, ATOMICALLY` -- no line boxes and
+                    // nothing to interleave -- and otherwise
+                    // walks the line boxes. A box with an image
+                    // has no text of its own.
+                    let pic: i32 = db_picture(images, r#box, x, y, quad, tape);
+                    wrote += pic;
+                    if pic == 0 {
+                        let g: i32 = db_glyphs(texts, runs, r#box, x, y, quad, tape);
+                        wrote += g;
+                    }
                 }
             }
         }
@@ -392,7 +478,7 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
     }
     return wrote;
 }
-pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let mut acc: i32 = 7351;
     crate::port::cells_drop(order, 0);
     crate::port::cells_drop(placed, 0);
@@ -401,6 +487,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_drop(borders, 0);
     crate::port::cells_drop(texts, 0);
     crate::port::cells_drop(runs, 0);
+    crate::port::cells_drop(images, 0);
     // THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
     // describes, of which this module reads two.
     let mut f: i32 = 0;
@@ -433,6 +520,11 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(order, 0);
     crate::port::cells_push(order, pa_content());
     crate::port::cells_push(order, 2);
+    crate::port::cells_push(order, pa_content());
+    // AND BOX 1'S CONTENT STEP IS A PICTURE AND NOT A RUN, which is the
+    // branch `db-target` chooses on: box 1's text row names no owner, so
+    // it is drawn in its OWN fragment, and its image row has an id.
+    crate::port::cells_push(order, 1);
     crate::port::cells_push(order, pa_content());
     // AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
     crate::port::cells_push(placed, 0);
@@ -535,9 +627,39 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(runs, 2080);
     // and box 2's one line, which has nought glyphs on it.
     crate::port::cells_push(runs, 0);
+    // AND THE IMAGES: box 1 is a replaced element and the other two are
+    // not, so box 1's content step is a picture where box 0's is a run
+    // of glyphs. `of-contain` and a position of 50% each way is the
+    // case that exercises both halves of `of-place`.
+    // BOX 0'S ROW IS AN ID OF -1 AND NOUGHTS, which is what a host
+    // that found no image writes -- and the noughts matter: they are
+    // the values `im-at` answers past the end, so a row of them and no
+    // row at all have to mean the same thing.
+    crate::port::cells_push(images, -1);
+    let mut c: i32 = 1;
+    while c < im_stride() {
+        crate::port::cells_push(images, 0);
+        c += 1;
+    }
+    crate::port::cells_push(images, 4);
+    crate::port::cells_push(images, 1600);
+    crate::port::cells_push(images, 800);
+    crate::port::cells_push(images, 1600);
+    crate::port::cells_push(images, 800);
+    crate::port::cells_push(images, 1);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 5000);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 5000);
+    crate::port::cells_push(images, 64);
+    crate::port::cells_push(images, 128);
+    crate::port::cells_push(images, 3200);
+    crate::port::cells_push(images, 1600);
     let mut p: i32 = 0;
     while p < 2 {
-        acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, p, wm_horizontal_tb(), path, quad, tape) + 1);
+        acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, images, p, wm_horizontal_tb(), path, quad, tape) + 1);
         let n: i32 = crate::port::cells_len(tape);
         let mut i: i32 = 0;
         while i < n {
@@ -549,7 +671,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
     // in `horizontal-tb` and a probe that never left it could not
     // tell a converted size from an unconverted one.
-    acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, 0, wm_vertical_rl(), path, quad, tape) + 1);
+    acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, images, 0, wm_vertical_rl(), path, quad, tape) + 1);
     let vn: i32 = crate::port::cells_len(tape);
     let mut vi: i32 = 0;
     while vi < vn {

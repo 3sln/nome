@@ -13,7 +13,8 @@
                                   bg-colour bs-stride bs-side-stride
                                   bs-width bs-style bs-space bs-colour
                                   bs-paints tx-stride tx-runs-at tx-lines
-                                  tx-font tx-size tx-space tx-colour tx-owner]]
+                                  tx-font tx-size tx-space tx-colour tx-owner
+                                  im-stride im-id im-at]]
             [nome.displaylist :refer [dl-walkable dl-count dl-op dl-fill
                                       dl-fill-colour dl-fill-space
                                       dl-fill-path-at dl-fill-path-len
@@ -21,9 +22,12 @@
                                       dl-glyph-font dl-glyph-size
                                       dl-glyph-space dl-glyph-colour
                                       dl-glyph-count dl-glyph-id dl-glyph-x
-                                      dl-glyph-y]]
+                                      dl-glyph-y dl-image dl-image-id
+                                      dl-image-x dl-image-y dl-image-w
+                                      dl-image-h]]
             [nome.paint :refer [pa-bg-color pa-border pa-bg-image
                                 pa-content]]
+            [nome.objectfit :refer [of-fill of-contain of-cover of-none]]
             [nome.border :refer [bd-top bd-right bd-bottom bd-left bd-sides
                                  bd-none bd-hidden bd-solid bd-dashed]]
             [nome.round :refer [rd-fp-stride]]
@@ -83,13 +87,14 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-color))
     (push-place placed 0 0 0 128 256)
     (push-bg colours 1 99)
-    (assert-eq (db-page order placed frags colours borders texts runs 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0 (wm-horizontal-tb)
                         path quad tape) 1
                "one background is one command")
     (assert-eq (dl-walkable tape) 1 "and the tape walks")
@@ -105,13 +110,14 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-color))
     (push-place placed 0 0 0 128 256)
     (push-bg colours 1 99)
-    (db-page order placed frags colours borders texts runs 0 (wm-horizontal-tb) path quad tape)
+    (db-page order placed frags colours borders texts runs images 0 (wm-horizontal-tb) path quad tape)
     (let [^I32 at (dl-fill-path-at tape 0)]
       ;; rings, points, then four (x, y) pairs
       (assert-eq (dl-arg tape 0 (- at 2)) 1 "one ring")
@@ -132,13 +138,14 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-color))
     (push-place placed 0 0 0 0 0)
     (push-bg colours 1 99)
-    (db-page order placed frags colours borders texts runs 0 (wm-vertical-rl) path quad tape)
+    (db-page order placed frags colours borders texts runs images 0 (wm-vertical-rl) path quad tape)
     (let [^I32 at (dl-fill-path-at tape 0)]
       (assert-eq (dl-arg tape 0 (+ at 2)) 3200
                  "the width is the BLOCK size in a vertical mode")
@@ -151,8 +158,9 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-color))
@@ -161,11 +169,11 @@
     (push-place placed 1 1 1 0 0)
     (push-bg colours 1 11)
     (push-bg colours 1 22)
-    (assert-eq (db-page order placed frags colours borders texts runs 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0 (wm-horizontal-tb)
                         path quad tape) 1
                "page 0 paints one of the two")
     (assert-eq (dl-fill-colour tape 0) 11 "and it is the one placed there")
-    (assert-eq (db-page order placed frags colours borders texts runs 1 (wm-horizontal-tb)
+    (assert-eq (db-page order placed frags colours borders texts runs images 1 (wm-horizontal-tb)
                         path quad tape) 1
                "and page 1 paints the other")
     (assert-eq (dl-fill-colour tape 0) 22 "which is the one placed THERE")))
@@ -177,13 +185,14 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-color))
     (push-place placed 0 0 0 0 0)
     (push-bg colours (bg-none) 0)
-    (assert-eq (db-page order placed frags colours borders texts runs 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0 (wm-horizontal-tb)
                         path quad tape) 0
                "a box with no background writes nothing")
     (assert-eq (cells-len tape) 0 "and the tape is empty")
@@ -191,7 +200,7 @@
     ;; rule every box-indexed arena in this engine follows: a box past the end
     ;; reads as the value that means `nobody said`.
     (let [^Cells empty (new-cells)]
-      (assert-eq (db-page order placed frags empty borders texts runs 0
+      (assert-eq (db-page order placed frags empty borders texts runs images 0
                           (wm-horizontal-tb) path quad tape) 0
                  "and so does a colour arena nobody filled"))))
 
@@ -204,8 +213,9 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-image))
     (push-place placed 0 0 0 0 0)
@@ -214,7 +224,7 @@
     (push-band borders (bd-solid) 64 1 7)
     (push-band borders (bd-solid) 64 1 7)
     (push-band borders (bd-solid) 64 1 7)
-    (assert-eq (db-page order placed frags colours borders texts runs 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0 (wm-horizontal-tb)
                         path quad tape) 0
                "an image step writes no command yet")))
 
@@ -227,8 +237,9 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-border))
     (push-place placed 0 0 0 0 0)
@@ -236,7 +247,7 @@
     (push-band borders (bd-solid) 96 1 22)
     (push-band borders (bd-solid) 128 1 33)
     (push-band borders (bd-solid) 160 1 44)
-    (assert-eq (db-page order placed frags colours borders texts runs 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0 (wm-horizontal-tb)
                         path quad tape) 4
                "four sides are four commands")
     (assert-eq (dl-walkable tape) 1 "and the tape walks")
@@ -257,8 +268,9 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-border))
     (push-place placed 0 0 0 0 0)
@@ -266,7 +278,7 @@
     (push-band borders (bd-solid) 96 1 22)
     (push-band borders (bd-solid) 128 1 33)
     (push-band borders (bd-solid) 160 1 44)
-    (db-page order placed frags colours borders texts runs 0 (wm-horizontal-tb)
+    (db-page order placed frags colours borders texts runs images 0 (wm-horizontal-tb)
              path quad tape)
     (let [^I32 at (dl-fill-path-at tape 0)]
       (assert-eq (dl-arg tape 0 (- at 2)) 1 "one ring")
@@ -286,8 +298,9 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-border))
     (push-place placed 0 0 0 0 0)
@@ -295,7 +308,7 @@
     (push-band borders (bd-none) 96 1 22)
     (push-band borders (bd-solid) 128 (bg-none) 33)
     (push-band borders (bd-hidden) 160 1 44)
-    (assert-eq (db-page order placed frags colours borders texts runs 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0 (wm-horizontal-tb)
                         path quad tape) 0
                "no width, no style, no colour and no band")
     (assert-eq (cells-len tape) 0 "and the tape is empty")
@@ -314,8 +327,9 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-border))
     (push-place placed 0 0 0 0 0)
@@ -323,7 +337,7 @@
     (push-band borders (bd-solid) 96 1 22)
     (push-band borders (bd-dashed) 128 1 33)
     (push-band borders (bd-dashed) 160 1 44)
-    (assert-eq (db-page order placed frags colours borders texts runs 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0 (wm-horizontal-tb)
                         path quad tape) 1
                "only the solid side of four is a band yet")
     (assert-eq (dl-fill-colour tape 0) 22 "and it is the one that is solid")))
@@ -337,12 +351,13 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-border))
     (push-place placed 0 0 0 0 0)
-    (assert-eq (db-page order placed frags colours borders texts runs 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0 (wm-horizontal-tb)
                         path quad tape) 0
                "an empty border arena writes nothing")
     (assert-eq (bs-style borders 0 (bd-top)) (bd-none)
@@ -380,8 +395,9 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-content))
     (push-place placed 0 0 0 128 256)
@@ -389,7 +405,7 @@
     (cells-push runs 2)
     (push-run runs 40 0 800)
     (push-run runs 41 512 800)
-    (assert-eq (db-page order placed frags colours borders texts runs 0
+    (assert-eq (db-page order placed frags colours borders texts runs images 0
                         (wm-horizontal-tb) path quad tape) 1
                "one line is one command")
     (assert-eq (dl-walkable tape) 1 "and the tape walks")
@@ -409,8 +425,9 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-content))
     (push-place placed 0 0 0 128 256)
@@ -418,7 +435,7 @@
     (cells-push runs 2)
     (push-run runs 40 0 800)
     (push-run runs 41 512 800)
-    (db-page order placed frags colours borders texts runs 0
+    (db-page order placed frags colours borders texts runs images 0
              (wm-horizontal-tb) path quad tape)
     (assert-eq (dl-glyph-x tape 0 0) 128
                "the first glyph sits at the fragment's inline offset")
@@ -435,8 +452,9 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-content))
     (push-place placed 0 0 0 0 0)
@@ -445,7 +463,7 @@
     (push-run runs 40 0 800)
     (cells-push runs 1)
     (push-run runs 41 0 2080)
-    (assert-eq (db-page order placed frags colours borders texts runs 0
+    (assert-eq (db-page order placed frags colours borders texts runs images 0
                         (wm-horizontal-tb) path quad tape) 2
                "two lines are two commands")
     (assert-eq (dl-count tape) 2 "and the tape holds two")
@@ -463,8 +481,9 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-content))
     (push-place placed 0 0 0 0 0)
@@ -472,7 +491,7 @@
     (cells-push runs 0)
     (cells-push runs 1)
     (push-run runs 41 0 2080)
-    (assert-eq (db-page order placed frags colours borders texts runs 0
+    (assert-eq (db-page order placed frags colours borders texts runs images 0
                         (wm-horizontal-tb) path quad tape) 1
                "the empty line writes nothing and the other one does")
     (assert-eq (dl-glyph-id tape 0 0) 41
@@ -487,8 +506,9 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (comment "The step names box 1 -- the text box -- and only box 0 is placed.")
     (push-step order 1 (pa-content))
@@ -497,7 +517,7 @@
     (push-text texts 0 1 0 1024 1 99 0)
     (cells-push runs 1)
     (push-run runs 40 0 800)
-    (assert-eq (db-page order placed frags colours borders texts runs 0
+    (assert-eq (db-page order placed frags colours borders texts runs images 0
                         (wm-horizontal-tb) path quad tape) 1
                "the text box has no fragment and its text is drawn anyway")
     (assert-eq (dl-glyph-x tape 0 0) 128
@@ -506,7 +526,7 @@
     (comment "AND AN OWNER THAT IS NOT PLACED ON THIS PAGE DRAWS NOTHING, which")
     (comment "is the same page filter every other phase gets -- asked of the")
     (comment "owner, because that is the box with a page.")
-    (assert-eq (db-page order placed frags colours borders texts runs 1
+    (assert-eq (db-page order placed frags colours borders texts runs images 1
                         (wm-horizontal-tb) path quad tape) 0
                "page 1 holds neither")))
 
@@ -518,12 +538,13 @@
   (let [^Cells order (new-cells) ^Cells placed (new-cells)
         ^Cells frags (new-cells) ^Cells colours (new-cells)
         ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-content))
     (push-place placed 0 0 0 0 0)
-    (assert-eq (db-page order placed frags colours borders texts runs 0
+    (assert-eq (db-page order placed frags colours borders texts runs images 0
                         (wm-horizontal-tb) path quad tape) 0
                "an empty text arena writes nothing")
     (assert-eq (tx-space texts 0) (bg-none)
@@ -538,6 +559,194 @@
     (push-text texts 0 1 0 1024 (bg-none) 99 0)
     (cells-push runs 1)
     (push-run runs 40 0 800)
-    (assert-eq (db-page order placed frags colours borders texts runs 0
+    (assert-eq (db-page order placed frags colours borders texts runs images 0
                         (wm-horizontal-tb) path quad tape) 0
                "a box with glyphs and no colour writes nothing")))
+
+;; ------------------------------------------------------------- the images
+
+(defn ^I32 push-image [^:mut ^Cells images ^I32 id ^I32 nw ^I32 nh
+                       ^I32 fit ^I32 pctx ^I32 pcty ^I32 insetx ^I32 insety
+                       ^I32 bw ^I32 bh]
+  (comment "One box's image, with the RATIO taken from the natural size --")
+  (comment "which is what a raster picture has and what an SVG may not.")
+  (cells-push images id)
+  (cells-push images nw)
+  (cells-push images nh)
+  (cells-push images nw)
+  (cells-push images nh)
+  (cells-push images fit)
+  (cells-push images 0) (cells-push images 0) (cells-push images pctx)
+  (cells-push images 0) (cells-push images 0) (cells-push images pcty)
+  (cells-push images insetx)
+  (cells-push images insety)
+  (cells-push images bw)
+  (cells-push images bh)
+  (return 0))
+
+(defn ^I32 push-no-image [^:mut ^Cells images]
+  (cells-push images -1)
+  (let [^:mut ^I32 c 1]
+    (while (< c (im-stride))
+      (do (cells-push images 0) (set c (+ c 1)))))
+  (return 0))
+
+;; A REPLACED ELEMENT'S IMAGE BECOMES ONE IMAGE COMMAND, which is the last phase
+;; `nome.paint` emits that the producer had no answer for. THE ARITHMETIC IS
+;; `of-place`'s: `object-fit` and `object-position` are gated against Chrome by
+;; `bb objectfit` (D400) and what was missing was a caller.
+(deftest test-a-replaced-elements-image-becomes-one-command
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-content))
+    (push-place placed 0 0 0 128 256)
+    (comment "`of-fill` STRETCHES TO THE CONTENT BOX, which is the initial")
+    (comment "value and the case with no arithmetic in it -- so the rectangle")
+    (comment "the command carries is the content box exactly.")
+    (push-image images 7 1600 800 (of-fill) 0 0 0 0 6400 3200)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0
+                        (wm-horizontal-tb) path quad tape) 1
+               "one image is one command")
+    (assert-eq (dl-walkable tape) 1 "and the tape walks")
+    (assert-eq (dl-op tape 0) (dl-image) "which is an image")
+    (assert-eq (dl-image-id tape 0) 7 "carrying the resource id")
+    (assert-eq (dl-image-w tape 0) 6400 "as wide as the content box")
+    (assert-eq (dl-image-h tape 0) 3200 "and as tall")
+    (assert-eq (dl-image-x tape 0) 128
+               "at the fragment's inline offset")
+    (assert-eq (dl-image-y tape 0) 256 "and its block offset")))
+
+;; AND `object-fit` IS HONOURED, which is the row that says `of-place` is called
+;; rather than the content box being used directly: a 1600 by 800 picture in a 6400
+;; by 3200 box under `contain` is as wide as the box and HALF as tall, because its
+;; ratio is two to one and the box's is exactly two to one as well -- so `contain`
+;; and `fill` agree here and the discriminating shape is a SQUARE box.
+(deftest test-object-fit-is-honoured
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
+    (push-frag frags 3200 3200)
+    (push-step order 0 (pa-content))
+    (push-place placed 0 0 0 0 0)
+    (comment "A TWO-TO-ONE PICTURE IN A SQUARE BOX under `contain` is as wide as")
+    (comment "the box and half as tall, and under `fill` it is the whole square.")
+    (push-image images 7 1600 800 (of-contain) 0 0 0 0 3200 3200)
+    (db-page order placed frags colours borders texts runs images 0
+             (wm-horizontal-tb) path quad tape)
+    (assert-eq (dl-image-w tape 0) 3200 "`contain` fills the inline axis")
+    (assert-eq (dl-image-h tape 0) 1600 "and keeps the ratio")
+    (cells-drop images 0)
+    (push-image images 7 1600 800 (of-fill) 0 0 0 0 3200 3200)
+    (db-page order placed frags colours borders texts runs images 0
+             (wm-horizontal-tb) path quad tape)
+    (assert-eq (dl-image-h tape 0) 3200 "where `fill` stretches it")))
+
+;; AND `object-position` MOVES IT, and the offset is measured from the CONTENT BOX
+;; -- so the command's position is the fragment's origin, plus the content box's
+;; inset, plus that offset. Three additions, because each is measured from a
+;; different thing, and a producer that dropped any one of them would put the
+;; picture somewhere plausible.
+(deftest test-three-offsets-place-the-picture
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-content))
+    (push-place placed 0 0 0 1000 2000)
+    (comment "A 1600 by 800 picture at its natural size, CENTRED in a content")
+    (comment "box of 3200 by 1600 that starts 64 and 128 inside a fragment")
+    (comment "placed at 1000 and 2000. The room is 1600 by 800, so half of it")
+    (comment "is 800 by 400.")
+    (push-image images 7 1600 800 (of-none) 5000 5000 64 128 3200 1600)
+    (db-page order placed frags colours borders texts runs images 0
+             (wm-horizontal-tb) path quad tape)
+    (assert-eq (dl-image-w tape 0) 1600 "`none` is the natural size")
+    (assert-eq (dl-image-x tape 0) 1864
+               "the fragment, plus the inset, plus half the room")
+    (assert-eq (dl-image-y tape 0) 2528 "and the same down the block axis")))
+
+;; AND A BOX WITH NO IMAGE FALLS THROUGH TO ITS TEXT, which is Appendix E's step 6
+;; read the way it is written: `if the element is a block-level replaced element,
+;; then: the replaced content, ATOMICALLY` -- no line boxes and nothing to
+;; interleave -- and OTHERWISE the line boxes. One content step, two answers, never
+;; both.
+(deftest test-a-content-step-is-a-picture-or-a-run-and-never-both
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-content))
+    (push-place placed 0 0 0 0 0)
+    (push-text texts 0 1 0 1024 1 99 0)
+    (cells-push runs 1)
+    (push-run runs 40 0 800)
+    (push-no-image images)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0
+                        (wm-horizontal-tb) path quad tape) 1
+               "a box with no image draws its text")
+    (assert-eq (dl-op tape 0) (dl-glyphs) "which is a glyph run")
+    (comment "AND THE SAME BOX WITH AN IMAGE DRAWS THE IMAGE AND NOT THE TEXT,")
+    (comment "which is the half that says the two are exclusive rather than")
+    (comment "merely both present.")
+    (cells-drop images 0)
+    (push-image images 7 1600 800 (of-fill) 0 0 0 0 6400 3200)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0
+                        (wm-horizontal-tb) path quad tape) 1
+               "and one with an image draws one command, not two")
+    (assert-eq (dl-op tape 0) (dl-image) "which is the image")))
+
+;; AND AN IMAGE ARENA NOBODY FILLED PAINTS NOTHING, which is the rule every
+;; box-indexed arena here follows -- and the row that says a ROW OF NOUGHTS and no
+;; row at all mean the same thing, because the noughts are exactly what `im-at`
+;; answers past the end.
+(deftest test-an-image-arena-nobody-filled-paints-nothing
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-content))
+    (push-place placed 0 0 0 0 0)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0
+                        (wm-horizontal-tb) path quad tape) 0
+               "an empty image arena writes nothing")
+    (assert-eq (im-id images 0) -1
+               "because the id a box past the end reads is -1")
+    (assert-eq (im-at images 0 5) (of-fill)
+               "and every other field is nought, which is `of-fill`")))
+
+;; AND A BACKGROUND IMAGE IS STILL NOT ANSWERED, which is the boundary this slice
+;; does NOT close: `pa-bg-image` is a LATTICE -- `nome.background` answers a tile
+;; size, a step and a first origin -- and a tape of one command per tile is a
+;; different decision from a tape with a tiling command in it. Parked rather than
+;; guessed, and this law is what fails when it lands.
+(deftest test-a-background-image-writes-nothing-yet
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells path (new-cells) ^Cells quad (new-cells)
+        ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-bg-image))
+    (push-place placed 0 0 0 0 0)
+    (push-image images 7 1600 800 (of-fill) 0 0 0 0 6400 3200)
+    (assert-eq (db-page order placed frags colours borders texts runs images 0
+                        (wm-horizontal-tb) path quad tape) 0
+               "a background-image step writes nothing even with an image")))

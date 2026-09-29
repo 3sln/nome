@@ -74,13 +74,15 @@ public sealed class Projection {
         d.Backgrounds(e, colours);
         nome.Port.Cells borders = nome.Port.NewCells();
         d.Borders(e, borders);
+        nome.Port.Cells images = nome.Port.NewCells();
+        d.Images(e, images);
         // TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps:
         // the quadrilateral `BdSide` answers, and the path that carries a ring
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
         return nome.Dlbuild.DbPage(steps, placed, frags, colours, borders, texts,
-            runs, page, mode, path, quad, tape);
+            runs, images, page, mode, path, quad, tape);
     }
 
     /// <summary>The page a box's first fragment landed on, or -1.</summary>

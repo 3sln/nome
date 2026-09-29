@@ -7,6 +7,7 @@ import (
 	"nome/border"
 	"nome/displaylist"
 	"nome/dlbuild"
+	"nome/objectfit"
 	"nome/paint"
 	"nome/port"
 	"nome/wm"
@@ -67,6 +68,7 @@ func TestABackgroundBecomesAFill(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -74,7 +76,7 @@ func TestABackgroundBecomesAFill(t *testing.T) {
 	pushStep(order, 0, paint.PaBgColor())
 	pushPlace(placed, 0, 0, 0, 128, 256)
 	pushBg(colours, 1, 99)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "one background is one command")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "one background is one command")
 	port.AssertEq(t, displaylist.DlWalkable(tape), 1, "and the tape walks")
 	port.AssertEq(t, displaylist.DlCount(tape), 1, "and holds one command")
 	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlFill(), "which is a fill")
@@ -90,6 +92,7 @@ func TestTheFillIsTheFragmentsRectangle(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -97,7 +100,7 @@ func TestTheFillIsTheFragmentsRectangle(t *testing.T) {
 	pushStep(order, 0, paint.PaBgColor())
 	pushPlace(placed, 0, 0, 0, 128, 256)
 	pushBg(colours, 1, 99)
-	dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape)
+	dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape)
 	var at int32 = displaylist.DlFillPathAt(tape, 0)
 	port.AssertEq(t, displaylist.DlArg(tape, 0, at-2), 1, "one ring")
 	port.AssertEq(t, displaylist.DlArg(tape, 0, at-1), 4, "of four points")
@@ -115,6 +118,7 @@ func TestAVerticalFragmentSwapsItsAxes(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -122,7 +126,7 @@ func TestAVerticalFragmentSwapsItsAxes(t *testing.T) {
 	pushStep(order, 0, paint.PaBgColor())
 	pushPlace(placed, 0, 0, 0, 0, 0)
 	pushBg(colours, 1, 99)
-	dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmVerticalRl(), path, quad, tape)
+	dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmVerticalRl(), path, quad, tape)
 	var at int32 = displaylist.DlFillPathAt(tape, 0)
 	port.AssertEq(t, displaylist.DlArg(tape, 0, at+2), 3200, "the width is the BLOCK size in a vertical mode")
 	port.AssertEq(t, displaylist.DlArg(tape, 0, at+5), 6400, "and the height is the inline size")
@@ -136,6 +140,7 @@ func TestABoxOnAnotherPageIsSkipped(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -147,9 +152,9 @@ func TestABoxOnAnotherPageIsSkipped(t *testing.T) {
 	pushPlace(placed, 1, 1, 1, 0, 0)
 	pushBg(colours, 1, 11)
 	pushBg(colours, 1, 22)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "page 0 paints one of the two")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "page 0 paints one of the two")
 	port.AssertEq(t, displaylist.DlFillColour(tape, 0), 11, "and it is the one placed there")
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 1, wm.WmHorizontalTb(), path, quad, tape), 1, "and page 1 paints the other")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 1, wm.WmHorizontalTb(), path, quad, tape), 1, "and page 1 paints the other")
 	port.AssertEq(t, displaylist.DlFillColour(tape, 0), 22, "which is the one placed THERE")
 }
 
@@ -161,6 +166,7 @@ func TestNoBackgroundIsNoCommand(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -168,10 +174,10 @@ func TestNoBackgroundIsNoCommand(t *testing.T) {
 	pushStep(order, 0, paint.PaBgColor())
 	pushPlace(placed, 0, 0, 0, 0, 0)
 	pushBg(colours, dlbuild.BgNone(), 0)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "a box with no background writes nothing")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "a box with no background writes nothing")
 	port.AssertEq(t, port.CellsLen(tape), 0, "and the tape is empty")
 	var empty *port.Cells = port.NewCells()
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, empty, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "and so does a colour arena nobody filled")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, empty, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "and so does a colour arena nobody filled")
 }
 
 func TestAPhaseNotAnsweredWritesNothing(t *testing.T) {
@@ -182,6 +188,7 @@ func TestAPhaseNotAnsweredWritesNothing(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -193,7 +200,7 @@ func TestAPhaseNotAnsweredWritesNothing(t *testing.T) {
 	pushBand(borders, border.BdSolid(), 64, 1, 7)
 	pushBand(borders, border.BdSolid(), 64, 1, 7)
 	pushBand(borders, border.BdSolid(), 64, 1, 7)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "an image step writes no command yet")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "an image step writes no command yet")
 }
 
 func TestABorderBecomesFourBands(t *testing.T) {
@@ -204,6 +211,7 @@ func TestABorderBecomesFourBands(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -214,7 +222,7 @@ func TestABorderBecomesFourBands(t *testing.T) {
 	pushBand(borders, border.BdSolid(), 96, 1, 22)
 	pushBand(borders, border.BdSolid(), 128, 1, 33)
 	pushBand(borders, border.BdSolid(), 160, 1, 44)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 4, "four sides are four commands")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 4, "four sides are four commands")
 	port.AssertEq(t, displaylist.DlWalkable(tape), 1, "and the tape walks")
 	port.AssertEq(t, displaylist.DlCount(tape), 4, "and holds four")
 	port.AssertEq(t, displaylist.DlFillColour(tape, 0), 11, "the first is the TOP's colour")
@@ -230,6 +238,7 @@ func TestABandIsCutByItsNeighbours(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -240,7 +249,7 @@ func TestABandIsCutByItsNeighbours(t *testing.T) {
 	pushBand(borders, border.BdSolid(), 96, 1, 22)
 	pushBand(borders, border.BdSolid(), 128, 1, 33)
 	pushBand(borders, border.BdSolid(), 160, 1, 44)
-	dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape)
+	dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape)
 	var at int32 = displaylist.DlFillPathAt(tape, 0)
 	port.AssertEq(t, displaylist.DlArg(tape, 0, at-2), 1, "one ring")
 	port.AssertEq(t, displaylist.DlArg(tape, 0, at-1), 4, "of four points")
@@ -259,6 +268,7 @@ func TestThreeWaysASidePaintsNothing(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -269,7 +279,7 @@ func TestThreeWaysASidePaintsNothing(t *testing.T) {
 	pushBand(borders, border.BdNone(), 96, 1, 22)
 	pushBand(borders, border.BdSolid(), 128, dlbuild.BgNone(), 33)
 	pushBand(borders, border.BdHidden(), 160, 1, 44)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "no width, no style, no colour and no band")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "no width, no style, no colour and no band")
 	port.AssertEq(t, port.CellsLen(tape), 0, "and the tape is empty")
 	port.AssertEq(t, dlbuild.BsPaints(borders, 0, border.BdTop()), 0, "a width of nought paints not")
 	port.AssertEq(t, dlbuild.BsPaints(borders, 0, border.BdRight()), 0, "nor does `none`")
@@ -285,6 +295,7 @@ func TestAStyleNotAnsweredWritesNothing(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -295,7 +306,7 @@ func TestAStyleNotAnsweredWritesNothing(t *testing.T) {
 	pushBand(borders, border.BdSolid(), 96, 1, 22)
 	pushBand(borders, border.BdDashed(), 128, 1, 33)
 	pushBand(borders, border.BdDashed(), 160, 1, 44)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "only the solid side of four is a band yet")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "only the solid side of four is a band yet")
 	port.AssertEq(t, displaylist.DlFillColour(tape, 0), 22, "and it is the one that is solid")
 }
 
@@ -307,13 +318,14 @@ func TestABorderArenaNobodyFilledPaintsNothing(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
 	pushFrag(frags, 6400, 3200)
 	pushStep(order, 0, paint.PaBorder())
 	pushPlace(placed, 0, 0, 0, 0, 0)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "an empty border arena writes nothing")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "an empty border arena writes nothing")
 	port.AssertEq(t, dlbuild.BsStyle(borders, 0, border.BdTop()), border.BdNone(), "because the style a box past the end reads is `none`")
 	port.AssertEq(t, dlbuild.BsSpace(borders, 0, border.BdTop()), dlbuild.BgNone(), "and its space is `nobody said`")
 }
@@ -347,6 +359,7 @@ func TestALineBecomesAGlyphRun(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -357,7 +370,7 @@ func TestALineBecomesAGlyphRun(t *testing.T) {
 	port.CellsPush(runs, 2)
 	pushRun(runs, 40, 0, 800)
 	pushRun(runs, 41, 512, 800)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "one line is one command")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "one line is one command")
 	port.AssertEq(t, displaylist.DlWalkable(tape), 1, "and the tape walks")
 	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlGlyphs(), "which is a glyph run")
 	port.AssertEq(t, displaylist.DlGlyphFont(tape, 0), 3, "in the font the host named")
@@ -376,6 +389,7 @@ func TestARunIsShiftedOntoThePage(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -386,7 +400,7 @@ func TestARunIsShiftedOntoThePage(t *testing.T) {
 	port.CellsPush(runs, 2)
 	pushRun(runs, 40, 0, 800)
 	pushRun(runs, 41, 512, 800)
-	dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape)
+	dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape)
 	port.AssertEq(t, displaylist.DlGlyphX(tape, 0, 0), 128, "the first glyph sits at the fragment's inline offset")
 	port.AssertEq(t, displaylist.DlGlyphY(tape, 0, 0), 1056, "and its baseline is the block offset plus the line's")
 	port.AssertEq(t, displaylist.DlGlyphX(tape, 0, 1), 640, "and the second is its own advance further along")
@@ -400,6 +414,7 @@ func TestEveryLineIsItsOwnCommand(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -411,7 +426,7 @@ func TestEveryLineIsItsOwnCommand(t *testing.T) {
 	pushRun(runs, 40, 0, 800)
 	port.CellsPush(runs, 1)
 	pushRun(runs, 41, 0, 2080)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 2, "two lines are two commands")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 2, "two lines are two commands")
 	port.AssertEq(t, displaylist.DlCount(tape), 2, "and the tape holds two")
 	port.AssertEq(t, displaylist.DlGlyphId(tape, 0, 0), 40, "the first line's glyph")
 	var second int32 = displaylist.DlNext(tape, 0)
@@ -427,6 +442,7 @@ func TestALineWithNoGlyphsWritesNothing(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -437,7 +453,7 @@ func TestALineWithNoGlyphsWritesNothing(t *testing.T) {
 	port.CellsPush(runs, 0)
 	port.CellsPush(runs, 1)
 	pushRun(runs, 41, 0, 2080)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "the empty line writes nothing and the other one does")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "the empty line writes nothing and the other one does")
 	port.AssertEq(t, displaylist.DlGlyphId(tape, 0, 0), 41, "and the command is the line that has a glyph on it")
 }
 
@@ -449,6 +465,7 @@ func TestTextIsDrawnInItsOwnersFragment(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
@@ -460,13 +477,13 @@ func TestTextIsDrawnInItsOwnersFragment(t *testing.T) {
 	pushText(texts, 0, 1, 0, 1024, 1, 99, 0)
 	port.CellsPush(runs, 1)
 	pushRun(runs, 40, 0, 800)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "the text box has no fragment and its text is drawn anyway")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "the text box has no fragment and its text is drawn anyway")
 	port.AssertEq(t, displaylist.DlGlyphX(tape, 0, 0), 128, "at the OWNER's inline offset")
 	port.AssertEq(t, dlbuild.TxOwner(texts, 1), 0, "which is the box the host named")
 	// AND AN OWNER THAT IS NOT PLACED ON THIS PAGE DRAWS NOTHING, which
 	// is the same page filter every other phase gets -- asked of the
 	// owner, because that is the box with a page.
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 1, wm.WmHorizontalTb(), path, quad, tape), 0, "page 1 holds neither")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 1, wm.WmHorizontalTb(), path, quad, tape), 0, "page 1 holds neither")
 }
 
 func TestATextArenaNobodyFilledPaintsNothing(t *testing.T) {
@@ -477,13 +494,14 @@ func TestATextArenaNobodyFilledPaintsNothing(t *testing.T) {
 	var borders *port.Cells = port.NewCells()
 	var texts *port.Cells = port.NewCells()
 	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
 	var path *port.Cells = port.NewCells()
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
 	pushFrag(frags, 6400, 3200)
 	pushStep(order, 0, paint.PaContent())
 	pushPlace(placed, 0, 0, 0, 0, 0)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "an empty text arena writes nothing")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "an empty text arena writes nothing")
 	port.AssertEq(t, dlbuild.TxSpace(texts, 0), dlbuild.BgNone(), "because the space a box past the end reads is `nobody said`")
 	port.AssertEq(t, dlbuild.TxRunsAt(texts, 0), -1, "and it has no runs")
 	port.AssertEq(t, dlbuild.TxOwner(texts, 0), -1, "and no box to be drawn in")
@@ -493,5 +511,188 @@ func TestATextArenaNobodyFilledPaintsNothing(t *testing.T) {
 	pushText(texts, 0, 1, 0, 1024, dlbuild.BgNone(), 99, 0)
 	port.CellsPush(runs, 1)
 	pushRun(runs, 40, 0, 800)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "a box with glyphs and no colour writes nothing")
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "a box with glyphs and no colour writes nothing")
+}
+
+func pushImage(images *port.Cells, id int32, nw int32, nh int32, fit int32, pctx int32, pcty int32, insetx int32, insety int32, bw int32, bh int32) int32 {
+	// One box's image, with the RATIO taken from the natural size --
+	// which is what a raster picture has and what an SVG may not.
+	port.CellsPush(images, id)
+	port.CellsPush(images, nw)
+	port.CellsPush(images, nh)
+	port.CellsPush(images, nw)
+	port.CellsPush(images, nh)
+	port.CellsPush(images, fit)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, pctx)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, pcty)
+	port.CellsPush(images, insetx)
+	port.CellsPush(images, insety)
+	port.CellsPush(images, bw)
+	port.CellsPush(images, bh)
+	return 0
+}
+
+func pushNoImage(images *port.Cells) int32 {
+	port.CellsPush(images, -1)
+	var c int32 = 1
+	for c < dlbuild.ImStride() {
+		port.CellsPush(images, 0)
+		c += 1
+	}
+	return 0
+}
+
+func TestAReplacedElementsImageBecomesOneCommand(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaContent())
+	pushPlace(placed, 0, 0, 0, 128, 256)
+	// `of-fill` STRETCHES TO THE CONTENT BOX, which is the initial
+	// value and the case with no arithmetic in it -- so the rectangle
+	// the command carries is the content box exactly.
+	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "one image is one command")
+	port.AssertEq(t, displaylist.DlWalkable(tape), 1, "and the tape walks")
+	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlImage(), "which is an image")
+	port.AssertEq(t, displaylist.DlImageId(tape, 0), 7, "carrying the resource id")
+	port.AssertEq(t, displaylist.DlImageW(tape, 0), 6400, "as wide as the content box")
+	port.AssertEq(t, displaylist.DlImageH(tape, 0), 3200, "and as tall")
+	port.AssertEq(t, displaylist.DlImageX(tape, 0), 128, "at the fragment's inline offset")
+	port.AssertEq(t, displaylist.DlImageY(tape, 0), 256, "and its block offset")
+}
+
+func TestObjectFitIsHonoured(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 3200, 3200)
+	pushStep(order, 0, paint.PaContent())
+	pushPlace(placed, 0, 0, 0, 0, 0)
+	// A TWO-TO-ONE PICTURE IN A SQUARE BOX under `contain` is as wide as
+	// the box and half as tall, and under `fill` it is the whole square.
+	pushImage(images, 7, 1600, 800, objectfit.OfContain(), 0, 0, 0, 0, 3200, 3200)
+	dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape)
+	port.AssertEq(t, displaylist.DlImageW(tape, 0), 3200, "`contain` fills the inline axis")
+	port.AssertEq(t, displaylist.DlImageH(tape, 0), 1600, "and keeps the ratio")
+	port.CellsDrop(images, 0)
+	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0, 0, 0, 3200, 3200)
+	dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape)
+	port.AssertEq(t, displaylist.DlImageH(tape, 0), 3200, "where `fill` stretches it")
+}
+
+func TestThreeOffsetsPlaceThePicture(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaContent())
+	pushPlace(placed, 0, 0, 0, 1000, 2000)
+	// A 1600 by 800 picture at its natural size, CENTRED in a content
+	// box of 3200 by 1600 that starts 64 and 128 inside a fragment
+	// placed at 1000 and 2000. The room is 1600 by 800, so half of it
+	// is 800 by 400.
+	pushImage(images, 7, 1600, 800, objectfit.OfNone(), 5000, 5000, 64, 128, 3200, 1600)
+	dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape)
+	port.AssertEq(t, displaylist.DlImageW(tape, 0), 1600, "`none` is the natural size")
+	port.AssertEq(t, displaylist.DlImageX(tape, 0), 1864, "the fragment, plus the inset, plus half the room")
+	port.AssertEq(t, displaylist.DlImageY(tape, 0), 2528, "and the same down the block axis")
+}
+
+func TestAContentStepIsAPictureOrARunAndNeverBoth(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaContent())
+	pushPlace(placed, 0, 0, 0, 0, 0)
+	pushText(texts, 0, 1, 0, 1024, 1, 99, 0)
+	port.CellsPush(runs, 1)
+	pushRun(runs, 40, 0, 800)
+	pushNoImage(images)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "a box with no image draws its text")
+	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlGlyphs(), "which is a glyph run")
+	// AND THE SAME BOX WITH AN IMAGE DRAWS THE IMAGE AND NOT THE TEXT,
+	// which is the half that says the two are exclusive rather than
+	// merely both present.
+	port.CellsDrop(images, 0)
+	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "and one with an image draws one command, not two")
+	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlImage(), "which is the image")
+}
+
+func TestAnImageArenaNobodyFilledPaintsNothing(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaContent())
+	pushPlace(placed, 0, 0, 0, 0, 0)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "an empty image arena writes nothing")
+	port.AssertEq(t, dlbuild.ImId(images, 0), -1, "because the id a box past the end reads is -1")
+	port.AssertEq(t, dlbuild.ImAt(images, 0, 5), objectfit.OfFill(), "and every other field is nought, which is `of-fill`")
+}
+
+func TestABackgroundImageWritesNothingYet(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaBgImage())
+	pushPlace(placed, 0, 0, 0, 0, 0)
+	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "a background-image step writes nothing even with an image")
 }

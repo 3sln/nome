@@ -20,7 +20,9 @@ use crate::nome::bundle;
 use crate::nome::boxtree;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
+use crate::nome::background;
 use crate::nome::border;
+use crate::nome::objectfit;
 use crate::nome::linebox;
 use crate::nome::lu;
 use crate::nome::round;
@@ -902,6 +904,8 @@ impl Projection {
         d.backgrounds(e, &mut colours);
         let mut borders = port::Cells::new();
         d.borders(e, &mut borders);
+        let mut images = port::Cells::new();
+        d.images(e, &mut images);
         // TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps:
         // the quadrilateral `bd_side` answers, and the path that carries a ring
         // count ahead of it. Cells only push.
@@ -909,8 +913,8 @@ impl Projection {
         let mut quad = port::Cells::new();
         dlbuild::db_page(&mut steps, &mut self.placed, &mut self.frags,
                          &mut colours, &mut borders, &mut self.texts,
-                         &mut self.runs, page, self.mode, &mut path, &mut quad,
-                         tape)
+                         &mut self.runs, &mut images, page, self.mode, &mut path,
+                         &mut quad, tape)
     }
 
     /// The page a box's first fragment landed on, or -1 for a box that produced
@@ -5272,6 +5276,20 @@ impl Document {
             if self.box_at(e, b, boxtree::bf_outer()) == display::ot_inline() {
                 kind = paint::pa_inline();
             }
+            // AND A REPLACED ELEMENT IS `pa_replaced`, WHICH IS THE OTHER HALF
+            // OF WHAT MAKES A CONTENT STEP EXIST: Appendix E's step 6 has two
+            // branches and the kind chooses between them. An element with an
+            // image is what `replaced` means here.
+            if el >= 0 {
+                let (_, _, has) = self.image_of(el);
+                if has {
+                    kind = if kind == paint::pa_inline() {
+                        paint::pa_inline_replaced()
+                    } else {
+                        paint::pa_replaced()
+                    };
+                }
+            }
             // AND A TEXT BOX IS `pa_text`, WHICH IS WHAT MAKES A CONTENT STEP
             // EXIST: Appendix E's step 6 walks a block's line boxes and emits
             // `pa_content` for each TEXT box in them. `bf_el` holds the NODE for a
@@ -5345,6 +5363,128 @@ impl Document {
             port::cells_push(out, word);
         }
         n
+    }
+
+    /// `nome.dlbuild`'s image arena -- sixteen cells a box -- from the resolved
+    /// images and the cascade. Answers how many boxes it wrote.
+    ///
+    /// A REPLACED ELEMENT'S CONTENT AND NOT A BACKGROUND IMAGE: `pa_bg_image` is a
+    /// LATTICE, and whether a tape carries one command per tile or gains a tiling
+    /// command of its own is a decision nothing has forced yet.
+    ///
+    /// THE ID IS ONE PER ELEMENT WITH AN IMAGE, IN BOX ORDER, and two elements
+    /// given one file get two ids -- a stated boundary. A writer embeds one stream
+    /// per id, so folding them is worth doing, and `same_image` is the question to
+    /// ask; the fold belongs with the writer, which has the stream table.
+    pub fn images(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let n = self.box_count(e);
+        let mut facts = port::Cells::new();
+        let mut model = port::Cells::new();
+        self.layout_facts(e, &mut facts, &mut model);
+        let mut next = 0;
+        port::cells_drop(out, 0);
+        for b in 0..n {
+            let el = self.box_at(e, b, boxtree::bf_el());
+            let (nw, nh, ok) = if el >= 0 {
+                self.image_of(el)
+            } else {
+                (0, 0, false)
+            };
+            if !ok {
+                port::cells_push(out, -1);
+                for _ in 1..dlbuild::im_stride() {
+                    port::cells_push(out, 0);
+                }
+                continue;
+            }
+            let id = next;
+            next += 1;
+            // THE NATURAL SIZE IS IN CSS PIXELS AND THE ARENA IS IN LAYOUT UNITS.
+            let nw_lu = lu::lu_from_px(nw);
+            let nh_lu = lu::lu_from_px(nh);
+            let fit = Document::object_fit(&self.value(el, "object-fit"));
+            let (fx, lx, px) = self.position_half(el, "object-position", 0);
+            let (fy, ly, py) = self.position_half(el, "object-position", 1);
+            // THE CONTENT BOX: the fragment is the BORDER box and the inset is
+            // border plus padding, which `bm_edges_*` is exactly.
+            let inset_x = blocklayout::bm_at(&mut model, b,
+                                             blocklayout::bm_edges_inline_start());
+            let inset_y = blocklayout::bm_at(&mut model, b,
+                                             blocklayout::bm_edges_block_start());
+            let mut box_w = self.size_lu(el, "width");
+            let mut box_h = self.size_lu(el, "height");
+            if box_w == sizing::sz_auto() {
+                box_w = nw_lu;
+            }
+            if box_h == sizing::sz_auto() {
+                box_h = nh_lu;
+            }
+            port::cells_push(out, id);
+            port::cells_push(out, nw_lu);
+            port::cells_push(out, nh_lu);
+            port::cells_push(out, nw_lu);
+            port::cells_push(out, nh_lu);
+            port::cells_push(out, fit);
+            port::cells_push(out, fx);
+            port::cells_push(out, lx);
+            port::cells_push(out, px);
+            port::cells_push(out, fy);
+            port::cells_push(out, ly);
+            port::cells_push(out, py);
+            port::cells_push(out, inset_x);
+            port::cells_push(out, inset_y);
+            port::cells_push(out, box_w);
+            port::cells_push(out, box_h);
+        }
+        n
+    }
+
+    /// One `object-fit` keyword as `nome.objectfit`'s code. ANYTHING UNRECOGNISED
+    /// IS `fill`, the initial value.
+    fn object_fit(text: &str) -> i32 {
+        match text.trim() {
+            "contain" => objectfit::of_contain(),
+            "cover" => objectfit::of_cover(),
+            "none" => objectfit::of_none(),
+            "scale-down" => objectfit::of_scale_down(),
+            _ => objectfit::of_fill(),
+        }
+    }
+
+    /// One axis of an `object-position` as `bg_offset`'s triple: from the far edge,
+    /// a length, and a percentage in `bg_whole` units.
+    ///
+    /// `50% 50%` IS THE INITIAL VALUE, which is why an unreadable one is a HALF and
+    /// not a nought: a picture nobody positioned is centred. And only the
+    /// two-value form is read -- the three- and four-value forms are what the `far`
+    /// cell exists for and a stated gap.
+    fn position_half(&mut self, el: i32, property: &str, axis: usize)
+                     -> (i32, i32, i32) {
+        let value = self.value(el, property);
+        let parts: Vec<&str> = value.trim().split_whitespace().collect();
+        let half = background::bg_whole() / 2;
+        if parts.is_empty() {
+            return (0, 0, half);
+        }
+        let at = if parts.len() == 1 { 0 } else { axis };
+        if at >= parts.len() {
+            return (0, 0, half);
+        }
+        let t = parts[at];
+        match t {
+            "left" | "top" => return (0, 0, 0),
+            "right" | "bottom" => return (0, 0, background::bg_whole()),
+            "center" => return (0, 0, half),
+            _ => {}
+        }
+        if let Some(num) = t.strip_suffix('%') {
+            if let Ok(v) = num.parse::<f64>() {
+                return (0, 0, (v * background::bg_whole() as f64 / 100.0) as i32);
+            }
+            return (0, 0, half);
+        }
+        let lu = self.length_lu(t);
+        (0, lu, 0)
     }
 
     /// `nome.dlbuild`'s border arena -- four sides a box and four cells a side,

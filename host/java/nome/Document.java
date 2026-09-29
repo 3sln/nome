@@ -1242,6 +1242,13 @@ public final class Document {
             if (boxAt(e, b, nome.Boxtree.bfOuter()) == nome.Display.otInline()) {
                 kind = nome.Paint.paInline();
             }
+            // AND A REPLACED ELEMENT IS `paReplaced`, WHICH IS THE OTHER HALF OF
+            // WHAT MAKES A CONTENT STEP EXIST: Appendix E's step 6 has two
+            // branches and the kind chooses between them.
+            if (el >= 0 && imageOf(el)[2] == 1) {
+                kind = kind == nome.Paint.paInline()
+                    ? nome.Paint.paInlineReplaced() : nome.Paint.paReplaced();
+            }
             // AND A TEXT BOX IS `paText`, WHICH IS WHAT MAKES A CONTENT STEP
             // EXIST: Appendix E's step 6 emits `paContent` for each TEXT box in a
             // block's line boxes. `bfEl` holds the NODE for a text box.
@@ -1327,6 +1334,133 @@ public final class Document {
      * int and this does not.
      */
     private static final long NO_COLOUR = 1L << 40;
+
+    /**
+     * `nome.dlbuild`'s image arena -- sixteen cells a box -- from the resolved
+     * images and the cascade. Answers how many boxes it wrote.
+     *
+     * A REPLACED ELEMENT'S CONTENT AND NOT A BACKGROUND IMAGE: `paBgImage` is a
+     * LATTICE, and whether a tape carries one command per tile or gains a tiling
+     * command of its own is a decision nothing has forced yet.
+     *
+     * THE ID IS ONE PER ELEMENT WITH AN IMAGE, IN BOX ORDER, and two elements
+     * given one file get two ids -- a stated boundary. A writer embeds one stream
+     * per id, so folding them is worth doing, and `sameImage` is the question to
+     * ask; the fold belongs with the writer, which has the stream table.
+     */
+    public int images(nome.Engine e, nome.Port.Cells out) {
+        int n = boxCount(e);
+        nome.Port.Cells facts = nome.Port.newCells();
+        nome.Port.Cells model = nome.Port.newCells();
+        layoutFacts(e, facts, model);
+        int next = 0;
+        nome.Port.cellsDrop(out, 0);
+        for (int b = 0; b < n; b++) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            int[] nat = el >= 0 ? imageOf(el) : new int[] {0, 0, 0};
+            if (nat[2] == 0) {
+                nome.Port.cellsPush(out, -1);
+                for (int c = 1; c < nome.Dlbuild.imStride(); c++) {
+                    nome.Port.cellsPush(out, 0);
+                }
+                continue;
+            }
+            int id = next;
+            next++;
+            // THE NATURAL SIZE IS IN CSS PIXELS AND THE ARENA IS IN LAYOUT UNITS.
+            int nwLu = nome.Lu.luFromPx(nat[0]);
+            int nhLu = nome.Lu.luFromPx(nat[1]);
+            int fit = objectFit(value(el, "object-fit"));
+            int[] hx = positionHalf(el, "object-position", 0);
+            int[] hy = positionHalf(el, "object-position", 1);
+            // THE CONTENT BOX: the fragment is the BORDER box and the inset is
+            // border plus padding, which `bmEdges*` is exactly.
+            int insetX = nome.Blocklayout.bmAt(model, b,
+                nome.Blocklayout.bmEdgesInlineStart());
+            int insetY = nome.Blocklayout.bmAt(model, b,
+                nome.Blocklayout.bmEdgesBlockStart());
+            int boxW = sizeLu(el, "width");
+            int boxH = sizeLu(el, "height");
+            if (boxW == nome.Sizing.szAuto()) {
+                boxW = nwLu;
+            }
+            if (boxH == nome.Sizing.szAuto()) {
+                boxH = nhLu;
+            }
+            nome.Port.cellsPush(out, id);
+            nome.Port.cellsPush(out, nwLu);
+            nome.Port.cellsPush(out, nhLu);
+            nome.Port.cellsPush(out, nwLu);
+            nome.Port.cellsPush(out, nhLu);
+            nome.Port.cellsPush(out, fit);
+            nome.Port.cellsPush(out, hx[0]);
+            nome.Port.cellsPush(out, hx[1]);
+            nome.Port.cellsPush(out, hx[2]);
+            nome.Port.cellsPush(out, hy[0]);
+            nome.Port.cellsPush(out, hy[1]);
+            nome.Port.cellsPush(out, hy[2]);
+            nome.Port.cellsPush(out, insetX);
+            nome.Port.cellsPush(out, insetY);
+            nome.Port.cellsPush(out, boxW);
+            nome.Port.cellsPush(out, boxH);
+        }
+        return n;
+    }
+
+    /**
+     * One `object-fit` keyword as `nome.objectfit`'s code. ANYTHING UNRECOGNISED
+     * IS `fill`, the initial value.
+     */
+    private static int objectFit(String text) {
+        switch (text.trim()) {
+            case "contain": return nome.Objectfit.ofContain();
+            case "cover": return nome.Objectfit.ofCover();
+            case "none": return nome.Objectfit.ofNone();
+            case "scale-down": return nome.Objectfit.ofScaleDown();
+            default: return nome.Objectfit.ofFill();
+        }
+    }
+
+    /**
+     * One axis of an `object-position` as `bgOffset`'s triple: from the far edge,
+     * a length, and a percentage in `bgWhole` units.
+     *
+     * `50% 50%` IS THE INITIAL VALUE, which is why an unreadable one is a HALF and
+     * not a nought: a picture nobody positioned is centred. Only the two-value
+     * form is read -- the three- and four-value forms are what the `far` cell
+     * exists for and a stated gap.
+     */
+    private int[] positionHalf(int el, String property, int axis) {
+        String[] parts = value(el, property).trim().split("\\s+");
+        int half = nome.Background.bgWhole() / 2;
+        if (parts.length == 0 || parts[0].isEmpty()) {
+            return new int[] {0, 0, half};
+        }
+        int at = parts.length == 1 ? 0 : axis;
+        if (at >= parts.length) {
+            return new int[] {0, 0, half};
+        }
+        String t = parts[at];
+        if (t.equals("left") || t.equals("top")) {
+            return new int[] {0, 0, 0};
+        }
+        if (t.equals("right") || t.equals("bottom")) {
+            return new int[] {0, 0, nome.Background.bgWhole()};
+        }
+        if (t.equals("center")) {
+            return new int[] {0, 0, half};
+        }
+        if (t.endsWith("%")) {
+            try {
+                double v = Double.parseDouble(t.substring(0, t.length() - 1));
+                return new int[] {0, 0,
+                    (int) (v * nome.Background.bgWhole() / 100)};
+            } catch (NumberFormatException ex) {
+                return new int[] {0, 0, half};
+            }
+        }
+        return new int[] {0, lengthLu(t), 0};
+    }
 
     /**
      * `nome.dlbuild`'s border arena -- four sides a box and four cells a side,
