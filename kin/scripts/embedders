@@ -27,6 +27,9 @@
 # trees is a gate that will keep saying ok when the fourth arrives broken.
 set -e
 cd "$(dirname "$0")/../.."
+# EVERY PROGRAM THIS RUNS ON A FOREIGN RUNTIME IS CAPPED -- see `kin/scripts/cap`,
+# and D845 for the twenty-five hours that asked for it.
+nome_cap="$(pwd)/kin/scripts/cap"
 repo=$(pwd)
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-embedders.XXXXXX")
@@ -256,9 +259,9 @@ static class SheetCheck {
     }
 }
 CSMAIN
-  if (cd "$work/cssheets" && DOTNET_NOLOGO=1 dotnet build -v q -o out \
+  if (cd "$work/cssheets" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -o out \
         > "$work/sheets.cs.err" 2>&1 \
-      && DOTNET_NOLOGO=1 dotnet out/cssheets.dll > "$work/sheets.cs.txt" \
+      && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/cssheets.dll > "$work/sheets.cs.txt" \
         2>> "$work/sheets.cs.err"); then
     sheetsCs=1
   else
@@ -1881,9 +1884,9 @@ static class CascCheck {
     }
 }
 CSMAIN
-  if (cd "$work/cscasc" && DOTNET_NOLOGO=1 dotnet build -v q -o out \
+  if (cd "$work/cscasc" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -o out \
         > "$work/casc.cs.err" 2>&1 \
-      && DOTNET_NOLOGO=1 dotnet out/cscasc.dll \
+      && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/cscasc.dll \
            "$repo/test/engine/cascade.txt" > "$work/casc.cs.txt" \
         2>> "$work/casc.cs.err"); then
     cascCs=1
@@ -1987,7 +1990,7 @@ if command -v dotnet > /dev/null 2>&1; then
   </PropertyGroup>
 </Project>
 PROJ
-  if (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet build -v q -o out \
+  if (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -o out \
         > "$work/cs.err" 2>&1); then
     echo "  ok   the C# embedder API compiles"
   else

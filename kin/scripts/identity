@@ -15,6 +15,9 @@
 # layer yet. The gate is written so that adding one is adding a line.
 set -e
 cd "$(dirname "$0")/../.."
+# EVERY PROGRAM THIS RUNS ON A FOREIGN RUNTIME IS CAPPED -- see `kin/scripts/cap`,
+# and D845 for the twenty-five hours that asked for it.
+nome_cap="$(pwd)/kin/scripts/cap"
 repo=$(pwd)
 
 command -v go > /dev/null || { echo "  SKIP go not on PATH"; exit 0; }
@@ -913,7 +916,7 @@ static class Main_ {
     }
 }
 CSMAIN
-  (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet build -v q -o out \
+  (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -o out \
      > "$work/csbuild.log" 2>&1 \
      || { echo "  FAIL csharp refused the host layer:"
           grep -E "error" "$work/csbuild.log" | sed 's/^/    /' | head -20
@@ -922,10 +925,10 @@ CSMAIN
   : > "$work/cs.cbundle"
   : > "$work/go.cbundle"
   for doc in doc.html doc2.html; do
-    (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/$doc" \
+    (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/csid.dll "$work/$doc" \
        > "$work/cs.$doc.tree")
     cat "$work/cs.$doc.tree" >> "$work/cs.tree"
-    (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/$doc" bundle \
+    (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/csid.dll "$work/$doc" bundle \
        > "$work/cs.$doc.bundle")
     cat "$work/go.$doc.bundle" >> "$work/go.cbundle"
     cat "$work/cs.$doc.bundle" >> "$work/cs.cbundle"
@@ -955,14 +958,14 @@ CSMAIN
     grep -h roundtrip "$work/cs.cbundle" | sed 's/^/    /' | head -4
     exit 1
   fi
-  (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/go.resolved" \
+  (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/csid.dll "$work/go.resolved" \
      reread > "$work/cs.resolved")
   # AND THE FOUR-ARM COMPARISON, which is P7.3: every arm now PRODUCES a resolved
   # document rather than three producing and one reading, so one `cmp` stands for
   # the claim SPEC §9.1 makes -- ship one document to four targets and compare the
   # bytes. The Java and C# arms register the same fixture resolvers the Go and Rust
   # arms do, which is the only way their output can be the same bytes at all.
-  (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/doc.html" \
+  (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/csid.dll "$work/doc.html" \
      resolved > "$work/cs.rbundle")
   (cd "$work/java" && "$JDK/bin/java" Main "$work/doc.html" resolved \
      > "$work/java.rbundle")
@@ -1005,7 +1008,7 @@ if [ -f "$work/java/Main.class" ]; then
      > "$work/java.paint")
 fi
 if [ -f "$work/cs/out/csid.dll" ]; then
-  (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/csid.dll "$work/paint.html" \
+  (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/csid.dll "$work/paint.html" \
      paint > "$work/cs.paint")
 fi
 # AND THE SHAPE IS ASSERTED AND NOT ONLY MATCHED, which is the half a comparison

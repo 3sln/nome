@@ -119,6 +119,16 @@ PY
 if [ "$missing" = 0 ]; then
   echo "  ok   every gate's module list is closed under what it imports"
 fi
+# AND A FAILURE HERE FAILS THE GATE, which it did not until D845: this section
+# printed `FAIL` and set `$missing`, and nothing ever read `$missing` again -- so
+# the gate exited nought. `bb shape` was broken by D838's `nome.lu` require for
+# seven decisions, and every run of this gate SAW IT, printed it, and passed. A
+# reader looking at the last line saw `ok`, and a script looking at the status saw
+# nought, and the FAIL was the first line of the output where neither looked.
+#
+# DEFERRED TO THE END rather than exiting here, so that the three questions below
+# still report on a run where this one fails -- one broken list should not hide a
+# broken harness.
 
 built=0
 broken=0
@@ -236,3 +246,65 @@ for state, head, text in block_items(live):
 sys.exit(1 if bad else 0)
 PY
 echo "  ok   every open roadmap item names only things that exist"
+
+# ---- and that nothing on a foreign runtime can run forever -----------------
+#
+# THE FOURTH THING THIS GATE ASKS, and it exists because of what the other three
+# could not see. A `dotnet` arm of `bb embedders` hung on the cascade corpus and
+# ran for TWENTY-FIVE HOURS at a full core and seven gigabytes; the gate sat in
+# `wait` the whole time, and every run of it that was interrupted leaked its work
+# directory, because a `trap ... EXIT` fires on exit and a hung process does not
+# exit. Twenty-seven directories, 263 megabytes. D845.
+#
+# SO EVERY PROGRAM A GATE RUNS ON `dotnet` GOES THROUGH `kin/scripts/cap`, and
+# this checks it -- which is the same arrangement as the module lists above: a
+# rule that lives in many files is kept by a check in one, or it is kept by
+# nobody the day a new gate is written.
+#
+# ONLY `dotnet` BECAUSE ONLY `dotnet` HAS HUNG, which is a boundary with its reason
+# rather than an oversight. The JVM, `rustc`, `cargo` and `go run` are runtimes a
+# gate could hang in too, and extending this is adding a name to `RUNTIMES` --
+# but capping twenty-six invocations nobody has seen hang, on a guess, would be
+# guarding the wrong thing first.
+python3 - "$repo" <<'PY' || { echo "  FAIL a program on a foreign runtime is not capped"; exit 1; }
+import os, re, sys
+
+repo = sys.argv[1]
+RUNTIMES = [r"\bdotnet (build|out/|run\b)"]
+bad = 0
+scripts = os.path.join(repo, "kin", "scripts")
+for name in sorted(os.listdir(scripts)):
+    p = os.path.join(scripts, name)
+    if not os.path.isfile(p) or name.endswith((".go", ".py", ".fea")) \
+       or name == "cap" or name == "harnesses":
+        continue
+    lines = open(p).read().split("\n")
+    uses = False
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("#"):
+            continue
+        for rt in RUNTIMES:
+            for m in re.finditer(rt, line):
+                # CAPPED MEANS THE CAP IS THE THING RUNNING IT: `"$nome_cap" 900`
+                # immediately before the runtime's name.
+                before = line[:m.start()]
+                if not re.search(r'"\$nome_cap" \d+ $', before):
+                    bad += 1
+                    print("    %s:%d runs `%s` uncapped" % (name, i + 1, m.group(0)))
+                else:
+                    uses = True
+    # AND A GATE THAT USES THE CAP DEFINES IT, because an unset variable expands
+    # to nothing and `"" 900 dotnet` is a command named the empty string -- which
+    # fails, but fails as `command not found` and not as the thing it is.
+    if uses and not any(l.startswith('nome_cap="$(pwd)/kin/scripts/cap"')
+                        for l in lines):
+        bad += 1
+        print("    %s uses `$nome_cap` and never sets it" % name)
+sys.exit(1 if bad else 0)
+PY
+echo "  ok   every program on a foreign runtime is capped"
+
+# THE MODULE-LIST QUESTION'S ANSWER, read at last.
+if [ "$missing" != 0 ]; then
+  exit 1
+fi

@@ -48,6 +48,9 @@
 # that missed that would report yesterday's answer about today's compiler.
 set -e
 cd "$(dirname "$0")/../.."
+# EVERY PROGRAM THIS RUNS ON A FOREIGN RUNTIME IS CAPPED -- see `kin/scripts/cap`,
+# and D845 for the twenty-five hours that asked for it.
+nome_cap="$(pwd)/kin/scripts/cap"
 repo=$(pwd)
 
 mode=${1:-all}
@@ -169,7 +172,7 @@ case "$todo" in *csharp*)
   </PropertyGroup>
 </Project>
 PROJ
-  (cd "$work/cs" && dotnet build -v q -c Release -o "$work/csbin"      > "$work/cs.log" 2>&1      || { echo "  FAIL dotnet refused the driver:"; sed 's/^/    /' "$work/cs.log" | head -30; exit 1; })
+  (cd "$work/cs" && "$nome_cap" 900 dotnet build -v q -c Release -o "$work/csbin"      > "$work/cs.log" 2>&1      || { echo "  FAIL dotnet refused the driver:"; sed 's/^/    /' "$work/cs.log" | head -30; exit 1; })
   printf '#!/bin/sh
 exec dotnet "%s/cs.dll" "$@"
 ' "$work/csbin" > "$out/driver-csharp"

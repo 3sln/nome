@@ -36,6 +36,9 @@
 #
 set -e
 repo=$(pwd)
+# EVERY PROGRAM THIS RUNS ON A FOREIGN RUNTIME IS CAPPED -- see `kin/scripts/cap`,
+# and D845 for the twenty-five hours that asked for it.
+nome_cap="$(pwd)/kin/scripts/cap"
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-repeat.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 bad=
@@ -199,10 +202,10 @@ if command -v dotnet > /dev/null; then
   </PropertyGroup>
 </Project>
 PROJ
-  if (cd "$work/cs" && DOTNET_NOLOGO=1 dotnet build -v q -o out > /dev/null 2>&1) \
-     && out=$(cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/rep.dll \
+  if (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -o out > /dev/null 2>&1) \
+     && out=$(cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/rep.dll \
                 "$repo/test/engine/cascade.txt" 2>&1) \
-     && out2=$(cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/rep.dll \
+     && out2=$(cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/rep.dll \
                  "$repo/test/engine/cascade.txt" 2>&1); then
     ran_cs=$(printf '%s' "$out" | sed -n 's/^ran //p')
     d1=$(printf '%s' "$out" | sed -n 's/^dump //p')
@@ -210,7 +213,7 @@ PROJ
     if [ "$d1" = "$d2" ]; then
       d_cs=$d1
       # PASS 5: THE PARALLEL RUNNER, over the same corpus.
-      p3=$((cd "$work/cs" && DOTNET_NOLOGO=1 NOME_TASKS=parallel dotnet out/rep.dll "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
+      p3=$((cd "$work/cs" && DOTNET_NOLOGO=1 NOME_TASKS=parallel "$nome_cap" 900 dotnet out/rep.dll "$repo/test/engine/cascade.txt" 2>&1) || echo "dump BROKE")
       d3=$(printf '%s' "$p3" | sed -n 's/^dump //p')
       if [ "$d3" = "$d1" ]; then
         echo "  ok   and csharp answers the same under the PARALLEL task runner"

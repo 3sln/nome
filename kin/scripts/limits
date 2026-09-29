@@ -19,6 +19,9 @@
 # measures nothing.
 set -e
 cd "$(dirname "$0")/../.."
+# EVERY PROGRAM THIS RUNS ON A FOREIGN RUNTIME IS CAPPED -- see `kin/scripts/cap`,
+# and D845 for the twenty-five hours that asked for it.
+nome_cap="$(pwd)/kin/scripts/cap"
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/nome-limits.XXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -95,7 +98,7 @@ if command -v dotnet > /dev/null 2>&1; then
   </PropertyGroup>
 </Project>
 PROJ
-  if out=$(cd "$work/cs" && DOTNET_NOLOGO=1 dotnet build -v q -o out 2>&1); then
+  if out=$(cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet build -v q -o out 2>&1); then
     have_cs=1
   else
     echo "  FAIL csharp refused the limits harness:"; printf '%s\n' "$out" | sed 's/^/    /'; exit 1
@@ -115,7 +118,7 @@ go|$(cd "$work/go" && ./prog "$1")"
   [ "$have_java" -eq 1 ] && answers="$answers
 java|$(cd "$work/java" && "$JDK/bin/java" Main "$1")"
   [ "$have_cs" -eq 1 ] && answers="$answers
-csharp|$(cd "$work/cs" && DOTNET_NOLOGO=1 dotnet out/lim.dll "$1")"
+csharp|$(cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/lim.dll "$1")"
   true
 }
 

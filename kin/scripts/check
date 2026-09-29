@@ -15,6 +15,9 @@
 # while the other fails -- four identically wrong answers agree perfectly.
 set -e
 cd "$(dirname "$0")/../.."
+# EVERY PROGRAM THIS RUNS ON A FOREIGN RUNTIME IS CAPPED -- see `kin/scripts/cap`,
+# and D845 for the twenty-five hours that asked for it.
+nome_cap="$(pwd)/kin/scripts/cap"
 
 # ONE ARGUMENT, AND IT IS ABOUT OVERFLOW. Every arm here is two's complement
 # and the Rust one is built with `-O`, so an i64 that overflows agrees with
@@ -2985,7 +2988,7 @@ MAIN
   </PropertyGroup>
 </Project>
 PROJ
-  if out=$(cd "$work/cs" && dotnet run -v q -- "$font" "$jpg" "$pic" 2>&1); then
+  if out=$(cd "$work/cs" && "$nome_cap" 900 dotnet run -v q -- "$font" "$jpg" "$pic" 2>&1); then
     report "csharp " "$out"
   else
     refused csharp "$out"
