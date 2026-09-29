@@ -1,0 +1,444 @@
+// nome's C++ SDK -- header-only, over `host/c/nome.h`.
+//
+// A WRAPPER AND NOT A SECOND BINDING, which is the whole design. Everything below
+// forwards to the C API; what it adds is the three things C cannot express and C++
+// programmers rightly expect:
+//
+//   - OWNERSHIP. A `nome_str` must be freed and a handle must be freed, and in C
+//     that is the caller's discipline. Here it is a destructor, so the discipline is
+//     the compiler's -- and the types are move-only, because two owners of one
+//     document would free it twice.
+//   - CLOSURES. A C expander is a function pointer plus `void *user`; here it is a
+//     `std::function`, so an expander can capture. The trampoline that bridges them
+//     is `Config`'s, and the `std::function`s live as long as the config does --
+//     which is why `build()` requires the config to outlive the engine and says so.
+//   - ERRORS AS EXCEPTIONS. A C caller checks for NULL and reads
+//     `nome_last_error`; here a failed `expand` throws `nome::Error` with nome's own
+//     sentence in it, so a breached limit (SPEC §5.5) or a refused document (SPEC
+//     §2.0.1) cannot be ignored by accident.
+//
+// AND NOTHING ELSE IS ADDED. No caching, no convenience that changes an answer, no
+// second opinion about what a document says -- so a C++ program and a C program
+// asking the same questions get the same bytes, which is what `bb capi` checks.
+
+#ifndef NOME_HPP
+#define NOME_HPP
+
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "nome.h"
+
+namespace nome {
+
+/// What nome said went wrong, with nome's own wording.
+class Error : public std::runtime_error {
+public:
+    explicit Error(const std::string &what) : std::runtime_error(what) {}
+};
+
+namespace detail {
+
+/// A `nome_str` turned into a `std::string` and freed. THE LENGTH AND NOT THE NUL.
+///
+/// AND NO GATE CAN TELL, which is worth stating rather than leaving to be found: a
+/// mutation that reads to the NUL instead survives, because nome's tree builder turns
+/// a NUL in the source into a REPLACEMENT CHARACTER, so no text arena holds one and
+/// every `nome_str` comes from a text arena.
+///
+/// The length is carried anyway, and that is the point of writing this down: relying
+/// on the NUL would mean relying on the parser's behaviour from the far side of two
+/// language boundaries, where nothing here could notice it changing.
+inline std::string take(nome_str s) {
+    std::string out(s.ptr ? s.ptr : "", s.ptr ? static_cast<size_t>(s.len) : 0);
+    nome_str_free(s);
+    return out;
+}
+
+inline std::string last_error() {
+    return take(nome_last_error());
+}
+
+} // namespace detail
+
+/// What an expander answers. Any part left empty is a part DECLINED (SPEC §2.0.1):
+/// a declined shadow root is not a failure, and the element is still recorded as
+/// expanded.
+struct Answer {
+    std::string shadow;
+    std::string children;
+    std::string state;
+};
+
+/// What `ctx.expand` answers about the element it was asked for.
+enum class Outcome {
+    Expanded = NOME_EXPANDED,
+    AlreadyExpanded = NOME_ALREADY_EXPANDED,
+    NoExpander = NOME_NO_EXPANDER,
+    NotCustom = NOME_NOT_CUSTOM,
+};
+
+inline const char *name_of(Outcome o) {
+    switch (o) {
+    case Outcome::Expanded: return "expanded";
+    case Outcome::AlreadyExpanded: return "already-expanded";
+    case Outcome::NoExpander: return "no-expander";
+    case Outcome::NotCustom: return "not-custom";
+    }
+    return "not-custom";
+}
+
+struct Result {
+    Outcome outcome = Outcome::Expanded;
+    std::string state;
+    bool has_state = false;
+    bool live = false;
+};
+
+class Document;
+
+/// What an expander may ask about the element it is expanding.
+///
+/// A BORROWED VIEW AND NOT AN OWNER: it is valid for the length of the call and no
+/// longer, which is the same rule the C API states -- and a `Context` that outlived
+/// the call would hold a pointer into a document mid-expansion.
+class Context {
+public:
+    explicit Context(nome_context *raw) : raw_(raw) {}
+
+    int32_t element() const { return nome_ctx_element(raw_); }
+    std::string tag_name() const { return detail::take(nome_ctx_tag_name(raw_)); }
+    std::string attr(std::string_view name) const {
+        return detail::take(nome_ctx_attr(raw_, name.data(),
+                                          static_cast<int32_t>(name.size())));
+    }
+    /// Whether the CALLER is still in the tree. False means stop: anything computed
+    /// now is discarded (SPEC §2.0.2).
+    bool live() const { return nome_ctx_live(raw_) == 1; }
+
+    /// Another element's recorded state. ABSENT IS NOT EMPTY, so the bool is the
+    /// first question and the string alone cannot say.
+    std::pair<std::string, bool> state(int32_t node) const {
+        int32_t has = 0;
+        auto s = detail::take(nome_ctx_state(raw_, node, &has));
+        return {std::move(s), has == 1};
+    }
+
+    /// A resource, through the registry so that caching and determinism hold (SPEC
+    /// §2.0.2's fourth point). Empty and `false` when it does not resolve.
+    std::pair<std::string, bool> resource(std::string_view ref) const {
+        int32_t n = 0;
+        const uint8_t *b = nome_ctx_resource(
+            raw_, ref.data(), static_cast<int32_t>(ref.size()), &n);
+        if (!b) return {std::string(), false};
+        std::string out(reinterpret_cast<const char *>(b),
+                        static_cast<size_t>(n));
+        nome_bytes_free(b, n);
+        return {std::move(out), true};
+    }
+
+    void *acquire(std::string_view key) const {
+        return nome_ctx_acquire(raw_, key.data(),
+                                static_cast<int32_t>(key.size()));
+    }
+    void release(void *thing) const { nome_ctx_release(raw_, thing); }
+
+    /// Saying the run cannot go on -- SPEC §2.0.2's error path. Returns from the
+    /// expander as usual; nome raises once this frame is gone and `expand` throws.
+    void fail(std::string_view why) const {
+        nome_ctx_fail(raw_, why.data(), static_cast<int32_t>(why.size()));
+    }
+
+    /// Another element expanded to COMPLETION before this one resumes (SPEC
+    /// §2.0.2). Throws when the expansion would cycle, because a cycle is a
+    /// REFUSAL and an outcome an embedder could mistake for an answer is worse.
+    Result expand(int32_t node) const {
+        nome_str st{nullptr, 0};
+        int32_t has = 0, live = 0;
+        int32_t code = nome_ctx_expand(raw_, node, &st, &has, &live);
+        if (code < 0) throw Error(detail::last_error());
+        Result r;
+        r.outcome = static_cast<Outcome>(code);
+        r.state = detail::take(st);
+        r.has_state = has == 1;
+        r.live = live == 1;
+        return r;
+    }
+
+    /// The document being expanded. BORROWED -- see `Document::borrowed`.
+    Document document() const;
+
+private:
+    nome_context *raw_;
+};
+
+/// Where an expander gets something it does not own (SPEC §2.0.2).
+struct Provider {
+    std::function<void *(std::string_view)> acquire;
+    std::function<void(void *)> release;
+};
+
+class Engine;
+
+class Config {
+public:
+    Config() : raw_(nome_config_new()) {
+        if (!raw_) throw Error("nome: no config");
+    }
+    ~Config() { nome_config_free(raw_); }
+    Config(const Config &) = delete;
+    Config &operator=(const Config &) = delete;
+    Config(Config &&o) noexcept : raw_(o.raw_) { o.raw_ = nullptr; }
+
+    Config &sheet(std::string_view css, int32_t origin) {
+        nome_config_sheet(raw_, css.data(), static_cast<int32_t>(css.size()),
+                          origin);
+        return *this;
+    }
+    Config &base_url(std::string_view url) {
+        nome_config_base_url(raw_, url.data(),
+                             static_cast<int32_t>(url.size()));
+        return *this;
+    }
+    Config &viewport(int32_t w, int32_t h) {
+        nome_config_viewport(raw_, w, h);
+        return *this;
+    }
+
+    /// An expander for a tag, AS A CLOSURE. The `std::function` lives here, and the
+    /// `void *user` the C API carries is its address -- so this config must outlive
+    /// every engine built from it. That is the one ownership rule this header adds
+    /// to the C API's, and it is stated rather than left to be discovered.
+    ///
+    /// `token` is a version (SPEC §2.0.1) and `nullptr` is NOT an empty one: no
+    /// token is itself a token value, so a document recorded under one is stale
+    /// under the other.
+    Config &expander(std::string_view tag,
+                     std::function<Answer(Context &)> f,
+                     const std::string *token = nullptr) {
+        fns_.push_back(std::make_unique<std::function<Answer(Context &)>>(
+            std::move(f)));
+        auto *slot = fns_.back().get();
+        nome_config_expander(
+            raw_, tag.data(), static_cast<int32_t>(tag.size()),
+            [](nome_context *ctx, nome_answer *out, void *user) {
+                auto *fn = static_cast<std::function<Answer(Context &)> *>(user);
+                Context c(ctx);
+                // THE ANSWER OUTLIVES THIS LAMBDA AND NOT THE CALL, which is what
+                // this is for: `out` points at strings nome reads after this
+                // returns, so they cannot be locals -- and they need not survive
+                // past the next expander, because nome copies them immediately.
+                //
+                // AND ONE SLOT IS ENOUGH EVEN THOUGH AN EXPANDER IS RE-ENTRANT,
+                // which took a mutation to establish. `ctx.expand` runs other
+                // expanders on this same stack, so the obvious worry is a callee
+                // overwriting what the caller has already put here. It cannot: this
+                // slot is written ONCE, at the point of RETURN, after every nested
+                // call has finished -- and nome copies the callee's answer before
+                // the caller resumes. A version indexed by depth survived every
+                // mutation, correctly, because the depth was never load-bearing.
+                //
+                // WHAT WOULD BREAK IT is an expander that built its answer by
+                // mutating this slot in stages rather than assigning it whole. The
+                // C arm's `static` buffers did exactly that and corrupted each other.
+                //
+                // `thread_local` AND NOT `static`, because the core is
+                // single-threaded per run (SPEC §6) and two runs on two threads are
+                // two answers.
+                thread_local Answer held;
+                held = (*fn)(c);
+                const Answer &a = held;
+                out->shadow = a.shadow.data();
+                out->shadow_len = static_cast<int32_t>(a.shadow.size());
+                out->children = a.children.data();
+                out->children_len = static_cast<int32_t>(a.children.size());
+                out->state = a.state.data();
+                out->state_len = static_cast<int32_t>(a.state.size());
+            },
+            slot,
+            token ? token->data() : nullptr,
+            token ? static_cast<int32_t>(token->size()) : 0);
+        return *this;
+    }
+
+    Config &resolver(std::string_view scheme,
+                     std::function<std::pair<std::string, bool>(std::string_view)> f) {
+        rs_.push_back(std::make_unique<
+            std::function<std::pair<std::string, bool>(std::string_view)>>(
+                std::move(f)));
+        auto *slot = rs_.back().get();
+        nome_config_resolver(
+            raw_, scheme.data(), static_cast<int32_t>(scheme.size()),
+            [](const char *url, int32_t len, int32_t *out_len,
+               void *user) -> const uint8_t * {
+                auto *fn = static_cast<std::function<
+                    std::pair<std::string, bool>(std::string_view)> *>(user);
+                thread_local std::string held;
+                auto [bytes, ok] = (*fn)(std::string_view(url,
+                                                          static_cast<size_t>(len)));
+                if (!ok) { *out_len = 0; return nullptr; }
+                held = std::move(bytes);
+                *out_len = static_cast<int32_t>(held.size());
+                return reinterpret_cast<const uint8_t *>(held.data());
+            },
+            slot);
+        return *this;
+    }
+
+    Config &provider(Provider p) {
+        prov_ = std::make_unique<Provider>(std::move(p));
+        nome_config_provider(
+            raw_,
+            [](const char *key, int32_t len, void *user) -> void * {
+                auto *p = static_cast<Provider *>(user);
+                return p->acquire(std::string_view(key,
+                                                   static_cast<size_t>(len)));
+            },
+            [](void *thing, void *user) {
+                static_cast<Provider *>(user)->release(thing);
+            },
+            prov_.get());
+        return *this;
+    }
+
+    nome_config *raw() const { return raw_; }
+
+private:
+    nome_config *raw_;
+    /// A `unique_ptr` PER EXPANDER AND NOT A `vector` OF THEM BY VALUE, because the
+    /// address of each `std::function` is handed to C and must never move: a
+    /// `vector<std::function>` reallocates on the second `push_back` and every
+    /// address already given out is dangling. The indirection is the whole point of
+    /// the type.
+    ///
+    /// AND THAT IS ARGUED RATHER THAN MUTATION-TESTED, because breaking it takes two
+    /// edits -- the declaration and the use -- and a runner that applies one at a
+    /// time cannot express it. What IS tested is that the slot handed over is the
+    /// expander just registered.
+    std::vector<std::unique_ptr<std::function<Answer(Context &)>>> fns_;
+    std::vector<std::unique_ptr<
+        std::function<std::pair<std::string, bool>(std::string_view)>>> rs_;
+    std::unique_ptr<Provider> prov_;
+};
+
+/// A document. MOVE-ONLY, because two owners of one handle would free it twice --
+/// and BORROWED in one case, which `borrowed` exists to say: what `ctx.document()`
+/// answers is the run's own document and must not be freed.
+class Document {
+public:
+    Document() = default;
+    explicit Document(nome_document *raw, bool owned = true)
+        : raw_(raw), owned_(owned) {}
+    ~Document() { if (owned_ && raw_) nome_document_free(raw_); }
+    Document(const Document &) = delete;
+    Document &operator=(const Document &) = delete;
+    Document(Document &&o) noexcept : raw_(o.raw_), owned_(o.owned_) {
+        o.raw_ = nullptr;
+    }
+    Document &operator=(Document &&o) noexcept {
+        if (this != &o) {
+            if (owned_ && raw_) nome_document_free(raw_);
+            raw_ = o.raw_;
+            owned_ = o.owned_;
+            o.raw_ = nullptr;
+        }
+        return *this;
+    }
+
+    static Document borrowed(nome_document *raw) {
+        return Document(raw, false);
+    }
+
+    std::vector<int32_t> elements() const {
+        int32_t n = 0;
+        int32_t *p = nome_elements(raw_, &n);
+        std::vector<int32_t> out(p, p + n);
+        nome_i32s_free(p, n);
+        return out;
+    }
+
+    int32_t document_element() const { return nome_document_element(raw_); }
+    bool quirks() const { return nome_quirks(raw_) == 1; }
+    std::string tag_name(int32_t el) const {
+        return detail::take(nome_tag_name(raw_, el));
+    }
+    std::string attr(int32_t el, std::string_view name) const {
+        return detail::take(nome_attr(raw_, el, name.data(),
+                                      static_cast<int32_t>(name.size())));
+    }
+    std::string child_text(int32_t el) const {
+        return detail::take(nome_child_text(raw_, el));
+    }
+    std::string shadow_text(int32_t el) const {
+        return detail::take(nome_shadow_text(raw_, el));
+    }
+    int32_t shadow_root(int32_t el) const {
+        return nome_shadow_root(raw_, el);
+    }
+    std::string value(int32_t el, std::string_view prop) const {
+        return detail::take(nome_value(raw_, el, prop.data(),
+                                       static_cast<int32_t>(prop.size())));
+    }
+    std::string registry_comment() const {
+        return detail::take(nome_registry_comment(raw_));
+    }
+    int32_t expanded(int32_t el) const { return nome_expanded(raw_, el); }
+    std::string expanded_state(int32_t el) const {
+        return detail::take(nome_expanded_state(raw_, el));
+    }
+    int32_t outstanding() const { return nome_outstanding(raw_); }
+    int64_t resource_bytes() const { return nome_resource_bytes(raw_); }
+
+    nome_document *raw() const { return raw_; }
+
+private:
+    nome_document *raw_ = nullptr;
+    bool owned_ = true;
+};
+
+inline Document Context::document() const {
+    return Document::borrowed(nome_ctx_document(raw_));
+}
+
+class Engine {
+public:
+    /// THE CONFIG MUST OUTLIVE THIS, because the closures the C API was handed live
+    /// there. The engine itself reads the config ONCE -- a later change to it does
+    /// not reach an engine already built.
+    explicit Engine(const Config &cfg) : raw_(nome_engine_new(cfg.raw())) {
+        if (!raw_) throw Error("nome: no engine");
+    }
+    ~Engine() { nome_engine_free(raw_); }
+    Engine(const Engine &) = delete;
+    Engine &operator=(const Engine &) = delete;
+    Engine(Engine &&o) noexcept : raw_(o.raw_) { o.raw_ = nullptr; }
+
+    /// SPEC §8's stage 0 and stage 1. Throws with nome's own wording on a refusal
+    /// or a breached limit -- which is the difference from the C API and the reason
+    /// this header exists: a NULL an embedder forgot to check is a crash later.
+    Document expand(std::string_view src) const {
+        nome_document *d = nome_expand(raw_, src.data(),
+                                       static_cast<int32_t>(src.size()));
+        if (!d) throw Error(detail::last_error());
+        return Document(d);
+    }
+
+    /// Stage 2. Throws on a breached limit.
+    int32_t resolve(Document &doc) const {
+        int32_t n = nome_resolve(doc.raw(), raw_);
+        if (n < 0) throw Error(detail::last_error());
+        return n;
+    }
+
+private:
+    nome_engine *raw_;
+};
+
+} // namespace nome
+
+#endif // NOME_HPP

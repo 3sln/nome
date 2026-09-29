@@ -1028,5 +1028,351 @@ if [ -n "$cArm" ] && [ -n "$goArm" ]; then
   fi
 fi
 
+# --- and through C++ ---------------------------------------------------------
+#
+# `sdk/cpp/nome.hpp` IS A WRAPPER AND ADDS NO ANSWERS, so comparing it against the C
+# arm cannot find a cascade bug. What it CAN find is the three things the wrapper
+# actually does -- who frees what, whether a `std::function` expander is handed the
+# right context, and whether the strings survive the round trip -- and those are
+# where a C++ wrapper's bugs live. A byte-for-byte diff against C is the only way to
+# see them.
+CXX=${CXX:-c++}
+if command -v "$CXX" > /dev/null; then
+  cat > "$work/carm/arm.cpp" <<'CXXARM'
+// The C++ arm of `bb capi`: the same fixtures, the same questions, through
+// `sdk/cpp/nome.hpp` instead of the C header directly.
+//
+// WHAT THIS ARM IS FOR. The C++ SDK adds no answers -- it forwards every call -- so
+// comparing it against the C arm cannot find a cascade bug. What it CAN find is the
+// three things the wrapper actually does: who frees what, whether a `std::function`
+// expander is called with the right context, and whether the strings survive the
+// round trip. Those are where a C++ wrapper's bugs live, and a byte-for-byte diff
+// against C is the only way to see them.
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "nome.hpp"
+
+namespace {
+
+struct Reg {
+    std::string tag, shadow, children, state;
+    std::string from_attr, ask, fetch, acquire, give, throw_after, hold_two;
+    std::string token;
+    bool from_tag = false, has_token = false, declined = false;
+};
+
+std::vector<std::string> props;
+std::vector<Reg> regs;
+std::map<std::string, std::string> ress;
+std::map<std::string, std::string> provs;
+int got = 0, gave = 0;
+std::vector<std::string> order;
+
+// GO'S `%q`, for the reason every arm reimplements it: the answers are compared as
+// bytes.
+std::string quoted(const std::string &in) {
+    std::string out = "\"";
+    char buf[8];
+    for (unsigned char c : in) {
+        if (c == '"') out += "\\\"";
+        else if (c == '\\') out += "\\\\";
+        else if (c == '\n') out += "\\n";
+        else if (c == '\t') out += "\\t";
+        else if (c == '\r') out += "\\r";
+        else if (c < 0x20 || c == 0x7f) {
+            std::snprintf(buf, sizeof buf, "\\x%02x", c);
+            out += buf;
+        } else out += static_cast<char>(c);
+    }
+    return out + "\"";
+}
+
+std::string escaped(const std::string &in) {
+    std::string out;
+    for (char c : in) {
+        if (c == '&') out += "&amp;";
+        else if (c == '<') out += "&lt;";
+        else if (c == '>') out += "&gt;";
+        else out += c;
+    }
+    return out;
+}
+
+Reg *find_reg(const std::string &tag) {
+    for (auto &r : regs) if (r.tag == tag) return &r;
+    regs.push_back(Reg{});
+    regs.back().tag = tag;
+    return &regs.back();
+}
+
+std::string trim(const std::string &s) {
+    size_t a = s.find_first_not_of(" \t");
+    if (a == std::string::npos) return "";
+    size_t b = s.find_last_not_of(" \t\r\n");
+    return s.substr(a, b - a + 1);
+}
+
+std::string ask_of(const nome::Context &ctx, const std::string &tag) {
+    nome::Document d = ctx.document();
+    int32_t target = -1;
+    for (int32_t el : d.elements()) {
+        if (d.tag_name(el) == tag) { target = el; break; }
+    }
+    if (target < 0) return "[no such element]";
+    try {
+        nome::Result r = ctx.expand(target);
+        return std::string(nome::name_of(r.outcome)) + " has=" +
+               (r.has_state ? "true" : "false") + " state=" + quoted(r.state) +
+               " live=" + (r.live ? "true" : "false");
+    } catch (const nome::Error &) {
+        // A CYCLE IS A REFUSAL and the MESSAGE is each host's own.
+        return "refused";
+    }
+}
+
+nome::Answer answer_for(Reg *r, nome::Context &ctx) {
+    nome::Answer a;
+    a.shadow = r->shadow;
+    a.children = r->children;
+    a.state = r->state;
+    if (!r->from_attr.empty()) a.shadow = "<i>" + ctx.attr(r->from_attr) + "</i>";
+    if (r->from_tag) a.shadow = "<i>" + ctx.tag_name() + "</i>";
+    if (!r->ask.empty()) a.children = "<b>" + ask_of(ctx, r->ask) + "</b>";
+    if (!r->hold_two.empty()) {
+        size_t sp = r->hold_two.find(' ');
+        std::string ka = r->hold_two.substr(0, sp);
+        std::string kb = r->hold_two.substr(sp + 1);
+        void *first = ctx.acquire(ka);
+        ctx.acquire(kb);
+        nome::Document d = ctx.document();
+        int held = d.outstanding();
+        // COPIED BEFORE IT IS GIVEN BACK: the provider's `release` frees it.
+        std::string had = first ? static_cast<const char *>(first) : "";
+        ctx.release(first);
+        a.children = "<b>" + had + " held=" + std::to_string(held) + " then=" +
+                     std::to_string(d.outstanding()) + "</b>";
+    }
+    if (!r->throw_after.empty()) {
+        ctx.acquire(r->throw_after);
+        ctx.fail("the expander gave up");
+        return nome::Answer{};
+    }
+    if (!r->fetch.empty()) {
+        auto [bytes, ok] = ctx.resource(r->fetch);
+        a.children = "<b>" + std::string(ok ? "true" : "false") + " " +
+                     std::to_string(ok ? bytes.size() : 0) + " " +
+                     (ok ? bytes : std::string()) + "</b>";
+    }
+    if (!r->acquire.empty()) {
+        void *t = ctx.acquire(r->acquire);
+        a.children = "<b>" +
+            escaped(t ? std::string(static_cast<const char *>(t)) : "") + "</b>";
+    }
+    if (!r->give.empty()) {
+        void *t = ctx.acquire(r->give);
+        std::string had = t ? static_cast<const char *>(t) : "";
+        ctx.release(t);
+        // TWICE, because a second release is a NO-OP.
+        ctx.release(t);
+        a.children = "<b>" + escaped(had) + "</b>";
+    }
+    return a;
+}
+
+} // namespace
+
+int main(int argc, char **argv) {
+    if (argc < 2) return 1;
+    FILE *fh = std::fopen(argv[1], "r");
+    if (!fh) return 1;
+    char line[1 << 16];
+    std::string name;
+    int cases = 0;
+    while (std::fgets(line, sizeof line, fh)) {
+        std::string t = trim(line);
+        if (t.empty() || t[0] == '#') continue;
+        if (t.rfind("props ", 0) == 0) {
+            props.clear();
+            size_t i = 6;
+            while (i < t.size()) {
+                size_t sp = t.find(' ', i);
+                if (sp == std::string::npos) sp = t.size();
+                props.push_back(t.substr(i, sp - i));
+                i = sp + 1;
+            }
+            continue;
+        }
+        if (t.rfind("case ", 0) == 0) {
+            name = t.substr(5);
+            regs.clear();
+            ress.clear();
+            provs.clear();
+            continue;
+        }
+        if (t.rfind("resource ", 0) == 0) {
+            size_t sp = t.find(' ', 9);
+            if (sp != std::string::npos) {
+                ress[t.substr(9, sp - 9)] = t.substr(sp + 1);
+            }
+            continue;
+        }
+        if (t.rfind("provider ", 0) == 0) {
+            size_t sp = t.find(' ', 9);
+            if (sp != std::string::npos) {
+                provs[t.substr(9, sp - 9)] = t.substr(sp + 1);
+            }
+            continue;
+        }
+        if (t.rfind("expander ", 0) == 0) {
+            std::string rest = t.substr(9);
+            size_t a = rest.find(' ');
+            std::string tag = a == std::string::npos ? rest : rest.substr(0, a);
+            std::string after = a == std::string::npos ? "" : rest.substr(a + 1);
+            size_t b = after.find(' ');
+            std::string verb = b == std::string::npos ? after : after.substr(0, b);
+            std::string body = b == std::string::npos ? "" : after.substr(b + 1);
+            Reg *r = find_reg(tag);
+            if (verb == "shadow") r->shadow = body;
+            else if (verb == "children") r->children = body;
+            else if (verb == "state") r->state = body;
+            else if (verb == "shadow-attr") r->from_attr = body;
+            else if (verb == "shadow-tag") r->from_tag = true;
+            else if (verb == "ask") r->ask = body;
+            else if (verb == "fetch") r->fetch = body;
+            else if (verb == "acquire") r->acquire = body;
+            else if (verb == "give") r->give = body;
+            else if (verb == "throw") r->throw_after = body;
+            else if (verb == "hold-two") r->hold_two = body;
+            else if (verb == "token") { r->token = body; r->has_token = true; }
+            else if (verb == "decline") r->declined = true;
+            continue;
+        }
+        // THE HTML LINE RUNS THE CASE.
+        nome::Config cfg;
+        cfg.base_url("https://example.org/e/");
+        got = gave = 0;
+        order.clear();
+        if (!provs.empty()) {
+            cfg.provider(nome::Provider{
+                [](std::string_view key) -> void * {
+                    got++;
+                    auto it = provs.find(std::string(key));
+                    if (it == provs.end()) return nullptr;
+                    // A FRESH BOX PER ACQUISITION, so acquiring one key twice is
+                    // two things: the release rule is about identity.
+                    return strdup(it->second.c_str());
+                },
+                [](void *thing) {
+                    gave++;
+                    order.push_back(thing ? static_cast<const char *>(thing) : "");
+                    free(thing);
+                }});
+        }
+        std::vector<std::string> schemes;
+        for (auto &[url, _] : ress) {
+            size_t c = url.find(':');
+            if (c == std::string::npos) continue;
+            std::string sch = url.substr(0, c);
+            bool seen = false;
+            for (auto &s : schemes) if (s == sch) seen = true;
+            if (!seen) {
+                schemes.push_back(sch);
+                cfg.resolver(sch, [](std::string_view u)
+                                 -> std::pair<std::string, bool> {
+                    auto it = ress.find(std::string(u));
+                    if (it == ress.end()) return {std::string(), false};
+                    return {it->second, true};
+                });
+            }
+        }
+        for (auto &r : regs) {
+            Reg *p = &r;
+            if (r.declined) {
+                cfg.expander(r.tag, [](nome::Context &) { return nome::Answer{}; });
+                continue;
+            }
+            cfg.expander(r.tag,
+                         [p](nome::Context &ctx) { return answer_for(p, ctx); },
+                         r.has_token ? &r.token : nullptr);
+        }
+        nome::Engine eng(cfg);
+        cases++;
+        std::printf("case %s\n", name.c_str());
+        nome::Document doc;
+        try {
+            doc = eng.expand(t);
+        } catch (const nome::Error &e) {
+            std::printf("  run-failed %s\n", quoted(e.what()).c_str());
+            std::printf("  provider got=%d gave=%d order=", got, gave);
+            for (size_t i = 0; i < order.size(); i++) {
+                std::printf("%s%s", i ? "," : "", order[i].c_str());
+            }
+            std::printf("\n");
+            continue;
+        }
+        std::printf("  registry-comment %s\n",
+                    quoted(doc.registry_comment()).c_str());
+        std::printf("  resource-bytes %lld\n",
+                    static_cast<long long>(doc.resource_bytes()));
+        std::printf("  provider got=%d gave=%d order=", got, gave);
+        for (size_t i = 0; i < order.size(); i++) {
+            std::printf("%s%s", i ? "," : "", order[i].c_str());
+        }
+        std::printf(" outstanding=%d\n", doc.outstanding());
+        auto els = doc.elements();
+        for (size_t i = 0; i < els.size(); i++) {
+            int32_t el = els[i];
+            std::printf("  %zu %s\n", i, doc.tag_name(el).c_str());
+            std::printf("    text = %s\n", quoted(doc.child_text(el)).c_str());
+            std::printf("    shadow-root = %s\n",
+                        doc.shadow_root(el) >= 0 ? "true" : "false");
+            std::printf("    shadow = %s\n", quoted(doc.shadow_text(el)).c_str());
+            std::printf("    expanded = %d %s\n", doc.expanded(el),
+                        quoted(doc.expanded_state(el)).c_str());
+            for (auto &p : props) {
+                std::printf("    %s = %s\n", p.c_str(),
+                            quoted(doc.value(el, p)).c_str());
+            }
+        }
+    }
+    std::fclose(fh);
+    std::printf("ran %d\n", cases);
+    return 0;
+}
+CXXARM
+  if "$CXX" -std=c++17 -O1 -I"$repo/host/c" -I"$repo/sdk/cpp" \
+       -o "$work/carm/armxx" "$work/carm/arm.cpp" "$work/c/libnome.a" \
+       > "$work/cxx.err" 2>&1; then
+    echo "  ok   the C++ header compiles and links"
+  else
+    echo "  FAIL the C++ arm does not build:"
+    sed 's/^/    /' < "$work/cxx.err" | head -25
+    bad=1
+  fi
+  if [ -z "$bad" ]; then
+    if guarded 120 "$work/exp.cc.txt" "$work/exp.cc.err" \
+         "$work/carm/armxx" "$repo/test/engine/expanders.txt"; then
+      if cmp -s "$work/exp.c.txt" "$work/exp.cc.txt"; then
+        echo "  ok   the C++ SDK answers what the C API does --" \
+             "$(grep -c '^case ' "$work/exp.cc.txt") cases"
+      else
+        echo "  FAIL the C++ SDK and the C API disagree:"
+        diff "$work/exp.c.txt" "$work/exp.cc.txt" | sed 's/^/    /' | head -20
+        bad=1
+      fi
+    else
+      echo "  FAIL the C++ arm does not run the expander fixtures:"
+      sed 's/^/    /' < "$work/exp.cc.err" | head -20
+      bad=1
+    fi
+  fi
+else
+  echo "  SKIP no C++ compiler"
+fi
+
 [ -n "$bad" ] && exit 1
 exit 0
