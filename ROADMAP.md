@@ -11219,6 +11219,49 @@ have it.
 
 ---
 
+## Gate coverage that nothing was holding
+
+`bb scores` protects a gate's coverage by comparing what it prints against the
+highest — now the LAST — number this file records beside its name. **A gate no
+line gives a number to is unprotected**: its coverage can shrink to nothing and
+nothing says so. D818's sweep found 42 such gates, and these fourteen are the
+ones that print a total a line could carry.
+
+**THESE ARE TODAY'S NUMBERS AND NOT HISTORY.** Everywhere else this file records
+a score as its sub-item LANDS, which makes the number a record of what was
+verified then. These were read off the gates on 2026-09-29 and written down so
+`bb scores` has something to hold them to — so a reader should take them as a
+floor established now, not as a claim about when the work was done.
+
+| gate | recorded |
+|---|---|
+| `bb cjknum` | 5 of 5 |
+| `bb conform` | 11004 of 11004 |
+| `bb cssparse` | 234 of 234 |
+| `bb csstokens` | 185 of 185 |
+| `bb dataurl` | 152 of 152 |
+| `bb ethiopic` | 20 of 20 |
+| `bb extension` | 520 of 520 |
+| `bb filter` | 302 of 302 |
+| `bb footnote` | 25628 of 25628 |
+| `bb fragmentainer` | 98 of 98 |
+| `bb impose` | 66288 of 66288 |
+| `bb media` | 212 of 212 |
+| `bb props` | 2448 of 2448 |
+| `bb supports` | 35 of 35 |
+
+All fourteen were then asked through `bb scores` one at a time and all fourteen
+agree, so the table is a floor that holds rather than fourteen numbers typed in.
+**126 gates are checked now where 112 were.**
+
+The other 28 print no `N of N` total at all, so there is nothing to record: each
+answers in its own shape, and giving `bb scores` a fifth format to read would be
+the wrong direction. **What would be the right direction is a gate printing its
+total the way the other 112 do**, which is a change to those gates rather than to
+the checker — parked rather than done, because 28 reports is not a slice.
+
+---
+
 ## Decisions log
 
 Append-only. Each entry says what was decided and why, so a later reader does

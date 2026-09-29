@@ -74,9 +74,17 @@ for g in $gates; do
   # the prose too is harmless: only digit patterns are matched after
   # this, and a comma between words leaves the space that separated
   # them.
+  # NO SPACE REQUIRED AFTER THE NAME, which this pattern demanded. A line reading
+  # `\`bb fragmentainer\`** — **84 of 84**` was invisible to it, so that claim went
+  # unchecked -- and the closing backtick already delimits the name, so dropping the
+  # space is strictly more permissive and still cannot match a longer one. THE FIFTH
+  # WAY THIS SCRIPT COULD NOT READ WHAT IT WAS CHECKING (D818), and the only one with
+  # no live case left: the table at the end of ROADMAP.md now writes that gate with a
+  # space. Kept because four of the other five were found the same way -- by a case
+  # arriving, not by the pattern being reread.
   want=$(tr '\n' ' ' < ROADMAP.md | tr -s ' ' \
          | tr -d ',' \
-         | grep -oE "\`bb $g\` [^\`]{0,80}" \
+         | grep -oE "\`bb $g\`[^\`]{0,80}" \
          | awk '{
              # THE FIRST SCORE AFTER THE NAME, AND NOT THE LARGEST IN THE
              # WINDOW. A gate score follows its name immediately, and the
