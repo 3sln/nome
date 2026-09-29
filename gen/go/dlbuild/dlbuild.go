@@ -11,6 +11,7 @@ import (
 	"nome/port"
 	"nome/raster"
 	"nome/round"
+	"nome/wm"
 )
 
 func BgStride() int32 {
@@ -131,4 +132,85 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 		i += 1
 	}
 	return wrote
+}
+
+func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, path *port.Cells, tape *port.Cells) int32 {
+	var acc int32 = 7351
+	port.CellsDrop(order, 0)
+	port.CellsDrop(placed, 0)
+	port.CellsDrop(frags, 0)
+	port.CellsDrop(colours, 0)
+	// THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
+	// describes, of which this module reads two.
+	var f int32 = 0
+	for f < 3 {
+		port.CellsPush(frags, 0)
+		port.CellsPush(frags, 6400+(f*128))
+		port.CellsPush(frags, 3200+(f*64))
+		port.CellsPush(frags, 0)
+		port.CellsPush(frags, 0)
+		port.CellsPush(frags, 0)
+		port.CellsPush(frags, -1)
+		port.CellsPush(frags, -1)
+		port.CellsPush(frags, -1)
+		f += 1
+	}
+	// ONE ORDER FOR EVERY PAGE, which is the claim: three background
+	// steps and a border step the producer does not answer.
+	port.CellsPush(order, 0)
+	port.CellsPush(order, paint.PaBgColor())
+	port.CellsPush(order, 1)
+	port.CellsPush(order, paint.PaBgColor())
+	port.CellsPush(order, 1)
+	port.CellsPush(order, 4)
+	port.CellsPush(order, 2)
+	port.CellsPush(order, paint.PaBgColor())
+	// AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 128)
+	port.CellsPush(placed, 256)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 1)
+	port.CellsPush(placed, 1)
+	port.CellsPush(placed, 384)
+	port.CellsPush(placed, 512)
+	port.CellsPush(placed, 1)
+	port.CellsPush(placed, 2)
+	port.CellsPush(placed, 2)
+	port.CellsPush(placed, 64)
+	port.CellsPush(placed, 32)
+	// AND BOX 1 HAS NO BACKGROUND, which is not `transparent`.
+	// AND THE COLOUR WORD FITS IN AN I32, which C# said and the other
+	// three did not: a word is an OPAQUE 32-bit value to this module and
+	// `4278190335` is only opaque until a language types it.
+	port.CellsPush(colours, 1)
+	port.CellsPush(colours, 16711935)
+	port.CellsPush(colours, BgNone())
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 2)
+	port.CellsPush(colours, 65535)
+	var p int32 = 0
+	for p < 2 {
+		acc = (acc * 31) + (DbPage(order, placed, frags, colours, p, wm.WmHorizontalTb(), path, tape) + 1)
+		var n int32 = port.CellsLen(tape)
+		var i int32 = 0
+		for i < n {
+			acc = (acc * 31) + (port.CellsAt(tape, i) + 1)
+			i += 1
+		}
+		p += 1
+	}
+	// AND THE VERTICAL MODE TOO, because `gm-width` is the identity
+	// in `horizontal-tb` and a probe that never left it could not
+	// tell a converted size from an unconverted one.
+	acc = (acc * 31) + (DbPage(order, placed, frags, colours, 0, wm.WmVerticalRl(), path, tape) + 1)
+	var vn int32 = port.CellsLen(tape)
+	var vi int32 = 0
+	for vi < vn {
+		acc = (acc * 31) + (port.CellsAt(tape, vi) + 1)
+		vi += 1
+	}
+	return acc
 }

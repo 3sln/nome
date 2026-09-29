@@ -7,6 +7,7 @@ use crate::nome::geom::*;
 use crate::nome::paint::*;
 use crate::nome::raster::*;
 use crate::nome::round::*;
+use crate::nome::wm::*;
 
 pub fn bg_stride() -> i32 {
     return 2;
@@ -120,4 +121,84 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
         i += 1;
     }
     return wrote;
+}
+pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    let mut acc: i32 = 7351;
+    crate::port::cells_drop(order, 0);
+    crate::port::cells_drop(placed, 0);
+    crate::port::cells_drop(frags, 0);
+    crate::port::cells_drop(colours, 0);
+    // THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
+    // describes, of which this module reads two.
+    let mut f: i32 = 0;
+    while f < 3 {
+        crate::port::cells_push(frags, 0);
+        crate::port::cells_push(frags, 6400 + (f * 128));
+        crate::port::cells_push(frags, 3200 + (f * 64));
+        crate::port::cells_push(frags, 0);
+        crate::port::cells_push(frags, 0);
+        crate::port::cells_push(frags, 0);
+        crate::port::cells_push(frags, -1);
+        crate::port::cells_push(frags, -1);
+        crate::port::cells_push(frags, -1);
+        f += 1;
+    }
+    // ONE ORDER FOR EVERY PAGE, which is the claim: three background
+    // steps and a border step the producer does not answer.
+    crate::port::cells_push(order, 0);
+    crate::port::cells_push(order, pa_bg_color());
+    crate::port::cells_push(order, 1);
+    crate::port::cells_push(order, pa_bg_color());
+    crate::port::cells_push(order, 1);
+    crate::port::cells_push(order, 4);
+    crate::port::cells_push(order, 2);
+    crate::port::cells_push(order, pa_bg_color());
+    // AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 128);
+    crate::port::cells_push(placed, 256);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 1);
+    crate::port::cells_push(placed, 1);
+    crate::port::cells_push(placed, 384);
+    crate::port::cells_push(placed, 512);
+    crate::port::cells_push(placed, 1);
+    crate::port::cells_push(placed, 2);
+    crate::port::cells_push(placed, 2);
+    crate::port::cells_push(placed, 64);
+    crate::port::cells_push(placed, 32);
+    // AND BOX 1 HAS NO BACKGROUND, which is not `transparent`.
+    // AND THE COLOUR WORD FITS IN AN I32, which C# said and the other
+    // three did not: a word is an OPAQUE 32-bit value to this module and
+    // `4278190335` is only opaque until a language types it.
+    crate::port::cells_push(colours, 1);
+    crate::port::cells_push(colours, 16711935);
+    crate::port::cells_push(colours, bg_none());
+    crate::port::cells_push(colours, 0);
+    crate::port::cells_push(colours, 2);
+    crate::port::cells_push(colours, 65535);
+    let mut p: i32 = 0;
+    while p < 2 {
+        acc = (acc * 31) + (db_page(order, placed, frags, colours, p, wm_horizontal_tb(), path, tape) + 1);
+        let n: i32 = crate::port::cells_len(tape);
+        let mut i: i32 = 0;
+        while i < n {
+            acc = (acc * 31) + (crate::port::cells_at(tape, i) + 1);
+            i += 1;
+        }
+        p += 1;
+    }
+    // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
+    // in `horizontal-tb` and a probe that never left it could not
+    // tell a converted size from an unconverted one.
+    acc = (acc * 31) + (db_page(order, placed, frags, colours, 0, wm_vertical_rl(), path, tape) + 1);
+    let vn: i32 = crate::port::cells_len(tape);
+    let mut vi: i32 = 0;
+    while vi < vn {
+        acc = (acc * 31) + (crate::port::cells_at(tape, vi) + 1);
+        vi += 1;
+    }
+    return acc;
 }

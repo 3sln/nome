@@ -118,4 +118,84 @@ public static class Dlbuild {
         }
         return wrote;
     }
+    public static int Probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells path, nome.Port.Cells tape) {
+        int acc = 7351;
+        nome.Port.CellsDrop(order, 0);
+        nome.Port.CellsDrop(placed, 0);
+        nome.Port.CellsDrop(frags, 0);
+        nome.Port.CellsDrop(colours, 0);
+        // THREE FRAGMENTS, nine cells each -- the row `nome.fragment`
+        // describes, of which this module reads two.
+        int f = 0;
+        while (f < 3) {
+            nome.Port.CellsPush(frags, 0);
+            nome.Port.CellsPush(frags, 6400 + (f * 128));
+            nome.Port.CellsPush(frags, 3200 + (f * 64));
+            nome.Port.CellsPush(frags, 0);
+            nome.Port.CellsPush(frags, 0);
+            nome.Port.CellsPush(frags, 0);
+            nome.Port.CellsPush(frags, -1);
+            nome.Port.CellsPush(frags, -1);
+            nome.Port.CellsPush(frags, -1);
+            f += 1;
+        }
+        // ONE ORDER FOR EVERY PAGE, which is the claim: three background
+        // steps and a border step the producer does not answer.
+        nome.Port.CellsPush(order, 0);
+        nome.Port.CellsPush(order, Paint.PaBgColor());
+        nome.Port.CellsPush(order, 1);
+        nome.Port.CellsPush(order, Paint.PaBgColor());
+        nome.Port.CellsPush(order, 1);
+        nome.Port.CellsPush(order, 4);
+        nome.Port.CellsPush(order, 2);
+        nome.Port.CellsPush(order, Paint.PaBgColor());
+        // AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 128);
+        nome.Port.CellsPush(placed, 256);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 1);
+        nome.Port.CellsPush(placed, 1);
+        nome.Port.CellsPush(placed, 384);
+        nome.Port.CellsPush(placed, 512);
+        nome.Port.CellsPush(placed, 1);
+        nome.Port.CellsPush(placed, 2);
+        nome.Port.CellsPush(placed, 2);
+        nome.Port.CellsPush(placed, 64);
+        nome.Port.CellsPush(placed, 32);
+        // AND BOX 1 HAS NO BACKGROUND, which is not `transparent`.
+        // AND THE COLOUR WORD FITS IN AN I32, which C# said and the other
+        // three did not: a word is an OPAQUE 32-bit value to this module and
+        // `4278190335` is only opaque until a language types it.
+        nome.Port.CellsPush(colours, 1);
+        nome.Port.CellsPush(colours, 16711935);
+        nome.Port.CellsPush(colours, BgNone());
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 2);
+        nome.Port.CellsPush(colours, 65535);
+        int p = 0;
+        while (p < 2) {
+            acc = (acc * 31) + (DbPage(order, placed, frags, colours, p, Wm.WmHorizontalTb(), path, tape) + 1);
+            int n = nome.Port.CellsLen(tape);
+            int i = 0;
+            while (i < n) {
+                acc = (acc * 31) + (nome.Port.CellsAt(tape, i) + 1);
+                i += 1;
+            }
+            p += 1;
+        }
+        // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
+        // in `horizontal-tb` and a probe that never left it could not
+        // tell a converted size from an unconverted one.
+        acc = (acc * 31) + (DbPage(order, placed, frags, colours, 0, Wm.WmVerticalRl(), path, tape) + 1);
+        int vn = nome.Port.CellsLen(tape);
+        int vi = 0;
+        while (vi < vn) {
+            acc = (acc * 31) + (nome.Port.CellsAt(tape, vi) + 1);
+            vi += 1;
+        }
+        return acc;
+    }
 }

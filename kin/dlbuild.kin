@@ -30,6 +30,7 @@
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size]]
             [nome.geom :refer [gm-width gm-height]]
             [nome.raster :refer [ra-nonzero]]
+            [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -147,3 +148,78 @@
                         (set wrote (+ wrote 1)))))))))
           (set i (+ i 1))))
     (return wrote)))
+
+;; ------------------------------------------------------------- the probe
+;;
+;; Through the identity gate: three boxes on two pages, one of them with no
+;; background at all, painted through one order -- and the tape hashed.
+;;
+;; IT ASKS THE JOIN AND NOT THE ARITHMETIC, which is what this module is: the
+;; fixture is arenas rather than a document, so what varies between two languages
+;; can only be the walk. And it runs BOTH pages, because `db-page`'s whole job is
+;; that one order serves every page and a probe over one page would not see it.
+(defn ^:pub ^I32 probe [^:mut ^Cells order ^:mut ^Cells placed
+                        ^:mut ^Cells frags ^:mut ^Cells colours
+                        ^:mut ^Cells path ^:mut ^Cells tape]
+  (let [^:mut ^I32 acc 7351]
+    (cells-drop order 0)
+    (cells-drop placed 0)
+    (cells-drop frags 0)
+    (cells-drop colours 0)
+    (comment "THREE FRAGMENTS, nine cells each -- the row `nome.fragment`")
+    (comment "describes, of which this module reads two.")
+    (let [^:mut ^I32 f 0]
+      (while (< f 3)
+        (do (cells-push frags 0)
+            (cells-push frags (+ 6400 (* f 128)))
+            (cells-push frags (+ 3200 (* f 64)))
+            (cells-push frags 0)
+            (cells-push frags 0)
+            (cells-push frags 0)
+            (cells-push frags -1)
+            (cells-push frags -1)
+            (cells-push frags -1)
+            (set f (+ f 1)))))
+    (comment "ONE ORDER FOR EVERY PAGE, which is the claim: three background")
+    (comment "steps and a border step the producer does not answer.")
+    (cells-push order 0) (cells-push order (pa-bg-color))
+    (cells-push order 1) (cells-push order (pa-bg-color))
+    (cells-push order 1) (cells-push order 4)
+    (cells-push order 2) (cells-push order (pa-bg-color))
+    (comment "AND THE PLACEMENTS PUT TWO ON PAGE 0 AND ONE ON PAGE 1.")
+    (cells-push placed 0) (cells-push placed 0) (cells-push placed 0)
+    (cells-push placed 128) (cells-push placed 256)
+    (cells-push placed 0) (cells-push placed 1) (cells-push placed 1)
+    (cells-push placed 384) (cells-push placed 512)
+    (cells-push placed 1) (cells-push placed 2) (cells-push placed 2)
+    (cells-push placed 64) (cells-push placed 32)
+    (comment "AND BOX 1 HAS NO BACKGROUND, which is not `transparent`.")
+    (comment "AND THE COLOUR WORD FITS IN AN I32, which C# said and the other")
+    (comment "three did not: a word is an OPAQUE 32-bit value to this module and")
+    (comment "`4278190335` is only opaque until a language types it.")
+    (cells-push colours 1) (cells-push colours 16711935)
+    (cells-push colours (bg-none)) (cells-push colours 0)
+    (cells-push colours 2) (cells-push colours 65535)
+    (let [^:mut ^I32 p 0]
+      (while (< p 2)
+        (do (set acc (+ (* acc 31)
+                        (+ (db-page order placed frags colours p
+                                    (wm-horizontal-tb) path tape) 1)))
+            (let [^I32 n (cells-len tape)
+                  ^:mut ^I32 i 0]
+              (while (< i n)
+                (do (set acc (+ (* acc 31) (+ (cells-at tape i) 1)))
+                    (set i (+ i 1)))))
+            (set p (+ p 1))))
+      (comment "AND THE VERTICAL MODE TOO, because `gm-width` is the identity")
+      (comment "in `horizontal-tb` and a probe that never left it could not")
+      (comment "tell a converted size from an unconverted one.")
+      (set acc (+ (* acc 31)
+                  (+ (db-page order placed frags colours 0
+                              (wm-vertical-rl) path tape) 1)))
+      (let [^I32 vn (cells-len tape)
+            ^:mut ^I32 vi 0]
+        (while (< vi vn)
+          (do (set acc (+ (* acc 31) (+ (cells-at tape vi) 1)))
+              (set vi (+ vi 1))))))
+    (return acc)))
