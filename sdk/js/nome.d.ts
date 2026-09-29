@@ -31,15 +31,53 @@ export declare class Nome {
 export declare class Config {
   /** An extra sheet at an origin: 0 user-agent, 1 user, 2 author (SPEC §3.1). */
   sheet(css: string, origin: number): this;
+  /**
+   * An expander for a tag. THE FUNCTION MAY BE `async` -- which is why this binding
+   * exists: SPEC §2.0.3's context operations are asynchronous in every language an
+   * embedder is likely to use, and JavaScript cannot block on a promise.
+   *
+   * The token is a version (SPEC §2.0.1) and its ABSENCE is not an empty one: a
+   * document recorded under `expander(t, f)` is stale under `expander(t, f, "")`.
+   */
+  expander(tag: string,
+           f: (ctx: ExpandContext) => Answer | Promise<Answer>,
+           token?: string): this;
   /** What a relative URL in a sheet resolves against. */
   baseURL(url: string): this;
   /** An engine reads the config ONCE; a later change does not reach it. */
   build(): Engine;
 }
 
+/** What an expander answers. Any part omitted is a part declined (SPEC §2.0.1). */
+export interface Answer {
+  shadow?: string;
+  children?: string;
+  state?: string;
+}
+
 export declare class Engine {
-  /** Parse and cascade a document. */
-  expand(source: string): Document;
+  /**
+   * Parse, expand to the fixpoint, and cascade.
+   *
+   * THE LOOP IS ON THIS SIDE (SPEC §2.0.3): the module is stepped -- named an
+   * element, awaited, given the answer -- so kin is not on the stack while an
+   * expander awaits. Rejects when the expansion does not terminate.
+   */
+  expand(source: string): Promise<Document>;
+  /** The one-call path, for an engine with no expanders. */
+  expandSync(source: string): Document;
+}
+
+/**
+ * What an expander may ask about the element it is expanding.
+ *
+ * A NARROW WINDOW BY DESIGN: SPEC §7 needs expansion to be a pure function of what
+ * it was given, and a context that could reach anything could depend on anything.
+ */
+export declare class ExpandContext {
+  element(): number;
+  tagName(): string;
+  attr(name: string): string;
 }
 
 /**
@@ -60,8 +98,23 @@ export declare class Document {
   tagName(el: number): string;
   /** The text under an element's light children, flattened. */
   childText(el: number): string;
+  /**
+   * The element's shadow root node, or -1 for an element with none. NOT the same
+   * question as `shadowText`, which answers "" for both an absent shadow root and an
+   * empty one -- and SPEC §2.0.1 makes those different documents.
+   */
+  shadowRoot(el: number): number;
   /** The text under an element's shadow root, or "" when it has none. */
   shadowText(el: number): string;
+  /**
+   * What the document records about this element's expansion: 0 for no annotation,
+   * 1 for annotated with no payload, 2 for annotated with one. THREE AND NOT TWO,
+   * because SPEC §2.0.1 makes recording nothing and recording the empty string
+   * different facts and a length cannot carry the difference.
+   */
+  expanded(el: number): number;
+  /** The payload the annotation carries; `expanded` distinguishes none from empty. */
+  expandedState(el: number): string;
   /** What the document records it was expanded under (SPEC §2.0.1). */
   registryComment(): string;
   /** An attribute's value, matched by its whole name, or "" when absent. */

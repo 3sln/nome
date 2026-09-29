@@ -3800,6 +3800,19 @@ func (d *Document) TagName(el int32) string {
 }
 
 // ShadowText is the text of an element's shadow root, flattened.
+// ShadowRoot is the element's shadow root node, or -1 for an element with none.
+//
+// WORTH EXPOSING BECAUSE "NO SHADOW ROOT" AND "AN EMPTY ONE" ARE DIFFERENT
+// DOCUMENTS and ShadowText cannot tell them apart: both answer "". SPEC §2.0.1
+// makes the difference visible -- an expander that DECLINES a shadow root lets
+// the element's light children render, and one that answers an empty shadow root
+// replaces them with nothing -- so a host that could not be asked which had
+// happened could not state the rule. A mutation that set `xa-shadow` for every
+// answer survived P7.4's driver arm until this existed. D801.
+func (d *Document) ShadowRoot(el int32) int32 {
+	return dom.NodeAt(d.Nodes, el, dom.NfShadow())
+}
+
 func (d *Document) ShadowText(el int32) string {
 	sh := dom.NodeAt(d.Nodes, el, dom.NfShadow())
 	if sh < 0 {
@@ -3841,6 +3854,42 @@ func (d *Document) RegistryComment() string {
 		return ""
 	}
 	return d.text(annot.CommentAt(d.Nodes, rc), annot.CommentLen(d.Nodes, rc))
+}
+
+// Expanded says what the document records about THIS element's expansion:
+// 0 for no annotation, 1 for annotated with no payload, 2 for annotated with
+// one. WHY THREE AND NOT TWO: SPEC §2.0.1 makes an expander that recorded
+// NOTHING and one that recorded the EMPTY STRING different facts, and a
+// length cannot carry the difference because both are nought characters long.
+// `annot.HasPayload` reads it off the SPAN, where the separating space lives.
+//
+// ADDED FOR P7.4's DRIVER ARM, and the reason is worth keeping: the payload an
+// expander writes was invisible to every embedder in every host. The record is
+// a COMMENT node and not an attribute, so an arm that read
+// `Attr(el, "nome:expanded")` got "" for every element of every case and could
+// not have failed.
+func (d *Document) Expanded(el int32) int32 {
+	a := annot.ExpandedAt(d.Nodes, d.Text, el)
+	if a < 0 {
+		return 0
+	}
+	if annot.HasPayload(annot.CommentLen(d.Nodes, a)) == 0 {
+		return 1
+	}
+	return 2
+}
+
+// ExpandedState is the payload the element's `nome:expanded` annotation
+// carries, or "" for an element with no annotation OR one whose annotation has
+// no payload. Use Expanded to tell those apart.
+func (d *Document) ExpandedState(el int32) string {
+	a := annot.ExpandedAt(d.Nodes, d.Text, el)
+	if a < 0 {
+		return ""
+	}
+	at := annot.CommentAt(d.Nodes, a)
+	span := annot.CommentLen(d.Nodes, a)
+	return d.text(annot.PayloadAt(d.Text, at, span), annot.PayloadLen(span))
 }
 
 // ChildTextOf is a node's own text, for a text node. Exposed because a box

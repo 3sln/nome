@@ -10664,15 +10664,69 @@ have it.
     `shadow_text` at all; both are written now, and `quirks` is a method because
     the SDK crosses a C ABI and reads no fields. 29 names shared with Go, 10
     differences.
-  - **What is left is the CONTINUATION PATH, and it is the whole of slice 2.** A
-    resource resolver, an element expander and a value provider are callbacks, and
-    a callback across this seam is an import the module declares and the SDK
-    supplies — plus SPEC §2.0.3's host-owned driver loop, which is the one thing
-    only this binding exercises. The corpus arm says where that boundary falls
-    rather than working around it: `test/engine/cascade.txt` is STATEFUL, so the
-    cases a callback-less host can run are exactly the PREFIX up to the first
-    `resource`/`expander`/`provider` line, and both arms find that line by the
-    same rule and print how many cases they ran.
+  - **Slice 2 is the CONTINUATION PATH for expansion, and it is done.** D801.
+    `Engine::expand` is three named calls now — `parse`, the fixpoint, `settle` —
+    and the fixpoint's state is `Driver`, a public Rust type with `next` and
+    `apply`. A host that can block steps it to the end in one call; the WASM
+    binding steps it from JavaScript and awaits in between, which is SPEC §2.0.3
+    exactly: kin owns the order, the cycle check and the two counters, and the
+    host owns the loop because holding the loop is how it holds the stack.
+    `run_fixpoint` steps the same `Driver`, so there is no second ordering.
+    - **AND THE MODULE IS STEPPED RATHER THAN CALLED BACK INTO.** The obvious
+      design — a wasm import the SDK supplies, which the module calls when it
+      wants an expansion — puts kin on the stack while JavaScript needs to
+      await, which is the one thing that cannot be done. `nome_parse`, then
+      `nome_driver_next`/`nome_driver_apply` until it answers a negative number,
+      then `nome_settle`.
+    - **An expander's TAG is registered in the module and its FUNCTION is not**,
+      which is the binding's one asymmetry and is not optional: `xd-next` decides
+      what is pending from the registry and the document's own record is written
+      from it, so the module has to know the tag and the version token even
+      though the code that answers lives on the other side. What it registers
+      against the tag is a function that answers nothing and nothing ever calls
+      it.
+    - **The gate is `test/engine/expanders.txt`, 23 cases, run twice**: once
+      through the Go host, whose expanders are called inline because Go can
+      block, and once through the SDK, where every expander awaits a real turn
+      of the event loop — a timer and not a microtask, because a microtask would
+      still run before anything else could. 774 answers, byte for byte. A second
+      fixture file rather than more cascade cases, because cascade.txt's
+      `expander` lines accumulate on purpose and its first `resource` line comes
+      BEFORE its first `expander` line, so the prefix ends at 47 cases whatever
+      this arm can do.
+    - **AND SIX OF THOSE CASES HAND THE ENGINE A DOCUMENT THAT ARRIVED ALREADY
+      EXPANDED, which found two bugs in the Rust host.** Every fixture nome had
+      before them was a document the engine itself had expanded, where the
+      registry the document records and the registry in force are the same
+      bytes — so no gate could be wrong about the comparison. Rust was reading
+      its own prepended registry comment as the document's record, so nothing
+      was ever stale; and it never rewrote the record as the run went, so a
+      genuinely stale element stayed stale every pass until the expansion budget
+      breached. Both fixed against the Go half, whose `takeRecord` and
+      `run.record` had said why since D190.
+    - **Every arm has a wall clock now.** A mutation that applies an answer to
+      the wrong element annotates nothing and runs to the budget, which is
+      minutes; `timeout` is not on macOS, so `bb wasm` carries its own guard. A
+      gate that hangs says less than a gate that fails.
+  - **What is left is the RESOLVER, in two halves, and the second one matters
+    more than it looks.** The DOCUMENT side is the mechanical half: the resolver
+    table stage 1 reads a `<link>` through runs inside `nome_settle`,
+    synchronously, so `settle` has to become a machine the way the fixpoint did.
+    - **The CONTEXT side is a correctness question and not a convenience.** A JS
+      expander needs nothing from the module to fetch — it is JavaScript, it can
+      `await` — so `ctx.resource` and `acquire` are *absent* rather than
+      awkward, and an expander that wants a file today reaches for `fetch`
+      directly. **That is exactly what SPEC §2.0.2 forbids**: resources go
+      through the context "so that caching and determinism hold", and an
+      expander fetching on its own is outside the cache, outside the
+      deterministic replay, and outside the acquisition lifecycle §2.0.2 says
+      the engine owns. So `ExpandContext` gaining `resource` and `acquire` is
+      not ergonomics — it is the difference between a binding that can keep
+      §2.0.2's promise and one that merely does not stop you breaking it. Stated
+      in `sdk/js/nome.mjs` beside the class so it cannot be mistaken for an
+      oversight.
+    - Until both land the corpus arm runs the prefix up to the first `resource`
+      line and says so.
 - [ ] **P7.5 — C and C++ SDKs** over the Rust build. `host/wasm/src/lib.rs` is
   already a C ABI over the Rust host, so the question P7.5 answers is whether that
   facade is the C SDK with a header, or whether a native build wants a different
@@ -11451,6 +11505,7 @@ would rather kin stayed still).
 | [ ] | D798 | BOTH LISTS ARE EMPTY, AND THE SECOND PORT INHERITED THE FIRST ONE'S FIXTURES | P7.2's slice 7: `display` and `generated` in C#, and with them `host/csharp-deferred.txt` is EMPTY. `disp` is `dp-parse` over every element's computed `display` plus the unusual-element answer the host owns, because it is about the ELEMENT where `dp-parse` is handed a token range (D745, D777) -- and `rp-unsaid` rather than an answer from the resolve phase, which is a bound and not an oversight. `pgen` is the `content` value resolved into NODES, four slots per element, with ONE NODE PER RUN OF STRINGS and one per image chained by `nf-next` (D779), an image item an ELEMENT node named `img` (D737) so `disp` can call it an atomic inline (D738), `contents` as -1 and only while the descendants are still FREE (D780), and the `::marker`'s image followed by a single space (D749). **ALL FOUR HOST TREES NOW HAVE THE SAME EMBEDDER SURFACE**: the gate reports `Java has 39 of the 39 in Go and C# has 39, and the 0 and 0 they do not are listed`. `host/api-differences.txt` still holds 13 Go-Rust differences, every one with a sentence, but the two PORTS owe nothing. AND THE C# ARM MATCHED GO'S ARENAS ON THE FIRST RUN, cell by cell -- 1,525 `disp` rows and 26 `pgen-node` lines over 176 cases -- with no exclusions left: it answers every case the corpus has, 115,713 answers, the same count the Java arm answers. TWENTY-FOUR MUTATIONS, ALL RED, which is the first set in either port with no survivors -- and the reason is worth naming because it is about the METHOD and not this slice: every fixture those claims need was written for the JAVA arm at D789 (a `contents` written out rather than defaulted, a gradient with strings on both sides so the index it occupies matters, a marker's space node, the `aimg` span that proved a run's end must be remembered), and the C# arm inherited a corpus that could already see them. A PORT THAT ARRIVES SECOND PAYS FOR THE FIRST ONE'S FIXTURES ONCE. The session's own number says the same thing from the other end: `bb embedders` began at 3,961 answers over 44 cases and ends at 115,713 over 176, with three arms compared against the reference instead of one |
 | [ ] | D799 | WHAT WAS MISSING WAS NOT AN ARM BUT A MODE, AND IT FOUND A REAL DIFFERENCE IN TWO PORTS | P7.3: the identity gate across ALL FOUR. **Every arm now agrees on a 192,253-byte RESOLVED `Document`**, which is SPEC 9.1's claim tested rather than asserted -- ship one document to four targets and compare the bytes. WHAT WAS MISSING WAS NOT AN ARM BUT A MODE: Go and Rust each PRODUCED a resolved document while Java and C# only READ Go's, which is three quarters of a gate. Both ports have a resolve phase, so both register the same fixture resolvers the other two do -- an `@import` inside a fetched sheet, a `url()` resolving against the SHEET rather than the document, a font and two pictures -- and print the same bundle, round trip, faces and computed values. AND IT FOUND A REAL DIFFERENCE IN TWO PORTS ON THE FIRST RUN, which is what the mode was for: the `imageat` rows were written in MAP order in Java and DICTIONARY order in C#, where the Go half sorts them by (element, property, index, pseudo-element). The ELEMENT rows agreed because those were already sorted; the VALUE rows were the same six rows in two different orders, so the bundles differed at one integer and the section walk named it -- `section 45 imageat len 60`. It had been latent in each port since that port's resolve phase landed, and no other gate could see it: the cascade corpus compares ANSWERS and a bundle is BYTES, and nothing had ever asked either port for a resolved bundle of its own. Both sort now, and D786's sentence covers it one layer down -- an insertion order is not an order, and a bundle is bytes four languages must agree about. AND THE FIXTURE FONT HAD TO BE GENERATED RATHER THAN TRANSCRIBED: typing the 82-byte array into two more arms gave 83 in Java and 81 in C#, which the gate reported as a font section one cell too long rather than as a typo, and both are derived from the Go array by a script now. AND D796's PARKED GAP IS CLOSED: every arm asks a COMPUTED VALUE after the round trip (`reread color`), which is the observation the bundle mutations named and could not reach -- the style index is re-derived on load, so a reader that skipped it serialized identically and answered wrongly, and nothing in the gate had ever asked a value of an unmarshalled document |
 | [ ] | D800 | A LIST GOT SHORTER BECAUSE THE FIRST EMBEDDER THAT WAS NOT A GATE ASKED, AND A PREFIX IS A BOUNDARY RATHER THAN A SAMPLE | P7.4's first slice: `host/wasm/src/lib.rs` is nome as a WebAssembly module and `sdk/js/nome.mjs` is hand-written glue over its C ABI, with `sdk/js/nome.d.ts` for the types and `bb wasm` over both. NO `wasm-bindgen` AND NO CARGO, which is the one design decision: every other arm in this repository is one `rustc`, `go`, `javac` or `dotnet` call, and a WASM arm that needed a build system would be the only one that did -- so what crosses the boundary is what a wasm module carries natively, i32s and the linear memory, and the SDK reads bytes at an offset the module hands it. Three consequences are stated in the code rather than assumed: WHO ALLOCATES (the SDK owns what it passes in, the module owns what it hands back), WHEN A RESULT IS VALID (until the next call, because one scratch buffer is what a single-threaded module can promise), and WHY A DOCUMENT IS A HANDLE (a dropped handle answers as an absent one and does not trap, because a trap takes the whole instance down and an embedder cannot recover from that). AND THE BUILD FAILED ON THREE RECORDED DEFERRALS, which is the finding. `child_text` was private in Rust, `quirks` was a field, `shadow_text` did not exist -- all three in `host/api-differences.txt`, and the reason written beside the private ones was that only `bb ua` read them so "whether an EMBEDDER should see them is the question, and SPEC §8 does not say". The JavaScript SDK is the first embedder here that is not a gate, and it answered the question by needing all three. So the honest fix was to WIDEN THE RUST HOST rather than narrow the SDK: Rust had no flattening `child_text` and no `shadow_text` at all, both are written now against the same arena walk Go uses, `quirks` is a method because the SDK reads no fields across a C ABI, and the list went from 13 differences to 10 with a sentence saying which embedder expired the deferral. THE CORPUS ARM IS A PREFIX AND THAT IS A BOUNDARY, not a convenience: `test/engine/cascade.txt` is STATEFUL -- a `config`, `resource`, `expander` or `provider` line joins a table every LATER case is run with -- so a host with no callbacks cannot run a case after the first line that needs one, and the runnable set is exactly the prefix. Both arms find that line by the same RULE and both print how many cases they ran, so a prefix that silently shrank is a number that differs. 47 cases, 6,275 answers, byte for byte with Go. TWENTY MUTATIONS, EIGHTEEN RED, AND BOTH SURVIVORS WERE REAL. The first said the SDK's `.slice()` in the string path was REDUNDANT and it was right: a `TextDecoder` reads the view and builds a string before it returns, so the view never outlives the call and the copy was already made -- deleted, with a note that the one in the i32 path is load-bearing for a different reason (an `Int32Array` over a view's `.buffer` is an array over the whole of linear memory, and offset 0 of that is address 0 of the module), which a nineteenth mutation then red-proved. The second was the BASE URL, and that one is structural rather than a missing fixture: a base is read only when a relative URL is resolved, a URL is resolved only through a resolver, and the prefix ENDS at the first resolver -- so the equivalence argument is written into the gate, and the first case that can prove `nome_config_base` is the first case slice 2 will run. AND THE `.d.ts` IS CHECKED THE WAY THE FOUR HOSTS ARE, because a declaration file is exactly the kind of file that drifts silently -- nothing loads it at run time, so a method renamed in the module and not in the declarations is a typed SDK that types a method that is gone. There is no `tsc` here and `npx tsc` would be a download a gate must not make, so what `bb wasm` compares is what a compiler could not: that the two name the SAME THINGS. It found a real lie on its first run -- the module declared its four classes and exported none of them, so every type the `.d.ts` exported was unreachable |
+| [ ] | D801 | THE LOOP IS THE HOST'S BECAUSE HOLDING THE LOOP IS HOLDING THE STACK, AND THE FIRST DOCUMENT THAT ARRIVED ALREADY EXPANDED FOUND TWO BUGS AND A RECORD NOTHING COULD READ | P7.4's second slice: SPEC §2.0.3's continuation path for expansion. `Engine::expand` is three named calls now -- `parse`, the fixpoint, `settle` -- and the fixpoint's state is `Driver`, a public Rust type with `next` and `apply`. A host that can block steps it to the end in one call and an expander written against that binding reads as straight-line code; the WASM binding steps it from JavaScript and awaits in between. `run_fixpoint` STEPS THE SAME `Driver`, which is the point: a wasm path with its own loop would be a second ordering to get wrong, and the order is kin's because §7's fixpoint depends on it. AND THE MODULE IS STEPPED RATHER THAN CALLED BACK INTO, which is forced rather than chosen: a wasm IMPORT the SDK supplies, called when the module wants an expansion, puts kin on the stack while JavaScript needs to await, and that is exactly the thing that cannot be done. AN EXPANDER'S TAG IS REGISTERED IN THE MODULE AND ITS FUNCTION IS NOT, the binding's one asymmetry and not optional: `xd-next` decides what is PENDING from the registry and the document's own record is written from it, so the module must know the tag and the version token even though the code that answers lives across the boundary. THE GATE IS A SECOND FIXTURE FILE, `test/engine/expanders.txt`, and that is a finding about the first: cascade.txt's `expander` lines ACCUMULATE on purpose and its first `resource` line comes BEFORE its first `expander` line, so the prefix a callback-less host can run ends at 47 cases whatever an expander arm can do. 23 cases, run twice -- inline in Go and awaited in JavaScript, where every expander waits a real turn of the event loop, a TIMER and not a microtask because a microtask would still run before anything else could and would prove nothing. 774 answers, byte for byte. AND THEN SIX FIXTURES WHOSE DOCUMENTS ARRIVED ALREADY EXPANDED FOUND TWO BUGS IN THE RUST HOST, both of which every gate before them was blind to for the same reason: every fixture nome has ever had handed the engine a document the ENGINE had expanded, where the registry the document records and the registry in force are the same bytes -- so nothing could be wrong about the comparison. (1) `run_fixpoint` read `annot::first_registry` for the document's record, and `expand` PREPENDS the engine's registry comment, so from that moment the first comment in the tree is the engine's: Rust was comparing the engine's registry against itself and NOTHING WAS EVER STALE. Fixed by reading the record in `parse`, where the prepending is known, which is the Go half's `takeRecord` -- including its refusal for a document carrying two, because two is two engines disagreeing and taking the first would be nome choosing at random. (2) The run did not REWRITE the record as it went, so a genuinely stale element was stale again on the next pass and every pass after, until the expansion budget breached -- minutes of wall clock. Go has had `run.record` since D190 and its comment says "WITHOUT THIS THE FIXPOINT NEVER ENDS"; the Rust half had no equivalent and no fixture had ever asked. AND A THIRD THING WAS NOT A BUG BUT AN UNASKABLE QUESTION: the payload an expander writes was invisible to every embedder in all four hosts, because the record is a COMMENT node and the element's first child rather than an attribute -- the arm's first version printed `Attr(el, "nome:expanded")`, got `""` for every element of every case, and could not have failed. `Expanded` and `ExpandedState` are in all four hosts now, and `Expanded` answers 0, 1 or 2 because SPEC §2.0.1 makes recording NOTHING and recording the EMPTY STRING different facts. NINETEEN MUTATIONS, EIGHTEEN RED. The first pass of the set ran against a baseline I had broken by appending fixtures mid-run, so its verdicts were void and it was run again -- and the difference is the whole of D785's rule: the `reg`/`was` swap SURVIVED the set without the staleness fixtures and is RED with them, because a rule is only tested where the thing it rules out would otherwise have won. One survivor said `xa-shadow` could be set for every answer, and it was right that nothing could tell: a DECLINED shadow root and an EMPTY one both answer `""` to `ShadowText`, where SPEC §2.0.1 makes them different documents -- the first lets the light children render and the second replaces them with nothing. `ShadowRoot` is in all four hosts now and the mutation is red. The last survivor is the DETACH, argued rather than sharpened and parked with the argument: the case that proves it is a document expanded, serialized and expanded again. AND THE GATE HANGS ARE GUARDED NOW, because a mutation that applies an answer to the wrong element never annotates anything and runs to the budget: every arm has a wall clock and `timeout` is not on macOS, so `bb wasm` has its own -- a gate that hangs says less than a gate that fails |
 | [ ] | -- | AND A SCRIPTED EDIT THAT DOES NOT ASSERT ITS ANCHOR IS A NO-OP THAT LOOKS LIKE WORK | The `rd-fixed` block above was written into `round.kin` by a script whose anchor did not match -- the probe's header rule is a different length in that file -- and `str.replace` answered the string unchanged. `bb unit` then passed 307 laws, the emit cache reported `gen/ is current`, and the module compiled in four languages, all because nothing had changed. It cost a cycle to notice that the function was not there. Every scripted edit in this session asserts `s.count(old) == 1` before replacing for exactly this reason; the one that skipped it is the one that failed silently, which is the same argument kin's `if` arity check is about (D713) one level up |
 | [ ] | -- | AND kin's `if` NOW REFUSES AN ARM IT WOULD DROP | Found the hard way while writing D713: `(if test (comment "a") (comment "b") (let ...))` rendered the two COMMENTS as the two arms and dropped the `let`. Four languages compiled it, the function ran, and it returned its fallback answer -- so the corpus failed with no hint of where, and the generated code looked like something a careless author had written. `comment` is a form like any other, which is the sharp edge. kin's `call` already makes exactly this argument about a TEMPLATE's arity (`too many and the extras are never referenced: that one produces code that compiles and does the wrong thing, and had nothing looking for it`), and a special form was not checked the same way. `if-body` now refuses anything but three or four forms and says to wrap an arm in `do`; `test/arity.clj` holds eleven assertions, including that an `else if` chain still renders as one chain. Nothing else in nome was standing on the hole -- the whole tree emits unchanged -- which is the other half of what the check was worth finding out |
 | [ ] | -- | AND `bb limits` HAD BEEN RED SINCE `rd-break` GREW TWO ARENAS | Found by running the gate a kin change can reach (the memory rule: `bb limits` is the only gate that compiles every module in four languages, so every `kin/*.kin` change reaches it). D691's `pages` scenario calls `rd-break` in four languages and the signature gained `pages` and `state` after it was written, so all four arms passed twenty-two arguments to a twenty-four argument function. Two empty arenas per arm. The lesson is about the gate and not the fix: a harness that only the rust arm reports first hides three identical breakages behind one error |
@@ -12094,6 +12149,37 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
     nothing" literally true, and three whole faces is about 1.2 MB, which means
     chunking, because Java caps a string constant and a method at 64K and C# is
     not much better. And OFL ships its licence text with the font.
+- **NO GATE REACHES THE DETACH OF A DOCUMENT'S OWN REGISTRY COMMENT.** Both hosts
+  remove the record they read, so a document this engine expanded and handed on
+  carries ONE registry comment and not two — and a document with two is refused, so
+  leaving both would make the next engine refuse a document for a fault it did not
+  have. A mutation that removed the detach survived `bb wasm`, correctly: nothing in
+  that arm re-reads a document it produced, comments are not elements and match no
+  selector, and `RegistryComment` reads the FIRST one, which is the engine's either
+  way. `bb identity` *would* show it, because a bundle is bytes and two comments are
+  not one, but its fixtures hand the engine no document-supplied record either. The
+  case that proves it is a document expanded, serialized and expanded again, which
+  needs a serializer the JS SDK does not have. D801.
+- **AN EXPANDER CANNOT RECORD THE EMPTY STRING, in any of the four hosts.** SPEC
+  §2.0.1 and `nome.annot` both say recording NOTHING and recording the EMPTY STRING
+  are different facts: `write-expanded` writes the marker alone for the first and the
+  marker plus a space for the second, and `has-payload` exists to read the difference
+  off the SPAN because no length can carry it. But every host's `Answer.State` is a
+  plain string and every host derives `xa-state` from whether it is empty, so the
+  distinction the core keeps cannot be reached from outside — `State: ""` and a state
+  not set are one registration. `test/engine/expanders.txt`'s `empty-state` case pins
+  the gap rather than the rule, so closing it changes that file and says so. Closing
+  it means `Answer` growing a way to say "recorded, and it was empty" in four hosts
+  plus the WASM facade's `nome_driver_apply`, which is its own item and not P7.4's.
+  D801.
+- **AND THE PAYLOAD WAS INVISIBLE TO EVERY EMBEDDER UNTIL P7.4's ARM ASKED**, which
+  is how the gap above was found at all. The record is a COMMENT node and the
+  element's first child, not an attribute, so the arm's first version read
+  `Attr(el, "nome:expanded")`, got `""` for every element of every case, and could not
+  have failed. `Expanded` and `ExpandedState` are in Go and Rust now; **Java and C#
+  do not have them**, which is a difference `bb embedders` reports and a line
+  `host/java-deferred.txt` and `host/csharp-deferred.txt` would have to carry — so
+  they are being added rather than listed. D801.
 - **`nome_config_base` HAS NO CASE THAT CAN PROVE IT, and the reason is the gate's
   shape rather than a missing fixture.** A mutation that made it write nothing
   survived `bb wasm`: a base URL is read only when a RELATIVE URL is resolved, a URL

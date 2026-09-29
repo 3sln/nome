@@ -45,6 +45,34 @@ if [ -z "$TC" ]; then
   exit 0
 fi
 
+# A WALL-CLOCK GUARD ON EVERY NODE RUN, because a gate that HANGS says less than a
+# gate that fails. The first mutation set found this the hard way: an answer applied to
+# the wrong element is never annotated, so the fixpoint never sees it go away and the
+# loop runs until kin's expansion budget breaches -- a hundred thousand rounds, each
+# one waiting a real timer, which is minutes rather than seconds. The budget IS the
+# backstop and it works; what it is not is a legible failure.
+#
+# `timeout` IS NOT ON macOS, so this is the portable shape: run it in the background,
+# poll, and kill what outstays its welcome. 124 is what `timeout` would have answered.
+guarded() {
+  secs=$1; out=$2; err=$3
+  shift 3
+  "$@" > "$out" 2> "$err" &
+  gpid=$!
+  ticks=0
+  while kill -0 "$gpid" 2>/dev/null; do
+    ticks=$((ticks + 1))
+    if [ "$ticks" -gt "$((secs * 5))" ]; then
+      kill -9 "$gpid" 2>/dev/null
+      wait "$gpid" 2>/dev/null
+      echo "the run did not finish in ${secs}s" >> "$err"
+      return 124
+    fi
+    sleep 0.2
+  done
+  wait "$gpid"
+}
+
 # --- the module --------------------------------------------------------------
 #
 # ASSEMBLED THE WAY `bb identity` ASSEMBLES THE RUST ARM: the generated modules, the
@@ -88,7 +116,7 @@ JS
 cat > "$work/smoke.mjs" <<JS
 import { load } from "$repo/sdk/js/nome.mjs";
 const nome = await load("$work/wasm/nome.wasm");
-const doc = nome.engine().expand("<p id=x>hi</p>");
+const doc = await nome.engine().expand("<p id=x>hi</p>");
 const els = doc.elements();
 const out = [els.length, doc.tagName(els[els.length - 1]),
              doc.childText(els[els.length - 1]),
@@ -97,7 +125,8 @@ const out = [els.length, doc.tagName(els[els.length - 1]),
 doc.drop();
 console.log(out.join(" "));
 JS
-if smoke=$("$NODE" "$work/smoke.mjs" 2>"$work/smoke.err"); then
+if guarded 30 "$work/smoke.out" "$work/smoke.err" "$NODE" "$work/smoke.mjs"; then
+  smoke=$(cat "$work/smoke.out")
   case "$smoke" in
     "4 p hi x block true")
       echo "  ok   the JavaScript SDK instantiates the module and reads it --" \
@@ -239,8 +268,11 @@ func main() {
 	fmt.Printf("ran %d\n", cases)
 }
 GOMAIN
-  if (cd "$work/go" && go run ./wasmcheck "$repo/test/engine/cascade.txt" \
-        > "$work/corpus.go.txt" 2> "$work/corpus.go.err"); then
+  # GUARDED TOO, for the same reason and one more: a mutation on the Rust side can
+  # make the JS arm loop, and a mutation on a fixture can make BOTH loop. The Go arm
+  # is where a hang is least expected and therefore worst.
+  if (cd "$work/go" && guarded 180 "$work/corpus.go.txt" "$work/corpus.go.err" \
+        go run ./wasmcheck "$repo/test/engine/cascade.txt"); then
     goArm=1
   else
     echo "  FAIL the Go arm does not run the corpus prefix:"
@@ -303,7 +335,7 @@ for (const raw of readFileSync(CORPUS, "utf8").split("\n")) {
   }
   const cfg = nome.config().baseURL(BASE);
   for (const [o, css] of extra) cfg.sheet(css, Number(o));
-  const doc = cfg.build().expand(t);
+  const doc = await cfg.build().expand(t);
   cases++;
   out.push(`case ${name}`);
   out.push(`  quirks ${doc.quirks()}`);
@@ -327,7 +359,8 @@ for (const raw of readFileSync(CORPUS, "utf8").split("\n")) {
 out.push(`ran ${cases}`);
 process.stdout.write(out.join("\n") + "\n");
 JS
-if "$NODE" "$work/corpus.mjs" > "$work/corpus.js.txt" 2> "$work/corpus.js.err"
+if guarded 120 "$work/corpus.js.txt" "$work/corpus.js.err" \
+     "$NODE" "$work/corpus.mjs"
 then
   jsArm=1
 else
@@ -344,6 +377,285 @@ if [ -n "$goArm" ] && [ -n "$jsArm" ]; then
   else
     echo "  FAIL the JS SDK and Go disagree over the corpus prefix:"
     diff "$work/corpus.go.txt" "$work/corpus.js.txt" | sed 's/^/    /' | head -20
+    bad=1
+  fi
+fi
+
+# --- the expanders, inline in Go and awaited in JavaScript ---------------------
+#
+# THE CLAIM SPEC §2.0.3 MAKES, asked directly: the same state machine, stepped by a
+# host that can block and by a host that cannot, answers the same document. The Go arm
+# calls its expanders INLINE because Go can block. The JavaScript arm steps the module
+# -- `nome_driver_next`, await, `nome_driver_apply` -- and every one of its expanders
+# AWAITS A REAL TURN OF THE EVENT LOOP before it answers, so kin is provably not on
+# the stack while it does. A byte-for-byte diff is what says the route did not matter.
+#
+# AND THIS USES `test/engine/expanders.txt` AND NOT THE CASCADE CORPUS, for a reason
+# the corpus's own shape gives: cascade.txt's `expander` lines accumulate, and its
+# first `resource` line comes BEFORE its first `expander` line -- so the prefix a
+# callback-less host can run ends at 47 cases whatever this arm can do. The fixture
+# file resets per case, which is what an expander arm wants anyway.
+if command -v go > /dev/null && [ -d "$work/go" ]; then
+  mkdir -p "$work/go/expcheck"
+  cat > "$work/go/expcheck/main.go" <<'GOMAIN'
+package main
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"strings"
+
+	"nome/nome"
+)
+
+// One case's registrations, in the ORDER THE FILE GAVE THEM, because the registry
+// comment records them in that order and a map's iteration order is unspecified.
+type reg struct {
+	tag                  string
+	shadow, kids, state  string
+	// `shadow-attr <name>` and `shadow-tag` are answers that READ THE CONTEXT, which
+	// is the only way a fixture can say the context reached the right element.
+	fromAttr             string
+	fromTag              bool
+	token                string
+	hasToken             bool
+}
+
+func main() {
+	fh, err := os.Open(os.Args[1])
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	defer fh.Close()
+	var props []string
+	name := ""
+	var regs []*reg
+	find := func(tag string) *reg {
+		for _, r := range regs {
+			if r.tag == tag {
+				return r
+			}
+		}
+		r := &reg{tag: tag}
+		regs = append(regs, r)
+		return r
+	}
+	cases := 0
+	sc := bufio.NewScanner(fh)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		t := strings.TrimSpace(sc.Text())
+		if t == "" || strings.HasPrefix(t, "#") {
+			continue
+		}
+		if strings.HasPrefix(t, "props ") {
+			props = strings.Fields(t[6:])
+			continue
+		}
+		if strings.HasPrefix(t, "case ") {
+			name = strings.TrimSpace(t[5:])
+			// THE TABLE RESETS, which is this file's difference from cascade.txt.
+			regs = nil
+			continue
+		}
+		if strings.HasPrefix(t, "expander ") {
+			f := strings.SplitN(strings.TrimSpace(t[9:]), " ", 3)
+			r := find(f[0])
+			body := ""
+			if len(f) == 3 {
+				body = f[2]
+			}
+			if len(f) >= 2 {
+				switch f[1] {
+				case "shadow":
+					r.shadow = body
+				case "children":
+					r.kids = body
+				case "state":
+					r.state = body
+				case "shadow-attr":
+					r.fromAttr = body
+				case "shadow-tag":
+					r.fromTag = true
+				case "token":
+					r.token = body
+					r.hasToken = true
+				}
+			}
+			continue
+		}
+		cfg := nome.NewConfig()
+		for _, r := range regs {
+			r := r
+			f := func(ctx *nome.Context) nome.Answer {
+				a := nome.Answer{Shadow: r.shadow, Children: r.kids,
+					State: r.state}
+				if r.fromAttr != "" {
+					a.Shadow = "<i>" + ctx.Attr(r.fromAttr) + "</i>"
+				}
+				if r.fromTag {
+					a.Shadow = "<i>" + ctx.TagName() + "</i>"
+				}
+				return a
+			}
+			if r.hasToken {
+				cfg = cfg.Expander(r.tag, f, r.token)
+			} else {
+				cfg = cfg.Expander(r.tag, f)
+			}
+		}
+		doc := nome.New(cfg).Expand(t)
+		cases++
+		fmt.Printf("case %s\n", name)
+		fmt.Printf("  registry-comment %q\n", doc.RegistryComment())
+		for i, el := range doc.Elements() {
+			fmt.Printf("  %d %s\n", i, doc.TagName(el))
+			fmt.Printf("    text = %q\n", doc.ChildText(el))
+			// WHETHER THERE IS ONE AT ALL, which is a different question from
+			// what is in it: an expander that DECLINED a shadow root and one
+			// that answered an EMPTY one both give `shadow = ""`, and SPEC
+			// §2.0.1 makes those different documents -- the first lets the
+			// light children render and the second replaces them with
+			// nothing.
+			fmt.Printf("    shadow-root = %v\n", doc.ShadowRoot(el) >= 0)
+			fmt.Printf("    shadow = %q\n", doc.ShadowText(el))
+			// THE RECORD IS A COMMENT AND NOT AN ATTRIBUTE, which the
+			// first version of this line got wrong: it read
+			// `Attr(el, "nome:expanded")`, got "" for every element of
+			// every case, and could not have failed. `Expanded` answers
+			// 0, 1 or 2 because SPEC §2.0.1 makes recording NOTHING and
+			// recording the EMPTY STRING different facts.
+			fmt.Printf("    expanded = %d %q\n", doc.Expanded(el),
+				doc.ExpandedState(el))
+			for _, p := range props {
+				fmt.Printf("    %s = %q\n", p, doc.Value(el, p))
+			}
+		}
+	}
+	fmt.Printf("ran %d\n", cases)
+}
+GOMAIN
+  if (cd "$work/go" && guarded 180 "$work/exp.go.txt" "$work/exp.go.err" \
+        go run ./expcheck "$repo/test/engine/expanders.txt"); then
+    goExp=1
+  else
+    echo "  FAIL the Go arm does not run the expander fixtures:"
+    sed 's/^/    /' < "$work/exp.go.err" | head -10
+    bad=1
+  fi
+fi
+
+cat > "$work/exp.mjs" <<JS
+import { load } from "$repo/sdk/js/nome.mjs";
+import { readFileSync } from "node:fs";
+const nome = await load("$work/wasm/nome.wasm");
+const FIXTURES = "$repo/test/engine/expanders.txt";
+JS
+cat >> "$work/exp.mjs" <<'JS'
+function quoted(s) {
+  let out = '"';
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (ch === '"') { out += '\\"'; }
+    else if (ch === "\\") { out += "\\\\"; }
+    else if (ch === "\n") { out += "\\n"; }
+    else if (ch === "\t") { out += "\\t"; }
+    else if (ch === "\r") { out += "\\r"; }
+    else if (c < 0x20 || c === 0x7f) {
+      out += "\\x" + c.toString(16).padStart(2, "0");
+    } else { out += ch; }
+  }
+  return out + '"';
+}
+
+// A REAL TURN OF THE EVENT LOOP, not a resolved promise: `await Promise.resolve()` is
+// a microtask and would still run before anything else could, where a timer is the
+// thing a `fetch` actually is. If kin were on the stack this could not return.
+const tick = () => new Promise((r) => setTimeout(r, 0));
+
+let props = [];
+let name = "";
+let regs = [];
+const find = (tag) => {
+  for (const r of regs) if (r.tag === tag) return r;
+  const r = { tag: tag, shadow: "", kids: "", state: "", fromAttr: "",
+              fromTag: false, token: "", hasToken: false };
+  regs.push(r);
+  return r;
+};
+let cases = 0;
+const out = [];
+for (const raw of readFileSync(FIXTURES, "utf8").split("\n")) {
+  const t = raw.trim();
+  if (t === "" || t.startsWith("#")) continue;
+  if (t.startsWith("props ")) { props = t.slice(6).trim().split(/\s+/); continue; }
+  if (t.startsWith("case ")) { name = t.slice(5).trim(); regs = []; continue; }
+  if (t.startsWith("expander ")) {
+    const f = t.slice(9).trim().split(/ (.*)/s);
+    const head = f[0].split(/ (.*)/s);
+    const tag = head[0];
+    const verb = f[1] === undefined ? "" : f[1].split(/ (.*)/s)[0];
+    const body = f[1] === undefined ? "" :
+      (f[1].split(/ (.*)/s)[1] === undefined ? "" : f[1].split(/ (.*)/s)[1]);
+    const r = find(tag);
+    if (verb === "shadow") r.shadow = body;
+    else if (verb === "children") r.kids = body;
+    else if (verb === "state") r.state = body;
+    else if (verb === "shadow-attr") r.fromAttr = body;
+    else if (verb === "shadow-tag") r.fromTag = true;
+    else if (verb === "token") { r.token = body; r.hasToken = true; }
+    continue;
+  }
+  const cfg = nome.config();
+  for (const r of regs) {
+    const answer = async (ctx) => {
+      // AWAITED BEFORE THE ANSWER IS BUILT, which is the point of the arm.
+      await tick();
+      const a = { shadow: r.shadow, children: r.kids, state: r.state };
+      if (r.fromAttr !== "") a.shadow = "<i>" + ctx.attr(r.fromAttr) + "</i>";
+      if (r.fromTag) a.shadow = "<i>" + ctx.tagName() + "</i>";
+      return a;
+    };
+    if (r.hasToken) cfg.expander(r.tag, answer, r.token);
+    else cfg.expander(r.tag, answer);
+  }
+  const doc = await cfg.build().expand(t);
+  cases++;
+  out.push(`case ${name}`);
+  out.push(`  registry-comment ${quoted(doc.registryComment())}`);
+  const els = doc.elements();
+  for (let i = 0; i < els.length; i++) {
+    const el = els[i];
+    out.push(`  ${i} ${doc.tagName(el)}`);
+    out.push(`    text = ${quoted(doc.childText(el))}`);
+    out.push(`    shadow-root = ${doc.shadowRoot(el) >= 0}`);
+    out.push(`    shadow = ${quoted(doc.shadowText(el))}`);
+    out.push(`    expanded = ${doc.expanded(el)} ${quoted(doc.expandedState(el))}`);
+    for (const p of props) out.push(`    ${p} = ${quoted(doc.value(el, p))}`);
+  }
+  doc.drop();
+}
+out.push(`ran ${cases}`);
+process.stdout.write(out.join("\n") + "\n");
+JS
+if guarded 120 "$work/exp.js.txt" "$work/exp.js.err" "$NODE" "$work/exp.mjs"; then
+  jsExp=1
+else
+  echo "  FAIL the JavaScript arm does not run the expander fixtures:"
+  sed 's/^/    /' < "$work/exp.js.err" | head -20
+  bad=1
+fi
+
+if [ -n "$goExp" ] && [ -n "$jsExp" ]; then
+  if cmp -s "$work/exp.go.txt" "$work/exp.js.txt"; then
+    echo "  ok   an awaited expander answers what an inline one does --" \
+         "$(grep -c '^case ' "$work/exp.js.txt") cases," \
+         "$(grep -c ' = ' "$work/exp.js.txt") answers"
+  else
+    echo "  FAIL an awaited expander and an inline one disagree:"
+    diff "$work/exp.go.txt" "$work/exp.js.txt" | sed 's/^/    /' | head -20
     bad=1
   fi
 fi
@@ -374,7 +686,7 @@ def methods(text, cls):
     out = set()
     for line in m.group(1).split("\n"):
         t = line.strip()
-        g = re.match(r"^(?:get |set )?([A-Za-z][A-Za-z0-9]*)\s*\(", t)
+        g = re.match(r"^(?:async |get |set )?([A-Za-z][A-Za-z0-9]*)\s*\(", t)
         if g and g.group(1) not in ("if", "for", "while", "return", "constructor",
                                     "catch", "switch"):
             out.add(g.group(1))
@@ -382,6 +694,12 @@ def methods(text, cls):
 
 def classes(text):
     return set(re.findall(r"^export (?:declare )?class ([A-Za-z]+) \{", text, re.M))
+
+# AN `interface` IS A TYPE AND NOT A CLASS, so it has no runtime counterpart to
+# compare against -- `Answer` is the shape an expander returns, which is a plain
+# object the module never constructs.
+def ifaces(text):
+    return set(re.findall(r"^export interface ([A-Za-z]+) \{", text, re.M))
 
 def funcs(text):
     return set(re.findall(r"^export (?:async )?function ([A-Za-z]+)", text, re.M)) \
@@ -408,8 +726,8 @@ for c in sorted(classes(mjs) & classes(dts)):
 if bad:
     print("\n".join(bad))
     sys.exit(1)
-print("%d names over %d classes and %d functions"
-      % (n, len(classes(mjs)), len(funcs(mjs))))
+print("%d names over %d classes, %d interfaces and %d functions"
+      % (n, len(classes(mjs)), len(ifaces(dts)), len(funcs(mjs))))
 PY
 ); then
   echo "  ok   the TypeScript declarations name what the module does -- $out"

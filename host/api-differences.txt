@@ -50,3 +50,31 @@ resolver_for     Go's `ResolverFor` builds the `var()` resolver closure for
                  `bb absolute` and `bb computed`; Rust's is inline
 provider         Go's `Config.Provider` registers an expansion provider;
                  Rust's `Config` has no provider slot yet
+
+# --- in RUST and not in GO, which is the direction this list had never had ----
+#
+# LONGER BY THREE, P7.4 SLICE 2 (D801), and the sentence P2.6e's rule asks for.
+#
+# `parse`, `settle` and `driver` are the seam SPEC §2.0.3 needs: the expansion
+# loop belongs to the HOST, because holding the loop is how the host holds the
+# STACK, and a host that cannot block has to be able to await between naming an
+# element and applying its answer. Rust's `expand` is those three in a row and
+# the WASM binding calls the first and the third and steps the middle.
+#
+# GO DOES NOT HAVE THEM BECAUSE GO CANNOT USEFULLY HAND THE LOOP OUT, and that
+# is a reason rather than a shrug. SPEC §2.0.2 makes the ENGINE own the
+# acquisition lifecycle -- every acquisition released when the run ends,
+# including when it ends in an error -- and `Engine.Expand` implements that by
+# deferring `releaseAll` around the fixpoint and nothing else. A Go embedder
+# handed `Driver` would be handed the lifecycle with it, and "released even on
+# an error" stops being a guarantee the engine makes the moment the loop is
+# somebody else's. Rust's half has no provider and so no lifecycle to scope,
+# which is why the seam is cheap there and not here: `provider` above is the
+# same absence seen from the other side.
+#
+# SO THIS SHRINKS WHEN RUST GAINS A PROVIDER, not before, and the question it
+# will then have to answer is who releases what.
+parse            Rust splits SPEC §8's stage 0 out of `expand`; Go's is inline
+settle           and the remainder of stage 1, for the same reason
+driver           Rust exposes the expansion loop's state as a value a host can
+                 step; Go runs it to the fixpoint inside `Expand`

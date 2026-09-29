@@ -25,6 +25,7 @@ thread_local! {
     static DOCS: RefCell<Vec<Option<nome_api::Document>>> = RefCell::new(Vec::new());
     static ENGINES: RefCell<Vec<nome_api::Engine>> = RefCell::new(Vec::new());
     static CONFIGS: RefCell<Vec<nome_api::Config>> = RefCell::new(Vec::new());
+    static DRIVERS: RefCell<Vec<Option<nome_api::Driver>>> = RefCell::new(Vec::new());
     static RESULT: RefCell<Vec<u8>> = RefCell::new(Vec::new());
 }
 
@@ -72,6 +73,17 @@ fn said_i32s(v: Vec<i32>) -> i32 {
     n
 }
 
+// AND AN ANSWER'S PARTS ARE BYTES AND NOT A STRING, because an EMPTY part is a part
+// the expander DECLINED (SPEC §2.0.1: a declined shadow root is not a failure) and
+// `Driver::apply` reads exactly that. A round trip through `String` would say the
+// same thing, and saying it in bytes is saying it once.
+unsafe fn bytes(p: *const u8, len: i32) -> Vec<u8> {
+    if p.is_null() || len <= 0 {
+        return Vec::new();
+    }
+    std::slice::from_raw_parts(p, len as usize).to_vec()
+}
+
 unsafe fn text(p: *const u8, len: i32) -> String {
     if p.is_null() || len <= 0 {
         return String::new();
@@ -109,6 +121,34 @@ pub unsafe extern "C" fn nome_config_sheet(cfg: i32, p: *const u8, len: i32,
     CONFIGS.with(|c| {
         if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
             k.sheet(&css, origin);
+        }
+    });
+}
+
+// AN EXPANDER'S TAG IS REGISTERED HERE AND ITS FUNCTION IS NOT, which is the one
+// asymmetry this binding has and it is not optional. `xd-next` decides what is
+// PENDING from the registry, and the document's own `nome:expanded` record is written
+// from it too (SPEC §2.0.1) -- so the module has to know the tag and the version
+// token even though the code that answers lives on the other side of the boundary.
+// What it registers against the tag is a function that answers nothing, and nothing
+// ever calls it: the wasm path never runs `run_fixpoint`, it steps `Driver` instead.
+//
+// `has_token` IS SEPARATE FROM AN EMPTY TOKEN because SPEC §2.0.1 says no token is
+// itself a token value -- `expander(name, f)` and `expander(name, f, "")` are
+// different registrations and a document recorded under one is stale under the other.
+#[no_mangle]
+pub unsafe extern "C" fn nome_config_expander(cfg: i32, np: *const u8, nn: i32,
+                                              tp: *const u8, tn: i32,
+                                              has_token: i32) {
+    let name = text(np, nn);
+    let token = text(tp, tn);
+    fn answers_nothing(_: &nome_api::Context) -> nome_api::Answer {
+        nome_api::Answer::default()
+    }
+    CONFIGS.with(|c| {
+        if let Some(k) = c.borrow_mut().get_mut(cfg as usize) {
+            k.expander(&name, answers_nothing,
+                       if has_token == 1 { Some(&token) } else { None });
         }
     });
 }
@@ -175,6 +215,122 @@ pub unsafe extern "C" fn nome_expand(eng: i32, p: *const u8, len: i32) -> i32 {
     }
 }
 
+// --- the expansion loop ------------------------------------------------------
+//
+// SPEC §2.0.3's WHOLE POINT, and the reason this binding exists at all: `acquire`
+// fetches and `ctx.resource` reads a file, both asynchronous in every language an
+// embedder is likely to use, and the kin core is pure and synchronous. On Rust, Go,
+// Java and C# the host blocks on its own future and the core never knows. JavaScript
+// CANNOT BLOCK ON A PROMISE, so the loop has to belong to the caller.
+//
+// SO THE MODULE IS STEPPED AND NOT CALLED BACK INTO. The alternative -- a wasm
+// IMPORT the SDK supplies, which the module calls when it wants an expansion -- puts
+// kin on the stack while JavaScript needs to await, which is exactly the thing that
+// cannot be done. `nome_parse`, then `nome_driver_next` / `nome_driver_apply` until
+// it answers a negative number, then `nome_settle`: kin owns the ORDER, the cycle
+// check and the two counters, and the SDK owns the stack. What it awaits between the
+// two calls is its own business and the module is not running while it does.
+//
+// AND IT IS THE SAME MACHINE `Engine::expand` RUNS, not a second copy: `Driver` is
+// the Rust host's own type and `run_fixpoint` steps it too. A wasm path with its own
+// loop would be a second ordering to get wrong.
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_parse(eng: i32, p: *const u8, len: i32) -> i32 {
+    let src = text(p, len);
+    let d = ENGINES.with(|e| {
+        e.borrow().get(eng as usize).map(|engine| engine.parse(&src))
+    });
+    match d {
+        None => -1,
+        Some(doc) => DOCS.with(|ds| {
+            let mut ds = ds.borrow_mut();
+            ds.push(Some(doc));
+            (ds.len() - 1) as i32
+        }),
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn nome_driver(eng: i32, h: i32) -> i32 {
+    let dr = ENGINES.with(|e| {
+        let e = e.borrow();
+        match e.get(eng as usize) {
+            None => None,
+            Some(engine) => with(h, None, |d| Some(engine.driver(d))),
+        }
+    });
+    match dr {
+        None => -1,
+        Some(driver) => DRIVERS.with(|ds| {
+            let mut ds = ds.borrow_mut();
+            ds.push(Some(driver));
+            (ds.len() - 1) as i32
+        }),
+    }
+}
+
+// The element to expand, or a negative number: -1 for a fixpoint reached and
+// `xd-cycle`'s -2 for a cycle. The SDK tells them apart because SPEC §2.0.1 makes a
+// cycle a REFUSAL and a fixpoint a success, and an SDK that returned a document for
+// both would hide the one error expansion has.
+#[no_mangle]
+pub extern "C" fn nome_driver_next(dr: i32, h: i32) -> i32 {
+    with_driver(dr, -1, |driver| with(h, -1, |d| driver.next(d)))
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn nome_driver_apply(dr: i32, h: i32, el: i32,
+                                           shp: *const u8, shn: i32,
+                                           kdp: *const u8, kdn: i32,
+                                           stp: *const u8, stn: i32) {
+    let sh = bytes(shp, shn);
+    let kd = bytes(kdp, kdn);
+    let st = bytes(stp, stn);
+    with_driver(dr, (), |driver| {
+        with(h, (), |d| driver.apply(d, el, &sh, &kd, &st))
+    });
+}
+
+#[no_mangle]
+pub extern "C" fn nome_driver_depth(dr: i32) -> i32 {
+    with_driver(dr, -1, |driver| driver.depth())
+}
+
+#[no_mangle]
+pub extern "C" fn nome_driver_drop(dr: i32) {
+    DRIVERS.with(|ds| {
+        let mut ds = ds.borrow_mut();
+        if let Some(slot) = ds.get_mut(dr as usize) {
+            *slot = None;
+        }
+    });
+}
+
+// AND STAGE 1'S REMAINDER IS ITS OWN CALL, because the document is not cascaded until
+// the fixpoint is reached: an SDK that asked a question before this would read the
+// sheets the document did not have yet.
+#[no_mangle]
+pub extern "C" fn nome_settle(eng: i32, h: i32) {
+    ENGINES.with(|e| {
+        let e = e.borrow();
+        if let Some(engine) = e.get(eng as usize) {
+            with(h, (), |d| engine.settle(d));
+        }
+    });
+}
+
+fn with_driver<T>(dr: i32, absent: T,
+                  f: impl FnOnce(&mut nome_api::Driver) -> T) -> T {
+    DRIVERS.with(|ds| {
+        let mut ds = ds.borrow_mut();
+        match ds.get_mut(dr as usize) {
+            Some(Some(x)) => f(x),
+            _ => absent,
+        }
+    })
+}
+
 #[no_mangle]
 pub extern "C" fn nome_drop(h: i32) {
     DOCS.with(|ds| {
@@ -224,8 +380,23 @@ pub extern "C" fn nome_child_text(h: i32, el: i32) -> i32 {
 }
 
 #[no_mangle]
+pub extern "C" fn nome_shadow_root(h: i32, el: i32) -> i32 {
+    with(h, -1, |d| d.shadow_root(el))
+}
+
+#[no_mangle]
 pub extern "C" fn nome_shadow_text(h: i32, el: i32) -> i32 {
     with(h, 0, |d| said(d.shadow_text(el)))
+}
+
+#[no_mangle]
+pub extern "C" fn nome_expanded(h: i32, el: i32) -> i32 {
+    with(h, 0, |d| d.expanded(el))
+}
+
+#[no_mangle]
+pub extern "C" fn nome_expanded_state(h: i32, el: i32) -> i32 {
+    with(h, 0, |d| said(d.expanded_state(el)))
 }
 
 #[no_mangle]

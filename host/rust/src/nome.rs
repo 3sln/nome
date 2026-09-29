@@ -97,6 +97,118 @@ impl Context {
 
 pub type Expander = fn(&Context) -> Answer;
 
+/// THE EXPANSION LOOP, AS A VALUE A HOST CAN STEP.
+///
+/// SPEC §2.0.3's correction: the core interface is a STATE MACHINE and not a
+/// continuation, so kin holds the order, the cycle check and the two counters
+/// while the HOST holds the loop. `Engine::expand` steps it to the end in one
+/// call, which is what a host that can block should do. The WASM binding steps
+/// it from JavaScript and awaits in between, which is the whole reason the
+/// machine is a value at all.
+///
+/// `next` names the element and `apply` gives it its answer. Nothing else is
+/// exposed, because nothing else is the host's: the ORDER is kin's, and a host
+/// that could choose the next element could break §7's fixpoint.
+pub struct Driver {
+    reg: port::Cells,
+    was: port::Cells,
+    state: port::Cells,
+    /// The tags this run has already written into `was` -- see `record`.
+    recorded: Vec<String>,
+}
+
+impl Driver {
+    /// The next element to expand, or a negative number when there is none:
+    /// `expand::xd_cycle()` for a cycle, and -1 for a fixpoint reached.
+    pub fn next(&mut self, d: &mut Document) -> i32 {
+        expand::xd_next(&mut self.state, &mut self.reg, &mut self.was,
+                        &mut d.nodes, &mut d.text)
+    }
+
+    /// The answer for the element `next` named.
+    ///
+    /// THE FLAGS ARE DERIVED FROM THE ANSWER AND NOT PASSED IN, which is the one
+    /// thing this hides on purpose: `xa-shadow`, `xa-children` and `xa-state`
+    /// say WHICH PARTS the expander answered, and an empty part is a part not
+    /// answered (SPEC §2.0.1 — a declined shadow root is not a failure). A host
+    /// that passed the flags itself would be a host that could say "a shadow
+    /// root, and here is nothing", which means something different.
+    pub fn apply(&mut self, d: &mut Document, el: i32, shadow: &[u8],
+                 children: &[u8], state: &[u8]) {
+        let mut flags = 0;
+        if !shadow.is_empty() {
+            flags |= expand::xa_shadow();
+        }
+        if !children.is_empty() {
+            flags |= expand::xa_children();
+        }
+        if !state.is_empty() {
+            flags |= expand::xa_state();
+        }
+        self.record(d, el);
+        expand::xd_apply(
+            &mut self.state,
+            &mut d.nodes,
+            &mut d.attrs,
+            &mut d.text,
+            &mut port::Cells::new(),
+            &mut port::Cells::new(),
+            &mut port::Cells::new(),
+            &mut port::Cells::new(),
+            &mut port::Cells::new(),
+            el,
+            flags,
+            shadow,
+            children,
+            state,
+        );
+    }
+
+    /// Says that this run has expanded a tag, so the document's record of what it
+    /// was expanded under now names that tag with THIS engine's token.
+    ///
+    /// WITHOUT THIS THE FIXPOINT NEVER ENDS, and the expansion budget is what says
+    /// so. `xd-next` compares the document's RECORDED token against the registered
+    /// one, the token is document-global rather than per element (SPEC §2.0.1 says
+    /// why), and an element THIS run has just expanded is otherwise
+    /// indistinguishable from one an older run left stale. So the run rewrites the
+    /// record as it goes, which is what it means for this engine to be the one that
+    /// expanded the document.
+    ///
+    /// THE GO HALF HAS HAD THIS SINCE D190 AND THIS ONE DID NOT, which no gate
+    /// could see until P7.4's driver arm: every fixture before it handed the engine
+    /// a document the engine had expanded itself, where the recorded token and the
+    /// registered one are the same bytes and nothing is ever stale. The first
+    /// fixture with a document that arrived already annotated ran until the budget
+    /// breached. D801.
+    fn record(&mut self, d: &mut Document, el: i32) {
+        let tag = d.tag_name(el);
+        if self.recorded.iter().any(|t| *t == tag) {
+            return;
+        }
+        self.recorded.push(tag);
+        let at = dom::node_at(&mut d.nodes, el, dom::nf_start());
+        let span = dom::node_at(&mut d.nodes, el, dom::nf_span());
+        let row = registry::reg_find(&mut self.reg, &mut d.text, at, span);
+        if row < 0 {
+            return;
+        }
+        // BOUND FIRST, because `register_at` borrows `text` mutably and each of
+        // these reads `reg` -- four arguments and one borrow between them.
+        let nat = registry::reg_at(&mut self.reg, row, registry::gf_name());
+        let nlen = registry::reg_at(&mut self.reg, row, registry::gf_name_len());
+        let tat = registry::reg_at(&mut self.reg, row, registry::gf_token());
+        let tlen = registry::reg_at(&mut self.reg, row,
+                                    registry::gf_token_len());
+        registry::register_at(&mut self.was, &mut d.text, nat, nlen, tat, tlen);
+    }
+
+    /// How deep the expansion path is, which is what a cycle is measured on.
+    pub fn depth(&mut self) -> i32 {
+        expand::xd_depth(&mut self.state)
+    }
+}
+
 #[derive(Clone)]
 struct Registration {
     name: String,
@@ -298,6 +410,23 @@ pub struct Document {
     /// it on the floor, which left five blocks of HTML's rendering section
     /// with nothing to ask. This arm did exactly that until D571.
     quirks: bool,
+    /// THE REGISTRY THE DOCUMENT ITSELF RECORDS, read out of its own
+    /// `nome:registry` comment at parse time and not later.
+    ///
+    /// AT PARSE TIME BECAUSE `expand` PREPENDS ONE. `Engine::parse` puts the
+    /// engine's registry comment in front of the source, so from that moment
+    /// the FIRST registry comment in the tree is the engine's and not the
+    /// document's -- and everything SPEC §2.0.1's staleness rule does depends
+    /// on comparing the engine's registry against the DOCUMENT'S. Reading it
+    /// where the prepending is known is the only place the two are still
+    /// distinguishable.
+    ///
+    /// THIS WAS A BUG UNTIL P7.4's DRIVER ARM (D801). `run_fixpoint` read
+    /// `annot::first_registry` and got the comment the engine had just written,
+    /// so the recorded token always equalled the registered one and NOTHING WAS
+    /// EVER STALE in this host. Every fixture until then handed the engine a
+    /// document it had expanded itself, where the two are the same bytes.
+    was: port::Cells,
     sheets: Vec<Sheet>,
     /// One per element carrying a `style` attribute, indexed PAST the end of
     /// `sheets`. Rebuilt every cascade, because the cascade runs twice and an
@@ -511,6 +640,7 @@ fn cells_of(b: &[u8]) -> port::Cells {
 impl Document {
     fn empty(cfg: Config) -> Document {
         Document {
+            was: port::Cells::new(),
             nodes: port::Cells::new(),
             attrs: port::Cells::new(),
             text: port::Cells::new(),
@@ -575,6 +705,19 @@ impl Document {
     /// the SDK getting smaller by three names.
     pub fn child_text(&mut self, el: i32) -> String {
         self.text_under(el)
+    }
+
+    /// The element's shadow root node, or -1 for an element with none.
+    ///
+    /// WORTH EXPOSING BECAUSE "NO SHADOW ROOT" AND "AN EMPTY ONE" ARE DIFFERENT
+    /// DOCUMENTS and `shadow_text` cannot tell them apart: both answer "". SPEC
+    /// §2.0.1 makes the difference visible -- an expander that DECLINES a shadow
+    /// root lets the element's light children render, and one that answers an
+    /// empty shadow root replaces them with nothing. A mutation that set
+    /// `xa-shadow` for every answer survived P7.4's driver arm until this
+    /// existed. D801.
+    pub fn shadow_root(&mut self, el: i32) -> i32 {
+        dom::node_at(&mut self.nodes, el, dom::nf_shadow())
     }
 
     /// The text of an element's shadow root, flattened, or "" for an element with
@@ -819,7 +962,25 @@ impl Engine {
     }
 
     /// SPEC §8's stage 0 plus stage 1.
+    ///
+    /// AND IT IS THREE CALLS WITH A NAME EACH, because SPEC §2.0.3 says the
+    /// expansion loop belongs to the HOST and one of the hosts cannot block.
+    /// `parse` is stage 0, `run_fixpoint` is the loop, `settle` is everything
+    /// stage 1 does after it — and a host that must await between naming an
+    /// element and applying its answer calls the first and the third and runs
+    /// the middle itself, through `Driver`. This one still does all three in a
+    /// row, because Rust can block and an expander written against this binding
+    /// should read as straight-line code.
     pub fn expand(&self, source: &str) -> Document {
+        let mut d = self.parse(source);
+        self.run_fixpoint(&mut d);
+        self.settle(&mut d);
+        d
+    }
+
+    /// SPEC §8's stage 0 alone: the source parsed, with the registry comment
+    /// prepended and the quirks bit kept.
+    pub fn parse(&self, source: &str) -> Document {
         // THE REGISTRY COMMENT GOES INTO THE DOCUMENT — D225. Without it
         // every element the engine annotates reads as stale and is offered
         // again, for ever.
@@ -841,12 +1002,25 @@ impl Engine {
             &mut port::Cells::new(),
         );
         d.quirks = port::cells_at(&mut st, tree::st_doc_quirks()) == 1;
-        self.run_fixpoint(&mut d);
+        // THE DOCUMENT'S OWN RECORD, READ AND THEN REMOVED -- and read HERE,
+        // because the comment prepended above is in the tree now and a later
+        // reader cannot tell the two apart.
+        Self::take_record(&mut d, !self.registry_comment().is_empty());
+        d
+    }
+
+    /// EVERYTHING STAGE 1 DOES ONCE THE FIXPOINT IS REACHED: slots assigned,
+    /// the config's sheets and the three conditional built-in ones added, the
+    /// document's own sheets collected, and the cascade run.
+    ///
+    /// SEPARATE FROM `parse` FOR ONE REASON: the expansion loop runs between
+    /// them, and a host that cannot block has to be able to stand in the gap.
+    pub fn settle(&self, d: &mut Document) {
         slots::assign(&mut d.slot_of, &mut d.nodes, &mut d.attrs, &mut d.text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
         // cascade before the document's own and loses to it on origin.
         for (css, origin) in self.cfg.sheets.clone() {
-            add_sheet(&mut d, css.as_bytes(), origin, 0);
+            add_sheet(d, css.as_bytes(), origin, 0);
         }
         // THE THREE CONDITIONAL BLOCKS OF HTML'S RENDERING SECTION, in the
         // Go half's order and at its origins. The gate compares the two
@@ -855,36 +1029,23 @@ impl Engine {
         // beats a hint on specificity because every selector in the hints
         // sheet is wrapped in `:where()`. D571.
         if is_visual_hebrew(&self.cfg.encoding) {
-            add_sheet(&mut d, encoding_sheet().as_bytes(), 0, 0);
+            add_sheet(d, encoding_sheet().as_bytes(), 0, 0);
         }
         if d.quirks {
-            add_sheet(&mut d, quirks_sheet().as_bytes(), 0, 0);
+            add_sheet(d, quirks_sheet().as_bytes(), 0, 0);
         }
-        add_sheet(&mut d, hints_sheet().as_bytes(), cascade::or_author(), 0);
-        self.collect_sheets(&mut d);
-        self.cascade(&mut d);
-        d
+        add_sheet(d, hints_sheet().as_bytes(), cascade::or_author(), 0);
+        self.collect_sheets(d);
+        self.cascade(d);
     }
 
     fn run_fixpoint(&self, d: &mut Document) {
         if self.by_name.is_empty() {
             return;
         }
-        let mut reg = self.registry_for(d);
-        let mut was = port::Cells::new();
-        let rc = annot::first_registry(&mut d.nodes, &mut d.text, d.root);
-        if rc >= 0 {
-            let at = annot::comment_at(&mut d.nodes, rc);
-            let span = annot::comment_len(&mut d.nodes, rc);
-            let pat = annot::payload_at(&mut d.text, at, span);
-            let plen = annot::payload_len(span);
-            annot::read_registry(&mut was, &mut port::Cells::new(),
-                                 &mut d.text, pat, plen);
-        }
-        let mut state = port::Cells::new();
-        expand::xd_init(&mut state, d.root);
+        let mut dr = self.driver(d);
         loop {
-            let el = expand::xd_next(&mut state, &mut reg, &mut was, &mut d.nodes, &mut d.text);
+            let el = dr.next(d);
             if el < 0 {
                 return;
             }
@@ -901,41 +1062,107 @@ impl Engine {
                 // than panicking keeps it that way if it ever is.
                 None => Answer::default(),
             };
-            let mut flags = 0;
-            if !a.shadow.is_empty() {
-                flags |= expand::xa_shadow();
-            }
-            if !a.children.is_empty() {
-                flags |= expand::xa_children();
-            }
-            if !a.state.is_empty() {
-                flags |= expand::xa_state();
-            }
             let (sh, kd, st) = (
                 a.shadow.as_bytes().to_vec(),
                 a.children.as_bytes().to_vec(),
                 a.state.as_bytes().to_vec(),
             );
-            expand::xd_apply(
-                &mut state,
-                &mut d.nodes,
-                &mut d.attrs,
-                &mut d.text,
-                &mut port::Cells::new(),
-                &mut port::Cells::new(),
-                &mut port::Cells::new(),
-                &mut port::Cells::new(),
-                &mut port::Cells::new(),
-                el,
-                flags,
-                &sh,
-                &kd,
-                &st,
-            );
+            dr.apply(d, el, &sh, &kd, &st);
         }
     }
 
-    /// Walks the document for `<style>` elements. ONLY INLINE `<style>`:
+    /// THE EXPANSION LOOP'S STATE, for a host that owns the loop.
+    ///
+    /// SPEC §2.0.3: kin owns the ORDER, the cycle check and the two counters,
+    /// and the host owns the loop — because holding the loop is how the host
+    /// holds the STACK, and holding the stack is what lets a host that must
+    /// await do so between naming an element and applying its answer. This is
+    /// that state, named, so the WASM binding runs THE SAME MACHINE
+    /// `run_fixpoint` runs rather than a second copy of it.
+    pub fn driver(&self, d: &mut Document) -> Driver {
+        let reg = self.registry_for(d);
+        // THE RECORD `parse` TOOK, and not a fresh read: by now the engine's own
+        // comment is the first one in the tree, so reading here would compare the
+        // engine's registry against itself and find it never stale. D801.
+        let was = d.was.clone();
+        let mut state = port::Cells::new();
+        expand::xd_init(&mut state, d.root);
+        Driver { reg, was, state, recorded: Vec::new() }
+    }
+
+    /// Reads the document's OWN `nome:registry` comment into `d.was`, and removes it
+/// when the engine prepended one of its own.
+///
+/// THE GO HALF'S `takeRecord`, and it has to be: everything SPEC §2.0.1's
+/// staleness rule does is a comparison between the registry the document WAS
+/// expanded under and the registry in force now, and `Engine::parse` has just put
+/// the second one in front of the first. From here on `annot::first_registry`
+/// answers the ENGINE's comment, so this is the last moment the two can be told
+/// apart.
+///
+/// AND TWO OF THEM IS A REFUSAL AND NOT A CHOICE. A document carrying two registry
+/// comments is two engines disagreeing about what it was expanded under, and
+/// taking whichever was written first would be nome picking one at random.
+fn take_record(d: &mut Document, prepended: bool) {
+    let mut found: Vec<i32> = Vec::new();
+    let mut c = dom::first_child(&mut d.nodes, d.root);
+    while c >= 0 {
+        if annot::registry_comment(&mut d.nodes, &mut d.text, c) == 1 {
+            found.push(c);
+        }
+        c = dom::node_at(&mut d.nodes, c, dom::nf_next());
+    }
+    let own: &[i32] = if prepended && !found.is_empty() {
+        &found[1..]
+    } else {
+        &found[..]
+    };
+    if own.len() > 1 {
+        let mut texts: Vec<String> = Vec::new();
+        for &c in own {
+            let at = annot::comment_at(&mut d.nodes, c);
+            let span = annot::comment_len(&mut d.nodes, c);
+            texts.push(format!("<!--{}-->", d.str_at(at, span)));
+        }
+        panic!("this document carries {} registry comments and a document may \
+                carry one: {}. Two of them is two engines disagreeing about \
+                what the document was expanded under, and nome refuses rather \
+                than taking whichever was written first.",
+               texts.len(), texts.join(" and "));
+    }
+    d.was = port::Cells::new();
+    if own.is_empty() {
+        return;
+    }
+    let c = own[0];
+    let at = annot::comment_at(&mut d.nodes, c);
+    let span = annot::comment_len(&mut d.nodes, c);
+    let pat = annot::payload_at(&mut d.text, at, span);
+    let plen = annot::payload_len(span);
+    let mut was = port::Cells::new();
+    annot::read_registry(&mut was, &mut port::Cells::new(), &mut d.text, pat,
+                         plen);
+    d.was = was;
+    // AND THE DOCUMENT'S OWN IS REMOVED, so the tree carries ONE registry comment
+    // again -- this engine's. The Go half does the same and for the same reason: the
+    // refusal above is what a document with two of them gets, and a document this
+    // engine expanded and handed on would otherwise arrive at the next one carrying
+    // two and be refused for a fault it did not have.
+    //
+    // NO GATE REACHES THIS LINE, and that is stated rather than left to be found. A
+    // mutation that removed the detach survived `bb wasm`, correctly: nothing in that
+    // arm re-reads a document it produced, comments are not elements and do not match
+    // selectors, and `registry_comment` reads the FIRST comment, which is this
+    // engine's either way. `bb identity` would show it -- a bundle is bytes and two
+    // comments are not one -- but its fixtures hand the engine no document-supplied
+    // record either. The case that proves it is a document expanded, serialized and
+    // expanded again, which needs a serializer the SDK does not have. Parked. D801.
+    if prepended {
+        dom::detach(&mut d.nodes, c);
+    }
+}
+
+/// Walks the document for `<style>` elements. ONLY INLINE `<style>`:
     /// a `<link>` names a resource, and fetching one would make stage 1 do
     /// I/O, which SPEC §2.1 says it must not.
     /// Walks the document for `<style>` and `<link rel=stylesheet>`, in
@@ -3831,6 +4058,48 @@ impl Document {
         let at = annot::comment_at(&mut self.nodes, rc);
         let span = annot::comment_len(&mut self.nodes, rc);
         self.str_at(at, span)
+    }
+
+
+    /// What the document records about THIS element's expansion: 0 for no
+    /// annotation, 1 for annotated with no payload, 2 for annotated with one.
+    ///
+    /// WHY THREE AND NOT TWO: SPEC §2.0.1 makes an expander that recorded
+    /// NOTHING and one that recorded the EMPTY STRING different facts, and a
+    /// length cannot carry the difference because both are nought characters
+    /// long. `annot::has_payload` reads it off the SPAN, where the separating
+    /// space lives.
+    ///
+    /// ADDED FOR P7.4's DRIVER ARM, and the reason is worth keeping: the
+    /// payload an expander writes was invisible to every embedder in every
+    /// host. The record is a COMMENT node and not an attribute, so an arm that
+    /// read `attr(el, "nome:expanded")` got "" for every element of every case
+    /// and could not have failed.
+    pub fn expanded(&mut self, el: i32) -> i32 {
+        let a = annot::expanded_at(&mut self.nodes, &mut self.text, el);
+        if a < 0 {
+            return 0;
+        }
+        if annot::has_payload(annot::comment_len(&mut self.nodes, a)) == 0 {
+            return 1;
+        }
+        2
+    }
+
+    /// The payload the element's `nome:expanded` annotation carries, or "" for
+    /// an element with no annotation OR one whose annotation has no payload.
+    /// `expanded` tells those apart.
+    pub fn expanded_state(&mut self, el: i32) -> String {
+        let a = annot::expanded_at(&mut self.nodes, &mut self.text, el);
+        if a < 0 {
+            return String::new();
+        }
+        let at = annot::comment_at(&mut self.nodes, a);
+        let span = annot::comment_len(&mut self.nodes, a);
+        // BOUND FIRST, because both arguments would borrow `text` mutably and
+        // Rust will not have two at once. The same shape `tag_name` has.
+        let pat = annot::payload_at(&mut self.text, at, span);
+        self.str_at(pat, annot::payload_len(span))
     }
 
     /// Writes the document as SPEC §9.1's bundle.

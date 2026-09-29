@@ -92,6 +92,28 @@ export class Config {
     this._nome = nome;
     this._x = x;
     this._id = id;
+    this._expanders = new Map();
+  }
+
+  // An expander for a tag, in ONE CALL like the other four hosts' -- even though the
+  // two halves land in different places: the TAG goes into the module, because the
+  // core decides what is pending from the registry and writes the document's own
+  // record from it (SPEC §2.0.1), and the FUNCTION stays here, because it is the
+  // thing that may await.
+  //
+  // THE TOKEN IS OPTIONAL AND ITS ABSENCE IS NOT AN EMPTY ONE: SPEC §2.0.1 says no
+  // token is itself a token value, so `expander(tag, f)` and `expander(tag, f, "")`
+  // are different registrations and a document recorded under one is stale under the
+  // other.
+  expander(tag, f, token) {
+    const [np, nn] = this._nome._send(tag);
+    const [tp, tn] = this._nome._send(token === undefined ? "" : token);
+    this._x.nome_config_expander(this._id, np, nn, tp, tn,
+                                 token === undefined ? 0 : 1);
+    this._nome._free(np, nn);
+    this._nome._free(tp, tn);
+    this._expanders.set(tag, f);
+    return this;
   }
 
   // An extra sheet at an origin: 0 user-agent, 1 user, 2 author. The origins SPEC
@@ -115,7 +137,9 @@ export class Config {
   build() {
     const id = this._x.nome_engine_from(this._id);
     if (id < 0) throw new Error("nome: no such config");
-    return new Engine(this._nome, this._x, id);
+    const e = new Engine(this._nome, this._x, id);
+    for (const [tag, f] of this._expanders) e._expanders.set(tag, f);
+    return e;
   }
 }
 
@@ -124,15 +148,85 @@ export class Engine {
     this._nome = nome;
     this._x = x;
     this._id = id;
+    this._expanders = new Map();
   }
 
-  expand(source) {
+  // A document, expanded to the fixpoint. `await`ED AND NOT BLOCKING, and the two
+  // are not interchangeable: the loop belongs to this side (SPEC §2.0.3), so the
+  // module is stepped -- named an element, awaited, given the answer -- and kin is
+  // not on the stack while the await is outstanding.
+  //
+  // AND WITH NO EXPANDERS IT IS THE ONE-CALL PATH, which is not an optimisation but
+  // the same answer by the route the other four hosts take: `nome_expand` runs all
+  // of stage 0 and stage 1, and a document with nothing to expand reaches the same
+  // fixpoint in nought steps.
+  async expand(source) {
+    if (this._expanders.size === 0) return this.expandSync(source);
+    const [p, n] = this._nome._send(source);
+    const h = this._x.nome_parse(this._id, p, n);
+    this._nome._free(p, n);
+    if (h < 0) throw new Error("nome: the engine refused the document");
+    const doc = new Document(this._nome, this._x, h);
+    const dr = this._x.nome_driver(this._id, h);
+    if (dr < 0) throw new Error("nome: the document has no driver");
+    try {
+      for (;;) {
+        const el = this._x.nome_driver_next(dr, h);
+        // A CYCLE IS A REFUSAL AND A FIXPOINT IS A SUCCESS (SPEC §2.0.1), and an SDK
+        // that answered a document for both would hide the one error expansion has.
+        if (el === -2) {
+          throw new Error("nome: the expansion does not terminate");
+        }
+        if (el < 0) break;
+        const tag = doc.tagName(el);
+        const f = this._expanders.get(tag);
+        // AN UNREGISTERED TAG IS NOT PENDING, so this is unreachable -- and an empty
+        // answer rather than a throw keeps it that way if it ever is.
+        const a = f ? await f(new ExpandContext(doc, el)) : {};
+        const parts = [a && a.shadow, a && a.children, a && a.state]
+          .map((t) => this._nome._send(t || ""));
+        this._x.nome_driver_apply(dr, h, el, parts[0][0], parts[0][1],
+                                  parts[1][0], parts[1][1],
+                                  parts[2][0], parts[2][1]);
+        for (const [q, m] of parts) this._nome._free(q, m);
+      }
+    } finally {
+      this._x.nome_driver_drop(dr);
+    }
+    this._x.nome_settle(this._id, h);
+    return doc;
+  }
+
+  // The one-call path, for an engine with no expanders: the whole of stage 0 and
+  // stage 1 inside the module, which is what the four blocking hosts do.
+  expandSync(source) {
     const [p, n] = this._nome._send(source);
     const h = this._x.nome_expand(this._id, p, n);
     this._nome._free(p, n);
     if (h < 0) throw new Error("nome: the engine refused the document");
     return new Document(this._nome, this._x, h);
   }
+}
+
+// WHAT AN EXPANDER MAY ASK, and no more: SPEC §7 needs expansion to be a pure
+// function of what it was given, and a context that could reach anything could depend
+// on anything. The element, its tag and its attributes -- read out of the document
+// mid-expansion, which is exactly where the other four hosts read them.
+//
+// AND `resource` AND `acquire` ARE NOT HERE, which is P7.4's remaining leaf rather
+// than an oversight: an expander in THIS binding is JavaScript, so it can fetch and
+// await on its own without the module being involved at all. What is missing is the
+// document-side half -- the resolver table stage 1 reads a `<link>` through, which
+// runs inside `nome_settle` and would need its own ask-and-answer split.
+export class ExpandContext {
+  constructor(doc, el) {
+    this._doc = doc;
+    this._el = el;
+  }
+
+  element() { return this._el; }
+  tagName() { return this._doc.tagName(this._el); }
+  attr(name) { return this._doc.attr(this._el, name); }
 }
 
 export class Document {
@@ -158,8 +252,24 @@ export class Document {
     return this._nome._said(this._x.nome_child_text(this._h, el));
   }
 
+  // The element's shadow root node, or -1 for an element with none. NOT THE SAME
+  // QUESTION AS `shadowText`, which answers "" for both an absent shadow root and an
+  // empty one -- and SPEC §2.0.1 makes those different documents.
+  shadowRoot(el) { return this._x.nome_shadow_root(this._h, el); }
+
   shadowText(el) {
     return this._nome._said(this._x.nome_shadow_text(this._h, el));
+  }
+
+  // What the document records about this element's expansion: 0 no annotation, 1
+  // annotated with no payload, 2 annotated with one. THREE AND NOT TWO, because SPEC
+  // §2.0.1 makes recording nothing and recording the empty string different facts.
+  expanded(el) { return this._x.nome_expanded(this._h, el); }
+
+  // The payload the annotation carries, or "" for an element with none -- and for one
+  // whose annotation has no payload, which `expanded` is how you tell apart.
+  expandedState(el) {
+    return this._nome._said(this._x.nome_expanded_state(this._h, el));
   }
 
   registryComment() {

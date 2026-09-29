@@ -182,6 +182,19 @@ public final class Document {
 
     /// The text of an element's shadow root, flattened, or "" for an element
     /// with no shadow root.
+    /**
+     * The element's shadow root node, or -1 for an element with none.
+     *
+     * WORTH EXPOSING BECAUSE "NO SHADOW ROOT" AND "AN EMPTY ONE" ARE DIFFERENT
+     * DOCUMENTS and shadowText cannot tell them apart: both answer "". SPEC
+     * 2.0.1 makes the difference visible -- an expander that DECLINES a shadow
+     * root lets the element's light children render, and one that answers an
+     * empty shadow root replaces them with nothing. D801.
+     */
+    public int shadowRoot(int el) {
+        return nome.Dom.nodeAt(nodes, el, nome.Dom.nfShadow());
+    }
+
     public String shadowText(int el) {
         int sh = nome.Dom.nodeAt(nodes, el, nome.Dom.nfShadow());
         if (sh < 0) return "";
@@ -3694,6 +3707,41 @@ public final class Document {
     /// What the document records about the registry it was expanded under, or
     /// "" for one that records nothing -- SPEC §2.0.1's staleness rule from
     /// the embedder's side.
+/**
+     * What the document records about THIS element's expansion: 0 for no
+     * annotation, 1 for annotated with no payload, 2 for annotated with one.
+     *
+     * THREE AND NOT TWO: SPEC 2.0.1 makes an expander that recorded NOTHING
+     * and one that recorded the EMPTY STRING different facts, and a length
+     * cannot carry the difference because both are nought characters long.
+     * `Annot.hasPayload` reads it off the SPAN, where the separating space
+     * lives.
+     *
+     * ADDED FOR P7.4's DRIVER ARM. The record is a COMMENT node and the
+     * element's first child, not an attribute, so the payload an expander
+     * writes was invisible to every embedder in every host until an arm asked.
+     */
+    public int expanded(int el) {
+        int a = nome.Annot.expandedAt(nodes, text, el);
+        if (a < 0) return 0;
+        if (nome.Annot.hasPayload(nome.Annot.commentLen(nodes, a)) == 0) return 1;
+        return 2;
+    }
+
+    /**
+     * The payload the element's `nome:expanded` annotation carries, or "" for
+     * an element with no annotation OR one whose annotation has no payload.
+     * `expanded` tells those apart.
+     */
+    public String expandedState(int el) {
+        int a = nome.Annot.expandedAt(nodes, text, el);
+        if (a < 0) return "";
+        int at = nome.Annot.commentAt(nodes, a);
+        int span = nome.Annot.commentLen(nodes, a);
+        return textAt(nome.Annot.payloadAt(text, at, span),
+                      nome.Annot.payloadLen(span));
+    }
+
     public String registryComment() {
         int rc = nome.Annot.firstRegistry(nodes, text, root);
         if (rc < 0) return "";

@@ -1,0 +1,213 @@
+# WHAT AN EXPANDER ANSWERS, asked of a host that owns the loop and a host that does
+# not. `bb wasm` runs every case twice: once through the Go host, whose expanders are
+# called inline because Go can block, and once through the JavaScript SDK, which steps
+# the module and AWAITS between naming an element and applying its answer (SPEC
+# §2.0.3). The answers are compared byte for byte, which is the whole claim: the same
+# machine, two routes, and only one of them pays.
+#
+# AND THIS FILE RESETS PER CASE, which `test/engine/cascade.txt` does not.
+# That is deliberate and it is why this is a second file rather than more cases in the
+# first: cascade.txt's `expander` lines ACCUMULATE, so its cases are a growing
+# registry on purpose -- that is how it states what a registry comment records. An
+# expander arm wants the opposite, because what it is testing is one answer at a time
+# and a registry left over from the case before is a case that cannot say what it
+# means.
+#
+# THE PROPERTY LIST IS THE FIRST LINE, as in cascade.txt: the answers are compared,
+# not the questions.
+props display color
+
+# THE PLAINEST THING AN EXPANDER DOES: answer a shadow root. The `<i>` is inside it,
+# so the ELEMENT LIST grows and the element's own light text does not change.
+case shadow-root
+expander x-card shadow <i>in the shadow</i>
+<x-card>light</x-card>
+
+# AND A SHADOW SHEET COMES WITH IT, which is what makes a shadow root more than a
+# second subtree -- the rule is in the shadow tree and the `<i>` it matches is too.
+case shadow-sheet
+expander x-card shadow <style>i { color: olive }</style><i>s</i>
+<x-card>light</x-card>
+
+# CHILDREN REPLACED, which is the other half: the element's light children are GONE
+# and what the expander answered is there instead.
+case children
+expander x-card children <b>replaced</b>
+<x-card>light</x-card>
+
+# BOTH PARTS AT ONCE, because a host that wired the two together would pass either
+# one alone: the shadow root has the `<i>` and the light tree has the `<b>`.
+case shadow-and-children
+expander x-card shadow <i>s</i>
+expander x-card children <b>k</b>
+<x-card>light</x-card>
+
+# A PART DECLINED IS NOT A FAILURE (SPEC §2.0.1). Nothing is answered at all, and the
+# element keeps its light children and gets no shadow root -- and it is still RECORDED
+# as expanded, which is the thing that stops it being offered again for ever. The
+# record is `1` and not `2`: annotated, carrying no payload, which is a different fact
+# from carrying an empty one.
+case declined
+expander x-card
+<x-card>light</x-card>
+
+# STATE RECORDED, which is the payload the `nome:expanded` annotation carries -- a
+# COMMENT node and the element's first child, not an attribute. `2` and `"v1"`.
+case state
+expander x-card state v1
+<x-card>light</x-card>
+
+# AND STATE WITH THE OTHER TWO, because three parts wired to two slots is a bug two
+# parts cannot show.
+case state-and-parts
+expander x-card shadow <i>s</i>
+expander x-card children <b>k</b>
+expander x-card state v1
+<x-card>light</x-card>
+
+# TWO ELEMENTS OF ONE TAG, which is one expander called TWICE -- and a host that
+# cached the first answer would pass every case above.
+case twice
+expander x-card shadow <i>s</i>
+<x-card>a</x-card><x-card>b</x-card>
+
+# TWO TAGS, because a registry with one entry cannot say the lookup is by name.
+case two-tags
+expander x-card shadow <i>c</i>
+expander x-note shadow <u>n</u>
+<x-card>a</x-card><x-note>b</x-note>
+
+# AND THE SECOND ONE INSIDE THE FIRST'S SHADOW ROOT, which is the case that needs a
+# LOOP rather than a walk: `x-note` does not exist in the source at all, so nothing
+# finds it until `x-card` has been expanded and the fixpoint has gone round again.
+case nested-in-shadow
+expander x-card shadow <i>c</i><x-note>seed</x-note>
+expander x-note shadow <u>n</u>
+<x-card>a</x-card>
+
+# AND INSIDE THE FIRST'S CHILDREN, which reaches the same fixpoint by the light tree
+# rather than the shadow one.
+case nested-in-children
+expander x-card children <x-note>seed</x-note>
+expander x-note shadow <u>n</u>
+<x-card>a</x-card>
+
+# AN EXPANDER THAT READS ITS ELEMENT'S ATTRIBUTE, which is the whole of what a context
+# is for: the answer DEPENDS on the document, so a context wired to the wrong element
+# answers the wrong thing -- and two elements with different attributes is the only
+# way to say it.
+case attr
+expander x-card shadow-attr who
+<x-card who=alice>a</x-card><x-card who=bob>b</x-card>
+
+# AND ITS TAG NAME, which is the other thing a context answers.
+case tag
+expander x-card shadow-tag
+expander x-note shadow-tag
+<x-card>a</x-card><x-note>b</x-note>
+
+# A VERSION TOKEN (SPEC §2.0.1), which shows in the registry the document records: the
+# comment carries the token, so a later run under a different one knows the document is
+# stale. Nothing here is stale -- what this case states is that the token is WRITTEN.
+case token
+expander x-card shadow <i>s</i>
+expander x-card token v7
+<x-card>a</x-card>
+
+# AND AN EMPTY TOKEN IS NOT THE ABSENCE OF ONE, which is SPEC §2.0.1 exactly: the
+# record differs, so the two registrations differ.
+case empty-token
+expander x-card shadow <i>s</i>
+expander x-card token
+<x-card>a</x-card>
+
+# AND AN EMPTY STATE IS THE SAME AS NONE, WHICH IS A GAP AND NOT A RULE.
+#
+# SPEC §2.0.1 and `nome.annot` both say an expander that recorded NOTHING and one that
+# recorded the EMPTY STRING are different facts: `write-expanded` writes the marker
+# alone for the first and the marker, a space and nothing for the second, and
+# `has-payload` reads the difference off the SPAN because no length can carry it. The
+# HOST API cannot say it. `Answer.State` is a string and every host derives
+# `xa-state` from whether it is empty, so `State: ""` and a state not set are one
+# registration -- and this case answers `1 ""` where the core could have answered
+# `2 ""`.
+#
+# WHAT THIS CASE PINS IS THEREFORE THE GAP, deliberately, so that closing it changes
+# this file and says so. Parked in ROADMAP.md with the same reasoning. D801.
+case empty-state
+expander x-card state
+<x-card>light</x-card>
+
+# A DOCUMENT WITH NOTHING TO EXPAND, under an engine that has a registry: the fixpoint
+# is reached in nought steps and the registry comment is still recorded.
+case nothing-pending
+expander x-card shadow <i>s</i>
+<p>plain</p>
+
+# ---------------------------------------------------------------- staleness
+#
+# A DOCUMENT THAT ARRIVES ALREADY EXPANDED, which is the half of SPEC §2.0.1 that
+# every case above is blind to. Those documents are all FRESH, so the registry the
+# document records and the registry the engine holds have the same contents -- and a
+# host that compared the wrong two would pass every one of them. A mutation that
+# swapped `reg` and `was` in `xd-next` survived the whole set and was right to: there
+# was nothing for the comparison to be wrong about.
+#
+# SO THE SOURCE CARRIES ITS OWN ANNOTATIONS: a `nome:registry` comment saying what it
+# was expanded under, and a `nome:expanded` comment on the element saying it was. The
+# engine prepends its own registry comment on top, which is why the two are
+# distinguishable at all -- and which is the thing that has to be got right.
+
+# THE RECORDED TOKEN DOES NOT MATCH THE REGISTERED ONE, so the element is STALE and
+# expanded again: the shadow root appears and the recorded state becomes `v2-state`.
+case stale-token
+expander x-card shadow <i>fresh</i>
+expander x-card state v2-state
+expander x-card token v2
+<!--nome:registry x-card@v1--><x-card><!--nome:expanded v1-state-->was<i>old</i></x-card>
+
+# AND WHEN IT MATCHES, THE ELEMENT IS SKIPPED: no shadow root, and the state stays
+# `v1-state`, because the document is already expanded under the registry in force.
+case fresh-token
+expander x-card shadow <i>fresh</i>
+expander x-card state v2-state
+expander x-card token v1
+<!--nome:registry x-card@v1--><x-card><!--nome:expanded v1-state-->was<i>old</i></x-card>
+
+# AND NO RECORDED TOKEN CANNOT EQUAL ONE, which is SPEC §2.0.1's other half: the
+# document says the tag was defined but records no token, so it is stale against an
+# engine that registers a token -- `expander(t, f)` and `expander(t, f, "")` and
+# `expander(t, f, "v1")` are three registrations.
+case stale-no-recorded-token
+expander x-card shadow <i>fresh</i>
+expander x-card token v2
+<!--nome:registry x-card--><x-card><!--nome:expanded old-->was<i>old</i></x-card>
+
+# AN ANNOTATED ELEMENT WHOSE TAG THE DOCUMENT NEVER SAID WAS DEFINED is stale too,
+# because there is no recorded token to compare and no token is a VALUE rather than an
+# absence.
+case stale-not-in-record
+expander x-card shadow <i>fresh</i>
+expander x-note shadow <u>n</u>
+<!--nome:registry x-note--><x-card><!--nome:expanded old-->was<i>old</i></x-card>
+
+# NOTHING REGISTERED MEANS NOTHING TO COMPARE AGAINST, so the document is TRUSTED --
+# SPEC §2.0.1 calls this the one case where a stale expansion survives, and says it is
+# also the case where nome has no way to refresh it. `x-card` is annotated and the
+# engine knows only `x-note`, so `x-card` is left exactly as it arrived.
+case trusted-unregistered
+expander x-note shadow <u>n</u>
+<!--nome:registry x-card@v1--><x-card><!--nome:expanded v1-state-->was<i>old</i></x-card>
+
+# AND A DOCUMENT WITH ANNOTATIONS AND NO REGISTRY COMMENT AT ALL reads as stale, which
+# is correct and is the reason the comment exists: nothing says what it was expanded
+# under, so nothing can say it is current.
+#
+# AND IT IS THE CASE THAT ENDS THE LOOP OR DOES NOT. The record is read once, at parse
+# time, so re-expanding an annotated element leaves it exactly as stale as it was --
+# unless the run REWRITES the record as it goes, naming each tag it expands with its
+# own token. Go has done that since D190 and said why in a comment; this arm is what
+# found that the Rust half did not, by running until the expansion budget breached.
+case stale-no-record
+expander x-card shadow <i>fresh</i>
+<x-card><!--nome:expanded old-->was<i>old</i></x-card>
