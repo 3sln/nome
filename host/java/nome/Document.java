@@ -961,6 +961,86 @@ public final class Document {
         return n;
     }
 
+    /** The two OpenType tags the one-font boundary uses. */
+    private static final int LATN_TAG =
+        ('l' << 24) | ('a' << 16) | ('t' << 8) | 'n';
+    private static final int DFLT_TAG =
+        ('d' << 24) | ('f' << 16) | ('l' << 8) | 't';
+
+    /**
+     * SPEC 2.2's TEXT stage: every inline formatting context broken into lines,
+     * written where `rd-run` reads them. Answers how many paragraphs it measured.
+     *
+     * THE FIFTH OF THE FIVE STAGES, and the one that is not kin's: shaping needs a
+     * font and the pass is a loop over paragraphs (D208, D682).
+     *
+     * IT IS A PASS OF ITS OWN: `pa-context` asks the FACTS arena whether a box
+     * establishes an inline formatting context, so the facts must be complete.
+     *
+     * THE OUTPUT IS TWO ARENAS: `lines` is two cells per box -- how many line boxes
+     * and where its heights begin -- and `heights` holds one height per line.
+     * `blLineHeightAt` answers NOUGHT past the end, so a paragraph nobody measured
+     * behaves as a paragraph of no height.
+     */
+    public int textPass(nome.Engine e, nome.Port.Cells facts,
+                        nome.Port.Cells model, nome.Port.Cells lines,
+                        nome.Port.Cells heights) {
+        boxTree(e);
+        int n = boxCount(e);
+        int measured = 0;
+        for (int b = 0; b < n; b++) {
+            nome.Port.cellsPush(lines, 0);
+            nome.Port.cellsPush(lines, 0);
+            if (nome.Para.paContext(boxes, boxKids, facts, b) != 1) {
+                continue;
+            }
+            // AND IT NEEDS A FONT: nome has no system font source (P2.23).
+            if (faceCount() == 0) {
+                continue;
+            }
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            if (el < 0) {
+                continue;
+            }
+            int lh = lengthLu(value(el, "line-height"));
+            if (lh <= 0) {
+                // `normal` IS NOT A LENGTH -- CSS 10.8.1 makes it a factor of the
+                // font's metrics, which wants the metrics arena this does not build.
+                continue;
+            }
+            nome.Port.Cells cps = nome.Port.newCells();
+            nome.Port.Cells owner = nome.Port.newCells();
+            if (nome.Para.paGather(boxes, boxKids, facts, nodes, text, b, cps,
+                    owner) == 0) {
+                continue;
+            }
+            nome.Port.Cells buf = nome.Port.newCells();
+            nome.Port.Cells norm = nome.Port.newCells();
+            nome.Port.Cells work = nome.Port.newCells();
+            nome.Port.Cells plan = nome.Port.newCells();
+            nome.Port.Cells want = nome.Port.newCells();
+            nome.Shape.shDefaultFeatures(want);
+            nome.Shape.shShape(faceBytes(0), cps, LATN_TAG, DFLT_TAG, want, buf,
+                norm, work, plan, 0);
+            int avail = nome.Blocklayout.bmAt(model, b,
+                nome.Blocklayout.bmInlineSize());
+            nome.Port.Cells out = nome.Port.newCells();
+            int count = nome.Para.paLines(cps, buf, avail, out);
+            if (count <= 0) {
+                continue;
+            }
+            nome.Port.cellsSet(lines, b * nome.Blocklayout.blLinesStride(), count);
+            nome.Port.cellsSet(lines, b * nome.Blocklayout.blLinesStride() + 1,
+                nome.Port.cellsLen(heights));
+            int h = nome.Para.paLineHeight(lh);
+            for (int i = 0; i < count; i++) {
+                nome.Port.cellsPush(heights, h);
+            }
+            measured++;
+        }
+        return measured;
+    }
+
     private static String sideName(int px) {
         if (px == nome.Wm.pxTop()) return "top";
         if (px == nome.Wm.pxRight()) return "right";

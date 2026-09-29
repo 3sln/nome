@@ -588,6 +588,9 @@ public sealed class Engine {
         nome.Port.Cells brk = nome.Port.NewCells();
         nome.Port.Cells lines = nome.Port.NewCells();
         nome.Port.Cells history = nome.Port.NewCells();
+        // STAGE TWO OF THE FIVE, BEFORE THE THREE `rd-run` HOLDS (SPEC 2.2.1), and
+        // it runs ONCE and not per round.
+        d.TextPass(this, facts, model, lines, heights);
 
         int width = 0;
         int rounds = 0;

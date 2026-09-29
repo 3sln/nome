@@ -22,6 +22,8 @@ use crate::nome::adjoin;
 use crate::nome::blocklayout;
 use crate::nome::round;
 use crate::nome::settle;
+use crate::nome::para;
+use crate::nome::shape;
 use crate::nome::sizing;
 use crate::nome::geom;
 use crate::nome::cascade;
@@ -804,6 +806,14 @@ fn decode_image(bytes: &[u8]) -> (String, i32, i32) {
         (String::new(), 0, 0)
     }
 }
+
+/// The two OpenType tags the one-font boundary uses. `latn` and `dflt` are what
+/// `bb lines` shapes with; a paragraph in another script is `nome.script`'s
+/// question and is not asked yet.
+const LATN_TAG: i32 = (b'l' as i32) << 24 | (b'a' as i32) << 16
+    | (b't' as i32) << 8 | (b'n' as i32);
+const DFLT_TAG: i32 = (b'd' as i32) << 24 | (b'f' as i32) << 16
+    | (b'l' as i32) << 8 | (b't' as i32);
 
 /// What a `Document` is projected ONTO -- SPEC §8: "`Document`, `Projection` and
 /// the medium are values."
@@ -1745,6 +1755,11 @@ impl Engine {
         let mut brk = port::Cells::new();
         let mut lines = port::Cells::new();
         let mut history = port::Cells::new();
+        // STAGE TWO OF THE FIVE, BEFORE THE THREE `rd_run` HOLDS -- SPEC §2.2.1
+        // fixes the order. It runs ONCE and not per round: a paragraph's lines
+        // depend on the box tree and the cascade and on neither the page
+        // assignments nor the previous round.
+        d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights);
 
         let mut width = 0;
         let mut rounds = 0;
@@ -4868,6 +4883,98 @@ impl Document {
                             height_auto, height_zero, 1, 0, 0, root, 0);
         }
         n
+    }
+
+    /// SPEC §2.2's TEXT stage: every inline formatting context broken into lines,
+    /// written where `rd_run` reads them. Answers how many paragraphs it measured.
+    ///
+    /// THE FIFTH OF THE FIVE STAGES, and the one that is not kin's: shaping needs a
+    /// font and the pass is a loop over paragraphs, which a kin module cannot hold
+    /// (D208, D682) -- the same reason the loop above it is the host's.
+    ///
+    /// IT IS A PASS OF ITS OWN AND NOT PART OF `layout_facts`: `pa_context` asks the
+    /// FACTS arena whether a box establishes an inline formatting context, so the
+    /// facts have to be complete before this can run.
+    ///
+    /// THE OUTPUT IS TWO ARENAS, which `nome.blocklayout` already reads: `lines` is
+    /// two cells per box -- how many line boxes, and where its heights begin -- and
+    /// `heights` holds one height per line. `bl_line_height_at` answers NOUGHT past
+    /// the end, so a paragraph nobody measured behaves as a paragraph of no height.
+    pub fn text_pass(&mut self, e: &Engine, facts: &mut port::Cells,
+                     model: &mut port::Cells, lines: &mut port::Cells,
+                     heights: &mut port::Cells) -> i32 {
+        self.box_tree(e);
+        let n = self.box_count(e);
+        let mut measured = 0;
+        for b in 0..n {
+            // THE ARENA IS WIDENED FOR EVERY BOX, so `bl_line_count` reads a real
+            // nought rather than running off the end of a short arena.
+            port::cells_push(lines, 0);
+            port::cells_push(lines, 0);
+            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+            let is_para = para::pa_context(&mut boxes, &mut kids, facts, b);
+            self.boxes = Some((boxes, kids, root));
+            if is_para != 1 {
+                continue;
+            }
+            // AND IT NEEDS A FONT: nome has no system font source -- `local()` is a
+            // stated gap (P2.23) -- so the only font a document has is one it
+            // resolved. A paragraph with no font gets no lines.
+            if self.face_count() == 0 {
+                continue;
+            }
+            let el = self.box_at(e, b, boxtree::bf_el());
+            if el < 0 {
+                continue;
+            }
+            let lhv = self.value(el, "line-height");
+            let lh = self.length_lu(&lhv);
+            if lh <= 0 {
+                // `normal` IS NOT A LENGTH: CSS §10.8.1 makes it a factor of the
+                // font's own metrics, which wants the per-box metrics arena
+                // `pa-line-boxes` takes and this does not build.
+                continue;
+            }
+            let mut cps = port::Cells::new();
+            let mut owner = port::Cells::new();
+            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+            let got = para::pa_gather(&mut boxes, &mut kids, facts,
+                                      &mut self.nodes, &mut self.text, b,
+                                      &mut cps, &mut owner);
+            self.boxes = Some((boxes, kids, root));
+            if got == 0 {
+                continue;
+            }
+            // THE SHAPER, driven exactly as `bb lines` drives it.
+            let mut buf = port::Cells::new();
+            let mut norm = port::Cells::new();
+            let mut work = port::Cells::new();
+            let mut plan = port::Cells::new();
+            let mut want = port::Cells::new();
+            shape::sh_default_features(&mut want);
+            let face = self.face_bytes(0);
+            shape::sh_shape(&face, &mut cps, LATN_TAG, DFLT_TAG, &mut want,
+                            &mut buf, &mut norm, &mut work, &mut plan, 0);
+            // THE AVAILABLE INLINE SIZE IS THE BOX'S OWN, out of the model the
+            // facts pass wrote -- which is why that pass has to have run.
+            let avail = blocklayout::bm_at(model, b, blocklayout::bm_inline_size());
+            let mut out = port::Cells::new();
+            let count = para::pa_lines(&mut cps, &mut buf, avail, &mut out);
+            if count <= 0 {
+                continue;
+            }
+            // ONE HEIGHT PER LINE, all the same, which is the ONE-FONT boundary:
+            // `pa_line_height` is "for a paragraph in ONE font".
+            port::cells_set(lines, b * blocklayout::bl_lines_stride(), count);
+            port::cells_set(lines, b * blocklayout::bl_lines_stride() + 1,
+                            port::cells_len(heights));
+            let h = para::pa_line_height(lh);
+            for _ in 0..count {
+                port::cells_push(heights, h);
+            }
+            measured += 1;
+        }
+        measured
     }
 
     /// One side of `margin`, `border` or `padding` in LayoutUnits, asked for by the

@@ -30,6 +30,7 @@ import (
 	"nome/marker"
 	"nome/media"
 	"nome/metrics"
+	"nome/para"
 	"nome/pngread"
 	"nome/port"
 	"nome/propname"
@@ -38,6 +39,7 @@ import (
 	"nome/round"
 	"nome/selectors"
 	"nome/settle"
+	"nome/shape"
 	"nome/sheet"
 	"nome/shorthand"
 	"nome/sizing"
@@ -3350,6 +3352,101 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 	return n
 }
 
+// The two OpenType tags the one-font boundary uses. `latn` and `dflt` are what
+// `bb lines` shapes with, and naming them here keeps the boundary in one place --
+// a paragraph in another script is `nome.script`'s question and is not asked yet.
+const (
+	latnTag = int32('l')<<24 | int32('a')<<16 | int32('t')<<8 | int32('n')
+	dfltTag = int32('d')<<24 | int32('f')<<16 | int32('l')<<8 | int32('t')
+)
+
+// TextPass is SPEC 2.2's TEXT stage: every inline formatting context broken into
+// lines, written where `rd-run` reads them. Answers how many paragraphs it measured.
+//
+// THE FIFTH OF THE FIVE STAGES, and the one that is not kin's: shaping needs a
+// font and the pass is a loop over paragraphs, which a kin module cannot hold
+// (D208, D682). That is the same reason the loop above it is the host's.
+//
+// IT IS A PASS OF ITS OWN AND NOT PART OF `LayoutFacts`, and the ordering is why:
+// `pa-context` asks the FACTS arena whether a box establishes an inline formatting
+// context, so the facts have to be complete before this can run. Folding it into
+// the facts loop asks a half-filled arena about a box it has not reached.
+//
+// THE OUTPUT IS TWO ARENAS, which `nome.blocklayout` already reads: `lines` is two
+// cells per box -- how many line boxes, and where its heights begin -- and
+// `heights` holds one height per line. `bl-line-height-at` answers NOUGHT past the
+// end, so a paragraph nobody measured behaves as a paragraph of no height, which is
+// exactly what a document got before this existed.
+func (d *Document) TextPass(e *Engine, facts, model, lines,
+	heights *port.Cells) int32 {
+	d.BoxTree(e)
+	n := boxtree.BxCount(d.boxes)
+	measured := int32(0)
+	for b := int32(0); b < n; b++ {
+		// THE ARENA IS WIDENED FOR EVERY BOX, so `bl-line-count` reads a real
+		// nought for a box that is not a paragraph rather than running off the end
+		// of a short arena and getting the same answer by accident.
+		port.CellsPush(lines, 0)
+		port.CellsPush(lines, 0)
+		if para.PaContext(d.boxes, d.boxKids, facts, b) != 1 {
+			continue
+		}
+		// AND IT NEEDS A FONT, which is why a paragraph can go unmeasured: nome
+		// has no system font source -- `local()` is a stated gap (P2.23) -- so the
+		// only font a document has is one it resolved. A paragraph with no font
+		// gets no lines, which is visibly nothing rather than a guessed height.
+		if d.FaceCount() == 0 {
+			continue
+		}
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el < 0 {
+			continue
+		}
+		lh := d.lengthLu(d.Value(el, "line-height"))
+		if lh <= 0 {
+			// `normal` IS NOT A LENGTH, and this is a boundary rather than a
+			// default: CSS 10.8.1 makes `normal` a factor of the font's own
+			// metrics, which wants the per-box metrics arena `pa-line-boxes`
+			// takes and this does not build. So a paragraph whose `line-height`
+			// is `normal` is not measured.
+			continue
+		}
+		cps, owner := port.NewCells(), port.NewCells()
+		if para.PaGather(d.boxes, d.boxKids, facts, d.Nodes, d.Text, b,
+			cps, owner) == 0 {
+			continue
+		}
+		// THE SHAPER, driven exactly as `bb lines` drives it.
+		buf, norm, work, plan := port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells()
+		want := port.NewCells()
+		shape.ShDefaultFeatures(want)
+		shape.ShShape(d.FaceBytes(0), cps, latnTag, dfltTag, want, buf, norm,
+			work, plan, 0)
+		out := port.NewCells()
+		// THE AVAILABLE INLINE SIZE IS THE BOX'S OWN, out of the model the facts
+		// pass wrote -- which is why that pass has to have run.
+		avail := blocklayout.BmAt(model, b, blocklayout.BmInlineSize())
+		count := para.PaLines(cps, buf, avail, out)
+		if count <= 0 {
+			continue
+		}
+		// ONE HEIGHT PER LINE, all the same, which is the ONE-FONT boundary
+		// stated: `pa-line-height` is `for a paragraph in ONE font`, and a
+		// paragraph in two is `nome.fontrun`'s question asked through the metrics
+		// arena this does not build.
+		port.CellsSet(lines, b*blocklayout.BlLinesStride(), count)
+		port.CellsSet(lines, b*blocklayout.BlLinesStride()+1,
+			port.CellsLen(heights))
+		h := para.PaLineHeight(lh)
+		for i := int32(0); i < count; i++ {
+			port.CellsPush(heights, h)
+		}
+		measured++
+	}
+	return measured
+}
+
 // sideName is the physical side `wm-physical` answered, as CSS spells it.
 func sideName(px int32) string {
 	switch px {
@@ -4643,6 +4740,17 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	intr, heights := port.NewCells(), port.NewCells()
 	flts, brk, lines := port.NewCells(), port.NewCells(), port.NewCells()
 	history := port.NewCells()
+	// STAGE TWO OF THE FIVE, BEFORE THE THREE `rd-run` HOLDS. SPEC 2.2.1 fixes
+	// the order -- box tree, text, layout, fragmentation, sheeting -- and this is
+	// where text goes: after the facts that `pa-context` reads and before the
+	// layout that reads the lines.
+	//
+	// AND IT RUNS ONCE AND NOT PER ROUND, which is what makes it a stage rather
+	// than part of one: a paragraph's lines depend on the box tree and the cascade
+	// and on neither the page assignments nor the previous round. If that ever
+	// stops being true -- a running header whose text changes between rounds --
+	// this moves inside the loop, and the state vector is what will say so.
+	d.TextPass(e, facts, model, lines, heights)
 
 	width := int32(0)
 	rounds := int32(0)

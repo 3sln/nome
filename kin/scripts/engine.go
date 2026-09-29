@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"nome/adjoin"
@@ -710,6 +711,111 @@ func main() {
 	// asks for: a box with no fragment has no page, and that is a value.
 	check("and a box outside the vector has no page",
 		fmt.Sprint(p1.PageOf(p1.Boxes())), "-1")
+
+	// THE TEXT STAGE, which is the fifth of SPEC 2.2.1's five and the last to be
+	// wired. A PARAGRAPH IS BROKEN INTO LINES AND MEASURED.
+	//
+	// AND THE ROWS ASSERT THE LINE COUNT AND NOT THE PAGE COUNT, which is the
+	// finding this slice ended on rather than a weaker claim. `bl-layout` reads the
+	// lines arena only when it is given a page's ROOM -- the `paralines` path at
+	// `blocklayout.kin` -- and `rd-run` hands it `lu-none`, which its own comment
+	// calls out: `a round that handed layout a page's room instead is P3.14's leaf,
+	// and the loop it needs is the one thing between this and a document that
+	// breaks`. So a paragraph's lines are measured correctly and cannot yet change
+	// its height. Asserting pages here would have asserted the gap.
+	//
+	// A REAL FONT AND NOT A SYNTHETIC ONE, which is load-bearing: the rows above
+	// serve `oneSfnt`, which has no glyph advances, and a paragraph shaped with it
+	// breaks into one line whatever it says. `test/fonts` is vendored for exactly
+	// this reason -- its README says bundled rather than resolved, so four targets
+	// read one font.
+	// AND THE PATH IS RELATIVE TO THE CORPUS AND NOT TO THE REPO: `os.Args[1]` is
+	// `test/engine`, which this got wrong and read nothing -- and a font of nought
+	// bytes measures nought paragraphs, so every row failed for a reason that had
+	// nothing to do with the stage. An unreadable font is a FAIL of its own now
+	// rather than a silent zero.
+	realFont, fErr := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts",
+		"LiberationSansBold.ttf"))
+	if fErr != nil || len(realFont) == 0 {
+		fmt.Printf("  FAIL the vendored font is unreadable: %v\n", fErr)
+		fail++
+	}
+	// `lc` answers the line count of every box that is a paragraph, in box order.
+	lc := func(html string) []int32 {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/f/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		g := nomeapi.New(cfg)
+		doc := g.Expand(html)
+		doc.Resolve(g)
+		facts, model := port.NewCells(), port.NewCells()
+		doc.LayoutFacts(g, facts, model)
+		lines, heights := port.NewCells(), port.NewCells()
+		doc.TextPass(g, facts, model, lines, heights)
+		var out []int32
+		for b := int32(0); b < doc.BoxCount(g); b++ {
+			if n := blocklayout.BlLineCount(lines, b); n > 0 {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	const fontCSS = `@font-face{font-family:A;src:url(a.ttf)}`
+	// ONE SHORT PARAGRAPH IS ONE LINE.
+	check("a paragraph is broken into lines",
+		fmt.Sprint(lc(`<html><head><style>`+fontCSS+
+			`p{font:16px A;line-height:20px;width:400px}`+
+			`</style></head><body><p>hello</p></body></html>`)),
+		"[1]")
+	// AND A NARROW ONE IS MANY, which is the row that says the SHAPER ran: the
+	// break needs glyph advances, and a paragraph measured without them is one
+	// line however narrow the box.
+	many := lc(`<html><head><style>` + fontCSS +
+		`p{font:16px A;line-height:20px;width:60px}` +
+		`</style></head><body>` +
+		`<p>one two three four five six seven eight</p></body></html>`)
+	check("and a narrow paragraph is broken into several",
+		fmt.Sprint(len(many) == 1 && many[0] > 3), "true")
+	// AND THREE PARAGRAPHS ARE THREE, each measured on its own -- the loop over
+	// paragraphs is the whole reason this stage is the host's.
+	check("and every paragraph is measured",
+		fmt.Sprint(lc(`<html><head><style>`+fontCSS+
+			`p{font:16px A;line-height:20px;width:400px}`+
+			`</style></head><body><p>one</p><p>two</p><p>three</p>`+
+			`</body></html>`)),
+		"[1 1 1]")
+	// AND A BOX THAT HOLDS BLOCKS IS NOT A PARAGRAPH, which is the question
+	// `pa-context` asks: a `<div>` wrapping two paragraphs establishes no inline
+	// formatting context of its own, so there are two line counts and not three.
+	check("and a box holding blocks is not measured as a paragraph",
+		fmt.Sprint(lc(`<html><head><style>`+fontCSS+
+			`p{font:16px A;line-height:20px;width:400px}`+
+			`div{font:16px A;line-height:20px}`+
+			`</style></head><body><div><p>one</p><p>two</p></div>`+
+			`</body></html>`)),
+		"[1 1]")
+
+	// AND WITHOUT A FONT NOTHING IS MEASURED, which is the boundary stated as a
+	// row: nome has no system font source, so a paragraph with no `@font-face` gets
+	// no lines -- and `bl-line-height-at` answers nought past the end, so it
+	// behaves as a paragraph of no height, which is what every document got before
+	// this stage existed.
+	check("and with no font at all no paragraph is measured",
+		fmt.Sprint(len(lc(`<html><head><style>`+
+			`p{line-height:20px;width:60px}</style></head><body>`+
+			`<p>one two three four five six seven eight</p></body></html>`))),
+		"0")
+	// AND `line-height: normal` IS NOT MEASURED EITHER, which is the other stated
+	// boundary: CSS 10.8.1 makes `normal` a factor of the font's own metrics, and
+	// that wants the per-box metrics arena `pa-line-boxes` takes and this does not
+	// build. A guessed factor would be a number nobody could point at a rule for.
+	check("and a paragraph whose line-height is normal is not measured",
+		fmt.Sprint(len(lc(`<html><head><style>`+fontCSS+
+			`p{font:16px A;width:60px}</style></head><body>`+
+			`<p>one two three four five six seven eight</p></body></html>`))),
+		"0")
 
 	// 15.4's `object` CONDITION, the last of the four a name cannot answer.
 	// `An object element that represents an image, plugin, or its content

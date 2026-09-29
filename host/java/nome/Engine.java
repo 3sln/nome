@@ -449,6 +449,10 @@ public final class Engine {
         nome.Port.Cells brk = nome.Port.newCells();
         nome.Port.Cells lines = nome.Port.newCells();
         nome.Port.Cells history = nome.Port.newCells();
+        // STAGE TWO OF THE FIVE, BEFORE THE THREE `rd-run` HOLDS (SPEC 2.2.1). It
+        // runs ONCE and not per round: a paragraph's lines depend on the box tree
+        // and the cascade and on neither the pages nor the previous round.
+        d.textPass(this, facts, model, lines, heights);
 
         int width = 0;
         int rounds = 0;

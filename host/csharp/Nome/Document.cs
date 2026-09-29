@@ -1633,6 +1633,79 @@ public sealed class Document {
         return n;
     }
 
+    /// The two OpenType tags the one-font boundary uses.
+    private const int LatnTag = ('l' << 24) | ('a' << 16) | ('t' << 8) | 'n';
+    private const int DfltTag = ('d' << 24) | ('f' << 16) | ('l' << 8) | 't';
+
+    /// <summary>SPEC 2.2's TEXT stage: every inline formatting context broken into
+    /// lines, written where `rd-run` reads them.</summary>
+    ///
+    /// THE FIFTH OF THE FIVE STAGES, and the one that is not kin's: shaping needs a
+    /// font and the pass is a loop over paragraphs (D208, D682). IT IS A PASS OF ITS
+    /// OWN because `pa-context` asks the FACTS arena, so the facts must be complete.
+    ///
+    /// THE OUTPUT IS TWO ARENAS: `lines` is two cells per box and `heights` holds
+    /// one height per line. `BlLineHeightAt` answers NOUGHT past the end, so a
+    /// paragraph nobody measured behaves as a paragraph of no height.
+    public int TextPass(nome.Engine e, nome.Port.Cells facts,
+                        nome.Port.Cells model, nome.Port.Cells lines,
+                        nome.Port.Cells heights) {
+        BoxTree(e);
+        int n = BoxCount(e);
+        int measured = 0;
+        for (int b = 0; b < n; b++) {
+            nome.Port.CellsPush(lines, 0);
+            nome.Port.CellsPush(lines, 0);
+            if (nome.Para.PaContext(boxes, boxKids, facts, b) != 1) {
+                continue;
+            }
+            // AND IT NEEDS A FONT: nome has no system font source (P2.23).
+            if (FaceCount() == 0) {
+                continue;
+            }
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            if (el < 0) {
+                continue;
+            }
+            int lh = LengthLu(Value(el, "line-height"));
+            if (lh <= 0) {
+                // `normal` IS NOT A LENGTH -- CSS 10.8.1 makes it a factor of the
+                // font's metrics, which wants the metrics arena this does not build.
+                continue;
+            }
+            nome.Port.Cells cps = nome.Port.NewCells();
+            nome.Port.Cells owner = nome.Port.NewCells();
+            if (nome.Para.PaGather(boxes, boxKids, facts, Nodes, Text, b, cps,
+                    owner) == 0) {
+                continue;
+            }
+            nome.Port.Cells buf = nome.Port.NewCells();
+            nome.Port.Cells norm = nome.Port.NewCells();
+            nome.Port.Cells work = nome.Port.NewCells();
+            nome.Port.Cells plan = nome.Port.NewCells();
+            nome.Port.Cells want = nome.Port.NewCells();
+            nome.Shape.ShDefaultFeatures(want);
+            nome.Shape.ShShape(FaceBytes(0), cps, LatnTag, DfltTag, want, buf,
+                norm, work, plan, 0);
+            int avail = nome.Blocklayout.BmAt(model, b,
+                nome.Blocklayout.BmInlineSize());
+            nome.Port.Cells outp = nome.Port.NewCells();
+            int count = nome.Para.PaLines(cps, buf, avail, outp);
+            if (count <= 0) {
+                continue;
+            }
+            nome.Port.CellsSet(lines, b * nome.Blocklayout.BlLinesStride(), count);
+            nome.Port.CellsSet(lines, b * nome.Blocklayout.BlLinesStride() + 1,
+                nome.Port.CellsLen(heights));
+            int h = nome.Para.PaLineHeight(lh);
+            for (int i = 0; i < count; i++) {
+                nome.Port.CellsPush(heights, h);
+            }
+            measured++;
+        }
+        return measured;
+    }
+
     private static string SideName(int px) {
         if (px == nome.Wm.PxTop()) return "top";
         if (px == nome.Wm.PxRight()) return "right";
