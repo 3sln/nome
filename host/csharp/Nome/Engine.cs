@@ -898,6 +898,13 @@ public sealed class Engine {
         // own attributes, wherever the element stands.
         d.AddSheetAt(System.Text.Encoding.UTF8.GetBytes(HintsSheet()),
                      nome.Cascade.OrAuthor(), 0).Tree = nome.Selectors.SelEveryTree();
+        // AND THE LIST ATTRIBUTES' HINTS (D870), written per document.
+        var lh = nome.Port.NewCells();
+        if (nome.Counters.LhSheet(d.Nodes, d.Attrs, d.Text, lh) > 0) {
+            var lhb = new byte[nome.Port.CellsLen(lh)];
+            for (int i = 0; i < lhb.Length; i++) lhb[i] = (byte) nome.Port.CellsAt(lh, i);
+            d.AddSheetAt(lhb, nome.Cascade.OrAuthor(), 0).Tree = nome.Selectors.SelEveryTree();
+        }
         d.CollectSheets(this);
         d.Cascade(this);
         return d;

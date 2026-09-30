@@ -780,6 +780,13 @@ public final class Engine {
         d.addSheetAt(hintsSheet().getBytes(
             java.nio.charset.StandardCharsets.UTF_8),
             nome.Cascade.orAuthor(), 0).tree = nome.Selectors.selEveryTree();
+        // AND THE LIST ATTRIBUTES' HINTS (D870), written per document.
+        nome.Port.Cells lh = nome.Port.newCells();
+        if (nome.Counters.lhSheet(d.nodes, d.attrs, d.text, lh) > 0) {
+            byte[] lhb = new byte[nome.Port.cellsLen(lh)];
+            for (int i = 0; i < lhb.length; i++) lhb[i] = (byte) nome.Port.cellsAt(lh, i);
+            d.addSheetAt(lhb, nome.Cascade.orAuthor(), 0).tree = nome.Selectors.selEveryTree();
+        }
         d.collectSheets(this);
         d.cascade(this);
         return d;

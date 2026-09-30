@@ -5,7 +5,9 @@ package counters
 
 import (
 	"nome/csstokens"
+	"nome/dom"
 	"nome/port"
+	"nome/tags"
 )
 
 func CtStride() int32 {
@@ -555,4 +557,269 @@ func CtPushRow(tree *port.Cells, parent int32, prev int32, boxed int32, hasReset
 	port.CellsPush(tree, setTo)
 	port.CellsPush(tree, listItem)
 	return 0
+}
+
+var lhFragBytes [108]int32 = [108]int32{
+	58, 119, 104, 101, 114, 101, 40, 111, 108, 91, 115, 116, 97, 114, 116, 61,
+	34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
+	101, 116, 58, 108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 125, 10, 58,
+	119, 104, 101, 114, 101, 40, 108, 105, 91, 118, 97, 108, 117, 101, 61, 34,
+	34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 115, 101, 116, 58,
+	108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 115, 116, 97, 114, 116, 118,
+	97, 108, 117, 101, 114, 101, 118, 101, 114, 115, 101, 100,
+}
+
+var lhFragSlots [16]int32 = [16]int32{
+	0, 17,
+	17, 28,
+	45, 2,
+	47, 17,
+	64, 26,
+	90, 5,
+	95, 5,
+	100, 8,
+}
+
+func lhPushFrag(out *port.Cells, k int32) int32 {
+	var at int32 = lhFragSlots[k*2+0]
+	var n int32 = lhFragSlots[k*2+1]
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(out, lhFragBytes[at+i])
+		i += 1
+	}
+	return 0
+}
+
+func lhPushHex(out *port.Cells, v int32) int32 {
+	// `v` in lower-case hexadecimal, no leading zeros.
+	if v >= 16 {
+		lhPushHex(out, v/16)
+	}
+	var d int32 = v - ((v / 16) * 16)
+	if d < 10 {
+		port.CellsPush(out, 48+d)
+	} else {
+		port.CellsPush(out, 87+d)
+	}
+	return 0
+}
+
+func lhPushUtf8(out *port.Cells, cp int32) int32 {
+	if cp < 128 {
+		return port.CellsPush(out, cp)
+	}
+	if cp < 2048 {
+		port.CellsPush(out, 192+(cp/64))
+		return port.CellsPush(out, 128+(cp-((cp/64)*64)))
+	}
+	if cp < 65536 {
+		port.CellsPush(out, 224+(cp/4096))
+		port.CellsPush(out, 128+((cp/64)-((cp/4096)*64)))
+		return port.CellsPush(out, 128+(cp-((cp/64)*64)))
+	}
+	port.CellsPush(out, 240+(cp/262144))
+	port.CellsPush(out, 128+((cp/4096)-((cp/262144)*64)))
+	port.CellsPush(out, 128+((cp/64)-((cp/4096)*64)))
+	return port.CellsPush(out, 128+(cp-((cp/64)*64)))
+}
+
+func lhPushString(out *port.Cells, text *port.Cells, at int32, span int32) int32 {
+	// The attribute's text inside a CSS string's quotes: a quote, a
+	// backslash and a control character escaped as hex and a space,
+	// which css-syntax-3 §4.3.7 reads back as the code point.
+	var i int32 = 0
+	for i < span {
+		var cp int32 = port.CellsAt(text, at+i)
+		var esc int32 = 0
+		if cp == 34 {
+			esc = 1
+		}
+		if cp == 92 {
+			esc = 1
+		}
+		if cp < 32 {
+			esc = 1
+		}
+		if cp == 127 {
+			esc = 1
+		}
+		if esc == 1 {
+			port.CellsPush(out, 92)
+			lhPushHex(out, cp)
+			port.CellsPush(out, 32)
+		} else {
+			lhPushUtf8(out, cp)
+		}
+		i += 1
+	}
+	return 0
+}
+
+func lhPushInt(out *port.Cells, v int32) int32 {
+	if v < 0 {
+		port.CellsPush(out, 45)
+		return lhPushInt(out, 0-v)
+	}
+	if v >= 10 {
+		lhPushInt(out, v/10)
+	}
+	return port.CellsPush(out, 48+(v-((v/10)*10)))
+}
+
+func lhSpace(cp int32) int32 {
+	// HTML's ASCII whitespace: tab, line feed, form feed, carriage
+	// return and space.
+	if cp == 9 {
+		return 1
+	}
+	if cp == 10 {
+		return 1
+	}
+	if cp == 12 {
+		return 1
+	}
+	if cp == 13 {
+		return 1
+	}
+	if cp == 32 {
+		return 1
+	}
+	return 0
+}
+
+func lhDigitsAt(text *port.Cells, at int32, span int32) int32 {
+	// Where HTML's rules for parsing integers find the first digit,
+	// past leading whitespace and one sign, or -1 when there is none.
+	var i int32 = 0
+	var more int32 = 1
+	for more == 1 {
+		if i >= span {
+			more = 0
+		} else if lhSpace(port.CellsAt(text, at+i)) == 1 {
+			i += 1
+		} else {
+			more = 0
+		}
+	}
+	if i < span {
+		if port.CellsAt(text, at+i) == 45 {
+			i += 1
+		} else if port.CellsAt(text, at+i) == 43 {
+			i += 1
+		}
+	}
+	if i >= span {
+		return -1
+	}
+	var c int32 = port.CellsAt(text, at+i)
+	if c < 48 {
+		return -1
+	}
+	if c > 57 {
+		return -1
+	}
+	return i
+}
+
+func lhInt(text *port.Cells, at int32, span int32, d int32) int32 {
+	// The integer from digit `d` on, negative when the character
+	// before it is `-`. SATURATED at a billion, which no list reaches
+	// and which keeps `start` less one inside an I32.
+	var v int32 = 0
+	var i int32 = d
+	for i < span {
+		var c int32 = port.CellsAt(text, at+i)
+		if c < 48 {
+			i = span
+		} else if c > 57 {
+			i = span
+		} else {
+			if v < 100000000 {
+				v = (v * 10) + (c - 48)
+			} else {
+				v = 1000000000
+			}
+			i += 1
+		}
+	}
+	if d > 0 {
+		if port.CellsAt(text, at+(d-1)) == 45 {
+			return 0 - v
+		}
+	}
+	return v
+}
+
+func lhAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, k int32) int32 {
+	// The attribute of `el` named by fragment `k`, or -1. HTML's
+	// parser has lower-cased every name already.
+	var at int32 = lhFragSlots[k*2+0]
+	var size int32 = lhFragSlots[k*2+1]
+	var a int32 = dom.NodeAt(nodes, el, dom.NfAttrs())
+	for a >= 0 {
+		if dom.AttrAt(attrs, a, dom.AfNameSpan()) == size {
+			var n int32 = dom.AttrAt(attrs, a, dom.AfName())
+			var i int32 = 0
+			for i < size {
+				if port.CellsAt(text, n+i) == lhFragBytes[at+i] {
+					i += 1
+				} else {
+					i = size + 1
+				}
+			}
+			if i == size {
+				return a
+			}
+		}
+		a = dom.AttrAt(attrs, a, dom.AfNext())
+	}
+	return -1
+}
+
+func LhSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.Cells) int32 {
+	// The list-attribute hints for one document, as UTF-8 bytes of
+	// CSS in `out`. Answers how many rules it wrote.
+	port.CellsDrop(out, 0)
+	var n int32 = dom.NodeCount(nodes)
+	var rules int32 = 0
+	var el int32 = 0
+	for el < n {
+		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+			if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
+				var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
+				var a int32 = -1
+				var head int32 = -1
+				if tag == tags.TagOl() {
+					if lhAttr(nodes, attrs, text, el, 7) < 0 {
+						a = lhAttr(nodes, attrs, text, el, 5)
+						head = 0
+					}
+				}
+				if tag == tags.TagLi() {
+					a = lhAttr(nodes, attrs, text, el, 6)
+					head = 3
+				}
+				if a >= 0 {
+					var at int32 = dom.AttrAt(attrs, a, dom.AfValue())
+					var span int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
+					var d int32 = lhDigitsAt(text, at, span)
+					if d >= 0 {
+						var v int32 = lhInt(text, at, span, d)
+						if head == 0 {
+							v -= 1
+						}
+						lhPushFrag(out, head)
+						lhPushString(out, text, at, span)
+						lhPushFrag(out, head+1)
+						lhPushInt(out, v)
+						lhPushFrag(out, 2)
+						rules += 1
+					}
+				}
+			}
+		}
+		el += 1
+	}
+	return rules
 }

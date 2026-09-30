@@ -2,6 +2,8 @@
 // source: nome.counters
 
 use crate::nome::csstokens::*;
+use crate::nome::dom::*;
+use crate::nome::tags::*;
 
 pub fn ct_stride() -> i32 {
     return 10;
@@ -511,4 +513,257 @@ pub fn ct_push_row(mut tree: &mut crate::port::Cells, parent: i32, prev: i32, bo
     crate::port::cells_push(tree, set_to);
     crate::port::cells_push(tree, list_item);
     return 0;
+}
+pub(crate) static LH_FRAG_BYTES: [i32; 108] = [
+    58, 119, 104, 101, 114, 101, 40, 111, 108, 91, 115, 116, 97, 114, 116, 61,
+    34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
+    101, 116, 58, 108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 125, 10, 58,
+    119, 104, 101, 114, 101, 40, 108, 105, 91, 118, 97, 108, 117, 101, 61, 34,
+    34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 115, 101, 116, 58,
+    108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 115, 116, 97, 114, 116, 118,
+    97, 108, 117, 101, 114, 101, 118, 101, 114, 115, 101, 100
+];
+pub(crate) static LH_FRAG_SLOTS: [i32; 16] = [
+    0, 17,
+    17, 28,
+    45, 2,
+    47, 17,
+    64, 26,
+    90, 5,
+    95, 5,
+    100, 8
+];
+pub(crate) fn lh_push_frag(mut out: &mut crate::port::Cells, k: i32) -> i32 {
+    let at: i32 = LH_FRAG_SLOTS[(k * 2 + 0) as usize];
+    let n: i32 = LH_FRAG_SLOTS[(k * 2 + 1) as usize];
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(out, LH_FRAG_BYTES[(at + i) as usize]);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn lh_push_hex(mut out: &mut crate::port::Cells, v: i32) -> i32 {
+    // `v` in lower-case hexadecimal, no leading zeros.
+    if v >= 16 {
+        lh_push_hex(out, v / 16);
+    }
+    let d: i32 = v - ((v / 16) * 16);
+    if d < 10 {
+        crate::port::cells_push(out, 48 + d);
+    } else {
+        crate::port::cells_push(out, 87 + d);
+    }
+    return 0;
+}
+pub(crate) fn lh_push_utf8(mut out: &mut crate::port::Cells, cp: i32) -> i32 {
+    if cp < 128 {
+        return crate::port::cells_push(out, cp);
+    }
+    if cp < 2048 {
+        crate::port::cells_push(out, 192 + (cp / 64));
+        return crate::port::cells_push(out, 128 + (cp - ((cp / 64) * 64)));
+    }
+    if cp < 65536 {
+        crate::port::cells_push(out, 224 + (cp / 4096));
+        crate::port::cells_push(out, 128 + ((cp / 64) - ((cp / 4096) * 64)));
+        return crate::port::cells_push(out, 128 + (cp - ((cp / 64) * 64)));
+    }
+    crate::port::cells_push(out, 240 + (cp / 262144));
+    crate::port::cells_push(out, 128 + ((cp / 4096) - ((cp / 262144) * 64)));
+    crate::port::cells_push(out, 128 + ((cp / 64) - ((cp / 4096) * 64)));
+    return crate::port::cells_push(out, 128 + (cp - ((cp / 64) * 64)));
+}
+pub(crate) fn lh_push_string(mut out: &mut crate::port::Cells, text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // The attribute's text inside a CSS string's quotes: a quote, a
+    // backslash and a control character escaped as hex and a space,
+    // which css-syntax-3 §4.3.7 reads back as the code point.
+    let mut i: i32 = 0;
+    while i < span {
+        let cp: i32 = crate::port::cells_at(text, at + i);
+        let mut esc: i32 = 0;
+        if cp == 34 {
+            esc = 1;
+        }
+        if cp == 92 {
+            esc = 1;
+        }
+        if cp < 32 {
+            esc = 1;
+        }
+        if cp == 127 {
+            esc = 1;
+        }
+        if esc == 1 {
+            crate::port::cells_push(out, 92);
+            lh_push_hex(out, cp);
+            crate::port::cells_push(out, 32);
+        } else {
+            lh_push_utf8(out, cp);
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn lh_push_int(mut out: &mut crate::port::Cells, v: i32) -> i32 {
+    if v < 0 {
+        crate::port::cells_push(out, 45);
+        return lh_push_int(out, 0 - v);
+    }
+    if v >= 10 {
+        lh_push_int(out, v / 10);
+    }
+    return crate::port::cells_push(out, 48 + (v - ((v / 10) * 10)));
+}
+pub(crate) fn lh_space(cp: i32) -> i32 {
+    // HTML's ASCII whitespace: tab, line feed, form feed, carriage
+    // return and space.
+    if cp == 9 {
+        return 1;
+    }
+    if cp == 10 {
+        return 1;
+    }
+    if cp == 12 {
+        return 1;
+    }
+    if cp == 13 {
+        return 1;
+    }
+    if cp == 32 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn lh_digits_at(text: &mut crate::port::Cells, at: i32, span: i32) -> i32 {
+    // Where HTML's rules for parsing integers find the first digit,
+    // past leading whitespace and one sign, or -1 when there is none.
+    let mut i: i32 = 0;
+    let mut more: i32 = 1;
+    while more == 1 {
+        if i >= span {
+            more = 0;
+        } else if lh_space(crate::port::cells_at(text, at + i)) == 1 {
+            i += 1;
+        } else {
+            more = 0;
+        }
+    }
+    if i < span {
+        if crate::port::cells_at(text, at + i) == 45 {
+            i += 1;
+        } else if crate::port::cells_at(text, at + i) == 43 {
+            i += 1;
+        }
+    }
+    if i >= span {
+        return -1;
+    }
+    let c: i32 = crate::port::cells_at(text, at + i);
+    if c < 48 {
+        return -1;
+    }
+    if c > 57 {
+        return -1;
+    }
+    return i;
+}
+pub(crate) fn lh_int(text: &mut crate::port::Cells, at: i32, span: i32, d: i32) -> i32 {
+    // The integer from digit `d` on, negative when the character
+    // before it is `-`. SATURATED at a billion, which no list reaches
+    // and which keeps `start` less one inside an I32.
+    let mut v: i32 = 0;
+    let mut i: i32 = d;
+    while i < span {
+        let c: i32 = crate::port::cells_at(text, at + i);
+        if c < 48 {
+            i = span;
+        } else if c > 57 {
+            i = span;
+        } else {
+            if v < 100000000 {
+                v = (v * 10) + (c - 48);
+            } else {
+                v = 1000000000;
+            }
+            i += 1;
+        }
+    }
+    if d > 0 {
+        if crate::port::cells_at(text, at + (d - 1)) == 45 {
+            return 0 - v;
+        }
+    }
+    return v;
+}
+pub(crate) fn lh_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, el: i32, k: i32) -> i32 {
+    // The attribute of `el` named by fragment `k`, or -1. HTML's
+    // parser has lower-cased every name already.
+    let at: i32 = LH_FRAG_SLOTS[(k * 2 + 0) as usize];
+    let size: i32 = LH_FRAG_SLOTS[(k * 2 + 1) as usize];
+    let mut a: i32 = node_at(nodes, el, nf_attrs());
+    while a >= 0 {
+        if attr_at(attrs, a, af_name_span()) == size {
+            let n: i32 = attr_at(attrs, a, af_name());
+            let mut i: i32 = 0;
+            while i < size {
+                if crate::port::cells_at(text, n + i) == LH_FRAG_BYTES[(at + i) as usize] {
+                    i += 1;
+                } else {
+                    i = size + 1;
+                }
+            }
+            if i == size {
+                return a;
+            }
+        }
+        a = attr_at(attrs, a, af_next());
+    }
+    return -1;
+}
+pub fn lh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The list-attribute hints for one document, as UTF-8 bytes of
+    // CSS in `out`. Answers how many rules it wrote.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = node_count(nodes);
+    let mut rules: i32 = 0;
+    let mut el: i32 = 0;
+    while el < n {
+        if node_at(nodes, el, nf_kind()) == nk_element() {
+            if node_at(nodes, el, nf_ns()) == ns_html() {
+                let tag: i32 = node_at(nodes, el, nf_tag());
+                let mut a: i32 = -1;
+                let mut head: i32 = -1;
+                if tag == tag_ol() {
+                    if lh_attr(nodes, attrs, text, el, 7) < 0 {
+                        a = lh_attr(nodes, attrs, text, el, 5);
+                        head = 0;
+                    }
+                }
+                if tag == tag_li() {
+                    a = lh_attr(nodes, attrs, text, el, 6);
+                    head = 3;
+                }
+                if a >= 0 {
+                    let at: i32 = attr_at(attrs, a, af_value());
+                    let span: i32 = attr_at(attrs, a, af_value_span());
+                    let d: i32 = lh_digits_at(text, at, span);
+                    if d >= 0 {
+                        let mut v: i32 = lh_int(text, at, span, d);
+                        if head == 0 {
+                            v -= 1;
+                        }
+                        lh_push_frag(out, head);
+                        lh_push_string(out, text, at, span);
+                        lh_push_frag(out, head + 1);
+                        lh_push_int(out, v);
+                        lh_push_frag(out, 2);
+                        rules += 1;
+                    }
+                }
+            }
+        }
+        el += 1;
+    }
+    return rules;
 }

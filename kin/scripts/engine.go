@@ -1998,6 +1998,44 @@ func main() {
 	check("and counter-increment on a list item is its step",
 		fmt.Sprint(bytes.Contains(byTwo, []byte("<0034>")),
 			bytes.Contains(byTwo, []byte("<0031>"))), "true false")
+	// AND `<ol start>` AND `<li value>` ARE HINTS (D870), HTML §15.3.8:
+	// `counter-reset: list-item start-1` and `counter-set: list-item value`,
+	// each parsed with HTML's rules for parsing integers and written as a
+	// per-document sheet of zero-specificity rules.
+	numbers := func(pre, ol, items string) string {
+		pdf := dtDoc(pre + `<ol ` + ol + ` style="font:16px A;line-height:20px;` +
+			`list-style:decimal inside;margin:0;padding:0">` + items + `</ol>`)
+		out := ""
+		for _, d := range "0123456789" {
+			if bytes.Contains(pdf, []byte(fmt.Sprintf("<%04X>", d))) {
+				out += string(d)
+			}
+		}
+		return out
+	}
+	check("an ol's start is its first number",
+		numbers("", "start=5", "<li>b</li><li>c</li>"), "56")
+	check("and an li's value is its own, and the next one follows it",
+		numbers("", "", "<li>b</li><li value=7>c</li><li>d</li>"), "178")
+	check("and start is parsed as HTML parses an integer",
+		numbers("", `start=" +3abc"`, "<li>b</li>"), "3")
+	check("and a quote in it does not break the hint",
+		numbers("", `start='4"'`, "<li>b</li>"), "4")
+	check("and a start that is not an integer is no hint",
+		numbers("", "start=x", "<li>b</li><li>c</li>"), "12")
+	check("and nor is a sign with no digit after it",
+		numbers("", `start="-."`, "<li>b</li><li>c</li>"), "12")
+	check("and start=0 numbers from nought",
+		numbers("", "start=0", "<li>b</li>"), "0")
+	// AND A REVERSED LIST IS NOT COUNTED UP FROM ITS START: its hint is
+	// `reversed(list-item)`, which nome does not have yet, and giving it the
+	// forward hint would number it 5, 6. Once it has it the list is 5, 4.
+	check("and a reversed list is not counted upward from its start",
+		fmt.Sprint(strings.Contains(numbers("", "reversed start=5",
+			"<li>b</li><li>c</li>"), "6")), "false")
+	check("and an author's counter-reset beats the hint",
+		numbers("<style>ol{counter-reset:list-item}</style>", "start=5",
+			"<li>b</li><li>c</li>"), "12")
 	check("and a disc list's marker is a bullet",
 		fmt.Sprint(bytes.Contains(dtDoc(`<ul style="font:16px A;line-height:20px;`+
 			`list-style:disc inside;margin:0;padding:0"><li>b</li></ul>`), []byte("<2022>"))),

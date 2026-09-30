@@ -25,8 +25,12 @@
                                cells-set blob-u8]]
             [nome.csstokens :refer [ct-ident ct-number ct-whitespace
                                     ct-comment]]
-            [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+            [nome.dom :refer [node-at node-count nf-kind nf-ns nf-tag
+                              nf-attrs nk-element ns-html attr-at af-name
+                              af-name-span af-value af-value-span af-next]]
+            [nome.tags :refer [tag-ol tag-li]]
+            [kin.lang :refer [defn defdata return let set while if comment
+                              do + - * < > <= >= == != quot]]))
 
 ;; An element row is NINE CELLS: its parent and its preceding sibling (-1 for
 ;; none), whether it generates a box, and the three counter properties as a
@@ -562,3 +566,224 @@
   (cells-push tree set-to)
   (cells-push tree list-item)
   (return 0))
+
+;; ------------------------------------------------------ the list attributes
+;;
+;; HTML §15.3.8's TWO ATTRIBUTE MAPPINGS FOR LISTS, which the hints sheet
+;; cannot carry because their VALUE is the attribute's: `<li value=3>` is a
+;; presentational hint for `counter-set: list-item 3`, and `<ol start=3>` one
+;; for `counter-reset: list-item 2` -- `start` less one, because the first
+;; item's own increment brings it back to `start`. Both are parsed with HTML's
+;; RULES FOR PARSING INTEGERS, and a value that fails them is no hint at all.
+;;
+;; WRITTEN AS A SHEET, ONE RULE PER ELEMENT, selected by the attribute's own
+;; text: `:where(ol[start="3"])`. That keeps the hint exactly where D711 put
+;; the rest -- the author origin, zero specificity, before every author sheet
+;; -- with no cascade machinery of its own, and an attribute selector on the
+;; exact value can only match elements whose attribute parses to the same
+;; integer. A host adds it beside the static hints sheet (D870).
+;;
+;; `reversed` IS NOT HERE. HTML maps it to `reversed(list-item)`, a counter
+;; whose first value is the number of items, which `ct-resolve` does not
+;; have; an `<ol reversed>` gets no `start` hint either, because its hint is
+;; `start` PLUS one and giving it the other would count the wrong way.
+
+(defdata lh-frag-bytes
+  :emitter kin.lang/flat-array
+  :data [58 119 104 101 114 101 40 111 108 91 115 116 97 114 116 61 34
+         34 93 41 123 99 111 117 110 116 101 114 45 114 101 115 101 116
+         58 108 105 115 116 45 105 116 101 109 32 125 10 58 119 104 101
+         114 101 40 108 105 91 118 97 108 117 101 61 34 34 93 41 123 99
+         111 117 110 116 101 114 45 115 101 116 58 108 105 115 116 45 105
+         116 101 109 32 115 116 97 114 116 118 97 108 117 101 114 101 118
+         101 114 115 101 100]
+  :accessors {^I32 lh-frag-len [^I32 ignored]
+              ^I32 lh-frag-byte [^I32 ignored ^I32 i]})
+
+;; The five fragments of a rule, then the three attribute NAMES asked for:
+;; `start`, `value` and `reversed` (5, 6 and 7).
+(defdata lh-frag-slots
+  :emitter kin.lang/flat-array
+  :stride 2
+  :data [0 17 17 28 45 2 47 17 64 26 90 5 95 5 100 8]
+  :accessors {^I32 lh-frag-count [^I32 ignored]
+              ^I32 lh-frag-at [^I32 ignored ^I32 k ^I32 field]})
+
+(defn ^I32 lh-push-frag [^:mut ^Cells out ^I32 k]
+  (let [^I32 at (lh-frag-at 0 k 0)
+        ^I32 n (lh-frag-at 0 k 1)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push out (lh-frag-byte 0 (+ at i)))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 lh-push-hex [^:mut ^Cells out ^I32 v]
+  (comment "`v` in lower-case hexadecimal, no leading zeros.")
+  (if (>= v 16)
+    (lh-push-hex out (quot v 16)))
+  (let [^I32 d (- v (* (quot v 16) 16))]
+    (if (< d 10)
+      (cells-push out (+ 48 d))
+      (cells-push out (+ 87 d))))
+  (return 0))
+
+(defn ^I32 lh-push-utf8 [^:mut ^Cells out ^I32 cp]
+  (if (< cp 128)
+    (return (cells-push out cp)))
+  (if (< cp 2048)
+    (do (cells-push out (+ 192 (quot cp 64)))
+        (return (cells-push out (+ 128 (- cp (* (quot cp 64) 64)))))))
+  (if (< cp 65536)
+    (do (cells-push out (+ 224 (quot cp 4096)))
+        (cells-push out (+ 128 (- (quot cp 64) (* (quot cp 4096) 64))))
+        (return (cells-push out (+ 128 (- cp (* (quot cp 64) 64)))))))
+  (cells-push out (+ 240 (quot cp 262144)))
+  (cells-push out (+ 128 (- (quot cp 4096) (* (quot cp 262144) 64))))
+  (cells-push out (+ 128 (- (quot cp 64) (* (quot cp 4096) 64))))
+  (return (cells-push out (+ 128 (- cp (* (quot cp 64) 64))))))
+
+(defn ^I32 lh-push-string [^:mut ^Cells out ^Cells text ^I32 at ^I32 span]
+  (comment "The attribute's text inside a CSS string's quotes: a quote, a")
+  (comment "backslash and a control character escaped as hex and a space,")
+  (comment "which css-syntax-3 §4.3.7 reads back as the code point.")
+  (let [^:mut ^I32 i 0]
+    (while (< i span)
+      (do (let [^I32 cp (cells-at text (+ at i))
+                ^:mut ^I32 esc 0]
+            (if (== cp 34)
+              (set esc 1))
+            (if (== cp 92)
+              (set esc 1))
+            (if (< cp 32)
+              (set esc 1))
+            (if (== cp 127)
+              (set esc 1))
+            (if (== esc 1)
+              (do (cells-push out 92)
+                  (lh-push-hex out cp)
+                  (cells-push out 32))
+              (lh-push-utf8 out cp)))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 lh-push-int [^:mut ^Cells out ^I32 v]
+  (if (< v 0)
+    (do (cells-push out 45)
+        (return (lh-push-int out (- 0 v)))))
+  (if (>= v 10)
+    (lh-push-int out (quot v 10)))
+  (return (cells-push out (+ 48 (- v (* (quot v 10) 10))))))
+
+(defn ^I32 lh-space [^I32 cp]
+  (comment "HTML's ASCII whitespace: tab, line feed, form feed, carriage")
+  (comment "return and space.")
+  (if (== cp 9) (return 1))
+  (if (== cp 10) (return 1))
+  (if (== cp 12) (return 1))
+  (if (== cp 13) (return 1))
+  (if (== cp 32) (return 1))
+  (return 0))
+
+(defn ^I32 lh-digits-at [^Cells text ^I32 at ^I32 span]
+  (comment "Where HTML's rules for parsing integers find the first digit,")
+  (comment "past leading whitespace and one sign, or -1 when there is none.")
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (>= i span)
+        (set more 0)
+        (if (== (lh-space (cells-at text (+ at i))) 1)
+          (set i (+ i 1))
+          (set more 0))))
+    (if (< i span)
+      (if (== (cells-at text (+ at i)) 45)
+        (set i (+ i 1))
+        (if (== (cells-at text (+ at i)) 43)
+          (set i (+ i 1)))))
+    (if (>= i span)
+      (return -1))
+    (let [^I32 c (cells-at text (+ at i))]
+      (if (< c 48)
+        (return -1))
+      (if (> c 57)
+        (return -1)))
+    (return i)))
+
+(defn ^I32 lh-int [^Cells text ^I32 at ^I32 span ^I32 d]
+  (comment "The integer from digit `d` on, negative when the character")
+  (comment "before it is `-`. SATURATED at a billion, which no list reaches")
+  (comment "and which keeps `start` less one inside an I32.")
+  (let [^:mut ^I32 v 0
+        ^:mut ^I32 i d]
+    (while (< i span)
+      (let [^I32 c (cells-at text (+ at i))]
+        (if (< c 48)
+          (set i span)
+          (if (> c 57)
+            (set i span)
+            (do (if (< v 100000000)
+                  (set v (+ (* v 10) (- c 48)))
+                  (set v 1000000000))
+                (set i (+ i 1)))))))
+    (if (> d 0)
+      (if (== (cells-at text (+ at (- d 1))) 45)
+        (return (- 0 v))))
+    (return v)))
+
+(defn ^I32 lh-attr [^Cells nodes ^Cells attrs ^Cells text ^I32 el ^I32 k]
+  (comment "The attribute of `el` named by fragment `k`, or -1. HTML's")
+  (comment "parser has lower-cased every name already.")
+  (let [^I32 at (lh-frag-at 0 k 0)
+        ^I32 size (lh-frag-at 0 k 1)
+        ^:mut ^I32 a (node-at nodes el (nf-attrs))]
+    (while (>= a 0)
+      (do (if (== (attr-at attrs a (af-name-span)) size)
+            (let [^I32 n (attr-at attrs a (af-name))
+                  ^:mut ^I32 i 0]
+              (while (< i size)
+                (if (== (cells-at text (+ n i)) (lh-frag-byte 0 (+ at i)))
+                  (set i (+ i 1))
+                  (set i (+ size 1))))
+              (if (== i size)
+                (return a))))
+          (set a (attr-at attrs a (af-next)))))
+    (return -1)))
+
+(defn ^:pub ^I32 lh-sheet [^Cells nodes ^Cells attrs ^Cells text
+                           ^:mut ^Cells out]
+  (comment "The list-attribute hints for one document, as UTF-8 bytes of")
+  (comment "CSS in `out`. Answers how many rules it wrote.")
+  (cells-drop out 0)
+  (let [^I32 n (node-count nodes)
+        ^:mut ^I32 rules 0
+        ^:mut ^I32 el 0]
+    (while (< el n)
+      (do (if (== (node-at nodes el (nf-kind)) (nk-element))
+            (if (== (node-at nodes el (nf-ns)) (ns-html))
+              (let [^I32 tag (node-at nodes el (nf-tag))
+                    ^:mut ^I32 a -1
+                    ^:mut ^I32 head -1]
+                (if (== tag (tag-ol))
+                  (if (< (lh-attr nodes attrs text el 7) 0)
+                    (do (set a (lh-attr nodes attrs text el 5))
+                        (set head 0))))
+                (if (== tag (tag-li))
+                  (do (set a (lh-attr nodes attrs text el 6))
+                      (set head 3)))
+                (if (>= a 0)
+                  (let [^I32 at (attr-at attrs a (af-value))
+                        ^I32 span (attr-at attrs a (af-value-span))
+                        ^I32 d (lh-digits-at text at span)]
+                    (if (>= d 0)
+                      (let [^:mut ^I32 v (lh-int text at span d)]
+                        (if (== head 0)
+                          (set v (- v 1)))
+                        (lh-push-frag out head)
+                        (lh-push-string out text at span)
+                        (lh-push-frag out (+ head 1))
+                        (lh-push-int out v)
+                        (lh-push-frag out 2)
+                        (set rules (+ rules 1)))))))))
+          (set el (+ el 1))))
+    (return rules)))

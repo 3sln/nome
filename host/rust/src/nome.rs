@@ -2243,6 +2243,13 @@ impl Engine {
         // THE HINTS REACH EVERY TREE (D859): they are about each element's
         // own attributes, wherever the element stands.
         d.sheets.last_mut().unwrap().tree = selectors::sel_every_tree();
+        // AND THE LIST ATTRIBUTES' HINTS (D870), written per document.
+        let mut lh = port::Cells::new();
+        if counters::lh_sheet(&mut d.nodes, &mut d.attrs, &mut d.text, &mut lh) > 0 {
+            let b: Vec<u8> = (0..port::cells_len(&lh)).map(|i| port::cells_at(&lh, i) as u8).collect();
+            add_sheet(d, &b, cascade::or_author(), 0);
+            d.sheets.last_mut().unwrap().tree = selectors::sel_every_tree();
+        }
         self.collect_sheets(d);
         self.cascade(d);
     }

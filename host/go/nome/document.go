@@ -459,6 +459,16 @@ func (e *Engine) Expand(source string) *Document {
 	// attributes, wherever the element stands. `Tree` is the root plus one.
 	d.addSheet(e, []byte(HintsSheet()), cascade.OrAuthor(), 0).Tree =
 		selectors.SelEveryTree() + 1
+	// AND THE LIST ATTRIBUTES' HINTS (D870), whose values are the attributes'
+	// own -- `<ol start>` and `<li value>` -- so `lh-sheet` writes them per
+	// document, one zero-specificity rule per element, beside the rest.
+	if lh := port.NewCells(); counters.LhSheet(d.Nodes, d.Attrs, d.Text, lh) > 0 {
+		b := make([]byte, port.CellsLen(lh))
+		for i := range b {
+			b[i] = byte(port.CellsAt(lh, int32(i)))
+		}
+		d.addSheet(e, b, cascade.OrAuthor(), 0).Tree = selectors.SelEveryTree() + 1
+	}
 	e.collectSheets(d)
 	e.cascade(d)
 	return d

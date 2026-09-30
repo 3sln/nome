@@ -514,4 +514,257 @@ public final class Counters {
         nome.Port.cellsPush(tree, listItem);
         return 0;
     }
+    public static final int[] LH_FRAG_BYTES = {
+        58, 119, 104, 101, 114, 101, 40, 111, 108, 91, 115, 116, 97, 114, 116, 61,
+        34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
+        101, 116, 58, 108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 125, 10, 58,
+        119, 104, 101, 114, 101, 40, 108, 105, 91, 118, 97, 108, 117, 101, 61, 34,
+        34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 115, 101, 116, 58,
+        108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 115, 116, 97, 114, 116, 118,
+        97, 108, 117, 101, 114, 101, 118, 101, 114, 115, 101, 100
+    };
+    public static final int[] LH_FRAG_SLOTS = {
+        0, 17,
+        17, 28,
+        45, 2,
+        47, 17,
+        64, 26,
+        90, 5,
+        95, 5,
+        100, 8
+    };
+    public static int lhPushFrag(nome.Port.Cells out, int k) {
+        int at = LH_FRAG_SLOTS[k * 2 + 0];
+        int n = LH_FRAG_SLOTS[k * 2 + 1];
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(out, LH_FRAG_BYTES[at + i]);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int lhPushHex(nome.Port.Cells out, int v) {
+        // `v` in lower-case hexadecimal, no leading zeros.
+        if (v >= 16) {
+            lhPushHex(out, v / 16);
+        }
+        int d = v - ((v / 16) * 16);
+        if (d < 10) {
+            nome.Port.cellsPush(out, 48 + d);
+        } else {
+            nome.Port.cellsPush(out, 87 + d);
+        }
+        return 0;
+    }
+    public static int lhPushUtf8(nome.Port.Cells out, int cp) {
+        if (cp < 128) {
+            return nome.Port.cellsPush(out, cp);
+        }
+        if (cp < 2048) {
+            nome.Port.cellsPush(out, 192 + (cp / 64));
+            return nome.Port.cellsPush(out, 128 + (cp - ((cp / 64) * 64)));
+        }
+        if (cp < 65536) {
+            nome.Port.cellsPush(out, 224 + (cp / 4096));
+            nome.Port.cellsPush(out, 128 + ((cp / 64) - ((cp / 4096) * 64)));
+            return nome.Port.cellsPush(out, 128 + (cp - ((cp / 64) * 64)));
+        }
+        nome.Port.cellsPush(out, 240 + (cp / 262144));
+        nome.Port.cellsPush(out, 128 + ((cp / 4096) - ((cp / 262144) * 64)));
+        nome.Port.cellsPush(out, 128 + ((cp / 64) - ((cp / 4096) * 64)));
+        return nome.Port.cellsPush(out, 128 + (cp - ((cp / 64) * 64)));
+    }
+    public static int lhPushString(nome.Port.Cells out, nome.Port.Cells text, int at, int span) {
+        // The attribute's text inside a CSS string's quotes: a quote, a
+        // backslash and a control character escaped as hex and a space,
+        // which css-syntax-3 §4.3.7 reads back as the code point.
+        int i = 0;
+        while (i < span) {
+            int cp = nome.Port.cellsAt(text, at + i);
+            int esc = 0;
+            if (cp == 34) {
+                esc = 1;
+            }
+            if (cp == 92) {
+                esc = 1;
+            }
+            if (cp < 32) {
+                esc = 1;
+            }
+            if (cp == 127) {
+                esc = 1;
+            }
+            if (esc == 1) {
+                nome.Port.cellsPush(out, 92);
+                lhPushHex(out, cp);
+                nome.Port.cellsPush(out, 32);
+            } else {
+                lhPushUtf8(out, cp);
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    public static int lhPushInt(nome.Port.Cells out, int v) {
+        if (v < 0) {
+            nome.Port.cellsPush(out, 45);
+            return lhPushInt(out, 0 - v);
+        }
+        if (v >= 10) {
+            lhPushInt(out, v / 10);
+        }
+        return nome.Port.cellsPush(out, 48 + (v - ((v / 10) * 10)));
+    }
+    public static int lhSpace(int cp) {
+        // HTML's ASCII whitespace: tab, line feed, form feed, carriage
+        // return and space.
+        if (cp == 9) {
+            return 1;
+        }
+        if (cp == 10) {
+            return 1;
+        }
+        if (cp == 12) {
+            return 1;
+        }
+        if (cp == 13) {
+            return 1;
+        }
+        if (cp == 32) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int lhDigitsAt(nome.Port.Cells text, int at, int span) {
+        // Where HTML's rules for parsing integers find the first digit,
+        // past leading whitespace and one sign, or -1 when there is none.
+        int i = 0;
+        int more = 1;
+        while (more == 1) {
+            if (i >= span) {
+                more = 0;
+            } else if (lhSpace(nome.Port.cellsAt(text, at + i)) == 1) {
+                i += 1;
+            } else {
+                more = 0;
+            }
+        }
+        if (i < span) {
+            if (nome.Port.cellsAt(text, at + i) == 45) {
+                i += 1;
+            } else if (nome.Port.cellsAt(text, at + i) == 43) {
+                i += 1;
+            }
+        }
+        if (i >= span) {
+            return -1;
+        }
+        int c = nome.Port.cellsAt(text, at + i);
+        if (c < 48) {
+            return -1;
+        }
+        if (c > 57) {
+            return -1;
+        }
+        return i;
+    }
+    public static int lhInt(nome.Port.Cells text, int at, int span, int d) {
+        // The integer from digit `d` on, negative when the character
+        // before it is `-`. SATURATED at a billion, which no list reaches
+        // and which keeps `start` less one inside an I32.
+        int v = 0;
+        int i = d;
+        while (i < span) {
+            int c = nome.Port.cellsAt(text, at + i);
+            if (c < 48) {
+                i = span;
+            } else if (c > 57) {
+                i = span;
+            } else {
+                if (v < 100000000) {
+                    v = (v * 10) + (c - 48);
+                } else {
+                    v = 1000000000;
+                }
+                i += 1;
+            }
+        }
+        if (d > 0) {
+            if (nome.Port.cellsAt(text, at + (d - 1)) == 45) {
+                return 0 - v;
+            }
+        }
+        return v;
+    }
+    public static int lhAttr(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int el, int k) {
+        // The attribute of `el` named by fragment `k`, or -1. HTML's
+        // parser has lower-cased every name already.
+        int at = LH_FRAG_SLOTS[k * 2 + 0];
+        int size = LH_FRAG_SLOTS[k * 2 + 1];
+        int a = Dom.nodeAt(nodes, el, Dom.nfAttrs());
+        while (a >= 0) {
+            if (Dom.attrAt(attrs, a, Dom.afNameSpan()) == size) {
+                int n = Dom.attrAt(attrs, a, Dom.afName());
+                int i = 0;
+                while (i < size) {
+                    if (nome.Port.cellsAt(text, n + i) == LH_FRAG_BYTES[at + i]) {
+                        i += 1;
+                    } else {
+                        i = size + 1;
+                    }
+                }
+                if (i == size) {
+                    return a;
+                }
+            }
+            a = Dom.attrAt(attrs, a, Dom.afNext());
+        }
+        return -1;
+    }
+    public static int lhSheet(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells out) {
+        // The list-attribute hints for one document, as UTF-8 bytes of
+        // CSS in `out`. Answers how many rules it wrote.
+        nome.Port.cellsDrop(out, 0);
+        int n = Dom.nodeCount(nodes);
+        int rules = 0;
+        int el = 0;
+        while (el < n) {
+            if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                if (Dom.nodeAt(nodes, el, Dom.nfNs()) == Dom.nsHtml()) {
+                    int tag = Dom.nodeAt(nodes, el, Dom.nfTag());
+                    int a = -1;
+                    int head = -1;
+                    if (tag == Tags.tagOl()) {
+                        if (lhAttr(nodes, attrs, text, el, 7) < 0) {
+                            a = lhAttr(nodes, attrs, text, el, 5);
+                            head = 0;
+                        }
+                    }
+                    if (tag == Tags.tagLi()) {
+                        a = lhAttr(nodes, attrs, text, el, 6);
+                        head = 3;
+                    }
+                    if (a >= 0) {
+                        int at = Dom.attrAt(attrs, a, Dom.afValue());
+                        int span = Dom.attrAt(attrs, a, Dom.afValueSpan());
+                        int d = lhDigitsAt(text, at, span);
+                        if (d >= 0) {
+                            int v = lhInt(text, at, span, d);
+                            if (head == 0) {
+                                v -= 1;
+                            }
+                            lhPushFrag(out, head);
+                            lhPushString(out, text, at, span);
+                            lhPushFrag(out, head + 1);
+                            lhPushInt(out, v);
+                            lhPushFrag(out, 2);
+                            rules += 1;
+                        }
+                    }
+                }
+            }
+            el += 1;
+        }
+        return rules;
+    }
 }
