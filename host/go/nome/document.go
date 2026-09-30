@@ -3802,6 +3802,12 @@ func (d *Document) edgeLen(el int32, which string, term, mode, used int32) int32
 	if which == "border" {
 		prop = "border-" + side + "-width"
 	}
+	// AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886): §10.3.3 solves for
+	// it, which is what centres `margin: 0 auto` -- and `lengthLu` answered 0,
+	// so no box had ever been centred. A block-axis one is nought in layout.
+	if which == "margin" && strings.TrimSpace(d.Value(el, prop)) == "auto" {
+		return sizing.SzAuto()
+	}
 	return d.lengthLu(d.Value(el, prop))
 }
 

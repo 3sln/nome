@@ -1255,6 +1255,10 @@ public final class Document {
         String side = sideName(nome.Wm.wmPhysical(term, mode, used));
         String prop = which.equals("border")
             ? "border-" + side + "-width" : which + "-" + side;
+        // AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886).
+        if (which.equals("margin") && value(el, prop).trim().equals("auto")) {
+            return nome.Sizing.szAuto();
+        }
         return lengthLu(value(el, prop));
     }
 

@@ -5628,6 +5628,10 @@ impl Document {
             format!("{}-{}", which, side)
         };
         let v = self.value(el, &prop);
+        // AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886).
+        if which == "margin" && v.trim() == "auto" {
+            return sizing::sz_auto();
+        }
         self.length_lu(&v)
     }
 

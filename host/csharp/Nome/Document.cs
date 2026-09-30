@@ -1914,6 +1914,10 @@ public sealed class Document {
         string side = SideName(nome.Wm.WmPhysical(term, mode, used));
         string prop = which == "border"
             ? "border-" + side + "-width" : which + "-" + side;
+        // AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886).
+        if (which == "margin" && Value(el, prop).Trim() == "auto") {
+            return nome.Sizing.SzAuto();
+        }
         return LengthLu(Value(el, prop));
     }
 

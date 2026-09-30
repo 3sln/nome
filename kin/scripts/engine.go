@@ -1885,6 +1885,14 @@ func main() {
 			}
 			return string(m[1])
 		}
+		// AND `margin: 0 auto` CENTRES (D886): every host read an `auto` margin
+		// as nought, so §10.3.3 never had one to solve for.
+		check("margin: 0 auto centres a box of a definite width",
+			fmt.Sprint(leftX("width:200px;margin:0 auto") == leftX("width:200px;margin-left:218.75px"),
+				leftX("width:200px;margin:0 auto") != leftX("width:200px")), "true true")
+		check("and margin-left: auto puts it at the end",
+			fmt.Sprint(leftX("width:200px;margin-left:auto") == leftX("width:200px;margin-left:437.5px")),
+			"true")
 		check("and a percentage padding is added to the border, not in place of it",
 			fmt.Sprint(leftX("border-left:10px solid;padding-left:10%") ==
 				leftX("border-left:10px solid;padding-left:63.75px")), "true")
