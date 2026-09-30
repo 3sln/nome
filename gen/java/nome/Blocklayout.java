@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 28;
+        return 32;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -67,6 +67,15 @@ public final class Blocklayout {
     }
     public static int bmBlockPct() {
         return 27;
+    }
+    public static int bmMinBlock() {
+        return 28;
+    }
+    public static int bmMaxBlock() {
+        return 29;
+    }
+    public static int bmBlockBoundPct() {
+        return 30;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -158,6 +167,28 @@ public final class Blocklayout {
         nome.Port.cellsSet(model, (box * bmStride()) + bmBlockPct(), pct);
         return 0;
     }
+    public static int bmSetBlockBounds(nome.Port.Cells model, int box, int minsize, int maxsize) {
+        // Give a pushed box its §10.7 clamps: the minimum and the maximum
+        // block size, the latter `sz-no-max` for `none` (D884).
+        nome.Port.cellsSet(model, (box * bmStride()) + bmMinBlock(), minsize);
+        nome.Port.cellsSet(model, (box * bmStride()) + bmMaxBlock(), maxsize);
+        return 0;
+    }
+    public static int bmSetBlockBoundPct(nome.Port.Cells model, int box, int which, int pct) {
+        // A percentage block clamp: `which` 0 is the minimum, 1 the
+        // maximum.
+        nome.Port.cellsSet(model, (box * bmStride()) + (bmBlockBoundPct() + which), pct);
+        return 0;
+    }
+    public static int bmBlockMaxOf(nome.Port.Cells model, int box) {
+        if (box < 0) {
+            return Sizing.szNoMax();
+        }
+        if (box >= bmCount(model)) {
+            return Sizing.szNoMax();
+        }
+        return nome.Port.cellsAt(model, (box * bmStride()) + bmMaxBlock());
+    }
     public static int bmResolveBlocks(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int cblock) {
         // Every percentage block size below `box`, top-down, against
         // the containing block's DEFINITE block size `cblock` -- `sz-auto`
@@ -189,6 +220,29 @@ public final class Blocklayout {
                 }
             }
             nome.Port.cellsSet(model, row + bmBlockPct(), Sizing.szAuto());
+        }
+        int brow = box * bmStride();
+        int j = 0;
+        while (j < 2) {
+            int bcell = brow + (bmBlockBoundPct() + j);
+            int bpct = nome.Port.cellsAt(model, bcell);
+            if (Sizing.szIsAuto(bpct) == 0) {
+                if (Sizing.szIsAuto(cblock) == 0) {
+                    nome.Port.cellsSet(model, brow + (bmMinBlock() + j), Lu.luScale(cblock, bpct, 6400));
+                } else if (j == 0) {
+                    nome.Port.cellsSet(model, brow + bmMinBlock(), 0);
+                } else {
+                    nome.Port.cellsSet(model, brow + bmMaxBlock(), Sizing.szNoMax());
+                }
+                nome.Port.cellsSet(model, bcell, Sizing.szAuto());
+            }
+            j += 1;
+        }
+        // AND THE MIN-HEIGHT FACT FOLLOWS, which 8.3.1 asks and every host
+        // pushed as true: a box with a minimum is not one whose margins may
+        // collapse through it.
+        if (bmAt(model, box, bmMinBlock()) > 0) {
+            Adjoin.afSet(facts, box, Adjoin.afMinHeightZero(), 0);
         }
         int inner = cblock;
         if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) != Display.otInline()) {
@@ -296,6 +350,10 @@ public final class Blocklayout {
             nome.Port.cellsPush(model, Sizing.szAuto());
             k += 1;
         }
+        nome.Port.cellsPush(model, 0);
+        nome.Port.cellsPush(model, Sizing.szNoMax());
+        nome.Port.cellsPush(model, Sizing.szAuto());
+        nome.Port.cellsPush(model, Sizing.szAuto());
         return row;
     }
     public static int bmPushBordered(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
@@ -474,7 +532,7 @@ public final class Blocklayout {
         // inline size less its inline edges -- the content box.
         return Lu.luSub(Lu.luSub(isize, Lu.luClamp(bmAt(model, box, bmEdgesInlineStart()))), Lu.luClamp(bmAt(model, box, bmEdgesInlineEnd())));
     }
-    public static int blBlockSize(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int box, int content, int lastborder, int lastbottom, int bottomEdge, int escaping) {
+    public static int blBlockSizeRaw(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int box, int content, int lastborder, int lastbottom, int bottomEdge, int escaping) {
         // The used block size: the computed one when it is not `auto`,
         // and otherwise 10.6.3's rule.
         // 
@@ -510,6 +568,27 @@ public final class Blocklayout {
             return Lu.luAdd(Lu.luClamp(bmAt(model, box, bmEdgesBlockStart())), bottomEdge);
         }
         return Lu.luAdd(lastborder, bottomEdge);
+    }
+    public static int blBlockSize(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int box, int content, int lastborder, int lastbottom, int bottomEdge, int escaping) {
+        // `bl-block-size-raw`'s border box with its CONTENT height clamped
+        // by §10.7: `max-height`, then `min-height`, the minimum winning
+        // where the two conflict (D884).
+        int raw = blBlockSizeRaw(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping);
+        int top = Lu.luClamp(bmAt(model, box, bmEdgesBlockStart()));
+        int inside = Lu.luSub(Lu.luSub(raw, top), bottomEdge);
+        int hi = bmBlockMaxOf(model, box);
+        int lo = bmAt(model, box, bmMinBlock());
+        if (Sizing.szIsAuto(hi) == 0) {
+            if (hi != Sizing.szNoMax()) {
+                if (inside > hi) {
+                    inside = hi;
+                }
+            }
+        }
+        if (inside < lo) {
+            inside = lo;
+        }
+        return Lu.luAdd(Lu.luAdd(inside, top), bottomEdge);
     }
     public static int blBuffer(nome.Port.Cells kidbuf, int frag, int inlineOffset, int blockOffset) {
         // One child, remembered until its parent's whole subtree is done.

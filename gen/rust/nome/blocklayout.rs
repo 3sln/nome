@@ -13,7 +13,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 28;
+    return 32;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -74,6 +74,15 @@ pub fn bm_bound_pct() -> i32 {
 }
 pub fn bm_block_pct() -> i32 {
     return 27;
+}
+pub fn bm_min_block() -> i32 {
+    return 28;
+}
+pub fn bm_max_block() -> i32 {
+    return 29;
+}
+pub fn bm_block_bound_pct() -> i32 {
+    return 30;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -165,6 +174,28 @@ pub fn bm_set_block_pct(mut model: &mut crate::port::Cells, r#box: i32, pct: i32
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_block_pct(), pct);
     return 0;
 }
+pub fn bm_set_block_bounds(mut model: &mut crate::port::Cells, r#box: i32, minsize: i32, maxsize: i32) -> i32 {
+    // Give a pushed box its §10.7 clamps: the minimum and the maximum
+    // block size, the latter `sz-no-max` for `none` (D884).
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_min_block(), minsize);
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_max_block(), maxsize);
+    return 0;
+}
+pub fn bm_set_block_bound_pct(mut model: &mut crate::port::Cells, r#box: i32, which: i32, pct: i32) -> i32 {
+    // A percentage block clamp: `which` 0 is the minimum, 1 the
+    // maximum.
+    crate::port::cells_set(model, (r#box * bm_stride()) + (bm_block_bound_pct() + which), pct);
+    return 0;
+}
+pub(crate) fn bm_block_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return sz_no_max();
+    }
+    if r#box >= bm_count(model) {
+        return sz_no_max();
+    }
+    return crate::port::cells_at(model, (r#box * bm_stride()) + bm_max_block());
+}
 pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32) -> i32 {
     // Every percentage block size below `box`, top-down, against
     // the containing block's DEFINITE block size `cblock` -- `sz-auto`
@@ -196,6 +227,29 @@ pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut cra
             }
         }
         crate::port::cells_set(model, row + bm_block_pct(), sz_auto());
+    }
+    let brow: i32 = r#box * bm_stride();
+    let mut j: i32 = 0;
+    while j < 2 {
+        let bcell: i32 = brow + (bm_block_bound_pct() + j);
+        let bpct: i32 = crate::port::cells_at(model, bcell);
+        if sz_is_auto(bpct) == 0 {
+            if sz_is_auto(cblock) == 0 {
+                crate::port::cells_set(model, brow + (bm_min_block() + j), lu_scale(cblock, bpct, 6400));
+            } else if j == 0 {
+                crate::port::cells_set(model, brow + bm_min_block(), 0);
+            } else {
+                crate::port::cells_set(model, brow + bm_max_block(), sz_no_max());
+            }
+            crate::port::cells_set(model, bcell, sz_auto());
+        }
+        j += 1;
+    }
+    // AND THE MIN-HEIGHT FACT FOLLOWS, which 8.3.1 asks and every host
+    // pushed as true: a box with a minimum is not one whose margins may
+    // collapse through it.
+    if bm_at(model, r#box, bm_min_block()) > 0 {
+        af_set(facts, r#box, af_min_height_zero(), 0);
     }
     let mut inner: i32 = cblock;
     if bx_at(boxes, r#box, bf_outer()) != ot_inline() {
@@ -303,6 +357,10 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
         crate::port::cells_push(model, sz_auto());
         k += 1;
     }
+    crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, sz_no_max());
+    crate::port::cells_push(model, sz_auto());
+    crate::port::cells_push(model, sz_auto());
     return row;
 }
 pub fn bm_push_bordered(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32) -> i32 {
@@ -481,7 +539,7 @@ pub(crate) fn bl_content_avail(model: &mut crate::port::Cells, r#box: i32, isize
     // inline size less its inline edges -- the content box.
     return lu_sub(lu_sub(isize, lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
 }
-pub(crate) fn bl_block_size(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, content: i32, lastborder: i32, lastbottom: i32, bottom_edge: i32, escaping: i32) -> i32 {
+pub(crate) fn bl_block_size_raw(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, content: i32, lastborder: i32, lastbottom: i32, bottom_edge: i32, escaping: i32) -> i32 {
     // The used block size: the computed one when it is not `auto`,
     // and otherwise 10.6.3's rule.
     // 
@@ -517,6 +575,27 @@ pub(crate) fn bl_block_size(boxes: &mut crate::port::Cells, kids: &mut crate::po
         return lu_add(lu_clamp(bm_at(model, r#box, bm_edges_block_start())), bottom_edge);
     }
     return lu_add(lastborder, bottom_edge);
+}
+pub(crate) fn bl_block_size(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, content: i32, lastborder: i32, lastbottom: i32, bottom_edge: i32, escaping: i32) -> i32 {
+    // `bl-block-size-raw`'s border box with its CONTENT height clamped
+    // by §10.7: `max-height`, then `min-height`, the minimum winning
+    // where the two conflict (D884).
+    let raw: i32 = bl_block_size_raw(boxes, kids, facts, model, r#box, content, lastborder, lastbottom, bottom_edge, escaping);
+    let top: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
+    let mut inside: i32 = lu_sub(lu_sub(raw, top), bottom_edge);
+    let hi: i32 = bm_block_max_of(model, r#box);
+    let lo: i32 = bm_at(model, r#box, bm_min_block());
+    if sz_is_auto(hi) == 0 {
+        if hi != sz_no_max() {
+            if inside > hi {
+                inside = hi;
+            }
+        }
+    }
+    if inside < lo {
+        inside = lo;
+    }
+    return lu_add(lu_add(inside, top), bottom_edge);
 }
 pub(crate) fn bl_buffer(mut kidbuf: &mut crate::port::Cells, frag: i32, inline_offset: i32, block_offset: i32) -> i32 {
     // One child, remembered until its parent's whole subtree is done.

@@ -18,7 +18,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 28
+	return 32
 }
 
 func BmMarginBlockStart() int32 {
@@ -99,6 +99,18 @@ func BmBoundPct() int32 {
 
 func BmBlockPct() int32 {
 	return 27
+}
+
+func BmMinBlock() int32 {
+	return 28
+}
+
+func BmMaxBlock() int32 {
+	return 29
+}
+
+func BmBlockBoundPct() int32 {
+	return 30
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -200,6 +212,31 @@ func BmSetBlockPct(model *port.Cells, box int32, pct int32) int32 {
 	return 0
 }
 
+func BmSetBlockBounds(model *port.Cells, box int32, minsize int32, maxsize int32) int32 {
+	// Give a pushed box its §10.7 clamps: the minimum and the maximum
+	// block size, the latter `sz-no-max` for `none` (D884).
+	port.CellsSet(model, (box*BmStride())+BmMinBlock(), minsize)
+	port.CellsSet(model, (box*BmStride())+BmMaxBlock(), maxsize)
+	return 0
+}
+
+func BmSetBlockBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
+	// A percentage block clamp: `which` 0 is the minimum, 1 the
+	// maximum.
+	port.CellsSet(model, (box*BmStride())+(BmBlockBoundPct()+which), pct)
+	return 0
+}
+
+func bmBlockMaxOf(model *port.Cells, box int32) int32 {
+	if box < 0 {
+		return sizing.SzNoMax()
+	}
+	if box >= BmCount(model) {
+		return sizing.SzNoMax()
+	}
+	return port.CellsAt(model, (box*BmStride())+BmMaxBlock())
+}
+
 func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32) int32 {
 	// Every percentage block size below `box`, top-down, against
 	// the containing block's DEFINITE block size `cblock` -- `sz-auto`
@@ -231,6 +268,29 @@ func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 			}
 		}
 		port.CellsSet(model, row+BmBlockPct(), sizing.SzAuto())
+	}
+	var brow int32 = box * BmStride()
+	var j int32 = 0
+	for j < 2 {
+		var bcell int32 = brow + (BmBlockBoundPct() + j)
+		var bpct int32 = port.CellsAt(model, bcell)
+		if sizing.SzIsAuto(bpct) == 0 {
+			if sizing.SzIsAuto(cblock) == 0 {
+				port.CellsSet(model, brow+(BmMinBlock()+j), lu.LuScale(cblock, bpct, 6400))
+			} else if j == 0 {
+				port.CellsSet(model, brow+BmMinBlock(), 0)
+			} else {
+				port.CellsSet(model, brow+BmMaxBlock(), sizing.SzNoMax())
+			}
+			port.CellsSet(model, bcell, sizing.SzAuto())
+		}
+		j += 1
+	}
+	// AND THE MIN-HEIGHT FACT FOLLOWS, which 8.3.1 asks and every host
+	// pushed as true: a box with a minimum is not one whose margins may
+	// collapse through it.
+	if BmAt(model, box, BmMinBlock()) > 0 {
+		adjoin.AfSet(facts, box, adjoin.AfMinHeightZero(), 0)
 	}
 	var inner int32 = cblock
 	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline() {
@@ -342,6 +402,10 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 		port.CellsPush(model, sizing.SzAuto())
 		k += 1
 	}
+	port.CellsPush(model, 0)
+	port.CellsPush(model, sizing.SzNoMax())
+	port.CellsPush(model, sizing.SzAuto())
+	port.CellsPush(model, sizing.SzAuto())
 	return row
 }
 
@@ -540,7 +604,7 @@ func blContentAvail(model *port.Cells, box int32, isize int32) int32 {
 	return lu.LuSub(lu.LuSub(isize, lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))
 }
 
-func blBlockSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, content int32, lastborder int32, lastbottom int32, bottomEdge int32, escaping int32) int32 {
+func blBlockSizeRaw(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, content int32, lastborder int32, lastbottom int32, bottomEdge int32, escaping int32) int32 {
 	// The used block size: the computed one when it is not `auto`,
 	// and otherwise 10.6.3's rule.
 	//
@@ -576,6 +640,28 @@ func blBlockSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 		return lu.LuAdd(lu.LuClamp(BmAt(model, box, BmEdgesBlockStart())), bottomEdge)
 	}
 	return lu.LuAdd(lastborder, bottomEdge)
+}
+
+func blBlockSize(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, box int32, content int32, lastborder int32, lastbottom int32, bottomEdge int32, escaping int32) int32 {
+	// `bl-block-size-raw`'s border box with its CONTENT height clamped
+	// by §10.7: `max-height`, then `min-height`, the minimum winning
+	// where the two conflict (D884).
+	var raw int32 = blBlockSizeRaw(boxes, kids, facts, model, box, content, lastborder, lastbottom, bottomEdge, escaping)
+	var top int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
+	var inside int32 = lu.LuSub(lu.LuSub(raw, top), bottomEdge)
+	var hi int32 = bmBlockMaxOf(model, box)
+	var lo int32 = BmAt(model, box, BmMinBlock())
+	if sizing.SzIsAuto(hi) == 0 {
+		if hi != sizing.SzNoMax() {
+			if inside > hi {
+				inside = hi
+			}
+		}
+	}
+	if inside < lo {
+		inside = lo
+	}
+	return lu.LuAdd(lu.LuAdd(inside, top), bottomEdge)
 }
 
 func blBuffer(kidbuf *port.Cells, frag int32, inlineOffset int32, blockOffset int32) int32 {

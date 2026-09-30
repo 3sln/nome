@@ -1898,6 +1898,17 @@ func main() {
 			after(`<div style="height:50%"></div>`)
 		check("a percentage height is of the page area",
 			fmt.Sprint(y25 < y0, math.Abs((y0-y50)-2*(y0-y25)) < 0.01), "true true")
+		// AND §10.7's CLAMPS (D884): no host passed `min-height` or
+		// `max-height`, and the model had no cell for either.
+		check("min-height gives an empty box its height",
+			fmt.Sprint(after(`<div style="min-height:100px"></div>`) ==
+				after(`<div style="height:100px"></div>`), after(`<div style="min-height:100px"></div>`) < y0),
+			"true true")
+		check("and max-height caps a box its content would make taller",
+			fmt.Sprint(after(`<div style="max-height:50px"><div style="height:200px"></div></div>`) ==
+				after(`<div style="height:50px"></div>`)), "true")
+		check("and a percentage min-height is of the containing block",
+			fmt.Sprint(after(`<div style="min-height:25%"></div>`) == y25), "true")
 		check("and one inside an auto-height parent is auto",
 			fmt.Sprint(after(`<section style="height:auto"><div style="height:50%"></div></section>`) == y0),
 			"true")

@@ -1660,6 +1660,23 @@ public sealed class Document {
             int pb = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(
                 Value(el, vert ? "width" : "height")));
             if (pb != nome.Sizing.SzAuto()) nome.Blocklayout.BmSetBlockPct(model, row, pb);
+            // AND §10.7's BLOCK-AXIS CLAMPS (D884).
+            string bminv = Value(el, vert ? "min-width" : "min-height").Trim();
+            string bmaxv = Value(el, vert ? "max-width" : "max-height").Trim();
+            int blo = 0, bhi = nome.Sizing.SzNoMax();
+            int pbmin = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(bminv));
+            if (pbmin != nome.Sizing.SzAuto()) {
+                nome.Blocklayout.BmSetBlockBoundPct(model, row, 0, pbmin);
+            } else if (bminv.Length > 0 && bminv != "auto") {
+                blo = LengthLu(bminv);
+            }
+            int pbmax = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(bmaxv));
+            if (pbmax != nome.Sizing.SzAuto()) {
+                nome.Blocklayout.BmSetBlockBoundPct(model, row, 1, pbmax);
+            } else if (bmaxv.Length > 0 && bmaxv != "none") {
+                bhi = LengthLu(bmaxv);
+            }
+            nome.Blocklayout.BmSetBlockBounds(model, row, blo, bhi);
             int block = BoxAt(e, b, nome.Boxtree.BfOuter())
                 == nome.Display.OtBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.SzAuto()) ? 1 : 0;

@@ -42,6 +42,7 @@
                                  fl-band-start]]
             [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-push aj-through
                                  af-set af-height-auto af-height-zero
+                                 af-min-height-zero
                                  aj-parent-first
                                  aj-last-parent aj-last-in-flow]]
             [nome.sizing :refer [sz-inline sz-auto sz-is-auto sz-size
@@ -71,7 +72,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 28))
+(defn ^:pub ^I32 bm-stride [] (return 32))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -156,6 +157,13 @@
 ;; computes to auto`. So it resolves only against a DEFINITE block size, which is
 ;; `bm-resolve-blocks`' walk, and stays `auto` otherwise.
 (defn ^:pub ^I32 bm-block-pct [] (return 27))
+;; AND §10.7's BLOCK-AXIS CLAMPS (D884), `min-height` and `max-height` in a
+;; horizontal mode: the two lengths, then the two as percentages, which
+;; `bm-resolve-blocks` resolves against a definite containing block -- and
+;; which §10.7 says otherwise make the minimum 0 and the maximum `none`.
+(defn ^:pub ^I32 bm-min-block [] (return 28))
+(defn ^:pub ^I32 bm-max-block [] (return 29))
+(defn ^:pub ^I32 bm-block-bound-pct [] (return 30))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -241,6 +249,29 @@
   (cells-set model (+ (* box (bm-stride)) (bm-block-pct)) pct)
   (return 0))
 
+(defn ^:pub ^I32 bm-set-block-bounds [^:mut ^Cells model ^I32 box
+                                      ^I32 minsize ^I32 maxsize]
+  (comment "Give a pushed box its §10.7 clamps: the minimum and the maximum")
+  (comment "block size, the latter `sz-no-max` for `none` (D884).")
+  (cells-set model (+ (* box (bm-stride)) (bm-min-block)) minsize)
+  (cells-set model (+ (* box (bm-stride)) (bm-max-block)) maxsize)
+  (return 0))
+
+(defn ^:pub ^I32 bm-set-block-bound-pct [^:mut ^Cells model ^I32 box
+                                         ^I32 which ^I32 pct]
+  (comment "A percentage block clamp: `which` 0 is the minimum, 1 the")
+  (comment "maximum.")
+  (cells-set model (+ (* box (bm-stride)) (+ (bm-block-bound-pct) which))
+             pct)
+  (return 0))
+
+(defn ^I32 bm-block-max-of [^Cells model ^I32 box]
+  (if (< box 0)
+    (return (sz-no-max)))
+  (if (>= box (bm-count model))
+    (return (sz-no-max)))
+  (return (cells-at model (+ (* box (bm-stride)) (bm-max-block)))))
+
 (defn ^:pub ^I32 bm-resolve-blocks [^:mut ^Cells model ^:mut ^Cells facts
                                     ^Cells boxes ^Cells kids ^I32 box
                                     ^I32 cblock]
@@ -269,6 +300,25 @@
                 (af-set facts box (af-height-zero) 1)
                 (af-set facts box (af-height-zero) 0))))
           (cells-set model (+ row (bm-block-pct)) (sz-auto)))))
+  (let [^I32 brow (* box (bm-stride))
+        ^:mut ^I32 j 0]
+    (while (< j 2)
+      (do (let [^I32 bcell (+ brow (+ (bm-block-bound-pct) j))
+                ^I32 bpct (cells-at model bcell)]
+            (if (== (sz-is-auto bpct) 0)
+              (do (if (== (sz-is-auto cblock) 0)
+                    (cells-set model (+ brow (+ (bm-min-block) j))
+                               (lu-scale cblock bpct 6400))
+                    (if (== j 0)
+                      (cells-set model (+ brow (bm-min-block)) 0)
+                      (cells-set model (+ brow (bm-max-block)) (sz-no-max))))
+                  (cells-set model bcell (sz-auto)))))
+          (set j (+ j 1)))))
+  (comment "AND THE MIN-HEIGHT FACT FOLLOWS, which 8.3.1 asks and every host")
+  (comment "pushed as true: a box with a minimum is not one whose margins may")
+  (comment "collapse through it.")
+  (if (> (bm-at model box (bm-min-block)) 0)
+    (af-set facts box (af-min-height-zero) 0))
   (let [^:mut ^I32 inner cblock]
     (if (!= (bx-at boxes box (bf-outer)) (ot-inline))
       (set inner (bm-at model box (bm-block-size))))
@@ -367,6 +417,10 @@
       (while (< k 11)
         (do (cells-push model (sz-auto))
             (set k (+ k 1)))))
+    (cells-push model 0)
+    (cells-push model (sz-no-max))
+    (cells-push model (sz-auto))
+    (cells-push model (sz-auto))
     (return row)))
 
 (defn ^:pub ^I32 bm-push-bordered [^:mut ^Cells model ^I32 mbs ^I32 mbe
@@ -583,9 +637,10 @@
                           (lu-clamp (bm-at model box (bm-edges-inline-start))))
                   (lu-clamp (bm-at model box (bm-edges-inline-end))))))
 
-(defn ^I32 bl-block-size [^Cells boxes ^Cells kids ^Cells facts ^Cells model
-                          ^I32 box ^I32 content ^I32 lastborder
-                          ^I32 lastbottom ^I32 bottom-edge ^I32 escaping]
+(defn ^I32 bl-block-size-raw [^Cells boxes ^Cells kids ^Cells facts
+                              ^Cells model ^I32 box ^I32 content
+                              ^I32 lastborder ^I32 lastbottom
+                              ^I32 bottom-edge ^I32 escaping]
   (comment "The used block size: the computed one when it is not `auto`,")
   (comment "and otherwise 10.6.3's rule.")
   (comment "")
@@ -630,6 +685,27 @@
       (return (lu-add (lu-clamp (bm-at model box (bm-edges-block-start)))
                       bottom-edge)))
     (return (lu-add lastborder bottom-edge))))
+
+(defn ^I32 bl-block-size [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^I32 box ^I32 content ^I32 lastborder
+                          ^I32 lastbottom ^I32 bottom-edge ^I32 escaping]
+  (comment "`bl-block-size-raw`'s border box with its CONTENT height clamped")
+  (comment "by §10.7: `max-height`, then `min-height`, the minimum winning")
+  (comment "where the two conflict (D884).")
+  (let [^I32 raw (bl-block-size-raw boxes kids facts model box content
+                                    lastborder lastbottom bottom-edge
+                                    escaping)
+        ^I32 top (lu-clamp (bm-at model box (bm-edges-block-start)))
+        ^:mut ^I32 inside (lu-sub (lu-sub raw top) bottom-edge)
+        ^I32 hi (bm-block-max-of model box)
+        ^I32 lo (bm-at model box (bm-min-block))]
+    (if (== (sz-is-auto hi) 0)
+      (if (!= hi (sz-no-max))
+        (if (> inside hi)
+          (set inside hi))))
+    (if (< inside lo)
+      (set inside lo))
+    (return (lu-add (lu-add inside top) bottom-edge))))
 
 
 ;; A CHILD'S LINK ROW IS WRITTEN AFTER ITS SUBTREE AND NOT DURING IT, which is

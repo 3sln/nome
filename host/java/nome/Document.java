@@ -987,6 +987,23 @@ public final class Document {
             int pb = nome.Sizing.szPctOf(value(el, vert ? "width" : "height").getBytes(
                 java.nio.charset.StandardCharsets.UTF_8));
             if (pb != nome.Sizing.szAuto()) nome.Blocklayout.bmSetBlockPct(model, row, pb);
+            // AND §10.7's BLOCK-AXIS CLAMPS (D884).
+            String bminv = value(el, vert ? "min-width" : "min-height").trim();
+            String bmaxv = value(el, vert ? "max-width" : "max-height").trim();
+            int blo = 0, bhi = nome.Sizing.szNoMax();
+            int pbmin = nome.Sizing.szPctOf(bminv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (pbmin != nome.Sizing.szAuto()) {
+                nome.Blocklayout.bmSetBlockBoundPct(model, row, 0, pbmin);
+            } else if (!bminv.isEmpty() && !bminv.equals("auto")) {
+                blo = lengthLu(bminv);
+            }
+            int pbmax = nome.Sizing.szPctOf(bmaxv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (pbmax != nome.Sizing.szAuto()) {
+                nome.Blocklayout.bmSetBlockBoundPct(model, row, 1, pbmax);
+            } else if (!bmaxv.isEmpty() && !bmaxv.equals("none")) {
+                bhi = lengthLu(bmaxv);
+            }
+            nome.Blocklayout.bmSetBlockBounds(model, row, blo, bhi);
             int block = boxAt(e, b, nome.Boxtree.bfOuter())
                 == nome.Display.otBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.szAuto()) ? 1 : 0;

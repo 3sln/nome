@@ -3451,6 +3451,21 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		if p := sizing.SzPctOf([]byte(d.Value(el, blockProp))); p != sizing.SzAuto() {
 			blocklayout.BmSetBlockPct(model, row, p)
 		}
+		// AND §10.7's BLOCK-AXIS CLAMPS (D884), the other pair.
+		bminv := strings.TrimSpace(d.Value(el, "min-"+blockProp))
+		bmaxv := strings.TrimSpace(d.Value(el, "max-"+blockProp))
+		blo, bhi := int32(0), sizing.SzNoMax()
+		if p := sizing.SzPctOf([]byte(bminv)); p != sizing.SzAuto() {
+			blocklayout.BmSetBlockBoundPct(model, row, 0, p)
+		} else if bminv != "" && bminv != "auto" {
+			blo = d.lengthLu(bminv)
+		}
+		if p := sizing.SzPctOf([]byte(bmaxv)); p != sizing.SzAuto() {
+			blocklayout.BmSetBlockBoundPct(model, row, 1, p)
+		} else if bmaxv != "" && bmaxv != "none" {
+			bhi = d.lengthLu(bmaxv)
+		}
+		blocklayout.BmSetBlockBounds(model, row, blo, bhi)
 		// THE FACTS, and each is one question about the cascade.
 		block := int32(0)
 		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtBlock() {

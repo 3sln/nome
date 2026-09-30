@@ -5314,6 +5314,23 @@ impl Document {
             if pb != sizing::sz_auto() {
                 blocklayout::bm_set_block_pct(model, row, pb);
             }
+            // AND §10.7's BLOCK-AXIS CLAMPS (D884).
+            let bminv = self.value(el, &format!("min-{}", block_prop)).trim().to_string();
+            let bmaxv = self.value(el, &format!("max-{}", block_prop)).trim().to_string();
+            let (mut blo, mut bhi) = (0, sizing::sz_no_max());
+            let pbmin = sizing::sz_pct_of(bminv.as_bytes());
+            if pbmin != sizing::sz_auto() {
+                blocklayout::bm_set_block_bound_pct(model, row, 0, pbmin);
+            } else if !bminv.is_empty() && bminv != "auto" {
+                blo = self.length_lu(&bminv);
+            }
+            let pbmax = sizing::sz_pct_of(bmaxv.as_bytes());
+            if pbmax != sizing::sz_auto() {
+                blocklayout::bm_set_block_bound_pct(model, row, 1, pbmax);
+            } else if !bmaxv.is_empty() && bmaxv != "none" {
+                bhi = self.length_lu(&bmaxv);
+            }
+            blocklayout::bm_set_block_bounds(model, row, blo, bhi);
             let block = if self.box_at(e, b, boxtree::bf_outer())
                 == display::ot_block() { 1 } else { 0 };
             // `height-auto` IS ABOUT THE BLOCK SIZE and not about `height`: in a
