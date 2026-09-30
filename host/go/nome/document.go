@@ -11,6 +11,7 @@ import (
 	"nome/blocklayout"
 	"nome/border"
 	"nome/boxtree"
+	"nome/breaks"
 	"nome/bundle"
 	"nome/cascade"
 	"nome/computed"
@@ -5205,6 +5206,53 @@ func (d *Document) resolver() func(el, row int32, depth int) Resolved {
 		}, nil)
 }
 
+// breakValues fills `nome.blocklayout`'s `brk` arena, six cells a box in box order
+// (D887): `break-before`, `break-after` and `break-inside` as `bk-value-of` codes,
+// each falling back to its LEGACY `page-break-*` property when it says `auto` --
+// css-break-3 §3.4 makes those legacy shorthands, which the cascade does not yet
+// expand, so a document that sets both and relies on the later one is the stated
+// gap -- then `orphans`, `widows` and `box-decoration-break`.
+func (d *Document) breakValues(out *port.Cells) {
+	port.CellsDrop(out, 0)
+	value := func(el int32, modern, legacy string) int32 {
+		v := breaks.BkValueOf([]byte(d.Value(el, modern)))
+		if v == breaks.BkAuto() && legacy != "" {
+			v = breaks.BkValueOf([]byte(d.Value(el, legacy)))
+		}
+		return v
+	}
+	count := func(el int32, prop string) int32 {
+		n, err := strconv.Atoi(strings.TrimSpace(d.Value(el, prop)))
+		if err != nil || n < 1 {
+			return 2
+		}
+		return int32(n)
+	}
+	n := boxtree.BxCount(d.boxes)
+	for b := int32(0); b < n; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
+			port.CellsPush(out, breaks.BkAuto())
+			port.CellsPush(out, breaks.BkAuto())
+			port.CellsPush(out, breaks.BkAuto())
+			port.CellsPush(out, 2)
+			port.CellsPush(out, 2)
+			port.CellsPush(out, breaks.BkSlice())
+			continue
+		}
+		port.CellsPush(out, value(el, "break-before", "page-break-before"))
+		port.CellsPush(out, value(el, "break-after", "page-break-after"))
+		port.CellsPush(out, value(el, "break-inside", "page-break-inside"))
+		port.CellsPush(out, count(el, "orphans"))
+		port.CellsPush(out, count(el, "widows"))
+		dec := breaks.BkSlice()
+		if strings.TrimSpace(d.Value(el, "box-decoration-break")) == "clone" {
+			dec = breaks.BkClone()
+		}
+		port.CellsPush(out, dec)
+	}
+}
+
 // wmCode and dirCode read the two keywords the logical fold needs. THE
 // HOST SPELLS THE KEYWORD AND KIN OWNS THE CODE, which is the division D518
 // settled for a medium: a position typed by hand drifts when a table is
@@ -6125,10 +6173,10 @@ func (e *Engine) Render(source string, m Medium) []byte {
 // document of BLOCKS -- which is what `roundtest` models and what this can be
 // gated on -- is unaffected, because its heights come from the cascade.
 //
-// THREE ARENAS GO IN EMPTY ON PURPOSE and each means something: `brk` empty means
-// every box at its INITIAL break values, which `bl-break-at` answers by reading
-// off the end deliberately; `flts` empty means no floats; `lines` empty is the
-// TEXT gap above. None of the three is a placeholder for a number nobody computed.
+// TWO ARENAS GO IN EMPTY and each means something: `flts` empty means no floats
+// (D880); `lines` empty is the TEXT gap above. `brk` was the third until D887 --
+// every box at its INITIAL break values -- which meant no author's page break
+// was ever honoured; `breakValues` fills it now.
 func (e *Engine) Project(d *Document, m Medium) *Projection {
 	d.BoxTree(e)
 	facts, model := port.NewCells(), port.NewCells()
@@ -6141,6 +6189,9 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	kidbuf, cands, tokens := port.NewCells(), port.NewCells(), port.NewCells()
 	intr, heights := port.NewCells(), port.NewCells()
 	flts, brk, lines := port.NewCells(), port.NewCells(), port.NewCells()
+	// AND THE BREAK VALUES (D887), which went in empty: no author's
+	// `break-before: page` or `page-break-after: always` had ever broken a page.
+	d.breakValues(brk)
 	history := port.NewCells()
 	// THE PAGE SIZES, and an arena rather than two numbers because a page's two
 	// axes come from one `size` and `rd-page-avail`/`rd-page-room` answer a

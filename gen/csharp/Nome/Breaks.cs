@@ -297,4 +297,57 @@ public static class Breaks {
         }
         return acc;
     }
+    internal static readonly int[] BkWordBytes = new int[] {
+        97, 117, 116, 111, 97, 118, 111, 105, 100, 97, 118, 111, 105, 100, 45, 112,
+        97, 103, 101, 112, 97, 103, 101, 108, 101, 102, 116, 114, 105, 103, 104, 116,
+        114, 101, 99, 116, 111, 118, 101, 114, 115, 111, 97, 118, 111, 105, 100, 45,
+        99, 111, 108, 117, 109, 110, 99, 111, 108, 117, 109, 110, 97, 118, 111, 105,
+        100, 45, 114, 101, 103, 105, 111, 110, 114, 101, 103, 105, 111, 110, 97, 108,
+        119, 97, 121, 115, 97, 108, 108
+    };
+    internal static readonly int[] BkWordSlots = new int[] {
+        0, 4, 0,
+        4, 5, 1,
+        9, 10, 2,
+        19, 4, 3,
+        23, 4, 4,
+        27, 5, 5,
+        32, 5, 6,
+        37, 5, 7,
+        42, 12, 8,
+        54, 6, 9,
+        60, 12, 10,
+        72, 6, 11,
+        78, 6, 3,
+        84, 3, 3
+    };
+    public static int BkValueOf(byte[] b) {
+        // The break value spelled by `b`, ASCII case-insensitively and
+        // with space around it, or `bk-auto` for anything else.
+        int n = nome.Port.BlobLen(b);
+        int lo = 0;
+        int hi = n;
+        int k = 0;
+        while ((lo < hi) && (nome.Port.BlobU8(b, lo) == 32)) {
+            lo += 1;
+        }
+        while ((hi > lo) && (nome.Port.BlobU8(b, hi - 1) == 32)) {
+            hi -= 1;
+        }
+        while (k < 14) {
+            int at = BkWordSlots[k * 3 + 0];
+            int size = BkWordSlots[k * 3 + 1];
+            if (size == (hi - lo)) {
+                int i = 0;
+                while ((i < size) && ((nome.Port.BlobU8(b, lo + i) | 32) == BkWordBytes[at + i])) {
+                    i += 1;
+                }
+                if (i == size) {
+                    return BkWordSlots[k * 3 + 2];
+                }
+            }
+            k += 1;
+        }
+        return BkAuto();
+    }
 }

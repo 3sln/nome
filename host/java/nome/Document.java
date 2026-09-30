@@ -1296,6 +1296,39 @@ public final class Document {
     /** The box arena, for `Engine.project` -- package-private on purpose. */
     nome.Port.Cells boxesArena() { return boxes; }
 
+    /** `nome.blocklayout`'s `brk` arena, six cells a box (D887); see the Go host. */
+    void breakValues(nome.Port.Cells out) {
+        nome.Port.cellsDrop(out, 0);
+        int n = nome.Boxtree.bxCount(boxes);
+        String[][] pairs = {{"break-before", "page-break-before"},
+            {"break-after", "page-break-after"}, {"break-inside", "page-break-inside"}};
+        for (int b = 0; b < n; b++) {
+            int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
+            if (el < 0 || nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
+                int[] row = {nome.Breaks.bkAuto(), nome.Breaks.bkAuto(), nome.Breaks.bkAuto(),
+                    2, 2, nome.Breaks.bkSlice()};
+                for (int v : row) nome.Port.cellsPush(out, v);
+                continue;
+            }
+            for (String[] p : pairs) {
+                int v = nome.Breaks.bkValueOf(value(el, p[0]).getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8));
+                if (v == nome.Breaks.bkAuto()) {
+                    v = nome.Breaks.bkValueOf(value(el, p[1]).getBytes(
+                        java.nio.charset.StandardCharsets.UTF_8));
+                }
+                nome.Port.cellsPush(out, v);
+            }
+            for (String prop : new String[] {"orphans", "widows"}) {
+                int k = 2;
+                try { k = Integer.parseInt(value(el, prop).trim()); } catch (NumberFormatException x) { k = 2; }
+                nome.Port.cellsPush(out, k < 1 ? 2 : k);
+            }
+            nome.Port.cellsPush(out, value(el, "box-decoration-break").trim().equals("clone")
+                ? nome.Breaks.bkClone() : nome.Breaks.bkSlice());
+        }
+    }
+
     /** And the kid arena beside it. */
     nome.Port.Cells boxKidsArena() { return boxKids; }
 

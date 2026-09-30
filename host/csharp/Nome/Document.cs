@@ -1953,6 +1953,38 @@ public sealed class Document {
     /// <summary>The box arena, for `Engine.Project`.</summary>
     internal nome.Port.Cells BoxesArena() { return boxes; }
 
+    /// <summary>`nome.blocklayout`'s `brk` arena, six cells a box (D887); see the
+    /// Go host.</summary>
+    internal void BreakValues(nome.Port.Cells outc) {
+        nome.Port.CellsDrop(outc, 0);
+        int n = nome.Boxtree.BxCount(boxes);
+        string[][] pairs = {new[] {"break-before", "page-break-before"},
+            new[] {"break-after", "page-break-after"}, new[] {"break-inside", "page-break-inside"}};
+        for (int b = 0; b < n; b++) {
+            int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
+            if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
+                int[] row = {nome.Breaks.BkAuto(), nome.Breaks.BkAuto(), nome.Breaks.BkAuto(),
+                    2, 2, nome.Breaks.BkSlice()};
+                foreach (int v in row) nome.Port.CellsPush(outc, v);
+                continue;
+            }
+            foreach (string[] p in pairs) {
+                int v = nome.Breaks.BkValueOf(System.Text.Encoding.UTF8.GetBytes(Value(el, p[0])));
+                if (v == nome.Breaks.BkAuto()) {
+                    v = nome.Breaks.BkValueOf(System.Text.Encoding.UTF8.GetBytes(Value(el, p[1])));
+                }
+                nome.Port.CellsPush(outc, v);
+            }
+            foreach (string prop in new[] {"orphans", "widows"}) {
+                int k;
+                if (!int.TryParse(Value(el, prop).Trim(), out k) || k < 1) k = 2;
+                nome.Port.CellsPush(outc, k);
+            }
+            nome.Port.CellsPush(outc, Value(el, "box-decoration-break").Trim() == "clone"
+                ? nome.Breaks.BkClone() : nome.Breaks.BkSlice());
+        }
+    }
+
     /// <summary>And the kid arena beside it.</summary>
     internal nome.Port.Cells BoxKidsArena() { return boxKids; }
 

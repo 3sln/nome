@@ -445,6 +445,8 @@ public final class Engine {
         nome.Port.Cells heights = nome.Port.newCells();
         nome.Port.Cells flts = nome.Port.newCells();
         nome.Port.Cells brk = nome.Port.newCells();
+        // AND THE BREAK VALUES (D887), which went in empty.
+        d.breakValues(brk);
         nome.Port.Cells lines = nome.Port.newCells();
         nome.Port.Cells history = nome.Port.newCells();
         // THE PAGE SIZES, an arena rather than two numbers because `rdPageAvail`

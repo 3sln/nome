@@ -1447,6 +1447,26 @@ func main() {
 		fmt.Sprint(bytes.Count(manyPages, []byte("/Type /Page "))), "3")
 	check("and the page tree counts them",
 		fmt.Sprint(bytes.Contains(manyPages, []byte("/Count 3"))), "true")
+	// AND AN AUTHOR'S PAGE BREAK IS A PAGE BREAK (D887): the `brk` arena went in
+	// empty, so `break-before: page` -- and the legacy `page-break-before:
+	// always` every print stylesheet writes -- had never broken a page.
+	pagesOf := func(second string) string {
+		return fmt.Sprint(bytes.Count(render(`<html><head><style>body{margin:0;display:contents}`+
+			`p{height:100px;width:200px;margin:0;background-color:#00ff00}`+
+			`</style></head><body><p>a</p><p style="`+second+`">b</p></body></html>`),
+			[]byte("/Type /Page ")))
+	}
+	check("two short blocks share a page",
+		pagesOf(""), "1")
+	check("and break-before: page puts the second on a page of its own",
+		pagesOf("break-before:page"), "2")
+	check("and so does the legacy page-break-before: always",
+		pagesOf("page-break-before:always"), "2")
+	check("and break-after on the first does too",
+		fmt.Sprint(bytes.Count(render(`<html><head><style>body{margin:0;display:contents}`+
+			`p{height:100px;width:200px;margin:0;background-color:#00ff00}`+
+			`</style></head><body><p style="break-after:page">a</p><p>b</p></body></html>`),
+			[]byte("/Type /Page "))), "2")
 
 	// AND TEXT REACHES THE PAGE, which needs a FONT: §9.7's five objects and a
 	// `/Resources` entry naming the Type 0 one. `pf-embed` has written those five

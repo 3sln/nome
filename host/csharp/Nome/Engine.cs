@@ -584,6 +584,8 @@ public sealed class Engine {
         nome.Port.Cells heights = nome.Port.NewCells();
         nome.Port.Cells flts = nome.Port.NewCells();
         nome.Port.Cells brk = nome.Port.NewCells();
+        // AND THE BREAK VALUES (D887), which went in empty.
+        d.BreakValues(brk);
         nome.Port.Cells lines = nome.Port.NewCells();
         nome.Port.Cells history = nome.Port.NewCells();
         // THE PAGE SIZES, an arena because `RdPageAvail`/`RdPageRoom` answer a

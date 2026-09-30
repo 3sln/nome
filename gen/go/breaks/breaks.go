@@ -3,6 +3,10 @@
 
 package breaks
 
+import (
+	"nome/port"
+)
+
 func BkAuto() int32 {
 	return 0
 }
@@ -322,4 +326,60 @@ func Probe() int32 {
 		b += 1
 	}
 	return acc
+}
+
+var bkWordBytes [87]int32 = [87]int32{
+	97, 117, 116, 111, 97, 118, 111, 105, 100, 97, 118, 111, 105, 100, 45, 112,
+	97, 103, 101, 112, 97, 103, 101, 108, 101, 102, 116, 114, 105, 103, 104, 116,
+	114, 101, 99, 116, 111, 118, 101, 114, 115, 111, 97, 118, 111, 105, 100, 45,
+	99, 111, 108, 117, 109, 110, 99, 111, 108, 117, 109, 110, 97, 118, 111, 105,
+	100, 45, 114, 101, 103, 105, 111, 110, 114, 101, 103, 105, 111, 110, 97, 108,
+	119, 97, 121, 115, 97, 108, 108,
+}
+
+var bkWordSlots [42]int32 = [42]int32{
+	0, 4, 0,
+	4, 5, 1,
+	9, 10, 2,
+	19, 4, 3,
+	23, 4, 4,
+	27, 5, 5,
+	32, 5, 6,
+	37, 5, 7,
+	42, 12, 8,
+	54, 6, 9,
+	60, 12, 10,
+	72, 6, 11,
+	78, 6, 3,
+	84, 3, 3,
+}
+
+func BkValueOf(b []byte) int32 {
+	// The break value spelled by `b`, ASCII case-insensitively and
+	// with space around it, or `bk-auto` for anything else.
+	var n int32 = port.BlobLen(b)
+	var lo int32 = 0
+	var hi int32 = n
+	var k int32 = 0
+	for (lo < hi) && (port.BlobU8(b, lo) == 32) {
+		lo += 1
+	}
+	for (hi > lo) && (port.BlobU8(b, hi-1) == 32) {
+		hi -= 1
+	}
+	for k < 14 {
+		var at int32 = bkWordSlots[k*3+0]
+		var size int32 = bkWordSlots[k*3+1]
+		if size == (hi - lo) {
+			var i int32 = 0
+			for (i < size) && ((port.BlobU8(b, lo+i) | 32) == bkWordBytes[at+i]) {
+				i += 1
+			}
+			if i == size {
+				return bkWordSlots[k*3+2]
+			}
+		}
+		k += 1
+	}
+	return BkAuto()
 }

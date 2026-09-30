@@ -1313,6 +1313,15 @@ def draft_props(dirname):
                 continue
             bits = line.split()
             name, spec = bits[0], bits[1]
+            # `mdn` AS THE SPEC is a property mdn HAS and does not mark
+            # standard -- the legacy `page-break-*`, which css-break-3 §3.4
+            # keeps as shorthands and every print stylesheet still writes, and
+            # which webref does not carry at all. Its row is mdn's own (D887).
+            if spec == "mdn":
+                if name not in raw:
+                    raise SystemExit(f"{name}: mdn has no row for it")
+                out[name] = dict(raw[name], status="standard")
+                continue
             d = json.load(open(os.path.join(dirname, "webref", spec + ".json")))
             for pr in d.get("properties", []):
                 if pr["name"] != name or not pr.get("value"):

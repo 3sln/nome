@@ -18,6 +18,7 @@ use std::rc::Rc;
 use crate::nome::annot;
 use crate::nome::bundle;
 use crate::nome::boxtree;
+use crate::nome::breaks;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
 use crate::nome::background;
@@ -2077,6 +2078,8 @@ impl Engine {
         let mut heights = port::Cells::new();
         let mut flts = port::Cells::new();
         let mut brk = port::Cells::new();
+        // AND THE BREAK VALUES (D887), which went in empty.
+        d.break_values(&mut boxes, &mut brk);
         let mut lines = port::Cells::new();
         let mut history = port::Cells::new();
         // THE PAGE SIZES, an arena rather than two numbers because
@@ -6794,6 +6797,44 @@ impl Document {
         let decl = computed::sv_at(&mut self.pstyle[i].1, r,
                                    computed::vf_decl());
         self.decl_text(which, decl)
+    }
+
+    /// `nome.blocklayout`'s `brk` arena, six cells a box (D887); see the Go
+    /// host's `BreakValues`. `boxes` is passed because the projection holds it.
+    fn break_values(&mut self, boxes: &mut port::Cells, out: &mut port::Cells) {
+        port::cells_drop(out, 0);
+        let n = boxtree::bx_count(boxes);
+        for b in 0..n {
+            let el = boxtree::bx_at(boxes, b, boxtree::bf_el());
+            if el < 0 || dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
+                for v in [breaks::bk_auto(), breaks::bk_auto(), breaks::bk_auto(), 2, 2,
+                          breaks::bk_slice()] {
+                    port::cells_push(out, v);
+                }
+                continue;
+            }
+            for (modern, legacy) in [("break-before", "page-break-before"),
+                                     ("break-after", "page-break-after"),
+                                     ("break-inside", "page-break-inside")] {
+                let mv = self.value(el, modern).into_bytes();
+                let mut v = breaks::bk_value_of(&mv);
+                if v == breaks::bk_auto() {
+                    let lv = self.value(el, legacy).into_bytes();
+                    v = breaks::bk_value_of(&lv);
+                }
+                port::cells_push(out, v);
+            }
+            for prop in ["orphans", "widows"] {
+                let n = self.value(el, prop).trim().parse::<i32>().unwrap_or(2);
+                port::cells_push(out, if n < 1 { 2 } else { n });
+            }
+            let dec = if self.value(el, "box-decoration-break").trim() == "clone" {
+                breaks::bk_clone()
+            } else {
+                breaks::bk_slice()
+            };
+            port::cells_push(out, dec);
+        }
     }
 
     pub fn value(&mut self, el: i32, property: &str) -> String {

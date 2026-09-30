@@ -15,9 +15,10 @@
 ;; the layout's, and backtracking to an earlier candidate when the natural one
 ;; turns out to be illegal is P3.14b's.
 (ns nome.breaks
-  (:require [nome.lang :refer [I32]]
-            [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == !=]]))
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [blob-u8 blob-len]]
+            [kin.lang :refer [defn defdata return let set while if comment do
+                              and bit-or + - * < > <= >= == !=]]))
 
 ;; ---------------------------------------------------------- the values
 ;;
@@ -243,3 +244,58 @@
                   (set a (+ a 1)))))
           (set b (+ b 1))))
     (return acc)))
+
+;; ------------------------------------------------------ reading a keyword
+;;
+;; A COMPUTED BREAK VALUE AS ITS CODE (D887), which a host asks of
+;; `break-before`, `break-after`, `break-inside` and the three legacy
+;; `page-break-*` properties alike: css-break-3 §3.4 maps the legacy values onto
+;; the modern ones, `always` to `page` and the rest to themselves, and the
+;; Level 4 `always` and `all` force a break in whatever context there is --
+;; which in a page context is `page`. So one table serves all six, and the
+;; spellings are kin's where four hosts could each have spelled them.
+
+(defdata bk-word-bytes
+  :emitter kin.lang/flat-array
+  :data [97 117 116 111 97 118 111 105 100 97 118 111 105 100 45 112 97
+         103 101 112 97 103 101 108 101 102 116 114 105 103 104 116 114
+         101 99 116 111 118 101 114 115 111 97 118 111 105 100 45 99 111
+         108 117 109 110 99 111 108 117 109 110 97 118 111 105 100 45 114
+         101 103 105 111 110 114 101 103 105 111 110 97 108 119 97 121
+         115 97 108 108]
+  :accessors {^I32 bk-word-len [^I32 ignored]
+              ^I32 bk-word-byte [^I32 ignored ^I32 i]})
+
+;; offset, length and code of each word.
+(defdata bk-word-slots
+  :emitter kin.lang/flat-array
+  :stride 3
+  :data [0 4 0 4 5 1 9 10 2 19 4 3 23 4 4 27 5 5 32 5 6 37 5 7 42 12 8
+         54 6 9 60 12 10 72 6 11 78 6 3 84 3 3]
+  :accessors {^I32 bk-word-count [^I32 ignored]
+              ^I32 bk-word-at [^I32 ignored ^I32 k ^I32 field]})
+
+(defn ^:pub ^I32 bk-value-of [^Blob b]
+  (comment "The break value spelled by `b`, ASCII case-insensitively and")
+  (comment "with space around it, or `bk-auto` for anything else.")
+  (let [^I32 n (blob-len b)
+        ^:mut ^I32 lo 0
+        ^:mut ^I32 hi n
+        ^:mut ^I32 k 0]
+    (while (and (< lo hi) (== (blob-u8 b lo) 32))
+      (set lo (+ lo 1)))
+    (while (and (> hi lo) (== (blob-u8 b (- hi 1)) 32))
+      (set hi (- hi 1)))
+    (while (< k (bk-word-count 0))
+      (do (let [^I32 at (bk-word-at 0 k 0)
+                ^I32 size (bk-word-at 0 k 1)]
+            (if (== size (- hi lo))
+              (let [^:mut ^I32 i 0]
+                (while (and (< i size)
+                            (== (bit-or (blob-u8 b (+ lo i)) 32)
+                                (bk-word-byte 0 (+ at i))))
+                  (set i (+ i 1)))
+                (if (== i size)
+                  (return (bk-word-at 0 k 2))))))
+          (set k (+ k 1))))
+    (return (bk-auto))))

@@ -607,6 +607,11 @@ def draft_grammars(dirname, drafts):
     """
     out = {}
     for name, spec in drafts.items():
+        # `mdn` IS mdn's OWN ROW (D887), whose grammar is the fallback the
+        # merge already takes where webref has none -- the legacy
+        # `page-break-*`, which webref does not carry.
+        if spec == "mdn":
+            continue
         d = json.loads((pathlib.Path(dirname) / "webref" /
                         (spec + ".json")).read_text())
         for pr in d.get("properties", []):
