@@ -5828,7 +5828,7 @@ impl Document {
                         }
                     }
                     // AND ITS DECORATIONS (D904); the Go host has the rest.
-                    let (dflags, dcolour) = self.decoration_of(tel);
+                    let decs = self.decorations_of(tel);
                     let dfi = *box_face.get(&tb).unwrap_or(&0) as usize;
                     let dface = self.face_bytes(dfi);
                     let dupem = self.face_at(dfi).1;
@@ -5853,13 +5853,15 @@ impl Document {
                                                           &mut owner, tb, i, x0 + off,
                                                           y0 + top + above, stretch,
                                                           &mut run);
-                        if dflags != 0
+                        if !decs.is_empty()
                             && para::pa_run_extent(&mut cps, &mut buf, &mut out, &mut owner,
                                                    tb, i, x0 + off, stretch, &mut ext) == 1
                         {
                             let (lo, hi) = (port::cells_at(&ext, 0), port::cells_at(&ext, 1));
-                            push_strokes(&mut strokes, dflags, &dface, dupem, tsize, lo, hi,
-                                         y0 + top + above);
+                            for dec in &decs {
+                                push_strokes(&mut strokes, dec, &dface, dupem, tsize, lo, hi,
+                                             y0 + top + above);
+                            }
                         }
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
                         if i < port::cells_len(&hflags) && port::cells_at(&hflags, i) == 1
@@ -5899,7 +5901,7 @@ impl Document {
                     if k > 0 {
                         port::cells_set(texts, row + 7, port::cells_len(runs));
                         port::cells_set(texts, row + 8, k / dlbuild::dk_stride());
-                        port::cells_set(texts, row + 9, dcolour);
+                        port::cells_set(texts, row + 9, 0);
                         for c in 0..k {
                             port::cells_push(runs, port::cells_at(&strokes, c));
                         }
@@ -5924,36 +5926,43 @@ impl Document {
         self.length_in(el, "tab-size", &v)
     }
 
-    /// Which lines a text node is decorated with and in what colour (D904);
-    /// see the Go host's `decorationOf`.
-    fn decoration_of(&mut self, text: i32) -> (i32, i32) {
-        let (mut flags, mut colour, mut coloured) = (0, 0, false);
+    /// Every decorating box a text node is inside, innermost first (D904,
+    /// D917); see the Go host's `decorationsOf`.
+    fn decorations_of(&mut self, text: i32) -> Vec<Decorator> {
+        let mut out = Vec::new();
         let mut e = dom::node_at(&mut self.nodes, text, dom::nf_parent());
         while e >= 0 {
             if dom::node_at(&mut self.nodes, e, dom::nf_kind()) == dom::nk_element() {
-                let mut mine = 0;
+                let mut dec = Decorator { lines: 0, colour: 0, thick: -1, double: false };
                 let v = self.value(e, "text-decoration-line");
                 for w in v.split_whitespace() {
                     match w {
-                        "underline" => mine |= DECO_UNDER,
-                        "overline" => mine |= DECO_OVER,
-                        "line-through" => mine |= DECO_THROUGH,
+                        "underline" => dec.lines |= DECO_UNDER,
+                        "overline" => dec.lines |= DECO_OVER,
+                        "line-through" => dec.lines |= DECO_THROUGH,
                         _ => {}
                     }
                 }
-                if mine != 0 && !coloured {
-                    coloured = true;
+                if dec.lines != 0 {
                     if let Some(c) = self.colour_of(e, "text-decoration-color") {
-                        colour = c;
+                        dec.colour = c;
                     } else if let Some(c) = self.colour_of(e, "color") {
-                        colour = c;
+                        dec.colour = c;
                     }
+                    let t = self.value(e, "text-decoration-thickness").trim().to_string();
+                    if !t.is_empty() && t != "auto" && t != "from-font" {
+                        let v = self.length_in(e, "text-decoration-thickness", &t);
+                        if v > 0 {
+                            dec.thick = v;
+                        }
+                    }
+                    dec.double = self.value(e, "text-decoration-style").trim() == "double";
+                    out.push(dec);
                 }
-                flags |= mine;
             }
             e = dom::node_at(&mut self.nodes, e, dom::nf_parent());
         }
-        (flags, colour)
+        out
     }
 
     /// One side of `margin`, `border` or `padding` in LayoutUnits, asked for by the
@@ -8016,13 +8025,25 @@ const DECO_UNDER: i32 = 1;
 const DECO_OVER: i32 = 2;
 const DECO_THROUGH: i32 = 4;
 
-/// One line's decoration strokes (D904); see the Go host's `pushStrokes`.
-fn push_strokes(strokes: &mut port::Cells, flags: i32, face: &[u8], upem: i32,
+/// One decorating box's lines (D917); see the Go host's `decorator`.
+struct Decorator {
+    lines: i32,
+    colour: i32,
+    thick: i32,
+    double: bool,
+}
+
+/// One decorator's strokes on one line (D904, D917); see the Go host's
+/// `pushStrokes`.
+fn push_strokes(strokes: &mut port::Cells, dec: &Decorator, face: &[u8], upem: i32,
                 size: i32, lo: i32, hi: i32, y: i32) {
     if upem <= 0 || hi <= lo {
         return;
     }
-    let mut th = lu::lu_scale(metrics::underline_thickness(face), size, upem);
+    let mut th = dec.thick;
+    if th <= 0 {
+        th = lu::lu_scale(metrics::underline_thickness(face), size, upem);
+    }
     if th <= 0 {
         th = size / 16;
     }
@@ -8035,20 +8056,31 @@ fn push_strokes(strokes: &mut port::Cells, flags: i32, face: &[u8], upem: i32,
         xh = lu::lu_scale(x, size, upem);
     }
     let mut push = |kind: i32, top: i32| {
-        for v in [kind, lo, top, hi - lo, th] {
+        for v in [kind, lo, top, hi - lo, th, dec.colour] {
             port::cells_push(strokes, v);
         }
     };
-    if flags & DECO_UNDER != 0 {
-        push(dlbuild::dk_beneath(),
-             y + lu::lu_scale(-metrics::underline_position(face), size, upem));
+    if dec.lines & DECO_UNDER != 0 {
+        let top = y + lu::lu_scale(-metrics::underline_position(face), size, upem);
+        push(dlbuild::dk_beneath(), top);
+        if dec.double {
+            push(dlbuild::dk_beneath(), top + 2 * th);
+        }
     }
-    if flags & DECO_OVER != 0 {
-        push(dlbuild::dk_beneath(),
-             y - lu::lu_scale(metrics::hhea_ascender(face), size, upem));
+    if dec.lines & DECO_OVER != 0 {
+        let top = y - lu::lu_scale(metrics::hhea_ascender(face), size, upem);
+        push(dlbuild::dk_beneath(), top);
+        if dec.double {
+            push(dlbuild::dk_beneath(), top - 2 * th);
+        }
     }
-    if flags & DECO_THROUGH != 0 {
-        push(dlbuild::dk_through(), y - xh / 2 - th / 2);
+    if dec.lines & DECO_THROUGH != 0 {
+        if dec.double {
+            push(dlbuild::dk_through(), y - xh / 2 - th * 3 / 2);
+            push(dlbuild::dk_through(), y - xh / 2 + th / 2);
+        } else {
+            push(dlbuild::dk_through(), y - xh / 2 - th / 2);
+        }
     }
 }
 

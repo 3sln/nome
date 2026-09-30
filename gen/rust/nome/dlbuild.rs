@@ -145,10 +145,13 @@ pub fn tx_decos(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
     return tx_cell(texts, r#box, 8, 0);
 }
 pub fn tx_deco_colour(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // RESERVED SINCE D917: each stroke carries its own colour now, the
+    // sixth of its cells, because css-text-decor-3 §2.1 draws each
+    // decorating box's lines in ITS colour and one row may hold two.
     return tx_cell(texts, r#box, 9, 0);
 }
 pub fn dk_stride() -> i32 {
-    return 5;
+    return 6;
 }
 pub fn dk_beneath() -> i32 {
     return 0;
@@ -413,7 +416,6 @@ pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port:
     let at: i32 = tx_decos_at(texts, r#box);
     let n: i32 = tx_decos(texts, r#box);
     let space: i32 = tx_space(texts, r#box);
-    let colour: i32 = tx_deco_colour(texts, r#box);
     let mut k: i32 = 0;
     let mut wrote: i32 = 0;
     if at < 0 {
@@ -423,7 +425,8 @@ pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port:
         let r: i32 = at + (k * dk_stride());
         if crate::port::cells_at(runs, r) == kind {
             db_rect(quad, lu_add(crate::port::cells_at(runs, r + 1), x), lu_add(crate::port::cells_at(runs, r + 2), y), crate::port::cells_at(runs, r + 3), crate::port::cells_at(runs, r + 4));
-            dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+            // IN ITS OWN COLOUR (D917), the sixth cell.
+            dl_put_fill(tape, ra_nonzero(), space, crate::port::cells_at(runs, r + 5), quad);
             wrote += 1;
         }
         k += 1;

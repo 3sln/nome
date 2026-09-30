@@ -3947,7 +3947,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				}
 				// AND ITS DECORATIONS (D904): which lines, and the stroke
 				// geometry from its own face at its own size.
-				dflags, dcolour := d.decorationOf(tel)
+				decs := d.decorationsOf(tel)
 				dface := d.FaceBytes(int(boxFace[tb]))
 				_, dupem, _ := d.FaceAt(int(boxFace[tb]))
 				strokes := port.NewCells()
@@ -3966,10 +3966,12 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 						para.PaBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs)
 					stretch := para.PaLineStretch(cps, out, i, align, avail, indent)
 					n := para.PaRunOf(cps, buf, out, owner, tb, i, lx, ly, stretch, run)
-					if dflags != 0 && para.PaRunExtent(cps, buf, out, owner, tb, i, lx,
+					if len(decs) > 0 && para.PaRunExtent(cps, buf, out, owner, tb, i, lx,
 						stretch, ext) == 1 {
-						d.pushStrokes(strokes, dflags, dface, dupem, tsize,
-							port.CellsAt(ext, 0), port.CellsAt(ext, 1), ly)
+						for _, dec := range decs {
+							d.pushStrokes(strokes, dec, dface, dupem, tsize,
+								port.CellsAt(ext, 0), port.CellsAt(ext, 1), ly)
+						}
 					}
 					// THE HYPHEN IS THE LAST CHARACTER'S BOX'S, drawn where the
 					// line's width -- which counts it -- ends (D894).
@@ -4003,7 +4005,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				if k := port.CellsLen(strokes); k > 0 {
 					port.CellsSet(texts, row+7, port.CellsLen(runs))
 					port.CellsSet(texts, row+8, k/dlbuild.DkStride())
-					port.CellsSet(texts, row+9, dcolour)
+					port.CellsSet(texts, row+9, 0)
 					for c := int32(0); c < k; c++ {
 						port.CellsPush(runs, port.CellsAt(strokes, c))
 					}
@@ -4037,55 +4039,75 @@ const (
 	decoThrough = 4
 )
 
-// decorationOf is which lines a text node is decorated with and in what colour
-// (D904). `text-decoration-line` does not inherit, but a decoration PROPAGATES:
+// A decorator is one decorating box's lines (D917): which, in what colour, how
+// thick (-1 for the font's own) and whether `double`.
+type decorator struct {
+	lines, colour, thick int32
+	double               bool
+}
+
+// decorationsOf is every decorating box a text node is inside (D904, D917).
+// `text-decoration-line` does not inherit, but a decoration PROPAGATES:
 // css-text-decor-3 §2.1 draws a decorating box's lines across all its in-flow
-// descendants' text, so the walk is up from the text to the root, OR-ing each
-// ancestor's lines. The colour is the INNERMOST decorating element's
-// `text-decoration-color`, or its `color` for `currentcolor` -- one colour where
-// the spec lets two nested decorations have two, a stated simplification.
-func (d *Document) decorationOf(text int32) (int32, int32) {
-	flags, colour, coloured := int32(0), int32(0), false
+// descendants' text, and draws them IN ITS OWN colour, thickness and style -- so
+// a red underline around a blue line-through is two decorators and not one
+// decoration in whichever colour was nearest. Innermost first.
+func (d *Document) decorationsOf(text int32) []decorator {
+	var out []decorator
 	for e := dom.NodeAt(d.Nodes, text, dom.NfParent()); e >= 0; e = dom.NodeAt(d.Nodes, e, dom.NfParent()) {
 		if dom.NodeAt(d.Nodes, e, dom.NfKind()) != dom.NkElement() {
 			continue
 		}
-		mine := int32(0)
+		dec := decorator{thick: -1}
 		for _, w := range strings.Fields(d.Value(e, "text-decoration-line")) {
 			switch w {
 			case "underline":
-				mine |= decoUnder
+				dec.lines |= decoUnder
 			case "overline":
-				mine |= decoOver
+				dec.lines |= decoOver
 			case "line-through":
-				mine |= decoThrough
+				dec.lines |= decoThrough
 			}
 		}
-		if mine != 0 && !coloured {
-			coloured = true
-			if c, ok := d.colourOf(e, "text-decoration-color"); ok {
-				colour = c
-			} else if c, ok := d.colourOf(e, "color"); ok {
-				colour = c
+		if dec.lines == 0 {
+			continue
+		}
+		if c, ok := d.colourOf(e, "text-decoration-color"); ok {
+			dec.colour = c
+		} else if c, ok := d.colourOf(e, "color"); ok {
+			dec.colour = c
+		}
+		// `auto` and `from-font` are the font's `post` thickness; a length is
+		// itself, in the decorating box's own `em`.
+		switch t := strings.TrimSpace(d.Value(e, "text-decoration-thickness")); t {
+		case "", "auto", "from-font":
+		default:
+			if v := d.lengthIn(e, "text-decoration-thickness", t); v > 0 {
+				dec.thick = v
 			}
 		}
-		flags |= mine
+		dec.double = strings.TrimSpace(d.Value(e, "text-decoration-style")) == "double"
+		out = append(out, dec)
 	}
-	return flags, colour
+	return out
 }
 
-// pushStrokes is one line's decoration strokes, five cells each, from x `lo` to
-// `hi` about the baseline `y` (D904). THE FONT PLACES THEM: `post`'s underline
-// position is the TOP of the underline, below the baseline, and its thickness is
-// every stroke's; an overline sits on the ascent and a line-through is centred on
-// half the x-height -- `OS/2`'s strikeout position would be the finer answer and
-// is not read yet. A face that gives no thickness strokes a sixteenth of an em.
-func (d *Document) pushStrokes(strokes *port.Cells, flags int32, face []byte,
+// pushStrokes is one decorator's strokes on one line, six cells each, from x `lo`
+// to `hi` about the baseline `y` (D904, D917). THE FONT PLACES THEM: `post`'s
+// underline position is the TOP of the underline, below the baseline, and its
+// thickness is every stroke's unless the decorator names one; an overline sits on
+// the ascent and a line-through is centred on half the x-height. A `double` line
+// is two strokes a thickness apart, the second further from the text. `dotted`,
+// `dashed` and `wavy` are drawn solid, a stated narrowing.
+func (d *Document) pushStrokes(strokes *port.Cells, dec decorator, face []byte,
 	upem, size, lo, hi, y int32) {
 	if upem <= 0 || hi <= lo {
 		return
 	}
-	th := lu.LuScale(metrics.UnderlineThickness(face), size, upem)
+	th := dec.thick
+	if th <= 0 {
+		th = lu.LuScale(metrics.UnderlineThickness(face), size, upem)
+	}
 	if th <= 0 {
 		th = size / 16
 	}
@@ -4097,18 +4119,31 @@ func (d *Document) pushStrokes(strokes *port.Cells, flags int32, face []byte,
 		xh = lu.LuScale(x, size, upem)
 	}
 	push := func(kind, top int32) {
-		for _, v := range []int32{kind, lo, top, hi - lo, th} {
+		for _, v := range []int32{kind, lo, top, hi - lo, th, dec.colour} {
 			port.CellsPush(strokes, v)
 		}
 	}
-	if flags&decoUnder != 0 {
-		push(dlbuild.DkBeneath(), y+lu.LuScale(-metrics.UnderlinePosition(face), size, upem))
+	if dec.lines&decoUnder != 0 {
+		top := y + lu.LuScale(-metrics.UnderlinePosition(face), size, upem)
+		push(dlbuild.DkBeneath(), top)
+		if dec.double {
+			push(dlbuild.DkBeneath(), top+2*th)
+		}
 	}
-	if flags&decoOver != 0 {
-		push(dlbuild.DkBeneath(), y-lu.LuScale(metrics.HheaAscender(face), size, upem))
+	if dec.lines&decoOver != 0 {
+		top := y - lu.LuScale(metrics.HheaAscender(face), size, upem)
+		push(dlbuild.DkBeneath(), top)
+		if dec.double {
+			push(dlbuild.DkBeneath(), top-2*th)
+		}
 	}
-	if flags&decoThrough != 0 {
-		push(dlbuild.DkThrough(), y-xh/2-th/2)
+	if dec.lines&decoThrough != 0 {
+		if dec.double {
+			push(dlbuild.DkThrough(), y-xh/2-th*3/2)
+			push(dlbuild.DkThrough(), y-xh/2+th/2)
+		} else {
+			push(dlbuild.DkThrough(), y-xh/2-th/2)
+		}
 	}
 }
 

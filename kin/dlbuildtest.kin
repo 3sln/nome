@@ -477,10 +477,12 @@
     (cells-set texts 7 4)
     (cells-set texts 8 2)
     (cells-set texts 9 77)
+    (comment "AND EACH IN ITS OWN COLOUR (D917): the line-through 88, the")
+    (comment "underline 77 -- two decorating boxes may hold one text row.")
     (cells-push runs (dk-through)) (cells-push runs 0) (cells-push runs 500)
-    (cells-push runs 600) (cells-push runs 64)
+    (cells-push runs 600) (cells-push runs 64) (cells-push runs 88)
     (cells-push runs (dk-beneath)) (cells-push runs 0) (cells-push runs 900)
-    (cells-push runs 600) (cells-push runs 64)
+    (cells-push runs 600) (cells-push runs 64) (cells-push runs 77)
     (assert-eq (db-page order placed frags colours borders texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 3
                "two strokes and a run")
@@ -499,6 +501,7 @@
       (let [^I32 third (dl-next tape second)]
         (assert-eq (dl-op tape third) (dl-fill)
                    "then the line-through over them")
+        (assert-eq (dl-fill-colour tape third) 88 "in its own colour")
         (let [^I32 p2 (dl-fill-path-at tape third)]
           (comment "`dl-fill-path-at` is ABSOLUTE and `dl-arg` adds its command's")
           (comment "offset, so a later command's path is read from base nought.")

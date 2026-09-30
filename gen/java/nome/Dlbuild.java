@@ -138,10 +138,13 @@ public final class Dlbuild {
         return txCell(texts, box, 8, 0);
     }
     public static int txDecoColour(nome.Port.Cells texts, int box) {
+        // RESERVED SINCE D917: each stroke carries its own colour now, the
+        // sixth of its cells, because css-text-decor-3 §2.1 draws each
+        // decorating box's lines in ITS colour and one row may hold two.
         return txCell(texts, box, 9, 0);
     }
     public static int dkStride() {
-        return 5;
+        return 6;
     }
     public static int dkBeneath() {
         return 0;
@@ -406,7 +409,6 @@ public final class Dlbuild {
         int at = txDecosAt(texts, box);
         int n = txDecos(texts, box);
         int space = txSpace(texts, box);
-        int colour = txDecoColour(texts, box);
         int k = 0;
         int wrote = 0;
         if (at < 0) {
@@ -416,7 +418,8 @@ public final class Dlbuild {
             int r = at + (k * dkStride());
             if (nome.Port.cellsAt(runs, r) == kind) {
                 dbRect(quad, Lu.luAdd(nome.Port.cellsAt(runs, r + 1), x), Lu.luAdd(nome.Port.cellsAt(runs, r + 2), y), nome.Port.cellsAt(runs, r + 3), nome.Port.cellsAt(runs, r + 4));
-                Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, quad);
+                // IN ITS OWN COLOUR (D917), the sixth cell.
+                Displaylist.dlPutFill(tape, Raster.raNonzero(), space, nome.Port.cellsAt(runs, r + 5), quad);
                 wrote += 1;
             }
             k += 1;

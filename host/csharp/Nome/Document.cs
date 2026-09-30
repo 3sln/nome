@@ -2023,7 +2023,7 @@ public sealed class Document {
                         if (v > 0) tsize = v;
                     }
                     // AND ITS DECORATIONS (D904); the Go host has the rest.
-                    var (dflags, dcolour) = DecorationOf(tel);
+                    var decs = DecorationsOf(tel);
                     int dfi = boxFace.TryGetValue(tb, out int dface0) ? dface0 : 0;
                     byte[] dface = FaceBytes(dfi);
                     int dupem = int.Parse(FaceAt(dfi)[1]);
@@ -2039,10 +2039,12 @@ public sealed class Document {
                             + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, i, tb, lbs);
                         int lstretch = nome.Para.PaLineStretch(cps, outp, i, ta[0], avail, indent);
                         int ng = nome.Para.PaRunOf(cps, buf, outp, owner, tb, i, lx, ly, lstretch, run);
-                        if (dflags != 0 && nome.Para.PaRunExtent(cps, buf, outp, owner, tb, i, lx,
+                        if (decs.Count > 0 && nome.Para.PaRunExtent(cps, buf, outp, owner, tb, i, lx,
                                 lstretch, dext) == 1) {
-                            PushStrokes(strokes, dflags, dface, dupem, tsize,
-                                nome.Port.CellsAt(dext, 0), nome.Port.CellsAt(dext, 1), ly);
+                            foreach (int[] dec in decs) {
+                                PushStrokes(strokes, dec, dface, dupem, tsize,
+                                    nome.Port.CellsAt(dext, 0), nome.Port.CellsAt(dext, 1), ly);
+                            }
                         }
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
                         if (i < nome.Port.CellsLen(hflags) && nome.Port.CellsAt(hflags, i) == 1
@@ -2078,7 +2080,7 @@ public sealed class Document {
                     if (sk > 0) {
                         nome.Port.CellsSet(texts, row + 7, nome.Port.CellsLen(runs));
                         nome.Port.CellsSet(texts, row + 8, sk / nome.Dlbuild.DkStride());
-                        nome.Port.CellsSet(texts, row + 9, dcolour);
+                        nome.Port.CellsSet(texts, row + 9, 0);
                         for (int c = 0; c < sk; c++) {
                             nome.Port.CellsPush(runs, nome.Port.CellsAt(strokes, c));
                         }
@@ -2106,59 +2108,74 @@ public sealed class Document {
     // The three `text-decoration-line` values that draw, as bits (D904).
     private const int DecoUnder = 1, DecoOver = 2, DecoThrough = 4;
 
-    /// <summary>Which lines a text node is decorated with, and the colour
-    /// (D904); see the Go host's `decorationOf`.</summary>
-    private (int, int) DecorationOf(int text) {
-        int flags = 0, colour = 0;
-        bool coloured = false;
+    /// <summary>Every decorating box a text node is inside, innermost first, as
+    /// {lines, colour, thickness or -1, double} (D904, D917); see the Go
+    /// host's `decorationsOf`.</summary>
+    private System.Collections.Generic.List<int[]> DecorationsOf(int text) {
+        var outs = new System.Collections.Generic.List<int[]>();
         for (int el = nome.Dom.NodeAt(Nodes, text, nome.Dom.NfParent()); el >= 0;
              el = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent())) {
             if (nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) continue;
-            int mine = 0;
+            int lines = 0;
             foreach (string w in Value(el, "text-decoration-line").Split(
                          (char[]) null, System.StringSplitOptions.RemoveEmptyEntries)) {
-                if (w == "underline") mine |= DecoUnder;
-                if (w == "overline") mine |= DecoOver;
-                if (w == "line-through") mine |= DecoThrough;
+                if (w == "underline") lines |= DecoUnder;
+                if (w == "overline") lines |= DecoOver;
+                if (w == "line-through") lines |= DecoThrough;
             }
-            if (mine != 0 && !coloured) {
-                coloured = true;
-                long c = ColourOf(el, "text-decoration-color");
-                if (c == NoColour) c = ColourOf(el, "color");
-                if (c != NoColour) colour = (int) c;
+            if (lines == 0) continue;
+            int colour = 0;
+            long c = ColourOf(el, "text-decoration-color");
+            if (c == NoColour) c = ColourOf(el, "color");
+            if (c != NoColour) colour = (int) c;
+            int thick = -1;
+            string t = Value(el, "text-decoration-thickness").Trim();
+            if (t.Length > 0 && t != "auto" && t != "from-font") {
+                int v = LengthIn(el, "text-decoration-thickness", t);
+                if (v > 0) thick = v;
             }
-            flags |= mine;
+            int dbl = Value(el, "text-decoration-style").Trim() == "double" ? 1 : 0;
+            outs.Add(new int[] {lines, colour, thick, dbl});
         }
-        return (flags, colour);
+        return outs;
     }
 
-    /// <summary>One line's decoration strokes (D904); see the Go host's
-    /// `pushStrokes`.</summary>
-    private static void PushStrokes(nome.Port.Cells strokes, int flags, byte[] face, int upem,
+    /// <summary>One decorator's strokes on one line (D904, D917); see the Go
+    /// host's `pushStrokes`.</summary>
+    private static void PushStrokes(nome.Port.Cells strokes, int[] dec, byte[] face, int upem,
                                     int size, int lo, int hi, int y) {
         if (upem <= 0 || hi <= lo) return;
-        int th = nome.Lu.LuScale(nome.Metrics.UnderlineThickness(face), size, upem);
+        int th = dec[2];
+        if (th <= 0) th = nome.Lu.LuScale(nome.Metrics.UnderlineThickness(face), size, upem);
         if (th <= 0) th = size / 16;
         if (th <= 0) th = 1;
         int xh = size / 2;
         int x = nome.Metrics.XHeight(face);
         if (x > 0) xh = nome.Lu.LuScale(x, size, upem);
-        if ((flags & DecoUnder) != 0) {
-            PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th,
-                y + nome.Lu.LuScale(-nome.Metrics.UnderlinePosition(face), size, upem));
+        bool dbl = dec[3] == 1;
+        if ((dec[0] & DecoUnder) != 0) {
+            int top = y + nome.Lu.LuScale(-nome.Metrics.UnderlinePosition(face), size, upem);
+            PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top, dec[1]);
+            if (dbl) PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top + 2 * th, dec[1]);
         }
-        if ((flags & DecoOver) != 0) {
-            PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th,
-                y - nome.Lu.LuScale(nome.Metrics.HheaAscender(face), size, upem));
+        if ((dec[0] & DecoOver) != 0) {
+            int top = y - nome.Lu.LuScale(nome.Metrics.HheaAscender(face), size, upem);
+            PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top, dec[1]);
+            if (dbl) PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top - 2 * th, dec[1]);
         }
-        if ((flags & DecoThrough) != 0) {
-            PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, th, y - xh / 2 - th / 2);
+        if ((dec[0] & DecoThrough) != 0) {
+            if (dbl) {
+                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, th, y - xh / 2 - th * 3 / 2, dec[1]);
+                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, th, y - xh / 2 + th / 2, dec[1]);
+            } else {
+                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, th, y - xh / 2 - th / 2, dec[1]);
+            }
         }
     }
 
     private static void PushStroke(nome.Port.Cells strokes, int kind, int lo, int hi, int th,
-                                   int top) {
-        foreach (int v in new int[] {kind, lo, top, hi - lo, th}) nome.Port.CellsPush(strokes, v);
+                                   int top, int colour) {
+        foreach (int v in new int[] {kind, lo, top, hi - lo, th, colour}) nome.Port.CellsPush(strokes, v);
     }
 
     /// <summary>The one text box among a box's descendants, or -1 for none or

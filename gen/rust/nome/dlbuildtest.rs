@@ -439,16 +439,20 @@ fn test_decorations_bracket_the_glyphs() {
     crate::port::cells_set(texts, 7, 4);
     crate::port::cells_set(texts, 8, 2);
     crate::port::cells_set(texts, 9, 77);
+    // AND EACH IN ITS OWN COLOUR (D917): the line-through 88, the
+    // underline 77 -- two decorating boxes may hold one text row.
     crate::port::cells_push(runs, dk_through());
     crate::port::cells_push(runs, 0);
     crate::port::cells_push(runs, 500);
     crate::port::cells_push(runs, 600);
     crate::port::cells_push(runs, 64);
+    crate::port::cells_push(runs, 88);
     crate::port::cells_push(runs, dk_beneath());
     crate::port::cells_push(runs, 0);
     crate::port::cells_push(runs, 900);
     crate::port::cells_push(runs, 600);
     crate::port::cells_push(runs, 64);
+    crate::port::cells_push(runs, 77);
     crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 3, "two strokes and a run");
     crate::port::assert_eq(dl_op(tape, 0), dl_fill(), "the underline first");
     crate::port::assert_eq(dl_fill_colour(tape, 0), 77, "in the decoration colour");
@@ -464,6 +468,7 @@ fn test_decorations_bracket_the_glyphs() {
     crate::port::assert_eq(dl_op(tape, second), dl_glyphs(), "then the glyphs");
     let third: i32 = dl_next(tape, second);
     crate::port::assert_eq(dl_op(tape, third), dl_fill(), "then the line-through over them");
+    crate::port::assert_eq(dl_fill_colour(tape, third), 88, "in its own colour");
     let p2: i32 = dl_fill_path_at(tape, third);
     // `dl-fill-path-at` is ABSOLUTE and `dl-arg` adds its command's
     // offset, so a later command's path is read from base nought.

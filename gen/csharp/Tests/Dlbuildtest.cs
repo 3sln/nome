@@ -436,16 +436,20 @@ public static class Dlbuildtest {
         nome.Port.CellsSet(texts, 7, 4);
         nome.Port.CellsSet(texts, 8, 2);
         nome.Port.CellsSet(texts, 9, 77);
+        // AND EACH IN ITS OWN COLOUR (D917): the line-through 88, the
+        // underline 77 -- two decorating boxes may hold one text row.
         nome.Port.CellsPush(runs, Dlbuild.DkThrough());
         nome.Port.CellsPush(runs, 0);
         nome.Port.CellsPush(runs, 500);
         nome.Port.CellsPush(runs, 600);
         nome.Port.CellsPush(runs, 64);
+        nome.Port.CellsPush(runs, 88);
         nome.Port.CellsPush(runs, Dlbuild.DkBeneath());
         nome.Port.CellsPush(runs, 0);
         nome.Port.CellsPush(runs, 900);
         nome.Port.CellsPush(runs, 600);
         nome.Port.CellsPush(runs, 64);
+        nome.Port.CellsPush(runs, 77);
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 3, "two strokes and a run");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlFill(), "the underline first");
         nome.Port.AssertEq(Displaylist.DlFillColour(tape, 0), 77, "in the decoration colour");
@@ -461,6 +465,7 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Displaylist.DlOp(tape, second), Displaylist.DlGlyphs(), "then the glyphs");
         int third = Displaylist.DlNext(tape, second);
         nome.Port.AssertEq(Displaylist.DlOp(tape, third), Displaylist.DlFill(), "then the line-through over them");
+        nome.Port.AssertEq(Displaylist.DlFillColour(tape, third), 88, "in its own colour");
         int p2 = Displaylist.DlFillPathAt(tape, third);
         // `dl-fill-path-at` is ABSOLUTE and `dl-arg` adds its command's
         // offset, so a later command's path is read from base nought.

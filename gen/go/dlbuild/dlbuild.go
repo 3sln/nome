@@ -172,11 +172,14 @@ func TxDecos(texts *port.Cells, box int32) int32 {
 }
 
 func TxDecoColour(texts *port.Cells, box int32) int32 {
+	// RESERVED SINCE D917: each stroke carries its own colour now, the
+	// sixth of its cells, because css-text-decor-3 §2.1 draws each
+	// decorating box's lines in ITS colour and one row may hold two.
 	return txCell(texts, box, 9, 0)
 }
 
 func DkStride() int32 {
-	return 5
+	return 6
 }
 
 func DkBeneath() int32 {
@@ -461,7 +464,6 @@ func dbStrokes(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32,
 	var at int32 = TxDecosAt(texts, box)
 	var n int32 = TxDecos(texts, box)
 	var space int32 = TxSpace(texts, box)
-	var colour int32 = TxDecoColour(texts, box)
 	var k int32 = 0
 	var wrote int32 = 0
 	if at < 0 {
@@ -471,7 +473,8 @@ func dbStrokes(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32,
 		var r int32 = at + (k * DkStride())
 		if port.CellsAt(runs, r) == kind {
 			dbRect(quad, lu.LuAdd(port.CellsAt(runs, r+1), x), lu.LuAdd(port.CellsAt(runs, r+2), y), port.CellsAt(runs, r+3), port.CellsAt(runs, r+4))
-			displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+			// IN ITS OWN COLOUR (D917), the sixth cell.
+			displaylist.DlPutFill(tape, raster.RaNonzero(), space, port.CellsAt(runs, r+5), quad)
 			wrote += 1
 		}
 		k += 1

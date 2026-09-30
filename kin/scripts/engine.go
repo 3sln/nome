@@ -2411,6 +2411,26 @@ func main() {
 		fmt.Sprint(strings.LastIndex(struck, "\nh\nf\n") > strings.LastIndex(struck, " Tj\n")), "true")
 	check("and a paragraph's underline reaches a span inside it",
 		fmt.Sprint(fills(dtDoc(`<p style="text-decoration:underline">ab <span>cd</span></p>`))), "2")
+	// AND EACH DECORATING BOX'S LINES IN ITS OWN COLOUR, THICKNESS AND STYLE
+	// (D917): a red paragraph's underline around a blue span's line-through was
+	// drawn blue twice, the innermost colour; `double` drew one line, and
+	// `text-decoration-thickness` was not read.
+	check("a decorating box's line is in its own colour",
+		fmt.Sprint(bytes.Contains(dtDoc(`<p style="color:#ff0000;text-decoration:underline"><span style="color:#0000ff;text-decoration:line-through">ab</span></p>`),
+			[]byte("0.99609375 0 0 rg"))), "true")
+	check("and a double underline is two strokes",
+		fmt.Sprint(fills(dtDoc(`<p>ab <u style="text-decoration-style:double">cd</u></p>`))), "2")
+	strokeH := func(pdf []byte) string {
+		m := regexp.MustCompile(`[0-9.]+ ([0-9.]+) m\n[0-9.]+ [0-9.]+ l\n[0-9.]+ ([0-9.]+) l\n`).FindSubmatch(pdf)
+		if m == nil {
+			return "none"
+		}
+		a, _ := strconv.ParseFloat(string(m[1]), 64)
+		b, _ := strconv.ParseFloat(string(m[2]), 64)
+		return fmt.Sprintf("%.2f", math.Abs(a-b))
+	}
+	check("and text-decoration-thickness sets a stroke's height",
+		strokeH(dtDoc(`<p>ab <u style="text-decoration-thickness:4px">cd</u></p>`)), "3.00")
 	strokeY := func(pdf []byte) float64 {
 		m := regexp.MustCompile(`[0-9.]+ ([0-9.]+) m\n`).FindSubmatch(pdf)
 		if m == nil {

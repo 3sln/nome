@@ -451,16 +451,20 @@ func TestDecorationsBracketTheGlyphs(t *testing.T) {
 	port.CellsSet(texts, 7, 4)
 	port.CellsSet(texts, 8, 2)
 	port.CellsSet(texts, 9, 77)
+	// AND EACH IN ITS OWN COLOUR (D917): the line-through 88, the
+	// underline 77 -- two decorating boxes may hold one text row.
 	port.CellsPush(runs, dlbuild.DkThrough())
 	port.CellsPush(runs, 0)
 	port.CellsPush(runs, 500)
 	port.CellsPush(runs, 600)
 	port.CellsPush(runs, 64)
+	port.CellsPush(runs, 88)
 	port.CellsPush(runs, dlbuild.DkBeneath())
 	port.CellsPush(runs, 0)
 	port.CellsPush(runs, 900)
 	port.CellsPush(runs, 600)
 	port.CellsPush(runs, 64)
+	port.CellsPush(runs, 77)
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 3, "two strokes and a run")
 	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlFill(), "the underline first")
 	port.AssertEq(t, displaylist.DlFillColour(tape, 0), 77, "in the decoration colour")
@@ -476,6 +480,7 @@ func TestDecorationsBracketTheGlyphs(t *testing.T) {
 	port.AssertEq(t, displaylist.DlOp(tape, second), displaylist.DlGlyphs(), "then the glyphs")
 	var third int32 = displaylist.DlNext(tape, second)
 	port.AssertEq(t, displaylist.DlOp(tape, third), displaylist.DlFill(), "then the line-through over them")
+	port.AssertEq(t, displaylist.DlFillColour(tape, third), 88, "in its own colour")
 	var p2 int32 = displaylist.DlFillPathAt(tape, third)
 	// `dl-fill-path-at` is ABSOLUTE and `dl-arg` adds its command's
 	// offset, so a later command's path is read from base nought.

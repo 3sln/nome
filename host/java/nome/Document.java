@@ -1361,7 +1361,7 @@ public final class Document {
                         if (v > 0) tsize = v;
                     }
                     // AND ITS DECORATIONS (D904); the Go host has the rest.
-                    int[] deco = decorationOf(tel);
+                    java.util.List<int[]> decs = decorationsOf(tel);
                     int dfi = boxFace.getOrDefault(tb, 0);
                     byte[] dface = faceBytes(dfi);
                     int dupem = Integer.parseInt(faceAt(dfi)[1]);
@@ -1377,10 +1377,12 @@ public final class Document {
                             + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs);
                         int stretch = nome.Para.paLineStretch(cps, out, i, ta[0], avail, indent);
                         int ng = nome.Para.paRunOf(cps, buf, out, owner, tb, i, lx, ly, stretch, run);
-                        if (deco[0] != 0 && nome.Para.paRunExtent(cps, buf, out, owner, tb, i, lx,
+                        if (!decs.isEmpty() && nome.Para.paRunExtent(cps, buf, out, owner, tb, i, lx,
                                 stretch, ext) == 1) {
-                            pushStrokes(strokes, deco[0], dface, dupem, tsize,
-                                nome.Port.cellsAt(ext, 0), nome.Port.cellsAt(ext, 1), ly);
+                            for (int[] dec : decs) {
+                                pushStrokes(strokes, dec, dface, dupem, tsize,
+                                    nome.Port.cellsAt(ext, 0), nome.Port.cellsAt(ext, 1), ly);
+                            }
                         }
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
                         if (i < nome.Port.cellsLen(hflags) && nome.Port.cellsAt(hflags, i) == 1
@@ -1415,7 +1417,7 @@ public final class Document {
                     if (sk > 0) {
                         nome.Port.cellsSet(texts, row + 7, nome.Port.cellsLen(runs));
                         nome.Port.cellsSet(texts, row + 8, sk / nome.Dlbuild.dkStride());
-                        nome.Port.cellsSet(texts, row + 9, deco[1]);
+                        nome.Port.cellsSet(texts, row + 9, 0);
                         for (int c = 0; c < sk; c++) {
                             nome.Port.cellsPush(runs, nome.Port.cellsAt(strokes, c));
                         }
@@ -1443,56 +1445,77 @@ public final class Document {
     /** The three `text-decoration-line` values that draw, as bits (D904). */
     private static final int DECO_UNDER = 1, DECO_OVER = 2, DECO_THROUGH = 4;
 
-    /** Which lines a text node is decorated with, and the colour (D904); see the Go host's `decorationOf`. */
-    private int[] decorationOf(int text) {
-        int flags = 0, colour = 0;
-        boolean coloured = false;
+    /**
+     * Every decorating box a text node is inside, innermost first, as
+     * {lines, colour, thickness or -1, double} (D904, D917); see the Go host's
+     * `decorationsOf`.
+     */
+    private java.util.List<int[]> decorationsOf(int text) {
+        java.util.List<int[]> out = new java.util.ArrayList<>();
         for (int el = nome.Dom.nodeAt(nodes, text, nome.Dom.nfParent()); el >= 0;
              el = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent())) {
             if (nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) continue;
-            int mine = 0;
-            for (String w : value(el, "text-decoration-line").trim().split("\\s+")) {
-                if (w.equals("underline")) mine |= DECO_UNDER;
-                if (w.equals("overline")) mine |= DECO_OVER;
-                if (w.equals("line-through")) mine |= DECO_THROUGH;
+            int lines = 0;
+            String lv = value(el, "text-decoration-line").trim();
+            if (!lv.isEmpty()) {
+                for (String w : lv.split("\\s+")) {
+                    if (w.equals("underline")) lines |= DECO_UNDER;
+                    if (w.equals("overline")) lines |= DECO_OVER;
+                    if (w.equals("line-through")) lines |= DECO_THROUGH;
+                }
             }
-            if (mine != 0 && !coloured) {
-                coloured = true;
-                long c = colourOf(el, "text-decoration-color");
-                if (c == NO_COLOUR) c = colourOf(el, "color");
-                if (c != NO_COLOUR) colour = (int) c;
+            if (lines == 0) continue;
+            int colour = 0;
+            long c = colourOf(el, "text-decoration-color");
+            if (c == NO_COLOUR) c = colourOf(el, "color");
+            if (c != NO_COLOUR) colour = (int) c;
+            int thick = -1;
+            String t = value(el, "text-decoration-thickness").trim();
+            if (!t.isEmpty() && !t.equals("auto") && !t.equals("from-font")) {
+                int v = lengthIn(el, "text-decoration-thickness", t);
+                if (v > 0) thick = v;
             }
-            flags |= mine;
+            int dbl = value(el, "text-decoration-style").trim().equals("double") ? 1 : 0;
+            out.add(new int[] {lines, colour, thick, dbl});
         }
-        return new int[] {flags, colour};
+        return out;
     }
 
-    /** One line's decoration strokes (D904); see the Go host's `pushStrokes`. */
-    private static void pushStrokes(nome.Port.Cells strokes, int flags, byte[] face, int upem,
+    /** One decorator's strokes on one line (D904, D917); see the Go host's `pushStrokes`. */
+    private static void pushStrokes(nome.Port.Cells strokes, int[] dec, byte[] face, int upem,
                                     int size, int lo, int hi, int y) {
         if (upem <= 0 || hi <= lo) return;
-        int th = nome.Lu.luScale(nome.Metrics.underlineThickness(face), size, upem);
+        int th = dec[2];
+        if (th <= 0) th = nome.Lu.luScale(nome.Metrics.underlineThickness(face), size, upem);
         if (th <= 0) th = size / 16;
         if (th <= 0) th = 1;
         int xh = size / 2;
         int x = nome.Metrics.xHeight(face);
         if (x > 0) xh = nome.Lu.luScale(x, size, upem);
-        if ((flags & DECO_UNDER) != 0) {
-            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th,
-                y + nome.Lu.luScale(-nome.Metrics.underlinePosition(face), size, upem));
+        boolean dbl = dec[3] == 1;
+        if ((dec[0] & DECO_UNDER) != 0) {
+            int top = y + nome.Lu.luScale(-nome.Metrics.underlinePosition(face), size, upem);
+            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top, dec[1]);
+            if (dbl) pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top + 2 * th, dec[1]);
         }
-        if ((flags & DECO_OVER) != 0) {
-            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th,
-                y - nome.Lu.luScale(nome.Metrics.hheaAscender(face), size, upem));
+        if ((dec[0] & DECO_OVER) != 0) {
+            int top = y - nome.Lu.luScale(nome.Metrics.hheaAscender(face), size, upem);
+            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top, dec[1]);
+            if (dbl) pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top - 2 * th, dec[1]);
         }
-        if ((flags & DECO_THROUGH) != 0) {
-            pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, th, y - xh / 2 - th / 2);
+        if ((dec[0] & DECO_THROUGH) != 0) {
+            if (dbl) {
+                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, th, y - xh / 2 - th * 3 / 2, dec[1]);
+                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, th, y - xh / 2 + th / 2, dec[1]);
+            } else {
+                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, th, y - xh / 2 - th / 2, dec[1]);
+            }
         }
     }
 
     private static void pushStroke(nome.Port.Cells strokes, int kind, int lo, int hi, int th,
-                                   int top) {
-        for (int v : new int[] {kind, lo, top, hi - lo, th}) nome.Port.cellsPush(strokes, v);
+                                   int top, int colour) {
+        for (int v : new int[] {kind, lo, top, hi - lo, th, colour}) nome.Port.cellsPush(strokes, v);
     }
 
     /**

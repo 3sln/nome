@@ -199,13 +199,16 @@
   (return (tx-cell texts box 8 0)))
 
 (defn ^:pub ^I32 tx-deco-colour [^Cells texts ^I32 box]
+  (comment "RESERVED SINCE D917: each stroke carries its own colour now, the")
+  (comment "sixth of its cells, because css-text-decor-3 §2.1 draws each")
+  (comment "decorating box's lines in ITS colour and one row may hold two.")
   (return (tx-cell texts box 9 0)))
 
 ;; A STROKE'S KIND IS WHEN IT IS PAINTED, which is the only thing Appendix E's
 ;; step 7 says about the three lines: `underline`, then `overline`, then the
 ;; text, then `line-through` -- so under and over are one kind here and a
 ;; line-through the other.
-(defn ^:pub ^I32 dk-stride [] (return 5))
+(defn ^:pub ^I32 dk-stride [] (return 6))
 (defn ^:pub ^I32 dk-beneath [] (return 0))
 (defn ^:pub ^I32 dk-through [] (return 1))
 
@@ -518,7 +521,6 @@
   (let [^I32 at (tx-decos-at texts box)
         ^I32 n (tx-decos texts box)
         ^I32 space (tx-space texts box)
-        ^I32 colour (tx-deco-colour texts box)
         ^:mut ^I32 k 0
         ^:mut ^I32 wrote 0]
     (if (< at 0)
@@ -529,7 +531,9 @@
               (do (db-rect quad (lu-add (cells-at runs (+ r 1)) x)
                            (lu-add (cells-at runs (+ r 2)) y)
                            (cells-at runs (+ r 3)) (cells-at runs (+ r 4)))
-                  (dl-put-fill tape (ra-nonzero) space colour quad)
+                  (comment "IN ITS OWN COLOUR (D917), the sixth cell.")
+                  (dl-put-fill tape (ra-nonzero) space (cells-at runs (+ r 5))
+                               quad)
                   (set wrote (+ wrote 1)))))
           (set k (+ k 1))))
     (return wrote)))
