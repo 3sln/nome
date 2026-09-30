@@ -2263,6 +2263,21 @@ func main() {
 	check("and an inherited 2em is its writer's and not doubled again",
 		fmt.Sprint(tf(`<p>a<span style="font-size:2em"><span>b</span></span></p>`, "24"),
 			tf(`<p>a<span style="font-size:2em"><span>b</span></span></p>`, "48")), "true false")
+	// AND `em` IN EVERY OTHER LENGTH (D902): `lengthLu` filled `em` from the
+	// root, so a span's `letter-spacing: 1em` was sixteen pixels in any font, a
+	// unitless `line-height` was nought, and an `em` margin the root's.
+	check("a span's 1em letter-spacing is its own em",
+		fmt.Sprint(lastX(`<p>ab<span style="font-size:32px;letter-spacing:1em">cd</span>ef</p>`) ==
+			lastX(`<p>ab<span style="font-size:32px;letter-spacing:32px">cd</span>ef</p>`)), "true")
+	check("and an inherited 1em is its writer's and not the child's",
+		fmt.Sprint(lastX(`<p style="font-size:10px;letter-spacing:1em">ab<span style="font-size:40px">cd</span>ef</p>`) ==
+			lastX(`<p style="font-size:10px;letter-spacing:10px">ab<span style="font-size:40px">cd</span>ef</p>`)), "true")
+	check("and a unitless line-height multiplies the font size",
+		fmt.Sprint(yAt(`<p style="line-height:2">ab</p><p>x</p>`, true) ==
+			yAt(`<p style="line-height:32px">ab</p><p>x</p>`, true)), "true")
+	check("and an em margin is the element's own em",
+		fmt.Sprint(firstX(`<p style="font-size:20px;margin-left:1em">x</p>`) ==
+			firstX(`<p style="font-size:20px;margin-left:20px">x</p>`)), "true")
 	raised := `<p>ab<span style="vertical-align:4px">cd</span></p>`
 	check("and a length raises a box by itself",
 		fmt.Sprintf("%.2f", yAt(raised, true)-yAt(raised, false)), "3.00")

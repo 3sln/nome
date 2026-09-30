@@ -1553,6 +1553,9 @@ public sealed class Document {
     // declared them.
     private readonly System.Collections.Generic.List<nome.Face> faces =
         new System.Collections.Generic.List<nome.Face>();
+    // Each element's computed `font-size` (D901), dropped when the cascade runs
+    // again (D902).
+    private readonly System.Collections.Generic.Dictionary<int, int> fsizes = new();
 
     // Every `@font-face` the document declares, fetched and unwrapped, in the
     // order it declared them.
@@ -1647,13 +1650,13 @@ public sealed class Document {
             if (pmin != nome.Sizing.SzAuto()) {
                 nome.Blocklayout.BmSetBoundPct(model, row, 0, pmin);
             } else if (minv.Length > 0 && minv != "auto") {
-                lo = LengthLu(minv);
+                lo = LengthIn(el, vert ? "min-height" : "min-width", minv);
             }
             int pmax = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(maxv));
             if (pmax != nome.Sizing.SzAuto()) {
                 nome.Blocklayout.BmSetBoundPct(model, row, 1, pmax);
             } else if (maxv.Length > 0 && maxv != "none") {
-                hi = LengthLu(maxv);
+                hi = LengthIn(el, vert ? "max-height" : "max-width", maxv);
             }
             nome.Blocklayout.BmSetBounds(model, row, lo, hi);
             // AND A PERCENTAGE BLOCK SIZE (D883).
@@ -1668,13 +1671,13 @@ public sealed class Document {
             if (pbmin != nome.Sizing.SzAuto()) {
                 nome.Blocklayout.BmSetBlockBoundPct(model, row, 0, pbmin);
             } else if (bminv.Length > 0 && bminv != "auto") {
-                blo = LengthLu(bminv);
+                blo = LengthIn(el, vert ? "min-width" : "min-height", bminv);
             }
             int pbmax = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(bmaxv));
             if (pbmax != nome.Sizing.SzAuto()) {
                 nome.Blocklayout.BmSetBlockBoundPct(model, row, 1, pbmax);
             } else if (bmaxv.Length > 0 && bmaxv != "none") {
-                bhi = LengthLu(bmaxv);
+                bhi = LengthIn(el, vert ? "max-width" : "max-height", bmaxv);
             }
             nome.Blocklayout.BmSetBlockBounds(model, row, blo, bhi);
             // AND `box-sizing` (D885).
@@ -1773,7 +1776,7 @@ public sealed class Document {
             if (el < 0) {
                 continue;
             }
-            int lh = LengthLu(Value(el, "line-height"));
+            int lh = LineHeightOf(el);
             if (lh <= 0) {
                 // `normal` IS NOT A LENGTH -- CSS 10.8.1 makes it a factor of the
                 // font's metrics, which wants the metrics arena this does not build.
@@ -1833,7 +1836,7 @@ public sealed class Document {
                 }
                 nome.Port.CellsPush(chface, cf);
             }
-            int fsize = FontSizeOf(fset, el);
+            int fsize = FontSizeOf(el);
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
             var sizes = nome.Port.NewCells();
             for (int i = 0, last = -1, sz = fsize; i < nome.Port.CellsLen(owner); i++) {
@@ -1843,7 +1846,7 @@ public sealed class Document {
                     sz = fsize;
                     int oe = nome.Para.PaOwnerEl(boxes, Nodes, bx);
                     if (oe >= 0) {
-                        int v = FontSizeOf(fset, oe);
+                        int v = FontSizeOf(oe);
                         if (v > 0) sz = v;
                     }
                 }
@@ -1885,8 +1888,8 @@ public sealed class Document {
                     last = bx;
                     int oe = nome.Para.PaOwnerEl(boxes, Nodes, bx);
                     int at = oe >= 0 ? oe : el;
-                    ls = LengthLu(Value(at, "letter-spacing"));
-                    ws = LengthLu(Value(at, "word-spacing"));
+                    ls = LengthIn(at, "letter-spacing", Value(at, "letter-spacing"));
+                    ws = LengthIn(at, "word-spacing", Value(at, "word-spacing"));
                 }
                 nome.Port.CellsPush(letters, ls);
                 nome.Port.CellsPush(words, ws);
@@ -1898,7 +1901,7 @@ public sealed class Document {
             string tv = Value(el, "text-indent").Trim();
             int tp = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(tv));
             int indent = tv.Length == 0 ? 0 : tp != nome.Sizing.SzAuto()
-                ? nome.Lu.LuScale(avail, tp, 6400) : LengthLu(tv);
+                ? nome.Lu.LuScale(avail, tp, 6400) : LengthIn(el, "text-indent", tv);
             int count = nome.Para.PaLinesIndent(cps, buf, avail, outp, indent);
             // AND `hyphens` (D894); the Go host's comment has the rest.
             var hflags = nome.Port.NewCells();
@@ -1911,7 +1914,7 @@ public sealed class Document {
                         nome.Port.NewCells(), hyps, 2, 3, hmode);
                     byte[] hface = FaceBytes(pface);
                     hglyph = nome.Para.PaHyphenGlyph(hface);
-                    int hs = FontSizeOf(fset, el);
+                    int hs = FontSizeOf(el);
                     if (hs > 0) hyw = nome.Para.PaHyphenAdvance(hface, hglyph, hs, upem);
                 }
                 count = nome.Para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
@@ -2011,7 +2014,7 @@ public sealed class Document {
                         boxFace.TryGetValue(tb, out int tface) ? tface : 0);
                     int tsize = fsize;
                     if (pe >= 0) {
-                        int v = FontSizeOf(fset, pe);
+                        int v = FontSizeOf(pe);
                         if (v > 0) tsize = v;
                     }
                     nome.Port.CellsSet(texts, row + 3, tsize);
@@ -2056,7 +2059,7 @@ public sealed class Document {
         if (which == "margin" && Value(el, prop).Trim() == "auto") {
             return nome.Sizing.SzAuto();
         }
-        return LengthLu(Value(el, prop));
+        return LengthIn(el, prop, Value(el, prop));
     }
 
     /// <summary>`width` or `height` in LayoutUnits, or `sz-auto`. A PERCENTAGE IS
@@ -2067,10 +2070,15 @@ public sealed class Document {
         if (v.Length == 0 || v == "auto" || v.EndsWith("%")) {
             return nome.Sizing.SzAuto();
         }
-        return LengthLu(v);
+        return LengthIn(el, prop, v);
     }
 
     private int LengthLu(string text) {
+        return LengthWith(LengthContext(), text);
+    }
+
+    // `LengthLu` in a context the caller built (D902).
+    private int LengthWith(nome.Port.Cells ctx, string text) {
         string t = text.Trim();
         if (t.Length == 0) {
             return 0;
@@ -2081,7 +2089,7 @@ public sealed class Document {
         nome.Port.Cells prog = nome.Port.NewCells();
         nome.Port.Cells ops = nome.Port.NewCells();
         nome.Port.Cells stack = nome.Port.NewCells();
-        if (nome.Cssvalues.AbsLength(prog, ops, stack, LengthContext(), b, toks,
+        if (nome.Cssvalues.AbsLength(prog, ops, stack, ctx, b, toks,
                 0, nome.Port.CellsLen(toks)) != nome.Cssvalues.EvLength()) {
             return 0;
         }
@@ -2627,7 +2635,8 @@ public sealed class Document {
                     style = BorderStyle(Value(el, "border-" + side + "-style"));
                     if (style != nome.Border.BdNone()
                             && style != nome.Border.BdHidden()) {
-                        width = LengthLu(Value(el, "border-" + side + "-width"));
+                        width = LengthIn(el, "border-" + side + "-width",
+                            Value(el, "border-" + side + "-width"));
                     }
                     long got = ColourOf(el, "border-" + side + "-color");
                     if (got != NoColour) {
@@ -3340,6 +3349,8 @@ public sealed class Document {
         if (want < 0) {
             nome.Port.CellsDrop(Style, 0);
             nome.Port.CellsDrop(StyleIndex, 0);
+            // AND THE FONT SIZES THE OLD ARENA ANSWERED (D902).
+            fsizes.Clear();
             // AND THE INLINE STORE WITH THEM, for the same reason: the indices in
             // the style arena point into it.
             Inline.Clear();
@@ -4600,7 +4611,7 @@ public sealed class Document {
             }
             return (nome.Linebox.LbBaseline(), 0);
         }
-        return (nome.Linebox.LbLength(), LengthLu(v));
+        return (nome.Linebox.LbLength(), LengthIn(el, "vertical-align", v));
     }
 
     /// <summary>The document's faces as `nome.fontpick` reads them (D898); see
@@ -4611,7 +4622,6 @@ public sealed class Document {
         public readonly nome.Port.Cells Text = nome.Port.NewCells();
         public readonly System.Collections.Generic.Dictionary<int, int> Memo = new();
         public readonly System.Collections.Generic.Dictionary<int, int> Weights = new();
-        public readonly System.Collections.Generic.Dictionary<int, int> Sizes = new();
     }
 
     private FaceSet MakeFaceSet() {
@@ -4647,21 +4657,21 @@ public sealed class Document {
 
     /// <summary>An element's COMPUTED `font-size` in LayoutUnits (D901); see
     /// the Go host's `fontSizeOf`.</summary>
-    private int FontSizeOf(FaceSet fs, int el) {
+    private int FontSizeOf(int el) {
         int root = Cfg.RootFontSize;
         if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
             return root;
         }
-        if (fs.Sizes.TryGetValue(el, out int hit)) return hit;
+        if (fsizes.TryGetValue(el, out int hit)) return hit;
         int size = root;
         int row = PropRow("font-size");
         if (row != NO_ROW) {
             nome.Resolver.Resolved r = Resolver_().Value(el, row, 0);
             if (!r.Initial) {
                 if (r.At >= 0 && r.At != el) {
-                    size = FontSizeOf(fs, r.At);
+                    size = FontSizeOf(r.At);
                 } else {
-                    int fbase = FontSizeOf(fs, nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent()));
+                    int fbase = FontSizeOf(nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent()));
                     size = fbase;
                     byte[] b = System.Text.Encoding.UTF8.GetBytes(
                         System.Text.Encoding.UTF8.GetString(r.Text).Trim());
@@ -4686,8 +4696,48 @@ public sealed class Document {
                 }
             }
         }
-        fs.Sizes[el] = size;
+        fsizes[el] = size;
         return size;
+    }
+
+    /// <summary>The element a property's winning declaration was written on
+    /// (D902); see the Go host's `writerOf`.</summary>
+    private int WriterOf(int el, string prop) {
+        if (el < 0) return el;
+        int row = PropRow(prop);
+        if (row == NO_ROW) return el;
+        nome.Resolver.Resolved r = Resolver_().Value(el, row, 0);
+        if (!r.Initial && r.At >= 0) return r.At;
+        return el;
+    }
+
+    /// <summary>One of an element's lengths with `em` its writer's font size
+    /// (D902); see the Go host's `lengthIn`.</summary>
+    private int LengthIn(int el, string prop, string text) {
+        if (text.Trim().Length == 0) return 0;
+        var ctx = nome.Port.NewCells();
+        nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, prop)), Cfg.RootFontSize,
+            0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
+        return LengthWith(ctx, text);
+    }
+
+    /// <summary>An element's used `line-height`, or nought for `normal` (D902);
+    /// see the Go host's `lineHeightOf`.</summary>
+    private int LineHeightOf(int el) {
+        string t = Value(el, "line-height").Trim();
+        if (t.Length == 0 || t == "normal") return 0;
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var fl = System.Globalization.NumberStyles.Float;
+        if (double.TryParse(t, fl, inv, out double lv)) {
+            return (int) System.Math.Floor(lv * FontSizeOf(el) + 0.5);
+        }
+        if (t.EndsWith("%")) {
+            if (double.TryParse(t.Substring(0, t.Length - 1).Trim(), fl, inv, out double pv)) {
+                return (int) System.Math.Floor(pv * FontSizeOf(WriterOf(el, "line-height")) / 100 + 0.5);
+            }
+            return 0;
+        }
+        return LengthIn(el, "line-height", t);
     }
 
     /// <summary>An element's computed `font-weight` as a number (D898); see
@@ -4723,7 +4773,7 @@ public sealed class Document {
             int asc = 0, desc = 0, lh = 0, xh = 0;
             int vaAlign = nome.Linebox.LbBaseline(), vaShift = 0;
             if (el >= 0 && have && upem > 0) {
-                int size = FontSizeOf(fset, el);
+                int size = FontSizeOf(el);
                 if (size > 0) {
                     asc = nome.Lu.LuScale(nome.Metrics.HheaAscender(face), size, upem);
                     desc = nome.Lu.LuScale(-nome.Metrics.HheaDescender(face), size, upem);
@@ -4732,7 +4782,7 @@ public sealed class Document {
                     int xhf = nome.Metrics.XHeight(face);
                     if (xhf > 0) xh = nome.Lu.LuScale(xhf, size, upem);
                 }
-                lh = LengthLu(Value(el, "line-height"));
+                lh = LineHeightOf(el);
                 if (lh <= 0) lh = asc + desc;
                 (vaAlign, vaShift) = VerticalAlign(el, size, lh);
             }

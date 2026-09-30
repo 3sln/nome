@@ -2,6 +2,7 @@ package nome
 
 import (
 	"sort"
+	"math"
 	"strconv"
 	"strings"
 
@@ -230,6 +231,9 @@ type Document struct {
 	// wrong -- but it is not free either, and it is on the parking lot.
 	expandRes *resources.Resources
 	cfg       *Config
+	// fsizes is each element's computed `font-size` (D901), remembered until
+	// the cascade runs again -- which is where it is dropped (D902).
+	fsizes map[int32]int32
 }
 
 // expandResources is the registry `ctx.resource` fetches through, built from
@@ -2667,6 +2671,8 @@ func (e *Engine) cascadeAs(d *Document, want int32, into *port.Cells) {
 	if want < 0 {
 		port.CellsDrop(d.style, 0)
 		port.CellsDrop(d.styleIndex, 0)
+		// AND THE FONT SIZES THE OLD ARENA ANSWERED (D902).
+		d.fsizes = nil
 		// AND THE INLINE STORE WITH THEM, for the same reason: the indices
 		// in the style arena point into it, so a store that survived a
 		// re-cascade would be read through indices the new pass never
@@ -3448,13 +3454,13 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		if p := sizing.SzPctOf([]byte(minv)); p != sizing.SzAuto() {
 			blocklayout.BmSetBoundPct(model, row, 0, p)
 		} else if minv != "" && minv != "auto" {
-			lo = d.lengthLu(minv)
+			lo = d.lengthIn(el, minProp, minv)
 		}
 		maxv := strings.TrimSpace(d.Value(el, maxProp))
 		if p := sizing.SzPctOf([]byte(maxv)); p != sizing.SzAuto() {
 			blocklayout.BmSetBoundPct(model, row, 1, p)
 		} else if maxv != "" && maxv != "none" {
-			hi = d.lengthLu(maxv)
+			hi = d.lengthIn(el, maxProp, maxv)
 		}
 		blocklayout.BmSetBounds(model, row, lo, hi)
 		// AND A PERCENTAGE BLOCK SIZE (D883) -- `height`, or `width` in a
@@ -3473,12 +3479,12 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		if p := sizing.SzPctOf([]byte(bminv)); p != sizing.SzAuto() {
 			blocklayout.BmSetBlockBoundPct(model, row, 0, p)
 		} else if bminv != "" && bminv != "auto" {
-			blo = d.lengthLu(bminv)
+			blo = d.lengthIn(el, "min-"+blockProp, bminv)
 		}
 		if p := sizing.SzPctOf([]byte(bmaxv)); p != sizing.SzAuto() {
 			blocklayout.BmSetBlockBoundPct(model, row, 1, p)
 		} else if bmaxv != "" && bmaxv != "none" {
-			bhi = d.lengthLu(bmaxv)
+			bhi = d.lengthIn(el, "max-"+blockProp, bmaxv)
 		}
 		blocklayout.BmSetBlockBounds(model, row, blo, bhi)
 		// AND `box-sizing` (D885), which no host read: `border-box` makes the
@@ -3624,7 +3630,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		if el < 0 {
 			continue
 		}
-		lh := d.lengthLu(d.Value(el, "line-height"))
+		lh := d.lineHeightOf(el)
 		if lh <= 0 {
 			// `normal` IS NOT A LENGTH, and this is a boundary rather than a
 			// default: CSS 10.8.1 makes `normal` a factor of the font's own
@@ -3693,13 +3699,13 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		}
 		// EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895). A character
 		// whose box gives no size takes the paragraph's.
-		psize := d.fontSizeOf(fs, el)
+		psize := d.fontSizeOf(el)
 		sizes := port.NewCells()
 		for i, last, sz := int32(0), int32(-1), psize; i < port.CellsLen(owner); i++ {
 			if box := port.CellsAt(owner, i); box != last {
 				last, sz = box, psize
 				if oe := para.PaOwnerEl(d.boxes, d.Nodes, box); oe >= 0 {
-					if v := d.fontSizeOf(fs, oe); v > 0 {
+					if v := d.fontSizeOf(oe); v > 0 {
 						sz = v
 					}
 				}
@@ -3750,8 +3756,8 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				if oe < 0 {
 					oe = el
 				}
-				last, ls, ws = box, d.lengthLu(d.Value(oe, "letter-spacing")),
-					d.lengthLu(d.Value(oe, "word-spacing"))
+				last, ls, ws = box, d.lengthIn(oe, "letter-spacing", d.Value(oe, "letter-spacing")),
+					d.lengthIn(oe, "word-spacing", d.Value(oe, "word-spacing"))
 			}
 			port.CellsPush(letters, ls)
 			port.CellsPush(words, ws)
@@ -3768,7 +3774,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			if p := sizing.SzPctOf([]byte(tv)); p != sizing.SzAuto() {
 				indent = lu.LuScale(avail, p, 6400)
 			} else {
-				indent = d.lengthLu(tv)
+				indent = d.lengthIn(el, "text-indent", tv)
 			}
 		}
 		count := para.PaLinesIndent(cps, buf, avail, out, indent)
@@ -3786,7 +3792,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					hyps, 2, 3, hmode)
 				face := d.FaceBytes(int(pface))
 				hglyph = para.PaHyphenGlyph(face)
-				if size := d.fontSizeOf(fs, el); size > 0 {
+				if size := d.fontSizeOf(el); size > 0 {
 					hyw = para.PaHyphenAdvance(face, hglyph, size, upem)
 				}
 			}
@@ -3846,7 +3852,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// the runs below carry ids and positions and forget the text.
 		para.PaUnicodeFaced(cps, buf, chface, uni)
 		if colour, ok := d.colourOf(el, "color"); ok {
-			size := d.fontSizeOf(fs, el)
+			size := d.fontSizeOf(el)
 			// THE ASCENT AND THE DESCENT COME FROM `hhea` AND ARE SCALED LIKE THE
 			// ADVANCES (D838), per box now, in `lineMetrics` (D896).
 			align, rtl := d.textAlign(el)
@@ -3915,7 +3921,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				// AND ITS OWN SIZE, which the PDF's `Tf` is (D895).
 				tsize := size
 				if pe := dom.NodeAt(d.Nodes, tel, dom.NfParent()); pe >= 0 {
-					if v := d.fontSizeOf(fs, pe); v > 0 {
+					if v := d.fontSizeOf(pe); v > 0 {
 						tsize = v
 					}
 				}
@@ -3961,7 +3967,7 @@ func (d *Document) edgeLen(el int32, which string, term, mode, used int32) int32
 	if which == "margin" && strings.TrimSpace(d.Value(el, prop)) == "auto" {
 		return sizing.SzAuto()
 	}
-	return d.lengthLu(d.Value(el, prop))
+	return d.lengthIn(el, prop, d.Value(el, prop))
 }
 
 // sizeLen is `width` or `height` in LayoutUnits, or `sz-auto` for the keyword and
@@ -3975,7 +3981,7 @@ func (d *Document) sizeLen(el int32, prop string) int32 {
 	if v == "" || v == "auto" || strings.HasSuffix(v, "%") {
 		return sizing.SzAuto()
 	}
-	return d.lengthLu(v)
+	return d.lengthIn(el, prop, v)
 }
 
 // lengthLu turns one computed length into LayoutUnits, or 0.
@@ -3983,6 +3989,11 @@ func (d *Document) sizeLen(el int32, prop string) int32 {
 // THE SAME DOOR A `calc()` GOES THROUGH, because `abs-length` resolves both -- so
 // `margin-top: calc(1em + 2px)` costs nothing extra here.
 func (d *Document) lengthLu(text string) int32 {
+	return d.lengthWith(d.lengthContext(), text)
+}
+
+// lengthWith is `lengthLu` in a context the caller built.
+func (d *Document) lengthWith(ctx *port.Cells, text string) int32 {
 	t := strings.TrimSpace(text)
 	if t == "" {
 		return 0
@@ -3991,7 +4002,7 @@ func (d *Document) lengthLu(text string) int32 {
 	toks := port.NewCells()
 	csstokens.CssTokenize(toks, b)
 	prog, ops, stack := port.NewCells(), port.NewCells(), port.NewCells()
-	if cssvalues.AbsLength(prog, ops, stack, d.lengthContext(), b, toks, 0,
+	if cssvalues.AbsLength(prog, ops, stack, ctx, b, toks, 0,
 		port.CellsLen(toks)) != cssvalues.EvLength() {
 		return 0
 	}
@@ -4578,7 +4589,7 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 			if el >= 0 && !d.hidden(el) {
 				style = borderStyle(d.Value(el, "border-"+side+"-style"))
 				if style != border.BdNone() && style != border.BdHidden() {
-					width = d.lengthLu(d.Value(el, "border-"+side+"-width"))
+					width = d.lengthIn(el, "border-"+side+"-width", d.Value(el, "border-"+side+"-width"))
 				}
 				if w, ok := d.colourOf(el, "border-"+side+"-color"); ok {
 					space, word = displaylist.DlSrgb(), w
@@ -5407,7 +5418,7 @@ func (d *Document) lineMetrics(n int32, fs *faceSet) *port.Cells {
 		asc, desc, lh, xh := int32(0), int32(0), int32(0), int32(0)
 		align, shift := linebox.LbBaseline(), int32(0)
 		if el >= 0 && face != nil && upem > 0 {
-			size := d.fontSizeOf(fs, el)
+			size := d.fontSizeOf(el)
 			if size > 0 {
 				asc = lu.LuScale(metrics.HheaAscender(face), size, upem)
 				desc = lu.LuScale(-metrics.HheaDescender(face), size, upem)
@@ -5419,7 +5430,7 @@ func (d *Document) lineMetrics(n int32, fs *faceSet) *port.Cells {
 					xh = lu.LuScale(x, size, upem)
 				}
 			}
-			lh = d.lengthLu(d.Value(el, "line-height"))
+			lh = d.lineHeightOf(el)
 			if lh <= 0 {
 				lh = asc + desc
 			}
@@ -5465,7 +5476,7 @@ func (d *Document) verticalAlign(el, size, lh int32) (int32, int32) {
 		}
 		return linebox.LbBaseline(), 0
 	}
-	return linebox.LbLength(), d.lengthLu(v)
+	return linebox.LbLength(), d.lengthIn(el, "vertical-align", v)
 }
 
 // faceSet is the document's faces as `nome.fontpick` reads them (D898): one
@@ -5473,13 +5484,13 @@ func (d *Document) verticalAlign(el, size, lh int32) (int32, int32) {
 // from each face's descriptors, and the answer per element remembered for the
 // one pass it is built for.
 type faceSet struct {
-	faces, names, text    *port.Cells
-	memo, weights, sizes map[int32]int32
+	faces, names, text *port.Cells
+	memo, weights      map[int32]int32
 }
 
 func (d *Document) faceSet() *faceSet {
 	fs := &faceSet{port.NewCells(), port.NewCells(), port.NewCells(),
-		map[int32]int32{}, map[int32]int32{}, map[int32]int32{}}
+		map[int32]int32{}, map[int32]int32{}}
 	for _, f := range d.faces {
 		b := []byte(f.Descr)
 		toks := port.NewCells()
@@ -5527,12 +5538,12 @@ func (d *Document) faceOf(fs *faceSet, el int32) int32 {
 // against the parent's size; anything else is `abs-length` with the parent's
 // size as both `em` and the percentage basis. No declaration anywhere is the
 // initial `medium`, the configured root size.
-func (d *Document) fontSizeOf(fs *faceSet, el int32) int32 {
+func (d *Document) fontSizeOf(el int32) int32 {
 	root := d.cfg.RootFontSize
 	if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
 		return root
 	}
-	if v, ok := fs.sizes[el]; ok {
+	if v, ok := d.fsizes[el]; ok {
 		return v
 	}
 	size := root
@@ -5541,9 +5552,9 @@ func (d *Document) fontSizeOf(fs *faceSet, el int32) int32 {
 		switch {
 		case r.Initial:
 		case r.At >= 0 && r.At != el:
-			size = d.fontSizeOf(fs, r.At)
+			size = d.fontSizeOf(r.At)
 		default:
-			base := d.fontSizeOf(fs, dom.NodeAt(d.Nodes, el, dom.NfParent()))
+			base := d.fontSizeOf(dom.NodeAt(d.Nodes, el, dom.NfParent()))
 			size = base
 			b := []byte(strings.TrimSpace(r.Text))
 			toks := port.NewCells()
@@ -5565,8 +5576,68 @@ func (d *Document) fontSizeOf(fs *faceSet, el int32) int32 {
 			}
 		}
 	}
-	fs.sizes[el] = size
+	if d.fsizes == nil {
+		d.fsizes = map[int32]int32{}
+	}
+	d.fsizes[el] = size
 	return size
+}
+
+// writerOf is the element a property's winning declaration was written on --
+// itself for anything it declares or does not inherit, an ancestor for an
+// inherited one -- which is where a relative length in it resolves (D209).
+func (d *Document) writerOf(el int32, prop string) int32 {
+	if el < 0 {
+		return el
+	}
+	row := d.propRow(prop)
+	if row == noRow {
+		return el
+	}
+	if r := d.resolver()(el, row, 0); !r.Initial && r.At >= 0 {
+		return r.At
+	}
+	return el
+}
+
+// lengthIn is one of an element's lengths in LayoutUnits with `em` ITS WRITER'S
+// font size (D902). `lengthLu` fills `em` from the configured root, which was
+// right for a `@media` condition and wrong for every property on an element
+// inside a larger font: a span's `letter-spacing: 1em` was the root's em. An
+// inherited `1em` is its writer's, so a child in a larger font inherits the
+// length and not the ratio -- the rule D901 applied to `font-size` itself.
+func (d *Document) lengthIn(el int32, prop, text string) int32 {
+	t := strings.TrimSpace(text)
+	if t == "" {
+		return 0
+	}
+	ctx := port.NewCells()
+	cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, prop)), d.cfg.RootFontSize,
+		0, 0, 0, 0, d.cfg.ViewportWidth, d.cfg.ViewportHeight, 0)
+	return d.lengthWith(ctx, t)
+}
+
+// lineHeightOf is an element's used `line-height` in LayoutUnits, or nought for
+// `normal` (D902). A NUMBER IS INHERITED AS THE NUMBER and multiplies the
+// element's OWN font size -- CSS 2.1 §10.8.1, and the reason `1.5` is the
+// recommended spelling -- where a percentage or an `em` is a length computed
+// at its writer. Until D902 a unitless value answered nought and the paragraph
+// was not measured.
+func (d *Document) lineHeightOf(el int32) int32 {
+	t := strings.TrimSpace(d.Value(el, "line-height"))
+	if t == "" || t == "normal" {
+		return 0
+	}
+	if v, err := strconv.ParseFloat(t, 64); err == nil {
+		return int32(math.Floor(v*float64(d.fontSizeOf(el)) + 0.5))
+	}
+	if strings.HasSuffix(t, "%") {
+		if v, err := strconv.ParseFloat(strings.TrimSuffix(t, "%"), 64); err == nil {
+			return int32(math.Floor(v*float64(d.fontSizeOf(d.writerOf(el, "line-height")))/100 + 0.5))
+		}
+		return 0
+	}
+	return d.lengthIn(el, "line-height", t)
 }
 
 // weightOf is an element's computed `font-weight` as a number (D898): the

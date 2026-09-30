@@ -1071,6 +1071,9 @@ impl<'a> Drop for ReleaseGuard<'a> {
 }
 
 pub struct Document {
+    /// Each element's computed `font-size` (D901), dropped when the cascade
+    /// runs again (D902).
+    fsizes: HashMap<i32, i32>,
     /// The `list-item` counter's values and the predefined symbols, made the
     /// first time a marker asks (D862).
     li_values: Option<HashMap<i32, i32>>,
@@ -1381,6 +1384,7 @@ fn cells_of(b: &[u8]) -> port::Cells {
 impl Document {
     fn empty(cfg: Config) -> Document {
         Document {
+            fsizes: HashMap::new(),
             was: port::Cells::new(),
             deferred: 0,
             res: None,
@@ -2765,7 +2769,6 @@ pub struct FaceSet {
     text: port::Cells,
     memo: HashMap<i32, i32>,
     weights: HashMap<i32, i32>,
-    sizes: HashMap<i32, i32>,
 }
 
 /// Whether this build can turn a `format()` code into an sfnt.
@@ -3120,6 +3123,8 @@ impl Engine {
         if want < 0 {
             port::cells_drop(&mut d.style, 0);
             port::cells_drop(&mut d.style_index, 0);
+            // AND THE FONT SIZES THE OLD ARENA ANSWERED (D902).
+            d.fsizes.clear();
             d.inline.clear();
         }
         for i in 0..d.lys.len() {
@@ -5364,14 +5369,14 @@ impl Document {
             if pmin != sizing::sz_auto() {
                 blocklayout::bm_set_bound_pct(model, row, 0, pmin);
             } else if !minv.is_empty() && minv != "auto" {
-                lo = self.length_lu(&minv);
+                lo = self.length_in(el, min_prop, &minv);
             }
             let maxv = self.value(el, max_prop).trim().to_string();
             let pmax = sizing::sz_pct_of(maxv.as_bytes());
             if pmax != sizing::sz_auto() {
                 blocklayout::bm_set_bound_pct(model, row, 1, pmax);
             } else if !maxv.is_empty() && maxv != "none" {
-                hi = self.length_lu(&maxv);
+                hi = self.length_in(el, max_prop, &maxv);
             }
             blocklayout::bm_set_bounds(model, row, lo, hi);
             // AND A PERCENTAGE BLOCK SIZE (D883).
@@ -5389,13 +5394,13 @@ impl Document {
             if pbmin != sizing::sz_auto() {
                 blocklayout::bm_set_block_bound_pct(model, row, 0, pbmin);
             } else if !bminv.is_empty() && bminv != "auto" {
-                blo = self.length_lu(&bminv);
+                blo = self.length_in(el, &format!("min-{}", block_prop), &bminv);
             }
             let pbmax = sizing::sz_pct_of(bmaxv.as_bytes());
             if pbmax != sizing::sz_auto() {
                 blocklayout::bm_set_block_bound_pct(model, row, 1, pbmax);
             } else if !bmaxv.is_empty() && bmaxv != "none" {
-                bhi = self.length_lu(&bmaxv);
+                bhi = self.length_in(el, &format!("max-{}", block_prop), &bmaxv);
             }
             blocklayout::bm_set_block_bounds(model, row, blo, bhi);
             // AND `box-sizing` (D885).
@@ -5512,8 +5517,7 @@ impl Document {
             if el < 0 {
                 continue;
             }
-            let lhv = self.value(el, "line-height");
-            let lh = self.length_lu(&lhv);
+            let lh = self.line_height_of(el);
             if lh <= 0 {
                 // `normal` IS NOT A LENGTH: CSS §10.8.1 makes it a factor of the
                 // font's own metrics, which wants the per-box metrics arena
@@ -5593,7 +5597,7 @@ impl Document {
                 }
                 port::cells_push(&mut chface, fcur);
             }
-            let size = self.font_size_of(&mut fset, el);
+            let size = self.font_size_of(el);
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
             let mut sizes = port::Cells::new();
             let (mut zlast, mut zsz) = (-1, size);
@@ -5606,7 +5610,7 @@ impl Document {
                     let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
                     self.boxes = Some((boxes, kids, root));
                     if oe >= 0 {
-                        let v = self.font_size_of(&mut fset, oe);
+                        let v = self.font_size_of(oe);
                         if v > 0 {
                             zsz = v;
                         }
@@ -5656,9 +5660,9 @@ impl Document {
                     self.boxes = Some((boxes, kids, root));
                     let at = if oe >= 0 { oe } else { el };
                     let lv = self.value(at, "letter-spacing");
-                    ls = self.length_lu(&lv);
+                    ls = self.length_in(at, "letter-spacing", &lv);
                     let wv = self.value(at, "word-spacing");
-                    wsp = self.length_lu(&wv);
+                    wsp = self.length_in(at, "word-spacing", &wv);
                 }
                 port::cells_push(&mut letters, ls);
                 port::cells_push(&mut words, wsp);
@@ -5676,7 +5680,7 @@ impl Document {
             } else if tp != sizing::sz_auto() {
                 lu::lu_scale(avail, tp, 6400)
             } else {
-                self.length_lu(&tv)
+                self.length_in(el, "text-indent", &tv)
             };
             let mut count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
             // AND `hyphens` (D894); the Go host's comment has the rest.
@@ -5690,7 +5694,7 @@ impl Document {
                                       &mut port::Cells::new(), &mut hyps, 2, 3, hmode);
                     let face = self.face_bytes(pface as usize);
                     hglyph = para::pa_hyphen_glyph(&face);
-                    let hs = self.font_size_of(&mut fset, el);
+                    let hs = self.font_size_of(el);
                     if hs > 0 {
                         hyw = para::pa_hyphen_advance(&face, hglyph, hs, upem);
                     }
@@ -5816,7 +5820,7 @@ impl Document {
                     // AND ITS OWN SIZE (D895).
                     let mut tsize = size;
                     if pe >= 0 {
-                        let v = self.font_size_of(&mut fset, pe);
+                        let v = self.font_size_of(pe);
                         if v > 0 {
                             tsize = v;
                         }
@@ -5856,7 +5860,7 @@ impl Document {
         if which == "margin" && v.trim() == "auto" {
             return sizing::sz_auto();
         }
-        self.length_lu(&v)
+        self.length_in(el, &prop, &v)
     }
 
     /// `width` or `height` in LayoutUnits, or `sz-auto`.
@@ -5869,12 +5873,18 @@ impl Document {
         if v.is_empty() || v == "auto" || v.ends_with('%') {
             return sizing::sz_auto();
         }
-        self.length_lu(&v)
+        self.length_in(el, prop, &v)
     }
 
     /// One computed length in LayoutUnits, or 0. The same door a `calc()` goes
     /// through, because `abs_length` resolves both.
     fn length_lu(&mut self, text: &str) -> i32 {
+        let mut ctx = self.length_context();
+        self.length_with(&mut ctx, text)
+    }
+
+    /// `length_lu` in a context the caller built (D902).
+    fn length_with(&mut self, ctx: &mut port::Cells, text: &str) -> i32 {
         let t = text.trim();
         if t.is_empty() {
             return 0;
@@ -5883,11 +5893,10 @@ impl Document {
         let mut toks = port::Cells::new();
         csstokens::css_tokenize(&mut toks, &b);
         let n = port::cells_len(&mut toks);
-        let mut ctx = self.length_context();
         let mut prog = port::Cells::new();
         let mut ops = port::Cells::new();
         let mut stack = port::Cells::new();
-        if cssvalues::abs_length(&mut prog, &mut ops, &mut stack, &mut ctx,
+        if cssvalues::abs_length(&mut prog, &mut ops, &mut stack, ctx,
                                  &b, &mut toks, 0, n) != cssvalues::ev_length() {
             return 0;
         }
@@ -6402,8 +6411,9 @@ impl Document {
                     style = Document::border_style(
                         &self.value(el, &format!("border-{}-style", side)));
                     if style != border::bd_none() && style != border::bd_hidden() {
-                        let w = self.value(el, &format!("border-{}-width", side));
-                        width = self.length_lu(&w);
+                        let wprop = format!("border-{}-width", side);
+                        let w = self.value(el, &wprop);
+                        width = self.length_in(el, &wprop, &w);
                     }
                     if let Some(w) = self.colour_of(
                             el, &format!("border-{}-color", side)) {
@@ -6724,7 +6734,7 @@ impl Document {
             let (mut asc, mut desc, mut lh, mut xh) = (0, 0, 0, 0);
             let (mut align, mut shift) = (linebox::lb_baseline(), 0);
             if el >= 0 && have && upem > 0 {
-                let size = self.font_size_of(fs, el);
+                let size = self.font_size_of(el);
                 if size > 0 {
                     asc = lu::lu_scale(metrics::hhea_ascender(&face), size, upem);
                     desc = lu::lu_scale(-metrics::hhea_descender(&face), size, upem);
@@ -6735,8 +6745,7 @@ impl Document {
                         xh = lu::lu_scale(x, size, upem);
                     }
                 }
-                let lv = self.value(el, "line-height");
-                lh = self.length_lu(&lv);
+                lh = self.line_height_of(el);
                 if lh <= 0 {
                     lh = asc + desc;
                 }
@@ -6775,7 +6784,7 @@ impl Document {
                 Err(_) => (linebox::lb_baseline(), 0),
             };
         }
-        (linebox::lb_length(), self.length_lu(&v))
+        (linebox::lb_length(), self.length_in(el, "vertical-align", &v))
     }
 
     /// The document's faces as `fp-describe` rows (D898).
@@ -6786,7 +6795,6 @@ impl Document {
             text: port::Cells::new(),
             memo: HashMap::new(),
             weights: HashMap::new(),
-            sizes: HashMap::new(),
         };
         for f in &self.faces {
             let b = f.descr.as_bytes().to_vec();
@@ -6833,12 +6841,12 @@ impl Document {
     /// An element's COMPUTED `font-size` in LayoutUnits (D901); see the Go
     /// host's `fontSizeOf`. The element a declaration was written on is its
     /// style row's `vf-el`.
-    fn font_size_of(&mut self, fs: &mut FaceSet, el: i32) -> i32 {
+    fn font_size_of(&mut self, el: i32) -> i32 {
         let root = self.cfg.root_font_size;
         if el < 0 || dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
             return root;
         }
-        if let Some(v) = fs.sizes.get(&el) {
+        if let Some(v) = self.fsizes.get(&el) {
             return *v;
         }
         let mut size = root;
@@ -6852,10 +6860,10 @@ impl Document {
                     el
                 };
                 if at >= 0 && at != el {
-                    size = self.font_size_of(fs, at);
+                    size = self.font_size_of(at);
                 } else {
                     let parent = dom::node_at(&mut self.nodes, el, dom::nf_parent());
-                    let base = self.font_size_of(fs, parent);
+                    let base = self.font_size_of(parent);
                     size = base;
                     let b = r.text.trim().as_bytes().to_vec();
                     let mut toks = port::Cells::new();
@@ -6883,8 +6891,62 @@ impl Document {
                 }
             }
         }
-        fs.sizes.insert(el, size);
+        self.fsizes.insert(el, size);
         size
+    }
+
+    /// The element a property's winning declaration was written on (D902);
+    /// see the Go host's `writerOf`.
+    fn writer_of(&mut self, el: i32, prop: &str) -> i32 {
+        if el < 0 {
+            return el;
+        }
+        let row = self.prop_row(prop);
+        if row == i32::MIN {
+            return el;
+        }
+        let r = self.resolved(el, row, 0);
+        if r.initial || r.row < 0 {
+            return el;
+        }
+        let at = computed::sv_at(&mut self.style, r.row, computed::vf_el());
+        if at >= 0 { at } else { el }
+    }
+
+    /// One of an element's lengths with `em` its writer's font size (D902);
+    /// see the Go host's `lengthIn`.
+    fn length_in(&mut self, el: i32, prop: &str, text: &str) -> i32 {
+        if text.trim().is_empty() {
+            return 0;
+        }
+        let at = self.writer_of(el, prop);
+        let em = self.font_size_of(at);
+        let mut ctx = port::Cells::new();
+        cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
+                            self.cfg.viewport_width, self.cfg.viewport_height, 0);
+        self.length_with(&mut ctx, text)
+    }
+
+    /// An element's used `line-height`, or nought for `normal` (D902); see
+    /// the Go host's `lineHeightOf`.
+    fn line_height_of(&mut self, el: i32) -> i32 {
+        let t = self.value(el, "line-height").trim().to_string();
+        if t.is_empty() || t == "normal" {
+            return 0;
+        }
+        if let Ok(v) = t.parse::<f64>() {
+            return (v * self.font_size_of(el) as f64 + 0.5).floor() as i32;
+        }
+        if let Some(p) = t.strip_suffix('%') {
+            return match p.trim().parse::<f64>() {
+                Ok(v) => {
+                    let at = self.writer_of(el, "line-height");
+                    (v * self.font_size_of(at) as f64 / 100.0 + 0.5).floor() as i32
+                }
+                Err(_) => 0,
+            };
+        }
+        self.length_in(el, "line-height", &t)
     }
 
     /// An element's computed `font-weight` as a number (D898); see the Go

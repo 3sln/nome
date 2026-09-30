@@ -99,6 +99,9 @@ public final class Document {
     /// Every `@font-face` the resolve phase filled, in the order the document
     /// declared them.
     final java.util.List<nome.Face> faces = new java.util.ArrayList<>();
+    /// Each element's computed `font-size` (D901), dropped when the cascade
+    /// runs again (D902).
+    private final java.util.HashMap<Integer, Integer> fsizes = new java.util.HashMap<>();
 
     Document(nome.Port.Cells nodes, nome.Port.Cells attrs,
              nome.Port.Cells text, nome.Port.Cells slotOf, int root,
@@ -974,13 +977,13 @@ public final class Document {
             if (pmin != nome.Sizing.szAuto()) {
                 nome.Blocklayout.bmSetBoundPct(model, row, 0, pmin);
             } else if (!minv.isEmpty() && !minv.equals("auto")) {
-                lo = lengthLu(minv);
+                lo = lengthIn(el, vert ? "min-height" : "min-width", minv);
             }
             int pmax = nome.Sizing.szPctOf(maxv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (pmax != nome.Sizing.szAuto()) {
                 nome.Blocklayout.bmSetBoundPct(model, row, 1, pmax);
             } else if (!maxv.isEmpty() && !maxv.equals("none")) {
-                hi = lengthLu(maxv);
+                hi = lengthIn(el, vert ? "max-height" : "max-width", maxv);
             }
             nome.Blocklayout.bmSetBounds(model, row, lo, hi);
             // AND A PERCENTAGE BLOCK SIZE (D883).
@@ -995,13 +998,13 @@ public final class Document {
             if (pbmin != nome.Sizing.szAuto()) {
                 nome.Blocklayout.bmSetBlockBoundPct(model, row, 0, pbmin);
             } else if (!bminv.isEmpty() && !bminv.equals("auto")) {
-                blo = lengthLu(bminv);
+                blo = lengthIn(el, vert ? "min-width" : "min-height", bminv);
             }
             int pbmax = nome.Sizing.szPctOf(bmaxv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (pbmax != nome.Sizing.szAuto()) {
                 nome.Blocklayout.bmSetBlockBoundPct(model, row, 1, pbmax);
             } else if (!bmaxv.isEmpty() && !bmaxv.equals("none")) {
-                bhi = lengthLu(bmaxv);
+                bhi = lengthIn(el, vert ? "max-width" : "max-height", bmaxv);
             }
             nome.Blocklayout.bmSetBlockBounds(model, row, blo, bhi);
             // AND `box-sizing` (D885).
@@ -1109,7 +1112,7 @@ public final class Document {
             if (el < 0) {
                 continue;
             }
-            int lh = lengthLu(value(el, "line-height"));
+            int lh = lineHeightOf(el);
             if (lh <= 0) {
                 // `normal` IS NOT A LENGTH -- CSS 10.8.1 makes it a factor of the
                 // font's metrics, which wants the metrics arena this does not build.
@@ -1169,7 +1172,7 @@ public final class Document {
                 }
                 nome.Port.cellsPush(chface, f);
             }
-            int fsize = fontSizeOf(fset, el);
+            int fsize = fontSizeOf(el);
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
             nome.Port.Cells sizes = nome.Port.newCells();
             for (int i = 0, last = -1, sz = fsize; i < nome.Port.cellsLen(owner); i++) {
@@ -1179,7 +1182,7 @@ public final class Document {
                     sz = fsize;
                     int oe = nome.Para.paOwnerEl(boxes, nodes, bx);
                     if (oe >= 0) {
-                        int v = fontSizeOf(fset, oe);
+                        int v = fontSizeOf(oe);
                         if (v > 0) sz = v;
                     }
                 }
@@ -1221,8 +1224,8 @@ public final class Document {
                     last = bx;
                     int oe = nome.Para.paOwnerEl(boxes, nodes, bx);
                     int at = oe >= 0 ? oe : el;
-                    ls = lengthLu(value(at, "letter-spacing"));
-                    ws = lengthLu(value(at, "word-spacing"));
+                    ls = lengthIn(at, "letter-spacing", value(at, "letter-spacing"));
+                    ws = lengthIn(at, "word-spacing", value(at, "word-spacing"));
                 }
                 nome.Port.cellsPush(letters, ls);
                 nome.Port.cellsPush(words, ws);
@@ -1234,7 +1237,7 @@ public final class Document {
             String tv = value(el, "text-indent").trim();
             int tp = nome.Sizing.szPctOf(tv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             int indent = tv.isEmpty() ? 0 : tp != nome.Sizing.szAuto()
-                ? nome.Lu.luScale(avail, tp, 6400) : lengthLu(tv);
+                ? nome.Lu.luScale(avail, tp, 6400) : lengthIn(el, "text-indent", tv);
             int count = nome.Para.paLinesIndent(cps, buf, avail, out, indent);
             // AND `hyphens` (D894); the Go host's comment has the rest.
             nome.Port.Cells hflags = nome.Port.newCells();
@@ -1247,7 +1250,7 @@ public final class Document {
                         nome.Port.newCells(), hyps, 2, 3, hmode);
                     byte[] hface = faceBytes(pface);
                     hglyph = nome.Para.paHyphenGlyph(hface);
-                    int hs = fontSizeOf(fset, el);
+                    int hs = fontSizeOf(el);
                     if (hs > 0) hyw = nome.Para.paHyphenAdvance(hface, hglyph, hs, upem);
                 }
                 count = nome.Para.paLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
@@ -1348,7 +1351,7 @@ public final class Document {
                     nome.Port.cellsSet(texts, row + 2, boxFace.getOrDefault(tb, 0));
                     int tsize = fsize;
                     if (pe >= 0) {
-                        int v = fontSizeOf(fset, pe);
+                        int v = fontSizeOf(pe);
                         if (v > 0) tsize = v;
                     }
                     nome.Port.cellsSet(texts, row + 3, tsize);
@@ -1396,7 +1399,7 @@ public final class Document {
         if (which.equals("margin") && value(el, prop).trim().equals("auto")) {
             return nome.Sizing.szAuto();
         }
-        return lengthLu(value(el, prop));
+        return lengthIn(el, prop, value(el, prop));
     }
 
     /**
@@ -1409,10 +1412,15 @@ public final class Document {
         if (v.isEmpty() || v.equals("auto") || v.endsWith("%")) {
             return nome.Sizing.szAuto();
         }
-        return lengthLu(v);
+        return lengthIn(el, prop, v);
     }
 
     private int lengthLu(String text) {
+        return lengthWith(lengthContext(), text);
+    }
+
+    /** `lengthLu` in a context the caller built (D902). */
+    private int lengthWith(nome.Port.Cells ctx, String text) {
         String t = text.trim();
         if (t.isEmpty()) {
             return 0;
@@ -1423,7 +1431,7 @@ public final class Document {
         nome.Port.Cells prog = nome.Port.newCells();
         nome.Port.Cells ops = nome.Port.newCells();
         nome.Port.Cells stack = nome.Port.newCells();
-        if (nome.Cssvalues.absLength(prog, ops, stack, lengthContext(), b, toks,
+        if (nome.Cssvalues.absLength(prog, ops, stack, ctx, b, toks,
                 0, nome.Port.cellsLen(toks)) != nome.Cssvalues.evLength()) {
             return 0;
         }
@@ -1977,7 +1985,8 @@ public final class Document {
                     style = borderStyle(value(el, "border-" + side + "-style"));
                     if (style != nome.Border.bdNone()
                             && style != nome.Border.bdHidden()) {
-                        width = lengthLu(value(el, "border-" + side + "-width"));
+                        width = lengthIn(el, "border-" + side + "-width",
+                            value(el, "border-" + side + "-width"));
                     }
                     long got = colourOf(el, "border-" + side + "-color");
                     if (got != NO_COLOUR) {
@@ -3764,7 +3773,7 @@ public final class Document {
                 return new int[] {nome.Linebox.lbBaseline(), 0};
             }
         }
-        return new int[] {nome.Linebox.lbLength(), lengthLu(v)};
+        return new int[] {nome.Linebox.lbLength(), lengthIn(el, "vertical-align", v)};
     }
 
     /** The document's faces as `nome.fontpick` reads them (D898); see the Go host. */
@@ -3774,7 +3783,6 @@ public final class Document {
         final nome.Port.Cells text = nome.Port.newCells();
         final java.util.HashMap<Integer, Integer> memo = new java.util.HashMap<>();
         final java.util.HashMap<Integer, Integer> weights = new java.util.HashMap<>();
-        final java.util.HashMap<Integer, Integer> sizes = new java.util.HashMap<>();
     }
 
     private FaceSet faceSet() {
@@ -3809,12 +3817,12 @@ public final class Document {
     }
 
     /** An element's COMPUTED `font-size` in LayoutUnits (D901); see the Go host's `fontSizeOf`. */
-    private int fontSizeOf(FaceSet fs, int el) {
+    private int fontSizeOf(int el) {
         int root = cfg.rootFontSize;
         if (el < 0 || nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
             return root;
         }
-        Integer hit = fs.sizes.get(el);
+        Integer hit = fsizes.get(el);
         if (hit != null) return hit;
         int size = root;
         int row = propRow("font-size");
@@ -3822,9 +3830,9 @@ public final class Document {
             nome.Resolver.Resolved r = resolver().value(el, row, 0);
             if (!r.initial) {
                 if (r.at >= 0 && r.at != el) {
-                    size = fontSizeOf(fs, r.at);
+                    size = fontSizeOf(r.at);
                 } else {
-                    int base = fontSizeOf(fs, nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent()));
+                    int base = fontSizeOf(nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent()));
                     size = base;
                     byte[] b = new String(r.text, java.nio.charset.StandardCharsets.UTF_8)
                         .trim().getBytes(java.nio.charset.StandardCharsets.UTF_8);
@@ -3849,8 +3857,48 @@ public final class Document {
                 }
             }
         }
-        fs.sizes.put(el, size);
+        fsizes.put(el, size);
         return size;
+    }
+
+    /** The element a property's winning declaration was written on (D902); see the Go host's `writerOf`. */
+    private int writerOf(int el, String prop) {
+        if (el < 0) return el;
+        int row = propRow(prop);
+        if (row == NO_ROW) return el;
+        nome.Resolver.Resolved r = resolver().value(el, row, 0);
+        if (!r.initial && r.at >= 0) return r.at;
+        return el;
+    }
+
+    /** One of an element's lengths with `em` its writer's font size (D902); see the Go host's `lengthIn`. */
+    private int lengthIn(int el, String prop, String text) {
+        if (text.trim().isEmpty()) return 0;
+        nome.Port.Cells ctx = nome.Port.newCells();
+        nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, prop)), cfg.rootFontSize,
+            0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
+        return lengthWith(ctx, text);
+    }
+
+    /** An element's used `line-height`, or nought for `normal` (D902); see the Go host's `lineHeightOf`. */
+    private int lineHeightOf(int el) {
+        String t = value(el, "line-height").trim();
+        if (t.isEmpty() || t.equals("normal")) return 0;
+        try {
+            double v = Double.parseDouble(t);
+            return (int) Math.floor(v * fontSizeOf(el) + 0.5);
+        } catch (NumberFormatException ex) {
+            // not a number
+        }
+        if (t.endsWith("%")) {
+            try {
+                double v = Double.parseDouble(t.substring(0, t.length() - 1).trim());
+                return (int) Math.floor(v * fontSizeOf(writerOf(el, "line-height")) / 100 + 0.5);
+            } catch (NumberFormatException ex) {
+                return 0;
+            }
+        }
+        return lengthIn(el, "line-height", t);
     }
 
     /** An element's computed `font-weight` as a number (D898); see the Go host. */
@@ -3885,7 +3933,7 @@ public final class Document {
             int asc = 0, desc = 0, lh = 0, xh = 0;
             int[] va = {nome.Linebox.lbBaseline(), 0};
             if (el >= 0 && have && upem > 0) {
-                int size = fontSizeOf(fset, el);
+                int size = fontSizeOf(el);
                 if (size > 0) {
                     asc = nome.Lu.luScale(nome.Metrics.hheaAscender(face), size, upem);
                     desc = nome.Lu.luScale(-nome.Metrics.hheaDescender(face), size, upem);
@@ -3894,7 +3942,7 @@ public final class Document {
                     int x = nome.Metrics.xHeight(face);
                     if (x > 0) xh = nome.Lu.luScale(x, size, upem);
                 }
-                lh = lengthLu(value(el, "line-height"));
+                lh = lineHeightOf(el);
                 if (lh <= 0) lh = asc + desc;
                 va = verticalAlign(el, size, lh);
             }
@@ -4369,6 +4417,8 @@ public final class Document {
         if (want < 0) {
             nome.Port.cellsDrop(style, 0);
             nome.Port.cellsDrop(styleIndex, 0);
+            // AND THE FONT SIZES THE OLD ARENA ANSWERED (D902).
+            fsizes.clear();
             // AND THE INLINE STORE WITH THEM, for the same reason: the indices
             // in the style arena point into it.
             inline.clear();
