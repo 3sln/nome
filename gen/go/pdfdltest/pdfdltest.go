@@ -466,6 +466,9 @@ func TestAnImageIsAMatrixAndADo(t *testing.T) {
 	port.CellsPush(images, 8)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
 	// 64 by 128 units at (0, 64) on a page 256 tall: the bottom edge is
 	// at 64 + 128 = 192, which flips to 64 -- 0.75 PDF units.
 	displaylist.DlPutImage(tape, 0, 0, 64, 64, 128)
@@ -523,6 +526,9 @@ func TestAnImageWithNoXobjectWritesNothing(t *testing.T) {
 	port.CellsPush(images, 8)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
 	displaylist.DlPutImage(tape, 0, 0, 0, 64, 64)
 	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, out), 0, "an image with no bytes writes no operator")
 	port.AssertEq(t, pdfdl.PdDrawable(images, 0), 0, "because it is not drawable")
@@ -544,6 +550,9 @@ func TestATileWritesNothingYet(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, pdfdl.PdKindJpeg())
 	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	displaylist.DlPutTile(tape, 0, 0, 0, 3000, 4000, 500, 600, 500, 600, 0, 0)
@@ -1106,6 +1115,9 @@ func TestADrawableImageIsAnXobjectThePageNames(t *testing.T) {
 	port.CellsPush(images, 8)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
 	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "the file is written")
 	port.AssertEq(t, port.CellsLen(xobjects), 2, "one image, one id and one object")
 	port.AssertEq(t, port.CellsAt(xobjects, 0), 0, "the image is id 0")
@@ -1163,7 +1175,7 @@ func TestEachXobjectIsNamedByItsOwnId(t *testing.T) {
 	port.CellsPush(imgbytes, 255)
 	port.CellsPush(imgbytes, 216)
 	var r int32 = 0
-	for r < 20 {
+	for r < 26 {
 		port.CellsPush(images, 0)
 		r += 1
 	}
@@ -1175,6 +1187,9 @@ func TestEachXobjectIsNamedByItsOwnId(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, pdfdl.PdKindJpeg())
 	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
@@ -1241,6 +1256,9 @@ func TestAPngIsAPredictorXobject(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, pdfdl.PdKindSamples())
 	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "the file is written")
@@ -1312,6 +1330,9 @@ func TestAPaletteBecomesAnIndexedSpace(t *testing.T) {
 	port.CellsPush(images, 8)
 	port.CellsPush(images, 2)
 	port.CellsPush(images, 6)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
 	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	// `/Indexed`
 	port.CellsPush(want, 47)

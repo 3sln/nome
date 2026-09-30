@@ -269,7 +269,7 @@ public static class Pdfdl {
         return 1;
     }
     public static int PdImageStride() {
-        return 10;
+        return 13;
     }
     public static int PdTileCeiling() {
         // The most cells one background tile may flatten into for this
@@ -284,6 +284,13 @@ public static class Pdfdl {
     }
     public static int PdKindSamples() {
         return 1;
+    }
+    public static int PdKindDecoded() {
+        // A PNG that could not pass through (`pd-png-passes`), decoded by
+        // `pd-png-decode` into planes this module deflated: the same
+        // writer as `pd-kind-samples` with NO predictor, and an alpha --
+        // when there is one -- as a soft mask of its own.
+        return 2;
     }
     public static int PdPngPasses(int colour, int depth, int interlace, int transparency) {
         // Can a PNG go into a PDF WITHOUT DECODING? Answers 1 when it can.
@@ -327,6 +334,48 @@ public static class Pdfdl {
             return 1;
         }
         return 0;
+    }
+    public static int PdPngDecode(byte[] img, nome.Port.Cells raw, nome.Port.Cells z, nome.Port.Cells st, nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, nome.Port.Cells plane, nome.Port.Cells colour, nome.Port.Cells alpha) {
+        // A PNG as the zlib streams a PDF image wants: `colour`, and
+        // `alpha` -- §11.6.5.3's soft mask, empty for a file with nothing
+        // see-through. Answers the KIND the colour stream is, or -1 for a
+        // file `pr-read` refuses. The host calls this because it holds the
+        // file as a `Blob`, and copies the two streams into the byte arena.
+        // 
+        // SPEC §2.3 IS THE RULE, IN ITS ORDER. A PNG whose samples PDF can
+        // reproduce as they are PASSES THROUGH: its IDAT is the stream and
+        // `/Predictor 15` undoes its filtering (`pd-kind-samples`). If it
+        // also has a `tRNS` chunk it STILL passes -- `with the mask written
+        // beside it`, which is the one thing decoded. An alpha CHANNEL or
+        // Adam7 is decoded whole (`pd-kind-decoded`): the colour taken out
+        // of the alpha, and Adam7's seven passes put back by `pr-read`.
+        // 
+        // THE READER'S SCRATCH IS THE COMPRESSOR'S: once `pr-read` has
+        // answered, `z` and the rest are free, so they are `dz-zlib`'s.
+        nome.Port.CellsDrop(colour, 0);
+        nome.Port.CellsDrop(alpha, 0);
+        int passes = PdPngPasses(Pngread.PrColour(img), Pngread.PrDepth(img), Pngread.PrInterlace(img), 0);
+        if (passes == 1) {
+            if (Pngread.PrHasAlpha(img) == 0) {
+                Pngread.PrIdat(img, colour);
+                return PdKindSamples();
+            }
+        }
+        int status = Pngread.PrRead(img, raw, z, st, a, b, c, d, e);
+        if (status != Pngread.PrOk()) {
+            return -1;
+        }
+        if (Pngread.PrHasAlpha(img) == 1) {
+            Pngread.PrAlphaPlane(img, raw, plane);
+            Deflate.DzZlib(plane, alpha, z, st, a, b, c, d);
+        }
+        if (passes == 1) {
+            Pngread.PrIdat(img, colour);
+            return PdKindSamples();
+        }
+        Pngread.PrColourPlane(img, raw, plane);
+        Deflate.DzZlib(plane, colour, z, st, a, b, c, d);
+        return PdKindDecoded();
     }
     internal static int PdImageCell(nome.Port.Cells index, int id, int field) {
         if (id < 0) {
@@ -466,7 +515,7 @@ public static class Pdfdl {
         // the tape below takes the branch that writes `Do` -- a probe whose
         // images were all undrawable would hash a branch nobody took (D840).
         int r = 0;
-        while (r < 30) {
+        while (r < 39) {
             nome.Port.CellsPush(images, 0);
             r += 1;
         }
@@ -478,6 +527,9 @@ public static class Pdfdl {
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, PdKindJpeg());
         nome.Port.CellsPush(images, 8);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
         // A FILL: opcode, length, rule, space, colour, then one ring of
@@ -905,16 +957,34 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         return 1;
     }
-    internal static int PdXobject(nome.Port.Cells images, int id, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells @out, nome.Port.Cells xref) {
+    internal static int PdXobject(nome.Port.Cells images, int id, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells @out, nome.Port.Cells xref) {
         // One image's XObject by the writer its kind names. Answers the
         // object number, or -1 for one the writer refuses.
         // 
-        // A SAMPLE IMAGE IS `pi-samples` WITH PNG'S PREDICTOR, no soft mask
-        // and no profile: the stream is the PNG's own zlib, the predictor
-        // undoes its row filters, and a palette -- when there is one -- is
-        // the `/Indexed` lookup `pi-samples` writes for it.
-        if (PdImageCell(images, id, 6) == PdKindSamples()) {
-            return Pdfimage.PiSamples(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 7), Pdfimage.PiPngPredictor(), -1, -1, palette, @out, xref);
+        // A PNG IS `pi-samples`: with PNG's predictor when its IDAT
+        // passed through (`pd-kind-samples`), with none when nome decoded
+        // it (`pd-kind-decoded`). A palette -- when there is one -- is the
+        // `/Indexed` lookup `pi-samples` writes for it.
+        // 
+        // AND AN IMAGE WITH A MASK IS TWO XObjects: the mask first --
+        // greyscale, the same size, no mask and no palette of its own,
+        // which is what §11.6.5.3 requires of one -- and then the colour,
+        // naming it with `/SMask`. `none` is an arena this empties to be
+        // the mask's absent palette.
+        if (PdImageCell(images, id, 6) != PdKindJpeg()) {
+            int smask = -1;
+            int predictor = Pdfimage.PiPngPredictor();
+            if (PdImageCell(images, id, 6) == PdKindDecoded()) {
+                predictor = Pdfimage.PiNone();
+            }
+            if (nome.Port.CellsLen(mask) > 0) {
+                nome.Port.CellsDrop(none, 0);
+                smask = Pdfimage.PiSamples(mask, PdImageCell(images, id, 2), PdImageCell(images, id, 3), 1, PdImageCell(images, id, 12), Pdfimage.PiNone(), -1, -1, none, @out, xref);
+                if (smask < 0) {
+                    return -1;
+                }
+            }
+            return Pdfimage.PiSamples(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 7), predictor, smask, -1, palette, @out, xref);
         }
         return Pdfimage.PiJpeg(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 5), -1, @out, xref);
     }
@@ -1071,7 +1141,11 @@ public static class Pdfdl {
                 int many = PdImageCell(images, id, 1);
                 PdCopy(buf, imgbytes, at, many);
                 PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
-                int obj = PdXobject(images, id, buf, pbuf, @out, xref);
+                // THE MASK'S BYTES IN `zout`, which is free until the
+                // content streams below compress into it; `ztmp` is
+                // the empty palette a mask has.
+                PdCopy(zout, imgbytes, PdImageCell(images, id, 10), PdImageCell(images, id, 11));
+                int obj = PdXobject(images, id, buf, pbuf, zout, ztmp, @out, xref);
                 // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
                 // is a component count with no colour space -- and
                 // `pd-ops` asked `pd-drawable`, which cannot see

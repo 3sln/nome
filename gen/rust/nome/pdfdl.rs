@@ -277,7 +277,7 @@ pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, mut o
     return 1;
 }
 pub fn pd_image_stride() -> i32 {
-    return 10;
+    return 13;
 }
 pub fn pd_tile_ceiling() -> i32 {
     // The most cells one background tile may flatten into for this
@@ -292,6 +292,13 @@ pub fn pd_kind_jpeg() -> i32 {
 }
 pub fn pd_kind_samples() -> i32 {
     return 1;
+}
+pub fn pd_kind_decoded() -> i32 {
+    // A PNG that could not pass through (`pd-png-passes`), decoded by
+    // `pd-png-decode` into planes this module deflated: the same
+    // writer as `pd-kind-samples` with NO predictor, and an alpha --
+    // when there is one -- as a soft mask of its own.
+    return 2;
 }
 pub fn pd_png_passes(colour: i32, depth: i32, interlace: i32, transparency: i32) -> i32 {
     // Can a PNG go into a PDF WITHOUT DECODING? Answers 1 when it can.
@@ -335,6 +342,48 @@ pub fn pd_png_passes(colour: i32, depth: i32, interlace: i32, transparency: i32)
         return 1;
     }
     return 0;
+}
+pub fn pd_png_decode(img: &[u8], mut raw: &mut crate::port::Cells, mut z: &mut crate::port::Cells, mut st: &mut crate::port::Cells, mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, mut plane: &mut crate::port::Cells, mut colour: &mut crate::port::Cells, mut alpha: &mut crate::port::Cells) -> i32 {
+    // A PNG as the zlib streams a PDF image wants: `colour`, and
+    // `alpha` -- §11.6.5.3's soft mask, empty for a file with nothing
+    // see-through. Answers the KIND the colour stream is, or -1 for a
+    // file `pr-read` refuses. The host calls this because it holds the
+    // file as a `Blob`, and copies the two streams into the byte arena.
+    // 
+    // SPEC §2.3 IS THE RULE, IN ITS ORDER. A PNG whose samples PDF can
+    // reproduce as they are PASSES THROUGH: its IDAT is the stream and
+    // `/Predictor 15` undoes its filtering (`pd-kind-samples`). If it
+    // also has a `tRNS` chunk it STILL passes -- `with the mask written
+    // beside it`, which is the one thing decoded. An alpha CHANNEL or
+    // Adam7 is decoded whole (`pd-kind-decoded`): the colour taken out
+    // of the alpha, and Adam7's seven passes put back by `pr-read`.
+    // 
+    // THE READER'S SCRATCH IS THE COMPRESSOR'S: once `pr-read` has
+    // answered, `z` and the rest are free, so they are `dz-zlib`'s.
+    crate::port::cells_drop(colour, 0);
+    crate::port::cells_drop(alpha, 0);
+    let passes: i32 = pd_png_passes(pr_colour(img), pr_depth(img), pr_interlace(img), 0);
+    if passes == 1 {
+        if pr_has_alpha(img) == 0 {
+            pr_idat(img, colour);
+            return pd_kind_samples();
+        }
+    }
+    let status: i32 = pr_read(img, raw, z, st, a, b, c, d, e);
+    if status != pr_ok() {
+        return -1;
+    }
+    if pr_has_alpha(img) == 1 {
+        pr_alpha_plane(img, raw, plane);
+        dz_zlib(plane, alpha, z, st, a, b, c, d);
+    }
+    if passes == 1 {
+        pr_idat(img, colour);
+        return pd_kind_samples();
+    }
+    pr_colour_plane(img, raw, plane);
+    dz_zlib(plane, colour, z, st, a, b, c, d);
+    return pd_kind_decoded();
 }
 pub(crate) fn pd_image_cell(index: &mut crate::port::Cells, id: i32, field: i32) -> i32 {
     if id < 0 {
@@ -474,7 +523,7 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Ce
     // the tape below takes the branch that writes `Do` -- a probe whose
     // images were all undrawable would hash a branch nobody took (D840).
     let mut r: i32 = 0;
-    while r < 30 {
+    while r < 39 {
         crate::port::cells_push(images, 0);
         r += 1;
     }
@@ -486,6 +535,9 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Ce
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, pd_kind_jpeg());
     crate::port::cells_push(images, 8);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
     // A FILL: opcode, length, rule, space, colour, then one ring of
@@ -913,16 +965,34 @@ pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: 
     pw_space(out);
     return 1;
 }
-pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mask: &mut crate::port::Cells, mut none: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     // One image's XObject by the writer its kind names. Answers the
     // object number, or -1 for one the writer refuses.
     // 
-    // A SAMPLE IMAGE IS `pi-samples` WITH PNG'S PREDICTOR, no soft mask
-    // and no profile: the stream is the PNG's own zlib, the predictor
-    // undoes its row filters, and a palette -- when there is one -- is
-    // the `/Indexed` lookup `pi-samples` writes for it.
-    if pd_image_cell(images, id, 6) == pd_kind_samples() {
-        return pi_samples(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 7), pi_png_predictor(), -1, -1, palette, out, xref);
+    // A PNG IS `pi-samples`: with PNG's predictor when its IDAT
+    // passed through (`pd-kind-samples`), with none when nome decoded
+    // it (`pd-kind-decoded`). A palette -- when there is one -- is the
+    // `/Indexed` lookup `pi-samples` writes for it.
+    // 
+    // AND AN IMAGE WITH A MASK IS TWO XObjects: the mask first --
+    // greyscale, the same size, no mask and no palette of its own,
+    // which is what §11.6.5.3 requires of one -- and then the colour,
+    // naming it with `/SMask`. `none` is an arena this empties to be
+    // the mask's absent palette.
+    if pd_image_cell(images, id, 6) != pd_kind_jpeg() {
+        let mut smask: i32 = -1;
+        let mut predictor: i32 = pi_png_predictor();
+        if pd_image_cell(images, id, 6) == pd_kind_decoded() {
+            predictor = pi_none();
+        }
+        if crate::port::cells_len(mask) > 0 {
+            crate::port::cells_drop(none, 0);
+            smask = pi_samples(mask, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), 1, pd_image_cell(images, id, 12), pi_none(), -1, -1, none, out, xref);
+            if smask < 0 {
+                return -1;
+            }
+        }
+        return pi_samples(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 7), predictor, smask, -1, palette, out, xref);
     }
     return pi_jpeg(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5), -1, out, xref);
 }
@@ -1079,7 +1149,11 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
             let many: i32 = pd_image_cell(images, id, 1);
             pd_copy(buf, imgbytes, at, many);
             pd_copy(pbuf, imgbytes, pd_image_cell(images, id, 8), pd_image_cell(images, id, 9));
-            let obj: i32 = pd_xobject(images, id, buf, pbuf, out, xref);
+            // THE MASK'S BYTES IN `zout`, which is free until the
+            // content streams below compress into it; `ztmp` is
+            // the empty palette a mask has.
+            pd_copy(zout, imgbytes, pd_image_cell(images, id, 10), pd_image_cell(images, id, 11));
+            let obj: i32 = pd_xobject(images, id, buf, pbuf, zout, ztmp, out, xref);
             // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
             // is a component count with no colour space -- and
             // `pd-ops` asked `pd-drawable`, which cannot see

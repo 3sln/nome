@@ -3950,31 +3950,38 @@ func imageRow(im *Image, imgbytes *port.Cells) []int32 {
 			port.CellsPush(imgbytes, int32(b))
 		}
 	case im != nil && im.Kind == "png":
-		// A PNG PASSES THROUGH WHEN PDF CAN REPRODUCE IT EXACTLY, which
-		// `pd-png-passes` decides -- and its STREAM is the concatenated
-		// IDAT, which `/Predictor 15` reads as it stands. One that does not
-		// pass keeps an empty row, which `pd-ops` reads as `not drawable`.
+		// A PNG IS WHATEVER `pd-png-decode` MAKES OF IT (D855): its IDAT as it
+		// stands when PDF can reproduce it, decoded when it cannot, and a
+		// soft mask beside either when something is see-through. A file the
+		// reader refuses keeps an empty row, which `pd-ops` reads as `not
+		// drawable`.
 		b := im.Bytes
-		colour := pngread.PrColour(b)
-		trns := int32(0)
-		if pngread.PrFind(b, pngread.PrTagTrns()) >= 0 {
-			trns = 1
-		}
-		if pdfdl.PdPngPasses(colour, pngread.PrDepth(b),
-			pngread.PrInterlace(b), trns) != 1 {
+		z := port.NewCells()
+		mask := port.NewCells()
+		kind := pdfdl.PdPngDecode(b, port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), z, mask)
+		if kind < 0 {
 			break
 		}
-		z := port.NewCells()
-		pngread.PrIdat(b, z)
+		row[4] = pngread.PrColourChannels(b)
+		row[6] = kind
 		row[0] = port.CellsLen(imgbytes)
 		row[1] = port.CellsLen(z)
 		row[2] = pngread.PrWidth(b)
 		row[3] = pngread.PrHeight(b)
-		row[4] = pngread.PrChannels(colour)
-		row[6] = pdfdl.PdKindSamples()
 		row[7] = pngread.PrDepth(b)
 		for i := int32(0); i < port.CellsLen(z); i++ {
 			port.CellsPush(imgbytes, port.CellsAt(z, i))
+		}
+		if port.CellsLen(mask) > 0 {
+			row[10] = port.CellsLen(imgbytes)
+			row[11] = port.CellsLen(mask)
+			row[12] = pngread.PrAlphaDepth(b)
+			for i := int32(0); i < port.CellsLen(mask); i++ {
+				port.CellsPush(imgbytes, port.CellsAt(mask, i))
+			}
 		}
 		// AND THE PALETTE, after the stream in the same arena: PLTE's data is
 		// three bytes an entry, which is the `/Indexed` lookup as it stands.

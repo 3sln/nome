@@ -387,6 +387,7 @@
     (cells-push images 3) (cells-push images 0)
     (cells-push images (pd-kind-jpeg)) (cells-push images 8)
     (cells-push images 0) (cells-push images 0)
+    (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (comment "64 by 128 units at (0, 64) on a page 256 tall: the bottom edge is")
     (comment "at 64 + 128 = 192, which flips to 64 -- 0.75 PDF units.")
     (dl-put-image tape 0 0 64 64 128)
@@ -421,6 +422,7 @@
     (cells-push images 3) (cells-push images 0)
     (cells-push images (pd-kind-jpeg)) (cells-push images 8)
     (cells-push images 0) (cells-push images 0)
+    (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (dl-put-image tape 0 0 0 64 64)
     (assert-eq (pd-ops tape 256 images out) 0
                "an image with no bytes writes no operator")
@@ -441,6 +443,7 @@
     (cells-push images 3) (cells-push images 0)
     (cells-push images (pd-kind-jpeg)) (cells-push images 8)
     (cells-push images 0) (cells-push images 0)
+    (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (dl-put-tile tape 0 0 0 3000 4000 500 600 500 600 0 0)
     (assert-eq (pd-ops tape 1280 images out) 0 "a tile writes no operator yet")
     (assert-eq (cells-len out) 0 "and no byte")))
@@ -935,6 +938,7 @@
     (cells-push images 3) (cells-push images 0)
     (cells-push images (pd-kind-jpeg)) (cells-push images 8)
     (cells-push images 0) (cells-push images 0)
+    (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (assert-that (> (pd-file streams index sizes (text-blob "") sub keep fname
                              uni alphas imgbytes images xobjects buf (new-cells) out xref
                              base tmp (new-cells) (new-cells) (new-cells)
@@ -979,13 +983,14 @@
     (push-page streams index sizes 65 3 64 128)
     (cells-push imgbytes 255) (cells-push imgbytes 216)
     (let [^:mut ^I32 r 0]
-      (while (< r 20)
+      (while (< r 26)
         (do (cells-push images 0) (set r (+ r 1)))))
     (cells-push images 0) (cells-push images 2)
     (cells-push images 10) (cells-push images 20)
     (cells-push images 3) (cells-push images 0)
     (cells-push images (pd-kind-jpeg)) (cells-push images 8)
     (cells-push images 0) (cells-push images 0)
+    (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (pd-file streams index sizes (text-blob "") sub keep fname uni alphas
              imgbytes images xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
@@ -1051,6 +1056,7 @@
     (cells-push images 3) (cells-push images 0)
     (cells-push images (pd-kind-samples)) (cells-push images 8)
     (cells-push images 0) (cells-push images 0)
+    (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (assert-that (> (pd-file streams index sizes (text-blob "") sub keep fname
                              uni alphas imgbytes images xobjects buf (new-cells)
                              out xref base tmp (new-cells) (new-cells) (new-cells)
@@ -1095,6 +1101,7 @@
     (cells-push images 1) (cells-push images 0)
     (cells-push images (pd-kind-samples)) (cells-push images 8)
     (cells-push images 2) (cells-push images 6)
+    (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (pd-file streams index sizes (text-blob "") sub keep fname uni alphas
              imgbytes images xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)

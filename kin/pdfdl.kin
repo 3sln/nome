@@ -46,8 +46,12 @@
             [nome.cff :refer [cz-tag-cff]]
             [nome.cmap :refer [table-offset]]
             [nome.deflate :refer [dz-zlib]]
-            [nome.pdfimage :refer [pi-jpeg pi-samples pi-png-predictor]]
-            [nome.pngread :refer [pr-legal pr-channels]]
+            [nome.pdfimage :refer [pi-jpeg pi-samples pi-png-predictor
+                                   pi-none]]
+            [nome.pngread :refer [pr-legal pr-channels pr-read pr-ok
+                                  pr-colour-plane pr-alpha-plane
+                                  pr-has-alpha pr-idat pr-colour pr-depth
+                                  pr-interlace]]
             [nome.pdfwrite :refer [pw-lu pw-real pw-int pw-begin pw-open
                                    pw-close pw-ref pw-dict-open pw-dict-close
                                    pw-array-open pw-array-close pw-space
@@ -405,6 +409,8 @@
 ;;     6    which writer it takes -- `pd-kind-jpeg` or `pd-kind-samples`
 ;;     7    a sample image's bits per component
 ;;     8-9  where a palette's bytes begin, and how many -- nought for none
+;;    10-11 where a SOFT MASK's stream begins, and how many -- nought for none
+;;    12    the soft mask's bits per component
 ;;
 ;; which the host reads with `jg-*` and `pr-*` because the host has the image as a
 ;; `Blob` and this module has every image concatenated. A JPEG's stream is the
@@ -415,7 +421,7 @@
 ;; reader refuses. Only a JPEG has an XObject yet -- it passes through whole, SPEC
 ;; §2.3 -- so a PNG's row has a length of nought and its command writes nothing.
 
-(defn ^:pub ^I32 pd-image-stride [] (return 10))
+(defn ^:pub ^I32 pd-image-stride [] (return 13))
 (defn ^:pub ^I32 pd-tile-ceiling []
   (comment "The most cells one background tile may flatten into for this")
   (comment "writer: `dl-flatten-tiles`' ceiling, named here so four hosts pass")
@@ -426,6 +432,12 @@
 
 (defn ^:pub ^I32 pd-kind-jpeg [] (return 0))
 (defn ^:pub ^I32 pd-kind-samples [] (return 1))
+(defn ^:pub ^I32 pd-kind-decoded []
+  (comment "A PNG that could not pass through (`pd-png-passes`), decoded by")
+  (comment "`pd-png-decode` into planes this module deflated: the same")
+  (comment "writer as `pd-kind-samples` with NO predictor, and an alpha --")
+  (comment "when there is one -- as a soft mask of its own.")
+  (return 2))
 
 (defn ^:pub ^I32 pd-png-passes [^I32 colour ^I32 depth ^I32 interlace
                                 ^I32 transparency]
@@ -464,6 +476,49 @@
   (if (== colour 3)
     (return 1))
   (return 0))
+
+(defn ^:pub ^I32 pd-png-decode [^Blob img ^:mut ^Cells raw ^:mut ^Cells z
+                                ^:mut ^Cells st ^:mut ^Cells a ^:mut ^Cells b
+                                ^:mut ^Cells c ^:mut ^Cells d ^:mut ^Cells e
+                                ^:mut ^Cells plane ^:mut ^Cells colour
+                                ^:mut ^Cells alpha]
+  (comment "A PNG as the zlib streams a PDF image wants: `colour`, and")
+  (comment "`alpha` -- §11.6.5.3's soft mask, empty for a file with nothing")
+  (comment "see-through. Answers the KIND the colour stream is, or -1 for a")
+  (comment "file `pr-read` refuses. The host calls this because it holds the")
+  (comment "file as a `Blob`, and copies the two streams into the byte arena.")
+  (comment "")
+  (comment "SPEC §2.3 IS THE RULE, IN ITS ORDER. A PNG whose samples PDF can")
+  (comment "reproduce as they are PASSES THROUGH: its IDAT is the stream and")
+  (comment "`/Predictor 15` undoes its filtering (`pd-kind-samples`). If it")
+  (comment "also has a `tRNS` chunk it STILL passes -- `with the mask written")
+  (comment "beside it`, which is the one thing decoded. An alpha CHANNEL or")
+  (comment "Adam7 is decoded whole (`pd-kind-decoded`): the colour taken out")
+  (comment "of the alpha, and Adam7's seven passes put back by `pr-read`.")
+  (comment "")
+  (comment "THE READER'S SCRATCH IS THE COMPRESSOR'S: once `pr-read` has")
+  (comment "answered, `z` and the rest are free, so they are `dz-zlib`'s.")
+  (cells-drop colour 0)
+  (cells-drop alpha 0)
+  (let [^I32 passes (pd-png-passes (pr-colour img) (pr-depth img)
+                                   (pr-interlace img) 0)]
+    (if (== passes 1)
+      (if (== (pr-has-alpha img) 0)
+        (do (pr-idat img colour)
+            (return (pd-kind-samples)))))
+    (let [^I32 status (pr-read img raw z st a b c d e)]
+      (if (!= status (pr-ok))
+        (return -1)))
+    (if (== (pr-has-alpha img) 1)
+      (do (pr-alpha-plane img raw plane)
+          (dz-zlib plane alpha z st a b c d)))
+    (if (== passes 1)
+      (do (pr-idat img colour)
+          (return (pd-kind-samples))))
+    (pr-colour-plane img raw plane)
+    (dz-zlib plane colour z st a b c d)
+    (return (pd-kind-decoded))))
+
 
 (defn ^I32 pd-image-cell [^Cells index ^I32 id ^I32 field]
   (if (< id 0)
@@ -601,13 +656,14 @@
     (comment "the tape below takes the branch that writes `Do` -- a probe whose")
     (comment "images were all undrawable would hash a branch nobody took (D840).")
     (let [^:mut ^I32 r 0]
-      (while (< r 30)
+      (while (< r 39)
         (do (cells-push images 0) (set r (+ r 1)))))
     (cells-push images 0) (cells-push images 4)
     (cells-push images 10) (cells-push images 20)
     (cells-push images 3) (cells-push images 0)
     (cells-push images (pd-kind-jpeg)) (cells-push images 8)
     (cells-push images 0) (cells-push images 0)
+    (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (comment "A FILL: opcode, length, rule, space, colour, then one ring of")
     (comment "four points -- pushed by hand so the probe does not depend on")
     (comment "`dl-put-fill`, which has a probe of its own.")
@@ -953,20 +1009,39 @@
     (return 1)))
 
 (defn ^I32 pd-xobject [^Cells images ^I32 id ^Cells body ^Cells palette
-                       ^:mut ^Cells out ^:mut ^Cells xref]
+                       ^Cells mask ^:mut ^Cells none ^:mut ^Cells out
+                       ^:mut ^Cells xref]
   (comment "One image's XObject by the writer its kind names. Answers the")
   (comment "object number, or -1 for one the writer refuses.")
   (comment "")
-  (comment "A SAMPLE IMAGE IS `pi-samples` WITH PNG'S PREDICTOR, no soft mask")
-  (comment "and no profile: the stream is the PNG's own zlib, the predictor")
-  (comment "undoes its row filters, and a palette -- when there is one -- is")
-  (comment "the `/Indexed` lookup `pi-samples` writes for it.")
-  (if (== (pd-image-cell images id 6) (pd-kind-samples))
-    (return (pi-samples body (pd-image-cell images id 2)
-                        (pd-image-cell images id 3)
-                        (pd-image-cell images id 4)
-                        (pd-image-cell images id 7)
-                        (pi-png-predictor) -1 -1 palette out xref)))
+  (comment "A PNG IS `pi-samples`: with PNG's predictor when its IDAT")
+  (comment "passed through (`pd-kind-samples`), with none when nome decoded")
+  (comment "it (`pd-kind-decoded`). A palette -- when there is one -- is the")
+  (comment "`/Indexed` lookup `pi-samples` writes for it.")
+  (comment "")
+  (comment "AND AN IMAGE WITH A MASK IS TWO XObjects: the mask first --")
+  (comment "greyscale, the same size, no mask and no palette of its own,")
+  (comment "which is what §11.6.5.3 requires of one -- and then the colour,")
+  (comment "naming it with `/SMask`. `none` is an arena this empties to be")
+  (comment "the mask's absent palette.")
+  (if (!= (pd-image-cell images id 6) (pd-kind-jpeg))
+    (let [^:mut ^I32 smask -1
+          ^:mut ^I32 predictor (pi-png-predictor)]
+      (if (== (pd-image-cell images id 6) (pd-kind-decoded))
+        (set predictor (pi-none)))
+      (if (> (cells-len mask) 0)
+        (do (cells-drop none 0)
+            (set smask (pi-samples mask (pd-image-cell images id 2)
+                                   (pd-image-cell images id 3) 1
+                                   (pd-image-cell images id 12) (pi-none)
+                                   -1 -1 none out xref))
+            (if (< smask 0)
+              (return -1))))
+      (return (pi-samples body (pd-image-cell images id 2)
+                          (pd-image-cell images id 3)
+                          (pd-image-cell images id 4)
+                          (pd-image-cell images id 7)
+                          predictor smask -1 palette out xref))))
   (return (pi-jpeg body (pd-image-cell images id 2)
                    (pd-image-cell images id 3)
                    (pd-image-cell images id 4)
@@ -1133,7 +1208,13 @@
                 (pd-copy buf imgbytes at many)
                 (pd-copy pbuf imgbytes (pd-image-cell images id 8)
                          (pd-image-cell images id 9))
-                (let [^I32 obj (pd-xobject images id buf pbuf out xref)]
+                (comment "THE MASK'S BYTES IN `zout`, which is free until the")
+                (comment "content streams below compress into it; `ztmp` is")
+                (comment "the empty palette a mask has.")
+                (pd-copy zout imgbytes (pd-image-cell images id 10)
+                         (pd-image-cell images id 11))
+                (let [^I32 obj (pd-xobject images id buf pbuf zout ztmp out
+                                           xref)]
                   (comment "A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which")
                   (comment "is a component count with no colour space -- and")
                   (comment "`pd-ops` asked `pd-drawable`, which cannot see")

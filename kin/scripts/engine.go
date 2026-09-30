@@ -1741,18 +1741,85 @@ func main() {
 	// AND THE STREAM IS THE PNG'S OWN IDAT, which is what `undecoded` means.
 	check("and the stream is the PNG's own compressed rows",
 		fmt.Sprint(bytes.Contains(pngPDF, pngIDAT(greyPNG))), "true")
-	// AND A PNG WITH ALPHA IS NOT DRAWN, because PDF carries alpha in a separate
-	// `/SMask` and the samples would have to be decoded to split it -- and a
-	// wrong picture is worse than a missing one. THE FILE IS STILL WHOLE, which
-	// is asserted first: an EMPTY file satisfies every absence below it (D848).
-	rgbaPDF := renderImg(imgHTML, tinyPNG(4, 2, 6))
-	check("and a document with an RGBA PNG is still a PDF",
-		fmt.Sprint(bytes.HasPrefix(rgbaPDF, []byte("%PDF-1.7\n%")) &&
-			bytes.HasSuffix(rgbaPDF, []byte("%%EOF\n"))), "true")
-	check("and an RGBA PNG writes no XObject yet",
-		fmt.Sprint(bytes.Contains(rgbaPDF, []byte("/Subtype /Image"))), "false")
-	check("and no Do that would name one",
-		fmt.Sprint(bytes.Contains(rgbaPDF, []byte(" Do\n"))), "false")
+	// AND A PNG WITH ALPHA IS DRAWN, which until D855 it was not: PDF carries
+	// alpha in a separate `/SMask` image, so the samples are DECODED -- colour
+	// and alpha split into two planes, each deflated -- and the colour image
+	// names the mask. The planes are compared with what Go computes from the
+	// same pixels, so a mask that was the wrong channel or a row out of place
+	// fails here.
+	pix := func(x, y, c int) byte { return byte((x*37 + y*11 + c*53) & 0xFF) }
+	rgba := buildPNG(4, 2, 6, false, nil, nil, pix)
+	rgbaPDF := renderImg(imgHTML, rgba)
+	rgbaImgs := imagesOf(rgbaPDF)
+	var wantRGB, wantA []byte
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 4; x++ {
+			wantRGB = append(wantRGB, pix(x, y, 0), pix(x, y, 1), pix(x, y, 2))
+			wantA = append(wantA, pix(x, y, 3))
+		}
+	}
+	colourOf, maskOf := splitImages(rgbaImgs)
+	check("an RGBA PNG is two images, a colour and its mask",
+		fmt.Sprint(len(rgbaImgs), colourOf != nil, maskOf != nil), "2 true true")
+	if colourOf != nil && maskOf != nil {
+		check("and the colour is the RGB of every pixel",
+			fmt.Sprint(bytes.Equal(colourOf.plain, wantRGB)), "true")
+		check("and the mask is the alpha of every pixel",
+			fmt.Sprint(bytes.Equal(maskOf.plain, wantA)), "true")
+		check("and the colour is RGB with no predictor, naming the mask",
+			fmt.Sprint(strings.Contains(colourOf.dict, "/ColorSpace /DeviceRGB"),
+				strings.Contains(colourOf.dict, "/DecodeParms")), "true false")
+		check("and the mask is grey, eight bits, with no predictor",
+			fmt.Sprint(strings.Contains(maskOf.dict, "/ColorSpace /DeviceGray"),
+				strings.Contains(maskOf.dict, "/BitsPerComponent 8"),
+				strings.Contains(maskOf.dict, "/DecodeParms")), "true true false")
+	}
+	check("and the page draws it once",
+		fmt.Sprint(bytes.Count(rgbaPDF, []byte(" Do\n"))), "1")
+	// AND `tRNS` ON A PALETTE IS A MASK TOO: its table gives the first entries an
+	// alpha, and every index past the table is opaque. AND THE COLOUR STILL
+	// PASSES THROUGH -- SPEC §2.3's `still passes through, with the mask written
+	// beside it` -- so its stream is the file's IDAT, under PNG's predictor.
+	idx := func(x, y, c int) byte { return byte((x + 2*y) % 3) }
+	palPNG := buildPNG(3, 3, 3, false, []byte{255, 0, 0, 0, 255, 0, 0, 0, 255},
+		[]byte{0, 128}, idx)
+	palImgs := imagesOf(renderImg(imgHTML, palPNG))
+	var wantPalA []byte
+	for y := 0; y < 3; y++ {
+		for x := 0; x < 3; x++ {
+			i := idx(x, y, 0)
+			wantPalA = append(wantPalA, map[byte]byte{0: 0, 1: 128, 2: 255}[i])
+		}
+	}
+	pc, pm := splitImages(palImgs)
+	check("a palette PNG with tRNS is its own IDAT and a mask",
+		fmt.Sprint(pc != nil && pm != nil && bytes.Equal(pc.raw, pngIDAT(palPNG)) &&
+			strings.Contains(pc.dict, "/Predictor 15") &&
+			bytes.Equal(pm.plain, wantPalA) &&
+			strings.Contains(pc.dict, "/Indexed")), "true")
+	// AND `tRNS` ON RGB IS A COLOUR KEY: the one pixel whose colour is the key is
+	// see-through and every other is opaque.
+	key := []byte{0, pix(1, 0, 0), 0, pix(1, 0, 1), 0, pix(1, 0, 2)}
+	keyPNG := buildPNG(3, 2, 2, false, nil, key, pix)
+	kc, km := splitImages(imagesOf(renderImg(imgHTML, keyPNG)))
+	check("an RGB PNG with a colour key masks that one pixel",
+		fmt.Sprint(km != nil && bytes.Equal(km.plain,
+			[]byte{255, 0, 255, 255, 255, 255})), "true")
+	check("and its colour passes through",
+		fmt.Sprint(kc != nil && bytes.Equal(kc.raw, pngIDAT(keyPNG))), "true")
+	// AND AN INTERLACED PNG IS REASSEMBLED: Adam7's seven passes put back where
+	// they came from, into one picture with no mask. 5 by 5 reaches six passes.
+	lace := func(x, y, c int) byte { return byte(x*50 + y*7) }
+	laceImgs := imagesOf(renderImg(imgHTML, buildPNG(5, 5, 0, true, nil, nil, lace)))
+	var wantLace []byte
+	for y := 0; y < 5; y++ {
+		for x := 0; x < 5; x++ {
+			wantLace = append(wantLace, lace(x, y, 0))
+		}
+	}
+	check("an interlaced PNG is one picture in raster order",
+		fmt.Sprint(len(laceImgs) == 1 && bytes.Equal(laceImgs[0].plain, wantLace) &&
+			!strings.Contains(laceImgs[0].dict, "/SMask")), "true")
 
 	// AND A BACKGROUND IMAGE REACHES THE PAGE, as a CLIP AND ITS CELLS: the writer
 	// draws no tiling pattern, so `dl-flatten-tiles` turns each lattice into one
@@ -3955,4 +4022,119 @@ func readable(pdf []byte) []byte {
 	}
 	out.Write(pdf[at:])
 	return out.Bytes()
+}
+
+
+// buildPNG is an 8-bit PNG of any colour type, with a palette and a `tRNS` when
+// given, and Adam7-interlaced when asked -- every CRC right. `pix` is a sample:
+// channel c of pixel (x, y), or the palette index for colour type 3.
+func buildPNG(w, h int, colour byte, interlace bool, plte, trns []byte,
+	pix func(x, y, c int) byte) []byte {
+	channels := map[byte]int{0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour]
+	var raw bytes.Buffer
+	rows := func(x0, y0, dx, dy int) {
+		for y := y0; y < h; y += dy {
+			if x0 >= w {
+				return
+			}
+			raw.WriteByte(0)
+			for x := x0; x < w; x += dx {
+				for c := 0; c < channels; c++ {
+					raw.WriteByte(pix(x, y, c))
+				}
+			}
+		}
+	}
+	if interlace {
+		for _, p := range [][4]int{{0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8},
+			{2, 0, 4, 4}, {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}} {
+			rows(p[0], p[1], p[2], p[3])
+		}
+	} else {
+		rows(0, 0, 1, 1)
+	}
+	var z bytes.Buffer
+	zw := zlib.NewWriter(&z)
+	zw.Write(raw.Bytes())
+	zw.Close()
+	chunk := func(tag string, data []byte) []byte {
+		out := []byte{byte(len(data) >> 24), byte(len(data) >> 16),
+			byte(len(data) >> 8), byte(len(data))}
+		body := append([]byte(tag), data...)
+		out = append(out, body...)
+		sum := crc32.ChecksumIEEE(body)
+		return append(out, byte(sum>>24), byte(sum>>16), byte(sum>>8), byte(sum))
+	}
+	il := byte(0)
+	if interlace {
+		il = 1
+	}
+	ihdr := []byte{byte(w >> 24), byte(w >> 16), byte(w >> 8), byte(w),
+		byte(h >> 24), byte(h >> 16), byte(h >> 8), byte(h), 8, colour, 0, 0, il}
+	b := []byte{137, 'P', 'N', 'G', 13, 10, 26, 10}
+	b = append(b, chunk("IHDR", ihdr)...)
+	if plte != nil {
+		b = append(b, chunk("PLTE", plte)...)
+	}
+	if trns != nil {
+		b = append(b, chunk("tRNS", trns)...)
+	}
+	b = append(b, chunk("IDAT", z.Bytes())...)
+	return append(b, chunk("IEND", nil)...)
+}
+
+// pdfImage is one image XObject: its dictionary and its stream inflated.
+type pdfImage struct {
+	dict  string
+	raw   []byte
+	plain []byte
+}
+
+// imagesOf is every image XObject in a file, in file order, each stream
+// inflated by Go's zlib -- an inflater that is not nome's.
+func imagesOf(pdf []byte) []pdfImage {
+	var out []pdfImage
+	length := regexp.MustCompile(`/Length (\d+)`)
+	at := 0
+	for {
+		i := bytes.Index(pdf[at:], []byte("/Subtype /Image"))
+		if i < 0 {
+			return out
+		}
+		i += at
+		start := bytes.LastIndex(pdf[:i], []byte(" obj\n"))
+		st := bytes.Index(pdf[i:], []byte(">>\nstream\n"))
+		if start < 0 || st < 0 {
+			return out
+		}
+		dict := string(pdf[start:i+st])
+		body := i + st + len(">>\nstream\n")
+		m := length.FindStringSubmatch(dict)
+		n := 0
+		if m != nil {
+			n, _ = strconv.Atoi(m[1])
+		}
+		var raw, plain []byte
+		if body+n <= len(pdf) {
+			raw = pdf[body : body+n]
+			if zr, err := zlib.NewReader(bytes.NewReader(raw)); err == nil {
+				plain, _ = io.ReadAll(zr)
+			}
+		}
+		out = append(out, pdfImage{dict, raw, plain})
+		at = body + n
+	}
+}
+
+// splitImages is the colour image (the one naming a mask) and its mask.
+func splitImages(imgs []pdfImage) (*pdfImage, *pdfImage) {
+	var colour, mask *pdfImage
+	for k := range imgs {
+		if strings.Contains(imgs[k].dict, "/SMask") {
+			colour = &imgs[k]
+		} else {
+			mask = &imgs[k]
+		}
+	}
+	return colour, mask
 }

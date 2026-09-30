@@ -455,6 +455,9 @@ public static class Pdfdltest {
         nome.Port.CellsPush(images, 8);
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
         // 64 by 128 units at (0, 64) on a page 256 tall: the bottom edge is
         // at 64 + 128 = 192, which flips to 64 -- 0.75 PDF units.
         Displaylist.DlPutImage(tape, 0, 0, 64, 64, 128);
@@ -512,6 +515,9 @@ public static class Pdfdltest {
         nome.Port.CellsPush(images, 8);
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
         Displaylist.DlPutImage(tape, 0, 0, 0, 64, 64);
         nome.Port.AssertEq(Pdfdl.PdOps(tape, 256, images, @out), 0, "an image with no bytes writes no operator");
         nome.Port.AssertEq(Pdfdl.PdDrawable(images, 0), 0, "because it is not drawable");
@@ -533,6 +539,9 @@ public static class Pdfdltest {
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, Pdfdl.PdKindJpeg());
         nome.Port.CellsPush(images, 8);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
         Displaylist.DlPutTile(tape, 0, 0, 0, 3000, 4000, 500, 600, 500, 600, 0, 0);
@@ -1093,6 +1102,9 @@ public static class Pdfdltest {
         nome.Port.CellsPush(images, 8);
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
         nome.Port.AssertThat(Pdfdl.PdFile(streams, index, sizes, nome.Port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, nome.Port.NewCells(), @out, xref, @base, tmp, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()) > 0, "the file is written");
         nome.Port.AssertEq(nome.Port.CellsLen(xobjects), 2, "one image, one id and one object");
         nome.Port.AssertEq(nome.Port.CellsAt(xobjects, 0), 0, "the image is id 0");
@@ -1150,7 +1162,7 @@ public static class Pdfdltest {
         nome.Port.CellsPush(imgbytes, 255);
         nome.Port.CellsPush(imgbytes, 216);
         int r = 0;
-        while (r < 20) {
+        while (r < 26) {
             nome.Port.CellsPush(images, 0);
             r += 1;
         }
@@ -1162,6 +1174,9 @@ public static class Pdfdltest {
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, Pdfdl.PdKindJpeg());
         nome.Port.CellsPush(images, 8);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
         Pdfdl.PdFile(streams, index, sizes, nome.Port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, nome.Port.NewCells(), @out, xref, @base, tmp, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
@@ -1228,6 +1243,9 @@ public static class Pdfdltest {
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, Pdfdl.PdKindSamples());
         nome.Port.CellsPush(images, 8);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
         nome.Port.AssertThat(Pdfdl.PdFile(streams, index, sizes, nome.Port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, nome.Port.NewCells(), @out, xref, @base, tmp, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()) > 0, "the file is written");
@@ -1299,6 +1317,9 @@ public static class Pdfdltest {
         nome.Port.CellsPush(images, 8);
         nome.Port.CellsPush(images, 2);
         nome.Port.CellsPush(images, 6);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
+        nome.Port.CellsPush(images, 0);
         Pdfdl.PdFile(streams, index, sizes, nome.Port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, nome.Port.NewCells(), @out, xref, @base, tmp, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
         // `/Indexed`
         nome.Port.CellsPush(want, 47);

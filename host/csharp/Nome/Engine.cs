@@ -791,30 +791,43 @@ public sealed class Engine {
                 nome.Port.CellsPush(imgbytes, v);
             }
         } else if (im.Kind == "png") {
-            int colour = nome.Pngread.PrColour(b);
-            int trns = nome.Pngread.PrFind(b, nome.Pngread.PrTagTrns()) >= 0 ? 1 : 0;
-            if (nome.Pdfdl.PdPngPasses(colour, nome.Pngread.PrDepth(b),
-                    nome.Pngread.PrInterlace(b), trns) == 1) {
-                nome.Port.Cells z = nome.Port.NewCells();
-                nome.Pngread.PrIdat(b, z);
-                row[0] = nome.Port.CellsLen(imgbytes);
-                row[1] = nome.Port.CellsLen(z);
-                row[2] = nome.Pngread.PrWidth(b);
-                row[3] = nome.Pngread.PrHeight(b);
-                row[4] = nome.Pngread.PrChannels(colour);
-                row[6] = nome.Pdfdl.PdKindSamples();
-                row[7] = nome.Pngread.PrDepth(b);
-                for (int i = 0; i < nome.Port.CellsLen(z); i++) {
-                    nome.Port.CellsPush(imgbytes, nome.Port.CellsAt(z, i));
+            // A PNG IS WHATEVER `pd-png-decode` MAKES OF IT (D855): its IDAT
+            // as it stands, or decoded, with a soft mask beside either when
+            // something is see-through.
+            nome.Port.Cells z = nome.Port.NewCells();
+            nome.Port.Cells mask = nome.Port.NewCells();
+            int kind = nome.Pdfdl.PdPngDecode(b, nome.Port.NewCells(), nome.Port.NewCells(),
+                    nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+                    nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+                    nome.Port.NewCells(), z, mask);
+            if (kind < 0) {
+                return row;
+            }
+            row[4] = nome.Pngread.PrColourChannels(b);
+            row[6] = kind;
+            row[0] = nome.Port.CellsLen(imgbytes);
+            row[1] = nome.Port.CellsLen(z);
+            row[2] = nome.Pngread.PrWidth(b);
+            row[3] = nome.Pngread.PrHeight(b);
+            row[7] = nome.Pngread.PrDepth(b);
+            for (int i = 0; i < nome.Port.CellsLen(z); i++) {
+                nome.Port.CellsPush(imgbytes, nome.Port.CellsAt(z, i));
+            }
+            int at = nome.Pngread.PrFind(b, nome.Pngread.PrTagPlte());
+            if (at >= 0) {
+                int n = nome.Pngread.PrChunkLen(b, at);
+                row[8] = nome.Port.CellsLen(imgbytes);
+                row[9] = n;
+                for (int i = 0; i < n; i++) {
+                    nome.Port.CellsPush(imgbytes, b[at + 8 + i]);
                 }
-                int at = nome.Pngread.PrFind(b, nome.Pngread.PrTagPlte());
-                if (at >= 0) {
-                    int n = nome.Pngread.PrChunkLen(b, at);
-                    row[8] = nome.Port.CellsLen(imgbytes);
-                    row[9] = n;
-                    for (int i = 0; i < n; i++) {
-                        nome.Port.CellsPush(imgbytes, b[at + 8 + i]);
-                    }
+            }
+            if (nome.Port.CellsLen(mask) > 0) {
+                row[10] = nome.Port.CellsLen(imgbytes);
+                row[11] = nome.Port.CellsLen(mask);
+                row[12] = nome.Pngread.PrAlphaDepth(b);
+                for (int i = 0; i < nome.Port.CellsLen(mask); i++) {
+                    nome.Port.CellsPush(imgbytes, nome.Port.CellsAt(mask, i));
                 }
             }
         }

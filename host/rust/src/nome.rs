@@ -871,32 +871,49 @@ fn image_row(pic: Option<(String, Vec<u8>)>, imgbytes: &mut port::Cells) -> Vec<
             port::cells_push(imgbytes, *v as i32);
         }
     } else if kind == "png" {
-        let colour = pngread::pr_colour(&b);
-        let trns = if pngread::pr_find(&b, pngread::pr_tag_trns()) >= 0 { 1 } else { 0 };
-        if pdfdl::pd_png_passes(colour, pngread::pr_depth(&b),
-                                pngread::pr_interlace(&b), trns) == 1 {
-            let mut z = port::Cells::new();
-            pngread::pr_idat(&b, &mut z);
-            let zn = port::cells_len(&mut z);
-            row[0] = port::cells_len(imgbytes);
-            row[1] = zn;
-            row[2] = pngread::pr_width(&b);
-            row[3] = pngread::pr_height(&b);
-            row[4] = pngread::pr_channels(colour);
-            row[6] = pdfdl::pd_kind_samples();
-            row[7] = pngread::pr_depth(&b);
-            for i in 0..zn {
-                let v = port::cells_at(&mut z, i);
-                port::cells_push(imgbytes, v);
+        // A PNG IS WHATEVER `pd_png_decode` MAKES OF IT (D855): its IDAT as
+        // it stands, or decoded, with a soft mask beside either when
+        // something is see-through.
+        let mut z = port::Cells::new();
+        let mut mask = port::Cells::new();
+        let kind = pdfdl::pd_png_decode(&b, &mut port::Cells::new(),
+                                        &mut port::Cells::new(), &mut port::Cells::new(),
+                                        &mut port::Cells::new(), &mut port::Cells::new(),
+                                        &mut port::Cells::new(), &mut port::Cells::new(),
+                                        &mut port::Cells::new(), &mut port::Cells::new(),
+                                        &mut z, &mut mask);
+        if kind < 0 {
+            return row;
+        }
+        row[4] = pngread::pr_colour_channels(&b);
+        row[6] = kind;
+        let zn = port::cells_len(&mut z);
+        row[0] = port::cells_len(imgbytes);
+        row[1] = zn;
+        row[2] = pngread::pr_width(&b);
+        row[3] = pngread::pr_height(&b);
+        row[7] = pngread::pr_depth(&b);
+        for i in 0..zn {
+            let v = port::cells_at(&mut z, i);
+            port::cells_push(imgbytes, v);
+        }
+        let at = pngread::pr_find(&b, pngread::pr_tag_plte());
+        if at >= 0 {
+            let n = pngread::pr_chunk_len(&b, at);
+            row[8] = port::cells_len(imgbytes);
+            row[9] = n;
+            for i in 0..n {
+                port::cells_push(imgbytes, b[(at + 8 + i) as usize] as i32);
             }
-            let at = pngread::pr_find(&b, pngread::pr_tag_plte());
-            if at >= 0 {
-                let n = pngread::pr_chunk_len(&b, at);
-                row[8] = port::cells_len(imgbytes);
-                row[9] = n;
-                for i in 0..n {
-                    port::cells_push(imgbytes, b[(at + 8 + i) as usize] as i32);
-                }
+        }
+        let mn = port::cells_len(&mut mask);
+        if mn > 0 {
+            row[10] = port::cells_len(imgbytes);
+            row[11] = mn;
+            row[12] = pngread::pr_alpha_depth(&b);
+            for i in 0..mn {
+                let v = port::cells_at(&mut mask, i);
+                port::cells_push(imgbytes, v);
             }
         }
     }

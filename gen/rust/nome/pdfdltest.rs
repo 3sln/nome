@@ -456,6 +456,9 @@ fn test_an_image_is_a_matrix_and_a_do() {
     crate::port::cells_push(images, 8);
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
     // 64 by 128 units at (0, 64) on a page 256 tall: the bottom edge is
     // at 64 + 128 = 192, which flips to 64 -- 0.75 PDF units.
     dl_put_image(tape, 0, 0, 64, 64, 128);
@@ -513,6 +516,9 @@ fn test_an_image_with_no_xobject_writes_nothing() {
     crate::port::cells_push(images, 8);
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
     dl_put_image(tape, 0, 0, 0, 64, 64);
     crate::port::assert_eq(pd_ops(tape, 256, images, out), 0, "an image with no bytes writes no operator");
     crate::port::assert_eq(pd_drawable(images, 0), 0, "because it is not drawable");
@@ -534,6 +540,9 @@ fn test_a_tile_writes_nothing_yet() {
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, pd_kind_jpeg());
     crate::port::cells_push(images, 8);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
     dl_put_tile(tape, 0, 0, 0, 3000, 4000, 500, 600, 500, 600, 0, 0);
@@ -1094,6 +1103,9 @@ fn test_a_drawable_image_is_an_xobject_the_page_names() {
     crate::port::cells_push(images, 8);
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
     crate::port::assert_that(pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, &mut crate::port::Cells::new(), out, xref, base, tmp, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()) > 0, "the file is written");
     crate::port::assert_eq(crate::port::cells_len(xobjects), 2, "one image, one id and one object");
     crate::port::assert_eq(crate::port::cells_at(xobjects, 0), 0, "the image is id 0");
@@ -1151,7 +1163,7 @@ fn test_each_xobject_is_named_by_its_own_id() {
     crate::port::cells_push(imgbytes, 255);
     crate::port::cells_push(imgbytes, 216);
     let mut r: i32 = 0;
-    while r < 20 {
+    while r < 26 {
         crate::port::cells_push(images, 0);
         r += 1;
     }
@@ -1163,6 +1175,9 @@ fn test_each_xobject_is_named_by_its_own_id() {
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, pd_kind_jpeg());
     crate::port::cells_push(images, 8);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
     pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, &mut crate::port::Cells::new(), out, xref, base, tmp, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
@@ -1229,6 +1244,9 @@ fn test_a_png_is_a_predictor_xobject() {
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, pd_kind_samples());
     crate::port::cells_push(images, 8);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
     crate::port::assert_that(pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, &mut crate::port::Cells::new(), out, xref, base, tmp, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()) > 0, "the file is written");
@@ -1300,6 +1318,9 @@ fn test_a_palette_becomes_an_indexed_space() {
     crate::port::cells_push(images, 8);
     crate::port::cells_push(images, 2);
     crate::port::cells_push(images, 6);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
+    crate::port::cells_push(images, 0);
     pd_file(streams, index, sizes, &crate::port::text_blob("")[..], sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, &mut crate::port::Cells::new(), out, xref, base, tmp, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
     // `/Indexed`
     crate::port::cells_push(want, 47);

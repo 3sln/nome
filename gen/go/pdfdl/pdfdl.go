@@ -301,7 +301,7 @@ func pdText(tape *port.Cells, at int32, height int32, out *port.Cells) int32 {
 }
 
 func PdImageStride() int32 {
-	return 10
+	return 13
 }
 
 func PdTileCeiling() int32 {
@@ -319,6 +319,14 @@ func PdKindJpeg() int32 {
 
 func PdKindSamples() int32 {
 	return 1
+}
+
+func PdKindDecoded() int32 {
+	// A PNG that could not pass through (`pd-png-passes`), decoded by
+	// `pd-png-decode` into planes this module deflated: the same
+	// writer as `pd-kind-samples` with NO predictor, and an alpha --
+	// when there is one -- as a soft mask of its own.
+	return 2
 }
 
 func PdPngPasses(colour int32, depth int32, interlace int32, transparency int32) int32 {
@@ -363,6 +371,49 @@ func PdPngPasses(colour int32, depth int32, interlace int32, transparency int32)
 		return 1
 	}
 	return 0
+}
+
+func PdPngDecode(img []byte, raw *port.Cells, z *port.Cells, st *port.Cells, a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, plane *port.Cells, colour *port.Cells, alpha *port.Cells) int32 {
+	// A PNG as the zlib streams a PDF image wants: `colour`, and
+	// `alpha` -- §11.6.5.3's soft mask, empty for a file with nothing
+	// see-through. Answers the KIND the colour stream is, or -1 for a
+	// file `pr-read` refuses. The host calls this because it holds the
+	// file as a `Blob`, and copies the two streams into the byte arena.
+	//
+	// SPEC §2.3 IS THE RULE, IN ITS ORDER. A PNG whose samples PDF can
+	// reproduce as they are PASSES THROUGH: its IDAT is the stream and
+	// `/Predictor 15` undoes its filtering (`pd-kind-samples`). If it
+	// also has a `tRNS` chunk it STILL passes -- `with the mask written
+	// beside it`, which is the one thing decoded. An alpha CHANNEL or
+	// Adam7 is decoded whole (`pd-kind-decoded`): the colour taken out
+	// of the alpha, and Adam7's seven passes put back by `pr-read`.
+	//
+	// THE READER'S SCRATCH IS THE COMPRESSOR'S: once `pr-read` has
+	// answered, `z` and the rest are free, so they are `dz-zlib`'s.
+	port.CellsDrop(colour, 0)
+	port.CellsDrop(alpha, 0)
+	var passes int32 = PdPngPasses(pngread.PrColour(img), pngread.PrDepth(img), pngread.PrInterlace(img), 0)
+	if passes == 1 {
+		if pngread.PrHasAlpha(img) == 0 {
+			pngread.PrIdat(img, colour)
+			return PdKindSamples()
+		}
+	}
+	var status int32 = pngread.PrRead(img, raw, z, st, a, b, c, d, e)
+	if status != pngread.PrOk() {
+		return -1
+	}
+	if pngread.PrHasAlpha(img) == 1 {
+		pngread.PrAlphaPlane(img, raw, plane)
+		deflate.DzZlib(plane, alpha, z, st, a, b, c, d)
+	}
+	if passes == 1 {
+		pngread.PrIdat(img, colour)
+		return PdKindSamples()
+	}
+	pngread.PrColourPlane(img, raw, plane)
+	deflate.DzZlib(plane, colour, z, st, a, b, c, d)
+	return PdKindDecoded()
 }
 
 func pdImageCell(index *port.Cells, id int32, field int32) int32 {
@@ -508,7 +559,7 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells) int32 {
 	// the tape below takes the branch that writes `Do` -- a probe whose
 	// images were all undrawable would hash a branch nobody took (D840).
 	var r int32 = 0
-	for r < 30 {
+	for r < 39 {
 		port.CellsPush(images, 0)
 		r += 1
 	}
@@ -520,6 +571,9 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells) int32 {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, PdKindJpeg())
 	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	// A FILL: opcode, length, rule, space, colour, then one ring of
@@ -970,16 +1024,34 @@ func pdResources(out *port.Cells, font int32, alphas *port.Cells, xobjects *port
 	return 1
 }
 
-func pdXobject(images *port.Cells, id int32, body *port.Cells, palette *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+func pdXobject(images *port.Cells, id int32, body *port.Cells, palette *port.Cells, mask *port.Cells, none *port.Cells, out *port.Cells, xref *port.Cells) int32 {
 	// One image's XObject by the writer its kind names. Answers the
 	// object number, or -1 for one the writer refuses.
 	//
-	// A SAMPLE IMAGE IS `pi-samples` WITH PNG'S PREDICTOR, no soft mask
-	// and no profile: the stream is the PNG's own zlib, the predictor
-	// undoes its row filters, and a palette -- when there is one -- is
-	// the `/Indexed` lookup `pi-samples` writes for it.
-	if pdImageCell(images, id, 6) == PdKindSamples() {
-		return pdfimage.PiSamples(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), pdfimage.PiPngPredictor(), -1, -1, palette, out, xref)
+	// A PNG IS `pi-samples`: with PNG's predictor when its IDAT
+	// passed through (`pd-kind-samples`), with none when nome decoded
+	// it (`pd-kind-decoded`). A palette -- when there is one -- is the
+	// `/Indexed` lookup `pi-samples` writes for it.
+	//
+	// AND AN IMAGE WITH A MASK IS TWO XObjects: the mask first --
+	// greyscale, the same size, no mask and no palette of its own,
+	// which is what §11.6.5.3 requires of one -- and then the colour,
+	// naming it with `/SMask`. `none` is an arena this empties to be
+	// the mask's absent palette.
+	if pdImageCell(images, id, 6) != PdKindJpeg() {
+		var smask int32 = -1
+		var predictor int32 = pdfimage.PiPngPredictor()
+		if pdImageCell(images, id, 6) == PdKindDecoded() {
+			predictor = pdfimage.PiNone()
+		}
+		if port.CellsLen(mask) > 0 {
+			port.CellsDrop(none, 0)
+			smask = pdfimage.PiSamples(mask, pdImageCell(images, id, 2), pdImageCell(images, id, 3), 1, pdImageCell(images, id, 12), pdfimage.PiNone(), -1, -1, none, out, xref)
+			if smask < 0 {
+				return -1
+			}
+		}
+		return pdfimage.PiSamples(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 7), predictor, smask, -1, palette, out, xref)
 	}
 	return pdfimage.PiJpeg(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref)
 }
@@ -1140,7 +1212,11 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 			var many int32 = pdImageCell(images, id, 1)
 			pdCopy(buf, imgbytes, at, many)
 			pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9))
-			var obj int32 = pdXobject(images, id, buf, pbuf, out, xref)
+			// THE MASK'S BYTES IN `zout`, which is free until the
+			// content streams below compress into it; `ztmp` is
+			// the empty palette a mask has.
+			pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11))
+			var obj int32 = pdXobject(images, id, buf, pbuf, zout, ztmp, out, xref)
 			// A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
 			// is a component count with no colour space -- and
 			// `pd-ops` asked `pd-drawable`, which cannot see
