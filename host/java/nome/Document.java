@@ -1115,6 +1115,7 @@ public final class Document {
             int tb = firstTextBox(b);
             if (gotColour != NO_COLOUR && tb >= 0) {
                 byte[] face = faceBytes(0);
+                int[] ta = textAlign(el);
                 int ascent = nome.Lu.luScale(nome.Metrics.hheaAscender(face),
                     fsize, upem);
                 int descent = nome.Lu.luScale(-nome.Metrics.hheaDescender(face),
@@ -1127,7 +1128,9 @@ public final class Document {
                 int at = nome.Port.cellsLen(runs);
                 nome.Port.Cells run = nome.Port.newCells();
                 for (int i = 0; i < count; i++) {
-                    int ng = nome.Para.paRun(cps, buf, out, i, x0,
+                    // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
+                    int ng = nome.Para.paRun(cps, buf, out, i,
+                        x0 + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], avail),
                         y0 + nome.Para.paLineTop(out, lh, i) + above, run);
                     nome.Port.cellsPush(runs, ng);
                     for (int c = 0; c < nome.Port.cellsLen(run); c++) {
@@ -3435,6 +3438,20 @@ public final class Document {
     // first time a marker asks (D862).
     private java.util.HashMap<Integer, Integer> liValues;
     private final nome.Port.Cells csSymbols = nome.Port.newCells();
+
+    /// `text-align` as `pa-line-offset`'s logical code and whether the
+    /// direction is right to left, `left` and `right` resolved (D866).
+    private int[] textAlign(int el) {
+        int rtl = value(el, "direction").trim().equals("rtl") ? 1 : 0;
+        String t = value(el, "text-align").trim();
+        int a = nome.Lines.lnStart();
+        if (t.equals("end")) a = nome.Lines.lnEnd();
+        if (t.equals("center")) a = nome.Lines.lnCenter();
+        if (t.equals("justify")) a = nome.Lines.lnJustify();
+        if (t.equals("left") && rtl == 1) a = nome.Lines.lnEnd();
+        if (t.equals("right") && rtl == 0) a = nome.Lines.lnEnd();
+        return new int[] {a, rtl};
+    }
 
     /// `white-space` as `pa-white-space`'s mode: the shorthand's own keyword,
     /// which the cascade does not expand into the longhands, and the two

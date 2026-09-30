@@ -1847,6 +1847,30 @@ func main() {
 		check("and a padded container narrows the paragraph inside it",
 			fmt.Sprint(inDiv() == doc("width:437.5px")), "true")
 	}
+	// AND `text-align` PLACES THE LINE (D866): `ln-offset` and `ln-align-of`
+	// had been written since P3.11b and nothing called them, so every line
+	// started at the content box's left edge.
+	xOf := func(css string) float64 {
+		m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindSubmatch(
+			dtDoc(`<p style="` + css + `">ab</p>`))
+		if m == nil {
+			return -1
+		}
+		v, _ := strconv.ParseFloat(string(m[1]), 64)
+		return v
+	}
+	left, right, centre := xOf("text-align:left"), xOf("text-align:right"),
+		xOf("text-align:center")
+	check("text-align: left starts the line at the content box's edge",
+		fmt.Sprint(left), "0")
+	check("and right ends it at the far edge",
+		fmt.Sprint(right > 250 && right < 300), "true")
+	check("and center halves the slack",
+		fmt.Sprint(centre > 0 && (right-2*centre) < 1 && (right-2*centre) > -1), "true")
+	check("and end is right in a left-to-right line",
+		fmt.Sprint(xOf("text-align:end") == right), "true")
+	check("and in a right-to-left one, left is the end",
+		fmt.Sprint(xOf("text-align:left;direction:rtl") == left), "true")
 	check("a newline in a paragraph's source is a space, not a break",
 		fmt.Sprint(linesOf("<p>ab\ncd</p>"), tjs(dtDoc("<p>ab\ncd</p>"))), "1 5")
 	check("and a run of spaces is one",

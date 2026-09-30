@@ -34,6 +34,7 @@ import (
 	"nome/layers"
 	"nome/linebox"
 	"nome/logical"
+	"nome/lines"
 	"nome/lu"
 	"nome/marker"
 	"nome/media"
@@ -3620,6 +3621,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			// ADVANCES (D838), and the descender is NEGATIVE there where
 			// `lb-above` wants a magnitude -- `hhea`'s sign convention is `up is
 			// positive` and a descent goes down.
+			align, rtl := d.textAlign(el)
 			ascent := lu.LuScale(metrics.HheaAscender(face), size, upem)
 			descent := lu.LuScale(-metrics.HheaDescender(face), size, upem)
 			x0 := blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
@@ -3630,7 +3632,9 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			for i := int32(0); i < count; i++ {
 				// A BASELINE AND NOT A LINE TOP: a glyph's origin sits on the
 				// baseline, which is `lb-above` down from the line box's top.
-				n := para.PaRun(cps, buf, out, i, x0,
+				// AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
+				n := para.PaRun(cps, buf, out, i,
+					x0+para.PaLineOffset(cps, out, i, align, rtl, avail),
 					y0+para.PaLineTop(out, lh, i)+above, run)
 				port.CellsPush(runs, n)
 				for c := int32(0); c < port.CellsLen(run); c++ {
@@ -4583,6 +4587,33 @@ func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
 	port.CellsPush(d.Text, marker.MkSpaceCp())
 	space := dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
 	dom.NodePut(d.Nodes, node, dom.NfNext(), space)
+}
+
+// textAlign is `text-align` as `pa-line-offset`'s logical code, with `left`
+// and `right` resolved against the element's direction -- a CSS keyword is
+// the host's to spell (D518) -- and whether the direction is right to left.
+func (d *Document) textAlign(el int32) (int32, int32) {
+	rtl := int32(0)
+	if strings.TrimSpace(d.Value(el, "direction")) == "rtl" {
+		rtl = 1
+	}
+	switch strings.TrimSpace(d.Value(el, "text-align")) {
+	case "end":
+		return lines.LnEnd(), rtl
+	case "center":
+		return lines.LnCenter(), rtl
+	case "justify":
+		return lines.LnJustify(), rtl
+	case "left":
+		if rtl == 1 {
+			return lines.LnEnd(), rtl
+		}
+	case "right":
+		if rtl == 0 {
+			return lines.LnEnd(), rtl
+		}
+	}
+	return lines.LnStart(), rtl
 }
 
 // whiteSpace is `white-space` as `pa-ws-mode`'s code: the shorthand's own

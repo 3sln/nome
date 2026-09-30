@@ -256,6 +256,35 @@ pub fn pa_white_space(ws: i32, mut para: &mut crate::port::Cells, mut owner: &mu
     }
     return crate::port::cells_len(para);
 }
+pub fn pa_line_offset(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, rtl: i32, avail: i32) -> i32 {
+    // How far right of the content box's left edge line `i` starts:
+    // css-text-3 §7's `text-align`, for a paragraph whose `align` is
+    // already logical (`ln-start`, `ln-end`, `ln-center` or
+    // `ln-justify` -- the host resolves `left` and `right` against the
+    // direction). `ln-offset` measures from the START edge, which is
+    // the right edge in right-to-left text, so the answer is mirrored.
+    // 
+    // UNTIL D866 NOTHING CALLED IT: every line was drawn at the content
+    // box's start, so a centred heading printed flush left.
+    // 
+    // A JUSTIFIED LINE IS DRAWN AT THE START and not stretched, which is
+    // a leaf -- and it is why `ln-align-of` is not asked here yet: its
+    // question, which lines are LAST (§7.3), changes only a justified
+    // paragraph's last line, and with no stretch every justified line
+    // already sits at the start. It returns with the stretch; asking it
+    // now would be a branch no document could observe. `text` is the
+    // paragraph, which the stretch will read.
+    let mut a: i32 = align;
+    if a == ln_justify() {
+        a = ln_start();
+    }
+    let width: i32 = ln_line_width(out, i);
+    let off: i32 = ln_offset(a, avail, width);
+    if rtl == 1 {
+        return (avail - width) - off;
+    }
+    return off;
+}
 pub fn pa_first_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The FIRST text box among a box's descendants, in box order, or
     // -1. A paragraph's glyph runs are filed under it -- the paint list

@@ -272,6 +272,36 @@ func PaWhiteSpace(ws int32, para *port.Cells, owner *port.Cells, out *port.Cells
 	return port.CellsLen(para)
 }
 
+func PaLineOffset(text *port.Cells, out *port.Cells, i int32, align int32, rtl int32, avail int32) int32 {
+	// How far right of the content box's left edge line `i` starts:
+	// css-text-3 §7's `text-align`, for a paragraph whose `align` is
+	// already logical (`ln-start`, `ln-end`, `ln-center` or
+	// `ln-justify` -- the host resolves `left` and `right` against the
+	// direction). `ln-offset` measures from the START edge, which is
+	// the right edge in right-to-left text, so the answer is mirrored.
+	//
+	// UNTIL D866 NOTHING CALLED IT: every line was drawn at the content
+	// box's start, so a centred heading printed flush left.
+	//
+	// A JUSTIFIED LINE IS DRAWN AT THE START and not stretched, which is
+	// a leaf -- and it is why `ln-align-of` is not asked here yet: its
+	// question, which lines are LAST (§7.3), changes only a justified
+	// paragraph's last line, and with no stretch every justified line
+	// already sits at the start. It returns with the stretch; asking it
+	// now would be a branch no document could observe. `text` is the
+	// paragraph, which the stretch will read.
+	var a int32 = align
+	if a == lines.LnJustify() {
+		a = lines.LnStart()
+	}
+	var width int32 = lines.LnLineWidth(out, i)
+	var off int32 = lines.LnOffset(a, avail, width)
+	if rtl == 1 {
+		return (avail - width) - off
+	}
+	return off
+}
+
 func PaFirstText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, box int32) int32 {
 	// The FIRST text box among a box's descendants, in box order, or
 	// -1. A paragraph's glyph runs are filed under it -- the paint list

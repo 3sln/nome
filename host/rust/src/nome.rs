@@ -53,6 +53,7 @@ use crate::nome::expand;
 use crate::nome::jpeg;
 use crate::nome::layers;
 use crate::nome::logical;
+use crate::nome::lines;
 use crate::nome::marker;
 use crate::nome::media;
 use crate::nome::metrics;
@@ -5435,6 +5436,7 @@ impl Document {
             para::pa_unicode(&mut cps, &mut buf, uni);
             if let Some(colour) = self.colour_of(el, "color") {
                 let face = self.face_bytes(0);
+                let (align, rtl) = self.text_align(el);
                 let ascent = lu::lu_scale(metrics::hhea_ascender(&face), size, upem);
                 let descent = lu::lu_scale(-metrics::hhea_descender(&face), size,
                                            upem);
@@ -5449,8 +5451,11 @@ impl Document {
                     let mut run = port::Cells::new();
                     for i in 0..count {
                         let top = para::pa_line_top(&mut out, lh, i);
+                        // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
+                        let off = para::pa_line_offset(&mut cps, &mut out, i, align,
+                                                       rtl, avail);
                         let nglyphs = para::pa_run(&mut cps, &mut buf, &mut out, i,
-                                                   x0, y0 + top + above, &mut run);
+                                                   x0 + off, y0 + top + above, &mut run);
                         port::cells_push(runs, nglyphs);
                         let rn = port::cells_len(&mut run);
                         for c in 0..rn {
@@ -6318,6 +6323,22 @@ impl Document {
     /// cannot resolve contributes nothing and closes no run, and the image
     /// INDEX is the resolve phase's -- so an `<image>` that names no url takes
     /// no key.
+    /// `text-align` as `pa_line_offset`'s logical code, `left` and `right`
+    /// resolved against the direction, and whether that is right to left
+    /// (D866).
+    fn text_align(&mut self, el: i32) -> (i32, i32) {
+        let rtl = if self.value(el, "direction").trim() == "rtl" { 1 } else { 0 };
+        let a = match self.value(el, "text-align").trim() {
+            "end" => lines::ln_end(),
+            "center" => lines::ln_center(),
+            "justify" => lines::ln_justify(),
+            "left" if rtl == 1 => lines::ln_end(),
+            "right" if rtl == 0 => lines::ln_end(),
+            _ => lines::ln_start(),
+        };
+        (a, rtl)
+    }
+
     /// `white-space` as `pa_white_space`'s mode: the shorthand's own keyword,
     /// which the cascade does not expand into the longhands, and the two
     /// longhands otherwise (D863).

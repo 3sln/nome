@@ -1777,6 +1777,7 @@ public sealed class Document {
             int tb = FirstTextBox(b);
             if (gotColour != NoColour && tb >= 0) {
                 byte[] face = FaceBytes(0);
+                int[] ta = TextAlign(el);
                 int ascent = nome.Lu.LuScale(nome.Metrics.HheaAscender(face),
                     fsize, upem);
                 int descent = nome.Lu.LuScale(-nome.Metrics.HheaDescender(face),
@@ -1789,7 +1790,9 @@ public sealed class Document {
                 int at = nome.Port.CellsLen(runs);
                 nome.Port.Cells run = nome.Port.NewCells();
                 for (int i = 0; i < count; i++) {
-                    int ng = nome.Para.PaRun(cps, buf, outp, i, x0,
+                    // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
+                    int ng = nome.Para.PaRun(cps, buf, outp, i,
+                        x0 + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], avail),
                         y0 + nome.Para.PaLineTop(outp, lh, i) + above, run);
                     nome.Port.CellsPush(runs, ng);
                     for (int c = 0; c < nome.Port.CellsLen(run); c++) {
@@ -4270,6 +4273,20 @@ public sealed class Document {
     // first time a marker asks (D862).
     private System.Collections.Generic.Dictionary<int, int> liValues;
     private readonly nome.Port.Cells csSymbols = nome.Port.NewCells();
+
+    /// `text-align` as `pa-line-offset`'s logical code and whether the
+    /// direction is right to left, `left` and `right` resolved (D866).
+    private int[] TextAlign(int el) {
+        int rtl = Value(el, "direction").Trim() == "rtl" ? 1 : 0;
+        string t = Value(el, "text-align").Trim();
+        int a = nome.Lines.LnStart();
+        if (t == "end") a = nome.Lines.LnEnd();
+        if (t == "center") a = nome.Lines.LnCenter();
+        if (t == "justify") a = nome.Lines.LnJustify();
+        if (t == "left" && rtl == 1) a = nome.Lines.LnEnd();
+        if (t == "right" && rtl == 0) a = nome.Lines.LnEnd();
+        return new int[] {a, rtl};
+    }
 
     /// `white-space` as `pa-white-space`'s mode: the shorthand's own keyword,
     /// which the cascade does not expand into the longhands, and the two
