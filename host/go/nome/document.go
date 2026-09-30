@@ -3192,6 +3192,8 @@ func (d *Document) Display(e *Engine) *port.Cells {
 		port.CellsPush(disp, display.LpOutside())
 		// AND `dp-skips`, 0: `content-visibility`'s initial value skips nothing.
 		port.CellsPush(disp, 0)
+		// AND `dp-caption-side`, `top`, the initial value (D875).
+		port.CellsPush(disp, display.CpTop())
 	}
 	out := port.NewCells()
 	for _, el := range d.Elements() {
@@ -3259,6 +3261,11 @@ func (d *Document) Display(e *Engine) *port.Cells {
 		// visibility: hidden` (D858). `auto` does not (SPEC §2.2).
 		if strings.TrimSpace(d.Value(el, "content-visibility")) == "hidden" {
 			port.CellsSet(disp, el*display.DpSize()+display.DpSkips(), 1)
+		}
+		// AND WHICH END OF ITS TABLE A CAPTION GOES AT (D875).
+		if strings.TrimSpace(d.Value(el, "caption-side")) == "bottom" {
+			port.CellsSet(disp, el*display.DpSize()+display.DpCaptionSide(),
+				display.CpBottom())
 		}
 	}
 	// AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is

@@ -4142,6 +4142,8 @@ public sealed class Document {
             nome.Port.CellsPush(outp, nome.Display.LpOutside());
             // AND `dp-skips`, 0: `content-visibility`'s initial skips nothing.
             nome.Port.CellsPush(outp, 0);
+            // AND `dp-caption-side`, `top`, the initial value (D875).
+            nome.Port.CellsPush(outp, nome.Display.CpTop());
         }
         var parsed2 = nome.Port.NewCells();
         foreach (int el in Elements()) {
@@ -4208,6 +4210,11 @@ public sealed class Document {
             if (Value(el, "content-visibility").Trim() == "hidden") {
                 nome.Port.CellsSet(outp,
                     el * nome.Display.DpSize() + nome.Display.DpSkips(), 1);
+            }
+            // AND WHICH END OF ITS TABLE A CAPTION GOES AT (D875).
+            if (Value(el, "caption-side").Trim() == "bottom") {
+                nome.Port.CellsSet(outp, el * nome.Display.DpSize()
+                    + nome.Display.DpCaptionSide(), nome.Display.CpBottom());
             }
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is

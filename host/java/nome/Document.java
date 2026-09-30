@@ -3271,6 +3271,8 @@ public final class Document {
             nome.Port.cellsPush(out, nome.Display.lpOutside());
             // AND `dp-skips`, 0: `content-visibility`'s initial skips nothing.
             nome.Port.cellsPush(out, 0);
+            // AND `dp-caption-side`, `top`, the initial value (D875).
+            nome.Port.cellsPush(out, nome.Display.cpTop());
         }
         nome.Port.Cells parsed = nome.Port.newCells();
         for (int el : elements()) {
@@ -3339,6 +3341,11 @@ public final class Document {
             if (value(el, "content-visibility").trim().equals("hidden")) {
                 nome.Port.cellsSet(out,
                     el * nome.Display.dpSize() + nome.Display.dpSkips(), 1);
+            }
+            // AND WHICH END OF ITS TABLE A CAPTION GOES AT (D875).
+            if (value(el, "caption-side").trim().equals("bottom")) {
+                nome.Port.cellsSet(out, el * nome.Display.dpSize()
+                    + nome.Display.dpCaptionSide(), nome.Display.cpBottom());
             }
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is

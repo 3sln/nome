@@ -13,7 +13,7 @@ pub fn dp_marker() -> i32 {
     return 2;
 }
 pub fn dp_size() -> i32 {
-    return 6;
+    return 7;
 }
 pub fn dp_replaced() -> i32 {
     return 3;
@@ -23,6 +23,15 @@ pub fn dp_position() -> i32 {
 }
 pub fn dp_skips() -> i32 {
     return 5;
+}
+pub fn dp_caption_side() -> i32 {
+    return 6;
+}
+pub fn cp_top() -> i32 {
+    return 0;
+}
+pub fn cp_bottom() -> i32 {
+    return 1;
 }
 pub fn lp_outside() -> i32 {
     return 0;
@@ -639,6 +648,7 @@ pub(crate) fn dp_row(mut out: &mut crate::port::Cells, outer: i32, inner: i32, m
     crate::port::cells_push(out, 0);
     crate::port::cells_push(out, lp_outside());
     crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, cp_top());
     return 1;
 }
 pub fn dp_parse(mut out: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {

@@ -37,6 +37,7 @@ pub(crate) fn push_disp(mut disp: &mut crate::port::Cells, nodes: i32) -> i32 {
         crate::port::cells_push(disp, un_none());
         crate::port::cells_push(disp, lp_outside());
         crate::port::cells_push(disp, 0);
+        crate::port::cells_push(disp, 0);
         i += 1;
     }
     return nodes;

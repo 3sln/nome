@@ -65,7 +65,7 @@
 
 ;; ------------------------------------------------------------ the answers
 ;;
-;; SIX FIELDS, and a caller reads whichever its rule is about. Three of them are
+;; SEVEN FIELDS, and a caller reads whichever its rule is about. Three of them are
 ;; the `display` value and two are not, which is the thing to understand about
 ;; this arena: it holds every PER-NODE FACT the box tree cannot derive for itself,
 ;; whatever property the fact came from. See `dp-replaced` and `dp-position`.
@@ -76,7 +76,7 @@
 ;; outer and an inner -- `display: inline list-item` is a thing -- so it is
 ;; the one part of the value that is not one of the two.
 (defn ^:pub ^I32 dp-marker [] (return 2))
-(defn ^:pub ^I32 dp-size [] (return 6))
+(defn ^:pub ^I32 dp-size [] (return 7))
 ;; WHETHER THE ELEMENT IS AN UNUSUAL ONE, from `nome.tags`. It is not part of
 ;; the `display` value and is not parsed from one -- the HOST fills it beside
 ;; the triple, because the box tree needs it in the same place and at the same
@@ -106,6 +106,13 @@
 ;; skips an element that is not `relevant to the user`, which is about what is
 ;; on screen, and a printed document is all of it at once. D858.
 (defn ^:pub ^I32 dp-skips [] (return 5))
+;; WHICH END OF ITS TABLE A CAPTION GOES AT -- `caption-side`, CSS 2.2 §17.4.1:
+;; `top` above the table and `bottom` below it, which css-logical-1 §2.1
+;; redefines as the table wrapper's block-start and block-end. Host-filled like
+;; `dp-position`, and 0 is `top`, the initial value. D875.
+(defn ^:pub ^I32 dp-caption-side [] (return 6))
+(defn ^:pub ^I32 cp-top [] (return 0))
+(defn ^:pub ^I32 cp-bottom [] (return 1))
 
 ;; The two values of `list-style-position`. `outside` is the initial value, which
 ;; is why it is 0: a node nobody wrote a position for reads the right answer out
@@ -384,6 +391,7 @@
   (cells-push out 0)
   (cells-push out (lp-outside))
   (cells-push out 0)
+  (cells-push out (cp-top))
   (return 1))
 
 (defn ^:pub ^I32 dp-parse [^:mut ^Cells out ^Blob b ^Cells toks ^I32 from

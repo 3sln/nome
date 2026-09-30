@@ -21,7 +21,7 @@ func DpMarker() int32 {
 }
 
 func DpSize() int32 {
-	return 6
+	return 7
 }
 
 func DpReplaced() int32 {
@@ -34,6 +34,18 @@ func DpPosition() int32 {
 
 func DpSkips() int32 {
 	return 5
+}
+
+func DpCaptionSide() int32 {
+	return 6
+}
+
+func CpTop() int32 {
+	return 0
+}
+
+func CpBottom() int32 {
+	return 1
 }
 
 func LpOutside() int32 {
@@ -702,6 +714,7 @@ func dpRow(out *port.Cells, outer int32, inner int32, marker int32) int32 {
 	port.CellsPush(out, 0)
 	port.CellsPush(out, LpOutside())
 	port.CellsPush(out, 0)
+	port.CellsPush(out, CpTop())
 	return 1
 }
 

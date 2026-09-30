@@ -93,6 +93,7 @@
           (cells-push disp (un-none))
           (cells-push disp (lp-outside))
           (cells-push disp 0)
+          (cells-push disp 0)
           (set i (+ i 1))))
     (return nodes)))
 

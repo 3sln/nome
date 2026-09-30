@@ -15,7 +15,7 @@ public final class Display {
         return 2;
     }
     public static int dpSize() {
-        return 6;
+        return 7;
     }
     public static int dpReplaced() {
         return 3;
@@ -25,6 +25,15 @@ public final class Display {
     }
     public static int dpSkips() {
         return 5;
+    }
+    public static int dpCaptionSide() {
+        return 6;
+    }
+    public static int cpTop() {
+        return 0;
+    }
+    public static int cpBottom() {
+        return 1;
     }
     public static int lpOutside() {
         return 0;
@@ -641,6 +650,7 @@ public final class Display {
         nome.Port.cellsPush(out, 0);
         nome.Port.cellsPush(out, lpOutside());
         nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, cpTop());
         return 1;
     }
     public static int dpParse(nome.Port.Cells out, byte[] b, nome.Port.Cells toks, int from, int to) {

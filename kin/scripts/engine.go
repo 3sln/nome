@@ -2097,6 +2097,39 @@ func main() {
 	} {
 		check("a "+c[0]+" marker in "+c[1]+" points its way", tri(c[0], c[1]), c[2])
 	}
+	// AND `caption-side` PUTS A CAPTION AT ITS END OF THE TABLE (D875), CSS 2.2
+	// §17.4.1: `top` above and `bottom` below, whatever the document order --
+	// the box tree kept document order either side of the grid. The caption
+	// is the line with two glyphs and the cell the line with one; PDF's y
+	// grows UP the page.
+	capAbove := func(table string) string {
+		m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(dtDoc(
+			`<table style="font:16px A;line-height:20px;border-spacing:0">`+table+
+				`</table>`), -1)
+		count := map[string]int{}
+		for _, x := range m {
+			count[string(x[1])]++
+		}
+		capY, cellY := -1.0, -1.0
+		for y, n := range count {
+			v, _ := strconv.ParseFloat(y, 64)
+			if n == 2 {
+				capY = v
+			}
+			if n == 1 {
+				cellY = v
+			}
+		}
+		if capY < 0 || cellY < 0 {
+			return "missing"
+		}
+		return fmt.Sprint(capY > cellY)
+	}
+	check("a caption written after the rows is still drawn above them",
+		capAbove(`<tr><td>x</td></tr><caption>yy</caption>`), "true")
+	check("and caption-side: bottom draws one written before them below",
+		capAbove(`<caption style="caption-side:bottom">yy</caption><tr><td>x</td></tr>`),
+		"false")
 	check("and a disc list's marker is a bullet",
 		fmt.Sprint(bytes.Contains(dtDoc(`<ul style="font:16px A;line-height:20px;`+
 			`list-style:disc inside;margin:0;padding:0"><li>b</li></ul>`), []byte("<2022>"))),

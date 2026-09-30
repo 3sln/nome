@@ -5055,6 +5055,8 @@ impl Document {
             port::cells_push(&mut disp, display::lp_outside());
             // AND `dp_skips`, 0: `content-visibility`'s initial skips nothing.
             port::cells_push(&mut disp, 0);
+            // AND `dp_caption_side`, `top`, the initial value (D875).
+            port::cells_push(&mut disp, display::cp_top());
         }
         let els = self.elements();
         for el in els {
@@ -5127,6 +5129,12 @@ impl Document {
             if self.value(el, "content-visibility").trim() == "hidden" {
                 port::cells_set(&mut disp,
                                 el * display::dp_size() + display::dp_skips(), 1);
+            }
+            // AND WHICH END OF ITS TABLE A CAPTION GOES AT (D875).
+            if self.value(el, "caption-side").trim() == "bottom" {
+                port::cells_set(&mut disp,
+                                el * display::dp_size() + display::dp_caption_side(),
+                                display::cp_bottom());
             }
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is

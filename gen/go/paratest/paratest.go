@@ -32,6 +32,7 @@ func pushDisp(disp *port.Cells, nodes int32) int32 {
 		port.CellsPush(disp, tags.UnNone())
 		port.CellsPush(disp, display.LpOutside())
 		port.CellsPush(disp, 0)
+		port.CellsPush(disp, 0)
 		i += 1
 	}
 	return nodes

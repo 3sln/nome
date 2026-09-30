@@ -199,6 +199,18 @@ public static class Boxtree {
         }
         return nome.Port.CellsAt(disp, at + Display.DpSkips());
     }
+    internal static int CaptionSideOf(nome.Port.Cells disp, int n) {
+        // The node's `caption-side` (`dp-caption-side`). Out of range is
+        // `top`, for `outer-of`'s reason.
+        int at = n * Display.DpSize();
+        if (n < 0) {
+            return 0;
+        }
+        if ((at + Display.DpSize()) >= (nome.Port.CellsLen(disp) + 1)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(disp, at + Display.DpCaptionSide());
+    }
     internal static int Childless(nome.Port.Cells disp, int n) {
         // Whether this element's box gets none of its children: a REPLACED
         // element's are not CSS's, and one that SKIPS its contents has
@@ -1336,11 +1348,12 @@ public static class Boxtree {
         // ELEMENT and a child of the WRAPPER box, which is the one place in
         // the box tree where fixup moves a box rather than adding one.
         // 
-        // THE GRID GOES WHERE THE FIRST NON-CAPTION WAS. A caption may sit
-        // between two rows and the grid is one box, so document order can
-        // only be kept for the captions on either side of it -- which is
-        // all `caption-side` needs later, since it puts every caption at
-        // one end or the other regardless.
+        // AND `caption-side` SAYS WHICH END EACH CAPTION GOES AT (D875):
+        // every `top` caption before the grid and every `bottom` one after
+        // it, in document order within each -- CSS 2.2 §17.4.1, and
+        // css-logical-1 §2.1's block-start and block-end of the wrapper.
+        // Until D875 the grid went where the first non-caption was, so a
+        // caption written after the rows drew below under the initial `top`.
         int mark = nome.Port.CellsLen(scratch);
         KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
         int n = TableFix(boxes, kids, scratch, text, nodes, mark, nome.Port.CellsLen(scratch) - mark, Display.ItTable(), Display.OtBlock());
@@ -1359,23 +1372,29 @@ public static class Boxtree {
         BxSet(boxes, grid, BfCount(), innerCount);
         int wfirst = nome.Port.CellsLen(kids);
         int own = 0;
-        int placed = 0;
         int j = 0;
         while (j < n) {
             int kid = nome.Port.CellsAt(scratch, mark + j);
             if (InnerBox(boxes, kid) == Display.ItTableCaption()) {
-                nome.Port.CellsPush(kids, kid);
-                own += 1;
-            } else if (placed == 0) {
-                nome.Port.CellsPush(kids, grid);
-                own += 1;
-                placed = 1;
+                if (CaptionSideOf(disp, BxAt(boxes, kid, BfEl())) != Display.CpBottom()) {
+                    nome.Port.CellsPush(kids, kid);
+                    own += 1;
+                }
             }
             j += 1;
         }
-        if (placed == 0) {
-            nome.Port.CellsPush(kids, grid);
-            own += 1;
+        nome.Port.CellsPush(kids, grid);
+        own += 1;
+        j = 0;
+        while (j < n) {
+            int kid = nome.Port.CellsAt(scratch, mark + j);
+            if (InnerBox(boxes, kid) == Display.ItTableCaption()) {
+                if (CaptionSideOf(disp, BxAt(boxes, kid, BfEl())) == Display.CpBottom()) {
+                    nome.Port.CellsPush(kids, kid);
+                    own += 1;
+                }
+            }
+            j += 1;
         }
         BxSet(boxes, wrap, BfFirst(), wfirst);
         BxSet(boxes, wrap, BfCount(), own);
@@ -1584,6 +1603,8 @@ public static class Boxtree {
             // `dp-skips` on every seventh node, so a node that skips its
             // contents is hashed too (D858).
             nome.Port.CellsPush(disp, (i % 7) / 6);
+            // `dp-caption-side` on every other node (D875).
+            nome.Port.CellsPush(disp, i % 2);
             // AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
             // every third node has an INLINE `::before` and every fifth a
             // BLOCK `::after`, which is chosen to reach both moves -- an

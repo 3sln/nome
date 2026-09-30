@@ -52,7 +52,7 @@
                                   it-table-caption dp-outer dp-inner
                                   dp-marker dp-replaced dp-size
                                   dp-position lp-outside lp-inside
-                                  dp-skips]]
+                                  dp-skips dp-caption-side cp-bottom]]
             [kin.lang :refer [defn declarefn return let set while if comment do and
                               + - * < > <= >= == != quot rem]]))
 
@@ -318,6 +318,14 @@
     (if (< n 0) (return 0))
     (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return 0))
     (return (cells-at disp (+ at (dp-skips))))))
+
+(defn ^I32 caption-side-of [^Cells disp ^I32 n]
+  (comment "The node's `caption-side` (`dp-caption-side`). Out of range is")
+  (comment "`top`, for `outer-of`'s reason.")
+  (let [^I32 at (* n (dp-size))]
+    (if (< n 0) (return 0))
+    (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return 0))
+    (return (cells-at disp (+ at (dp-caption-side))))))
 
 (defn ^I32 childless [^Cells disp ^I32 n]
   (comment "Whether this element's box gets none of its children: a REPLACED")
@@ -1487,11 +1495,12 @@
   (comment "ELEMENT and a child of the WRAPPER box, which is the one place in")
   (comment "the box tree where fixup moves a box rather than adding one.")
   (comment "")
-  (comment "THE GRID GOES WHERE THE FIRST NON-CAPTION WAS. A caption may sit")
-  (comment "between two rows and the grid is one box, so document order can")
-  (comment "only be kept for the captions on either side of it -- which is")
-  (comment "all `caption-side` needs later, since it puts every caption at")
-  (comment "one end or the other regardless.")
+  (comment "AND `caption-side` SAYS WHICH END EACH CAPTION GOES AT (D875):")
+  (comment "every `top` caption before the grid and every `bottom` one after")
+  (comment "it, in document order within each -- CSS 2.2 §17.4.1, and")
+  (comment "css-logical-1 §2.1's block-start and block-end of the wrapper.")
+  (comment "Until D875 the grid went where the first non-caption was, so a")
+  (comment "caption written after the rows drew below under the initial `top`.")
   (let [^I32 mark (cells-len scratch)]
     (kids-of boxes kids scratch fkids fstack nodes slotof text disp pgen
              node)
@@ -1510,26 +1519,31 @@
             (set i (+ i 1))))
       (bx-set boxes grid (bf-first) gfirst)
       (bx-set boxes grid (bf-count) inner-count)
-      ;; Then the wrapper's: leading captions, the grid, trailing captions.
+      ;; Then the wrapper's: the `top` captions, the grid, the `bottom` ones.
       (let [^I32 wfirst (cells-len kids)
             ^:mut ^I32 own 0
-            ^:mut ^I32 placed 0
             ^:mut ^I32 j 0]
         (while (< j n)
           (do (let [^I32 kid (cells-at scratch (+ mark j))]
                 (if (== (inner-box boxes kid) (it-table-caption))
-                  (do (cells-push kids kid)
-                      (set own (+ own 1)))
-                  (if (== placed 0)
-                    (do (cells-push kids grid)
-                        (set own (+ own 1))
-                        (set placed 1)))))
+                  (if (!= (caption-side-of disp (bx-at boxes kid (bf-el)))
+                          (cp-bottom))
+                    (do (cells-push kids kid)
+                        (set own (+ own 1))))))
               (set j (+ j 1))))
-        ;; A TABLE OF NOTHING BUT CAPTIONS still has a grid, because the
+        ;; THE GRID ALWAYS, even in a table of nothing but captions: the
         ;; element said `display: table` and the grid is its box.
-        (if (== placed 0)
-          (do (cells-push kids grid)
-              (set own (+ own 1))))
+        (cells-push kids grid)
+        (set own (+ own 1))
+        (set j 0)
+        (while (< j n)
+          (do (let [^I32 kid (cells-at scratch (+ mark j))]
+                (if (== (inner-box boxes kid) (it-table-caption))
+                  (if (== (caption-side-of disp (bx-at boxes kid (bf-el)))
+                          (cp-bottom))
+                    (do (cells-push kids kid)
+                        (set own (+ own 1))))))
+              (set j (+ j 1))))
         (bx-set boxes wrap (bf-first) wfirst)
         (bx-set boxes wrap (bf-count) own))
       (cells-drop scratch mark))
@@ -1785,6 +1799,8 @@
           (comment "`dp-skips` on every seventh node, so a node that skips its")
           (comment "contents is hashed too (D858).")
           (cells-push disp (quot (rem i 7) 6))
+          (comment "`dp-caption-side` on every other node (D875).")
+          (cells-push disp (rem i 2))
           (comment "AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):")
           (comment "every third node has an INLINE `::before` and every fifth a")
           (comment "BLOCK `::after`, which is chosen to reach both moves -- an")

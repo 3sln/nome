@@ -201,6 +201,18 @@ pub(crate) fn skips_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
     }
     return crate::port::cells_at(disp, at + dp_skips());
 }
+pub(crate) fn caption_side_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
+    // The node's `caption-side` (`dp-caption-side`). Out of range is
+    // `top`, for `outer-of`'s reason.
+    let at: i32 = n * dp_size();
+    if n < 0 {
+        return 0;
+    }
+    if (at + dp_size()) >= (crate::port::cells_len(disp) + 1) {
+        return 0;
+    }
+    return crate::port::cells_at(disp, at + dp_caption_side());
+}
 pub(crate) fn childless(disp: &mut crate::port::Cells, n: i32) -> i32 {
     // Whether this element's box gets none of its children: a REPLACED
     // element's are not CSS's, and one that SKIPS its contents has
@@ -1338,11 +1350,12 @@ pub(crate) fn table_kids(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     // ELEMENT and a child of the WRAPPER box, which is the one place in
     // the box tree where fixup moves a box rather than adding one.
     // 
-    // THE GRID GOES WHERE THE FIRST NON-CAPTION WAS. A caption may sit
-    // between two rows and the grid is one box, so document order can
-    // only be kept for the captions on either side of it -- which is
-    // all `caption-side` needs later, since it puts every caption at
-    // one end or the other regardless.
+    // AND `caption-side` SAYS WHICH END EACH CAPTION GOES AT (D875):
+    // every `top` caption before the grid and every `bottom` one after
+    // it, in document order within each -- CSS 2.2 §17.4.1, and
+    // css-logical-1 §2.1's block-start and block-end of the wrapper.
+    // Until D875 the grid went where the first non-caption was, so a
+    // caption written after the rows drew below under the initial `top`.
     let mark: i32 = crate::port::cells_len(scratch);
     kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node);
     let n: i32 = table_fix(boxes, kids, scratch, text, nodes, mark, crate::port::cells_len(scratch) - mark, it_table(), ot_block());
@@ -1361,23 +1374,29 @@ pub(crate) fn table_kids(mut boxes: &mut crate::port::Cells, mut kids: &mut crat
     bx_set(boxes, grid, bf_count(), inner_count);
     let wfirst: i32 = crate::port::cells_len(kids);
     let mut own: i32 = 0;
-    let mut placed: i32 = 0;
     let mut j: i32 = 0;
     while j < n {
         let kid: i32 = crate::port::cells_at(scratch, mark + j);
         if inner_box(boxes, kid) == it_table_caption() {
-            crate::port::cells_push(kids, kid);
-            own += 1;
-        } else if placed == 0 {
-            crate::port::cells_push(kids, grid);
-            own += 1;
-            placed = 1;
+            if caption_side_of(disp, bx_at(boxes, kid, bf_el())) != cp_bottom() {
+                crate::port::cells_push(kids, kid);
+                own += 1;
+            }
         }
         j += 1;
     }
-    if placed == 0 {
-        crate::port::cells_push(kids, grid);
-        own += 1;
+    crate::port::cells_push(kids, grid);
+    own += 1;
+    j = 0;
+    while j < n {
+        let kid: i32 = crate::port::cells_at(scratch, mark + j);
+        if inner_box(boxes, kid) == it_table_caption() {
+            if caption_side_of(disp, bx_at(boxes, kid, bf_el())) == cp_bottom() {
+                crate::port::cells_push(kids, kid);
+                own += 1;
+            }
+        }
+        j += 1;
     }
     bx_set(boxes, wrap, bf_first(), wfirst);
     bx_set(boxes, wrap, bf_count(), own);
@@ -1586,6 +1605,8 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         // `dp-skips` on every seventh node, so a node that skips its
         // contents is hashed too (D858).
         crate::port::cells_push(disp, (i % 7) / 6);
+        // `dp-caption-side` on every other node (D875).
+        crate::port::cells_push(disp, i % 2);
         // AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
         // every third node has an INLINE `::before` and every fifth a
         // BLOCK `::after`, which is chosen to reach both moves -- an

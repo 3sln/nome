@@ -227,6 +227,19 @@ func skipsOf(disp *port.Cells, n int32) int32 {
 	return port.CellsAt(disp, at+display.DpSkips())
 }
 
+func captionSideOf(disp *port.Cells, n int32) int32 {
+	// The node's `caption-side` (`dp-caption-side`). Out of range is
+	// `top`, for `outer-of`'s reason.
+	var at int32 = n * display.DpSize()
+	if n < 0 {
+		return 0
+	}
+	if (at + display.DpSize()) >= (port.CellsLen(disp) + 1) {
+		return 0
+	}
+	return port.CellsAt(disp, at+display.DpCaptionSide())
+}
+
 func childless(disp *port.Cells, n int32) int32 {
 	// Whether this element's box gets none of its children: a REPLACED
 	// element's are not CSS's, and one that SKIPS its contents has
@@ -1421,11 +1434,12 @@ func tableKids(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *
 	// ELEMENT and a child of the WRAPPER box, which is the one place in
 	// the box tree where fixup moves a box rather than adding one.
 	//
-	// THE GRID GOES WHERE THE FIRST NON-CAPTION WAS. A caption may sit
-	// between two rows and the grid is one box, so document order can
-	// only be kept for the captions on either side of it -- which is
-	// all `caption-side` needs later, since it puts every caption at
-	// one end or the other regardless.
+	// AND `caption-side` SAYS WHICH END EACH CAPTION GOES AT (D875):
+	// every `top` caption before the grid and every `bottom` one after
+	// it, in document order within each -- CSS 2.2 §17.4.1, and
+	// css-logical-1 §2.1's block-start and block-end of the wrapper.
+	// Until D875 the grid went where the first non-caption was, so a
+	// caption written after the rows drew below under the initial `top`.
 	var mark int32 = port.CellsLen(scratch)
 	kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, node)
 	var n int32 = tableFix(boxes, kids, scratch, text, nodes, mark, port.CellsLen(scratch)-mark, display.ItTable(), display.OtBlock())
@@ -1444,23 +1458,29 @@ func tableKids(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *
 	bxSet(boxes, grid, BfCount(), innerCount)
 	var wfirst int32 = port.CellsLen(kids)
 	var own int32 = 0
-	var placed int32 = 0
 	var j int32 = 0
 	for j < n {
 		var kid int32 = port.CellsAt(scratch, mark+j)
 		if innerBox(boxes, kid) == display.ItTableCaption() {
-			port.CellsPush(kids, kid)
-			own += 1
-		} else if placed == 0 {
-			port.CellsPush(kids, grid)
-			own += 1
-			placed = 1
+			if captionSideOf(disp, BxAt(boxes, kid, BfEl())) != display.CpBottom() {
+				port.CellsPush(kids, kid)
+				own += 1
+			}
 		}
 		j += 1
 	}
-	if placed == 0 {
-		port.CellsPush(kids, grid)
-		own += 1
+	port.CellsPush(kids, grid)
+	own += 1
+	j = 0
+	for j < n {
+		var kid int32 = port.CellsAt(scratch, mark+j)
+		if innerBox(boxes, kid) == display.ItTableCaption() {
+			if captionSideOf(disp, BxAt(boxes, kid, BfEl())) == display.CpBottom() {
+				port.CellsPush(kids, kid)
+				own += 1
+			}
+		}
+		j += 1
 	}
 	bxSet(boxes, wrap, BfFirst(), wfirst)
 	bxSet(boxes, wrap, BfCount(), own)
@@ -1676,6 +1696,8 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 		// `dp-skips` on every seventh node, so a node that skips its
 		// contents is hashed too (D858).
 		port.CellsPush(disp, (i%7)/6)
+		// `dp-caption-side` on every other node (D875).
+		port.CellsPush(disp, i%2)
 		// AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
 		// every third node has an INLINE `::before` and every fifth a
 		// BLOCK `::after`, which is chosen to reach both moves -- an
