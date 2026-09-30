@@ -29,9 +29,10 @@
             [nome.csstokens :refer [ct-ident ct-string ct-comma ct-whitespace
                                     ct-comment ct-semicolon name-cp name-next]]
             [nome.fontmatch :refer [fc-count fm-covers fm-sift fc-add fm-one
-                                    fm-weight fm-style fm-stretch fs-normal]]
+                                    fm-weight fm-style fm-stretch fs-normal
+                                    cv-add]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              and + - * < > <= >= == != quot]]))
 
 (declarefn fold)
 (declarefn sig)
@@ -468,3 +469,47 @@
       (if (< f 0)
         (return 0))
       (return f))))
+
+(defn ^:pub ^I32 fp-choose-drawing [^Blob b ^Cells toks ^Cells faces
+                                    ^Cells names ^Cells text ^Cells has
+                                    ^I32 cp ^I32 inherited ^:mut ^Cells work
+                                    ^:mut ^Cells got ^:mut ^Cells live
+                                    ^:mut ^Cells rank ^:mut ^Cells scratch
+                                    ^:mut ^Cells cover ^:mut ^Cells ranges]
+  (comment "The face that DRAWS `cp` for an element (D915): `fp-choose` with")
+  (comment "each face covering `cp` exactly where its character map has it --")
+  (comment "`has`, one cell a face, which the host reads from each `cmap`. So")
+  (comment "the family list is walked as Fonts 4 §5.2 walks it, per character,")
+  (comment "and a family none of whose faces can draw the character is passed")
+  (comment "for the next one.")
+  (comment "")
+  (comment "AND WHEN NO FAMILY THE ELEMENT NAMED CAN, the first declared face")
+  (comment "that can -- which is where a user agent would reach for a system")
+  (comment "font, and nome has none (P2.23), so the document's own faces are the")
+  (comment "fallback. -1 when no face at all has the character, which leaves it")
+  (comment "to the element's own face and its `.notdef`.")
+  (cells-drop cover 0)
+  (cells-drop ranges 0)
+  (let [^I32 n (fc-count faces)
+        ^:mut ^I32 j 0]
+    (while (< j n)
+      (do (comment "One range a face: the character itself, or nothing.")
+          (if (and (< j (cells-len has)) (== (cells-at has j) 1))
+            (do (cells-push ranges cp)
+                (cells-push ranges cp))
+            (do (cells-push ranges -2)
+                (cells-push ranges -2)))
+          (cv-add cover j 1)
+          (set j (+ j 1))))
+    (let [^I32 f (fp-choose b toks faces names text cover ranges cp inherited
+                            work got live rank scratch)]
+      (if (>= f 0)
+        (if (< f (cells-len has))
+          (if (== (cells-at has f) 1)
+            (return f))))
+      (let [^:mut ^I32 k 0]
+        (while (< k n)
+          (do (if (and (< k (cells-len has)) (== (cells-at has k) 1))
+                (return k))
+              (set k (+ k 1)))))
+      (return -1))))

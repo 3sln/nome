@@ -2262,6 +2262,39 @@ func main() {
 		`<p>ab <i>cd</i></p>`)
 	check("an italic span is drawn in the italic face",
 		fmt.Sprint(inFace(italic, "F1")), "true")
+	// AND A CHARACTER ITS FACE CANNOT DRAW FALLS BACK (D915): face A is
+	// Liberation Sans, which has no Arabic, and face B the Noto Arabic subset.
+	// A paragraph in A with a `ب` in it drew `.notdef` in A; the letter is
+	// drawn in B now, the face that has it, and the rest stays in A.
+	arabic, arErr := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts",
+		"NotoSansArabicSubset.ttf"))
+	if arErr != nil || len(arabic) == 0 {
+		fmt.Printf("  FAIL the Arabic font is unreadable: %v\n", arErr)
+		fail++
+	}
+	twoFonts := func(body string) []byte {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/t/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			if strings.HasSuffix(u, "/ar.ttf") {
+				return resources.Outcome{Kind: resources.Found, Bytes: arabic}
+			}
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		g := nomeapi.New(cfg)
+		return readable(g.Render(`<html><head><style>`+fontCSS+
+			`@font-face{font-family:B;src:url(ar.ttf)}`+
+			`body{margin:0;display:contents}p{font:16px A;line-height:20px;margin:0}`+
+			`</style></head><body>`+body+`</body></html>`, nomeapi.Medium{
+			Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+		}))
+	}
+	mixed2 := twoFonts("<p>ab \u0628</p>")
+	check("a character its face cannot draw is drawn in one that can",
+		fmt.Sprint(inFace(mixed2, "F0"), inFace(mixed2, "F1")), "true true")
+	check("and text its face can draw stays in it",
+		fmt.Sprint(inFace(twoFonts("<p>ab</p>"), "F1")), "false")
 	fallback := faceDoc(`@font-face{font-family:B;src:url(a.ttf)}`,
 		`<p>ab <span style="font-family:Nobody, B">cd</span></p>`)
 	check("and a family list falls through to a family the document declared",

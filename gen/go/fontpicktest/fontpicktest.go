@@ -67,3 +67,44 @@ func TestBolderAndLighterAreRelative(t *testing.T) {
 	port.AssertEq(t, weight(port.TextBlob("600"), 400000000), 600000000, "a number is itself")
 	port.AssertEq(t, weight(port.TextBlob(""), 500000000), 500000000, "and nothing is the inherited weight")
 }
+
+func drawing(b []byte, faces *port.Cells, names *port.Cells, text *port.Cells, has *port.Cells) int32 {
+	var t *port.Cells = port.NewCells()
+	csstokens.CssTokenize(t, b)
+	return fontpick.FpChooseDrawing(b, t, faces, names, text, has, 1576, 400000000, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+}
+
+func TestACharacterFallsBackToAFaceThatDrawsIt(t *testing.T) {
+	var faces *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var onlyb *port.Cells = port.NewCells()
+	var both *port.Cells = port.NewCells()
+	var none *port.Cells = port.NewCells()
+	describe(port.TextBlob("A"), faces, names, text)
+	describe(port.TextBlob("B"), faces, names, text)
+	port.CellsPush(onlyb, 0)
+	port.CellsPush(onlyb, 1)
+	port.CellsPush(both, 1)
+	port.CellsPush(both, 1)
+	port.CellsPush(none, 0)
+	port.CellsPush(none, 0)
+	port.AssertEq(t, drawing(port.TextBlob("A, B"), faces, names, text, onlyb), 1, "A cannot draw it, so B does")
+	port.AssertEq(t, drawing(port.TextBlob("A"), faces, names, text, onlyb), 1, "and with only A named, the face that can")
+	port.AssertEq(t, drawing(port.TextBlob("A, B"), faces, names, text, both), 0, "where both can, the first family's")
+	port.AssertEq(t, drawing(port.TextBlob("A, B"), faces, names, text, none), -1, "and where none can, none")
+}
+
+func TestTheFamilyListChoosesAmongFacesThatCan(t *testing.T) {
+	var faces *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var has *port.Cells = port.NewCells()
+	describe(port.TextBlob("A"), faces, names, text)
+	describe(port.TextBlob("B"), faces, names, text)
+	describe(port.TextBlob("C"), faces, names, text)
+	port.CellsPush(has, 0)
+	port.CellsPush(has, 1)
+	port.CellsPush(has, 1)
+	port.AssertEq(t, drawing(port.TextBlob("A, C"), faces, names, text, has), 2, "C, which the element named, and not B")
+}

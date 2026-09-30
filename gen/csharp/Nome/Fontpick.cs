@@ -477,4 +477,50 @@ public static class Fontpick {
         }
         return f;
     }
+    public static int FpChooseDrawing(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells has, int cp, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch, nome.Port.Cells cover, nome.Port.Cells ranges) {
+        // The face that DRAWS `cp` for an element (D915): `fp-choose` with
+        // each face covering `cp` exactly where its character map has it --
+        // `has`, one cell a face, which the host reads from each `cmap`. So
+        // the family list is walked as Fonts 4 §5.2 walks it, per character,
+        // and a family none of whose faces can draw the character is passed
+        // for the next one.
+        // 
+        // AND WHEN NO FAMILY THE ELEMENT NAMED CAN, the first declared face
+        // that can -- which is where a user agent would reach for a system
+        // font, and nome has none (P2.23), so the document's own faces are the
+        // fallback. -1 when no face at all has the character, which leaves it
+        // to the element's own face and its `.notdef`.
+        nome.Port.CellsDrop(cover, 0);
+        nome.Port.CellsDrop(ranges, 0);
+        int n = Fontmatch.FcCount(faces);
+        int j = 0;
+        while (j < n) {
+            // One range a face: the character itself, or nothing.
+            if ((j < nome.Port.CellsLen(has)) && (nome.Port.CellsAt(has, j) == 1)) {
+                nome.Port.CellsPush(ranges, cp);
+                nome.Port.CellsPush(ranges, cp);
+            } else {
+                nome.Port.CellsPush(ranges, -2);
+                nome.Port.CellsPush(ranges, -2);
+            }
+            Fontmatch.CvAdd(cover, j, 1);
+            j += 1;
+        }
+        int f = FpChoose(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch);
+        if (f >= 0) {
+            if (f < nome.Port.CellsLen(has)) {
+                if (nome.Port.CellsAt(has, f) == 1) {
+                    return f;
+                }
+            }
+        }
+        int k = 0;
+        while (k < n) {
+            if ((k < nome.Port.CellsLen(has)) && (nome.Port.CellsAt(has, k) == 1)) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
+    }
 }

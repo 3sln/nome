@@ -504,3 +504,50 @@ func FpChoose(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, 
 	}
 	return f
 }
+
+func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, has *port.Cells, cp int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells, cover *port.Cells, ranges *port.Cells) int32 {
+	// The face that DRAWS `cp` for an element (D915): `fp-choose` with
+	// each face covering `cp` exactly where its character map has it --
+	// `has`, one cell a face, which the host reads from each `cmap`. So
+	// the family list is walked as Fonts 4 §5.2 walks it, per character,
+	// and a family none of whose faces can draw the character is passed
+	// for the next one.
+	//
+	// AND WHEN NO FAMILY THE ELEMENT NAMED CAN, the first declared face
+	// that can -- which is where a user agent would reach for a system
+	// font, and nome has none (P2.23), so the document's own faces are the
+	// fallback. -1 when no face at all has the character, which leaves it
+	// to the element's own face and its `.notdef`.
+	port.CellsDrop(cover, 0)
+	port.CellsDrop(ranges, 0)
+	var n int32 = fontmatch.FcCount(faces)
+	var j int32 = 0
+	for j < n {
+		// One range a face: the character itself, or nothing.
+		if (j < port.CellsLen(has)) && (port.CellsAt(has, j) == 1) {
+			port.CellsPush(ranges, cp)
+			port.CellsPush(ranges, cp)
+		} else {
+			port.CellsPush(ranges, -2)
+			port.CellsPush(ranges, -2)
+		}
+		fontmatch.CvAdd(cover, j, 1)
+		j += 1
+	}
+	var f int32 = FpChoose(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch)
+	if f >= 0 {
+		if f < port.CellsLen(has) {
+			if port.CellsAt(has, f) == 1 {
+				return f
+			}
+		}
+	}
+	var k int32 = 0
+	for k < n {
+		if (k < port.CellsLen(has)) && (port.CellsAt(has, k) == 1) {
+			return k
+		}
+		k += 1
+	}
+	return -1
+}

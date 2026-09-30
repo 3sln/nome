@@ -1843,16 +1843,27 @@ public sealed class Document {
             int pface = FaceOf(fset, el);
             var chface = nome.Port.NewCells();
             var boxFace = new System.Collections.Generic.Dictionary<int, int>();
-            for (int i = 0, last = -1, cf = pface; i < nome.Port.CellsLen(owner); i++) {
+            for (int i = 0, last = -1, cf = pface, fel = el; i < nome.Port.CellsLen(owner); i++) {
                 int bx = nome.Port.CellsAt(owner, i);
                 if (bx != last) {
                     last = bx;
                     cf = pface;
+                    fel = el;
                     int oe = nome.Para.PaOwnerEl(boxes, Nodes, bx);
-                    if (oe >= 0) cf = FaceOf(fset, oe);
+                    if (oe >= 0) {
+                        cf = FaceOf(fset, oe);
+                        fel = oe;
+                    }
                     boxFace[bx] = cf;
                 }
-                nome.Port.CellsPush(chface, cf);
+                // AND A CHARACTER ITS FACE CANNOT DRAW FALLS BACK (D915).
+                int charFace = cf;
+                int ccp = nome.Port.CellsAt(cps, i);
+                if (ccp > 32 && nome.Cmap.GlyphFor(FaceBytes(cf), ccp) <= 0) {
+                    int g = FaceDrawing(fset, fel, ccp);
+                    if (g >= 0) charFace = g;
+                }
+                nome.Port.CellsPush(chface, charFace);
             }
             int fsize = FontSizeOf(el);
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
@@ -4763,6 +4774,7 @@ public sealed class Document {
         public readonly nome.Port.Cells Text = nome.Port.NewCells();
         public readonly System.Collections.Generic.Dictionary<int, int> Memo = new();
         public readonly System.Collections.Generic.Dictionary<int, int> Weights = new();
+        public readonly System.Collections.Generic.Dictionary<(int, int), int> Drawing = new();
     }
 
     private FaceSet MakeFaceSet() {
@@ -4896,6 +4908,28 @@ public sealed class Document {
             return 0;
         }
         return LengthIn(el, "line-height", t);
+    }
+
+    /// <summary>The face that draws `cp` for `el` when its own cannot (D915);
+    /// see the Go host's `faceDrawing`.</summary>
+    private int FaceDrawing(FaceSet fs, int el, int cp) {
+        if (fs.Drawing.TryGetValue((el, cp), out int hit)) return hit;
+        var has = nome.Port.NewCells();
+        for (int j = 0; j < FaceCount(); j++) {
+            nome.Port.CellsPush(has, nome.Cmap.GlyphFor(FaceBytes(j), cp) > 0 ? 1 : 0);
+        }
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(Value(el, "font-family") + ";"
+            + Value(el, "font-weight") + ";" + Value(el, "font-style") + ";"
+            + Value(el, "font-stretch"));
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, b);
+        int inherited = WeightOf(fs, nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent()));
+        int f = nome.Fontpick.FpChooseDrawing(b, toks, fs.Faces, fs.Names, fs.Text, has, cp,
+            inherited, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells());
+        fs.Drawing[(el, cp)] = f;
+        return f;
     }
 
     /// <summary>An element's computed `font-weight` as a number (D898); see

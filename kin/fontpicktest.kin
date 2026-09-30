@@ -6,10 +6,11 @@
 ;; by hand and these run on every arm the unit gate has.
 (ns nome.fontpicktest
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-len]]
+            [nome.port :refer [cells-len cells-push]]
             [nome.test :refer [deftest assert-eq text-blob new-cells]]
             [nome.csstokens :refer [css-tokenize]]
-            [nome.fontpick :refer [fp-describe fp-choose fp-computed-weight]]
+            [nome.fontpick :refer [fp-describe fp-choose fp-computed-weight
+                                   fp-choose-drawing]]
             [kin.lang :refer [defn return let comment]]))
 
 (defn ^I32 describe [^Blob b ^:mut ^Cells faces ^:mut ^Cells names
@@ -90,3 +91,45 @@
              "a number is itself")
   (assert-eq (weight (text-blob "") 500000000) 500000000
              "and nothing is the inherited weight"))
+
+(defn ^I32 drawing [^Blob b ^Cells faces ^Cells names ^Cells text ^Cells has]
+  (let [^:mut ^Cells t (new-cells)]
+    (css-tokenize t b)
+    (return (fp-choose-drawing b t faces names text has 1576 400000000
+                               (new-cells) (new-cells) (new-cells) (new-cells)
+                               (new-cells) (new-cells) (new-cells)))))
+
+;; A CHARACTER THE ELEMENT'S FACE CANNOT DRAW (D915): faces A and B, and a
+;; character only B's `cmap` has. `A, B` passes A for B; `A` alone names no
+;; family that can, so the first face that can is the fallback; and a character
+;; nobody has is -1.
+(deftest test-a-character-falls-back-to-a-face-that-draws-it
+  (let [^:mut ^Cells faces (new-cells) ^:mut ^Cells names (new-cells)
+        ^:mut ^Cells text (new-cells) ^:mut ^Cells onlyb (new-cells)
+        ^:mut ^Cells both (new-cells) ^:mut ^Cells none (new-cells)]
+    (describe (text-blob "A") faces names text)
+    (describe (text-blob "B") faces names text)
+    (cells-push onlyb 0) (cells-push onlyb 1)
+    (cells-push both 1) (cells-push both 1)
+    (cells-push none 0) (cells-push none 0)
+    (assert-eq (drawing (text-blob "A, B") faces names text onlyb) 1
+               "A cannot draw it, so B does")
+    (assert-eq (drawing (text-blob "A") faces names text onlyb) 1
+               "and with only A named, the face that can")
+    (assert-eq (drawing (text-blob "A, B") faces names text both) 0
+               "where both can, the first family's")
+    (assert-eq (drawing (text-blob "A, B") faces names text none) -1
+               "and where none can, none")))
+
+;; AND THE FAMILY LIST, NOT THE ORDER OF DECLARATION, CHOOSES AMONG THE FACES
+;; THAT CAN (D915): faces A, B and C where B and C both have the character, and
+;; an element that names `A, C` gets C -- the first face that can would be B.
+(deftest test-the-family-list-chooses-among-faces-that-can
+  (let [^:mut ^Cells faces (new-cells) ^:mut ^Cells names (new-cells)
+        ^:mut ^Cells text (new-cells) ^:mut ^Cells has (new-cells)]
+    (describe (text-blob "A") faces names text)
+    (describe (text-blob "B") faces names text)
+    (describe (text-blob "C") faces names text)
+    (cells-push has 0) (cells-push has 1) (cells-push has 1)
+    (assert-eq (drawing (text-blob "A, C") faces names text has) 2
+               "C, which the element named, and not B")))

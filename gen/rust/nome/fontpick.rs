@@ -476,3 +476,49 @@ pub fn fp_choose(b: &[u8], toks: &mut crate::port::Cells, faces: &mut crate::por
     }
     return f;
 }
+pub fn fp_choose_drawing(b: &[u8], toks: &mut crate::port::Cells, faces: &mut crate::port::Cells, names: &mut crate::port::Cells, text: &mut crate::port::Cells, has: &mut crate::port::Cells, cp: i32, inherited: i32, mut work: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut live: &mut crate::port::Cells, mut rank: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells, mut cover: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells) -> i32 {
+    // The face that DRAWS `cp` for an element (D915): `fp-choose` with
+    // each face covering `cp` exactly where its character map has it --
+    // `has`, one cell a face, which the host reads from each `cmap`. So
+    // the family list is walked as Fonts 4 §5.2 walks it, per character,
+    // and a family none of whose faces can draw the character is passed
+    // for the next one.
+    // 
+    // AND WHEN NO FAMILY THE ELEMENT NAMED CAN, the first declared face
+    // that can -- which is where a user agent would reach for a system
+    // font, and nome has none (P2.23), so the document's own faces are the
+    // fallback. -1 when no face at all has the character, which leaves it
+    // to the element's own face and its `.notdef`.
+    crate::port::cells_drop(cover, 0);
+    crate::port::cells_drop(ranges, 0);
+    let n: i32 = fc_count(faces);
+    let mut j: i32 = 0;
+    while j < n {
+        // One range a face: the character itself, or nothing.
+        if (j < crate::port::cells_len(has)) && (crate::port::cells_at(has, j) == 1) {
+            crate::port::cells_push(ranges, cp);
+            crate::port::cells_push(ranges, cp);
+        } else {
+            crate::port::cells_push(ranges, -2);
+            crate::port::cells_push(ranges, -2);
+        }
+        cv_add(cover, j, 1);
+        j += 1;
+    }
+    let f: i32 = fp_choose(b, toks, faces, names, text, cover, ranges, cp, inherited, work, got, live, rank, scratch);
+    if f >= 0 {
+        if f < crate::port::cells_len(has) {
+            if crate::port::cells_at(has, f) == 1 {
+                return f;
+            }
+        }
+    }
+    let mut k: i32 = 0;
+    while k < n {
+        if (k < crate::port::cells_len(has)) && (crate::port::cells_at(has, k) == 1) {
+            return k;
+        }
+        k += 1;
+    }
+    return -1;
+}

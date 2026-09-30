@@ -60,4 +60,44 @@ public static class Fontpicktest {
         nome.Port.AssertEq(Weight(nome.Port.TextBlob("600"), 400000000), 600000000, "a number is itself");
         nome.Port.AssertEq(Weight(nome.Port.TextBlob(""), 500000000), 500000000, "and nothing is the inherited weight");
     }
+    internal static int Drawing(byte[] b, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells has) {
+        nome.Port.Cells t = nome.Port.NewCells();
+        Csstokens.CssTokenize(t, b);
+        return Fontpick.FpChooseDrawing(b, t, faces, names, text, has, 1576, 400000000, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+    }
+    [Xunit.Fact]
+    public static void TestACharacterFallsBackToAFaceThatDrawsIt() {
+        nome.Port.Cells faces = nome.Port.NewCells();
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells onlyb = nome.Port.NewCells();
+        nome.Port.Cells both = nome.Port.NewCells();
+        nome.Port.Cells none = nome.Port.NewCells();
+        Describe(nome.Port.TextBlob("A"), faces, names, text);
+        Describe(nome.Port.TextBlob("B"), faces, names, text);
+        nome.Port.CellsPush(onlyb, 0);
+        nome.Port.CellsPush(onlyb, 1);
+        nome.Port.CellsPush(both, 1);
+        nome.Port.CellsPush(both, 1);
+        nome.Port.CellsPush(none, 0);
+        nome.Port.CellsPush(none, 0);
+        nome.Port.AssertEq(Drawing(nome.Port.TextBlob("A, B"), faces, names, text, onlyb), 1, "A cannot draw it, so B does");
+        nome.Port.AssertEq(Drawing(nome.Port.TextBlob("A"), faces, names, text, onlyb), 1, "and with only A named, the face that can");
+        nome.Port.AssertEq(Drawing(nome.Port.TextBlob("A, B"), faces, names, text, both), 0, "where both can, the first family's");
+        nome.Port.AssertEq(Drawing(nome.Port.TextBlob("A, B"), faces, names, text, none), -1, "and where none can, none");
+    }
+    [Xunit.Fact]
+    public static void TestTheFamilyListChoosesAmongFacesThatCan() {
+        nome.Port.Cells faces = nome.Port.NewCells();
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells has = nome.Port.NewCells();
+        Describe(nome.Port.TextBlob("A"), faces, names, text);
+        Describe(nome.Port.TextBlob("B"), faces, names, text);
+        Describe(nome.Port.TextBlob("C"), faces, names, text);
+        nome.Port.CellsPush(has, 0);
+        nome.Port.CellsPush(has, 1);
+        nome.Port.CellsPush(has, 1);
+        nome.Port.AssertEq(Drawing(nome.Port.TextBlob("A, C"), faces, names, text, has), 2, "C, which the element named, and not B");
+    }
 }

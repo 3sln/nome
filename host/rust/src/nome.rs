@@ -44,6 +44,7 @@ use crate::nome::paint;
 use crate::nome::conds;
 use crate::nome::counters;
 use crate::nome::counterstyle;
+use crate::nome::cmap;
 use crate::nome::csstokens;
 use crate::nome::fontmatch;
 use crate::nome::fontpick;
@@ -2769,6 +2770,7 @@ pub struct FaceSet {
     text: port::Cells,
     memo: HashMap<i32, i32>,
     weights: HashMap<i32, i32>,
+    drawing: HashMap<(i32, i32), i32>,
 }
 
 /// Whether this build can turn a `format()` code into an sfnt.
@@ -5597,21 +5599,35 @@ impl Document {
             let pface = self.face_of(&mut fset, el);
             let mut chface = port::Cells::new();
             let mut box_face: HashMap<i32, i32> = HashMap::new();
-            let (mut flast, mut fcur) = (-1, pface);
+            let (mut flast, mut fcur, mut fel) = (-1, pface, el);
             for i in 0..port::cells_len(&owner) {
                 let bx = port::cells_at(&owner, i);
                 if bx != flast {
                     flast = bx;
                     fcur = pface;
+                    fel = el;
                     let (mut boxes, kids, root) = self.boxes.take().unwrap();
                     let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
                     self.boxes = Some((boxes, kids, root));
                     if oe >= 0 {
                         fcur = self.face_of(&mut fset, oe);
+                        fel = oe;
                     }
                     box_face.insert(bx, fcur);
                 }
-                port::cells_push(&mut chface, fcur);
+                // AND A CHARACTER ITS FACE CANNOT DRAW FALLS BACK (D915).
+                let mut cf = fcur;
+                let cp = port::cells_at(&cps, i);
+                if cp > 32 {
+                    let fb = self.face_bytes(fcur as usize);
+                    if cmap::glyph_for(&fb, cp) <= 0 {
+                        let g = self.face_drawing(&mut fset, fel, cp);
+                        if g >= 0 {
+                            cf = g;
+                        }
+                    }
+                }
+                port::cells_push(&mut chface, cf);
             }
             let size = self.font_size_of(el);
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
@@ -6905,6 +6921,7 @@ impl Document {
             text: port::Cells::new(),
             memo: HashMap::new(),
             weights: HashMap::new(),
+            drawing: HashMap::new(),
         };
         for f in &self.faces {
             let b = f.descr.as_bytes().to_vec();
@@ -7092,6 +7109,36 @@ impl Document {
             };
         }
         self.length_in(el, "line-height", &t)
+    }
+
+    /// The face that draws `cp` for `el` when its own cannot (D915); see the
+    /// Go host's `faceDrawing`.
+    fn face_drawing(&mut self, fs: &mut FaceSet, el: i32, cp: i32) -> i32 {
+        if let Some(f) = fs.drawing.get(&(el, cp)) {
+            return *f;
+        }
+        let mut has = port::Cells::new();
+        for j in 0..self.face_count() {
+            let fb = self.face_bytes(j);
+            port::cells_push(&mut has, if cmap::glyph_for(&fb, cp) > 0 { 1 } else { 0 });
+        }
+        let text = format!("{};{};{};{}", self.value(el, "font-family"),
+                           self.value(el, "font-weight"),
+                           self.value(el, "font-style"),
+                           self.value(el, "font-stretch"));
+        let b = text.as_bytes().to_vec();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &b);
+        let parent = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+        let inherited = self.weight_of(fs, parent);
+        let f = fontpick::fp_choose_drawing(&b, &mut toks, &mut fs.faces, &mut fs.names,
+                                            &mut fs.text, &mut has, cp, inherited,
+                                            &mut port::Cells::new(), &mut port::Cells::new(),
+                                            &mut port::Cells::new(), &mut port::Cells::new(),
+                                            &mut port::Cells::new(), &mut port::Cells::new(),
+                                            &mut port::Cells::new());
+        fs.drawing.insert((el, cp), f);
+        f
     }
 
     /// An element's computed `font-weight` as a number (D898); see the Go

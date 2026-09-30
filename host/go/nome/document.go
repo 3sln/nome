@@ -21,6 +21,7 @@ import (
 	"nome/contentlist"
 	"nome/counters"
 	"nome/counterstyle"
+	"nome/cmap"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/custom"
@@ -3716,15 +3717,25 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		pface := d.faceOf(fs, el)
 		chface := port.NewCells()
 		boxFace := map[int32]int32{}
-		for i, last, f := int32(0), int32(-1), pface; i < port.CellsLen(owner); i++ {
+		for i, last, f, fel := int32(0), int32(-1), pface, el; i < port.CellsLen(owner); i++ {
 			if box := port.CellsAt(owner, i); box != last {
-				last, f = box, pface
+				last, f, fel = box, pface, el
 				if oe := para.PaOwnerEl(d.boxes, d.Nodes, box); oe >= 0 {
-					f = d.faceOf(fs, oe)
+					f, fel = d.faceOf(fs, oe), oe
 				}
 				boxFace[box] = f
 			}
-			port.CellsPush(chface, f)
+			// AND A CHARACTER ITS FACE CANNOT DRAW FALLS BACK (D915) to a face
+			// that can, down the element's own family list first -- Fonts 4
+			// §5.2 chooses per character, so a `ب` in a Latin face is drawn in
+			// whichever declared face has it rather than as `.notdef`.
+			cf := f
+			if cp := port.CellsAt(cps, i); cp > 32 && cmap.GlyphFor(d.FaceBytes(int(f)), cp) <= 0 {
+				if g := d.faceDrawing(fs, fel, cp); g >= 0 {
+					cf = g
+				}
+			}
+			port.CellsPush(chface, cf)
 		}
 		// EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895). A character
 		// whose box gives no size takes the paragraph's.
@@ -5673,11 +5684,12 @@ func (d *Document) verticalAlign(el, size, lh int32) (int32, int32) {
 type faceSet struct {
 	faces, names, text *port.Cells
 	memo, weights      map[int32]int32
+	drawing            map[[2]int32]int32
 }
 
 func (d *Document) faceSet() *faceSet {
 	fs := &faceSet{port.NewCells(), port.NewCells(), port.NewCells(),
-		map[int32]int32{}, map[int32]int32{}}
+		map[int32]int32{}, map[int32]int32{}, map[[2]int32]int32{}}
 	for _, f := range d.faces {
 		b := []byte(f.Descr)
 		toks := port.NewCells()
@@ -5843,6 +5855,34 @@ func (d *Document) lineHeightOf(el int32) int32 {
 		return 0
 	}
 	return d.lengthIn(el, "line-height", t)
+}
+
+// faceDrawing is the face that draws character `cp` for element `el` when its
+// own face cannot (D915): `fp-choose-drawing` over which faces' `cmap`s have the
+// character. -1 when none does.
+func (d *Document) faceDrawing(fs *faceSet, el, cp int32) int32 {
+	key := [2]int32{el, cp}
+	if f, ok := fs.drawing[key]; ok {
+		return f
+	}
+	has := port.NewCells()
+	for j := 0; j < d.FaceCount(); j++ {
+		v := int32(0)
+		if cmap.GlyphFor(d.FaceBytes(j), cp) > 0 {
+			v = 1
+		}
+		port.CellsPush(has, v)
+	}
+	b := []byte(d.Value(el, "font-family") + ";" + d.Value(el, "font-weight") +
+		";" + d.Value(el, "font-style") + ";" + d.Value(el, "font-stretch"))
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	f := fontpick.FpChooseDrawing(b, toks, fs.faces, fs.names, fs.text, has, cp,
+		d.weightOf(fs, dom.NodeAt(d.Nodes, el, dom.NfParent())), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells())
+	fs.drawing[key] = f
+	return f
 }
 
 // weightOf is an element's computed `font-weight` as a number (D898): the

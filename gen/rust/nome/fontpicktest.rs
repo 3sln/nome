@@ -59,3 +59,43 @@ fn test_bolder_and_lighter_are_relative() {
     crate::port::assert_eq(weight(&crate::port::text_blob("600")[..], 400000000), 600000000, "a number is itself");
     crate::port::assert_eq(weight(&crate::port::text_blob("")[..], 500000000), 500000000, "and nothing is the inherited weight");
 }
+pub(crate) fn drawing(b: &[u8], faces: &mut crate::port::Cells, names: &mut crate::port::Cells, text: &mut crate::port::Cells, has: &mut crate::port::Cells) -> i32 {
+    let mut t: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(t, b);
+    return fp_choose_drawing(b, t, faces, names, text, has, 1576, 400000000, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+}
+#[test]
+fn test_a_character_falls_back_to_a_face_that_draws_it() {
+    let mut faces: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut onlyb: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut both: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    describe(&crate::port::text_blob("A")[..], faces, names, text);
+    describe(&crate::port::text_blob("B")[..], faces, names, text);
+    crate::port::cells_push(onlyb, 0);
+    crate::port::cells_push(onlyb, 1);
+    crate::port::cells_push(both, 1);
+    crate::port::cells_push(both, 1);
+    crate::port::cells_push(none, 0);
+    crate::port::cells_push(none, 0);
+    crate::port::assert_eq(drawing(&crate::port::text_blob("A, B")[..], faces, names, text, onlyb), 1, "A cannot draw it, so B does");
+    crate::port::assert_eq(drawing(&crate::port::text_blob("A")[..], faces, names, text, onlyb), 1, "and with only A named, the face that can");
+    crate::port::assert_eq(drawing(&crate::port::text_blob("A, B")[..], faces, names, text, both), 0, "where both can, the first family's");
+    crate::port::assert_eq(drawing(&crate::port::text_blob("A, B")[..], faces, names, text, none), -1, "and where none can, none");
+}
+#[test]
+fn test_the_family_list_chooses_among_faces_that_can() {
+    let mut faces: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut has: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    describe(&crate::port::text_blob("A")[..], faces, names, text);
+    describe(&crate::port::text_blob("B")[..], faces, names, text);
+    describe(&crate::port::text_blob("C")[..], faces, names, text);
+    crate::port::cells_push(has, 0);
+    crate::port::cells_push(has, 1);
+    crate::port::cells_push(has, 1);
+    crate::port::assert_eq(drawing(&crate::port::text_blob("A, C")[..], faces, names, text, has), 2, "C, which the element named, and not B");
+}

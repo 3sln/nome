@@ -1179,16 +1179,27 @@ public final class Document {
             int pface = faceOf(fset, el);
             nome.Port.Cells chface = nome.Port.newCells();
             java.util.HashMap<Integer, Integer> boxFace = new java.util.HashMap<>();
-            for (int i = 0, last = -1, f = pface; i < nome.Port.cellsLen(owner); i++) {
+            for (int i = 0, last = -1, f = pface, fel = el; i < nome.Port.cellsLen(owner); i++) {
                 int bx = nome.Port.cellsAt(owner, i);
                 if (bx != last) {
                     last = bx;
                     f = pface;
+                    fel = el;
                     int oe = nome.Para.paOwnerEl(boxes, nodes, bx);
-                    if (oe >= 0) f = faceOf(fset, oe);
+                    if (oe >= 0) {
+                        f = faceOf(fset, oe);
+                        fel = oe;
+                    }
                     boxFace.put(bx, f);
                 }
-                nome.Port.cellsPush(chface, f);
+                // AND A CHARACTER ITS FACE CANNOT DRAW FALLS BACK (D915).
+                int cf = f;
+                int ccp = nome.Port.cellsAt(cps, i);
+                if (ccp > 32 && nome.Cmap.glyphFor(faceBytes(f), ccp) <= 0) {
+                    int g = faceDrawing(fset, fel, ccp);
+                    if (g >= 0) cf = g;
+                }
+                nome.Port.cellsPush(chface, cf);
             }
             int fsize = fontSizeOf(el);
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
@@ -3920,6 +3931,7 @@ public final class Document {
         final nome.Port.Cells text = nome.Port.newCells();
         final java.util.HashMap<Integer, Integer> memo = new java.util.HashMap<>();
         final java.util.HashMap<Integer, Integer> weights = new java.util.HashMap<>();
+        final java.util.HashMap<Long, Integer> drawing = new java.util.HashMap<>();
     }
 
     private FaceSet faceSet() {
@@ -4052,6 +4064,29 @@ public final class Document {
             }
         }
         return lengthIn(el, "line-height", t);
+    }
+
+    /** The face that draws `cp` for `el` when its own cannot (D915); see the Go host's `faceDrawing`. */
+    private int faceDrawing(FaceSet fs, int el, int cp) {
+        long key = ((long) el << 32) | (cp & 0xffffffffL);
+        Integer hit = fs.drawing.get(key);
+        if (hit != null) return hit;
+        nome.Port.Cells has = nome.Port.newCells();
+        for (int j = 0; j < faceCount(); j++) {
+            nome.Port.cellsPush(has, nome.Cmap.glyphFor(faceBytes(j), cp) > 0 ? 1 : 0);
+        }
+        byte[] b = (value(el, "font-family") + ";" + value(el, "font-weight") + ";"
+            + value(el, "font-style") + ";" + value(el, "font-stretch"))
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, b);
+        int inherited = weightOf(fs, nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent()));
+        int f = nome.Fontpick.fpChooseDrawing(b, toks, fs.faces, fs.names, fs.text, has, cp,
+            inherited, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells());
+        fs.drawing.put(key, f);
+        return f;
     }
 
     /** An element's computed `font-weight` as a number (D898); see the Go host. */
