@@ -3693,13 +3693,13 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		}
 		// EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895). A character
 		// whose box gives no size takes the paragraph's.
-		psize := d.lengthLu(d.Value(el, "font-size"))
+		psize := d.fontSizeOf(fs, el)
 		sizes := port.NewCells()
 		for i, last, sz := int32(0), int32(-1), psize; i < port.CellsLen(owner); i++ {
 			if box := port.CellsAt(owner, i); box != last {
 				last, sz = box, psize
 				if oe := para.PaOwnerEl(d.boxes, d.Nodes, box); oe >= 0 {
-					if v := d.lengthLu(d.Value(oe, "font-size")); v > 0 {
+					if v := d.fontSizeOf(fs, oe); v > 0 {
 						sz = v
 					}
 				}
@@ -3786,7 +3786,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					hyps, 2, 3, hmode)
 				face := d.FaceBytes(int(pface))
 				hglyph = para.PaHyphenGlyph(face)
-				if size := d.lengthLu(d.Value(el, "font-size")); size > 0 {
+				if size := d.fontSizeOf(fs, el); size > 0 {
 					hyw = para.PaHyphenAdvance(face, hglyph, size, upem)
 				}
 			}
@@ -3846,7 +3846,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// the runs below carry ids and positions and forget the text.
 		para.PaUnicodeFaced(cps, buf, chface, uni)
 		if colour, ok := d.colourOf(el, "color"); ok {
-			size := d.lengthLu(d.Value(el, "font-size"))
+			size := d.fontSizeOf(fs, el)
 			// THE ASCENT AND THE DESCENT COME FROM `hhea` AND ARE SCALED LIKE THE
 			// ADVANCES (D838), per box now, in `lineMetrics` (D896).
 			align, rtl := d.textAlign(el)
@@ -3915,7 +3915,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				// AND ITS OWN SIZE, which the PDF's `Tf` is (D895).
 				tsize := size
 				if pe := dom.NodeAt(d.Nodes, tel, dom.NfParent()); pe >= 0 {
-					if v := d.lengthLu(d.Value(pe, "font-size")); v > 0 {
+					if v := d.fontSizeOf(fs, pe); v > 0 {
 						tsize = v
 					}
 				}
@@ -5407,7 +5407,7 @@ func (d *Document) lineMetrics(n int32, fs *faceSet) *port.Cells {
 		asc, desc, lh, xh := int32(0), int32(0), int32(0), int32(0)
 		align, shift := linebox.LbBaseline(), int32(0)
 		if el >= 0 && face != nil && upem > 0 {
-			size := d.lengthLu(d.Value(el, "font-size"))
+			size := d.fontSizeOf(fs, el)
 			if size > 0 {
 				asc = lu.LuScale(metrics.HheaAscender(face), size, upem)
 				desc = lu.LuScale(-metrics.HheaDescender(face), size, upem)
@@ -5473,13 +5473,13 @@ func (d *Document) verticalAlign(el, size, lh int32) (int32, int32) {
 // from each face's descriptors, and the answer per element remembered for the
 // one pass it is built for.
 type faceSet struct {
-	faces, names, text *port.Cells
-	memo, weights      map[int32]int32
+	faces, names, text    *port.Cells
+	memo, weights, sizes map[int32]int32
 }
 
 func (d *Document) faceSet() *faceSet {
 	fs := &faceSet{port.NewCells(), port.NewCells(), port.NewCells(),
-		map[int32]int32{}, map[int32]int32{}}
+		map[int32]int32{}, map[int32]int32{}, map[int32]int32{}}
 	for _, f := range d.faces {
 		b := []byte(f.Descr)
 		toks := port.NewCells()
@@ -5512,6 +5512,61 @@ func (d *Document) faceOf(fs *faceSet, el int32) int32 {
 	}
 	fs.memo[el] = f
 	return f
+}
+
+// fontSizeOf is an element's COMPUTED `font-size` in LayoutUnits (D901), which
+// every host had read through `lengthLu` -- whose context is the ROOT's, so
+// `2em` was twice the root's size wherever it was written, and `smaller`,
+// `larger` and the absolute keywords were not lengths at all and answered
+// nought. So a `<sup>` (the user agent's `font-size: smaller`) drew at its
+// paragraph's size.
+//
+// THE CHAIN `bb absolute` HAS GATED SINCE P2.17, walked by the host: a
+// declaration is computed WHERE IT WAS WRITTEN (D209), so an inherited `2em` is
+// its writer's answer and not doubled again; a keyword is `abs-font-size`
+// against the parent's size; anything else is `abs-length` with the parent's
+// size as both `em` and the percentage basis. No declaration anywhere is the
+// initial `medium`, the configured root size.
+func (d *Document) fontSizeOf(fs *faceSet, el int32) int32 {
+	root := d.cfg.RootFontSize
+	if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
+		return root
+	}
+	if v, ok := fs.sizes[el]; ok {
+		return v
+	}
+	size := root
+	if row := d.propRow("font-size"); row != noRow {
+		r := d.resolver()(el, row, 0)
+		switch {
+		case r.Initial:
+		case r.At >= 0 && r.At != el:
+			size = d.fontSizeOf(fs, r.At)
+		default:
+			base := d.fontSizeOf(fs, dom.NodeAt(d.Nodes, el, dom.NfParent()))
+			size = base
+			b := []byte(strings.TrimSpace(r.Text))
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, b)
+			n := port.CellsLen(toks)
+			if px := cssvalues.AbsFontSize(b, toks, 0, n, base, root); px >= 0 {
+				size = px
+			} else {
+				ctx := port.NewCells()
+				cssvalues.CtxFill(ctx, base, root, 0, 0, 0, 0, d.cfg.ViewportWidth,
+					d.cfg.ViewportHeight, 0)
+				port.CellsSet(ctx, cssvalues.CxBasis(), base)
+				port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+				stack := port.NewCells()
+				if cssvalues.AbsLength(port.NewCells(), port.NewCells(), stack, ctx,
+					b, toks, 0, n) == cssvalues.EvLength() {
+					size = cssvalues.MathValue(stack)
+				}
+			}
+		}
+	}
+	fs.sizes[el] = size
+	return size
 }
 
 // weightOf is an element's computed `font-weight` as a number (D898): the

@@ -2239,6 +2239,30 @@ func main() {
 		fmt.Sprint(yAt(sup, true) > yAt(sup, false)), "true")
 	check("and sub below it",
 		fmt.Sprint(yAt(sub, true) < yAt(sub, false)), "true")
+	// AND A COMPUTED `font-size` PER ELEMENT (D901): every host resolved a
+	// font size against the ROOT's, so `smaller` was nought and `2em` twice the
+	// root's. A `<sup>` -- the user agent's `smaller` and `super` -- is raised
+	// and drawn at five-sixths of its paragraph's size now.
+	tf := func(body, size string) bool {
+		return bytes.Contains(dtDoc(body), []byte(" "+size+" Tf"))
+	}
+	realSup := `<p>ab<sup>cd</sup></p>`
+	// FIVE-SIXTHS OF 16px IS 853 LayoutUnits, which prints a hair under 10pt.
+	near10 := false
+	for _, m := range regexp.MustCompile(` ([0-9.]+) Tf`).FindAllSubmatch(dtDoc(realSup), -1) {
+		if v, _ := strconv.ParseFloat(string(m[1]), 64); v > 9.9 && v < 10.1 {
+			near10 = true
+		}
+	}
+	check("a sup is drawn smaller and above its line's baseline",
+		fmt.Sprint(near10, yAt(realSup, true) > yAt(realSup, false)), "true true")
+	check("and 2em and 150% are of the parent's size",
+		fmt.Sprint(tf(`<p style="font-size:10px">a<span style="font-size:2em">b</span></p>`, "15"),
+			tf(`<p style="font-size:10px">a<span style="font-size:150%">b</span></p>`, "11.25")),
+		"true true")
+	check("and an inherited 2em is its writer's and not doubled again",
+		fmt.Sprint(tf(`<p>a<span style="font-size:2em"><span>b</span></span></p>`, "24"),
+			tf(`<p>a<span style="font-size:2em"><span>b</span></span></p>`, "48")), "true false")
 	raised := `<p>ab<span style="vertical-align:4px">cd</span></p>`
 	check("and a length raises a box by itself",
 		fmt.Sprintf("%.2f", yAt(raised, true)-yAt(raised, false)), "3.00")

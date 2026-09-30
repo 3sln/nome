@@ -2765,6 +2765,7 @@ pub struct FaceSet {
     text: port::Cells,
     memo: HashMap<i32, i32>,
     weights: HashMap<i32, i32>,
+    sizes: HashMap<i32, i32>,
 }
 
 /// Whether this build can turn a `format()` code into an sfnt.
@@ -5592,8 +5593,7 @@ impl Document {
                 }
                 port::cells_push(&mut chface, fcur);
             }
-            let fs = self.value(el, "font-size");
-            let size = self.length_lu(&fs);
+            let size = self.font_size_of(&mut fset, el);
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
             let mut sizes = port::Cells::new();
             let (mut zlast, mut zsz) = (-1, size);
@@ -5606,8 +5606,7 @@ impl Document {
                     let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
                     self.boxes = Some((boxes, kids, root));
                     if oe >= 0 {
-                        let v = self.value(oe, "font-size");
-                        let v = self.length_lu(&v);
+                        let v = self.font_size_of(&mut fset, oe);
                         if v > 0 {
                             zsz = v;
                         }
@@ -5691,8 +5690,7 @@ impl Document {
                                       &mut port::Cells::new(), &mut hyps, 2, 3, hmode);
                     let face = self.face_bytes(pface as usize);
                     hglyph = para::pa_hyphen_glyph(&face);
-                    let fsv = self.value(el, "font-size");
-                    let hs = self.length_lu(&fsv);
+                    let hs = self.font_size_of(&mut fset, el);
                     if hs > 0 {
                         hyw = para::pa_hyphen_advance(&face, hglyph, hs, upem);
                     }
@@ -5818,8 +5816,7 @@ impl Document {
                     // AND ITS OWN SIZE (D895).
                     let mut tsize = size;
                     if pe >= 0 {
-                        let v = self.value(pe, "font-size");
-                        let v = self.length_lu(&v);
+                        let v = self.font_size_of(&mut fset, pe);
                         if v > 0 {
                             tsize = v;
                         }
@@ -6727,8 +6724,7 @@ impl Document {
             let (mut asc, mut desc, mut lh, mut xh) = (0, 0, 0, 0);
             let (mut align, mut shift) = (linebox::lb_baseline(), 0);
             if el >= 0 && have && upem > 0 {
-                let fs = self.value(el, "font-size");
-                let size = self.length_lu(&fs);
+                let size = self.font_size_of(fs, el);
                 if size > 0 {
                     asc = lu::lu_scale(metrics::hhea_ascender(&face), size, upem);
                     desc = lu::lu_scale(-metrics::hhea_descender(&face), size, upem);
@@ -6790,6 +6786,7 @@ impl Document {
             text: port::Cells::new(),
             memo: HashMap::new(),
             weights: HashMap::new(),
+            sizes: HashMap::new(),
         };
         for f in &self.faces {
             let b = f.descr.as_bytes().to_vec();
@@ -6831,6 +6828,63 @@ impl Document {
         }
         fs.memo.insert(el, f);
         f
+    }
+
+    /// An element's COMPUTED `font-size` in LayoutUnits (D901); see the Go
+    /// host's `fontSizeOf`. The element a declaration was written on is its
+    /// style row's `vf-el`.
+    fn font_size_of(&mut self, fs: &mut FaceSet, el: i32) -> i32 {
+        let root = self.cfg.root_font_size;
+        if el < 0 || dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
+            return root;
+        }
+        if let Some(v) = fs.sizes.get(&el) {
+            return *v;
+        }
+        let mut size = root;
+        let row = self.prop_row("font-size");
+        if row != i32::MIN {
+            let r = self.resolved(el, row, 0);
+            if !r.initial {
+                let at = if r.row >= 0 {
+                    computed::sv_at(&mut self.style, r.row, computed::vf_el())
+                } else {
+                    el
+                };
+                if at >= 0 && at != el {
+                    size = self.font_size_of(fs, at);
+                } else {
+                    let parent = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+                    let base = self.font_size_of(fs, parent);
+                    size = base;
+                    let b = r.text.trim().as_bytes().to_vec();
+                    let mut toks = port::Cells::new();
+                    csstokens::css_tokenize(&mut toks, &b);
+                    let n = port::cells_len(&toks);
+                    let px = cssvalues::abs_font_size(&b, &mut toks, 0, n, base, root);
+                    if px >= 0 {
+                        size = px;
+                    } else {
+                        let mut ctx = port::Cells::new();
+                        cssvalues::ctx_fill(&mut ctx, base, root, 0, 0, 0, 0,
+                                            self.cfg.viewport_width,
+                                            self.cfg.viewport_height, 0);
+                        port::cells_set(&mut ctx, cssvalues::cx_basis(), base);
+                        port::cells_set(&mut ctx, cssvalues::cx_basis_ok(), 1);
+                        let mut stack = port::Cells::new();
+                        if cssvalues::abs_length(&mut port::Cells::new(),
+                                                 &mut port::Cells::new(), &mut stack,
+                                                 &mut ctx, &b, &mut toks, 0, n)
+                            == cssvalues::ev_length()
+                        {
+                            size = cssvalues::math_value(&mut stack);
+                        }
+                    }
+                }
+            }
+        }
+        fs.sizes.insert(el, size);
+        size
     }
 
     /// An element's computed `font-weight` as a number (D898); see the Go

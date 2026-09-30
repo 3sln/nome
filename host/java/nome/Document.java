@@ -1169,7 +1169,7 @@ public final class Document {
                 }
                 nome.Port.cellsPush(chface, f);
             }
-            int fsize = lengthLu(value(el, "font-size"));
+            int fsize = fontSizeOf(fset, el);
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
             nome.Port.Cells sizes = nome.Port.newCells();
             for (int i = 0, last = -1, sz = fsize; i < nome.Port.cellsLen(owner); i++) {
@@ -1179,7 +1179,7 @@ public final class Document {
                     sz = fsize;
                     int oe = nome.Para.paOwnerEl(boxes, nodes, bx);
                     if (oe >= 0) {
-                        int v = lengthLu(value(oe, "font-size"));
+                        int v = fontSizeOf(fset, oe);
                         if (v > 0) sz = v;
                     }
                 }
@@ -1247,7 +1247,7 @@ public final class Document {
                         nome.Port.newCells(), hyps, 2, 3, hmode);
                     byte[] hface = faceBytes(pface);
                     hglyph = nome.Para.paHyphenGlyph(hface);
-                    int hs = lengthLu(value(el, "font-size"));
+                    int hs = fontSizeOf(fset, el);
                     if (hs > 0) hyw = nome.Para.paHyphenAdvance(hface, hglyph, hs, upem);
                 }
                 count = nome.Para.paLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
@@ -1348,7 +1348,7 @@ public final class Document {
                     nome.Port.cellsSet(texts, row + 2, boxFace.getOrDefault(tb, 0));
                     int tsize = fsize;
                     if (pe >= 0) {
-                        int v = lengthLu(value(pe, "font-size"));
+                        int v = fontSizeOf(fset, pe);
                         if (v > 0) tsize = v;
                     }
                     nome.Port.cellsSet(texts, row + 3, tsize);
@@ -3774,6 +3774,7 @@ public final class Document {
         final nome.Port.Cells text = nome.Port.newCells();
         final java.util.HashMap<Integer, Integer> memo = new java.util.HashMap<>();
         final java.util.HashMap<Integer, Integer> weights = new java.util.HashMap<>();
+        final java.util.HashMap<Integer, Integer> sizes = new java.util.HashMap<>();
     }
 
     private FaceSet faceSet() {
@@ -3805,6 +3806,51 @@ public final class Document {
         if (f < 0) f = 0;
         fs.memo.put(el, f);
         return f;
+    }
+
+    /** An element's COMPUTED `font-size` in LayoutUnits (D901); see the Go host's `fontSizeOf`. */
+    private int fontSizeOf(FaceSet fs, int el) {
+        int root = cfg.rootFontSize;
+        if (el < 0 || nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
+            return root;
+        }
+        Integer hit = fs.sizes.get(el);
+        if (hit != null) return hit;
+        int size = root;
+        int row = propRow("font-size");
+        if (row != NO_ROW) {
+            nome.Resolver.Resolved r = resolver().value(el, row, 0);
+            if (!r.initial) {
+                if (r.at >= 0 && r.at != el) {
+                    size = fontSizeOf(fs, r.at);
+                } else {
+                    int base = fontSizeOf(fs, nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent()));
+                    size = base;
+                    byte[] b = new String(r.text, java.nio.charset.StandardCharsets.UTF_8)
+                        .trim().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                    nome.Port.Cells toks = nome.Port.newCells();
+                    nome.Csstokens.cssTokenize(toks, b);
+                    int n = nome.Port.cellsLen(toks);
+                    int px = nome.Cssvalues.absFontSize(b, toks, 0, n, base, root);
+                    if (px >= 0) {
+                        size = px;
+                    } else {
+                        nome.Port.Cells ctx = nome.Port.newCells();
+                        nome.Cssvalues.ctxFill(ctx, base, root, 0, 0, 0, 0,
+                            cfg.viewportWidth, cfg.viewportHeight, 0);
+                        nome.Port.cellsSet(ctx, nome.Cssvalues.cxBasis(), base);
+                        nome.Port.cellsSet(ctx, nome.Cssvalues.cxBasisOk(), 1);
+                        nome.Port.Cells stack = nome.Port.newCells();
+                        if (nome.Cssvalues.absLength(nome.Port.newCells(), nome.Port.newCells(),
+                                stack, ctx, b, toks, 0, n) == nome.Cssvalues.evLength()) {
+                            size = nome.Cssvalues.mathValue(stack);
+                        }
+                    }
+                }
+            }
+        }
+        fs.sizes.put(el, size);
+        return size;
     }
 
     /** An element's computed `font-weight` as a number (D898); see the Go host. */
@@ -3839,7 +3885,7 @@ public final class Document {
             int asc = 0, desc = 0, lh = 0, xh = 0;
             int[] va = {nome.Linebox.lbBaseline(), 0};
             if (el >= 0 && have && upem > 0) {
-                int size = lengthLu(value(el, "font-size"));
+                int size = fontSizeOf(fset, el);
                 if (size > 0) {
                     asc = nome.Lu.luScale(nome.Metrics.hheaAscender(face), size, upem);
                     desc = nome.Lu.luScale(-nome.Metrics.hheaDescender(face), size, upem);

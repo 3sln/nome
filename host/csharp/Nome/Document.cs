@@ -1833,7 +1833,7 @@ public sealed class Document {
                 }
                 nome.Port.CellsPush(chface, cf);
             }
-            int fsize = LengthLu(Value(el, "font-size"));
+            int fsize = FontSizeOf(fset, el);
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
             var sizes = nome.Port.NewCells();
             for (int i = 0, last = -1, sz = fsize; i < nome.Port.CellsLen(owner); i++) {
@@ -1843,7 +1843,7 @@ public sealed class Document {
                     sz = fsize;
                     int oe = nome.Para.PaOwnerEl(boxes, Nodes, bx);
                     if (oe >= 0) {
-                        int v = LengthLu(Value(oe, "font-size"));
+                        int v = FontSizeOf(fset, oe);
                         if (v > 0) sz = v;
                     }
                 }
@@ -1911,7 +1911,7 @@ public sealed class Document {
                         nome.Port.NewCells(), hyps, 2, 3, hmode);
                     byte[] hface = FaceBytes(pface);
                     hglyph = nome.Para.PaHyphenGlyph(hface);
-                    int hs = LengthLu(Value(el, "font-size"));
+                    int hs = FontSizeOf(fset, el);
                     if (hs > 0) hyw = nome.Para.PaHyphenAdvance(hface, hglyph, hs, upem);
                 }
                 count = nome.Para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
@@ -2011,7 +2011,7 @@ public sealed class Document {
                         boxFace.TryGetValue(tb, out int tface) ? tface : 0);
                     int tsize = fsize;
                     if (pe >= 0) {
-                        int v = LengthLu(Value(pe, "font-size"));
+                        int v = FontSizeOf(fset, pe);
                         if (v > 0) tsize = v;
                     }
                     nome.Port.CellsSet(texts, row + 3, tsize);
@@ -4611,6 +4611,7 @@ public sealed class Document {
         public readonly nome.Port.Cells Text = nome.Port.NewCells();
         public readonly System.Collections.Generic.Dictionary<int, int> Memo = new();
         public readonly System.Collections.Generic.Dictionary<int, int> Weights = new();
+        public readonly System.Collections.Generic.Dictionary<int, int> Sizes = new();
     }
 
     private FaceSet MakeFaceSet() {
@@ -4642,6 +4643,51 @@ public sealed class Document {
         if (f < 0) f = 0;
         fs.Memo[el] = f;
         return f;
+    }
+
+    /// <summary>An element's COMPUTED `font-size` in LayoutUnits (D901); see
+    /// the Go host's `fontSizeOf`.</summary>
+    private int FontSizeOf(FaceSet fs, int el) {
+        int root = Cfg.RootFontSize;
+        if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
+            return root;
+        }
+        if (fs.Sizes.TryGetValue(el, out int hit)) return hit;
+        int size = root;
+        int row = PropRow("font-size");
+        if (row != NO_ROW) {
+            nome.Resolver.Resolved r = Resolver_().Value(el, row, 0);
+            if (!r.Initial) {
+                if (r.At >= 0 && r.At != el) {
+                    size = FontSizeOf(fs, r.At);
+                } else {
+                    int fbase = FontSizeOf(fs, nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent()));
+                    size = fbase;
+                    byte[] b = System.Text.Encoding.UTF8.GetBytes(
+                        System.Text.Encoding.UTF8.GetString(r.Text).Trim());
+                    var toks = nome.Port.NewCells();
+                    nome.Csstokens.CssTokenize(toks, b);
+                    int n = nome.Port.CellsLen(toks);
+                    int px = nome.Cssvalues.AbsFontSize(b, toks, 0, n, fbase, root);
+                    if (px >= 0) {
+                        size = px;
+                    } else {
+                        var ctx = nome.Port.NewCells();
+                        nome.Cssvalues.CtxFill(ctx, fbase, root, 0, 0, 0, 0,
+                            Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
+                        nome.Port.CellsSet(ctx, nome.Cssvalues.CxBasis(), fbase);
+                        nome.Port.CellsSet(ctx, nome.Cssvalues.CxBasisOk(), 1);
+                        var stack = nome.Port.NewCells();
+                        if (nome.Cssvalues.AbsLength(nome.Port.NewCells(), nome.Port.NewCells(),
+                                stack, ctx, b, toks, 0, n) == nome.Cssvalues.EvLength()) {
+                            size = nome.Cssvalues.MathValue(stack);
+                        }
+                    }
+                }
+            }
+        }
+        fs.Sizes[el] = size;
+        return size;
     }
 
     /// <summary>An element's computed `font-weight` as a number (D898); see
@@ -4677,7 +4723,7 @@ public sealed class Document {
             int asc = 0, desc = 0, lh = 0, xh = 0;
             int vaAlign = nome.Linebox.LbBaseline(), vaShift = 0;
             if (el >= 0 && have && upem > 0) {
-                int size = LengthLu(Value(el, "font-size"));
+                int size = FontSizeOf(fset, el);
                 if (size > 0) {
                     asc = nome.Lu.LuScale(nome.Metrics.HheaAscender(face), size, upem);
                     desc = nome.Lu.LuScale(-nome.Metrics.HheaDescender(face), size, upem);
