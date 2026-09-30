@@ -3791,7 +3791,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				}
 			}
 			count = para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
-				port.NewCells(), out, hflags)
+				port.NewCells(), out, hflags, indent)
 		}
 		if count <= 0 {
 			continue

@@ -5699,7 +5699,7 @@ impl Document {
                 }
                 count = para::pa_lines_hyphenated(&mut cps, &mut buf, avail, &mut hyps, hyw,
                                                   hmode, &mut port::Cells::new(), &mut out,
-                                                  &mut hflags);
+                                                  &mut hflags, indent);
             }
             if count <= 0 {
                 continue;

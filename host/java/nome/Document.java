@@ -1251,7 +1251,7 @@ public final class Document {
                     if (hs > 0) hyw = nome.Para.paHyphenAdvance(hface, hglyph, hs, upem);
                 }
                 count = nome.Para.paLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
-                    nome.Port.newCells(), out, hflags);
+                    nome.Port.newCells(), out, hflags, indent);
             }
             if (count <= 0) {
                 continue;

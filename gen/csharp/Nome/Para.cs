@@ -390,12 +390,13 @@ public static class Para {
         }
         return Lu.LuScale(Metrics.Advance(face, glyph), size, upem);
     }
-    public static int PaLinesHyphenated(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells raw, nome.Port.Cells @out, nome.Port.Cells flags) {
+    public static int PaLinesHyphenated(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells raw, nome.Port.Cells @out, nome.Port.Cells flags, int indent) {
         // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
         // fourth says the line ends mid-word -- as the THREE every
         // `ln-line-*` reader expects, the flags beside them in `flags`. The
         // width already counts the hyphen. Answers the line count.
-        Lines.LnFitHyphens(para, buf, avail, hyps, hyw, mode, raw);
+        // The first line is `indent` narrower (D899).
+        Lines.LnFitHyphensTi(para, buf, avail, hyps, hyw, mode, raw, indent);
         nome.Port.CellsDrop(@out, 0);
         nome.Port.CellsDrop(flags, 0);
         int n = nome.Port.CellsLen(raw) / 4;

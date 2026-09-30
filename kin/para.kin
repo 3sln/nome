@@ -49,7 +49,7 @@
                                 ln-offset ln-justify ln-start ln-fit-ti
                                 ln-align-of ln-align-auto ln-opportunities
                                 ln-expansion ln-word-separator
-                                ln-fit-hyphens]]
+                                ln-fit-hyphens ln-fit-hyphens-ti]]
             [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
             [nome.linebox :refer [lb-stride lb-count lb-height
                                   lb-baseline-from-top]]
@@ -440,12 +440,13 @@
 (defn ^:pub ^I32 pa-lines-hyphenated [^Cells para ^Cells buf ^I32 avail
                                       ^Cells hyps ^I32 hyw ^I32 mode
                                       ^:mut ^Cells raw ^:mut ^Cells out
-                                      ^:mut ^Cells flags]
+                                      ^:mut ^Cells flags ^I32 indent]
   (comment "`ln-fit-hyphens`' lines (D894), which are FOUR cells -- the")
   (comment "fourth says the line ends mid-word -- as the THREE every")
   (comment "`ln-line-*` reader expects, the flags beside them in `flags`. The")
   (comment "width already counts the hyphen. Answers the line count.")
-  (ln-fit-hyphens para buf avail hyps hyw mode raw)
+  (comment "The first line is `indent` narrower (D899).")
+  (ln-fit-hyphens-ti para buf avail hyps hyw mode raw indent)
   (cells-drop out 0)
   (cells-drop flags 0)
   (let [^I32 n (quot (cells-len raw) 4)

@@ -400,12 +400,13 @@ pub fn pa_hyphen_advance(face: &[u8], glyph: i32, size: i32, upem: i32) -> i32 {
     }
     return lu_scale(advance(face, glyph), size, upem);
 }
-pub fn pa_lines_hyphenated(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut flags: &mut crate::port::Cells) -> i32 {
+pub fn pa_lines_hyphenated(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, indent: i32) -> i32 {
     // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
     // fourth says the line ends mid-word -- as the THREE every
     // `ln-line-*` reader expects, the flags beside them in `flags`. The
     // width already counts the hyphen. Answers the line count.
-    ln_fit_hyphens(para, buf, avail, hyps, hyw, mode, raw);
+    // The first line is `indent` narrower (D899).
+    ln_fit_hyphens_ti(para, buf, avail, hyps, hyw, mode, raw, indent);
     crate::port::cells_drop(out, 0);
     crate::port::cells_drop(flags, 0);
     let n: i32 = crate::port::cells_len(raw) / 4;

@@ -418,7 +418,7 @@ public static class Lines {
     public static int LhHyphen() {
         return 3;
     }
-    public static int LnFitHyphens(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells @out) {
+    public static int LnFitHyphensTi(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells @out, int indent) {
         // The fit loop with the hyphenator's opportunities in it. Rows of
         // (START, END, WIDTH, HYPHEN), where the fourth cell says the line
         // ends mid-word and a hyphen has to be drawn.
@@ -431,6 +431,10 @@ public static class Lines {
         // AND A MANDATORY BREAK STILL STOPS THE SEARCH. `lb-break-between`
         // answering 2 is a newline, which no hyphenation point may be
         // taken past.
+        // 
+        // AND THE FIRST LINE IS `indent` NARROWER, `ln-fit-ti`'s rule
+        // (D888), which this loop did not have: a hyphenated paragraph
+        // ignored its `text-indent` until D899.
         int n = nome.Port.CellsLen(text);
         int start = 0;
         nome.Port.CellsDrop(@out, 0);
@@ -442,6 +446,10 @@ public static class Lines {
             int besth = 0;
             int i = start;
             int going = 1;
+            int room = avail;
+            if (start == 0) {
+                room = avail - indent;
+            }
             while (going == 1) {
                 if (i >= n) {
                     going = 0;
@@ -457,7 +465,7 @@ public static class Lines {
                     }
                     if (b > 0) {
                         int w = LnWidth(text, buf, start, end);
-                        if (w <= avail) {
+                        if (w <= room) {
                             best = end;
                             besth = 0;
                             if (b == 2) {
@@ -472,7 +480,7 @@ public static class Lines {
                         }
                     } else if (LnHasPoint(hyps, end) == 1) {
                         int w = LnWidth(text, buf, start, end) + hyw;
-                        if (w <= avail) {
+                        if (w <= room) {
                             best = end;
                             besth = 1;
                         }
@@ -495,6 +503,10 @@ public static class Lines {
             start = best;
         }
         return 0;
+    }
+    public static int LnFitHyphens(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells @out) {
+        // `ln-fit-hyphens-ti` with no indent.
+        return LnFitHyphensTi(text, buf, avail, hyps, hyw, mode, @out, 0);
     }
     public static int LnLineCount(nome.Port.Cells @out) {
         return nome.Port.CellsLen(@out) / 3;

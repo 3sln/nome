@@ -420,7 +420,7 @@ pub fn lh_stride() -> i32 {
 pub fn lh_hyphen() -> i32 {
     return 3;
 }
-pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn ln_fit_hyphens_ti(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut out: &mut crate::port::Cells, indent: i32) -> i32 {
     // The fit loop with the hyphenator's opportunities in it. Rows of
     // (START, END, WIDTH, HYPHEN), where the fourth cell says the line
     // ends mid-word and a hyphen has to be drawn.
@@ -433,6 +433,10 @@ pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cell
     // AND A MANDATORY BREAK STILL STOPS THE SEARCH. `lb-break-between`
     // answering 2 is a newline, which no hyphenation point may be
     // taken past.
+    // 
+    // AND THE FIRST LINE IS `indent` NARROWER, `ln-fit-ti`'s rule
+    // (D888), which this loop did not have: a hyphenated paragraph
+    // ignored its `text-indent` until D899.
     let n: i32 = crate::port::cells_len(text);
     let mut start: i32 = 0;
     crate::port::cells_drop(out, 0);
@@ -444,6 +448,10 @@ pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cell
         let mut besth: i32 = 0;
         let mut i: i32 = start;
         let mut going: i32 = 1;
+        let mut room: i32 = avail;
+        if start == 0 {
+            room = avail - indent;
+        }
         while going == 1 {
             if i >= n {
                 going = 0;
@@ -459,7 +467,7 @@ pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cell
                 }
                 if b > 0 {
                     let w: i32 = ln_width(text, buf, start, end);
-                    if w <= avail {
+                    if w <= room {
                         best = end;
                         besth = 0;
                         if b == 2 {
@@ -474,7 +482,7 @@ pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cell
                     }
                 } else if ln_has_point(hyps, end) == 1 {
                     let w: i32 = ln_width(text, buf, start, end) + hyw;
-                    if w <= avail {
+                    if w <= room {
                         best = end;
                         besth = 1;
                     }
@@ -497,6 +505,10 @@ pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cell
         start = best;
     }
     return 0;
+}
+pub fn ln_fit_hyphens(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `ln-fit-hyphens-ti` with no indent.
+    return ln_fit_hyphens_ti(text, buf, avail, hyps, hyw, mode, out, 0);
 }
 pub fn ln_line_count(out: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(out) / 3;

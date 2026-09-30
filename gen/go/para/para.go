@@ -422,12 +422,13 @@ func PaHyphenAdvance(face []byte, glyph int32, size int32, upem int32) int32 {
 	return lu.LuScale(metrics.Advance(face, glyph), size, upem)
 }
 
-func PaLinesHyphenated(para *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, raw *port.Cells, out *port.Cells, flags *port.Cells) int32 {
+func PaLinesHyphenated(para *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, raw *port.Cells, out *port.Cells, flags *port.Cells, indent int32) int32 {
 	// `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
 	// fourth says the line ends mid-word -- as the THREE every
 	// `ln-line-*` reader expects, the flags beside them in `flags`. The
 	// width already counts the hyphen. Answers the line count.
-	lines.LnFitHyphens(para, buf, avail, hyps, hyw, mode, raw)
+	// The first line is `indent` narrower (D899).
+	lines.LnFitHyphensTi(para, buf, avail, hyps, hyw, mode, raw, indent)
 	port.CellsDrop(out, 0)
 	port.CellsDrop(flags, 0)
 	var n int32 = port.CellsLen(raw) / 4

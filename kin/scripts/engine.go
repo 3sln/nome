@@ -2268,6 +2268,15 @@ func main() {
 		fmt.Sprint(g1-g0 == l1-1), "true")
 	check("and a document of no known language is not hyphenated",
 		fmt.Sprint(l2), "1")
+	// AND A HYPHENATED PARAGRAPH KEEPS ITS INDENT (D899): `ln-fit-hyphens` had
+	// no first-line indent, so the first line was fitted to the whole column
+	// and then drawn `text-indent` further in -- past the column's end.
+	hyIndent := func(indent string) int {
+		return linesOf(`<p lang="en" style="width:120px;hyphens:auto;text-indent:` +
+			indent + `">hyphenation hyphenation hyphenation</p>`)
+	}
+	check("a hyphenated paragraph's first line is shortened by its indent",
+		fmt.Sprint(hyIndent("90px") > hyIndent("0")), "true")
 	check("a br breaks the line",
 		fmt.Sprint(linesOf("<p>ab<br>cd</p>")), "2")
 	check("and a wbr is where a word too wide for its line may break",

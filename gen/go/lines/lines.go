@@ -453,7 +453,7 @@ func LhHyphen() int32 {
 	return 3
 }
 
-func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, out *port.Cells) int32 {
+func LnFitHyphensTi(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, out *port.Cells, indent int32) int32 {
 	// The fit loop with the hyphenator's opportunities in it. Rows of
 	// (START, END, WIDTH, HYPHEN), where the fourth cell says the line
 	// ends mid-word and a hyphen has to be drawn.
@@ -466,6 +466,10 @@ func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cel
 	// AND A MANDATORY BREAK STILL STOPS THE SEARCH. `lb-break-between`
 	// answering 2 is a newline, which no hyphenation point may be
 	// taken past.
+	//
+	// AND THE FIRST LINE IS `indent` NARROWER, `ln-fit-ti`'s rule
+	// (D888), which this loop did not have: a hyphenated paragraph
+	// ignored its `text-indent` until D899.
 	var n int32 = port.CellsLen(text)
 	var start int32 = 0
 	port.CellsDrop(out, 0)
@@ -477,6 +481,10 @@ func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cel
 		var besth int32 = 0
 		var i int32 = start
 		var going int32 = 1
+		var room int32 = avail
+		if start == 0 {
+			room = avail - indent
+		}
 		for going == 1 {
 			if i >= n {
 				going = 0
@@ -492,7 +500,7 @@ func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cel
 				}
 				if b > 0 {
 					var w int32 = LnWidth(text, buf, start, end)
-					if w <= avail {
+					if w <= room {
 						best = end
 						besth = 0
 						if b == 2 {
@@ -507,7 +515,7 @@ func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cel
 					}
 				} else if lnHasPoint(hyps, end) == 1 {
 					var w int32 = LnWidth(text, buf, start, end) + hyw
-					if w <= avail {
+					if w <= room {
 						best = end
 						besth = 1
 					}
@@ -530,6 +538,11 @@ func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cel
 		start = best
 	}
 	return 0
+}
+
+func LnFitHyphens(text *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, out *port.Cells) int32 {
+	// `ln-fit-hyphens-ti` with no indent.
+	return LnFitHyphensTi(text, buf, avail, hyps, hyw, mode, out, 0)
 }
 
 func LnLineCount(out *port.Cells) int32 {

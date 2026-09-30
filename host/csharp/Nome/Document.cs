@@ -1915,7 +1915,7 @@ public sealed class Document {
                     if (hs > 0) hyw = nome.Para.PaHyphenAdvance(hface, hglyph, hs, upem);
                 }
                 count = nome.Para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
-                    nome.Port.NewCells(), outp, hflags);
+                    nome.Port.NewCells(), outp, hflags, indent);
             }
             if (count <= 0) {
                 continue;
