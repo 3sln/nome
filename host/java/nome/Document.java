@@ -1427,6 +1427,37 @@ public final class Document {
         return out;
     }
 
+    /** An element's replaced picture, or null. */
+    nome.Image pictureOf(int el) {
+        nome.Image im = images.get(el);
+        return im == null || im.kind.isEmpty() ? null : im;
+    }
+
+    /** An element's first `background-image` picture, or null -- the key `imageIn`
+     * reads. */
+    nome.Image bgPictureOf(int el) {
+        int row = propRow("background-image");
+        if (row == NO_ROW) {
+            return null;
+        }
+        nome.Image im = cssImages.get(key(el, row, 0, 0));
+        return im == null || im.kind.isEmpty() ? null : im;
+    }
+
+    /** Every element a box paints a background image for, in box order -- the
+     * order `lattices` assigns tile ids in. */
+    java.util.List<Integer> bgImageElements(nome.Engine e) {
+        int n = boxCount(e);
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        for (int b = 0; b < n; b++) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            if (el >= 0 && bgPictureOf(el) != null) {
+                out.add(el);
+            }
+        }
+        return out;
+    }
+
     /** An element's image as a PNG's bytes, or null for one that is not one. */
     byte[] pngOf(int el) {
         nome.Image im = images.get(el);

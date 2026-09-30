@@ -271,6 +271,14 @@ public static class Pdfdl {
     public static int PdImageStride() {
         return 10;
     }
+    public static int PdTileCeiling() {
+        // The most cells one background tile may flatten into for this
+        // writer: `dl-flatten-tiles`' ceiling, named here so four hosts pass
+        // one number. FOUR THOUSAND AND NINETY-SIX is a 64-pixel tile over an
+        // A4 page with room to spare, and a one-pixel tile is refused rather
+        // than written as a million images -- the tiling-pattern leaf lifts it.
+        return 4096;
+    }
     public static int PdKindJpeg() {
         return 0;
     }
@@ -423,6 +431,29 @@ public static class Pdfdl {
             if (Displaylist.DlOp(tape, at) == Displaylist.DlImage()) {
                 wrote += PdImage(tape, at, height, images, @out);
             }
+            // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
+            // operator, which INTERSECTS the current clip with the path, and
+            // `n` ends the path without painting it. The `q` is what lets
+            // the matching pop's `Q` undo it: a clip can only be widened by
+            // restoring the state it was narrowed in.
+            if (Displaylist.DlOp(tape, at) == Displaylist.DlClipPush()) {
+                PdOp1(@out, 113);
+                // BOUND FIRST: kin emits `&mut` for a read, so
+                // `f(tape, g(tape))` is two borrows Rust refuses.
+                int from = Displaylist.DlClipPathAt(tape, at);
+                PdRing(@out, tape, from, height);
+                if (Displaylist.DlClipRule(tape, at) == Raster.RaEvenodd()) {
+                    PdOp2(@out, 87, 42);
+                } else {
+                    PdOp1(@out, 87);
+                }
+                PdOp1(@out, 110);
+                wrote += 1;
+            }
+            if (Displaylist.DlOp(tape, at) == Displaylist.DlClipPop()) {
+                PdOp1(@out, 81);
+                wrote += 1;
+            }
             at = Displaylist.DlNext(tape, at);
         }
         return wrote;
@@ -520,6 +551,24 @@ public static class Pdfdl {
         nome.Port.CellsPush(tape, 800);
         nome.Port.CellsPush(tape, 111);
         nome.Port.CellsPush(tape, 222);
+        // AND A CLIP AROUND NOTHING -- a push and a pop -- so the probe
+        // takes the clip branch in four languages: `q`, the ring, `W n`,
+        // `Q`. Built by hand like the fills above.
+        nome.Port.CellsPush(tape, 4);
+        nome.Port.CellsPush(tape, 11);
+        nome.Port.CellsPush(tape, 0);
+        nome.Port.CellsPush(tape, 1);
+        nome.Port.CellsPush(tape, 4);
+        nome.Port.CellsPush(tape, 0);
+        nome.Port.CellsPush(tape, 0);
+        nome.Port.CellsPush(tape, 640);
+        nome.Port.CellsPush(tape, 0);
+        nome.Port.CellsPush(tape, 640);
+        nome.Port.CellsPush(tape, 320);
+        nome.Port.CellsPush(tape, 0);
+        nome.Port.CellsPush(tape, 320);
+        nome.Port.CellsPush(tape, 5);
+        nome.Port.CellsPush(tape, 0);
         nome.Port.CellsPush(tape, 99);
         nome.Port.CellsPush(tape, 2);
         nome.Port.CellsPush(tape, 1);

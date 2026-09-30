@@ -274,6 +274,14 @@ pub(crate) fn pd_text(tape: &mut crate::port::Cells, at: i32, height: i32, mut o
 pub fn pd_image_stride() -> i32 {
     return 10;
 }
+pub fn pd_tile_ceiling() -> i32 {
+    // The most cells one background tile may flatten into for this
+    // writer: `dl-flatten-tiles`' ceiling, named here so four hosts pass
+    // one number. FOUR THOUSAND AND NINETY-SIX is a 64-pixel tile over an
+    // A4 page with room to spare, and a one-pixel tile is refused rather
+    // than written as a million images -- the tiling-pattern leaf lifts it.
+    return 4096;
+}
 pub fn pd_kind_jpeg() -> i32 {
     return 0;
 }
@@ -426,6 +434,29 @@ pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::po
         if dl_op(tape, at) == dl_image() {
             wrote += pd_image(tape, at, height, images, out);
         }
+        // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
+        // operator, which INTERSECTS the current clip with the path, and
+        // `n` ends the path without painting it. The `q` is what lets
+        // the matching pop's `Q` undo it: a clip can only be widened by
+        // restoring the state it was narrowed in.
+        if dl_op(tape, at) == dl_clip_push() {
+            pd_op1(out, 113);
+            // BOUND FIRST: kin emits `&mut` for a read, so
+            // `f(tape, g(tape))` is two borrows Rust refuses.
+            let from: i32 = dl_clip_path_at(tape, at);
+            pd_ring(out, tape, from, height);
+            if dl_clip_rule(tape, at) == ra_evenodd() {
+                pd_op2(out, 87, 42);
+            } else {
+                pd_op1(out, 87);
+            }
+            pd_op1(out, 110);
+            wrote += 1;
+        }
+        if dl_op(tape, at) == dl_clip_pop() {
+            pd_op1(out, 81);
+            wrote += 1;
+        }
         at = dl_next(tape, at);
     }
     return wrote;
@@ -523,6 +554,24 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Ce
     crate::port::cells_push(tape, 800);
     crate::port::cells_push(tape, 111);
     crate::port::cells_push(tape, 222);
+    // AND A CLIP AROUND NOTHING -- a push and a pop -- so the probe
+    // takes the clip branch in four languages: `q`, the ring, `W n`,
+    // `Q`. Built by hand like the fills above.
+    crate::port::cells_push(tape, 4);
+    crate::port::cells_push(tape, 11);
+    crate::port::cells_push(tape, 0);
+    crate::port::cells_push(tape, 1);
+    crate::port::cells_push(tape, 4);
+    crate::port::cells_push(tape, 0);
+    crate::port::cells_push(tape, 0);
+    crate::port::cells_push(tape, 640);
+    crate::port::cells_push(tape, 0);
+    crate::port::cells_push(tape, 640);
+    crate::port::cells_push(tape, 320);
+    crate::port::cells_push(tape, 0);
+    crate::port::cells_push(tape, 320);
+    crate::port::cells_push(tape, 5);
+    crate::port::cells_push(tape, 0);
     crate::port::cells_push(tape, 99);
     crate::port::cells_push(tape, 2);
     crate::port::cells_push(tape, 1);

@@ -470,3 +470,84 @@ fn test_a_pass_copies_a_tile_through_untouched() {
     let second: i32 = dl_next(out, 0);
     crate::port::assert_eq(dl_tile_sy(out, second), 800, "and the tile's operands are unchanged");
 }
+#[test]
+fn test_floor_division_rounds_down_and_quot_does_not() {
+    // The lattice's first cell LEFT of the origin is index -1, and `quot`
+    // would say 0 -- so a pass built on `quot` would lose a column.
+    crate::port::assert_eq(dl_floor_div(7, 2), 3, "positive rounds down");
+    crate::port::assert_eq(dl_floor_div(0 - 1, 2), 0 - 1, "and -1/2 is -1, not 0");
+    crate::port::assert_eq(dl_floor_div(0 - 4, 2), 0 - 2, "and an exact negative is exact");
+    crate::port::assert_eq(dl_floor_div(0 - 5, 2), 0 - 3, "and -5/2 is -3");
+}
+#[test]
+fn test_a_tile_becomes_a_clip_and_its_cells() {
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    dl_put_tile(tape, 5, 0, 0, 100, 100, 40, 40, 40, 40, 0, 0);
+    crate::port::assert_eq(dl_flatten_tiles(tape, 0, 1000, p, out), 9, "three by three cells");
+    crate::port::assert_eq(dl_walkable(out), 1, "and the tape walks");
+    crate::port::assert_eq(dl_op(out, 0), dl_clip_push(), "it opens with a clip");
+    crate::port::assert_eq(dl_clips(out), 0, "and every clip is closed");
+    crate::port::assert_eq(dl_count(out), 11, "a clip, nine images and an unclip");
+    let first: i32 = dl_next(out, 0);
+    crate::port::assert_eq(dl_op(out, first), dl_image(), "then the first cell");
+    crate::port::assert_eq(dl_image_id(out, first), 5, "of the tile's picture");
+    crate::port::assert_eq(dl_image_w(out, first), 40, "at the tile's size");
+}
+#[test]
+fn test_cells_go_left_of_the_origin_too() {
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // A single row -- step 0 down -- so the count is columns alone.
+    dl_put_tile(tape, 5, 0, 0, 100, 40, 40, 40, 40, 0, 30, 0);
+    crate::port::assert_eq(dl_flatten_tiles(tape, 0, 1000, p, out), 3, "three columns");
+    let first: i32 = dl_next(out, 0);
+    crate::port::assert_eq(dl_image_x(out, first), 0 - 10, "and the first starts left of the area, at -10");
+}
+#[test]
+fn test_a_step_of_nought_is_one_cell() {
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    dl_put_tile(tape, 5, 0, 0, 1000, 1000, 40, 40, 0, 0, 300, 200);
+    crate::port::assert_eq(dl_flatten_tiles(tape, 0, 1000, p, out), 1, "one cell");
+    let first: i32 = dl_next(out, 0);
+    crate::port::assert_eq(dl_image_x(out, first), 300, "at the origin");
+    crate::port::assert_eq(dl_image_y(out, first), 200, "in both axes");
+}
+#[test]
+fn test_base_offsets_the_picture_id() {
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    dl_put_tile(tape, 2, 0, 0, 40, 40, 40, 40, 0, 0, 0, 0);
+    dl_flatten_tiles(tape, 7, 1000, p, out);
+    let first: i32 = dl_next(out, 0);
+    crate::port::assert_eq(dl_image_id(out, first), 9, "tile picture 2 is table row 9");
+}
+#[test]
+fn test_a_lattice_over_the_ceiling_writes_nothing() {
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    dl_put_tile(tape, 5, 0, 0, 100, 100, 10, 10, 10, 10, 0, 0);
+    crate::port::assert_eq(dl_flatten_tiles(tape, 0, 99, p, out), 0, "a hundred cells over 99");
+    crate::port::assert_eq(crate::port::cells_len(out), 0, "and not even the clip");
+    crate::port::assert_eq(dl_flatten_tiles(tape, 0, 100, p, out), 100, "where a ceiling of a hundred allows exactly a hundred");
+}
+#[test]
+fn test_other_commands_pass_through_the_flattening() {
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let p: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ring: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    shape_at(ring, 0);
+    dl_put_fill(tape, 1, 1, 7, ring);
+    dl_put_tile(tape, 5, 0, 0, 40, 40, 40, 40, 0, 0, 0, 0);
+    dl_put_image(tape, 3, 10, 20, 30, 40);
+    dl_flatten_tiles(tape, 0, 1000, p, out);
+    crate::port::assert_eq(dl_op(out, 0), dl_fill(), "the fill first, untouched");
+    crate::port::assert_eq(dl_count(out), 5, "then a clip, one cell, an unclip, the image");
+}

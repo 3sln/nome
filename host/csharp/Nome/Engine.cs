@@ -657,52 +657,15 @@ public sealed class Engine {
         nome.Port.Cells imgbytes = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
         foreach (int el in d.ImageElements(this)) {
-            int[] row = new int[nome.Pdfdl.PdImageStride()];
-            byte[] b = d.JpegOf(el);
-            byte[] png = d.PngOf(el);
-            if (b != null) {
-                row[0] = nome.Port.CellsLen(imgbytes);
-                row[1] = b.Length;
-                row[2] = nome.Jpeg.JgWidth(b);
-                row[3] = nome.Jpeg.JgHeight(b);
-                row[4] = nome.Jpeg.JgComponents(b);
-                row[5] = nome.Jpeg.JgInverted(b);
-                row[6] = nome.Pdfdl.PdKindJpeg();
-                row[7] = 8;
-                foreach (byte v in b) {
-                    nome.Port.CellsPush(imgbytes, v);
-                }
-            } else if (png != null) {
-                // A PNG PASSES THROUGH WHEN PDF CAN REPRODUCE IT EXACTLY.
-                int colour = nome.Pngread.PrColour(png);
-                int trns = nome.Pngread.PrFind(png, nome.Pngread.PrTagTrns()) >= 0
-                    ? 1 : 0;
-                if (nome.Pdfdl.PdPngPasses(colour, nome.Pngread.PrDepth(png),
-                        nome.Pngread.PrInterlace(png), trns) == 1) {
-                    nome.Port.Cells z = nome.Port.NewCells();
-                    nome.Pngread.PrIdat(png, z);
-                    row[0] = nome.Port.CellsLen(imgbytes);
-                    row[1] = nome.Port.CellsLen(z);
-                    row[2] = nome.Pngread.PrWidth(png);
-                    row[3] = nome.Pngread.PrHeight(png);
-                    row[4] = nome.Pngread.PrChannels(colour);
-                    row[6] = nome.Pdfdl.PdKindSamples();
-                    row[7] = nome.Pngread.PrDepth(png);
-                    for (int i = 0; i < nome.Port.CellsLen(z); i++) {
-                        nome.Port.CellsPush(imgbytes, nome.Port.CellsAt(z, i));
-                    }
-                    int at = nome.Pngread.PrFind(png, nome.Pngread.PrTagPlte());
-                    if (at >= 0) {
-                        int n = nome.Pngread.PrChunkLen(png, at);
-                        row[8] = nome.Port.CellsLen(imgbytes);
-                        row[9] = n;
-                        for (int i = 0; i < n; i++) {
-                            nome.Port.CellsPush(imgbytes, png[at + 8 + i]);
-                        }
-                    }
-                }
+            foreach (int v in ImageRow(d.PictureOf(el), imgbytes)) {
+                nome.Port.CellsPush(images, v);
             }
-            foreach (int v in row) {
+        }
+        // AND THE BACKGROUND PICTURES AFTER THEM, in the same table: the two are
+        // numbered from nought by two walks, so the backgrounds start at `bgBase`.
+        int bgBase = d.ImageElements(this).Count;
+        foreach (int el in d.BgImageElements(this)) {
+            foreach (int v in ImageRow(d.BgPictureOf(el), imgbytes)) {
                 nome.Port.CellsPush(images, v);
             }
         }
@@ -710,7 +673,11 @@ public sealed class Engine {
             nome.Port.Cells tape = nome.Port.NewCells();
             p.DisplayList(this, d, pg, tape);
             int h = p.PageHeight(pg);
-            nome.Pdfdl.PdOps(tape, h, images, ops);
+            // A TILE IS FLATTENED BEFORE THE WRITER SEES IT (SPEC 2.3's pass).
+            nome.Port.Cells flat = nome.Port.NewCells();
+            nome.Displaylist.DlFlattenTiles(tape, bgBase,
+                nome.Pdfdl.PdTileCeiling(), nome.Port.NewCells(), flat);
+            nome.Pdfdl.PdOps(flat, h, images, ops);
             nome.Port.CellsPush(index, nome.Port.CellsLen(streams));
             nome.Port.CellsPush(index, nome.Port.CellsLen(ops));
             for (int i = 0; i < nome.Port.CellsLen(ops); i++) {
@@ -796,6 +763,58 @@ public sealed class Engine {
         nome.Document d = Expand(source);
         d.Resolve(this);
         return Emit(Project(d, m), d);
+    }
+
+    /// <summary>One picture's row in `nome.pdfdl`'s image table, appending its
+    /// stream (and a palette) to `imgbytes`. A picture the writer cannot draw
+    /// exactly gets an EMPTY row, which `PdOps` reads as `not drawable`.</summary>
+    static int[] ImageRow(nome.Image im, nome.Port.Cells imgbytes) {
+        int[] row = new int[nome.Pdfdl.PdImageStride()];
+        if (im == null) {
+            return row;
+        }
+        byte[] b = im.Bytes;
+        if (im.Kind == "jpeg") {
+            row[0] = nome.Port.CellsLen(imgbytes);
+            row[1] = b.Length;
+            row[2] = nome.Jpeg.JgWidth(b);
+            row[3] = nome.Jpeg.JgHeight(b);
+            row[4] = nome.Jpeg.JgComponents(b);
+            row[5] = nome.Jpeg.JgInverted(b);
+            row[6] = nome.Pdfdl.PdKindJpeg();
+            row[7] = 8;
+            foreach (byte v in b) {
+                nome.Port.CellsPush(imgbytes, v);
+            }
+        } else if (im.Kind == "png") {
+            int colour = nome.Pngread.PrColour(b);
+            int trns = nome.Pngread.PrFind(b, nome.Pngread.PrTagTrns()) >= 0 ? 1 : 0;
+            if (nome.Pdfdl.PdPngPasses(colour, nome.Pngread.PrDepth(b),
+                    nome.Pngread.PrInterlace(b), trns) == 1) {
+                nome.Port.Cells z = nome.Port.NewCells();
+                nome.Pngread.PrIdat(b, z);
+                row[0] = nome.Port.CellsLen(imgbytes);
+                row[1] = nome.Port.CellsLen(z);
+                row[2] = nome.Pngread.PrWidth(b);
+                row[3] = nome.Pngread.PrHeight(b);
+                row[4] = nome.Pngread.PrChannels(colour);
+                row[6] = nome.Pdfdl.PdKindSamples();
+                row[7] = nome.Pngread.PrDepth(b);
+                for (int i = 0; i < nome.Port.CellsLen(z); i++) {
+                    nome.Port.CellsPush(imgbytes, nome.Port.CellsAt(z, i));
+                }
+                int at = nome.Pngread.PrFind(b, nome.Pngread.PrTagPlte());
+                if (at >= 0) {
+                    int n = nome.Pngread.PrChunkLen(b, at);
+                    row[8] = nome.Port.CellsLen(imgbytes);
+                    row[9] = n;
+                    for (int i = 0; i < n; i++) {
+                        nome.Port.CellsPush(imgbytes, b[at + 8 + i]);
+                    }
+                }
+            }
+        }
+        return row;
     }
 
     public Document Expand(string source) {

@@ -2076,6 +2076,42 @@ public sealed class Document {
         return outl;
     }
 
+    /// <summary>An element's replaced picture, or null.</summary>
+    internal nome.Image PictureOf(int el) {
+        if (!images.ContainsKey(el) || images[el].Kind.Length == 0) {
+            return null;
+        }
+        return images[el];
+    }
+
+    /// <summary>An element's first `background-image` picture, or null -- the
+    /// key `ImageIn` reads.</summary>
+    internal nome.Image BgPictureOf(int el) {
+        int row = PropRow("background-image");
+        if (row == NO_ROW) {
+            return null;
+        }
+        string k = Key(el, row, 0, 0);
+        if (!cssImages.ContainsKey(k) || cssImages[k].Kind.Length == 0) {
+            return null;
+        }
+        return cssImages[k];
+    }
+
+    /// <summary>Every element a box paints a background image for, in box
+    /// order -- the order `Lattices` assigns tile ids in.</summary>
+    internal System.Collections.Generic.List<int> BgImageElements(nome.Engine e) {
+        int n = BoxCount(e);
+        var outl = new System.Collections.Generic.List<int>();
+        for (int b = 0; b < n; b++) {
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            if (el >= 0 && BgPictureOf(el) != null) {
+                outl.Add(el);
+            }
+        }
+        return outl;
+    }
+
     /// <summary>An element's image as a PNG's bytes, or null for one that is
     /// not one.</summary>
     internal byte[] PngOf(int el) {

@@ -522,52 +522,15 @@ public final class Engine {
         nome.Port.Cells imgbytes = nome.Port.newCells();
         nome.Port.Cells images = nome.Port.newCells();
         for (int el : d.imageElements(this)) {
-            int[] row = new int[nome.Pdfdl.pdImageStride()];
-            byte[] b = d.jpegOf(el);
-            byte[] png = d.pngOf(el);
-            if (b != null) {
-                row[0] = nome.Port.cellsLen(imgbytes);
-                row[1] = b.length;
-                row[2] = nome.Jpeg.jgWidth(b);
-                row[3] = nome.Jpeg.jgHeight(b);
-                row[4] = nome.Jpeg.jgComponents(b);
-                row[5] = nome.Jpeg.jgInverted(b);
-                row[6] = nome.Pdfdl.pdKindJpeg();
-                row[7] = 8;
-                for (byte v : b) {
-                    nome.Port.cellsPush(imgbytes, v & 0xFF);
-                }
-            } else if (png != null) {
-                // A PNG PASSES THROUGH WHEN PDF CAN REPRODUCE IT EXACTLY.
-                int colour = nome.Pngread.prColour(png);
-                int trns = nome.Pngread.prFind(png, nome.Pngread.prTagTrns()) >= 0
-                    ? 1 : 0;
-                if (nome.Pdfdl.pdPngPasses(colour, nome.Pngread.prDepth(png),
-                        nome.Pngread.prInterlace(png), trns) == 1) {
-                    nome.Port.Cells z = nome.Port.newCells();
-                    nome.Pngread.prIdat(png, z);
-                    row[0] = nome.Port.cellsLen(imgbytes);
-                    row[1] = nome.Port.cellsLen(z);
-                    row[2] = nome.Pngread.prWidth(png);
-                    row[3] = nome.Pngread.prHeight(png);
-                    row[4] = nome.Pngread.prChannels(colour);
-                    row[6] = nome.Pdfdl.pdKindSamples();
-                    row[7] = nome.Pngread.prDepth(png);
-                    for (int i = 0; i < nome.Port.cellsLen(z); i++) {
-                        nome.Port.cellsPush(imgbytes, nome.Port.cellsAt(z, i));
-                    }
-                    int at = nome.Pngread.prFind(png, nome.Pngread.prTagPlte());
-                    if (at >= 0) {
-                        int n = nome.Pngread.prChunkLen(png, at);
-                        row[8] = nome.Port.cellsLen(imgbytes);
-                        row[9] = n;
-                        for (int i = 0; i < n; i++) {
-                            nome.Port.cellsPush(imgbytes, png[at + 8 + i] & 0xFF);
-                        }
-                    }
-                }
+            for (int v : imageRow(d.pictureOf(el), imgbytes)) {
+                nome.Port.cellsPush(images, v);
             }
-            for (int v : row) {
+        }
+        // AND THE BACKGROUND PICTURES AFTER THEM, in the same table: the two are
+        // numbered from nought by two walks, so the backgrounds start at `bgBase`.
+        int bgBase = d.imageElements(this).size();
+        for (int el : d.bgImageElements(this)) {
+            for (int v : imageRow(d.bgPictureOf(el), imgbytes)) {
                 nome.Port.cellsPush(images, v);
             }
         }
@@ -575,7 +538,11 @@ public final class Engine {
             nome.Port.Cells tape = nome.Port.newCells();
             p.displayList(this, d, pg, tape);
             int h = p.pageHeight(pg);
-            nome.Pdfdl.pdOps(tape, h, images, ops);
+            // A TILE IS FLATTENED BEFORE THE WRITER SEES IT (SPEC 2.3's pass).
+            nome.Port.Cells flat = nome.Port.newCells();
+            nome.Displaylist.dlFlattenTiles(tape, bgBase,
+                nome.Pdfdl.pdTileCeiling(), nome.Port.newCells(), flat);
+            nome.Pdfdl.pdOps(flat, h, images, ops);
             nome.Port.cellsPush(index, nome.Port.cellsLen(streams));
             nome.Port.cellsPush(index, nome.Port.cellsLen(ops));
             for (int i = 0; i < nome.Port.cellsLen(ops); i++) {
@@ -663,6 +630,60 @@ public final class Engine {
         nome.Document d = expand(source);
         d.resolve(this);
         return emit(project(d, m), d);
+    }
+
+    /**
+     * One picture's row in `nome.pdfdl`'s image table, appending its stream (and a
+     * palette) to `imgbytes`. A picture the writer cannot draw exactly gets an
+     * EMPTY row, which `pdOps` reads as `not drawable`.
+     */
+    static int[] imageRow(nome.Image im, nome.Port.Cells imgbytes) {
+        int[] row = new int[nome.Pdfdl.pdImageStride()];
+        if (im == null) {
+            return row;
+        }
+        byte[] b = im.bytes;
+        if ("jpeg".equals(im.kind)) {
+            row[0] = nome.Port.cellsLen(imgbytes);
+            row[1] = b.length;
+            row[2] = nome.Jpeg.jgWidth(b);
+            row[3] = nome.Jpeg.jgHeight(b);
+            row[4] = nome.Jpeg.jgComponents(b);
+            row[5] = nome.Jpeg.jgInverted(b);
+            row[6] = nome.Pdfdl.pdKindJpeg();
+            row[7] = 8;
+            for (byte v : b) {
+                nome.Port.cellsPush(imgbytes, v & 0xFF);
+            }
+        } else if ("png".equals(im.kind)) {
+            int colour = nome.Pngread.prColour(b);
+            int trns = nome.Pngread.prFind(b, nome.Pngread.prTagTrns()) >= 0 ? 1 : 0;
+            if (nome.Pdfdl.pdPngPasses(colour, nome.Pngread.prDepth(b),
+                    nome.Pngread.prInterlace(b), trns) == 1) {
+                nome.Port.Cells z = nome.Port.newCells();
+                nome.Pngread.prIdat(b, z);
+                row[0] = nome.Port.cellsLen(imgbytes);
+                row[1] = nome.Port.cellsLen(z);
+                row[2] = nome.Pngread.prWidth(b);
+                row[3] = nome.Pngread.prHeight(b);
+                row[4] = nome.Pngread.prChannels(colour);
+                row[6] = nome.Pdfdl.pdKindSamples();
+                row[7] = nome.Pngread.prDepth(b);
+                for (int i = 0; i < nome.Port.cellsLen(z); i++) {
+                    nome.Port.cellsPush(imgbytes, nome.Port.cellsAt(z, i));
+                }
+                int at = nome.Pngread.prFind(b, nome.Pngread.prTagPlte());
+                if (at >= 0) {
+                    int n = nome.Pngread.prChunkLen(b, at);
+                    row[8] = nome.Port.cellsLen(imgbytes);
+                    row[9] = n;
+                    for (int i = 0; i < n; i++) {
+                        nome.Port.cellsPush(imgbytes, b[at + 8 + i] & 0xFF);
+                    }
+                }
+            }
+        }
+        return row;
     }
 
     public Document expand(String source) {

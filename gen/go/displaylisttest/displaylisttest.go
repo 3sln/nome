@@ -484,3 +484,84 @@ func TestAPassCopiesATileThroughUntouched(t *testing.T) {
 	var second int32 = displaylist.DlNext(out, 0)
 	port.AssertEq(t, displaylist.DlTileSy(out, second), 800, "and the tile's operands are unchanged")
 }
+
+func TestFloorDivisionRoundsDownAndQuotDoesNot(t *testing.T) {
+	// The lattice's first cell LEFT of the origin is index -1, and `quot`
+	// would say 0 -- so a pass built on `quot` would lose a column.
+	port.AssertEq(t, displaylist.DlFloorDiv(7, 2), 3, "positive rounds down")
+	port.AssertEq(t, displaylist.DlFloorDiv(0-1, 2), 0-1, "and -1/2 is -1, not 0")
+	port.AssertEq(t, displaylist.DlFloorDiv(0-4, 2), 0-2, "and an exact negative is exact")
+	port.AssertEq(t, displaylist.DlFloorDiv(0-5, 2), 0-3, "and -5/2 is -3")
+}
+
+func TestATileBecomesAClipAndItsCells(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var p *port.Cells = port.NewCells()
+	displaylist.DlPutTile(tape, 5, 0, 0, 100, 100, 40, 40, 40, 40, 0, 0)
+	port.AssertEq(t, displaylist.DlFlattenTiles(tape, 0, 1000, p, out), 9, "three by three cells")
+	port.AssertEq(t, displaylist.DlWalkable(out), 1, "and the tape walks")
+	port.AssertEq(t, displaylist.DlOp(out, 0), displaylist.DlClipPush(), "it opens with a clip")
+	port.AssertEq(t, displaylist.DlClips(out), 0, "and every clip is closed")
+	port.AssertEq(t, displaylist.DlCount(out), 11, "a clip, nine images and an unclip")
+	var first int32 = displaylist.DlNext(out, 0)
+	port.AssertEq(t, displaylist.DlOp(out, first), displaylist.DlImage(), "then the first cell")
+	port.AssertEq(t, displaylist.DlImageId(out, first), 5, "of the tile's picture")
+	port.AssertEq(t, displaylist.DlImageW(out, first), 40, "at the tile's size")
+}
+
+func TestCellsGoLeftOfTheOriginToo(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var p *port.Cells = port.NewCells()
+	// A single row -- step 0 down -- so the count is columns alone.
+	displaylist.DlPutTile(tape, 5, 0, 0, 100, 40, 40, 40, 40, 0, 30, 0)
+	port.AssertEq(t, displaylist.DlFlattenTiles(tape, 0, 1000, p, out), 3, "three columns")
+	var first int32 = displaylist.DlNext(out, 0)
+	port.AssertEq(t, displaylist.DlImageX(out, first), 0-10, "and the first starts left of the area, at -10")
+}
+
+func TestAStepOfNoughtIsOneCell(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var p *port.Cells = port.NewCells()
+	displaylist.DlPutTile(tape, 5, 0, 0, 1000, 1000, 40, 40, 0, 0, 300, 200)
+	port.AssertEq(t, displaylist.DlFlattenTiles(tape, 0, 1000, p, out), 1, "one cell")
+	var first int32 = displaylist.DlNext(out, 0)
+	port.AssertEq(t, displaylist.DlImageX(out, first), 300, "at the origin")
+	port.AssertEq(t, displaylist.DlImageY(out, first), 200, "in both axes")
+}
+
+func TestBaseOffsetsThePictureId(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var p *port.Cells = port.NewCells()
+	displaylist.DlPutTile(tape, 2, 0, 0, 40, 40, 40, 40, 0, 0, 0, 0)
+	displaylist.DlFlattenTiles(tape, 7, 1000, p, out)
+	var first int32 = displaylist.DlNext(out, 0)
+	port.AssertEq(t, displaylist.DlImageId(out, first), 9, "tile picture 2 is table row 9")
+}
+
+func TestALatticeOverTheCeilingWritesNothing(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var p *port.Cells = port.NewCells()
+	displaylist.DlPutTile(tape, 5, 0, 0, 100, 100, 10, 10, 10, 10, 0, 0)
+	port.AssertEq(t, displaylist.DlFlattenTiles(tape, 0, 99, p, out), 0, "a hundred cells over 99")
+	port.AssertEq(t, port.CellsLen(out), 0, "and not even the clip")
+	port.AssertEq(t, displaylist.DlFlattenTiles(tape, 0, 100, p, out), 100, "where a ceiling of a hundred allows exactly a hundred")
+}
+
+func TestOtherCommandsPassThroughTheFlattening(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var p *port.Cells = port.NewCells()
+	var ring *port.Cells = port.NewCells()
+	shapeAt(ring, 0)
+	displaylist.DlPutFill(tape, 1, 1, 7, ring)
+	displaylist.DlPutTile(tape, 5, 0, 0, 40, 40, 40, 40, 0, 0, 0, 0)
+	displaylist.DlPutImage(tape, 3, 10, 20, 30, 40)
+	displaylist.DlFlattenTiles(tape, 0, 1000, p, out)
+	port.AssertEq(t, displaylist.DlOp(out, 0), displaylist.DlFill(), "the fill first, untouched")
+	port.AssertEq(t, displaylist.DlCount(out), 5, "then a clip, one cell, an unclip, the image")
+}

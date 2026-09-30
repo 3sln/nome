@@ -1328,4 +1328,52 @@ public static class Pdfdltest {
         nome.Port.CellsPush(want, 32);
         nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "and hival is 1 for a palette of two");
     }
+    [Xunit.Fact]
+    public static void TestAClipIsQAPathAndWN() {
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        PushRect(path, 0, 0, 64, 64);
+        Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+        Displaylist.DlPutUnclip(tape);
+        nome.Port.AssertEq(Pdfdl.PdOps(tape, 128, nome.Port.NewCells(), @out), 2, "a push and a pop");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 113, "the push opens with `q`");
+        // `W` then `n`, each on a line -- and NOT `f`, which would paint.
+        nome.Port.CellsPush(want, 104);
+        nome.Port.CellsPush(want, 10);
+        nome.Port.CellsPush(want, 87);
+        nome.Port.CellsPush(want, 10);
+        nome.Port.CellsPush(want, 110);
+        nome.Port.CellsPush(want, 10);
+        nome.Port.CellsPush(want, 81);
+        nome.Port.CellsPush(want, 10);
+        nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "the ring closes, clips with `W`, ends with `n`, and `Q` pops");
+    }
+    [Xunit.Fact]
+    public static void TestAnEvenOddClipIsWStar() {
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        PushRect(path, 0, 0, 64, 64);
+        Displaylist.DlPutClip(tape, Raster.RaEvenodd(), path);
+        Pdfdl.PdOps(tape, 128, nome.Port.NewCells(), @out);
+        nome.Port.CellsPush(want, 87);
+        nome.Port.CellsPush(want, 42);
+        nome.Port.CellsPush(want, 10);
+        nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "the clip is `W*`");
+    }
+    [Xunit.Fact]
+    public static void TestAClipIsFlippedLikeAFill() {
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells out2 = nome.Port.NewCells();
+        PushRect(path, 0, 0, 64, 64);
+        Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+        Pdfdl.PdOps(tape, 128, nome.Port.NewCells(), @out);
+        Pdfdl.PdOps(tape, 256, nome.Port.NewCells(), out2);
+        nome.Port.AssertThat(SameBytes(@out, out2) != -1, "the same clip on a taller page is a different stream");
+    }
 }

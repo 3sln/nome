@@ -993,6 +993,36 @@ func (d *Document) ImageBytes(el int32) []byte {
 // AN INHERITED ONE COUNTS. `list-style-image` inherits, so a child that
 // declares nothing still has the image its parent's declaration named; the
 // walk asks the resolver, and the resolver is what already knows that.
+// bgImage is the first `background-image` picture an element resolved, or nil.
+// The same key `ImageIn` reads, answered as the image and not its size -- which
+// is what `Emit` needs to write the picture's bytes.
+func (d *Document) bgImage(el int32) *Image {
+	row := d.propRow("background-image")
+	if row == noRow {
+		return nil
+	}
+	im := d.cssImages[imgKey{el, row, 0, 0}]
+	if im == nil || im.Kind == "" {
+		return nil
+	}
+	return im
+}
+
+// bgImageElements is every element a box paints a background image for, in box
+// order -- the order `Lattices` assigns tile ids in, so the nth entry is tile
+// picture n. The same arrangement as `imageElements` and for the same reason.
+func (d *Document) bgImageElements(e *Engine) []int32 {
+	d.BoxTree(e)
+	var out []int32
+	for b := int32(0); b < boxtree.BxCount(d.boxes); b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el >= 0 && d.bgImage(el) != nil {
+			out = append(out, el)
+		}
+	}
+	return out
+}
+
 func (d *Document) ImageIn(el int32, property string, n int) (int32, int32, bool) {
 	row := d.propRow(property)
 	if row == noRow {
@@ -3900,6 +3930,66 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 	return n
 }
 
+// imageRow is one picture's row in `nome.pdfdl`'s image table, appending its
+// stream (and palette) to `imgbytes`. A picture the writer cannot draw exactly gets
+// an EMPTY row, which `pd-ops` reads as `not drawable` -- so a `Do` never names an
+// XObject that was not written.
+func imageRow(im *Image, imgbytes *port.Cells) []int32 {
+	row := make([]int32, pdfdl.PdImageStride())
+	switch {
+	case im != nil && im.Kind == "jpeg":
+		row[0] = port.CellsLen(imgbytes)
+		row[1] = int32(len(im.Bytes))
+		row[2] = jpeg.JgWidth(im.Bytes)
+		row[3] = jpeg.JgHeight(im.Bytes)
+		row[4] = jpeg.JgComponents(im.Bytes)
+		row[5] = jpeg.JgInverted(im.Bytes)
+		row[6] = pdfdl.PdKindJpeg()
+		row[7] = 8
+		for _, b := range im.Bytes {
+			port.CellsPush(imgbytes, int32(b))
+		}
+	case im != nil && im.Kind == "png":
+		// A PNG PASSES THROUGH WHEN PDF CAN REPRODUCE IT EXACTLY, which
+		// `pd-png-passes` decides -- and its STREAM is the concatenated
+		// IDAT, which `/Predictor 15` reads as it stands. One that does not
+		// pass keeps an empty row, which `pd-ops` reads as `not drawable`.
+		b := im.Bytes
+		colour := pngread.PrColour(b)
+		trns := int32(0)
+		if pngread.PrFind(b, pngread.PrTagTrns()) >= 0 {
+			trns = 1
+		}
+		if pdfdl.PdPngPasses(colour, pngread.PrDepth(b),
+			pngread.PrInterlace(b), trns) != 1 {
+			break
+		}
+		z := port.NewCells()
+		pngread.PrIdat(b, z)
+		row[0] = port.CellsLen(imgbytes)
+		row[1] = port.CellsLen(z)
+		row[2] = pngread.PrWidth(b)
+		row[3] = pngread.PrHeight(b)
+		row[4] = pngread.PrChannels(colour)
+		row[6] = pdfdl.PdKindSamples()
+		row[7] = pngread.PrDepth(b)
+		for i := int32(0); i < port.CellsLen(z); i++ {
+			port.CellsPush(imgbytes, port.CellsAt(z, i))
+		}
+		// AND THE PALETTE, after the stream in the same arena: PLTE's data is
+		// three bytes an entry, which is the `/Indexed` lookup as it stands.
+		if at := pngread.PrFind(b, pngread.PrTagPlte()); at >= 0 {
+			n := pngread.PrChunkLen(b, at)
+			row[8] = port.CellsLen(imgbytes)
+			row[9] = n
+			for i := int32(0); i < n; i++ {
+				port.CellsPush(imgbytes, int32(b[at+8+i]))
+			}
+		}
+	}
+	return row
+}
+
 // imageElements is every element a box shows a picture for, in box order -- the
 // order `Images` assigns ids in, so the nth entry is image id n. ONE LIST FOR BOTH
 // CALLERS, because the display list names a picture by id and the file writes its
@@ -5586,67 +5676,29 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	// written is a page a reader refuses.
 	imgbytes, images := port.NewCells(), port.NewCells()
 	for _, el := range d.imageElements(e) {
-		row := make([]int32, pdfdl.PdImageStride())
-		im := d.images[el]
-		switch {
-		case im != nil && im.Kind == "jpeg":
-			row[0] = port.CellsLen(imgbytes)
-			row[1] = int32(len(im.Bytes))
-			row[2] = jpeg.JgWidth(im.Bytes)
-			row[3] = jpeg.JgHeight(im.Bytes)
-			row[4] = jpeg.JgComponents(im.Bytes)
-			row[5] = jpeg.JgInverted(im.Bytes)
-			row[6] = pdfdl.PdKindJpeg()
-			row[7] = 8
-			for _, b := range im.Bytes {
-				port.CellsPush(imgbytes, int32(b))
-			}
-		case im != nil && im.Kind == "png":
-			// A PNG PASSES THROUGH WHEN PDF CAN REPRODUCE IT EXACTLY, which
-			// `pd-png-passes` decides -- and its STREAM is the concatenated
-			// IDAT, which `/Predictor 15` reads as it stands. One that does not
-			// pass keeps an empty row, which `pd-ops` reads as `not drawable`.
-			b := im.Bytes
-			colour := pngread.PrColour(b)
-			trns := int32(0)
-			if pngread.PrFind(b, pngread.PrTagTrns()) >= 0 {
-				trns = 1
-			}
-			if pdfdl.PdPngPasses(colour, pngread.PrDepth(b),
-				pngread.PrInterlace(b), trns) != 1 {
-				break
-			}
-			z := port.NewCells()
-			pngread.PrIdat(b, z)
-			row[0] = port.CellsLen(imgbytes)
-			row[1] = port.CellsLen(z)
-			row[2] = pngread.PrWidth(b)
-			row[3] = pngread.PrHeight(b)
-			row[4] = pngread.PrChannels(colour)
-			row[6] = pdfdl.PdKindSamples()
-			row[7] = pngread.PrDepth(b)
-			for i := int32(0); i < port.CellsLen(z); i++ {
-				port.CellsPush(imgbytes, port.CellsAt(z, i))
-			}
-			// AND THE PALETTE, after the stream in the same arena: PLTE's data is
-			// three bytes an entry, which is the `/Indexed` lookup as it stands.
-			if at := pngread.PrFind(b, pngread.PrTagPlte()); at >= 0 {
-				n := pngread.PrChunkLen(b, at)
-				row[8] = port.CellsLen(imgbytes)
-				row[9] = n
-				for i := int32(0); i < n; i++ {
-					port.CellsPush(imgbytes, int32(b[at+8+i]))
-				}
-			}
+		for _, v := range imageRow(d.images[el], imgbytes) {
+			port.CellsPush(images, v)
 		}
-		for _, v := range row {
+	}
+	// AND THE BACKGROUND PICTURES AFTER THEM, in the same table: a tile's picture
+	// and a replaced element's are numbered from nought by two walks, so the
+	// backgrounds start at `bgBase` and `dl-flatten-tiles` adds it to every tile.
+	bgBase := int32(len(d.imageElements(e)))
+	for _, el := range d.bgImageElements(e) {
+		for _, v := range imageRow(d.bgImage(el), imgbytes) {
 			port.CellsPush(images, v)
 		}
 	}
 	for pg := int32(0); pg < p.Pages(); pg++ {
 		tape := port.NewCells()
 		p.DisplayList(e, d, pg, tape)
-		pdfdl.PdOps(tape, p.PageHeight(pg), images, ops)
+		// A TILE IS FLATTENED BEFORE THE WRITER SEES IT, because the writer draws
+		// no tiling pattern: SPEC 2.3's display-list-to-display-list pass, turning
+		// each background lattice into a clip and one image per cell.
+		flat := port.NewCells()
+		displaylist.DlFlattenTiles(tape, bgBase, pdfdl.PdTileCeiling(),
+			port.NewCells(), flat)
+		pdfdl.PdOps(flat, p.PageHeight(pg), images, ops)
 		port.CellsPush(index, port.CellsLen(streams))
 		port.CellsPush(index, port.CellsLen(ops))
 		for i := int32(0); i < port.CellsLen(ops); i++ {

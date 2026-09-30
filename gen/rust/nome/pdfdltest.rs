@@ -1329,3 +1329,51 @@ fn test_a_palette_becomes_an_indexed_space() {
     crate::port::cells_push(want, 32);
     crate::port::assert_that(find_bytes(out, want, 0) >= 0, "and hival is 1 for a palette of two");
 }
+#[test]
+fn test_a_clip_is_q_a_path_and_w_n() {
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_rect(path, 0, 0, 64, 64);
+    dl_put_clip(tape, ra_nonzero(), path);
+    dl_put_unclip(tape);
+    crate::port::assert_eq(pd_ops(tape, 128, &mut crate::port::Cells::new(), out), 2, "a push and a pop");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 113, "the push opens with `q`");
+    // `W` then `n`, each on a line -- and NOT `f`, which would paint.
+    crate::port::cells_push(want, 104);
+    crate::port::cells_push(want, 10);
+    crate::port::cells_push(want, 87);
+    crate::port::cells_push(want, 10);
+    crate::port::cells_push(want, 110);
+    crate::port::cells_push(want, 10);
+    crate::port::cells_push(want, 81);
+    crate::port::cells_push(want, 10);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "the ring closes, clips with `W`, ends with `n`, and `Q` pops");
+}
+#[test]
+fn test_an_even_odd_clip_is_w_star() {
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_rect(path, 0, 0, 64, 64);
+    dl_put_clip(tape, ra_evenodd(), path);
+    pd_ops(tape, 128, &mut crate::port::Cells::new(), out);
+    crate::port::cells_push(want, 87);
+    crate::port::cells_push(want, 42);
+    crate::port::cells_push(want, 10);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "the clip is `W*`");
+}
+#[test]
+fn test_a_clip_is_flipped_like_a_fill() {
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_rect(path, 0, 0, 64, 64);
+    dl_put_clip(tape, ra_nonzero(), path);
+    pd_ops(tape, 128, &mut crate::port::Cells::new(), out);
+    pd_ops(tape, 256, &mut crate::port::Cells::new(), out2);
+    crate::port::assert_that(same_bytes(out, out2) != -1, "the same clip on a taller page is a different stream");
+}

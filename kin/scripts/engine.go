@@ -1588,6 +1588,47 @@ func main() {
 		fmt.Sprint(bytes.Contains(rgbaPDF, []byte("/Subtype /Image"))), "false")
 	check("and no Do that would name one",
 		fmt.Sprint(bytes.Contains(rgbaPDF, []byte(" Do\n"))), "false")
+
+	// AND A BACKGROUND IMAGE REACHES THE PAGE, as a CLIP AND ITS CELLS: the writer
+	// draws no tiling pattern, so `dl-flatten-tiles` turns each lattice into one
+	// image per cell inside a clip to the painting area -- SPEC 2.3's
+	// display-list-to-display-list pass, and the first true flattening in nome.
+	// A 4 by 2 PNG tiled over an 80 by 40 box at its natural size is twenty
+	// columns by twenty rows: four hundred cells, under the ceiling.
+	bgPDF := renderImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{margin:0;width:80px;height:40px;background-image:url(t.png)}`+
+		`</style></head><body><div></div></body></html>`, tinyPNG(4, 2, 0))
+	check("a document with a background image is a PDF",
+		fmt.Sprint(bytes.HasPrefix(bgPDF, []byte("%PDF-1.7\n%")) &&
+			bytes.HasSuffix(bgPDF, []byte("%%EOF\n"))), "true")
+	check("and the tile is clipped to its painting area",
+		fmt.Sprint(bytes.Contains(bgPDF, []byte("\nW\nn\n"))), "true")
+	check("and every cell of the lattice is a Do",
+		fmt.Sprint(bytes.Count(bgPDF, []byte("/Im0 Do\n"))), "400")
+	check("and the picture is written once and named by every cell",
+		fmt.Sprint(bytes.Count(bgPDF, []byte("/Subtype /Image"))), "1")
+	// AND A NO-REPEAT BACKGROUND IS ONE CELL, which is a tile with a step of
+	// nought -- one shape for a consumer to read, whatever the property said.
+	oncePDF := renderImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{margin:0;width:80px;height:40px;background-image:url(t.png);`+
+		`background-repeat:no-repeat}`+
+		`</style></head><body><div></div></body></html>`, tinyPNG(4, 2, 0))
+	check("and a no-repeat background is one cell",
+		fmt.Sprint(bytes.Count(oncePDF, []byte("/Im0 Do\n"))), "1")
+	// AND A REPLACED PICTURE AND A BACKGROUND ARE TWO ROWS OF ONE TABLE, which is
+	// the id-space collision this slice resolved: `<img>` is picture 0 and the
+	// background is picture 1, so the file has two XObjects and neither name is
+	// used for the other.
+	bothPDF := renderImg(`<html><head><style>body{margin:0;display:contents}`+
+		`img{display:block;margin:0;width:8px;height:4px}`+
+		`div{margin:0;width:8px;height:4px;background-image:url(t.png)}`+
+		`</style></head><body><img src=a.png><div></div></body></html>`,
+		tinyPNG(4, 2, 0))
+	check("and a picture and a background are two XObjects",
+		fmt.Sprint(bytes.Count(bothPDF, []byte("/Subtype /Image"))), "2")
+	check("named /Im0 and /Im1",
+		fmt.Sprint(bytes.Contains(bothPDF, []byte("/Im0 Do\n")) &&
+			bytes.Contains(bothPDF, []byte("/Im1 Do\n"))), "true")
 	// AND A DOCUMENT WITH NO TEXT CARRIES NO FONT, which is the other half: an
 	// empty `keep` is how `pd-file` is told there is none, and five objects for a
 	// document of backgrounds would be five objects nothing names.

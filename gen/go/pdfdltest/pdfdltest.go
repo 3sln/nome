@@ -1341,3 +1341,51 @@ func TestAPaletteBecomesAnIndexedSpace(t *testing.T) {
 	port.CellsPush(want, 32)
 	port.AssertThat(t, findBytes(out, want, 0) >= 0, "and hival is 1 for a palette of two")
 }
+
+func TestAClipIsQAPathAndWN(t *testing.T) {
+	var path *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	pushRect(path, 0, 0, 64, 64)
+	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+	displaylist.DlPutUnclip(tape)
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), out), 2, "a push and a pop")
+	port.AssertEq(t, port.CellsAt(out, 0), 113, "the push opens with `q`")
+	// `W` then `n`, each on a line -- and NOT `f`, which would paint.
+	port.CellsPush(want, 104)
+	port.CellsPush(want, 10)
+	port.CellsPush(want, 87)
+	port.CellsPush(want, 10)
+	port.CellsPush(want, 110)
+	port.CellsPush(want, 10)
+	port.CellsPush(want, 81)
+	port.CellsPush(want, 10)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the ring closes, clips with `W`, ends with `n`, and `Q` pops")
+}
+
+func TestAnEvenOddClipIsWStar(t *testing.T) {
+	var path *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var want *port.Cells = port.NewCells()
+	pushRect(path, 0, 0, 64, 64)
+	displaylist.DlPutClip(tape, raster.RaEvenodd(), path)
+	pdfdl.PdOps(tape, 128, port.NewCells(), out)
+	port.CellsPush(want, 87)
+	port.CellsPush(want, 42)
+	port.CellsPush(want, 10)
+	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the clip is `W*`")
+}
+
+func TestAClipIsFlippedLikeAFill(t *testing.T) {
+	var path *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var out2 *port.Cells = port.NewCells()
+	pushRect(path, 0, 0, 64, 64)
+	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+	pdfdl.PdOps(tape, 128, port.NewCells(), out)
+	pdfdl.PdOps(tape, 256, port.NewCells(), out2)
+	port.AssertThat(t, sameBytes(out, out2) != -1, "the same clip on a taller page is a different stream")
+}

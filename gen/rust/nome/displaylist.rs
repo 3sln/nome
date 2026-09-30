@@ -571,3 +571,107 @@ pub fn dl_prune_empty_clips(tape: &mut crate::port::Cells, mut out: &mut crate::
     }
     return dropped;
 }
+pub fn dl_floor_div(n: i32, d: i32) -> i32 {
+    // `n / d` rounded DOWN, for `d > 0` -- which `quot` is not: it
+    // rounds toward nought, so `-1 / 2` is nought where the lattice needs
+    // -1. The first cell left of the origin is index -1, not 0.
+    if n >= 0 {
+        return n / d;
+    }
+    return 0 - (((0 - n) + (d - 1)) / d);
+}
+pub(crate) fn dl_first_cell(area: i32, origin: i32, tile: i32, step: i32) -> i32 {
+    // The first lattice index whose cell reaches past the area's near
+    // edge: the smallest `i` with `origin + i*step + tile > area`.
+    if step <= 0 {
+        return 0;
+    }
+    return dl_floor_div((area - origin) - tile, step) + 1;
+}
+pub(crate) fn dl_last_cell(area: i32, extent: i32, origin: i32, step: i32) -> i32 {
+    // The last lattice index whose cell starts before the area's far
+    // edge: the largest `i` with `origin + i*step < area + extent`.
+    if step <= 0 {
+        return 0;
+    }
+    return dl_floor_div(((area + extent) - origin) - 1, step);
+}
+pub fn dl_flatten_tiles(tape: &mut crate::port::Cells, base: i32, ceiling: i32, mut path: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Copies `tape` to `out` with every tile flattened into a clip and
+    // its cells. Answers how many image commands it wrote.
+    // 
+    // `base` IS ADDED TO EVERY TILE'S IMAGE ID, because a tile's picture
+    // and a replaced element's picture are numbered from nought by two
+    // different walks: a writer that keeps both in one table puts the
+    // backgrounds after the replaced ones, and `base` is how many of
+    // those there are.
+    // 
+    // AND EVERY OTHER COMMAND IS COPIED BY ITS LENGTH, which is the claim
+    // `dl-prune-empty-clips` proved and this relies on.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = crate::port::cells_len(tape);
+    let mut at: i32 = 0;
+    let mut wrote: i32 = 0;
+    while at < n {
+        if dl_op(tape, at) == dl_tile() {
+            let x: i32 = dl_tile_x(tape, at);
+            let y: i32 = dl_tile_y(tape, at);
+            let w: i32 = dl_tile_w(tape, at);
+            let h: i32 = dl_tile_h(tape, at);
+            let tw: i32 = dl_tile_tw(tape, at);
+            let th: i32 = dl_tile_th(tape, at);
+            let sx: i32 = dl_tile_sx(tape, at);
+            let sy: i32 = dl_tile_sy(tape, at);
+            let ox: i32 = dl_tile_ox(tape, at);
+            let oy: i32 = dl_tile_oy(tape, at);
+            let id: i32 = dl_tile_id(tape, at) + base;
+            let i0: i32 = dl_first_cell(x, ox, tw, sx);
+            let i1: i32 = dl_last_cell(x, w, ox, sx);
+            let j0: i32 = dl_first_cell(y, oy, th, sy);
+            let j1: i32 = dl_last_cell(y, h, oy, sy);
+            // HOW MANY CELLS, before writing any: a lattice over
+            // the ceiling writes nothing, and deciding after
+            // the first few were written would leave a partial one.
+            let cols: i32 = (i1 - i0) + 1;
+            let rows: i32 = (j1 - j0) + 1;
+            if cols > 0 {
+                if rows > 0 {
+                    if (cols * rows) <= ceiling {
+                        crate::port::cells_drop(path, 0);
+                        crate::port::cells_push(path, 1);
+                        crate::port::cells_push(path, 4);
+                        crate::port::cells_push(path, x);
+                        crate::port::cells_push(path, y);
+                        crate::port::cells_push(path, x + w);
+                        crate::port::cells_push(path, y);
+                        crate::port::cells_push(path, x + w);
+                        crate::port::cells_push(path, y + h);
+                        crate::port::cells_push(path, x);
+                        crate::port::cells_push(path, y + h);
+                        dl_put_clip(out, 0, path);
+                        let mut j: i32 = j0;
+                        while j <= j1 {
+                            let mut i: i32 = i0;
+                            while i <= i1 {
+                                dl_put_image(out, id, ox + (i * sx), oy + (j * sy), tw, th);
+                                wrote += 1;
+                                i += 1;
+                            }
+                            j += 1;
+                        }
+                        dl_put_unclip(out);
+                    }
+                }
+            }
+        } else {
+            let nx: i32 = dl_next(tape, at);
+            let mut k: i32 = at;
+            while k < nx {
+                crate::port::cells_push(out, crate::port::cells_at(tape, k));
+                k += 1;
+            }
+        }
+        at = dl_next(tape, at);
+    }
+    return wrote;
+}

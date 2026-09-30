@@ -36,7 +36,8 @@
                                       dl-glyph-size dl-glyph-colour
                                       dl-glyph-count dl-glyph-id dl-glyph-x
                                       dl-glyph-y dl-image-id dl-image-x
-                                      dl-image-y dl-image-w dl-image-h]]
+                                      dl-image-y dl-image-w dl-image-h
+                                      dl-clip-rule dl-clip-path-at]]
             [nome.pdffont :refer [pf-embed]]
             [nome.pdfimage :refer [pi-jpeg pi-samples pi-png-predictor]]
             [nome.pngread :refer [pr-legal pr-channels]]
@@ -408,6 +409,14 @@
 ;; §2.3 -- so a PNG's row has a length of nought and its command writes nothing.
 
 (defn ^:pub ^I32 pd-image-stride [] (return 10))
+(defn ^:pub ^I32 pd-tile-ceiling []
+  (comment "The most cells one background tile may flatten into for this")
+  (comment "writer: `dl-flatten-tiles`' ceiling, named here so four hosts pass")
+  (comment "one number. FOUR THOUSAND AND NINETY-SIX is a 64-pixel tile over an")
+  (comment "A4 page with room to spare, and a one-pixel tile is refused rather")
+  (comment "than written as a million images -- the tiling-pattern leaf lifts it.")
+  (return 4096))
+
 (defn ^:pub ^I32 pd-kind-jpeg [] (return 0))
 (defn ^:pub ^I32 pd-kind-samples [] (return 1))
 
@@ -548,6 +557,25 @@
             (set wrote (+ wrote (pd-text tape at height out))))
           (if (== (dl-op tape at) (dl-image))
             (set wrote (+ wrote (pd-image tape at height images out))))
+          (comment "A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path")
+          (comment "operator, which INTERSECTS the current clip with the path, and")
+          (comment "`n` ends the path without painting it. The `q` is what lets")
+          (comment "the matching pop's `Q` undo it: a clip can only be widened by")
+          (comment "restoring the state it was narrowed in.")
+          (if (== (dl-op tape at) (dl-clip-push))
+            (do (pd-op1 out 113)
+                (comment "BOUND FIRST: kin emits `&mut` for a read, so")
+                (comment "`f(tape, g(tape))` is two borrows Rust refuses.")
+                (let [^I32 from (dl-clip-path-at tape at)]
+                  (pd-ring out tape from height))
+                (if (== (dl-clip-rule tape at) (ra-evenodd))
+                  (pd-op2 out 87 42)
+                  (pd-op1 out 87))
+                (pd-op1 out 110)
+                (set wrote (+ wrote 1))))
+          (if (== (dl-op tape at) (dl-clip-pop))
+            (do (pd-op1 out 81)
+                (set wrote (+ wrote 1))))
           (set at (dl-next tape at))))
     (return wrote)))
 
@@ -620,6 +648,19 @@
     (cells-push tape 3000) (cells-push tape 4000) (cells-push tape 500)
     (cells-push tape 600) (cells-push tape 700) (cells-push tape 800)
     (cells-push tape 111) (cells-push tape 222)
+    (comment "AND A CLIP AROUND NOTHING -- a push and a pop -- so the probe")
+    (comment "takes the clip branch in four languages: `q`, the ring, `W n`,")
+    (comment "`Q`. Built by hand like the fills above.")
+    (cells-push tape 4)
+    (cells-push tape 11)
+    (cells-push tape 0)
+    (cells-push tape 1) (cells-push tape 4)
+    (cells-push tape 0) (cells-push tape 0)
+    (cells-push tape 640) (cells-push tape 0)
+    (cells-push tape 640) (cells-push tape 320)
+    (cells-push tape 0) (cells-push tape 320)
+    (cells-push tape 5)
+    (cells-push tape 0)
     (cells-push tape 99)
     (cells-push tape 2)
     (cells-push tape 1) (cells-push tape 2)

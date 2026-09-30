@@ -471,4 +471,85 @@ public static class Displaylisttest {
         int second = Displaylist.DlNext(@out, 0);
         nome.Port.AssertEq(Displaylist.DlTileSy(@out, second), 800, "and the tile's operands are unchanged");
     }
+    [Xunit.Fact]
+    public static void TestFloorDivisionRoundsDownAndQuotDoesNot() {
+        // The lattice's first cell LEFT of the origin is index -1, and `quot`
+        // would say 0 -- so a pass built on `quot` would lose a column.
+        nome.Port.AssertEq(Displaylist.DlFloorDiv(7, 2), 3, "positive rounds down");
+        nome.Port.AssertEq(Displaylist.DlFloorDiv(0 - 1, 2), 0 - 1, "and -1/2 is -1, not 0");
+        nome.Port.AssertEq(Displaylist.DlFloorDiv(0 - 4, 2), 0 - 2, "and an exact negative is exact");
+        nome.Port.AssertEq(Displaylist.DlFloorDiv(0 - 5, 2), 0 - 3, "and -5/2 is -3");
+    }
+    [Xunit.Fact]
+    public static void TestATileBecomesAClipAndItsCells() {
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells p = nome.Port.NewCells();
+        Displaylist.DlPutTile(tape, 5, 0, 0, 100, 100, 40, 40, 40, 40, 0, 0);
+        nome.Port.AssertEq(Displaylist.DlFlattenTiles(tape, 0, 1000, p, @out), 9, "three by three cells");
+        nome.Port.AssertEq(Displaylist.DlWalkable(@out), 1, "and the tape walks");
+        nome.Port.AssertEq(Displaylist.DlOp(@out, 0), Displaylist.DlClipPush(), "it opens with a clip");
+        nome.Port.AssertEq(Displaylist.DlClips(@out), 0, "and every clip is closed");
+        nome.Port.AssertEq(Displaylist.DlCount(@out), 11, "a clip, nine images and an unclip");
+        int first = Displaylist.DlNext(@out, 0);
+        nome.Port.AssertEq(Displaylist.DlOp(@out, first), Displaylist.DlImage(), "then the first cell");
+        nome.Port.AssertEq(Displaylist.DlImageId(@out, first), 5, "of the tile's picture");
+        nome.Port.AssertEq(Displaylist.DlImageW(@out, first), 40, "at the tile's size");
+    }
+    [Xunit.Fact]
+    public static void TestCellsGoLeftOfTheOriginToo() {
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells p = nome.Port.NewCells();
+        // A single row -- step 0 down -- so the count is columns alone.
+        Displaylist.DlPutTile(tape, 5, 0, 0, 100, 40, 40, 40, 40, 0, 30, 0);
+        nome.Port.AssertEq(Displaylist.DlFlattenTiles(tape, 0, 1000, p, @out), 3, "three columns");
+        int first = Displaylist.DlNext(@out, 0);
+        nome.Port.AssertEq(Displaylist.DlImageX(@out, first), 0 - 10, "and the first starts left of the area, at -10");
+    }
+    [Xunit.Fact]
+    public static void TestAStepOfNoughtIsOneCell() {
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells p = nome.Port.NewCells();
+        Displaylist.DlPutTile(tape, 5, 0, 0, 1000, 1000, 40, 40, 0, 0, 300, 200);
+        nome.Port.AssertEq(Displaylist.DlFlattenTiles(tape, 0, 1000, p, @out), 1, "one cell");
+        int first = Displaylist.DlNext(@out, 0);
+        nome.Port.AssertEq(Displaylist.DlImageX(@out, first), 300, "at the origin");
+        nome.Port.AssertEq(Displaylist.DlImageY(@out, first), 200, "in both axes");
+    }
+    [Xunit.Fact]
+    public static void TestBaseOffsetsThePictureId() {
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells p = nome.Port.NewCells();
+        Displaylist.DlPutTile(tape, 2, 0, 0, 40, 40, 40, 40, 0, 0, 0, 0);
+        Displaylist.DlFlattenTiles(tape, 7, 1000, p, @out);
+        int first = Displaylist.DlNext(@out, 0);
+        nome.Port.AssertEq(Displaylist.DlImageId(@out, first), 9, "tile picture 2 is table row 9");
+    }
+    [Xunit.Fact]
+    public static void TestALatticeOverTheCeilingWritesNothing() {
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells p = nome.Port.NewCells();
+        Displaylist.DlPutTile(tape, 5, 0, 0, 100, 100, 10, 10, 10, 10, 0, 0);
+        nome.Port.AssertEq(Displaylist.DlFlattenTiles(tape, 0, 99, p, @out), 0, "a hundred cells over 99");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 0, "and not even the clip");
+        nome.Port.AssertEq(Displaylist.DlFlattenTiles(tape, 0, 100, p, @out), 100, "where a ceiling of a hundred allows exactly a hundred");
+    }
+    [Xunit.Fact]
+    public static void TestOtherCommandsPassThroughTheFlattening() {
+        nome.Port.Cells tape = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells p = nome.Port.NewCells();
+        nome.Port.Cells ring = nome.Port.NewCells();
+        ShapeAt(ring, 0);
+        Displaylist.DlPutFill(tape, 1, 1, 7, ring);
+        Displaylist.DlPutTile(tape, 5, 0, 0, 40, 40, 40, 40, 0, 0, 0, 0);
+        Displaylist.DlPutImage(tape, 3, 10, 20, 30, 40);
+        Displaylist.DlFlattenTiles(tape, 0, 1000, p, @out);
+        nome.Port.AssertEq(Displaylist.DlOp(@out, 0), Displaylist.DlFill(), "the fill first, untouched");
+        nome.Port.AssertEq(Displaylist.DlCount(@out), 5, "then a clip, one cell, an unclip, the image");
+    }
 }

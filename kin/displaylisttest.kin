@@ -39,7 +39,9 @@
                                       dl-tile dl-put-tile dl-tile-id dl-tile-x
                                       dl-tile-y dl-tile-w dl-tile-h dl-tile-tw
                                       dl-tile-th dl-tile-sx dl-tile-sy
-                                      dl-tile-ox dl-tile-oy
+                                      dl-tile-ox dl-tile-oy dl-flatten-tiles
+                                      dl-floor-div dl-image-id dl-image-x
+                                      dl-image-y dl-image-w dl-image-h
                                       dl-fill-rule dl-fill-space
                                       dl-fill-colour dl-fill-path-at
                                       dl-fill-path-len dl-clip-rule
@@ -540,3 +542,89 @@
     (let [^I32 second (dl-next out 0)]
       (assert-eq (dl-tile-sy out second) 800
                  "and the tile's operands are unchanged"))))
+
+;; ------------------------------------------------- flattening a lattice
+;;
+;; THE FIRST TRUE FLATTENING PASS, which answers to the PDF writer drawing no
+;; tiling pattern. A tile becomes a clip to its painting area and one image per
+;; lattice cell that reaches into it.
+
+(deftest test-floor-division-rounds-down-and-quot-does-not
+  (comment "The lattice's first cell LEFT of the origin is index -1, and `quot`")
+  (comment "would say 0 -- so a pass built on `quot` would lose a column.")
+  (assert-eq (dl-floor-div 7 2) 3 "positive rounds down")
+  (assert-eq (dl-floor-div (- 0 1) 2) (- 0 1) "and -1/2 is -1, not 0")
+  (assert-eq (dl-floor-div (- 0 4) 2) (- 0 2) "and an exact negative is exact")
+  (assert-eq (dl-floor-div (- 0 5) 2) (- 0 3) "and -5/2 is -3"))
+
+;; A TILE BECOMES A CLIP, ITS CELLS, AND AN UNCLIP. A 100 by 100 area tiled by 40
+;; by 40 cells starting at its corner reaches three columns and three rows: 0, 40
+;; and 80, the last of which overhangs and is the reason for the clip.
+(deftest test-a-tile-becomes-a-clip-and-its-cells
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells p (new-cells)]
+    (dl-put-tile tape 5 0 0 100 100 40 40 40 40 0 0)
+    (assert-eq (dl-flatten-tiles tape 0 1000 p out) 9 "three by three cells")
+    (assert-eq (dl-walkable out) 1 "and the tape walks")
+    (assert-eq (dl-op out 0) (dl-clip-push) "it opens with a clip")
+    (assert-eq (dl-clips out) 0 "and every clip is closed")
+    (assert-eq (dl-count out) 11 "a clip, nine images and an unclip")
+    (let [^I32 first (dl-next out 0)]
+      (assert-eq (dl-op out first) (dl-image) "then the first cell")
+      (assert-eq (dl-image-id out first) 5 "of the tile's picture")
+      (assert-eq (dl-image-w out first) 40 "at the tile's size"))))
+
+;; AND THE CELLS GO IN BOTH DIRECTIONS FROM THE ORIGIN, because a lattice is infinite
+;; and `background-position: 50%` centres one tile: the cells LEFT of it have a
+;; negative index. An origin at 30 in a 100-wide area with 40-wide cells puts cells
+;; at -10, 30 and 70 -- three columns, the first starting outside the area.
+(deftest test-cells-go-left-of-the-origin-too
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells p (new-cells)]
+    (comment "A single row -- step 0 down -- so the count is columns alone.")
+    (dl-put-tile tape 5 0 0 100 40 40 40 40 0 30 0)
+    (assert-eq (dl-flatten-tiles tape 0 1000 p out) 3 "three columns")
+    (let [^I32 first (dl-next out 0)]
+      (assert-eq (dl-image-x out first) (- 0 10)
+                 "and the first starts left of the area, at -10"))))
+
+;; AND A STEP OF NOUGHT IS ONE CELL, which is `no-repeat` -- whatever the area's size.
+(deftest test-a-step-of-nought-is-one-cell
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells p (new-cells)]
+    (dl-put-tile tape 5 0 0 1000 1000 40 40 0 0 300 200)
+    (assert-eq (dl-flatten-tiles tape 0 1000 p out) 1 "one cell")
+    (let [^I32 first (dl-next out 0)]
+      (assert-eq (dl-image-x out first) 300 "at the origin")
+      (assert-eq (dl-image-y out first) 200 "in both axes"))))
+
+;; AND `base` IS ADDED TO THE ID, because a tile's picture and a replaced element's
+;; are numbered from nought by two walks, and a writer that keeps both in one table
+;; puts the backgrounds after the replaced ones.
+(deftest test-base-offsets-the-picture-id
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells p (new-cells)]
+    (dl-put-tile tape 2 0 0 40 40 40 40 0 0 0 0)
+    (dl-flatten-tiles tape 7 1000 p out)
+    (let [^I32 first (dl-next out 0)]
+      (assert-eq (dl-image-id out first) 9 "tile picture 2 is table row 9"))))
+
+;; AND A LATTICE OVER THE CEILING WRITES NOTHING -- not a clip, not a cell. A partial
+;; wallpaper is a different picture, and a wrong picture is worse than a missing
+;; one; a real tiling pattern is the leaf that lifts the limit.
+(deftest test-a-lattice-over-the-ceiling-writes-nothing
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells p (new-cells)]
+    (dl-put-tile tape 5 0 0 100 100 10 10 10 10 0 0)
+    (assert-eq (dl-flatten-tiles tape 0 99 p out) 0 "a hundred cells over 99")
+    (assert-eq (cells-len out) 0 "and not even the clip")
+    (assert-eq (dl-flatten-tiles tape 0 100 p out) 100
+               "where a ceiling of a hundred allows exactly a hundred")))
+
+;; AND EVERY OTHER COMMAND IS COPIED BY ITS LENGTH, which is the claim the first
+;; pass proved and this one relies on.
+(deftest test-other-commands-pass-through-the-flattening
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells p (new-cells)
+        ^Cells ring (new-cells)]
+    (shape-at ring 0)
+    (dl-put-fill tape 1 1 7 ring)
+    (dl-put-tile tape 5 0 0 40 40 40 40 0 0 0 0)
+    (dl-put-image tape 3 10 20 30 40)
+    (dl-flatten-tiles tape 0 1000 p out)
+    (assert-eq (dl-op out 0) (dl-fill) "the fill first, untouched")
+    (assert-eq (dl-count out) 5 "then a clip, one cell, an unclip, the image")))

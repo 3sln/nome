@@ -299,6 +299,15 @@ func PdImageStride() int32 {
 	return 10
 }
 
+func PdTileCeiling() int32 {
+	// The most cells one background tile may flatten into for this
+	// writer: `dl-flatten-tiles`' ceiling, named here so four hosts pass
+	// one number. FOUR THOUSAND AND NINETY-SIX is a 64-pixel tile over an
+	// A4 page with room to spare, and a one-pixel tile is refused rather
+	// than written as a million images -- the tiling-pattern leaf lifts it.
+	return 4096
+}
+
 func PdKindJpeg() int32 {
 	return 0
 }
@@ -458,6 +467,29 @@ func PdOps(tape *port.Cells, height int32, images *port.Cells, out *port.Cells) 
 		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
 			wrote += pdImage(tape, at, height, images, out)
 		}
+		// A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
+		// operator, which INTERSECTS the current clip with the path, and
+		// `n` ends the path without painting it. The `q` is what lets
+		// the matching pop's `Q` undo it: a clip can only be widened by
+		// restoring the state it was narrowed in.
+		if displaylist.DlOp(tape, at) == displaylist.DlClipPush() {
+			pdOp1(out, 113)
+			// BOUND FIRST: kin emits `&mut` for a read, so
+			// `f(tape, g(tape))` is two borrows Rust refuses.
+			var from int32 = displaylist.DlClipPathAt(tape, at)
+			pdRing(out, tape, from, height)
+			if displaylist.DlClipRule(tape, at) == raster.RaEvenodd() {
+				pdOp2(out, 87, 42)
+			} else {
+				pdOp1(out, 87)
+			}
+			pdOp1(out, 110)
+			wrote += 1
+		}
+		if displaylist.DlOp(tape, at) == displaylist.DlClipPop() {
+			pdOp1(out, 81)
+			wrote += 1
+		}
 		at = displaylist.DlNext(tape, at)
 	}
 	return wrote
@@ -556,6 +588,24 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells) int32 {
 	port.CellsPush(tape, 800)
 	port.CellsPush(tape, 111)
 	port.CellsPush(tape, 222)
+	// AND A CLIP AROUND NOTHING -- a push and a pop -- so the probe
+	// takes the clip branch in four languages: `q`, the ring, `W n`,
+	// `Q`. Built by hand like the fills above.
+	port.CellsPush(tape, 4)
+	port.CellsPush(tape, 11)
+	port.CellsPush(tape, 0)
+	port.CellsPush(tape, 1)
+	port.CellsPush(tape, 4)
+	port.CellsPush(tape, 0)
+	port.CellsPush(tape, 0)
+	port.CellsPush(tape, 640)
+	port.CellsPush(tape, 0)
+	port.CellsPush(tape, 640)
+	port.CellsPush(tape, 320)
+	port.CellsPush(tape, 0)
+	port.CellsPush(tape, 320)
+	port.CellsPush(tape, 5)
+	port.CellsPush(tape, 0)
 	port.CellsPush(tape, 99)
 	port.CellsPush(tape, 2)
 	port.CellsPush(tape, 1)

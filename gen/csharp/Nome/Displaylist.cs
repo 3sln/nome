@@ -574,4 +574,108 @@ public static class Displaylist {
         }
         return dropped;
     }
+    public static int DlFloorDiv(int n, int d) {
+        // `n / d` rounded DOWN, for `d > 0` -- which `quot` is not: it
+        // rounds toward nought, so `-1 / 2` is nought where the lattice needs
+        // -1. The first cell left of the origin is index -1, not 0.
+        if (n >= 0) {
+            return n / d;
+        }
+        return 0 - (((0 - n) + (d - 1)) / d);
+    }
+    internal static int DlFirstCell(int area, int origin, int tile, int step) {
+        // The first lattice index whose cell reaches past the area's near
+        // edge: the smallest `i` with `origin + i*step + tile > area`.
+        if (step <= 0) {
+            return 0;
+        }
+        return DlFloorDiv((area - origin) - tile, step) + 1;
+    }
+    internal static int DlLastCell(int area, int extent, int origin, int step) {
+        // The last lattice index whose cell starts before the area's far
+        // edge: the largest `i` with `origin + i*step < area + extent`.
+        if (step <= 0) {
+            return 0;
+        }
+        return DlFloorDiv(((area + extent) - origin) - 1, step);
+    }
+    public static int DlFlattenTiles(nome.Port.Cells tape, int @base, int ceiling, nome.Port.Cells path, nome.Port.Cells @out) {
+        // Copies `tape` to `out` with every tile flattened into a clip and
+        // its cells. Answers how many image commands it wrote.
+        // 
+        // `base` IS ADDED TO EVERY TILE'S IMAGE ID, because a tile's picture
+        // and a replaced element's picture are numbered from nought by two
+        // different walks: a writer that keeps both in one table puts the
+        // backgrounds after the replaced ones, and `base` is how many of
+        // those there are.
+        // 
+        // AND EVERY OTHER COMMAND IS COPIED BY ITS LENGTH, which is the claim
+        // `dl-prune-empty-clips` proved and this relies on.
+        nome.Port.CellsDrop(@out, 0);
+        int n = nome.Port.CellsLen(tape);
+        int at = 0;
+        int wrote = 0;
+        while (at < n) {
+            if (DlOp(tape, at) == DlTile()) {
+                int x = DlTileX(tape, at);
+                int y = DlTileY(tape, at);
+                int w = DlTileW(tape, at);
+                int h = DlTileH(tape, at);
+                int tw = DlTileTw(tape, at);
+                int th = DlTileTh(tape, at);
+                int sx = DlTileSx(tape, at);
+                int sy = DlTileSy(tape, at);
+                int ox = DlTileOx(tape, at);
+                int oy = DlTileOy(tape, at);
+                int id = DlTileId(tape, at) + @base;
+                int i0 = DlFirstCell(x, ox, tw, sx);
+                int i1 = DlLastCell(x, w, ox, sx);
+                int j0 = DlFirstCell(y, oy, th, sy);
+                int j1 = DlLastCell(y, h, oy, sy);
+                // HOW MANY CELLS, before writing any: a lattice over
+                // the ceiling writes nothing, and deciding after
+                // the first few were written would leave a partial one.
+                int cols = (i1 - i0) + 1;
+                int rows = (j1 - j0) + 1;
+                if (cols > 0) {
+                    if (rows > 0) {
+                        if ((cols * rows) <= ceiling) {
+                            nome.Port.CellsDrop(path, 0);
+                            nome.Port.CellsPush(path, 1);
+                            nome.Port.CellsPush(path, 4);
+                            nome.Port.CellsPush(path, x);
+                            nome.Port.CellsPush(path, y);
+                            nome.Port.CellsPush(path, x + w);
+                            nome.Port.CellsPush(path, y);
+                            nome.Port.CellsPush(path, x + w);
+                            nome.Port.CellsPush(path, y + h);
+                            nome.Port.CellsPush(path, x);
+                            nome.Port.CellsPush(path, y + h);
+                            DlPutClip(@out, 0, path);
+                            int j = j0;
+                            while (j <= j1) {
+                                int i = i0;
+                                while (i <= i1) {
+                                    DlPutImage(@out, id, ox + (i * sx), oy + (j * sy), tw, th);
+                                    wrote += 1;
+                                    i += 1;
+                                }
+                                j += 1;
+                            }
+                            DlPutUnclip(@out);
+                        }
+                    }
+                }
+            } else {
+                int nx = DlNext(tape, at);
+                int k = at;
+                while (k < nx) {
+                    nome.Port.CellsPush(@out, nome.Port.CellsAt(tape, k));
+                    k += 1;
+                }
+            }
+            at = DlNext(tape, at);
+        }
+        return wrote;
+    }
 }

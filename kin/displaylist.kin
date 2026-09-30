@@ -624,3 +624,125 @@
                         (set at nx))))))
             (cells-drop out keep))))
     (return dropped)))
+
+;; ------------------------------------------------- flattening a lattice
+;;
+;; THE FIRST TRUE FLATTENING PASS, and it answers to a weakness that now exists: the
+;; PDF writer draws no TILING PATTERN (ISO 32000-1 §8.7.3), so a `dl-tile` reaches it
+;; as a command it cannot express. `dl-tile`'s own comment named this route when the
+;; command was made (D841): `a backend that cannot tile flattens it ... one tile
+;; command becomes as many dl-images as the area holds`. The cleanup above could not
+;; be a flattening because `nome has no backend yet`; this one has a backend to
+;; answer to.
+;;
+;; A TILE BECOMES A CLIP AND ITS CELLS. The clip is the PAINTING area -- the tile's
+;; own rectangle -- and inside it one `dl-image` for every lattice cell that reaches
+;; into that area. The clip is what makes a cell that overhangs the area's edge show
+;; only its inside half, which is what a tiling pattern clipped to a rectangle draws.
+;;
+;; THE CELLS ARE FOUND IN BOTH DIRECTIONS FROM THE ORIGIN, because a lattice is
+;; infinite and its first tile may sit anywhere relative to the area: `background-
+;; position: 50%` centres one tile and the others repeat outward, so cells with a
+;; NEGATIVE index are the ones to the left of and above it.
+;;
+;; A STEP OF NOUGHT IS ONE CELL IN THAT AXIS, which is `bg-step`'s `no-repeat` and
+;; what the command carries for it.
+;;
+;; AND A LATTICE DENSER THAN `ceiling` CELLS WRITES NOTHING, which is a boundary with its
+;; reason: a one-pixel tile over a page is a million images, and a writer that
+;; emitted them would be a writer that produced a file nobody wants to open. Writing
+;; SOME of them would draw a different picture -- a partial wallpaper -- and a wrong
+;; picture is worse than a missing one. A real tiling pattern has no such limit, and
+;; is the leaf that removes this one.
+
+(defn ^:pub ^I32 dl-floor-div [^I32 n ^I32 d]
+  (comment "`n / d` rounded DOWN, for `d > 0` -- which `quot` is not: it")
+  (comment "rounds toward nought, so `-1 / 2` is nought where the lattice needs")
+  (comment "-1. The first cell left of the origin is index -1, not 0.")
+  (if (>= n 0)
+    (return (quot n d)))
+  (return (- 0 (quot (+ (- 0 n) (- d 1)) d))))
+
+(defn ^I32 dl-first-cell [^I32 area ^I32 origin ^I32 tile ^I32 step]
+  (comment "The first lattice index whose cell reaches past the area's near")
+  (comment "edge: the smallest `i` with `origin + i*step + tile > area`.")
+  (if (<= step 0)
+    (return 0))
+  (return (+ (dl-floor-div (- (- area origin) tile) step) 1)))
+
+(defn ^I32 dl-last-cell [^I32 area ^I32 extent ^I32 origin ^I32 step]
+  (comment "The last lattice index whose cell starts before the area's far")
+  (comment "edge: the largest `i` with `origin + i*step < area + extent`.")
+  (if (<= step 0)
+    (return 0))
+  (return (dl-floor-div (- (- (+ area extent) origin) 1) step)))
+
+(defn ^:pub ^I32 dl-flatten-tiles [^Cells tape ^I32 base ^I32 ceiling
+                                   ^:mut ^Cells path ^:mut ^Cells out]
+  (comment "Copies `tape` to `out` with every tile flattened into a clip and")
+  (comment "its cells. Answers how many image commands it wrote.")
+  (comment "")
+  (comment "`base` IS ADDED TO EVERY TILE'S IMAGE ID, because a tile's picture")
+  (comment "and a replaced element's picture are numbered from nought by two")
+  (comment "different walks: a writer that keeps both in one table puts the")
+  (comment "backgrounds after the replaced ones, and `base` is how many of")
+  (comment "those there are.")
+  (comment "")
+  (comment "AND EVERY OTHER COMMAND IS COPIED BY ITS LENGTH, which is the claim")
+  (comment "`dl-prune-empty-clips` proved and this relies on.")
+  (cells-drop out 0)
+  (let [^I32 n (cells-len tape)
+        ^:mut ^I32 at 0
+        ^:mut ^I32 wrote 0]
+    (while (< at n)
+      (do (if (== (dl-op tape at) (dl-tile))
+            (let [^I32 x (dl-tile-x tape at)
+                  ^I32 y (dl-tile-y tape at)
+                  ^I32 w (dl-tile-w tape at)
+                  ^I32 h (dl-tile-h tape at)
+                  ^I32 tw (dl-tile-tw tape at)
+                  ^I32 th (dl-tile-th tape at)
+                  ^I32 sx (dl-tile-sx tape at)
+                  ^I32 sy (dl-tile-sy tape at)
+                  ^I32 ox (dl-tile-ox tape at)
+                  ^I32 oy (dl-tile-oy tape at)
+                  ^I32 id (+ (dl-tile-id tape at) base)]
+              (let [^I32 i0 (dl-first-cell x ox tw sx)
+                    ^I32 i1 (dl-last-cell x w ox sx)
+                    ^I32 j0 (dl-first-cell y oy th sy)
+                    ^I32 j1 (dl-last-cell y h oy sy)]
+                (comment "HOW MANY CELLS, before writing any: a lattice over")
+                (comment "the ceiling writes nothing, and deciding after")
+                (comment "the first few were written would leave a partial one.")
+                (let [^I32 cols (+ (- i1 i0) 1)
+                      ^I32 rows (+ (- j1 j0) 1)]
+                  (if (> cols 0)
+                    (if (> rows 0)
+                      (if (<= (* cols rows) ceiling)
+                        (do (cells-drop path 0)
+                            (cells-push path 1)
+                            (cells-push path 4)
+                            (cells-push path x) (cells-push path y)
+                            (cells-push path (+ x w)) (cells-push path y)
+                            (cells-push path (+ x w)) (cells-push path (+ y h))
+                            (cells-push path x) (cells-push path (+ y h))
+                            (dl-put-clip out 0 path)
+                            (let [^:mut ^I32 j j0]
+                              (while (<= j j1)
+                                (do (let [^:mut ^I32 i i0]
+                                      (while (<= i i1)
+                                        (do (dl-put-image out id
+                                                          (+ ox (* i sx))
+                                                          (+ oy (* j sy))
+                                                          tw th)
+                                            (set wrote (+ wrote 1))
+                                            (set i (+ i 1)))))
+                                    (set j (+ j 1)))))
+                            (dl-put-unclip out))))))))
+            (let [^I32 nx (dl-next tape at)
+                  ^:mut ^I32 k at]
+              (while (< k nx)
+                (do (cells-push out (cells-at tape k))
+                    (set k (+ k 1))))))
+          (set at (dl-next tape at))))
+    (return wrote)))

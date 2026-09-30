@@ -848,6 +848,61 @@ pub struct Medium {
 ///
 /// IT HOLDS THE STATE THE LOOP SETTLED ON, which is SPEC §2.2.1's vector: the page
 /// of every box in box order, -1 for a box that produced no fragment.
+/// One picture's row in `nome.pdfdl`'s image table, appending its stream (and a
+/// palette) to `imgbytes`. A picture the writer cannot draw exactly gets an EMPTY
+/// row, which `pd_ops` reads as `not drawable` -- so a `Do` never names an XObject
+/// that was not written.
+fn image_row(pic: Option<(String, Vec<u8>)>, imgbytes: &mut port::Cells) -> Vec<i32> {
+    let mut row = vec![0i32; pdfdl::pd_image_stride() as usize];
+    let (kind, b) = match pic {
+        Some(p) => p,
+        None => return row,
+    };
+    if kind == "jpeg" {
+        row[0] = port::cells_len(imgbytes);
+        row[1] = b.len() as i32;
+        row[2] = jpeg::jg_width(&b);
+        row[3] = jpeg::jg_height(&b);
+        row[4] = jpeg::jg_components(&b);
+        row[5] = jpeg::jg_inverted(&b);
+        row[6] = pdfdl::pd_kind_jpeg();
+        row[7] = 8;
+        for v in &b {
+            port::cells_push(imgbytes, *v as i32);
+        }
+    } else if kind == "png" {
+        let colour = pngread::pr_colour(&b);
+        let trns = if pngread::pr_find(&b, pngread::pr_tag_trns()) >= 0 { 1 } else { 0 };
+        if pdfdl::pd_png_passes(colour, pngread::pr_depth(&b),
+                                pngread::pr_interlace(&b), trns) == 1 {
+            let mut z = port::Cells::new();
+            pngread::pr_idat(&b, &mut z);
+            let zn = port::cells_len(&mut z);
+            row[0] = port::cells_len(imgbytes);
+            row[1] = zn;
+            row[2] = pngread::pr_width(&b);
+            row[3] = pngread::pr_height(&b);
+            row[4] = pngread::pr_channels(colour);
+            row[6] = pdfdl::pd_kind_samples();
+            row[7] = pngread::pr_depth(&b);
+            for i in 0..zn {
+                let v = port::cells_at(&mut z, i);
+                port::cells_push(imgbytes, v);
+            }
+            let at = pngread::pr_find(&b, pngread::pr_tag_plte());
+            if at >= 0 {
+                let n = pngread::pr_chunk_len(&b, at);
+                row[8] = port::cells_len(imgbytes);
+                row[9] = n;
+                for i in 0..n {
+                    port::cells_push(imgbytes, b[(at + 8 + i) as usize] as i32);
+                }
+            }
+        }
+    }
+    row
+}
+
 pub struct Projection {
     state: port::Cells,
     boxes: i32,
@@ -1838,57 +1893,18 @@ impl Engine {
         let mut imgbytes = port::Cells::new();
         let mut images = port::Cells::new();
         for el in d.image_elements(self) {
-            let mut row = vec![0i32; pdfdl::pd_image_stride() as usize];
-            if let Some(b) = d.jpeg_of(el) {
-                row[0] = port::cells_len(&mut imgbytes);
-                row[1] = b.len() as i32;
-                row[2] = jpeg::jg_width(&b);
-                row[3] = jpeg::jg_height(&b);
-                row[4] = jpeg::jg_components(&b);
-                row[5] = jpeg::jg_inverted(&b);
-                row[6] = pdfdl::pd_kind_jpeg();
-                row[7] = 8;
-                for v in &b {
-                    port::cells_push(&mut imgbytes, *v as i32);
-                }
-            } else if let Some(b) = d.png_of(el) {
-                // A PNG PASSES THROUGH WHEN PDF CAN REPRODUCE IT EXACTLY, and its
-                // STREAM is the concatenated IDAT, which `/Predictor 15` reads.
-                let colour = pngread::pr_colour(&b);
-                let trns = if pngread::pr_find(&b, pngread::pr_tag_trns()) >= 0 {
-                    1
-                } else {
-                    0
-                };
-                if pdfdl::pd_png_passes(colour, pngread::pr_depth(&b),
-                                        pngread::pr_interlace(&b), trns) == 1 {
-                    let mut z = port::Cells::new();
-                    pngread::pr_idat(&b, &mut z);
-                    let zn = port::cells_len(&mut z);
-                    row[0] = port::cells_len(&mut imgbytes);
-                    row[1] = zn;
-                    row[2] = pngread::pr_width(&b);
-                    row[3] = pngread::pr_height(&b);
-                    row[4] = pngread::pr_channels(colour);
-                    row[6] = pdfdl::pd_kind_samples();
-                    row[7] = pngread::pr_depth(&b);
-                    for i in 0..zn {
-                        let v = port::cells_at(&mut z, i);
-                        port::cells_push(&mut imgbytes, v);
-                    }
-                    let at = pngread::pr_find(&b, pngread::pr_tag_plte());
-                    if at >= 0 {
-                        let n = pngread::pr_chunk_len(&b, at);
-                        row[8] = port::cells_len(&mut imgbytes);
-                        row[9] = n;
-                        for i in 0..n {
-                            port::cells_push(&mut imgbytes,
-                                             b[(at + 8 + i) as usize] as i32);
-                        }
-                    }
-                }
+            let pic = d.picture_of(el);
+            for v in image_row(pic, &mut imgbytes) {
+                port::cells_push(&mut images, v);
             }
-            for v in row {
+        }
+        // AND THE BACKGROUND PICTURES AFTER THEM, in the same table: the two are
+        // numbered from nought by two walks, so the backgrounds start at `bg_base`
+        // and `dl_flatten_tiles` adds it to every tile.
+        let bg_base = d.image_elements(self).len() as i32;
+        for el in d.bg_image_elements(self) {
+            let pic = d.bg_picture_of(el);
+            for v in image_row(pic, &mut imgbytes) {
                 port::cells_push(&mut images, v);
             }
         }
@@ -1896,7 +1912,13 @@ impl Engine {
             let mut tape = port::Cells::new();
             p.display_list(self, d, pg, &mut tape);
             let h = p.page_height(pg);
-            pdfdl::pd_ops(&mut tape, h, &mut images, &mut ops);
+            // A TILE IS FLATTENED BEFORE THE WRITER SEES IT, because the writer
+            // draws no tiling pattern (SPEC §2.3's display-list-to-display-list
+            // pass).
+            let mut flat = port::Cells::new();
+            displaylist::dl_flatten_tiles(&mut tape, bg_base, pdfdl::pd_tile_ceiling(),
+                                          &mut port::Cells::new(), &mut flat);
+            pdfdl::pd_ops(&mut flat, h, &mut images, &mut ops);
             let at = port::cells_len(&mut streams);
             let many = port::cells_len(&mut ops);
             port::cells_push(&mut index, at);
@@ -5689,6 +5711,41 @@ impl Document {
             Some(im) if im.kind == "png" => Some(im.bytes.clone()),
             _ => None,
         }
+    }
+
+    /// An element's replaced picture as its kind and bytes, or `None`.
+    fn picture_of(&self, el: i32) -> Option<(String, Vec<u8>)> {
+        match self.images.get(&el).map(|&i| &self.imgs[i]) {
+            Some(im) if !im.kind.is_empty() => Some((im.kind.clone(), im.bytes.clone())),
+            _ => None,
+        }
+    }
+
+    /// An element's first `background-image` picture as its kind and bytes, or
+    /// `None` -- the same key `image_in` reads.
+    fn bg_picture_of(&mut self, el: i32) -> Option<(String, Vec<u8>)> {
+        let row = self.prop_row("background-image");
+        if row == i32::MIN {
+            return None;
+        }
+        match self.css_images.get(&(el, row, 0, 0)).map(|&i| &self.imgs[i]) {
+            Some(im) if !im.kind.is_empty() => Some((im.kind.clone(), im.bytes.clone())),
+            _ => None,
+        }
+    }
+
+    /// Every element a box paints a background image for, in box order -- the
+    /// order `lattices` assigns tile ids in.
+    fn bg_image_elements(&mut self, e: &Engine) -> Vec<i32> {
+        let n = self.box_count(e);
+        let mut out = Vec::new();
+        for b in 0..n {
+            let el = self.box_at(e, b, boxtree::bf_el());
+            if el >= 0 && self.bg_picture_of(el).is_some() {
+                out.push(el);
+            }
+        }
+        out
     }
 
     /// One `object-fit` keyword as `nome.objectfit`'s code. ANYTHING UNRECOGNISED

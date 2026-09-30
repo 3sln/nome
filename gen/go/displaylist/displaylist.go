@@ -633,3 +633,111 @@ func DlPruneEmptyClips(tape *port.Cells, out *port.Cells) int32 {
 	}
 	return dropped
 }
+
+func DlFloorDiv(n int32, d int32) int32 {
+	// `n / d` rounded DOWN, for `d > 0` -- which `quot` is not: it
+	// rounds toward nought, so `-1 / 2` is nought where the lattice needs
+	// -1. The first cell left of the origin is index -1, not 0.
+	if n >= 0 {
+		return n / d
+	}
+	return 0 - (((0 - n) + (d - 1)) / d)
+}
+
+func dlFirstCell(area int32, origin int32, tile int32, step int32) int32 {
+	// The first lattice index whose cell reaches past the area's near
+	// edge: the smallest `i` with `origin + i*step + tile > area`.
+	if step <= 0 {
+		return 0
+	}
+	return DlFloorDiv((area-origin)-tile, step) + 1
+}
+
+func dlLastCell(area int32, extent int32, origin int32, step int32) int32 {
+	// The last lattice index whose cell starts before the area's far
+	// edge: the largest `i` with `origin + i*step < area + extent`.
+	if step <= 0 {
+		return 0
+	}
+	return DlFloorDiv(((area+extent)-origin)-1, step)
+}
+
+func DlFlattenTiles(tape *port.Cells, base int32, ceiling int32, path *port.Cells, out *port.Cells) int32 {
+	// Copies `tape` to `out` with every tile flattened into a clip and
+	// its cells. Answers how many image commands it wrote.
+	//
+	// `base` IS ADDED TO EVERY TILE'S IMAGE ID, because a tile's picture
+	// and a replaced element's picture are numbered from nought by two
+	// different walks: a writer that keeps both in one table puts the
+	// backgrounds after the replaced ones, and `base` is how many of
+	// those there are.
+	//
+	// AND EVERY OTHER COMMAND IS COPIED BY ITS LENGTH, which is the claim
+	// `dl-prune-empty-clips` proved and this relies on.
+	port.CellsDrop(out, 0)
+	var n int32 = port.CellsLen(tape)
+	var at int32 = 0
+	var wrote int32 = 0
+	for at < n {
+		if DlOp(tape, at) == DlTile() {
+			var x int32 = DlTileX(tape, at)
+			var y int32 = DlTileY(tape, at)
+			var w int32 = DlTileW(tape, at)
+			var h int32 = DlTileH(tape, at)
+			var tw int32 = DlTileTw(tape, at)
+			var th int32 = DlTileTh(tape, at)
+			var sx int32 = DlTileSx(tape, at)
+			var sy int32 = DlTileSy(tape, at)
+			var ox int32 = DlTileOx(tape, at)
+			var oy int32 = DlTileOy(tape, at)
+			var id int32 = DlTileId(tape, at) + base
+			var i0 int32 = dlFirstCell(x, ox, tw, sx)
+			var i1 int32 = dlLastCell(x, w, ox, sx)
+			var j0 int32 = dlFirstCell(y, oy, th, sy)
+			var j1 int32 = dlLastCell(y, h, oy, sy)
+			// HOW MANY CELLS, before writing any: a lattice over
+			// the ceiling writes nothing, and deciding after
+			// the first few were written would leave a partial one.
+			var cols int32 = (i1 - i0) + 1
+			var rows int32 = (j1 - j0) + 1
+			if cols > 0 {
+				if rows > 0 {
+					if (cols * rows) <= ceiling {
+						port.CellsDrop(path, 0)
+						port.CellsPush(path, 1)
+						port.CellsPush(path, 4)
+						port.CellsPush(path, x)
+						port.CellsPush(path, y)
+						port.CellsPush(path, x+w)
+						port.CellsPush(path, y)
+						port.CellsPush(path, x+w)
+						port.CellsPush(path, y+h)
+						port.CellsPush(path, x)
+						port.CellsPush(path, y+h)
+						DlPutClip(out, 0, path)
+						var j int32 = j0
+						for j <= j1 {
+							var i int32 = i0
+							for i <= i1 {
+								DlPutImage(out, id, ox+(i*sx), oy+(j*sy), tw, th)
+								wrote += 1
+								i += 1
+							}
+							j += 1
+						}
+						DlPutUnclip(out)
+					}
+				}
+			}
+		} else {
+			var nx int32 = DlNext(tape, at)
+			var k int32 = at
+			for k < nx {
+				port.CellsPush(out, port.CellsAt(tape, k))
+				k += 1
+			}
+		}
+		at = DlNext(tape, at)
+	}
+	return wrote
+}

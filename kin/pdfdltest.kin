@@ -18,7 +18,8 @@
             [nome.pdfwrite :refer [pw-objects]]
             [nome.displaylist :refer [dl-fill dl-glyphs dl-image dl-tile
                                       dl-put-fill dl-put-glyphs dl-put-image
-                                      dl-put-tile dl-count]]
+                                      dl-put-tile dl-count dl-put-clip
+                                      dl-put-unclip]]
             [nome.raster :refer [ra-nonzero ra-evenodd]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
@@ -1087,3 +1088,48 @@
     (cells-push want 32)
     (assert-that (>= (find-bytes out want 0) 0)
                  "and hival is 1 for a palette of two")))
+
+;; ------------------------------------------------------------- the clip
+;;
+;; 8.5.4's clipping path: `W` INTERSECTS the current clip with the path, and `n` ends
+;; the path without painting it. A clip can only be widened by restoring the state it
+;; was narrowed in, so a push is `q` first and the pop is `Q`.
+
+(deftest test-a-clip-is-q-a-path-and-w-n
+  (let [^Cells path (new-cells) ^Cells tape (new-cells) ^Cells out (new-cells)
+        ^Cells want (new-cells)]
+    (push-rect path 0 0 64 64)
+    (dl-put-clip tape (ra-nonzero) path)
+    (dl-put-unclip tape)
+    (assert-eq (pd-ops tape 128 (new-cells) out) 2 "a push and a pop")
+    (assert-eq (cells-at out 0) 113 "the push opens with `q`")
+    (comment "`W` then `n`, each on a line -- and NOT `f`, which would paint.")
+    (cells-push want 104) (cells-push want 10)
+    (cells-push want 87) (cells-push want 10)
+    (cells-push want 110) (cells-push want 10)
+    (cells-push want 81) (cells-push want 10)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "the ring closes, clips with `W`, ends with `n`, and `Q` pops")))
+
+;; AND THE EVEN-ODD RULE IS `W*`, as it is `f*` for a fill: the display list
+;; carries the rule per command and the writer spells it.
+(deftest test-an-even-odd-clip-is-w-star
+  (let [^Cells path (new-cells) ^Cells tape (new-cells) ^Cells out (new-cells)
+        ^Cells want (new-cells)]
+    (push-rect path 0 0 64 64)
+    (dl-put-clip tape (ra-evenodd) path)
+    (pd-ops tape 128 (new-cells) out)
+    (cells-push want 87) (cells-push want 42) (cells-push want 10)
+    (assert-that (>= (find-bytes out want 0) 0) "the clip is `W*`")))
+
+;; AND A CLIP IS FLIPPED LIKE ANY PATH, which is the whole of what a clip shares with
+;; a fill -- and the reason `pd-ring` is one function.
+(deftest test-a-clip-is-flipped-like-a-fill
+  (let [^Cells path (new-cells) ^Cells tape (new-cells) ^Cells out (new-cells)
+        ^Cells out2 (new-cells)]
+    (push-rect path 0 0 64 64)
+    (dl-put-clip tape (ra-nonzero) path)
+    (pd-ops tape 128 (new-cells) out)
+    (pd-ops tape 256 (new-cells) out2)
+    (assert-that (!= (same-bytes out out2) -1)
+                 "the same clip on a taller page is a different stream")))
