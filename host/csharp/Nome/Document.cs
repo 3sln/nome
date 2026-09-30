@@ -1759,7 +1759,7 @@ public sealed class Document {
             // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode.
             nome.Para.PaUnicode(cps, buf, uni);
             long gotColour = ColourOf(el, "color");
-            int tb = SoleTextBox(b);
+            int tb = FirstTextBox(b);
             if (gotColour != NoColour && tb >= 0) {
                 byte[] face = FaceBytes(0);
                 int ascent = nome.Lu.LuScale(nome.Metrics.HheaAscender(face),
@@ -1802,33 +1802,10 @@ public sealed class Document {
     /// line. AND MORE THAN ONE IS -1 RATHER THAN THE FIRST: the runs cover the
     /// whole paragraph, so filing them under one of several text boxes would draw
     /// the paragraph once per box.
-    private int SoleTextBox(int box) {
-        int n = nome.Boxtree.BxCount(boxes);
-        int found = -1;
-        var stack = new System.Collections.Generic.Stack<int>();
-        stack.Push(box);
-        while (stack.Count > 0) {
-            int at = stack.Pop();
-            if (at != box) {
-                int el2 = nome.Boxtree.BxAt(boxes, at, nome.Boxtree.BfEl());
-                if (el2 >= 0 && nome.Dom.NodeAt(Nodes, el2, nome.Dom.NfKind())
-                        == nome.Dom.NkText()) {
-                    if (found >= 0) {
-                        return -1;
-                    }
-                    found = at;
-                    continue;
-                }
-            }
-            int kids = nome.Boxtree.BxAt(boxes, at, nome.Boxtree.BfCount());
-            for (int k = 0; k < kids; k++) {
-                int kid = nome.Boxtree.BxKid(boxes, boxKids, at, k);
-                if (kid >= 0 && kid < n) {
-                    stack.Push(kid);
-                }
-            }
-        }
-        return found;
+    private int FirstTextBox(int box) {
+        // `pa-first-text` (D861): the paragraph's runs go under its FIRST text
+        // box, so a paragraph of several draws once rather than not at all.
+        return nome.Para.PaFirstText(boxes, boxKids, Nodes, box);
     }
 
     private static string SideName(int px) {

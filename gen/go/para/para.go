@@ -77,6 +77,20 @@ func PaContext(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32
 	if box < 0 {
 		return 0
 	}
+	// AND AN INLINE BOX IS NEVER ONE (D861). CSS 2 §9.4.2: an inline
+	// formatting context is established by a BLOCK CONTAINER, and an
+	// `<em>` is not one -- its children sit in its parent's lines. It
+	// said yes here because its children are all inline, so the text
+	// stage measured `<p><em>ab</em></p>` twice, and the `<em>`'s pass
+	// filed its runs under the same text box as the `<p>`'s, naming
+	// the `<em>` -- which has no fragment -- as their owner: the
+	// paragraph drew nothing. An inline-BLOCK is a block container, and
+	// is still one.
+	if PaInlineBox(boxes, box) == 1 {
+		if PaAtomicBox(boxes, box) == 0 {
+			return 0
+		}
+	}
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var inline int32 = 0
 	var k int32 = 0
@@ -153,6 +167,37 @@ func PaGather(boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *por
 		return 0
 	}
 	return paWalk(boxes, kids, facts, nodes, text, box, para, owner)
+}
+
+func PaFirstText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, box int32) int32 {
+	// The FIRST text box among a box's descendants, in box order, or
+	// -1. A paragraph's glyph runs are filed under it -- the paint list
+	// emits a content step per TEXT box (CSS 2 Appendix E) and the runs
+	// cover the whole paragraph, so they go under exactly one text box
+	// and the others file nothing.
+	//
+	// UNTIL D861 THIS WAS `THE ONE TEXT BOX, OR NONE`, in each host, and a
+	// paragraph with two -- `a <em>b</em> c`, a `::before`'s text beside
+	// the element's own -- drew NOTHING: filing the runs under several
+	// boxes would have drawn the paragraph once per box, so the host drew
+	// it no times. The first is what makes it once.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		var el int32 = boxtree.BxAt(boxes, kid, boxtree.BfEl())
+		if el >= 0 {
+			if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
+				return kid
+			}
+		}
+		var deep int32 = PaFirstText(boxes, kids, nodes, kid)
+		if deep >= 0 {
+			return deep
+		}
+		k += 1
+	}
+	return -1
 }
 
 func PaLinesT(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {

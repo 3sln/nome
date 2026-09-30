@@ -1097,7 +1097,7 @@ public final class Document {
             // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode.
             nome.Para.paUnicode(cps, buf, uni);
             long gotColour = colourOf(el, "color");
-            int tb = soleTextBox(b);
+            int tb = firstTextBox(b);
             if (gotColour != NO_COLOUR && tb >= 0) {
                 byte[] face = faceBytes(0);
                 int ascent = nome.Lu.luScale(nome.Metrics.hheaAscender(face),
@@ -1141,33 +1141,10 @@ public final class Document {
      * whole paragraph, so filing them under one of several text boxes would draw
      * the paragraph once per box.
      */
-    private int soleTextBox(int box) {
-        int n = nome.Boxtree.bxCount(boxes);
-        int found = -1;
-        java.util.ArrayDeque<Integer> stack = new java.util.ArrayDeque<>();
-        stack.push(box);
-        while (!stack.isEmpty()) {
-            int at = stack.pop();
-            if (at != box) {
-                int el = nome.Boxtree.bxAt(boxes, at, nome.Boxtree.bfEl());
-                if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind())
-                        == nome.Dom.nkText()) {
-                    if (found >= 0) {
-                        return -1;
-                    }
-                    found = at;
-                    continue;
-                }
-            }
-            int kids = nome.Boxtree.bxAt(boxes, at, nome.Boxtree.bfCount());
-            for (int k = 0; k < kids; k++) {
-                int kid = nome.Boxtree.bxKid(boxes, boxKids, at, k);
-                if (kid >= 0 && kid < n) {
-                    stack.push(kid);
-                }
-            }
-        }
-        return found;
+    private int firstTextBox(int box) {
+        // `pa-first-text` (D861): the paragraph's runs go under its FIRST text
+        // box, so a paragraph of several draws once rather than not at all.
+        return nome.Para.paFirstText(boxes, boxKids, nodes, box);
     }
 
     private static String sideName(int px) {

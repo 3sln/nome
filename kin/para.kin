@@ -115,6 +115,18 @@
   (comment "box tree did not build is the one who broke the invariant.")
   (if (< box 0)
     (return 0))
+  (comment "AND AN INLINE BOX IS NEVER ONE (D861). CSS 2 §9.4.2: an inline")
+  (comment "formatting context is established by a BLOCK CONTAINER, and an")
+  (comment "`<em>` is not one -- its children sit in its parent's lines. It")
+  (comment "said yes here because its children are all inline, so the text")
+  (comment "stage measured `<p><em>ab</em></p>` twice, and the `<em>`'s pass")
+  (comment "filed its runs under the same text box as the `<p>`'s, naming")
+  (comment "the `<em>` -- which has no fragment -- as their owner: the")
+  (comment "paragraph drew nothing. An inline-BLOCK is a block container, and")
+  (comment "is still one.")
+  (if (== (pa-inline-box boxes box) 1)
+    (if (== (pa-atomic-box boxes box) 0)
+      (return 0)))
   (let [^I32 n (bx-at boxes box (bf-count))
         ^:mut ^I32 inline 0
         ^:mut ^I32 k 0]
@@ -187,6 +199,35 @@
   (if (< box 0)
     (return 0))
   (return (pa-walk boxes kids facts nodes text box para owner)))
+
+;; ------------------------------------------------ where a paragraph is filed
+
+(defn ^:pub ^I32 pa-first-text [^Cells boxes ^Cells kids ^Cells nodes
+                                ^I32 box]
+  (comment "The FIRST text box among a box's descendants, in box order, or")
+  (comment "-1. A paragraph's glyph runs are filed under it -- the paint list")
+  (comment "emits a content step per TEXT box (CSS 2 Appendix E) and the runs")
+  (comment "cover the whole paragraph, so they go under exactly one text box")
+  (comment "and the others file nothing.")
+  (comment "")
+  (comment "UNTIL D861 THIS WAS `THE ONE TEXT BOX, OR NONE`, in each host, and a")
+  (comment "paragraph with two -- `a <em>b</em> c`, a `::before`'s text beside")
+  (comment "the element's own -- drew NOTHING: filing the runs under several")
+  (comment "boxes would have drawn the paragraph once per box, so the host drew")
+  (comment "it no times. The first is what makes it once.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (let [^I32 el (bx-at boxes kid (bf-el))]
+              (if (>= el 0)
+                (if (== (node-at nodes el (nf-kind)) (nk-text))
+                  (return kid))))
+            (let [^I32 deep (pa-first-text boxes kids nodes kid)]
+              (if (>= deep 0)
+                (return deep))))
+          (set k (+ k 1))))
+    (return -1)))
 
 ;; -------------------------------------------------------------- the lines
 

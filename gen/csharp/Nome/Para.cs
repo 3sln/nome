@@ -63,6 +63,20 @@ public static class Para {
         if (box < 0) {
             return 0;
         }
+        // AND AN INLINE BOX IS NEVER ONE (D861). CSS 2 §9.4.2: an inline
+        // formatting context is established by a BLOCK CONTAINER, and an
+        // `<em>` is not one -- its children sit in its parent's lines. It
+        // said yes here because its children are all inline, so the text
+        // stage measured `<p><em>ab</em></p>` twice, and the `<em>`'s pass
+        // filed its runs under the same text box as the `<p>`'s, naming
+        // the `<em>` -- which has no fragment -- as their owner: the
+        // paragraph drew nothing. An inline-BLOCK is a block container, and
+        // is still one.
+        if (PaInlineBox(boxes, box) == 1) {
+            if (PaAtomicBox(boxes, box) == 0) {
+                return 0;
+            }
+        }
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
         int inline = 0;
         int k = 0;
@@ -136,6 +150,36 @@ public static class Para {
             return 0;
         }
         return PaWalk(boxes, kids, facts, nodes, text, box, para, owner);
+    }
+    public static int PaFirstText(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, int box) {
+        // The FIRST text box among a box's descendants, in box order, or
+        // -1. A paragraph's glyph runs are filed under it -- the paint list
+        // emits a content step per TEXT box (CSS 2 Appendix E) and the runs
+        // cover the whole paragraph, so they go under exactly one text box
+        // and the others file nothing.
+        // 
+        // UNTIL D861 THIS WAS `THE ONE TEXT BOX, OR NONE`, in each host, and a
+        // paragraph with two -- `a <em>b</em> c`, a `::before`'s text beside
+        // the element's own -- drew NOTHING: filing the runs under several
+        // boxes would have drawn the paragraph once per box, so the host drew
+        // it no times. The first is what makes it once.
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            int el = Boxtree.BxAt(boxes, kid, Boxtree.BfEl());
+            if (el >= 0) {
+                if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkText()) {
+                    return kid;
+                }
+            }
+            int deep = PaFirstText(boxes, kids, nodes, kid);
+            if (deep >= 0) {
+                return deep;
+            }
+            k += 1;
+        }
+        return -1;
     }
     public static int PaLinesT(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow) {
         // The tailored break, which is the same answer under a `line-break`,

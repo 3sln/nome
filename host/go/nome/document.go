@@ -3623,7 +3623,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			// of runs, and attributing all of them to one box would draw the
 			// paragraph three times. `nome.fontrun` splitting a paragraph into
 			// runs is the slice that makes this a loop.
-			tb := d.soleTextBox(b)
+			tb := para.PaFirstText(d.boxes, d.boxKids, d.Nodes, b)
 			if tb < 0 {
 				measured++
 				continue
@@ -3643,43 +3643,6 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		measured++
 	}
 	return measured
-}
-
-// soleTextBox is the one text box among a box's descendants, or -1 when there is
-// none or more than one.
-//
-// A DESCENDANT AND NOT A CHILD, because an inline box is transparent to a line:
-// `<p>a <em>b</em></p>` puts the `b` inside the `<em>`'s box and both texts are in
-// the paragraph's line boxes. `pa-line-owner` is the same walk from the other end.
-//
-// AND MORE THAN ONE IS -1 RATHER THAN THE FIRST, which is the boundary rather than
-// a guess: the runs cover the whole paragraph, so filing them under one of several
-// text boxes would draw the paragraph once per box.
-func (d *Document) soleTextBox(box int32) int32 {
-	found := int32(-1)
-	n := boxtree.BxCount(d.boxes)
-	stack := []int32{box}
-	for len(stack) > 0 {
-		at := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		if at != box {
-			el := boxtree.BxAt(d.boxes, at, boxtree.BfEl())
-			if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
-				if found >= 0 {
-					return -1
-				}
-				found = at
-				continue
-			}
-		}
-		for k := int32(0); k < boxtree.BxAt(d.boxes, at, boxtree.BfCount()); k++ {
-			if kid := boxtree.BxKid(d.boxes, d.boxKids, at, k); kid >= 0 &&
-				kid < n {
-				stack = append(stack, kid)
-			}
-		}
-	}
-	return found
 }
 
 // sideName is the physical side `wm-physical` answered, as CSS spells it.

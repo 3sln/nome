@@ -69,6 +69,20 @@ pub fn pa_context(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     if r#box < 0 {
         return 0;
     }
+    // AND AN INLINE BOX IS NEVER ONE (D861). CSS 2 §9.4.2: an inline
+    // formatting context is established by a BLOCK CONTAINER, and an
+    // `<em>` is not one -- its children sit in its parent's lines. It
+    // said yes here because its children are all inline, so the text
+    // stage measured `<p><em>ab</em></p>` twice, and the `<em>`'s pass
+    // filed its runs under the same text box as the `<p>`'s, naming
+    // the `<em>` -- which has no fragment -- as their owner: the
+    // paragraph drew nothing. An inline-BLOCK is a block container, and
+    // is still one.
+    if pa_inline_box(boxes, r#box) == 1 {
+        if pa_atomic_box(boxes, r#box) == 0 {
+            return 0;
+        }
+    }
     let n: i32 = bx_at(boxes, r#box, bf_count());
     let mut inline: i32 = 0;
     let mut k: i32 = 0;
@@ -142,6 +156,36 @@ pub fn pa_gather(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
         return 0;
     }
     return pa_walk(boxes, kids, facts, nodes, text, r#box, para, owner);
+}
+pub fn pa_first_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The FIRST text box among a box's descendants, in box order, or
+    // -1. A paragraph's glyph runs are filed under it -- the paint list
+    // emits a content step per TEXT box (CSS 2 Appendix E) and the runs
+    // cover the whole paragraph, so they go under exactly one text box
+    // and the others file nothing.
+    // 
+    // UNTIL D861 THIS WAS `THE ONE TEXT BOX, OR NONE`, in each host, and a
+    // paragraph with two -- `a <em>b</em> c`, a `::before`'s text beside
+    // the element's own -- drew NOTHING: filing the runs under several
+    // boxes would have drawn the paragraph once per box, so the host drew
+    // it no times. The first is what makes it once.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        let el: i32 = bx_at(boxes, kid, bf_el());
+        if el >= 0 {
+            if node_at(nodes, el, nf_kind()) == nk_text() {
+                return kid;
+            }
+        }
+        let deep: i32 = pa_first_text(boxes, kids, nodes, kid);
+        if deep >= 0 {
+            return deep;
+        }
+        k += 1;
+    }
+    return -1;
 }
 pub fn pa_lines_t(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32) -> i32 {
     // The tailored break, which is the same answer under a `line-break`,

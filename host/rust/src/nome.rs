@@ -5413,7 +5413,7 @@ impl Document {
                 let y0 = blocklayout::bm_at(model, b,
                                             blocklayout::bm_edges_block_start());
                 let above = linebox::lb_above(lh, ascent, descent);
-                let tb = self.sole_text_box(b);
+                let tb = self.first_text_box(b);
                 if tb >= 0 {
                     let at = port::cells_len(runs);
                     let mut run = port::Cells::new();
@@ -5452,35 +5452,13 @@ impl Document {
     /// AND MORE THAN ONE IS -1 RATHER THAN THE FIRST, which is the boundary: the
     /// runs cover the whole paragraph, so filing them under one of several text
     /// boxes would draw the paragraph once per box.
-    fn sole_text_box(&mut self, box_: i32) -> i32 {
+    fn first_text_box(&mut self, box_: i32) -> i32 {
+        // `pa_first_text` (D861): the paragraph's runs go under its FIRST text
+        // box, so a paragraph of several draws once rather than not at all.
         let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-        let n = boxtree::bx_count(&mut boxes);
-        let mut found = -1;
-        let mut stack = vec![box_];
-        while let Some(at) = stack.pop() {
-            if at != box_ {
-                let el = boxtree::bx_at(&mut boxes, at, boxtree::bf_el());
-                if el >= 0
-                    && dom::node_at(&mut self.nodes, el, dom::nf_kind())
-                        == dom::nk_text() {
-                    if found >= 0 {
-                        self.boxes = Some((boxes, kids, root));
-                        return -1;
-                    }
-                    found = at;
-                    continue;
-                }
-            }
-            let count = boxtree::bx_at(&mut boxes, at, boxtree::bf_count());
-            for k in 0..count {
-                let kid = boxtree::bx_kid(&mut boxes, &mut kids, at, k);
-                if kid >= 0 && kid < n {
-                    stack.push(kid);
-                }
-            }
-        }
+        let tb = para::pa_first_text(&mut boxes, &mut kids, &mut self.nodes, box_);
         self.boxes = Some((boxes, kids, root));
-        found
+        tb
     }
 
     /// One side of `margin`, `border` or `padding` in LayoutUnits, asked for by the

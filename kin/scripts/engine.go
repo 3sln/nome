@@ -1778,6 +1778,20 @@ func main() {
 			}
 		}
 	}
+	// AND A PARAGRAPH OF MORE THAN ONE TEXT BOX IS DRAWN, ONCE (D861). Until
+	// then a paragraph with an inline element in it -- `a <em>b</em> c`, which
+	// is most paragraphs -- or a `::before` beside its element's own text drew
+	// NOTHING: the runs cover the whole paragraph and there was no one box to
+	// file them under. They go under the FIRST text box now.
+	check("a paragraph with an inline element draws all of its text once",
+		fmt.Sprint(tjs(dtDoc(`<p>a<em>b</em>c</p>`))), "3")
+	// AND THE FIRST TEXT BOX MAY BE INSIDE AN INLINE ELEMENT: a paragraph whose
+	// only text is in an `<em>` has no text box of its own to file under.
+	check("and a paragraph whose only text is inside an inline element draws it",
+		fmt.Sprint(tjs(dtDoc(`<p><em>ab</em></p>`))), "2")
+	check("and a ::before's text is drawn beside the element's own",
+		fmt.Sprint(tjs(dtDoc(`<style>p::before{content:"xy"}</style><p>b</p>`))),
+		"3")
 	check("a closed details draws its summary and not what it holds",
 		fmt.Sprint(tjs(dtDoc(`<details><summary>Hi</summary><p>hello</p></details>`))),
 		"2")
