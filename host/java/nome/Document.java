@@ -1282,6 +1282,8 @@ public final class Document {
             if (count <= 0) {
                 continue;
             }
+            // AND NO LETTER SPACING AT A LINE'S END (D909).
+            nome.Para.paTrimSpacing(cps, buf, letters, out);
             nome.Port.cellsSet(lines, b * nome.Blocklayout.blLinesStride(), count);
             nome.Port.cellsSet(lines, b * nome.Blocklayout.blLinesStride() + 1,
                 nome.Port.cellsLen(heights));

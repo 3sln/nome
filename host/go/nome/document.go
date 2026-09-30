@@ -3836,6 +3836,9 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		if count <= 0 {
 			continue
 		}
+		// AND NO LETTER SPACING AT A LINE'S END (D909), css-text-3 §9.2 --
+		// which only now, with the lines broken, has an end to take it off.
+		para.PaTrimSpacing(cps, buf, letters, out)
 		// ONE HEIGHT PER LINE, each line's own (D896): `pa-line-box-height`
 		// over the boxes on it, which is the paragraph's `line-height` for a
 		// line in one font and more for a line holding a larger span.

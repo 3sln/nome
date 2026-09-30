@@ -2325,6 +2325,12 @@ func main() {
 	// AND `em` IN EVERY OTHER LENGTH (D902): `lengthLu` filled `em` from the
 	// root, so a span's `letter-spacing: 1em` was sixteen pixels in any font, a
 	// unitless `line-height` was nought, and an `em` margin the root's.
+	// AND NO LETTER SPACING AT A LINE'S END (D909), css-text-3 §9.2: a
+	// right-aligned line stopped one spacing short of the edge. Its last glyph
+	// ends at the edge whatever the spacing now.
+	check("a right-aligned line ends at the edge with letter-spacing",
+		fmt.Sprint(lastX(`<p style="text-align:right;letter-spacing:10px">ab</p>`) ==
+			lastX(`<p style="text-align:right">ab</p>`)), "true")
 	check("a span's 1em letter-spacing is its own em",
 		fmt.Sprint(lastX(`<p>ab<span style="font-size:32px;letter-spacing:1em">cd</span>ef</p>`) ==
 			lastX(`<p>ab<span style="font-size:32px;letter-spacing:32px">cd</span>ef</p>`)), "true")

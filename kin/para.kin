@@ -393,8 +393,9 @@
   (comment "is a CLUSTER here: it is added to the last glyph of a cluster, so a")
   (comment "base and its marks are spaced once. WORD SPACING goes on each word")
   (comment "separator, `ln-word-separator`'s characters. Both are added to a")
-  (comment "line's trailing unit too, where §9.2 says a user agent SHOULD NOT")
-  (comment "append letter spacing; that refinement is a leaf.")
+  (comment "line's trailing unit too, which the lines are not yet known to")
+  (comment "have; `pa-trim-spacing` takes the letter spacing back off each")
+  (comment "line's last unit once they are (D909).")
   (let [^I32 n (sh-buffer-len buf)
         ^I32 chars (cells-len text)
         ^:mut ^I32 i 0]
@@ -417,6 +418,43 @@
     (return 0)))
 
 ;; ------------------------------------------------------------ the hyphens
+
+(defn ^:pub ^I32 pa-trim-spacing [^Cells text ^:mut ^Cells buf ^Cells letters
+                                  ^:mut ^Cells out]
+  (comment "Each line's TRAILING letter spacing taken back off, from its last")
+  (comment "visible glyph's advance and from the line's width (D909). Answers")
+  (comment "how many lines it changed.")
+  (comment "")
+  (comment "css-text-3 §9.2: `UAs therefore should not append letter spacing")
+  (comment "to the right or trailing edge of a line`, because a line that")
+  (comment "ends in spacing is not aligned where it says -- a right-aligned")
+  (comment "line stops one spacing short of the edge. `pa-spacing` cannot know")
+  (comment "which unit ends a line, so this runs after the lines are broken:")
+  (comment "the breaks were chosen with the spacing in, and taking it off can")
+  (comment "only make a line that fitted fit better. The last visible glyph is")
+  (comment "the last of its cluster, which is where `pa-spacing` put it.")
+  (comment "`nlines` AND NOT `lines`, which Go would read as the package.")
+  (let [^I32 nlines (ln-line-count out)
+        ^I32 chars (cells-len text)
+        ^:mut ^I32 changed 0
+        ^:mut ^I32 li 0]
+    (while (< li nlines)
+      (do (let [^I32 from (ln-line-start out li)
+                ^I32 to (ln-visible-end text from (ln-line-end out li))
+                ^I32 last (sh-slice-last buf from to)]
+            (if (> last 0)
+              (let [^I32 g (- last 1)
+                    ^I32 c (sh-cluster-at buf g)]
+                (if (and (>= c 0) (< c chars))
+                  (let [^I32 ls (cells-at letters c)]
+                    (if (!= ls 0)
+                      (let [^I32 adv (sh-advance-at buf g)
+                            ^I32 w (ln-line-width out li)]
+                        (cells-set buf (+ (* g 12) 3) (- adv ls))
+                        (cells-set out (+ (* li 3) 2) (- w ls))
+                        (set changed (+ changed 1)))))))))
+          (set li (+ li 1))))
+    (return changed)))
 
 (defn ^:pub ^I32 pa-hyphen-glyph [^Blob face]
   (comment "The glyph a hyphenated line ends with (D894): U+2010 HYPHEN where")

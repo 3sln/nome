@@ -1946,6 +1946,8 @@ public sealed class Document {
             if (count <= 0) {
                 continue;
             }
+            // AND NO LETTER SPACING AT A LINE'S END (D909).
+            nome.Para.PaTrimSpacing(cps, buf, letters, outp);
             nome.Port.CellsSet(lines, b * nome.Blocklayout.BlLinesStride(), count);
             nome.Port.CellsSet(lines, b * nome.Blocklayout.BlLinesStride() + 1,
                 nome.Port.CellsLen(heights));

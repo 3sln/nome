@@ -349,8 +349,9 @@ pub fn pa_spacing(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cell
     // is a CLUSTER here: it is added to the last glyph of a cluster, so a
     // base and its marks are spaced once. WORD SPACING goes on each word
     // separator, `ln-word-separator`'s characters. Both are added to a
-    // line's trailing unit too, where §9.2 says a user agent SHOULD NOT
-    // append letter spacing; that refinement is a leaf.
+    // line's trailing unit too, which the lines are not yet known to
+    // have; `pa-trim-spacing` takes the letter spacing back off each
+    // line's last unit once they are (D909).
     let n: i32 = sh_buffer_len(buf);
     let chars: i32 = crate::port::cells_len(text);
     let mut i: i32 = 0;
@@ -377,6 +378,46 @@ pub fn pa_spacing(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cell
         i += 1;
     }
     return 0;
+}
+pub fn pa_trim_spacing(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, letters: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Each line's TRAILING letter spacing taken back off, from its last
+    // visible glyph's advance and from the line's width (D909). Answers
+    // how many lines it changed.
+    // 
+    // css-text-3 §9.2: `UAs therefore should not append letter spacing
+    // to the right or trailing edge of a line`, because a line that
+    // ends in spacing is not aligned where it says -- a right-aligned
+    // line stops one spacing short of the edge. `pa-spacing` cannot know
+    // which unit ends a line, so this runs after the lines are broken:
+    // the breaks were chosen with the spacing in, and taking it off can
+    // only make a line that fitted fit better. The last visible glyph is
+    // the last of its cluster, which is where `pa-spacing` put it.
+    // `nlines` AND NOT `lines`, which Go would read as the package.
+    let nlines: i32 = ln_line_count(out);
+    let chars: i32 = crate::port::cells_len(text);
+    let mut changed: i32 = 0;
+    let mut li: i32 = 0;
+    while li < nlines {
+        let from: i32 = ln_line_start(out, li);
+        let to: i32 = ln_visible_end(text, from, ln_line_end(out, li));
+        let last: i32 = sh_slice_last(buf, from, to);
+        if last > 0 {
+            let g: i32 = last - 1;
+            let c: i32 = sh_cluster_at(buf, g);
+            if (c >= 0) && (c < chars) {
+                let ls: i32 = crate::port::cells_at(letters, c);
+                if ls != 0 {
+                    let adv: i32 = sh_advance_at(buf, g);
+                    let w: i32 = ln_line_width(out, li);
+                    crate::port::cells_set(buf, (g * 12) + 3, adv - ls);
+                    crate::port::cells_set(out, (li * 3) + 2, w - ls);
+                    changed += 1;
+                }
+            }
+        }
+        li += 1;
+    }
+    return changed;
 }
 pub fn pa_hyphen_glyph(face: &[u8]) -> i32 {
     // The glyph a hyphenated line ends with (D894): U+2010 HYPHEN where

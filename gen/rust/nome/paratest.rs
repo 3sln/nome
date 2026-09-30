@@ -1284,3 +1284,26 @@ fn test_a_tab_reaches_the_next_stop() {
     // away -- nearer than 150 -- and the tab goes to 800.
     crate::port::assert_eq(sh_advance_at(buf, 6), 500, "a stop too near is passed");
 }
+#[test]
+fn test_a_line_ends_without_its_letter_spacing() {
+    let mut buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut letters: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 98);
+    crate::port::cells_push(text, 99);
+    crate::port::cells_push(letters, 10);
+    crate::port::cells_push(letters, 10);
+    crate::port::cells_push(letters, 10);
+    push_row(buf, 40, 0, 110, -1);
+    push_row(buf, 41, 1, 110, -1);
+    push_row(buf, 42, 2, 110, -1);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 3);
+    crate::port::cells_push(out, 330);
+    crate::port::assert_eq(pa_trim_spacing(text, buf, letters, out), 1, "one line changed");
+    crate::port::assert_eq(sh_advance_at(buf, 2), 100, "its last glyph unspaced");
+    crate::port::assert_eq(sh_advance_at(buf, 1), 110, "and the one before it still spaced");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 320, "and the line ten narrower");
+}

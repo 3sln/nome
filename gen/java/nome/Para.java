@@ -339,8 +339,9 @@ public final class Para {
         // is a CLUSTER here: it is added to the last glyph of a cluster, so a
         // base and its marks are spaced once. WORD SPACING goes on each word
         // separator, `ln-word-separator`'s characters. Both are added to a
-        // line's trailing unit too, where §9.2 says a user agent SHOULD NOT
-        // append letter spacing; that refinement is a leaf.
+        // line's trailing unit too, which the lines are not yet known to
+        // have; `pa-trim-spacing` takes the letter spacing back off each
+        // line's last unit once they are (D909).
         int n = Shape.shBufferLen(buf);
         int chars = nome.Port.cellsLen(text);
         int i = 0;
@@ -367,6 +368,46 @@ public final class Para {
             i += 1;
         }
         return 0;
+    }
+    public static int paTrimSpacing(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells letters, nome.Port.Cells out) {
+        // Each line's TRAILING letter spacing taken back off, from its last
+        // visible glyph's advance and from the line's width (D909). Answers
+        // how many lines it changed.
+        // 
+        // css-text-3 §9.2: `UAs therefore should not append letter spacing
+        // to the right or trailing edge of a line`, because a line that
+        // ends in spacing is not aligned where it says -- a right-aligned
+        // line stops one spacing short of the edge. `pa-spacing` cannot know
+        // which unit ends a line, so this runs after the lines are broken:
+        // the breaks were chosen with the spacing in, and taking it off can
+        // only make a line that fitted fit better. The last visible glyph is
+        // the last of its cluster, which is where `pa-spacing` put it.
+        // `nlines` AND NOT `lines`, which Go would read as the package.
+        int nlines = Lines.lnLineCount(out);
+        int chars = nome.Port.cellsLen(text);
+        int changed = 0;
+        int li = 0;
+        while (li < nlines) {
+            int from = Lines.lnLineStart(out, li);
+            int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, li));
+            int last = Shape.shSliceLast(buf, from, to);
+            if (last > 0) {
+                int g = last - 1;
+                int c = Shape.shClusterAt(buf, g);
+                if ((c >= 0) && (c < chars)) {
+                    int ls = nome.Port.cellsAt(letters, c);
+                    if (ls != 0) {
+                        int adv = Shape.shAdvanceAt(buf, g);
+                        int w = Lines.lnLineWidth(out, li);
+                        nome.Port.cellsSet(buf, (g * 12) + 3, adv - ls);
+                        nome.Port.cellsSet(out, (li * 3) + 2, w - ls);
+                        changed += 1;
+                    }
+                }
+            }
+            li += 1;
+        }
+        return changed;
     }
     public static int paHyphenGlyph(byte[] face) {
         // The glyph a hyphenated line ends with (D894): U+2010 HYPHEN where

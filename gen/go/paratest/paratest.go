@@ -1304,3 +1304,26 @@ func TestATabReachesTheNextStop(t *testing.T) {
 	// away -- nearer than 150 -- and the tab goes to 800.
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 6), 500, "a stop too near is passed")
 }
+
+func TestALineEndsWithoutItsLetterSpacing(t *testing.T) {
+	var buf *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var letters *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 98)
+	port.CellsPush(text, 99)
+	port.CellsPush(letters, 10)
+	port.CellsPush(letters, 10)
+	port.CellsPush(letters, 10)
+	pushRow(buf, 40, 0, 110, -1)
+	pushRow(buf, 41, 1, 110, -1)
+	pushRow(buf, 42, 2, 110, -1)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 3)
+	port.CellsPush(out, 330)
+	port.AssertEq(t, para.PaTrimSpacing(text, buf, letters, out), 1, "one line changed")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 2), 100, "its last glyph unspaced")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 110, "and the one before it still spaced")
+	port.AssertEq(t, port.CellsAt(out, 2), 320, "and the line ten narrower")
+}

@@ -1272,4 +1272,27 @@ public static class Paratest {
         // away -- nearer than 150 -- and the tab goes to 800.
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 6), 500, "a stop too near is passed");
     }
+    [Xunit.Fact]
+    public static void TestALineEndsWithoutItsLetterSpacing() {
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells letters = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 98);
+        nome.Port.CellsPush(text, 99);
+        nome.Port.CellsPush(letters, 10);
+        nome.Port.CellsPush(letters, 10);
+        nome.Port.CellsPush(letters, 10);
+        PushRow(buf, 40, 0, 110, -1);
+        PushRow(buf, 41, 1, 110, -1);
+        PushRow(buf, 42, 2, 110, -1);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 3);
+        nome.Port.CellsPush(@out, 330);
+        nome.Port.AssertEq(Para.PaTrimSpacing(text, buf, letters, @out), 1, "one line changed");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 2), 100, "its last glyph unspaced");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 110, "and the one before it still spaced");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 320, "and the line ten narrower");
+    }
 }

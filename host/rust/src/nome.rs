@@ -5729,6 +5729,8 @@ impl Document {
             if count <= 0 {
                 continue;
             }
+            // AND NO LETTER SPACING AT A LINE'S END (D909).
+            para::pa_trim_spacing(&mut cps, &mut buf, &mut letters, &mut out);
             // ONE HEIGHT PER LINE, all the same, which is the ONE-FONT boundary:
             // `pa_line_height` is "for a paragraph in ONE font".
             port::cells_set(lines, b * blocklayout::bl_lines_stride(), count);

@@ -368,8 +368,9 @@ func PaSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, words *po
 	// is a CLUSTER here: it is added to the last glyph of a cluster, so a
 	// base and its marks are spaced once. WORD SPACING goes on each word
 	// separator, `ln-word-separator`'s characters. Both are added to a
-	// line's trailing unit too, where §9.2 says a user agent SHOULD NOT
-	// append letter spacing; that refinement is a leaf.
+	// line's trailing unit too, which the lines are not yet known to
+	// have; `pa-trim-spacing` takes the letter spacing back off each
+	// line's last unit once they are (D909).
 	var n int32 = shape.ShBufferLen(buf)
 	var chars int32 = port.CellsLen(text)
 	var i int32 = 0
@@ -396,6 +397,47 @@ func PaSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, words *po
 		i += 1
 	}
 	return 0
+}
+
+func PaTrimSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, out *port.Cells) int32 {
+	// Each line's TRAILING letter spacing taken back off, from its last
+	// visible glyph's advance and from the line's width (D909). Answers
+	// how many lines it changed.
+	//
+	// css-text-3 §9.2: `UAs therefore should not append letter spacing
+	// to the right or trailing edge of a line`, because a line that
+	// ends in spacing is not aligned where it says -- a right-aligned
+	// line stops one spacing short of the edge. `pa-spacing` cannot know
+	// which unit ends a line, so this runs after the lines are broken:
+	// the breaks were chosen with the spacing in, and taking it off can
+	// only make a line that fitted fit better. The last visible glyph is
+	// the last of its cluster, which is where `pa-spacing` put it.
+	// `nlines` AND NOT `lines`, which Go would read as the package.
+	var nlines int32 = lines.LnLineCount(out)
+	var chars int32 = port.CellsLen(text)
+	var changed int32 = 0
+	var li int32 = 0
+	for li < nlines {
+		var from int32 = lines.LnLineStart(out, li)
+		var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, li))
+		var last int32 = shape.ShSliceLast(buf, from, to)
+		if last > 0 {
+			var g int32 = last - 1
+			var c int32 = shape.ShClusterAt(buf, g)
+			if (c >= 0) && (c < chars) {
+				var ls int32 = port.CellsAt(letters, c)
+				if ls != 0 {
+					var adv int32 = shape.ShAdvanceAt(buf, g)
+					var w int32 = lines.LnLineWidth(out, li)
+					port.CellsSet(buf, (g*12)+3, adv-ls)
+					port.CellsSet(out, (li*3)+2, w-ls)
+					changed += 1
+				}
+			}
+		}
+		li += 1
+	}
+	return changed
 }
 
 func PaHyphenGlyph(face []byte) int32 {

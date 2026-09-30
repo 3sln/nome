@@ -43,7 +43,7 @@
                                pa-text-strictness pa-text-words pa-text-cjk
                                pa-text-wrap pa-text-at pa-text-tailor
                                pa-text-overflow pa-lines-box
-                               pa-unicode pa-unicode-faced pa-uni-face pa-box-baseline-of pa-line-baseline-of pa-run-extent pa-tabs]]
+                               pa-unicode pa-unicode-faced pa-uni-face pa-box-baseline-of pa-line-baseline-of pa-run-extent pa-tabs pa-trim-spacing]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
                                     lb-wb-break-all lb-wb-break-word]]
@@ -1470,3 +1470,20 @@
     (comment "after the newline the pen is at 300, so the stop at 400 is 100")
     (comment "away -- nearer than 150 -- and the tab goes to 800.")
     (assert-eq (sh-advance-at buf 6) 500 "a stop too near is passed")))
+
+;; A LINE ENDS WITHOUT ITS LETTER SPACING (D909): three glyphs of 100 with 10 of
+;; spacing each are 330 wide, and the last one's 10 comes off both its advance
+;; and the line's width -- css-text-3 §9.2's `should not append`.
+(deftest test-a-line-ends-without-its-letter-spacing
+  (let [^:mut ^Cells buf (new-cells) ^:mut ^Cells text (new-cells)
+        ^:mut ^Cells letters (new-cells) ^:mut ^Cells out (new-cells)]
+    (cells-push text 97) (cells-push text 98) (cells-push text 99)
+    (cells-push letters 10) (cells-push letters 10) (cells-push letters 10)
+    (push-row buf 40 0 110 -1)
+    (push-row buf 41 1 110 -1)
+    (push-row buf 42 2 110 -1)
+    (cells-push out 0) (cells-push out 3) (cells-push out 330)
+    (assert-eq (pa-trim-spacing text buf letters out) 1 "one line changed")
+    (assert-eq (sh-advance-at buf 2) 100 "its last glyph unspaced")
+    (assert-eq (sh-advance-at buf 1) 110 "and the one before it still spaced")
+    (assert-eq (cells-at out 2) 320 "and the line ten narrower")))
