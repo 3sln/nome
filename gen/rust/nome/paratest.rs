@@ -1307,3 +1307,28 @@ fn test_a_line_ends_without_its_letter_spacing() {
     crate::port::assert_eq(sh_advance_at(buf, 1), 110, "and the one before it still spaced");
     crate::port::assert_eq(crate::port::cells_at(out, 2), 320, "and the line ten narrower");
 }
+#[test]
+fn test_a_cluster_is_spaced_once() {
+    let mut buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut letters: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut words: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 101);
+    crate::port::cells_push(text, 769);
+    crate::port::cells_push(letters, 10);
+    crate::port::cells_push(letters, 10);
+    crate::port::cells_push(words, 0);
+    crate::port::cells_push(words, 0);
+    push_row(buf, 72, 0, 100, -1);
+    push_row(buf, 99, 0, 0, 0);
+    pa_spacing(text, buf, letters, words);
+    crate::port::assert_eq(sh_advance_at(buf, 0), 100, "the base is not spaced");
+    crate::port::assert_eq(sh_advance_at(buf, 1), 10, "the cluster's last glyph is, once");
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 2);
+    crate::port::cells_push(out, 110);
+    pa_trim_spacing(text, buf, letters, out);
+    crate::port::assert_eq(sh_advance_at(buf, 1), 0, "and a line ending there gives it back");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 100, "from its width too");
+}

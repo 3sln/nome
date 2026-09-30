@@ -1295,4 +1295,29 @@ public static class Paratest {
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 110, "and the one before it still spaced");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 320, "and the line ten narrower");
     }
+    [Xunit.Fact]
+    public static void TestAClusterIsSpacedOnce() {
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells letters = nome.Port.NewCells();
+        nome.Port.Cells words = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 101);
+        nome.Port.CellsPush(text, 769);
+        nome.Port.CellsPush(letters, 10);
+        nome.Port.CellsPush(letters, 10);
+        nome.Port.CellsPush(words, 0);
+        nome.Port.CellsPush(words, 0);
+        PushRow(buf, 72, 0, 100, -1);
+        PushRow(buf, 99, 0, 0, 0);
+        Para.PaSpacing(text, buf, letters, words);
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 0), 100, "the base is not spaced");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 10, "the cluster's last glyph is, once");
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 2);
+        nome.Port.CellsPush(@out, 110);
+        Para.PaTrimSpacing(text, buf, letters, @out);
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 0, "and a line ending there gives it back");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 100, "from its width too");
+    }
 }

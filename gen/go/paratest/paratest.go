@@ -1327,3 +1327,28 @@ func TestALineEndsWithoutItsLetterSpacing(t *testing.T) {
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 110, "and the one before it still spaced")
 	port.AssertEq(t, port.CellsAt(out, 2), 320, "and the line ten narrower")
 }
+
+func TestAClusterIsSpacedOnce(t *testing.T) {
+	var buf *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var letters *port.Cells = port.NewCells()
+	var words *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	port.CellsPush(text, 101)
+	port.CellsPush(text, 769)
+	port.CellsPush(letters, 10)
+	port.CellsPush(letters, 10)
+	port.CellsPush(words, 0)
+	port.CellsPush(words, 0)
+	pushRow(buf, 72, 0, 100, -1)
+	pushRow(buf, 99, 0, 0, 0)
+	para.PaSpacing(text, buf, letters, words)
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 0), 100, "the base is not spaced")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 10, "the cluster's last glyph is, once")
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 2)
+	port.CellsPush(out, 110)
+	para.PaTrimSpacing(text, buf, letters, out)
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 0, "and a line ending there gives it back")
+	port.AssertEq(t, port.CellsAt(out, 2), 100, "from its width too")
+}
