@@ -35,7 +35,7 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
-            [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none]]
+            [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer]]
             [nome.display :refer [ot-inline]]
             [nome.floats :refer [fl-clear fl-fit fl-band-width
@@ -70,7 +70,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 16))
+(defn ^:pub ^I32 bm-stride [] (return 17))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -124,6 +124,17 @@
 ;; one field along, and this is the second time the asymmetry has come up.
 (defn ^:pub ^I32 bm-min-inline-size [] (return 14))
 (defn ^:pub ^I32 bm-max-inline-size [] (return 15))
+;; AND A PERCENTAGE INLINE SIZE, ONE CELL MORE (D877), in 64ths of a percent
+;; or `sz-auto` for none -- because CSS 2.2 §10.2 makes a percentage `width`
+;; relative to THE CONTAINING BLOCK'S width, which the host does not know and
+;; `bl-inline-size` is handed as `avail`. Every host turned `50%` into `auto`
+;; until D877, so a half-width box filled its line.
+;;
+;; `bm-inline-size` STAYS `auto` FOR SUCH A BOX, which is what makes the split
+;; right rather than merely convenient: css-sizing-3 §5.2.1 treats a
+;; percentage as `auto` for an INTRINSIC size contribution, and
+;; `nome.intrinsic` reads that cell and nothing else.
+(defn ^:pub ^I32 bm-inline-pct [] (return 16))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -171,6 +182,32 @@
     (return (sz-no-max)))
   (return (cells-at model (+ (* box (bm-stride)) (bm-max-inline-size)))))
 
+(defn ^:pub ^I32 bm-pct-of [^Cells model ^I32 box]
+  (comment "The box's percentage inline size, or `auto` -- off the end of")
+  (comment "the arena too, where `bm-at`'s zero would read as `0%`.")
+  (if (< box 0)
+    (return (sz-auto)))
+  (if (>= box (bm-count model))
+    (return (sz-auto)))
+  (return (cells-at model (+ (* box (bm-stride)) (bm-inline-pct)))))
+
+(defn ^:pub ^I32 bm-set-pct [^:mut ^Cells model ^I32 box ^I32 pct]
+  (comment "Give a pushed box a percentage inline size, in 64ths of a")
+  (comment "percent: `50%` is 3200.")
+  (cells-set model (+ (* box (bm-stride)) (bm-inline-pct)) pct)
+  (return 0))
+
+(defn ^:pub ^I32 bm-used-inline [^Cells model ^I32 box ^I32 avail]
+  (comment "The inline size §10.3.3 is given for a box whose containing")
+  (comment "block is `avail` wide: its percentage of `avail` where it has")
+  (comment "one, and its computed size -- a length or `auto` -- otherwise.")
+  (let [^I32 pct (bm-pct-of model box)]
+    (if (== (sz-is-auto pct) 1)
+      (return (bm-inline-of model box)))
+    (if (== (sz-is-auto avail) 1)
+      (return (sz-auto)))
+    (return (lu-scale avail pct 6400))))
+
 (defn ^:pub ^I32 bm-push-bounded [^:mut ^Cells model ^I32 mbs ^I32 mbe
                                   ^I32 mis ^I32 mie ^I32 ebs ^I32 ebe
                                   ^I32 eis ^I32 eie ^I32 bsize ^I32 isize
@@ -201,6 +238,7 @@
     (cells-push model bie)
     (cells-push model minsize)
     (cells-push model maxsize)
+    (cells-push model (sz-auto))
     (return row)))
 
 (defn ^:pub ^I32 bm-push-bordered [^:mut ^Cells model ^I32 mbs ^I32 mbe
@@ -331,7 +369,7 @@
                      (bm-at model box (bm-margin-inline-end))
                      (bm-at model box (bm-edges-inline-start))
                      (bm-at model box (bm-edges-inline-end))
-                     (bm-inline-of model box)
+                     (bm-used-inline model box avail)
                      (bm-at model box (bm-min-inline-size))
                      (bm-max-of model box) dir (sz-size))
                           (lu-clamp (bm-at model box (bm-edges-inline-start))))
@@ -391,7 +429,7 @@
                         (bm-at model box (bm-margin-inline-end))
                         (bm-at model box (bm-edges-inline-start))
                         (bm-at model box (bm-edges-inline-end))
-                        (bm-inline-of model box)
+                        (bm-used-inline model box avail)
                         (bm-at model box (bm-min-inline-size))
                         (bm-max-of model box) dir (sz-margin-start))))
 
@@ -1190,7 +1228,7 @@
   (comment "this terminate rather than squeezing a box to nothing.")
   (if (>= band avail)
     (return 0))
-  (if (== (sz-is-auto (bm-inline-of model kid)) 0)
+  (if (== (sz-is-auto (bm-used-inline model kid avail)) 0)
     (return 0))
   (if (< band (bl-in-at intr kid (bl-in-min)))
     (return 0))

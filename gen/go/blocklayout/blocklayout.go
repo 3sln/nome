@@ -18,7 +18,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 16
+	return 17
 }
 
 func BmMarginBlockStart() int32 {
@@ -85,6 +85,10 @@ func BmMaxInlineSize() int32 {
 	return 15
 }
 
+func BmInlinePct() int32 {
+	return 16
+}
+
 func BmCount(model *port.Cells) int32 {
 	return port.CellsLen(model) / BmStride()
 }
@@ -141,6 +145,39 @@ func BmMaxOf(model *port.Cells, box int32) int32 {
 	return port.CellsAt(model, (box*BmStride())+BmMaxInlineSize())
 }
 
+func BmPctOf(model *port.Cells, box int32) int32 {
+	// The box's percentage inline size, or `auto` -- off the end of
+	// the arena too, where `bm-at`'s zero would read as `0%`.
+	if box < 0 {
+		return sizing.SzAuto()
+	}
+	if box >= BmCount(model) {
+		return sizing.SzAuto()
+	}
+	return port.CellsAt(model, (box*BmStride())+BmInlinePct())
+}
+
+func BmSetPct(model *port.Cells, box int32, pct int32) int32 {
+	// Give a pushed box a percentage inline size, in 64ths of a
+	// percent: `50%` is 3200.
+	port.CellsSet(model, (box*BmStride())+BmInlinePct(), pct)
+	return 0
+}
+
+func BmUsedInline(model *port.Cells, box int32, avail int32) int32 {
+	// The inline size §10.3.3 is given for a box whose containing
+	// block is `avail` wide: its percentage of `avail` where it has
+	// one, and its computed size -- a length or `auto` -- otherwise.
+	var pct int32 = BmPctOf(model, box)
+	if sizing.SzIsAuto(pct) == 1 {
+		return BmInlineOf(model, box)
+	}
+	if sizing.SzIsAuto(avail) == 1 {
+		return sizing.SzAuto()
+	}
+	return lu.LuScale(avail, pct, 6400)
+}
+
 func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32, bbs int32, bbe int32, bis int32, bie int32, minsize int32, maxsize int32) int32 {
 	// One box's model row with §10.4's two clamps as well (D755).
 	//
@@ -167,6 +204,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, bie)
 	port.CellsPush(model, minsize)
 	port.CellsPush(model, maxsize)
+	port.CellsPush(model, sizing.SzAuto())
 	return row
 }
 
@@ -290,7 +328,7 @@ func BlInlineSize(model *port.Cells, box int32, avail int32, dir int32) int32 {
 	// maximum. THREE RUNS OF §10.3.3 AND NOT A CLAMP, which is why the
 	// bounds go INTO the call and are not applied to its answer -- see
 	// `sz-inline-mm`.
-	return lu.LuAdd(lu.LuAdd(sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, sizing.SzSize()), lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))
+	return lu.LuAdd(lu.LuAdd(sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, sizing.SzSize()), lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))
 }
 
 func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, avail int32, dir int32, out *port.Cells) int32 {
@@ -341,7 +379,7 @@ func BlInlineOffset(model *port.Cells, box int32, avail int32, dir int32) int32 
 	// not fire and rule five CENTRE the box -- and centring is a margin
 	// and not a size. A caller that clamped the size and kept this
 	// offset would put the box hard against one edge.
-	return sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, sizing.SzMarginStart())
+	return sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, sizing.SzMarginStart())
 }
 
 func BlMargin(v int32) int32 {
@@ -1025,7 +1063,7 @@ func blNarrows(model *port.Cells, intr *port.Cells, kid int32, avail int32, band
 	if band >= avail {
 		return 0
 	}
-	if sizing.SzIsAuto(BmInlineOf(model, kid)) == 0 {
+	if sizing.SzIsAuto(BmUsedInline(model, kid, avail)) == 0 {
 		return 0
 	}
 	if band < BlInAt(intr, kid, BlInMin()) {

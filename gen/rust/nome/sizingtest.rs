@@ -367,3 +367,16 @@ fn test_an_undefined_replaced_width_is_solved_by_the_equality() {
     crate::port::assert_eq(sz_block_replaced(12800, 0, 0, 64, 128, sz_auto(), sz_auto(), -1, -1, 2, 1, 1, wm_ltr(), sz_size()), 12608, "the equality gives the width 10.3.2 leaves undefined");
     crate::port::assert_eq(sz_block_replaced(12800, 0, 0, 64, 128, sz_auto(), sz_auto(), -1, -1, 2, 1, 0, wm_ltr(), sz_size()), 19200, "and where it may not be solved, 300px stands");
 }
+#[test]
+fn test_a_percentage_is_read_in_64ths() {
+    crate::port::assert_eq(sz_pct_of(&crate::port::text_blob("50%")[..]), 3200, "fifty percent");
+    crate::port::assert_eq(sz_pct_of(&crate::port::text_blob(" 37.5% ")[..]), 2400, "a half, and space round it");
+    crate::port::assert_eq(sz_pct_of(&crate::port::text_blob("12.34%")[..]), 790, ".34 of 64 is 21.76, rounded up");
+    crate::port::assert_eq(sz_pct_of(&crate::port::text_blob("12.33%")[..]), 789, "and .33 is 21.12, down");
+    crate::port::assert_eq(sz_pct_of(&crate::port::text_blob(".5%")[..]), 32, "no whole part");
+    crate::port::assert_eq(sz_pct_of(&crate::port::text_blob("50px")[..]), sz_auto(), "a length is not one");
+    crate::port::assert_eq(sz_pct_of(&crate::port::text_blob("auto")[..]), sz_auto(), "nor a keyword");
+    crate::port::assert_eq(sz_pct_of(&crate::port::text_blob("%")[..]), sz_auto(), "nor a sign with no digit");
+    crate::port::assert_eq(sz_pct_of(&crate::port::text_blob("50% 1")[..]), sz_auto(), "nor one with more after it");
+    crate::port::assert_eq(sz_pct_of(&crate::port::text_blob("calc(50% - 1px)")[..]), sz_auto(), "and a calc() is a leaf");
+}

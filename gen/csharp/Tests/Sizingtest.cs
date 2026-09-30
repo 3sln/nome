@@ -367,4 +367,17 @@ public static class Sizingtest {
         nome.Port.AssertEq(Sizing.SzBlockReplaced(12800, 0, 0, 64, 128, Sizing.SzAuto(), Sizing.SzAuto(), -1, -1, 2, 1, 1, Wm.WmLtr(), Sizing.SzSize()), 12608, "the equality gives the width 10.3.2 leaves undefined");
         nome.Port.AssertEq(Sizing.SzBlockReplaced(12800, 0, 0, 64, 128, Sizing.SzAuto(), Sizing.SzAuto(), -1, -1, 2, 1, 0, Wm.WmLtr(), Sizing.SzSize()), 19200, "and where it may not be solved, 300px stands");
     }
+    [Xunit.Fact]
+    public static void TestAPercentageIsReadIn64ths() {
+        nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob("50%")), 3200, "fifty percent");
+        nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob(" 37.5% ")), 2400, "a half, and space round it");
+        nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob("12.34%")), 790, ".34 of 64 is 21.76, rounded up");
+        nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob("12.33%")), 789, "and .33 is 21.12, down");
+        nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob(".5%")), 32, "no whole part");
+        nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob("50px")), Sizing.SzAuto(), "a length is not one");
+        nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob("auto")), Sizing.SzAuto(), "nor a keyword");
+        nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob("%")), Sizing.SzAuto(), "nor a sign with no digit");
+        nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob("50% 1")), Sizing.SzAuto(), "nor one with more after it");
+        nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob("calc(50% - 1px)")), Sizing.SzAuto(), "and a calc() is a leaf");
+    }
 }

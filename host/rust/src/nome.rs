@@ -5254,8 +5254,15 @@ impl Document {
             let hv = self.size_lu(el, "height");
             let bsize = geom::gm_block_size(wv, hv, mode);
             let isize = geom::gm_inline_size(wv, hv, mode);
-            blocklayout::bm_push(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie,
-                                 bsize, isize);
+            let row = blocklayout::bm_push(model, mbs, mbe, mis, mie, ebs, ebe, eis,
+                                           eie, bsize, isize);
+            // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
+            let pct_prop = if wm::wm_vertical(mode) == 1 { "height" } else { "width" };
+            let pv = self.value(el, pct_prop).into_bytes();
+            let p = sizing::sz_pct_of(&pv);
+            if p != sizing::sz_auto() {
+                blocklayout::bm_set_pct(model, row, p);
+            }
             let block = if self.box_at(e, b, boxtree::bf_outer())
                 == display::ot_block() { 1 } else { 0 };
             // `height-auto` IS ABOUT THE BLOCK SIZE and not about `height`: in a

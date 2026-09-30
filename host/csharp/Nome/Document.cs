@@ -1617,8 +1617,15 @@ public sealed class Document {
             int hv = SizeLu(el, "height");
             int bsize = nome.Geom.GmBlockSize(wv, hv, mode);
             int isize = nome.Geom.GmInlineSize(wv, hv, mode);
-            nome.Blocklayout.BmPush(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie,
-                bsize, isize);
+            int row = nome.Blocklayout.BmPush(model, mbs, mbe, mis, mie, ebs, ebe,
+                eis, eie, bsize, isize);
+            // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
+            string pctProp = nome.Wm.WmVertical(mode) == 1 ? "height" : "width";
+            int p = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(
+                Value(el, pctProp)));
+            if (p != nome.Sizing.SzAuto()) {
+                nome.Blocklayout.BmSetPct(model, row, p);
+            }
             int block = BoxAt(e, b, nome.Boxtree.BfOuter())
                 == nome.Display.OtBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.SzAuto()) ? 1 : 0;

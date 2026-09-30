@@ -382,3 +382,16 @@ func TestAnUndefinedReplacedWidthIsSolvedByTheEquality(t *testing.T) {
 	port.AssertEq(t, sizing.SzBlockReplaced(12800, 0, 0, 64, 128, sizing.SzAuto(), sizing.SzAuto(), -1, -1, 2, 1, 1, wm.WmLtr(), sizing.SzSize()), 12608, "the equality gives the width 10.3.2 leaves undefined")
 	port.AssertEq(t, sizing.SzBlockReplaced(12800, 0, 0, 64, 128, sizing.SzAuto(), sizing.SzAuto(), -1, -1, 2, 1, 0, wm.WmLtr(), sizing.SzSize()), 19200, "and where it may not be solved, 300px stands")
 }
+
+func TestAPercentageIsReadIn64ths(t *testing.T) {
+	port.AssertEq(t, sizing.SzPctOf(port.TextBlob("50%")), 3200, "fifty percent")
+	port.AssertEq(t, sizing.SzPctOf(port.TextBlob(" 37.5% ")), 2400, "a half, and space round it")
+	port.AssertEq(t, sizing.SzPctOf(port.TextBlob("12.34%")), 790, ".34 of 64 is 21.76, rounded up")
+	port.AssertEq(t, sizing.SzPctOf(port.TextBlob("12.33%")), 789, "and .33 is 21.12, down")
+	port.AssertEq(t, sizing.SzPctOf(port.TextBlob(".5%")), 32, "no whole part")
+	port.AssertEq(t, sizing.SzPctOf(port.TextBlob("50px")), sizing.SzAuto(), "a length is not one")
+	port.AssertEq(t, sizing.SzPctOf(port.TextBlob("auto")), sizing.SzAuto(), "nor a keyword")
+	port.AssertEq(t, sizing.SzPctOf(port.TextBlob("%")), sizing.SzAuto(), "nor a sign with no digit")
+	port.AssertEq(t, sizing.SzPctOf(port.TextBlob("50% 1")), sizing.SzAuto(), "nor one with more after it")
+	port.AssertEq(t, sizing.SzPctOf(port.TextBlob("calc(50% - 1px)")), sizing.SzAuto(), "and a calc() is a leaf")
+}

@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 16;
+        return 17;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -55,6 +55,9 @@ public static class Blocklayout {
     }
     public static int BmMaxInlineSize() {
         return 15;
+    }
+    public static int BmInlinePct() {
+        return 16;
     }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
@@ -108,6 +111,36 @@ public static class Blocklayout {
         }
         return nome.Port.CellsAt(model, (box * BmStride()) + BmMaxInlineSize());
     }
+    public static int BmPctOf(nome.Port.Cells model, int box) {
+        // The box's percentage inline size, or `auto` -- off the end of
+        // the arena too, where `bm-at`'s zero would read as `0%`.
+        if (box < 0) {
+            return Sizing.SzAuto();
+        }
+        if (box >= BmCount(model)) {
+            return Sizing.SzAuto();
+        }
+        return nome.Port.CellsAt(model, (box * BmStride()) + BmInlinePct());
+    }
+    public static int BmSetPct(nome.Port.Cells model, int box, int pct) {
+        // Give a pushed box a percentage inline size, in 64ths of a
+        // percent: `50%` is 3200.
+        nome.Port.CellsSet(model, (box * BmStride()) + BmInlinePct(), pct);
+        return 0;
+    }
+    public static int BmUsedInline(nome.Port.Cells model, int box, int avail) {
+        // The inline size §10.3.3 is given for a box whose containing
+        // block is `avail` wide: its percentage of `avail` where it has
+        // one, and its computed size -- a length or `auto` -- otherwise.
+        int pct = BmPctOf(model, box);
+        if (Sizing.SzIsAuto(pct) == 1) {
+            return BmInlineOf(model, box);
+        }
+        if (Sizing.SzIsAuto(avail) == 1) {
+            return Sizing.SzAuto();
+        }
+        return Lu.LuScale(avail, pct, 6400);
+    }
     public static int BmPushBounded(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie, int minsize, int maxsize) {
         // One box's model row with §10.4's two clamps as well (D755).
         // 
@@ -134,6 +167,7 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, bie);
         nome.Port.CellsPush(model, minsize);
         nome.Port.CellsPush(model, maxsize);
+        nome.Port.CellsPush(model, Sizing.SzAuto());
         return row;
     }
     public static int BmPushBordered(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
@@ -242,7 +276,7 @@ public static class Blocklayout {
         // maximum. THREE RUNS OF §10.3.3 AND NOT A CLAMP, which is why the
         // bounds go INTO the call and are not applied to its answer -- see
         // `sz-inline-mm`.
-        return Lu.LuAdd(Lu.LuAdd(Sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, Sizing.SzSize()), Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
+        return Lu.LuAdd(Lu.LuAdd(Sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, Sizing.SzSize()), Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
     }
     public static int BlContentInline(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells @out) {
         // Every box's USED CONTENT inline size, into `out` (which the
@@ -291,7 +325,7 @@ public static class Blocklayout {
         // not fire and rule five CENTRE the box -- and centring is a margin
         // and not a size. A caller that clamped the size and kept this
         // offset would put the box hard against one edge.
-        return Sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, Sizing.SzMarginStart());
+        return Sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, Sizing.SzMarginStart());
     }
     public static int BlMargin(int v) {
         // A block-axis margin's used value. 10.6.3's first sentence: an
@@ -929,7 +963,7 @@ public static class Blocklayout {
         if (band >= avail) {
             return 0;
         }
-        if (Sizing.SzIsAuto(BmInlineOf(model, kid)) == 0) {
+        if (Sizing.SzIsAuto(BmUsedInline(model, kid, avail)) == 0) {
             return 0;
         }
         if (band < BlInAt(intr, kid, BlInMin())) {

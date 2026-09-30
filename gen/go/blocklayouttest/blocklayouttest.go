@@ -473,7 +473,7 @@ func TestLayoutIsAPureFunction(t *testing.T) {
 }
 
 func TestTheArenas(t *testing.T) {
-	port.AssertEq(t, blocklayout.BmStride(), 16, "the box model stride is sixteen")
+	port.AssertEq(t, blocklayout.BmStride(), 17, "the box model stride is seventeen")
 	port.AssertEq(t, blocklayout.BrStride(), 3, "a result row is three")
 	port.AssertEq(t, blocklayout.BlMargin(sizing.SzAuto()), 0, "an auto block margin is zero")
 	port.AssertEq(t, blocklayout.BlMargin(1280), 1280, "and a real one is itself")
@@ -1554,6 +1554,44 @@ func TestABfcBoxNarrowsToTheBand(t *testing.T) {
 	port.AssertEq(t, besideFloatAs(1, sizing.SzAuto(), 0, 6400, 0), 0, "a minimum exactly as wide as the band still narrows")
 	port.AssertEq(t, besideFloatAs(1, 9600, 0, 0, 0), 3200, "a box an author sized moves down instead")
 	port.AssertEq(t, besideFloatAs(1, 9600, 0, 0, 2), 9600, "and keeps the width it was given")
+}
+
+func besideFloatPct(pct int32, which int32) int32 {
+	// `beside-float-as`'s room with a BFC child whose inline size is
+	// the PERCENTAGE `pct`, in 64ths, and whose min-content is nought.
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var intr *port.Cells = port.NewCells()
+	floats.FlAdd(flts, floats.FlSideStart(), 6400, 3200, 0, 12800)
+	pushKid(kids, 1)
+	pushBoxInline(boxes, facts, model, 0, 1, sizing.SzAuto(), 0, 0, 0, 0, 1, 0, lu.LuNone(), 0)
+	pushBoxInline(boxes, facts, model, 1, 0, sizing.SzAuto(), 0, 0, 0, 0, 0, 1, 3200, 0)
+	blocklayout.BmSetPct(model, 1, pct)
+	port.CellsPush(intr, 0)
+	port.CellsPush(intr, 0)
+	port.CellsPush(intr, 0)
+	port.CellsPush(intr, 0)
+	var r int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, port.NewCells(), port.NewCells(), port.NewCells(), intr, port.NewCells(), 0, 12800, lu.LuNone(), -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
+	if which == 0 {
+		return fragment.FrChildBlock(frags, links, r, 0)
+	}
+	var kid int32 = fragment.FrChild(frags, links, r, 0)
+	return isize(frags, kid)
+}
+
+func TestAPercentageWideBfcBoxIsDefinite(t *testing.T) {
+	port.AssertEq(t, besideFloatPct(4800, 0), 3200, "75% of 200 is 150, too wide for the 100 beside the float")
+	port.AssertEq(t, besideFloatPct(4800, 2), 9600, "and it keeps its 150")
+	port.AssertEq(t, besideFloatPct(1600, 0), 0, "25% is 50, which fits beside it")
+	port.AssertEq(t, besideFloatPct(1600, 2), 3200, "and is 50 wide there")
 }
 
 func TestAParagraphWhoseLinesDifferInHeight(t *testing.T) {

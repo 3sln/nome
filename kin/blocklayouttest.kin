@@ -25,6 +25,7 @@
             [nome.port :refer [cells-push cells-len cells-drop cells-set]]
             [nome.adjoin :refer [af-push]]
             [nome.blocklayout :refer [bl-layout bl-margin bm-push bm-stride
+                                      bm-set-pct
                                       bm-push-bordered bm-padding-block-start
                                       bm-padding-block-end
                                       bm-padding-inline-start
@@ -503,7 +504,7 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (bm-stride) 16 "the box model stride is sixteen")
+  (assert-eq (bm-stride) 17 "the box model stride is seventeen")
   (assert-eq (br-stride) 3 "a result row is three")
   (assert-eq (bl-margin (sz-auto)) 0 "an auto block margin is zero")
   (assert-eq (bl-margin 1280) 1280 "and a real one is itself")
@@ -1836,6 +1837,44 @@
              "a box an author sized moves down instead")
   (assert-eq (beside-float-as 1 9600 0 0 2) 9600
              "and keeps the width it was given"))
+
+(defn ^I32 beside-float-pct [^I32 pct ^I32 which]
+  (comment "`beside-float-as`'s room with a BFC child whose inline size is")
+  (comment "the PERCENTAGE `pct`, in 64ths, and whose min-content is nought.")
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells struts (new-cells) ^Cells kidbuf (new-cells)
+        ^Cells intr (new-cells)]
+    (fl-add flts (fl-side-start) 6400 3200 0 12800)
+    (push-kid kids 1)
+    (push-box-inline boxes facts model 0 1 (sz-auto) 0 0 0 0 1 0 (lu-none) 0)
+    (push-box-inline boxes facts model 1 0 (sz-auto) 0 0 0 0 0 1 3200 0)
+    (bm-set-pct model 1 pct)
+    (cells-push intr 0) (cells-push intr 0)
+    (cells-push intr 0) (cells-push intr 0)
+    (let [^I32 r (bl-layout frags links results struts kidbuf boxes kids facts
+                            (new-cells) model flts (new-cells) (new-cells)
+                            (new-cells) intr (new-cells) 0 12800 (lu-none) -1
+                            (bk-type-page) (wm-horizontal-tb) (wm-ltr))]
+      (if (== which 0)
+        (return (fr-child-block frags links r 0)))
+      (let [^I32 kid (fr-child frags links r 0)]
+        (return (isize frags kid))))))
+
+;; AND A PERCENTAGE WIDTH IS DEFINITE (D877): an author sized it, as surely as
+;; with a length, so a box too wide for the band moves down rather than
+;; narrowing -- and it is its percentage of the CONTAINER, not of the band.
+(deftest test-a-percentage-wide-bfc-box-is-definite
+  (assert-eq (beside-float-pct 4800 0) 3200
+             "75% of 200 is 150, too wide for the 100 beside the float")
+  (assert-eq (beside-float-pct 4800 2) 9600
+             "and it keeps its 150")
+  (assert-eq (beside-float-pct 1600 0) 0
+             "25% is 50, which fits beside it")
+  (assert-eq (beside-float-pct 1600 2) 3200
+             "and is 50 wide there"))
 
 ;; ------------------------------ lines that are not all one height (D699)
 ;;

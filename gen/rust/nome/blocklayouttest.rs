@@ -458,7 +458,7 @@ fn test_layout_is_a_pure_function() {
 }
 #[test]
 fn test_the_arenas() {
-    crate::port::assert_eq(bm_stride(), 16, "the box model stride is sixteen");
+    crate::port::assert_eq(bm_stride(), 17, "the box model stride is seventeen");
     crate::port::assert_eq(br_stride(), 3, "a result row is three");
     crate::port::assert_eq(bl_margin(sz_auto()), 0, "an auto block margin is zero");
     crate::port::assert_eq(bl_margin(1280), 1280, "and a real one is itself");
@@ -1522,6 +1522,43 @@ fn test_a_bfc_box_narrows_to_the_band() {
     crate::port::assert_eq(beside_float_as(1, sz_auto(), 0, 6400, 0), 0, "a minimum exactly as wide as the band still narrows");
     crate::port::assert_eq(beside_float_as(1, 9600, 0, 0, 0), 3200, "a box an author sized moves down instead");
     crate::port::assert_eq(beside_float_as(1, 9600, 0, 0, 2), 9600, "and keeps the width it was given");
+}
+pub(crate) fn beside_float_pct(pct: i32, which: i32) -> i32 {
+    // `beside-float-as`'s room with a BFC child whose inline size is
+    // the PERCENTAGE `pct`, in 64ths, and whose min-content is nought.
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fl_add(flts, fl_side_start(), 6400, 3200, 0, 12800);
+    push_kid(kids, 1);
+    push_box_inline(boxes, facts, model, 0, 1, sz_auto(), 0, 0, 0, 0, 1, 0, lu_none(), 0);
+    push_box_inline(boxes, facts, model, 1, 0, sz_auto(), 0, 0, 0, 0, 0, 1, 3200, 0);
+    bm_set_pct(model, 1, pct);
+    crate::port::cells_push(intr, 0);
+    crate::port::cells_push(intr, 0);
+    crate::port::cells_push(intr, 0);
+    crate::port::cells_push(intr, 0);
+    let r: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), intr, &mut crate::port::Cells::new(), 0, 12800, lu_none(), -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
+    if which == 0 {
+        return fr_child_block(frags, links, r, 0);
+    }
+    let kid: i32 = fr_child(frags, links, r, 0);
+    return isize(frags, kid);
+}
+#[test]
+fn test_a_percentage_wide_bfc_box_is_definite() {
+    crate::port::assert_eq(beside_float_pct(4800, 0), 3200, "75% of 200 is 150, too wide for the 100 beside the float");
+    crate::port::assert_eq(beside_float_pct(4800, 2), 9600, "and it keeps its 150");
+    crate::port::assert_eq(beside_float_pct(1600, 0), 0, "25% is 50, which fits beside it");
+    crate::port::assert_eq(beside_float_pct(1600, 2), 3200, "and is 50 wide there");
 }
 #[test]
 fn test_a_paragraph_whose_lines_differ_in_height() {

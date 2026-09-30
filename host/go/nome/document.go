@@ -3397,8 +3397,19 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		hv := d.sizeLen(el, "height")
 		bsize := geom.GmBlockSize(wv, hv, mode)
 		isize := geom.GmInlineSize(wv, hv, mode)
-		blocklayout.BmPush(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie,
+		row := blocklayout.BmPush(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie,
 			bsize, isize)
+		// AND A PERCENTAGE INLINE SIZE, which `sizeLen` answers `auto` for
+		// because only layout knows the containing block's width (D877): the
+		// property that IS the inline size -- `width`, or `height` in a
+		// vertical mode -- read by `sz-pct-of`, resolved in `bl-inline-size`.
+		pctProp := "width"
+		if wm.WmVertical(mode) == 1 {
+			pctProp = "height"
+		}
+		if p := sizing.SzPctOf([]byte(d.Value(el, pctProp))); p != sizing.SzAuto() {
+			blocklayout.BmSetPct(model, row, p)
+		}
 		// THE FACTS, and each is one question about the cascade.
 		block := int32(0)
 		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtBlock() {

@@ -6391,7 +6391,7 @@ is worth looking at.
           that line is the line. The host spelling a keyword is D518's
           division (kin owns the code, CSS the spelling), and layout now
           reads the host's.
-    - [~] **Logical VALUES** (D751) — and the leaf was one item where the
+    - [x] **Logical VALUES** (D751) — and the leaf was one item where the
       specification has three. `bb logical` — a gate of its own, **43 of 43**.
       - [x] **§6.2, which makes a flow-relative value resolvable at all.**
         `wm-line-of` — `inline-start` is the LINE-LEFT side when the used
@@ -6440,11 +6440,10 @@ is worth looking at.
           mutations, none surviving. See D875.
   - [x] **§7, abstract box layout** — orthogonal flows and the dimensional
     mapping, done in P3.4d as `kin/ortho.kin`. `bb ortho` — 316 of 316.
-    - [ ] **What a percentage resolves against in a vertical mode.** §7.2's
-      dimensional mapping says which of the container's extents a percentage
-      is of; `nome.cspace` already carries both percentage resolution sizes
-      for it, and resolving one needs a value parser talking to a layout.
-      P3.5.
+    - [x] **What a percentage resolves against in a vertical mode** — the
+      physical property that IS the inline size (`height` in a vertical mode)
+      is resolved against the containing block's inline size, in
+      `bl-inline-size`. See D877.
 - [x] **P3.3 — Fixed-point `LayoutUnit`** — 1/64 px, `i32`, the determinism
   foundation. `kin/lu.kin`, `bb lu` — **55 of 55**: the nine beyond the
   original forty-six are `lu-root` and `lu-hypot`, which P5.8's gradients
@@ -6565,8 +6564,10 @@ is worth looking at.
     - [ ] **Floats contribute to their container's intrinsic sizes** and this
       fold skips them with every other out-of-flow child. css-sizing-3 folds
       them in; CSS 2.1's shrink-to-fit does too.
-    - [ ] **Percentages**, which §5.2.1 says to treat as `auto` for intrinsic
-      sizing — and the box model carries no percentage, so nothing can yet ask.
+    - [x] **Percentages**, which §5.2.1 says to treat as `auto` for intrinsic
+      sizing — true by construction since D877: a percentage box's
+      `bm-inline-size` stays `auto`, and that cell is all `nome.intrinsic`
+      reads.
     - [~] **`min-inline-size` and `max-inline-size`** — the box model row
       carries them since D755, so `nome.blocklayout` applies §10.4 and the
       intrinsic fold could. What it still cannot read is the RULE: clamping an
@@ -6656,9 +6657,25 @@ is worth looking at.
       above a `max-width` wins. The deferral this line recorded is
       closed by the same work: `min-width`'s initial value of nought is
       what floors the negative `auto` size §10.3.3 leaves. D650.
-    - [ ] **Percentages**, which resolve against the containing block's
-      inline size — an argument here, so the resolution belongs to whoever
-      turns a computed value into a used one.
+    - [x] **Percentages**, which resolve against the containing block's
+      inline size — `bm-inline-pct`, a seventeenth model cell the hosts set
+      from `sz-pct-of`, resolved by `bm-used-inline` against `avail`. Three
+      `bb engine` rows, fourteen laws, seven mutations, none surviving. See
+      D877.
+      - [ ] **A `calc()` that mixes a percentage with a length** --
+        `calc(50% - 1em)` -- is still `auto`: `sz-pct-of` reads a bare
+        percentage only, and the rest wants the math layer to carry a
+        percentage term to layout.
+      - [ ] **Percentage margins, padding, heights and min/max widths.** The
+        margins and padding resolve against the containing block's INLINE
+        size in both axes (§10.2's `refer to the width of the containing
+        block`); a percentage height only against a DEFINITE containing-block
+        height. All still read as nought or `auto`.
+      - [ ] **A flow root beside a float is always moved below it** on the
+        engine path, whatever the band: found writing D877's row, where even a
+        100px float in a 637.5px column pushed a 50% flow root down.
+        `bl-narrows` answers correctly under `bb unit`, so the gap is in what
+        the hosts hand `bl-layout` -- likely the intrinsic arena.
     - [x] **The other seven subsections of §10.3** (D754) — and reading them
       together is why they are one decision: §10.3.1, §10.3.2, §10.3.4,
       §10.3.5, §10.3.6, §10.3.9 and §10.3.10 are SEVEN SECTIONS AND THREE
@@ -12820,6 +12837,7 @@ would rather kin stayed still).
 | [ ] | D874 | `caption-side` HAS NO LOGICAL VALUE TO ADD, AND ITS PHYSICAL ONES ARE NOT READ | `test/logical/css-logical-1.html` vendored (the Editor's Draft of 12 December 2025, sha in the README); no code. The leaf said `block-start | block-end | inline-start | inline-end` were css-logical-1's and waited on the file. The file says otherwise: §2.1 adds ONLY `inline-start | inline-end`, and `only for implementations that support left and right values for caption-side` -- nome's grammar is mdn's `top | bottom` -- while the existing two `are idiosyncratically redefined as assigning to the block-start and block-end sides of the table`, mapped by the table WRAPPER's writing mode. So nothing is added, and the leaf's four values were a guess the specification does not make; webref's own `newValues` for the property agrees. READING FOR IT FOUND A LARGER GAP: no code reads `caption-side` at all. `table-kids` keeps captions in document order either side of the grid -- its comment says `all caption-side needs later` -- so a caption written after the rows draws BELOW under the initial `top`. That is a new leaf, and it wants a seventh cell in the display row, which every host and every harness that writes rows by hand has to learn. |
 | [ ] | D875 | A CAPTION GOES AT ITS `caption-side` | `dp-caption-side`, `cp-top` and `cp-bottom` in `kin/display.kin` (`dp-size` 6 to 7); `caption-side-of` and a two-pass wrapper in `table-kids` in `kin/boxtree.kin`; the probe and the two test modules that write rows by hand push the seventh cell; four hosts fill it from `caption-side`; two `bb engine` rows (511 to 513). D874 found no code read `caption-side`: `table-kids` put the grid WHERE THE FIRST NON-CAPTION WAS and kept document order either side, so a caption written after the rows drew BELOW under the initial `top` -- its own comment deferred the property as `all caption-side needs later`. CSS 2.2 §17.4.1 puts a `top` caption above the table box and a `bottom` one below, which css-logical-1 §2.1 restates as the wrapper's block-start and block-end; so the wrapper now takes every `top` caption in document order, the grid, then every `bottom` one. The grid is placed unconditionally, which retired the `table of nothing but captions` fallback as dead code. D858's path for a new row cell was the checklist: `dp-size`, `dp-parse`'s defaults, the probe, `paratest` and `roundtest`, and the four hosts' zeroed rows -- no harness hard-codes the stride, and `bb check` needed no re-pin because every reader strides by `dp-size`. Three mutations, all red. |
 | [ ] | D876 | THE BARE KEYWORDS HAVE NO READER, SO THEY GET NO TABLE | ROADMAP only. The leaf asked for a spec read per property to say which axis a bare `block`/`inline`, `start`/`end` or `over`/`under` names on `resize`, `scroll-snap-type`, `text-align`, `text-anchor`, `text-emphasis-position` and `ruby-position`. Looking for the consumer first: no module reads any of the five that are not `text-align` -- scroll snapping and `resize` are interactive, `text-anchor` is SVG's, and nome lays out neither emphasis marks nor ruby -- and `text-align`'s `start`/`end` are already resolved against `direction` by the hosts (D866). `lv-ref-kind`, the function such a table would feed, has no caller outside `nome.logical` either. The same argument the lexicon makes for its words applies: an entry nothing asks for is bytes for nobody, and a guessed axis with no reader has no gate that could say it is wrong. CANCELLED, with the rule that each property's axis is decided by the module that first reads it. |
+| [ ] | D877 | A PERCENTAGE WIDTH IS OF THE CONTAINING BLOCK | `bm-inline-pct` (the seventeenth cell), `bm-pct-of`, `bm-set-pct` and `bm-used-inline` in `kin/blocklayout.kin`, which `bl-inline-size`, the offset beside it and `bl-narrows` now read; `sz-pct-of` in `kin/sizing.kin`; four hosts set the cell after `bm-push`; three `bb engine` rows (513 to 516), fourteen laws in `sizingtest` and `blocklayouttest`. EVERY HOST TURNED `50%` INTO `auto` -- `sizeLen` returned `sz-auto` for anything ending in `%` -- so a half-width paragraph filled its line. A percentage `width` is of the containing block's width (CSS 2.2 §10.2), which only layout knows and `bl-inline-size` is handed as `avail`, so the model carries the PERCENTAGE and layout resolves it. `bm-push`'s thirty callers did not change: the cell is written as `none` by `bm-push-bounded` and set afterwards, which is D755's move. THE COMPUTED CELL STAYS `auto` FOR SUCH A BOX, and that is why the split is right: css-sizing-3 §5.2.1 treats a percentage as `auto` for an intrinsic contribution, and `nome.intrinsic` reads that cell alone -- so a leaf closed by construction. The percentage is parsed IN KIN, in 64ths of a percent rounded half up, because four float parsers are four chances to round `33.333%` differently. In a vertical mode the property that is the inline size is `height`, and it resolves against the same `avail`. THREE MUTATIONS SURVIVED THE FIRST PASS AND ALL THREE WERE FIXTURES: two were invisible to line counts and died under `bb unit` once asked there or given a law (`50% 1`); the third -- a percentage box treated as `auto` beside a float -- could not be reached through the engine at all, and finding out why FOUND A GAP: the engine path pushes a flow root below any float, even one it fits beside. It is a new leaf; a `bb unit` law now pins the percentage half. |
 | [ ] | -- | AND A SCRIPTED EDIT THAT DOES NOT ASSERT ITS ANCHOR IS A NO-OP THAT LOOKS LIKE WORK | The `rd-fixed` block above was written into `round.kin` by a script whose anchor did not match -- the probe's header rule is a different length in that file -- and `str.replace` answered the string unchanged. `bb unit` then passed 307 laws, the emit cache reported `gen/ is current`, and the module compiled in four languages, all because nothing had changed. It cost a cycle to notice that the function was not there. Every scripted edit in this session asserts `s.count(old) == 1` before replacing for exactly this reason; the one that skipped it is the one that failed silently, which is the same argument kin's `if` arity check is about (D713) one level up |
 | [ ] | -- | AND kin's `if` NOW REFUSES AN ARM IT WOULD DROP | Found the hard way while writing D713: `(if test (comment "a") (comment "b") (let ...))` rendered the two COMMENTS as the two arms and dropped the `let`. Four languages compiled it, the function ran, and it returned its fallback answer -- so the corpus failed with no hint of where, and the generated code looked like something a careless author had written. `comment` is a form like any other, which is the sharp edge. kin's `call` already makes exactly this argument about a TEMPLATE's arity (`too many and the extras are never referenced: that one produces code that compiles and does the wrong thing, and had nothing looking for it`), and a special form was not checked the same way. `if-body` now refuses anything but three or four forms and says to wrap an arm in `do`; `test/arity.clj` holds eleven assertions, including that an `else if` chain still renders as one chain. Nothing else in nome was standing on the hole -- the whole tree emits unchanged -- which is the other half of what the check was worth finding out |
 | [ ] | -- | AND `bb limits` HAD BEEN RED SINCE `rd-break` GREW TWO ARENAS | Found by running the gate a kin change can reach (the memory rule: `bb limits` is the only gate that compiles every module in four languages, so every `kin/*.kin` change reaches it). D691's `pages` scenario calls `rd-break` in four languages and the signature gained `pages` and `state` after it was written, so all four arms passed twenty-two arguments to a twenty-four argument function. Two empty arenas per arm. The lesson is about the gate and not the fix: a harness that only the rust arm reports first hides three identical breakages behind one error |

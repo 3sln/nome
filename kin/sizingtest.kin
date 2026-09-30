@@ -18,10 +18,11 @@
 (ns nome.sizingtest
   (:require [nome.lang :refer [I32]]
             [nome.test :refer [deftest assert-eq assert-eq-at assert-that
-                               assert-that-at]]
+                               assert-that-at text-blob]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-size sz-margin-start
                                  sz-margin-end sz-inline sz-outer sz-no-max
-                                 sz-inline-mm sz-outer-mm sz-used-margin sz-fit-avail sz-shrink-to-fit sz-float sz-replaced sz-block-replaced]]
+                                 sz-inline-mm sz-outer-mm sz-used-margin sz-fit-avail sz-shrink-to-fit sz-float sz-replaced sz-block-replaced
+                                 sz-pct-of]]
             [nome.lu :refer [lu-limit]]
             [nome.wm :refer [wm-ltr wm-rtl]]
             [kin.lang :refer [defn return let set while if do comment
@@ -620,3 +621,19 @@
   (assert-eq (sz-block-replaced 12800 0 0 64 128 (sz-auto) (sz-auto)
                                -1 -1 2 1 0 (wm-ltr) (sz-size))
              19200 "and where it may not be solved, 300px stands"))
+
+;; A PERCENTAGE SIZE IN 64ths OF A PERCENT (D877), parsed here so four hosts
+;; cannot round it four ways: the fraction to the nearest 64th, half up, and
+;; anything that is not a bare percentage `auto`.
+(deftest test-a-percentage-is-read-in-64ths
+  (assert-eq (sz-pct-of (text-blob "50%")) 3200 "fifty percent")
+  (assert-eq (sz-pct-of (text-blob " 37.5% ")) 2400 "a half, and space round it")
+  (assert-eq (sz-pct-of (text-blob "12.34%")) 790 ".34 of 64 is 21.76, rounded up")
+  (assert-eq (sz-pct-of (text-blob "12.33%")) 789 "and .33 is 21.12, down")
+  (assert-eq (sz-pct-of (text-blob ".5%")) 32 "no whole part")
+  (assert-eq (sz-pct-of (text-blob "50px")) (sz-auto) "a length is not one")
+  (assert-eq (sz-pct-of (text-blob "auto")) (sz-auto) "nor a keyword")
+  (assert-eq (sz-pct-of (text-blob "%")) (sz-auto) "nor a sign with no digit")
+  (assert-eq (sz-pct-of (text-blob "50% 1")) (sz-auto) "nor one with more after it")
+  (assert-eq (sz-pct-of (text-blob "calc(50% - 1px)")) (sz-auto)
+             "and a calc() is a leaf"))

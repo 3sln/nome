@@ -453,7 +453,7 @@ public static class Blocklayouttest {
     }
     [Xunit.Fact]
     public static void TestTheArenas() {
-        nome.Port.AssertEq(Blocklayout.BmStride(), 16, "the box model stride is sixteen");
+        nome.Port.AssertEq(Blocklayout.BmStride(), 17, "the box model stride is seventeen");
         nome.Port.AssertEq(Blocklayout.BrStride(), 3, "a result row is three");
         nome.Port.AssertEq(Blocklayout.BlMargin(Sizing.SzAuto()), 0, "an auto block margin is zero");
         nome.Port.AssertEq(Blocklayout.BlMargin(1280), 1280, "and a real one is itself");
@@ -1517,6 +1517,43 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(BesideFloatAs(1, Sizing.SzAuto(), 0, 6400, 0), 0, "a minimum exactly as wide as the band still narrows");
         nome.Port.AssertEq(BesideFloatAs(1, 9600, 0, 0, 0), 3200, "a box an author sized moves down instead");
         nome.Port.AssertEq(BesideFloatAs(1, 9600, 0, 0, 2), 9600, "and keeps the width it was given");
+    }
+    internal static int BesideFloatPct(int pct, int which) {
+        // `beside-float-as`'s room with a BFC child whose inline size is
+        // the PERCENTAGE `pct`, in 64ths, and whose min-content is nought.
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        Floats.FlAdd(flts, Floats.FlSideStart(), 6400, 3200, 0, 12800);
+        PushKid(kids, 1);
+        PushBoxInline(boxes, facts, model, 0, 1, Sizing.SzAuto(), 0, 0, 0, 0, 1, 0, Lu.LuNone(), 0);
+        PushBoxInline(boxes, facts, model, 1, 0, Sizing.SzAuto(), 0, 0, 0, 0, 0, 1, 3200, 0);
+        Blocklayout.BmSetPct(model, 1, pct);
+        nome.Port.CellsPush(intr, 0);
+        nome.Port.CellsPush(intr, 0);
+        nome.Port.CellsPush(intr, 0);
+        nome.Port.CellsPush(intr, 0);
+        int r = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), intr, nome.Port.NewCells(), 0, 12800, Lu.LuNone(), -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
+        if (which == 0) {
+            return Fragment.FrChildBlock(frags, links, r, 0);
+        }
+        int kid = Fragment.FrChild(frags, links, r, 0);
+        return Isize(frags, kid);
+    }
+    [Xunit.Fact]
+    public static void TestAPercentageWideBfcBoxIsDefinite() {
+        nome.Port.AssertEq(BesideFloatPct(4800, 0), 3200, "75% of 200 is 150, too wide for the 100 beside the float");
+        nome.Port.AssertEq(BesideFloatPct(4800, 2), 9600, "and it keeps its 150");
+        nome.Port.AssertEq(BesideFloatPct(1600, 0), 0, "25% is 50, which fits beside it");
+        nome.Port.AssertEq(BesideFloatPct(1600, 2), 3200, "and is 50 wide there");
     }
     [Xunit.Fact]
     public static void TestAParagraphWhoseLinesDifferInHeight() {

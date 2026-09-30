@@ -1831,6 +1831,14 @@ func main() {
 				doc("")), "true true 6")
 		check("and its own padding narrows it",
 			fmt.Sprint(doc("padding:0 100px") == doc("width:437.5px")), "true")
+		// AND A PERCENTAGE WIDTH IS OF THE CONTAINING BLOCK (D877), CSS 2.2
+		// §10.2 -- every host read `50%` as `auto`, so a half-width paragraph
+		// filled its line.
+		check("a percentage width is its containing block's",
+			fmt.Sprint(doc("width:50%") == doc("width:318.75px"), doc("width:50%") > doc("")),
+			"true true")
+		check("and a fractional one is read exactly",
+			fmt.Sprint(doc("width:37.5%") == doc("width:239.0625px")), "true")
 		// AND SO DOES ITS CONTAINER'S: the width handed down is the
 		// container's CONTENT width, not its border box.
 		inDiv := func() int {
@@ -1846,6 +1854,21 @@ func main() {
 		}
 		check("and a padded container narrows the paragraph inside it",
 			fmt.Sprint(inDiv() == doc("width:437.5px")), "true")
+		// AND A PERCENTAGE INSIDE A PERCENTAGE IS OF THE PARENT'S USED WIDTH.
+		nested := func(outer, inner string) int {
+			pdf := renderText(`<html><head><style>` + fontCSS + `body{margin:0}` +
+				`p{font:16px A;line-height:20px;margin:0}` +
+				`</style></head><body><div style="width:` + outer + `"><p style="width:` +
+				inner + `">` + long + `</p></div></body></html>`)
+			m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(pdf, -1)
+			seen := map[string]bool{}
+			for _, x := range m {
+				seen[string(x[1])] = true
+			}
+			return len(seen)
+		}
+		check("and a percentage inside a percentage is of the parent's used width",
+			fmt.Sprint(nested("50%", "50%") == doc("width:159.375px")), "true")
 	}
 	// AND `text-align` PLACES THE LINE (D866): `ln-offset` and `ln-align-of`
 	// had been written since P3.11b and nothing called them, so every line

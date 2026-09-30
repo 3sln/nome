@@ -27,11 +27,12 @@
 ;; ignored when the box is over-constrained, and that is the only place
 ;; direction enters.
 (ns nome.sizing
-  (:require [nome.lang :refer [I32]]
+  (:require [nome.lang :refer [I32 Blob]]
+            [nome.port :refer [blob-u8 blob-len]]
             [nome.lu :refer [lu-none lu-clamp lu-add lu-sub lu-div lu-one]]
             [nome.wm :refer [wm-ltr]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              and + - * < > <= >= == != quot]]))
 
 (defn ^:pub ^I32 sz-auto []
   (comment "What an `auto` margin or size arrives as. `nome.lu`'s")
@@ -551,3 +552,49 @@
                     (set f (+ f 1)))))
             (set e (+ e 1)))))
     (return (+ (* acc 31) (+ (sz-is-auto (sz-auto)) 7)))))
+
+;; ------------------------------------------------------- a percentage size
+
+(defn ^:pub ^I32 sz-pct-of [^Blob b]
+  (comment "A computed `width` or `height` that is a bare percentage, in")
+  (comment "64ths of a percent -- `50%` is 3200 -- or `sz-auto` for anything")
+  (comment "else: a length, `auto`, a keyword, or a `calc()` mixing a")
+  (comment "percentage with a length, which stays a leaf (D877).")
+  (comment "")
+  (comment "PARSED HERE AND NOT IN FOUR HOSTS, because four float parsers")
+  (comment "are four chances to round `33.333%` differently. Digits, an")
+  (comment "optional fraction of up to six digits, `%`, and surrounding")
+  (comment "space; the fraction is ROUNDED to the nearest 64th, half up.")
+  (let [^I32 n (blob-len b)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 whole 0
+        ^:mut ^I32 frac 0
+        ^:mut ^I32 scale 1
+        ^:mut ^I32 digits 0]
+    (while (and (< i n) (== (blob-u8 b i) 32))
+      (set i (+ i 1)))
+    (while (and (< i n) (>= (blob-u8 b i) 48) (<= (blob-u8 b i) 57))
+      (do (if (< whole 1000000)
+            (set whole (+ (* whole 10) (- (blob-u8 b i) 48))))
+          (set digits (+ digits 1))
+          (set i (+ i 1))))
+    (if (and (< i n) (== (blob-u8 b i) 46))
+      (do (set i (+ i 1))
+          (while (and (< i n) (>= (blob-u8 b i) 48) (<= (blob-u8 b i) 57))
+            (do (if (< scale 1000000)
+                  (do (set frac (+ (* frac 10) (- (blob-u8 b i) 48)))
+                      (set scale (* scale 10))))
+                (set digits (+ digits 1))
+                (set i (+ i 1))))))
+    (if (== digits 0)
+      (return (sz-auto)))
+    (if (>= i n)
+      (return (sz-auto)))
+    (if (!= (blob-u8 b i) 37)
+      (return (sz-auto)))
+    (set i (+ i 1))
+    (while (and (< i n) (== (blob-u8 b i) 32))
+      (set i (+ i 1)))
+    (if (< i n)
+      (return (sz-auto)))
+    (return (+ (* whole 64) (quot (+ (* frac 64) (quot scale 2)) scale)))))

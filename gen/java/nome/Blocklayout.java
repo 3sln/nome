@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 16;
+        return 17;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -55,6 +55,9 @@ public final class Blocklayout {
     }
     public static int bmMaxInlineSize() {
         return 15;
+    }
+    public static int bmInlinePct() {
+        return 16;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -108,6 +111,36 @@ public final class Blocklayout {
         }
         return nome.Port.cellsAt(model, (box * bmStride()) + bmMaxInlineSize());
     }
+    public static int bmPctOf(nome.Port.Cells model, int box) {
+        // The box's percentage inline size, or `auto` -- off the end of
+        // the arena too, where `bm-at`'s zero would read as `0%`.
+        if (box < 0) {
+            return Sizing.szAuto();
+        }
+        if (box >= bmCount(model)) {
+            return Sizing.szAuto();
+        }
+        return nome.Port.cellsAt(model, (box * bmStride()) + bmInlinePct());
+    }
+    public static int bmSetPct(nome.Port.Cells model, int box, int pct) {
+        // Give a pushed box a percentage inline size, in 64ths of a
+        // percent: `50%` is 3200.
+        nome.Port.cellsSet(model, (box * bmStride()) + bmInlinePct(), pct);
+        return 0;
+    }
+    public static int bmUsedInline(nome.Port.Cells model, int box, int avail) {
+        // The inline size §10.3.3 is given for a box whose containing
+        // block is `avail` wide: its percentage of `avail` where it has
+        // one, and its computed size -- a length or `auto` -- otherwise.
+        int pct = bmPctOf(model, box);
+        if (Sizing.szIsAuto(pct) == 1) {
+            return bmInlineOf(model, box);
+        }
+        if (Sizing.szIsAuto(avail) == 1) {
+            return Sizing.szAuto();
+        }
+        return Lu.luScale(avail, pct, 6400);
+    }
     public static int bmPushBounded(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie, int minsize, int maxsize) {
         // One box's model row with §10.4's two clamps as well (D755).
         // 
@@ -134,6 +167,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, bie);
         nome.Port.cellsPush(model, minsize);
         nome.Port.cellsPush(model, maxsize);
+        nome.Port.cellsPush(model, Sizing.szAuto());
         return row;
     }
     public static int bmPushBordered(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
@@ -242,7 +276,7 @@ public final class Blocklayout {
         // maximum. THREE RUNS OF §10.3.3 AND NOT A CLAMP, which is why the
         // bounds go INTO the call and are not applied to its answer -- see
         // `sz-inline-mm`.
-        return Lu.luAdd(Lu.luAdd(Sizing.szInlineMm(avail, bmAt(model, box, bmMarginInlineStart()), bmAt(model, box, bmMarginInlineEnd()), bmAt(model, box, bmEdgesInlineStart()), bmAt(model, box, bmEdgesInlineEnd()), bmInlineOf(model, box), bmAt(model, box, bmMinInlineSize()), bmMaxOf(model, box), dir, Sizing.szSize()), Lu.luClamp(bmAt(model, box, bmEdgesInlineStart()))), Lu.luClamp(bmAt(model, box, bmEdgesInlineEnd())));
+        return Lu.luAdd(Lu.luAdd(Sizing.szInlineMm(avail, bmAt(model, box, bmMarginInlineStart()), bmAt(model, box, bmMarginInlineEnd()), bmAt(model, box, bmEdgesInlineStart()), bmAt(model, box, bmEdgesInlineEnd()), bmUsedInline(model, box, avail), bmAt(model, box, bmMinInlineSize()), bmMaxOf(model, box), dir, Sizing.szSize()), Lu.luClamp(bmAt(model, box, bmEdgesInlineStart()))), Lu.luClamp(bmAt(model, box, bmEdgesInlineEnd())));
     }
     public static int blContentInline(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells out) {
         // Every box's USED CONTENT inline size, into `out` (which the
@@ -291,7 +325,7 @@ public final class Blocklayout {
         // not fire and rule five CENTRE the box -- and centring is a margin
         // and not a size. A caller that clamped the size and kept this
         // offset would put the box hard against one edge.
-        return Sizing.szInlineMm(avail, bmAt(model, box, bmMarginInlineStart()), bmAt(model, box, bmMarginInlineEnd()), bmAt(model, box, bmEdgesInlineStart()), bmAt(model, box, bmEdgesInlineEnd()), bmInlineOf(model, box), bmAt(model, box, bmMinInlineSize()), bmMaxOf(model, box), dir, Sizing.szMarginStart());
+        return Sizing.szInlineMm(avail, bmAt(model, box, bmMarginInlineStart()), bmAt(model, box, bmMarginInlineEnd()), bmAt(model, box, bmEdgesInlineStart()), bmAt(model, box, bmEdgesInlineEnd()), bmUsedInline(model, box, avail), bmAt(model, box, bmMinInlineSize()), bmMaxOf(model, box), dir, Sizing.szMarginStart());
     }
     public static int blMargin(int v) {
         // A block-axis margin's used value. 10.6.3's first sentence: an
@@ -929,7 +963,7 @@ public final class Blocklayout {
         if (band >= avail) {
             return 0;
         }
-        if (Sizing.szIsAuto(bmInlineOf(model, kid)) == 0) {
+        if (Sizing.szIsAuto(bmUsedInline(model, kid, avail)) == 0) {
             return 0;
         }
         if (band < blInAt(intr, kid, blInMin())) {

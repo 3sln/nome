@@ -944,8 +944,15 @@ public final class Document {
             int hv = sizeLu(el, "height");
             int bsize = nome.Geom.gmBlockSize(wv, hv, mode);
             int isize = nome.Geom.gmInlineSize(wv, hv, mode);
-            nome.Blocklayout.bmPush(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie,
-                bsize, isize);
+            int row = nome.Blocklayout.bmPush(model, mbs, mbe, mis, mie, ebs, ebe,
+                eis, eie, bsize, isize);
+            // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
+            String pctProp = nome.Wm.wmVertical(mode) == 1 ? "height" : "width";
+            int p = nome.Sizing.szPctOf(value(el, pctProp).getBytes(
+                java.nio.charset.StandardCharsets.UTF_8));
+            if (p != nome.Sizing.szAuto()) {
+                nome.Blocklayout.bmSetPct(model, row, p);
+            }
             int block = boxAt(e, b, nome.Boxtree.bfOuter())
                 == nome.Display.otBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.szAuto()) ? 1 : 0;

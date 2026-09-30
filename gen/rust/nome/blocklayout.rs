@@ -13,7 +13,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 16;
+    return 17;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -62,6 +62,9 @@ pub fn bm_min_inline_size() -> i32 {
 }
 pub fn bm_max_inline_size() -> i32 {
     return 15;
+}
+pub fn bm_inline_pct() -> i32 {
+    return 16;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -115,6 +118,36 @@ pub fn bm_max_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return crate::port::cells_at(model, (r#box * bm_stride()) + bm_max_inline_size());
 }
+pub fn bm_pct_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The box's percentage inline size, or `auto` -- off the end of
+    // the arena too, where `bm-at`'s zero would read as `0%`.
+    if r#box < 0 {
+        return sz_auto();
+    }
+    if r#box >= bm_count(model) {
+        return sz_auto();
+    }
+    return crate::port::cells_at(model, (r#box * bm_stride()) + bm_inline_pct());
+}
+pub fn bm_set_pct(mut model: &mut crate::port::Cells, r#box: i32, pct: i32) -> i32 {
+    // Give a pushed box a percentage inline size, in 64ths of a
+    // percent: `50%` is 3200.
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_pct(), pct);
+    return 0;
+}
+pub fn bm_used_inline(model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
+    // The inline size §10.3.3 is given for a box whose containing
+    // block is `avail` wide: its percentage of `avail` where it has
+    // one, and its computed size -- a length or `auto` -- otherwise.
+    let pct: i32 = bm_pct_of(model, r#box);
+    if sz_is_auto(pct) == 1 {
+        return bm_inline_of(model, r#box);
+    }
+    if sz_is_auto(avail) == 1 {
+        return sz_auto();
+    }
+    return lu_scale(avail, pct, 6400);
+}
 pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32, minsize: i32, maxsize: i32) -> i32 {
     // One box's model row with §10.4's two clamps as well (D755).
     // 
@@ -141,6 +174,7 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, bie);
     crate::port::cells_push(model, minsize);
     crate::port::cells_push(model, maxsize);
+    crate::port::cells_push(model, sz_auto());
     return row;
 }
 pub fn bm_push_bordered(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32) -> i32 {
@@ -249,7 +283,7 @@ pub fn bl_inline_size(model: &mut crate::port::Cells, r#box: i32, avail: i32, di
     // maximum. THREE RUNS OF §10.3.3 AND NOT A CLAMP, which is why the
     // bounds go INTO the call and are not applied to its answer -- see
     // `sz-inline-mm`.
-    return lu_add(lu_add(sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), dir, sz_size()), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
+    return lu_add(lu_add(sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_used_inline(model, r#box, avail), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), dir, sz_size()), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
 }
 pub fn bl_content_inline(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Every box's USED CONTENT inline size, into `out` (which the
@@ -298,7 +332,7 @@ pub fn bl_inline_offset(model: &mut crate::port::Cells, r#box: i32, avail: i32, 
     // not fire and rule five CENTRE the box -- and centring is a margin
     // and not a size. A caller that clamped the size and kept this
     // offset would put the box hard against one edge.
-    return sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), dir, sz_margin_start());
+    return sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_used_inline(model, r#box, avail), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), dir, sz_margin_start());
 }
 pub fn bl_margin(v: i32) -> i32 {
     // A block-axis margin's used value. 10.6.3's first sentence: an
@@ -936,7 +970,7 @@ pub(crate) fn bl_narrows(model: &mut crate::port::Cells, intr: &mut crate::port:
     if band >= avail {
         return 0;
     }
-    if sz_is_auto(bm_inline_of(model, kid)) == 0 {
+    if sz_is_auto(bm_used_inline(model, kid, avail)) == 0 {
         return 0;
     }
     if band < bl_in_at(intr, kid, bl_in_min()) {

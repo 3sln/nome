@@ -5,6 +5,7 @@ package sizing
 
 import (
 	"nome/lu"
+	"nome/port"
 	"nome/wm"
 )
 
@@ -395,4 +396,60 @@ func Probe() int32 {
 		e += 1
 	}
 	return (acc * 31) + (SzIsAuto(SzAuto()) + 7)
+}
+
+func SzPctOf(b []byte) int32 {
+	// A computed `width` or `height` that is a bare percentage, in
+	// 64ths of a percent -- `50%` is 3200 -- or `sz-auto` for anything
+	// else: a length, `auto`, a keyword, or a `calc()` mixing a
+	// percentage with a length, which stays a leaf (D877).
+	//
+	// PARSED HERE AND NOT IN FOUR HOSTS, because four float parsers
+	// are four chances to round `33.333%` differently. Digits, an
+	// optional fraction of up to six digits, `%`, and surrounding
+	// space; the fraction is ROUNDED to the nearest 64th, half up.
+	var n int32 = port.BlobLen(b)
+	var i int32 = 0
+	var whole int32 = 0
+	var frac int32 = 0
+	var scale int32 = 1
+	var digits int32 = 0
+	for (i < n) && (port.BlobU8(b, i) == 32) {
+		i += 1
+	}
+	for (i < n) && (port.BlobU8(b, i) >= 48) && (port.BlobU8(b, i) <= 57) {
+		if whole < 1000000 {
+			whole = (whole * 10) + (port.BlobU8(b, i) - 48)
+		}
+		digits += 1
+		i += 1
+	}
+	if (i < n) && (port.BlobU8(b, i) == 46) {
+		i += 1
+		for (i < n) && (port.BlobU8(b, i) >= 48) && (port.BlobU8(b, i) <= 57) {
+			if scale < 1000000 {
+				frac = (frac * 10) + (port.BlobU8(b, i) - 48)
+				scale *= 10
+			}
+			digits += 1
+			i += 1
+		}
+	}
+	if digits == 0 {
+		return SzAuto()
+	}
+	if i >= n {
+		return SzAuto()
+	}
+	if port.BlobU8(b, i) != 37 {
+		return SzAuto()
+	}
+	i += 1
+	for (i < n) && (port.BlobU8(b, i) == 32) {
+		i += 1
+	}
+	if i < n {
+		return SzAuto()
+	}
+	return (whole * 64) + (((frac * 64) + (scale / 2)) / scale)
 }
