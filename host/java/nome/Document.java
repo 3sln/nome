@@ -3183,6 +3183,8 @@ public final class Document {
         int node = imageNode(el, nome.Propname.rowListStyleImage(),
                              nome.Selectors.psMarker(), 0);
         if (node < 0) {
+            // AND §3.2'S THIRD CONDITION IS THE MARKER STRING (D862).
+            markerString(pg, el, base);
             return;
         }
         nome.Port.cellsSet(pg, base, nome.Marker.mkImage() + 1);
@@ -3414,6 +3416,116 @@ public final class Document {
     /// AND IT IS NAMED `img`, because the notation shows a box's NODE and a
     /// reader of `before[img[]]` should see what it is. Nothing appends it to the
     /// tree, so no selector can match it and no walk reaches it.
+    // THE `list-item` COUNTER'S VALUES AND THE PREDEFINED SYMBOLS, made the
+    // first time a marker asks (D862).
+    private java.util.HashMap<Integer, Integer> liValues;
+    private final nome.Port.Cells csSymbols = nome.Port.newCells();
+
+    /// css-lists-3 §3.2's third condition (D862): `list-style-type` as the
+    /// marker's text -- a `<string>` as itself, a counter style through
+    /// `cs-marker` at this item's `list-item` value, an unknown one as
+    /// `decimal`. The Go half's comment has the rest.
+    private void markerString(nome.Port.Cells pg, int el, int b) {
+        String t = value(el, "list-style-type").trim();
+        if (t.isEmpty() || t.equals("none")) {
+            return;
+        }
+        byte[] tb = t.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, tb);
+        int n = nome.Port.cellsLen(toks);
+        if (n > 0 && nome.Port.cellsAt(toks, 0) == nome.Csstokens.ctString()) {
+            int sn = contentNode(tb, toks, n, el, contentRow(),
+                                 nome.Selectors.psMarker());
+            if (sn < 0) {
+                return;
+            }
+            nome.Port.cellsSet(pg, b, nome.Marker.mkString() + 1);
+            nome.Port.cellsSet(pg, b + 2, sn + 1);
+            return;
+        }
+        nome.Port.Cells name = nome.Port.newCells();
+        for (int ci = 0; ci < t.length(); ci++) { nome.Port.cellsPush(name, (int) t.charAt(ci)); }
+        int row = nome.Counterstyle.csPredefined(name, 0, nome.Port.cellsLen(name));
+        if (row < 0) {
+            row = 0;
+        }
+        int rtl = value(el, "direction").trim().equals("rtl") ? 1 : 0;
+        nome.Port.Cells outc = nome.Port.newCells();
+        nome.Counterstyle.csMarker(row, listItemValue(el), rtl, outc,
+            csSymbols, nome.Port.newCells(), nome.Port.newCells());
+        int start = nome.Port.cellsLen(text);
+        for (int i = 0; i < nome.Port.cellsLen(outc); i++) {
+            nome.Port.cellsPush(text, nome.Port.cellsAt(outc, i));
+        }
+        int node = nome.Dom.newNode(nodes, nome.Dom.nkText(), start,
+                                    nome.Port.cellsLen(text) - start);
+        nome.Port.cellsSet(pg, b, nome.Marker.mkString() + 1);
+        nome.Port.cellsSet(pg, b + 2, node + 1);
+    }
+
+    /// An element's `list-item` counter value, css-lists-3 §4, resolved once
+    /// over every element in tree order by `ct-resolve` (D862).
+    private int listItemValue(int el) {
+        if (liValues == null) {
+            liValues = new java.util.HashMap<Integer, Integer>();
+            java.util.List<Integer> els = elements();
+            java.util.HashMap<Integer, Integer> row = new java.util.HashMap<Integer, Integer>();
+            for (int i = 0; i < els.size(); i++) {
+                row.put(els.get(i), i);
+            }
+            nome.Port.Cells tree = nome.Port.newCells();
+            for (int i = 0; i < els.size(); i++) {
+                int e = els.get(i);
+                int parent = -1;
+                for (int p = nome.Dom.nodeAt(nodes, e, nome.Dom.nfParent()); p >= 0;
+                     p = nome.Dom.nodeAt(nodes, p, nome.Dom.nfParent())) {
+                    if (row.containsKey(p)) {
+                        parent = row.get(p);
+                        break;
+                    }
+                }
+                int prev = -1;
+                for (int s = nome.Dom.nodeAt(nodes, e, nome.Dom.nfPrev()); s >= 0;
+                     s = nome.Dom.nodeAt(nodes, s, nome.Dom.nfPrev())) {
+                    if (row.containsKey(s)) {
+                        prev = row.get(s);
+                        break;
+                    }
+                }
+                String disp = value(e, "display").trim();
+                int boxed = disp.equals("none") ? 0 : 1;
+                int li = disp.contains("list-item") ? 1 : 0;
+                int[] r = counterRead(e, "counter-reset", 0);
+                int[] inc = counterRead(e, "counter-increment", 1);
+                int[] cs = counterRead(e, "counter-set", 0);
+                nome.Counters.ctPushRow(tree, parent, prev, boxed, r[0], r[1],
+                    inc[0], inc[1], cs[0], cs[1], li);
+            }
+            nome.Port.Cells sets = nome.Port.newCells();
+            nome.Port.Cells index = nome.Port.newCells();
+            nome.Counters.ctResolve(tree, nome.Counters.ctImplicit(), sets, index);
+            for (int i = 0; i < els.size(); i++) {
+                liValues.put(els.get(i), nome.Counters.ctValue(index, sets, i));
+            }
+        }
+        return liValues.getOrDefault(el, 0);
+    }
+
+    /// What one counter property says about `list-item`: whether it names it,
+    /// and the amount, `dflt` for a bare name.
+    private int[] counterRead(int e, String prop, int dflt) {
+        String v = value(e, prop).trim();
+        if (v.isEmpty() || v.equals("none")) {
+            return new int[] {0, dflt};
+        }
+        byte[] vb = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, vb);
+        return new int[] {nome.Counters.ctNamesListItem(vb, toks),
+            nome.Counters.ctListItemAmount(vb, toks, dflt)};
+    }
+
     private int imageNode(int el, int prop, int pseudo, int nth) {
         if (!imageOfRow(el, prop, nth, pseudo)) {
             return -1;

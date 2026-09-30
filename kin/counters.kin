@@ -20,9 +20,11 @@
 ;; keeps the arena flat, and it is why `same name` never appears below -- it
 ;; is true by construction.
 (ns nome.counters
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               cells-set]]
+                               cells-set blob-u8]]
+            [nome.csstokens :refer [ct-ident ct-number ct-whitespace
+                                    ct-comment]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -464,3 +466,99 @@
     (set acc (+ (* acc 37) (+ (ct-pg-count tree) 1)))
     (set acc (+ (* acc 37) (+ (ct-pg-stride) 1)))
     (return acc)))
+
+;; ------------------------------------------------ reading the list-item name
+;;
+;; A `counter-reset`, `counter-increment` or `counter-set` value is a list of
+;; NAME [INTEGER]? pairs, or `none`. The implicit counter css-lists-3 §4.6
+;; gives a list item is `list-item`, and this reads one property's value for
+;; that name -- the host tokenises the computed value and asks (D862). A name
+;; is case-sensitive, and `list-item` is spelled in lower case.
+
+(defn ^I32 ct-is-list-item [^Blob b ^Cells toks ^I32 i]
+  (if (!= (cells-at toks (+ i 2)) 9)
+    (return 0))
+  (let [^I32 at (cells-at toks (+ i 1))]
+    (if (!= (blob-u8 b at) 108) (return 0))
+    (if (!= (blob-u8 b (+ at 1)) 105) (return 0))
+    (if (!= (blob-u8 b (+ at 2)) 115) (return 0))
+    (if (!= (blob-u8 b (+ at 3)) 116) (return 0))
+    (if (!= (blob-u8 b (+ at 4)) 45) (return 0))
+    (if (!= (blob-u8 b (+ at 5)) 105) (return 0))
+    (if (!= (blob-u8 b (+ at 6)) 116) (return 0))
+    (if (!= (blob-u8 b (+ at 7)) 101) (return 0))
+    (if (!= (blob-u8 b (+ at 8)) 109) (return 0))
+    (return 1)))
+
+(defn ^I32 ct-list-item-at [^Blob b ^Cells toks]
+  (comment "The token index of the `list-item` name, or -1.")
+  (let [^I32 n (cells-len toks)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at toks i) (ct-ident))
+            (if (== (ct-is-list-item b toks i) 1)
+              (return i)))
+          (set i (+ i 3))))
+    (return -1)))
+
+(defn ^I32 ct-int-at [^Blob b ^I32 at ^I32 span]
+  (comment "An integer token's value: an optional sign and digits.")
+  (let [^:mut ^I32 k 0
+        ^:mut ^I32 sign 1
+        ^:mut ^I32 v 0]
+    (if (> span 0)
+      (do (if (== (blob-u8 b at) 45)
+            (do (set sign -1)
+                (set k 1)))
+          (if (== (blob-u8 b at) 43)
+            (set k 1))))
+    (while (< k span)
+      (do (let [^I32 c (blob-u8 b (+ at k))]
+            (if (>= c 48)
+              (if (<= c 57)
+                (set v (+ (* v 10) (- c 48))))))
+          (set k (+ k 1))))
+    (return (* sign v))))
+
+(defn ^:pub ^I32 ct-names-list-item [^Blob b ^Cells toks]
+  (comment "Does this counter property's value mention `list-item`?")
+  (if (>= (ct-list-item-at b toks) 0)
+    (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 ct-list-item-amount [^Blob b ^Cells toks ^I32 dflt]
+  (comment "The integer after `list-item`, or `dflt` -- 0 for `counter-reset`")
+  (comment "and `counter-set`, 1 for `counter-increment`, which is what each")
+  (comment "property says a bare name means.")
+  (let [^I32 at (ct-list-item-at b toks)]
+    (if (< at 0)
+      (return dflt))
+    (let [^:mut ^I32 i (+ at 3)
+          ^I32 n (cells-len toks)]
+      (while (< i n)
+        (do (let [^I32 k (cells-at toks i)]
+              (if (== k (ct-number))
+                (return (ct-int-at b (cells-at toks (+ i 1))
+                                   (cells-at toks (+ i 2)))))
+              (if (!= k (ct-whitespace))
+                (if (!= k (ct-comment))
+                  (return dflt))))
+            (set i (+ i 3))))
+      (return dflt))))
+
+(defn ^:pub ^I32 ct-push-row [^:mut ^Cells tree ^I32 parent ^I32 prev
+                              ^I32 boxed ^I32 has-reset ^I32 reset
+                              ^I32 has-inc ^I32 inc ^I32 has-set ^I32 set-to
+                              ^I32 list-item]
+  (comment "One element's row, in the order `ct-resolve` reads it.")
+  (cells-push tree parent)
+  (cells-push tree prev)
+  (cells-push tree boxed)
+  (cells-push tree has-reset)
+  (cells-push tree reset)
+  (cells-push tree has-inc)
+  (cells-push tree inc)
+  (cells-push tree has-set)
+  (cells-push tree set-to)
+  (cells-push tree list-item)
+  (return 0))

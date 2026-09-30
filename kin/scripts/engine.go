@@ -1792,22 +1792,50 @@ func main() {
 	check("and a ::before's text is drawn beside the element's own",
 		fmt.Sprint(tjs(dtDoc(`<style>p::before{content:"xy"}</style><p>b</p>`))),
 		"3")
+	// THE ROWS ARE DIFFERENCES, because since D862 the summary draws its
+	// DISCLOSURE TRIANGLE too, which this face lacks (it is `.notdef`) -- so an
+	// absolute count would be a count of the face's gaps. Open minus closed is
+	// the five glyphs of `hello`, whatever the marker draws.
+	closedHi := tjs(dtDoc(`<details><summary>Hi</summary><p>hello</p></details>`))
 	check("a closed details draws its summary and not what it holds",
-		fmt.Sprint(tjs(dtDoc(`<details><summary>Hi</summary><p>hello</p></details>`))),
-		"2")
-	check("and an open one draws both",
-		fmt.Sprint(tjs(dtDoc(`<details open><summary>Hi</summary><p>hello</p></details>`))),
-		"7")
-	// THE DEFAULT SUMMARY is seven glyphs, `Details`, and the author's summary
-	// REPLACES it rather than joining it -- the first slot takes the author's.
+		fmt.Sprint(tjs(dtDoc(`<details open><summary>Hi</summary><p>hello</p></details>`))-
+			closedHi, closedHi == tjs(dtDoc(`<details><summary>Hi</summary></details>`))),
+		"5 true")
+	// THE DEFAULT SUMMARY IS `Details`, and the author's summary REPLACES it
+	// rather than joining it -- the first slot takes the author's.
 	check("and one with no summary shows the default, Details",
-		fmt.Sprint(tjs(dtDoc(`<details><p>hello</p></details>`)),
-			tjs(dtDoc(`<details open><p>hello</p></details>`))), "7 12")
+		fmt.Sprint(tjs(dtDoc(`<details open><p>hello</p></details>`))-
+			tjs(dtDoc(`<details><p>hello</p></details>`)),
+			bytes.Contains(dtDoc(`<details><p>hello</p></details>`), []byte("<0044>"))),
+		"5 true")
 	// AND ONLY THE FIRST `summary` IS THE SUMMARY: a second one is content, and
 	// hidden with the rest while the element is closed.
 	check("and a second summary is content",
-		fmt.Sprint(tjs(dtDoc(`<details><summary>Hi</summary><summary>hello</summary></details>`))),
-		"2")
+		fmt.Sprint(tjs(dtDoc(`<details><summary>Hi</summary><summary>hello</summary></details>`))==
+			closedHi-0), "true")
+	// AND A LIST ITEM'S MARKER IS ITS `list-style-type` (D862), css-lists-3 §3.2's
+	// third condition: `disc` is `•`, and `decimal` numbers the items from the
+	// `list-item` counter -- so the copied text holds a `2` and a `.` that no
+	// list item wrote.
+	olDoc := dtDoc(`<ol style="font:16px A;line-height:20px;list-style:decimal inside;` +
+		`margin:0;padding:0"><li>b</li><li>c</li></ol>`)
+	check("a decimal list's markers are its numbers",
+		fmt.Sprint(bytes.Contains(olDoc, []byte("<0031>")),
+			bytes.Contains(olDoc, []byte("<0032>")), bytes.Contains(olDoc, []byte("<002E>"))),
+		"true true true")
+	// AND THE COUNTER PROPERTIES ARE READ: `counter-increment: list-item 2`
+	// numbers the items 2 and 4 -- the explicit amount replaces the implicit
+	// one, css-lists-3 §4.6 -- so a `4` is copied and a `1` is not.
+	byTwo := dtDoc(`<style>li{counter-increment:list-item 2}</style>` +
+		`<ol style="font:16px A;line-height:20px;list-style:decimal inside;` +
+		`margin:0;padding:0"><li>b</li><li>c</li></ol>`)
+	check("and counter-increment on a list item is its step",
+		fmt.Sprint(bytes.Contains(byTwo, []byte("<0034>")),
+			bytes.Contains(byTwo, []byte("<0031>"))), "true false")
+	check("and a disc list's marker is a bullet",
+		fmt.Sprint(bytes.Contains(dtDoc(`<ul style="font:16px A;line-height:20px;`+
+			`list-style:disc inside;margin:0;padding:0"><li>b</li></ul>`), []byte("<2022>"))),
+		"true")
 
 	// AND A LIGATURE COPIES AS EVERY CHARACTER IT DREW, which until D854 it
 	// did not: `fi` in LookupsLatin is ONE glyph, 57, and its entry named the
@@ -4001,12 +4029,13 @@ func main() {
 			boxtree.PgMarker(), true),
 		fmt.Sprintf("%d %s %s", marker.MkImage()+1, replacedRow, textRow(" ")))
 	// AND AN IMAGE THAT DID NOT RESOLVE IS `none`, which §3.3 says in so many
-	// words -- so the fill falls through to the third condition, which is the
-	// counter style, and this layer does not answer that: the cell stays
-	// `mk-unsaid` and the driver or the box tree decides.
-	check("and one that did not resolve leaves the fill unsaid",
+	// words -- so the fill falls through to the third condition, the counter
+	// style, which since D862 this layer DOES answer: a `disc` marker string.
+	// Until then the cell stayed `mk-unsaid` and the marker box stayed empty.
+	check("and one that did not resolve falls through to the marker string",
 		slotImage(`li { list-style-image: url(pic.png) }`, oneItem,
-			boxtree.PgMarker(), false), "0")
+			boxtree.PgMarker(), false),
+		fmt.Sprintf("%d %s", marker.MkString()+1, textRow("\u2022 ")))
 	// AND THE ::marker'S OWN `content` WINS, which is §3.2's order: `the first
 	// of these conditions that is true`, and the content list is the first.
 	check("a ::marker's own content beats the image",

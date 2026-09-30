@@ -4057,6 +4057,8 @@ public sealed class Document {
         int inode = ImageNode(el, nome.Propname.RowListStyleImage(),
                               nome.Selectors.PsMarker(), 0);
         if (inode < 0) {
+            // AND §3.2'S THIRD CONDITION IS THE MARKER STRING (D862).
+            MarkerString(pg, el, b);
             return;
         }
         nome.Port.CellsSet(pg, b, nome.Marker.MkImage() + 1);
@@ -4249,6 +4251,116 @@ public sealed class Document {
     // AND IT IS NAMED `img`, because the notation shows a box's NODE and a reader of
     // `before[img[]]` should see what it is. Nothing appends it to the tree, so no
     // selector can match it and no walk reaches it.
+    // THE `list-item` COUNTER'S VALUES AND THE PREDEFINED SYMBOLS, made the
+    // first time a marker asks (D862).
+    private System.Collections.Generic.Dictionary<int, int> liValues;
+    private readonly nome.Port.Cells csSymbols = nome.Port.NewCells();
+
+    /// css-lists-3 §3.2's third condition (D862): `list-style-type` as the
+    /// marker's text -- a `<string>` as itself, a counter style through
+    /// `cs-marker` at this item's `list-item` value, an unknown one as
+    /// `decimal`. The Go half's comment has the rest.
+    private void MarkerString(nome.Port.Cells pg, int el, int b) {
+        string t = Value(el, "list-style-type").Trim();
+        if (t == "" || t == "none") {
+            return;
+        }
+        byte[] tb = System.Text.Encoding.UTF8.GetBytes(t);
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, tb);
+        int n = nome.Port.CellsLen(toks);
+        if (n > 0 && nome.Port.CellsAt(toks, 0) == nome.Csstokens.CtString()) {
+            int sn = ContentNode(tb, toks, n, el, ContentRow(),
+                                 nome.Selectors.PsMarker());
+            if (sn < 0) {
+                return;
+            }
+            nome.Port.CellsSet(pg, b, nome.Marker.MkString() + 1);
+            nome.Port.CellsSet(pg, b + 2, sn + 1);
+            return;
+        }
+        nome.Port.Cells name = nome.Port.NewCells();
+        foreach (char ch in t) { nome.Port.CellsPush(name, (int) ch); }
+        int row = nome.Counterstyle.CsPredefined(name, 0, nome.Port.CellsLen(name));
+        if (row < 0) {
+            row = 0;
+        }
+        int rtl = Value(el, "direction").Trim() == "rtl" ? 1 : 0;
+        nome.Port.Cells outc = nome.Port.NewCells();
+        nome.Counterstyle.CsMarker(row, ListItemValue(el), rtl, outc,
+            csSymbols, nome.Port.NewCells(), nome.Port.NewCells());
+        int start = nome.Port.CellsLen(Text);
+        for (int i = 0; i < nome.Port.CellsLen(outc); i++) {
+            nome.Port.CellsPush(Text, nome.Port.CellsAt(outc, i));
+        }
+        int node = nome.Dom.NewNode(Nodes, nome.Dom.NkText(), start,
+                                    nome.Port.CellsLen(Text) - start);
+        nome.Port.CellsSet(pg, b, nome.Marker.MkString() + 1);
+        nome.Port.CellsSet(pg, b + 2, node + 1);
+    }
+
+    /// An element's `list-item` counter value, css-lists-3 §4, resolved once
+    /// over every element in tree order by `ct-resolve` (D862).
+    private int ListItemValue(int el) {
+        if (liValues == null) {
+            liValues = new System.Collections.Generic.Dictionary<int, int>();
+            System.Collections.Generic.List<int> els = Elements();
+            System.Collections.Generic.Dictionary<int, int> row = new System.Collections.Generic.Dictionary<int, int>();
+            for (int i = 0; i < els.Count; i++) {
+                row[els[i]] = i;
+            }
+            nome.Port.Cells tree = nome.Port.NewCells();
+            for (int i = 0; i < els.Count; i++) {
+                int e = els[i];
+                int parent = -1;
+                for (int p = nome.Dom.NodeAt(Nodes, e, nome.Dom.NfParent()); p >= 0;
+                     p = nome.Dom.NodeAt(Nodes, p, nome.Dom.NfParent())) {
+                    if (row.ContainsKey(p)) {
+                        parent = row[p];
+                        break;
+                    }
+                }
+                int prev = -1;
+                for (int s = nome.Dom.NodeAt(Nodes, e, nome.Dom.NfPrev()); s >= 0;
+                     s = nome.Dom.NodeAt(Nodes, s, nome.Dom.NfPrev())) {
+                    if (row.ContainsKey(s)) {
+                        prev = row[s];
+                        break;
+                    }
+                }
+                string disp = Value(e, "display").Trim();
+                int boxed = disp == "none" ? 0 : 1;
+                int li = disp.Contains("list-item") ? 1 : 0;
+                int[] r = CounterRead(e, "counter-reset", 0);
+                int[] inc = CounterRead(e, "counter-increment", 1);
+                int[] cs = CounterRead(e, "counter-set", 0);
+                nome.Counters.CtPushRow(tree, parent, prev, boxed, r[0], r[1],
+                    inc[0], inc[1], cs[0], cs[1], li);
+            }
+            nome.Port.Cells sets = nome.Port.NewCells();
+            nome.Port.Cells index = nome.Port.NewCells();
+            nome.Counters.CtResolve(tree, nome.Counters.CtImplicit(), sets, index);
+            for (int i = 0; i < els.Count; i++) {
+                liValues[els[i]] = nome.Counters.CtValue(index, sets, i);
+            }
+        }
+        return (liValues.TryGetValue(el, out int lv) ? lv : 0);
+    }
+
+    /// What one counter property says about `list-item`: whether it names it,
+    /// and the amount, `dflt` for a bare name.
+    private int[] CounterRead(int e, string prop, int dflt) {
+        string v = Value(e, prop).Trim();
+        if (v == "" || v == "none") {
+            return new int[] {0, dflt};
+        }
+        byte[] vb = System.Text.Encoding.UTF8.GetBytes(v);
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, vb);
+        return new int[] {nome.Counters.CtNamesListItem(vb, toks),
+            nome.Counters.CtListItemAmount(vb, toks, dflt)};
+    }
+
     private int ImageNode(int el, int prop, int pseudo, int nth) {
         if (!ImageOfRow(el, prop, nth, pseudo)) {
             return -1;

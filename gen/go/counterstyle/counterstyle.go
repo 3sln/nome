@@ -983,3 +983,169 @@ func Probe(symbols *port.Cells, rows *port.Cells, out *port.Cells, stack *port.C
 	acc = (acc * 31) + (CsPredefined(out, 0, 4) + 2)
 	return acc
 }
+
+func csRowField(row int32, f int32) int32 {
+	return csdefs.CdStyles[row*14+f]
+}
+
+func csBase(row int32) int32 {
+	// The row a style's SYSTEM comes from: itself, or what it
+	// `extends` (field 7), followed -- bounded by the table's size.
+	var at int32 = row
+	var steps int32 = 0
+	for (csRowField(at, 0) < 0) && (steps < 49) {
+		at = csRowField(at, 7)
+		steps += 1
+	}
+	return at
+}
+
+func csSuffixRow(row int32) int32 {
+	// The suffix's symbol row, from the style or what it extends; -1
+	// for §6's default.
+	var at int32 = row
+	var steps int32 = 0
+	for steps < 49 {
+		if csRowField(at, 6) >= 0 {
+			return csRowField(at, 6)
+		}
+		if csRowField(at, 0) >= 0 {
+			return -1
+		}
+		at = csRowField(at, 7)
+		steps += 1
+	}
+	return -1
+}
+
+func csFillSymbols(symbols *port.Cells) int32 {
+	// Every predefined code point, once: the rows index into them.
+	if port.CellsLen(symbols) > 0 {
+		return 0
+	}
+	var n int32 = 1038
+	var k int32 = 0
+	for k < n {
+		port.CellsPush(symbols, csdefs.CdPoints[k*1+0])
+		k += 1
+	}
+	return 0
+}
+
+func csPushRow(rows *port.Cells, r int32) int32 {
+	port.CellsPush(rows, csdefs.CdRows[r*3+0])
+	port.CellsPush(rows, csdefs.CdRows[r*3+1])
+	port.CellsPush(rows, csdefs.CdRows[r*3+2])
+	return 0
+}
+
+func csRepresent(row int32, value int32, out *port.Cells, symbols *port.Cells, rows *port.Cells, stack *port.Cells) int32 {
+	// `value` in predefined style `row`, or 0 when it cannot be.
+	var base int32 = csBase(row)
+	if csRowField(base, 0) < 0 {
+		return 0
+	}
+	var first int32 = csRowField(base, 1)
+	var count int32 = csRowField(base, 2)
+	var nb int32 = csRowField(base, 10)
+	var na int32 = csRowField(base, 11)
+	var before int32 = -1
+	var after int32 = -1
+	var k int32 = 0
+	port.CellsDrop(rows, 0)
+	for k < count {
+		csPushRow(rows, first+k)
+		k += 1
+	}
+	// THE NEGATIVE SIGN'S ROWS GO PAST THE SYMBOLS, which is the
+	// shape `cs-format` reads them in.
+	if nb >= 0 {
+		before = count
+		csPushRow(rows, nb)
+	}
+	if na >= 0 {
+		after = port.CellsLen(rows) / 3
+		csPushRow(rows, na)
+	}
+	return CsFormat(csRowField(base, 0), symbols, rows, count, value, csRowField(base, 3), before, after, out, stack)
+}
+
+func csDisclosureOf(row int32, rtl int32) int32 {
+	// `disclosure-open` or `disclosure-closed`'s character via
+	// `cs-disclosure`, or 0 for any other style. §6.3 gives these two NO
+	// `symbols` descriptor -- `for symbols, see normative text below` --
+	// so the generated table has no symbol rows for them, correctly, and
+	// `cs-disclosure` holds the text's characters. Told apart by the
+	// name's twelfth letter, `o` or `c`.
+	if csRowField(row, 0) != CsCyclic() {
+		return 0
+	}
+	if csRowField(row, 2) != 0 {
+		return 0
+	}
+	// `disclosure-open` is fifteen letters and `disclosure-closed`
+	// seventeen; both have the twelfth, and only these two styles are
+	// cyclic with no symbols.
+	if csdefs.CdNameRows[row*2+1] < 12 {
+		return 0
+	}
+	var c int32 = csdefs.CdNamePoints[(csdefs.CdNameRows[row*2+0]+11)*1+0]
+	if c == 111 {
+		return CsDisclosure(1, 1-rtl)
+	}
+	return CsDisclosure(0, 1-rtl)
+}
+
+func CsMarker(row int32, value int32, rtl int32, out *port.Cells, symbols *port.Cells, rows *port.Cells, stack *port.Cells) int32 {
+	// The marker string for list item `value` in predefined style
+	// `row` (`cs-predefined`'s answer): the representation and the
+	// suffix, into `out`. Answers how many code points.
+	//
+	// A VALUE THE STYLE CANNOT REPRESENT FALLS BACK, which §3 says of
+	// every style: to its `fallback` (field 12) and finally to
+	// `decimal`, row 0 -- a style that could not write a number is
+	// not the same as a list item with no marker. `symbols` is filled
+	// once and kept; `rows` and `stack` are scratch.
+	port.CellsDrop(out, 0)
+	csFillSymbols(symbols)
+	var style int32 = row
+	var done int32 = 0
+	var tries int32 = 0
+	if style < 0 {
+		style = 0
+	}
+	var d int32 = csDisclosureOf(style, rtl)
+	if d > 0 {
+		port.CellsPush(out, d)
+		done = 1
+	}
+	for (done == 0) && (tries < 4) {
+		if csRepresent(style, value, out, symbols, rows, stack) == 1 {
+			done = 1
+		} else {
+			if csRowField(style, 12) >= 0 {
+				style = csRowField(style, 12)
+			} else {
+				style = 0
+			}
+		}
+		tries += 1
+	}
+	if done == 0 {
+		csRepresent(0, value, out, symbols, rows, stack)
+	}
+	var sfx int32 = csSuffixRow(row)
+	if sfx < 0 {
+		port.CellsPush(out, 46)
+		port.CellsPush(out, 32)
+	} else {
+		var at int32 = csdefs.CdRows[sfx*3+0]
+		var n int32 = csdefs.CdRows[sfx*3+1]
+		var k int32 = 0
+		for k < n {
+			port.CellsPush(out, port.CellsAt(symbols, at+k))
+			k += 1
+		}
+	}
+	return port.CellsLen(out)
+}

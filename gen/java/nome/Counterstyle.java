@@ -934,4 +934,162 @@ public final class Counterstyle {
         acc = (acc * 31) + (csPredefined(out, 0, 4) + 2);
         return acc;
     }
+    public static int csRowField(int row, int f) {
+        return Csdefs.CD_STYLES[row * 14 + f];
+    }
+    public static int csBase(int row) {
+        // The row a style's SYSTEM comes from: itself, or what it
+        // `extends` (field 7), followed -- bounded by the table's size.
+        int at = row;
+        int steps = 0;
+        while ((csRowField(at, 0) < 0) && (steps < 49)) {
+            at = csRowField(at, 7);
+            steps += 1;
+        }
+        return at;
+    }
+    public static int csSuffixRow(int row) {
+        // The suffix's symbol row, from the style or what it extends; -1
+        // for §6's default.
+        int at = row;
+        int steps = 0;
+        while (steps < 49) {
+            if (csRowField(at, 6) >= 0) {
+                return csRowField(at, 6);
+            }
+            if (csRowField(at, 0) >= 0) {
+                return -1;
+            }
+            at = csRowField(at, 7);
+            steps += 1;
+        }
+        return -1;
+    }
+    public static int csFillSymbols(nome.Port.Cells symbols) {
+        // Every predefined code point, once: the rows index into them.
+        if (nome.Port.cellsLen(symbols) > 0) {
+            return 0;
+        }
+        int n = 1038;
+        int k = 0;
+        while (k < n) {
+            nome.Port.cellsPush(symbols, Csdefs.CD_POINTS[k * 1 + 0]);
+            k += 1;
+        }
+        return 0;
+    }
+    public static int csPushRow(nome.Port.Cells rows, int r) {
+        nome.Port.cellsPush(rows, Csdefs.CD_ROWS[r * 3 + 0]);
+        nome.Port.cellsPush(rows, Csdefs.CD_ROWS[r * 3 + 1]);
+        nome.Port.cellsPush(rows, Csdefs.CD_ROWS[r * 3 + 2]);
+        return 0;
+    }
+    public static int csRepresent(int row, int value, nome.Port.Cells out, nome.Port.Cells symbols, nome.Port.Cells rows, nome.Port.Cells stack) {
+        // `value` in predefined style `row`, or 0 when it cannot be.
+        int base = csBase(row);
+        if (csRowField(base, 0) < 0) {
+            return 0;
+        }
+        int first = csRowField(base, 1);
+        int count = csRowField(base, 2);
+        int nb = csRowField(base, 10);
+        int na = csRowField(base, 11);
+        int before = -1;
+        int after = -1;
+        int k = 0;
+        nome.Port.cellsDrop(rows, 0);
+        while (k < count) {
+            csPushRow(rows, first + k);
+            k += 1;
+        }
+        // THE NEGATIVE SIGN'S ROWS GO PAST THE SYMBOLS, which is the
+        // shape `cs-format` reads them in.
+        if (nb >= 0) {
+            before = count;
+            csPushRow(rows, nb);
+        }
+        if (na >= 0) {
+            after = nome.Port.cellsLen(rows) / 3;
+            csPushRow(rows, na);
+        }
+        return csFormat(csRowField(base, 0), symbols, rows, count, value, csRowField(base, 3), before, after, out, stack);
+    }
+    public static int csDisclosureOf(int row, int rtl) {
+        // `disclosure-open` or `disclosure-closed`'s character via
+        // `cs-disclosure`, or 0 for any other style. §6.3 gives these two NO
+        // `symbols` descriptor -- `for symbols, see normative text below` --
+        // so the generated table has no symbol rows for them, correctly, and
+        // `cs-disclosure` holds the text's characters. Told apart by the
+        // name's twelfth letter, `o` or `c`.
+        if (csRowField(row, 0) != csCyclic()) {
+            return 0;
+        }
+        if (csRowField(row, 2) != 0) {
+            return 0;
+        }
+        // `disclosure-open` is fifteen letters and `disclosure-closed`
+        // seventeen; both have the twelfth, and only these two styles are
+        // cyclic with no symbols.
+        if (Csdefs.CD_NAME_ROWS[row * 2 + 1] < 12) {
+            return 0;
+        }
+        int c = Csdefs.CD_NAME_POINTS[(Csdefs.CD_NAME_ROWS[row * 2 + 0] + 11) * 1 + 0];
+        if (c == 111) {
+            return csDisclosure(1, 1 - rtl);
+        }
+        return csDisclosure(0, 1 - rtl);
+    }
+    public static int csMarker(int row, int value, int rtl, nome.Port.Cells out, nome.Port.Cells symbols, nome.Port.Cells rows, nome.Port.Cells stack) {
+        // The marker string for list item `value` in predefined style
+        // `row` (`cs-predefined`'s answer): the representation and the
+        // suffix, into `out`. Answers how many code points.
+        // 
+        // A VALUE THE STYLE CANNOT REPRESENT FALLS BACK, which §3 says of
+        // every style: to its `fallback` (field 12) and finally to
+        // `decimal`, row 0 -- a style that could not write a number is
+        // not the same as a list item with no marker. `symbols` is filled
+        // once and kept; `rows` and `stack` are scratch.
+        nome.Port.cellsDrop(out, 0);
+        csFillSymbols(symbols);
+        int style = row;
+        int done = 0;
+        int tries = 0;
+        if (style < 0) {
+            style = 0;
+        }
+        int d = csDisclosureOf(style, rtl);
+        if (d > 0) {
+            nome.Port.cellsPush(out, d);
+            done = 1;
+        }
+        while ((done == 0) && (tries < 4)) {
+            if (csRepresent(style, value, out, symbols, rows, stack) == 1) {
+                done = 1;
+            } else {
+                if (csRowField(style, 12) >= 0) {
+                    style = csRowField(style, 12);
+                } else {
+                    style = 0;
+                }
+            }
+            tries += 1;
+        }
+        if (done == 0) {
+            csRepresent(0, value, out, symbols, rows, stack);
+        }
+        int sfx = csSuffixRow(row);
+        if (sfx < 0) {
+            nome.Port.cellsPush(out, 46);
+            nome.Port.cellsPush(out, 32);
+        } else {
+            int at = Csdefs.CD_ROWS[sfx * 3 + 0];
+            int n = Csdefs.CD_ROWS[sfx * 3 + 1];
+            int k = 0;
+            while (k < n) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(symbols, at + k));
+                k += 1;
+            }
+        }
+        return nome.Port.cellsLen(out);
+    }
 }

@@ -4,6 +4,7 @@
 package counters
 
 import (
+	"nome/csstokens"
 	"nome/port"
 )
 
@@ -430,4 +431,128 @@ func Probe(tree *port.Cells, sets *port.Cells, index *port.Cells) int32 {
 	acc = (acc * 37) + (CtPgCount(tree) + 1)
 	acc = (acc * 37) + (CtPgStride() + 1)
 	return acc
+}
+
+func ctIsListItem(b []byte, toks *port.Cells, i int32) int32 {
+	if port.CellsAt(toks, i+2) != 9 {
+		return 0
+	}
+	var at int32 = port.CellsAt(toks, i+1)
+	if port.BlobU8(b, at) != 108 {
+		return 0
+	}
+	if port.BlobU8(b, at+1) != 105 {
+		return 0
+	}
+	if port.BlobU8(b, at+2) != 115 {
+		return 0
+	}
+	if port.BlobU8(b, at+3) != 116 {
+		return 0
+	}
+	if port.BlobU8(b, at+4) != 45 {
+		return 0
+	}
+	if port.BlobU8(b, at+5) != 105 {
+		return 0
+	}
+	if port.BlobU8(b, at+6) != 116 {
+		return 0
+	}
+	if port.BlobU8(b, at+7) != 101 {
+		return 0
+	}
+	if port.BlobU8(b, at+8) != 109 {
+		return 0
+	}
+	return 1
+}
+
+func ctListItemAt(b []byte, toks *port.Cells) int32 {
+	// The token index of the `list-item` name, or -1.
+	var n int32 = port.CellsLen(toks)
+	var i int32 = 0
+	for i < n {
+		if port.CellsAt(toks, i) == csstokens.CtIdent() {
+			if ctIsListItem(b, toks, i) == 1 {
+				return i
+			}
+		}
+		i += 3
+	}
+	return -1
+}
+
+func ctIntAt(b []byte, at int32, span int32) int32 {
+	// An integer token's value: an optional sign and digits.
+	var k int32 = 0
+	var sign int32 = 1
+	var v int32 = 0
+	if span > 0 {
+		if port.BlobU8(b, at) == 45 {
+			sign = -1
+			k = 1
+		}
+		if port.BlobU8(b, at) == 43 {
+			k = 1
+		}
+	}
+	for k < span {
+		var c int32 = port.BlobU8(b, at+k)
+		if c >= 48 {
+			if c <= 57 {
+				v = (v * 10) + (c - 48)
+			}
+		}
+		k += 1
+	}
+	return sign * v
+}
+
+func CtNamesListItem(b []byte, toks *port.Cells) int32 {
+	// Does this counter property's value mention `list-item`?
+	if ctListItemAt(b, toks) >= 0 {
+		return 1
+	}
+	return 0
+}
+
+func CtListItemAmount(b []byte, toks *port.Cells, dflt int32) int32 {
+	// The integer after `list-item`, or `dflt` -- 0 for `counter-reset`
+	// and `counter-set`, 1 for `counter-increment`, which is what each
+	// property says a bare name means.
+	var at int32 = ctListItemAt(b, toks)
+	if at < 0 {
+		return dflt
+	}
+	var i int32 = at + 3
+	var n int32 = port.CellsLen(toks)
+	for i < n {
+		var k int32 = port.CellsAt(toks, i)
+		if k == csstokens.CtNumber() {
+			return ctIntAt(b, port.CellsAt(toks, i+1), port.CellsAt(toks, i+2))
+		}
+		if k != csstokens.CtWhitespace() {
+			if k != csstokens.CtComment() {
+				return dflt
+			}
+		}
+		i += 3
+	}
+	return dflt
+}
+
+func CtPushRow(tree *port.Cells, parent int32, prev int32, boxed int32, hasReset int32, reset int32, hasInc int32, inc int32, hasSet int32, setTo int32, listItem int32) int32 {
+	// One element's row, in the order `ct-resolve` reads it.
+	port.CellsPush(tree, parent)
+	port.CellsPush(tree, prev)
+	port.CellsPush(tree, boxed)
+	port.CellsPush(tree, hasReset)
+	port.CellsPush(tree, reset)
+	port.CellsPush(tree, hasInc)
+	port.CellsPush(tree, inc)
+	port.CellsPush(tree, hasSet)
+	port.CellsPush(tree, setTo)
+	port.CellsPush(tree, listItem)
+	return 0
 }

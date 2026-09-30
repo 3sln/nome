@@ -40,6 +40,8 @@ use crate::nome::displaylist;
 use crate::nome::dlbuild;
 use crate::nome::paint;
 use crate::nome::conds;
+use crate::nome::counters;
+use crate::nome::counterstyle;
 use crate::nome::csstokens;
 use crate::nome::cssvalues;
 use crate::nome::custom;
@@ -1063,6 +1065,10 @@ impl<'a> Drop for ReleaseGuard<'a> {
 }
 
 pub struct Document {
+    /// The `list-item` counter's values and the predefined symbols, made the
+    /// first time a marker asks (D862).
+    li_values: Option<HashMap<i32, i32>>,
+    cs_symbols: port::Cells,
     pub nodes: port::Cells,
     pub attrs: port::Cells,
     pub text: port::Cells,
@@ -1387,6 +1393,8 @@ impl Document {
             pstyle: Vec::new(),
             pgen: None,
             pimg: Vec::new(),
+            li_values: None,
+            cs_symbols: port::Cells::new(),
             disp: None,
             boxes: None,
             resolved: false,
@@ -6261,6 +6269,8 @@ impl Document {
         let node = self.image_node(el, propname::row_list_style_image(),
                                    selectors::ps_marker(), 0);
         if node < 0 {
+            // AND §3.2'S THIRD CONDITION IS THE MARKER STRING (D862).
+            self.marker_string(pgen, el, base);
             return;
         }
         port::cells_set(pgen, base, marker::mk_image() + 1);
@@ -6286,6 +6296,120 @@ impl Document {
     /// cannot resolve contributes nothing and closes no run, and the image
     /// INDEX is the resolve phase's -- so an `<image>` that names no url takes
     /// no key.
+    /// css-lists-3 §3.2's third condition (D862): `list-style-type` as the
+    /// marker's text -- a `<string>` as itself, a counter style through
+    /// `cs_marker` at this item's `list-item` value, an unknown one as
+    /// `decimal`. The Go half's comment has the rest.
+    fn marker_string(&mut self, pgen: &mut port::Cells, el: i32, base: i32) {
+        let text = self.value(el, "list-style-type").trim().to_string();
+        if text.is_empty() || text == "none" {
+            return;
+        }
+        let tb = text.clone().into_bytes();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &tb);
+        let n = port::cells_len(&mut toks);
+        if n > 0 && port::cells_at(&mut toks, 0) == csstokens::ct_string() {
+            let node = self.content_node(&tb, &mut toks, n, el, content_row(),
+                                         selectors::ps_marker());
+            if node < 0 {
+                return;
+            }
+            port::cells_set(pgen, base, marker::mk_string() + 1);
+            port::cells_set(pgen, base + 2, node + 1);
+            return;
+        }
+        let mut name = port::Cells::new();
+        for ch in text.chars() {
+            port::cells_push(&mut name, ch as i32);
+        }
+        let span = port::cells_len(&mut name);
+        let mut row = counterstyle::cs_predefined(&mut name, 0, span);
+        if row < 0 {
+            row = 0;
+        }
+        let rtl = if self.value(el, "direction").trim() == "rtl" { 1 } else { 0 };
+        let value = self.list_item_value(el);
+        let mut out = port::Cells::new();
+        counterstyle::cs_marker(row, value, rtl, &mut out, &mut self.cs_symbols,
+                                &mut port::Cells::new(), &mut port::Cells::new());
+        let at = port::cells_len(&mut self.text);
+        let len = port::cells_len(&mut out);
+        for i in 0..len {
+            let v = port::cells_at(&mut out, i);
+            port::cells_push(&mut self.text, v);
+        }
+        let span = port::cells_len(&mut self.text) - at;
+        let node = dom::new_node(&mut self.nodes, dom::nk_text(), at, span);
+        port::cells_set(pgen, base, marker::mk_string() + 1);
+        port::cells_set(pgen, base + 2, node + 1);
+    }
+
+    /// An element's `list-item` counter value, css-lists-3 §4, resolved once
+    /// over every element in tree order by `ct_resolve` (D862).
+    fn list_item_value(&mut self, el: i32) -> i32 {
+        if self.li_values.is_none() {
+            let els = self.elements();
+            let mut row: HashMap<i32, i32> = HashMap::new();
+            for (i, e) in els.iter().enumerate() {
+                row.insert(*e, i as i32);
+            }
+            let mut tree = port::Cells::new();
+            for &e in els.iter() {
+                let mut parent = -1;
+                let mut p = dom::node_at(&mut self.nodes, e, dom::nf_parent());
+                while p >= 0 {
+                    if let Some(r) = row.get(&p) {
+                        parent = *r;
+                        break;
+                    }
+                    p = dom::node_at(&mut self.nodes, p, dom::nf_parent());
+                }
+                let mut prev = -1;
+                let mut s = dom::node_at(&mut self.nodes, e, dom::nf_prev());
+                while s >= 0 {
+                    if let Some(r) = row.get(&s) {
+                        prev = *r;
+                        break;
+                    }
+                    s = dom::node_at(&mut self.nodes, s, dom::nf_prev());
+                }
+                let disp = self.value(e, "display").trim().to_string();
+                let boxed = if disp == "none" { 0 } else { 1 };
+                let li = if disp.contains("list-item") { 1 } else { 0 };
+                let (hr, rv) = self.counter_read(e, "counter-reset", 0);
+                let (hi, iv) = self.counter_read(e, "counter-increment", 1);
+                let (hs, sv) = self.counter_read(e, "counter-set", 0);
+                counters::ct_push_row(&mut tree, parent, prev, boxed, hr, rv, hi,
+                                      iv, hs, sv, li);
+            }
+            let mut sets = port::Cells::new();
+            let mut index = port::Cells::new();
+            counters::ct_resolve(&mut tree, counters::ct_implicit(), &mut sets,
+                                 &mut index);
+            let mut values = HashMap::new();
+            for (e, r) in row.iter() {
+                values.insert(*e, counters::ct_value(&mut index, &mut sets, *r));
+            }
+            self.li_values = Some(values);
+        }
+        *self.li_values.as_ref().unwrap().get(&el).unwrap_or(&0)
+    }
+
+    /// What one counter property says about `list-item`: whether it names it,
+    /// and the amount, `dflt` for a bare name.
+    fn counter_read(&mut self, e: i32, prop: &str, dflt: i32) -> (i32, i32) {
+        let v = self.value(e, prop).trim().to_string();
+        if v.is_empty() || v == "none" {
+            return (0, dflt);
+        }
+        let vb = v.into_bytes();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &vb);
+        (counters::ct_names_list_item(&vb, &mut toks),
+         counters::ct_list_item_amount(&vb, &mut toks, dflt))
+    }
+
     fn content_node(&mut self, tb: &[u8], toks: &mut port::Cells, n: i32,
                     el: i32, prop: i32, pseudo: i32) -> i32 {
         let mut end = n;

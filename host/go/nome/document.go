@@ -16,6 +16,8 @@ import (
 	"nome/computed"
 	"nome/conds"
 	"nome/contentlist"
+	"nome/counters"
+	"nome/counterstyle"
 	"nome/csstokens"
 	"nome/cssvalues"
 	"nome/custom"
@@ -67,6 +69,11 @@ import (
 // answers. SPEC §2.1 -- self-contained and offline, so that `project` opens
 // nothing and reads nothing.
 type Document struct {
+	// THE `list-item` COUNTER'S VALUES AND THE PREDEFINED SYMBOLS, made the
+	// first time a marker asks (D862).
+	liValues  map[int32]int32
+	csSymbols *port.Cells
+
 	Nodes, Attrs, Text *port.Cells
 	SlotOf             *port.Cells
 	Root               int32
@@ -247,7 +254,7 @@ type Sheet struct {
 	// value every other literal gets is the document (D859). `sel-reach` asks
 	// it: a rule reaches only its own tree, and `:host` needs it at all.
 	Tree int32
-	Ctx                      int32
+	Ctx  int32
 	// Inline: this Sheet is a `style` ATTRIBUTE and not a stylesheet. It
 	// never appears in `d.sheets` and is never answered by `StyleSheets`
 	// -- see `d.inline`. It IS serialized as a sheet section, because the
@@ -4536,6 +4543,10 @@ func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
 	node := d.imageNode(el, propname.RowListStyleImage(), selectors.PsMarker(),
 		0)
 	if node < 0 {
+		// AND §3.2'S THIRD CONDITION IS THE MARKER STRING (D862), reached
+		// when there is no image: `list-style-type` names a counter style or
+		// is a `<string>`.
+		d.markerString(pgen, el, base)
 		return
 	}
 	port.CellsSet(pgen, base, marker.MkImage()+1)
@@ -4554,6 +4565,119 @@ func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
 	port.CellsPush(d.Text, marker.MkSpaceCp())
 	space := dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
 	dom.NodePut(d.Nodes, node, dom.NfNext(), space)
+}
+
+// markerString is css-lists-3 §3.2's third condition (D862): `list-style-type`
+// as the marker's text. A `<string>` is itself, with neither affix; a counter
+// style is `cs-marker`'s representation of this item's `list-item` counter
+// value, with the style's suffix; a style nome does not have is `decimal`,
+// which §3.4 says in as many words. `none` writes nothing, which leaves the
+// fill unsaid.
+func (d *Document) markerString(pgen *port.Cells, el, base int32) {
+	text := strings.TrimSpace(d.Value(el, "list-style-type"))
+	if text == "" || text == "none" {
+		return
+	}
+	tb := []byte(text)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, tb)
+	n := port.CellsLen(toks)
+	if n > 0 && port.CellsAt(toks, 0) == csstokens.CtString() {
+		node := d.contentNode(tb, toks, n, el, contentRow(), selectors.PsMarker())
+		if node < 0 {
+			return
+		}
+		port.CellsSet(pgen, base, marker.MkString()+1)
+		port.CellsSet(pgen, base+2, node+1)
+		return
+	}
+	name := port.NewCells()
+	for _, r := range text {
+		port.CellsPush(name, int32(r))
+	}
+	row := counterstyle.CsPredefined(name, 0, port.CellsLen(name))
+	if row < 0 {
+		row = 0
+	}
+	if d.csSymbols == nil {
+		d.csSymbols = port.NewCells()
+	}
+	out := port.NewCells()
+	rtl := int32(0)
+	if strings.TrimSpace(d.Value(el, "direction")) == "rtl" {
+		rtl = 1
+	}
+	counterstyle.CsMarker(row, d.listItemValue(el), rtl, out, d.csSymbols,
+		port.NewCells(), port.NewCells())
+	at := port.CellsLen(d.Text)
+	for i := int32(0); i < port.CellsLen(out); i++ {
+		port.CellsPush(d.Text, port.CellsAt(out, i))
+	}
+	node := dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
+	port.CellsSet(pgen, base, marker.MkString()+1)
+	port.CellsSet(pgen, base+2, node+1)
+}
+
+// listItemValue is an element's `list-item` counter value, css-lists-3 §4:
+// every element's row in TREE ORDER -- its parent, its preceding sibling, whether
+// it generates a box, what its three counter properties say about `list-item`,
+// and whether it is a list item -- resolved once by `ct-resolve` (D862).
+func (d *Document) listItemValue(el int32) int32 {
+	if d.liValues == nil {
+		d.liValues = map[int32]int32{}
+		els := d.Elements()
+		row := map[int32]int32{}
+		for i, e := range els {
+			row[e] = int32(i)
+		}
+		tree := port.NewCells()
+		read := func(e int32, prop string, dflt int32) (int32, int32) {
+			v := strings.TrimSpace(d.Value(e, prop))
+			if v == "" || v == "none" {
+				return 0, dflt
+			}
+			vb := []byte(v)
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, vb)
+			return counters.CtNamesListItem(vb, toks),
+				counters.CtListItemAmount(vb, toks, dflt)
+		}
+		for _, e := range els {
+			parent := int32(-1)
+			for p := dom.NodeAt(d.Nodes, e, dom.NfParent()); p >= 0; p = dom.NodeAt(d.Nodes, p, dom.NfParent()) {
+				if r, ok := row[p]; ok {
+					parent = r
+					break
+				}
+			}
+			prev := int32(-1)
+			for s := dom.NodeAt(d.Nodes, e, dom.NfPrev()); s >= 0; s = dom.NodeAt(d.Nodes, s, dom.NfPrev()) {
+				if r, ok := row[s]; ok {
+					prev = r
+					break
+				}
+			}
+			disp := strings.TrimSpace(d.Value(e, "display"))
+			boxed := int32(1)
+			if disp == "none" {
+				boxed = 0
+			}
+			li := int32(0)
+			if strings.Contains(disp, "list-item") {
+				li = 1
+			}
+			hr, rv := read(e, "counter-reset", 0)
+			hi, iv := read(e, "counter-increment", 1)
+			hs, sv := read(e, "counter-set", 0)
+			counters.CtPushRow(tree, parent, prev, boxed, hr, rv, hi, iv, hs, sv, li)
+		}
+		sets, index := port.NewCells(), port.NewCells()
+		counters.CtResolve(tree, counters.CtImplicit(), sets, index)
+		for e, r := range row {
+			d.liValues[e] = counters.CtValue(index, sets, r)
+		}
+	}
+	return d.liValues[el]
 }
 
 // contentNode is a content list resolved into NODES, and answers the FIRST of

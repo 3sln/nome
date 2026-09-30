@@ -27,9 +27,10 @@
                                cells-set]]
             [nome.csdefs :refer [cd-name-rows-count cd-name-rows-at
                                  cd-name-points-at cd-styles-count
-                                 cd-styles-at]]
+                                 cd-styles-at cd-points-count cd-points-at
+                                 cd-rows-at]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+                              + - * < > <= >= == != quot rem and]]))
 
 (defn ^:pub ^I32 cs-cyclic [] (return 0))
 (defn ^:pub ^I32 cs-fixed [] (return 1))
@@ -905,3 +906,152 @@
     (set acc (+ (* acc 31) (cs-name-none out 0 4)))
     (set acc (+ (* acc 31) (+ (cs-predefined out 0 4) 2)))
     (return acc)))
+
+;; ------------------------------------------------------------ a marker string
+;;
+;; css-lists-3 §3.2's THIRD condition: a `<counter-style>` in `list-style-type`
+;; makes the marker `a counter representation of the list-item counter value
+;; ... PREFIXED BY THE PREFIX of the <counter-style>, and FOLLOWED BY THE
+;; SUFFIX`. `cs-format` has written representations since P3.17a over arenas a
+;; caller fills; this fills them from `nome.csdefs` for one of the forty-nine
+;; predefined styles and adds the affixes -- so a host asks one question
+;; (D862). No predefined style overrides the PREFIX, which is empty; the suffix
+;; is the style's own where it names one and §6's default `. ` otherwise.
+
+(defn ^I32 cs-row-field [^I32 row ^I32 f]
+  (return (cd-styles-at 0 row f)))
+
+(defn ^I32 cs-base [^I32 row]
+  (comment "The row a style's SYSTEM comes from: itself, or what it")
+  (comment "`extends` (field 7), followed -- bounded by the table's size.")
+  (let [^:mut ^I32 at row
+        ^:mut ^I32 steps 0]
+    (while (and (< (cs-row-field at 0) 0) (< steps (cd-styles-count 0)))
+      (do (set at (cs-row-field at 7))
+          (set steps (+ steps 1))))
+    (return at)))
+
+(defn ^I32 cs-suffix-row [^I32 row]
+  (comment "The suffix's symbol row, from the style or what it extends; -1")
+  (comment "for §6's default.")
+  (let [^:mut ^I32 at row
+        ^:mut ^I32 steps 0]
+    (while (< steps (cd-styles-count 0))
+      (do (if (>= (cs-row-field at 6) 0)
+            (return (cs-row-field at 6)))
+          (if (>= (cs-row-field at 0) 0)
+            (return -1))
+          (set at (cs-row-field at 7))
+          (set steps (+ steps 1))))
+    (return -1)))
+
+(defn ^I32 cs-fill-symbols [^:mut ^Cells symbols]
+  (comment "Every predefined code point, once: the rows index into them.")
+  (if (> (cells-len symbols) 0)
+    (return 0))
+  (let [^I32 n (cd-points-count 0)
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (cells-push symbols (cd-points-at 0 k 0))
+          (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 cs-push-row [^:mut ^Cells rows ^I32 r]
+  (cells-push rows (cd-rows-at 0 r 0))
+  (cells-push rows (cd-rows-at 0 r 1))
+  (cells-push rows (cd-rows-at 0 r 2))
+  (return 0))
+
+(defn ^I32 cs-represent [^I32 row ^I32 value ^:mut ^Cells out
+                         ^:mut ^Cells symbols ^:mut ^Cells rows
+                         ^:mut ^Cells stack]
+  (comment "`value` in predefined style `row`, or 0 when it cannot be.")
+  (let [^I32 base (cs-base row)]
+    (if (< (cs-row-field base 0) 0)
+      (return 0))
+    (let [^I32 first (cs-row-field base 1)
+          ^I32 count (cs-row-field base 2)
+          ^I32 nb (cs-row-field base 10)
+          ^I32 na (cs-row-field base 11)
+          ^:mut ^I32 before -1
+          ^:mut ^I32 after -1
+          ^:mut ^I32 k 0]
+      (cells-drop rows 0)
+      (while (< k count)
+        (do (cs-push-row rows (+ first k))
+            (set k (+ k 1))))
+      (comment "THE NEGATIVE SIGN'S ROWS GO PAST THE SYMBOLS, which is the")
+      (comment "shape `cs-format` reads them in.")
+      (if (>= nb 0)
+        (do (set before count)
+            (cs-push-row rows nb)))
+      (if (>= na 0)
+        (do (set after (quot (cells-len rows) 3))
+            (cs-push-row rows na)))
+      (return (cs-format (cs-row-field base 0) symbols rows count value
+                         (cs-row-field base 3) before after out stack)))))
+
+(defn ^I32 cs-disclosure-of [^I32 row ^I32 rtl]
+  (comment "`disclosure-open` or `disclosure-closed`'s character via")
+  (comment "`cs-disclosure`, or 0 for any other style. §6.3 gives these two NO")
+  (comment "`symbols` descriptor -- `for symbols, see normative text below` --")
+  (comment "so the generated table has no symbol rows for them, correctly, and")
+  (comment "`cs-disclosure` holds the text's characters. Told apart by the")
+  (comment "name's twelfth letter, `o` or `c`.")
+  (if (!= (cs-row-field row 0) (cs-cyclic))
+    (return 0))
+  (if (!= (cs-row-field row 2) 0)
+    (return 0))
+  (comment "`disclosure-open` is fifteen letters and `disclosure-closed`")
+  (comment "seventeen; both have the twelfth, and only these two styles are")
+  (comment "cyclic with no symbols.")
+  (if (< (cd-name-rows-at 0 row 1) 12)
+    (return 0))
+  (let [^I32 c (cd-name-points-at 0 (+ (cd-name-rows-at 0 row 0) 11) 0)]
+    (if (== c 111)
+      (return (cs-disclosure 1 (- 1 rtl))))
+    (return (cs-disclosure 0 (- 1 rtl)))))
+
+(defn ^:pub ^I32 cs-marker [^I32 row ^I32 value ^I32 rtl ^:mut ^Cells out
+                            ^:mut ^Cells symbols ^:mut ^Cells rows
+                            ^:mut ^Cells stack]
+  (comment "The marker string for list item `value` in predefined style")
+  (comment "`row` (`cs-predefined`'s answer): the representation and the")
+  (comment "suffix, into `out`. Answers how many code points.")
+  (comment "")
+  (comment "A VALUE THE STYLE CANNOT REPRESENT FALLS BACK, which §3 says of")
+  (comment "every style: to its `fallback` (field 12) and finally to")
+  (comment "`decimal`, row 0 -- a style that could not write a number is")
+  (comment "not the same as a list item with no marker. `symbols` is filled")
+  (comment "once and kept; `rows` and `stack` are scratch.")
+  (cells-drop out 0)
+  (cs-fill-symbols symbols)
+  (let [^:mut ^I32 style row
+        ^:mut ^I32 done 0
+        ^:mut ^I32 tries 0]
+    (if (< style 0)
+      (set style 0))
+    (let [^I32 d (cs-disclosure-of style rtl)]
+      (if (> d 0)
+        (do (cells-push out d)
+            (set done 1))))
+    (while (and (== done 0) (< tries 4))
+      (do (if (== (cs-represent style value out symbols rows stack) 1)
+            (set done 1)
+            (do (if (>= (cs-row-field style 12) 0)
+                  (set style (cs-row-field style 12))
+                  (set style 0))))
+          (set tries (+ tries 1))))
+    (if (== done 0)
+      (cs-represent 0 value out symbols rows stack))
+    (let [^I32 sfx (cs-suffix-row row)]
+      (if (< sfx 0)
+        (do (cells-push out 46)
+            (cells-push out 32))
+        (let [^I32 at (cd-rows-at 0 sfx 0)
+              ^I32 n (cd-rows-at 0 sfx 1)
+              ^:mut ^I32 k 0]
+          (while (< k n)
+            (do (cells-push out (cells-at symbols (+ at k)))
+                (set k (+ k 1)))))))
+    (return (cells-len out))))

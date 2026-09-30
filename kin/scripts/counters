@@ -19,7 +19,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-counters.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in counters cells limits; do
+for m in counters cells limits csstokens dom; do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

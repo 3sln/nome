@@ -932,3 +932,161 @@ pub fn probe(mut symbols: &mut crate::port::Cells, mut rows: &mut crate::port::C
     acc = (acc * 31) + (cs_predefined(out, 0, 4) + 2);
     return acc;
 }
+pub(crate) fn cs_row_field(row: i32, f: i32) -> i32 {
+    return CD_STYLES[(row * 14 + f) as usize];
+}
+pub(crate) fn cs_base(row: i32) -> i32 {
+    // The row a style's SYSTEM comes from: itself, or what it
+    // `extends` (field 7), followed -- bounded by the table's size.
+    let mut at: i32 = row;
+    let mut steps: i32 = 0;
+    while (cs_row_field(at, 0) < 0) && (steps < 49) {
+        at = cs_row_field(at, 7);
+        steps += 1;
+    }
+    return at;
+}
+pub(crate) fn cs_suffix_row(row: i32) -> i32 {
+    // The suffix's symbol row, from the style or what it extends; -1
+    // for §6's default.
+    let mut at: i32 = row;
+    let mut steps: i32 = 0;
+    while steps < 49 {
+        if cs_row_field(at, 6) >= 0 {
+            return cs_row_field(at, 6);
+        }
+        if cs_row_field(at, 0) >= 0 {
+            return -1;
+        }
+        at = cs_row_field(at, 7);
+        steps += 1;
+    }
+    return -1;
+}
+pub(crate) fn cs_fill_symbols(mut symbols: &mut crate::port::Cells) -> i32 {
+    // Every predefined code point, once: the rows index into them.
+    if crate::port::cells_len(symbols) > 0 {
+        return 0;
+    }
+    let n: i32 = 1038;
+    let mut k: i32 = 0;
+    while k < n {
+        crate::port::cells_push(symbols, CD_POINTS[(k * 1 + 0) as usize]);
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn cs_push_row(mut rows: &mut crate::port::Cells, r: i32) -> i32 {
+    crate::port::cells_push(rows, CD_ROWS[(r * 3 + 0) as usize]);
+    crate::port::cells_push(rows, CD_ROWS[(r * 3 + 1) as usize]);
+    crate::port::cells_push(rows, CD_ROWS[(r * 3 + 2) as usize]);
+    return 0;
+}
+pub(crate) fn cs_represent(row: i32, value: i32, mut out: &mut crate::port::Cells, mut symbols: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
+    // `value` in predefined style `row`, or 0 when it cannot be.
+    let base: i32 = cs_base(row);
+    if cs_row_field(base, 0) < 0 {
+        return 0;
+    }
+    let first: i32 = cs_row_field(base, 1);
+    let count: i32 = cs_row_field(base, 2);
+    let nb: i32 = cs_row_field(base, 10);
+    let na: i32 = cs_row_field(base, 11);
+    let mut before: i32 = -1;
+    let mut after: i32 = -1;
+    let mut k: i32 = 0;
+    crate::port::cells_drop(rows, 0);
+    while k < count {
+        cs_push_row(rows, first + k);
+        k += 1;
+    }
+    // THE NEGATIVE SIGN'S ROWS GO PAST THE SYMBOLS, which is the
+    // shape `cs-format` reads them in.
+    if nb >= 0 {
+        before = count;
+        cs_push_row(rows, nb);
+    }
+    if na >= 0 {
+        after = crate::port::cells_len(rows) / 3;
+        cs_push_row(rows, na);
+    }
+    return cs_format(cs_row_field(base, 0), symbols, rows, count, value, cs_row_field(base, 3), before, after, out, stack);
+}
+pub(crate) fn cs_disclosure_of(row: i32, rtl: i32) -> i32 {
+    // `disclosure-open` or `disclosure-closed`'s character via
+    // `cs-disclosure`, or 0 for any other style. §6.3 gives these two NO
+    // `symbols` descriptor -- `for symbols, see normative text below` --
+    // so the generated table has no symbol rows for them, correctly, and
+    // `cs-disclosure` holds the text's characters. Told apart by the
+    // name's twelfth letter, `o` or `c`.
+    if cs_row_field(row, 0) != cs_cyclic() {
+        return 0;
+    }
+    if cs_row_field(row, 2) != 0 {
+        return 0;
+    }
+    // `disclosure-open` is fifteen letters and `disclosure-closed`
+    // seventeen; both have the twelfth, and only these two styles are
+    // cyclic with no symbols.
+    if CD_NAME_ROWS[(row * 2 + 1) as usize] < 12 {
+        return 0;
+    }
+    let c: i32 = CD_NAME_POINTS[((CD_NAME_ROWS[(row * 2 + 0) as usize] + 11) * 1 + 0) as usize];
+    if c == 111 {
+        return cs_disclosure(1, 1 - rtl);
+    }
+    return cs_disclosure(0, 1 - rtl);
+}
+pub fn cs_marker(row: i32, value: i32, rtl: i32, mut out: &mut crate::port::Cells, mut symbols: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
+    // The marker string for list item `value` in predefined style
+    // `row` (`cs-predefined`'s answer): the representation and the
+    // suffix, into `out`. Answers how many code points.
+    // 
+    // A VALUE THE STYLE CANNOT REPRESENT FALLS BACK, which §3 says of
+    // every style: to its `fallback` (field 12) and finally to
+    // `decimal`, row 0 -- a style that could not write a number is
+    // not the same as a list item with no marker. `symbols` is filled
+    // once and kept; `rows` and `stack` are scratch.
+    crate::port::cells_drop(out, 0);
+    cs_fill_symbols(symbols);
+    let mut style: i32 = row;
+    let mut done: i32 = 0;
+    let mut tries: i32 = 0;
+    if style < 0 {
+        style = 0;
+    }
+    let d: i32 = cs_disclosure_of(style, rtl);
+    if d > 0 {
+        crate::port::cells_push(out, d);
+        done = 1;
+    }
+    while (done == 0) && (tries < 4) {
+        if cs_represent(style, value, out, symbols, rows, stack) == 1 {
+            done = 1;
+        } else {
+            if cs_row_field(style, 12) >= 0 {
+                style = cs_row_field(style, 12);
+            } else {
+                style = 0;
+            }
+        }
+        tries += 1;
+    }
+    if done == 0 {
+        cs_represent(0, value, out, symbols, rows, stack);
+    }
+    let sfx: i32 = cs_suffix_row(row);
+    if sfx < 0 {
+        crate::port::cells_push(out, 46);
+        crate::port::cells_push(out, 32);
+    } else {
+        let at: i32 = CD_ROWS[(sfx * 3 + 0) as usize];
+        let n: i32 = CD_ROWS[(sfx * 3 + 1) as usize];
+        let mut k: i32 = 0;
+        while k < n {
+            crate::port::cells_push(out, crate::port::cells_at(symbols, at + k));
+            k += 1;
+        }
+    }
+    return crate::port::cells_len(out);
+}

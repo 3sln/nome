@@ -3,6 +3,7 @@
 
 package nome;
 
+
 public final class Counters {
     public static int ctStride() {
         return 10;
@@ -394,5 +395,123 @@ public final class Counters {
         acc = (acc * 37) + (ctPgCount(tree) + 1);
         acc = (acc * 37) + (ctPgStride() + 1);
         return acc;
+    }
+    public static int ctIsListItem(byte[] b, nome.Port.Cells toks, int i) {
+        if (nome.Port.cellsAt(toks, i + 2) != 9) {
+            return 0;
+        }
+        int at = nome.Port.cellsAt(toks, i + 1);
+        if (nome.Port.blobU8(b, at) != 108) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, at + 1) != 105) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, at + 2) != 115) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, at + 3) != 116) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, at + 4) != 45) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, at + 5) != 105) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, at + 6) != 116) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, at + 7) != 101) {
+            return 0;
+        }
+        if (nome.Port.blobU8(b, at + 8) != 109) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int ctListItemAt(byte[] b, nome.Port.Cells toks) {
+        // The token index of the `list-item` name, or -1.
+        int n = nome.Port.cellsLen(toks);
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.cellsAt(toks, i) == Csstokens.ctIdent()) {
+                if (ctIsListItem(b, toks, i) == 1) {
+                    return i;
+                }
+            }
+            i += 3;
+        }
+        return -1;
+    }
+    public static int ctIntAt(byte[] b, int at, int span) {
+        // An integer token's value: an optional sign and digits.
+        int k = 0;
+        int sign = 1;
+        int v = 0;
+        if (span > 0) {
+            if (nome.Port.blobU8(b, at) == 45) {
+                sign = -1;
+                k = 1;
+            }
+            if (nome.Port.blobU8(b, at) == 43) {
+                k = 1;
+            }
+        }
+        while (k < span) {
+            int c = nome.Port.blobU8(b, at + k);
+            if (c >= 48) {
+                if (c <= 57) {
+                    v = (v * 10) + (c - 48);
+                }
+            }
+            k += 1;
+        }
+        return sign * v;
+    }
+    public static int ctNamesListItem(byte[] b, nome.Port.Cells toks) {
+        // Does this counter property's value mention `list-item`?
+        if (ctListItemAt(b, toks) >= 0) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int ctListItemAmount(byte[] b, nome.Port.Cells toks, int dflt) {
+        // The integer after `list-item`, or `dflt` -- 0 for `counter-reset`
+        // and `counter-set`, 1 for `counter-increment`, which is what each
+        // property says a bare name means.
+        int at = ctListItemAt(b, toks);
+        if (at < 0) {
+            return dflt;
+        }
+        int i = at + 3;
+        int n = nome.Port.cellsLen(toks);
+        while (i < n) {
+            int k = nome.Port.cellsAt(toks, i);
+            if (k == Csstokens.ctNumber()) {
+                return ctIntAt(b, nome.Port.cellsAt(toks, i + 1), nome.Port.cellsAt(toks, i + 2));
+            }
+            if (k != Csstokens.ctWhitespace()) {
+                if (k != Csstokens.ctComment()) {
+                    return dflt;
+                }
+            }
+            i += 3;
+        }
+        return dflt;
+    }
+    public static int ctPushRow(nome.Port.Cells tree, int parent, int prev, int boxed, int hasReset, int reset, int hasInc, int inc, int hasSet, int setTo, int listItem) {
+        // One element's row, in the order `ct-resolve` reads it.
+        nome.Port.cellsPush(tree, parent);
+        nome.Port.cellsPush(tree, prev);
+        nome.Port.cellsPush(tree, boxed);
+        nome.Port.cellsPush(tree, hasReset);
+        nome.Port.cellsPush(tree, reset);
+        nome.Port.cellsPush(tree, hasInc);
+        nome.Port.cellsPush(tree, inc);
+        nome.Port.cellsPush(tree, hasSet);
+        nome.Port.cellsPush(tree, setTo);
+        nome.Port.cellsPush(tree, listItem);
+        return 0;
     }
 }
