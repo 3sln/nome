@@ -3632,10 +3632,12 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			for i := int32(0); i < count; i++ {
 				// A BASELINE AND NOT A LINE TOP: a glyph's origin sits on the
 				// baseline, which is `lb-above` down from the line box's top.
-				// AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
+				// AND WHERE ON ITS LINE IT STARTS, `text-align` (D866), AND
+				// WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
 				n := para.PaRun(cps, buf, out, i,
 					x0+para.PaLineOffset(cps, out, i, align, rtl, avail),
-					y0+para.PaLineTop(out, lh, i)+above, run)
+					y0+para.PaLineTop(out, lh, i)+above,
+					para.PaLineStretch(cps, out, i, align, avail), run)
 				port.CellsPush(runs, n)
 				for c := int32(0); c < port.CellsLen(run); c++ {
 					port.CellsPush(runs, port.CellsAt(run, c))

@@ -1871,6 +1871,63 @@ func main() {
 		fmt.Sprint(xOf("text-align:end") == right), "true")
 	check("and in a right-to-left one, left is the end",
 		fmt.Sprint(xOf("text-align:left;direction:rtl") == left), "true")
+	// AND `justify` STRETCHES EVERY LINE BUT THE LAST (D867): the slack goes
+	// to the word separators, so a stretched line ENDS where a right-aligned
+	// one does -- the same break, the same last glyph -- and the last line and
+	// a one-line paragraph are drawn at the start (§7.3's `auto`).
+	{
+		lineXs := func(css string) (first, last []string) {
+			m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) ([0-9.]+) Tm`).FindAllSubmatch(
+				dtDoc(`<p style="`+css+`">`+strings.Repeat("word ", 30)+`end</p>`), -1)
+			if len(m) == 0 {
+				return nil, nil
+			}
+			y0, yn := string(m[0][2]), string(m[len(m)-1][2])
+			for _, x := range m {
+				if string(x[2]) == y0 {
+					first = append(first, string(x[1]))
+				}
+				if string(x[2]) == yn {
+					last = append(last, string(x[1]))
+				}
+			}
+			return first, last
+		}
+		jf, jl := lineXs("text-align:justify")
+		rf, _ := lineXs("text-align:right")
+		lf, ll := lineXs("text-align:left")
+		check("text-align: justify ends a stretched line where right does",
+			fmt.Sprint(len(jf) > 4 && len(jf) == len(rf) && jf[len(jf)-1] == rf[len(rf)-1]),
+			"true")
+		// AND THE REMAINDER IS GIVEN AWAY, NOT DROPPED: at an odd width the
+		// slack does not divide among the separators, and a line whose
+		// remainder was lost would end short of the margin.
+		of, _ := lineXs("text-align:justify;width:397.3px")
+		orr, _ := lineXs("text-align:right;width:397.3px")
+		check("and at a width the slack does not divide, it still ends there",
+			fmt.Sprint(len(of) > 4 && len(of) == len(orr) && of[len(of)-1] == orr[len(orr)-1]),
+			"true")
+		check("and starts it where left does, stretched between",
+			fmt.Sprint(len(jf) > 4 && jf[0] == lf[0] && jf[len(jf)-1] != lf[len(lf)-1]),
+			"true")
+		check("and its last line is not stretched",
+			fmt.Sprint(len(jl) > 0 && strings.Join(jl, " ") == strings.Join(ll, " ")),
+			"true")
+		check("and a one-line justified paragraph is drawn at the start",
+			fmt.Sprint(xOf("text-align:justify") == left), "true")
+		// AND THE LINE BEFORE A `<br>` IS A LAST LINE TOO.
+		br := func(css string) string {
+			m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindAllSubmatch(
+				dtDoc(`<p style="`+css+`">a b<br>c</p>`), -1)
+			out := []string{}
+			for _, x := range m {
+				out = append(out, string(x[1]))
+			}
+			return strings.Join(out, " ")
+		}
+		check("and the line before a br is not stretched",
+			fmt.Sprint(br("text-align:justify") == br("text-align:left")), "true")
+	}
 	check("a newline in a paragraph's source is a space, not a break",
 		fmt.Sprint(linesOf("<p>ab\ncd</p>"), tjs(dtDoc("<p>ab\ncd</p>"))), "1 5")
 	check("and a run of spaces is one",
@@ -1902,7 +1959,7 @@ func main() {
 	// AND ONLY THE FIRST `summary` IS THE SUMMARY: a second one is content, and
 	// hidden with the rest while the element is closed.
 	check("and a second summary is content",
-		fmt.Sprint(tjs(dtDoc(`<details><summary>Hi</summary><summary>hello</summary></details>`))==
+		fmt.Sprint(tjs(dtDoc(`<details><summary>Hi</summary><summary>hello</summary></details>`)) ==
 			closedHi-0), "true")
 	// AND A LIST ITEM'S MARKER IS ITS `list-style-type` (D862), css-lists-3 §3.2's
 	// third condition: `disc` is `•`, and `decimal` numbers the items from the
@@ -4349,7 +4406,6 @@ func readable(pdf []byte) []byte {
 	return out.Bytes()
 }
 
-
 // buildPNG is an 8-bit PNG of any colour type, with a palette and a `tRNS` when
 // given, and Adam7-interlaced when asked -- every CRC right. `pix` is a sample:
 // channel c of pixel (x, y), or the palette index for colour type 3.
@@ -4442,7 +4498,7 @@ func imagesOf(pdf []byte) []pdfImage {
 		if start < 0 || st < 0 {
 			return out
 		}
-		dict := string(pdf[start:i+st])
+		dict := string(pdf[start : i+st])
 		body := i + st + len(">>\nstream\n")
 		m := length.FindStringSubmatch(dict)
 		n := 0

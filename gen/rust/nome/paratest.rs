@@ -974,7 +974,7 @@ fn test_a_raised_glyph_moves_up_the_page() {
     push_glyph(buf, 40, 0, 0, 512, 0, 0);
     push_glyph(buf, 41, 1, 0, 512, 0, 100);
     push_line(out, 0, 2, 1024);
-    crate::port::assert_eq(pa_run(text, buf, out, 0, 0, 1000, run), 2, "two glyphs");
+    crate::port::assert_eq(pa_run(text, buf, out, 0, 0, 1000, -1, run), 2, "two glyphs");
     crate::port::assert_eq(crate::port::cells_at(run, 2), 1000, "a glyph with no offset sits on the baseline");
     crate::port::assert_eq(crate::port::cells_at(run, 5), 900, "and one raised a hundred sits a hundred ABOVE it");
     // AND THE X OFFSET IS ADDED, which is the other axis and the same
@@ -984,7 +984,7 @@ fn test_a_raised_glyph_moves_up_the_page() {
     push_glyph(buf, 40, 0, 0, 512, 64, 0);
     crate::port::cells_drop(out, 0);
     push_line(out, 0, 1, 512);
-    crate::port::assert_eq(pa_run(text, buf, out, 0, 0, 1000, run), 1, "one glyph");
+    crate::port::assert_eq(pa_run(text, buf, out, 0, 0, 1000, -1, run), 1, "one glyph");
     crate::port::assert_eq(crate::port::cells_at(run, 1), 64, "displaced to the RIGHT by its x offset");
 }
 #[test]
@@ -1000,7 +1000,7 @@ fn test_the_trailing_spaces_are_not_drawn() {
     push_glyph(buf, 41, 1, 0, 512, 0, 0);
     push_glyph(buf, 3, 2, 0, 256, 0, 0);
     push_line(out, 0, 3, 1280);
-    crate::port::assert_eq(pa_run(text, buf, out, 0, 0, 0, run), 2, "the line covers three characters and draws two");
+    crate::port::assert_eq(pa_run(text, buf, out, 0, 0, 0, -1, run), 2, "the line covers three characters and draws two");
     crate::port::assert_eq(crate::port::cells_at(run, 0), 40, "the first letter");
     crate::port::assert_eq(crate::port::cells_at(run, 3), 41, "and the second, and not the space");
 }
@@ -1017,7 +1017,7 @@ fn test_a_hidden_glyph_moves_the_pen_and_is_not_drawn() {
     push_glyph(buf, 0, 1, 1, 128, 0, 0);
     push_glyph(buf, 41, 2, 0, 512, 0, 0);
     push_line(out, 0, 3, 1152);
-    crate::port::assert_eq(pa_run(text, buf, out, 0, 0, 0, run), 2, "two of the three are drawn");
+    crate::port::assert_eq(pa_run(text, buf, out, 0, 0, 0, -1, run), 2, "two of the three are drawn");
     crate::port::assert_eq(crate::port::cells_at(run, 0), 40, "the first letter");
     crate::port::assert_eq(crate::port::cells_at(run, 3), 41, "then the last");
     crate::port::assert_eq(crate::port::cells_at(run, 4), 640, "which is past the hidden one's advance as well as the first's");

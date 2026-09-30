@@ -1793,7 +1793,8 @@ public sealed class Document {
                     // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
                     int ng = nome.Para.PaRun(cps, buf, outp, i,
                         x0 + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], avail),
-                        y0 + nome.Para.PaLineTop(outp, lh, i) + above, run);
+                        y0 + nome.Para.PaLineTop(outp, lh, i) + above,
+                        nome.Para.PaLineStretch(cps, outp, i, ta[0], avail), run);
                     nome.Port.CellsPush(runs, ng);
                     for (int c = 0; c < nome.Port.CellsLen(run); c++) {
                         nome.Port.CellsPush(runs, nome.Port.CellsAt(run, c));

@@ -283,13 +283,9 @@ func PaLineOffset(text *port.Cells, out *port.Cells, i int32, align int32, rtl i
 	// UNTIL D866 NOTHING CALLED IT: every line was drawn at the content
 	// box's start, so a centred heading printed flush left.
 	//
-	// A JUSTIFIED LINE IS DRAWN AT THE START and not stretched, which is
-	// a leaf -- and it is why `ln-align-of` is not asked here yet: its
-	// question, which lines are LAST (§7.3), changes only a justified
-	// paragraph's last line, and with no stretch every justified line
-	// already sits at the start. It returns with the stretch; asking it
-	// now would be a branch no document could observe. `text` is the
-	// paragraph, which the stretch will read.
+	// A JUSTIFIED LINE STARTS AT THE START, stretched or not: a
+	// stretched line fills the column, and a last one is start-aligned
+	// (§7.3). The stretch is `pa-line-stretch`'s and `pa-run`'s (D867).
 	var a int32 = align
 	if a == lines.LnJustify() {
 		a = lines.LnStart()
@@ -393,10 +389,18 @@ func PaLineTop(out *port.Cells, lineHeight int32, line int32) int32 {
 	return lu.LuMul(PaLineHeight(lineHeight), line)
 }
 
-func PaRun(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, x0 int32, y0 int32, run *port.Cells) int32 {
+func PaRun(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, x0 int32, y0 int32, stretch int32, run *port.Cells) int32 {
 	// One line's glyphs as three cells each -- the id, and where its
 	// origin goes -- with `x0` the line's start and `y0` its BASELINE.
 	// Answers how many glyphs it wrote.
+	//
+	// `stretch` is the width a JUSTIFIED line is stretched to, or -1:
+	// `pa-line-stretch`'s answer. The slack goes to the line's word
+	// separators, `ln-expansion`'s share each and the remainder to the
+	// first ones, added to the pen after the separator's own advance --
+	// once per CLUSTER, so a separator shaped as two glyphs is not
+	// widened twice, and in LOGICAL order, which is the order
+	// `ln-expansion` numbers them in (D867).
 	//
 	// A BASELINE AND NOT A LINE TOP, because that is where a glyph's
 	// origin is: every outline in a font is drawn from the baseline, so
@@ -422,6 +426,10 @@ func PaRun(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, x0 in
 	var pen int32 = x0
 	var n int32 = 0
 	var i int32 = first
+	var which int32 = 0
+	var seen int32 = -1
+	var width int32 = lines.LnLineWidth(out, line)
+	var opps int32 = lines.LnOpportunities(text, from, to)
 	for i < last {
 		if shape.ShHiddenAt(buf, i) == 0 {
 			port.CellsPush(run, shape.ShGlyphAt(buf, i))
@@ -438,9 +446,41 @@ func PaRun(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, x0 in
 		// sum of its pen movements have to be the same number, or
 		// a centred line would not be centred.
 		pen = lu.LuAdd(pen, shape.ShAdvanceAt(buf, i))
+		var c int32 = shape.ShClusterAt(buf, i)
+		if stretch >= 0 {
+			if c != seen {
+				if lines.LnWordSeparator(port.CellsAt(text, c)) == 1 {
+					pen = lu.LuAdd(pen, lines.LnExpansion(stretch, width, opps, which))
+					which += 1
+				}
+			}
+		}
+		seen = c
 		i += 1
 	}
 	return n
+}
+
+func PaLineStretch(text *port.Cells, out *port.Cells, i int32, align int32, avail int32) int32 {
+	// The width line `i` is stretched to, or -1 when it is not: css-
+	// text-3 §7.1's `justify`, for every line but a LAST one, which
+	// §7.3's `text-align-last: auto` draws at the start -- the
+	// paragraph's last line, and the line before a forced break.
+	var count int32 = lines.LnLineCount(out)
+	var end int32 = lines.LnLineEnd(out, i)
+	var last int32 = 0
+	if i == (count - 1) {
+		last = 1
+	}
+	if end > 0 {
+		if port.CellsAt(text, end-1) == 10 {
+			last = 1
+		}
+	}
+	if lines.LnAlignOf(align, lines.LnAlignAuto(), align, last) == lines.LnJustify() {
+		return avail
+	}
+	return -1
 }
 
 func paHasGlyph(uni *port.Cells, g int32) int32 {

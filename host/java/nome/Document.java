@@ -1131,7 +1131,8 @@ public final class Document {
                     // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
                     int ng = nome.Para.paRun(cps, buf, out, i,
                         x0 + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], avail),
-                        y0 + nome.Para.paLineTop(out, lh, i) + above, run);
+                        y0 + nome.Para.paLineTop(out, lh, i) + above,
+                        nome.Para.paLineStretch(cps, out, i, ta[0], avail), run);
                     nome.Port.cellsPush(runs, ng);
                     for (int c = 0; c < nome.Port.cellsLen(run); c++) {
                         nome.Port.cellsPush(runs, nome.Port.cellsAt(run, c));

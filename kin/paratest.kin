@@ -1179,7 +1179,7 @@
     (push-glyph buf 40 0 0 512 0 0)
     (push-glyph buf 41 1 0 512 0 100)
     (push-line out 0 2 1024)
-    (assert-eq (pa-run text buf out 0 0 1000 run) 2 "two glyphs")
+    (assert-eq (pa-run text buf out 0 0 1000 -1 run) 2 "two glyphs")
     (assert-eq (cells-at run 2) 1000
                "a glyph with no offset sits on the baseline")
     (assert-eq (cells-at run 5) 900
@@ -1191,7 +1191,7 @@
     (push-glyph buf 40 0 0 512 64 0)
     (cells-drop out 0)
     (push-line out 0 1 512)
-    (assert-eq (pa-run text buf out 0 0 1000 run) 1 "one glyph")
+    (assert-eq (pa-run text buf out 0 0 1000 -1 run) 1 "one glyph")
     (assert-eq (cells-at run 1) 64 "displaced to the RIGHT by its x offset")))
 
 ;; AND THE TRAILING SPACES ARE NOT DRAWN, which is the same `ln-visible-end` the
@@ -1206,7 +1206,7 @@
     (push-glyph buf 41 1 0 512 0 0)
     (push-glyph buf 3 2 0 256 0 0)
     (push-line out 0 3 1280)
-    (assert-eq (pa-run text buf out 0 0 0 run) 2
+    (assert-eq (pa-run text buf out 0 0 0 -1 run) 2
                "the line covers three characters and draws two")
     (assert-eq (cells-at run 0) 40 "the first letter")
     (assert-eq (cells-at run 3) 41 "and the second, and not the space")))
@@ -1223,7 +1223,7 @@
     (push-glyph buf 0 1 1 128 0 0)
     (push-glyph buf 41 2 0 512 0 0)
     (push-line out 0 3 1152)
-    (assert-eq (pa-run text buf out 0 0 0 run) 2 "two of the three are drawn")
+    (assert-eq (pa-run text buf out 0 0 0 -1 run) 2 "two of the three are drawn")
     (assert-eq (cells-at run 0) 40 "the first letter")
     (assert-eq (cells-at run 3) 41 "then the last")
     (assert-eq (cells-at run 4) 640

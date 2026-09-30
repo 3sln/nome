@@ -5454,8 +5454,12 @@ impl Document {
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
                         let off = para::pa_line_offset(&mut cps, &mut out, i, align,
                                                        rtl, avail);
+                        // AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
+                        let stretch = para::pa_line_stretch(&mut cps, &mut out, i, align,
+                                                            avail);
                         let nglyphs = para::pa_run(&mut cps, &mut buf, &mut out, i,
-                                                   x0 + off, y0 + top + above, &mut run);
+                                                   x0 + off, y0 + top + above, stretch,
+                                                   &mut run);
                         port::cells_push(runs, nglyphs);
                         let rn = port::cells_len(&mut run);
                         for c in 0..rn {

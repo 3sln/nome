@@ -259,13 +259,9 @@ public final class Para {
         // UNTIL D866 NOTHING CALLED IT: every line was drawn at the content
         // box's start, so a centred heading printed flush left.
         // 
-        // A JUSTIFIED LINE IS DRAWN AT THE START and not stretched, which is
-        // a leaf -- and it is why `ln-align-of` is not asked here yet: its
-        // question, which lines are LAST (§7.3), changes only a justified
-        // paragraph's last line, and with no stretch every justified line
-        // already sits at the start. It returns with the stretch; asking it
-        // now would be a branch no document could observe. `text` is the
-        // paragraph, which the stretch will read.
+        // A JUSTIFIED LINE STARTS AT THE START, stretched or not: a
+        // stretched line fills the column, and a last one is start-aligned
+        // (§7.3). The stretch is `pa-line-stretch`'s and `pa-run`'s (D867).
         int a = align;
         if (a == Lines.lnJustify()) {
             a = Lines.lnStart();
@@ -362,10 +358,18 @@ public final class Para {
         }
         return Lu.luMul(paLineHeight(lineHeight), line);
     }
-    public static int paRun(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int line, int x0, int y0, nome.Port.Cells run) {
+    public static int paRun(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int line, int x0, int y0, int stretch, nome.Port.Cells run) {
         // One line's glyphs as three cells each -- the id, and where its
         // origin goes -- with `x0` the line's start and `y0` its BASELINE.
         // Answers how many glyphs it wrote.
+        // 
+        // `stretch` is the width a JUSTIFIED line is stretched to, or -1:
+        // `pa-line-stretch`'s answer. The slack goes to the line's word
+        // separators, `ln-expansion`'s share each and the remainder to the
+        // first ones, added to the pen after the separator's own advance --
+        // once per CLUSTER, so a separator shaped as two glyphs is not
+        // widened twice, and in LOGICAL order, which is the order
+        // `ln-expansion` numbers them in (D867).
         // 
         // A BASELINE AND NOT A LINE TOP, because that is where a glyph's
         // origin is: every outline in a font is drawn from the baseline, so
@@ -391,6 +395,10 @@ public final class Para {
         int pen = x0;
         int n = 0;
         int i = first;
+        int which = 0;
+        int seen = -1;
+        int width = Lines.lnLineWidth(out, line);
+        int opps = Lines.lnOpportunities(text, from, to);
         while (i < last) {
             if (Shape.shHiddenAt(buf, i) == 0) {
                 nome.Port.cellsPush(run, Shape.shGlyphAt(buf, i));
@@ -407,9 +415,40 @@ public final class Para {
             // sum of its pen movements have to be the same number, or
             // a centred line would not be centred.
             pen = Lu.luAdd(pen, Shape.shAdvanceAt(buf, i));
+            int c = Shape.shClusterAt(buf, i);
+            if (stretch >= 0) {
+                if (c != seen) {
+                    if (Lines.lnWordSeparator(nome.Port.cellsAt(text, c)) == 1) {
+                        pen = Lu.luAdd(pen, Lines.lnExpansion(stretch, width, opps, which));
+                        which += 1;
+                    }
+                }
+            }
+            seen = c;
             i += 1;
         }
         return n;
+    }
+    public static int paLineStretch(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int avail) {
+        // The width line `i` is stretched to, or -1 when it is not: css-
+        // text-3 §7.1's `justify`, for every line but a LAST one, which
+        // §7.3's `text-align-last: auto` draws at the start -- the
+        // paragraph's last line, and the line before a forced break.
+        int count = Lines.lnLineCount(out);
+        int end = Lines.lnLineEnd(out, i);
+        int last = 0;
+        if (i == (count - 1)) {
+            last = 1;
+        }
+        if (end > 0) {
+            if (nome.Port.cellsAt(text, end - 1) == 10) {
+                last = 1;
+            }
+        }
+        if (Lines.lnAlignOf(align, Lines.lnAlignAuto(), align, last) == Lines.lnJustify()) {
+            return avail;
+        }
+        return -1;
     }
     public static int paHasGlyph(nome.Port.Cells uni, int g) {
         int n = nome.Port.cellsLen(uni) / 2;

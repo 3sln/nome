@@ -992,7 +992,7 @@ func TestARaisedGlyphMovesUpThePage(t *testing.T) {
 	pushGlyph(buf, 40, 0, 0, 512, 0, 0)
 	pushGlyph(buf, 41, 1, 0, 512, 0, 100)
 	pushLine(out, 0, 2, 1024)
-	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 1000, run), 2, "two glyphs")
+	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 1000, -1, run), 2, "two glyphs")
 	port.AssertEq(t, port.CellsAt(run, 2), 1000, "a glyph with no offset sits on the baseline")
 	port.AssertEq(t, port.CellsAt(run, 5), 900, "and one raised a hundred sits a hundred ABOVE it")
 	// AND THE X OFFSET IS ADDED, which is the other axis and the same
@@ -1002,7 +1002,7 @@ func TestARaisedGlyphMovesUpThePage(t *testing.T) {
 	pushGlyph(buf, 40, 0, 0, 512, 64, 0)
 	port.CellsDrop(out, 0)
 	pushLine(out, 0, 1, 512)
-	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 1000, run), 1, "one glyph")
+	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 1000, -1, run), 1, "one glyph")
 	port.AssertEq(t, port.CellsAt(run, 1), 64, "displaced to the RIGHT by its x offset")
 }
 
@@ -1018,7 +1018,7 @@ func TestTheTrailingSpacesAreNotDrawn(t *testing.T) {
 	pushGlyph(buf, 41, 1, 0, 512, 0, 0)
 	pushGlyph(buf, 3, 2, 0, 256, 0, 0)
 	pushLine(out, 0, 3, 1280)
-	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 0, run), 2, "the line covers three characters and draws two")
+	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 0, -1, run), 2, "the line covers three characters and draws two")
 	port.AssertEq(t, port.CellsAt(run, 0), 40, "the first letter")
 	port.AssertEq(t, port.CellsAt(run, 3), 41, "and the second, and not the space")
 }
@@ -1035,7 +1035,7 @@ func TestAHiddenGlyphMovesThePenAndIsNotDrawn(t *testing.T) {
 	pushGlyph(buf, 0, 1, 1, 128, 0, 0)
 	pushGlyph(buf, 41, 2, 0, 512, 0, 0)
 	pushLine(out, 0, 3, 1152)
-	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 0, run), 2, "two of the three are drawn")
+	port.AssertEq(t, para.PaRun(text, buf, out, 0, 0, 0, -1, run), 2, "two of the three are drawn")
 	port.AssertEq(t, port.CellsAt(run, 0), 40, "the first letter")
 	port.AssertEq(t, port.CellsAt(run, 3), 41, "then the last")
 	port.AssertEq(t, port.CellsAt(run, 4), 640, "which is past the hidden one's advance as well as the first's")

@@ -44,7 +44,9 @@
             [nome.lines :refer [ln-fit ln-fit-t ln-line-count ln-line-start
                                 ln-line-end ln-line-width ln-ow-normal
                                 ln-ow-anywhere ln-visible-end
-                                ln-offset ln-justify ln-start]]
+                                ln-offset ln-justify ln-start
+                                ln-align-of ln-align-auto ln-opportunities
+                                ln-expansion ln-word-separator]]
             [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
             [nome.linebox :refer [lb-stride lb-count lb-height]]
             [nome.lu :refer [lu-mul lu-add lu-sub]]
@@ -307,13 +309,9 @@
   (comment "UNTIL D866 NOTHING CALLED IT: every line was drawn at the content")
   (comment "box's start, so a centred heading printed flush left.")
   (comment "")
-  (comment "A JUSTIFIED LINE IS DRAWN AT THE START and not stretched, which is")
-  (comment "a leaf -- and it is why `ln-align-of` is not asked here yet: its")
-  (comment "question, which lines are LAST (§7.3), changes only a justified")
-  (comment "paragraph's last line, and with no stretch every justified line")
-  (comment "already sits at the start. It returns with the stretch; asking it")
-  (comment "now would be a branch no document could observe. `text` is the")
-  (comment "paragraph, which the stretch will read.")
+  (comment "A JUSTIFIED LINE STARTS AT THE START, stretched or not: a")
+  (comment "stretched line fills the column, and a last one is start-aligned")
+  (comment "(§7.3). The stretch is `pa-line-stretch`'s and `pa-run`'s (D867).")
   (let [^:mut ^I32 a align]
     (if (== a (ln-justify))
       (set a (ln-start)))
@@ -423,10 +421,18 @@
 ;; ANSWER on a page.
 
 (defn ^:pub ^I32 pa-run [^Cells text ^Cells buf ^Cells out ^I32 line
-                         ^I32 x0 ^I32 y0 ^:mut ^Cells run]
+                         ^I32 x0 ^I32 y0 ^I32 stretch ^:mut ^Cells run]
   (comment "One line's glyphs as three cells each -- the id, and where its")
   (comment "origin goes -- with `x0` the line's start and `y0` its BASELINE.")
   (comment "Answers how many glyphs it wrote.")
+  (comment "")
+  (comment "`stretch` is the width a JUSTIFIED line is stretched to, or -1:")
+  (comment "`pa-line-stretch`'s answer. The slack goes to the line's word")
+  (comment "separators, `ln-expansion`'s share each and the remainder to the")
+  (comment "first ones, added to the pen after the separator's own advance --")
+  (comment "once per CLUSTER, so a separator shaped as two glyphs is not")
+  (comment "widened twice, and in LOGICAL order, which is the order")
+  (comment "`ln-expansion` numbers them in (D867).")
   (comment "")
   (comment "A BASELINE AND NOT A LINE TOP, because that is where a glyph's")
   (comment "origin is: every outline in a font is drawn from the baseline, so")
@@ -450,7 +456,11 @@
         (return 0))
       (let [^:mut ^I32 pen x0
             ^:mut ^I32 n 0
-            ^:mut ^I32 i first]
+            ^:mut ^I32 i first
+            ^:mut ^I32 which 0
+            ^:mut ^I32 seen -1
+            ^I32 width (ln-line-width out line)
+            ^I32 opps (ln-opportunities text from to)]
         (while (< i last)
           (do (if (== (sh-hidden-at buf i) 0)
                 (do (cells-push run (sh-glyph-at buf i))
@@ -466,8 +476,34 @@
               (comment "sum of its pen movements have to be the same number, or")
               (comment "a centred line would not be centred.")
               (set pen (lu-add pen (sh-advance-at buf i)))
+              (let [^I32 c (sh-cluster-at buf i)]
+                (if (>= stretch 0)
+                  (if (!= c seen)
+                    (if (== (ln-word-separator (cells-at text c)) 1)
+                      (do (set pen (lu-add pen (ln-expansion stretch width
+                                                             opps which)))
+                          (set which (+ which 1))))))
+                (set seen c))
               (set i (+ i 1))))
         (return n)))))
+
+(defn ^:pub ^I32 pa-line-stretch [^Cells text ^Cells out ^I32 i ^I32 align
+                                  ^I32 avail]
+  (comment "The width line `i` is stretched to, or -1 when it is not: css-")
+  (comment "text-3 §7.1's `justify`, for every line but a LAST one, which")
+  (comment "§7.3's `text-align-last: auto` draws at the start -- the")
+  (comment "paragraph's last line, and the line before a forced break.")
+  (let [^I32 count (ln-line-count out)
+        ^I32 end (ln-line-end out i)
+        ^:mut ^I32 last 0]
+    (if (== i (- count 1))
+      (set last 1))
+    (if (> end 0)
+      (if (== (cells-at text (- end 1)) 10)
+        (set last 1)))
+    (if (== (ln-align-of align (ln-align-auto) align last) (ln-justify))
+      (return avail))
+    (return -1)))
 
 ;; -------------------------------------------------- what a glyph stands for
 ;;

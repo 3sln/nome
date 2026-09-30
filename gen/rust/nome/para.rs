@@ -267,13 +267,9 @@ pub fn pa_line_offset(text: &mut crate::port::Cells, out: &mut crate::port::Cell
     // UNTIL D866 NOTHING CALLED IT: every line was drawn at the content
     // box's start, so a centred heading printed flush left.
     // 
-    // A JUSTIFIED LINE IS DRAWN AT THE START and not stretched, which is
-    // a leaf -- and it is why `ln-align-of` is not asked here yet: its
-    // question, which lines are LAST (§7.3), changes only a justified
-    // paragraph's last line, and with no stretch every justified line
-    // already sits at the start. It returns with the stretch; asking it
-    // now would be a branch no document could observe. `text` is the
-    // paragraph, which the stretch will read.
+    // A JUSTIFIED LINE STARTS AT THE START, stretched or not: a
+    // stretched line fills the column, and a last one is start-aligned
+    // (§7.3). The stretch is `pa-line-stretch`'s and `pa-run`'s (D867).
     let mut a: i32 = align;
     if a == ln_justify() {
         a = ln_start();
@@ -370,10 +366,18 @@ pub fn pa_line_top(out: &mut crate::port::Cells, line_height: i32, line: i32) ->
     }
     return lu_mul(pa_line_height(line_height), line);
 }
-pub fn pa_run(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, x0: i32, y0: i32, mut run: &mut crate::port::Cells) -> i32 {
+pub fn pa_run(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, x0: i32, y0: i32, stretch: i32, mut run: &mut crate::port::Cells) -> i32 {
     // One line's glyphs as three cells each -- the id, and where its
     // origin goes -- with `x0` the line's start and `y0` its BASELINE.
     // Answers how many glyphs it wrote.
+    // 
+    // `stretch` is the width a JUSTIFIED line is stretched to, or -1:
+    // `pa-line-stretch`'s answer. The slack goes to the line's word
+    // separators, `ln-expansion`'s share each and the remainder to the
+    // first ones, added to the pen after the separator's own advance --
+    // once per CLUSTER, so a separator shaped as two glyphs is not
+    // widened twice, and in LOGICAL order, which is the order
+    // `ln-expansion` numbers them in (D867).
     // 
     // A BASELINE AND NOT A LINE TOP, because that is where a glyph's
     // origin is: every outline in a font is drawn from the baseline, so
@@ -399,6 +403,10 @@ pub fn pa_run(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: 
     let mut pen: i32 = x0;
     let mut n: i32 = 0;
     let mut i: i32 = first;
+    let mut which: i32 = 0;
+    let mut seen: i32 = -1;
+    let width: i32 = ln_line_width(out, line);
+    let opps: i32 = ln_opportunities(text, from, to);
     while i < last {
         if sh_hidden_at(buf, i) == 0 {
             crate::port::cells_push(run, sh_glyph_at(buf, i));
@@ -415,9 +423,40 @@ pub fn pa_run(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: 
         // sum of its pen movements have to be the same number, or
         // a centred line would not be centred.
         pen = lu_add(pen, sh_advance_at(buf, i));
+        let c: i32 = sh_cluster_at(buf, i);
+        if stretch >= 0 {
+            if c != seen {
+                if ln_word_separator(crate::port::cells_at(text, c)) == 1 {
+                    pen = lu_add(pen, ln_expansion(stretch, width, opps, which));
+                    which += 1;
+                }
+            }
+        }
+        seen = c;
         i += 1;
     }
     return n;
+}
+pub fn pa_line_stretch(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32) -> i32 {
+    // The width line `i` is stretched to, or -1 when it is not: css-
+    // text-3 §7.1's `justify`, for every line but a LAST one, which
+    // §7.3's `text-align-last: auto` draws at the start -- the
+    // paragraph's last line, and the line before a forced break.
+    let count: i32 = ln_line_count(out);
+    let end: i32 = ln_line_end(out, i);
+    let mut last: i32 = 0;
+    if i == (count - 1) {
+        last = 1;
+    }
+    if end > 0 {
+        if crate::port::cells_at(text, end - 1) == 10 {
+            last = 1;
+        }
+    }
+    if ln_align_of(align, ln_align_auto(), align, last) == ln_justify() {
+        return avail;
+    }
+    return -1;
 }
 pub(crate) fn pa_has_glyph(uni: &mut crate::port::Cells, g: i32) -> i32 {
     let n: i32 = crate::port::cells_len(uni) / 2;
