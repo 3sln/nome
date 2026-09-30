@@ -6234,7 +6234,8 @@ impl Document {
             }
             return (0, 0, half);
         }
-        let lu = self.length_lu(t);
+        // AN `em` IS THE ELEMENT'S (D903).
+        let lu = self.length_in(el, property, t);
         (0, lu, 0)
     }
 
@@ -6344,7 +6345,7 @@ impl Document {
             }
             return (background::bg_auto(), 0);
         }
-        let l = self.length_lu(p);
+        let l = self.length_in(el, "background-size", p);
         (background::bg_length(), l)
     }
 

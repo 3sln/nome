@@ -4399,7 +4399,8 @@ func (d *Document) positionHalf(el int32, property string, axis int) (int32, int
 		}
 		return 0, 0, half
 	}
-	return 0, d.lengthLu(t), 0
+	// AN `em` IS THE ELEMENT'S (D903), as in every other length it has.
+	return 0, d.lengthIn(el, property, t), 0
 }
 
 // Lattices fills `nome.dlbuild`'s background-image arena -- eleven cells a box --
@@ -4517,7 +4518,7 @@ func (d *Document) bgSizeHalf(el int32, axis int) (int32, int32) {
 		}
 		return background.BgAuto(), 0
 	}
-	return background.BgLength(), d.lengthLu(p)
+	return background.BgLength(), d.lengthIn(el, "background-size", p)
 }
 
 // bgRepeatHalf is one axis of `background-repeat`. `repeat` IS THE INITIAL VALUE,

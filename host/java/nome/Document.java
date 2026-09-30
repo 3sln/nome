@@ -1813,7 +1813,8 @@ public final class Document {
                 return new int[] {0, 0, half};
             }
         }
-        return new int[] {0, lengthLu(t), 0};
+        // AN `em` IS THE ELEMENT'S (D903).
+        return new int[] {0, lengthIn(el, property, t), 0};
     }
 
     /**
@@ -1920,7 +1921,7 @@ public final class Document {
                 return new int[] {nome.Background.bgAuto(), 0};
             }
         }
-        return new int[] {nome.Background.bgLength(), lengthLu(p)};
+        return new int[] {nome.Background.bgLength(), lengthIn(el, "background-size", p)};
     }
 
     /**

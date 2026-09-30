@@ -1381,6 +1381,20 @@ func main() {
 	check("and one `background-size` value leaves the other axis `auto`",
 		fmt.Sprint(displaylist.DlTileTw(tapeOneValue, 0))+" "+
 			fmt.Sprint(displaylist.DlTileTh(tapeOneValue, 0)), "6400 3200")
+	// AND AN `em` IN A BACKGROUND IS THE ELEMENT'S (D903): `background-size` and
+	// `background-position` were resolved against the root's font size, so
+	// `5em` in a 20px element was 80px.
+	bgEm := func(decl string) *port.Cells {
+		return dlImg(`<html><head><style>body{margin:0;display:contents}`+
+			`div{margin:0;font-size:20px;width:160px;height:160px;`+
+			`background-image:url(p.png);background-repeat:no-repeat;`+decl+`}`+
+			`</style></head><body><div></div></body></html>`, 0)
+	}
+	emSize, pxSize := bgEm(`background-size:5em`), bgEm(`background-size:100px`)
+	emPos, pxPos := bgEm(`background-position:1em 0`), bgEm(`background-position:20px 0`)
+	check("an em in background-size and background-position is the element's",
+		fmt.Sprint(displaylist.DlTileTw(emSize, 0) == displaylist.DlTileTw(pxSize, 0),
+			displaylist.DlTileOx(emPos, 0) == displaylist.DlTileOx(pxPos, 0)), "true true")
 	// AND A BACKGROUND COLOUR AND A BACKGROUND IMAGE ARE TWO COMMANDS, the colour
 	// UNDER the image -- Appendix E's step 2 before its step 3.
 	tapeBoth3 := dlImg(`<html><head><style>body{margin:0;display:contents}`+

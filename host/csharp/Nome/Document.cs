@@ -2465,7 +2465,8 @@ public sealed class Document {
             }
             return new int[] {0, 0, half};
         }
-        return new int[] {0, LengthLu(t), 0};
+        // AN `em` IS THE ELEMENT'S (D903).
+        return new int[] {0, LengthIn(el, property, t), 0};
     }
 
     /// <summary>`nome.dlbuild`'s background-image arena -- eleven cells a box --
@@ -2572,7 +2573,7 @@ public sealed class Document {
             }
             return new int[] {nome.Background.BgAuto(), 0};
         }
-        return new int[] {nome.Background.BgLength(), LengthLu(p)};
+        return new int[] {nome.Background.BgLength(), LengthIn(el, "background-size", p)};
     }
 
     /// <summary>One axis of `background-repeat`. `repeat` is the initial value,
