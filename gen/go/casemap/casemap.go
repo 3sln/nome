@@ -155,37 +155,24 @@ func cmLetter(cp int32) int32 {
 }
 
 func cmFullWidth(cp int32) int32 {
-	// `full-width`: a character's <wide> form, the reverse of its
-	// compatibility decomposition -- ASCII's printable run at U+FF01,
-	// the space at U+3000, and the seven signs with wide forms. THE
-	// HALF-WIDTH KATAKANA ARE NOT WIDENED, which wants their
-	// decompositions; a leaf.
-	if cp == 32 {
-		return 12288
-	}
-	if (cp >= 33) && (cp <= 126) {
-		return cp + 65248
-	}
-	if cp == 162 {
-		return 65504
-	}
-	if cp == 163 {
-		return 65505
-	}
-	if cp == 172 {
-		return 65506
-	}
-	if cp == 175 {
-		return 65507
-	}
-	if cp == 166 {
-		return 65508
-	}
-	if cp == 165 {
-		return 65509
-	}
-	if cp == 8361 {
-		return 65510
+	// `full-width`: `nome.casetable`'s width table, generated from the
+	// UCD's `<wide>` and `<narrow>` decompositions (D912) -- ASCII to its
+	// wide run, and a half-width katakana or Hangul letter to its
+	// full-size one. A binary search over rows sorted by source; a code
+	// point not in the table is itself.
+	var lo int32 = 0
+	var hi int32 = 226 - 1
+	for lo <= hi {
+		var mid int32 = (lo + hi) / 2
+		var at int32 = casetable.CtWide[mid*2+0]
+		if at == cp {
+			return casetable.CtWide[mid*2+1]
+		}
+		if at < cp {
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
 	}
 	return cp
 }
@@ -193,8 +180,8 @@ func cmFullWidth(cp int32) int32 {
 func cmKana(cp int32) int32 {
 	// `full-size-kana`: css-text-3 Appendix G's table, a small kana to
 	// its full-size one -- hiragana, katakana, the Katakana Phonetic
-	// Extensions and the half-width forms. The supplementary small kana
-	// (U+1B132 and on) are not here yet, a leaf.
+	// Extensions, the half-width forms and the supplementary small
+	// kana.
 	if cp == 12353 {
 		return 12354
 	}
@@ -341,6 +328,35 @@ func cmKana(cp int32) int32 {
 	}
 	if cp == 65391 {
 		return 65410
+	}
+	// AND THE SUPPLEMENTARY SMALL KANA (D912): small ko, wi, we and wo in
+	// hiragana, and small ko, wi, we, wo and n in katakana.
+	if cp == 110898 {
+		return 12371
+	}
+	if cp == 110928 {
+		return 12432
+	}
+	if cp == 110929 {
+		return 12433
+	}
+	if cp == 110930 {
+		return 12434
+	}
+	if cp == 110933 {
+		return 12467
+	}
+	if cp == 110948 {
+		return 12528
+	}
+	if cp == 110949 {
+		return 12529
+	}
+	if cp == 110950 {
+		return 12530
+	}
+	if cp == 110951 {
+		return 12531
 	}
 	return cp
 }

@@ -204,4 +204,19 @@ public static class Casemaptest {
         Casemap.CmTransform(modes, para, owner, @out, owned);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 237, "without the language it is i acute");
     }
+    [Xunit.Fact]
+    public static void TestTheWidthTableIsTheUcds() {
+        nome.Port.Cells para = nome.Port.NewCells();
+        nome.Port.Cells modes = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owned = nome.Port.NewCells();
+        Fill(para, modes, owner, 65393, Casemap.TtFullWidth());
+        Fill(para, modes, owner, 162, Casemap.TtFullWidth());
+        Fill(para, modes, owner, 110898, Casemap.TtFullSizeKana());
+        Casemap.CmTransform(modes, para, owner, @out, owned);
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 12450, "half-width a is full-size a");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 65504, "the cent sign widens");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 12371, "and small ko is ko");
+    }
 }

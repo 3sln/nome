@@ -211,3 +211,18 @@ func TestLithuanianKeepsTheDotUnderAnAccent(t *testing.T) {
 	casemap.CmTransform(modes, para, owner, out, owned)
 	port.AssertEq(t, port.CellsAt(out, 0), 237, "without the language it is i acute")
 }
+
+func TestTheWidthTableIsTheUcds(t *testing.T) {
+	var para *port.Cells = port.NewCells()
+	var modes *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var owned *port.Cells = port.NewCells()
+	fill(para, modes, owner, 65393, casemap.TtFullWidth())
+	fill(para, modes, owner, 162, casemap.TtFullWidth())
+	fill(para, modes, owner, 110898, casemap.TtFullSizeKana())
+	casemap.CmTransform(modes, para, owner, out, owned)
+	port.AssertEq(t, port.CellsAt(out, 0), 12450, "half-width a is full-size a")
+	port.AssertEq(t, port.CellsAt(out, 1), 65504, "the cent sign widens")
+	port.AssertEq(t, port.CellsAt(out, 2), 12371, "and small ko is ko")
+}

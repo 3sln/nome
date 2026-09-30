@@ -20,7 +20,7 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.casetable :refer [ct-runs-count ct-runs-at ct-specials-count
-                                    ct-specials-at]]
+                                    ct-specials-at ct-wide-count ct-wide-at]]
             [nome.uctable :refer [uc-class-of]]
             [nome.normalize :refer [nz-ccc-of]]
             [kin.lang :refer [defn return let set while if comment do and or
@@ -126,27 +126,28 @@
     (return 0)))
 
 (defn ^I32 cm-full-width [^I32 cp]
-  (comment "`full-width`: a character's <wide> form, the reverse of its")
-  (comment "compatibility decomposition -- ASCII's printable run at U+FF01,")
-  (comment "the space at U+3000, and the seven signs with wide forms. THE")
-  (comment "HALF-WIDTH KATAKANA ARE NOT WIDENED, which wants their")
-  (comment "decompositions; a leaf.")
-  (if (== cp 32) (return 12288))
-  (if (and (>= cp 33) (<= cp 126)) (return (+ cp 65248)))
-  (if (== cp 162) (return 65504))
-  (if (== cp 163) (return 65505))
-  (if (== cp 172) (return 65506))
-  (if (== cp 175) (return 65507))
-  (if (== cp 166) (return 65508))
-  (if (== cp 165) (return 65509))
-  (if (== cp 8361) (return 65510))
-  (return cp))
+  (comment "`full-width`: `nome.casetable`'s width table, generated from the")
+  (comment "UCD's `<wide>` and `<narrow>` decompositions (D912) -- ASCII to its")
+  (comment "wide run, and a half-width katakana or Hangul letter to its")
+  (comment "full-size one. A binary search over rows sorted by source; a code")
+  (comment "point not in the table is itself.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (ct-wide-count 0) 1)]
+    (while (<= lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)
+            ^I32 at (ct-wide-at 0 mid 0)]
+        (if (== at cp)
+          (return (ct-wide-at 0 mid 1)))
+        (if (< at cp)
+          (set lo (+ mid 1))
+          (set hi (- mid 1)))))
+    (return cp)))
 
 (defn ^I32 cm-kana [^I32 cp]
   (comment "`full-size-kana`: css-text-3 Appendix G's table, a small kana to")
   (comment "its full-size one -- hiragana, katakana, the Katakana Phonetic")
-  (comment "Extensions and the half-width forms. The supplementary small kana")
-  (comment "(U+1B132 and on) are not here yet, a leaf.")
+  (comment "Extensions, the half-width forms and the supplementary small")
+  (comment "kana.")
   (if (== cp 12353) (return 12354))
   (if (== cp 12355) (return 12356))
   (if (== cp 12357) (return 12358))
@@ -196,6 +197,17 @@
   (if (== cp 65389) (return 65429))
   (if (== cp 65390) (return 65430))
   (if (== cp 65391) (return 65410))
+  (comment "AND THE SUPPLEMENTARY SMALL KANA (D912): small ko, wi, we and wo in")
+  (comment "hiragana, and small ko, wi, we, wo and n in katakana.")
+  (if (== cp 110898) (return 12371))
+  (if (== cp 110928) (return 12432))
+  (if (== cp 110929) (return 12433))
+  (if (== cp 110930) (return 12434))
+  (if (== cp 110933) (return 12467))
+  (if (== cp 110948) (return 12528))
+  (if (== cp 110949) (return 12529))
+  (if (== cp 110950) (return 12530))
+  (if (== cp 110951) (return 12531))
   (return cp))
 
 (defn ^I32 cm-cased [^I32 cp]

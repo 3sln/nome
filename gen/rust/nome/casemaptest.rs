@@ -202,3 +202,18 @@ fn test_lithuanian_keeps_the_dot_under_an_accent() {
     cm_transform(modes, para, owner, out, owned);
     crate::port::assert_eq(crate::port::cells_at(out, 0), 237, "without the language it is i acute");
 }
+#[test]
+fn test_the_width_table_is_the_ucds() {
+    let mut para: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut modes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fill(para, modes, owner, 65393, tt_full_width());
+    fill(para, modes, owner, 162, tt_full_width());
+    fill(para, modes, owner, 110898, tt_full_size_kana());
+    cm_transform(modes, para, owner, out, owned);
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 12450, "half-width a is full-size a");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 65504, "the cent sign widens");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 12371, "and small ko is ko");
+}

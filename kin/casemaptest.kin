@@ -194,3 +194,18 @@
     (fill para modes owner 205 (tt-lowercase))
     (cm-transform modes para owner out owned)
     (assert-eq (cells-at out 0) 237 "without the language it is i acute")))
+
+;; FULL-WIDTH FROM THE UCD (D912): a half-width katakana `ｱ` is the full-size
+;; `ア`, its <narrow> decomposition, and `¢` is its <wide> form U+FFE0.
+;; FULL-SIZE-KANA reaches the supplementary small kana: small ko U+1B132 is こ.
+(deftest test-the-width-table-is-the-ucds
+  (let [^:mut ^Cells para (new-cells) ^:mut ^Cells modes (new-cells)
+        ^:mut ^Cells owner (new-cells) ^:mut ^Cells out (new-cells)
+        ^:mut ^Cells owned (new-cells)]
+    (fill para modes owner 65393 (tt-full-width))
+    (fill para modes owner 162 (tt-full-width))
+    (fill para modes owner 110898 (tt-full-size-kana))
+    (cm-transform modes para owner out owned)
+    (assert-eq (cells-at out 0) 12450 "half-width a is full-size a")
+    (assert-eq (cells-at out 1) 65504 "the cent sign widens")
+    (assert-eq (cells-at out 2) 12371 "and small ko is ko")))

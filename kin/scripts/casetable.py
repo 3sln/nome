@@ -9,7 +9,8 @@ FULL case mappings, which are UnicodeData's simple ones (fields 12, 13 and 14)
 overridden by SpecialCasing's UNCONDITIONAL lines -- the ones with no
 condition list -- and `capitalize` the titlecase mapping of a word's first
 letter. SpecialCasing's conditional lines (Final_Sigma and the Lithuanian,
-Turkish and Azeri rules) want a context and a language and are not here.
+Turkish and Azeri rules) want a context and a language and are in
+`nome.casemap` instead.
 
 TWO TABLES PER MAPPING KIND, which is what keeps the file small: every
 one-for-one mapping goes into RUNS -- first, last, step, delta -- where a run
@@ -21,6 +22,13 @@ A code point in neither maps to itself.
 
 A titlecase field left empty in UnicodeData is the UPPERCASE mapping, which
 the UCD says in as many words; a SpecialCasing title column is taken as is.
+
+AND A THIRD TABLE FOR `full-width` (D912), which css-text-3 defines by the
+UCD's own decompositions: a character with a <wide> form maps TO it -- the
+reverse of the wide character's `<wide>` decomposition, ASCII to U+FF01 and
+on -- and a character with a `<narrow>` decomposition maps to what it
+decomposes to, which is how half-width katakana and half-width Hangul become
+full-size. One row a mapping, sorted by the source code point.
 """
 import sys
 
@@ -34,10 +42,20 @@ def hexes(field):
 
 def main(ucd_path, sc_path):
     simple = [{}, {}, {}]
+    wide = {}
     for line in open(ucd_path):
         f = line.rstrip("\n").split(";")
         if len(f) < 15:
             continue
+        # THE WIDTH MAPPING (D912), from field 5's compatibility tag. A
+        # decomposition to more than one code point has no single wide form.
+        dec = f[5].split()
+        if len(dec) == 2 and dec[0] in ("<wide>", "<narrow>"):
+            here, there = int(f[0], 16), int(dec[1], 16)
+            if dec[0] == "<wide>":
+                wide.setdefault(there, here)
+            else:
+                wide.setdefault(here, there)
         cp = int(f[0], 16)
         up = int(f[12], 16) if f[12] else None
         lo = int(f[13], 16) if f[13] else None
@@ -127,6 +145,19 @@ def main(ucd_path, sc_path):
         " ".join(str(x) for x in r) for r in specials)) + "]")
     out.append("  :accessors {^I32 ct-specials-count [^I32 ignored]")
     out.append("              ^I32 ct-specials-at [^I32 ignored ^I32 row ^I32 field]})")
+    if len(wide) < 200:
+        raise SystemExit("casetable.py: %d width mappings; Unicode 18 has "
+                         "about 225. A parser that read the wrong field would "
+                         "find none." % len(wide))
+    out.append("")
+    out.append(";; `full-width`: from, to -- sorted by from (D912).")
+    out.append("(defdata ^:pub ct-wide")
+    out.append("  :emitter kin.lang/flat-array")
+    out.append("  :stride 2")
+    out.append("  :data [" + ("\n         ".join(
+        "%d %d" % (a, wide[a]) for a in sorted(wide))) + "]")
+    out.append("  :accessors {^I32 ct-wide-count [^I32 ignored]")
+    out.append("              ^I32 ct-wide-at [^I32 ignored ^I32 row ^I32 field]})")
     print("\n".join(out))
 
 
