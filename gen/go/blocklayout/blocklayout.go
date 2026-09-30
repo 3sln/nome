@@ -374,8 +374,9 @@ func BmSetBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
 
 func bmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 	// Box `box`'s percentage margins and paddings as lengths, against
-	// a containing block `avail` wide: a margin REPLACES its cell and a
-	// padding is ADDED to its edge, which holds border plus padding.
+	// a containing block `avail` wide, each ADDED to its cell: a margin's
+	// holds what a `calc()` adds to the percentage (D907), nought for a
+	// bare one, and a padding's edge holds border plus padding.
 	if box < 0 {
 		return 0
 	}
@@ -393,7 +394,7 @@ func bmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 		if sizing.SzIsAuto(pct) == 0 {
 			var v int32 = lu.LuScale(avail, pct, 6400)
 			if k < 4 {
-				port.CellsSet(model, row+k, v)
+				port.CellsSet(model, row+k, lu.LuAdd(port.CellsAt(model, row+k), v))
 			} else {
 				var at int32 = row + (BmEdgesBlockStart() + (k - 4))
 				port.CellsSet(model, at, lu.LuAdd(port.CellsAt(model, at), v))
@@ -407,7 +408,14 @@ func bmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 		var cell int32 = row + (BmBoundPct() + j)
 		var pct int32 = port.CellsAt(model, cell)
 		if sizing.SzIsAuto(pct) == 0 {
-			port.CellsSet(model, row+(BmMinInlineSize()+j), lu.LuScale(avail, pct, 6400))
+			var at int32 = row + (BmMinInlineSize() + j)
+			var add int32 = port.CellsAt(model, at)
+			// AND WHAT A `calc()` ADDS (D907), which the clamp's
+			// cell holds -- `none`'s marker being nothing added.
+			if add == sizing.SzNoMax() {
+				add = 0
+			}
+			port.CellsSet(model, at, lu.LuAdd(lu.LuScale(avail, pct, 6400), add))
 			port.CellsSet(model, cell, sizing.SzAuto())
 		}
 		j += 1

@@ -3445,10 +3445,12 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		for k, term := range []int32{wm.LgBlockStart(), wm.LgBlockEnd(),
 			wm.LgInlineStart(), wm.LgInlineEnd()} {
 			side := sideName(wm.WmPhysical(term, mode, used))
-			if p := sizing.SzPctOf([]byte(d.Value(el, "margin-"+side))); p != sizing.SzAuto() {
+			// AND A `calc()` WITH ONE IN IT (D907), whose length `edgeLen`
+			// already put in the cell the percentage is added to.
+			if p, _, ok := d.pctOrSplit(el, "margin-"+side); ok {
 				blocklayout.BmSetEdgePct(model, row, int32(k), p)
 			}
-			if p := sizing.SzPctOf([]byte(d.Value(el, "padding-"+side))); p != sizing.SzAuto() {
+			if p, _, ok := d.pctOrSplit(el, "padding-"+side); ok {
 				blocklayout.BmSetEdgePct(model, row, int32(k)+4, p)
 			}
 		}
@@ -3460,14 +3462,21 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		}
 		lo, hi := int32(0), sizing.SzNoMax()
 		minv := strings.TrimSpace(d.Value(el, minProp))
-		if p := sizing.SzPctOf([]byte(minv)); p != sizing.SzAuto() {
+		if p, add, ok := d.pctOrSplit(el, minProp); ok {
 			blocklayout.BmSetBoundPct(model, row, 0, p)
+			lo = add
 		} else if minv != "" && minv != "auto" {
 			lo = d.lengthIn(el, minProp, minv)
 		}
 		maxv := strings.TrimSpace(d.Value(el, maxProp))
-		if p := sizing.SzPctOf([]byte(maxv)); p != sizing.SzAuto() {
+		if p, add, ok := d.pctOrSplit(el, maxProp); ok {
 			blocklayout.BmSetBoundPct(model, row, 1, p)
+			// A BARE PERCENTAGE KEEPS `none` UNTIL IT IS RESOLVED, so a box
+			// whose containing block is never measured is not clamped to
+			// nought; the walk reads `none` as nothing added.
+			if add != 0 {
+				hi = add
+			}
 		} else if maxv != "" && maxv != "none" {
 			hi = d.lengthIn(el, maxProp, maxv)
 		}
@@ -4106,7 +4115,30 @@ func (d *Document) edgeLen(el int32, which string, term, mode, used int32) int32
 	if which == "margin" && strings.TrimSpace(d.Value(el, prop)) == "auto" {
 		return sizing.SzAuto()
 	}
+	// A PERCENTAGE IS LAYOUT'S, and a `calc()` holding one is its length here
+	// with the percentage added by `bm-resolve-edges` (D907) -- nought for a
+	// bare one, which is what this answered before.
+	if v := d.Value(el, prop); strings.Contains(v, "%") {
+		if _, add, ok := d.lengthSplit(el, prop, v); ok {
+			return add
+		}
+		return 0
+	}
 	return d.lengthIn(el, prop, d.Value(el, prop))
+}
+
+// pctOrSplit is a property's percentage in 64ths of one and the length a
+// `calc()` adds to it, for a bare percentage or a linear `calc()` (D907); not ok
+// for anything else.
+func (d *Document) pctOrSplit(el int32, prop string) (int32, int32, bool) {
+	v := strings.TrimSpace(d.Value(el, prop))
+	if p := sizing.SzPctOf([]byte(v)); p != sizing.SzAuto() {
+		return p, 0, true
+	}
+	if !strings.Contains(v, "%") {
+		return 0, 0, false
+	}
+	return d.lengthSplit(el, prop, v)
 }
 
 // sizeLen is `width` or `height` in LayoutUnits, or `sz-auto` for the keyword and

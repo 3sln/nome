@@ -318,8 +318,9 @@ public static class Blocklayout {
     }
     internal static int BmResolveEdges(nome.Port.Cells model, int box, int avail) {
         // Box `box`'s percentage margins and paddings as lengths, against
-        // a containing block `avail` wide: a margin REPLACES its cell and a
-        // padding is ADDED to its edge, which holds border plus padding.
+        // a containing block `avail` wide, each ADDED to its cell: a margin's
+        // holds what a `calc()` adds to the percentage (D907), nought for a
+        // bare one, and a padding's edge holds border plus padding.
         if (box < 0) {
             return 0;
         }
@@ -337,7 +338,7 @@ public static class Blocklayout {
             if (Sizing.SzIsAuto(pct) == 0) {
                 int v = Lu.LuScale(avail, pct, 6400);
                 if (k < 4) {
-                    nome.Port.CellsSet(model, row + k, v);
+                    nome.Port.CellsSet(model, row + k, Lu.LuAdd(nome.Port.CellsAt(model, row + k), v));
                 } else {
                     int at = row + (BmEdgesBlockStart() + (k - 4));
                     nome.Port.CellsSet(model, at, Lu.LuAdd(nome.Port.CellsAt(model, at), v));
@@ -351,7 +352,14 @@ public static class Blocklayout {
             int cell = row + (BmBoundPct() + j);
             int pct = nome.Port.CellsAt(model, cell);
             if (Sizing.SzIsAuto(pct) == 0) {
-                nome.Port.CellsSet(model, row + (BmMinInlineSize() + j), Lu.LuScale(avail, pct, 6400));
+                int at = row + (BmMinInlineSize() + j);
+                int add = nome.Port.CellsAt(model, at);
+                // AND WHAT A `calc()` ADDS (D907), which the clamp's
+                // cell holds -- `none`'s marker being nothing added.
+                if (add == Sizing.SzNoMax()) {
+                    add = 0;
+                }
+                nome.Port.CellsSet(model, at, Lu.LuAdd(Lu.LuScale(avail, pct, 6400), add));
                 nome.Port.CellsSet(model, cell, Sizing.SzAuto());
             }
             j += 1;

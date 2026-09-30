@@ -1641,27 +1641,29 @@ public sealed class Document {
                 nome.Wm.LgInlineStart(), nome.Wm.LgInlineEnd()};
             for (int k = 0; k < 4; k++) {
                 string side = SideName(nome.Wm.WmPhysical(terms[k], mode, used));
-                int pm = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(
-                    Value(el, "margin-" + side)));
-                if (pm != nome.Sizing.SzAuto()) nome.Blocklayout.BmSetEdgePct(model, row, k, pm);
-                int pp = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(
-                    Value(el, "padding-" + side)));
-                if (pp != nome.Sizing.SzAuto()) nome.Blocklayout.BmSetEdgePct(model, row, k + 4, pp);
+                // AND A `calc()` WITH ONE IN IT (D907).
+                int[] pm = PctOrSplit(el, "margin-" + side);
+                if (pm != null) nome.Blocklayout.BmSetEdgePct(model, row, k, pm[0]);
+                int[] pp = PctOrSplit(el, "padding-" + side);
+                if (pp != null) nome.Blocklayout.BmSetEdgePct(model, row, k + 4, pp[0]);
             }
             // AND §10.4's CLAMPS (D882), which no host passed even as lengths.
             bool vert = nome.Wm.WmVertical(mode) == 1;
             string minv = Value(el, vert ? "min-height" : "min-width").Trim();
             string maxv = Value(el, vert ? "max-height" : "max-width").Trim();
             int lo = 0, hi = nome.Sizing.SzNoMax();
-            int pmin = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(minv));
-            if (pmin != nome.Sizing.SzAuto()) {
-                nome.Blocklayout.BmSetBoundPct(model, row, 0, pmin);
+            int[] pmin = PctOrSplit(el, vert ? "min-height" : "min-width");
+            if (pmin != null) {
+                nome.Blocklayout.BmSetBoundPct(model, row, 0, pmin[0]);
+                lo = pmin[1];
             } else if (minv.Length > 0 && minv != "auto") {
                 lo = LengthIn(el, vert ? "min-height" : "min-width", minv);
             }
-            int pmax = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(maxv));
-            if (pmax != nome.Sizing.SzAuto()) {
-                nome.Blocklayout.BmSetBoundPct(model, row, 1, pmax);
+            int[] pmax = PctOrSplit(el, vert ? "max-height" : "max-width");
+            if (pmax != null) {
+                nome.Blocklayout.BmSetBoundPct(model, row, 1, pmax[0]);
+                // A BARE PERCENTAGE KEEPS `none` UNTIL IT IS RESOLVED (D907).
+                if (pmax[1] != 0) hi = pmax[1];
             } else if (maxv.Length > 0 && maxv != "none") {
                 hi = LengthIn(el, vert ? "max-height" : "max-width", maxv);
             }
@@ -2170,7 +2172,24 @@ public sealed class Document {
         if (which == "margin" && Value(el, prop).Trim() == "auto") {
             return nome.Sizing.SzAuto();
         }
-        return LengthIn(el, prop, Value(el, prop));
+        // A PERCENTAGE IS LAYOUT'S, and a `calc()` holding one is its length
+        // here (D907); the Go host has the rest.
+        string ev = Value(el, prop);
+        if (ev.Contains("%")) {
+            var split = LengthSplit(el, prop, ev);
+            return split == null ? 0 : split[1];
+        }
+        return LengthIn(el, prop, ev);
+    }
+
+    /// <summary>A property's percentage and what a `calc()` adds to it
+    /// (D907); see the Go host's `pctOrSplit`.</summary>
+    private int[] PctOrSplit(int el, string prop) {
+        string v = Value(el, prop).Trim();
+        int p = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(v));
+        if (p != nome.Sizing.SzAuto()) return new int[] {p, 0};
+        if (!v.Contains("%")) return null;
+        return LengthSplit(el, prop, v);
     }
 
     /// <summary>`width` or `height` in LayoutUnits, or `sz-auto`. A PERCENTAGE IS

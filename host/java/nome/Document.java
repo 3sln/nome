@@ -968,27 +968,29 @@ public final class Document {
                 nome.Wm.lgInlineStart(), nome.Wm.lgInlineEnd()};
             for (int k = 0; k < 4; k++) {
                 String side = sideName(nome.Wm.wmPhysical(terms[k], mode, used));
-                int pm = nome.Sizing.szPctOf(value(el, "margin-" + side).getBytes(
-                    java.nio.charset.StandardCharsets.UTF_8));
-                if (pm != nome.Sizing.szAuto()) nome.Blocklayout.bmSetEdgePct(model, row, k, pm);
-                int pp = nome.Sizing.szPctOf(value(el, "padding-" + side).getBytes(
-                    java.nio.charset.StandardCharsets.UTF_8));
-                if (pp != nome.Sizing.szAuto()) nome.Blocklayout.bmSetEdgePct(model, row, k + 4, pp);
+                // AND A `calc()` WITH ONE IN IT (D907).
+                int[] pm = pctOrSplit(el, "margin-" + side);
+                if (pm != null) nome.Blocklayout.bmSetEdgePct(model, row, k, pm[0]);
+                int[] pp = pctOrSplit(el, "padding-" + side);
+                if (pp != null) nome.Blocklayout.bmSetEdgePct(model, row, k + 4, pp[0]);
             }
             // AND §10.4's CLAMPS (D882), which no host passed even as lengths.
             boolean vert = nome.Wm.wmVertical(mode) == 1;
             String minv = value(el, vert ? "min-height" : "min-width").trim();
             String maxv = value(el, vert ? "max-height" : "max-width").trim();
             int lo = 0, hi = nome.Sizing.szNoMax();
-            int pmin = nome.Sizing.szPctOf(minv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if (pmin != nome.Sizing.szAuto()) {
-                nome.Blocklayout.bmSetBoundPct(model, row, 0, pmin);
+            int[] pmin = pctOrSplit(el, vert ? "min-height" : "min-width");
+            if (pmin != null) {
+                nome.Blocklayout.bmSetBoundPct(model, row, 0, pmin[0]);
+                lo = pmin[1];
             } else if (!minv.isEmpty() && !minv.equals("auto")) {
                 lo = lengthIn(el, vert ? "min-height" : "min-width", minv);
             }
-            int pmax = nome.Sizing.szPctOf(maxv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if (pmax != nome.Sizing.szAuto()) {
-                nome.Blocklayout.bmSetBoundPct(model, row, 1, pmax);
+            int[] pmax = pctOrSplit(el, vert ? "max-height" : "max-width");
+            if (pmax != null) {
+                nome.Blocklayout.bmSetBoundPct(model, row, 1, pmax[0]);
+                // A BARE PERCENTAGE KEEPS `none` UNTIL IT IS RESOLVED (D907).
+                if (pmax[1] != 0) hi = pmax[1];
             } else if (!maxv.isEmpty() && !maxv.equals("none")) {
                 hi = lengthIn(el, vert ? "max-height" : "max-width", maxv);
             }
@@ -1507,7 +1509,23 @@ public final class Document {
         if (which.equals("margin") && value(el, prop).trim().equals("auto")) {
             return nome.Sizing.szAuto();
         }
-        return lengthIn(el, prop, value(el, prop));
+        // A PERCENTAGE IS LAYOUT'S, and a `calc()` holding one is its length
+        // here (D907); the Go host has the rest.
+        String ev = value(el, prop);
+        if (ev.contains("%")) {
+            int[] split = lengthSplit(el, prop, ev);
+            return split == null ? 0 : split[1];
+        }
+        return lengthIn(el, prop, ev);
+    }
+
+    /** A property's percentage and what a `calc()` adds to it (D907); see the Go host's `pctOrSplit`. */
+    private int[] pctOrSplit(int el, String prop) {
+        String v = value(el, prop).trim();
+        int p = nome.Sizing.szPctOf(v.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        if (p != nome.Sizing.szAuto()) return new int[] {p, 0};
+        if (!v.contains("%")) return null;
+        return lengthSplit(el, prop, v);
     }
 
     /**

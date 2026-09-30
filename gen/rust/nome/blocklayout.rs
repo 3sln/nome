@@ -325,8 +325,9 @@ pub fn bm_set_bound_pct(mut model: &mut crate::port::Cells, r#box: i32, which: i
 }
 pub(crate) fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
     // Box `box`'s percentage margins and paddings as lengths, against
-    // a containing block `avail` wide: a margin REPLACES its cell and a
-    // padding is ADDED to its edge, which holds border plus padding.
+    // a containing block `avail` wide, each ADDED to its cell: a margin's
+    // holds what a `calc()` adds to the percentage (D907), nought for a
+    // bare one, and a padding's edge holds border plus padding.
     if r#box < 0 {
         return 0;
     }
@@ -344,7 +345,7 @@ pub(crate) fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, a
         if sz_is_auto(pct) == 0 {
             let v: i32 = lu_scale(avail, pct, 6400);
             if k < 4 {
-                crate::port::cells_set(model, row + k, v);
+                crate::port::cells_set(model, row + k, lu_add(crate::port::cells_at(model, row + k), v));
             } else {
                 let at: i32 = row + (bm_edges_block_start() + (k - 4));
                 crate::port::cells_set(model, at, lu_add(crate::port::cells_at(model, at), v));
@@ -358,7 +359,14 @@ pub(crate) fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, a
         let cell: i32 = row + (bm_bound_pct() + j);
         let pct: i32 = crate::port::cells_at(model, cell);
         if sz_is_auto(pct) == 0 {
-            crate::port::cells_set(model, row + (bm_min_inline_size() + j), lu_scale(avail, pct, 6400));
+            let at: i32 = row + (bm_min_inline_size() + j);
+            let mut add: i32 = crate::port::cells_at(model, at);
+            // AND WHAT A `calc()` ADDS (D907), which the clamp's
+            // cell holds -- `none`'s marker being nothing added.
+            if add == sz_no_max() {
+                add = 0;
+            }
+            crate::port::cells_set(model, at, lu_add(lu_scale(avail, pct, 6400), add));
             crate::port::cells_set(model, cell, sz_auto());
         }
         j += 1;

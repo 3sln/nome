@@ -5357,9 +5357,9 @@ impl Document {
                     _ => "left",
                 };
                 for (base, which) in [(0, "margin"), (4, "padding")] {
-                    let v = self.value(el, &format!("{}-{}", which, side)).into_bytes();
-                    let p = sizing::sz_pct_of(&v);
-                    if p != sizing::sz_auto() {
+                    // AND A `calc()` WITH ONE IN IT (D907).
+                    let prop = format!("{}-{}", which, side);
+                    if let Some((p, _)) = self.pct_or_split(el, &prop) {
                         blocklayout::bm_set_edge_pct(model, row, k as i32 + base, p);
                     }
                 }
@@ -5372,16 +5372,19 @@ impl Document {
             };
             let (mut lo, mut hi) = (0, sizing::sz_no_max());
             let minv = self.value(el, min_prop).trim().to_string();
-            let pmin = sizing::sz_pct_of(minv.as_bytes());
-            if pmin != sizing::sz_auto() {
+            if let Some((pmin, add)) = self.pct_or_split(el, min_prop) {
                 blocklayout::bm_set_bound_pct(model, row, 0, pmin);
+                lo = add;
             } else if !minv.is_empty() && minv != "auto" {
                 lo = self.length_in(el, min_prop, &minv);
             }
             let maxv = self.value(el, max_prop).trim().to_string();
-            let pmax = sizing::sz_pct_of(maxv.as_bytes());
-            if pmax != sizing::sz_auto() {
+            if let Some((pmax, add)) = self.pct_or_split(el, max_prop) {
                 blocklayout::bm_set_bound_pct(model, row, 1, pmax);
+                // A BARE PERCENTAGE KEEPS `none` UNTIL IT IS RESOLVED (D907).
+                if add != 0 {
+                    hi = add;
+                }
             } else if !maxv.is_empty() && maxv != "none" {
                 hi = self.length_in(el, max_prop, &maxv);
             }
@@ -5949,6 +5952,14 @@ impl Document {
         // AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886).
         if which == "margin" && v.trim() == "auto" {
             return sizing::sz_auto();
+        }
+        // A PERCENTAGE IS LAYOUT'S, and a `calc()` holding one is its length
+        // here (D907); the Go host has the rest.
+        if v.contains('%') {
+            return match self.length_split(el, &prop, &v) {
+                Some((_, add)) => add,
+                None => 0,
+            };
         }
         self.length_in(el, &prop, &v)
     }
@@ -7017,6 +7028,20 @@ impl Document {
         cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
                             self.cfg.viewport_width, self.cfg.viewport_height, 0);
         self.length_with(&mut ctx, text)
+    }
+
+    /// A property's percentage and what a `calc()` adds to it (D907); see the
+    /// Go host's `pctOrSplit`.
+    fn pct_or_split(&mut self, el: i32, prop: &str) -> Option<(i32, i32)> {
+        let v = self.value(el, prop).trim().to_string();
+        let p = sizing::sz_pct_of(v.as_bytes());
+        if p != sizing::sz_auto() {
+            return Some((p, 0));
+        }
+        if !v.contains('%') {
+            return None;
+        }
+        self.length_split(el, prop, &v)
     }
 
     /// A length with a percentage in it, split for layout (D906); see the Go

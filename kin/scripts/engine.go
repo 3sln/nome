@@ -1883,6 +1883,24 @@ func main() {
 				doc("width:calc(25% + 1em)") == doc("width:175.375px")), "true true")
 		check("and a min across the basis is auto",
 			fmt.Sprint(doc("width:min(50%, 60px)") == doc("")), "true")
+		// AND A `calc()` WITH A PERCENTAGE IN A MARGIN, A PADDING OR A CLAMP
+		// (D907), which were nought: each is its percentage plus its length.
+		// `doc` COUNTS LINES, which a few pixels of margin do not change -- so
+		// the edges are read by where the first glyph starts, and the clamp is
+		// given a length large enough to move the breaks.
+		startX := func(css string) string {
+			pdf := renderText(`<html><head><style>` + fontCSS + `body{margin:0}p{font:16px A;line-height:20px;margin:0;` + css + `}</style></head><body><p>` + long + `</p></body></html>`)
+			m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindSubmatch(pdf)
+			if m == nil {
+				return "none"
+			}
+			return string(m[1])
+		}
+		check("a calc margin, padding and clamp are each a percentage plus a length",
+			fmt.Sprint(startX("margin-left:calc(10% + 5px)") == startX("margin-left:68.75px"),
+				startX("padding-left:calc(10% - 5px)") == startX("padding-left:58.75px"),
+				doc("width:600px;max-width:calc(25% + 200px)") == doc("width:359.375px")),
+			"true true true")
 		check("and a border-box calc width takes its edges off the sum",
 			fmt.Sprint(doc("box-sizing:border-box;padding:0 10px;width:calc(50% - 20px)") ==
 				doc("box-sizing:border-box;padding:0 10px;width:298.75px")), "true")
