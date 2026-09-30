@@ -935,6 +935,39 @@ func PaLineBaselineOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, b
 	return linebox.LbBaselineFromTop(lbs)
 }
 
+func PaBoxBaselineOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, line int32, who int32, lbs *port.Cells) int32 {
+	// Where box `who`'s baseline sits on one line, measured down from
+	// the line box's top (D900): the line's baseline for a box aligned
+	// to it, and above or below it by the box's `vertical-align`. A box
+	// not on the line answers the line's own baseline.
+	//
+	// ITS ROW IS ITS FIRST RUN'S, walked the way `pa-line-boxes` wrote
+	// them: the strut is row 0 and each change of owner is a row.
+	PaLineBoxes(out, owner, metrics, box, line, lbs)
+	if line < 0 {
+		return linebox.LbBaselineFromTop(lbs)
+	}
+	if line >= lines.LnLineCount(out) {
+		return linebox.LbBaselineFromTop(lbs)
+	}
+	var end int32 = lines.LnLineEnd(out, line)
+	var at int32 = lines.LnLineStart(out, line)
+	var was int32 = -1
+	var row int32 = 0
+	for at < end {
+		var whose int32 = PaOwnerOf(owner, at)
+		if whose != was {
+			row += 1
+			was = whose
+			if whose == who {
+				return linebox.LbRowBaselineFromTop(lbs, row)
+			}
+		}
+		at += 1
+	}
+	return linebox.LbBaselineFromTop(lbs)
+}
+
 func PaHeightOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, lbs *port.Cells) int32 {
 	// The paragraph's block size when its lines are NOT all the same
 	// height: the sum of them. `pa-height` multiplies instead, which is

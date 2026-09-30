@@ -1200,3 +1200,35 @@ fn test_a_glyph_is_named_by_its_face() {
     crate::port::assert_eq(pa_uni_face(uni, 0, one), 1, "and face nought its own");
     crate::port::assert_eq(crate::port::cells_at(one, 1), 97, "which is the other character");
 }
+pub(crate) fn push_shifted(mut m: &mut crate::port::Cells, asc: i32, desc: i32, lh: i32, align: i32, shift: i32) -> i32 {
+    // One box's `nome.linebox` row: no parent (the strut) and an
+    // x-height of half the ascent, which no law here reads.
+    crate::port::cells_push(m, asc);
+    crate::port::cells_push(m, desc);
+    crate::port::cells_push(m, lh);
+    crate::port::cells_push(m, align);
+    crate::port::cells_push(m, shift);
+    crate::port::cells_push(m, 0);
+    crate::port::cells_push(m, asc / 2);
+    return 0;
+}
+#[test]
+fn test_a_raised_box_has_its_own_baseline() {
+    let mut m: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut lbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_shifted(m, 12, 4, 20, 0, 0);
+    push_shifted(m, 12, 4, 20, 2, 4);
+    push_shifted(m, 12, 4, 20, 0, 0);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 2);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 3);
+    crate::port::cells_push(out, 30);
+    let base: i32 = pa_line_baseline_of(out, owner, m, 0, 0, lbs);
+    crate::port::assert_eq(pa_box_baseline_of(out, owner, m, 0, 0, 2, lbs), base, "a box on the baseline is drawn on it");
+    crate::port::assert_eq(pa_box_baseline_of(out, owner, m, 0, 0, 1, lbs), base - 4, "and a super box 4 above it");
+    crate::port::assert_eq(pa_box_baseline_of(out, owner, m, 0, 0, 7, lbs), base, "and a box not on the line answers the line's");
+}

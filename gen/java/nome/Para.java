@@ -880,6 +880,38 @@ public final class Para {
         paLineBoxes(out, owner, metrics, box, line, lbs);
         return Linebox.lbBaselineFromTop(lbs);
     }
+    public static int paBoxBaselineOf(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, int line, int who, nome.Port.Cells lbs) {
+        // Where box `who`'s baseline sits on one line, measured down from
+        // the line box's top (D900): the line's baseline for a box aligned
+        // to it, and above or below it by the box's `vertical-align`. A box
+        // not on the line answers the line's own baseline.
+        // 
+        // ITS ROW IS ITS FIRST RUN'S, walked the way `pa-line-boxes` wrote
+        // them: the strut is row 0 and each change of owner is a row.
+        paLineBoxes(out, owner, metrics, box, line, lbs);
+        if (line < 0) {
+            return Linebox.lbBaselineFromTop(lbs);
+        }
+        if (line >= Lines.lnLineCount(out)) {
+            return Linebox.lbBaselineFromTop(lbs);
+        }
+        int end = Lines.lnLineEnd(out, line);
+        int at = Lines.lnLineStart(out, line);
+        int was = -1;
+        int row = 0;
+        while (at < end) {
+            int whose = paOwnerOf(owner, at);
+            if (whose != was) {
+                row += 1;
+                was = whose;
+                if (whose == who) {
+                    return Linebox.lbRowBaselineFromTop(lbs, row);
+                }
+            }
+            at += 1;
+        }
+        return Linebox.lbBaselineFromTop(lbs);
+    }
     public static int paHeightOf(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, nome.Port.Cells lbs) {
         // The paragraph's block size when its lines are NOT all the same
         // height: the sum of them. `pa-height` multiplies instead, which is

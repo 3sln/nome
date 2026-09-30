@@ -2230,6 +2230,21 @@ func main() {
 	check("and the text after a larger span is pushed along",
 		fmt.Sprint(lastX(`<p>ab<span style="font-size:32px">cd</span>ef</p>`) >
 			lastX(`<p>ab<span>cd</span>ef</p>`)), "true")
+	// AND `vertical-align` (D900), which no host read: every inline sat on its
+	// line's baseline, so a `<sup>` was drawn level with the text beside it. Each
+	// text box is drawn at its own baseline now, and a raised one makes room.
+	sup := `<p>ab<span style="vertical-align:super;font-size:12px">cd</span></p>`
+	sub := `<p>ab<span style="vertical-align:sub;font-size:12px">cd</span></p>`
+	check("vertical-align: super draws a span above its line's baseline",
+		fmt.Sprint(yAt(sup, true) > yAt(sup, false)), "true")
+	check("and sub below it",
+		fmt.Sprint(yAt(sub, true) < yAt(sub, false)), "true")
+	raised := `<p>ab<span style="vertical-align:4px">cd</span></p>`
+	check("and a length raises a box by itself",
+		fmt.Sprintf("%.2f", yAt(raised, true)-yAt(raised, false)), "3.00")
+	check("and a box raised far enough makes its line taller",
+		fmt.Sprint(yAt(`<p>ab<span style="vertical-align:20px">cd</span></p><p>x</p>`, true) <
+			yAt(flat, true)), "true")
 	// AND `visibility: hidden` PAINTS NOTHING AND KEEPS ITS SPACE (D889):
 	// no host read it, so a hidden element drew like any other.
 	check("a hidden paragraph draws no glyphs",

@@ -364,6 +364,44 @@ func LbBaselineFromTop(boxes *port.Cells) int32 {
 	return above + (h - mid)
 }
 
+func LbRowBaselineFromTop(boxes *port.Cells, i int32) int32 {
+	// Where ONE ROW's baseline sits, measured down from the top of the
+	// line box (D900) -- what a caller draws a raised or lowered box's
+	// glyphs with, where `lb-baseline-from-top` is the strut's.
+	//
+	// ITS SUBTREE ROOT FIRST, then the row's offset up from the root.
+	// The strut's root sits at the line's baseline; a `top` root's
+	// subtree hangs from the line box's top, so its baseline is the
+	// subtree's reach above it; a `bottom` root's stands on the line
+	// box's bottom, so its baseline is the subtree's reach below it up
+	// from there.
+	var r int32 = LbRootAt(boxes, i)
+	var off int32 = LbBaselineOf(boxes, i)
+	if r == 0 {
+		return LbBaselineFromTop(boxes) - off
+	}
+	if LbAlignAt(boxes, r) == LbTop() {
+		return LbSubtreeAbove(boxes, r) - off
+	}
+	return (LbHeight(boxes) - LbSubtreeBelow(boxes, r)) - off
+}
+
+func LbScriptShift(align int32, size int32) int32 {
+	// How far `sub` lowers and `super` raises a box, which §10.8.1
+	// leaves to the user agent -- `the proper position for subscripts`
+	// -- and so is a CHOICE, stated: a fifth of the box's own font size
+	// down and a third of it up, which is Blink's arithmetic less its
+	// extra pixel. A font's own `OS/2` offsets would be the finer answer
+	// and are the leaf left open.
+	if align == LbSub() {
+		return size / 5
+	}
+	if align == LbSuper() {
+		return size / 3
+	}
+	return 0
+}
+
 func LbAtomicAscent(height int32, baseline int32, has int32, visible int32) int32 {
 	// How far an atomic inline reaches above its baseline: the baseline
 	// itself, measured down from the margin-box top -- or the whole

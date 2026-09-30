@@ -3886,8 +3886,10 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					// AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
 					lx := x0 + para.PaLineOffset(cps, out, i, align, rtl, avail, indent)
 					// AND EACH LINE'S OWN TOP AND BASELINE (D896).
+					// AND THE TEXT BOX'S OWN BASELINE ON IT (D900), which its
+					// `vertical-align` raises or lowers from the line's.
 					ly := y0 + para.PaLineTopOf(out, owner, lmetrics, b, lbs, i) +
-						para.PaLineBaselineOf(out, owner, lmetrics, b, i, lbs)
+						para.PaBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs)
 					n := para.PaRunOf(cps, buf, out, owner, tb, i, lx, ly,
 						para.PaLineStretch(cps, out, i, align, avail, indent), run)
 					// THE HYPHEN IS THE LAST CHARACTER'S BOX'S, drawn where the
@@ -5402,22 +5404,68 @@ func (d *Document) lineMetrics(n int32, fs *faceSet) *port.Cells {
 			face = d.FaceBytes(int(f))
 			_, upem, _ = d.FaceAt(int(f))
 		}
-		asc, desc, lh := int32(0), int32(0), int32(0)
+		asc, desc, lh, xh := int32(0), int32(0), int32(0), int32(0)
+		align, shift := linebox.LbBaseline(), int32(0)
 		if el >= 0 && face != nil && upem > 0 {
-			if size := d.lengthLu(d.Value(el, "font-size")); size > 0 {
+			size := d.lengthLu(d.Value(el, "font-size"))
+			if size > 0 {
 				asc = lu.LuScale(metrics.HheaAscender(face), size, upem)
 				desc = lu.LuScale(-metrics.HheaDescender(face), size, upem)
+				// THE X-HEIGHT, which `middle` centres on (D900): the font's
+				// `sxHeight`, or half an em where it has none -- CSS Values 4's
+				// fallback, which `metrics/x-height` leaves to the caller.
+				xh = size / 2
+				if x := metrics.XHeight(face); x > 0 {
+					xh = lu.LuScale(x, size, upem)
+				}
 			}
 			lh = d.lengthLu(d.Value(el, "line-height"))
 			if lh <= 0 {
 				lh = asc + desc
 			}
+			align, shift = d.verticalAlign(el, size, lh)
 		}
-		for _, v := range []int32{asc, desc, lh, linebox.LbBaseline(), 0, 0, 0} {
+		// THE PARENT IS THE STRUT, cell 5 nought: every box aligns against the
+		// paragraph, so a `super` inside a `super` is raised once -- the
+		// nesting is P3.11c's own leaf, and `pa-line-boxes` writes row 0 anyway.
+		for _, v := range []int32{asc, desc, lh, align, shift, 0, xh} {
 			port.CellsPush(out, v)
 		}
 	}
 	return out
+}
+
+// verticalAlign is an element's `vertical-align` as `nome.linebox`'s keyword and
+// the shift two of them need (D900). `sub` and `super` shift by
+// `lb-script-shift`; a length is itself and a percentage is of the element's own
+// `line-height`, both `lb-length`. Anything else is `baseline`.
+func (d *Document) verticalAlign(el, size, lh int32) (int32, int32) {
+	v := strings.TrimSpace(d.Value(el, "vertical-align"))
+	switch v {
+	case "", "baseline":
+		return linebox.LbBaseline(), 0
+	case "sub":
+		return linebox.LbSub(), linebox.LbScriptShift(linebox.LbSub(), size)
+	case "super":
+		return linebox.LbSuper(), linebox.LbScriptShift(linebox.LbSuper(), size)
+	case "text-top":
+		return linebox.LbTextTop(), 0
+	case "text-bottom":
+		return linebox.LbTextBottom(), 0
+	case "middle":
+		return linebox.LbMiddle(), 0
+	case "top":
+		return linebox.LbTop(), 0
+	case "bottom":
+		return linebox.LbBottom(), 0
+	}
+	if strings.HasSuffix(v, "%") {
+		if p, err := strconv.ParseFloat(strings.TrimSuffix(v, "%"), 64); err == nil {
+			return linebox.LbLength(), int32(float64(lh) * p / 100)
+		}
+		return linebox.LbBaseline(), 0
+	}
+	return linebox.LbLength(), d.lengthLu(v)
 }
 
 // faceSet is the document's faces as `nome.fontpick` reads them (D898): one

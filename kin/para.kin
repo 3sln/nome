@@ -52,7 +52,8 @@
                                 ln-fit-hyphens ln-fit-hyphens-ti]]
             [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
             [nome.linebox :refer [lb-stride lb-count lb-height
-                                  lb-baseline-from-top]]
+                                  lb-baseline-from-top
+                                  lb-row-baseline-from-top]]
             [nome.lu :refer [lu-mul lu-add lu-sub lu-scale]]
             [nome.cmap :refer [glyph-for]]
             [nome.metrics :refer [advance]]
@@ -945,6 +946,35 @@
   (comment "inline lowers it, which `lb-above` of the strut alone cannot say.")
   (pa-line-boxes out owner metrics box line lbs)
   (return (lb-baseline-from-top lbs)))
+
+(defn ^:pub ^I32 pa-box-baseline-of [^Cells out ^Cells owner ^Cells metrics
+                                    ^I32 box ^I32 line ^I32 who
+                                    ^:mut ^Cells lbs]
+  (comment "Where box `who`'s baseline sits on one line, measured down from")
+  (comment "the line box's top (D900): the line's baseline for a box aligned")
+  (comment "to it, and above or below it by the box's `vertical-align`. A box")
+  (comment "not on the line answers the line's own baseline.")
+  (comment "")
+  (comment "ITS ROW IS ITS FIRST RUN'S, walked the way `pa-line-boxes` wrote")
+  (comment "them: the strut is row 0 and each change of owner is a row.")
+  (pa-line-boxes out owner metrics box line lbs)
+  (if (< line 0)
+    (return (lb-baseline-from-top lbs)))
+  (if (>= line (ln-line-count out))
+    (return (lb-baseline-from-top lbs)))
+  (let [^I32 end (ln-line-end out line)
+        ^:mut ^I32 at (ln-line-start out line)
+        ^:mut ^I32 was -1
+        ^:mut ^I32 row 0]
+    (while (< at end)
+      (do (let [^I32 whose (pa-owner-of owner at)]
+            (if (!= whose was)
+              (do (set row (+ row 1))
+                  (set was whose)
+                  (if (== whose who)
+                    (return (lb-row-baseline-from-top lbs row))))))
+          (set at (+ at 1))))
+    (return (lb-baseline-from-top lbs))))
 
 (defn ^:pub ^I32 pa-height-of [^Cells out ^Cells owner ^Cells metrics
                                ^I32 box ^:mut ^Cells lbs]

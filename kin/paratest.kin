@@ -43,7 +43,7 @@
                                pa-text-strictness pa-text-words pa-text-cjk
                                pa-text-wrap pa-text-at pa-text-tailor
                                pa-text-overflow pa-lines-box
-                               pa-unicode pa-unicode-faced pa-uni-face]]
+                               pa-unicode pa-unicode-faced pa-uni-face pa-box-baseline-of pa-line-baseline-of]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
                                     lb-wb-break-all lb-wb-break-word]]
@@ -1397,3 +1397,31 @@
     (assert-eq (cells-at one 1) 98 "and its character")
     (assert-eq (pa-uni-face uni 0 one) 1 "and face nought its own")
     (assert-eq (cells-at one 1) 97 "which is the other character")))
+
+(defn ^I32 push-shifted [^:mut ^Cells m ^I32 asc ^I32 desc ^I32 lh ^I32 align
+                         ^I32 shift]
+  (comment "One box's `nome.linebox` row: no parent (the strut) and an")
+  (comment "x-height of half the ascent, which no law here reads.")
+  (cells-push m asc) (cells-push m desc) (cells-push m lh)
+  (cells-push m align) (cells-push m shift) (cells-push m 0)
+  (cells-push m (quot asc 2))
+  (return 0))
+
+;; A RAISED BOX IS DRAWN ABOVE ITS LINE'S BASELINE (D900): box 1 is `super`
+;; by 4, box 2 sits on the baseline, and each is asked where its own baseline
+;; is. Box 0 is the paragraph, the strut.
+(deftest test-a-raised-box-has-its-own-baseline
+  (let [^:mut ^Cells m (new-cells) ^:mut ^Cells out (new-cells)
+        ^:mut ^Cells owner (new-cells) ^:mut ^Cells lbs (new-cells)]
+    (push-shifted m 12 4 20 0 0)
+    (push-shifted m 12 4 20 2 4)
+    (push-shifted m 12 4 20 0 0)
+    (cells-push owner 1) (cells-push owner 1) (cells-push owner 2)
+    (cells-push out 0) (cells-push out 3) (cells-push out 30)
+    (let [^I32 base (pa-line-baseline-of out owner m 0 0 lbs)]
+      (assert-eq (pa-box-baseline-of out owner m 0 0 2 lbs) base
+                 "a box on the baseline is drawn on it")
+      (assert-eq (pa-box-baseline-of out owner m 0 0 1 lbs) (- base 4)
+                 "and a super box 4 above it")
+      (assert-eq (pa-box-baseline-of out owner m 0 0 7 lbs) base
+                 "and a box not on the line answers the line's"))))

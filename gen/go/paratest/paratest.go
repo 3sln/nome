@@ -1219,3 +1219,36 @@ func TestAGlyphIsNamedByItsFace(t *testing.T) {
 	port.AssertEq(t, para.PaUniFace(uni, 0, one), 1, "and face nought its own")
 	port.AssertEq(t, port.CellsAt(one, 1), 97, "which is the other character")
 }
+
+func pushShifted(m *port.Cells, asc int32, desc int32, lh int32, align int32, shift int32) int32 {
+	// One box's `nome.linebox` row: no parent (the strut) and an
+	// x-height of half the ascent, which no law here reads.
+	port.CellsPush(m, asc)
+	port.CellsPush(m, desc)
+	port.CellsPush(m, lh)
+	port.CellsPush(m, align)
+	port.CellsPush(m, shift)
+	port.CellsPush(m, 0)
+	port.CellsPush(m, asc/2)
+	return 0
+}
+
+func TestARaisedBoxHasItsOwnBaseline(t *testing.T) {
+	var m *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var lbs *port.Cells = port.NewCells()
+	pushShifted(m, 12, 4, 20, 0, 0)
+	pushShifted(m, 12, 4, 20, 2, 4)
+	pushShifted(m, 12, 4, 20, 0, 0)
+	port.CellsPush(owner, 1)
+	port.CellsPush(owner, 1)
+	port.CellsPush(owner, 2)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 3)
+	port.CellsPush(out, 30)
+	var base int32 = para.PaLineBaselineOf(out, owner, m, 0, 0, lbs)
+	port.AssertEq(t, para.PaBoxBaselineOf(out, owner, m, 0, 0, 2, lbs), base, "a box on the baseline is drawn on it")
+	port.AssertEq(t, para.PaBoxBaselineOf(out, owner, m, 0, 0, 1, lbs), base-4, "and a super box 4 above it")
+	port.AssertEq(t, para.PaBoxBaselineOf(out, owner, m, 0, 0, 7, lbs), base, "and a box not on the line answers the line's")
+}

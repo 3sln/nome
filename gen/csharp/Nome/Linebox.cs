@@ -321,6 +321,42 @@ public static class Linebox {
         int h = LbHeight(boxes);
         return above + (h - mid);
     }
+    public static int LbRowBaselineFromTop(nome.Port.Cells boxes, int i) {
+        // Where ONE ROW's baseline sits, measured down from the top of the
+        // line box (D900) -- what a caller draws a raised or lowered box's
+        // glyphs with, where `lb-baseline-from-top` is the strut's.
+        // 
+        // ITS SUBTREE ROOT FIRST, then the row's offset up from the root.
+        // The strut's root sits at the line's baseline; a `top` root's
+        // subtree hangs from the line box's top, so its baseline is the
+        // subtree's reach above it; a `bottom` root's stands on the line
+        // box's bottom, so its baseline is the subtree's reach below it up
+        // from there.
+        int r = LbRootAt(boxes, i);
+        int off = LbBaselineOf(boxes, i);
+        if (r == 0) {
+            return LbBaselineFromTop(boxes) - off;
+        }
+        if (LbAlignAt(boxes, r) == LbTop()) {
+            return LbSubtreeAbove(boxes, r) - off;
+        }
+        return (LbHeight(boxes) - LbSubtreeBelow(boxes, r)) - off;
+    }
+    public static int LbScriptShift(int align, int size) {
+        // How far `sub` lowers and `super` raises a box, which §10.8.1
+        // leaves to the user agent -- `the proper position for subscripts`
+        // -- and so is a CHOICE, stated: a fifth of the box's own font size
+        // down and a third of it up, which is Blink's arithmetic less its
+        // extra pixel. A font's own `OS/2` offsets would be the finer answer
+        // and are the leaf left open.
+        if (align == LbSub()) {
+            return size / 5;
+        }
+        if (align == LbSuper()) {
+            return size / 3;
+        }
+        return 0;
+    }
     public static int LbAtomicAscent(int height, int baseline, int has, int visible) {
         // How far an atomic inline reaches above its baseline: the baseline
         // itself, measured down from the margin-box top -- or the whole

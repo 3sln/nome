@@ -1983,7 +1983,8 @@ public sealed class Document {
                         int lx = x0 + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], avail, indent);
                         // EACH LINE'S OWN TOP AND BASELINE (D896).
                         int ly = y0 + nome.Para.PaLineTopOf(outp, owner, lmetrics, b, lbs, i)
-                            + nome.Para.PaLineBaselineOf(outp, owner, lmetrics, b, i, lbs);
+                            // AND THE TEXT BOX'S OWN BASELINE ON IT (D900).
+                            + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, i, tb, lbs);
                         int ng = nome.Para.PaRunOf(cps, buf, outp, owner, tb, i, lx, ly,
                             nome.Para.PaLineStretch(cps, outp, i, ta[0], avail, indent), run);
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
@@ -4575,6 +4576,33 @@ public sealed class Document {
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /// <summary>`vertical-align` as `nome.linebox`'s keyword and shift (D900);
+    /// see the Go host.</summary>
+    private (int, int) VerticalAlign(int el, int size, int lh) {
+        string v = Value(el, "vertical-align").Trim();
+        switch (v) {
+            case "": case "baseline": return (nome.Linebox.LbBaseline(), 0);
+            case "sub": return (nome.Linebox.LbSub(),
+                nome.Linebox.LbScriptShift(nome.Linebox.LbSub(), size));
+            case "super": return (nome.Linebox.LbSuper(),
+                nome.Linebox.LbScriptShift(nome.Linebox.LbSuper(), size));
+            case "text-top": return (nome.Linebox.LbTextTop(), 0);
+            case "text-bottom": return (nome.Linebox.LbTextBottom(), 0);
+            case "middle": return (nome.Linebox.LbMiddle(), 0);
+            case "top": return (nome.Linebox.LbTop(), 0);
+            case "bottom": return (nome.Linebox.LbBottom(), 0);
+        }
+        if (v.EndsWith("%")) {
+            if (double.TryParse(v.Substring(0, v.Length - 1).Trim(),
+                    System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out double p)) {
+                return (nome.Linebox.LbLength(), (int) (lh * p / 100));
+            }
+            return (nome.Linebox.LbBaseline(), 0);
+        }
+        return (nome.Linebox.LbLength(), LengthLu(v));
+    }
+
     /// <summary>The document's faces as `nome.fontpick` reads them (D898); see
     /// the Go host.</summary>
     private sealed class FaceSet {
@@ -4646,17 +4674,24 @@ public sealed class Document {
             // THE BOX'S OWN FACE (D898).
             byte[] face = have && el >= 0 ? FaceBytes(FaceOf(fset, el)) : null;
             int upem = face != null ? nome.Metrics.UnitsPerEm(face) : 0;
-            int asc = 0, desc = 0, lh = 0;
+            int asc = 0, desc = 0, lh = 0, xh = 0;
+            int vaAlign = nome.Linebox.LbBaseline(), vaShift = 0;
             if (el >= 0 && have && upem > 0) {
                 int size = LengthLu(Value(el, "font-size"));
                 if (size > 0) {
                     asc = nome.Lu.LuScale(nome.Metrics.HheaAscender(face), size, upem);
                     desc = nome.Lu.LuScale(-nome.Metrics.HheaDescender(face), size, upem);
+                    // THE X-HEIGHT `middle` centres on (D900), or half an em.
+                    xh = size / 2;
+                    int xhf = nome.Metrics.XHeight(face);
+                    if (xhf > 0) xh = nome.Lu.LuScale(xhf, size, upem);
                 }
                 lh = LengthLu(Value(el, "line-height"));
                 if (lh <= 0) lh = asc + desc;
+                (vaAlign, vaShift) = VerticalAlign(el, size, lh);
             }
-            foreach (int v in new int[] {asc, desc, lh, nome.Linebox.LbBaseline(), 0, 0, 0}) {
+            // THE PARENT IS THE STRUT; the Go host's comment has the rest.
+            foreach (int v in new int[] {asc, desc, lh, vaAlign, vaShift, 0, xh}) {
                 nome.Port.CellsPush(outm, v);
             }
         }

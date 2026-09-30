@@ -890,6 +890,38 @@ pub fn pa_line_baseline_of(out: &mut crate::port::Cells, owner: &mut crate::port
     pa_line_boxes(out, owner, metrics, r#box, line, lbs);
     return lb_baseline_from_top(lbs);
 }
+pub fn pa_box_baseline_of(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, r#box: i32, line: i32, who: i32, mut lbs: &mut crate::port::Cells) -> i32 {
+    // Where box `who`'s baseline sits on one line, measured down from
+    // the line box's top (D900): the line's baseline for a box aligned
+    // to it, and above or below it by the box's `vertical-align`. A box
+    // not on the line answers the line's own baseline.
+    // 
+    // ITS ROW IS ITS FIRST RUN'S, walked the way `pa-line-boxes` wrote
+    // them: the strut is row 0 and each change of owner is a row.
+    pa_line_boxes(out, owner, metrics, r#box, line, lbs);
+    if line < 0 {
+        return lb_baseline_from_top(lbs);
+    }
+    if line >= ln_line_count(out) {
+        return lb_baseline_from_top(lbs);
+    }
+    let end: i32 = ln_line_end(out, line);
+    let mut at: i32 = ln_line_start(out, line);
+    let mut was: i32 = -1;
+    let mut row: i32 = 0;
+    while at < end {
+        let whose: i32 = pa_owner_of(owner, at);
+        if whose != was {
+            row += 1;
+            was = whose;
+            if whose == who {
+                return lb_row_baseline_from_top(lbs, row);
+            }
+        }
+        at += 1;
+    }
+    return lb_baseline_from_top(lbs);
+}
 pub fn pa_height_of(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, r#box: i32, mut lbs: &mut crate::port::Cells) -> i32 {
     // The paragraph's block size when its lines are NOT all the same
     // height: the sum of them. `pa-height` multiplies instead, which is

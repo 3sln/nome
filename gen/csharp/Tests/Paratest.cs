@@ -1188,4 +1188,36 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaUniFace(uni, 0, one), 1, "and face nought its own");
         nome.Port.AssertEq(nome.Port.CellsAt(one, 1), 97, "which is the other character");
     }
+    internal static int PushShifted(nome.Port.Cells m, int asc, int desc, int lh, int align, int shift) {
+        // One box's `nome.linebox` row: no parent (the strut) and an
+        // x-height of half the ascent, which no law here reads.
+        nome.Port.CellsPush(m, asc);
+        nome.Port.CellsPush(m, desc);
+        nome.Port.CellsPush(m, lh);
+        nome.Port.CellsPush(m, align);
+        nome.Port.CellsPush(m, shift);
+        nome.Port.CellsPush(m, 0);
+        nome.Port.CellsPush(m, asc / 2);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestARaisedBoxHasItsOwnBaseline() {
+        nome.Port.Cells m = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells lbs = nome.Port.NewCells();
+        PushShifted(m, 12, 4, 20, 0, 0);
+        PushShifted(m, 12, 4, 20, 2, 4);
+        PushShifted(m, 12, 4, 20, 0, 0);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 2);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 3);
+        nome.Port.CellsPush(@out, 30);
+        int @base = Para.PaLineBaselineOf(@out, owner, m, 0, 0, lbs);
+        nome.Port.AssertEq(Para.PaBoxBaselineOf(@out, owner, m, 0, 0, 2, lbs), @base, "a box on the baseline is drawn on it");
+        nome.Port.AssertEq(Para.PaBoxBaselineOf(@out, owner, m, 0, 0, 1, lbs), @base - 4, "and a super box 4 above it");
+        nome.Port.AssertEq(Para.PaBoxBaselineOf(@out, owner, m, 0, 0, 7, lbs), @base, "and a box not on the line answers the line's");
+    }
 }

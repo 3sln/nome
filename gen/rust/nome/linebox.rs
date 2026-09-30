@@ -318,6 +318,42 @@ pub fn lb_baseline_from_top(boxes: &mut crate::port::Cells) -> i32 {
     let h: i32 = lb_height(boxes);
     return above + (h - mid);
 }
+pub fn lb_row_baseline_from_top(boxes: &mut crate::port::Cells, i: i32) -> i32 {
+    // Where ONE ROW's baseline sits, measured down from the top of the
+    // line box (D900) -- what a caller draws a raised or lowered box's
+    // glyphs with, where `lb-baseline-from-top` is the strut's.
+    // 
+    // ITS SUBTREE ROOT FIRST, then the row's offset up from the root.
+    // The strut's root sits at the line's baseline; a `top` root's
+    // subtree hangs from the line box's top, so its baseline is the
+    // subtree's reach above it; a `bottom` root's stands on the line
+    // box's bottom, so its baseline is the subtree's reach below it up
+    // from there.
+    let r: i32 = lb_root_at(boxes, i);
+    let off: i32 = lb_baseline_of(boxes, i);
+    if r == 0 {
+        return lb_baseline_from_top(boxes) - off;
+    }
+    if lb_align_at(boxes, r) == lb_top() {
+        return lb_subtree_above(boxes, r) - off;
+    }
+    return (lb_height(boxes) - lb_subtree_below(boxes, r)) - off;
+}
+pub fn lb_script_shift(align: i32, size: i32) -> i32 {
+    // How far `sub` lowers and `super` raises a box, which §10.8.1
+    // leaves to the user agent -- `the proper position for subscripts`
+    // -- and so is a CHOICE, stated: a fifth of the box's own font size
+    // down and a third of it up, which is Blink's arithmetic less its
+    // extra pixel. A font's own `OS/2` offsets would be the finer answer
+    // and are the leaf left open.
+    if align == lb_sub() {
+        return size / 5;
+    }
+    if align == lb_super() {
+        return size / 3;
+    }
+    return 0;
+}
 pub fn lb_atomic_ascent(height: i32, baseline: i32, has: i32, visible: i32) -> i32 {
     // How far an atomic inline reaches above its baseline: the baseline
     // itself, measured down from the margin-box top -- or the whole

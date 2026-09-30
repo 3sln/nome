@@ -5776,8 +5776,10 @@ impl Document {
                         // EACH LINE'S OWN TOP AND BASELINE (D896).
                         let top = para::pa_line_top_of(&mut out, &mut owner, &mut lmetrics, b,
                                                        &mut lbs, i);
-                        let above = para::pa_line_baseline_of(&mut out, &mut owner,
-                                                              &mut lmetrics, b, i, &mut lbs);
+                        // AND THE TEXT BOX'S OWN BASELINE ON IT (D900).
+                        let above = para::pa_box_baseline_of(&mut out, &mut owner,
+                                                             &mut lmetrics, b, i, tb,
+                                                             &mut lbs);
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
                         let off = para::pa_line_offset(&mut cps, &mut out, i, align,
                                                        rtl, avail, indent);
@@ -6722,25 +6724,62 @@ impl Document {
             } else {
                 (Vec::new(), 0)
             };
-            let (mut asc, mut desc, mut lh) = (0, 0, 0);
+            let (mut asc, mut desc, mut lh, mut xh) = (0, 0, 0, 0);
+            let (mut align, mut shift) = (linebox::lb_baseline(), 0);
             if el >= 0 && have && upem > 0 {
                 let fs = self.value(el, "font-size");
                 let size = self.length_lu(&fs);
                 if size > 0 {
                     asc = lu::lu_scale(metrics::hhea_ascender(&face), size, upem);
                     desc = lu::lu_scale(-metrics::hhea_descender(&face), size, upem);
+                    // THE X-HEIGHT `middle` centres on (D900), or half an em.
+                    xh = size / 2;
+                    let x = metrics::x_height(&face);
+                    if x > 0 {
+                        xh = lu::lu_scale(x, size, upem);
+                    }
                 }
                 let lv = self.value(el, "line-height");
                 lh = self.length_lu(&lv);
                 if lh <= 0 {
                     lh = asc + desc;
                 }
+                let (a, s) = self.vertical_align(el, size, lh);
+                align = a;
+                shift = s;
             }
-            for v in [asc, desc, lh, linebox::lb_baseline(), 0, 0, 0] {
+            // THE PARENT IS THE STRUT; the Go host's comment has the rest.
+            for v in [asc, desc, lh, align, shift, 0, xh] {
                 port::cells_push(&mut out, v);
             }
         }
         out
+    }
+
+    /// `vertical-align` as `nome.linebox`'s keyword and shift (D900); see the
+    /// Go host's `verticalAlign`.
+    fn vertical_align(&mut self, el: i32, size: i32, lh: i32) -> (i32, i32) {
+        let v = self.value(el, "vertical-align").trim().to_string();
+        match v.as_str() {
+            "" | "baseline" => return (linebox::lb_baseline(), 0),
+            "sub" => return (linebox::lb_sub(),
+                             linebox::lb_script_shift(linebox::lb_sub(), size)),
+            "super" => return (linebox::lb_super(),
+                               linebox::lb_script_shift(linebox::lb_super(), size)),
+            "text-top" => return (linebox::lb_text_top(), 0),
+            "text-bottom" => return (linebox::lb_text_bottom(), 0),
+            "middle" => return (linebox::lb_middle(), 0),
+            "top" => return (linebox::lb_top(), 0),
+            "bottom" => return (linebox::lb_bottom(), 0),
+            _ => {}
+        }
+        if let Some(p) = v.strip_suffix('%') {
+            return match p.trim().parse::<f64>() {
+                Ok(f) => (linebox::lb_length(), (lh as f64 * f / 100.0) as i32),
+                Err(_) => (linebox::lb_baseline(), 0),
+            };
+        }
+        (linebox::lb_length(), self.length_lu(&v))
     }
 
     /// The document's faces as `fp-describe` rows (D898).

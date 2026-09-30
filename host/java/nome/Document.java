@@ -1321,7 +1321,8 @@ public final class Document {
                         int lx = x0 + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], avail, indent);
                         // EACH LINE'S OWN TOP AND BASELINE (D896).
                         int ly = y0 + nome.Para.paLineTopOf(out, owner, lmetrics, b, lbs, i)
-                            + nome.Para.paLineBaselineOf(out, owner, lmetrics, b, i, lbs);
+                            // AND THE TEXT BOX'S OWN BASELINE ON IT (D900).
+                            + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs);
                         int ng = nome.Para.paRunOf(cps, buf, out, owner, tb, i, lx, ly,
                             nome.Para.paLineStretch(cps, out, i, ta[0], avail, indent), run);
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
@@ -3739,6 +3740,33 @@ public final class Document {
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /** `vertical-align` as `nome.linebox`'s keyword and shift (D900); see the Go host. */
+    private int[] verticalAlign(int el, int size, int lh) {
+        String v = value(el, "vertical-align").trim();
+        switch (v) {
+            case "": case "baseline": return new int[] {nome.Linebox.lbBaseline(), 0};
+            case "sub": return new int[] {nome.Linebox.lbSub(),
+                nome.Linebox.lbScriptShift(nome.Linebox.lbSub(), size)};
+            case "super": return new int[] {nome.Linebox.lbSuper(),
+                nome.Linebox.lbScriptShift(nome.Linebox.lbSuper(), size)};
+            case "text-top": return new int[] {nome.Linebox.lbTextTop(), 0};
+            case "text-bottom": return new int[] {nome.Linebox.lbTextBottom(), 0};
+            case "middle": return new int[] {nome.Linebox.lbMiddle(), 0};
+            case "top": return new int[] {nome.Linebox.lbTop(), 0};
+            case "bottom": return new int[] {nome.Linebox.lbBottom(), 0};
+            default: break;
+        }
+        if (v.endsWith("%")) {
+            try {
+                double p = Double.parseDouble(v.substring(0, v.length() - 1).trim());
+                return new int[] {nome.Linebox.lbLength(), (int) (lh * p / 100)};
+            } catch (NumberFormatException ex) {
+                return new int[] {nome.Linebox.lbBaseline(), 0};
+            }
+        }
+        return new int[] {nome.Linebox.lbLength(), lengthLu(v)};
+    }
+
     /** The document's faces as `nome.fontpick` reads them (D898); see the Go host. */
     private static final class FaceSet {
         final nome.Port.Cells faces = nome.Port.newCells();
@@ -3808,17 +3836,24 @@ public final class Document {
             // THE BOX'S OWN FACE (D898).
             byte[] face = have && el >= 0 ? faceBytes(faceOf(fset, el)) : null;
             int upem = face != null ? nome.Metrics.unitsPerEm(face) : 0;
-            int asc = 0, desc = 0, lh = 0;
+            int asc = 0, desc = 0, lh = 0, xh = 0;
+            int[] va = {nome.Linebox.lbBaseline(), 0};
             if (el >= 0 && have && upem > 0) {
                 int size = lengthLu(value(el, "font-size"));
                 if (size > 0) {
                     asc = nome.Lu.luScale(nome.Metrics.hheaAscender(face), size, upem);
                     desc = nome.Lu.luScale(-nome.Metrics.hheaDescender(face), size, upem);
+                    // THE X-HEIGHT `middle` centres on (D900), or half an em.
+                    xh = size / 2;
+                    int x = nome.Metrics.xHeight(face);
+                    if (x > 0) xh = nome.Lu.luScale(x, size, upem);
                 }
                 lh = lengthLu(value(el, "line-height"));
                 if (lh <= 0) lh = asc + desc;
+                va = verticalAlign(el, size, lh);
             }
-            for (int v : new int[] {asc, desc, lh, nome.Linebox.lbBaseline(), 0, 0, 0}) {
+            // THE PARENT IS THE STRUT; the Go host's comment has the rest.
+            for (int v : new int[] {asc, desc, lh, va[0], va[1], 0, xh}) {
                 nome.Port.cellsPush(out, v);
             }
         }

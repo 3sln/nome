@@ -385,6 +385,38 @@
         ^I32 h (lb-height boxes)]
     (return (+ above (- h mid)))))
 
+(defn ^:pub ^I32 lb-row-baseline-from-top [^Cells boxes ^I32 i]
+  (comment "Where ONE ROW's baseline sits, measured down from the top of the")
+  (comment "line box (D900) -- what a caller draws a raised or lowered box's")
+  (comment "glyphs with, where `lb-baseline-from-top` is the strut's.")
+  (comment "")
+  (comment "ITS SUBTREE ROOT FIRST, then the row's offset up from the root.")
+  (comment "The strut's root sits at the line's baseline; a `top` root's")
+  (comment "subtree hangs from the line box's top, so its baseline is the")
+  (comment "subtree's reach above it; a `bottom` root's stands on the line")
+  (comment "box's bottom, so its baseline is the subtree's reach below it up")
+  (comment "from there.")
+  (let [^I32 r (lb-root-at boxes i)
+        ^I32 off (lb-baseline-of boxes i)]
+    (if (== r 0)
+      (return (- (lb-baseline-from-top boxes) off)))
+    (if (== (lb-align-at boxes r) (lb-top))
+      (return (- (lb-subtree-above boxes r) off)))
+    (return (- (- (lb-height boxes) (lb-subtree-below boxes r)) off))))
+
+(defn ^:pub ^I32 lb-script-shift [^I32 align ^I32 size]
+  (comment "How far `sub` lowers and `super` raises a box, which §10.8.1")
+  (comment "leaves to the user agent -- `the proper position for subscripts`")
+  (comment "-- and so is a CHOICE, stated: a fifth of the box's own font size")
+  (comment "down and a third of it up, which is Blink's arithmetic less its")
+  (comment "extra pixel. A font's own `OS/2` offsets would be the finer answer")
+  (comment "and are the leaf left open.")
+  (if (== align (lb-sub))
+    (return (quot size 5)))
+  (if (== align (lb-super))
+    (return (quot size 3)))
+  (return 0))
+
 ;; -------------------------------------------- an atomic inline (D700)
 ;;
 ;; A replaced element or an inline-block sits on a line as a BOX and not as
