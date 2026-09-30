@@ -5609,11 +5609,32 @@ impl Document {
                 let y0 = blocklayout::bm_at(model, b,
                                             blocklayout::bm_edges_block_start());
                 let above = linebox::lb_above(lh, ascent, descent);
-                let tb = self.first_text_box(b);
-                // AND A HIDDEN PARAGRAPH IS LAID OUT AND NOT DRAWN (D889).
-                if tb >= 0 && !self.hidden(el) {
+                // ONE ROW PER TEXT BOX (D893): each holds, per line, only the
+                // glyphs its characters own, in its own colour; a hidden text
+                // box files none (D889). The Go host's comment has the rest.
+                let mut run = port::Cells::new();
+                let mut seen: Vec<i32> = Vec::new();
+                for k in 0..port::cells_len(&owner) {
+                    let tb = port::cells_at(&owner, k);
+                    if seen.contains(&tb) {
+                        continue;
+                    }
+                    seen.push(tb);
+                    let tel = self.box_at(e, tb, boxtree::bf_el());
+                    if tel < 0
+                        || dom::node_at(&mut self.nodes, tel, dom::nf_kind()) != dom::nk_text()
+                        || self.hidden(tel)
+                    {
+                        continue;
+                    }
+                    let mut tcolour = colour;
+                    let pe = dom::node_at(&mut self.nodes, tel, dom::nf_parent());
+                    if pe >= 0 {
+                        if let Some(c) = self.colour_of(pe, "color") {
+                            tcolour = c;
+                        }
+                    }
                     let at = port::cells_len(runs);
-                    let mut run = port::Cells::new();
                     for i in 0..count {
                         let top = para::pa_line_top(&mut out, lh, i);
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
@@ -5622,9 +5643,10 @@ impl Document {
                         // AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
                         let stretch = para::pa_line_stretch(&mut cps, &mut out, i, align,
                                                             avail, indent);
-                        let nglyphs = para::pa_run(&mut cps, &mut buf, &mut out, i,
-                                                   x0 + off, y0 + top + above, stretch,
-                                                   &mut run);
+                        let nglyphs = para::pa_run_of(&mut cps, &mut buf, &mut out,
+                                                      &mut owner, tb, i, x0 + off,
+                                                      y0 + top + above, stretch,
+                                                      &mut run);
                         port::cells_push(runs, nglyphs);
                         let rn = port::cells_len(&mut run);
                         for c in 0..rn {
@@ -5638,31 +5660,13 @@ impl Document {
                     port::cells_set(texts, row + 2, 0);
                     port::cells_set(texts, row + 3, size);
                     port::cells_set(texts, row + 4, displaylist::dl_srgb());
-                    port::cells_set(texts, row + 5, colour);
+                    port::cells_set(texts, row + 5, tcolour);
                     port::cells_set(texts, row + 6, b);
                 }
             }
             measured += 1;
         }
         measured
-    }
-
-    /// The one text box among a box's descendants, or -1 for none or more than one.
-    ///
-    /// A DESCENDANT AND NOT A CHILD, because an inline box is transparent to a
-    /// line: `<p>a <em>b</em></p>` puts the `b` inside the `<em>`'s box and both
-    /// texts are in the paragraph's line boxes.
-    ///
-    /// AND MORE THAN ONE IS -1 RATHER THAN THE FIRST, which is the boundary: the
-    /// runs cover the whole paragraph, so filing them under one of several text
-    /// boxes would draw the paragraph once per box.
-    fn first_text_box(&mut self, box_: i32) -> i32 {
-        // `pa_first_text` (D861): the paragraph's runs go under its FIRST text
-        // box, so a paragraph of several draws once rather than not at all.
-        let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-        let tb = para::pa_first_text(&mut boxes, &mut kids, &mut self.nodes, box_);
-        self.boxes = Some((boxes, kids, root));
-        tb
     }
 
     /// One side of `margin`, `border` or `padding` in LayoutUnits, asked for by the

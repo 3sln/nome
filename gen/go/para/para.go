@@ -463,7 +463,12 @@ func PaLineTop(out *port.Cells, lineHeight int32, line int32) int32 {
 	return lu.LuMul(PaLineHeight(lineHeight), line)
 }
 
-func PaRun(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, x0 int32, y0 int32, stretch int32, run *port.Cells) int32 {
+func PaRunOf(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, y0 int32, stretch int32, run *port.Cells) int32 {
+	// AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
+	// (D893): each character's box is `owner`'s cell, so a paragraph's
+	// line can be written once per TEXT BOX -- each drawn in its own
+	// colour -- while the pen still moves over every glyph, so no glyph
+	// lands anywhere but where the whole line put it.
 	// One line's glyphs as three cells each -- the id, and where its
 	// origin goes -- with `x0` the line's start and `y0` its BASELINE.
 	// Answers how many glyphs it wrote.
@@ -506,14 +511,16 @@ func PaRun(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, x0 in
 	var opps int32 = lines.LnOpportunities(text, from, to)
 	for i < last {
 		if shape.ShHiddenAt(buf, i) == 0 {
-			port.CellsPush(run, shape.ShGlyphAt(buf, i))
-			port.CellsPush(run, lu.LuAdd(pen, shape.ShXOffsetAt(buf, i)))
-			// AND THE Y OFFSET IS SUBTRACTED, because a font
-			// measures up from the baseline and a page
-			// measures down from its top. A mark raised in
-			// font space moves toward the top of the page.
-			port.CellsPush(run, lu.LuSub(y0, shape.ShYOffsetAt(buf, i)))
-			n += 1
+			if (who < 0) || (port.CellsAt(owner, shape.ShClusterAt(buf, i)) == who) {
+				port.CellsPush(run, shape.ShGlyphAt(buf, i))
+				port.CellsPush(run, lu.LuAdd(pen, shape.ShXOffsetAt(buf, i)))
+				// AND THE Y OFFSET IS SUBTRACTED, because a font
+				// measures up from the baseline and a page
+				// measures down from its top. A mark raised in
+				// font space moves toward the top of the page.
+				port.CellsPush(run, lu.LuSub(y0, shape.ShYOffsetAt(buf, i)))
+				n += 1
+			}
 		}
 		// AND THE PEN MOVES FOR A GLYPH THAT IS NOT DRAWN, which
 		// `sh-slice-width` also does: the width of a line and the

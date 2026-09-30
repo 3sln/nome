@@ -429,7 +429,12 @@ public final class Para {
         }
         return Lu.luMul(paLineHeight(lineHeight), line);
     }
-    public static int paRun(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int line, int x0, int y0, int stretch, nome.Port.Cells run) {
+    public static int paRunOf(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int y0, int stretch, nome.Port.Cells run) {
+        // AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
+        // (D893): each character's box is `owner`'s cell, so a paragraph's
+        // line can be written once per TEXT BOX -- each drawn in its own
+        // colour -- while the pen still moves over every glyph, so no glyph
+        // lands anywhere but where the whole line put it.
         // One line's glyphs as three cells each -- the id, and where its
         // origin goes -- with `x0` the line's start and `y0` its BASELINE.
         // Answers how many glyphs it wrote.
@@ -472,14 +477,16 @@ public final class Para {
         int opps = Lines.lnOpportunities(text, from, to);
         while (i < last) {
             if (Shape.shHiddenAt(buf, i) == 0) {
-                nome.Port.cellsPush(run, Shape.shGlyphAt(buf, i));
-                nome.Port.cellsPush(run, Lu.luAdd(pen, Shape.shXOffsetAt(buf, i)));
-                // AND THE Y OFFSET IS SUBTRACTED, because a font
-                // measures up from the baseline and a page
-                // measures down from its top. A mark raised in
-                // font space moves toward the top of the page.
-                nome.Port.cellsPush(run, Lu.luSub(y0, Shape.shYOffsetAt(buf, i)));
-                n += 1;
+                if ((who < 0) || (nome.Port.cellsAt(owner, Shape.shClusterAt(buf, i)) == who)) {
+                    nome.Port.cellsPush(run, Shape.shGlyphAt(buf, i));
+                    nome.Port.cellsPush(run, Lu.luAdd(pen, Shape.shXOffsetAt(buf, i)));
+                    // AND THE Y OFFSET IS SUBTRACTED, because a font
+                    // measures up from the baseline and a page
+                    // measures down from its top. A mark raised in
+                    // font space moves toward the top of the page.
+                    nome.Port.cellsPush(run, Lu.luSub(y0, Shape.shYOffsetAt(buf, i)));
+                    n += 1;
+                }
             }
             // AND THE PEN MOVES FOR A GLYPH THAT IS NOT DRAWN, which
             // `sh-slice-width` also does: the width of a line and the

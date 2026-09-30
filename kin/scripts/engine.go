@@ -2138,6 +2138,25 @@ func main() {
 	mixed := dtDoc(`<p>ab <span style="text-transform:uppercase">cd</span></p>`)
 	check("and an inline's own value transforms only its text",
 		fmt.Sprint(has(mixed, 'a'), has(mixed, 'C'), has(mixed, 'c')), "true true false")
+	// AND A SPAN IS DRAWN IN ITS OWN COLOUR (D893): the runs were the
+	// paragraph's, filed under its first text box in the paragraph's colour,
+	// so a red `<span>` was black. Each text box has its own row now.
+	span := dtDoc(`<p style="color:#000000">ab <span style="color:#ff0000">cd</span></p>`)
+	check("a span is drawn in its own colour",
+		fmt.Sprint(bytes.Contains(span, []byte("0.99609375 0 0 rg")),
+			bytes.Contains(span, []byte("0 0 0 rg"))), "true true")
+	check("and a hidden span draws nothing while the rest of its paragraph does",
+		fmt.Sprint(tjs(dtDoc(`<p>ab <span style="visibility:hidden">cd</span></p>`))), "3")
+	firstX := func(body string) string {
+		m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindSubmatch(dtDoc(body))
+		if m == nil {
+			return "none"
+		}
+		return string(m[1])
+	}
+	check("and splitting a line by box moves no glyph",
+		fmt.Sprint(firstX(`<p><span style="visibility:hidden">ab </span>cd</p>`) != firstX(`<p>cd</p>`)),
+		"true")
 	// AND `visibility: hidden` PAINTS NOTHING AND KEEPS ITS SPACE (D889):
 	// no host read it, so a hidden element drew like any other.
 	check("a hidden paragraph draws no glyphs",

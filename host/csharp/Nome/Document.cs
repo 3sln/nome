@@ -1884,9 +1884,7 @@ public sealed class Document {
             // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode.
             nome.Para.PaUnicode(cps, buf, uni);
             long gotColour = ColourOf(el, "color");
-            int tb = FirstTextBox(b);
-            // AND A HIDDEN PARAGRAPH IS LAID OUT AND NOT DRAWN (D889).
-            if (gotColour != NoColour && tb >= 0 && !Hidden(el)) {
+            if (gotColour != NoColour) {
                 byte[] face = FaceBytes(0);
                 int[] ta = TextAlign(el);
                 int ascent = nome.Lu.LuScale(nome.Metrics.HheaAscender(face),
@@ -1898,27 +1896,44 @@ public sealed class Document {
                 int y0 = nome.Blocklayout.BmAt(model, b,
                     nome.Blocklayout.BmEdgesBlockStart());
                 int above = nome.Linebox.LbAbove(lh, ascent, descent);
-                int at = nome.Port.CellsLen(runs);
+                // ONE ROW PER TEXT BOX (D893): each holds, per line, only the
+                // glyphs its characters own, in its own colour; a hidden text
+                // box files none (D889). The Go host's comment has the rest.
                 nome.Port.Cells run = nome.Port.NewCells();
-                for (int i = 0; i < count; i++) {
-                    // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
-                    int ng = nome.Para.PaRun(cps, buf, outp, i,
-                        x0 + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], avail, indent),
-                        y0 + nome.Para.PaLineTop(outp, lh, i) + above,
-                        nome.Para.PaLineStretch(cps, outp, i, ta[0], avail, indent), run);
-                    nome.Port.CellsPush(runs, ng);
-                    for (int c = 0; c < nome.Port.CellsLen(run); c++) {
-                        nome.Port.CellsPush(runs, nome.Port.CellsAt(run, c));
+                var seen = new System.Collections.Generic.HashSet<int>();
+                for (int k = 0; k < nome.Port.CellsLen(owner); k++) {
+                    int tb = nome.Port.CellsAt(owner, k);
+                    if (!seen.Add(tb)) continue;
+                    int tel = BoxAt(e, tb, nome.Boxtree.BfEl());
+                    if (tel < 0 || nome.Dom.NodeAt(Nodes, tel, nome.Dom.NfKind()) != nome.Dom.NkText()
+                            || Hidden(tel)) continue;
+                    long tcolour = gotColour;
+                    int pe = nome.Dom.NodeAt(Nodes, tel, nome.Dom.NfParent());
+                    if (pe >= 0) {
+                        long cc = ColourOf(pe, "color");
+                        if (cc != NoColour) tcolour = cc;
                     }
+                    int at = nome.Port.CellsLen(runs);
+                    for (int i = 0; i < count; i++) {
+                        // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
+                        int ng = nome.Para.PaRunOf(cps, buf, outp, owner, tb, i,
+                            x0 + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], avail, indent),
+                            y0 + nome.Para.PaLineTop(outp, lh, i) + above,
+                            nome.Para.PaLineStretch(cps, outp, i, ta[0], avail, indent), run);
+                        nome.Port.CellsPush(runs, ng);
+                        for (int c = 0; c < nome.Port.CellsLen(run); c++) {
+                            nome.Port.CellsPush(runs, nome.Port.CellsAt(run, c));
+                        }
+                    }
+                    int row = tb * nome.Dlbuild.TxStride();
+                    nome.Port.CellsSet(texts, row, at);
+                    nome.Port.CellsSet(texts, row + 1, count);
+                    nome.Port.CellsSet(texts, row + 2, 0);
+                    nome.Port.CellsSet(texts, row + 3, fsize);
+                    nome.Port.CellsSet(texts, row + 4, nome.Displaylist.DlSrgb());
+                    nome.Port.CellsSet(texts, row + 5, (int) tcolour);
+                    nome.Port.CellsSet(texts, row + 6, b);
                 }
-                int row = tb * nome.Dlbuild.TxStride();
-                nome.Port.CellsSet(texts, row, at);
-                nome.Port.CellsSet(texts, row + 1, count);
-                nome.Port.CellsSet(texts, row + 2, 0);
-                nome.Port.CellsSet(texts, row + 3, fsize);
-                nome.Port.CellsSet(texts, row + 4, nome.Displaylist.DlSrgb());
-                nome.Port.CellsSet(texts, row + 5, (int) gotColour);
-                nome.Port.CellsSet(texts, row + 6, b);
             }
             measured++;
         }

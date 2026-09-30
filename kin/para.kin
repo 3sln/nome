@@ -488,8 +488,14 @@
 ;; questions about a shaped paragraph, and the producer's job is to place the
 ;; ANSWER on a page.
 
-(defn ^:pub ^I32 pa-run [^Cells text ^Cells buf ^Cells out ^I32 line
-                         ^I32 x0 ^I32 y0 ^I32 stretch ^:mut ^Cells run]
+(defn ^:pub ^I32 pa-run-of [^Cells text ^Cells buf ^Cells out ^Cells owner
+                            ^I32 who ^I32 line ^I32 x0 ^I32 y0 ^I32 stretch
+                            ^:mut ^Cells run]
+  (comment "AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative")
+  (comment "(D893): each character's box is `owner`'s cell, so a paragraph's")
+  (comment "line can be written once per TEXT BOX -- each drawn in its own")
+  (comment "colour -- while the pen still moves over every glyph, so no glyph")
+  (comment "lands anywhere but where the whole line put it.")
   (comment "One line's glyphs as three cells each -- the id, and where its")
   (comment "origin goes -- with `x0` the line's start and `y0` its BASELINE.")
   (comment "Answers how many glyphs it wrote.")
@@ -531,14 +537,16 @@
             ^I32 opps (ln-opportunities text from to)]
         (while (< i last)
           (do (if (== (sh-hidden-at buf i) 0)
-                (do (cells-push run (sh-glyph-at buf i))
-                    (cells-push run (lu-add pen (sh-x-offset-at buf i)))
-                    (comment "AND THE Y OFFSET IS SUBTRACTED, because a font")
-                    (comment "measures up from the baseline and a page")
-                    (comment "measures down from its top. A mark raised in")
-                    (comment "font space moves toward the top of the page.")
-                    (cells-push run (lu-sub y0 (sh-y-offset-at buf i)))
-                    (set n (+ n 1))))
+                (if (or (< who 0)
+                        (== (cells-at owner (sh-cluster-at buf i)) who))
+                  (do (cells-push run (sh-glyph-at buf i))
+                      (cells-push run (lu-add pen (sh-x-offset-at buf i)))
+                      (comment "AND THE Y OFFSET IS SUBTRACTED, because a font")
+                      (comment "measures up from the baseline and a page")
+                      (comment "measures down from its top. A mark raised in")
+                      (comment "font space moves toward the top of the page.")
+                      (cells-push run (lu-sub y0 (sh-y-offset-at buf i)))
+                      (set n (+ n 1)))))
               (comment "AND THE PEN MOVES FOR A GLYPH THAT IS NOT DRAWN, which")
               (comment "`sh-slice-width` also does: the width of a line and the")
               (comment "sum of its pen movements have to be the same number, or")

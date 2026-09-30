@@ -3774,51 +3774,59 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			x0 := blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 			y0 := blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
 			above := linebox.LbAbove(lh, ascent, descent)
-			at := port.CellsLen(runs)
+			// ONE ROW PER TEXT BOX (D893), which is what Appendix E paints --
+			// `pa-content` per TEXT box -- and what lets a `<span>` be drawn in
+			// its own colour: each text box's row holds, per line, only the
+			// glyphs whose characters it owns, while `pa-run-of` moves the pen
+			// over every glyph, so each lands where the whole line put it. The
+			// runs stay positioned in the paragraph's border box and every row
+			// names the paragraph as their owner. A hidden text box files no row
+			// (D889), which makes `visibility` a span's own too.
 			run := port.NewCells()
-			for i := int32(0); i < count; i++ {
-				// A BASELINE AND NOT A LINE TOP: a glyph's origin sits on the
-				// baseline, which is `lb-above` down from the line box's top.
-				// AND WHERE ON ITS LINE IT STARTS, `text-align` (D866), AND
-				// WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
-				n := para.PaRun(cps, buf, out, i,
-					x0+para.PaLineOffset(cps, out, i, align, rtl, avail, indent),
-					y0+para.PaLineTop(out, lh, i)+above,
-					para.PaLineStretch(cps, out, i, align, avail, indent), run)
-				port.CellsPush(runs, n)
-				for c := int32(0); c < port.CellsLen(run); c++ {
-					port.CellsPush(runs, port.CellsAt(run, c))
+			seen := map[int32]bool{}
+			for k := int32(0); k < port.CellsLen(owner); k++ {
+				tb := port.CellsAt(owner, k)
+				if seen[tb] {
+					continue
 				}
+				seen[tb] = true
+				tel := boxtree.BxAt(d.boxes, tb, boxtree.BfEl())
+				if tel < 0 || dom.NodeAt(d.Nodes, tel, dom.NfKind()) != dom.NkText() || d.hidden(tel) {
+					continue
+				}
+				tcolour := colour
+				if pe := dom.NodeAt(d.Nodes, tel, dom.NfParent()); pe >= 0 {
+					if c, ok := d.colourOf(pe, "color"); ok {
+						tcolour = c
+					}
+				}
+				at := port.CellsLen(runs)
+				for i := int32(0); i < count; i++ {
+					// A BASELINE AND NOT A LINE TOP: a glyph's origin sits on
+					// the baseline, which is `lb-above` down from the line box's
+					// top. AND WHERE ON ITS LINE IT STARTS, `text-align` (D866),
+					// AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
+					n := para.PaRunOf(cps, buf, out, owner, tb, i,
+						x0+para.PaLineOffset(cps, out, i, align, rtl, avail, indent),
+						y0+para.PaLineTop(out, lh, i)+above,
+						para.PaLineStretch(cps, out, i, align, avail, indent), run)
+					port.CellsPush(runs, n)
+					for c := int32(0); c < port.CellsLen(run); c++ {
+						port.CellsPush(runs, port.CellsAt(run, c))
+					}
+				}
+				row := tb * dlbuild.TxStride()
+				port.CellsSet(texts, row, at)
+				port.CellsSet(texts, row+1, count)
+				// FACE NOUGHT, because that is the face the shaper was given --
+				// `nome.fontrun` picking a face per run is the slice that makes
+				// this a real id rather than a constant.
+				port.CellsSet(texts, row+2, 0)
+				port.CellsSet(texts, row+3, size)
+				port.CellsSet(texts, row+4, displaylist.DlSrgb())
+				port.CellsSet(texts, row+5, tcolour)
+				port.CellsSet(texts, row+6, b)
 			}
-			// AND THE ROW IS THE TEXT BOX'S, NOT THE PARAGRAPH'S, because that
-			// is the box Appendix E emits `pa-content` for -- while the RUNS are
-			// the paragraph's and are positioned in the paragraph's border box.
-			// So the row records both: it is filed under the text box and names
-			// the paragraph as its owner.
-			//
-			// ONE TEXT BOX OR NOTHING, which is this slice's boundary: a
-			// paragraph of `a <span>b</span> c` has three text boxes and one set
-			// of runs, and attributing all of them to one box would draw the
-			// paragraph three times. `nome.fontrun` splitting a paragraph into
-			// runs is the slice that makes this a loop.
-			tb := para.PaFirstText(d.boxes, d.boxKids, d.Nodes, b)
-			// AND A HIDDEN PARAGRAPH IS LAID OUT AND NOT DRAWN (D889): its lines
-			// keep their space, and no row is filed for its text.
-			if tb < 0 || d.hidden(el) {
-				measured++
-				continue
-			}
-			row := tb * dlbuild.TxStride()
-			port.CellsSet(texts, row, at)
-			port.CellsSet(texts, row+1, count)
-			// FACE NOUGHT, because that is the face the shaper was given four
-			// lines up -- `nome.fontrun` picking a face per run is the slice that
-			// makes this a real id rather than a constant.
-			port.CellsSet(texts, row+2, 0)
-			port.CellsSet(texts, row+3, size)
-			port.CellsSet(texts, row+4, displaylist.DlSrgb())
-			port.CellsSet(texts, row+5, colour)
-			port.CellsSet(texts, row+6, b)
 		}
 		measured++
 	}

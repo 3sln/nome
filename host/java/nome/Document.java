@@ -1222,9 +1222,7 @@ public final class Document {
             // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode.
             nome.Para.paUnicode(cps, buf, uni);
             long gotColour = colourOf(el, "color");
-            int tb = firstTextBox(b);
-            // AND A HIDDEN PARAGRAPH IS LAID OUT AND NOT DRAWN (D889).
-            if (gotColour != NO_COLOUR && tb >= 0 && !hidden(el)) {
+            if (gotColour != NO_COLOUR) {
                 byte[] face = faceBytes(0);
                 int[] ta = textAlign(el);
                 int ascent = nome.Lu.luScale(nome.Metrics.hheaAscender(face),
@@ -1236,27 +1234,44 @@ public final class Document {
                 int y0 = nome.Blocklayout.bmAt(model, b,
                     nome.Blocklayout.bmEdgesBlockStart());
                 int above = nome.Linebox.lbAbove(lh, ascent, descent);
-                int at = nome.Port.cellsLen(runs);
+                // ONE ROW PER TEXT BOX (D893): each holds, per line, only the
+                // glyphs its characters own, in its own colour; a hidden text
+                // box files none (D889). The Go host's comment has the rest.
                 nome.Port.Cells run = nome.Port.newCells();
-                for (int i = 0; i < count; i++) {
-                    // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
-                    int ng = nome.Para.paRun(cps, buf, out, i,
-                        x0 + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], avail, indent),
-                        y0 + nome.Para.paLineTop(out, lh, i) + above,
-                        nome.Para.paLineStretch(cps, out, i, ta[0], avail, indent), run);
-                    nome.Port.cellsPush(runs, ng);
-                    for (int c = 0; c < nome.Port.cellsLen(run); c++) {
-                        nome.Port.cellsPush(runs, nome.Port.cellsAt(run, c));
+                java.util.Set<Integer> seen = new java.util.HashSet<>();
+                for (int k = 0; k < nome.Port.cellsLen(owner); k++) {
+                    int tb = nome.Port.cellsAt(owner, k);
+                    if (!seen.add(tb)) continue;
+                    int tel = boxAt(e, tb, nome.Boxtree.bfEl());
+                    if (tel < 0 || nome.Dom.nodeAt(nodes, tel, nome.Dom.nfKind()) != nome.Dom.nkText()
+                            || hidden(tel)) continue;
+                    long tcolour = gotColour;
+                    int pe = nome.Dom.nodeAt(nodes, tel, nome.Dom.nfParent());
+                    if (pe >= 0) {
+                        long c = colourOf(pe, "color");
+                        if (c != NO_COLOUR) tcolour = c;
                     }
+                    int at = nome.Port.cellsLen(runs);
+                    for (int i = 0; i < count; i++) {
+                        // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
+                        int ng = nome.Para.paRunOf(cps, buf, out, owner, tb, i,
+                            x0 + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], avail, indent),
+                            y0 + nome.Para.paLineTop(out, lh, i) + above,
+                            nome.Para.paLineStretch(cps, out, i, ta[0], avail, indent), run);
+                        nome.Port.cellsPush(runs, ng);
+                        for (int c = 0; c < nome.Port.cellsLen(run); c++) {
+                            nome.Port.cellsPush(runs, nome.Port.cellsAt(run, c));
+                        }
+                    }
+                    int row = tb * nome.Dlbuild.txStride();
+                    nome.Port.cellsSet(texts, row, at);
+                    nome.Port.cellsSet(texts, row + 1, count);
+                    nome.Port.cellsSet(texts, row + 2, 0);
+                    nome.Port.cellsSet(texts, row + 3, fsize);
+                    nome.Port.cellsSet(texts, row + 4, nome.Displaylist.dlSrgb());
+                    nome.Port.cellsSet(texts, row + 5, (int) tcolour);
+                    nome.Port.cellsSet(texts, row + 6, b);
                 }
-                int row = tb * nome.Dlbuild.txStride();
-                nome.Port.cellsSet(texts, row, at);
-                nome.Port.cellsSet(texts, row + 1, count);
-                nome.Port.cellsSet(texts, row + 2, 0);
-                nome.Port.cellsSet(texts, row + 3, fsize);
-                nome.Port.cellsSet(texts, row + 4, nome.Displaylist.dlSrgb());
-                nome.Port.cellsSet(texts, row + 5, (int) gotColour);
-                nome.Port.cellsSet(texts, row + 6, b);
             }
             measured++;
         }

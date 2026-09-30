@@ -437,7 +437,12 @@ pub fn pa_line_top(out: &mut crate::port::Cells, line_height: i32, line: i32) ->
     }
     return lu_mul(pa_line_height(line_height), line);
 }
-pub fn pa_run(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, x0: i32, y0: i32, stretch: i32, mut run: &mut crate::port::Cells) -> i32 {
+pub fn pa_run_of(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, y0: i32, stretch: i32, mut run: &mut crate::port::Cells) -> i32 {
+    // AND ONLY THE GLYPHS BOX `who` OWNS, where `who` is not negative
+    // (D893): each character's box is `owner`'s cell, so a paragraph's
+    // line can be written once per TEXT BOX -- each drawn in its own
+    // colour -- while the pen still moves over every glyph, so no glyph
+    // lands anywhere but where the whole line put it.
     // One line's glyphs as three cells each -- the id, and where its
     // origin goes -- with `x0` the line's start and `y0` its BASELINE.
     // Answers how many glyphs it wrote.
@@ -480,14 +485,16 @@ pub fn pa_run(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: 
     let opps: i32 = ln_opportunities(text, from, to);
     while i < last {
         if sh_hidden_at(buf, i) == 0 {
-            crate::port::cells_push(run, sh_glyph_at(buf, i));
-            crate::port::cells_push(run, lu_add(pen, sh_x_offset_at(buf, i)));
-            // AND THE Y OFFSET IS SUBTRACTED, because a font
-            // measures up from the baseline and a page
-            // measures down from its top. A mark raised in
-            // font space moves toward the top of the page.
-            crate::port::cells_push(run, lu_sub(y0, sh_y_offset_at(buf, i)));
-            n += 1;
+            if (who < 0) || (crate::port::cells_at(owner, sh_cluster_at(buf, i)) == who) {
+                crate::port::cells_push(run, sh_glyph_at(buf, i));
+                crate::port::cells_push(run, lu_add(pen, sh_x_offset_at(buf, i)));
+                // AND THE Y OFFSET IS SUBTRACTED, because a font
+                // measures up from the baseline and a page
+                // measures down from its top. A mark raised in
+                // font space moves toward the top of the page.
+                crate::port::cells_push(run, lu_sub(y0, sh_y_offset_at(buf, i)));
+                n += 1;
+            }
         }
         // AND THE PEN MOVES FOR A GLYPH THAT IS NOT DRAWN, which
         // `sh-slice-width` also does: the width of a line and the
