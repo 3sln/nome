@@ -5769,7 +5769,8 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	xobjects := port.NewCells()
 	if pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
 		alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref,
-		base, tmp) < 0 {
+		base, tmp, port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells()) < 0 {
 		// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-file` decides and this
 		// reports as it was given: nought bytes rather than a header with
 		// nothing after it.

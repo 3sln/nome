@@ -28,7 +28,8 @@
 ;; NOTHING, so landing them fails a law rather than needing this paragraph read.
 (ns nome.pdfdl
   (:require [nome.lang :refer [I32 Cells Blob]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               blob-u8]]
             [nome.displaylist :refer [dl-op dl-len dl-next dl-fill dl-glyphs
                                       dl-image dl-tile dl-clip-push
                                       dl-clip-pop dl-fill-rule dl-fill-colour
@@ -38,7 +39,12 @@
                                       dl-glyph-y dl-image-id dl-image-x
                                       dl-image-y dl-image-w dl-image-h
                                       dl-clip-rule dl-clip-path-at]]
-            [nome.pdffont :refer [pf-embed]]
+            [nome.pdffont :refer [pf-embed pf-compact]]
+            [nome.fontsubset :refer [sb-keep-none sb-ask sb-close sb-ready
+                                     sb-subset sb-ok sb-table-len]]
+            [nome.cffsubset :refer [cf-subset cf-ok]]
+            [nome.cff :refer [cz-tag-cff]]
+            [nome.cmap :refer [table-offset]]
             [nome.pdfimage :refer [pi-jpeg pi-samples pi-png-predictor]]
             [nome.pngread :refer [pr-legal pr-channels]]
             [nome.pdfwrite :refer [pw-lu pw-real pw-int pw-begin pw-open
@@ -951,13 +957,70 @@
                    (pd-image-cell images id 4)
                    (pd-image-cell images id 5) -1 out xref)))
 
+(defn ^I32 pd-cff-table [^Blob face ^:mut ^Cells out]
+  (comment "The face's `CFF ` table, whole -- the program a compact face")
+  (comment "embeds when `cf-subset` declines it. Nothing, when the table")
+  (comment "does not fit inside the file; `pd-file` refuses on that.")
+  (cells-drop out 0)
+  (let [^I32 at (table-offset face (cz-tag-cff))
+        ^I32 span (sb-table-len face (cz-tag-cff))]
+    (if (< at 0)
+      (return 0))
+    (if (< span 0)
+      (return 0))
+    (let [^:mut ^I32 i 0]
+      (while (< i span)
+        (do (cells-push out (blob-u8 face (+ at i)))
+            (set i (+ i 1))))))
+  (return 0))
+
+(defn ^:pub ^I32 pd-keep-flags [^Blob face ^Cells keep ^:mut ^Cells flags]
+  (comment "The glyph ids a document drew, as the ONE FLAG PER GLYPH that")
+  (comment "`pf-embed`'s `/W` and `sb-subset` both read. `keep` arrives as a")
+  (comment "list -- the order the pages met them, repeats and all -- and")
+  (comment "until D852 the list itself was handed over as the flags, so")
+  (comment "`hello`'s ids 75 72 79 79 82 were read as 'glyphs 0 to 4 are")
+  (comment "kept' and `/W` gave the widths of glyphs nobody drew.")
+  (comment "")
+  (comment "A FACE THE SUBSETTER CANNOT READ still gets flags -- as many as")
+  (comment "the highest id needs -- because its widths are still wanted;")
+  (comment "only the cutting is TrueType's. And a face it can read is")
+  (comment "CLOSED, so a composite's components are kept.")
+  (sb-keep-none face flags)
+  (if (== (cells-len flags) 0)
+    (let [^:mut ^I32 top -1
+          ^:mut ^I32 i 0]
+      (while (< i (cells-len keep))
+        (do (if (> (cells-at keep i) top)
+              (set top (cells-at keep i)))
+            (set i (+ i 1))))
+      (let [^:mut ^I32 g 0]
+        (while (<= g top)
+          (do (cells-push flags 0)
+              (set g (+ g 1)))))))
+  (comment "`k` and not `i` again: C# refused a second `i` in this")
+  (comment "function (CS0136), which Go, Rust and Java all allow.")
+  (let [^:mut ^I32 k 0]
+    (while (< k (cells-len keep))
+      (do (sb-ask flags (cells-at keep k))
+          (set k (+ k 1)))))
+  (comment "AND `.notdef` IS KEPT FOR EVERY FACE, not only the ones")
+  (comment "`sb-close` reads: glyph zero is what a reader shows for a")
+  (comment "glyph it cannot find, in a CFF as in a `glyf`.")
+  (sb-ask flags 0)
+  (if (== (sb-ready face) 1)
+    (sb-close flags face))
+  (return 0))
+
 (defn ^:pub ^I32 pd-file [^Cells streams ^Cells index ^Cells sizes
                           ^Blob face ^Cells sub ^Cells keep ^Cells fname
                           ^Cells uni ^Cells alphas ^Cells imgbytes
                           ^Cells images ^:mut ^Cells xobjects
                           ^:mut ^Cells buf ^:mut ^Cells pbuf ^:mut ^Cells out
                           ^:mut ^Cells xref ^:mut ^Cells base
-                          ^:mut ^Cells tmp]
+                          ^:mut ^Cells tmp ^:mut ^Cells flags
+                          ^:mut ^Cells fbytes ^:mut ^Cells lo
+                          ^:mut ^Cells dir]
   (comment "A whole PDF from one content stream a page. Answers the CATALOG's")
   (comment "object number, which is what `/Root` in the trailer points at and")
   (comment "what a law can check the numbering against.")
@@ -988,8 +1051,32 @@
     (comment "which is worse than no file, the same judgement as no pages.")
     (let [^:mut ^I32 font -1]
       (if (> (cells-len keep) 0)
-        (do (set font (pf-embed face sub (cells-len sub) 0 keep fname uni 0
-                                out xref base tmp))
+        (do (pd-keep-flags face keep flags)
+            (comment "A SUBSET WHEN THE FACE IS ONE A SUBSETTER CAN CUT, and")
+            (comment "neither renumbers a glyph, so `/CIDToGIDMap /Identity`")
+            (comment "and every `Tj` already written stay right.")
+            (comment "")
+            (comment "A CFF FACE'S PROGRAM IS A BARE CFF, never the OpenType")
+            (comment "file around it: `pf-embed` writes it as `FontFile3`")
+            (comment "`/CIDFontType0C`, which §9.9 says is the compact font")
+            (comment "format itself. Until D852 the whole `OTTO` file went in.")
+            (comment "One `cf-subset` cannot cut -- CID-keyed, say -- is")
+            (comment "embedded as its whole `CFF ` table, larger but right.")
+            (if (== (pf-compact face) 1)
+              (do (if (!= (cf-subset face flags fbytes) (cf-ok))
+                    (pd-cff-table face fbytes))
+                  (if (== (cells-len fbytes) 0)
+                    (return -1))
+                  (set font (pf-embed face fbytes (cells-len fbytes) 0 flags
+                                      fname uni 0 out xref base tmp)))
+              (if (== (sb-ready face) 1)
+                (if (== (sb-subset face flags fbytes lo dir) (sb-ok))
+                  (set font (pf-embed face fbytes (cells-len fbytes) 0 flags
+                                      fname uni 0 out xref base tmp))
+                  (set font (pf-embed face sub (cells-len sub) 0 flags fname
+                                      uni 0 out xref base tmp)))
+                (set font (pf-embed face sub (cells-len sub) 0 flags fname
+                                    uni 0 out xref base tmp))))
             (if (< font 0)
               (return -1))))
     (comment "THEN THE IMAGES, one XObject each for every drawable one, and")

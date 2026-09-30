@@ -890,7 +890,71 @@ public final class Pdfdl {
         }
         return Pdfimage.piJpeg(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref);
     }
-    public static int pdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp) {
+    public static int pdCffTable(byte[] face, nome.Port.Cells out) {
+        // The face's `CFF ` table, whole -- the program a compact face
+        // embeds when `cf-subset` declines it. Nothing, when the table
+        // does not fit inside the file; `pd-file` refuses on that.
+        nome.Port.cellsDrop(out, 0);
+        int at = Cmap.tableOffset(face, Cff.czTagCff());
+        int span = Fontsubset.sbTableLen(face, Cff.czTagCff());
+        if (at < 0) {
+            return 0;
+        }
+        if (span < 0) {
+            return 0;
+        }
+        int i = 0;
+        while (i < span) {
+            nome.Port.cellsPush(out, nome.Port.blobU8(face, at + i));
+            i += 1;
+        }
+        return 0;
+    }
+    public static int pdKeepFlags(byte[] face, nome.Port.Cells keep, nome.Port.Cells flags) {
+        // The glyph ids a document drew, as the ONE FLAG PER GLYPH that
+        // `pf-embed`'s `/W` and `sb-subset` both read. `keep` arrives as a
+        // list -- the order the pages met them, repeats and all -- and
+        // until D852 the list itself was handed over as the flags, so
+        // `hello`'s ids 75 72 79 79 82 were read as 'glyphs 0 to 4 are
+        // kept' and `/W` gave the widths of glyphs nobody drew.
+        // 
+        // A FACE THE SUBSETTER CANNOT READ still gets flags -- as many as
+        // the highest id needs -- because its widths are still wanted;
+        // only the cutting is TrueType's. And a face it can read is
+        // CLOSED, so a composite's components are kept.
+        Fontsubset.sbKeepNone(face, flags);
+        if (nome.Port.cellsLen(flags) == 0) {
+            int top = -1;
+            int i = 0;
+            while (i < nome.Port.cellsLen(keep)) {
+                if (nome.Port.cellsAt(keep, i) > top) {
+                    top = nome.Port.cellsAt(keep, i);
+                }
+                i += 1;
+            }
+            int g = 0;
+            while (g <= top) {
+                nome.Port.cellsPush(flags, 0);
+                g += 1;
+            }
+        }
+        // `k` and not `i` again: C# refused a second `i` in this
+        // function (CS0136), which Go, Rust and Java all allow.
+        int k = 0;
+        while (k < nome.Port.cellsLen(keep)) {
+            Fontsubset.sbAsk(flags, nome.Port.cellsAt(keep, k));
+            k += 1;
+        }
+        // AND `.notdef` IS KEPT FOR EVERY FACE, not only the ones
+        // `sb-close` reads: glyph zero is what a reader shows for a
+        // glyph it cannot find, in a CFF as in a `glyf`.
+        Fontsubset.sbAsk(flags, 0);
+        if (Fontsubset.sbReady(face) == 1) {
+            Fontsubset.sbClose(flags, face);
+        }
+        return 0;
+    }
+    public static int pdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -922,7 +986,34 @@ public final class Pdfdl {
         // which is worse than no file, the same judgement as no pages.
         int font = -1;
         if (nome.Port.cellsLen(keep) > 0) {
-            font = Pdffont.pfEmbed(face, sub, nome.Port.cellsLen(sub), 0, keep, fname, uni, 0, out, xref, base, tmp);
+            pdKeepFlags(face, keep, flags);
+            // A SUBSET WHEN THE FACE IS ONE A SUBSETTER CAN CUT, and
+            // neither renumbers a glyph, so `/CIDToGIDMap /Identity`
+            // and every `Tj` already written stay right.
+            // 
+            // A CFF FACE'S PROGRAM IS A BARE CFF, never the OpenType
+            // file around it: `pf-embed` writes it as `FontFile3`
+            // `/CIDFontType0C`, which §9.9 says is the compact font
+            // format itself. Until D852 the whole `OTTO` file went in.
+            // One `cf-subset` cannot cut -- CID-keyed, say -- is
+            // embedded as its whole `CFF ` table, larger but right.
+            if (Pdffont.pfCompact(face) == 1) {
+                if (Cffsubset.cfSubset(face, flags, fbytes) != Cffsubset.cfOk()) {
+                    pdCffTable(face, fbytes);
+                }
+                if (nome.Port.cellsLen(fbytes) == 0) {
+                    return -1;
+                }
+                font = Pdffont.pfEmbed(face, fbytes, nome.Port.cellsLen(fbytes), 0, flags, fname, uni, 0, out, xref, base, tmp);
+            } else if (Fontsubset.sbReady(face) == 1) {
+                if (Fontsubset.sbSubset(face, flags, fbytes, lo, dir) == Fontsubset.sbOk()) {
+                    font = Pdffont.pfEmbed(face, fbytes, nome.Port.cellsLen(fbytes), 0, flags, fname, uni, 0, out, xref, base, tmp);
+                } else {
+                    font = Pdffont.pfEmbed(face, sub, nome.Port.cellsLen(sub), 0, flags, fname, uni, 0, out, xref, base, tmp);
+                }
+            } else {
+                font = Pdffont.pfEmbed(face, sub, nome.Port.cellsLen(sub), 0, flags, fname, uni, 0, out, xref, base, tmp);
+            }
             if (font < 0) {
                 return -1;
             }

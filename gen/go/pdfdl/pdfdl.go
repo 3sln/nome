@@ -4,7 +4,11 @@
 package pdfdl
 
 import (
+	"nome/cff"
+	"nome/cffsubset"
+	"nome/cmap"
 	"nome/displaylist"
+	"nome/fontsubset"
 	"nome/pdffont"
 	"nome/pdfimage"
 	"nome/pdfwrite"
@@ -950,7 +954,73 @@ func pdXobject(images *port.Cells, id int32, body *port.Cells, palette *port.Cel
 	return pdfimage.PiJpeg(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref)
 }
 
-func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells) int32 {
+func pdCffTable(face []byte, out *port.Cells) int32 {
+	// The face's `CFF ` table, whole -- the program a compact face
+	// embeds when `cf-subset` declines it. Nothing, when the table
+	// does not fit inside the file; `pd-file` refuses on that.
+	port.CellsDrop(out, 0)
+	var at int32 = cmap.TableOffset(face, cff.CzTagCff())
+	var span int32 = fontsubset.SbTableLen(face, cff.CzTagCff())
+	if at < 0 {
+		return 0
+	}
+	if span < 0 {
+		return 0
+	}
+	var i int32 = 0
+	for i < span {
+		port.CellsPush(out, port.BlobU8(face, at+i))
+		i += 1
+	}
+	return 0
+}
+
+func PdKeepFlags(face []byte, keep *port.Cells, flags *port.Cells) int32 {
+	// The glyph ids a document drew, as the ONE FLAG PER GLYPH that
+	// `pf-embed`'s `/W` and `sb-subset` both read. `keep` arrives as a
+	// list -- the order the pages met them, repeats and all -- and
+	// until D852 the list itself was handed over as the flags, so
+	// `hello`'s ids 75 72 79 79 82 were read as 'glyphs 0 to 4 are
+	// kept' and `/W` gave the widths of glyphs nobody drew.
+	//
+	// A FACE THE SUBSETTER CANNOT READ still gets flags -- as many as
+	// the highest id needs -- because its widths are still wanted;
+	// only the cutting is TrueType's. And a face it can read is
+	// CLOSED, so a composite's components are kept.
+	fontsubset.SbKeepNone(face, flags)
+	if port.CellsLen(flags) == 0 {
+		var top int32 = -1
+		var i int32 = 0
+		for i < port.CellsLen(keep) {
+			if port.CellsAt(keep, i) > top {
+				top = port.CellsAt(keep, i)
+			}
+			i += 1
+		}
+		var g int32 = 0
+		for g <= top {
+			port.CellsPush(flags, 0)
+			g += 1
+		}
+	}
+	// `k` and not `i` again: C# refused a second `i` in this
+	// function (CS0136), which Go, Rust and Java all allow.
+	var k int32 = 0
+	for k < port.CellsLen(keep) {
+		fontsubset.SbAsk(flags, port.CellsAt(keep, k))
+		k += 1
+	}
+	// AND `.notdef` IS KEPT FOR EVERY FACE, not only the ones
+	// `sb-close` reads: glyph zero is what a reader shows for a
+	// glyph it cannot find, in a CFF as in a `glyf`.
+	fontsubset.SbAsk(flags, 0)
+	if fontsubset.SbReady(face) == 1 {
+		fontsubset.SbClose(flags, face)
+	}
+	return 0
+}
+
+func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells) int32 {
 	// A whole PDF from one content stream a page. Answers the CATALOG's
 	// object number, which is what `/Root` in the trailer points at and
 	// what a law can check the numbering against.
@@ -982,7 +1052,34 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 	// which is worse than no file, the same judgement as no pages.
 	var font int32 = -1
 	if port.CellsLen(keep) > 0 {
-		font = pdffont.PfEmbed(face, sub, port.CellsLen(sub), 0, keep, fname, uni, 0, out, xref, base, tmp)
+		PdKeepFlags(face, keep, flags)
+		// A SUBSET WHEN THE FACE IS ONE A SUBSETTER CAN CUT, and
+		// neither renumbers a glyph, so `/CIDToGIDMap /Identity`
+		// and every `Tj` already written stay right.
+		//
+		// A CFF FACE'S PROGRAM IS A BARE CFF, never the OpenType
+		// file around it: `pf-embed` writes it as `FontFile3`
+		// `/CIDFontType0C`, which §9.9 says is the compact font
+		// format itself. Until D852 the whole `OTTO` file went in.
+		// One `cf-subset` cannot cut -- CID-keyed, say -- is
+		// embedded as its whole `CFF ` table, larger but right.
+		if pdffont.PfCompact(face) == 1 {
+			if cffsubset.CfSubset(face, flags, fbytes) != cffsubset.CfOk() {
+				pdCffTable(face, fbytes)
+			}
+			if port.CellsLen(fbytes) == 0 {
+				return -1
+			}
+			font = pdffont.PfEmbed(face, fbytes, port.CellsLen(fbytes), 0, flags, fname, uni, 0, out, xref, base, tmp)
+		} else if fontsubset.SbReady(face) == 1 {
+			if fontsubset.SbSubset(face, flags, fbytes, lo, dir) == fontsubset.SbOk() {
+				font = pdffont.PfEmbed(face, fbytes, port.CellsLen(fbytes), 0, flags, fname, uni, 0, out, xref, base, tmp)
+			} else {
+				font = pdffont.PfEmbed(face, sub, port.CellsLen(sub), 0, flags, fname, uni, 0, out, xref, base, tmp)
+			}
+		} else {
+			font = pdffont.PfEmbed(face, sub, port.CellsLen(sub), 0, flags, fname, uni, 0, out, xref, base, tmp)
+		}
 		if font < 0 {
 			return -1
 		}

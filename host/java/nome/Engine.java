@@ -612,7 +612,8 @@ public final class Engine {
         nome.Port.Cells xobjects = nome.Port.newCells();
         if (nome.Pdfdl.pdFile(streams, index, sizes, face, sub, keep, fname, uni,
                 alphas, imgbytes, images, xobjects, buf, nome.Port.newCells(),
-                out, xref, base, tmp) < 0) {
+                out, xref, base, tmp, nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells()) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.cellsLen(out)];

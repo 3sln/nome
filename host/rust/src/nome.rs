@@ -2001,7 +2001,9 @@ impl Engine {
                           &mut keep, &mut fname, &mut uni, &mut alphas,
                           &mut imgbytes, &mut images, &mut xobjects,
                           &mut buf, &mut port::Cells::new(),
-                          &mut out, &mut xref, &mut base, &mut tmp) < 0 {
+                          &mut out, &mut xref, &mut base, &mut tmp,
+                          &mut port::Cells::new(), &mut port::Cells::new(),
+                          &mut port::Cells::new(), &mut port::Cells::new()) < 0 {
             return Vec::new();
         }
         let n = port::cells_len(&mut out);

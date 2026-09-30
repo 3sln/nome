@@ -14,6 +14,8 @@ import (
 	"hash/crc32"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"nome/adjoin"
@@ -1494,11 +1496,81 @@ func main() {
 	// rather than about the constant six.
 	check("where a document with no font names object one",
 		fmt.Sprint(bytes.Contains(pdf, []byte("/Contents 1 0 R"))), "true")
-	// AND THE FONT PROGRAM IS THE FACE'S BYTES, which `/Length1` says: §9.9's
-	// `the length in bytes of the clear-text font program`.
-	check("and the embedded program weighs what the face does",
-		fmt.Sprint(bytes.Contains(textPDF,
-			[]byte("/Length1 "+fmt.Sprint(len(realFont))))), "true")
+	// AND THE FONT PROGRAM IS A SUBSET, which it was not until D852: the whole
+	// 406 KB face went into every PDF. `/Length1` is §9.9's `length in bytes of
+	// the clear-text font program`, and the program is what `sb-subset` cut --
+	// so it is SMALLER than the face, and the file with it.
+	len1 := regexp.MustCompile(`/Length1 (\d+)`).FindSubmatch(textPDF)
+	program := 0
+	if len1 != nil {
+		program, _ = strconv.Atoi(string(len1[1]))
+	}
+	check("and the embedded program is a subset of the face",
+		fmt.Sprint(program > 0 && program < len(realFont)/8), "true")
+	check("and so is the file",
+		fmt.Sprint(len(textPDF) < len(realFont)/8), "true")
+	// AND `/W` NAMES THE GLYPHS DRAWN, which until D852 it did not: `keep` is
+	// the ids in the order the page met them -- h e l l o, 75 72 79 79 82 --
+	// and it was handed to `pf-embed` AS THE FLAGS, so `/W` gave the widths of
+	// glyphs 0 to 3. The flags are ids now: `.notdef` and the four letters, each
+	// its own group because none is next to another, at the face's advances.
+	check("and its widths are the glyphs drawn",
+		fmt.Sprint(bytes.Contains(textPDF, []byte(
+			"/W [ 0 [ 750 ] 72 [ 556 ] 75 [ 611 ] 79 [ 278 ] 82 [ 611 ] ]"))),
+		"true")
+	// AND A CFF FACE EMBEDS A BARE CFF, which until D852 it did not: `pd-file`
+	// handed `pf-embed` the whole OpenType file as the program, and a descriptor
+	// that says `FontFile3` with `/Subtype /CIDFontType0C` promises §9.9's
+	// `compact font format` -- a `CFF ` table and nothing around it. A reader
+	// finds `OTTO` where the CFF header belongs. It is `cf-subset`'s bytes now:
+	// header major 1, and smaller than the table it was cut from.
+	cffFace, cErr := os.ReadFile(filepath.Join(os.Args[1], "..", "cff",
+		"SubsetLatinCFF.otf"))
+	if cErr != nil {
+		check("the CFF face is readable", cErr.Error(), "nil")
+	}
+	cffCfg := nomeapi.NewConfig()
+	cffCfg.BaseURL = "https://example.org/c/"
+	cffCfg.Resolver("https", func(u string) resources.Outcome {
+		return resources.Outcome{Kind: resources.Found, Bytes: cffFace}
+	})
+	cffPDF := nomeapi.New(cffCfg).Render(`<html><head><style>`+fontCSS+
+		`body{margin:0;display:contents}`+
+		`p{font:16px A;line-height:20px;width:400px;margin:0}`+
+		`</style></head><body><p>hello</p></body></html>`, nomeapi.Medium{
+		Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+		Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+	})
+	check("a CFF face's text is drawn",
+		fmt.Sprint(bytes.Count(cffPDF, []byte(" Tj\n"))), "5")
+	program3 := regexp.MustCompile(
+		`/Subtype /CIDFontType0C /Length (\d+) >>\nstream\n`).FindSubmatchIndex(
+		cffPDF)
+	head, weight := "", 0
+	if program3 != nil {
+		weight, _ = strconv.Atoi(string(cffPDF[program3[2]:program3[3]]))
+		head = fmt.Sprintf("% x", cffPDF[program3[1]:program3[1]+3])
+	}
+	check("and its program is a bare CFF, header first", head, "01 00 04")
+	// THE TABLE'S OWN LENGTH, from the face's directory: a subset is smaller
+	// than the `CFF ` table, where the bug embedded MORE than it.
+	table := 0
+	for i := 0; i < int(cffFace[4])<<8|int(cffFace[5]); i++ {
+		rec := cffFace[12+16*i:]
+		if string(rec[:4]) == "CFF " {
+			table = int(rec[12])<<24 | int(rec[13])<<16 | int(rec[14])<<8 |
+				int(rec[15])
+		}
+	}
+	check("and a subset of the face's CFF table",
+		fmt.Sprint(weight > 0 && weight < table), "true")
+	check("and the CFF face's widths are the glyphs drawn",
+		fmt.Sprint(bytes.Contains(cffPDF, []byte("/W [ 0 [ ")) &&
+			bytes.Contains(cffPDF, []byte(" 70 [ ")) &&
+			bytes.Contains(cffPDF, []byte(" 73 [ ")) &&
+			bytes.Contains(cffPDF, []byte(" 77 [ ")) &&
+			bytes.Contains(cffPDF, []byte(" 80 [ "))), "true")
+
 	// AND TEXT WITH NO DECLARED COLOUR IS DRAWN, which until D851 it was not.
 	// `color`'s INITIAL VALUE IS `canvastext` -- a css-color-4 SYSTEM COLOUR --
 	// and `parse-color` knew no system colours, so the paragraph had no colour,
