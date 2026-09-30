@@ -112,6 +112,12 @@ public final class Para {
         }
         return span;
     }
+    public static int paBr() {
+        return -10;
+    }
+    public static int paWbr() {
+        return -11;
+    }
     public static int paWalk(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells nodes, nome.Port.Cells text, int box, nome.Port.Cells para, nome.Port.Cells owner) {
         // Every in-flow inline descendant's text, in box order. An inline
         // ELEMENT box -- a `<span>` -- contributes nothing of its own and
@@ -132,6 +138,18 @@ public final class Para {
                             paCopy(nodes, text, el, kid, para, owner);
                         }
                     }
+                    if (el >= 0) {
+                        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                            if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagBr()) {
+                                nome.Port.cellsPush(para, paBr());
+                                nome.Port.cellsPush(owner, kid);
+                            }
+                            if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagWbr()) {
+                                nome.Port.cellsPush(para, paWbr());
+                                nome.Port.cellsPush(owner, kid);
+                            }
+                        }
+                    }
                     paWalk(boxes, kids, facts, nodes, text, kid, para, owner);
                 }
             }
@@ -150,6 +168,85 @@ public final class Para {
             return 0;
         }
         return paWalk(boxes, kids, facts, nodes, text, box, para, owner);
+    }
+    public static int paWsMode(int collapse, int wrap) {
+        // `white-space`'s six modes from its two longhands, css-text-4's
+        // `white-space-collapse` and `text-wrap-mode`. `collapse` is 0
+        // `collapse`, 1 `preserve`, 2 `preserve-breaks`, 3 `break-spaces`;
+        // `wrap` is 0 `wrap`, 1 `nowrap`. The shorthand's own keywords are
+        // these pairs -- `pre` is `preserve nowrap`.
+        if (collapse == 3) {
+            return Wspace.wsBreakSpaces();
+        }
+        if (collapse == 2) {
+            return Wspace.wsPreLine();
+        }
+        if (collapse == 1) {
+            if (wrap == 1) {
+                return Wspace.wsPre();
+            }
+            return Wspace.wsPreWrap();
+        }
+        if (wrap == 1) {
+            return Wspace.wsNowrap();
+        }
+        return Wspace.wsNormal();
+    }
+    public static int paWhiteSpace(int ws, nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells out, nome.Port.Cells from, nome.Port.Cells owned) {
+        // css-text-3 §4.1.1's Phase I over a gathered paragraph, in place,
+        // with each surviving character keeping the box it came from. And
+        // a collapsible space at the paragraph's very start or end is
+        // dropped -- §4.1.2's trimming at the first line's start and the
+        // last line's end; a line broken at a space ends in the space the
+        // line breaker already treats as not visible. Answers the length.
+        // 
+        // UNTIL D863 NOTHING DID THIS. `nome.wspace` has held Phase I since
+        // P3.10c, and the text stage shaped the source's characters as they
+        // were: a newline in a `<p>` was a FORCED BREAK, and `a   b` drew
+        // three spaces. Every document whose source wraps its lines broke
+        // them where the source did.
+        // 
+        // ONE MODE A PARAGRAPH, the block's: an inline with its own
+        // `white-space` is a leaf. And the `<br>` and `<wbr>` sentinels
+        // become characters only now, so collapsing cannot take them.
+        Wspace.wsCollapse(para, ws, out, from);
+        nome.Port.cellsDrop(owned, 0);
+        int n = nome.Port.cellsLen(out);
+        int i = 0;
+        while (i < n) {
+            nome.Port.cellsPush(owned, nome.Port.cellsAt(owner, nome.Port.cellsAt(from, i)));
+            i += 1;
+        }
+        int lo = 0;
+        int hi = nome.Port.cellsLen(out);
+        if (Wspace.wsCollapses(ws) == 1) {
+            if (hi > 0) {
+                if (nome.Port.cellsAt(out, 0) == 32) {
+                    lo = 1;
+                }
+            }
+            if (hi > lo) {
+                if (nome.Port.cellsAt(out, hi - 1) == 32) {
+                    hi -= 1;
+                }
+            }
+        }
+        nome.Port.cellsDrop(para, 0);
+        nome.Port.cellsDrop(owner, 0);
+        int k = lo;
+        while (k < hi) {
+            int cp = nome.Port.cellsAt(out, k);
+            if (cp == paBr()) {
+                cp = 10;
+            }
+            if (cp == paWbr()) {
+                cp = 8203;
+            }
+            nome.Port.cellsPush(para, cp);
+            nome.Port.cellsPush(owner, nome.Port.cellsAt(owned, k));
+            k += 1;
+        }
+        return nome.Port.cellsLen(para);
     }
     public static int paFirstText(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, int box) {
         // The FIRST text box among a box's descendants, in box order, or

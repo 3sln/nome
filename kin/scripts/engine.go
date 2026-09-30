@@ -1797,6 +1797,35 @@ func main() {
 	// absolute count would be a count of the face's gaps. Open minus closed is
 	// the five glyphs of `hello`, whatever the marker draws.
 	closedHi := tjs(dtDoc(`<details><summary>Hi</summary><p>hello</p></details>`))
+	// AND WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1: until then the
+	// text stage shaped the source as it stood, so a newline in a `<p>` was a
+	// FORCED BREAK and `ab   cd` drew three spaces -- every document whose
+	// source wraps its lines broke them where the source did.
+	linesOf := func(body string) int {
+		m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(dtDoc(body), -1)
+		seen := map[string]bool{}
+		for _, x := range m {
+			seen[string(x[1])] = true
+		}
+		return len(seen)
+	}
+	check("a newline in a paragraph's source is a space, not a break",
+		fmt.Sprint(linesOf("<p>ab\ncd</p>"), tjs(dtDoc("<p>ab\ncd</p>"))), "1 5")
+	check("and a run of spaces is one",
+		fmt.Sprint(tjs(dtDoc("<p>ab   cd</p>"))), "5")
+	check("and white space at the paragraph's ends is dropped",
+		fmt.Sprint(tjs(dtDoc("<p>  ab  </p>"))), "2")
+	// BUT `pre` KEEPS IT: its newline is the break the author wrote.
+	check("but white-space: pre keeps the newline as a break",
+		fmt.Sprint(linesOf("<p style=\"white-space:pre\">ab\ncd</p>")), "2")
+	// AND `<br>` IS A FORCED BREAK AND `<wbr>` AN OPPORTUNITY (D863), which
+	// HTML's sheet says with values nome does not have: `<br>` breaks the
+	// line, and `<wbr>` lets a word too wide for its line break there.
+	check("a br breaks the line",
+		fmt.Sprint(linesOf("<p>ab<br>cd</p>")), "2")
+	check("and a wbr is where a word too wide for its line may break",
+		fmt.Sprint(linesOf(`<p style="width:40px">abcdef<wbr>ghijkl</p>`),
+			linesOf(`<p style="width:40px">abcdefghijkl</p>`)), "2 1")
 	check("a closed details draws its summary and not what it holds",
 		fmt.Sprint(tjs(dtDoc(`<details open><summary>Hi</summary><p>hello</p></details>`))-
 			closedHi, closedHi == tjs(dtDoc(`<details><summary>Hi</summary></details>`))),

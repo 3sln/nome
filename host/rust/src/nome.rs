@@ -5348,6 +5348,13 @@ impl Document {
             if got == 0 {
                 continue;
             }
+            // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1.
+            let ws = self.white_space(el);
+            if para::pa_white_space(ws, &mut cps, &mut owner, &mut port::Cells::new(),
+                                    &mut port::Cells::new(),
+                                    &mut port::Cells::new()) == 0 {
+                continue;
+            }
             // THE SHAPER, driven exactly as `bb lines` drives it.
             let mut buf = port::Cells::new();
             let mut norm = port::Cells::new();
@@ -6296,6 +6303,28 @@ impl Document {
     /// cannot resolve contributes nothing and closes no run, and the image
     /// INDEX is the resolve phase's -- so an `<image>` that names no url takes
     /// no key.
+    /// `white-space` as `pa_white_space`'s mode: the shorthand's own keyword,
+    /// which the cascade does not expand into the longhands, and the two
+    /// longhands otherwise (D863).
+    fn white_space(&mut self, el: i32) -> i32 {
+        match self.value(el, "white-space").trim() {
+            "pre" => return para::pa_ws_mode(1, 1),
+            "pre-wrap" => return para::pa_ws_mode(1, 0),
+            "pre-line" => return para::pa_ws_mode(2, 0),
+            "nowrap" => return para::pa_ws_mode(0, 1),
+            "break-spaces" => return para::pa_ws_mode(3, 0),
+            _ => {}
+        }
+        let collapse = match self.value(el, "white-space-collapse").trim() {
+            "preserve" => 1,
+            "preserve-breaks" => 2,
+            "break-spaces" => 3,
+            _ => 0,
+        };
+        let wrap = if self.value(el, "text-wrap-mode").trim() == "nowrap" { 1 } else { 0 };
+        para::pa_ws_mode(collapse, wrap)
+    }
+
     /// css-lists-3 §3.2's third condition (D862): `list-style-type` as the
     /// marker's text -- a `<string>` as itself, a counter style through
     /// `cs_marker` at this item's `list-item` value, an unknown one as

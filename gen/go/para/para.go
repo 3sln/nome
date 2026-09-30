@@ -14,6 +14,8 @@ import (
 	"nome/lu"
 	"nome/port"
 	"nome/shape"
+	"nome/tags"
+	"nome/wspace"
 )
 
 func PaInlineBox(boxes *port.Cells, box int32) int32 {
@@ -128,6 +130,14 @@ func paCopy(nodes *port.Cells, text *port.Cells, node int32, box int32, para *po
 	return span
 }
 
+func PaBr() int32 {
+	return -10
+}
+
+func PaWbr() int32 {
+	return -11
+}
+
 func paWalk(boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *port.Cells, text *port.Cells, box int32, para *port.Cells, owner *port.Cells) int32 {
 	// Every in-flow inline descendant's text, in box order. An inline
 	// ELEMENT box -- a `<span>` -- contributes nothing of its own and
@@ -146,6 +156,18 @@ func paWalk(boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *port.
 				if el >= 0 {
 					if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
 						paCopy(nodes, text, el, kid, para, owner)
+					}
+				}
+				if el >= 0 {
+					if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+						if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagBr() {
+							port.CellsPush(para, PaBr())
+							port.CellsPush(owner, kid)
+						}
+						if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagWbr() {
+							port.CellsPush(para, PaWbr())
+							port.CellsPush(owner, kid)
+						}
 					}
 				}
 				paWalk(boxes, kids, facts, nodes, text, kid, para, owner)
@@ -167,6 +189,87 @@ func PaGather(boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *por
 		return 0
 	}
 	return paWalk(boxes, kids, facts, nodes, text, box, para, owner)
+}
+
+func PaWsMode(collapse int32, wrap int32) int32 {
+	// `white-space`'s six modes from its two longhands, css-text-4's
+	// `white-space-collapse` and `text-wrap-mode`. `collapse` is 0
+	// `collapse`, 1 `preserve`, 2 `preserve-breaks`, 3 `break-spaces`;
+	// `wrap` is 0 `wrap`, 1 `nowrap`. The shorthand's own keywords are
+	// these pairs -- `pre` is `preserve nowrap`.
+	if collapse == 3 {
+		return wspace.WsBreakSpaces()
+	}
+	if collapse == 2 {
+		return wspace.WsPreLine()
+	}
+	if collapse == 1 {
+		if wrap == 1 {
+			return wspace.WsPre()
+		}
+		return wspace.WsPreWrap()
+	}
+	if wrap == 1 {
+		return wspace.WsNowrap()
+	}
+	return wspace.WsNormal()
+}
+
+func PaWhiteSpace(ws int32, para *port.Cells, owner *port.Cells, out *port.Cells, from *port.Cells, owned *port.Cells) int32 {
+	// css-text-3 §4.1.1's Phase I over a gathered paragraph, in place,
+	// with each surviving character keeping the box it came from. And
+	// a collapsible space at the paragraph's very start or end is
+	// dropped -- §4.1.2's trimming at the first line's start and the
+	// last line's end; a line broken at a space ends in the space the
+	// line breaker already treats as not visible. Answers the length.
+	//
+	// UNTIL D863 NOTHING DID THIS. `nome.wspace` has held Phase I since
+	// P3.10c, and the text stage shaped the source's characters as they
+	// were: a newline in a `<p>` was a FORCED BREAK, and `a   b` drew
+	// three spaces. Every document whose source wraps its lines broke
+	// them where the source did.
+	//
+	// ONE MODE A PARAGRAPH, the block's: an inline with its own
+	// `white-space` is a leaf. And the `<br>` and `<wbr>` sentinels
+	// become characters only now, so collapsing cannot take them.
+	wspace.WsCollapse(para, ws, out, from)
+	port.CellsDrop(owned, 0)
+	var n int32 = port.CellsLen(out)
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(owned, port.CellsAt(owner, port.CellsAt(from, i)))
+		i += 1
+	}
+	var lo int32 = 0
+	var hi int32 = port.CellsLen(out)
+	if wspace.WsCollapses(ws) == 1 {
+		if hi > 0 {
+			if port.CellsAt(out, 0) == 32 {
+				lo = 1
+			}
+		}
+		if hi > lo {
+			if port.CellsAt(out, hi-1) == 32 {
+				hi -= 1
+			}
+		}
+	}
+	port.CellsDrop(para, 0)
+	port.CellsDrop(owner, 0)
+	var k int32 = lo
+	for k < hi {
+		var cp int32 = port.CellsAt(out, k)
+		if cp == PaBr() {
+			cp = 10
+		}
+		if cp == PaWbr() {
+			cp = 8203
+		}
+		port.CellsPush(para, cp)
+		port.CellsPush(owner, port.CellsAt(owned, k))
+		k += 1
+	}
+	return port.CellsLen(para)
 }
 
 func PaFirstText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, box int32) int32 {

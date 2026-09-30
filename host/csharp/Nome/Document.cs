@@ -1707,6 +1707,11 @@ public sealed class Document {
                     owner) == 0) {
                 continue;
             }
+            // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1.
+            if (nome.Para.PaWhiteSpace(WhiteSpace(el), cps, owner, nome.Port.NewCells(),
+                    nome.Port.NewCells(), nome.Port.NewCells()) == 0) {
+                continue;
+            }
             nome.Port.Cells buf = nome.Port.NewCells();
             nome.Port.Cells norm = nome.Port.NewCells();
             nome.Port.Cells work = nome.Port.NewCells();
@@ -4255,6 +4260,23 @@ public sealed class Document {
     // first time a marker asks (D862).
     private System.Collections.Generic.Dictionary<int, int> liValues;
     private readonly nome.Port.Cells csSymbols = nome.Port.NewCells();
+
+    /// `white-space` as `pa-white-space`'s mode: the shorthand's own keyword,
+    /// which the cascade does not expand into the longhands, and the two
+    /// longhands otherwise (D863).
+    private int WhiteSpace(int el) {
+        string ws = Value(el, "white-space").Trim();
+        if (ws == "pre") return nome.Para.PaWsMode(1, 1);
+        if (ws == "pre-wrap") return nome.Para.PaWsMode(1, 0);
+        if (ws == "pre-line") return nome.Para.PaWsMode(2, 0);
+        if (ws == "nowrap") return nome.Para.PaWsMode(0, 1);
+        if (ws == "break-spaces") return nome.Para.PaWsMode(3, 0);
+        string c = Value(el, "white-space-collapse").Trim();
+        int collapse = c == "preserve" ? 1 : c == "preserve-breaks" ? 2
+            : c == "break-spaces" ? 3 : 0;
+        int wrap = Value(el, "text-wrap-mode").Trim() == "nowrap" ? 1 : 0;
+        return nome.Para.PaWsMode(collapse, wrap);
+    }
 
     /// css-lists-3 §3.2's third condition (D862): `list-style-type` as the
     /// marker's text -- a `<string>` as itself, a counter style through

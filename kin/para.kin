@@ -31,7 +31,12 @@
 (ns nome.para
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [nome.dom :refer [node-at nf-kind nf-start nf-span nk-text]]
+            [nome.dom :refer [node-at nf-kind nf-start nf-span nk-text
+                              nk-element nf-tag]]
+            [nome.tags :refer [tag-br tag-wbr]]
+            [nome.wspace :refer [ws-collapse ws-collapses ws-normal ws-pre
+                                 ws-nowrap ws-pre-wrap ws-pre-line
+                                 ws-break-spaces]]
             [nome.boxtree :refer [bx-at bx-kid bx-count bf-el bf-count
                                   bf-outer bf-inner]]
             [nome.display :refer [ot-inline it-flow]]
@@ -159,6 +164,9 @@
           (set i (+ i 1))))
     (return span)))
 
+(defn ^:pub ^I32 pa-br [] (return -10))
+(defn ^:pub ^I32 pa-wbr [] (return -11))
+
 (defn ^I32 pa-walk [^Cells boxes ^Cells kids ^Cells facts ^Cells nodes
                     ^Cells text ^I32 box ^:mut ^Cells para
                     ^:mut ^Cells owner]
@@ -182,7 +190,22 @@
                 (do (let [^I32 el (bx-at boxes kid (bf-el))]
                       (if (>= el 0)
                         (if (== (node-at nodes el (nf-kind)) (nk-text))
-                          (pa-copy nodes text el kid para owner))))
+                          (pa-copy nodes text el kid para owner)))
+                      ;; A `<br>` IS A FORCED BREAK AND A `<wbr>` A BREAK
+                      ;; OPPORTUNITY (D863), which HTML's sheet says as
+                      ;; `display-outside: newline` and `break-opportunity`
+                      ;; -- values nome does not have. Written as SENTINELS
+                      ;; here and made characters by `pa-white-space`, AFTER
+                      ;; collapsing, which would otherwise take the break
+                      ;; for source formatting.
+                      (if (>= el 0)
+                        (if (== (node-at nodes el (nf-kind)) (nk-element))
+                          (do (if (== (node-at nodes el (nf-tag)) (tag-br))
+                                (do (cells-push para (pa-br))
+                                    (cells-push owner kid)))
+                              (if (== (node-at nodes el (nf-tag)) (tag-wbr))
+                                (do (cells-push para (pa-wbr))
+                                    (cells-push owner kid)))))))
                     (pa-walk boxes kids facts nodes text kid para owner)))))
           (set k (+ k 1))))
     (return (cells-len para))))
@@ -199,6 +222,75 @@
   (if (< box 0)
     (return 0))
   (return (pa-walk boxes kids facts nodes text box para owner)))
+
+;; -------------------------------------------------------- the white space
+
+(defn ^:pub ^I32 pa-ws-mode [^I32 collapse ^I32 wrap]
+  (comment "`white-space`'s six modes from its two longhands, css-text-4's")
+  (comment "`white-space-collapse` and `text-wrap-mode`. `collapse` is 0")
+  (comment "`collapse`, 1 `preserve`, 2 `preserve-breaks`, 3 `break-spaces`;")
+  (comment "`wrap` is 0 `wrap`, 1 `nowrap`. The shorthand's own keywords are")
+  (comment "these pairs -- `pre` is `preserve nowrap`.")
+  (if (== collapse 3)
+    (return (ws-break-spaces)))
+  (if (== collapse 2)
+    (return (ws-pre-line)))
+  (if (== collapse 1)
+    (do (if (== wrap 1)
+          (return (ws-pre)))
+        (return (ws-pre-wrap))))
+  (if (== wrap 1)
+    (return (ws-nowrap)))
+  (return (ws-normal)))
+
+(defn ^:pub ^I32 pa-white-space [^I32 ws ^:mut ^Cells para ^:mut ^Cells owner
+                                 ^:mut ^Cells out ^:mut ^Cells from
+                                 ^:mut ^Cells owned]
+  (comment "css-text-3 §4.1.1's Phase I over a gathered paragraph, in place,")
+  (comment "with each surviving character keeping the box it came from. And")
+  (comment "a collapsible space at the paragraph's very start or end is")
+  (comment "dropped -- §4.1.2's trimming at the first line's start and the")
+  (comment "last line's end; a line broken at a space ends in the space the")
+  (comment "line breaker already treats as not visible. Answers the length.")
+  (comment "")
+  (comment "UNTIL D863 NOTHING DID THIS. `nome.wspace` has held Phase I since")
+  (comment "P3.10c, and the text stage shaped the source's characters as they")
+  (comment "were: a newline in a `<p>` was a FORCED BREAK, and `a   b` drew")
+  (comment "three spaces. Every document whose source wraps its lines broke")
+  (comment "them where the source did.")
+  (comment "")
+  (comment "ONE MODE A PARAGRAPH, the block's: an inline with its own")
+  (comment "`white-space` is a leaf. And the `<br>` and `<wbr>` sentinels")
+  (comment "become characters only now, so collapsing cannot take them.")
+  (ws-collapse para ws out from)
+  (cells-drop owned 0)
+  (let [^I32 n (cells-len out)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (cells-push owned (cells-at owner (cells-at from i)))
+          (set i (+ i 1)))))
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (cells-len out)]
+    (if (== (ws-collapses ws) 1)
+      (do (if (> hi 0)
+            (if (== (cells-at out 0) 32)
+              (set lo 1)))
+          (if (> hi lo)
+            (if (== (cells-at out (- hi 1)) 32)
+              (set hi (- hi 1))))))
+    (cells-drop para 0)
+    (cells-drop owner 0)
+    (let [^:mut ^I32 k lo]
+      (while (< k hi)
+        (do (let [^:mut ^I32 cp (cells-at out k)]
+              (if (== cp (pa-br))
+                (set cp 10))
+              (if (== cp (pa-wbr))
+                (set cp 8203))
+              (cells-push para cp)
+              (cells-push owner (cells-at owned k)))
+            (set k (+ k 1)))))
+    (return (cells-len para))))
 
 ;; ------------------------------------------------ where a paragraph is filed
 

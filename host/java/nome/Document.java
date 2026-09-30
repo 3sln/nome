@@ -1043,6 +1043,11 @@ public final class Document {
                     owner) == 0) {
                 continue;
             }
+            // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1.
+            if (nome.Para.paWhiteSpace(whiteSpace(el), cps, owner, nome.Port.newCells(),
+                    nome.Port.newCells(), nome.Port.newCells()) == 0) {
+                continue;
+            }
             nome.Port.Cells buf = nome.Port.newCells();
             nome.Port.Cells norm = nome.Port.newCells();
             nome.Port.Cells work = nome.Port.newCells();
@@ -3420,6 +3425,23 @@ public final class Document {
     // first time a marker asks (D862).
     private java.util.HashMap<Integer, Integer> liValues;
     private final nome.Port.Cells csSymbols = nome.Port.newCells();
+
+    /// `white-space` as `pa-white-space`'s mode: the shorthand's own keyword,
+    /// which the cascade does not expand into the longhands, and the two
+    /// longhands otherwise (D863).
+    private int whiteSpace(int el) {
+        String ws = value(el, "white-space").trim();
+        if (ws.equals("pre")) return nome.Para.paWsMode(1, 1);
+        if (ws.equals("pre-wrap")) return nome.Para.paWsMode(1, 0);
+        if (ws.equals("pre-line")) return nome.Para.paWsMode(2, 0);
+        if (ws.equals("nowrap")) return nome.Para.paWsMode(0, 1);
+        if (ws.equals("break-spaces")) return nome.Para.paWsMode(3, 0);
+        String c = value(el, "white-space-collapse").trim();
+        int collapse = c.equals("preserve") ? 1 : c.equals("preserve-breaks") ? 2
+            : c.equals("break-spaces") ? 3 : 0;
+        int wrap = value(el, "text-wrap-mode").trim().equals("nowrap") ? 1 : 0;
+        return nome.Para.paWsMode(collapse, wrap);
+    }
 
     /// css-lists-3 §3.2's third condition (D862): `list-style-type` as the
     /// marker's text -- a `<string>` as itself, a counter style through

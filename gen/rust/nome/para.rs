@@ -10,6 +10,8 @@ use crate::nome::linebreak::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
 use crate::nome::shape::*;
+use crate::nome::tags::*;
+use crate::nome::wspace::*;
 
 pub fn pa_inline_box(boxes: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Whether this box is an inline box. A TEXT BOX IS ONE: `bt-build`
@@ -118,6 +120,12 @@ pub(crate) fn pa_copy(nodes: &mut crate::port::Cells, text: &mut crate::port::Ce
     }
     return span;
 }
+pub fn pa_br() -> i32 {
+    return -10;
+}
+pub fn pa_wbr() -> i32 {
+    return -11;
+}
 pub(crate) fn pa_walk(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, r#box: i32, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
     // Every in-flow inline descendant's text, in box order. An inline
     // ELEMENT box -- a `<span>` -- contributes nothing of its own and
@@ -138,6 +146,18 @@ pub(crate) fn pa_walk(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
                         pa_copy(nodes, text, el, kid, para, owner);
                     }
                 }
+                if el >= 0 {
+                    if node_at(nodes, el, nf_kind()) == nk_element() {
+                        if node_at(nodes, el, nf_tag()) == tag_br() {
+                            crate::port::cells_push(para, pa_br());
+                            crate::port::cells_push(owner, kid);
+                        }
+                        if node_at(nodes, el, nf_tag()) == tag_wbr() {
+                            crate::port::cells_push(para, pa_wbr());
+                            crate::port::cells_push(owner, kid);
+                        }
+                    }
+                }
                 pa_walk(boxes, kids, facts, nodes, text, kid, para, owner);
             }
         }
@@ -156,6 +176,85 @@ pub fn pa_gather(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
         return 0;
     }
     return pa_walk(boxes, kids, facts, nodes, text, r#box, para, owner);
+}
+pub fn pa_ws_mode(collapse: i32, wrap: i32) -> i32 {
+    // `white-space`'s six modes from its two longhands, css-text-4's
+    // `white-space-collapse` and `text-wrap-mode`. `collapse` is 0
+    // `collapse`, 1 `preserve`, 2 `preserve-breaks`, 3 `break-spaces`;
+    // `wrap` is 0 `wrap`, 1 `nowrap`. The shorthand's own keywords are
+    // these pairs -- `pre` is `preserve nowrap`.
+    if collapse == 3 {
+        return ws_break_spaces();
+    }
+    if collapse == 2 {
+        return ws_pre_line();
+    }
+    if collapse == 1 {
+        if wrap == 1 {
+            return ws_pre();
+        }
+        return ws_pre_wrap();
+    }
+    if wrap == 1 {
+        return ws_nowrap();
+    }
+    return ws_normal();
+}
+pub fn pa_white_space(ws: i32, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut from: &mut crate::port::Cells, mut owned: &mut crate::port::Cells) -> i32 {
+    // css-text-3 §4.1.1's Phase I over a gathered paragraph, in place,
+    // with each surviving character keeping the box it came from. And
+    // a collapsible space at the paragraph's very start or end is
+    // dropped -- §4.1.2's trimming at the first line's start and the
+    // last line's end; a line broken at a space ends in the space the
+    // line breaker already treats as not visible. Answers the length.
+    // 
+    // UNTIL D863 NOTHING DID THIS. `nome.wspace` has held Phase I since
+    // P3.10c, and the text stage shaped the source's characters as they
+    // were: a newline in a `<p>` was a FORCED BREAK, and `a   b` drew
+    // three spaces. Every document whose source wraps its lines broke
+    // them where the source did.
+    // 
+    // ONE MODE A PARAGRAPH, the block's: an inline with its own
+    // `white-space` is a leaf. And the `<br>` and `<wbr>` sentinels
+    // become characters only now, so collapsing cannot take them.
+    ws_collapse(para, ws, out, from);
+    crate::port::cells_drop(owned, 0);
+    let n: i32 = crate::port::cells_len(out);
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(owned, crate::port::cells_at(owner, crate::port::cells_at(from, i)));
+        i += 1;
+    }
+    let mut lo: i32 = 0;
+    let mut hi: i32 = crate::port::cells_len(out);
+    if ws_collapses(ws) == 1 {
+        if hi > 0 {
+            if crate::port::cells_at(out, 0) == 32 {
+                lo = 1;
+            }
+        }
+        if hi > lo {
+            if crate::port::cells_at(out, hi - 1) == 32 {
+                hi -= 1;
+            }
+        }
+    }
+    crate::port::cells_drop(para, 0);
+    crate::port::cells_drop(owner, 0);
+    let mut k: i32 = lo;
+    while k < hi {
+        let mut cp: i32 = crate::port::cells_at(out, k);
+        if cp == pa_br() {
+            cp = 10;
+        }
+        if cp == pa_wbr() {
+            cp = 8203;
+        }
+        crate::port::cells_push(para, cp);
+        crate::port::cells_push(owner, crate::port::cells_at(owned, k));
+        k += 1;
+    }
+    return crate::port::cells_len(para);
 }
 pub fn pa_first_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The FIRST text box among a box's descendants, in box order, or

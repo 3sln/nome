@@ -3515,6 +3515,13 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			cps, owner) == 0 {
 			continue
 		}
+		// AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1, by the
+		// paragraph's `white-space` -- which nothing did, so a newline in the
+		// source was a forced break. It is also where `<br>` becomes one.
+		if para.PaWhiteSpace(d.whiteSpace(el), cps, owner, port.NewCells(),
+			port.NewCells(), port.NewCells()) == 0 {
+			continue
+		}
 		// THE SHAPER, driven exactly as `bb lines` drives it.
 		buf, norm, work, plan := port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells()
@@ -4565,6 +4572,39 @@ func (d *Document) generateMarker(e *Engine, pgen *port.Cells, el int32) {
 	port.CellsPush(d.Text, marker.MkSpaceCp())
 	space := dom.NewNode(d.Nodes, dom.NkText(), at, port.CellsLen(d.Text)-at)
 	dom.NodePut(d.Nodes, node, dom.NfNext(), space)
+}
+
+// whiteSpace is `white-space` as `pa-ws-mode`'s code: the shorthand's own
+// keyword where it has one -- the cascade does not expand `pre`, `pre-wrap` or
+// `pre-line` into the longhands, which is the irregular-shorthand leaf -- and
+// the two longhands otherwise.
+func (d *Document) whiteSpace(el int32) int32 {
+	switch strings.TrimSpace(d.Value(el, "white-space")) {
+	case "pre":
+		return para.PaWsMode(1, 1)
+	case "pre-wrap":
+		return para.PaWsMode(1, 0)
+	case "pre-line":
+		return para.PaWsMode(2, 0)
+	case "nowrap":
+		return para.PaWsMode(0, 1)
+	case "break-spaces":
+		return para.PaWsMode(3, 0)
+	}
+	collapse := int32(0)
+	switch strings.TrimSpace(d.Value(el, "white-space-collapse")) {
+	case "preserve":
+		collapse = 1
+	case "preserve-breaks":
+		collapse = 2
+	case "break-spaces":
+		collapse = 3
+	}
+	wrap := int32(0)
+	if strings.TrimSpace(d.Value(el, "text-wrap-mode")) == "nowrap" {
+		wrap = 1
+	}
+	return para.PaWsMode(collapse, wrap)
 }
 
 // markerString is css-lists-3 §3.2's third condition (D862): `list-style-type`
