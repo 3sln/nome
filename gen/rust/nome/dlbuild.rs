@@ -104,7 +104,7 @@ pub fn bs_paints(borders: &mut crate::port::Cells, r#box: i32, side: i32) -> i32
     return 1;
 }
 pub fn tx_stride() -> i32 {
-    return 7;
+    return 10;
 }
 pub(crate) fn tx_cell(texts: &mut crate::port::Cells, r#box: i32, field: i32, absent: i32) -> i32 {
     if r#box < 0 {
@@ -137,6 +137,24 @@ pub fn tx_space(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
 }
 pub fn tx_colour(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
     return tx_cell(texts, r#box, 5, 0);
+}
+pub fn tx_decos_at(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return tx_cell(texts, r#box, 7, -1);
+}
+pub fn tx_decos(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return tx_cell(texts, r#box, 8, 0);
+}
+pub fn tx_deco_colour(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
+    return tx_cell(texts, r#box, 9, 0);
+}
+pub fn dk_stride() -> i32 {
+    return 5;
+}
+pub fn dk_beneath() -> i32 {
+    return 0;
+}
+pub fn dk_through() -> i32 {
+    return 1;
 }
 pub fn tx_owner(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
     // WHOSE FRAGMENT THIS TEXT IS DRAWN IN, which is a cell and not the
@@ -387,6 +405,29 @@ pub(crate) fn db_picture(images: &mut crate::port::Cells, r#box: i32, x: i32, y:
     dl_put_image(tape, id, lu_add(lu_add(x, im_at(images, r#box, 12)), ox), lu_add(lu_add(y, im_at(images, r#box, 13)), oy), w, h);
     return 1;
 }
+pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, kind: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // One box's decoration strokes of one KIND, each a filled rectangle
+    // moved onto the page. Answers how many it wrote.
+    let at: i32 = tx_decos_at(texts, r#box);
+    let n: i32 = tx_decos(texts, r#box);
+    let space: i32 = tx_space(texts, r#box);
+    let colour: i32 = tx_deco_colour(texts, r#box);
+    let mut k: i32 = 0;
+    let mut wrote: i32 = 0;
+    if at < 0 {
+        return 0;
+    }
+    while k < n {
+        let r: i32 = at + (k * dk_stride());
+        if crate::port::cells_at(runs, r) == kind {
+            db_rect(quad, lu_add(crate::port::cells_at(runs, r + 1), x), lu_add(crate::port::cells_at(runs, r + 2), y), crate::port::cells_at(runs, r + 3), crate::port::cells_at(runs, r + 4));
+            dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+            wrote += 1;
+        }
+        k += 1;
+    }
+    return wrote;
+}
 pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's text, as one glyph run per line. Answers how many
     // commands it wrote.
@@ -415,6 +456,9 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     if at < 0 {
         return 0;
     }
+    // UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH
+    // OVER THEM (D904), Appendix E's step 7.
+    wrote += db_strokes(texts, runs, r#box, x, y, dk_beneath(), quad, tape);
     while li < lines {
         let count: i32 = crate::port::cells_at(runs, at);
         if count > 0 {
@@ -425,6 +469,7 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
         at = (at + 1) + (count * 3);
         li += 1;
     }
+    wrote += db_strokes(texts, runs, r#box, x, y, dk_through(), quad, tape);
     return wrote;
 }
 pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
@@ -658,11 +703,17 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, -1);
     crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, -1);
+    crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, -1);
     crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, bg_none());
     crate::port::cells_push(texts, 0);
     crate::port::cells_push(texts, -1);
+    crate::port::cells_push(texts, -1);
+    crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, 0);
     // AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the
     // arithmetic an index makes the fixture responsible for: box 0's
     // two lines are a count and six cells, twice.
@@ -673,6 +724,9 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(texts, 1);
     crate::port::cells_push(texts, 8192);
     crate::port::cells_push(texts, 2);
+    crate::port::cells_push(texts, -1);
+    crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, 0);
     // box 0's runs: two glyphs on each of two lines.
     crate::port::cells_push(runs, 2);
     crate::port::cells_push(runs, 40);

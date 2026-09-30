@@ -1232,3 +1232,30 @@ fn test_a_raised_box_has_its_own_baseline() {
     crate::port::assert_eq(pa_box_baseline_of(out, owner, m, 0, 0, 1, lbs), base - 4, "and a super box 4 above it");
     crate::port::assert_eq(pa_box_baseline_of(out, owner, m, 0, 0, 7, lbs), base, "and a box not on the line answers the line's");
 }
+#[test]
+fn test_a_box_has_its_own_extent_on_a_line() {
+    let mut buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut ext: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 98);
+    crate::port::cells_push(text, 99);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 2);
+    crate::port::cells_push(owner, 1);
+    push_row(buf, 40, 0, 100, -1);
+    push_row(buf, 41, 1, 100, -1);
+    push_row(buf, 42, 2, 100, -1);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 3);
+    crate::port::cells_push(out, 300);
+    crate::port::assert_eq(pa_run_extent(text, buf, out, owner, 2, 0, 1000, -1, ext), 1, "box 2 is on the line");
+    crate::port::assert_eq(crate::port::cells_at(ext, 0), 1100, "from its glyph's pen");
+    crate::port::assert_eq(crate::port::cells_at(ext, 1), 1200, "to after its advance");
+    pa_run_extent(text, buf, out, owner, 1, 0, 1000, -1, ext);
+    crate::port::assert_eq(crate::port::cells_at(ext, 0), 1000, "and box 1 from the first");
+    crate::port::assert_eq(crate::port::cells_at(ext, 1), 1300, "to the last, across box 2");
+    crate::port::assert_eq(pa_run_extent(text, buf, out, owner, 5, 0, 1000, -1, ext), 0, "and a box not on the line has none");
+}

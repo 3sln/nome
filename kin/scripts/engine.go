@@ -2292,6 +2292,31 @@ func main() {
 	check("and an em margin is the element's own em",
 		fmt.Sprint(firstX(`<p style="font-size:20px;margin-left:1em">x</p>`) ==
 			firstX(`<p style="font-size:20px;margin-left:20px">x</p>`)), "true")
+	// AND `text-decoration` (D904), which no host read: a `<u>` drew no line.
+	// Each decorated text box's lines are filled strokes now, under the glyphs
+	// for an underline or overline and over them for a line-through, from the
+	// font's own `post` position and thickness.
+	fills := func(pdf []byte) int { return bytes.Count(pdf, []byte("\nh\nf\n")) }
+	under := dtDoc(`<p>ab <u>cd</u></p>`)
+	check("a u draws one underline and plain text none",
+		fmt.Sprint(fills(under), fills(dtDoc(`<p>ab cd</p>`))), "1 0")
+	struck := string(dtDoc(`<p>ab <s>cd</s></p>`))
+	check("and an s strikes its text through after drawing it",
+		fmt.Sprint(strings.LastIndex(struck, "\nh\nf\n") > strings.LastIndex(struck, " Tj\n")), "true")
+	check("and a paragraph's underline reaches a span inside it",
+		fmt.Sprint(fills(dtDoc(`<p style="text-decoration:underline">ab <span>cd</span></p>`))), "2")
+	strokeY := func(pdf []byte) float64 {
+		m := regexp.MustCompile(`[0-9.]+ ([0-9.]+) m\n`).FindSubmatch(pdf)
+		if m == nil {
+			return -1
+		}
+		v, _ := strconv.ParseFloat(string(m[1]), 64)
+		return v
+	}
+	over := dtDoc(`<p><span style="text-decoration-line:overline">ab</span></p>`)
+	check("and an overline sits above the baseline and an underline below it",
+		fmt.Sprint(strokeY(over) > yAt(`<p>ab</p>`, false), strokeY(under) < yAt(`<p>ab</p>`, false)),
+		"true true")
 	raised := `<p>ab<span style="vertical-align:4px">cd</span></p>`
 	check("and a length raises a box by itself",
 		fmt.Sprintf("%.2f", yAt(raised, true)-yAt(raised, false)), "3.00")

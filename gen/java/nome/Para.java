@@ -549,6 +549,72 @@ public final class Para {
         }
         return n;
     }
+    public static int paRunExtent(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, nome.Port.Cells owner, int who, int line, int x0, int stretch, nome.Port.Cells ext) {
+        // Where box `who`'s glyphs on one line BEGIN AND END, as two cells
+        // onto `ext` -- the pen before its first glyph and after its last --
+        // in the same coordinates `pa-run-of` draws them in. Answers 1, or
+        // nought for a box with no glyph on the line (D904).
+        // 
+        // IT IS THE SAME WALK AS `pa-run-of`'s AND MUST STAY SO: a
+        // decoration is drawn under glyphs this does not draw, and a pen
+        // that moved differently here would underline the wrong stretch.
+        // Written twice rather than shared because library kin allocates no
+        // arena for the run it would otherwise throw away. A justified
+        // line's expansion inside the box counts; the expansion after its
+        // last glyph does not, so the stroke stops at the ink.
+        nome.Port.cellsDrop(ext, 0);
+        int from = Lines.lnLineStart(out, line);
+        int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
+        int first = Shape.shSliceFirst(buf, from, to);
+        int last = Shape.shSliceLast(buf, from, to);
+        if (first < 0) {
+            return 0;
+        }
+        int pen = x0;
+        int lo = -1;
+        int hi = -1;
+        int got = 0;
+        int i = first;
+        int which = 0;
+        int seen = -1;
+        int width = Lines.lnLineWidth(out, line);
+        int opps = Lines.lnOpportunities(text, from, to);
+        while (i < last) {
+            int mine = 0;
+            if (Shape.shHiddenAt(buf, i) == 0) {
+                if ((who < 0) || (nome.Port.cellsAt(owner, Shape.shClusterAt(buf, i)) == who)) {
+                    mine = 1;
+                }
+            }
+            if (mine == 1) {
+                if (got == 0) {
+                    lo = pen;
+                    got = 1;
+                }
+            }
+            pen = Lu.luAdd(pen, Shape.shAdvanceAt(buf, i));
+            if (mine == 1) {
+                hi = pen;
+            }
+            int c = Shape.shClusterAt(buf, i);
+            if (stretch >= 0) {
+                if (c != seen) {
+                    if (Lines.lnWordSeparator(nome.Port.cellsAt(text, c)) == 1) {
+                        pen = Lu.luAdd(pen, Lines.lnExpansion(stretch, width, opps, which));
+                        which += 1;
+                    }
+                }
+            }
+            seen = c;
+            i += 1;
+        }
+        if (got == 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(ext, lo);
+        nome.Port.cellsPush(ext, hi);
+        return 1;
+    }
     public static int paLineStretch(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int avail, int indent) {
         // The width line `i` is stretched to, or -1 when it is not: css-
         // text-3 §7.1's `justify`, for every line but a LAST one, which

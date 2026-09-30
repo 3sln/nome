@@ -589,6 +589,73 @@ func PaRunOf(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cel
 	return n
 }
 
+func PaRunExtent(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, who int32, line int32, x0 int32, stretch int32, ext *port.Cells) int32 {
+	// Where box `who`'s glyphs on one line BEGIN AND END, as two cells
+	// onto `ext` -- the pen before its first glyph and after its last --
+	// in the same coordinates `pa-run-of` draws them in. Answers 1, or
+	// nought for a box with no glyph on the line (D904).
+	//
+	// IT IS THE SAME WALK AS `pa-run-of`'s AND MUST STAY SO: a
+	// decoration is drawn under glyphs this does not draw, and a pen
+	// that moved differently here would underline the wrong stretch.
+	// Written twice rather than shared because library kin allocates no
+	// arena for the run it would otherwise throw away. A justified
+	// line's expansion inside the box counts; the expansion after its
+	// last glyph does not, so the stroke stops at the ink.
+	port.CellsDrop(ext, 0)
+	var from int32 = lines.LnLineStart(out, line)
+	var to int32 = lines.LnVisibleEnd(text, from, lines.LnLineEnd(out, line))
+	var first int32 = shape.ShSliceFirst(buf, from, to)
+	var last int32 = shape.ShSliceLast(buf, from, to)
+	if first < 0 {
+		return 0
+	}
+	var pen int32 = x0
+	var lo int32 = -1
+	var hi int32 = -1
+	var got int32 = 0
+	var i int32 = first
+	var which int32 = 0
+	var seen int32 = -1
+	var width int32 = lines.LnLineWidth(out, line)
+	var opps int32 = lines.LnOpportunities(text, from, to)
+	for i < last {
+		var mine int32 = 0
+		if shape.ShHiddenAt(buf, i) == 0 {
+			if (who < 0) || (port.CellsAt(owner, shape.ShClusterAt(buf, i)) == who) {
+				mine = 1
+			}
+		}
+		if mine == 1 {
+			if got == 0 {
+				lo = pen
+				got = 1
+			}
+		}
+		pen = lu.LuAdd(pen, shape.ShAdvanceAt(buf, i))
+		if mine == 1 {
+			hi = pen
+		}
+		var c int32 = shape.ShClusterAt(buf, i)
+		if stretch >= 0 {
+			if c != seen {
+				if lines.LnWordSeparator(port.CellsAt(text, c)) == 1 {
+					pen = lu.LuAdd(pen, lines.LnExpansion(stretch, width, opps, which))
+					which += 1
+				}
+			}
+		}
+		seen = c
+		i += 1
+	}
+	if got == 0 {
+		return 0
+	}
+	port.CellsPush(ext, lo)
+	port.CellsPush(ext, hi)
+	return 1
+}
+
 func PaLineStretch(text *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32) int32 {
 	// The width line `i` is stretched to, or -1 when it is not: css-
 	// text-3 §7.1's `justify`, for every line but a LAST one, which

@@ -612,6 +612,65 @@
               (set i (+ i 1))))
         (return n)))))
 
+(defn ^:pub ^I32 pa-run-extent [^Cells text ^Cells buf ^Cells out ^Cells owner
+                                ^I32 who ^I32 line ^I32 x0 ^I32 stretch
+                                ^:mut ^Cells ext]
+  (comment "Where box `who`'s glyphs on one line BEGIN AND END, as two cells")
+  (comment "onto `ext` -- the pen before its first glyph and after its last --")
+  (comment "in the same coordinates `pa-run-of` draws them in. Answers 1, or")
+  (comment "nought for a box with no glyph on the line (D904).")
+  (comment "")
+  (comment "IT IS THE SAME WALK AS `pa-run-of`'s AND MUST STAY SO: a")
+  (comment "decoration is drawn under glyphs this does not draw, and a pen")
+  (comment "that moved differently here would underline the wrong stretch.")
+  (comment "Written twice rather than shared because library kin allocates no")
+  (comment "arena for the run it would otherwise throw away. A justified")
+  (comment "line's expansion inside the box counts; the expansion after its")
+  (comment "last glyph does not, so the stroke stops at the ink.")
+  (cells-drop ext 0)
+  (let [^I32 from (ln-line-start out line)
+        ^I32 to (ln-visible-end text from (ln-line-end out line))]
+    (let [^I32 first (sh-slice-first buf from to)
+          ^I32 last (sh-slice-last buf from to)]
+      (if (< first 0)
+        (return 0))
+      (let [^:mut ^I32 pen x0
+            ^:mut ^I32 lo -1
+            ^:mut ^I32 hi -1
+            ^:mut ^I32 got 0
+            ^:mut ^I32 i first
+            ^:mut ^I32 which 0
+            ^:mut ^I32 seen -1
+            ^I32 width (ln-line-width out line)
+            ^I32 opps (ln-opportunities text from to)]
+        (while (< i last)
+          (do (let [^:mut ^I32 mine 0]
+                (if (== (sh-hidden-at buf i) 0)
+                  (if (or (< who 0)
+                          (== (cells-at owner (sh-cluster-at buf i)) who))
+                    (set mine 1)))
+                (if (== mine 1)
+                  (if (== got 0)
+                    (do (set lo pen)
+                        (set got 1))))
+                (set pen (lu-add pen (sh-advance-at buf i)))
+                (if (== mine 1)
+                  (set hi pen)))
+              (let [^I32 c (sh-cluster-at buf i)]
+                (if (>= stretch 0)
+                  (if (!= c seen)
+                    (if (== (ln-word-separator (cells-at text c)) 1)
+                      (do (set pen (lu-add pen (ln-expansion stretch width
+                                                             opps which)))
+                          (set which (+ which 1))))))
+                (set seen c))
+              (set i (+ i 1))))
+        (if (== got 0)
+          (return 0))
+        (cells-push ext lo)
+        (cells-push ext hi)
+        (return 1)))))
+
 (defn ^:pub ^I32 pa-line-stretch [^Cells text ^Cells out ^I32 i ^I32 align
                                   ^I32 avail ^I32 indent]
   (comment "The width line `i` is stretched to, or -1 when it is not: css-")

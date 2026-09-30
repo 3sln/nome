@@ -1091,6 +1091,10 @@ public final class Document {
             nome.Port.cellsPush(texts, nome.Dlbuild.bgNone());
             nome.Port.cellsPush(texts, 0);
             nome.Port.cellsPush(texts, -1);
+            // AND NO DECORATION STROKES (D904).
+            nome.Port.cellsPush(texts, -1);
+            nome.Port.cellsPush(texts, 0);
+            nome.Port.cellsPush(texts, 0);
         }
         int measured = 0;
         // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
@@ -1318,6 +1322,18 @@ public final class Document {
                         long c = colourOf(pe, "color");
                         if (c != NO_COLOUR) tcolour = c;
                     }
+                    int tsize = fsize;
+                    if (pe >= 0) {
+                        int v = fontSizeOf(pe);
+                        if (v > 0) tsize = v;
+                    }
+                    // AND ITS DECORATIONS (D904); the Go host has the rest.
+                    int[] deco = decorationOf(tel);
+                    int dfi = boxFace.getOrDefault(tb, 0);
+                    byte[] dface = faceBytes(dfi);
+                    int dupem = Integer.parseInt(faceAt(dfi)[1]);
+                    nome.Port.Cells strokes = nome.Port.newCells();
+                    nome.Port.Cells ext = nome.Port.newCells();
                     int at = nome.Port.cellsLen(runs);
                     for (int i = 0; i < count; i++) {
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
@@ -1326,8 +1342,13 @@ public final class Document {
                         int ly = y0 + nome.Para.paLineTopOf(out, owner, lmetrics, b, lbs, i)
                             // AND THE TEXT BOX'S OWN BASELINE ON IT (D900).
                             + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs);
-                        int ng = nome.Para.paRunOf(cps, buf, out, owner, tb, i, lx, ly,
-                            nome.Para.paLineStretch(cps, out, i, ta[0], avail, indent), run);
+                        int stretch = nome.Para.paLineStretch(cps, out, i, ta[0], avail, indent);
+                        int ng = nome.Para.paRunOf(cps, buf, out, owner, tb, i, lx, ly, stretch, run);
+                        if (deco[0] != 0 && nome.Para.paRunExtent(cps, buf, out, owner, tb, i, lx,
+                                stretch, ext) == 1) {
+                            pushStrokes(strokes, deco[0], dface, dupem, tsize,
+                                nome.Port.cellsAt(ext, 0), nome.Port.cellsAt(ext, 1), ly);
+                        }
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
                         if (i < nome.Port.cellsLen(hflags) && nome.Port.cellsAt(hflags, i) == 1
                                 && hglyph >= 0) {
@@ -1349,20 +1370,82 @@ public final class Document {
                     nome.Port.cellsSet(texts, row + 1, count);
                     // AND ITS OWN FACE (D898), the `/Fn` its glyphs are drawn in.
                     nome.Port.cellsSet(texts, row + 2, boxFace.getOrDefault(tb, 0));
-                    int tsize = fsize;
-                    if (pe >= 0) {
-                        int v = fontSizeOf(pe);
-                        if (v > 0) tsize = v;
-                    }
                     nome.Port.cellsSet(texts, row + 3, tsize);
                     nome.Port.cellsSet(texts, row + 4, nome.Displaylist.dlSrgb());
                     nome.Port.cellsSet(texts, row + 5, (int) tcolour);
                     nome.Port.cellsSet(texts, row + 6, b);
+                    // AND ITS STROKES AFTER ITS RUNS (D904).
+                    nome.Port.cellsSet(texts, row + 7, -1);
+                    nome.Port.cellsSet(texts, row + 8, 0);
+                    int sk = nome.Port.cellsLen(strokes);
+                    if (sk > 0) {
+                        nome.Port.cellsSet(texts, row + 7, nome.Port.cellsLen(runs));
+                        nome.Port.cellsSet(texts, row + 8, sk / nome.Dlbuild.dkStride());
+                        nome.Port.cellsSet(texts, row + 9, deco[1]);
+                        for (int c = 0; c < sk; c++) {
+                            nome.Port.cellsPush(runs, nome.Port.cellsAt(strokes, c));
+                        }
+                    }
                 }
             }
             measured++;
         }
         return measured;
+    }
+
+    /** The three `text-decoration-line` values that draw, as bits (D904). */
+    private static final int DECO_UNDER = 1, DECO_OVER = 2, DECO_THROUGH = 4;
+
+    /** Which lines a text node is decorated with, and the colour (D904); see the Go host's `decorationOf`. */
+    private int[] decorationOf(int text) {
+        int flags = 0, colour = 0;
+        boolean coloured = false;
+        for (int el = nome.Dom.nodeAt(nodes, text, nome.Dom.nfParent()); el >= 0;
+             el = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent())) {
+            if (nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) continue;
+            int mine = 0;
+            for (String w : value(el, "text-decoration-line").trim().split("\\s+")) {
+                if (w.equals("underline")) mine |= DECO_UNDER;
+                if (w.equals("overline")) mine |= DECO_OVER;
+                if (w.equals("line-through")) mine |= DECO_THROUGH;
+            }
+            if (mine != 0 && !coloured) {
+                coloured = true;
+                long c = colourOf(el, "text-decoration-color");
+                if (c == NO_COLOUR) c = colourOf(el, "color");
+                if (c != NO_COLOUR) colour = (int) c;
+            }
+            flags |= mine;
+        }
+        return new int[] {flags, colour};
+    }
+
+    /** One line's decoration strokes (D904); see the Go host's `pushStrokes`. */
+    private static void pushStrokes(nome.Port.Cells strokes, int flags, byte[] face, int upem,
+                                    int size, int lo, int hi, int y) {
+        if (upem <= 0 || hi <= lo) return;
+        int th = nome.Lu.luScale(nome.Metrics.underlineThickness(face), size, upem);
+        if (th <= 0) th = size / 16;
+        if (th <= 0) th = 1;
+        int xh = size / 2;
+        int x = nome.Metrics.xHeight(face);
+        if (x > 0) xh = nome.Lu.luScale(x, size, upem);
+        if ((flags & DECO_UNDER) != 0) {
+            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th,
+                y + nome.Lu.luScale(-nome.Metrics.underlinePosition(face), size, upem));
+        }
+        if ((flags & DECO_OVER) != 0) {
+            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th,
+                y - nome.Lu.luScale(nome.Metrics.hheaAscender(face), size, upem));
+        }
+        if ((flags & DECO_THROUGH) != 0) {
+            pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, th, y - xh / 2 - th / 2);
+        }
+    }
+
+    private static void pushStroke(nome.Port.Cells strokes, int kind, int lo, int hi, int th,
+                                   int top) {
+        for (int v : new int[] {kind, lo, top, hi - lo, th}) nome.Port.cellsPush(strokes, v);
     }
 
     /**

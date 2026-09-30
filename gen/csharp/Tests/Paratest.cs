@@ -1220,4 +1220,31 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaBoxBaselineOf(@out, owner, m, 0, 0, 1, lbs), @base - 4, "and a super box 4 above it");
         nome.Port.AssertEq(Para.PaBoxBaselineOf(@out, owner, m, 0, 0, 7, lbs), @base, "and a box not on the line answers the line's");
     }
+    [Xunit.Fact]
+    public static void TestABoxHasItsOwnExtentOnALine() {
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells ext = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 98);
+        nome.Port.CellsPush(text, 99);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 2);
+        nome.Port.CellsPush(owner, 1);
+        PushRow(buf, 40, 0, 100, -1);
+        PushRow(buf, 41, 1, 100, -1);
+        PushRow(buf, 42, 2, 100, -1);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 3);
+        nome.Port.CellsPush(@out, 300);
+        nome.Port.AssertEq(Para.PaRunExtent(text, buf, @out, owner, 2, 0, 1000, -1, ext), 1, "box 2 is on the line");
+        nome.Port.AssertEq(nome.Port.CellsAt(ext, 0), 1100, "from its glyph's pen");
+        nome.Port.AssertEq(nome.Port.CellsAt(ext, 1), 1200, "to after its advance");
+        Para.PaRunExtent(text, buf, @out, owner, 1, 0, 1000, -1, ext);
+        nome.Port.AssertEq(nome.Port.CellsAt(ext, 0), 1000, "and box 1 from the first");
+        nome.Port.AssertEq(nome.Port.CellsAt(ext, 1), 1300, "to the last, across box 2");
+        nome.Port.AssertEq(Para.PaRunExtent(text, buf, @out, owner, 5, 0, 1000, -1, ext), 0, "and a box not on the line has none");
+    }
 }

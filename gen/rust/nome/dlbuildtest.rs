@@ -341,6 +341,10 @@ pub(crate) fn push_text(mut texts: &mut crate::port::Cells, at: i32, lines: i32,
     crate::port::cells_push(texts, space);
     crate::port::cells_push(texts, colour);
     crate::port::cells_push(texts, owner);
+    // AND NO DECORATION STROKES (D904).
+    crate::port::cells_push(texts, -1);
+    crate::port::cells_push(texts, 0);
+    crate::port::cells_push(texts, 0);
     return 0;
 }
 pub(crate) fn push_run(mut runs: &mut crate::port::Cells, g: i32, x: i32, y: i32) -> i32 {
@@ -379,6 +383,61 @@ fn test_a_line_becomes_a_glyph_run() {
     crate::port::assert_eq(dl_glyph_count(tape, 0), 2, "with two glyphs on it");
     crate::port::assert_eq(dl_glyph_id(tape, 0, 0), 40, "the first is the first");
     crate::port::assert_eq(dl_glyph_id(tape, 0, 1), 41, "and the second the second");
+}
+#[test]
+fn test_decorations_bracket_the_glyphs() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_step(order, 0, pa_content());
+    push_place(placed, 0, 0, 0, 128, 256);
+    push_text(texts, 0, 1, 0, 1024, 1, 99, 0);
+    crate::port::cells_push(runs, 1);
+    push_run(runs, 40, 0, 800);
+    // the strokes begin at 4: a line-through first, to show the
+    // order is the kind's and not the arena's, then an underline.
+    crate::port::cells_set(texts, 7, 4);
+    crate::port::cells_set(texts, 8, 2);
+    crate::port::cells_set(texts, 9, 77);
+    crate::port::cells_push(runs, dk_through());
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 500);
+    crate::port::cells_push(runs, 600);
+    crate::port::cells_push(runs, 64);
+    crate::port::cells_push(runs, dk_beneath());
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 900);
+    crate::port::cells_push(runs, 600);
+    crate::port::cells_push(runs, 64);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 3, "two strokes and a run");
+    crate::port::assert_eq(dl_op(tape, 0), dl_fill(), "the underline first");
+    crate::port::assert_eq(dl_fill_colour(tape, 0), 77, "in the decoration colour");
+    // EACH OFFSET BOUND FIRST: Rust refuses `tape` borrowed twice
+    // in one call.
+    // AND EACH FILL IS THE RIGHT STROKE, read by its top: the
+    // underline's 900 and the line-through's 500, each moved 256 down
+    // the page. Ops alone cannot tell them apart -- a producer that
+    // drew the line-through twice wrote fill, glyphs, fill too.
+    let p0: i32 = dl_fill_path_at(tape, 0);
+    crate::port::assert_eq(dl_arg(tape, 0, p0 + 1), 1156, "the first fill is the underline");
+    let second: i32 = dl_next(tape, 0);
+    crate::port::assert_eq(dl_op(tape, second), dl_glyphs(), "then the glyphs");
+    let third: i32 = dl_next(tape, second);
+    crate::port::assert_eq(dl_op(tape, third), dl_fill(), "then the line-through over them");
+    let p2: i32 = dl_fill_path_at(tape, third);
+    // `dl-fill-path-at` is ABSOLUTE and `dl-arg` adds its command's
+    // offset, so a later command's path is read from base nought.
+    crate::port::assert_eq(dl_arg(tape, 0, p2 + 1), 756, "which is the line-through's stroke");
 }
 #[test]
 fn test_a_run_is_shifted_onto_the_page() {

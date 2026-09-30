@@ -559,6 +559,72 @@ pub fn pa_run_of(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, ou
     }
     return n;
 }
+pub fn pa_run_extent(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, who: i32, line: i32, x0: i32, stretch: i32, mut ext: &mut crate::port::Cells) -> i32 {
+    // Where box `who`'s glyphs on one line BEGIN AND END, as two cells
+    // onto `ext` -- the pen before its first glyph and after its last --
+    // in the same coordinates `pa-run-of` draws them in. Answers 1, or
+    // nought for a box with no glyph on the line (D904).
+    // 
+    // IT IS THE SAME WALK AS `pa-run-of`'s AND MUST STAY SO: a
+    // decoration is drawn under glyphs this does not draw, and a pen
+    // that moved differently here would underline the wrong stretch.
+    // Written twice rather than shared because library kin allocates no
+    // arena for the run it would otherwise throw away. A justified
+    // line's expansion inside the box counts; the expansion after its
+    // last glyph does not, so the stroke stops at the ink.
+    crate::port::cells_drop(ext, 0);
+    let from: i32 = ln_line_start(out, line);
+    let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
+    let first: i32 = sh_slice_first(buf, from, to);
+    let last: i32 = sh_slice_last(buf, from, to);
+    if first < 0 {
+        return 0;
+    }
+    let mut pen: i32 = x0;
+    let mut lo: i32 = -1;
+    let mut hi: i32 = -1;
+    let mut got: i32 = 0;
+    let mut i: i32 = first;
+    let mut which: i32 = 0;
+    let mut seen: i32 = -1;
+    let width: i32 = ln_line_width(out, line);
+    let opps: i32 = ln_opportunities(text, from, to);
+    while i < last {
+        let mut mine: i32 = 0;
+        if sh_hidden_at(buf, i) == 0 {
+            if (who < 0) || (crate::port::cells_at(owner, sh_cluster_at(buf, i)) == who) {
+                mine = 1;
+            }
+        }
+        if mine == 1 {
+            if got == 0 {
+                lo = pen;
+                got = 1;
+            }
+        }
+        pen = lu_add(pen, sh_advance_at(buf, i));
+        if mine == 1 {
+            hi = pen;
+        }
+        let c: i32 = sh_cluster_at(buf, i);
+        if stretch >= 0 {
+            if c != seen {
+                if ln_word_separator(crate::port::cells_at(text, c)) == 1 {
+                    pen = lu_add(pen, ln_expansion(stretch, width, opps, which));
+                    which += 1;
+                }
+            }
+        }
+        seen = c;
+        i += 1;
+    }
+    if got == 0 {
+        return 0;
+    }
+    crate::port::cells_push(ext, lo);
+    crate::port::cells_push(ext, hi);
+    return 1;
+}
 pub fn pa_line_stretch(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32) -> i32 {
     // The width line `i` is stretched to, or -1 when it is not: css-
     // text-3 §7.1's `justify`, for every line but a LAST one, which

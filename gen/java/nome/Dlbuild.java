@@ -97,7 +97,7 @@ public final class Dlbuild {
         return 1;
     }
     public static int txStride() {
-        return 7;
+        return 10;
     }
     public static int txCell(nome.Port.Cells texts, int box, int field, int absent) {
         if (box < 0) {
@@ -130,6 +130,24 @@ public final class Dlbuild {
     }
     public static int txColour(nome.Port.Cells texts, int box) {
         return txCell(texts, box, 5, 0);
+    }
+    public static int txDecosAt(nome.Port.Cells texts, int box) {
+        return txCell(texts, box, 7, -1);
+    }
+    public static int txDecos(nome.Port.Cells texts, int box) {
+        return txCell(texts, box, 8, 0);
+    }
+    public static int txDecoColour(nome.Port.Cells texts, int box) {
+        return txCell(texts, box, 9, 0);
+    }
+    public static int dkStride() {
+        return 5;
+    }
+    public static int dkBeneath() {
+        return 0;
+    }
+    public static int dkThrough() {
+        return 1;
     }
     public static int txOwner(nome.Port.Cells texts, int box) {
         // WHOSE FRAGMENT THIS TEXT IS DRAWN IN, which is a cell and not the
@@ -380,6 +398,29 @@ public final class Dlbuild {
         Displaylist.dlPutImage(tape, id, Lu.luAdd(Lu.luAdd(x, imAt(images, box, 12)), ox), Lu.luAdd(Lu.luAdd(y, imAt(images, box, 13)), oy), w, h);
         return 1;
     }
+    public static int dbStrokes(nome.Port.Cells texts, nome.Port.Cells runs, int box, int x, int y, int kind, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // One box's decoration strokes of one KIND, each a filled rectangle
+        // moved onto the page. Answers how many it wrote.
+        int at = txDecosAt(texts, box);
+        int n = txDecos(texts, box);
+        int space = txSpace(texts, box);
+        int colour = txDecoColour(texts, box);
+        int k = 0;
+        int wrote = 0;
+        if (at < 0) {
+            return 0;
+        }
+        while (k < n) {
+            int r = at + (k * dkStride());
+            if (nome.Port.cellsAt(runs, r) == kind) {
+                dbRect(quad, Lu.luAdd(nome.Port.cellsAt(runs, r + 1), x), Lu.luAdd(nome.Port.cellsAt(runs, r + 2), y), nome.Port.cellsAt(runs, r + 3), nome.Port.cellsAt(runs, r + 4));
+                Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, quad);
+                wrote += 1;
+            }
+            k += 1;
+        }
+        return wrote;
+    }
     public static int dbGlyphs(nome.Port.Cells texts, nome.Port.Cells runs, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's text, as one glyph run per line. Answers how many
         // commands it wrote.
@@ -408,6 +449,9 @@ public final class Dlbuild {
         if (at < 0) {
             return 0;
         }
+        // UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH
+        // OVER THEM (D904), Appendix E's step 7.
+        wrote += dbStrokes(texts, runs, box, x, y, dkBeneath(), quad, tape);
         while (li < lines) {
             int count = nome.Port.cellsAt(runs, at);
             if (count > 0) {
@@ -418,6 +462,7 @@ public final class Dlbuild {
             at = (at + 1) + (count * 3);
             li += 1;
         }
+        wrote += dbStrokes(texts, runs, box, x, y, dkThrough(), quad, tape);
         return wrote;
     }
     public static int dbBands(nome.Port.Cells borders, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
@@ -651,11 +696,17 @@ public final class Dlbuild {
         nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, -1);
         nome.Port.cellsPush(texts, 0);
+        nome.Port.cellsPush(texts, 0);
+        nome.Port.cellsPush(texts, -1);
+        nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, -1);
         nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, bgNone());
         nome.Port.cellsPush(texts, 0);
         nome.Port.cellsPush(texts, -1);
+        nome.Port.cellsPush(texts, -1);
+        nome.Port.cellsPush(texts, 0);
+        nome.Port.cellsPush(texts, 0);
         // AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the
         // arithmetic an index makes the fixture responsible for: box 0's
         // two lines are a count and six cells, twice.
@@ -666,6 +717,9 @@ public final class Dlbuild {
         nome.Port.cellsPush(texts, 1);
         nome.Port.cellsPush(texts, 8192);
         nome.Port.cellsPush(texts, 2);
+        nome.Port.cellsPush(texts, -1);
+        nome.Port.cellsPush(texts, 0);
+        nome.Port.cellsPush(texts, 0);
         // box 0's runs: two glyphs on each of two lines.
         nome.Port.cellsPush(runs, 2);
         nome.Port.cellsPush(runs, 40);

@@ -8,14 +8,16 @@
 (ns nome.dlbuildtest
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop
+                               cells-set]]
             [nome.dlbuild :refer [db-page bg-stride bg-none bg-space
                                   bg-colour bs-stride bs-side-stride
                                   bs-width bs-style bs-space bs-colour
                                   bs-paints tx-stride tx-runs-at tx-lines
                                   tx-font tx-size tx-space tx-colour tx-owner
                                   im-stride im-id im-at
-                                  bi-stride bi-id bi-at]]
+                                  bi-stride bi-id bi-at dk-beneath
+                                  dk-through]]
             [nome.displaylist :refer [dl-walkable dl-count dl-op dl-fill
                                       dl-fill-colour dl-fill-space
                                       dl-fill-path-at dl-fill-path-len
@@ -383,6 +385,10 @@
   (cells-push texts space)
   (cells-push texts colour)
   (cells-push texts owner)
+  (comment "AND NO DECORATION STROKES (D904).")
+  (cells-push texts -1)
+  (cells-push texts 0)
+  (cells-push texts 0)
   (return 0))
 
 (defn ^I32 push-run [^:mut ^Cells runs ^I32 g ^I32 x ^I32 y]
@@ -420,6 +426,56 @@
     (assert-eq (dl-glyph-count tape 0) 2 "with two glyphs on it")
     (assert-eq (dl-glyph-id tape 0 0) 40 "the first is the first")
     (assert-eq (dl-glyph-id tape 0 1) 41 "and the second the second")))
+
+;; A DECORATED LINE IS A FILL UNDER ITS GLYPHS AND A FILL OVER THEM (D904):
+;; Appendix E's step 7 paints underline and overline before the text and
+;; line-through after it. The strokes are five cells each in the run arena, moved
+;; onto the page like the runs, in the row's decoration colour.
+(deftest test-decorations-bracket-the-glyphs
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^:mut ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-content))
+    (push-place placed 0 0 0 128 256)
+    (push-text texts 0 1 0 1024 1 99 0)
+    (cells-push runs 1)
+    (push-run runs 40 0 800)
+    (comment "the strokes begin at 4: a line-through first, to show the")
+    (comment "order is the kind's and not the arena's, then an underline.")
+    (cells-set texts 7 4)
+    (cells-set texts 8 2)
+    (cells-set texts 9 77)
+    (cells-push runs (dk-through)) (cells-push runs 0) (cells-push runs 500)
+    (cells-push runs 600) (cells-push runs 64)
+    (cells-push runs (dk-beneath)) (cells-push runs 0) (cells-push runs 900)
+    (cells-push runs 600) (cells-push runs 64)
+    (assert-eq (db-page order placed frags colours borders texts runs images lattice 0
+                        (wm-horizontal-tb) path quad tape) 3
+               "two strokes and a run")
+    (assert-eq (dl-op tape 0) (dl-fill) "the underline first")
+    (assert-eq (dl-fill-colour tape 0) 77 "in the decoration colour")
+    (comment "EACH OFFSET BOUND FIRST: Rust refuses `tape` borrowed twice")
+    (comment "in one call.")
+    (comment "AND EACH FILL IS THE RIGHT STROKE, read by its top: the")
+    (comment "underline's 900 and the line-through's 500, each moved 256 down")
+    (comment "the page. Ops alone cannot tell them apart -- a producer that")
+    (comment "drew the line-through twice wrote fill, glyphs, fill too.")
+    (let [^I32 p0 (dl-fill-path-at tape 0)]
+      (assert-eq (dl-arg tape 0 (+ p0 1)) 1156 "the first fill is the underline"))
+    (let [^I32 second (dl-next tape 0)]
+      (assert-eq (dl-op tape second) (dl-glyphs) "then the glyphs")
+      (let [^I32 third (dl-next tape second)]
+        (assert-eq (dl-op tape third) (dl-fill)
+                   "then the line-through over them")
+        (let [^I32 p2 (dl-fill-path-at tape third)]
+          (comment "`dl-fill-path-at` is ABSOLUTE and `dl-arg` adds its command's")
+          (comment "offset, so a later command's path is read from base nought.")
+          (assert-eq (dl-arg tape 0 (+ p2 1)) 756
+                     "which is the line-through's stroke"))))))
 
 ;; AND THE RUN IS SHIFTED ONTO THE PAGE, which is why the TEXT stage can run once
 ;; for a document of any number of pages: the run arena holds positions relative

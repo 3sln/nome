@@ -352,6 +352,10 @@ func pushText(texts *port.Cells, at int32, lines int32, font int32, size int32, 
 	port.CellsPush(texts, space)
 	port.CellsPush(texts, colour)
 	port.CellsPush(texts, owner)
+	// AND NO DECORATION STROKES (D904).
+	port.CellsPush(texts, -1)
+	port.CellsPush(texts, 0)
+	port.CellsPush(texts, 0)
 	return 0
 }
 
@@ -391,6 +395,61 @@ func TestALineBecomesAGlyphRun(t *testing.T) {
 	port.AssertEq(t, displaylist.DlGlyphCount(tape, 0), 2, "with two glyphs on it")
 	port.AssertEq(t, displaylist.DlGlyphId(tape, 0, 0), 40, "the first is the first")
 	port.AssertEq(t, displaylist.DlGlyphId(tape, 0, 1), 41, "and the second the second")
+}
+
+func TestDecorationsBracketTheGlyphs(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaContent())
+	pushPlace(placed, 0, 0, 0, 128, 256)
+	pushText(texts, 0, 1, 0, 1024, 1, 99, 0)
+	port.CellsPush(runs, 1)
+	pushRun(runs, 40, 0, 800)
+	// the strokes begin at 4: a line-through first, to show the
+	// order is the kind's and not the arena's, then an underline.
+	port.CellsSet(texts, 7, 4)
+	port.CellsSet(texts, 8, 2)
+	port.CellsSet(texts, 9, 77)
+	port.CellsPush(runs, dlbuild.DkThrough())
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 500)
+	port.CellsPush(runs, 600)
+	port.CellsPush(runs, 64)
+	port.CellsPush(runs, dlbuild.DkBeneath())
+	port.CellsPush(runs, 0)
+	port.CellsPush(runs, 900)
+	port.CellsPush(runs, 600)
+	port.CellsPush(runs, 64)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 3, "two strokes and a run")
+	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlFill(), "the underline first")
+	port.AssertEq(t, displaylist.DlFillColour(tape, 0), 77, "in the decoration colour")
+	// EACH OFFSET BOUND FIRST: Rust refuses `tape` borrowed twice
+	// in one call.
+	// AND EACH FILL IS THE RIGHT STROKE, read by its top: the
+	// underline's 900 and the line-through's 500, each moved 256 down
+	// the page. Ops alone cannot tell them apart -- a producer that
+	// drew the line-through twice wrote fill, glyphs, fill too.
+	var p0 int32 = displaylist.DlFillPathAt(tape, 0)
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p0+1), 1156, "the first fill is the underline")
+	var second int32 = displaylist.DlNext(tape, 0)
+	port.AssertEq(t, displaylist.DlOp(tape, second), displaylist.DlGlyphs(), "then the glyphs")
+	var third int32 = displaylist.DlNext(tape, second)
+	port.AssertEq(t, displaylist.DlOp(tape, third), displaylist.DlFill(), "then the line-through over them")
+	var p2 int32 = displaylist.DlFillPathAt(tape, third)
+	// `dl-fill-path-at` is ABSOLUTE and `dl-arg` adds its command's
+	// offset, so a later command's path is read from base nought.
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p2+1), 756, "which is the line-through's stroke")
 }
 
 func TestARunIsShiftedOntoThePage(t *testing.T) {

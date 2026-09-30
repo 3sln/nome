@@ -3601,6 +3601,10 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		port.CellsPush(texts, dlbuild.BgNone())
 		port.CellsPush(texts, 0)
 		port.CellsPush(texts, -1)
+		// AND NO DECORATION STROKES (D904).
+		port.CellsPush(texts, -1)
+		port.CellsPush(texts, 0)
+		port.CellsPush(texts, 0)
 	}
 	measured := int32(0)
 	// THE LINE-BOX METRICS, one `nome.linebox` row per box (D896): each box's
@@ -3884,6 +3888,20 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 						tcolour = c
 					}
 				}
+				// ITS OWN SIZE, which the PDF's `Tf` is (D895).
+				tsize := size
+				if pe := dom.NodeAt(d.Nodes, tel, dom.NfParent()); pe >= 0 {
+					if v := d.fontSizeOf(pe); v > 0 {
+						tsize = v
+					}
+				}
+				// AND ITS DECORATIONS (D904): which lines, and the stroke
+				// geometry from its own face at its own size.
+				dflags, dcolour := d.decorationOf(tel)
+				dface := d.FaceBytes(int(boxFace[tb]))
+				_, dupem, _ := d.FaceAt(int(boxFace[tb]))
+				strokes := port.NewCells()
+				ext := port.NewCells()
 				at := port.CellsLen(runs)
 				for i := int32(0); i < count; i++ {
 					// A BASELINE AND NOT A LINE TOP: a glyph's origin sits on
@@ -3896,8 +3914,13 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					// `vertical-align` raises or lowers from the line's.
 					ly := y0 + para.PaLineTopOf(out, owner, lmetrics, b, lbs, i) +
 						para.PaBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs)
-					n := para.PaRunOf(cps, buf, out, owner, tb, i, lx, ly,
-						para.PaLineStretch(cps, out, i, align, avail, indent), run)
+					stretch := para.PaLineStretch(cps, out, i, align, avail, indent)
+					n := para.PaRunOf(cps, buf, out, owner, tb, i, lx, ly, stretch, run)
+					if dflags != 0 && para.PaRunExtent(cps, buf, out, owner, tb, i, lx,
+						stretch, ext) == 1 {
+						d.pushStrokes(strokes, dflags, dface, dupem, tsize,
+							port.CellsAt(ext, 0), port.CellsAt(ext, 1), ly)
+					}
 					// THE HYPHEN IS THE LAST CHARACTER'S BOX'S, drawn where the
 					// line's width -- which counts it -- ends (D894).
 					if i < port.CellsLen(hflags) && port.CellsAt(hflags, i) == 1 && hglyph >= 0 {
@@ -3918,22 +3941,109 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				port.CellsSet(texts, row+1, count)
 				// AND ITS OWN FACE (D898), the `/Fn` its glyphs are drawn in.
 				port.CellsSet(texts, row+2, boxFace[tb])
-				// AND ITS OWN SIZE, which the PDF's `Tf` is (D895).
-				tsize := size
-				if pe := dom.NodeAt(d.Nodes, tel, dom.NfParent()); pe >= 0 {
-					if v := d.fontSizeOf(pe); v > 0 {
-						tsize = v
-					}
-				}
 				port.CellsSet(texts, row+3, tsize)
 				port.CellsSet(texts, row+4, displaylist.DlSrgb())
 				port.CellsSet(texts, row+5, tcolour)
 				port.CellsSet(texts, row+6, b)
+				// AND ITS STROKES AFTER ITS RUNS, which `db-glyphs` reads by
+				// index and never walks into.
+				port.CellsSet(texts, row+7, -1)
+				port.CellsSet(texts, row+8, 0)
+				if k := port.CellsLen(strokes); k > 0 {
+					port.CellsSet(texts, row+7, port.CellsLen(runs))
+					port.CellsSet(texts, row+8, k/dlbuild.DkStride())
+					port.CellsSet(texts, row+9, dcolour)
+					for c := int32(0); c < k; c++ {
+						port.CellsPush(runs, port.CellsAt(strokes, c))
+					}
+				}
 			}
 		}
 		measured++
 	}
 	return measured
+}
+
+// The three `text-decoration-line` values that draw, as bits (D904).
+const (
+	decoUnder   = 1
+	decoOver    = 2
+	decoThrough = 4
+)
+
+// decorationOf is which lines a text node is decorated with and in what colour
+// (D904). `text-decoration-line` does not inherit, but a decoration PROPAGATES:
+// css-text-decor-3 §2.1 draws a decorating box's lines across all its in-flow
+// descendants' text, so the walk is up from the text to the root, OR-ing each
+// ancestor's lines. The colour is the INNERMOST decorating element's
+// `text-decoration-color`, or its `color` for `currentcolor` -- one colour where
+// the spec lets two nested decorations have two, a stated simplification.
+func (d *Document) decorationOf(text int32) (int32, int32) {
+	flags, colour, coloured := int32(0), int32(0), false
+	for e := dom.NodeAt(d.Nodes, text, dom.NfParent()); e >= 0; e = dom.NodeAt(d.Nodes, e, dom.NfParent()) {
+		if dom.NodeAt(d.Nodes, e, dom.NfKind()) != dom.NkElement() {
+			continue
+		}
+		mine := int32(0)
+		for _, w := range strings.Fields(d.Value(e, "text-decoration-line")) {
+			switch w {
+			case "underline":
+				mine |= decoUnder
+			case "overline":
+				mine |= decoOver
+			case "line-through":
+				mine |= decoThrough
+			}
+		}
+		if mine != 0 && !coloured {
+			coloured = true
+			if c, ok := d.colourOf(e, "text-decoration-color"); ok {
+				colour = c
+			} else if c, ok := d.colourOf(e, "color"); ok {
+				colour = c
+			}
+		}
+		flags |= mine
+	}
+	return flags, colour
+}
+
+// pushStrokes is one line's decoration strokes, five cells each, from x `lo` to
+// `hi` about the baseline `y` (D904). THE FONT PLACES THEM: `post`'s underline
+// position is the TOP of the underline, below the baseline, and its thickness is
+// every stroke's; an overline sits on the ascent and a line-through is centred on
+// half the x-height -- `OS/2`'s strikeout position would be the finer answer and
+// is not read yet. A face that gives no thickness strokes a sixteenth of an em.
+func (d *Document) pushStrokes(strokes *port.Cells, flags int32, face []byte,
+	upem, size, lo, hi, y int32) {
+	if upem <= 0 || hi <= lo {
+		return
+	}
+	th := lu.LuScale(metrics.UnderlineThickness(face), size, upem)
+	if th <= 0 {
+		th = size / 16
+	}
+	if th <= 0 {
+		th = 1
+	}
+	xh := size / 2
+	if x := metrics.XHeight(face); x > 0 {
+		xh = lu.LuScale(x, size, upem)
+	}
+	push := func(kind, top int32) {
+		for _, v := range []int32{kind, lo, top, hi - lo, th} {
+			port.CellsPush(strokes, v)
+		}
+	}
+	if flags&decoUnder != 0 {
+		push(dlbuild.DkBeneath(), y+lu.LuScale(-metrics.UnderlinePosition(face), size, upem))
+	}
+	if flags&decoOver != 0 {
+		push(dlbuild.DkBeneath(), y-lu.LuScale(metrics.HheaAscender(face), size, upem))
+	}
+	if flags&decoThrough != 0 {
+		push(dlbuild.DkThrough(), y-xh/2-th/2)
+	}
 }
 
 // sideName is the physical side `wm-physical` answered, as CSS spells it.

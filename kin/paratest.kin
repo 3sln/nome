@@ -43,7 +43,7 @@
                                pa-text-strictness pa-text-words pa-text-cjk
                                pa-text-wrap pa-text-at pa-text-tailor
                                pa-text-overflow pa-lines-box
-                               pa-unicode pa-unicode-faced pa-uni-face pa-box-baseline-of pa-line-baseline-of]]
+                               pa-unicode pa-unicode-faced pa-uni-face pa-box-baseline-of pa-line-baseline-of pa-run-extent]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
                                     lb-wb-break-all lb-wb-break-word]]
@@ -1425,3 +1425,26 @@
                  "and a super box 4 above it")
       (assert-eq (pa-box-baseline-of out owner m 0 0 7 lbs) base
                  "and a box not on the line answers the line's"))))
+
+;; A BOX'S EXTENT ON A LINE IS ITS OWN GLYPHS' PEN (D904): three characters, the
+;; middle one box 2's, each advancing 100 from x 1000 -- so box 2 runs from 1100
+;; to 1200, and box 1, which owns the ends, from 1000 to 1300.
+(deftest test-a-box-has-its-own-extent-on-a-line
+  (let [^:mut ^Cells buf (new-cells) ^:mut ^Cells text (new-cells)
+        ^:mut ^Cells owner (new-cells) ^:mut ^Cells out (new-cells)
+        ^:mut ^Cells ext (new-cells)]
+    (cells-push text 97) (cells-push text 98) (cells-push text 99)
+    (cells-push owner 1) (cells-push owner 2) (cells-push owner 1)
+    (push-row buf 40 0 100 -1)
+    (push-row buf 41 1 100 -1)
+    (push-row buf 42 2 100 -1)
+    (cells-push out 0) (cells-push out 3) (cells-push out 300)
+    (assert-eq (pa-run-extent text buf out owner 2 0 1000 -1 ext) 1
+               "box 2 is on the line")
+    (assert-eq (cells-at ext 0) 1100 "from its glyph's pen")
+    (assert-eq (cells-at ext 1) 1200 "to after its advance")
+    (pa-run-extent text buf out owner 1 0 1000 -1 ext)
+    (assert-eq (cells-at ext 0) 1000 "and box 1 from the first")
+    (assert-eq (cells-at ext 1) 1300 "to the last, across box 2")
+    (assert-eq (pa-run-extent text buf out owner 5 0 1000 -1 ext) 0
+               "and a box not on the line has none")))

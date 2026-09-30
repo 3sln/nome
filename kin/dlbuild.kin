@@ -154,7 +154,7 @@
 ;; shifts a copy by the fragment's origin, which is what makes one text pass serve
 ;; every page.
 
-(defn ^:pub ^I32 tx-stride [] (return 7))
+(defn ^:pub ^I32 tx-stride [] (return 10))
 
 (defn ^I32 tx-cell [^Cells texts ^I32 box ^I32 field ^I32 absent]
   (if (< box 0)
@@ -185,6 +185,29 @@
 
 (defn ^:pub ^I32 tx-colour [^Cells texts ^I32 box]
   (return (tx-cell texts box 5 0)))
+
+;; AND THREE CELLS FOR `text-decoration` (D904): where this box's decoration
+;; strokes begin in the RUN arena, how many, and their colour. A stroke is five
+;; cells -- its kind and a rectangle, relative to the box like the runs -- and
+;; the host resolves them, because a stroke's extent is the pen's and its offset
+;; the font's, and both are the host's to know. An absent row is -1 and nought:
+;; no strokes.
+(defn ^:pub ^I32 tx-decos-at [^Cells texts ^I32 box]
+  (return (tx-cell texts box 7 -1)))
+
+(defn ^:pub ^I32 tx-decos [^Cells texts ^I32 box]
+  (return (tx-cell texts box 8 0)))
+
+(defn ^:pub ^I32 tx-deco-colour [^Cells texts ^I32 box]
+  (return (tx-cell texts box 9 0)))
+
+;; A STROKE'S KIND IS WHEN IT IS PAINTED, which is the only thing Appendix E's
+;; step 7 says about the three lines: `underline`, then `overline`, then the
+;; text, then `line-through` -- so under and over are one kind here and a
+;; line-through the other.
+(defn ^:pub ^I32 dk-stride [] (return 5))
+(defn ^:pub ^I32 dk-beneath [] (return 0))
+(defn ^:pub ^I32 dk-through [] (return 1))
 
 (defn ^:pub ^I32 tx-owner [^Cells texts ^I32 box]
   (comment "WHOSE FRAGMENT THIS TEXT IS DRAWN IN, which is a cell and not the")
@@ -486,6 +509,29 @@
                     w h))
     (return 1)))
 
+(defn ^I32 db-strokes [^Cells texts ^Cells runs ^I32 box ^I32 x ^I32 y
+                       ^I32 kind ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "One box's decoration strokes of one KIND, each a filled rectangle")
+  (comment "moved onto the page. Answers how many it wrote.")
+  (let [^I32 at (tx-decos-at texts box)
+        ^I32 n (tx-decos texts box)
+        ^I32 space (tx-space texts box)
+        ^I32 colour (tx-deco-colour texts box)
+        ^:mut ^I32 k 0
+        ^:mut ^I32 wrote 0]
+    (if (< at 0)
+      (return 0))
+    (while (< k n)
+      (do (let [^I32 r (+ at (* k (dk-stride)))]
+            (if (== (cells-at runs r) kind)
+              (do (db-rect quad (lu-add (cells-at runs (+ r 1)) x)
+                           (lu-add (cells-at runs (+ r 2)) y)
+                           (cells-at runs (+ r 3)) (cells-at runs (+ r 4)))
+                  (dl-put-fill tape (ra-nonzero) space colour quad)
+                  (set wrote (+ wrote 1)))))
+          (set k (+ k 1))))
+    (return wrote)))
+
 (defn ^I32 db-glyphs [^Cells texts ^Cells runs ^I32 box ^I32 x ^I32 y
                       ^:mut ^Cells quad ^:mut ^Cells tape]
   (comment "One box's text, as one glyph run per line. Answers how many")
@@ -513,6 +559,10 @@
           ^:mut ^I32 wrote 0]
       (if (< at 0)
         (return 0))
+      (comment "UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH")
+      (comment "OVER THEM (D904), Appendix E's step 7.")
+      (set wrote (+ wrote (db-strokes texts runs box x y (dk-beneath) quad
+                                      tape)))
       (while (< li lines)
         (do (let [^I32 count (cells-at runs at)]
               (if (> count 0)
@@ -521,6 +571,8 @@
                     (set wrote (+ wrote 1))))
               (set at (+ (+ at 1) (* count 3))))
             (set li (+ li 1))))
+      (set wrote (+ wrote (db-strokes texts runs box x y (dk-through) quad
+                                      tape)))
       (return wrote))))
 
 (defn ^I32 db-bands [^Cells borders ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
@@ -731,10 +783,12 @@
     (cells-push texts 0) (cells-push texts 1024)
     (cells-push texts 1) (cells-push texts 4096)
     (cells-push texts 0)
+    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0)
     (cells-push texts -1) (cells-push texts 0)
     (cells-push texts -1) (cells-push texts 0)
     (cells-push texts (bg-none)) (cells-push texts 0)
     (cells-push texts -1)
+    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0)
     (comment "AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the")
     (comment "arithmetic an index makes the fixture responsible for: box 0's")
     (comment "two lines are a count and six cells, twice.")
@@ -742,6 +796,7 @@
     (cells-push texts 0) (cells-push texts 512)
     (cells-push texts 1) (cells-push texts 8192)
     (cells-push texts 2)
+    (cells-push texts -1) (cells-push texts 0) (cells-push texts 0)
     (comment "box 0's runs: two glyphs on each of two lines.")
     (cells-push runs 2)
     (cells-push runs 40) (cells-push runs 0) (cells-push runs 800)

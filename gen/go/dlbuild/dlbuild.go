@@ -121,7 +121,7 @@ func BsPaints(borders *port.Cells, box int32, side int32) int32 {
 }
 
 func TxStride() int32 {
-	return 7
+	return 10
 }
 
 func txCell(texts *port.Cells, box int32, field int32, absent int32) int32 {
@@ -161,6 +161,30 @@ func TxSpace(texts *port.Cells, box int32) int32 {
 
 func TxColour(texts *port.Cells, box int32) int32 {
 	return txCell(texts, box, 5, 0)
+}
+
+func TxDecosAt(texts *port.Cells, box int32) int32 {
+	return txCell(texts, box, 7, -1)
+}
+
+func TxDecos(texts *port.Cells, box int32) int32 {
+	return txCell(texts, box, 8, 0)
+}
+
+func TxDecoColour(texts *port.Cells, box int32) int32 {
+	return txCell(texts, box, 9, 0)
+}
+
+func DkStride() int32 {
+	return 5
+}
+
+func DkBeneath() int32 {
+	return 0
+}
+
+func DkThrough() int32 {
+	return 1
 }
 
 func TxOwner(texts *port.Cells, box int32) int32 {
@@ -429,6 +453,30 @@ func dbPicture(images *port.Cells, box int32, x int32, y int32, quad *port.Cells
 	return 1
 }
 
+func dbStrokes(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, kind int32, quad *port.Cells, tape *port.Cells) int32 {
+	// One box's decoration strokes of one KIND, each a filled rectangle
+	// moved onto the page. Answers how many it wrote.
+	var at int32 = TxDecosAt(texts, box)
+	var n int32 = TxDecos(texts, box)
+	var space int32 = TxSpace(texts, box)
+	var colour int32 = TxDecoColour(texts, box)
+	var k int32 = 0
+	var wrote int32 = 0
+	if at < 0 {
+		return 0
+	}
+	for k < n {
+		var r int32 = at + (k * DkStride())
+		if port.CellsAt(runs, r) == kind {
+			dbRect(quad, lu.LuAdd(port.CellsAt(runs, r+1), x), lu.LuAdd(port.CellsAt(runs, r+2), y), port.CellsAt(runs, r+3), port.CellsAt(runs, r+4))
+			displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+			wrote += 1
+		}
+		k += 1
+	}
+	return wrote
+}
+
 func dbGlyphs(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, quad *port.Cells, tape *port.Cells) int32 {
 	// One box's text, as one glyph run per line. Answers how many
 	// commands it wrote.
@@ -457,6 +505,9 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, 
 	if at < 0 {
 		return 0
 	}
+	// UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH
+	// OVER THEM (D904), Appendix E's step 7.
+	wrote += dbStrokes(texts, runs, box, x, y, DkBeneath(), quad, tape)
 	for li < lines {
 		var count int32 = port.CellsAt(runs, at)
 		if count > 0 {
@@ -467,6 +518,7 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, 
 		at = (at + 1) + (count * 3)
 		li += 1
 	}
+	wrote += dbStrokes(texts, runs, box, x, y, DkThrough(), quad, tape)
 	return wrote
 }
 
@@ -703,11 +755,17 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, -1)
 	port.CellsPush(texts, 0)
+	port.CellsPush(texts, 0)
+	port.CellsPush(texts, -1)
+	port.CellsPush(texts, 0)
 	port.CellsPush(texts, -1)
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, BgNone())
 	port.CellsPush(texts, 0)
 	port.CellsPush(texts, -1)
+	port.CellsPush(texts, -1)
+	port.CellsPush(texts, 0)
+	port.CellsPush(texts, 0)
 	// AND BOX 2's RUNS BEGIN AT 14 AND NOT AT 7, which is the
 	// arithmetic an index makes the fixture responsible for: box 0's
 	// two lines are a count and six cells, twice.
@@ -718,6 +776,9 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	port.CellsPush(texts, 1)
 	port.CellsPush(texts, 8192)
 	port.CellsPush(texts, 2)
+	port.CellsPush(texts, -1)
+	port.CellsPush(texts, 0)
+	port.CellsPush(texts, 0)
 	// box 0's runs: two glyphs on each of two lines.
 	port.CellsPush(runs, 2)
 	port.CellsPush(runs, 40)

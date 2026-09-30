@@ -338,6 +338,10 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(texts, space);
         nome.Port.CellsPush(texts, colour);
         nome.Port.CellsPush(texts, owner);
+        // AND NO DECORATION STROKES (D904).
+        nome.Port.CellsPush(texts, -1);
+        nome.Port.CellsPush(texts, 0);
+        nome.Port.CellsPush(texts, 0);
         return 0;
     }
     internal static int PushRun(nome.Port.Cells runs, int g, int x, int y) {
@@ -376,6 +380,61 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Displaylist.DlGlyphCount(tape, 0), 2, "with two glyphs on it");
         nome.Port.AssertEq(Displaylist.DlGlyphId(tape, 0, 0), 40, "the first is the first");
         nome.Port.AssertEq(Displaylist.DlGlyphId(tape, 0, 1), 41, "and the second the second");
+    }
+    [Xunit.Fact]
+    public static void TestDecorationsBracketTheGlyphs() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaContent());
+        PushPlace(placed, 0, 0, 0, 128, 256);
+        PushText(texts, 0, 1, 0, 1024, 1, 99, 0);
+        nome.Port.CellsPush(runs, 1);
+        PushRun(runs, 40, 0, 800);
+        // the strokes begin at 4: a line-through first, to show the
+        // order is the kind's and not the arena's, then an underline.
+        nome.Port.CellsSet(texts, 7, 4);
+        nome.Port.CellsSet(texts, 8, 2);
+        nome.Port.CellsSet(texts, 9, 77);
+        nome.Port.CellsPush(runs, Dlbuild.DkThrough());
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 500);
+        nome.Port.CellsPush(runs, 600);
+        nome.Port.CellsPush(runs, 64);
+        nome.Port.CellsPush(runs, Dlbuild.DkBeneath());
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 900);
+        nome.Port.CellsPush(runs, 600);
+        nome.Port.CellsPush(runs, 64);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 3, "two strokes and a run");
+        nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlFill(), "the underline first");
+        nome.Port.AssertEq(Displaylist.DlFillColour(tape, 0), 77, "in the decoration colour");
+        // EACH OFFSET BOUND FIRST: Rust refuses `tape` borrowed twice
+        // in one call.
+        // AND EACH FILL IS THE RIGHT STROKE, read by its top: the
+        // underline's 900 and the line-through's 500, each moved 256 down
+        // the page. Ops alone cannot tell them apart -- a producer that
+        // drew the line-through twice wrote fill, glyphs, fill too.
+        int p0 = Displaylist.DlFillPathAt(tape, 0);
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p0 + 1), 1156, "the first fill is the underline");
+        int second = Displaylist.DlNext(tape, 0);
+        nome.Port.AssertEq(Displaylist.DlOp(tape, second), Displaylist.DlGlyphs(), "then the glyphs");
+        int third = Displaylist.DlNext(tape, second);
+        nome.Port.AssertEq(Displaylist.DlOp(tape, third), Displaylist.DlFill(), "then the line-through over them");
+        int p2 = Displaylist.DlFillPathAt(tape, third);
+        // `dl-fill-path-at` is ABSOLUTE and `dl-arg` adds its command's
+        // offset, so a later command's path is read from base nought.
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p2 + 1), 756, "which is the line-through's stroke");
     }
     [Xunit.Fact]
     public static void TestARunIsShiftedOntoThePage() {
