@@ -1154,7 +1154,12 @@ public final class Document {
             }
             int avail = nome.Port.cellsAt(widths, b);
             nome.Port.Cells out = nome.Port.newCells();
-            int count = nome.Para.paLines(cps, buf, avail, out);
+            // AND `text-indent` (D888): a length, or a percentage of the width.
+            String tv = value(el, "text-indent").trim();
+            int tp = nome.Sizing.szPctOf(tv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            int indent = tv.isEmpty() ? 0 : tp != nome.Sizing.szAuto()
+                ? nome.Lu.luScale(avail, tp, 6400) : lengthLu(tv);
+            int count = nome.Para.paLinesIndent(cps, buf, avail, out, indent);
             if (count <= 0) {
                 continue;
             }
@@ -1203,9 +1208,9 @@ public final class Document {
                 for (int i = 0; i < count; i++) {
                     // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
                     int ng = nome.Para.paRun(cps, buf, out, i,
-                        x0 + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], avail),
+                        x0 + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], avail, indent),
                         y0 + nome.Para.paLineTop(out, lh, i) + above,
-                        nome.Para.paLineStretch(cps, out, i, ta[0], avail), run);
+                        nome.Para.paLineStretch(cps, out, i, ta[0], avail, indent), run);
                     nome.Port.cellsPush(runs, ng);
                     for (int c = 0; c < nome.Port.cellsLen(run); c++) {
                         nome.Port.cellsPush(runs, nome.Port.cellsAt(run, c));

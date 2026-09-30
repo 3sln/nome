@@ -161,7 +161,7 @@ public static class Lines {
         }
         return best;
     }
-    public static int LnFitT(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow) {
+    public static int LnFitTi(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow, int indent) {
         // The paragraph into lines: one row of (START, END, WIDTH) each,
         // where the two indices are into the TEXT and the width is what
         // the line measures with its trailing spaces hanging.
@@ -169,6 +169,10 @@ public static class Lines {
         // EVERY LINE AGAINST ONE WIDTH, which is what a paragraph with no
         // float beside it is. `ln-fit-band` is the same loop asking the
         // exclusion space instead.
+        // 
+        // BUT THE FIRST, WHICH IS `indent` NARROWER (D888): css-text-3
+        // §8.1's `text-indent` shortens the first line box, and a negative
+        // one -- a hanging indent -- lengthens it.
         int n = nome.Port.CellsLen(text);
         int start = 0;
         nome.Port.CellsDrop(@out, 0);
@@ -176,13 +180,21 @@ public static class Lines {
             return 0;
         }
         while (start < n) {
-            int best = LnLineBreakAt(text, buf, avail, start, tailor, overflow);
+            int room = avail;
+            if (start == 0) {
+                room = avail - indent;
+            }
+            int best = LnLineBreakAt(text, buf, room, start, tailor, overflow);
             nome.Port.CellsPush(@out, start);
             nome.Port.CellsPush(@out, best);
             nome.Port.CellsPush(@out, LnWidth(text, buf, start, best));
             start = best;
         }
         return 0;
+    }
+    public static int LnFitT(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow) {
+        // `ln-fit-ti` with no indent.
+        return LnFitTi(text, buf, avail, @out, tailor, overflow, 0);
     }
     public static int LnFit(nome.Port.Cells text, nome.Port.Cells buf, int avail, nome.Port.Cells @out) {
         // The untailored fit: `line-break: auto`, `word-break: normal` and

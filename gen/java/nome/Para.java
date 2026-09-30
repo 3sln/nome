@@ -267,7 +267,7 @@ public final class Para {
         }
         return nome.Port.cellsLen(para);
     }
-    public static int paLineOffset(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int rtl, int avail) {
+    public static int paLineOffset(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int rtl, int avail, int indent) {
         // How far right of the content box's left edge line `i` starts:
         // css-text-3 §7's `text-align`, for a paragraph whose `align` is
         // already logical (`ln-start`, `ln-end`, `ln-center` or
@@ -285,8 +285,14 @@ public final class Para {
         if (a == Lines.lnJustify()) {
             a = Lines.lnStart();
         }
+        // THE FIRST LINE IS `indent` SHORTER AT ITS START (D888), so it is
+        // aligned in what is left and then moved past the indent.
         int width = Lines.lnLineWidth(out, i);
-        int off = Lines.lnOffset(a, avail, width);
+        int lead = 0;
+        if (i == 0) {
+            lead = indent;
+        }
+        int off = lead + Lines.lnOffset(a, avail - lead, width);
         if (rtl == 1) {
             return (avail - width) - off;
         }
@@ -328,6 +334,12 @@ public final class Para {
         // §5.4. The values are the box's computed ones and so the caller's:
         // this module is the pass and not the cascade.
         Lines.lnFitT(para, buf, avail, out, tailor, overflow);
+        return Lines.lnLineCount(out);
+    }
+    public static int paLinesIndent(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells out, int indent) {
+        // `pa-lines` with the first line `indent` narrower -- the box's
+        // `text-indent`, already a length (D888).
+        Lines.lnFitTi(para, buf, avail, out, 0, Lines.lnOwNormal(), indent);
         return Lines.lnLineCount(out);
     }
     public static int paLines(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells out) {
@@ -448,7 +460,7 @@ public final class Para {
         }
         return n;
     }
-    public static int paLineStretch(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int avail) {
+    public static int paLineStretch(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int avail, int indent) {
         // The width line `i` is stretched to, or -1 when it is not: css-
         // text-3 §7.1's `justify`, for every line but a LAST one, which
         // §7.3's `text-align-last: auto` draws at the start -- the
@@ -465,6 +477,10 @@ public final class Para {
             }
         }
         if (Lines.lnAlignOf(align, Lines.lnAlignAuto(), align, last) == Lines.lnJustify()) {
+            // The first line is `indent` shorter (D888).
+            if (i == 0) {
+                return avail - indent;
+            }
             return avail;
         }
         return -1;

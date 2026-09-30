@@ -163,7 +163,7 @@ pub(crate) fn ln_line_break_at(text: &mut crate::port::Cells, buf: &mut crate::p
     }
     return best;
 }
-pub fn ln_fit_t(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32) -> i32 {
+pub fn ln_fit_ti(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32, indent: i32) -> i32 {
     // The paragraph into lines: one row of (START, END, WIDTH) each,
     // where the two indices are into the TEXT and the width is what
     // the line measures with its trailing spaces hanging.
@@ -171,6 +171,10 @@ pub fn ln_fit_t(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, ava
     // EVERY LINE AGAINST ONE WIDTH, which is what a paragraph with no
     // float beside it is. `ln-fit-band` is the same loop asking the
     // exclusion space instead.
+    // 
+    // BUT THE FIRST, WHICH IS `indent` NARROWER (D888): css-text-3
+    // §8.1's `text-indent` shortens the first line box, and a negative
+    // one -- a hanging indent -- lengthens it.
     let n: i32 = crate::port::cells_len(text);
     let mut start: i32 = 0;
     crate::port::cells_drop(out, 0);
@@ -178,13 +182,21 @@ pub fn ln_fit_t(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, ava
         return 0;
     }
     while start < n {
-        let best: i32 = ln_line_break_at(text, buf, avail, start, tailor, overflow);
+        let mut room: i32 = avail;
+        if start == 0 {
+            room = avail - indent;
+        }
+        let best: i32 = ln_line_break_at(text, buf, room, start, tailor, overflow);
         crate::port::cells_push(out, start);
         crate::port::cells_push(out, best);
         crate::port::cells_push(out, ln_width(text, buf, start, best));
         start = best;
     }
     return 0;
+}
+pub fn ln_fit_t(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32) -> i32 {
+    // `ln-fit-ti` with no indent.
+    return ln_fit_ti(text, buf, avail, out, tailor, overflow, 0);
 }
 pub fn ln_fit(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The untailored fit: `line-break: auto`, `word-break: normal` and

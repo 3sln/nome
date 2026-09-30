@@ -714,6 +714,20 @@ func fourIdeographs(run *port.Cells) int32 {
 	return 4
 }
 
+func TestTextIndentShortensTheFirstLine(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	fourIdeographs(run)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, para.PaLinesIndent(run, buf, 40, out, 0), 1, "no indent: one line")
+	port.AssertEq(t, para.PaLinesIndent(run, buf, 40, out, 15), 2, "an indent: two lines")
+	port.AssertEq(t, lines.LnLineWidth(out, 0), 20, "the first holds two")
+	port.AssertEq(t, lines.LnLineWidth(out, 1), 20, "and the second the rest")
+	port.AssertEq(t, para.PaLinesIndent(run, buf, 30, out, 0), 2, "thirty takes three and one")
+	port.AssertEq(t, para.PaLinesIndent(run, buf, 30, out, -10), 1, "and a hanging indent of ten fits all four on the first")
+}
+
 func TestKeepAllIsRelaxedRatherThanOverflowing(t *testing.T) {
 	var run *port.Cells = port.NewCells()
 	var buf *port.Cells = port.NewCells()

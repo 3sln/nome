@@ -2066,6 +2066,18 @@ func main() {
 		}
 		check("and the line before a br is not stretched",
 			fmt.Sprint(br("text-align:justify") == br("text-align:left")), "true")
+		// AND `text-indent` (D888), which no host read: the first line starts
+		// that much further in, a percentage is of the paragraph's width, and
+		// the other lines are not moved.
+		check("text-indent moves the first line in",
+			fmt.Sprint(xOf("text-indent:20px") == xOf("padding-left:20px"),
+				xOf("text-indent:20px") != xOf("")), "true true")
+		check("and a percentage text-indent is of the paragraph's width",
+			fmt.Sprint(xOf("text-indent:10%") == xOf("padding-left:40px")), "true")
+		_, il := lineXs("text-indent:50px")
+		_, pl := lineXs("")
+		check("and the lines after the first are not indented",
+			fmt.Sprint(len(il) > 0 && len(pl) > 0 && il[0] == pl[0]), "true")
 	}
 	check("a newline in a paragraph's source is a space, not a break",
 		fmt.Sprint(linesOf("<p>ab\ncd</p>"), tjs(dtDoc("<p>ab\ncd</p>"))), "1 5")

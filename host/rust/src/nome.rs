@@ -5509,7 +5509,17 @@ impl Document {
             // facts pass wrote -- which is why that pass has to have run.
             let avail = port::cells_at(&mut widths, b);
             let mut out = port::Cells::new();
-            let count = para::pa_lines(&mut cps, &mut buf, avail, &mut out);
+            // AND `text-indent` (D888): a length, or a percentage of the width.
+            let tv = self.value(el, "text-indent").trim().to_string();
+            let tp = sizing::sz_pct_of(tv.as_bytes());
+            let indent = if tv.is_empty() {
+                0
+            } else if tp != sizing::sz_auto() {
+                lu::lu_scale(avail, tp, 6400)
+            } else {
+                self.length_lu(&tv)
+            };
+            let count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
             if count <= 0 {
                 continue;
             }
@@ -5564,10 +5574,10 @@ impl Document {
                         let top = para::pa_line_top(&mut out, lh, i);
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
                         let off = para::pa_line_offset(&mut cps, &mut out, i, align,
-                                                       rtl, avail);
+                                                       rtl, avail, indent);
                         // AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
                         let stretch = para::pa_line_stretch(&mut cps, &mut out, i, align,
-                                                            avail);
+                                                            avail, indent);
                         let nglyphs = para::pa_run(&mut cps, &mut buf, &mut out, i,
                                                    x0 + off, y0 + top + above, stretch,
                                                    &mut run);

@@ -228,8 +228,9 @@
         (set best (ln-cluster-fit text buf avail start best))))
     (return best)))
 
-(defn ^:pub ^I32 ln-fit-t [^Cells text ^Cells buf ^I32 avail ^:mut ^Cells out
-                           ^I32 tailor ^I32 overflow]
+(defn ^:pub ^I32 ln-fit-ti [^Cells text ^Cells buf ^I32 avail
+                            ^:mut ^Cells out ^I32 tailor ^I32 overflow
+                            ^I32 indent]
   (comment "The paragraph into lines: one row of (START, END, WIDTH) each,")
   (comment "where the two indices are into the TEXT and the width is what")
   (comment "the line measures with its trailing spaces hanging.")
@@ -237,19 +238,31 @@
   (comment "EVERY LINE AGAINST ONE WIDTH, which is what a paragraph with no")
   (comment "float beside it is. `ln-fit-band` is the same loop asking the")
   (comment "exclusion space instead.")
+  (comment "")
+  (comment "BUT THE FIRST, WHICH IS `indent` NARROWER (D888): css-text-3")
+  (comment "§8.1's `text-indent` shortens the first line box, and a negative")
+  (comment "one -- a hanging indent -- lengthens it.")
   (let [^I32 n (cells-len text)
         ^:mut ^I32 start 0]
     (cells-drop out 0)
     (if (== n 0)
       (return 0))
     (while (< start n)
-      (do (let [^I32 best (ln-line-break-at text buf avail start tailor
-                                            overflow)]
-            (cells-push out start)
-            (cells-push out best)
-            (cells-push out (ln-width text buf start best))
-            (set start best)))))
+      (do (let [^:mut ^I32 room avail]
+            (if (== start 0)
+              (set room (- avail indent)))
+            (let [^I32 best (ln-line-break-at text buf room start tailor
+                                              overflow)]
+              (cells-push out start)
+              (cells-push out best)
+              (cells-push out (ln-width text buf start best))
+              (set start best))))))
   (return 0))
+
+(defn ^:pub ^I32 ln-fit-t [^Cells text ^Cells buf ^I32 avail ^:mut ^Cells out
+                           ^I32 tailor ^I32 overflow]
+  (comment "`ln-fit-ti` with no indent.")
+  (return (ln-fit-ti text buf avail out tailor overflow 0)))
 
 (defn ^:pub ^I32 ln-fit [^Cells text ^Cells buf ^I32 avail ^:mut ^Cells out]
   (comment "The untailored fit: `line-break: auto`, `word-break: normal` and")

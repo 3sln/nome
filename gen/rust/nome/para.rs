@@ -275,7 +275,7 @@ pub fn pa_white_space(modes: &mut crate::port::Cells, mut para: &mut crate::port
     }
     return crate::port::cells_len(para);
 }
-pub fn pa_line_offset(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, rtl: i32, avail: i32) -> i32 {
+pub fn pa_line_offset(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, rtl: i32, avail: i32, indent: i32) -> i32 {
     // How far right of the content box's left edge line `i` starts:
     // css-text-3 §7's `text-align`, for a paragraph whose `align` is
     // already logical (`ln-start`, `ln-end`, `ln-center` or
@@ -293,8 +293,14 @@ pub fn pa_line_offset(text: &mut crate::port::Cells, out: &mut crate::port::Cell
     if a == ln_justify() {
         a = ln_start();
     }
+    // THE FIRST LINE IS `indent` SHORTER AT ITS START (D888), so it is
+    // aligned in what is left and then moved past the indent.
     let width: i32 = ln_line_width(out, i);
-    let off: i32 = ln_offset(a, avail, width);
+    let mut lead: i32 = 0;
+    if i == 0 {
+        lead = indent;
+    }
+    let off: i32 = lead + ln_offset(a, avail - lead, width);
     if rtl == 1 {
         return (avail - width) - off;
     }
@@ -336,6 +342,12 @@ pub fn pa_lines_t(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, a
     // §5.4. The values are the box's computed ones and so the caller's:
     // this module is the pass and not the cascade.
     ln_fit_t(para, buf, avail, out, tailor, overflow);
+    return ln_line_count(out);
+}
+pub fn pa_lines_indent(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, indent: i32) -> i32 {
+    // `pa-lines` with the first line `indent` narrower -- the box's
+    // `text-indent`, already a length (D888).
+    ln_fit_ti(para, buf, avail, out, 0, ln_ow_normal(), indent);
     return ln_line_count(out);
 }
 pub fn pa_lines(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells) -> i32 {
@@ -456,7 +468,7 @@ pub fn pa_run(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: 
     }
     return n;
 }
-pub fn pa_line_stretch(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32) -> i32 {
+pub fn pa_line_stretch(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32) -> i32 {
     // The width line `i` is stretched to, or -1 when it is not: css-
     // text-3 §7.1's `justify`, for every line but a LAST one, which
     // §7.3's `text-align-last: auto` draws at the start -- the
@@ -473,6 +485,10 @@ pub fn pa_line_stretch(text: &mut crate::port::Cells, out: &mut crate::port::Cel
         }
     }
     if ln_align_of(align, ln_align_auto(), align, last) == ln_justify() {
+        // The first line is `indent` shorter (D888).
+        if i == 0 {
+            return avail - indent;
+        }
         return avail;
     }
     return -1;

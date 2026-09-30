@@ -37,7 +37,8 @@
                                pa-first-line pa-lines-of pa-owner-of
                                pa-metric-at pa-line-boxes pa-line-box-height
                                pa-height-of pa-line-top-of pa-atomic-box
-                               pa-object pa-lines-t pa-text-stride
+                               pa-object pa-lines-t pa-lines-indent
+                               pa-text-stride
                                pa-text-strictness pa-text-words pa-text-cjk
                                pa-text-wrap pa-text-at pa-text-tailor
                                pa-text-overflow pa-lines-box pa-run
@@ -822,6 +823,23 @@
   (cells-push run 12354) (cells-push run 12356)
   (cells-push run 12358) (cells-push run 12360)
   (return 4))
+
+;; AND A FIRST-LINE INDENT SHORTENS THE FIRST LINE ONLY (D888), css-text-3
+;; §8.1: a column of forty takes all four ideographs, and an indent of fifteen
+;; leaves the first line twenty-five -- two ideographs -- and the rest the full
+;; forty. A NEGATIVE indent lengthens it, which is a hanging indent.
+(deftest test-text-indent-shortens-the-first-line
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells)]
+    (four-ideographs run)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-lines-indent run buf 40 out 0) 1 "no indent: one line")
+    (assert-eq (pa-lines-indent run buf 40 out 15) 2 "an indent: two lines")
+    (assert-eq (ln-line-width out 0) 20 "the first holds two")
+    (assert-eq (ln-line-width out 1) 20 "and the second the rest")
+    (assert-eq (pa-lines-indent run buf 30 out 0) 2 "thirty takes three and one")
+    (assert-eq (pa-lines-indent run buf 30 out -10) 1
+               "and a hanging indent of ten fits all four on the first")))
 
 (deftest test-keep-all-is-relaxed-rather-than-overflowing
   (let [^Cells run (new-cells) ^Cells buf (new-cells)

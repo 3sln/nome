@@ -177,7 +177,7 @@ func lnLineBreakAt(text *port.Cells, buf *port.Cells, avail int32, start int32, 
 	return best
 }
 
-func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {
+func LnFitTi(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32, indent int32) int32 {
 	// The paragraph into lines: one row of (START, END, WIDTH) each,
 	// where the two indices are into the TEXT and the width is what
 	// the line measures with its trailing spaces hanging.
@@ -185,6 +185,10 @@ func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tai
 	// EVERY LINE AGAINST ONE WIDTH, which is what a paragraph with no
 	// float beside it is. `ln-fit-band` is the same loop asking the
 	// exclusion space instead.
+	//
+	// BUT THE FIRST, WHICH IS `indent` NARROWER (D888): css-text-3
+	// §8.1's `text-indent` shortens the first line box, and a negative
+	// one -- a hanging indent -- lengthens it.
 	var n int32 = port.CellsLen(text)
 	var start int32 = 0
 	port.CellsDrop(out, 0)
@@ -192,13 +196,22 @@ func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tai
 		return 0
 	}
 	for start < n {
-		var best int32 = lnLineBreakAt(text, buf, avail, start, tailor, overflow)
+		var room int32 = avail
+		if start == 0 {
+			room = avail - indent
+		}
+		var best int32 = lnLineBreakAt(text, buf, room, start, tailor, overflow)
 		port.CellsPush(out, start)
 		port.CellsPush(out, best)
 		port.CellsPush(out, LnWidth(text, buf, start, best))
 		start = best
 	}
 	return 0
+}
+
+func LnFitT(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {
+	// `ln-fit-ti` with no indent.
+	return LnFitTi(text, buf, avail, out, tailor, overflow, 0)
 }
 
 func LnFit(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells) int32 {

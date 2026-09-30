@@ -3664,7 +3664,17 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// THE AVAILABLE INLINE SIZE IS THE BOX'S OWN, out of the model the facts
 		// pass wrote -- which is why that pass has to have run.
 		avail := port.CellsAt(widths, b)
-		count := para.PaLines(cps, buf, avail, out)
+		// AND `text-indent` (D888), which no host read: a length, or a
+		// percentage of the paragraph's own width.
+		indent := int32(0)
+		if tv := strings.TrimSpace(d.Value(el, "text-indent")); tv != "" {
+			if p := sizing.SzPctOf([]byte(tv)); p != sizing.SzAuto() {
+				indent = lu.LuScale(avail, p, 6400)
+			} else {
+				indent = d.lengthLu(tv)
+			}
+		}
+		count := para.PaLinesIndent(cps, buf, avail, out, indent)
 		if count <= 0 {
 			continue
 		}
@@ -3737,9 +3747,9 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				// AND WHERE ON ITS LINE IT STARTS, `text-align` (D866), AND
 				// WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
 				n := para.PaRun(cps, buf, out, i,
-					x0+para.PaLineOffset(cps, out, i, align, rtl, avail),
+					x0+para.PaLineOffset(cps, out, i, align, rtl, avail, indent),
 					y0+para.PaLineTop(out, lh, i)+above,
-					para.PaLineStretch(cps, out, i, align, avail), run)
+					para.PaLineStretch(cps, out, i, align, avail, indent), run)
 				port.CellsPush(runs, n)
 				for c := int32(0); c < port.CellsLen(run); c++ {
 					port.CellsPush(runs, port.CellsAt(run, c))

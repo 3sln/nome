@@ -699,6 +699,20 @@ pub(crate) fn four_ideographs(mut run: &mut crate::port::Cells) -> i32 {
     return 4;
 }
 #[test]
+fn test_text_indent_shortens_the_first_line() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    four_ideographs(run);
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(pa_lines_indent(run, buf, 40, out, 0), 1, "no indent: one line");
+    crate::port::assert_eq(pa_lines_indent(run, buf, 40, out, 15), 2, "an indent: two lines");
+    crate::port::assert_eq(ln_line_width(out, 0), 20, "the first holds two");
+    crate::port::assert_eq(ln_line_width(out, 1), 20, "and the second the rest");
+    crate::port::assert_eq(pa_lines_indent(run, buf, 30, out, 0), 2, "thirty takes three and one");
+    crate::port::assert_eq(pa_lines_indent(run, buf, 30, out, -10), 1, "and a hanging indent of ten fits all four on the first");
+}
+#[test]
 fn test_keep_all_is_relaxed_rather_than_overflowing() {
     let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();

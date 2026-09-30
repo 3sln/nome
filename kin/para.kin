@@ -45,7 +45,7 @@
             [nome.lines :refer [ln-fit ln-fit-t ln-line-count ln-line-start
                                 ln-line-end ln-line-width ln-ow-normal
                                 ln-ow-anywhere ln-visible-end
-                                ln-offset ln-justify ln-start
+                                ln-offset ln-justify ln-start ln-fit-ti
                                 ln-align-of ln-align-auto ln-opportunities
                                 ln-expansion ln-word-separator]]
             [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
@@ -316,7 +316,7 @@
 ;; -------------------------------------------------------- the alignment
 
 (defn ^:pub ^I32 pa-line-offset [^Cells text ^Cells out ^I32 i ^I32 align
-                                 ^I32 rtl ^I32 avail]
+                                 ^I32 rtl ^I32 avail ^I32 indent]
   (comment "How far right of the content box's left edge line `i` starts:")
   (comment "css-text-3 §7's `text-align`, for a paragraph whose `align` is")
   (comment "already logical (`ln-start`, `ln-end`, `ln-center` or")
@@ -333,11 +333,16 @@
   (let [^:mut ^I32 a align]
     (if (== a (ln-justify))
       (set a (ln-start)))
+    (comment "THE FIRST LINE IS `indent` SHORTER AT ITS START (D888), so it is")
+    (comment "aligned in what is left and then moved past the indent.")
     (let [^I32 width (ln-line-width out i)
-          ^I32 off (ln-offset a avail width)]
-      (if (== rtl 1)
-        (return (- (- avail width) off)))
-      (return off))))
+          ^:mut ^I32 lead 0]
+      (if (== i 0)
+        (set lead indent))
+      (let [^I32 off (+ lead (ln-offset a (- avail lead) width))]
+        (if (== rtl 1)
+          (return (- (- avail width) off)))
+        (return off)))))
 
 ;; ------------------------------------------------ where a paragraph is filed
 
@@ -377,6 +382,13 @@
   (comment "§5.4. The values are the box's computed ones and so the caller's:")
   (comment "this module is the pass and not the cascade.")
   (ln-fit-t para buf avail out tailor overflow)
+  (return (ln-line-count out)))
+
+(defn ^:pub ^I32 pa-lines-indent [^Cells para ^Cells buf ^I32 avail
+                                  ^:mut ^Cells out ^I32 indent]
+  (comment "`pa-lines` with the first line `indent` narrower -- the box's")
+  (comment "`text-indent`, already a length (D888).")
+  (ln-fit-ti para buf avail out 0 (ln-ow-normal) indent)
   (return (ln-line-count out)))
 
 (defn ^:pub ^I32 pa-lines [^Cells para ^Cells buf ^I32 avail
@@ -506,7 +518,7 @@
         (return n)))))
 
 (defn ^:pub ^I32 pa-line-stretch [^Cells text ^Cells out ^I32 i ^I32 align
-                                  ^I32 avail]
+                                  ^I32 avail ^I32 indent]
   (comment "The width line `i` is stretched to, or -1 when it is not: css-")
   (comment "text-3 §7.1's `justify`, for every line but a LAST one, which")
   (comment "§7.3's `text-align-last: auto` draws at the start -- the")
@@ -520,7 +532,10 @@
       (if (== (cells-at text (- end 1)) 10)
         (set last 1)))
     (if (== (ln-align-of align (ln-align-auto) align last) (ln-justify))
-      (return avail))
+      (do (comment "The first line is `indent` shorter (D888).")
+          (if (== i 0)
+            (return (- avail indent)))
+          (return avail)))
     (return -1)))
 
 ;; -------------------------------------------------- what a glyph stands for

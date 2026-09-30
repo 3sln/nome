@@ -687,6 +687,20 @@ public static class Paratest {
         return 4;
     }
     [Xunit.Fact]
+    public static void TestTextIndentShortensTheFirstLine() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        FourIdeographs(run);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Para.PaLinesIndent(run, buf, 40, @out, 0), 1, "no indent: one line");
+        nome.Port.AssertEq(Para.PaLinesIndent(run, buf, 40, @out, 15), 2, "an indent: two lines");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 0), 20, "the first holds two");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 1), 20, "and the second the rest");
+        nome.Port.AssertEq(Para.PaLinesIndent(run, buf, 30, @out, 0), 2, "thirty takes three and one");
+        nome.Port.AssertEq(Para.PaLinesIndent(run, buf, 30, @out, -10), 1, "and a hanging indent of ten fits all four on the first");
+    }
+    [Xunit.Fact]
     public static void TestKeepAllIsRelaxedRatherThanOverflowing() {
         nome.Port.Cells run = nome.Port.NewCells();
         nome.Port.Cells buf = nome.Port.NewCells();

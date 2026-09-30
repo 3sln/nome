@@ -1818,7 +1818,12 @@ public sealed class Document {
             }
             int avail = nome.Port.CellsAt(widths, b);
             nome.Port.Cells outp = nome.Port.NewCells();
-            int count = nome.Para.PaLines(cps, buf, avail, outp);
+            // AND `text-indent` (D888): a length, or a percentage of the width.
+            string tv = Value(el, "text-indent").Trim();
+            int tp = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(tv));
+            int indent = tv.Length == 0 ? 0 : tp != nome.Sizing.SzAuto()
+                ? nome.Lu.LuScale(avail, tp, 6400) : LengthLu(tv);
+            int count = nome.Para.PaLinesIndent(cps, buf, avail, outp, indent);
             if (count <= 0) {
                 continue;
             }
@@ -1865,9 +1870,9 @@ public sealed class Document {
                 for (int i = 0; i < count; i++) {
                     // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
                     int ng = nome.Para.PaRun(cps, buf, outp, i,
-                        x0 + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], avail),
+                        x0 + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], avail, indent),
                         y0 + nome.Para.PaLineTop(outp, lh, i) + above,
-                        nome.Para.PaLineStretch(cps, outp, i, ta[0], avail), run);
+                        nome.Para.PaLineStretch(cps, outp, i, ta[0], avail, indent), run);
                     nome.Port.CellsPush(runs, ng);
                     for (int c = 0; c < nome.Port.CellsLen(run); c++) {
                         nome.Port.CellsPush(runs, nome.Port.CellsAt(run, c));

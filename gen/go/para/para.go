@@ -292,7 +292,7 @@ func PaWhiteSpace(modes *port.Cells, para *port.Cells, owner *port.Cells, out *p
 	return port.CellsLen(para)
 }
 
-func PaLineOffset(text *port.Cells, out *port.Cells, i int32, align int32, rtl int32, avail int32) int32 {
+func PaLineOffset(text *port.Cells, out *port.Cells, i int32, align int32, rtl int32, avail int32, indent int32) int32 {
 	// How far right of the content box's left edge line `i` starts:
 	// css-text-3 §7's `text-align`, for a paragraph whose `align` is
 	// already logical (`ln-start`, `ln-end`, `ln-center` or
@@ -310,8 +310,14 @@ func PaLineOffset(text *port.Cells, out *port.Cells, i int32, align int32, rtl i
 	if a == lines.LnJustify() {
 		a = lines.LnStart()
 	}
+	// THE FIRST LINE IS `indent` SHORTER AT ITS START (D888), so it is
+	// aligned in what is left and then moved past the indent.
 	var width int32 = lines.LnLineWidth(out, i)
-	var off int32 = lines.LnOffset(a, avail, width)
+	var lead int32 = 0
+	if i == 0 {
+		lead = indent
+	}
+	var off int32 = lead + lines.LnOffset(a, avail-lead, width)
 	if rtl == 1 {
 		return (avail - width) - off
 	}
@@ -355,6 +361,13 @@ func PaLinesT(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells, t
 	// §5.4. The values are the box's computed ones and so the caller's:
 	// this module is the pass and not the cascade.
 	lines.LnFitT(para, buf, avail, out, tailor, overflow)
+	return lines.LnLineCount(out)
+}
+
+func PaLinesIndent(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells, indent int32) int32 {
+	// `pa-lines` with the first line `indent` narrower -- the box's
+	// `text-indent`, already a length (D888).
+	lines.LnFitTi(para, buf, avail, out, 0, lines.LnOwNormal(), indent)
 	return lines.LnLineCount(out)
 }
 
@@ -481,7 +494,7 @@ func PaRun(text *port.Cells, buf *port.Cells, out *port.Cells, line int32, x0 in
 	return n
 }
 
-func PaLineStretch(text *port.Cells, out *port.Cells, i int32, align int32, avail int32) int32 {
+func PaLineStretch(text *port.Cells, out *port.Cells, i int32, align int32, avail int32, indent int32) int32 {
 	// The width line `i` is stretched to, or -1 when it is not: css-
 	// text-3 §7.1's `justify`, for every line but a LAST one, which
 	// §7.3's `text-align-last: auto` draws at the start -- the
@@ -498,6 +511,10 @@ func PaLineStretch(text *port.Cells, out *port.Cells, i int32, align int32, avai
 		}
 	}
 	if lines.LnAlignOf(align, lines.LnAlignAuto(), align, last) == lines.LnJustify() {
+		// The first line is `indent` shorter (D888).
+		if i == 0 {
+			return avail - indent
+		}
 		return avail
 	}
 	return -1
