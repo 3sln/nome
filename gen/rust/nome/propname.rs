@@ -209,6 +209,9 @@ pub fn sh_grid_template() -> i32 {
 pub fn sh_grid() -> i32 {
     return 13;
 }
+pub fn sh_white_space() -> i32 {
+    return 14;
+}
 pub fn sh_all() -> i32 {
     return 7;
 }

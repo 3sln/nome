@@ -3658,9 +3658,35 @@ func main() {
 		return doc.Value(byID(doc, id), prop)
 	}
 	check("an attribute that is a presentational hint applies",
-		hintOf("", "i", "float")+" "+hintOf("", "p", "white-space")+" "+
+		hintOf("", "i", "float")+" "+hintOf("", "p", "white-space-collapse")+" "+
+			hintOf("", "p", "text-wrap-mode")+" "+
 			hintOf("", "o", "list-style-type")+" "+hintOf("", "b", "clear"),
-		"left pre-wrap lower-alpha both")
+		"left preserve wrap lower-alpha both")
+	// AND `white-space` IS A SHORTHAND (D869), which mdn's data never said:
+	// its four keywords each set both longhands, per css-text-4 §3's table,
+	// and the rest is a `||` of the two.
+	wsOf := func(css string) string {
+		doc := nomeapi.New(nomeapi.NewConfig()).Expand(
+			`<!DOCTYPE html><html><body><div style="white-space:pre"><p id=p style="` +
+				css + `">x</p></div></body></html>`)
+		el := byID(doc, "p")
+		return doc.Value(el, "white-space-collapse") + " " + doc.Value(el, "text-wrap-mode")
+	}
+	for _, c := range [][2]string{
+		{"white-space:normal", "collapse wrap"},
+		{"white-space:pre", "preserve nowrap"},
+		{"white-space:pre-wrap", "preserve wrap"},
+		{"white-space:pre-line", "preserve-breaks wrap"},
+		{"white-space:nowrap", "collapse nowrap"},
+		{"white-space:break-spaces", "break-spaces wrap"},
+		{"white-space:nowrap preserve", "preserve nowrap"},
+		{"white-space:PRE-LINE", "preserve-breaks wrap"},
+		{"white-space:inherit", "preserve nowrap"},
+	} {
+		check("white-space is a shorthand: "+c[0], wsOf(c[0]), c[1])
+	}
+	check("and its longhands take it as their own",
+		fmt.Sprint(linesOf(`<p style="white-space:preserve nowrap">ab`+"\n"+`cd</p>`)), "2")
 	// AND THE AUTHOR BEATS IT, which is the whole of "author-level
 	// zero-specificity": the hint is in the author origin, so origin
 	// cannot decide it, and `:where()` makes its specificity zero.

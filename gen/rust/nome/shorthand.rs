@@ -719,12 +719,14 @@ pub(crate) fn copy_tokens(mut toks: &mut crate::port::Cells, from: i32, to: i32)
     }
     return 0;
 }
-pub static SYN_TEXT: [i32; 33] = [
+pub static SYN_TEXT: [i32; 79] = [
     110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
     32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
-    101
+    101, 32, 99, 111, 108, 108, 97, 112, 115, 101, 32, 112, 114, 101, 115, 101,
+    114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
+    97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112
 ];
-pub static SYN_SLOTS: [i32; 24] = [
+pub static SYN_SLOTS: [i32; 39] = [
     0, 0, 4,
     0, 5, 4,
     10, 10, 2,
@@ -732,7 +734,12 @@ pub static SYN_SLOTS: [i32; 24] = [
     9, 15, 1,
     0, 17, 3,
     0, 21, 6,
-    0, 28, 5
+    0, 28, 5,
+    0, 34, 8,
+    0, 43, 8,
+    0, 52, 15,
+    0, 68, 4,
+    0, 73, 6
 ];
 pub fn syn_none() -> i32 {
     return 0;
@@ -758,6 +765,21 @@ pub fn syn_column() -> i32 {
 pub fn syn_dense() -> i32 {
     return 7;
 }
+pub fn syn_collapse() -> i32 {
+    return 8;
+}
+pub fn syn_preserve() -> i32 {
+    return 9;
+}
+pub fn syn_preserve_breaks() -> i32 {
+    return 10;
+}
+pub fn syn_wrap() -> i32 {
+    return 11;
+}
+pub fn syn_nowrap() -> i32 {
+    return 12;
+}
 pub fn syn_base(b: &[u8]) -> i32 {
     // Where the lexicon starts in this blob, or -1 when the blob does
     // not end with it.
@@ -770,7 +792,7 @@ pub fn syn_base(b: &[u8]) -> i32 {
     // lexicon only to a blob that does not already end with it, so a
     // sheet rebuilt from a bundle -- whose bytes came back WITH the
     // lexicon -- does not grow a second copy each time it is read.
-    let n: i32 = 33;
+    let n: i32 = 79;
     let at: i32 = crate::port::blob_len(b) - n;
     let mut i: i32 = 0;
     if at < 0 {
@@ -1472,6 +1494,9 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     if shape == sh_flex() {
         return expand_flex(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
     }
+    if shape == sh_white_space() {
+        return expand_white_space(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
+    }
     if shape == sh_grid_lines() {
         return expand_grid_lines(rules, decls, vals, toks, b, got, d, prop, n, count);
     }
@@ -1610,6 +1635,160 @@ pub(crate) fn expand_flex(mut rules: &mut crate::port::Cells, mut decls: &mut cr
         } else {
             vs = crate::port::cells_len(toks);
             syn_push(toks, base, crate::port::cells_at(got, 6 + k));
+            ve = crate::port::cells_len(toks);
+        }
+        let lh: i32 = longhand_at(prop, k);
+        head = insert_decl(rules, decls, d, name, vs, ve, imp, lh);
+        k -= 1;
+    }
+    drop_decl(rules, decls, d);
+    return head;
+}
+pub(crate) fn ws_byte(b: &[u8], toks: &mut crate::port::Cells, at: i32, i: i32) -> i32 {
+    // Byte `i` of the ident at token `at`, ASCII-lowercased.
+    return crate::port::blob_u8(b, crate::port::cells_at(toks, at + 1) + i) | 32;
+}
+pub(crate) fn ws_keyword(vals: &mut crate::port::Cells, toks: &mut crate::port::Cells, b: &[u8]) -> i32 {
+    // Which of `normal pre pre-wrap pre-line` component 0 is, 0 to
+    // 3, or -1.
+    let at: i32 = value_start(vals, 0);
+    if value_end(vals, 0) != (at + 3) {
+        return -1;
+    }
+    if crate::port::cells_at(toks, at) != ct_ident() {
+        return -1;
+    }
+    let size: i32 = crate::port::cells_at(toks, at + 2);
+    if size == 6 {
+        if ws_byte(b, toks, at, 0) == 110 {
+            return 0;
+        }
+    }
+    if size == 3 {
+        if ws_byte(b, toks, at, 0) == 112 {
+            return 1;
+        }
+    }
+    if size == 8 {
+        if ws_byte(b, toks, at, 0) == 112 {
+            if ws_byte(b, toks, at, 4) == 119 {
+                return 2;
+            }
+            if ws_byte(b, toks, at, 4) == 108 {
+                return 3;
+            }
+        }
+    }
+    return -1;
+}
+pub(crate) fn expand_white_space(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: &[u8], mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, mut got: &mut crate::port::Cells, d: i32, prop: i32, nk: i32, n: i32) -> i32 {
+    // `white-space`, expanded. Answers the first declaration spliced
+    // in, or -1 when the declaration was left alone.
+    // 
+    // `got` HOLDS FOUR CELLS: the component each longhand takes, or
+    // -1, then the lexicon entry each takes instead, or -1 for none --
+    // an omitted longhand, which gets an empty range.
+    if nk != 2 {
+        return -1;
+    }
+    if n > 2 {
+        return -1;
+    }
+    let base: i32 = syn_base(b);
+    if base < 0 {
+        return -1;
+    }
+    crate::port::cells_drop(got, 0);
+    crate::port::cells_push(got, -1);
+    crate::port::cells_push(got, -1);
+    crate::port::cells_push(got, -1);
+    crate::port::cells_push(got, -1);
+    let mut done: i32 = 0;
+    if n == 1 {
+        if wide_keyword(b, toks, value_start(vals, 0)) == 1 {
+            crate::port::cells_set(got, 0, 0);
+            crate::port::cells_set(got, 1, 0);
+            done = 1;
+        }
+    }
+    if done == 0 {
+        if n == 1 {
+            let c: i32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, 0), 0, 1);
+            let w: i32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, 1), 0, 1);
+            if c < 0 {
+                return -1;
+            }
+            if w < 0 {
+                return -1;
+            }
+            if c == 0 {
+                if w == 0 {
+                    let kw: i32 = ws_keyword(vals, toks, b);
+                    if kw < 0 {
+                        return -1;
+                    }
+                    crate::port::cells_set(got, 2, syn_collapse());
+                    crate::port::cells_set(got, 3, syn_wrap());
+                    if kw == 1 {
+                        crate::port::cells_set(got, 2, syn_preserve());
+                        crate::port::cells_set(got, 3, syn_nowrap());
+                    }
+                    if kw == 2 {
+                        crate::port::cells_set(got, 2, syn_preserve());
+                    }
+                    if kw == 3 {
+                        crate::port::cells_set(got, 2, syn_preserve_breaks());
+                    }
+                    done = 1;
+                }
+            }
+        }
+    }
+    if done == 0 {
+        let mut ci: i32 = 0;
+        while ci < n {
+            let c: i32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, 0), ci, ci + 1);
+            let w: i32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, longhand_at(prop, 1), ci, ci + 1);
+            if c < 0 {
+                return -1;
+            }
+            if w < 0 {
+                return -1;
+            }
+            if (c + w) == 1 {
+                if c == 1 {
+                    if crate::port::cells_at(got, 0) >= 0 {
+                        return -1;
+                    }
+                    crate::port::cells_set(got, 0, ci);
+                }
+                if w == 1 {
+                    if crate::port::cells_at(got, 1) >= 0 {
+                        return -1;
+                    }
+                    crate::port::cells_set(got, 1, ci);
+                }
+            } else {
+                return -1;
+            }
+            ci += 1;
+        }
+    }
+    let name: i32 = decl_at(decls, d, df_name());
+    let imp: i32 = decl_at(decls, d, df_important());
+    let mut k: i32 = nk - 1;
+    let mut head: i32 = -1;
+    while k >= 0 {
+        let c: i32 = crate::port::cells_at(got, k);
+        let lex: i32 = crate::port::cells_at(got, 2 + k);
+        let mut vs: i32 = crate::port::cells_len(toks);
+        let mut ve: i32 = crate::port::cells_len(toks);
+        if c >= 0 {
+            vs = value_start(vals, c);
+            ve = value_end(vals, c);
+        }
+        if lex >= 0 {
+            syn_push(toks, base, lex);
             ve = crate::port::cells_len(toks);
         }
         let lh: i32 = longhand_at(prop, k);

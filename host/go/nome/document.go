@@ -4630,23 +4630,11 @@ func (d *Document) textAlign(el int32) (int32, int32) {
 	return lines.LnStart(), rtl
 }
 
-// whiteSpace is `white-space` as `pa-ws-mode`'s code: the shorthand's own
-// keyword where it has one -- the cascade does not expand `pre`, `pre-wrap` or
-// `pre-line` into the longhands, which is the irregular-shorthand leaf -- and
-// the two longhands otherwise.
+// whiteSpace is `white-space` as `pa-ws-mode`'s code, read from its two
+// longhands: the cascade expands the shorthand into them (D869), so `pre` is
+// `white-space-collapse: preserve` and `text-wrap-mode: nowrap` by the time it
+// is asked.
 func (d *Document) whiteSpace(el int32) int32 {
-	switch strings.TrimSpace(d.Value(el, "white-space")) {
-	case "pre":
-		return para.PaWsMode(1, 1)
-	case "pre-wrap":
-		return para.PaWsMode(1, 0)
-	case "pre-line":
-		return para.PaWsMode(2, 0)
-	case "nowrap":
-		return para.PaWsMode(0, 1)
-	case "break-spaces":
-		return para.PaWsMode(3, 0)
-	}
 	collapse := int32(0)
 	switch strings.TrimSpace(d.Value(el, "white-space-collapse")) {
 	case "preserve":

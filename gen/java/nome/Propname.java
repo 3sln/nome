@@ -210,6 +210,9 @@ public final class Propname {
     public static int shGrid() {
         return 13;
     }
+    public static int shWhiteSpace() {
+        return 14;
+    }
     public static int shAll() {
         return 7;
     }

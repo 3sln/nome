@@ -259,6 +259,10 @@ func ShGrid() int32 {
 	return 13
 }
 
+func ShWhiteSpace() int32 {
+	return 14
+}
+
 func ShAll() int32 {
 	return 7
 }

@@ -720,7 +720,9 @@ public static class Shorthand {
     public static readonly int[] SynText = new int[] {
         110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
         32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
-        101
+        101, 32, 99, 111, 108, 108, 97, 112, 115, 101, 32, 112, 114, 101, 115, 101,
+        114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
+        97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112
     };
     public static readonly int[] SynSlots = new int[] {
         0, 0, 4,
@@ -730,7 +732,12 @@ public static class Shorthand {
         9, 15, 1,
         0, 17, 3,
         0, 21, 6,
-        0, 28, 5
+        0, 28, 5,
+        0, 34, 8,
+        0, 43, 8,
+        0, 52, 15,
+        0, 68, 4,
+        0, 73, 6
     };
     public static int SynNone() {
         return 0;
@@ -756,6 +763,21 @@ public static class Shorthand {
     public static int SynDense() {
         return 7;
     }
+    public static int SynCollapse() {
+        return 8;
+    }
+    public static int SynPreserve() {
+        return 9;
+    }
+    public static int SynPreserveBreaks() {
+        return 10;
+    }
+    public static int SynWrap() {
+        return 11;
+    }
+    public static int SynNowrap() {
+        return 12;
+    }
     public static int SynBase(byte[] b) {
         // Where the lexicon starts in this blob, or -1 when the blob does
         // not end with it.
@@ -768,7 +790,7 @@ public static class Shorthand {
         // lexicon only to a blob that does not already end with it, so a
         // sheet rebuilt from a bundle -- whose bytes came back WITH the
         // lexicon -- does not grow a second copy each time it is read.
-        int n = 33;
+        int n = 79;
         int at = nome.Port.BlobLen(b) - n;
         int i = 0;
         if (at < 0) {
@@ -1470,6 +1492,9 @@ public static class Shorthand {
         if (shape == Propname.ShFlex()) {
             return ExpandFlex(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
         }
+        if (shape == Propname.ShWhiteSpace()) {
+            return ExpandWhiteSpace(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
+        }
         if (shape == Propname.ShGridLines()) {
             return ExpandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count);
         }
@@ -1608,6 +1633,160 @@ public static class Shorthand {
             } else {
                 vs = nome.Port.CellsLen(toks);
                 SynPush(toks, @base, nome.Port.CellsAt(got, 6 + k));
+                ve = nome.Port.CellsLen(toks);
+            }
+            int lh = Propname.LonghandAt(prop, k);
+            head = Sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh);
+            k -= 1;
+        }
+        Sheet.DropDecl(rules, decls, d);
+        return head;
+    }
+    internal static int WsByte(byte[] b, nome.Port.Cells toks, int at, int i) {
+        // Byte `i` of the ident at token `at`, ASCII-lowercased.
+        return nome.Port.BlobU8(b, nome.Port.CellsAt(toks, at + 1) + i) | 32;
+    }
+    internal static int WsKeyword(nome.Port.Cells vals, nome.Port.Cells toks, byte[] b) {
+        // Which of `normal pre pre-wrap pre-line` component 0 is, 0 to
+        // 3, or -1.
+        int at = Values.ValueStart(vals, 0);
+        if (Values.ValueEnd(vals, 0) != (at + 3)) {
+            return -1;
+        }
+        if (nome.Port.CellsAt(toks, at) != Csstokens.CtIdent()) {
+            return -1;
+        }
+        int size = nome.Port.CellsAt(toks, at + 2);
+        if (size == 6) {
+            if (WsByte(b, toks, at, 0) == 110) {
+                return 0;
+            }
+        }
+        if (size == 3) {
+            if (WsByte(b, toks, at, 0) == 112) {
+                return 1;
+            }
+        }
+        if (size == 8) {
+            if (WsByte(b, toks, at, 0) == 112) {
+                if (WsByte(b, toks, at, 4) == 119) {
+                    return 2;
+                }
+                if (WsByte(b, toks, at, 4) == 108) {
+                    return 3;
+                }
+            }
+        }
+        return -1;
+    }
+    internal static int ExpandWhiteSpace(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, nome.Port.Cells work, nome.Port.Cells accs, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, nome.Port.Cells got, int d, int prop, int nk, int n) {
+        // `white-space`, expanded. Answers the first declaration spliced
+        // in, or -1 when the declaration was left alone.
+        // 
+        // `got` HOLDS FOUR CELLS: the component each longhand takes, or
+        // -1, then the lexicon entry each takes instead, or -1 for none --
+        // an omitted longhand, which gets an empty range.
+        if (nk != 2) {
+            return -1;
+        }
+        if (n > 2) {
+            return -1;
+        }
+        int @base = SynBase(b);
+        if (@base < 0) {
+            return -1;
+        }
+        nome.Port.CellsDrop(got, 0);
+        nome.Port.CellsPush(got, -1);
+        nome.Port.CellsPush(got, -1);
+        nome.Port.CellsPush(got, -1);
+        nome.Port.CellsPush(got, -1);
+        int done = 0;
+        if (n == 1) {
+            if (Values.WideKeyword(b, toks, Values.ValueStart(vals, 0)) == 1) {
+                nome.Port.CellsSet(got, 0, 0);
+                nome.Port.CellsSet(got, 1, 0);
+                done = 1;
+            }
+        }
+        if (done == 0) {
+            if (n == 1) {
+                int c = Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, 0), 0, 1);
+                int w = Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, 1), 0, 1);
+                if (c < 0) {
+                    return -1;
+                }
+                if (w < 0) {
+                    return -1;
+                }
+                if (c == 0) {
+                    if (w == 0) {
+                        int kw = WsKeyword(vals, toks, b);
+                        if (kw < 0) {
+                            return -1;
+                        }
+                        nome.Port.CellsSet(got, 2, SynCollapse());
+                        nome.Port.CellsSet(got, 3, SynWrap());
+                        if (kw == 1) {
+                            nome.Port.CellsSet(got, 2, SynPreserve());
+                            nome.Port.CellsSet(got, 3, SynNowrap());
+                        }
+                        if (kw == 2) {
+                            nome.Port.CellsSet(got, 2, SynPreserve());
+                        }
+                        if (kw == 3) {
+                            nome.Port.CellsSet(got, 2, SynPreserveBreaks());
+                        }
+                        done = 1;
+                    }
+                }
+            }
+        }
+        if (done == 0) {
+            int ci = 0;
+            while (ci < n) {
+                int c = Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, 0), ci, ci + 1);
+                int w = Fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, Propname.LonghandAt(prop, 1), ci, ci + 1);
+                if (c < 0) {
+                    return -1;
+                }
+                if (w < 0) {
+                    return -1;
+                }
+                if ((c + w) == 1) {
+                    if (c == 1) {
+                        if (nome.Port.CellsAt(got, 0) >= 0) {
+                            return -1;
+                        }
+                        nome.Port.CellsSet(got, 0, ci);
+                    }
+                    if (w == 1) {
+                        if (nome.Port.CellsAt(got, 1) >= 0) {
+                            return -1;
+                        }
+                        nome.Port.CellsSet(got, 1, ci);
+                    }
+                } else {
+                    return -1;
+                }
+                ci += 1;
+            }
+        }
+        int name = Sheet.DeclAt(decls, d, Sheet.DfName());
+        int imp = Sheet.DeclAt(decls, d, Sheet.DfImportant());
+        int k = nk - 1;
+        int head = -1;
+        while (k >= 0) {
+            int c = nome.Port.CellsAt(got, k);
+            int lex = nome.Port.CellsAt(got, 2 + k);
+            int vs = nome.Port.CellsLen(toks);
+            int ve = nome.Port.CellsLen(toks);
+            if (c >= 0) {
+                vs = Values.ValueStart(vals, c);
+                ve = Values.ValueEnd(vals, c);
+            }
+            if (lex >= 0) {
+                SynPush(toks, @base, lex);
                 ve = nome.Port.CellsLen(toks);
             }
             int lh = Propname.LonghandAt(prop, k);

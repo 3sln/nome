@@ -3465,16 +3465,9 @@ public final class Document {
         return new int[] {a, rtl};
     }
 
-    /// `white-space` as `pa-white-space`'s mode: the shorthand's own keyword,
-    /// which the cascade does not expand into the longhands, and the two
-    /// longhands otherwise (D863).
+    /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
+    /// the cascade expands the shorthand into them (D869).
     private int whiteSpace(int el) {
-        String ws = value(el, "white-space").trim();
-        if (ws.equals("pre")) return nome.Para.paWsMode(1, 1);
-        if (ws.equals("pre-wrap")) return nome.Para.paWsMode(1, 0);
-        if (ws.equals("pre-line")) return nome.Para.paWsMode(2, 0);
-        if (ws.equals("nowrap")) return nome.Para.paWsMode(0, 1);
-        if (ws.equals("break-spaces")) return nome.Para.paWsMode(3, 0);
         String c = value(el, "white-space-collapse").trim();
         int collapse = c.equals("preserve") ? 1 : c.equals("preserve-breaks") ? 2
             : c.equals("break-spaces") ? 3 : 0;

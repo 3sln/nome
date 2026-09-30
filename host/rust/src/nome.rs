@@ -6357,18 +6357,9 @@ impl Document {
         (a, rtl)
     }
 
-    /// `white-space` as `pa_white_space`'s mode: the shorthand's own keyword,
-    /// which the cascade does not expand into the longhands, and the two
-    /// longhands otherwise (D863).
+    /// `white-space` as `pa_white_space`'s mode, read from its two longhands:
+    /// the cascade expands the shorthand into them (D869).
     fn white_space(&mut self, el: i32) -> i32 {
-        match self.value(el, "white-space").trim() {
-            "pre" => return para::pa_ws_mode(1, 1),
-            "pre-wrap" => return para::pa_ws_mode(1, 0),
-            "pre-line" => return para::pa_ws_mode(2, 0),
-            "nowrap" => return para::pa_ws_mode(0, 1),
-            "break-spaces" => return para::pa_ws_mode(3, 0),
-            _ => {}
-        }
         let collapse = match self.value(el, "white-space-collapse").trim() {
             "preserve" => 1,
             "preserve-breaks" => 2,

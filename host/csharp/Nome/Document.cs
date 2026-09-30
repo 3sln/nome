@@ -4300,16 +4300,9 @@ public sealed class Document {
         return new int[] {a, rtl};
     }
 
-    /// `white-space` as `pa-white-space`'s mode: the shorthand's own keyword,
-    /// which the cascade does not expand into the longhands, and the two
-    /// longhands otherwise (D863).
+    /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
+    /// the cascade expands the shorthand into them (D869).
     private int WhiteSpace(int el) {
-        string ws = Value(el, "white-space").Trim();
-        if (ws == "pre") return nome.Para.PaWsMode(1, 1);
-        if (ws == "pre-wrap") return nome.Para.PaWsMode(1, 0);
-        if (ws == "pre-line") return nome.Para.PaWsMode(2, 0);
-        if (ws == "nowrap") return nome.Para.PaWsMode(0, 1);
-        if (ws == "break-spaces") return nome.Para.PaWsMode(3, 0);
         string c = Value(el, "white-space-collapse").Trim();
         int collapse = c == "preserve" ? 1 : c == "preserve-breaks" ? 2
             : c == "break-spaces" ? 3 : 0;

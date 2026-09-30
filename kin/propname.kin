@@ -255,6 +255,11 @@
 ;; four -- see D619, and D549 for the same disagreement in `background`.
 (defn ^:pub ^I32 sh-grid [] (return 13))
 
+;; `normal | pre | pre-wrap | pre-line | <'a'> || <'b'>` -- `white-space`,
+;; which mdn's array does not call a shorthand and whose syntax does. The
+;; four keywords are css-text-4 prose, written in `nome.shorthand` (D869).
+(defn ^:pub ^I32 sh-white-space [] (return 14))
+
 ;; ONE VALUE TO EVERY LONGHAND, which is `marker`'s whole sentence in
 ;; css-markers: it sets `marker-start`, `marker-mid` and `marker-end` to
 ;; the same value. THE GENERATOR DOES NOT TAKE THAT ON TRUST -- it claims

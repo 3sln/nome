@@ -40,6 +40,7 @@
                                    sh-pair sh-any sh-slash-box sh-slash-refs
                                    sh-grid-lines sh-all sh-reps sh-clist
                                    sh-clany sh-flex sh-grid-template
+                                   sh-white-space
                                    sh-grid row-grid-template
                                    slash-slot-of must-mask-of
                                    row-list-style row-list-style-image
@@ -80,6 +81,7 @@
 (declarefn split-reps)
 (declarefn expand-reps)
 (declarefn expand-flex)
+(declarefn expand-white-space)
 (declarefn expand-grid-template)
 (declarefn expand-grid)
 (declarefn is-word)
@@ -842,7 +844,8 @@
 ;; rather than a token pointing at somebody else's text. A rule stated is not
 ;; a rule enforced; the enforcement is a function at the boundary (D602).
 
-;; `none auto 0% 0 1 row column dense`, one space between entries. The
+;; `none auto 0% 0 1 row column dense collapse preserve preserve-breaks wrap
+;; nowrap`, one space between entries. The
 ;; separators are not decoration: they keep each entry's span from running
 ;; into the next if an offset is ever wrong, so a mistake reads as `0%` and
 ;; not as `0% 0 1`.
@@ -853,10 +856,17 @@
 ;; is the second shorthand after `flex` whose reset cannot be done by leaving
 ;; a longhand unset. A word nothing asks for would be bytes in every sheet's
 ;; blob for nobody.
+;;
+;; AND `collapse` TO `nowrap` ARRIVED WITH `white-space` (D869), whose four
+;; keywords each set BOTH longhands -- `pre` is `preserve nowrap` -- and a
+;; sheet that wrote `pre` need contain neither word.
 (defdata ^:pub syn-text
   :emitter kin.lang/flat-array
-  :data [110 111 110 101 32 97 117 116 111 32 48 37 32 48 32 49 32 114 111 119
-         32 99 111 108 117 109 110 32 100 101 110 115 101]
+  :data [110 111 110 101 32 97 117 116 111 32 48 37 32 48 32 49 32 114 111
+         119 32 99 111 108 117 109 110 32 100 101 110 115 101 32 99 111 108
+         108 97 112 115 101 32 112 114 101 115 101 114 118 101 32 112 114 101
+         115 101 114 118 101 45 98 114 101 97 107 115 32 119 114 97 112 32
+         110 111 119 114 97 112]
   :accessors {^I32 syn-text-len [^I32 ignored]
               ^I32 syn-byte-at [^I32 ignored ^I32 i]})
 
@@ -874,7 +884,12 @@
          9 15 1
          0 17 3
          0 21 6
-         0 28 5]
+         0 28 5
+         0 34 8
+         0 43 8
+         0 52 15
+         0 68 4
+         0 73 6]
   :accessors {^I32 syn-count [^I32 ignored]
               ^I32 syn-slot-at [^I32 ignored ^I32 k ^I32 field]})
 
@@ -886,6 +901,11 @@
 (defn ^:pub ^I32 syn-row [] (return 5))
 (defn ^:pub ^I32 syn-column [] (return 6))
 (defn ^:pub ^I32 syn-dense [] (return 7))
+(defn ^:pub ^I32 syn-collapse [] (return 8))
+(defn ^:pub ^I32 syn-preserve [] (return 9))
+(defn ^:pub ^I32 syn-preserve-breaks [] (return 10))
+(defn ^:pub ^I32 syn-wrap [] (return 11))
+(defn ^:pub ^I32 syn-nowrap [] (return 12))
 
 (defn ^:pub ^I32 syn-base [^Blob b]
   (comment "Where the lexicon starts in this blob, or -1 when the blob does")
@@ -1566,6 +1586,10 @@
           (if (== shape (sh-flex))
             (return (expand-flex rules decls vals toks b work accs flags
                                  mprog mops mstack mctx got d prop n count)))
+          (if (== shape (sh-white-space))
+            (return (expand-white-space rules decls vals toks b work accs
+                                        flags mprog mops mstack mctx got d
+                                        prop n count)))
           (if (== shape (sh-grid-lines))
             (return (expand-grid-lines rules decls vals toks b got d prop
                                        n count)))
@@ -1746,6 +1770,168 @@
                     (set ve (value-end vals c)))
                 (do (set vs (cells-len toks))
                     (syn-push toks base (cells-at got (+ 6 k)))
+                    (set ve (cells-len toks))))
+              (let [^I32 lh (longhand-at prop k)]
+                (set head (insert-decl rules decls d name vs ve imp lh))))
+            (set k (- k 1))))
+      (drop-decl rules decls d)
+      (return head))))
+
+;; -------------------------------------------------------------- white-space
+;;
+;; `normal | pre | pre-wrap | pre-line | <'white-space-collapse'> ||
+;; <'text-wrap-mode'>`, and until D869 NOT A SHORTHAND AT ALL: mdn's `initial`
+;; for it is the string `normal` rather than a list of longhands, so the
+;; cascade kept `white-space` as a property of its own, the two longhands were
+;; never set by it, and every host read the shorthand's keyword before the
+;; longhands -- which `white-space: preserve nowrap` fell straight through.
+;;
+;; THE FOUR KEYWORDS ARE css-text-4 §3's TABLE, which is prose and so is
+;; written here, beside the code that needs it, as `flex`'s defaults are:
+;;
+;;     normal     collapse         wrap
+;;     pre        preserve         nowrap
+;;     pre-wrap   preserve         wrap
+;;     pre-line   preserve-breaks  wrap
+;;
+;; Each sets BOTH longhands, and the sheet need contain neither word, so both
+;; come out of the lexicon. THE REST IS A `||` OF TWO, and each longhand's own
+;; grammar says which component is whose; an omitted one takes an EMPTY range,
+;; which `values/decl-wide` reads as `initial` (D475).
+;;
+;; A KEYWORD IS TOLD BY LENGTH, FIRST BYTE AND FIFTH, ASCII-folded -- enough
+;; BECAUSE the grammar has been checked: a lone component neither longhand
+;; takes is one of the four, and those are `normal`, `pre` and two
+;; eight-byte words that part at their fifth byte. An ESCAPED spelling is
+;; longer than its word and is left alone, a missing style rather than a
+;; wrong one.
+
+(defn ^I32 ws-byte [^Blob b ^Cells toks ^I32 at ^I32 i]
+  (comment "Byte `i` of the ident at token `at`, ASCII-lowercased.")
+  (return (bit-or (blob-u8 b (+ (cells-at toks (+ at 1)) i)) 32)))
+
+(defn ^I32 ws-keyword [^Cells vals ^Cells toks ^Blob b]
+  (comment "Which of `normal pre pre-wrap pre-line` component 0 is, 0 to")
+  (comment "3, or -1.")
+  (let [^I32 at (value-start vals 0)]
+    (if (!= (value-end vals 0) (+ at 3))
+      (return -1))
+    (if (!= (cells-at toks at) (ct-ident))
+      (return -1))
+    (let [^I32 size (cells-at toks (+ at 2))]
+      (if (== size 6)
+        (if (== (ws-byte b toks at 0) 110)
+          (return 0)))
+      (if (== size 3)
+        (if (== (ws-byte b toks at 0) 112)
+          (return 1)))
+      (if (== size 8)
+        (if (== (ws-byte b toks at 0) 112)
+          (do (if (== (ws-byte b toks at 4) 119)
+                (return 2))
+              (if (== (ws-byte b toks at 4) 108)
+                (return 3)))))
+      (return -1))))
+
+(defn ^I32 expand-white-space [^:mut ^Cells rules ^:mut ^Cells decls
+                               ^:mut ^Cells vals ^:mut ^Cells toks ^Blob b
+                               ^:mut ^Cells work ^:mut ^Cells accs
+                               ^:mut ^Cells flags ^:mut ^Cells mprog
+                               ^:mut ^Cells mops ^:mut ^Cells mstack
+                               ^Cells mctx ^:mut ^Cells got ^I32 d ^I32 prop
+                               ^I32 nk ^I32 n]
+  (comment "`white-space`, expanded. Answers the first declaration spliced")
+  (comment "in, or -1 when the declaration was left alone.")
+  (comment "")
+  (comment "`got` HOLDS FOUR CELLS: the component each longhand takes, or")
+  (comment "-1, then the lexicon entry each takes instead, or -1 for none --")
+  (comment "an omitted longhand, which gets an empty range.")
+  (if (!= nk 2)
+    (return -1))
+  (if (> n 2)
+    (return -1))
+  (let [^I32 base (syn-base b)]
+    (if (< base 0)
+      (return -1))
+    (cells-drop got 0)
+    (cells-push got -1)
+    (cells-push got -1)
+    (cells-push got -1)
+    (cells-push got -1)
+    (let [^:mut ^I32 done 0]
+      (if (== n 1)
+        (if (== (wide-keyword b toks (value-start vals 0)) 1)
+          (do (cells-set got 0 0)
+              (cells-set got 1 0)
+              (set done 1))))
+      (if (== done 0)
+        (if (== n 1)
+          (let [^I32 c (fits work accs vals n b toks flags mprog mops mstack
+                             mctx (longhand-at prop 0) 0 1)
+                ^I32 w (fits work accs vals n b toks flags mprog mops mstack
+                             mctx (longhand-at prop 1) 0 1)]
+            (if (< c 0)
+              (return -1))
+            (if (< w 0)
+              (return -1))
+            (if (== c 0)
+              (if (== w 0)
+                (let [^I32 kw (ws-keyword vals toks b)]
+                  (if (< kw 0)
+                    (return -1))
+                  (cells-set got 2 (syn-collapse))
+                  (cells-set got 3 (syn-wrap))
+                  (if (== kw 1)
+                    (do (cells-set got 2 (syn-preserve))
+                        (cells-set got 3 (syn-nowrap))))
+                  (if (== kw 2)
+                    (cells-set got 2 (syn-preserve)))
+                  (if (== kw 3)
+                    (cells-set got 2 (syn-preserve-breaks)))
+                  (set done 1)))))))
+      ;; THE `||`: each component goes to the one longhand whose grammar
+      ;; takes it, and a component both or neither take, or a longhand given
+      ;; two, is a shape this does not know -- left alone.
+      (if (== done 0)
+        (let [^:mut ^I32 ci 0]
+          (while (< ci n)
+            (do (let [^I32 c (fits work accs vals n b toks flags mprog mops
+                                   mstack mctx (longhand-at prop 0) ci
+                                   (+ ci 1))
+                      ^I32 w (fits work accs vals n b toks flags mprog mops
+                                   mstack mctx (longhand-at prop 1) ci
+                                   (+ ci 1))]
+                  (if (< c 0)
+                    (return -1))
+                  (if (< w 0)
+                    (return -1))
+                  (if (== (+ c w) 1)
+                    (do (if (== c 1)
+                          (do (if (>= (cells-at got 0) 0)
+                                (return -1))
+                              (cells-set got 0 ci)))
+                        (if (== w 1)
+                          (do (if (>= (cells-at got 1) 0)
+                                (return -1))
+                              (cells-set got 1 ci))))
+                    (return -1)))
+                (set ci (+ ci 1)))))))
+    ;; BACKWARDS, for the reason `one-decl`'s own loop is: each insert goes
+    ;; immediately after `d`, so walking down leaves them in longhand order.
+    (let [^I32 name (decl-at decls d (df-name))
+          ^I32 imp (decl-at decls d (df-important))
+          ^:mut ^I32 k (- nk 1)
+          ^:mut ^I32 head -1]
+      (while (>= k 0)
+        (do (let [^I32 c (cells-at got k)
+                  ^I32 lex (cells-at got (+ 2 k))
+                  ^:mut ^I32 vs (cells-len toks)
+                  ^:mut ^I32 ve (cells-len toks)]
+              (if (>= c 0)
+                (do (set vs (value-start vals c))
+                    (set ve (value-end vals c))))
+              (if (>= lex 0)
+                (do (syn-push toks base lex)
                     (set ve (cells-len toks))))
               (let [^I32 lh (longhand-at prop k)]
                 (set head (insert-decl rules decls d name vs ve imp lh))))

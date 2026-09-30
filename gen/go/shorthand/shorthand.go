@@ -744,13 +744,15 @@ func copyTokens(toks *port.Cells, from int32, to int32) int32 {
 	return 0
 }
 
-var SynText [33]int32 = [33]int32{
+var SynText [79]int32 = [79]int32{
 	110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
 	32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
-	101,
+	101, 32, 99, 111, 108, 108, 97, 112, 115, 101, 32, 112, 114, 101, 115, 101,
+	114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
+	97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112,
 }
 
-var SynSlots [24]int32 = [24]int32{
+var SynSlots [39]int32 = [39]int32{
 	0, 0, 4,
 	0, 5, 4,
 	10, 10, 2,
@@ -759,6 +761,11 @@ var SynSlots [24]int32 = [24]int32{
 	0, 17, 3,
 	0, 21, 6,
 	0, 28, 5,
+	0, 34, 8,
+	0, 43, 8,
+	0, 52, 15,
+	0, 68, 4,
+	0, 73, 6,
 }
 
 func SynNone() int32 {
@@ -793,6 +800,26 @@ func SynDense() int32 {
 	return 7
 }
 
+func SynCollapse() int32 {
+	return 8
+}
+
+func SynPreserve() int32 {
+	return 9
+}
+
+func SynPreserveBreaks() int32 {
+	return 10
+}
+
+func SynWrap() int32 {
+	return 11
+}
+
+func SynNowrap() int32 {
+	return 12
+}
+
 func SynBase(b []byte) int32 {
 	// Where the lexicon starts in this blob, or -1 when the blob does
 	// not end with it.
@@ -805,7 +832,7 @@ func SynBase(b []byte) int32 {
 	// lexicon only to a blob that does not already end with it, so a
 	// sheet rebuilt from a bundle -- whose bytes came back WITH the
 	// lexicon -- does not grow a second copy each time it is read.
-	var n int32 = 33
+	var n int32 = 79
 	var at int32 = port.BlobLen(b) - n
 	var i int32 = 0
 	if at < 0 {
@@ -1523,6 +1550,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	if shape == propname.ShFlex() {
 		return expandFlex(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
 	}
+	if shape == propname.ShWhiteSpace() {
+		return expandWhiteSpace(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
+	}
 	if shape == propname.ShGridLines() {
 		return expandGridLines(rules, decls, vals, toks, b, got, d, prop, n, count)
 	}
@@ -1662,6 +1692,163 @@ func expandFlex(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *po
 		} else {
 			vs = port.CellsLen(toks)
 			synPush(toks, base, port.CellsAt(got, 6+k))
+			ve = port.CellsLen(toks)
+		}
+		var lh int32 = propname.LonghandAt(prop, k)
+		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)
+		k -= 1
+	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
+func wsByte(b []byte, toks *port.Cells, at int32, i int32) int32 {
+	// Byte `i` of the ident at token `at`, ASCII-lowercased.
+	return port.BlobU8(b, port.CellsAt(toks, at+1)+i) | 32
+}
+
+func wsKeyword(vals *port.Cells, toks *port.Cells, b []byte) int32 {
+	// Which of `normal pre pre-wrap pre-line` component 0 is, 0 to
+	// 3, or -1.
+	var at int32 = values.ValueStart(vals, 0)
+	if values.ValueEnd(vals, 0) != (at + 3) {
+		return -1
+	}
+	if port.CellsAt(toks, at) != csstokens.CtIdent() {
+		return -1
+	}
+	var size int32 = port.CellsAt(toks, at+2)
+	if size == 6 {
+		if wsByte(b, toks, at, 0) == 110 {
+			return 0
+		}
+	}
+	if size == 3 {
+		if wsByte(b, toks, at, 0) == 112 {
+			return 1
+		}
+	}
+	if size == 8 {
+		if wsByte(b, toks, at, 0) == 112 {
+			if wsByte(b, toks, at, 4) == 119 {
+				return 2
+			}
+			if wsByte(b, toks, at, 4) == 108 {
+				return 3
+			}
+		}
+	}
+	return -1
+}
+
+func expandWhiteSpace(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, work *port.Cells, accs *port.Cells, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, got *port.Cells, d int32, prop int32, nk int32, n int32) int32 {
+	// `white-space`, expanded. Answers the first declaration spliced
+	// in, or -1 when the declaration was left alone.
+	//
+	// `got` HOLDS FOUR CELLS: the component each longhand takes, or
+	// -1, then the lexicon entry each takes instead, or -1 for none --
+	// an omitted longhand, which gets an empty range.
+	if nk != 2 {
+		return -1
+	}
+	if n > 2 {
+		return -1
+	}
+	var base int32 = SynBase(b)
+	if base < 0 {
+		return -1
+	}
+	port.CellsDrop(got, 0)
+	port.CellsPush(got, -1)
+	port.CellsPush(got, -1)
+	port.CellsPush(got, -1)
+	port.CellsPush(got, -1)
+	var done int32 = 0
+	if n == 1 {
+		if values.WideKeyword(b, toks, values.ValueStart(vals, 0)) == 1 {
+			port.CellsSet(got, 0, 0)
+			port.CellsSet(got, 1, 0)
+			done = 1
+		}
+	}
+	if done == 0 {
+		if n == 1 {
+			var c int32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, 0), 0, 1)
+			var w int32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, 1), 0, 1)
+			if c < 0 {
+				return -1
+			}
+			if w < 0 {
+				return -1
+			}
+			if c == 0 {
+				if w == 0 {
+					var kw int32 = wsKeyword(vals, toks, b)
+					if kw < 0 {
+						return -1
+					}
+					port.CellsSet(got, 2, SynCollapse())
+					port.CellsSet(got, 3, SynWrap())
+					if kw == 1 {
+						port.CellsSet(got, 2, SynPreserve())
+						port.CellsSet(got, 3, SynNowrap())
+					}
+					if kw == 2 {
+						port.CellsSet(got, 2, SynPreserve())
+					}
+					if kw == 3 {
+						port.CellsSet(got, 2, SynPreserveBreaks())
+					}
+					done = 1
+				}
+			}
+		}
+	}
+	if done == 0 {
+		var ci int32 = 0
+		for ci < n {
+			var c int32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, 0), ci, ci+1)
+			var w int32 = fits(work, accs, vals, n, b, toks, flags, mprog, mops, mstack, mctx, propname.LonghandAt(prop, 1), ci, ci+1)
+			if c < 0 {
+				return -1
+			}
+			if w < 0 {
+				return -1
+			}
+			if (c + w) == 1 {
+				if c == 1 {
+					if port.CellsAt(got, 0) >= 0 {
+						return -1
+					}
+					port.CellsSet(got, 0, ci)
+				}
+				if w == 1 {
+					if port.CellsAt(got, 1) >= 0 {
+						return -1
+					}
+					port.CellsSet(got, 1, ci)
+				}
+			} else {
+				return -1
+			}
+			ci += 1
+		}
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var k int32 = nk - 1
+	var head int32 = -1
+	for k >= 0 {
+		var c int32 = port.CellsAt(got, k)
+		var lex int32 = port.CellsAt(got, 2+k)
+		var vs int32 = port.CellsLen(toks)
+		var ve int32 = port.CellsLen(toks)
+		if c >= 0 {
+			vs = values.ValueStart(vals, c)
+			ve = values.ValueEnd(vals, c)
+		}
+		if lex >= 0 {
+			synPush(toks, base, lex)
 			ve = port.CellsLen(toks)
 		}
 		var lh int32 = propname.LonghandAt(prop, k)
