@@ -22,7 +22,8 @@
 ;; need the cascade and the floats. This reads them and is about 8.3.1.
 (ns nome.adjoin
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
             [nome.boxtree :refer [bx-at bx-kid bf-count]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
@@ -74,6 +75,19 @@
 
 (defn ^:pub ^I32 af-count [^Cells facts]
   (return (quot (cells-len facts) (af-stride))))
+
+(defn ^:pub ^I32 af-set [^:mut ^Cells facts ^I32 box ^I32 field ^I32 v]
+  (comment "Correct one fact after it was pushed -- which layout needs when")
+  (comment "a fact depends on a value resolved later than the push: a")
+  (comment "percentage height is definite only once `bm-resolve-blocks` has")
+  (comment "resolved it, and then `height-auto` is no longer true (D883).")
+  (comment "A box past the end is not written.")
+  (if (< box 0)
+    (return 0))
+  (if (>= box (af-count facts))
+    (return 0))
+  (cells-set facts (+ (* box (af-stride)) field) v)
+  (return 0))
 
 (defn ^:pub ^I32 af-at [^Cells facts ^I32 box ^I32 field]
   (comment "One fact about one box. A box past the end of the arena reads")

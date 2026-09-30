@@ -430,6 +430,10 @@ public final class Engine {
         nome.Port.Cells model = nome.Port.newCells();
         d.layoutFacts(this, facts, model);
         int rootBox = d.boxTree(this);
+        // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
+        // (D883): the root's is the first page's area.
+        nome.Blocklayout.bmResolveBlocks(model, facts, d.boxesArena(), d.boxKidsArena(),
+            rootBox, m.firstRoom);
 
         nome.Port.Cells frags = nome.Port.newCells();
         nome.Port.Cells links = nome.Port.newCells();

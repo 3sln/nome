@@ -983,6 +983,10 @@ public final class Document {
                 hi = lengthLu(maxv);
             }
             nome.Blocklayout.bmSetBounds(model, row, lo, hi);
+            // AND A PERCENTAGE BLOCK SIZE (D883).
+            int pb = nome.Sizing.szPctOf(value(el, vert ? "width" : "height").getBytes(
+                java.nio.charset.StandardCharsets.UTF_8));
+            if (pb != nome.Sizing.szAuto()) nome.Blocklayout.bmSetBlockPct(model, row, pb);
             int block = boxAt(e, b, nome.Boxtree.bfOuter())
                 == nome.Display.otBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.szAuto()) ? 1 : 0;

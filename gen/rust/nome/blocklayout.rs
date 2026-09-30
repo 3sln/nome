@@ -13,7 +13,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 27;
+    return 28;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -71,6 +71,9 @@ pub fn bm_edge_pct() -> i32 {
 }
 pub fn bm_bound_pct() -> i32 {
     return 25;
+}
+pub fn bm_block_pct() -> i32 {
+    return 27;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -154,6 +157,57 @@ pub fn bm_set_bounds(mut model: &mut crate::port::Cells, r#box: i32, minsize: i3
     // cells existed since D755 and no host wrote them.
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_min_inline_size(), minsize);
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_max_inline_size(), maxsize);
+    return 0;
+}
+pub fn bm_set_block_pct(mut model: &mut crate::port::Cells, r#box: i32, pct: i32) -> i32 {
+    // Give a pushed box a percentage block size, in 64ths of a
+    // percent.
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_block_pct(), pct);
+    return 0;
+}
+pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, cblock: i32) -> i32 {
+    // Every percentage block size below `box`, top-down, against
+    // the containing block's DEFINITE block size `cblock` -- `sz-auto`
+    // when it has none, where a percentage stays `auto` (§10.5). A
+    // block box hands its children its own block size, which is
+    // definite exactly when it is not `auto`; an inline box hands on
+    // its container's. The root's is the initial containing block's,
+    // the page area (D883).
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    let row: i32 = r#box * bm_stride();
+    let pct: i32 = crate::port::cells_at(model, row + bm_block_pct());
+    if sz_is_auto(pct) == 0 {
+        if sz_is_auto(cblock) == 0 {
+            let v: i32 = lu_scale(cblock, pct, 6400);
+            crate::port::cells_set(model, row + bm_block_size(), v);
+            // AND THE FACTS FOLLOW: a box whose height was a
+            // percentage was pushed as `height-auto`, and an empty
+            // one would collapse through as though it had none.
+            af_set(facts, r#box, af_height_auto(), 0);
+            if v == 0 {
+                af_set(facts, r#box, af_height_zero(), 1);
+            } else {
+                af_set(facts, r#box, af_height_zero(), 0);
+            }
+        }
+        crate::port::cells_set(model, row + bm_block_pct(), sz_auto());
+    }
+    let mut inner: i32 = cblock;
+    if bx_at(boxes, r#box, bf_outer()) != ot_inline() {
+        inner = bm_at(model, r#box, bm_block_size());
+    }
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        bm_resolve_blocks(model, facts, boxes, kids, kid, inner);
+        k += 1;
+    }
     return 0;
 }
 pub fn bm_set_bound_pct(mut model: &mut crate::port::Cells, r#box: i32, which: i32, pct: i32) -> i32 {
@@ -245,7 +299,7 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, maxsize);
     crate::port::cells_push(model, sz_auto());
     let mut k: i32 = 0;
-    while k < 10 {
+    while k < 11 {
         crate::port::cells_push(model, sz_auto());
         k += 1;
     }

@@ -2062,6 +2062,10 @@ impl Engine {
         d.layout_facts(self, &mut facts, &mut model);
         let root_box = d.box_tree(self);
         let (mut boxes, mut kids, _) = d.boxes.take().unwrap();
+        // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
+        // (D883): the root's is the first page's area.
+        blocklayout::bm_resolve_blocks(&mut model, &mut facts, &mut boxes, &mut kids, root_box,
+                                       m.first_room);
 
         let mut frags = port::Cells::new();
         let mut links = port::Cells::new();
@@ -5303,6 +5307,13 @@ impl Document {
                 hi = self.length_lu(&maxv);
             }
             blocklayout::bm_set_bounds(model, row, lo, hi);
+            // AND A PERCENTAGE BLOCK SIZE (D883).
+            let block_prop = if wm::wm_vertical(mode) == 1 { "width" } else { "height" };
+            let bv = self.value(el, block_prop).into_bytes();
+            let pb = sizing::sz_pct_of(&bv);
+            if pb != sizing::sz_auto() {
+                blocklayout::bm_set_block_pct(model, row, pb);
+            }
             let block = if self.box_at(e, b, boxtree::bf_outer())
                 == display::ot_block() { 1 } else { 0 };
             // `height-auto` IS ABOUT THE BLOCK SIZE and not about `height`: in a

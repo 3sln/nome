@@ -1656,6 +1656,10 @@ public sealed class Document {
                 hi = LengthLu(maxv);
             }
             nome.Blocklayout.BmSetBounds(model, row, lo, hi);
+            // AND A PERCENTAGE BLOCK SIZE (D883).
+            int pb = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(
+                Value(el, vert ? "width" : "height")));
+            if (pb != nome.Sizing.SzAuto()) nome.Blocklayout.BmSetBlockPct(model, row, pb);
             int block = BoxAt(e, b, nome.Boxtree.BfOuter())
                 == nome.Display.OtBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.SzAuto()) ? 1 : 0;

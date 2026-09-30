@@ -64,6 +64,22 @@ func AfCount(facts *port.Cells) int32 {
 	return port.CellsLen(facts) / AfStride()
 }
 
+func AfSet(facts *port.Cells, box int32, field int32, v int32) int32 {
+	// Correct one fact after it was pushed -- which layout needs when
+	// a fact depends on a value resolved later than the push: a
+	// percentage height is definite only once `bm-resolve-blocks` has
+	// resolved it, and then `height-auto` is no longer true (D883).
+	// A box past the end is not written.
+	if box < 0 {
+		return 0
+	}
+	if box >= AfCount(facts) {
+		return 0
+	}
+	port.CellsSet(facts, (box*AfStride())+field, v)
+	return 0
+}
+
 func AfAt(facts *port.Cells, box int32, field int32) int32 {
 	// One fact about one box. A box past the end of the arena reads
 	// as ZERO in every field, which is the honest default: not in

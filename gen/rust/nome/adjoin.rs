@@ -45,6 +45,21 @@ pub fn af_clear() -> i32 {
 pub fn af_count(facts: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(facts) / af_stride();
 }
+pub fn af_set(mut facts: &mut crate::port::Cells, r#box: i32, field: i32, v: i32) -> i32 {
+    // Correct one fact after it was pushed -- which layout needs when
+    // a fact depends on a value resolved later than the push: a
+    // percentage height is definite only once `bm-resolve-blocks` has
+    // resolved it, and then `height-auto` is no longer true (D883).
+    // A box past the end is not written.
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= af_count(facts) {
+        return 0;
+    }
+    crate::port::cells_set(facts, (r#box * af_stride()) + field, v);
+    return 0;
+}
 pub fn af_at(facts: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     // One fact about one box. A box past the end of the arena reads
     // as ZERO in every field, which is the honest default: not in

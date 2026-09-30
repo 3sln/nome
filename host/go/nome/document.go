@@ -3442,6 +3442,15 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 			hi = d.lengthLu(maxv)
 		}
 		blocklayout.BmSetBounds(model, row, lo, hi)
+		// AND A PERCENTAGE BLOCK SIZE (D883) -- `height`, or `width` in a
+		// vertical mode -- resolved by `bm-resolve-blocks` where definite.
+		blockProp := "height"
+		if wm.WmVertical(mode) == 1 {
+			blockProp = "width"
+		}
+		if p := sizing.SzPctOf([]byte(d.Value(el, blockProp))); p != sizing.SzAuto() {
+			blocklayout.BmSetBlockPct(model, row, p)
+		}
 		// THE FACTS, and each is one question about the cascade.
 		block := int32(0)
 		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtBlock() {
@@ -6099,6 +6108,9 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	facts, model := port.NewCells(), port.NewCells()
 	d.LayoutFacts(e, facts, model)
 	rootBox := d.BoxTree(e)
+	// AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's (D883):
+	// the root's is the initial containing block's, the first page's area.
+	blocklayout.BmResolveBlocks(model, facts, d.boxes, d.boxKids, rootBox, m.FirstRoom)
 
 	frags, links, results := port.NewCells(), port.NewCells(), port.NewCells()
 	struts, pagefrags := port.NewCells(), port.NewCells()

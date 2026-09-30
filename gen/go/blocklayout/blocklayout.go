@@ -18,7 +18,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 27
+	return 28
 }
 
 func BmMarginBlockStart() int32 {
@@ -95,6 +95,10 @@ func BmEdgePct() int32 {
 
 func BmBoundPct() int32 {
 	return 25
+}
+
+func BmBlockPct() int32 {
+	return 27
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -186,6 +190,59 @@ func BmSetBounds(model *port.Cells, box int32, minsize int32, maxsize int32) int
 	// cells existed since D755 and no host wrote them.
 	port.CellsSet(model, (box*BmStride())+BmMinInlineSize(), minsize)
 	port.CellsSet(model, (box*BmStride())+BmMaxInlineSize(), maxsize)
+	return 0
+}
+
+func BmSetBlockPct(model *port.Cells, box int32, pct int32) int32 {
+	// Give a pushed box a percentage block size, in 64ths of a
+	// percent.
+	port.CellsSet(model, (box*BmStride())+BmBlockPct(), pct)
+	return 0
+}
+
+func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, cblock int32) int32 {
+	// Every percentage block size below `box`, top-down, against
+	// the containing block's DEFINITE block size `cblock` -- `sz-auto`
+	// when it has none, where a percentage stays `auto` (§10.5). A
+	// block box hands its children its own block size, which is
+	// definite exactly when it is not `auto`; an inline box hands on
+	// its container's. The root's is the initial containing block's,
+	// the page area (D883).
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	var row int32 = box * BmStride()
+	var pct int32 = port.CellsAt(model, row+BmBlockPct())
+	if sizing.SzIsAuto(pct) == 0 {
+		if sizing.SzIsAuto(cblock) == 0 {
+			var v int32 = lu.LuScale(cblock, pct, 6400)
+			port.CellsSet(model, row+BmBlockSize(), v)
+			// AND THE FACTS FOLLOW: a box whose height was a
+			// percentage was pushed as `height-auto`, and an empty
+			// one would collapse through as though it had none.
+			adjoin.AfSet(facts, box, adjoin.AfHeightAuto(), 0)
+			if v == 0 {
+				adjoin.AfSet(facts, box, adjoin.AfHeightZero(), 1)
+			} else {
+				adjoin.AfSet(facts, box, adjoin.AfHeightZero(), 0)
+			}
+		}
+		port.CellsSet(model, row+BmBlockPct(), sizing.SzAuto())
+	}
+	var inner int32 = cblock
+	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline() {
+		inner = BmAt(model, box, BmBlockSize())
+	}
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		BmResolveBlocks(model, facts, boxes, kids, kid, inner)
+		k += 1
+	}
 	return 0
 }
 
@@ -281,7 +338,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, maxsize)
 	port.CellsPush(model, sizing.SzAuto())
 	var k int32 = 0
-	for k < 10 {
+	for k < 11 {
 		port.CellsPush(model, sizing.SzAuto())
 		k += 1
 	}

@@ -47,6 +47,21 @@ public static class Adjoin {
     public static int AfCount(nome.Port.Cells facts) {
         return nome.Port.CellsLen(facts) / AfStride();
     }
+    public static int AfSet(nome.Port.Cells facts, int box, int field, int v) {
+        // Correct one fact after it was pushed -- which layout needs when
+        // a fact depends on a value resolved later than the push: a
+        // percentage height is definite only once `bm-resolve-blocks` has
+        // resolved it, and then `height-auto` is no longer true (D883).
+        // A box past the end is not written.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= AfCount(facts)) {
+            return 0;
+        }
+        nome.Port.CellsSet(facts, (box * AfStride()) + field, v);
+        return 0;
+    }
     public static int AfAt(nome.Port.Cells facts, int box, int field) {
         // One fact about one box. A box past the end of the arena reads
         // as ZERO in every field, which is the honest default: not in

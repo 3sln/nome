@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 27;
+        return 28;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -64,6 +64,9 @@ public static class Blocklayout {
     }
     public static int BmBoundPct() {
         return 25;
+    }
+    public static int BmBlockPct() {
+        return 27;
     }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
@@ -147,6 +150,57 @@ public static class Blocklayout {
         // cells existed since D755 and no host wrote them.
         nome.Port.CellsSet(model, (box * BmStride()) + BmMinInlineSize(), minsize);
         nome.Port.CellsSet(model, (box * BmStride()) + BmMaxInlineSize(), maxsize);
+        return 0;
+    }
+    public static int BmSetBlockPct(nome.Port.Cells model, int box, int pct) {
+        // Give a pushed box a percentage block size, in 64ths of a
+        // percent.
+        nome.Port.CellsSet(model, (box * BmStride()) + BmBlockPct(), pct);
+        return 0;
+    }
+    public static int BmResolveBlocks(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int cblock) {
+        // Every percentage block size below `box`, top-down, against
+        // the containing block's DEFINITE block size `cblock` -- `sz-auto`
+        // when it has none, where a percentage stays `auto` (§10.5). A
+        // block box hands its children its own block size, which is
+        // definite exactly when it is not `auto`; an inline box hands on
+        // its container's. The root's is the initial containing block's,
+        // the page area (D883).
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= BmCount(model)) {
+            return 0;
+        }
+        int row = box * BmStride();
+        int pct = nome.Port.CellsAt(model, row + BmBlockPct());
+        if (Sizing.SzIsAuto(pct) == 0) {
+            if (Sizing.SzIsAuto(cblock) == 0) {
+                int v = Lu.LuScale(cblock, pct, 6400);
+                nome.Port.CellsSet(model, row + BmBlockSize(), v);
+                // AND THE FACTS FOLLOW: a box whose height was a
+                // percentage was pushed as `height-auto`, and an empty
+                // one would collapse through as though it had none.
+                Adjoin.AfSet(facts, box, Adjoin.AfHeightAuto(), 0);
+                if (v == 0) {
+                    Adjoin.AfSet(facts, box, Adjoin.AfHeightZero(), 1);
+                } else {
+                    Adjoin.AfSet(facts, box, Adjoin.AfHeightZero(), 0);
+                }
+            }
+            nome.Port.CellsSet(model, row + BmBlockPct(), Sizing.SzAuto());
+        }
+        int inner = cblock;
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) != Display.OtInline()) {
+            inner = BmAt(model, box, BmBlockSize());
+        }
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            BmResolveBlocks(model, facts, boxes, kids, kid, inner);
+            k += 1;
+        }
         return 0;
     }
     public static int BmSetBoundPct(nome.Port.Cells model, int box, int which, int pct) {
@@ -238,7 +292,7 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, maxsize);
         nome.Port.CellsPush(model, Sizing.SzAuto());
         int k = 0;
-        while (k < 10) {
+        while (k < 11) {
             nome.Port.CellsPush(model, Sizing.SzAuto());
             k += 1;
         }

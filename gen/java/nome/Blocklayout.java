@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 27;
+        return 28;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -64,6 +64,9 @@ public final class Blocklayout {
     }
     public static int bmBoundPct() {
         return 25;
+    }
+    public static int bmBlockPct() {
+        return 27;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -147,6 +150,57 @@ public final class Blocklayout {
         // cells existed since D755 and no host wrote them.
         nome.Port.cellsSet(model, (box * bmStride()) + bmMinInlineSize(), minsize);
         nome.Port.cellsSet(model, (box * bmStride()) + bmMaxInlineSize(), maxsize);
+        return 0;
+    }
+    public static int bmSetBlockPct(nome.Port.Cells model, int box, int pct) {
+        // Give a pushed box a percentage block size, in 64ths of a
+        // percent.
+        nome.Port.cellsSet(model, (box * bmStride()) + bmBlockPct(), pct);
+        return 0;
+    }
+    public static int bmResolveBlocks(nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int cblock) {
+        // Every percentage block size below `box`, top-down, against
+        // the containing block's DEFINITE block size `cblock` -- `sz-auto`
+        // when it has none, where a percentage stays `auto` (§10.5). A
+        // block box hands its children its own block size, which is
+        // definite exactly when it is not `auto`; an inline box hands on
+        // its container's. The root's is the initial containing block's,
+        // the page area (D883).
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        int row = box * bmStride();
+        int pct = nome.Port.cellsAt(model, row + bmBlockPct());
+        if (Sizing.szIsAuto(pct) == 0) {
+            if (Sizing.szIsAuto(cblock) == 0) {
+                int v = Lu.luScale(cblock, pct, 6400);
+                nome.Port.cellsSet(model, row + bmBlockSize(), v);
+                // AND THE FACTS FOLLOW: a box whose height was a
+                // percentage was pushed as `height-auto`, and an empty
+                // one would collapse through as though it had none.
+                Adjoin.afSet(facts, box, Adjoin.afHeightAuto(), 0);
+                if (v == 0) {
+                    Adjoin.afSet(facts, box, Adjoin.afHeightZero(), 1);
+                } else {
+                    Adjoin.afSet(facts, box, Adjoin.afHeightZero(), 0);
+                }
+            }
+            nome.Port.cellsSet(model, row + bmBlockPct(), Sizing.szAuto());
+        }
+        int inner = cblock;
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) != Display.otInline()) {
+            inner = bmAt(model, box, bmBlockSize());
+        }
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            bmResolveBlocks(model, facts, boxes, kids, kid, inner);
+            k += 1;
+        }
         return 0;
     }
     public static int bmSetBoundPct(nome.Port.Cells model, int box, int which, int pct) {
@@ -238,7 +292,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, maxsize);
         nome.Port.cellsPush(model, Sizing.szAuto());
         int k = 0;
-        while (k < 10) {
+        while (k < 11) {
             nome.Port.cellsPush(model, Sizing.szAuto());
             k += 1;
         }

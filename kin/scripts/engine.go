@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1878,6 +1879,28 @@ func main() {
 		check("and a percentage padding is added to the border, not in place of it",
 			fmt.Sprint(leftX("border-left:10px solid;padding-left:10%") ==
 				leftX("border-left:10px solid;padding-left:63.75px")), "true")
+		// AND A PERCENTAGE HEIGHT IS OF A DEFINITE CONTAINING BLOCK'S (D883),
+		// §10.5: the root's is the page area, so a 50% spacer pushes the text
+		// twice as far as a 25% one -- and one inside an `auto`-height parent
+		// is `auto` and pushes nothing.
+		after := func(spacer string) float64 {
+			m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindSubmatch(renderText(
+				`<html><head><style>` + fontCSS + `html,body{margin:0;height:100%}` +
+					`p{font:16px A;line-height:20px;margin:0}</style></head><body>` + spacer +
+					`<p>x</p></body></html>`))
+			if m == nil {
+				return -1
+			}
+			v, _ := strconv.ParseFloat(string(m[1]), 64)
+			return v
+		}
+		y0, y25, y50 := after(""), after(`<div style="height:25%"></div>`),
+			after(`<div style="height:50%"></div>`)
+		check("a percentage height is of the page area",
+			fmt.Sprint(y25 < y0, math.Abs((y0-y50)-2*(y0-y25)) < 0.01), "true true")
+		check("and one inside an auto-height parent is auto",
+			fmt.Sprint(after(`<section style="height:auto"><div style="height:50%"></div></section>`) == y0),
+			"true")
 		check("and a percentage top margin is of the width, not the height",
 			fmt.Sprint(topY("margin-top:10%") == topY("margin-top:63.75px"),
 				topY("margin-top:10%") != topY("")), "true true")
