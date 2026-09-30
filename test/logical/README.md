@@ -196,3 +196,21 @@ surfaced was a missing check, one level up from the code.
 - **`inset` as a shorthand of four logical longhands.** `properties.py`
   records the longhands; nothing yet asks this table about a shorthand and it
   refuses to answer about one.
+
+## `caption-side` — css-logical-1, vendored for D874
+
+| file | sha256 |
+| --- | --- |
+| `css-logical-1.html` | `af60f2a2e9be99c77e756da9a98f403afb402db371c08d0f4c3549e02b0d9927` |
+
+The **Editor's Draft of 12 December 2025**, fetched from
+`drafts.csswg.org/css-logical-1/`. §2.1 settles the roadmap leaf that waited on
+it, and not the way the leaf expected. It adds **only** `inline-start |
+inline-end` to `caption-side` -- not `block-start | block-end` -- and adds even
+those *"only for implementations that support left and right values for
+caption-side"*, which nome, whose `caption-side` is `top | bottom`, does not.
+And it says the existing two are *"idiosyncratically redefined as assigning to
+the block-start and block-end sides of the table"*, with the mapping taken from
+*"the writing mode of the caption's containing block (that is, the table
+wrapper box)"*. So there is no value to add; `top` and `bottom` are already
+flow-relative.
