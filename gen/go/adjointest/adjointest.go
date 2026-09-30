@@ -471,3 +471,11 @@ func TestABoxWithoutClearanceReachesTheParentsBottom(t *testing.T) {
 func TestVerticalMarginsOnly(t *testing.T) {
 	port.AssertEq(t, 1, 1, "the module answers about vertical margins only, by having no function that takes a side")
 }
+
+func TestWhatEstablishesABlockFormattingContext(t *testing.T) {
+	port.AssertEq(t, adjoin.AjNewBfc(1, 0, 0, 0), 0, "a plain in-flow block establishes none")
+	port.AssertEq(t, adjoin.AjNewBfc(0, 0, 0, 0), 1, "an inner type that is not flow does")
+	port.AssertEq(t, adjoin.AjNewBfc(1, 1, 0, 0), 1, "a float does")
+	port.AssertEq(t, adjoin.AjNewBfc(1, 0, 1, 0), 1, "overflow other than visible or clip does")
+	port.AssertEq(t, adjoin.AjNewBfc(1, 0, 0, 1), 1, "an absolutely positioned box does")
+}

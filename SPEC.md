@@ -839,6 +839,11 @@ absolutely sized boxes, with resolved colours, resolved fonts, resolved glyph
 runs and no unresolved references. It is *static* — every question a painter
 could ask has already been answered.
 
+**`content-visibility: auto` skips nothing.** css-contain-2 lets `auto` skip
+an element that is not *relevant to the user*, a notion about what is on
+screen; a printed document is rendered whole, so nome treats every element as
+relevant and only `hidden` skips its contents.
+
 **A system colour is resolved there too, to a fixed print palette.**
 css-color-4 §6.2 leaves the values of `Canvas`, `CanvasText`, `LinkText` and
 the rest to the UA, and a computed value keeps the keyword (`color` computes to

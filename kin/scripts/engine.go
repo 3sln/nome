@@ -1656,6 +1656,57 @@ func main() {
 	// one glyph, so a writer that appended every occurrence would say five.
 	check("and a repeated letter is one entry",
 		fmt.Sprint(bytes.Count(textPDF, []byte("<006C>"))), "1")
+	// AND AN ELEMENT WITH `content-visibility: hidden` SKIPS ITS CONTENTS
+	// (D858): css-contain-2 §4's `the element skips its contents`, which is how
+	// a closed `<details>` hides what it holds. Its text is not drawn, and it is
+	// sized AS IF EMPTY -- size containment -- so what follows it sits where it
+	// would with nothing there at all.
+	cvDoc := func(div string) []byte {
+		return renderText(`<html><head><style>` + fontCSS +
+			`body{margin:0;display:contents}` +
+			`p{font:16px A;line-height:20px;width:400px;margin:0}` +
+			`</style></head><body>` + div + `<p>b</p></body></html>`)
+	}
+	tmOf := func(pdf []byte) string {
+		m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(pdf, -1)
+		if len(m) == 0 {
+			return ""
+		}
+		return string(m[len(m)-1][1])
+	}
+	cvHidden := cvDoc(`<div style="content-visibility:hidden"><p>hello</p></div>`)
+	cvNone := cvDoc(``)
+	cvShown := cvDoc(`<div><p>hello</p></div>`)
+	check("an element that skips its contents draws none of them",
+		fmt.Sprint(bytes.Count(cvHidden, []byte(" Tj\n"))), "1")
+	check("and is sized as if empty, so what follows sits where it would alone",
+		fmt.Sprint(tmOf(cvHidden) != "" && tmOf(cvHidden) == tmOf(cvNone) &&
+			tmOf(cvShown) != tmOf(cvNone)), "true")
+	// AND IT IS AN INDEPENDENT FORMATTING CONTEXT -- css-contain-2 §3.2's
+	// layout containment -- so its top and bottom margins do NOT collapse
+	// through it: CSS 2 §8.3.1 lets an empty box's margins meet only when it
+	// establishes no block formatting context. 10 and 10 are twenty pixels,
+	// where a plain empty `<div>` gives ten.
+	yOf := func(div string) float64 {
+		v, _ := strconv.ParseFloat(tmOf(cvDoc(div)), 64)
+		return v
+	}
+	plainGap := yOf(``) - yOf(`<div style="margin:10px 0"></div>`)
+	cvGap := yOf(``) - yOf(`<div style="margin:10px 0;content-visibility:hidden">`+
+		`<p>hello</p></div>`)
+	// THE SAME RULE FOR `display: flow-root`, which is where the fix is: until
+	// D858 no host set `af-bfc`, so this collapsed through too.
+	check("and neither do an empty flow root's",
+		fmt.Sprint(yOf(``)-yOf(`<div style="margin:10px 0;display:flow-root"></div>`)),
+		"15")
+	check("and its margins do not collapse through it",
+		fmt.Sprint(plainGap, cvGap), "7.5 15")
+	// AND `auto` SKIPS NOTHING, which is SPEC §2.2's decision: a printed
+	// document is relevant to its reader all at once.
+	cvAuto := cvDoc(`<div style="content-visibility:auto"><p>hello</p></div>`)
+	check("and content-visibility: auto draws everything",
+		fmt.Sprint(bytes.Count(cvAuto, []byte(" Tj\n"))), "6")
+
 	// AND A LIGATURE COPIES AS EVERY CHARACTER IT DREW, which until D854 it
 	// did not: `fi` in LookupsLatin is ONE glyph, 57, and its entry named the
 	// `f` alone, so a reader copying `fix` got `fx`. §9.10.3 allows a string.

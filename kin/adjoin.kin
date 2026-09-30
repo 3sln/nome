@@ -269,6 +269,33 @@
       (return 0))
     (return 1)))
 
+(defn ^:pub ^I32 aj-new-bfc [^I32 plainflow ^I32 floated ^I32 scrolls
+                              ^I32 outofflow]
+  (comment "Whether a box ESTABLISHES A NEW BLOCK FORMATTING CONTEXT, which")
+  (comment "is `af-bfc` and which every rule in this file asks: CSS 2 §9.4.1's")
+  (comment "`floats, absolutely positioned elements, block containers ...")
+  (comment "that are not block boxes, and block boxes with 'overflow' other")
+  (comment "than 'visible'` -- and css-display-3's `flow-root`, and every")
+  (comment "inner type that is not plain `flow`, which is how a table, a flex")
+  (comment "or grid container and an element with layout containment say it.")
+  (comment "")
+  (comment "`plainflow` is whether the box's inner type is `flow`; `scrolls` is")
+  (comment "an `overflow` other than `visible` or `clip` on either axis --")
+  (comment "css-overflow-3 makes `clip` the one non-visible value that does")
+  (comment "NOT establish a context.")
+  (comment "")
+  (comment "UNTIL D858 NO HOST SET THIS: `af-bfc` was written as 0 for every")
+  (comment "box, so an empty `flow-root` collapsed its margins through itself.")
+  (if (== plainflow 0)
+    (return 1))
+  (if (== floated 1)
+    (return 1))
+  (if (== scrolls 1)
+    (return 1))
+  (if (== outofflow 1)
+    (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 aj-through [^Cells boxes ^Cells kids ^Cells facts ^I32 box]
   (comment "PAIR FOUR, and the recursive rule 8.3.1's note list states:")
   (comment "a box's own top and bottom margins are adjoining -- margins")

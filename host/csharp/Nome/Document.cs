@@ -1627,7 +1627,21 @@ public sealed class Document {
             // `af-top-edge` AGREES WITH `bm-edges-block-start` BY CONSTRUCTION.
             int topEdge = (ebs > 0) ? 1 : 0;
             int bottomEdge = (ebe > 0) ? 1 : 0;
-            nome.Adjoin.AfPush(facts, flow, block, 0, topEdge, bottomEdge,
+            // AND WHETHER IT ESTABLISHES A BLOCK FORMATTING CONTEXT (D858),
+            // which no host set until then: §9.4.1's list, in `aj-new-bfc`.
+            int plain = BoxAt(e, b, nome.Boxtree.BfInner())
+                == nome.Display.ItFlow() ? 1 : 0;
+            string fl = Value(el, "float").Trim();
+            int floated = (fl != "" && fl != "none") ? 1 : 0;
+            int scrolls = 0;
+            foreach (string axis in new[] {"overflow-x", "overflow-y"}) {
+                string o = Value(el, axis).Trim();
+                if (o != "" && o != "visible" && o != "clip") {
+                    scrolls = 1;
+                }
+            }
+            int bfc = nome.Adjoin.AjNewBfc(plain, floated, scrolls, 1 - flow);
+            nome.Adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge,
                 heightAuto, heightZero, 1, 0, 0, root, 0);
         }
         return n;
@@ -4115,6 +4129,8 @@ public sealed class Document {
             // AND `list-style-position`, whose INITIAL VALUE is `outside` -- so
             // a node the walk below never reaches reads the right answer.
             nome.Port.CellsPush(outp, nome.Display.LpOutside());
+            // AND `dp-skips`, 0: `content-visibility`'s initial skips nothing.
+            nome.Port.CellsPush(outp, 0);
         }
         var parsed2 = nome.Port.NewCells();
         foreach (int el in Elements()) {
@@ -4176,6 +4192,12 @@ public sealed class Document {
             }
             nome.Port.CellsSet(outp,
                 el * nome.Display.DpSize() + nome.Display.DpPosition(), lp);
+            // AND WHETHER IT SKIPS ITS CONTENTS (D858): `content-visibility:
+            // hidden`. `auto` does not (SPEC §2.2).
+            if (Value(el, "content-visibility").Trim() == "hidden") {
+                nome.Port.CellsSet(outp,
+                    el * nome.Display.DpSize() + nome.Display.DpSkips(), 1);
+            }
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
         // D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no

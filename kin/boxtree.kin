@@ -51,7 +51,8 @@
                                   it-table-column it-table-column-group
                                   it-table-caption dp-outer dp-inner
                                   dp-marker dp-replaced dp-size
-                                  dp-position lp-outside lp-inside]]
+                                  dp-position lp-outside lp-inside
+                                  dp-skips]]
             [kin.lang :refer [defn declarefn return let set while if comment do and
                               + - * < > <= >= == != quot rem]]))
 
@@ -310,6 +311,22 @@
     (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return (it-flow)))
     (return (cells-at disp (+ at (dp-inner))))))
 
+(defn ^I32 skips-of [^Cells disp ^I32 n]
+  (comment "Whether the element skips its contents (`dp-skips`). Out of range")
+  (comment "is no, for `outer-of`'s reason.")
+  (let [^I32 at (* n (dp-size))]
+    (if (< n 0) (return 0))
+    (if (>= (+ at (dp-size)) (+ (cells-len disp) 1)) (return 0))
+    (return (cells-at disp (+ at (dp-skips))))))
+
+(defn ^I32 childless [^Cells disp ^I32 n]
+  (comment "Whether this element's box gets none of its children: a REPLACED")
+  (comment "element's are not CSS's, and one that SKIPS its contents has")
+  (comment "none rendered.")
+  (if (>= (unusual-of-node disp n) (un-replaced))
+    (return 1))
+  (return (skips-of disp n)))
+
 (defn ^I32 inner-of [^Cells disp ^I32 n]
   (comment "The inner type, and a REPLACED element has none that means")
   (comment "anything: CSS Display 3 says the inner display of a replaced")
@@ -317,9 +334,17 @@
   (comment "said, the box establishes no formatting context for children it")
   (comment "does not have. `flow-root` is the answer that says so -- an")
   (comment "atomic box whose contents are not CSS's.")
+  (comment "")
+  (comment "AND AN ELEMENT THAT SKIPS ITS CONTENTS HAS LAYOUT CONTAINMENT,")
+  (comment "which css-contain-2 §3.2 says makes it `an independent formatting")
+  (comment "context` -- so a block container that would have joined its")
+  (comment "parent's flow is a `flow-root`.")
   (let [^I32 un (unusual-of-node disp n)]
     (if (>= un (un-replaced))
       (return (it-flow-root)))
+    (if (== (skips-of disp n) 1)
+      (if (== (raw-inner disp n) (it-flow))
+        (return (it-flow-root))))
     (return (raw-inner disp n))))
 
 (defn ^I32 unusual-of-node [^Cells disp ^I32 n]
@@ -1538,7 +1563,13 @@
                       ;; NO BOX, AND ITS CHILDREN TAKE ITS PLACE.
                       (kids-of boxes kids scratch fkids fstack nodes
                                slotof text disp pgen c)
-                      (if (>= (unusual-of-node disp c) (un-replaced))
+                      ;; AND `content-visibility: hidden` IS THE SAME SHAPE
+                      ;; FOR A THIRD REASON: css-contain-2 §4, `the element
+                      ;; skips its contents` -- a box, and nothing inside it
+                      ;; (D858). What it does NOT share is being replaced:
+                      ;; its display is its own, only its inner type is
+                      ;; contained.
+                      (if (== (childless disp c) 1)
                         ;; A REPLACED ELEMENT'S CHILDREN ARE NOT ITS BOX'S.
                         ;; HTML 15.4 names the eight elements that can be
                         ;; replaced, and what replaces them is not CSS's:
@@ -1751,6 +1782,9 @@
           (cells-push disp (probe-marker i))
           (cells-push disp (probe-unusual (rem i 5)))
           (cells-push disp (probe-position (rem i 3)))
+          (comment "`dp-skips` on every seventh node, so a node that skips its")
+          (comment "contents is hashed too (D858).")
+          (cells-push disp (quot (rem i 7) 6))
           (comment "AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):")
           (comment "every third node has an INLINE `::before` and every fifth a")
           (comment "BLOCK `::after`, which is chosen to reach both moves -- an")

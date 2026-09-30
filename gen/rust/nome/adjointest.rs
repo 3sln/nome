@@ -451,3 +451,11 @@ fn test_a_box_without_clearance_reaches_the_parents_bottom() {
 fn test_vertical_margins_only() {
     crate::port::assert_eq(1, 1, "the module answers about vertical margins only, by having no function that takes a side");
 }
+#[test]
+fn test_what_establishes_a_block_formatting_context() {
+    crate::port::assert_eq(aj_new_bfc(1, 0, 0, 0), 0, "a plain in-flow block establishes none");
+    crate::port::assert_eq(aj_new_bfc(0, 0, 0, 0), 1, "an inner type that is not flow does");
+    crate::port::assert_eq(aj_new_bfc(1, 1, 0, 0), 1, "a float does");
+    crate::port::assert_eq(aj_new_bfc(1, 0, 1, 0), 1, "overflow other than visible or clip does");
+    crate::port::assert_eq(aj_new_bfc(1, 0, 0, 1), 1, "an absolutely positioned box does");
+}

@@ -189,6 +189,27 @@ pub(crate) fn raw_inner(disp: &mut crate::port::Cells, n: i32) -> i32 {
     }
     return crate::port::cells_at(disp, at + dp_inner());
 }
+pub(crate) fn skips_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
+    // Whether the element skips its contents (`dp-skips`). Out of range
+    // is no, for `outer-of`'s reason.
+    let at: i32 = n * dp_size();
+    if n < 0 {
+        return 0;
+    }
+    if (at + dp_size()) >= (crate::port::cells_len(disp) + 1) {
+        return 0;
+    }
+    return crate::port::cells_at(disp, at + dp_skips());
+}
+pub(crate) fn childless(disp: &mut crate::port::Cells, n: i32) -> i32 {
+    // Whether this element's box gets none of its children: a REPLACED
+    // element's are not CSS's, and one that SKIPS its contents has
+    // none rendered.
+    if unusual_of_node(disp, n) >= un_replaced() {
+        return 1;
+    }
+    return skips_of(disp, n);
+}
 pub(crate) fn inner_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
     // The inner type, and a REPLACED element has none that means
     // anything: CSS Display 3 says the inner display of a replaced
@@ -196,9 +217,19 @@ pub(crate) fn inner_of(disp: &mut crate::port::Cells, n: i32) -> i32 {
     // said, the box establishes no formatting context for children it
     // does not have. `flow-root` is the answer that says so -- an
     // atomic box whose contents are not CSS's.
+    // 
+    // AND AN ELEMENT THAT SKIPS ITS CONTENTS HAS LAYOUT CONTAINMENT,
+    // which css-contain-2 §3.2 says makes it `an independent formatting
+    // context` -- so a block container that would have joined its
+    // parent's flow is a `flow-root`.
     let un: i32 = unusual_of_node(disp, n);
     if un >= un_replaced() {
         return it_flow_root();
+    }
+    if skips_of(disp, n) == 1 {
+        if raw_inner(disp, n) == it_flow() {
+            return it_flow_root();
+        }
     }
     return raw_inner(disp, n);
 }
@@ -1373,7 +1404,7 @@ pub(crate) fn kids_of(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::
             if outer != ot_none() {
                 if outer == ot_contents() {
                     kids_of(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
-                } else if unusual_of_node(disp, c) >= un_replaced() {
+                } else if childless(disp, c) == 1 {
                     crate::port::cells_push(scratch, bx_add(boxes, c, outer_of(disp, c), inner_of(disp, c), marks_node(disp, pgen, c)));
                 } else if splits_around(disp, c) == 1 {
                     let head: i32 = bx_add(boxes, c, ot_inline(), inner_of(disp, c), marks_node(disp, pgen, c));
@@ -1552,6 +1583,9 @@ pub fn probe(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cel
         crate::port::cells_push(disp, probe_marker(i));
         crate::port::cells_push(disp, probe_unusual(i % 5));
         crate::port::cells_push(disp, probe_position(i % 3));
+        // `dp-skips` on every seventh node, so a node that skips its
+        // contents is hashed too (D858).
+        crate::port::cells_push(disp, (i % 7) / 6);
         // AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
         // every third node has an INLINE `::before` and every fifth a
         // BLOCK `::after`, which is chosen to reach both moves -- an

@@ -453,4 +453,12 @@ public static class Adjointest {
     public static void TestVerticalMarginsOnly() {
         nome.Port.AssertEq(1, 1, "the module answers about vertical margins only, by having no function that takes a side");
     }
+    [Xunit.Fact]
+    public static void TestWhatEstablishesABlockFormattingContext() {
+        nome.Port.AssertEq(Adjoin.AjNewBfc(1, 0, 0, 0), 0, "a plain in-flow block establishes none");
+        nome.Port.AssertEq(Adjoin.AjNewBfc(0, 0, 0, 0), 1, "an inner type that is not flow does");
+        nome.Port.AssertEq(Adjoin.AjNewBfc(1, 1, 0, 0), 1, "a float does");
+        nome.Port.AssertEq(Adjoin.AjNewBfc(1, 0, 1, 0), 1, "overflow other than visible or clip does");
+        nome.Port.AssertEq(Adjoin.AjNewBfc(1, 0, 0, 1), 1, "an absolutely positioned box does");
+    }
 }

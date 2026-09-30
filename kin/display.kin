@@ -65,7 +65,7 @@
 
 ;; ------------------------------------------------------------ the answers
 ;;
-;; FIVE FIELDS, and a caller reads whichever its rule is about. Three of them are
+;; SIX FIELDS, and a caller reads whichever its rule is about. Three of them are
 ;; the `display` value and two are not, which is the thing to understand about
 ;; this arena: it holds every PER-NODE FACT the box tree cannot derive for itself,
 ;; whatever property the fact came from. See `dp-replaced` and `dp-position`.
@@ -76,7 +76,7 @@
 ;; outer and an inner -- `display: inline list-item` is a thing -- so it is
 ;; the one part of the value that is not one of the two.
 (defn ^:pub ^I32 dp-marker [] (return 2))
-(defn ^:pub ^I32 dp-size [] (return 5))
+(defn ^:pub ^I32 dp-size [] (return 6))
 ;; WHETHER THE ELEMENT IS AN UNUSUAL ONE, from `nome.tags`. It is not part of
 ;; the `display` value and is not parsed from one -- the HOST fills it beside
 ;; the triple, because the box tree needs it in the same place and at the same
@@ -98,6 +98,14 @@
 ;; put the answer and a comment saying the declaration was unreachable. It was
 ;; reachable. `<details>`'s default summary sheet is a second rule that sets it.
 (defn ^:pub ^I32 dp-position [] (return 4))
+;; WHETHER THE ELEMENT SKIPS ITS CONTENTS -- css-contain-2 §4's
+;; `content-visibility: hidden`, `the element skips its contents`: they are not
+;; rendered and not laid out, and the element is sized as if it had none (size
+;; containment). 1 or 0, host-filled from the computed value like
+;; `dp-position`. `auto` is 0 -- NOME'S DECISION, stated in SPEC §2.2: `auto`
+;; skips an element that is not `relevant to the user`, which is about what is
+;; on screen, and a printed document is all of it at once. D858.
+(defn ^:pub ^I32 dp-skips [] (return 5))
 
 ;; The two values of `list-style-position`. `outside` is the initial value, which
 ;; is why it is 0: a node nobody wrote a position for reads the right answer out
@@ -375,6 +383,7 @@
   (cells-push out marker)
   (cells-push out 0)
   (cells-push out (lp-outside))
+  (cells-push out 0)
   (return 1))
 
 (defn ^:pub ^I32 dp-parse [^:mut ^Cells out ^Blob b ^Cells toks ^I32 from

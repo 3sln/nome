@@ -955,7 +955,21 @@ public final class Document {
             // consistent is the host's job.
             int topEdge = (ebs > 0) ? 1 : 0;
             int bottomEdge = (ebe > 0) ? 1 : 0;
-            nome.Adjoin.afPush(facts, flow, block, 0, topEdge, bottomEdge,
+            // AND WHETHER IT ESTABLISHES A BLOCK FORMATTING CONTEXT (D858),
+            // which no host set until then: §9.4.1's list, in `aj-new-bfc`.
+            int plain = boxAt(e, b, nome.Boxtree.bfInner())
+                == nome.Display.itFlow() ? 1 : 0;
+            String fl = value(el, "float").trim();
+            int floated = (!fl.isEmpty() && !fl.equals("none")) ? 1 : 0;
+            int scrolls = 0;
+            for (String axis : new String[] {"overflow-x", "overflow-y"}) {
+                String o = value(el, axis).trim();
+                if (!o.isEmpty() && !o.equals("visible") && !o.equals("clip")) {
+                    scrolls = 1;
+                }
+            }
+            int bfc = nome.Adjoin.ajNewBfc(plain, floated, scrolls, 1 - flow);
+            nome.Adjoin.afPush(facts, flow, block, bfc, topEdge, bottomEdge,
                 heightAuto, heightZero, 1, 0, 0, root, 0);
         }
         return n;
@@ -3244,6 +3258,8 @@ public final class Document {
             // AND `list-style-position`, whose INITIAL VALUE is `outside` -- so
             // a node the walk below never reaches reads the right answer.
             nome.Port.cellsPush(out, nome.Display.lpOutside());
+            // AND `dp-skips`, 0: `content-visibility`'s initial skips nothing.
+            nome.Port.cellsPush(out, 0);
         }
         nome.Port.Cells parsed = nome.Port.newCells();
         for (int el : elements()) {
@@ -3307,6 +3323,12 @@ public final class Document {
             }
             nome.Port.cellsSet(out,
                 el * nome.Display.dpSize() + nome.Display.dpPosition(), lp);
+            // AND WHETHER IT SKIPS ITS CONTENTS (D858): `content-visibility:
+            // hidden`. `auto` does not (SPEC §2.2).
+            if (value(el, "content-visibility").trim().equals("hidden")) {
+                nome.Port.cellsSet(out,
+                    el * nome.Display.dpSize() + nome.Display.dpSkips(), 1);
+            }
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
         // D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no

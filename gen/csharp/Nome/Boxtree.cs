@@ -187,6 +187,27 @@ public static class Boxtree {
         }
         return nome.Port.CellsAt(disp, at + Display.DpInner());
     }
+    internal static int SkipsOf(nome.Port.Cells disp, int n) {
+        // Whether the element skips its contents (`dp-skips`). Out of range
+        // is no, for `outer-of`'s reason.
+        int at = n * Display.DpSize();
+        if (n < 0) {
+            return 0;
+        }
+        if ((at + Display.DpSize()) >= (nome.Port.CellsLen(disp) + 1)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(disp, at + Display.DpSkips());
+    }
+    internal static int Childless(nome.Port.Cells disp, int n) {
+        // Whether this element's box gets none of its children: a REPLACED
+        // element's are not CSS's, and one that SKIPS its contents has
+        // none rendered.
+        if (UnusualOfNode(disp, n) >= Tags.UnReplaced()) {
+            return 1;
+        }
+        return SkipsOf(disp, n);
+    }
     internal static int InnerOf(nome.Port.Cells disp, int n) {
         // The inner type, and a REPLACED element has none that means
         // anything: CSS Display 3 says the inner display of a replaced
@@ -194,9 +215,19 @@ public static class Boxtree {
         // said, the box establishes no formatting context for children it
         // does not have. `flow-root` is the answer that says so -- an
         // atomic box whose contents are not CSS's.
+        // 
+        // AND AN ELEMENT THAT SKIPS ITS CONTENTS HAS LAYOUT CONTAINMENT,
+        // which css-contain-2 §3.2 says makes it `an independent formatting
+        // context` -- so a block container that would have joined its
+        // parent's flow is a `flow-root`.
         int un = UnusualOfNode(disp, n);
         if (un >= Tags.UnReplaced()) {
             return Display.ItFlowRoot();
+        }
+        if (SkipsOf(disp, n) == 1) {
+            if (RawInner(disp, n) == Display.ItFlow()) {
+                return Display.ItFlowRoot();
+            }
         }
         return RawInner(disp, n);
     }
@@ -1371,7 +1402,7 @@ public static class Boxtree {
                 if (outer != Display.OtNone()) {
                     if (outer == Display.OtContents()) {
                         KidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c);
-                    } else if (UnusualOfNode(disp, c) >= Tags.UnReplaced()) {
+                    } else if (Childless(disp, c) == 1) {
                         nome.Port.CellsPush(scratch, BxAdd(boxes, c, OuterOf(disp, c), InnerOf(disp, c), MarksNode(disp, pgen, c)));
                     } else if (SplitsAround(disp, c) == 1) {
                         int head = BxAdd(boxes, c, Display.OtInline(), InnerOf(disp, c), MarksNode(disp, pgen, c));
@@ -1550,6 +1581,9 @@ public static class Boxtree {
             nome.Port.CellsPush(disp, ProbeMarker(i));
             nome.Port.CellsPush(disp, ProbeUnusual(i % 5));
             nome.Port.CellsPush(disp, ProbePosition(i % 3));
+            // `dp-skips` on every seventh node, so a node that skips its
+            // contents is hashed too (D858).
+            nome.Port.CellsPush(disp, (i % 7) / 6);
             // AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
             // every third node has an INLINE `::before` and every fifth a
             // BLOCK `::after`, which is chosen to reach both moves -- an

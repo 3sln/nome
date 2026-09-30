@@ -23,6 +23,7 @@ public static class Roundtest {
             nome.Port.CellsPush(disp, 0);
             nome.Port.CellsPush(disp, Tags.UnNone());
             nome.Port.CellsPush(disp, Display.LpOutside());
+            nome.Port.CellsPush(disp, 0);
             i += 1;
         }
         return nodes;

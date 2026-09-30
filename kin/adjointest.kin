@@ -27,7 +27,7 @@
             [nome.adjoin :refer [af-stride af-flow af-at af-push aj-eligible
                                  aj-first-in-flow aj-last-in-flow
                                  aj-next-in-flow aj-parent-first aj-siblings
-                                 aj-last-parent aj-through
+                                 aj-last-parent aj-through aj-new-bfc
                                  aj-reaches-parent-bottom]]
             [nome.port :refer [cells-push]]
             [kin.lang :refer [defn return let set while if do for
@@ -527,3 +527,13 @@
 (deftest test-vertical-margins-only
   (assert-eq 1 1
              "the module answers about vertical margins only, by having no function that takes a side"))
+
+;; AND WHAT ESTABLISHES A BLOCK FORMATTING CONTEXT (D858), CSS 2 §9.4.1: each of
+;; the four reasons alone is enough, and a plain in-flow block with `visible`
+;; overflow is the one box that establishes none. Until D858 no host asked.
+(deftest test-what-establishes-a-block-formatting-context
+  (assert-eq (aj-new-bfc 1 0 0 0) 0 "a plain in-flow block establishes none")
+  (assert-eq (aj-new-bfc 0 0 0 0) 1 "an inner type that is not flow does")
+  (assert-eq (aj-new-bfc 1 1 0 0) 1 "a float does")
+  (assert-eq (aj-new-bfc 1 0 1 0) 1 "overflow other than visible or clip does")
+  (assert-eq (aj-new-bfc 1 0 0 1) 1 "an absolutely positioned box does"))

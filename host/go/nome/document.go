@@ -3161,6 +3161,8 @@ func (d *Document) Display(e *Engine) *port.Cells {
 		// AND `list-style-position`, whose INITIAL VALUE is `outside` -- so a
 		// node the walk below never reaches reads the right answer.
 		port.CellsPush(disp, display.LpOutside())
+		// AND `dp-skips`, 0: `content-visibility`'s initial value skips nothing.
+		port.CellsPush(disp, 0)
 	}
 	out := port.NewCells()
 	for _, el := range d.Elements() {
@@ -3224,6 +3226,11 @@ func (d *Document) Display(e *Engine) *port.Cells {
 			lp = display.LpInside()
 		}
 		port.CellsSet(disp, el*display.DpSize()+display.DpPosition(), lp)
+		// AND WHETHER IT SKIPS ITS CONTENTS -- css-contain-2's `content-
+		// visibility: hidden` (D858). `auto` does not (SPEC §2.2).
+		if strings.TrimSpace(d.Value(el, "content-visibility")) == "hidden" {
+			port.CellsSet(disp, el*display.DpSize()+display.DpSkips(), 1)
+		}
 	}
 	// AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
 	// D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no
@@ -3385,7 +3392,25 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		if ebe > 0 {
 			bottomEdge = 1
 		}
-		adjoin.AfPush(facts, flow, block, 0, topEdge, bottomEdge,
+		// AND WHETHER IT ESTABLISHES A BLOCK FORMATTING CONTEXT (D858), which
+		// no host set until then: §9.4.1's list, asked in `aj-new-bfc`.
+		plain := int32(0)
+		if boxtree.BxAt(d.boxes, b, boxtree.BfInner()) == display.ItFlow() {
+			plain = 1
+		}
+		floated := int32(0)
+		if f := strings.TrimSpace(d.Value(el, "float")); f != "" && f != "none" {
+			floated = 1
+		}
+		scrolls := int32(0)
+		for _, axis := range []string{"overflow-x", "overflow-y"} {
+			if o := strings.TrimSpace(d.Value(el, axis)); o != "" &&
+				o != "visible" && o != "clip" {
+				scrolls = 1
+			}
+		}
+		bfc := adjoin.AjNewBfc(plain, floated, scrolls, 1-flow)
+		adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge,
 			heightAuto, heightZero, 1, 0, 0, root, 0)
 	}
 	return n

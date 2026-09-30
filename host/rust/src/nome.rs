@@ -5022,6 +5022,8 @@ impl Document {
             // AND `list-style-position`, whose INITIAL VALUE is `outside` -- so a
             // node the walk below never reaches reads the right answer.
             port::cells_push(&mut disp, display::lp_outside());
+            // AND `dp_skips`, 0: `content-visibility`'s initial skips nothing.
+            port::cells_push(&mut disp, 0);
         }
         let els = self.elements();
         for el in els {
@@ -5089,6 +5091,12 @@ impl Document {
             };
             port::cells_set(&mut disp,
                             el * display::dp_size() + display::dp_position(), lp);
+            // AND WHETHER IT SKIPS ITS CONTENTS (D858): `content-visibility:
+            // hidden`. `auto` does not (SPEC §2.2).
+            if self.value(el, "content-visibility").trim() == "hidden" {
+                port::cells_set(&mut disp,
+                                el * display::dp_size() + display::dp_skips(), 1);
+            }
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
         // D738's law.
@@ -5224,7 +5232,21 @@ impl Document {
             // and whose size is computed by another.
             let top_edge = if ebs > 0 { 1 } else { 0 };
             let bottom_edge = if ebe > 0 { 1 } else { 0 };
-            adjoin::af_push(facts, flow, block, 0, top_edge, bottom_edge,
+            // AND WHETHER IT ESTABLISHES A BLOCK FORMATTING CONTEXT (D858),
+            // which no host set until then: §9.4.1's list, in `aj_new_bfc`.
+            let plain = if self.box_at(e, b, boxtree::bf_inner())
+                == display::it_flow() { 1 } else { 0 };
+            let fl = self.value(el, "float").trim().to_string();
+            let floated = if fl != "" && fl != "none" { 1 } else { 0 };
+            let mut scrolls = 0;
+            for axis in ["overflow-x", "overflow-y"] {
+                let o = self.value(el, axis).trim().to_string();
+                if o != "" && o != "visible" && o != "clip" {
+                    scrolls = 1;
+                }
+            }
+            let bfc = adjoin::aj_new_bfc(plain, floated, scrolls, 1 - flow);
+            adjoin::af_push(facts, flow, block, bfc, top_edge, bottom_edge,
                             height_auto, height_zero, 1, 0, 0, root, 0);
         }
         n

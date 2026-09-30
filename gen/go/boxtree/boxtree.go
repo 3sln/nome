@@ -214,6 +214,29 @@ func rawInner(disp *port.Cells, n int32) int32 {
 	return port.CellsAt(disp, at+display.DpInner())
 }
 
+func skipsOf(disp *port.Cells, n int32) int32 {
+	// Whether the element skips its contents (`dp-skips`). Out of range
+	// is no, for `outer-of`'s reason.
+	var at int32 = n * display.DpSize()
+	if n < 0 {
+		return 0
+	}
+	if (at + display.DpSize()) >= (port.CellsLen(disp) + 1) {
+		return 0
+	}
+	return port.CellsAt(disp, at+display.DpSkips())
+}
+
+func childless(disp *port.Cells, n int32) int32 {
+	// Whether this element's box gets none of its children: a REPLACED
+	// element's are not CSS's, and one that SKIPS its contents has
+	// none rendered.
+	if unusualOfNode(disp, n) >= tags.UnReplaced() {
+		return 1
+	}
+	return skipsOf(disp, n)
+}
+
 func innerOf(disp *port.Cells, n int32) int32 {
 	// The inner type, and a REPLACED element has none that means
 	// anything: CSS Display 3 says the inner display of a replaced
@@ -221,9 +244,19 @@ func innerOf(disp *port.Cells, n int32) int32 {
 	// said, the box establishes no formatting context for children it
 	// does not have. `flow-root` is the answer that says so -- an
 	// atomic box whose contents are not CSS's.
+	//
+	// AND AN ELEMENT THAT SKIPS ITS CONTENTS HAS LAYOUT CONTAINMENT,
+	// which css-contain-2 §3.2 says makes it `an independent formatting
+	// context` -- so a block container that would have joined its
+	// parent's flow is a `flow-root`.
 	var un int32 = unusualOfNode(disp, n)
 	if un >= tags.UnReplaced() {
 		return display.ItFlowRoot()
+	}
+	if skipsOf(disp, n) == 1 {
+		if rawInner(disp, n) == display.ItFlow() {
+			return display.ItFlowRoot()
+		}
 	}
 	return rawInner(disp, n)
 }
@@ -1455,7 +1488,7 @@ func kidsOf(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *por
 			if outer != display.OtNone() {
 				if outer == display.OtContents() {
 					kidsOf(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, c)
-				} else if unusualOfNode(disp, c) >= tags.UnReplaced() {
+				} else if childless(disp, c) == 1 {
 					port.CellsPush(scratch, bxAdd(boxes, c, outerOf(disp, c), innerOf(disp, c), marksNode(disp, pgen, c)))
 				} else if splitsAround(disp, c) == 1 {
 					var head int32 = bxAdd(boxes, c, display.OtInline(), innerOf(disp, c), marksNode(disp, pgen, c))
@@ -1640,6 +1673,9 @@ func Probe(boxes *port.Cells, kids *port.Cells, scratch *port.Cells, fkids *port
 		port.CellsPush(disp, probeMarker(i))
 		port.CellsPush(disp, probeUnusual(i%5))
 		port.CellsPush(disp, probePosition(i%3))
+		// `dp-skips` on every seventh node, so a node that skips its
+		// contents is hashed too (D858).
+		port.CellsPush(disp, (i%7)/6)
 		// AND THE GENERATED CONTENT IS MADE UP THE SAME WAY (P3.19):
 		// every third node has an INLINE `::before` and every fifth a
 		// BLOCK `::after`, which is chosen to reach both moves -- an

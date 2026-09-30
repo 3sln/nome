@@ -266,6 +266,37 @@ func AjLastParent(boxes *port.Cells, kids *port.Cells, facts *port.Cells, parent
 	return 1
 }
 
+func AjNewBfc(plainflow int32, floated int32, scrolls int32, outofflow int32) int32 {
+	// Whether a box ESTABLISHES A NEW BLOCK FORMATTING CONTEXT, which
+	// is `af-bfc` and which every rule in this file asks: CSS 2 §9.4.1's
+	// `floats, absolutely positioned elements, block containers ...
+	// that are not block boxes, and block boxes with 'overflow' other
+	// than 'visible'` -- and css-display-3's `flow-root`, and every
+	// inner type that is not plain `flow`, which is how a table, a flex
+	// or grid container and an element with layout containment say it.
+	//
+	// `plainflow` is whether the box's inner type is `flow`; `scrolls` is
+	// an `overflow` other than `visible` or `clip` on either axis --
+	// css-overflow-3 makes `clip` the one non-visible value that does
+	// NOT establish a context.
+	//
+	// UNTIL D858 NO HOST SET THIS: `af-bfc` was written as 0 for every
+	// box, so an empty `flow-root` collapsed its margins through itself.
+	if plainflow == 0 {
+		return 1
+	}
+	if floated == 1 {
+		return 1
+	}
+	if scrolls == 1 {
+		return 1
+	}
+	if outofflow == 1 {
+		return 1
+	}
+	return 0
+}
+
 func AjThrough(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32) int32 {
 	// PAIR FOUR, and the recursive rule 8.3.1's note list states:
 	// a box's own top and bottom margins are adjoining -- margins
