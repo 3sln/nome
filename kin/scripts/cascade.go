@@ -61,29 +61,8 @@ type corpus struct {
 	} `json:"cases"`
 }
 
-// wmCode and dirCode are the host halves' two decoders, and they are here for
-// the same division: THE HOST SPELLS THE KEYWORD AND kin OWNS THE CODE (D518,
-// D561). A harness driving `nome.cascade` directly is a host for this purpose.
-func wmCode(v string) int32 {
-	switch strings.TrimSpace(v) {
-	case "vertical-rl":
-		return wm.WmVerticalRl()
-	case "vertical-lr":
-		return wm.WmVerticalLr()
-	case "sideways-rl":
-		return wm.WmSidewaysRl()
-	case "sideways-lr":
-		return wm.WmSidewaysLr()
-	}
-	return wm.WmHorizontalTb()
-}
-
-func dirCode(v string) int32 {
-	if strings.TrimSpace(v) == "rtl" {
-		return wm.WmRtl()
-	}
-	return wm.WmLtr()
-}
+// wmCode and dirCode are `wmkeyword.go`'s, the file `bb absolute` and
+// `bb computed` share -- this gate kept a third copy of the spelling until D864.
 
 // pseudoCode maps a case's `pseudo` name to `nome.selectors`' code, or -1 for
 // the element itself. An unknown name is a fault in the corpus rather than a
