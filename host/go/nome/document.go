@@ -3767,7 +3767,9 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			// paragraph three times. `nome.fontrun` splitting a paragraph into
 			// runs is the slice that makes this a loop.
 			tb := para.PaFirstText(d.boxes, d.boxKids, d.Nodes, b)
-			if tb < 0 {
+			// AND A HIDDEN PARAGRAPH IS LAID OUT AND NOT DRAWN (D889): its lines
+			// keep their space, and no row is filed for its text.
+			if tb < 0 || d.hidden(el) {
 				measured++
 				continue
 			}
@@ -3972,13 +3974,32 @@ func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 // AND A COLOUR THAT IS NOT sRGB IS `bg-none` TOO, which is `ck-space` doing its
 // job: `lab(50 -20 0)` has no r, g and b until P5.7's conversions land, and
 // painting it black would paint it without anything saying so.
+// hidden is whether an element's box paints nothing -- `visibility: hidden` or
+// `collapse`, css-display-3 §4 -- while still taking its space (D889). The
+// property is INHERITED, so a text node answers for its parent element. Each
+// paint producer asks it and writes its own `nothing` for a hidden box, which
+// is why layout needs no flag.
+func (d *Document) hidden(el int32) bool {
+	if el < 0 {
+		return false
+	}
+	if dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
+		el = dom.NodeAt(d.Nodes, el, dom.NfParent())
+		if el < 0 {
+			return false
+		}
+	}
+	v := strings.TrimSpace(d.Value(el, "visibility"))
+	return v == "hidden" || v == "collapse"
+}
+
 func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
 	n := boxtree.BxCount(d.boxes)
 	port.CellsDrop(out, 0)
 	for b := int32(0); b < n; b++ {
 		space, word := dlbuild.BgNone(), int32(0)
-		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 {
+		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 && !d.hidden(el) {
 			if w, ok := d.colourOf(el, "background-color"); ok {
 				space, word = displaylist.DlSrgb(), w
 			}
@@ -4017,6 +4038,13 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 		nw, nh, ok := int32(0), int32(0), false
 		if el >= 0 {
 			nw, nh, ok = d.ImageOf(el)
+		}
+		// A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889): the id is the
+		// ordinal `Emit` embeds by, so skipping it would give every later image
+		// the wrong stream.
+		if ok && d.hidden(el) {
+			next++
+			ok = false
 		}
 		if !ok {
 			port.CellsPush(out, -1)
@@ -4407,7 +4435,7 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 		for _, side := range sides {
 			width, style := int32(0), border.BdNone()
 			space, word := dlbuild.BgNone(), int32(0)
-			if el >= 0 {
+			if el >= 0 && !d.hidden(el) {
 				style = borderStyle(d.Value(el, "border-"+side+"-style"))
 				if style != border.BdNone() && style != border.BdHidden() {
 					width = d.lengthLu(d.Value(el, "border-"+side+"-width"))

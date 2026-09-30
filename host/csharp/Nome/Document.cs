@@ -1853,7 +1853,8 @@ public sealed class Document {
             nome.Para.PaUnicode(cps, buf, uni);
             long gotColour = ColourOf(el, "color");
             int tb = FirstTextBox(b);
-            if (gotColour != NoColour && tb >= 0) {
+            // AND A HIDDEN PARAGRAPH IS LAID OUT AND NOT DRAWN (D889).
+            if (gotColour != NoColour && tb >= 0 && !Hidden(el)) {
                 byte[] face = FaceBytes(0);
                 int[] ta = TextAlign(el);
                 int ascent = nome.Lu.LuScale(nome.Metrics.HheaAscender(face),
@@ -2090,6 +2091,20 @@ public sealed class Document {
     /// `BgNone`: a fill nobody can see is a command nobody needs. AND A COLOUR
     /// THAT IS NOT sRGB IS `BgNone` too, which is `CkSpace` doing its job --
     /// `lab(50 -20 0)` has no r, g and b until P5.7's conversions land.
+    /// <summary>Whether an element's box paints nothing -- `visibility: hidden`
+    /// or `collapse` (D889). Inherited, so a text node answers for its
+    /// parent.</summary>
+    private bool Hidden(int el) {
+        if (el < 0) return false;
+        int at = el;
+        if (nome.Dom.NodeAt(Nodes, at, nome.Dom.NfKind()) == nome.Dom.NkText()) {
+            at = nome.Dom.NodeAt(Nodes, at, nome.Dom.NfParent());
+            if (at < 0) return false;
+        }
+        string v = Value(at, "visibility").Trim();
+        return v == "hidden" || v == "collapse";
+    }
+
     public int Backgrounds(nome.Engine e, nome.Port.Cells outp) {
         int n = BoxCount(e);
         nome.Port.CellsDrop(outp, 0);
@@ -2097,7 +2112,7 @@ public sealed class Document {
             int el = BoxAt(e, b, nome.Boxtree.BfEl());
             int space = nome.Dlbuild.BgNone();
             int word = 0;
-            if (el >= 0) {
+            if (el >= 0 && !Hidden(el)) {
                 long got = ColourOf(el, "background-color");
                 if (got != NoColour) {
                     space = nome.Displaylist.DlSrgb();
@@ -2135,6 +2150,11 @@ public sealed class Document {
         for (int b = 0; b < n; b++) {
             int el = BoxAt(e, b, nome.Boxtree.BfEl());
             int[] nat = el >= 0 ? ImageOf(el) : new int[] {0, 0, 0};
+            // A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889).
+            if (nat[2] != 0 && Hidden(el)) {
+                next++;
+                nat = new int[] {0, 0, 0};
+            }
             if (nat[2] == 0) {
                 nome.Port.CellsPush(outp, -1);
                 for (int c = 1; c < nome.Dlbuild.ImStride(); c++) {
@@ -2471,7 +2491,7 @@ public sealed class Document {
                 int style = nome.Border.BdNone();
                 int space = nome.Dlbuild.BgNone();
                 int word = 0;
-                if (el >= 0) {
+                if (el >= 0 && !Hidden(el)) {
                     style = BorderStyle(Value(el, "border-" + side + "-style"));
                     if (style != nome.Border.BdNone()
                             && style != nome.Border.BdHidden()) {

@@ -2106,6 +2106,24 @@ func main() {
 		fmt.Sprint(tjs(dtDoc(`<p>`+pre("  a")+`</p>`))), "3")
 	check("but two collapsible spaces across a span's edge are one",
 		fmt.Sprint(tjs(dtDoc(`<p>a <span> b</span></p>`))), "3")
+	// AND `visibility: hidden` PAINTS NOTHING AND KEEPS ITS SPACE (D889):
+	// no host read it, so a hidden element drew like any other.
+	check("a hidden paragraph draws no glyphs",
+		fmt.Sprint(tjs(dtDoc(`<p style="visibility:hidden">ab</p>`))), "0")
+	lastY := func(body string) string {
+		m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(dtDoc(body), -1)
+		if len(m) == 0 {
+			return "none"
+		}
+		return string(m[len(m)-1][1])
+	}
+	check("and the paragraph after it lands where it would",
+		fmt.Sprint(lastY(`<p style="visibility:hidden">ab</p><p>c</p>`) ==
+			lastY(`<p>ab</p><p>c</p>`)), "true")
+	check("and a hidden box paints no background",
+		fmt.Sprint(bytes.Contains(dtDoc(`<div style="visibility:hidden;background-color:#ff0000;height:10px"></div>`),
+			[]byte("0.99609375 0 0 rg")), bytes.Contains(dtDoc(`<div style="background-color:#ff0000;height:10px"></div>`),
+			[]byte("0.99609375 0 0 rg"))), "false true")
 	// AND `<br>` IS A FORCED BREAK AND `<wbr>` AN OPPORTUNITY (D863), which
 	// HTML's sheet says with values nome does not have: `<br>` breaks the
 	// line, and `<wbr>` lets a word too wide for its line break there.

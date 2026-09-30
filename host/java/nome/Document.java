@@ -1191,7 +1191,8 @@ public final class Document {
             nome.Para.paUnicode(cps, buf, uni);
             long gotColour = colourOf(el, "color");
             int tb = firstTextBox(b);
-            if (gotColour != NO_COLOUR && tb >= 0) {
+            // AND A HIDDEN PARAGRAPH IS LAID OUT AND NOT DRAWN (D889).
+            if (gotColour != NO_COLOUR && tb >= 0 && !hidden(el)) {
                 byte[] face = faceBytes(0);
                 int[] ta = textAlign(el);
                 int ascent = nome.Lu.luScale(nome.Metrics.hheaAscender(face),
@@ -1437,6 +1438,19 @@ public final class Document {
      * THAT IS NOT sRGB IS `bgNone` too, which is `ckSpace` doing its job --
      * `lab(50 -20 0)` has no r, g and b until P5.7's conversions land.
      */
+    /** Whether an element's box paints nothing -- `visibility: hidden` or
+     *  `collapse` (D889). Inherited, so a text node answers for its parent. */
+    private boolean hidden(int el) {
+        if (el < 0) return false;
+        int at = el;
+        if (nome.Dom.nodeAt(nodes, at, nome.Dom.nfKind()) == nome.Dom.nkText()) {
+            at = nome.Dom.nodeAt(nodes, at, nome.Dom.nfParent());
+            if (at < 0) return false;
+        }
+        String v = value(at, "visibility").trim();
+        return v.equals("hidden") || v.equals("collapse");
+    }
+
     public int backgrounds(nome.Engine e, nome.Port.Cells out) {
         int n = boxCount(e);
         nome.Port.cellsDrop(out, 0);
@@ -1444,7 +1458,7 @@ public final class Document {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
             int space = nome.Dlbuild.bgNone();
             int word = 0;
-            if (el >= 0) {
+            if (el >= 0 && !hidden(el)) {
                 long got = colourOf(el, "background-color");
                 if (got != NO_COLOUR) {
                     space = nome.Displaylist.dlSrgb();
@@ -1487,6 +1501,11 @@ public final class Document {
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
             int[] nat = el >= 0 ? imageOf(el) : new int[] {0, 0, 0};
+            // A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889).
+            if (nat[2] != 0 && hidden(el)) {
+                next++;
+                nat = new int[] {0, 0, 0};
+            }
             if (nat[2] == 0) {
                 nome.Port.cellsPush(out, -1);
                 for (int c = 1; c < nome.Dlbuild.imStride(); c++) {
@@ -1823,7 +1842,7 @@ public final class Document {
                 int style = nome.Border.bdNone();
                 int space = nome.Dlbuild.bgNone();
                 int word = 0;
-                if (el >= 0) {
+                if (el >= 0 && !hidden(el)) {
                     style = borderStyle(value(el, "border-" + side + "-style"));
                     if (style != nome.Border.bdNone()
                             && style != nome.Border.bdHidden()) {

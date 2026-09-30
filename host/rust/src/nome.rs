@@ -5567,7 +5567,8 @@ impl Document {
                                             blocklayout::bm_edges_block_start());
                 let above = linebox::lb_above(lh, ascent, descent);
                 let tb = self.first_text_box(b);
-                if tb >= 0 {
+                // AND A HIDDEN PARAGRAPH IS LAID OUT AND NOT DRAWN (D889).
+                if tb >= 0 && !self.hidden(el) {
                     let at = port::cells_len(runs);
                     let mut run = port::Cells::new();
                     for i in 0..count {
@@ -5784,6 +5785,24 @@ impl Document {
     /// `bg_none`: a fill nobody can see is a command nobody needs. AND A COLOUR
     /// THAT IS NOT sRGB IS `bg_none` too, which is `ck_space` doing its job --
     /// `lab(50 -20 0)` has no r, g and b until P5.7's conversions land.
+    /// Whether an element's box paints nothing -- `visibility: hidden` or
+    /// `collapse` (D889). Inherited, so a text node answers for its parent.
+    fn hidden(&mut self, el: i32) -> bool {
+        if el < 0 {
+            return false;
+        }
+        let mut at = el;
+        if dom::node_at(&mut self.nodes, at, dom::nf_kind()) == dom::nk_text() {
+            at = dom::node_at(&mut self.nodes, at, dom::nf_parent());
+            if at < 0 {
+                return false;
+            }
+        }
+        let v = self.value(at, "visibility");
+        let v = v.trim();
+        v == "hidden" || v == "collapse"
+    }
+
     pub fn backgrounds(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         let n = self.box_count(e);
         port::cells_drop(out, 0);
@@ -5791,7 +5810,7 @@ impl Document {
             let el = self.box_at(e, b, boxtree::bf_el());
             let mut space = dlbuild::bg_none();
             let mut word = 0;
-            if el >= 0 {
+            if el >= 0 && !self.hidden(el) {
                 if let Some(w) = self.colour_of(el, "background-color") {
                     space = displaylist::dl_srgb();
                     word = w;
@@ -5823,11 +5842,16 @@ impl Document {
         port::cells_drop(out, 0);
         for b in 0..n {
             let el = self.box_at(e, b, boxtree::bf_el());
-            let (nw, nh, ok) = if el >= 0 {
+            let (nw, nh, mut ok) = if el >= 0 {
                 self.image_of(el)
             } else {
                 (0, 0, false)
             };
+            // A HIDDEN IMAGE KEEPS ITS ID and draws nothing (D889).
+            if ok && self.hidden(el) {
+                next += 1;
+                ok = false;
+            }
             if !ok {
                 port::cells_push(out, -1);
                 for _ in 1..dlbuild::im_stride() {
@@ -6164,7 +6188,7 @@ impl Document {
                 let mut style = border::bd_none();
                 let mut space = dlbuild::bg_none();
                 let mut word = 0;
-                if el >= 0 {
+                if el >= 0 && !self.hidden(el) {
                     style = Document::border_style(
                         &self.value(el, &format!("border-{}-style", side)));
                     if style != border::bd_none() && style != border::bd_hidden() {
