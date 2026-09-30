@@ -36,6 +36,8 @@ import (
 	"nome/layers"
 	"nome/linebox"
 	"nome/lines"
+	// AND AGAIN UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
+	lnk "nome/lines"
 	"nome/logical"
 	"nome/lu"
 	"nome/marker"
@@ -3710,6 +3712,27 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			}
 		}
 		count := para.PaLinesIndent(cps, buf, avail, out, indent)
+		// AND `hyphens` (D894), which no host read: `auto` adds P3.12's
+		// patterns where the language is one there are patterns for -- css-
+		// text-3 §5.4 hyphenates only a KNOWN language, and the checkout
+		// carries American English -- and `none` takes the author's own soft
+		// hyphens away. A hyphenated line draws a hyphen at its end.
+		hflags := port.NewCells()
+		hglyph, hyw := int32(-1), int32(0)
+		if hmode := d.hyphensMode(el); hmode != lnk.LnHyManual() {
+			hyps := port.NewCells()
+			if hmode == lnk.LnHyAuto() && d.englishAt(el) {
+				lnk.LnHyphens(cps, port.NewCells(), port.NewCells(), port.NewCells(),
+					hyps, 2, 3, hmode)
+				face := d.FaceBytes(0)
+				hglyph = para.PaHyphenGlyph(face)
+				if size := d.lengthLu(d.Value(el, "font-size")); size > 0 {
+					hyw = para.PaHyphenAdvance(face, hglyph, size, upem)
+				}
+			}
+			count = para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
+				port.NewCells(), out, hflags)
+		}
 		if count <= 0 {
 			continue
 		}
@@ -3806,10 +3829,20 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					// the baseline, which is `lb-above` down from the line box's
 					// top. AND WHERE ON ITS LINE IT STARTS, `text-align` (D866),
 					// AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
-					n := para.PaRunOf(cps, buf, out, owner, tb, i,
-						x0+para.PaLineOffset(cps, out, i, align, rtl, avail, indent),
-						y0+para.PaLineTop(out, lh, i)+above,
+					lx := x0 + para.PaLineOffset(cps, out, i, align, rtl, avail, indent)
+					ly := y0 + para.PaLineTop(out, lh, i) + above
+					n := para.PaRunOf(cps, buf, out, owner, tb, i, lx, ly,
 						para.PaLineStretch(cps, out, i, align, avail, indent), run)
+					// THE HYPHEN IS THE LAST CHARACTER'S BOX'S, drawn where the
+					// line's width -- which counts it -- ends (D894).
+					if i < port.CellsLen(hflags) && port.CellsAt(hflags, i) == 1 && hglyph >= 0 {
+						if end := lnk.LnLineEnd(out, i); end > 0 && port.CellsAt(owner, end-1) == tb {
+							port.CellsPush(run, hglyph)
+							port.CellsPush(run, lx+lnk.LnLineWidth(out, i)-hyw)
+							port.CellsPush(run, ly)
+							n++
+						}
+					}
 					port.CellsPush(runs, n)
 					for c := int32(0); c < port.CellsLen(run); c++ {
 						port.CellsPush(runs, port.CellsAt(run, c))
@@ -5285,6 +5318,33 @@ func (d *Document) resolver() func(el, row int32, depth int) Resolved {
 		func(which, decl int32) string {
 			return d.sheetAt(which).declText(decl)
 		}, nil)
+}
+
+// hyphensMode is an element's `hyphens` as `nome.lines`' mode; `manual` is the
+// initial value (D894).
+func (d *Document) hyphensMode(el int32) int32 {
+	switch strings.TrimSpace(d.Value(el, "hyphens")) {
+	case "none":
+		return lines.LnHyNone()
+	case "auto":
+		return lines.LnHyAuto()
+	}
+	return lines.LnHyManual()
+}
+
+// englishAt is whether an element's language -- its nearest `lang` attribute --
+// is English, the one language the checkout carries patterns for (D894).
+func (d *Document) englishAt(el int32) bool {
+	for e := el; e >= 0; e = dom.NodeAt(d.Nodes, e, dom.NfParent()) {
+		if dom.NodeAt(d.Nodes, e, dom.NfKind()) != dom.NkElement() {
+			continue
+		}
+		if d.HasAttr(e, "lang") {
+			l := strings.ToLower(strings.TrimSpace(d.Attr(e, "lang")))
+			return l == "en" || strings.HasPrefix(l, "en-")
+		}
+	}
+	return false
 }
 
 // textTransform is an element's `text-transform` as `nome.casemap`'s mode: the

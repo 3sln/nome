@@ -2178,6 +2178,23 @@ func main() {
 	// AND `<br>` IS A FORCED BREAK AND `<wbr>` AN OPPORTUNITY (D863), which
 	// HTML's sheet says with values nome does not have: `<br>` breaks the
 	// line, and `<wbr>` lets a word too wide for its line break there.
+	// AND `hyphens: auto` HYPHENATES A KNOWN LANGUAGE (D894): the patterns and
+	// the fit had been gated since P3.12 and no host asked for them. A word too
+	// wide for its column breaks at a pattern point, each broken line draws a
+	// hyphen, and a document with no `lang` is not hyphenated at all.
+	hy := func(lang, hyphens string) (int, int) {
+		body := `<p ` + lang + ` style="width:40px;hyphens:` + hyphens + `">hyphenation</p>`
+		return linesOf(body), tjs(dtDoc(body))
+	}
+	l0, g0 := hy(`lang="en"`, "manual")
+	l1, g1 := hy(`lang="en"`, "auto")
+	l2, _ := hy("", "auto")
+	check("hyphens: auto breaks a word too wide for its column",
+		fmt.Sprint(l0, l1 > 1), "1 true")
+	check("and each broken line draws a hyphen",
+		fmt.Sprint(g1-g0 == l1-1), "true")
+	check("and a document of no known language is not hyphenated",
+		fmt.Sprint(l2), "1")
 	check("a br breaks the line",
 		fmt.Sprint(linesOf("<p>ab<br>cd</p>")), "2")
 	check("and a wbr is where a word too wide for its line may break",

@@ -1192,6 +1192,23 @@ public final class Document {
             int indent = tv.isEmpty() ? 0 : tp != nome.Sizing.szAuto()
                 ? nome.Lu.luScale(avail, tp, 6400) : lengthLu(tv);
             int count = nome.Para.paLinesIndent(cps, buf, avail, out, indent);
+            // AND `hyphens` (D894); the Go host's comment has the rest.
+            nome.Port.Cells hflags = nome.Port.newCells();
+            int hglyph = -1, hyw = 0;
+            int hmode = hyphensMode(el);
+            if (hmode != nome.Lines.lnHyManual()) {
+                nome.Port.Cells hyps = nome.Port.newCells();
+                if (hmode == nome.Lines.lnHyAuto() && englishAt(el)) {
+                    nome.Lines.lnHyphens(cps, nome.Port.newCells(), nome.Port.newCells(),
+                        nome.Port.newCells(), hyps, 2, 3, hmode);
+                    byte[] hface = faceBytes(0);
+                    hglyph = nome.Para.paHyphenGlyph(hface);
+                    int hs = lengthLu(value(el, "font-size"));
+                    if (hs > 0) hyw = nome.Para.paHyphenAdvance(hface, hglyph, hs, upem);
+                }
+                count = nome.Para.paLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
+                    nome.Port.newCells(), out, hflags);
+            }
             if (count <= 0) {
                 continue;
             }
@@ -1254,10 +1271,21 @@ public final class Document {
                     int at = nome.Port.cellsLen(runs);
                     for (int i = 0; i < count; i++) {
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
-                        int ng = nome.Para.paRunOf(cps, buf, out, owner, tb, i,
-                            x0 + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], avail, indent),
-                            y0 + nome.Para.paLineTop(out, lh, i) + above,
+                        int lx = x0 + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], avail, indent);
+                        int ly = y0 + nome.Para.paLineTop(out, lh, i) + above;
+                        int ng = nome.Para.paRunOf(cps, buf, out, owner, tb, i, lx, ly,
                             nome.Para.paLineStretch(cps, out, i, ta[0], avail, indent), run);
+                        // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
+                        if (i < nome.Port.cellsLen(hflags) && nome.Port.cellsAt(hflags, i) == 1
+                                && hglyph >= 0) {
+                            int end = nome.Lines.lnLineEnd(out, i);
+                            if (end > 0 && nome.Port.cellsAt(owner, end - 1) == tb) {
+                                nome.Port.cellsPush(run, hglyph);
+                                nome.Port.cellsPush(run, lx + nome.Lines.lnLineWidth(out, i) - hyw);
+                                nome.Port.cellsPush(run, ly);
+                                ng++;
+                            }
+                        }
                         nome.Port.cellsPush(runs, ng);
                         for (int c = 0; c < nome.Port.cellsLen(run); c++) {
                             nome.Port.cellsPush(runs, nome.Port.cellsAt(run, c));
@@ -3644,6 +3672,26 @@ public final class Document {
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /** `hyphens` as `nome.lines`' mode; `manual` is the initial value (D894). */
+    private int hyphensMode(int el) {
+        String h = value(el, "hyphens").trim();
+        if (h.equals("none")) return nome.Lines.lnHyNone();
+        if (h.equals("auto")) return nome.Lines.lnHyAuto();
+        return nome.Lines.lnHyManual();
+    }
+
+    /** Whether an element's language -- its nearest `lang` -- is English (D894). */
+    private boolean englishAt(int el) {
+        for (int e = el; e >= 0; e = nome.Dom.nodeAt(nodes, e, nome.Dom.nfParent())) {
+            if (nome.Dom.nodeAt(nodes, e, nome.Dom.nfKind()) == nome.Dom.nkElement()
+                    && hasAttr(e, "lang")) {
+                String l = attr(e, "lang").trim().toLowerCase(java.util.Locale.ROOT);
+                return l.equals("en") || l.startsWith("en-");
+            }
+        }
+        return false;
+    }
+
     /** `text-transform` as `nome.casemap`'s mode (D890). */
     private int textTransform(int el) {
         String t = value(el, "text-transform").trim();

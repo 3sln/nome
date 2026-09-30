@@ -368,6 +368,47 @@ public static class Para {
         }
         return 0;
     }
+    public static int PaHyphenGlyph(byte[] face) {
+        // The glyph a hyphenated line ends with (D894): U+2010 HYPHEN where
+        // the face has one, and U+002D HYPHEN-MINUS otherwise -- the one
+        // css-text-3 §5.4 asks for, and the one every font carries. -1 for
+        // neither.
+        int g = Cmap.GlyphFor(face, 8208);
+        if (g > 0) {
+            return g;
+        }
+        int minus = Cmap.GlyphFor(face, 45);
+        if (minus > 0) {
+            return minus;
+        }
+        return -1;
+    }
+    public static int PaHyphenAdvance(byte[] face, int glyph, int size, int upem) {
+        // That glyph's advance in layout units, scaled as the shaper's are.
+        if (glyph < 0) {
+            return 0;
+        }
+        return Lu.LuScale(Metrics.Advance(face, glyph), size, upem);
+    }
+    public static int PaLinesHyphenated(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells raw, nome.Port.Cells @out, nome.Port.Cells flags) {
+        // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
+        // fourth says the line ends mid-word -- as the THREE every
+        // `ln-line-*` reader expects, the flags beside them in `flags`. The
+        // width already counts the hyphen. Answers the line count.
+        Lines.LnFitHyphens(para, buf, avail, hyps, hyw, mode, raw);
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsDrop(flags, 0);
+        int n = nome.Port.CellsLen(raw) / 4;
+        int i = 0;
+        while (i < n) {
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(raw, i * 4));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(raw, (i * 4) + 1));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(raw, (i * 4) + 2));
+            nome.Port.CellsPush(flags, nome.Port.CellsAt(raw, (i * 4) + 3));
+            i += 1;
+        }
+        return n;
+    }
     public static int PaLinesT(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow) {
         // The tailored break, which is the same answer under a `line-break`,
         // a `word-break` and an `overflow-wrap` -- css-text-3 §5.1, §5.2 and

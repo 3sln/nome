@@ -6,12 +6,14 @@ package para
 import (
 	"nome/adjoin"
 	"nome/boxtree"
+	"nome/cmap"
 	"nome/display"
 	"nome/dom"
 	"nome/linebox"
 	"nome/linebreak"
 	"nome/lines"
 	"nome/lu"
+	"nome/metrics"
 	"nome/port"
 	"nome/shape"
 	"nome/tags"
@@ -394,6 +396,50 @@ func PaSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, words *po
 		i += 1
 	}
 	return 0
+}
+
+func PaHyphenGlyph(face []byte) int32 {
+	// The glyph a hyphenated line ends with (D894): U+2010 HYPHEN where
+	// the face has one, and U+002D HYPHEN-MINUS otherwise -- the one
+	// css-text-3 §5.4 asks for, and the one every font carries. -1 for
+	// neither.
+	var g int32 = cmap.GlyphFor(face, 8208)
+	if g > 0 {
+		return g
+	}
+	var minus int32 = cmap.GlyphFor(face, 45)
+	if minus > 0 {
+		return minus
+	}
+	return -1
+}
+
+func PaHyphenAdvance(face []byte, glyph int32, size int32, upem int32) int32 {
+	// That glyph's advance in layout units, scaled as the shaper's are.
+	if glyph < 0 {
+		return 0
+	}
+	return lu.LuScale(metrics.Advance(face, glyph), size, upem)
+}
+
+func PaLinesHyphenated(para *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, raw *port.Cells, out *port.Cells, flags *port.Cells) int32 {
+	// `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
+	// fourth says the line ends mid-word -- as the THREE every
+	// `ln-line-*` reader expects, the flags beside them in `flags`. The
+	// width already counts the hyphen. Answers the line count.
+	lines.LnFitHyphens(para, buf, avail, hyps, hyw, mode, raw)
+	port.CellsDrop(out, 0)
+	port.CellsDrop(flags, 0)
+	var n int32 = port.CellsLen(raw) / 4
+	var i int32 = 0
+	for i < n {
+		port.CellsPush(out, port.CellsAt(raw, i*4))
+		port.CellsPush(out, port.CellsAt(raw, (i*4)+1))
+		port.CellsPush(out, port.CellsAt(raw, (i*4)+2))
+		port.CellsPush(flags, port.CellsAt(raw, (i*4)+3))
+		i += 1
+	}
+	return n
 }
 
 func PaLinesT(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {

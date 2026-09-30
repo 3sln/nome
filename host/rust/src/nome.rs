@@ -5562,7 +5562,28 @@ impl Document {
             } else {
                 self.length_lu(&tv)
             };
-            let count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
+            let mut count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
+            // AND `hyphens` (D894); the Go host's comment has the rest.
+            let mut hflags = port::Cells::new();
+            let (mut hglyph, mut hyw) = (-1, 0);
+            let hmode = self.hyphens_mode(el);
+            if hmode != lines::ln_hy_manual() {
+                let mut hyps = port::Cells::new();
+                if hmode == lines::ln_hy_auto() && self.english_at(el) {
+                    lines::ln_hyphens(&mut cps, &mut port::Cells::new(), &mut port::Cells::new(),
+                                      &mut port::Cells::new(), &mut hyps, 2, 3, hmode);
+                    let face = self.face_bytes(0);
+                    hglyph = para::pa_hyphen_glyph(&face);
+                    let fsv = self.value(el, "font-size");
+                    let hs = self.length_lu(&fsv);
+                    if hs > 0 {
+                        hyw = para::pa_hyphen_advance(&face, hglyph, hs, upem);
+                    }
+                }
+                count = para::pa_lines_hyphenated(&mut cps, &mut buf, avail, &mut hyps, hyw,
+                                                  hmode, &mut port::Cells::new(), &mut out,
+                                                  &mut hflags);
+            }
             if count <= 0 {
                 continue;
             }
@@ -5643,10 +5664,23 @@ impl Document {
                         // AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
                         let stretch = para::pa_line_stretch(&mut cps, &mut out, i, align,
                                                             avail, indent);
-                        let nglyphs = para::pa_run_of(&mut cps, &mut buf, &mut out,
-                                                      &mut owner, tb, i, x0 + off,
-                                                      y0 + top + above, stretch,
-                                                      &mut run);
+                        let mut nglyphs = para::pa_run_of(&mut cps, &mut buf, &mut out,
+                                                          &mut owner, tb, i, x0 + off,
+                                                          y0 + top + above, stretch,
+                                                          &mut run);
+                        // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
+                        if i < port::cells_len(&hflags) && port::cells_at(&hflags, i) == 1
+                            && hglyph >= 0
+                        {
+                            let end = lines::ln_line_end(&mut out, i);
+                            if end > 0 && port::cells_at(&owner, end - 1) == tb {
+                                let lw = lines::ln_line_width(&mut out, i);
+                                port::cells_push(&mut run, hglyph);
+                                port::cells_push(&mut run, x0 + off + lw - hyw);
+                                port::cells_push(&mut run, y0 + top + above);
+                                nglyphs += 1;
+                            }
+                        }
                         port::cells_push(runs, nglyphs);
                         let rn = port::cells_len(&mut run);
                         for c in 0..rn {
@@ -6539,6 +6573,30 @@ impl Document {
 
     /// `white-space` as `pa_white_space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /// `hyphens` as `nome.lines`' mode; `manual` is the initial value (D894).
+    fn hyphens_mode(&mut self, el: i32) -> i32 {
+        match self.value(el, "hyphens").trim() {
+            "none" => lines::ln_hy_none(),
+            "auto" => lines::ln_hy_auto(),
+            _ => lines::ln_hy_manual(),
+        }
+    }
+
+    /// Whether an element's language -- its nearest `lang` -- is English (D894).
+    fn english_at(&mut self, el: i32) -> bool {
+        let mut e = el;
+        while e >= 0 {
+            if dom::node_at(&mut self.nodes, e, dom::nf_kind()) == dom::nk_element()
+                && self.has_attr(e, "lang")
+            {
+                let l = self.attr(e, "lang").trim().to_lowercase();
+                return l == "en" || l.starts_with("en-");
+            }
+            e = dom::node_at(&mut self.nodes, e, dom::nf_parent());
+        }
+        false
+    }
+
     /// `text-transform` as `nome.casemap`'s mode (D890); `full-width` and
     /// `full-size-kana` are not implemented.
     fn text_transform(&mut self, el: i32) -> i32 {

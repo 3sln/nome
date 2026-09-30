@@ -1856,6 +1856,23 @@ public sealed class Document {
             int indent = tv.Length == 0 ? 0 : tp != nome.Sizing.SzAuto()
                 ? nome.Lu.LuScale(avail, tp, 6400) : LengthLu(tv);
             int count = nome.Para.PaLinesIndent(cps, buf, avail, outp, indent);
+            // AND `hyphens` (D894); the Go host's comment has the rest.
+            var hflags = nome.Port.NewCells();
+            int hglyph = -1, hyw = 0;
+            int hmode = HyphensMode(el);
+            if (hmode != nome.Lines.LnHyManual()) {
+                var hyps = nome.Port.NewCells();
+                if (hmode == nome.Lines.LnHyAuto() && EnglishAt(el)) {
+                    nome.Lines.LnHyphens(cps, nome.Port.NewCells(), nome.Port.NewCells(),
+                        nome.Port.NewCells(), hyps, 2, 3, hmode);
+                    byte[] hface = FaceBytes(0);
+                    hglyph = nome.Para.PaHyphenGlyph(hface);
+                    int hs = LengthLu(Value(el, "font-size"));
+                    if (hs > 0) hyw = nome.Para.PaHyphenAdvance(hface, hglyph, hs, upem);
+                }
+                count = nome.Para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
+                    nome.Port.NewCells(), outp, hflags);
+            }
             if (count <= 0) {
                 continue;
             }
@@ -1916,10 +1933,21 @@ public sealed class Document {
                     int at = nome.Port.CellsLen(runs);
                     for (int i = 0; i < count; i++) {
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
-                        int ng = nome.Para.PaRunOf(cps, buf, outp, owner, tb, i,
-                            x0 + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], avail, indent),
-                            y0 + nome.Para.PaLineTop(outp, lh, i) + above,
+                        int lx = x0 + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], avail, indent);
+                        int ly = y0 + nome.Para.PaLineTop(outp, lh, i) + above;
+                        int ng = nome.Para.PaRunOf(cps, buf, outp, owner, tb, i, lx, ly,
                             nome.Para.PaLineStretch(cps, outp, i, ta[0], avail, indent), run);
+                        // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
+                        if (i < nome.Port.CellsLen(hflags) && nome.Port.CellsAt(hflags, i) == 1
+                                && hglyph >= 0) {
+                            int end = nome.Lines.LnLineEnd(outp, i);
+                            if (end > 0 && nome.Port.CellsAt(owner, end - 1) == tb) {
+                                nome.Port.CellsPush(run, hglyph);
+                                nome.Port.CellsPush(run, lx + nome.Lines.LnLineWidth(outp, i) - hyw);
+                                nome.Port.CellsPush(run, ly);
+                                ng++;
+                            }
+                        }
                         nome.Port.CellsPush(runs, ng);
                         for (int c = 0; c < nome.Port.CellsLen(run); c++) {
                             nome.Port.CellsPush(runs, nome.Port.CellsAt(run, c));
@@ -4479,6 +4507,28 @@ public sealed class Document {
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /// <summary>`hyphens` as `nome.lines`' mode; `manual` is the initial value
+    /// (D894).</summary>
+    private int HyphensMode(int el) {
+        string h = Value(el, "hyphens").Trim();
+        if (h == "none") return nome.Lines.LnHyNone();
+        if (h == "auto") return nome.Lines.LnHyAuto();
+        return nome.Lines.LnHyManual();
+    }
+
+    /// <summary>Whether an element's language -- its nearest `lang` -- is
+    /// English (D894).</summary>
+    private bool EnglishAt(int el) {
+        for (int e = el; e >= 0; e = nome.Dom.NodeAt(Nodes, e, nome.Dom.NfParent())) {
+            if (nome.Dom.NodeAt(Nodes, e, nome.Dom.NfKind()) == nome.Dom.NkElement()
+                    && HasAttr(e, "lang")) {
+                string l = Attr(e, "lang").Trim().ToLowerInvariant();
+                return l == "en" || l.StartsWith("en-");
+            }
+        }
+        return false;
+    }
+
     /// <summary>`text-transform` as `nome.casemap`'s mode (D890).</summary>
     private int TextTransform(int el) {
         string t = Value(el, "text-transform").Trim();

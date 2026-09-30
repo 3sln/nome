@@ -3,12 +3,14 @@
 
 use crate::nome::adjoin::*;
 use crate::nome::boxtree::*;
+use crate::nome::cmap::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
 use crate::nome::linebox::*;
 use crate::nome::linebreak::*;
 use crate::nome::lines::*;
 use crate::nome::lu::*;
+use crate::nome::metrics::*;
 use crate::nome::shape::*;
 use crate::nome::tags::*;
 use crate::nome::wspace::*;
@@ -375,6 +377,47 @@ pub fn pa_spacing(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cell
         i += 1;
     }
     return 0;
+}
+pub fn pa_hyphen_glyph(face: &[u8]) -> i32 {
+    // The glyph a hyphenated line ends with (D894): U+2010 HYPHEN where
+    // the face has one, and U+002D HYPHEN-MINUS otherwise -- the one
+    // css-text-3 §5.4 asks for, and the one every font carries. -1 for
+    // neither.
+    let g: i32 = glyph_for(face, 8208);
+    if g > 0 {
+        return g;
+    }
+    let minus: i32 = glyph_for(face, 45);
+    if minus > 0 {
+        return minus;
+    }
+    return -1;
+}
+pub fn pa_hyphen_advance(face: &[u8], glyph: i32, size: i32, upem: i32) -> i32 {
+    // That glyph's advance in layout units, scaled as the shaper's are.
+    if glyph < 0 {
+        return 0;
+    }
+    return lu_scale(advance(face, glyph), size, upem);
+}
+pub fn pa_lines_hyphenated(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut flags: &mut crate::port::Cells) -> i32 {
+    // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
+    // fourth says the line ends mid-word -- as the THREE every
+    // `ln-line-*` reader expects, the flags beside them in `flags`. The
+    // width already counts the hyphen. Answers the line count.
+    ln_fit_hyphens(para, buf, avail, hyps, hyw, mode, raw);
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_drop(flags, 0);
+    let n: i32 = crate::port::cells_len(raw) / 4;
+    let mut i: i32 = 0;
+    while i < n {
+        crate::port::cells_push(out, crate::port::cells_at(raw, i * 4));
+        crate::port::cells_push(out, crate::port::cells_at(raw, (i * 4) + 1));
+        crate::port::cells_push(out, crate::port::cells_at(raw, (i * 4) + 2));
+        crate::port::cells_push(flags, crate::port::cells_at(raw, (i * 4) + 3));
+        i += 1;
+    }
+    return n;
 }
 pub fn pa_lines_t(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32) -> i32 {
     // The tailored break, which is the same answer under a `line-break`,
