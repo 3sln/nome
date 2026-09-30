@@ -30,7 +30,8 @@
 ;; to answer for.
 (ns nome.para
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
             [nome.dom :refer [node-at nf-kind nf-start nf-span nk-text
                               nk-element nf-tag nf-parent]]
             [nome.tags :refer [tag-br tag-wbr]]
@@ -56,7 +57,7 @@
                                 sh-slice-first sh-slice-last sh-cluster-at
                                 sh-buffer-len]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              and or + - * < > <= >= == != quot]]))
 
 ;; ------------------------------------------------- is this box a paragraph
 
@@ -372,6 +373,43 @@
                 (return deep))))
           (set k (+ k 1))))
     (return -1)))
+
+;; ------------------------------------------------------------- the spacing
+
+(defn ^:pub ^I32 pa-spacing [^Cells text ^:mut ^Cells buf ^Cells letters
+                             ^Cells words]
+  (comment "css-text-3 §9's `letter-spacing` and `word-spacing`, into the")
+  (comment "shaped buffer's ADVANCES (D891) -- so every width measured from")
+  (comment "them afterwards, the line breaker's first of all, includes them.")
+  (comment "`letters` and `words` hold one length per character of `text`,")
+  (comment "each its own inline's, as `pa-white-space`'s modes are.")
+  (comment "")
+  (comment "LETTER SPACING GOES AFTER EACH TYPOGRAPHIC CHARACTER UNIT, which")
+  (comment "is a CLUSTER here: it is added to the last glyph of a cluster, so a")
+  (comment "base and its marks are spaced once. WORD SPACING goes on each word")
+  (comment "separator, `ln-word-separator`'s characters. Both are added to a")
+  (comment "line's trailing unit too, where §9.2 says a user agent SHOULD NOT")
+  (comment "append letter spacing; that refinement is a leaf.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^I32 chars (cells-len text)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 c (sh-cluster-at buf i)
+                ^:mut ^I32 add 0]
+            (if (and (>= c 0) (< c chars))
+              (do (if (== i (- n 1))
+                    (set add (cells-at letters c))
+                    (if (!= (sh-cluster-at buf (+ i 1)) c)
+                      (set add (cells-at letters c))))
+                  (if (== (ln-word-separator (cells-at text c)) 1)
+                    (if (or (== i (- n 1)) (!= (sh-cluster-at buf (+ i 1)) c))
+                      (set add (+ add (cells-at words c)))))))
+            (comment "Bound first: Rust refuses `buf` borrowed twice in one call.")
+            (if (!= add 0)
+              (let [^I32 was (sh-advance-at buf i)]
+                (cells-set buf (+ (* i 12) 3) (+ was add)))))
+          (set i (+ i 1))))
+    (return 0)))
 
 ;; -------------------------------------------------------------- the lines
 

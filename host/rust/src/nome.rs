@@ -5527,6 +5527,27 @@ impl Document {
             if size > 0 {
                 shape::sh_rescale(&mut buf, size, upem);
             }
+            // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
+            let mut letters = port::Cells::new();
+            let mut words = port::Cells::new();
+            let (mut slast, mut ls, mut wsp) = (-1, 0, 0);
+            for i in 0..port::cells_len(&owner) {
+                let bx = port::cells_at(&owner, i);
+                if bx != slast {
+                    slast = bx;
+                    let (mut boxes, kids, root) = self.boxes.take().unwrap();
+                    let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
+                    self.boxes = Some((boxes, kids, root));
+                    let at = if oe >= 0 { oe } else { el };
+                    let lv = self.value(at, "letter-spacing");
+                    ls = self.length_lu(&lv);
+                    let wv = self.value(at, "word-spacing");
+                    wsp = self.length_lu(&wv);
+                }
+                port::cells_push(&mut letters, ls);
+                port::cells_push(&mut words, wsp);
+            }
+            para::pa_spacing(&mut cps, &mut buf, &mut letters, &mut words);
             // THE AVAILABLE INLINE SIZE IS THE BOX'S OWN, out of the model the
             // facts pass wrote -- which is why that pass has to have run.
             let avail = port::cells_at(&mut widths, b);

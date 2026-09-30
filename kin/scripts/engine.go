@@ -2078,6 +2078,24 @@ func main() {
 		_, pl := lineXs("")
 		check("and the lines after the first are not indented",
 			fmt.Sprint(len(il) > 0 && len(pl) > 0 && il[0] == pl[0]), "true")
+		// AND `letter-spacing` AND `word-spacing` (D891), which no host read:
+		// the second glyph of `ab` moves by the letter spacing, and the glyph
+		// after a space by the word spacing.
+		secondX := func(css, text string) float64 {
+			m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindAllSubmatch(
+				dtDoc(`<p style="`+css+`">`+text+`</p>`), -1)
+			if len(m) < 2 {
+				return -1
+			}
+			v, _ := strconv.ParseFloat(string(m[len(m)-1][1]), 64)
+			return v
+		}
+		check("letter-spacing moves each letter along",
+			fmt.Sprint(math.Abs(secondX("letter-spacing:10px", "ab")-secondX("", "ab")-7.5) < 0.01),
+			"true")
+		check("and word-spacing moves the word after a space",
+			fmt.Sprint(math.Abs(secondX("word-spacing:20px", "a b")-secondX("", "a b")-15) < 0.01),
+			"true")
 	}
 	check("a newline in a paragraph's source is a space, not a break",
 		fmt.Sprint(linesOf("<p>ab\ncd</p>"), tjs(dtDoc("<p>ab\ncd</p>"))), "1 5")

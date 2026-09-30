@@ -1832,6 +1832,22 @@ public sealed class Document {
             if (fsize > 0) {
                 nome.Shape.ShRescale(buf, fsize, upem);
             }
+            // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
+            var letters = nome.Port.NewCells();
+            var words = nome.Port.NewCells();
+            for (int i = 0, last = -1, ls = 0, ws = 0; i < nome.Port.CellsLen(owner); i++) {
+                int bx = nome.Port.CellsAt(owner, i);
+                if (bx != last) {
+                    last = bx;
+                    int oe = nome.Para.PaOwnerEl(boxes, Nodes, bx);
+                    int at = oe >= 0 ? oe : el;
+                    ls = LengthLu(Value(at, "letter-spacing"));
+                    ws = LengthLu(Value(at, "word-spacing"));
+                }
+                nome.Port.CellsPush(letters, ls);
+                nome.Port.CellsPush(words, ws);
+            }
+            nome.Para.PaSpacing(cps, buf, letters, words);
             int avail = nome.Port.CellsAt(widths, b);
             nome.Port.Cells outp = nome.Port.NewCells();
             // AND `text-indent` (D888): a length, or a percentage of the width.

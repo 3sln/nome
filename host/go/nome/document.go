@@ -3678,6 +3678,23 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		if size := d.lengthLu(d.Value(el, "font-size")); size > 0 {
 			shape.ShRescale(buf, size, upem)
 		}
+		// AND `letter-spacing` AND `word-spacing` (D891), which no host read:
+		// each character's own inline's, added to the ADVANCES, so the line
+		// breaker below measures with them.
+		letters, words := port.NewCells(), port.NewCells()
+		for i, last, ls, ws := int32(0), int32(-1), int32(0), int32(0); i < port.CellsLen(owner); i++ {
+			if box := port.CellsAt(owner, i); box != last {
+				oe := para.PaOwnerEl(d.boxes, d.Nodes, box)
+				if oe < 0 {
+					oe = el
+				}
+				last, ls, ws = box, d.lengthLu(d.Value(oe, "letter-spacing")),
+					d.lengthLu(d.Value(oe, "word-spacing"))
+			}
+			port.CellsPush(letters, ls)
+			port.CellsPush(words, ws)
+		}
+		para.PaSpacing(cps, buf, letters, words)
 		out := port.NewCells()
 		// THE AVAILABLE INLINE SIZE IS THE BOX'S OWN, out of the model the facts
 		// pass wrote -- which is why that pass has to have run.

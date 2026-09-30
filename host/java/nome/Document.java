@@ -1168,6 +1168,22 @@ public final class Document {
             if (fsize > 0) {
                 nome.Shape.shRescale(buf, fsize, upem);
             }
+            // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
+            nome.Port.Cells letters = nome.Port.newCells();
+            nome.Port.Cells words = nome.Port.newCells();
+            for (int i = 0, last = -1, ls = 0, ws = 0; i < nome.Port.cellsLen(owner); i++) {
+                int bx = nome.Port.cellsAt(owner, i);
+                if (bx != last) {
+                    last = bx;
+                    int oe = nome.Para.paOwnerEl(boxes, nodes, bx);
+                    int at = oe >= 0 ? oe : el;
+                    ls = lengthLu(value(at, "letter-spacing"));
+                    ws = lengthLu(value(at, "word-spacing"));
+                }
+                nome.Port.cellsPush(letters, ls);
+                nome.Port.cellsPush(words, ws);
+            }
+            nome.Para.paSpacing(cps, buf, letters, words);
             int avail = nome.Port.cellsAt(widths, b);
             nome.Port.Cells out = nome.Port.newCells();
             // AND `text-indent` (D888): a length, or a percentage of the width.

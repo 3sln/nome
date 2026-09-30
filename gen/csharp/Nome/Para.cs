@@ -328,6 +328,46 @@ public static class Para {
         }
         return -1;
     }
+    public static int PaSpacing(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells letters, nome.Port.Cells words) {
+        // css-text-3 §9's `letter-spacing` and `word-spacing`, into the
+        // shaped buffer's ADVANCES (D891) -- so every width measured from
+        // them afterwards, the line breaker's first of all, includes them.
+        // `letters` and `words` hold one length per character of `text`,
+        // each its own inline's, as `pa-white-space`'s modes are.
+        // 
+        // LETTER SPACING GOES AFTER EACH TYPOGRAPHIC CHARACTER UNIT, which
+        // is a CLUSTER here: it is added to the last glyph of a cluster, so a
+        // base and its marks are spaced once. WORD SPACING goes on each word
+        // separator, `ln-word-separator`'s characters. Both are added to a
+        // line's trailing unit too, where §9.2 says a user agent SHOULD NOT
+        // append letter spacing; that refinement is a leaf.
+        int n = Shape.ShBufferLen(buf);
+        int chars = nome.Port.CellsLen(text);
+        int i = 0;
+        while (i < n) {
+            int c = Shape.ShClusterAt(buf, i);
+            int add = 0;
+            if ((c >= 0) && (c < chars)) {
+                if (i == (n - 1)) {
+                    add = nome.Port.CellsAt(letters, c);
+                } else if (Shape.ShClusterAt(buf, i + 1) != c) {
+                    add = nome.Port.CellsAt(letters, c);
+                }
+                if (Lines.LnWordSeparator(nome.Port.CellsAt(text, c)) == 1) {
+                    if ((i == (n - 1)) || (Shape.ShClusterAt(buf, i + 1) != c)) {
+                        add += nome.Port.CellsAt(words, c);
+                    }
+                }
+            }
+            // Bound first: Rust refuses `buf` borrowed twice in one call.
+            if (add != 0) {
+                int was = Shape.ShAdvanceAt(buf, i);
+                nome.Port.CellsSet(buf, (i * 12) + 3, was + add);
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int PaLinesT(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int tailor, int overflow) {
         // The tailored break, which is the same answer under a `line-break`,
         // a `word-break` and an `overflow-wrap` -- css-text-3 §5.1, §5.2 and

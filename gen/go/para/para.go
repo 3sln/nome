@@ -355,6 +355,47 @@ func PaFirstText(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, box int
 	return -1
 }
 
+func PaSpacing(text *port.Cells, buf *port.Cells, letters *port.Cells, words *port.Cells) int32 {
+	// css-text-3 §9's `letter-spacing` and `word-spacing`, into the
+	// shaped buffer's ADVANCES (D891) -- so every width measured from
+	// them afterwards, the line breaker's first of all, includes them.
+	// `letters` and `words` hold one length per character of `text`,
+	// each its own inline's, as `pa-white-space`'s modes are.
+	//
+	// LETTER SPACING GOES AFTER EACH TYPOGRAPHIC CHARACTER UNIT, which
+	// is a CLUSTER here: it is added to the last glyph of a cluster, so a
+	// base and its marks are spaced once. WORD SPACING goes on each word
+	// separator, `ln-word-separator`'s characters. Both are added to a
+	// line's trailing unit too, where §9.2 says a user agent SHOULD NOT
+	// append letter spacing; that refinement is a leaf.
+	var n int32 = shape.ShBufferLen(buf)
+	var chars int32 = port.CellsLen(text)
+	var i int32 = 0
+	for i < n {
+		var c int32 = shape.ShClusterAt(buf, i)
+		var add int32 = 0
+		if (c >= 0) && (c < chars) {
+			if i == (n - 1) {
+				add = port.CellsAt(letters, c)
+			} else if shape.ShClusterAt(buf, i+1) != c {
+				add = port.CellsAt(letters, c)
+			}
+			if lines.LnWordSeparator(port.CellsAt(text, c)) == 1 {
+				if (i == (n - 1)) || (shape.ShClusterAt(buf, i+1) != c) {
+					add += port.CellsAt(words, c)
+				}
+			}
+		}
+		// Bound first: Rust refuses `buf` borrowed twice in one call.
+		if add != 0 {
+			var was int32 = shape.ShAdvanceAt(buf, i)
+			port.CellsSet(buf, (i*12)+3, was+add)
+		}
+		i += 1
+	}
+	return 0
+}
+
 func PaLinesT(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells, tailor int32, overflow int32) int32 {
 	// The tailored break, which is the same answer under a `line-break`,
 	// a `word-break` and an `overflow-wrap` -- css-text-3 §5.1, §5.2 and

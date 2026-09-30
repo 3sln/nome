@@ -336,6 +336,46 @@ pub fn pa_first_text(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cel
     }
     return -1;
 }
+pub fn pa_spacing(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, letters: &mut crate::port::Cells, words: &mut crate::port::Cells) -> i32 {
+    // css-text-3 §9's `letter-spacing` and `word-spacing`, into the
+    // shaped buffer's ADVANCES (D891) -- so every width measured from
+    // them afterwards, the line breaker's first of all, includes them.
+    // `letters` and `words` hold one length per character of `text`,
+    // each its own inline's, as `pa-white-space`'s modes are.
+    // 
+    // LETTER SPACING GOES AFTER EACH TYPOGRAPHIC CHARACTER UNIT, which
+    // is a CLUSTER here: it is added to the last glyph of a cluster, so a
+    // base and its marks are spaced once. WORD SPACING goes on each word
+    // separator, `ln-word-separator`'s characters. Both are added to a
+    // line's trailing unit too, where §9.2 says a user agent SHOULD NOT
+    // append letter spacing; that refinement is a leaf.
+    let n: i32 = sh_buffer_len(buf);
+    let chars: i32 = crate::port::cells_len(text);
+    let mut i: i32 = 0;
+    while i < n {
+        let c: i32 = sh_cluster_at(buf, i);
+        let mut add: i32 = 0;
+        if (c >= 0) && (c < chars) {
+            if i == (n - 1) {
+                add = crate::port::cells_at(letters, c);
+            } else if sh_cluster_at(buf, i + 1) != c {
+                add = crate::port::cells_at(letters, c);
+            }
+            if ln_word_separator(crate::port::cells_at(text, c)) == 1 {
+                if (i == (n - 1)) || (sh_cluster_at(buf, i + 1) != c) {
+                    add += crate::port::cells_at(words, c);
+                }
+            }
+        }
+        // Bound first: Rust refuses `buf` borrowed twice in one call.
+        if add != 0 {
+            let was: i32 = sh_advance_at(buf, i);
+            crate::port::cells_set(buf, (i * 12) + 3, was + add);
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub fn pa_lines_t(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, tailor: i32, overflow: i32) -> i32 {
     // The tailored break, which is the same answer under a `line-break`,
     // a `word-break` and an `overflow-wrap` -- css-text-3 §5.1, §5.2 and
