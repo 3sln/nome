@@ -1348,17 +1348,24 @@ pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, body: &mut cr
     }
     return pi_jpeg(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5), -1, out, xref);
 }
-pub(crate) fn pd_embed(face: &[u8], prog: &mut crate::port::Cells, flate: i32, flags: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_embed(face: &[u8], prog: &mut crate::port::Cells, flate: i32, flags: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, mut cmap: &mut crate::port::Cells, mut cmapz: &mut crate::port::Cells) -> i32 {
     // The five font objects around one program, COMPRESSED WHEN
     // ASKED -- the program is most of the file. `pf-embed` takes the
     // encoded bytes and, separately, the CLEAR-TEXT length, which is
     // Table 126's `Length1` and a number the encoded bytes cannot give
     // back.
+    // 
+    // AND THE ToUnicode CMap, which is text and deflates like a content
+    // stream (D857): built here with `pf-cmap` into `cmap`, compressed
+    // into `cmapz`, and handed over for `pf-embed` to write as it is.
+    crate::port::cells_drop(cmapz, 0);
     if flate == 1 {
+        pf_cmap(uni, cmap);
+        dz_zlib(cmap, cmapz, ztmp, zst, zhead, zprev, zbest, ztoks);
         dz_zlib(prog, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
-        return pf_embed(face, zout, crate::port::cells_len(prog), 1, flags, fname, uni, 0, out, xref, base, tmp);
+        return pf_embed(face, zout, crate::port::cells_len(prog), 1, flags, fname, uni, 0, out, xref, base, tmp, cmapz);
     }
-    return pf_embed(face, prog, crate::port::cells_len(prog), 0, flags, fname, uni, 0, out, xref, base, tmp);
+    return pf_embed(face, prog, crate::port::cells_len(prog), 0, flags, fname, uni, 0, out, xref, base, tmp, cmapz);
 }
 pub(crate) fn pd_cff_table(face: &[u8], mut out: &mut crate::port::Cells) -> i32 {
     // The face's `CFF ` table, whole -- the program a compact face
@@ -1474,15 +1481,15 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
             if crate::port::cells_len(fbytes) == 0 {
                 return -1;
             }
-            font = pd_embed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            font = pd_embed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
         } else if sb_ready(face) == 1 {
             if sb_subset(face, flags, fbytes, lo, dir) == sb_ok() {
-                font = pd_embed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                font = pd_embed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
             } else {
-                font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
             }
         } else {
-            font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
         }
         if font < 0 {
             return -1;

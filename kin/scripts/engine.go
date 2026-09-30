@@ -1521,8 +1521,12 @@ func main() {
 		`</style></head><body><p>hello</p></body></html>`)
 	check("and so is the file",
 		fmt.Sprint(len(textRaw) < len(realFont)/8), "true")
-	check("and its content stream and font program are both compressed",
-		fmt.Sprint(bytes.Count(textRaw, []byte("/Filter /FlateDecode"))), "2")
+	// THREE: the content stream, the font program and -- since D857 -- the
+	// ToUnicode CMap, which is text and was the one stream left as it was.
+	check("and its content stream, font program and CMap are compressed",
+		fmt.Sprint(bytes.Count(textRaw, []byte("/Filter /FlateDecode"))), "3")
+	check("so the CMap is not legible either",
+		fmt.Sprint(bytes.Contains(textRaw, []byte("beginbfchar"))), "false")
 	check("so no operator is legible in the file as written",
 		fmt.Sprint(bytes.Contains(textRaw, []byte(" Tj\n"))), "false")
 	check("and the file as written is smaller than the one it inflates to",
@@ -1776,6 +1780,23 @@ func main() {
 	}
 	check("and the page draws it once",
 		fmt.Sprint(bytes.Count(rgbaPDF, []byte(" Do\n"))), "1")
+	// AND A 16-BIT ALPHA IS A 16-BIT MASK, which no 8-bit fixture can tell from
+	// the colour's depth: `pr-alpha-depth` keeps the channel's own sixteen bits
+	// rather than throw half away. Grey-and-alpha, so the colour is one channel.
+	ga16 := buildPNGDepth(2, 2, 4, 16, false, nil, nil, pix)
+	gc, gm := splitImages(imagesOf(renderImg(imgHTML, ga16)))
+	var wantG16, wantA16 []byte
+	for y := 0; y < 2; y++ {
+		for x := 0; x < 2; x++ {
+			wantG16 = append(wantG16, pix(x, y, 0), ^pix(x, y, 0))
+			wantA16 = append(wantA16, pix(x, y, 1), ^pix(x, y, 1))
+		}
+	}
+	check("a 16-bit grey-and-alpha PNG is a 16-bit grey and a 16-bit mask",
+		fmt.Sprint(gc != nil && gm != nil && bytes.Equal(gc.plain, wantG16) &&
+			bytes.Equal(gm.plain, wantA16) &&
+			strings.Contains(gc.dict, "/ColorSpace /DeviceGray") &&
+			strings.Contains(gm.dict, "/BitsPerComponent 16")), "true")
 	// AND `tRNS` ON A PALETTE IS A MASK TOO: its table gives the first entries an
 	// alpha, and every index past the table is opaque. AND THE COLOUR STILL
 	// PASSES THROUGH -- SPEC §2.3's `still passes through, with the mask written
@@ -4061,6 +4082,13 @@ func readable(pdf []byte) []byte {
 // channel c of pixel (x, y), or the palette index for colour type 3.
 func buildPNG(w, h int, colour byte, interlace bool, plte, trns []byte,
 	pix func(x, y, c int) byte) []byte {
+	return buildPNGDepth(w, h, colour, 8, interlace, plte, trns, pix)
+}
+
+// buildPNGDepth is buildPNG at 8 or 16 bits; at 16 each sample is `pix` in the
+// high byte and its complement in the low, so the two bytes are never equal.
+func buildPNGDepth(w, h int, colour, depth byte, interlace bool, plte,
+	trns []byte, pix func(x, y, c int) byte) []byte {
 	channels := map[byte]int{0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[colour]
 	var raw bytes.Buffer
 	rows := func(x0, y0, dx, dy int) {
@@ -4072,6 +4100,9 @@ func buildPNG(w, h int, colour byte, interlace bool, plte, trns []byte,
 			for x := x0; x < w; x += dx {
 				for c := 0; c < channels; c++ {
 					raw.WriteByte(pix(x, y, c))
+					if depth == 16 {
+						raw.WriteByte(^pix(x, y, c))
+					}
 				}
 			}
 		}
@@ -4101,7 +4132,7 @@ func buildPNG(w, h int, colour byte, interlace bool, plte, trns []byte,
 		il = 1
 	}
 	ihdr := []byte{byte(w >> 24), byte(w >> 16), byte(w >> 8), byte(w),
-		byte(h >> 24), byte(h >> 16), byte(h >> 8), byte(h), 8, colour, 0, 0, il}
+		byte(h >> 24), byte(h >> 16), byte(h >> 8), byte(h), depth, colour, 0, 0, il}
 	b := []byte{137, 'P', 'N', 'G', 13, 10, 26, 10}
 	b = append(b, chunk("IHDR", ihdr)...)
 	if plte != nil {

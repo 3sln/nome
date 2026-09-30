@@ -476,7 +476,7 @@ func cffPage(src []byte, keepThese []int32) ([]byte, []byte, *port.Cells) {
 	base, tmp := port.NewCells(), port.NewCells()
 	pdfwrite.PwBegin(out, xref)
 	top := pdffont.PfEmbed(src, sub, port.CellsLen(sub), 0, keep,
-		cellsOf([]byte("Nome-Compact")), pairs, 0, out, xref, base, tmp)
+		cellsOf([]byte("Nome-Compact")), pairs, 0, out, xref, base, tmp, port.NewCells())
 	if top < 0 {
 		return nil, nil, nil
 	}
@@ -531,7 +531,7 @@ func showPage(src []byte, vertical int32) []byte {
 	base, tmp := port.NewCells(), port.NewCells()
 	pdfwrite.PwBegin(out, xref)
 	top := pdffont.PfEmbed(src, sub, port.CellsLen(sub), 0, keep,
-		cellsOf([]byte("Nome-Show")), pairs, vertical, out, xref, base, tmp)
+		cellsOf([]byte("Nome-Show")), pairs, vertical, out, xref, base, tmp, port.NewCells())
 	if top < 0 {
 		return nil
 	}
@@ -643,7 +643,7 @@ func main() {
 			flag = 1
 		}
 		top := pdffont.PfEmbed(src, body, len1, flag, keep, name, pairs,
-			vertical, out, xref, base, tmp)
+			vertical, out, xref, base, tmp, port.NewCells())
 		return &built{file: bytesOf(out), sub: bytesOf(sub),
 			body: bytesOf(body), kept: kept, top: int(top), uni: uni,
 			uniList: uniList, src: src, keepCells: keep}, nil
@@ -1382,7 +1382,7 @@ func main() {
 			base, tmp := port.NewCells(), port.NewCells()
 			pdfwrite.PwBegin(out, xref)
 			top := pdffont.PfEmbed(d, sub, port.CellsLen(sub), 0, keep,
-				cellsOf([]byte("Slanted")), pairs, 0, out, xref, base, tmp)
+				cellsOf([]byte("Slanted")), pairs, 0, out, xref, base, tmp, port.NewCells())
 			objs, err := objects(bytesOf(out))
 			if err != nil {
 				note(fmt.Sprintf("the slanted font: %v", err))

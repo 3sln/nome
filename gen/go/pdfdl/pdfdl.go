@@ -1418,17 +1418,24 @@ func pdXobject(images *port.Cells, id int32, body *port.Cells, palette *port.Cel
 	return pdfimage.PiJpeg(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref)
 }
 
-func pdEmbed(face []byte, prog *port.Cells, flate int32, flags *port.Cells, fname *port.Cells, uni *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+func pdEmbed(face []byte, prog *port.Cells, flate int32, flags *port.Cells, fname *port.Cells, uni *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, cmap *port.Cells, cmapz *port.Cells) int32 {
 	// The five font objects around one program, COMPRESSED WHEN
 	// ASKED -- the program is most of the file. `pf-embed` takes the
 	// encoded bytes and, separately, the CLEAR-TEXT length, which is
 	// Table 126's `Length1` and a number the encoded bytes cannot give
 	// back.
+	//
+	// AND THE ToUnicode CMap, which is text and deflates like a content
+	// stream (D857): built here with `pf-cmap` into `cmap`, compressed
+	// into `cmapz`, and handed over for `pf-embed` to write as it is.
+	port.CellsDrop(cmapz, 0)
 	if flate == 1 {
+		pdffont.PfCmap(uni, cmap)
+		deflate.DzZlib(cmap, cmapz, ztmp, zst, zhead, zprev, zbest, ztoks)
 		deflate.DzZlib(prog, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
-		return pdffont.PfEmbed(face, zout, port.CellsLen(prog), 1, flags, fname, uni, 0, out, xref, base, tmp)
+		return pdffont.PfEmbed(face, zout, port.CellsLen(prog), 1, flags, fname, uni, 0, out, xref, base, tmp, cmapz)
 	}
-	return pdffont.PfEmbed(face, prog, port.CellsLen(prog), 0, flags, fname, uni, 0, out, xref, base, tmp)
+	return pdffont.PfEmbed(face, prog, port.CellsLen(prog), 0, flags, fname, uni, 0, out, xref, base, tmp, cmapz)
 }
 
 func pdCffTable(face []byte, out *port.Cells) int32 {
@@ -1547,15 +1554,15 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 			if port.CellsLen(fbytes) == 0 {
 				return -1
 			}
-			font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
 		} else if fontsubset.SbReady(face) == 1 {
 			if fontsubset.SbSubset(face, flags, fbytes, lo, dir) == fontsubset.SbOk() {
-				font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+				font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
 			} else {
-				font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+				font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
 			}
 		} else {
-			font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
 		}
 		if font < 0 {
 			return -1

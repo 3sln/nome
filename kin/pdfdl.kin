@@ -43,7 +43,7 @@
                                       dl-tile-w dl-tile-h dl-tile-tw
                                       dl-tile-th dl-tile-sx dl-tile-sy
                                       dl-tile-ox dl-tile-oy]]
-            [nome.pdffont :refer [pf-embed pf-compact]]
+            [nome.pdffont :refer [pf-embed pf-compact pf-cmap]]
             [nome.fontsubset :refer [sb-keep-none sb-ask sb-close sb-ready
                                      sb-subset sb-ok sb-table-len]]
             [nome.cffsubset :refer [cf-subset cf-ok]]
@@ -1349,19 +1349,25 @@
                      ^:mut ^Cells xref ^:mut ^Cells base ^:mut ^Cells tmp
                      ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
                      ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest
-                     ^:mut ^Cells ztoks]
+                     ^:mut ^Cells ztoks ^:mut ^Cells cmap ^:mut ^Cells cmapz]
   (comment "The five font objects around one program, COMPRESSED WHEN")
   (comment "ASKED -- the program is most of the file. `pf-embed` takes the")
   (comment "encoded bytes and, separately, the CLEAR-TEXT length, which is")
   (comment "Table 126's `Length1` and a number the encoded bytes cannot give")
   (comment "back.")
+  (comment "")
+  (comment "AND THE ToUnicode CMap, which is text and deflates like a content")
+  (comment "stream (D857): built here with `pf-cmap` into `cmap`, compressed")
+  (comment "into `cmapz`, and handed over for `pf-embed` to write as it is.")
+  (cells-drop cmapz 0)
   (if (== flate 1)
-    (do (dz-zlib prog zout ztmp zst zhead zprev zbest ztoks)
+    (do (pf-cmap uni cmap)
+        (dz-zlib cmap cmapz ztmp zst zhead zprev zbest ztoks)
+        (dz-zlib prog zout ztmp zst zhead zprev zbest ztoks)
         (return (pf-embed face zout (cells-len prog) 1 flags fname uni 0 out
-                          xref base tmp))))
+                          xref base tmp cmapz))))
   (return (pf-embed face prog (cells-len prog) 0 flags fname uni 0 out xref
-                    base tmp)))
-
+                    base tmp cmapz)))
 (defn ^I32 pd-cff-table [^Blob face ^:mut ^Cells out]
   (comment "The face's `CFF ` table, whole -- the program a compact face")
   (comment "embeds when `cf-subset` declines it. Nothing, when the table")
@@ -1478,18 +1484,18 @@
                     (return -1))
                   (set font (pd-embed face fbytes flate flags fname uni out
                                       xref base tmp zout ztmp zst zhead zprev
-                                      zbest ztoks)))
+                                      zbest ztoks lo dir)))
               (if (== (sb-ready face) 1)
                 (if (== (sb-subset face flags fbytes lo dir) (sb-ok))
                   (set font (pd-embed face fbytes flate flags fname uni out
                                       xref base tmp zout ztmp zst zhead zprev
-                                      zbest ztoks))
+                                      zbest ztoks lo dir))
                   (set font (pd-embed face sub flate flags fname uni out xref
                                       base tmp zout ztmp zst zhead zprev zbest
-                                      ztoks)))
+                                      ztoks lo dir)))
                 (set font (pd-embed face sub flate flags fname uni out xref
                                     base tmp zout ztmp zst zhead zprev zbest
-                                    ztoks))))
+                                    ztoks lo dir))))
             (if (< font 0)
               (return -1))))
     (comment "THEN THE IMAGES, one XObject each for every drawable one, and")

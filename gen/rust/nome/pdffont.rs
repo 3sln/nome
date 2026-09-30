@@ -607,7 +607,15 @@ pub(crate) fn pf_program(b: &[u8], mut out: &mut crate::port::Cells, mut xref: &
     }
     return pf_stream_object(out, xref, sub, len1, flate);
 }
-pub fn pf_embed(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, keep: &mut crate::port::Cells, name: &mut crate::port::Cells, uni: &mut crate::port::Cells, vertical: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pf_cmap_object(mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, body: &mut crate::port::Cells, unz: &mut crate::port::Cells) -> i32 {
+    // The ToUnicode stream: `unz` under `/FlateDecode` when there is
+    // one, and the CMap as written otherwise.
+    if crate::port::cells_len(unz) > 0 {
+        return pf_stream_object(out, xref, unz, 0, 1);
+    }
+    return pf_stream_object(out, xref, body, 0, 0);
+}
+pub fn pf_embed(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, keep: &mut crate::port::Cells, name: &mut crate::port::Cells, uni: &mut crate::port::Cells, vertical: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, unz: &mut crate::port::Cells) -> i32 {
     // All five objects, in the order a reader never needs and a
     // writer does: every object is written after the ones it refers
     // to, so a forward reference never has to be guessed and
@@ -632,12 +640,15 @@ pub fn pf_embed(b: &[u8], sub: &mut crate::port::Cells, len1: i32, flate: i32, k
     pf_base_name(sub, name, base);
     let file: i32 = pf_program(b, out, xref, sub, len1, flate);
     let desc: i32 = pf_descriptor(b, out, xref, base, file);
+    // THE CMap COMPRESSED WHEN THE CALLER HAS COMPRESSED IT: `unz`
+    // is `pf-cmap`'s body through zlib, or empty. The compressor is
+    // the caller's (D857), so this module needs no `nome.deflate`.
     pf_cmap(uni, tmp);
-    let text: i32 = pf_stream_object(out, xref, tmp, 0, 0);
+    let text: i32 = pf_cmap_object(out, xref, tmp, unz);
     let cid: i32 = pf_cidfont(b, keep, vertical, out, xref, base, desc, tmp);
     return pf_type0(out, xref, base, cid, text, vertical);
 }
-pub fn probe(b: &[u8], mut sub: &mut crate::port::Cells, mut keep: &mut crate::port::Cells, mut name: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
+pub fn probe(b: &[u8], mut sub: &mut crate::port::Cells, mut keep: &mut crate::port::Cells, mut name: &mut crate::port::Cells, mut uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut unz: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: five objects for a font with a
     // scatter of glyphs kept, including a code point above the
     // basic plane -- which is the one place a surrogate pair can
@@ -676,13 +687,13 @@ pub fn probe(b: &[u8], mut sub: &mut crate::port::Cells, mut keep: &mut crate::p
     crate::port::cells_push(uni, 17);
     crate::port::cells_push(uni, 131134);
     pw_begin(out, xref);
-    acc = (acc * 31) + (pf_embed(b, sub, 64, 0, keep, name, uni, 0, out, xref, base, tmp) + 1);
+    acc = (acc * 31) + (pf_embed(b, sub, 64, 0, keep, name, uni, 0, out, xref, base, tmp, unz) + 1);
     // AND THE REFUSAL, which is the one new answer four languages
     // can be asked for here: every font the driver carries is a
     // horizontal one, so a vertical embed of it is -1 and the
     // bytes are unchanged -- which is the half of §9.7.4.3 that
     // does not need a font with `vhea` to state.
-    acc = (acc * 31) + (pf_embed(b, sub, 64, 0, keep, name, uni, 1, out, xref, base, tmp) + 1);
+    acc = (acc * 31) + (pf_embed(b, sub, 64, 0, keep, name, uni, 1, out, xref, base, tmp, unz) + 1);
     let m: i32 = crate::port::cells_len(out);
     let mut k: i32 = 0;
     acc = (acc * 31) + m;

@@ -674,11 +674,19 @@
     (return (pf-cff-stream out xref sub flate)))
   (return (pf-stream-object out xref sub len1 flate)))
 
+(defn ^I32 pf-cmap-object [^:mut ^Cells out ^:mut ^Cells xref ^Cells body
+                           ^Cells unz]
+  (comment "The ToUnicode stream: `unz` under `/FlateDecode` when there is")
+  (comment "one, and the CMap as written otherwise.")
+  (if (> (cells-len unz) 0)
+    (return (pf-stream-object out xref unz 0 1)))
+  (return (pf-stream-object out xref body 0 0)))
+
 (defn ^:pub ^I32 pf-embed [^Blob b ^Cells sub ^I32 len1 ^I32 flate
                            ^Cells keep ^Cells name ^Cells uni
                            ^I32 vertical
                            ^:mut ^Cells out ^:mut ^Cells xref
-                           ^:mut ^Cells base ^:mut ^Cells tmp]
+                           ^:mut ^Cells base ^:mut ^Cells tmp ^Cells unz]
   (comment "All five objects, in the order a reader never needs and a")
   (comment "writer does: every object is written after the ones it refers")
   (comment "to, so a forward reference never has to be guessed and")
@@ -701,8 +709,11 @@
   (pf-base-name sub name base)
   (let [^I32 file (pf-program b out xref sub len1 flate)]
     (let [^I32 desc (pf-descriptor b out xref base file)]
+      (comment "THE CMap COMPRESSED WHEN THE CALLER HAS COMPRESSED IT: `unz`")
+      (comment "is `pf-cmap`'s body through zlib, or empty. The compressor is")
+      (comment "the caller's (D857), so this module needs no `nome.deflate`.")
       (pf-cmap uni tmp)
-      (let [^I32 text (pf-stream-object out xref tmp 0 0)]
+      (let [^I32 text (pf-cmap-object out xref tmp unz)]
         (let [^I32 cid (pf-cidfont b keep vertical out xref base desc tmp)]
           (return (pf-type0 out xref base cid text vertical)))))))
 
@@ -711,7 +722,7 @@
 (defn ^:pub ^I32 probe [^Blob b ^:mut ^Cells sub ^:mut ^Cells keep
                         ^:mut ^Cells name ^:mut ^Cells uni
                         ^:mut ^Cells out ^:mut ^Cells xref
-                        ^:mut ^Cells base ^:mut ^Cells tmp]
+                        ^:mut ^Cells base ^:mut ^Cells tmp ^:mut ^Cells unz]
   (comment "Through the identity gate: five objects for a font with a")
   (comment "scatter of glyphs kept, including a code point above the")
   (comment "basic plane -- which is the one place a surrogate pair can")
@@ -747,7 +758,7 @@
     (cells-push uni 131134)
     (pw-begin out xref)
     (set acc (+ (* acc 31)
-                (+ (pf-embed b sub 64 0 keep name uni 0 out xref base tmp)
+                (+ (pf-embed b sub 64 0 keep name uni 0 out xref base tmp unz)
                    1)))
     (comment "AND THE REFUSAL, which is the one new answer four languages")
     (comment "can be asked for here: every font the driver carries is a")
@@ -755,7 +766,7 @@
     (comment "bytes are unchanged -- which is the half of §9.7.4.3 that")
     (comment "does not need a font with `vhea` to state.")
     (set acc (+ (* acc 31)
-                (+ (pf-embed b sub 64 0 keep name uni 1 out xref base tmp)
+                (+ (pf-embed b sub 64 0 keep name uni 1 out xref base tmp unz)
                    1)))
     (let [^I32 m (cells-len out)
           ^:mut ^I32 k 0]

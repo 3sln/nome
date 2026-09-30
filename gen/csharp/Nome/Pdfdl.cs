@@ -1340,17 +1340,24 @@ public static class Pdfdl {
         }
         return Pdfimage.PiJpeg(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 5), -1, @out, xref);
     }
-    internal static int PdEmbed(byte[] face, nome.Port.Cells prog, int flate, nome.Port.Cells flags, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+    internal static int PdEmbed(byte[] face, nome.Port.Cells prog, int flate, nome.Port.Cells flags, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells cmap, nome.Port.Cells cmapz) {
         // The five font objects around one program, COMPRESSED WHEN
         // ASKED -- the program is most of the file. `pf-embed` takes the
         // encoded bytes and, separately, the CLEAR-TEXT length, which is
         // Table 126's `Length1` and a number the encoded bytes cannot give
         // back.
+        // 
+        // AND THE ToUnicode CMap, which is text and deflates like a content
+        // stream (D857): built here with `pf-cmap` into `cmap`, compressed
+        // into `cmapz`, and handed over for `pf-embed` to write as it is.
+        nome.Port.CellsDrop(cmapz, 0);
         if (flate == 1) {
+            Pdffont.PfCmap(uni, cmap);
+            Deflate.DzZlib(cmap, cmapz, ztmp, zst, zhead, zprev, zbest, ztoks);
             Deflate.DzZlib(prog, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
-            return Pdffont.PfEmbed(face, zout, nome.Port.CellsLen(prog), 1, flags, fname, uni, 0, @out, xref, @base, tmp);
+            return Pdffont.PfEmbed(face, zout, nome.Port.CellsLen(prog), 1, flags, fname, uni, 0, @out, xref, @base, tmp, cmapz);
         }
-        return Pdffont.PfEmbed(face, prog, nome.Port.CellsLen(prog), 0, flags, fname, uni, 0, @out, xref, @base, tmp);
+        return Pdffont.PfEmbed(face, prog, nome.Port.CellsLen(prog), 0, flags, fname, uni, 0, @out, xref, @base, tmp, cmapz);
     }
     internal static int PdCffTable(byte[] face, nome.Port.Cells @out) {
         // The face's `CFF ` table, whole -- the program a compact face
@@ -1466,15 +1473,15 @@ public static class Pdfdl {
                 if (nome.Port.CellsLen(fbytes) == 0) {
                     return -1;
                 }
-                font = PdEmbed(face, fbytes, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                font = PdEmbed(face, fbytes, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
             } else if (Fontsubset.SbReady(face) == 1) {
                 if (Fontsubset.SbSubset(face, flags, fbytes, lo, dir) == Fontsubset.SbOk()) {
-                    font = PdEmbed(face, fbytes, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                    font = PdEmbed(face, fbytes, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
                 } else {
-                    font = PdEmbed(face, sub, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                    font = PdEmbed(face, sub, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
                 }
             } else {
-                font = PdEmbed(face, sub, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                font = PdEmbed(face, sub, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
             }
             if (font < 0) {
                 return -1;

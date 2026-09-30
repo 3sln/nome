@@ -603,7 +603,15 @@ public static class Pdffont {
         }
         return PfStreamObject(@out, xref, sub, len1, flate);
     }
-    public static int PfEmbed(byte[] b, nome.Port.Cells sub, int len1, int flate, nome.Port.Cells keep, nome.Port.Cells name, nome.Port.Cells uni, int vertical, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp) {
+    internal static int PfCmapObject(nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells body, nome.Port.Cells unz) {
+        // The ToUnicode stream: `unz` under `/FlateDecode` when there is
+        // one, and the CMap as written otherwise.
+        if (nome.Port.CellsLen(unz) > 0) {
+            return PfStreamObject(@out, xref, unz, 0, 1);
+        }
+        return PfStreamObject(@out, xref, body, 0, 0);
+    }
+    public static int PfEmbed(byte[] b, nome.Port.Cells sub, int len1, int flate, nome.Port.Cells keep, nome.Port.Cells name, nome.Port.Cells uni, int vertical, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells unz) {
         // All five objects, in the order a reader never needs and a
         // writer does: every object is written after the ones it refers
         // to, so a forward reference never has to be guessed and
@@ -628,12 +636,15 @@ public static class Pdffont {
         PfBaseName(sub, name, @base);
         int file = PfProgram(b, @out, xref, sub, len1, flate);
         int desc = PfDescriptor(b, @out, xref, @base, file);
+        // THE CMap COMPRESSED WHEN THE CALLER HAS COMPRESSED IT: `unz`
+        // is `pf-cmap`'s body through zlib, or empty. The compressor is
+        // the caller's (D857), so this module needs no `nome.deflate`.
         PfCmap(uni, tmp);
-        int text = PfStreamObject(@out, xref, tmp, 0, 0);
+        int text = PfCmapObject(@out, xref, tmp, unz);
         int cid = PfCidfont(b, keep, vertical, @out, xref, @base, desc, tmp);
         return PfType0(@out, xref, @base, cid, text, vertical);
     }
-    public static int Probe(byte[] b, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells name, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp) {
+    public static int Probe(byte[] b, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells name, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells unz) {
         // Through the identity gate: five objects for a font with a
         // scatter of glyphs kept, including a code point above the
         // basic plane -- which is the one place a surrogate pair can
@@ -672,13 +683,13 @@ public static class Pdffont {
         nome.Port.CellsPush(uni, 17);
         nome.Port.CellsPush(uni, 131134);
         Pdfwrite.PwBegin(@out, xref);
-        acc = (acc * 31) + (PfEmbed(b, sub, 64, 0, keep, name, uni, 0, @out, xref, @base, tmp) + 1);
+        acc = (acc * 31) + (PfEmbed(b, sub, 64, 0, keep, name, uni, 0, @out, xref, @base, tmp, unz) + 1);
         // AND THE REFUSAL, which is the one new answer four languages
         // can be asked for here: every font the driver carries is a
         // horizontal one, so a vertical embed of it is -1 and the
         // bytes are unchanged -- which is the half of §9.7.4.3 that
         // does not need a font with `vhea` to state.
-        acc = (acc * 31) + (PfEmbed(b, sub, 64, 0, keep, name, uni, 1, @out, xref, @base, tmp) + 1);
+        acc = (acc * 31) + (PfEmbed(b, sub, 64, 0, keep, name, uni, 1, @out, xref, @base, tmp, unz) + 1);
         int m = nome.Port.CellsLen(@out);
         int k = 0;
         acc = (acc * 31) + m;

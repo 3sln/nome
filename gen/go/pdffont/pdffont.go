@@ -642,7 +642,16 @@ func pfProgram(b []byte, out *port.Cells, xref *port.Cells, sub *port.Cells, len
 	return pfStreamObject(out, xref, sub, len1, flate)
 }
 
-func PfEmbed(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cells, name *port.Cells, uni *port.Cells, vertical int32, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells) int32 {
+func pfCmapObject(out *port.Cells, xref *port.Cells, body *port.Cells, unz *port.Cells) int32 {
+	// The ToUnicode stream: `unz` under `/FlateDecode` when there is
+	// one, and the CMap as written otherwise.
+	if port.CellsLen(unz) > 0 {
+		return pfStreamObject(out, xref, unz, 0, 1)
+	}
+	return pfStreamObject(out, xref, body, 0, 0)
+}
+
+func PfEmbed(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cells, name *port.Cells, uni *port.Cells, vertical int32, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, unz *port.Cells) int32 {
 	// All five objects, in the order a reader never needs and a
 	// writer does: every object is written after the ones it refers
 	// to, so a forward reference never has to be guessed and
@@ -667,13 +676,16 @@ func PfEmbed(b []byte, sub *port.Cells, len1 int32, flate int32, keep *port.Cell
 	pfBaseName(sub, name, base)
 	var file int32 = pfProgram(b, out, xref, sub, len1, flate)
 	var desc int32 = pfDescriptor(b, out, xref, base, file)
+	// THE CMap COMPRESSED WHEN THE CALLER HAS COMPRESSED IT: `unz`
+	// is `pf-cmap`'s body through zlib, or empty. The compressor is
+	// the caller's (D857), so this module needs no `nome.deflate`.
 	PfCmap(uni, tmp)
-	var text int32 = pfStreamObject(out, xref, tmp, 0, 0)
+	var text int32 = pfCmapObject(out, xref, tmp, unz)
 	var cid int32 = pfCidfont(b, keep, vertical, out, xref, base, desc, tmp)
 	return pfType0(out, xref, base, cid, text, vertical)
 }
 
-func Probe(b []byte, sub *port.Cells, keep *port.Cells, name *port.Cells, uni *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells) int32 {
+func Probe(b []byte, sub *port.Cells, keep *port.Cells, name *port.Cells, uni *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, unz *port.Cells) int32 {
 	// Through the identity gate: five objects for a font with a
 	// scatter of glyphs kept, including a code point above the
 	// basic plane -- which is the one place a surrogate pair can
@@ -712,13 +724,13 @@ func Probe(b []byte, sub *port.Cells, keep *port.Cells, name *port.Cells, uni *p
 	port.CellsPush(uni, 17)
 	port.CellsPush(uni, 131134)
 	pdfwrite.PwBegin(out, xref)
-	acc = (acc * 31) + (PfEmbed(b, sub, 64, 0, keep, name, uni, 0, out, xref, base, tmp) + 1)
+	acc = (acc * 31) + (PfEmbed(b, sub, 64, 0, keep, name, uni, 0, out, xref, base, tmp, unz) + 1)
 	// AND THE REFUSAL, which is the one new answer four languages
 	// can be asked for here: every font the driver carries is a
 	// horizontal one, so a vertical embed of it is -1 and the
 	// bytes are unchanged -- which is the half of §9.7.4.3 that
 	// does not need a font with `vhea` to state.
-	acc = (acc * 31) + (PfEmbed(b, sub, 64, 0, keep, name, uni, 1, out, xref, base, tmp) + 1)
+	acc = (acc * 31) + (PfEmbed(b, sub, 64, 0, keep, name, uni, 1, out, xref, base, tmp, unz) + 1)
 	var m int32 = port.CellsLen(out)
 	var k int32 = 0
 	acc = (acc * 31) + m
