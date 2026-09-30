@@ -2003,7 +2003,11 @@ impl Engine {
                           &mut buf, &mut port::Cells::new(),
                           &mut out, &mut xref, &mut base, &mut tmp,
                           &mut port::Cells::new(), &mut port::Cells::new(),
-                          &mut port::Cells::new(), &mut port::Cells::new()) < 0 {
+                          &mut port::Cells::new(), &mut port::Cells::new(), 1,
+                          &mut port::Cells::new(), &mut port::Cells::new(),
+                          &mut port::Cells::new(), &mut port::Cells::new(),
+                          &mut port::Cells::new(), &mut port::Cells::new(),
+                          &mut port::Cells::new()) < 0 {
             return Vec::new();
         }
         let n = port::cells_len(&mut out);

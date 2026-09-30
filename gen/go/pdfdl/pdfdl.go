@@ -7,6 +7,7 @@ import (
 	"nome/cff"
 	"nome/cffsubset"
 	"nome/cmap"
+	"nome/deflate"
 	"nome/displaylist"
 	"nome/fontsubset"
 	"nome/pdffont"
@@ -815,20 +816,49 @@ func PdPages(index *port.Cells) int32 {
 	return port.CellsLen(index) / PdIndexStride()
 }
 
-func pdStreamOf(out *port.Cells, streams *port.Cells, index *port.Cells, page int32) int32 {
-	// One page's content stream, as a stream object's body. The
-	// dictionary is written by the caller because §7.3.8 says so -- `the
-	// caller writes the dictionary; it is the caller who knows what
-	// filters and what subtype the stream has` -- and here that means
-	// `/Length` and nothing else: no filter, because P5.4's compression
-	// is a separate item and an uncompressed stream is valid.
-	var many int32 = port.CellsAt(index, (page*PdIndexStride())+1)
+func pdNFilterFlate(out *port.Cells) int32 {
+	// `/Filter /FlateDecode`, §7.4.4's zlib stream.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 70)
+	port.CellsPush(out, 105)
+	port.CellsPush(out, 108)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 70)
+	port.CellsPush(out, 108)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 68)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 99)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 100)
+	port.CellsPush(out, 101)
+	return 0
+}
+
+func pdStreamDict(out *port.Cells, many int32, flate int32) int32 {
+	// A content stream's dictionary. Written by the caller because
+	// §7.3.8 says so -- `the caller writes the dictionary; it is the
+	// caller who knows what filters and what subtype the stream has`
+	// -- and here that means `/Length`, and `/Filter /FlateDecode`
+	// when the bytes are compressed. `many` is the ENCODED length,
+	// which is what §7.3.8.2 means by `the number of bytes from the
+	// beginning of the line following the keyword stream`.
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
 	pdNLength(out)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwInt(out, many)
 	pdfwrite.PwSpace(out)
+	if flate == 1 {
+		pdNFilterFlate(out)
+		pdfwrite.PwSpace(out)
+	}
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwLine(out)
 	return many
@@ -954,6 +984,19 @@ func pdXobject(images *port.Cells, id int32, body *port.Cells, palette *port.Cel
 	return pdfimage.PiJpeg(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref)
 }
 
+func pdEmbed(face []byte, prog *port.Cells, flate int32, flags *port.Cells, fname *port.Cells, uni *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	// The five font objects around one program, COMPRESSED WHEN
+	// ASKED -- the program is most of the file. `pf-embed` takes the
+	// encoded bytes and, separately, the CLEAR-TEXT length, which is
+	// Table 126's `Length1` and a number the encoded bytes cannot give
+	// back.
+	if flate == 1 {
+		deflate.DzZlib(prog, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		return pdffont.PfEmbed(face, zout, port.CellsLen(prog), 1, flags, fname, uni, 0, out, xref, base, tmp)
+	}
+	return pdffont.PfEmbed(face, prog, port.CellsLen(prog), 0, flags, fname, uni, 0, out, xref, base, tmp)
+}
+
 func pdCffTable(face []byte, out *port.Cells) int32 {
 	// The face's `CFF ` table, whole -- the program a compact face
 	// embeds when `cf-subset` declines it. Nothing, when the table
@@ -1020,7 +1063,7 @@ func PdKeepFlags(face []byte, keep *port.Cells, flags *port.Cells) int32 {
 	return 0
 }
 
-func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells) int32 {
+func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
 	// A whole PDF from one content stream a page. Answers the CATALOG's
 	// object number, which is what `/Root` in the trailer points at and
 	// what a law can check the numbering against.
@@ -1070,15 +1113,15 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 			if port.CellsLen(fbytes) == 0 {
 				return -1
 			}
-			font = pdffont.PfEmbed(face, fbytes, port.CellsLen(fbytes), 0, flags, fname, uni, 0, out, xref, base, tmp)
+			font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		} else if fontsubset.SbReady(face) == 1 {
 			if fontsubset.SbSubset(face, flags, fbytes, lo, dir) == fontsubset.SbOk() {
-				font = pdffont.PfEmbed(face, fbytes, port.CellsLen(fbytes), 0, flags, fname, uni, 0, out, xref, base, tmp)
+				font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 			} else {
-				font = pdffont.PfEmbed(face, sub, port.CellsLen(sub), 0, flags, fname, uni, 0, out, xref, base, tmp)
+				font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 			}
 		} else {
-			font = pdffont.PfEmbed(face, sub, port.CellsLen(sub), 0, flags, fname, uni, 0, out, xref, base, tmp)
+			font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		}
 		if font < 0 {
 			return -1
@@ -1123,10 +1166,19 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 		if firstStream < 0 {
 			firstStream = num
 		}
-		var many int32 = pdStreamOf(out, streams, index, p)
+		var many int32 = port.CellsAt(index, (p*PdIndexStride())+1)
 		var at int32 = port.CellsAt(index, p*PdIndexStride())
 		pdCopy(buf, streams, at, many)
-		pdfwrite.PwStream(out, buf)
+		// COMPRESSED WHEN ASKED, and the dictionary says
+		// so: a content stream is text, and text deflates.
+		if flate == 1 {
+			deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+			pdStreamDict(out, port.CellsLen(zout), 1)
+			pdfwrite.PwStream(out, zout)
+		} else {
+			pdStreamDict(out, many, 0)
+			pdfwrite.PwStream(out, buf)
+		}
 		pdfwrite.PwClose(out)
 		p += 1
 	}

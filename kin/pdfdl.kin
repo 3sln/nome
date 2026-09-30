@@ -45,6 +45,7 @@
             [nome.cffsubset :refer [cf-subset cf-ok]]
             [nome.cff :refer [cz-tag-cff]]
             [nome.cmap :refer [table-offset]]
+            [nome.deflate :refer [dz-zlib]]
             [nome.pdfimage :refer [pi-jpeg pi-samples pi-png-predictor]]
             [nome.pngread :refer [pr-legal pr-channels]]
             [nome.pdfwrite :refer [pw-lu pw-real pw-int pw-begin pw-open
@@ -820,24 +821,38 @@
 (defn ^:pub ^I32 pd-pages [^Cells index]
   (return (quot (cells-len index) (pd-index-stride))))
 
-(defn ^I32 pd-stream-of [^:mut ^Cells out ^Cells streams ^Cells index
-                         ^I32 page]
-  (comment "One page's content stream, as a stream object's body. The")
-  (comment "dictionary is written by the caller because §7.3.8 says so -- `the")
-  (comment "caller writes the dictionary; it is the caller who knows what")
-  (comment "filters and what subtype the stream has` -- and here that means")
-  (comment "`/Length` and nothing else: no filter, because P5.4's compression")
-  (comment "is a separate item and an uncompressed stream is valid.")
-  (let [^I32 many (cells-at index (+ (* page (pd-index-stride)) 1))]
-    (pw-dict-open out)
-    (pw-space out)
-    (pd-n-length out)
-    (pw-space out)
-    (pw-int out many)
-    (pw-space out)
-    (pw-dict-close out)
-    (pw-line out)
-    (return many)))
+(defn ^I32 pd-n-filter-flate [^:mut ^Cells out]
+  (comment "`/Filter /FlateDecode`, §7.4.4's zlib stream.")
+  (cells-push out 47)
+  (cells-push out 70) (cells-push out 105) (cells-push out 108)
+  (cells-push out 116) (cells-push out 101) (cells-push out 114)
+  (cells-push out 32) (cells-push out 47)
+  (cells-push out 70) (cells-push out 108) (cells-push out 97)
+  (cells-push out 116) (cells-push out 101) (cells-push out 68)
+  (cells-push out 101) (cells-push out 99) (cells-push out 111)
+  (cells-push out 100) (cells-push out 101)
+  (return 0))
+
+(defn ^I32 pd-stream-dict [^:mut ^Cells out ^I32 many ^I32 flate]
+  (comment "A content stream's dictionary. Written by the caller because")
+  (comment "§7.3.8 says so -- `the caller writes the dictionary; it is the")
+  (comment "caller who knows what filters and what subtype the stream has`")
+  (comment "-- and here that means `/Length`, and `/Filter /FlateDecode`")
+  (comment "when the bytes are compressed. `many` is the ENCODED length,")
+  (comment "which is what §7.3.8.2 means by `the number of bytes from the")
+  (comment "beginning of the line following the keyword stream`.")
+  (pw-dict-open out)
+  (pw-space out)
+  (pd-n-length out)
+  (pw-space out)
+  (pw-int out many)
+  (pw-space out)
+  (if (== flate 1)
+    (do (pd-n-filter-flate out)
+        (pw-space out)))
+  (pw-dict-close out)
+  (pw-line out)
+  (return many))
 
 (defn ^I32 pd-copy [^:mut ^Cells buf ^Cells streams ^I32 at ^I32 many]
   (comment "One page's bytes on their own. COPIED RATHER THAN SLICED, because")
@@ -957,6 +972,24 @@
                    (pd-image-cell images id 4)
                    (pd-image-cell images id 5) -1 out xref)))
 
+(defn ^I32 pd-embed [^Blob face ^Cells prog ^I32 flate ^Cells flags
+                     ^Cells fname ^Cells uni ^:mut ^Cells out
+                     ^:mut ^Cells xref ^:mut ^Cells base ^:mut ^Cells tmp
+                     ^:mut ^Cells zout ^:mut ^Cells ztmp ^:mut ^Cells zst
+                     ^:mut ^Cells zhead ^:mut ^Cells zprev ^:mut ^Cells zbest
+                     ^:mut ^Cells ztoks]
+  (comment "The five font objects around one program, COMPRESSED WHEN")
+  (comment "ASKED -- the program is most of the file. `pf-embed` takes the")
+  (comment "encoded bytes and, separately, the CLEAR-TEXT length, which is")
+  (comment "Table 126's `Length1` and a number the encoded bytes cannot give")
+  (comment "back.")
+  (if (== flate 1)
+    (do (dz-zlib prog zout ztmp zst zhead zprev zbest ztoks)
+        (return (pf-embed face zout (cells-len prog) 1 flags fname uni 0 out
+                          xref base tmp))))
+  (return (pf-embed face prog (cells-len prog) 0 flags fname uni 0 out xref
+                    base tmp)))
+
 (defn ^I32 pd-cff-table [^Blob face ^:mut ^Cells out]
   (comment "The face's `CFF ` table, whole -- the program a compact face")
   (comment "embeds when `cf-subset` declines it. Nothing, when the table")
@@ -1020,7 +1053,10 @@
                           ^:mut ^Cells xref ^:mut ^Cells base
                           ^:mut ^Cells tmp ^:mut ^Cells flags
                           ^:mut ^Cells fbytes ^:mut ^Cells lo
-                          ^:mut ^Cells dir]
+                          ^:mut ^Cells dir ^I32 flate ^:mut ^Cells zout
+                          ^:mut ^Cells ztmp ^:mut ^Cells zst
+                          ^:mut ^Cells zhead ^:mut ^Cells zprev
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks]
   (comment "A whole PDF from one content stream a page. Answers the CATALOG's")
   (comment "object number, which is what `/Root` in the trailer points at and")
   (comment "what a law can check the numbering against.")
@@ -1067,16 +1103,20 @@
                     (pd-cff-table face fbytes))
                   (if (== (cells-len fbytes) 0)
                     (return -1))
-                  (set font (pf-embed face fbytes (cells-len fbytes) 0 flags
-                                      fname uni 0 out xref base tmp)))
+                  (set font (pd-embed face fbytes flate flags fname uni out
+                                      xref base tmp zout ztmp zst zhead zprev
+                                      zbest ztoks)))
               (if (== (sb-ready face) 1)
                 (if (== (sb-subset face flags fbytes lo dir) (sb-ok))
-                  (set font (pf-embed face fbytes (cells-len fbytes) 0 flags
-                                      fname uni 0 out xref base tmp))
-                  (set font (pf-embed face sub (cells-len sub) 0 flags fname
-                                      uni 0 out xref base tmp)))
-                (set font (pf-embed face sub (cells-len sub) 0 flags fname
-                                    uni 0 out xref base tmp))))
+                  (set font (pd-embed face fbytes flate flags fname uni out
+                                      xref base tmp zout ztmp zst zhead zprev
+                                      zbest ztoks))
+                  (set font (pd-embed face sub flate flags fname uni out xref
+                                      base tmp zout ztmp zst zhead zprev zbest
+                                      ztoks)))
+                (set font (pd-embed face sub flate flags fname uni out xref
+                                    base tmp zout ztmp zst zhead zprev zbest
+                                    ztoks))))
             (if (< font 0)
               (return -1))))
     (comment "THEN THE IMAGES, one XObject each for every drawable one, and")
@@ -1115,10 +1155,18 @@
         (do (let [^I32 num (pw-open out xref)]
               (if (< first-stream 0)
                 (set first-stream num)))
-            (let [^I32 many (pd-stream-of out streams index p)
+            (let [^I32 many (cells-at index
+                                      (+ (* p (pd-index-stride)) 1))
                   ^I32 at (cells-at index (* p (pd-index-stride)))]
               (pd-copy buf streams at many)
-              (pw-stream out buf))
+              (comment "COMPRESSED WHEN ASKED, and the dictionary says")
+              (comment "so: a content stream is text, and text deflates.")
+              (if (== flate 1)
+                (do (dz-zlib buf zout ztmp zst zhead zprev zbest ztoks)
+                    (pd-stream-dict out (cells-len zout) 1)
+                    (pw-stream out zout))
+                (do (pd-stream-dict out many 0)
+                    (pw-stream out buf))))
             (pw-close out)
             (set p (+ p 1)))))
     (comment "n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only")

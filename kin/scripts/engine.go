@@ -12,6 +12,7 @@ import (
 	"compress/zlib"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1399,10 +1400,10 @@ func main() {
 			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(40, 20)}
 		})
 		g := nomeapi.New(cfg)
-		return g.Render(html, nomeapi.Medium{
+		return readable(g.Render(html, nomeapi.Medium{
 			Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-		})
+		}))
 	}
 	pdf := render(`<html><head><style>body{margin:0;display:contents}` +
 		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
@@ -1448,7 +1449,7 @@ func main() {
 	// AND TEXT REACHES THE PAGE, which needs a FONT: §9.7's five objects and a
 	// `/Resources` entry naming the Type 0 one. `pf-embed` has written those five
 	// since D5xx's P5.5 and nothing called it.
-	renderText := func(html string) []byte {
+	renderRaw := func(html string) []byte {
 		cfg := nomeapi.NewConfig()
 		cfg.BaseURL = "https://example.org/t/"
 		cfg.Resolver("https", func(u string) resources.Outcome {
@@ -1460,6 +1461,10 @@ func main() {
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
 		})
 	}
+	// THE ROWS READ OPERATORS, and since D853 the streams that hold them are
+	// compressed -- so every row below reads the file with its FlateDecode
+	// streams inflated in place, and the rows about compression read it raw.
+	renderText := func(html string) []byte { return readable(renderRaw(html)) }
 	textPDF := renderText(`<html><head><style>` + fontCSS +
 		`body{margin:0;display:contents}` +
 		`p{font:16px A;line-height:20px;width:400px;margin:0;color:#000000}` +
@@ -1507,8 +1512,37 @@ func main() {
 	}
 	check("and the embedded program is a subset of the face",
 		fmt.Sprint(program > 0 && program < len(realFont)/8), "true")
+	// AND THE STREAMS ARE COMPRESSED, which they were not until D853: §7.4.4's
+	// FlateDecode over the content stream and the font program. THE FILE AS
+	// WRITTEN, not the readable copy every other row reads.
+	textRaw := renderRaw(`<html><head><style>` + fontCSS +
+		`body{margin:0;display:contents}` +
+		`p{font:16px A;line-height:20px;width:400px;margin:0;color:#000000}` +
+		`</style></head><body><p>hello</p></body></html>`)
 	check("and so is the file",
-		fmt.Sprint(len(textPDF) < len(realFont)/8), "true")
+		fmt.Sprint(len(textRaw) < len(realFont)/8), "true")
+	check("and its content stream and font program are both compressed",
+		fmt.Sprint(bytes.Count(textRaw, []byte("/Filter /FlateDecode"))), "2")
+	check("so no operator is legible in the file as written",
+		fmt.Sprint(bytes.Contains(textRaw, []byte(" Tj\n"))), "false")
+	check("and the file as written is smaller than the one it inflates to",
+		fmt.Sprint(len(textRaw) < len(textPDF)), "true")
+	// AND A READER CAN INFLATE THEM: `readable` is zlib's, not nome's, and it
+	// leaves a stream it cannot inflate as it found it -- so a stream that SAYS
+	// FlateDecode and is not would still say so here.
+	check("and every compressed stream inflates",
+		fmt.Sprint(bytes.Count(textPDF, []byte("/FlateDecode"))), "0")
+	// AND `/Length1` IS THE PROGRAM'S CLEAR-TEXT LENGTH, Table 126's, and not
+	// the compressed one -- which is the program stream's `/Length` once
+	// inflated.
+	font1 := regexp.MustCompile(`/Length (\d+) /Length1 (\d+)`).FindSubmatch(
+		textPDF)
+	check("and the program's Length1 is its clear-text length",
+		fmt.Sprint(font1 != nil && string(font1[1]) == string(font1[2])),
+		"true")
+	check("and the file as written is well-formed",
+		fmt.Sprint(bytes.HasPrefix(textRaw, []byte("%PDF-")) &&
+			bytes.HasSuffix(textRaw, []byte("%%EOF\n"))), "true")
 	// AND `/W` NAMES THE GLYPHS DRAWN, which until D852 it did not: `keep` is
 	// the ids in the order the page met them -- h e l l o, 75 72 79 79 82 --
 	// and it was handed to `pf-embed` AS THE FLAGS, so `/W` gave the widths of
@@ -1534,13 +1568,13 @@ func main() {
 	cffCfg.Resolver("https", func(u string) resources.Outcome {
 		return resources.Outcome{Kind: resources.Found, Bytes: cffFace}
 	})
-	cffPDF := nomeapi.New(cffCfg).Render(`<html><head><style>`+fontCSS+
-		`body{margin:0;display:contents}`+
+	cffPDF := readable(nomeapi.New(cffCfg).Render(`<html><head><style>`+
+		fontCSS+`body{margin:0;display:contents}`+
 		`p{font:16px A;line-height:20px;width:400px;margin:0}`+
 		`</style></head><body><p>hello</p></body></html>`, nomeapi.Medium{
 		Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 		Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-	})
+	}))
 	check("a CFF face's text is drawn",
 		fmt.Sprint(bytes.Count(cffPDF, []byte(" Tj\n"))), "5")
 	program3 := regexp.MustCompile(
@@ -1630,10 +1664,10 @@ func main() {
 			return resources.Outcome{Kind: resources.Found, Bytes: pic}
 		})
 		g := nomeapi.New(cfg)
-		return g.Render(html, nomeapi.Medium{
+		return readable(g.Render(html, nomeapi.Medium{
 			Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
-		})
+		}))
 	}
 	imgHTML := `<html><head><style>body{margin:0;display:contents}` +
 		`img{display:block;margin:0;width:80px;height:40px}` +
@@ -3850,4 +3884,48 @@ func pngIDAT(b []byte) []byte {
 func oneJPEG(w, h int32) []byte {
 	return []byte{0xFF, 0xD8, 0xFF, 0xC0, 0, 11, 8,
 		byte(h >> 8), byte(h), byte(w >> 8), byte(w), 1, 0, 0x11, 0}
+}
+
+// readable is a PDF with every FlateDecode stream that is not an image
+// inflated in place, its `/Filter` dropped and its `/Length` the inflated one --
+// the file a row can search for operators in. The cross-reference table is
+// left as it was, so this is a thing to READ and not a file to open. A stream
+// that does not inflate is left compressed, so the row that wanted its
+// operators fails rather than this.
+func readable(pdf []byte) []byte {
+	dict := regexp.MustCompile(`<<([^<>]*)>>\nstream\n`)
+	length := regexp.MustCompile(`/Length (\d+)`)
+	var out bytes.Buffer
+	at := 0
+	for _, m := range dict.FindAllSubmatchIndex(pdf, -1) {
+		if m[0] < at {
+			continue
+		}
+		body := string(pdf[m[2]:m[3]])
+		lm := length.FindStringSubmatchIndex(body)
+		if !strings.Contains(body, "/Filter /FlateDecode") ||
+			strings.Contains(body, "/Image") || lm == nil {
+			continue
+		}
+		n, _ := strconv.Atoi(body[lm[2]:lm[3]])
+		if m[1]+n > len(pdf) {
+			continue
+		}
+		zr, err := zlib.NewReader(bytes.NewReader(pdf[m[1] : m[1]+n]))
+		if err != nil {
+			continue
+		}
+		plain, err := io.ReadAll(zr)
+		if err != nil {
+			continue
+		}
+		body = body[:lm[0]] + "/Length " + strconv.Itoa(len(plain)) + body[lm[1]:]
+		body = strings.Replace(body, "/Filter /FlateDecode ", "", 1)
+		out.Write(pdf[at:m[0]])
+		out.WriteString("<<" + body + ">>\nstream\n")
+		out.Write(plain)
+		at = m[1] + n
+	}
+	out.Write(pdf[at:])
+	return out.Bytes()
 }

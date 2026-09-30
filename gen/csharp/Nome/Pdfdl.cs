@@ -755,20 +755,48 @@ public static class Pdfdl {
     public static int PdPages(nome.Port.Cells index) {
         return nome.Port.CellsLen(index) / PdIndexStride();
     }
-    internal static int PdStreamOf(nome.Port.Cells @out, nome.Port.Cells streams, nome.Port.Cells index, int page) {
-        // One page's content stream, as a stream object's body. The
-        // dictionary is written by the caller because §7.3.8 says so -- `the
-        // caller writes the dictionary; it is the caller who knows what
-        // filters and what subtype the stream has` -- and here that means
-        // `/Length` and nothing else: no filter, because P5.4's compression
-        // is a separate item and an uncompressed stream is valid.
-        int many = nome.Port.CellsAt(index, (page * PdIndexStride()) + 1);
+    internal static int PdNFilterFlate(nome.Port.Cells @out) {
+        // `/Filter /FlateDecode`, §7.4.4's zlib stream.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 70);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 108);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 70);
+        nome.Port.CellsPush(@out, 108);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 68);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 99);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 100);
+        nome.Port.CellsPush(@out, 101);
+        return 0;
+    }
+    internal static int PdStreamDict(nome.Port.Cells @out, int many, int flate) {
+        // A content stream's dictionary. Written by the caller because
+        // §7.3.8 says so -- `the caller writes the dictionary; it is the
+        // caller who knows what filters and what subtype the stream has`
+        // -- and here that means `/Length`, and `/Filter /FlateDecode`
+        // when the bytes are compressed. `many` is the ENCODED length,
+        // which is what §7.3.8.2 means by `the number of bytes from the
+        // beginning of the line following the keyword stream`.
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
         PdNLength(@out);
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwInt(@out, many);
         Pdfwrite.PwSpace(@out);
+        if (flate == 1) {
+            PdNFilterFlate(@out);
+            Pdfwrite.PwSpace(@out);
+        }
         Pdfwrite.PwDictClose(@out);
         Pdfwrite.PwLine(@out);
         return many;
@@ -890,6 +918,18 @@ public static class Pdfdl {
         }
         return Pdfimage.PiJpeg(body, PdImageCell(images, id, 2), PdImageCell(images, id, 3), PdImageCell(images, id, 4), PdImageCell(images, id, 5), -1, @out, xref);
     }
+    internal static int PdEmbed(byte[] face, nome.Port.Cells prog, int flate, nome.Port.Cells flags, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        // The five font objects around one program, COMPRESSED WHEN
+        // ASKED -- the program is most of the file. `pf-embed` takes the
+        // encoded bytes and, separately, the CLEAR-TEXT length, which is
+        // Table 126's `Length1` and a number the encoded bytes cannot give
+        // back.
+        if (flate == 1) {
+            Deflate.DzZlib(prog, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            return Pdffont.PfEmbed(face, zout, nome.Port.CellsLen(prog), 1, flags, fname, uni, 0, @out, xref, @base, tmp);
+        }
+        return Pdffont.PfEmbed(face, prog, nome.Port.CellsLen(prog), 0, flags, fname, uni, 0, @out, xref, @base, tmp);
+    }
     internal static int PdCffTable(byte[] face, nome.Port.Cells @out) {
         // The face's `CFF ` table, whole -- the program a compact face
         // embeds when `cf-subset` declines it. Nothing, when the table
@@ -954,7 +994,7 @@ public static class Pdfdl {
         }
         return 0;
     }
-    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir) {
+    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -1004,15 +1044,15 @@ public static class Pdfdl {
                 if (nome.Port.CellsLen(fbytes) == 0) {
                     return -1;
                 }
-                font = Pdffont.PfEmbed(face, fbytes, nome.Port.CellsLen(fbytes), 0, flags, fname, uni, 0, @out, xref, @base, tmp);
+                font = PdEmbed(face, fbytes, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             } else if (Fontsubset.SbReady(face) == 1) {
                 if (Fontsubset.SbSubset(face, flags, fbytes, lo, dir) == Fontsubset.SbOk()) {
-                    font = Pdffont.PfEmbed(face, fbytes, nome.Port.CellsLen(fbytes), 0, flags, fname, uni, 0, @out, xref, @base, tmp);
+                    font = PdEmbed(face, fbytes, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                 } else {
-                    font = Pdffont.PfEmbed(face, sub, nome.Port.CellsLen(sub), 0, flags, fname, uni, 0, @out, xref, @base, tmp);
+                    font = PdEmbed(face, sub, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                 }
             } else {
-                font = Pdffont.PfEmbed(face, sub, nome.Port.CellsLen(sub), 0, flags, fname, uni, 0, @out, xref, @base, tmp);
+                font = PdEmbed(face, sub, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             }
             if (font < 0) {
                 return -1;
@@ -1057,10 +1097,19 @@ public static class Pdfdl {
             if (firstStream < 0) {
                 firstStream = num;
             }
-            int many = PdStreamOf(@out, streams, index, p);
+            int many = nome.Port.CellsAt(index, (p * PdIndexStride()) + 1);
             int at = nome.Port.CellsAt(index, p * PdIndexStride());
             PdCopy(buf, streams, at, many);
-            Pdfwrite.PwStream(@out, buf);
+            // COMPRESSED WHEN ASKED, and the dictionary says
+            // so: a content stream is text, and text deflates.
+            if (flate == 1) {
+                Deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                PdStreamDict(@out, nome.Port.CellsLen(zout), 1);
+                Pdfwrite.PwStream(@out, zout);
+            } else {
+                PdStreamDict(@out, many, 0);
+                Pdfwrite.PwStream(@out, buf);
+            }
             Pdfwrite.PwClose(@out);
             p += 1;
         }

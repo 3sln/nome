@@ -748,7 +748,10 @@ public sealed class Engine {
         if (nome.Pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
                 alphas, imgbytes, images, xobjects, buf, nome.Port.NewCells(),
                 outp, xref, fbase, ftmp, nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells()) < 0) {
+                nome.Port.NewCells(), nome.Port.NewCells(), 1,
+                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells()) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.CellsLen(outp)];

@@ -4,6 +4,7 @@
 use crate::nome::cff::*;
 use crate::nome::cffsubset::*;
 use crate::nome::cmap::*;
+use crate::nome::deflate::*;
 use crate::nome::displaylist::*;
 use crate::nome::fontsubset::*;
 use crate::nome::pdffont::*;
@@ -762,20 +763,48 @@ pub fn pd_size_stride() -> i32 {
 pub fn pd_pages(index: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(index) / pd_index_stride();
 }
-pub(crate) fn pd_stream_of(mut out: &mut crate::port::Cells, streams: &mut crate::port::Cells, index: &mut crate::port::Cells, page: i32) -> i32 {
-    // One page's content stream, as a stream object's body. The
-    // dictionary is written by the caller because §7.3.8 says so -- `the
-    // caller writes the dictionary; it is the caller who knows what
-    // filters and what subtype the stream has` -- and here that means
-    // `/Length` and nothing else: no filter, because P5.4's compression
-    // is a separate item and an uncompressed stream is valid.
-    let many: i32 = crate::port::cells_at(index, (page * pd_index_stride()) + 1);
+pub(crate) fn pd_n_filter_flate(mut out: &mut crate::port::Cells) -> i32 {
+    // `/Filter /FlateDecode`, §7.4.4's zlib stream.
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 70);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 108);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 114);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 70);
+    crate::port::cells_push(out, 108);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 68);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 99);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 100);
+    crate::port::cells_push(out, 101);
+    return 0;
+}
+pub(crate) fn pd_stream_dict(mut out: &mut crate::port::Cells, many: i32, flate: i32) -> i32 {
+    // A content stream's dictionary. Written by the caller because
+    // §7.3.8 says so -- `the caller writes the dictionary; it is the
+    // caller who knows what filters and what subtype the stream has`
+    // -- and here that means `/Length`, and `/Filter /FlateDecode`
+    // when the bytes are compressed. `many` is the ENCODED length,
+    // which is what §7.3.8.2 means by `the number of bytes from the
+    // beginning of the line following the keyword stream`.
     pw_dict_open(out);
     pw_space(out);
     pd_n_length(out);
     pw_space(out);
     pw_int(out, many);
     pw_space(out);
+    if flate == 1 {
+        pd_n_filter_flate(out);
+        pw_space(out);
+    }
     pw_dict_close(out);
     pw_line(out);
     return many;
@@ -897,6 +926,18 @@ pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, body: &mut cr
     }
     return pi_jpeg(body, pd_image_cell(images, id, 2), pd_image_cell(images, id, 3), pd_image_cell(images, id, 4), pd_image_cell(images, id, 5), -1, out, xref);
 }
+pub(crate) fn pd_embed(face: &[u8], prog: &mut crate::port::Cells, flate: i32, flags: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    // The five font objects around one program, COMPRESSED WHEN
+    // ASKED -- the program is most of the file. `pf-embed` takes the
+    // encoded bytes and, separately, the CLEAR-TEXT length, which is
+    // Table 126's `Length1` and a number the encoded bytes cannot give
+    // back.
+    if flate == 1 {
+        dz_zlib(prog, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        return pf_embed(face, zout, crate::port::cells_len(prog), 1, flags, fname, uni, 0, out, xref, base, tmp);
+    }
+    return pf_embed(face, prog, crate::port::cells_len(prog), 0, flags, fname, uni, 0, out, xref, base, tmp);
+}
 pub(crate) fn pd_cff_table(face: &[u8], mut out: &mut crate::port::Cells) -> i32 {
     // The face's `CFF ` table, whole -- the program a compact face
     // embeds when `cf-subset` declines it. Nothing, when the table
@@ -961,7 +1002,7 @@ pub fn pd_keep_flags(face: &[u8], keep: &mut crate::port::Cells, mut flags: &mut
     }
     return 0;
 }
-pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut fbytes: &mut crate::port::Cells, mut lo: &mut crate::port::Cells, mut dir: &mut crate::port::Cells) -> i32 {
+pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut fbytes: &mut crate::port::Cells, mut lo: &mut crate::port::Cells, mut dir: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
     // A whole PDF from one content stream a page. Answers the CATALOG's
     // object number, which is what `/Root` in the trailer points at and
     // what a law can check the numbering against.
@@ -1011,15 +1052,15 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
             if crate::port::cells_len(fbytes) == 0 {
                 return -1;
             }
-            font = pf_embed(face, fbytes, crate::port::cells_len(fbytes), 0, flags, fname, uni, 0, out, xref, base, tmp);
+            font = pd_embed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         } else if sb_ready(face) == 1 {
             if sb_subset(face, flags, fbytes, lo, dir) == sb_ok() {
-                font = pf_embed(face, fbytes, crate::port::cells_len(fbytes), 0, flags, fname, uni, 0, out, xref, base, tmp);
+                font = pd_embed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             } else {
-                font = pf_embed(face, sub, crate::port::cells_len(sub), 0, flags, fname, uni, 0, out, xref, base, tmp);
+                font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             }
         } else {
-            font = pf_embed(face, sub, crate::port::cells_len(sub), 0, flags, fname, uni, 0, out, xref, base, tmp);
+            font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         }
         if font < 0 {
             return -1;
@@ -1064,10 +1105,19 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
         if first_stream < 0 {
             first_stream = num;
         }
-        let many: i32 = pd_stream_of(out, streams, index, p);
+        let many: i32 = crate::port::cells_at(index, (p * pd_index_stride()) + 1);
         let at: i32 = crate::port::cells_at(index, p * pd_index_stride());
         pd_copy(buf, streams, at, many);
-        pw_stream(out, buf);
+        // COMPRESSED WHEN ASKED, and the dictionary says
+        // so: a content stream is text, and text deflates.
+        if flate == 1 {
+            dz_zlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            pd_stream_dict(out, crate::port::cells_len(zout), 1);
+            pw_stream(out, zout);
+        } else {
+            pd_stream_dict(out, many, 0);
+            pw_stream(out, buf);
+        }
         pw_close(out);
         p += 1;
     }

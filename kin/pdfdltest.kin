@@ -506,7 +506,8 @@
     (assert-eq (pd-pages index) 1 "one page")
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells)) 4
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)) 4
                "and the catalog is object four")
     (comment "1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the")
     (comment "xref counts object zero too, so `pw-objects` answers five.")
@@ -531,7 +532,8 @@
     (assert-eq (pd-pages index) 3 "three pages")
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells)) 8
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)) 8
                "and the catalog is object 2n+2")
     (assert-eq (pw-objects xref) 9 "nine entries including the free one")))
 
@@ -551,7 +553,8 @@
     (push-page streams index sizes 66 5 40800 52800)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells))
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells))
     (comment "`AAA` appears and so does `BBBBB`, which is only true if each")
     (comment "stream was copied from its own offset for its own length.")
     (cells-push aaa 65) (cells-push aaa 65) (cells-push aaa 65)
@@ -580,7 +583,8 @@
     (assert-eq (pd-pages index) 0 "no pages")
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells)) -1 "and no file")
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)) -1 "and no file")
     (assert-eq (cells-len out) 0 "not even a header")))
 
 ;; AND THE PAGE SIZE REACHES THE `/MediaBox`, which is the one number in these
@@ -601,7 +605,8 @@
     (push-page streams index sizes 65 4 26880 38080)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells))
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells))
     (comment "`[0 0 315 446.25]`")
     (cells-push want 91)
     (cells-push want 48) (cells-push want 32)
@@ -633,7 +638,8 @@
     (push-page streams index sizes 66 4 40800 52800)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells))
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells))
     (cells-push count-key 47)
     (cells-push count-key 67) (cells-push count-key 111)
     (cells-push count-key 117) (cells-push count-key 110)
@@ -736,7 +742,8 @@
     (push-page streams index sizes 66 5 192 256)
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells)) 6
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)) 6
                "two pages make the catalog object six")
     (comment "`/Count 2`, which a tree that counted one would not have.")
     (cells-drop want 0)
@@ -870,7 +877,8 @@
     (cells-push alphas 128)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
              alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells))
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells))
     (comment "`/A128 << /ca 0.5 >>`")
     (cells-push want 47) (cells-push want 65)
     (cells-push want 49) (cells-push want 50) (cells-push want 56)
@@ -896,7 +904,8 @@
     (push-page streams index sizes 65 3 64 128)
     (pd-file streams index sizes (text-blob "") sub keep fname uni
              alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells))
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells))
     (cells-push key 47)
     (cells-push key 82) (cells-push key 101) (cells-push key 115)
     (cells-push key 111) (cells-push key 117) (cells-push key 114)
@@ -929,7 +938,8 @@
     (assert-that (> (pd-file streams index sizes (text-blob "") sub keep fname
                              uni alphas imgbytes images xobjects buf (new-cells) out xref
                              base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells)) 0)
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)) 0)
                  "the file is written")
     (assert-eq (cells-len xobjects) 2 "one image, one id and one object")
     (assert-eq (cells-at xobjects 0) 0 "the image is id 0")
@@ -978,7 +988,8 @@
     (cells-push images 0) (cells-push images 0)
     (pd-file streams index sizes (text-blob "") sub keep fname uni alphas
              imgbytes images xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells))
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells))
     (assert-eq (cells-len xobjects) 2 "one drawable image")
     (assert-eq (cells-at xobjects 0) 2 "and it is id 2")
     (comment "`/Im2 ` -- and not `/Im0`, which is the undrawable PNG.")
@@ -1043,7 +1054,8 @@
     (assert-that (> (pd-file streams index sizes (text-blob "") sub keep fname
                              uni alphas imgbytes images xobjects buf (new-cells)
                              out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells)) 0)
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)) 0)
                  "the file is written")
     (comment "`/FlateDecode` -- and NOT `/DCTDecode`, which is the JPEG writer.")
     (cells-push want 70) (cells-push want 108) (cells-push want 97)
@@ -1085,7 +1097,8 @@
     (cells-push images 2) (cells-push images 6)
     (pd-file streams index sizes (text-blob "") sub keep fname uni alphas
              imgbytes images xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
-                          (new-cells))
+                          (new-cells) 0 (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells))
     (comment "`/Indexed`")
     (cells-push want 47) (cells-push want 73) (cells-push want 110)
     (cells-push want 100) (cells-push want 101) (cells-push want 120)

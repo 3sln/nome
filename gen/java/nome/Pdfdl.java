@@ -755,20 +755,48 @@ public final class Pdfdl {
     public static int pdPages(nome.Port.Cells index) {
         return nome.Port.cellsLen(index) / pdIndexStride();
     }
-    public static int pdStreamOf(nome.Port.Cells out, nome.Port.Cells streams, nome.Port.Cells index, int page) {
-        // One page's content stream, as a stream object's body. The
-        // dictionary is written by the caller because §7.3.8 says so -- `the
-        // caller writes the dictionary; it is the caller who knows what
-        // filters and what subtype the stream has` -- and here that means
-        // `/Length` and nothing else: no filter, because P5.4's compression
-        // is a separate item and an uncompressed stream is valid.
-        int many = nome.Port.cellsAt(index, (page * pdIndexStride()) + 1);
+    public static int pdNFilterFlate(nome.Port.Cells out) {
+        // `/Filter /FlateDecode`, §7.4.4's zlib stream.
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 70);
+        nome.Port.cellsPush(out, 105);
+        nome.Port.cellsPush(out, 108);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 114);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 70);
+        nome.Port.cellsPush(out, 108);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 68);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 99);
+        nome.Port.cellsPush(out, 111);
+        nome.Port.cellsPush(out, 100);
+        nome.Port.cellsPush(out, 101);
+        return 0;
+    }
+    public static int pdStreamDict(nome.Port.Cells out, int many, int flate) {
+        // A content stream's dictionary. Written by the caller because
+        // §7.3.8 says so -- `the caller writes the dictionary; it is the
+        // caller who knows what filters and what subtype the stream has`
+        // -- and here that means `/Length`, and `/Filter /FlateDecode`
+        // when the bytes are compressed. `many` is the ENCODED length,
+        // which is what §7.3.8.2 means by `the number of bytes from the
+        // beginning of the line following the keyword stream`.
         Pdfwrite.pwDictOpen(out);
         Pdfwrite.pwSpace(out);
         pdNLength(out);
         Pdfwrite.pwSpace(out);
         Pdfwrite.pwInt(out, many);
         Pdfwrite.pwSpace(out);
+        if (flate == 1) {
+            pdNFilterFlate(out);
+            Pdfwrite.pwSpace(out);
+        }
         Pdfwrite.pwDictClose(out);
         Pdfwrite.pwLine(out);
         return many;
@@ -890,6 +918,18 @@ public final class Pdfdl {
         }
         return Pdfimage.piJpeg(body, pdImageCell(images, id, 2), pdImageCell(images, id, 3), pdImageCell(images, id, 4), pdImageCell(images, id, 5), -1, out, xref);
     }
+    public static int pdEmbed(byte[] face, nome.Port.Cells prog, int flate, nome.Port.Cells flags, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        // The five font objects around one program, COMPRESSED WHEN
+        // ASKED -- the program is most of the file. `pf-embed` takes the
+        // encoded bytes and, separately, the CLEAR-TEXT length, which is
+        // Table 126's `Length1` and a number the encoded bytes cannot give
+        // back.
+        if (flate == 1) {
+            Deflate.dzZlib(prog, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            return Pdffont.pfEmbed(face, zout, nome.Port.cellsLen(prog), 1, flags, fname, uni, 0, out, xref, base, tmp);
+        }
+        return Pdffont.pfEmbed(face, prog, nome.Port.cellsLen(prog), 0, flags, fname, uni, 0, out, xref, base, tmp);
+    }
     public static int pdCffTable(byte[] face, nome.Port.Cells out) {
         // The face's `CFF ` table, whole -- the program a compact face
         // embeds when `cf-subset` declines it. Nothing, when the table
@@ -954,7 +994,7 @@ public final class Pdfdl {
         }
         return 0;
     }
-    public static int pdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir) {
+    public static int pdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -1004,15 +1044,15 @@ public final class Pdfdl {
                 if (nome.Port.cellsLen(fbytes) == 0) {
                     return -1;
                 }
-                font = Pdffont.pfEmbed(face, fbytes, nome.Port.cellsLen(fbytes), 0, flags, fname, uni, 0, out, xref, base, tmp);
+                font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             } else if (Fontsubset.sbReady(face) == 1) {
                 if (Fontsubset.sbSubset(face, flags, fbytes, lo, dir) == Fontsubset.sbOk()) {
-                    font = Pdffont.pfEmbed(face, fbytes, nome.Port.cellsLen(fbytes), 0, flags, fname, uni, 0, out, xref, base, tmp);
+                    font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                 } else {
-                    font = Pdffont.pfEmbed(face, sub, nome.Port.cellsLen(sub), 0, flags, fname, uni, 0, out, xref, base, tmp);
+                    font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
                 }
             } else {
-                font = Pdffont.pfEmbed(face, sub, nome.Port.cellsLen(sub), 0, flags, fname, uni, 0, out, xref, base, tmp);
+                font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             }
             if (font < 0) {
                 return -1;
@@ -1057,10 +1097,19 @@ public final class Pdfdl {
             if (firstStream < 0) {
                 firstStream = num;
             }
-            int many = pdStreamOf(out, streams, index, p);
+            int many = nome.Port.cellsAt(index, (p * pdIndexStride()) + 1);
             int at = nome.Port.cellsAt(index, p * pdIndexStride());
             pdCopy(buf, streams, at, many);
-            Pdfwrite.pwStream(out, buf);
+            // COMPRESSED WHEN ASKED, and the dictionary says
+            // so: a content stream is text, and text deflates.
+            if (flate == 1) {
+                Deflate.dzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+                pdStreamDict(out, nome.Port.cellsLen(zout), 1);
+                Pdfwrite.pwStream(out, zout);
+            } else {
+                pdStreamDict(out, many, 0);
+                Pdfwrite.pwStream(out, buf);
+            }
             Pdfwrite.pwClose(out);
             p += 1;
         }
