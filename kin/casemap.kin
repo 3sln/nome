@@ -1,0 +1,148 @@
+;; css-text-3 §2.1: `text-transform` -- a character's case, for display only.
+;;
+;; `uppercase` and `lowercase` use Unicode's FULL case mappings and
+;; `capitalize` puts `the first typographic letter unit of each word` in
+;; TITLECASE. The mappings are `nome.casetable`'s, generated from the UCD
+;; (D890); this module looks them up and walks a paragraph.
+;;
+;; A MAPPING MAY LENGTHEN THE TEXT -- `ß` uppercases to `SS`, `ŉ` to `ʼN` --
+;; which is why the transform writes a fresh arena rather than changing
+;; characters in place, and why it carries the OWNER map along: each character
+;; of an expansion belongs to the box its source character did.
+;;
+;; A WORD STARTS where the code point before is not a letter, a mark or a
+;; number -- a stand-in for UAX #29's word boundaries that agrees with them on
+;; the text `capitalize` is written for, and that is stated rather than
+;; hidden. A word whose first unit is not a letter is left alone, as the
+;; specification's `2nd` example asks.
+(ns nome.casemap
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.casetable :refer [ct-runs-count ct-runs-at ct-specials-count
+                                    ct-specials-at]]
+            [nome.uctable :refer [uc-class-of]]
+            [kin.lang :refer [defn return let set while if comment do and
+                              + - * < > <= >= == != quot rem]]))
+
+(defn ^:pub ^I32 cm-upper [] (return 0))
+(defn ^:pub ^I32 cm-lower [] (return 1))
+(defn ^:pub ^I32 cm-title [] (return 2))
+
+;; The four `text-transform` modes a paragraph's characters carry, in the
+;; order the hosts write them. `none` is nought, so a zeroed arena is right.
+(defn ^:pub ^I32 tt-none [] (return 0))
+(defn ^:pub ^I32 tt-uppercase [] (return 1))
+(defn ^:pub ^I32 tt-lowercase [] (return 2))
+(defn ^:pub ^I32 tt-capitalize [] (return 3))
+
+(defn ^I32 cm-before [^I32 ak ^I32 acp ^I32 bk ^I32 bcp]
+  (comment "Whether (ak, acp) sorts at or before (bk, bcp).")
+  (if (< ak bk)
+    (return 1))
+  (if (> ak bk)
+    (return 0))
+  (if (<= acp bcp)
+    (return 1))
+  (return 0))
+
+(defn ^I32 cm-special-row [^I32 kind ^I32 cp]
+  (comment "The specials row for (kind, cp), or -1: a binary search over")
+  (comment "rows sorted by kind and then code point.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (ct-specials-count 0) 1)]
+    (while (<= lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)
+            ^I32 mk (ct-specials-at 0 mid 0)
+            ^I32 mc (ct-specials-at 0 mid 1)]
+        (if (and (== mk kind) (== mc cp))
+          (return mid))
+        (if (== (cm-before mk mc kind cp) 1)
+          (set lo (+ mid 1))
+          (set hi (- mid 1)))))
+    (return -1)))
+
+(defn ^I32 cm-run-row [^I32 kind ^I32 cp]
+  (comment "The last runs row whose (kind, first) is at or before (kind, cp),")
+  (comment "or -1.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (ct-runs-count 0) 1)
+        ^:mut ^I32 found -1]
+    (while (<= lo hi)
+      (let [^I32 mid (quot (+ lo hi) 2)]
+        (if (== (cm-before (ct-runs-at 0 mid 0) (ct-runs-at 0 mid 1) kind cp)
+                1)
+          (do (set found mid)
+              (set lo (+ mid 1)))
+          (set hi (- mid 1)))))
+    (return found)))
+
+(defn ^:pub ^I32 cm-map [^I32 kind ^I32 cp ^:mut ^Cells out]
+  (comment "Push code point `cp` under mapping `kind` -- one, two or three")
+  (comment "code points, itself where Unicode maps it nowhere. Answers how")
+  (comment "many.")
+  (let [^I32 s (cm-special-row kind cp)]
+    (if (>= s 0)
+      (let [^I32 n (ct-specials-at 0 s 2)
+            ^:mut ^I32 i 0]
+        (while (< i n)
+          (do (cells-push out (ct-specials-at 0 s (+ 3 i)))
+              (set i (+ i 1))))
+        (return n))))
+  (let [^I32 r (cm-run-row kind cp)]
+    (if (>= r 0)
+      (if (== (ct-runs-at 0 r 0) kind)
+        (if (<= cp (ct-runs-at 0 r 2))
+          (if (== (rem (- cp (ct-runs-at 0 r 1)) (ct-runs-at 0 r 3)) 0)
+            (do (cells-push out (+ cp (ct-runs-at 0 r 4)))
+                (return 1)))))))
+  (cells-push out cp)
+  (return 1))
+
+(defn ^I32 cm-word-part [^I32 cp]
+  (comment "Whether a code point continues a word: a letter, a mark or a")
+  (comment "number (classes 1 to 11).")
+  (let [^I32 c (uc-class-of cp)]
+    (if (and (>= c 1) (<= c 11))
+      (return 1))
+    (return 0)))
+
+(defn ^I32 cm-letter [^I32 cp]
+  (let [^I32 c (uc-class-of cp)]
+    (if (and (>= c 1) (<= c 5))
+      (return 1))
+    (return 0)))
+
+(defn ^:pub ^I32 cm-transform [^Cells modes ^Cells para ^Cells owner
+                               ^:mut ^Cells out ^:mut ^Cells owned]
+  (comment "`para` transformed character by character by `modes` -- one")
+  (comment "`tt-*` per character, each its own inline's -- into `out`, with")
+  (comment "each output character's owner in `owned`. Answers the length.")
+  (cells-drop out 0)
+  (cells-drop owned 0)
+  (let [^I32 n (cells-len para)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 cp (cells-at para i)
+                ^I32 m (cells-at modes i)
+                ^I32 start (cells-len out)
+                ^:mut ^I32 kind -1]
+            (if (== m (tt-uppercase))
+              (set kind (cm-upper)))
+            (if (== m (tt-lowercase))
+              (set kind (cm-lower)))
+            (if (== m (tt-capitalize))
+              (if (== (cm-letter cp) 1)
+                (if (== i 0)
+                  (set kind (cm-title))
+                  (if (== (cm-word-part (cells-at para (- i 1))) 0)
+                    (set kind (cm-title))))))
+            (if (< kind 0)
+              (cells-push out cp)
+              (cm-map kind cp out))
+            (let [^I32 added (- (cells-len out) start)
+                  ^:mut ^I32 k 0]
+              (while (< k added)
+                (do (cells-push owned (cells-at owner i))
+                    (set k (+ k 1))))))
+          (set i (+ i 1))))
+    (return (cells-len out))))

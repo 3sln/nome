@@ -1,0 +1,92 @@
+;; Laws for `nome.casemap`: the full case mappings, and `text-transform` over
+;; a paragraph (D890).
+(ns nome.casemaptest
+  (:require [nome.lang :refer [I32 Cells]]
+            [nome.test :refer [deftest assert-eq new-cells]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.casemap :refer [cm-map cm-upper cm-lower cm-title
+                                  cm-transform tt-none tt-uppercase
+                                  tt-lowercase tt-capitalize]]
+            [kin.lang :refer [defn return let set while if do + <]]))
+
+(defn ^I32 one [^I32 kind ^I32 cp]
+  (let [^Cells out (new-cells)]
+    (cm-map kind cp out)
+    (return (cells-at out 0))))
+
+(defn ^I32 many [^I32 kind ^I32 cp]
+  (let [^Cells out (new-cells)]
+    (return (cm-map kind cp out))))
+
+(deftest test-ascii-both-ways
+  (assert-eq (one (cm-upper) 97) 65 "a is A")
+  (assert-eq (one (cm-lower) 65) 97 "A is a")
+  (assert-eq (one (cm-upper) 65) 65 "A stays A")
+  (assert-eq (one (cm-upper) 48) 48 "and a digit has no case"))
+
+;; SPECIALCASING OVERRIDES AND LENGTHENS: `ß` is `SS` and `ŉ` is `ʼN`.
+(deftest test-a-full-mapping-may-lengthen
+  (let [^Cells out (new-cells)]
+    (assert-eq (cm-map (cm-upper) 223 out) 2 "sharp s uppercases to two")
+    (assert-eq (cells-at out 0) 83 "S")
+    (assert-eq (cells-at out 1) 83 "S")
+    (cells-drop out 0)
+    (assert-eq (cm-map (cm-upper) 329 out) 2 "n preceded by apostrophe to two")
+    (assert-eq (cells-at out 0) 700 "U+02BC")
+    (assert-eq (cells-at out 1) 78 "N")
+    (assert-eq (many (cm-lower) 223) 1 "and lowercases to itself")))
+
+;; A STEP-TWO RUN, where Latin Extended alternates capital and small, and a
+;; code point BETWEEN two of its members is not in it.
+(deftest test-a-step-two-run
+  (assert-eq (one (cm-lower) 256) 257 "U+0100 lowercases to U+0101")
+  (assert-eq (one (cm-upper) 257) 256 "and back")
+  (assert-eq (one (cm-lower) 257) 257 "a small letter lowercases to itself"))
+
+;; TITLECASE IS NOT UPPERCASE for the digraphs.
+(deftest test-titlecase-is-its-own-mapping
+  (assert-eq (one (cm-title) 454) 453 "dz with caron titlecases to Dz")
+  (assert-eq (one (cm-upper) 454) 452 "and uppercases to DZ")
+  (assert-eq (one (cm-title) 97) 65 "and a plain letter titlecases as upper"))
+
+(defn ^I32 push-word [^:mut ^Cells c ^I32 a ^I32 b ^I32 d]
+  (cells-push c a) (cells-push c b) (cells-push c d)
+  (return 0))
+
+;; `capitalize` TITLECASES THE FIRST LETTER OF EACH WORD -- and `2nd` stays
+;; `2nd`, because its first unit is not a letter.
+(deftest test-capitalize-the-first-letter-of-each-word
+  (let [^Cells para (new-cells) ^Cells modes (new-cells)
+        ^Cells owner (new-cells) ^Cells out (new-cells)
+        ^Cells owned (new-cells)]
+    (push-word para 104 105 32)
+    (push-word para 116 111 32)
+    (push-word para 50 110 100)
+    (let [^:mut ^I32 i 0]
+      (while (< i 9)
+        (do (cells-push modes (tt-capitalize))
+            (cells-push owner 7)
+            (set i (+ i 1)))))
+    (assert-eq (cm-transform modes para owner out owned) 9 "nine out")
+    (assert-eq (cells-at out 0) 72 "hi to Hi")
+    (assert-eq (cells-at out 1) 105 "and only its first letter")
+    (assert-eq (cells-at out 3) 84 "to to To")
+    (assert-eq (cells-at out 6) 50 "2nd stays")
+    (assert-eq (cells-at out 7) 110 "and its n is not the word's first")))
+
+;; AN EXPANSION CARRIES ITS OWNER, and a `none` character is untouched.
+(deftest test-an-expansion-keeps-its-owner
+  (let [^Cells para (new-cells) ^Cells modes (new-cells)
+        ^Cells owner (new-cells) ^Cells out (new-cells)
+        ^Cells owned (new-cells)]
+    (cells-push para 97) (cells-push modes (tt-none)) (cells-push owner 3)
+    (cells-push para 223) (cells-push modes (tt-uppercase)) (cells-push owner 4)
+    (cells-push para 66) (cells-push modes (tt-lowercase)) (cells-push owner 5)
+    (assert-eq (cm-transform modes para owner out owned) 4 "four out")
+    (assert-eq (cells-at out 0) 97 "a untouched")
+    (assert-eq (cells-at out 1) 83 "S")
+    (assert-eq (cells-at out 2) 83 "S")
+    (assert-eq (cells-at out 3) 98 "B lowercased")
+    (assert-eq (cells-at owned 1) 4 "the first S is the sharp s's box")
+    (assert-eq (cells-at owned 2) 4 "and so is the second")
+    (assert-eq (cells-at owned 3) 5 "and b is its own")))

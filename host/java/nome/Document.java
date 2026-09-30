@@ -1132,6 +1132,22 @@ public final class Document {
                     nome.Port.newCells(), nome.Port.newCells()) == 0) {
                 continue;
             }
+            // AND `text-transform` (D890), each character by its own inline's.
+            nome.Port.Cells tts = nome.Port.newCells();
+            for (int i = 0, last = -1, mode = 0; i < nome.Port.cellsLen(owner); i++) {
+                int bx = nome.Port.cellsAt(owner, i);
+                if (bx != last) {
+                    last = bx;
+                    int oe = nome.Para.paOwnerEl(boxes, nodes, bx);
+                    mode = textTransform(oe >= 0 ? oe : el);
+                }
+                nome.Port.cellsPush(tts, mode);
+            }
+            nome.Port.Cells tcps = nome.Port.newCells();
+            nome.Port.Cells towner = nome.Port.newCells();
+            nome.Casemap.cmTransform(tts, cps, owner, tcps, towner);
+            cps = tcps;
+            owner = towner;
             nome.Port.Cells buf = nome.Port.newCells();
             nome.Port.Cells norm = nome.Port.newCells();
             nome.Port.Cells work = nome.Port.newCells();
@@ -3597,6 +3613,15 @@ public final class Document {
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /** `text-transform` as `nome.casemap`'s mode (D890). */
+    private int textTransform(int el) {
+        String t = value(el, "text-transform").trim();
+        if (t.equals("uppercase")) return nome.Casemap.ttUppercase();
+        if (t.equals("lowercase")) return nome.Casemap.ttLowercase();
+        if (t.equals("capitalize")) return nome.Casemap.ttCapitalize();
+        return nome.Casemap.ttNone();
+    }
+
     private int whiteSpace(int el) {
         String c = value(el, "white-space-collapse").trim();
         int collapse = c.equals("preserve") ? 1 : c.equals("preserve-breaks") ? 2

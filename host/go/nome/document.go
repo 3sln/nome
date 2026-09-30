@@ -14,6 +14,7 @@ import (
 	"nome/breaks"
 	"nome/bundle"
 	"nome/cascade"
+	"nome/casemap"
 	"nome/computed"
 	"nome/conds"
 	"nome/contentlist"
@@ -3636,6 +3637,23 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			port.NewCells(), port.NewCells()) == 0 {
 			continue
 		}
+		// AND `text-transform` (D890), which no host read: each character by
+		// its own inline's value, after the white space is collapsed, through
+		// `cm-transform` -- which may LENGTHEN the text (`ß` to `SS`), so the
+		// paragraph and its owner map are replaced rather than edited.
+		tts := port.NewCells()
+		for i, last, mode := int32(0), int32(-1), casemap.TtNone(); i < port.CellsLen(owner); i++ {
+			if box := port.CellsAt(owner, i); box != last {
+				last, mode = box, d.textTransform(el)
+				if oe := para.PaOwnerEl(d.boxes, d.Nodes, box); oe >= 0 {
+					mode = d.textTransform(oe)
+				}
+			}
+			port.CellsPush(tts, mode)
+		}
+		tcps, towner := port.NewCells(), port.NewCells()
+		casemap.CmTransform(tts, cps, owner, tcps, towner)
+		cps, owner = tcps, towner
 		// THE SHAPER, driven exactly as `bb lines` drives it.
 		buf, norm, work, plan := port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells()
@@ -5242,6 +5260,21 @@ func (d *Document) resolver() func(el, row int32, depth int) Resolved {
 		func(which, decl int32) string {
 			return d.sheetAt(which).declText(decl)
 		}, nil)
+}
+
+// textTransform is an element's `text-transform` as `nome.casemap`'s mode: the
+// three case keywords, and `none` for anything else -- `full-width` and
+// `full-size-kana` are not implemented (D890).
+func (d *Document) textTransform(el int32) int32 {
+	switch strings.TrimSpace(d.Value(el, "text-transform")) {
+	case "uppercase":
+		return casemap.TtUppercase()
+	case "lowercase":
+		return casemap.TtLowercase()
+	case "capitalize":
+		return casemap.TtCapitalize()
+	}
+	return casemap.TtNone()
 }
 
 // breakValues fills `nome.blocklayout`'s `brk` arena, six cells a box in box order

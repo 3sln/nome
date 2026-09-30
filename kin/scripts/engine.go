@@ -2106,6 +2106,20 @@ func main() {
 		fmt.Sprint(tjs(dtDoc(`<p>`+pre("  a")+`</p>`))), "3")
 	check("but two collapsible spaces across a span's edge are one",
 		fmt.Sprint(tjs(dtDoc(`<p>a <span> b</span></p>`))), "3")
+	// AND `text-transform` (D890): no host read it. The ToUnicode map names
+	// every character a glyph stands for, so it says which case was drawn.
+	has := func(pdf []byte, cp rune) bool {
+		return bytes.Contains(pdf, []byte(fmt.Sprintf("<%04X>", cp)))
+	}
+	up := dtDoc(`<p style="text-transform:uppercase">ab</p>`)
+	check("text-transform: uppercase draws capitals",
+		fmt.Sprint(has(up, 'A'), has(up, 'B'), has(up, 'a')), "true true false")
+	low := dtDoc(`<p style="text-transform:lowercase">AB</p>`)
+	check("and lowercase draws small letters",
+		fmt.Sprint(has(low, 'a'), has(low, 'A')), "true false")
+	mixed := dtDoc(`<p>ab <span style="text-transform:uppercase">cd</span></p>`)
+	check("and an inline's own value transforms only its text",
+		fmt.Sprint(has(mixed, 'a'), has(mixed, 'C'), has(mixed, 'c')), "true true false")
 	// AND `visibility: hidden` PAINTS NOTHING AND KEEPS ITS SPACE (D889):
 	// no host read it, so a hidden element drew like any other.
 	check("a hidden paragraph draws no glyphs",

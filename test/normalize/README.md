@@ -16,6 +16,7 @@ Unicode 18.0.0, fetched 2026-09-18:
 | `UnicodeData.txt` | `0736451de439ae7baf1425136617da495e09ee5afbe6e394374db7009ea08950` |
 | `DerivedNormalizationProps.txt` | `98ac7f67d985fe781e317f6182e885e94cabb0c314769e6dd73e48b226931ccd` |
 | `NormalizationTest.txt` | `25a50d816764b04abfb4a646d3eb2b2a803284c3873d9a06757b94fe4513dde3` |
+| `SpecialCasing.txt` | `8538dea57c184f1ef3783885ea79677b10f6efa06423717157e63712f14d1ad2` |
 
 ## Why nome has a normalizer at all
 
@@ -121,3 +122,13 @@ That is an assertion about **1,094,910 code points**, and it is the only thing
 in the file that says the table has no rows it should not have. The gate runs
 it. It is the same hole `bb bidi` found the hard way (D286), closed here by
 the corpus itself rather than by a second parse.
+
+## And SpecialCasing, for `text-transform` (D890)
+
+css-text-3 §2.1 says `uppercase` and `lowercase` use Unicode's FULL case
+mappings, which is `UnicodeData.txt`'s simple ones overridden by
+`SpecialCasing.txt` -- where `ß` uppercases to `SS` and `ŉ` to `ʼN`. The
+unconditional mappings are generated into `kin/casetable.kin` by
+`kin/scripts/casetable.py`; the sixteen CONDITIONAL ones (Final_Sigma, and the
+Lithuanian, Turkish and Azeri rules) want a context and a language and are a
+leaf.

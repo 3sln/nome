@@ -19,6 +19,7 @@ use crate::nome::annot;
 use crate::nome::bundle;
 use crate::nome::boxtree;
 use crate::nome::breaks;
+use crate::nome::casemap;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
 use crate::nome::background;
@@ -5482,6 +5483,27 @@ impl Document {
                                     &mut port::Cells::new()) == 0 {
                 continue;
             }
+            // AND `text-transform` (D890), each character by its own inline's
+            // value; the paragraph and its owners are replaced, since a
+            // mapping may lengthen the text.
+            let mut tts = port::Cells::new();
+            let (mut tlast, mut tmode) = (-1, casemap::tt_none());
+            for i in 0..port::cells_len(&owner) {
+                let bx = port::cells_at(&owner, i);
+                if bx != tlast {
+                    tlast = bx;
+                    let (mut boxes, kids, root) = self.boxes.take().unwrap();
+                    let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
+                    self.boxes = Some((boxes, kids, root));
+                    tmode = self.text_transform(if oe >= 0 { oe } else { el });
+                }
+                port::cells_push(&mut tts, tmode);
+            }
+            let mut tcps = port::Cells::new();
+            let mut towner = port::Cells::new();
+            casemap::cm_transform(&mut tts, &mut cps, &mut owner, &mut tcps, &mut towner);
+            cps = tcps;
+            owner = towner;
             // THE SHAPER, driven exactly as `bb lines` drives it.
             let mut buf = port::Cells::new();
             let mut norm = port::Cells::new();
@@ -6492,6 +6514,17 @@ impl Document {
 
     /// `white-space` as `pa_white_space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /// `text-transform` as `nome.casemap`'s mode (D890); `full-width` and
+    /// `full-size-kana` are not implemented.
+    fn text_transform(&mut self, el: i32) -> i32 {
+        match self.value(el, "text-transform").trim() {
+            "uppercase" => casemap::tt_uppercase(),
+            "lowercase" => casemap::tt_lowercase(),
+            "capitalize" => casemap::tt_capitalize(),
+            _ => casemap::tt_none(),
+        }
+    }
+
     fn white_space(&mut self, el: i32) -> i32 {
         let collapse = match self.value(el, "white-space-collapse").trim() {
             "preserve" => 1,

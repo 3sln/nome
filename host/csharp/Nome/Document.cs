@@ -1796,6 +1796,22 @@ public sealed class Document {
                     nome.Port.NewCells(), nome.Port.NewCells()) == 0) {
                 continue;
             }
+            // AND `text-transform` (D890), each character by its own inline's.
+            var tts = nome.Port.NewCells();
+            for (int i = 0, last = -1, mode = 0; i < nome.Port.CellsLen(owner); i++) {
+                int bx = nome.Port.CellsAt(owner, i);
+                if (bx != last) {
+                    last = bx;
+                    int oe = nome.Para.PaOwnerEl(boxes, Nodes, bx);
+                    mode = TextTransform(oe >= 0 ? oe : el);
+                }
+                nome.Port.CellsPush(tts, mode);
+            }
+            var tcps = nome.Port.NewCells();
+            var towner = nome.Port.NewCells();
+            nome.Casemap.CmTransform(tts, cps, owner, tcps, towner);
+            cps = tcps;
+            owner = towner;
             nome.Port.Cells buf = nome.Port.NewCells();
             nome.Port.Cells norm = nome.Port.NewCells();
             nome.Port.Cells work = nome.Port.NewCells();
@@ -4432,6 +4448,15 @@ public sealed class Document {
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /// <summary>`text-transform` as `nome.casemap`'s mode (D890).</summary>
+    private int TextTransform(int el) {
+        string t = Value(el, "text-transform").Trim();
+        if (t == "uppercase") return nome.Casemap.TtUppercase();
+        if (t == "lowercase") return nome.Casemap.TtLowercase();
+        if (t == "capitalize") return nome.Casemap.TtCapitalize();
+        return nome.Casemap.TtNone();
+    }
+
     private int WhiteSpace(int el) {
         string c = Value(el, "white-space-collapse").Trim();
         int collapse = c == "preserve" ? 1 : c == "preserve-breaks" ? 2

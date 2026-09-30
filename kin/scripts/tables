@@ -53,6 +53,7 @@ one punycorpus test/punycode/punycode.json test/punycode/extract.py test/punycod
 one idnacorpus test/idna/idna.json    test/idna/extract.py test/idna/IdnaTestV2.txt
 one logical    kin/logicaltable.kin  kin/scripts/logical.py test/props/properties.json test/wm/css-writing-modes-4.html
 one mirrored   kin/mirrortable.kin   kin/scripts/mirrored.py test
+one casetable  kin/casetable.kin     kin/scripts/casetable.py test/normalize/UnicodeData.txt test/normalize/SpecialCasing.txt
 
 # THE TWO PROPERTY TABLES MUST AGREE ROW FOR ROW. `props.kin` and
 # `grammar.kin` are written by different scripts that derive the same property
