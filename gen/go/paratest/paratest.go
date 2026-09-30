@@ -1189,7 +1189,7 @@ func TestARunIsAppendedMovedAndScaled(t *testing.T) {
 	port.CellsPush(sizes, 0)
 	port.CellsPush(sizes, 16)
 	port.CellsPush(sizes, 32)
-	port.AssertEq(t, shape.ShAppend(buf, part, 2, sizes, 1000), 2, "two glyphs appended")
+	port.AssertEq(t, shape.ShAppend(buf, part, 2, sizes, 1000, -1), 2, "two glyphs appended")
 	port.AssertEq(t, shape.ShBufferLen(buf), 3, "after the one already there")
 	port.AssertEq(t, shape.ShClusterAt(buf, 1), 2, "the run's first character is 2")
 	port.AssertEq(t, shape.ShClusterAt(buf, 2), 3, "and its second 3")
@@ -1198,21 +1198,25 @@ func TestARunIsAppendedMovedAndScaled(t *testing.T) {
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 8, "500 units at 16 over 1000")
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 2), 8, "250 units at 32 over 1000")
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 0), 100, "and the row already there untouched")
+	// AND A RUN IN FACE 1 CARRIES IT ABOVE ITS IDS (D914): two units
+	// of 65536, face plus one, where -1 wrote the ids bare.
+	shape.ShAppend(buf, part, 5, sizes, 1000, 1)
+	port.AssertEq(t, shape.ShGlyphAt(buf, 3), 131072+40, "face one above glyph 40")
+	port.AssertEq(t, shape.ShGlyphAt(buf, 1), 40, "and the run appended bare stays bare")
 }
 
 func TestAGlyphIsNamedByItsFace(t *testing.T) {
 	var buf *port.Cells = port.NewCells()
 	var text *port.Cells = port.NewCells()
-	var faceof *port.Cells = port.NewCells()
 	var uni *port.Cells = port.NewCells()
 	var one *port.Cells = port.NewCells()
+	// SINCE D914 THE FACE IS IN THE GLYPH CELL, `face + 1` units of
+	// 65536 above the id, as `sh-append` writes it.
 	port.CellsPush(text, 97)
 	port.CellsPush(text, 98)
-	port.CellsPush(faceof, 0)
-	port.CellsPush(faceof, 1)
-	pushRow(buf, 40, 0, 500, -1)
-	pushRow(buf, 40, 1, 500, -1)
-	port.AssertEq(t, para.PaUnicodeFaced(text, buf, faceof, uni), 2, "one id in two faces is two glyphs")
+	pushRow(buf, 65536+40, 0, 500, -1)
+	pushRow(buf, 131072+40, 1, 500, -1)
+	port.AssertEq(t, para.PaUnicodeFaced(text, buf, uni), 2, "one id in two faces is two glyphs")
 	port.AssertEq(t, para.PaUniFace(uni, 1, one), 1, "face one has one pair")
 	port.AssertEq(t, port.CellsAt(one, 0), 40, "its id bare")
 	port.AssertEq(t, port.CellsAt(one, 1), 98, "and its character")

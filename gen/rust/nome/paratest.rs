@@ -1170,7 +1170,7 @@ fn test_a_run_is_appended_moved_and_scaled() {
     crate::port::cells_push(sizes, 0);
     crate::port::cells_push(sizes, 16);
     crate::port::cells_push(sizes, 32);
-    crate::port::assert_eq(sh_append(buf, part, 2, sizes, 1000), 2, "two glyphs appended");
+    crate::port::assert_eq(sh_append(buf, part, 2, sizes, 1000, -1), 2, "two glyphs appended");
     crate::port::assert_eq(sh_buffer_len(buf), 3, "after the one already there");
     crate::port::assert_eq(sh_cluster_at(buf, 1), 2, "the run's first character is 2");
     crate::port::assert_eq(sh_cluster_at(buf, 2), 3, "and its second 3");
@@ -1179,21 +1179,25 @@ fn test_a_run_is_appended_moved_and_scaled() {
     crate::port::assert_eq(sh_advance_at(buf, 1), 8, "500 units at 16 over 1000");
     crate::port::assert_eq(sh_advance_at(buf, 2), 8, "250 units at 32 over 1000");
     crate::port::assert_eq(sh_advance_at(buf, 0), 100, "and the row already there untouched");
+    // AND A RUN IN FACE 1 CARRIES IT ABOVE ITS IDS (D914): two units
+    // of 65536, face plus one, where -1 wrote the ids bare.
+    sh_append(buf, part, 5, sizes, 1000, 1);
+    crate::port::assert_eq(sh_glyph_at(buf, 3), 131072 + 40, "face one above glyph 40");
+    crate::port::assert_eq(sh_glyph_at(buf, 1), 40, "and the run appended bare stays bare");
 }
 #[test]
 fn test_a_glyph_is_named_by_its_face() {
     let mut buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let mut faceof: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // SINCE D914 THE FACE IS IN THE GLYPH CELL, `face + 1` units of
+    // 65536 above the id, as `sh-append` writes it.
     crate::port::cells_push(text, 97);
     crate::port::cells_push(text, 98);
-    crate::port::cells_push(faceof, 0);
-    crate::port::cells_push(faceof, 1);
-    push_row(buf, 40, 0, 500, -1);
-    push_row(buf, 40, 1, 500, -1);
-    crate::port::assert_eq(pa_unicode_faced(text, buf, faceof, uni), 2, "one id in two faces is two glyphs");
+    push_row(buf, 65536 + 40, 0, 500, -1);
+    push_row(buf, 131072 + 40, 1, 500, -1);
+    crate::port::assert_eq(pa_unicode_faced(text, buf, uni), 2, "one id in two faces is two glyphs");
     crate::port::assert_eq(pa_uni_face(uni, 1, one), 1, "face one has one pair");
     crate::port::assert_eq(crate::port::cells_at(one, 0), 40, "its id bare");
     crate::port::assert_eq(crate::port::cells_at(one, 1), 98, "and its character");

@@ -397,6 +397,36 @@ func TestALineBecomesAGlyphRun(t *testing.T) {
 	port.AssertEq(t, displaylist.DlGlyphId(tape, 0, 1), 41, "and the second the second")
 }
 
+func TestALineInTwoFacesIsTwoRuns(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaContent())
+	pushPlace(placed, 0, 0, 0, 128, 256)
+	pushText(texts, 0, 1, 3, 1024, 1, 99, 0)
+	port.CellsPush(runs, 3)
+	pushRun(runs, 40, 0, 800)
+	pushRun(runs, 131072+41, 512, 800)
+	pushRun(runs, 131072+42, 1024, 800)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 2, "one line, two runs")
+	port.AssertEq(t, displaylist.DlGlyphFont(tape, 0), 3, "the first in the row's font")
+	port.AssertEq(t, displaylist.DlGlyphCount(tape, 0), 1, "with its one glyph")
+	var second int32 = displaylist.DlNext(tape, 0)
+	port.AssertEq(t, displaylist.DlGlyphFont(tape, second), 1, "the second in face one")
+	port.AssertEq(t, displaylist.DlGlyphCount(tape, second), 2, "with two glyphs")
+	port.AssertEq(t, displaylist.DlGlyphId(tape, second, 0), 41, "their ids bare")
+}
+
 func TestDecorationsBracketTheGlyphs(t *testing.T) {
 	var order *port.Cells = port.NewCells()
 	var placed *port.Cells = port.NewCells()

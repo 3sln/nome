@@ -328,10 +328,12 @@ public final class Dlbuild {
         // answer and the stage ran ONCE: the same run is drawn on whatever
         // page its box landed on, and a producer that shifted it in place
         // would move it again on the next round.
+        // AND THE FACE ABOVE AN ID IS TAKEN OFF (D914): the tape carries
+        // bare glyph ids and says the face once, as the run's font.
         nome.Port.cellsDrop(out, 0);
         int i = 0;
         while (i < count) {
-            nome.Port.cellsPush(out, nome.Port.cellsAt(runs, from + (i * 3)));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(runs, from + (i * 3)) % 65536);
             nome.Port.cellsPush(out, Lu.luAdd(nome.Port.cellsAt(runs, (from + (i * 3)) + 1), dx));
             nome.Port.cellsPush(out, Lu.luAdd(nome.Port.cellsAt(runs, (from + (i * 3)) + 2), dy));
             i += 1;
@@ -452,12 +454,28 @@ public final class Dlbuild {
         // UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH
         // OVER THEM (D904), Appendix E's step 7.
         wrote += dbStrokes(texts, runs, box, x, y, dkBeneath(), quad, tape);
+        // ONE GLYPH RUN PER STRETCH OF ONE FACE (D914): a glyph whose
+        // id carries `face + 1` above it is in that face, and one with
+        // nothing above it in the row's -- so a line whose characters
+        // fell back to a second face is two runs in two fonts, and a
+        // line in one face is the one run it always was.
         while (li < lines) {
             int count = nome.Port.cellsAt(runs, at);
-            if (count > 0) {
-                dbShift(runs, at + 1, count, x, y, quad);
-                Displaylist.dlPutGlyphs(tape, font, size, space, colour, quad);
+            int g = 0;
+            while (g < count) {
+                int code = nome.Port.cellsAt(runs, (at + 1) + (g * 3)) / 65536;
+                int e = g + 1;
+                int gfont = font;
+                while ((e < count) && ((nome.Port.cellsAt(runs, (at + 1) + (e * 3)) / 65536) == code)) {
+                    e += 1;
+                }
+                if (code > 0) {
+                    gfont = code - 1;
+                }
+                dbShift(runs, (at + 1) + (g * 3), e - g, x, y, quad);
+                Displaylist.dlPutGlyphs(tape, gfont, size, space, colour, quad);
                 wrote += 1;
+                g = e;
             }
             at = (at + 1) + (count * 3);
             li += 1;

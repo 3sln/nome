@@ -335,10 +335,12 @@ pub(crate) fn db_shift(runs: &mut crate::port::Cells, from: i32, count: i32, dx:
     // answer and the stage ran ONCE: the same run is drawn on whatever
     // page its box landed on, and a producer that shifted it in place
     // would move it again on the next round.
+    // AND THE FACE ABOVE AN ID IS TAKEN OFF (D914): the tape carries
+    // bare glyph ids and says the face once, as the run's font.
     crate::port::cells_drop(out, 0);
     let mut i: i32 = 0;
     while i < count {
-        crate::port::cells_push(out, crate::port::cells_at(runs, from + (i * 3)));
+        crate::port::cells_push(out, crate::port::cells_at(runs, from + (i * 3)) % 65536);
         crate::port::cells_push(out, lu_add(crate::port::cells_at(runs, (from + (i * 3)) + 1), dx));
         crate::port::cells_push(out, lu_add(crate::port::cells_at(runs, (from + (i * 3)) + 2), dy));
         i += 1;
@@ -459,12 +461,28 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     // UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH
     // OVER THEM (D904), Appendix E's step 7.
     wrote += db_strokes(texts, runs, r#box, x, y, dk_beneath(), quad, tape);
+    // ONE GLYPH RUN PER STRETCH OF ONE FACE (D914): a glyph whose
+    // id carries `face + 1` above it is in that face, and one with
+    // nothing above it in the row's -- so a line whose characters
+    // fell back to a second face is two runs in two fonts, and a
+    // line in one face is the one run it always was.
     while li < lines {
         let count: i32 = crate::port::cells_at(runs, at);
-        if count > 0 {
-            db_shift(runs, at + 1, count, x, y, quad);
-            dl_put_glyphs(tape, font, size, space, colour, quad);
+        let mut g: i32 = 0;
+        while g < count {
+            let code: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3)) / 65536;
+            let mut e: i32 = g + 1;
+            let mut gfont: i32 = font;
+            while (e < count) && ((crate::port::cells_at(runs, (at + 1) + (e * 3)) / 65536) == code) {
+                e += 1;
+            }
+            if code > 0 {
+                gfont = code - 1;
+            }
+            db_shift(runs, (at + 1) + (g * 3), e - g, x, y, quad);
+            dl_put_glyphs(tape, gfont, size, space, colour, quad);
             wrote += 1;
+            g = e;
         }
         at = (at + 1) + (count * 3);
         li += 1;

@@ -385,6 +385,36 @@ fn test_a_line_becomes_a_glyph_run() {
     crate::port::assert_eq(dl_glyph_id(tape, 0, 1), 41, "and the second the second");
 }
 #[test]
+fn test_a_line_in_two_faces_is_two_runs() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_step(order, 0, pa_content());
+    push_place(placed, 0, 0, 0, 128, 256);
+    push_text(texts, 0, 1, 3, 1024, 1, 99, 0);
+    crate::port::cells_push(runs, 3);
+    push_run(runs, 40, 0, 800);
+    push_run(runs, 131072 + 41, 512, 800);
+    push_run(runs, 131072 + 42, 1024, 800);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 2, "one line, two runs");
+    crate::port::assert_eq(dl_glyph_font(tape, 0), 3, "the first in the row's font");
+    crate::port::assert_eq(dl_glyph_count(tape, 0), 1, "with its one glyph");
+    let second: i32 = dl_next(tape, 0);
+    crate::port::assert_eq(dl_glyph_font(tape, second), 1, "the second in face one");
+    crate::port::assert_eq(dl_glyph_count(tape, second), 2, "with two glyphs");
+    crate::port::assert_eq(dl_glyph_id(tape, second, 0), 41, "their ids bare");
+}
+#[test]
 fn test_decorations_bracket_the_glyphs() {
     let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();

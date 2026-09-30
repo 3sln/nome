@@ -1067,7 +1067,10 @@ pub fn sh_rescale_each(mut buf: &mut crate::port::Cells, sizes: &mut crate::port
     }
     return n;
 }
-pub fn sh_append(mut buf: &mut crate::port::Cells, part: &mut crate::port::Cells, base: i32, sizes: &mut crate::port::Cells, den: i32) -> i32 {
+pub fn sh_face_unit() -> i32 {
+    return 65536;
+}
+pub fn sh_append(mut buf: &mut crate::port::Cells, part: &mut crate::port::Cells, base: i32, sizes: &mut crate::port::Cells, den: i32, face: i32) -> i32 {
     // One RUN's shaped buffer appended to a paragraph's (D898), which
     // is how a paragraph in two faces is shaped: each run by its own
     // face, from nought, and joined after. Answers how many glyphs.
@@ -1078,6 +1081,14 @@ pub fn sh_append(mut buf: &mut crate::port::Cells, part: &mut crate::port::Cells
     // ALREADY THERE, because it names a glyph and not a character. A
     // ligature id does not move: it only ever meant something inside
     // the shaping that made it, and nothing after reads it across runs.
+    // 
+    // AND THE GLYPH CARRIES ITS FACE (D914), `(face + 1)` units of
+    // `sh-face-unit` above its id, where `face` is not negative: once runs
+    // of two faces are one buffer, an id alone no longer says which
+    // font it is in -- and a text box whose characters fall back to a
+    // second face has no one face of its own to say it. Nought above the
+    // id means the row's face, which is every buffer before D914 and
+    // every caller passing -1. `dlbuild` strips it before the tape.
     // 
     // AND IT IS SCALED AS IT GOES, `sh-rescale-each` over the run with
     // the run's own `den` -- two faces need not share an em square, so
@@ -1098,6 +1109,9 @@ pub fn sh_append(mut buf: &mut crate::port::Cells, part: &mut crate::port::Cells
         let c: i32 = sh_cluster_at(part, i) + base;
         let to: i32 = sh_attached_to(part, i);
         crate::port::cells_set(buf, row + 1, c);
+        if face >= 0 {
+            crate::port::cells_set(buf, row, sh_glyph_at(part, i) + ((face + 1) * sh_face_unit()));
+        }
         if to >= 0 {
             crate::port::cells_set(buf, row + 6, to + before);
         }

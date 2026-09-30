@@ -328,10 +328,12 @@ public static class Dlbuild {
         // answer and the stage ran ONCE: the same run is drawn on whatever
         // page its box landed on, and a producer that shifted it in place
         // would move it again on the next round.
+        // AND THE FACE ABOVE AN ID IS TAKEN OFF (D914): the tape carries
+        // bare glyph ids and says the face once, as the run's font.
         nome.Port.CellsDrop(@out, 0);
         int i = 0;
         while (i < count) {
-            nome.Port.CellsPush(@out, nome.Port.CellsAt(runs, from + (i * 3)));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(runs, from + (i * 3)) % 65536);
             nome.Port.CellsPush(@out, Lu.LuAdd(nome.Port.CellsAt(runs, (from + (i * 3)) + 1), dx));
             nome.Port.CellsPush(@out, Lu.LuAdd(nome.Port.CellsAt(runs, (from + (i * 3)) + 2), dy));
             i += 1;
@@ -452,12 +454,28 @@ public static class Dlbuild {
         // UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH
         // OVER THEM (D904), Appendix E's step 7.
         wrote += DbStrokes(texts, runs, box, x, y, DkBeneath(), quad, tape);
+        // ONE GLYPH RUN PER STRETCH OF ONE FACE (D914): a glyph whose
+        // id carries `face + 1` above it is in that face, and one with
+        // nothing above it in the row's -- so a line whose characters
+        // fell back to a second face is two runs in two fonts, and a
+        // line in one face is the one run it always was.
         while (li < lines) {
             int count = nome.Port.CellsAt(runs, at);
-            if (count > 0) {
-                DbShift(runs, at + 1, count, x, y, quad);
-                Displaylist.DlPutGlyphs(tape, font, size, space, colour, quad);
+            int g = 0;
+            while (g < count) {
+                int code = nome.Port.CellsAt(runs, (at + 1) + (g * 3)) / 65536;
+                int e = g + 1;
+                int gfont = font;
+                while ((e < count) && ((nome.Port.CellsAt(runs, (at + 1) + (e * 3)) / 65536) == code)) {
+                    e += 1;
+                }
+                if (code > 0) {
+                    gfont = code - 1;
+                }
+                DbShift(runs, (at + 1) + (g * 3), e - g, x, y, quad);
+                Displaylist.DlPutGlyphs(tape, gfont, size, space, colour, quad);
                 wrote += 1;
+                g = e;
             }
             at = (at + 1) + (count * 3);
             li += 1;

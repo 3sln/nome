@@ -1229,7 +1229,8 @@ public final class Document {
                 nome.Shape.shShape(faceBytes(f), sub, LATN_TAG, DFLT_TAG, want,
                     part, norm, work, plan, 0);
                 int den = fsize > 0 ? Integer.parseInt(faceAt(f)[1]) : 0;
-                nome.Shape.shAppend(buf, part, start, sizes, den);
+                // AND EACH GLYPH CARRIES ITS FACE (D914).
+                nome.Shape.shAppend(buf, part, start, sizes, den, f);
                 start = end;
             }
             int upem = Integer.parseInt(faceAt(pface)[1]);
@@ -1312,7 +1313,7 @@ public final class Document {
             // owes a backend. The positions are relative to the BOX and not the
             // page, because this stage runs once and a box may land on any page.
             // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode.
-            nome.Para.paUnicodeFaced(cps, buf, chface, uni);
+            nome.Para.paUnicodeFaced(cps, buf, uni);
             long gotColour = colourOf(el, "color");
             if (gotColour != NO_COLOUR) {
                 byte[] face = faceBytes(pface);
@@ -1375,7 +1376,8 @@ public final class Document {
                                 && hglyph >= 0) {
                             int end = nome.Lines.lnLineEnd(out, i);
                             if (end > 0 && nome.Port.cellsAt(owner, end - 1) == tb) {
-                                nome.Port.cellsPush(run, hglyph);
+                                // IN THE FACE IT WAS FOUND IN (D914).
+                                nome.Port.cellsPush(run, hglyph + (pface + 1) * nome.Shape.shFaceUnit());
                                 nome.Port.cellsPush(run, lx + nome.Lines.lnLineWidth(out, i) - hyw);
                                 nome.Port.cellsPush(run, ly);
                                 ng++;

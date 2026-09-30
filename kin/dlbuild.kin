@@ -38,8 +38,8 @@
                                  bd-solid bd-dashed]]
             [nome.raster :refer [ra-nonzero]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
-            [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+            [kin.lang :refer [defn return let set while if comment do and
+                              + - * < > <= >= == != quot rem]]))
 
 ;; ----------------------------------------------------------- the colours
 ;;
@@ -426,10 +426,12 @@
   (comment "answer and the stage ran ONCE: the same run is drawn on whatever")
   (comment "page its box landed on, and a producer that shifted it in place")
   (comment "would move it again on the next round.")
+  (comment "AND THE FACE ABOVE AN ID IS TAKEN OFF (D914): the tape carries")
+  (comment "bare glyph ids and says the face once, as the run's font.")
   (cells-drop out 0)
   (let [^:mut ^I32 i 0]
     (while (< i count)
-      (do (cells-push out (cells-at runs (+ from (* i 3))))
+      (do (cells-push out (rem (cells-at runs (+ from (* i 3))) 65536))
           (cells-push out (lu-add (cells-at runs (+ (+ from (* i 3)) 1)) dx))
           (cells-push out (lu-add (cells-at runs (+ (+ from (* i 3)) 2)) dy))
           (set i (+ i 1)))))
@@ -563,12 +565,29 @@
       (comment "OVER THEM (D904), Appendix E's step 7.")
       (set wrote (+ wrote (db-strokes texts runs box x y (dk-beneath) quad
                                       tape)))
+      (comment "ONE GLYPH RUN PER STRETCH OF ONE FACE (D914): a glyph whose")
+      (comment "id carries `face + 1` above it is in that face, and one with")
+      (comment "nothing above it in the row's -- so a line whose characters")
+      (comment "fell back to a second face is two runs in two fonts, and a")
+      (comment "line in one face is the one run it always was.")
       (while (< li lines)
-        (do (let [^I32 count (cells-at runs at)]
-              (if (> count 0)
-                (do (db-shift runs (+ at 1) count x y quad)
-                    (dl-put-glyphs tape font size space colour quad)
-                    (set wrote (+ wrote 1))))
+        (do (let [^I32 count (cells-at runs at)
+                  ^:mut ^I32 g 0]
+              (while (< g count)
+                (let [^I32 code (quot (cells-at runs (+ (+ at 1) (* g 3))) 65536)
+                      ^:mut ^I32 e (+ g 1)
+                      ^:mut ^I32 gfont font]
+                  (while (and (< e count)
+                              (== (quot (cells-at runs (+ (+ at 1) (* e 3)))
+                                        65536)
+                                  code))
+                    (set e (+ e 1)))
+                  (if (> code 0)
+                    (set gfont (- code 1)))
+                  (db-shift runs (+ (+ at 1) (* g 3)) (- e g) x y quad)
+                  (dl-put-glyphs tape gfont size space colour quad)
+                  (set wrote (+ wrote 1))
+                  (set g e)))
               (set at (+ (+ at 1) (* count 3))))
             (set li (+ li 1))))
       (set wrote (+ wrote (db-strokes texts runs box x y (dk-through) quad

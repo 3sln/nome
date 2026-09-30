@@ -1158,7 +1158,7 @@ public static class Paratest {
         nome.Port.CellsPush(sizes, 0);
         nome.Port.CellsPush(sizes, 16);
         nome.Port.CellsPush(sizes, 32);
-        nome.Port.AssertEq(Shape.ShAppend(buf, part, 2, sizes, 1000), 2, "two glyphs appended");
+        nome.Port.AssertEq(Shape.ShAppend(buf, part, 2, sizes, 1000, -1), 2, "two glyphs appended");
         nome.Port.AssertEq(Shape.ShBufferLen(buf), 3, "after the one already there");
         nome.Port.AssertEq(Shape.ShClusterAt(buf, 1), 2, "the run's first character is 2");
         nome.Port.AssertEq(Shape.ShClusterAt(buf, 2), 3, "and its second 3");
@@ -1167,21 +1167,25 @@ public static class Paratest {
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 8, "500 units at 16 over 1000");
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 2), 8, "250 units at 32 over 1000");
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 0), 100, "and the row already there untouched");
+        // AND A RUN IN FACE 1 CARRIES IT ABOVE ITS IDS (D914): two units
+        // of 65536, face plus one, where -1 wrote the ids bare.
+        Shape.ShAppend(buf, part, 5, sizes, 1000, 1);
+        nome.Port.AssertEq(Shape.ShGlyphAt(buf, 3), 131072 + 40, "face one above glyph 40");
+        nome.Port.AssertEq(Shape.ShGlyphAt(buf, 1), 40, "and the run appended bare stays bare");
     }
     [Xunit.Fact]
     public static void TestAGlyphIsNamedByItsFace() {
         nome.Port.Cells buf = nome.Port.NewCells();
         nome.Port.Cells text = nome.Port.NewCells();
-        nome.Port.Cells faceof = nome.Port.NewCells();
         nome.Port.Cells uni = nome.Port.NewCells();
         nome.Port.Cells one = nome.Port.NewCells();
+        // SINCE D914 THE FACE IS IN THE GLYPH CELL, `face + 1` units of
+        // 65536 above the id, as `sh-append` writes it.
         nome.Port.CellsPush(text, 97);
         nome.Port.CellsPush(text, 98);
-        nome.Port.CellsPush(faceof, 0);
-        nome.Port.CellsPush(faceof, 1);
-        PushRow(buf, 40, 0, 500, -1);
-        PushRow(buf, 40, 1, 500, -1);
-        nome.Port.AssertEq(Para.PaUnicodeFaced(text, buf, faceof, uni), 2, "one id in two faces is two glyphs");
+        PushRow(buf, 65536 + 40, 0, 500, -1);
+        PushRow(buf, 131072 + 40, 1, 500, -1);
+        nome.Port.AssertEq(Para.PaUnicodeFaced(text, buf, uni), 2, "one id in two faces is two glyphs");
         nome.Port.AssertEq(Para.PaUniFace(uni, 1, one), 1, "face one has one pair");
         nome.Port.AssertEq(nome.Port.CellsAt(one, 0), 40, "its id bare");
         nome.Port.AssertEq(nome.Port.CellsAt(one, 1), 98, "and its character");

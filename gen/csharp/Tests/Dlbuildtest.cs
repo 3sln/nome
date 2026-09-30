@@ -382,6 +382,36 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Displaylist.DlGlyphId(tape, 0, 1), 41, "and the second the second");
     }
     [Xunit.Fact]
+    public static void TestALineInTwoFacesIsTwoRuns() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaContent());
+        PushPlace(placed, 0, 0, 0, 128, 256);
+        PushText(texts, 0, 1, 3, 1024, 1, 99, 0);
+        nome.Port.CellsPush(runs, 3);
+        PushRun(runs, 40, 0, 800);
+        PushRun(runs, 131072 + 41, 512, 800);
+        PushRun(runs, 131072 + 42, 1024, 800);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 2, "one line, two runs");
+        nome.Port.AssertEq(Displaylist.DlGlyphFont(tape, 0), 3, "the first in the row's font");
+        nome.Port.AssertEq(Displaylist.DlGlyphCount(tape, 0), 1, "with its one glyph");
+        int second = Displaylist.DlNext(tape, 0);
+        nome.Port.AssertEq(Displaylist.DlGlyphFont(tape, second), 1, "the second in face one");
+        nome.Port.AssertEq(Displaylist.DlGlyphCount(tape, second), 2, "with two glyphs");
+        nome.Port.AssertEq(Displaylist.DlGlyphId(tape, second, 0), 41, "their ids bare");
+    }
+    [Xunit.Fact]
     public static void TestDecorationsBracketTheGlyphs() {
         nome.Port.Cells order = nome.Port.NewCells();
         nome.Port.Cells placed = nome.Port.NewCells();

@@ -3771,7 +3771,9 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			if psize > 0 {
 				_, den, _ = d.FaceAt(int(f))
 			}
-			shape.ShAppend(buf, part, start, sizes, den)
+			// AND EACH GLYPH CARRIES ITS FACE (D914), so a text box drawn
+			// in two faces is two runs.
+			shape.ShAppend(buf, part, start, sizes, den, f)
 			start = end
 		}
 		_, upem, _ := d.FaceAt(int(pface))
@@ -3887,7 +3889,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// difference between text that DRAWS and text that COPIES. This is the
 		// last point where a glyph and its character are one array read apart:
 		// the runs below carry ids and positions and forget the text.
-		para.PaUnicodeFaced(cps, buf, chface, uni)
+		para.PaUnicodeFaced(cps, buf, uni)
 		if colour, ok := d.colourOf(el, "color"); ok {
 			size := d.fontSizeOf(el)
 			// THE ASCENT AND THE DESCENT COME FROM `hhea` AND ARE SCALED LIKE THE
@@ -3958,7 +3960,8 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					// line's width -- which counts it -- ends (D894).
 					if i < port.CellsLen(hflags) && port.CellsAt(hflags, i) == 1 && hglyph >= 0 {
 						if end := lnk.LnLineEnd(out, i); end > 0 && port.CellsAt(owner, end-1) == tb {
-							port.CellsPush(run, hglyph)
+							// IN THE FACE IT WAS FOUND IN (D914).
+							port.CellsPush(run, hglyph+(pface+1)*shape.ShFaceUnit())
 							port.CellsPush(run, lx+lnk.LnLineWidth(out, i)-hyw)
 							port.CellsPush(run, ly)
 							n++

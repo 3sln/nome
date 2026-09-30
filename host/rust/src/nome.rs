@@ -5659,7 +5659,8 @@ impl Document {
                 shape::sh_shape(&face, &mut sub, LATN_TAG, DFLT_TAG, &mut want,
                                 &mut part, &mut norm, &mut work, &mut plan, 0);
                 let den = if size > 0 { self.face_at(f as usize).1 } else { 0 };
-                shape::sh_append(&mut buf, &mut part, start, &mut sizes, den);
+                // AND EACH GLYPH CARRIES ITS FACE (D914).
+                shape::sh_append(&mut buf, &mut part, start, &mut sizes, den, f);
                 start = end;
             }
             let (_, upem, _) = self.face_at(pface as usize);
@@ -5766,7 +5767,7 @@ impl Document {
             // page, because this stage runs once and a box may land on any page.
             // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode, and the last
             // point where a glyph and its character are one array read apart.
-            para::pa_unicode_faced(&mut cps, &mut buf, &mut chface, uni);
+            para::pa_unicode_faced(&mut cps, &mut buf, uni);
             if let Some(colour) = self.colour_of(el, "color") {
                 let (align, rtl) = self.text_align(el);
                 let x0 = blocklayout::bm_at(model, b,
@@ -5847,7 +5848,9 @@ impl Document {
                             let end = lines::ln_line_end(&mut out, i);
                             if end > 0 && port::cells_at(&owner, end - 1) == tb {
                                 let lw = lines::ln_line_width(&mut out, i);
-                                port::cells_push(&mut run, hglyph);
+                                // IN THE FACE IT WAS FOUND IN (D914).
+                                port::cells_push(&mut run,
+                                                 hglyph + (pface + 1) * shape::sh_face_unit());
                                 port::cells_push(&mut run, x0 + off + lw - hyw);
                                 port::cells_push(&mut run, y0 + top + above);
                                 nglyphs += 1;

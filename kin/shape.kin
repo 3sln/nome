@@ -719,8 +719,10 @@
           (set i (+ i 1))))
     (return n)))
 
+(defn ^:pub ^I32 sh-face-unit [] (return 65536))
+
 (defn ^:pub ^I32 sh-append [^:mut ^Cells buf ^Cells part ^I32 base
-                            ^Cells sizes ^I32 den]
+                            ^Cells sizes ^I32 den ^I32 face]
   (comment "One RUN's shaped buffer appended to a paragraph's (D898), which")
   (comment "is how a paragraph in two faces is shaped: each run by its own")
   (comment "face, from nought, and joined after. Answers how many glyphs.")
@@ -731,6 +733,14 @@
   (comment "ALREADY THERE, because it names a glyph and not a character. A")
   (comment "ligature id does not move: it only ever meant something inside")
   (comment "the shaping that made it, and nothing after reads it across runs.")
+  (comment "")
+  (comment "AND THE GLYPH CARRIES ITS FACE (D914), `(face + 1)` units of")
+  (comment "`sh-face-unit` above its id, where `face` is not negative: once runs")
+  (comment "of two faces are one buffer, an id alone no longer says which")
+  (comment "font it is in -- and a text box whose characters fall back to a")
+  (comment "second face has no one face of its own to say it. Nought above the")
+  (comment "id means the row's face, which is every buffer before D914 and")
+  (comment "every caller passing -1. `dlbuild` strips it before the tape.")
   (comment "")
   (comment "AND IT IS SCALED AS IT GOES, `sh-rescale-each` over the run with")
   (comment "the run's own `den` -- two faces need not share an em square, so")
@@ -750,6 +760,9 @@
                 ^I32 c (+ (sh-cluster-at part i) base)
                 ^I32 to (sh-attached-to part i)]
             (cells-set buf (+ row 1) c)
+            (if (>= face 0)
+              (cells-set buf row (+ (sh-glyph-at part i)
+                                    (* (+ face 1) (sh-face-unit)))))
             (if (>= to 0)
               (cells-set buf (+ row 6) (+ to before)))
             (if (> den 0)

@@ -890,20 +890,17 @@
 
 (defn ^:pub ^I32 pa-face-key [] (return 65536))
 
-(defn ^:pub ^I32 pa-unicode-faced [^Cells text ^Cells buf ^Cells faceof
-                                   ^:mut ^Cells uni]
-  (comment "`pa-unicode` for a paragraph in more than one face (D898): each")
-  (comment "character's face is `faceof`'s, and a glyph is named by FACE AND")
-  (comment "ID, `face * pa-face-key + id`, because a glyph id means nothing")
+(defn ^:pub ^I32 pa-unicode-faced [^Cells text ^Cells buf ^:mut ^Cells uni]
+  (comment "`pa-unicode` for a paragraph in more than one face (D898): a")
+  (comment "glyph is named by FACE AND ID, because a glyph id means nothing")
   (comment "outside its own font -- glyph 40 in the regular and glyph 40 in")
-  (comment "the bold are two different glyphs and may be two different")
-  (comment "letters. A character past `faceof`'s end is face nought, so face")
-  (comment "nought's keys are the ids themselves and a document in one face")
-  (comment "builds the table `pa-unicode` always built. `pa-uni-face` takes")
-  (comment "one face's pairs back out for `pd-font`.")
+  (comment "the bold are two different glyphs. Since D914 the buffer's own")
+  (comment "glyph cell carries the face (`sh-append`), so the cell IS the key:")
+  (comment "an id with nothing above it is the row's face, face nought, and")
+  (comment "a document in one face builds the table `pa-unicode` always built.")
+  (comment "`pa-uni-face` takes one face's pairs back out for `pd-font`.")
   (let [^I32 n (sh-buffer-len buf)
         ^I32 chars (cells-len text)
-        ^I32 known (cells-len faceof)
         ^:mut ^I32 i 0
         ^:mut ^I32 added 0]
     (while (< i n)
@@ -911,32 +908,33 @@
             (if (== (sh-hidden-at buf i) 0)
               (if (>= c 0)
                 (if (< c chars)
-                  (let [^:mut ^I32 f 0]
-                    (if (< c known)
-                      (set f (cells-at faceof c)))
-                    (let [^I32 key (+ (* f (pa-face-key)) (sh-glyph-at buf i))]
-                      (if (== (pa-has-glyph uni key) 0)
-                        (let [^I32 e (pa-span buf i chars)
-                              ^:mut ^I32 k c]
-                          (while (< k e)
-                            (do (cells-push uni key)
-                                (cells-push uni (cells-at text k))
-                                (set k (+ k 1))))
-                          (set added (+ added 1))))))))))
+                  (let [^I32 key (sh-glyph-at buf i)]
+                    (if (== (pa-has-glyph uni key) 0)
+                      (let [^I32 e (pa-span buf i chars)
+                            ^:mut ^I32 k c]
+                        (while (< k e)
+                          (do (cells-push uni key)
+                              (cells-push uni (cells-at text k))
+                              (set k (+ k 1))))
+                        (set added (+ added 1)))))))))
           (set i (+ i 1))))
     (return added)))
 
 (defn ^:pub ^I32 pa-uni-face [^Cells uni ^I32 face ^:mut ^Cells out]
   (comment "One face's pairs from a `pa-unicode-faced` table, its ids bare")
   (comment "again -- the table `pf-cmap` reads for that face's font. Answers")
-  (comment "how many pairs.")
+  (comment "how many pairs. A key carries `face + 1` above its id (D914), and")
+  (comment "one with nothing above it is face nought's.")
   (cells-drop out 0)
   (let [^I32 pairs (quot (cells-len uni) 2)
         ^:mut ^I32 i 0
         ^:mut ^I32 got 0]
     (while (< i pairs)
-      (do (let [^I32 key (cells-at uni (* i 2))]
-            (if (== (quot key (pa-face-key)) face)
+      (do (let [^I32 key (cells-at uni (* i 2))
+                ^:mut ^I32 f (- (quot key (pa-face-key)) 1)]
+            (if (< f 0)
+              (set f 0))
+            (if (== f face)
               (do (cells-push out (rem key (pa-face-key)))
                   (cells-push out (cells-at uni (+ (* i 2) 1)))
                   (set got (+ got 1)))))

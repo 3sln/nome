@@ -1370,7 +1370,7 @@
     (push-row part 41 1 250 0)
     (cells-push sizes 0) (cells-push sizes 0) (cells-push sizes 16)
     (cells-push sizes 32)
-    (assert-eq (sh-append buf part 2 sizes 1000) 2 "two glyphs appended")
+    (assert-eq (sh-append buf part 2 sizes 1000 -1) 2 "two glyphs appended")
     (assert-eq (sh-buffer-len buf) 3 "after the one already there")
     (assert-eq (sh-cluster-at buf 1) 2 "the run's first character is 2")
     (assert-eq (sh-cluster-at buf 2) 3 "and its second 3")
@@ -1378,19 +1378,25 @@
     (assert-eq (sh-attached-to buf 1) -1 "and a base stays unattached")
     (assert-eq (sh-advance-at buf 1) 8 "500 units at 16 over 1000")
     (assert-eq (sh-advance-at buf 2) 8 "250 units at 32 over 1000")
-    (assert-eq (sh-advance-at buf 0) 100 "and the row already there untouched")))
+    (assert-eq (sh-advance-at buf 0) 100 "and the row already there untouched")
+    (comment "AND A RUN IN FACE 1 CARRIES IT ABOVE ITS IDS (D914): two units")
+    (comment "of 65536, face plus one, where -1 wrote the ids bare.")
+    (sh-append buf part 5 sizes 1000 1)
+    (assert-eq (sh-glyph-at buf 3) (+ 131072 40) "face one above glyph 40")
+    (assert-eq (sh-glyph-at buf 1) 40 "and the run appended bare stays bare")))
 
 ;; A GLYPH IS NAMED BY ITS FACE AND ITS ID (D898): the same id in two faces is
 ;; two glyphs, and each face's font gets its own pairs back with bare ids.
 (deftest test-a-glyph-is-named-by-its-face
   (let [^:mut ^Cells buf (new-cells) ^:mut ^Cells text (new-cells)
-        ^:mut ^Cells faceof (new-cells) ^:mut ^Cells uni (new-cells)
+        ^:mut ^Cells uni (new-cells)
         ^:mut ^Cells one (new-cells)]
+    (comment "SINCE D914 THE FACE IS IN THE GLYPH CELL, `face + 1` units of")
+    (comment "65536 above the id, as `sh-append` writes it.")
     (cells-push text 97) (cells-push text 98)
-    (cells-push faceof 0) (cells-push faceof 1)
-    (push-row buf 40 0 500 -1)
-    (push-row buf 40 1 500 -1)
-    (assert-eq (pa-unicode-faced text buf faceof uni) 2
+    (push-row buf (+ 65536 40) 0 500 -1)
+    (push-row buf (+ 131072 40) 1 500 -1)
+    (assert-eq (pa-unicode-faced text buf uni) 2
                "one id in two faces is two glyphs")
     (assert-eq (pa-uni-face uni 1 one) 1 "face one has one pair")
     (assert-eq (cells-at one 0) 40 "its id bare")

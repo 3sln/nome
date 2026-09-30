@@ -1064,7 +1064,10 @@ public static class Shape {
         }
         return n;
     }
-    public static int ShAppend(nome.Port.Cells buf, nome.Port.Cells part, int @base, nome.Port.Cells sizes, int den) {
+    public static int ShFaceUnit() {
+        return 65536;
+    }
+    public static int ShAppend(nome.Port.Cells buf, nome.Port.Cells part, int @base, nome.Port.Cells sizes, int den, int face) {
         // One RUN's shaped buffer appended to a paragraph's (D898), which
         // is how a paragraph in two faces is shaped: each run by its own
         // face, from nought, and joined after. Answers how many glyphs.
@@ -1075,6 +1078,14 @@ public static class Shape {
         // ALREADY THERE, because it names a glyph and not a character. A
         // ligature id does not move: it only ever meant something inside
         // the shaping that made it, and nothing after reads it across runs.
+        // 
+        // AND THE GLYPH CARRIES ITS FACE (D914), `(face + 1)` units of
+        // `sh-face-unit` above its id, where `face` is not negative: once runs
+        // of two faces are one buffer, an id alone no longer says which
+        // font it is in -- and a text box whose characters fall back to a
+        // second face has no one face of its own to say it. Nought above the
+        // id means the row's face, which is every buffer before D914 and
+        // every caller passing -1. `dlbuild` strips it before the tape.
         // 
         // AND IT IS SCALED AS IT GOES, `sh-rescale-each` over the run with
         // the run's own `den` -- two faces need not share an em square, so
@@ -1095,6 +1106,9 @@ public static class Shape {
             int c = ShClusterAt(part, i) + @base;
             int to = ShAttachedTo(part, i);
             nome.Port.CellsSet(buf, row + 1, c);
+            if (face >= 0) {
+                nome.Port.CellsSet(buf, row, ShGlyphAt(part, i) + ((face + 1) * ShFaceUnit()));
+            }
             if (to >= 0) {
                 nome.Port.CellsSet(buf, row + 6, to + before);
             }

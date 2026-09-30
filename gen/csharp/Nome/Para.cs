@@ -853,19 +853,17 @@ public static class Para {
     public static int PaFaceKey() {
         return 65536;
     }
-    public static int PaUnicodeFaced(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells faceof, nome.Port.Cells uni) {
-        // `pa-unicode` for a paragraph in more than one face (D898): each
-        // character's face is `faceof`'s, and a glyph is named by FACE AND
-        // ID, `face * pa-face-key + id`, because a glyph id means nothing
+    public static int PaUnicodeFaced(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells uni) {
+        // `pa-unicode` for a paragraph in more than one face (D898): a
+        // glyph is named by FACE AND ID, because a glyph id means nothing
         // outside its own font -- glyph 40 in the regular and glyph 40 in
-        // the bold are two different glyphs and may be two different
-        // letters. A character past `faceof`'s end is face nought, so face
-        // nought's keys are the ids themselves and a document in one face
-        // builds the table `pa-unicode` always built. `pa-uni-face` takes
-        // one face's pairs back out for `pd-font`.
+        // the bold are two different glyphs. Since D914 the buffer's own
+        // glyph cell carries the face (`sh-append`), so the cell IS the key:
+        // an id with nothing above it is the row's face, face nought, and
+        // a document in one face builds the table `pa-unicode` always built.
+        // `pa-uni-face` takes one face's pairs back out for `pd-font`.
         int n = Shape.ShBufferLen(buf);
         int chars = nome.Port.CellsLen(text);
-        int known = nome.Port.CellsLen(faceof);
         int i = 0;
         int added = 0;
         while (i < n) {
@@ -873,11 +871,7 @@ public static class Para {
             if (Shape.ShHiddenAt(buf, i) == 0) {
                 if (c >= 0) {
                     if (c < chars) {
-                        int f = 0;
-                        if (c < known) {
-                            f = nome.Port.CellsAt(faceof, c);
-                        }
-                        int key = (f * PaFaceKey()) + Shape.ShGlyphAt(buf, i);
+                        int key = Shape.ShGlyphAt(buf, i);
                         if (PaHasGlyph(uni, key) == 0) {
                             int e = PaSpan(buf, i, chars);
                             int k = c;
@@ -898,14 +892,19 @@ public static class Para {
     public static int PaUniFace(nome.Port.Cells uni, int face, nome.Port.Cells @out) {
         // One face's pairs from a `pa-unicode-faced` table, its ids bare
         // again -- the table `pf-cmap` reads for that face's font. Answers
-        // how many pairs.
+        // how many pairs. A key carries `face + 1` above its id (D914), and
+        // one with nothing above it is face nought's.
         nome.Port.CellsDrop(@out, 0);
         int pairs = nome.Port.CellsLen(uni) / 2;
         int i = 0;
         int got = 0;
         while (i < pairs) {
             int key = nome.Port.CellsAt(uni, i * 2);
-            if ((key / PaFaceKey()) == face) {
+            int f = (key / PaFaceKey()) - 1;
+            if (f < 0) {
+                f = 0;
+            }
+            if (f == face) {
                 nome.Port.CellsPush(@out, key % PaFaceKey());
                 nome.Port.CellsPush(@out, nome.Port.CellsAt(uni, (i * 2) + 1));
                 got += 1;

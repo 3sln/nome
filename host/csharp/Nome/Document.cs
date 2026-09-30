@@ -1893,7 +1893,8 @@ public sealed class Document {
                 nome.Shape.ShShape(FaceBytes(rf), runCps, LatnTag, DfltTag, want,
                     runPart, norm, work, plan, 0);
                 int runDen = fsize > 0 ? int.Parse(FaceAt(rf)[1]) : 0;
-                nome.Shape.ShAppend(buf, runPart, rs, sizes, runDen);
+                // AND EACH GLYPH CARRIES ITS FACE (D914).
+                nome.Shape.ShAppend(buf, runPart, rs, sizes, runDen, rf);
                 rs = re;
             }
             int upem = int.Parse(FaceAt(pface)[1]);
@@ -1974,7 +1975,7 @@ public sealed class Document {
             // owes a backend. The positions are relative to the BOX and not the
             // page, because this stage runs once and a box may land on any page.
             // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode.
-            nome.Para.PaUnicodeFaced(cps, buf, chface, uni);
+            nome.Para.PaUnicodeFaced(cps, buf, uni);
             long gotColour = ColourOf(el, "color");
             if (gotColour != NoColour) {
                 byte[] face = FaceBytes(pface);
@@ -2037,7 +2038,8 @@ public sealed class Document {
                                 && hglyph >= 0) {
                             int end = nome.Lines.LnLineEnd(outp, i);
                             if (end > 0 && nome.Port.CellsAt(owner, end - 1) == tb) {
-                                nome.Port.CellsPush(run, hglyph);
+                                // IN THE FACE IT WAS FOUND IN (D914).
+                                nome.Port.CellsPush(run, hglyph + (pface + 1) * nome.Shape.ShFaceUnit());
                                 nome.Port.CellsPush(run, lx + nome.Lines.LnLineWidth(outp, i) - hyw);
                                 nome.Port.CellsPush(run, ly);
                                 ng++;

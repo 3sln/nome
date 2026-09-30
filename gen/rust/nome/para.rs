@@ -863,19 +863,17 @@ pub fn pa_unicode(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, m
 pub fn pa_face_key() -> i32 {
     return 65536;
 }
-pub fn pa_unicode_faced(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, faceof: &mut crate::port::Cells, mut uni: &mut crate::port::Cells) -> i32 {
-    // `pa-unicode` for a paragraph in more than one face (D898): each
-    // character's face is `faceof`'s, and a glyph is named by FACE AND
-    // ID, `face * pa-face-key + id`, because a glyph id means nothing
+pub fn pa_unicode_faced(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, mut uni: &mut crate::port::Cells) -> i32 {
+    // `pa-unicode` for a paragraph in more than one face (D898): a
+    // glyph is named by FACE AND ID, because a glyph id means nothing
     // outside its own font -- glyph 40 in the regular and glyph 40 in
-    // the bold are two different glyphs and may be two different
-    // letters. A character past `faceof`'s end is face nought, so face
-    // nought's keys are the ids themselves and a document in one face
-    // builds the table `pa-unicode` always built. `pa-uni-face` takes
-    // one face's pairs back out for `pd-font`.
+    // the bold are two different glyphs. Since D914 the buffer's own
+    // glyph cell carries the face (`sh-append`), so the cell IS the key:
+    // an id with nothing above it is the row's face, face nought, and
+    // a document in one face builds the table `pa-unicode` always built.
+    // `pa-uni-face` takes one face's pairs back out for `pd-font`.
     let n: i32 = sh_buffer_len(buf);
     let chars: i32 = crate::port::cells_len(text);
-    let known: i32 = crate::port::cells_len(faceof);
     let mut i: i32 = 0;
     let mut added: i32 = 0;
     while i < n {
@@ -883,11 +881,7 @@ pub fn pa_unicode_faced(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
         if sh_hidden_at(buf, i) == 0 {
             if c >= 0 {
                 if c < chars {
-                    let mut f: i32 = 0;
-                    if c < known {
-                        f = crate::port::cells_at(faceof, c);
-                    }
-                    let key: i32 = (f * pa_face_key()) + sh_glyph_at(buf, i);
+                    let key: i32 = sh_glyph_at(buf, i);
                     if pa_has_glyph(uni, key) == 0 {
                         let e: i32 = pa_span(buf, i, chars);
                         let mut k: i32 = c;
@@ -908,14 +902,19 @@ pub fn pa_unicode_faced(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
 pub fn pa_uni_face(uni: &mut crate::port::Cells, face: i32, mut out: &mut crate::port::Cells) -> i32 {
     // One face's pairs from a `pa-unicode-faced` table, its ids bare
     // again -- the table `pf-cmap` reads for that face's font. Answers
-    // how many pairs.
+    // how many pairs. A key carries `face + 1` above its id (D914), and
+    // one with nothing above it is face nought's.
     crate::port::cells_drop(out, 0);
     let pairs: i32 = crate::port::cells_len(uni) / 2;
     let mut i: i32 = 0;
     let mut got: i32 = 0;
     while i < pairs {
         let key: i32 = crate::port::cells_at(uni, i * 2);
-        if (key / pa_face_key()) == face {
+        let mut f: i32 = (key / pa_face_key()) - 1;
+        if f < 0 {
+            f = 0;
+        }
+        if f == face {
             crate::port::cells_push(out, key % pa_face_key());
             crate::port::cells_push(out, crate::port::cells_at(uni, (i * 2) + 1));
             got += 1;
