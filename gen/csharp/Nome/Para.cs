@@ -252,6 +252,50 @@ public static class Para {
         }
         return 0;
     }
+    public static int PaSpan(nome.Port.Cells buf, int i, int chars) {
+        // Where the characters glyph `i` stands for END: the nearest
+        // cluster above its own, or the end of the text. A glyph that SHARES
+        // its cluster with a neighbour -- a base and its mark, one character
+        // drawn as two glyphs -- stands for its one character and no more:
+        // the whole span on each would copy all of it twice. Each still
+        // copies that one character, which is parked (D854).
+        // 
+        // NEIGHBOURS AND NOT THE WHOLE BUFFER, because clusters are
+        // MONOTONIC in a shaped buffer -- rising in a left-to-right run and
+        // falling in a right-to-left one, which HarfBuzz's default cluster
+        // level promises and `nome.shape` keeps -- so the next cluster up is
+        // beside this glyph, on one side or the other. That keeps a long
+        // paragraph linear.
+        int n = Shape.ShBufferLen(buf);
+        int c = Shape.ShClusterAt(buf, i);
+        int e = chars;
+        if ((i + 1) < n) {
+            int after = Shape.ShClusterAt(buf, i + 1);
+            if (after == c) {
+                return c + 1;
+            }
+            if (after > c) {
+                if (after < e) {
+                    e = after;
+                }
+            }
+        }
+        if (i > 0) {
+            int before = Shape.ShClusterAt(buf, i - 1);
+            if (before == c) {
+                return c + 1;
+            }
+            if (before > c) {
+                if (before < e) {
+                    e = before;
+                }
+            }
+        }
+        if (e <= c) {
+            return c + 1;
+        }
+        return e;
+    }
     public static int PaUnicode(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells uni) {
         // Append a glyph-and-character pair for every glyph in a shaped
         // paragraph that `uni` does not already name. Answers how many it
@@ -263,11 +307,12 @@ public static class Para {
         // glyph that stood for different characters in two places -- a
         // contextual form -- has to be given one of them.
         // 
-        // A LIGATURE MAPS TO ITS FIRST CHARACTER, which is a boundary with its
-        // reason: `fi` is one glyph whose cluster names the `f`, and a CMap
-        // entry can name a STRING -- 9.10.3 allows `<001F> <00660069>` -- but
-        // `pf-cmap` takes pairs and writes one code point each. So a copied
-        // `fi` reads `f` until that module learns strings.
+        // A LIGATURE MAPS TO EVERY CHARACTER IT COVERS -- 9.10.3's
+        // `<001F> <00660069>` -- and it is spelled as ONE PAIR A CHARACTER,
+        // consecutive, with the same glyph: `pf-cmap` writes a run of pairs
+        // for one glyph as one entry whose string is the run. A glyph covers
+        // the characters from its cluster up to the next cluster (`pa-span`),
+        // so `fi` is `f` and `i`. Until D854 it was `f` alone.
         // 
         // AND A HIDDEN GLYPH IS NOT NAMED, because it is not drawn: a
         // Default_Ignorable character the shaper kept for its cluster has no
@@ -283,8 +328,13 @@ public static class Para {
                 if (c >= 0) {
                     if (c < chars) {
                         if (PaHasGlyph(uni, g) == 0) {
-                            nome.Port.CellsPush(uni, g);
-                            nome.Port.CellsPush(uni, nome.Port.CellsAt(text, c));
+                            int e = PaSpan(buf, i, chars);
+                            int k = c;
+                            while (k < e) {
+                                nome.Port.CellsPush(uni, g);
+                                nome.Port.CellsPush(uni, nome.Port.CellsAt(text, k));
+                                k += 1;
+                            }
                             added += 1;
                         }
                     }

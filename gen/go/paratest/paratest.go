@@ -1071,16 +1071,55 @@ func TestAGlyphIsNamedOnce(t *testing.T) {
 	port.AssertEq(t, port.CellsLen(uni), 4, "so the table is still two pairs long")
 }
 
-func TestALigatureMapsToItsFirstCharacter(t *testing.T) {
+func TestALigatureMapsToEveryCharacterItCovers(t *testing.T) {
 	var text *port.Cells = port.NewCells()
 	var buf *port.Cells = port.NewCells()
 	var uni *port.Cells = port.NewCells()
 	port.CellsPush(text, 102)
 	port.CellsPush(text, 105)
-	// One glyph, 300, for both characters -- its cluster is 0.
+	port.CellsPush(text, 120)
+	// `fi` as glyph 300 at cluster 0, then `x` at cluster 2.
 	pushGlyph(buf, 300, 0, 0, 1024, 0, 0)
-	port.AssertEq(t, para.PaUnicode(text, buf, uni), 1, "one glyph, one pair")
-	port.AssertEq(t, port.CellsAt(uni, 1), 102, "and it names the `f` alone")
+	pushGlyph(buf, 88, 2, 0, 512, 0, 0)
+	port.AssertEq(t, para.PaUnicode(text, buf, uni), 2, "two glyphs named")
+	port.AssertEq(t, port.CellsLen(uni), 6, "in three pairs")
+	port.AssertEq(t, port.CellsAt(uni, 0), 300, "the ligature")
+	port.AssertEq(t, port.CellsAt(uni, 1), 102, "stands for `f`")
+	port.AssertEq(t, port.CellsAt(uni, 2), 300, "and, the same glyph again")
+	port.AssertEq(t, port.CellsAt(uni, 3), 105, "for `i`")
+	port.AssertEq(t, port.CellsAt(uni, 5), 120, "and the `x` for itself alone")
+}
+
+func TestARightToLeftLigatureCoversUpToTheGlyphBefore(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	port.CellsPush(text, 1604)
+	port.CellsPush(text, 1604)
+	port.CellsPush(text, 1575)
+	port.CellsPush(text, 1607)
+	pushGlyph(buf, 50, 3, 0, 512, 0, 0)
+	pushGlyph(buf, 60, 1, 0, 512, 0, 0)
+	pushGlyph(buf, 70, 0, 0, 512, 0, 0)
+	port.AssertEq(t, para.PaUnicode(text, buf, uni), 3, "three glyphs named")
+	port.AssertEq(t, port.CellsLen(uni), 8, "in four pairs")
+	port.AssertEq(t, port.CellsAt(uni, 2), 60, "the ligature")
+	port.AssertEq(t, port.CellsAt(uni, 3), 1604, "stands for its own cluster's character")
+	port.AssertEq(t, port.CellsAt(uni, 5), 1575, "and the one after it")
+	port.AssertEq(t, port.CellsAt(uni, 7), 1604, "and the last glyph for the first character")
+}
+
+func TestGlyphsSharingAClusterStandForOneCharacterEach(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	port.CellsPush(text, 233)
+	port.CellsPush(text, 120)
+	pushGlyph(buf, 40, 0, 0, 512, 0, 0)
+	pushGlyph(buf, 41, 0, 0, 0, 0, 0)
+	pushGlyph(buf, 88, 1, 0, 512, 0, 0)
+	port.AssertEq(t, para.PaUnicode(text, buf, uni), 3, "three glyphs named")
+	port.AssertEq(t, port.CellsLen(uni), 6, "in three pairs, one each")
 }
 
 func TestAHiddenGlyphIsNotNamed(t *testing.T) {

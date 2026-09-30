@@ -308,16 +308,38 @@ func PfUtf16(out *port.Cells, cp int32) int32 {
 	return 0
 }
 
-func pfBfchar(out *port.Cells, gid int32, cp int32) int32 {
+func pfBfstring(out *port.Cells, uni *port.Cells, from int32, to int32) int32 {
+	// One `bfchar` entry for the run of pairs `from` to `to`: the
+	// glyph once, and its string as every code point of the run.
 	port.CellsPush(out, 60)
-	pfHex16(out, gid)
+	pfHex16(out, port.CellsAt(uni, from*2))
 	port.CellsPush(out, 62)
 	pdfwrite.PwSpace(out)
 	port.CellsPush(out, 60)
-	PfUtf16(out, cp)
+	var k int32 = from
+	for k < to {
+		PfUtf16(out, port.CellsAt(uni, (k*2)+1))
+		k += 1
+	}
 	port.CellsPush(out, 62)
 	port.CellsPush(out, 10)
 	return 0
+}
+
+func PfRunEnd(uni *port.Cells, at int32) int32 {
+	// The pair after the run of pairs that starts at `at` and names the
+	// same glyph -- one CMap entry, whose string is the run's code
+	// points in order. A glyph named once is a run of one.
+	var n int32 = port.CellsLen(uni) / 2
+	var g int32 = port.CellsAt(uni, at*2)
+	var j int32 = at + 1
+	for j < n {
+		if port.CellsAt(uni, j*2) != g {
+			return j
+		}
+		j += 1
+	}
+	return n
 }
 
 func PfCmap(uni *port.Cells, body *port.Cells) int32 {
@@ -328,27 +350,32 @@ func PfCmap(uni *port.Cells, body *port.Cells) int32 {
 	// text and nothing here can improve on it.
 	//
 	// A HUNDRED TO A BLOCK. The count before `beginbfchar` is the
-	// number of entries that follow, so the blocks are where the
-	// arithmetic is.
+	// number of ENTRIES that follow, so the blocks are where the
+	// arithmetic is -- and since D854 an entry is a RUN of pairs for
+	// one glyph (`pf-run-end`), so the count is runs and not pairs.
+	// A ligature is one entry: `<0039> <00660069>`.
 	port.CellsDrop(body, 0)
 	pdfwords.FwWrite(body, pdfwords.FwCmapHead())
 	var n int32 = port.CellsLen(uni) / 2
 	var at int32 = 0
 	for at < n {
 		// `run` and not `this`, which is Java's own word.
-		var run int32 = n - at
-		if run > PfBlock() {
-			run = PfBlock()
+		var run int32 = 0
+		var look int32 = at
+		for (look < n) && (run < PfBlock()) {
+			look = PfRunEnd(uni, look)
+			run += 1
 		}
 		pdfwrite.PwInt(body, run)
 		pdfwords.FwWrite(body, pdfwords.FwBeginBfchar())
 		var k int32 = 0
 		for k < run {
-			pfBfchar(body, port.CellsAt(uni, (at+k)*2), port.CellsAt(uni, ((at+k)*2)+1))
+			var stop int32 = PfRunEnd(uni, at)
+			pfBfstring(body, uni, at, stop)
+			at = PfRunEnd(uni, at)
 			k += 1
 		}
 		pdfwords.FwWrite(body, pdfwords.FwEndBfchar())
-		at += run
 	}
 	pdfwords.FwWrite(body, pdfwords.FwCmapTail())
 	return 0

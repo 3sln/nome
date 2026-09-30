@@ -1261,17 +1261,52 @@
     (assert-eq (pa-unicode text buf uni) 0 "a second pass adds no pair")
     (assert-eq (cells-len uni) 4 "so the table is still two pairs long")))
 
-;; AND A LIGATURE MAPS TO ITS FIRST CHARACTER, which is the stated boundary: `fi`
-;; is ONE glyph whose cluster names the `f`, and `pf-cmap` writes one code point an
-;; entry. A copied `fi` reads `f` until that module learns strings -- the law says
-;; what happens today so that the day it changes, this is what fails.
-(deftest test-a-ligature-maps-to-its-first-character
+;; AND A LIGATURE MAPS TO EVERY CHARACTER IT COVERS, which until D854 was its
+;; first alone: `fi` is ONE glyph whose cluster names the `f`, and it stands for
+;; the characters up to the next cluster -- here the end of the text. Spelled as
+;; ONE PAIR A CHARACTER with the same glyph, consecutive, which `pf-cmap` writes as
+;; one entry whose string is the run.
+(deftest test-a-ligature-maps-to-every-character-it-covers
   (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells uni (new-cells)]
-    (cells-push text 102) (cells-push text 105)
-    (comment "One glyph, 300, for both characters -- its cluster is 0.")
+    (cells-push text 102) (cells-push text 105) (cells-push text 120)
+    (comment "`fi` as glyph 300 at cluster 0, then `x` at cluster 2.")
     (push-glyph buf 300 0 0 1024 0 0)
-    (assert-eq (pa-unicode text buf uni) 1 "one glyph, one pair")
-    (assert-eq (cells-at uni 1) 102 "and it names the `f` alone")))
+    (push-glyph buf 88 2 0 512 0 0)
+    (assert-eq (pa-unicode text buf uni) 2 "two glyphs named")
+    (assert-eq (cells-len uni) 6 "in three pairs")
+    (assert-eq (cells-at uni 0) 300 "the ligature")
+    (assert-eq (cells-at uni 1) 102 "stands for `f`")
+    (assert-eq (cells-at uni 2) 300 "and, the same glyph again")
+    (assert-eq (cells-at uni 3) 105 "for `i`")
+    (assert-eq (cells-at uni 5) 120 "and the `x` for itself alone")))
+
+;; AND RIGHT TO LEFT THE CLUSTERS FALL, so the next cluster up is the glyph BEFORE:
+;; a ligature at cluster 1 between glyphs at clusters 3 and 0 covers 1 and 2.
+(deftest test-a-right-to-left-ligature-covers-up-to-the-glyph-before
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells uni (new-cells)]
+    (cells-push text 1604) (cells-push text 1604) (cells-push text 1575)
+    (cells-push text 1607)
+    (push-glyph buf 50 3 0 512 0 0)
+    (push-glyph buf 60 1 0 512 0 0)
+    (push-glyph buf 70 0 0 512 0 0)
+    (assert-eq (pa-unicode text buf uni) 3 "three glyphs named")
+    (assert-eq (cells-len uni) 8 "in four pairs")
+    (assert-eq (cells-at uni 2) 60 "the ligature")
+    (assert-eq (cells-at uni 3) 1604 "stands for its own cluster's character")
+    (assert-eq (cells-at uni 5) 1575 "and the one after it")
+    (assert-eq (cells-at uni 7) 1604 "and the last glyph for the first character")))
+
+;; AND A CLUSTER OF TWO GLYPHS IS ONE CHARACTER EACH, not a string each: a base and
+;; its mark drawn from one character share a cluster, and giving both the span
+;; would copy the character twice.
+(deftest test-glyphs-sharing-a-cluster-stand-for-one-character-each
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells uni (new-cells)]
+    (cells-push text 233) (cells-push text 120)
+    (push-glyph buf 40 0 0 512 0 0)
+    (push-glyph buf 41 0 0 0 0 0)
+    (push-glyph buf 88 1 0 512 0 0)
+    (assert-eq (pa-unicode text buf uni) 3 "three glyphs named")
+    (assert-eq (cells-len uni) 6 "in three pairs, one each")))
 
 ;; AND A HIDDEN GLYPH IS NOT NAMED, because it is not drawn: a Default_Ignorable
 ;; character the shaper kept for its cluster has no place on the page to select,

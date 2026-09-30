@@ -283,16 +283,37 @@ pub fn pf_utf16(mut out: &mut crate::port::Cells, cp: i32) -> i32 {
     pf_hex16(out, cp);
     return 0;
 }
-pub(crate) fn pf_bfchar(mut out: &mut crate::port::Cells, gid: i32, cp: i32) -> i32 {
+pub(crate) fn pf_bfstring(mut out: &mut crate::port::Cells, uni: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
+    // One `bfchar` entry for the run of pairs `from` to `to`: the
+    // glyph once, and its string as every code point of the run.
     crate::port::cells_push(out, 60);
-    pf_hex16(out, gid);
+    pf_hex16(out, crate::port::cells_at(uni, from * 2));
     crate::port::cells_push(out, 62);
     pw_space(out);
     crate::port::cells_push(out, 60);
-    pf_utf16(out, cp);
+    let mut k: i32 = from;
+    while k < to {
+        pf_utf16(out, crate::port::cells_at(uni, (k * 2) + 1));
+        k += 1;
+    }
     crate::port::cells_push(out, 62);
     crate::port::cells_push(out, 10);
     return 0;
+}
+pub fn pf_run_end(uni: &mut crate::port::Cells, at: i32) -> i32 {
+    // The pair after the run of pairs that starts at `at` and names the
+    // same glyph -- one CMap entry, whose string is the run's code
+    // points in order. A glyph named once is a run of one.
+    let n: i32 = crate::port::cells_len(uni) / 2;
+    let g: i32 = crate::port::cells_at(uni, at * 2);
+    let mut j: i32 = at + 1;
+    while j < n {
+        if crate::port::cells_at(uni, j * 2) != g {
+            return j;
+        }
+        j += 1;
+    }
+    return n;
 }
 pub fn pf_cmap(uni: &mut crate::port::Cells, mut body: &mut crate::port::Cells) -> i32 {
     // The ToUnicode CMap, from 9.10.3's EXAMPLE 2: the boilerplate,
@@ -302,27 +323,32 @@ pub fn pf_cmap(uni: &mut crate::port::Cells, mut body: &mut crate::port::Cells) 
     // text and nothing here can improve on it.
     // 
     // A HUNDRED TO A BLOCK. The count before `beginbfchar` is the
-    // number of entries that follow, so the blocks are where the
-    // arithmetic is.
+    // number of ENTRIES that follow, so the blocks are where the
+    // arithmetic is -- and since D854 an entry is a RUN of pairs for
+    // one glyph (`pf-run-end`), so the count is runs and not pairs.
+    // A ligature is one entry: `<0039> <00660069>`.
     crate::port::cells_drop(body, 0);
     fw_write(body, fw_cmap_head());
     let n: i32 = crate::port::cells_len(uni) / 2;
     let mut at: i32 = 0;
     while at < n {
         // `run` and not `this`, which is Java's own word.
-        let mut run: i32 = n - at;
-        if run > pf_block() {
-            run = pf_block();
+        let mut run: i32 = 0;
+        let mut look: i32 = at;
+        while (look < n) && (run < pf_block()) {
+            look = pf_run_end(uni, look);
+            run += 1;
         }
         pw_int(body, run);
         fw_write(body, fw_begin_bfchar());
         let mut k: i32 = 0;
         while k < run {
-            pf_bfchar(body, crate::port::cells_at(uni, (at + k) * 2), crate::port::cells_at(uni, ((at + k) * 2) + 1));
+            let stop: i32 = pf_run_end(uni, at);
+            pf_bfstring(body, uni, at, stop);
+            at = pf_run_end(uni, at);
             k += 1;
         }
         fw_write(body, fw_end_bfchar());
-        at += run;
     }
     fw_write(body, fw_cmap_tail());
     return 0;

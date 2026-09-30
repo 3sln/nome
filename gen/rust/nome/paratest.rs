@@ -1053,16 +1053,55 @@ fn test_a_glyph_is_named_once() {
     crate::port::assert_eq(crate::port::cells_len(uni), 4, "so the table is still two pairs long");
 }
 #[test]
-fn test_a_ligature_maps_to_its_first_character() {
+fn test_a_ligature_maps_to_every_character_it_covers() {
     let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(text, 102);
     crate::port::cells_push(text, 105);
-    // One glyph, 300, for both characters -- its cluster is 0.
+    crate::port::cells_push(text, 120);
+    // `fi` as glyph 300 at cluster 0, then `x` at cluster 2.
     push_glyph(buf, 300, 0, 0, 1024, 0, 0);
-    crate::port::assert_eq(pa_unicode(text, buf, uni), 1, "one glyph, one pair");
-    crate::port::assert_eq(crate::port::cells_at(uni, 1), 102, "and it names the `f` alone");
+    push_glyph(buf, 88, 2, 0, 512, 0, 0);
+    crate::port::assert_eq(pa_unicode(text, buf, uni), 2, "two glyphs named");
+    crate::port::assert_eq(crate::port::cells_len(uni), 6, "in three pairs");
+    crate::port::assert_eq(crate::port::cells_at(uni, 0), 300, "the ligature");
+    crate::port::assert_eq(crate::port::cells_at(uni, 1), 102, "stands for `f`");
+    crate::port::assert_eq(crate::port::cells_at(uni, 2), 300, "and, the same glyph again");
+    crate::port::assert_eq(crate::port::cells_at(uni, 3), 105, "for `i`");
+    crate::port::assert_eq(crate::port::cells_at(uni, 5), 120, "and the `x` for itself alone");
+}
+#[test]
+fn test_a_right_to_left_ligature_covers_up_to_the_glyph_before() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 1604);
+    crate::port::cells_push(text, 1604);
+    crate::port::cells_push(text, 1575);
+    crate::port::cells_push(text, 1607);
+    push_glyph(buf, 50, 3, 0, 512, 0, 0);
+    push_glyph(buf, 60, 1, 0, 512, 0, 0);
+    push_glyph(buf, 70, 0, 0, 512, 0, 0);
+    crate::port::assert_eq(pa_unicode(text, buf, uni), 3, "three glyphs named");
+    crate::port::assert_eq(crate::port::cells_len(uni), 8, "in four pairs");
+    crate::port::assert_eq(crate::port::cells_at(uni, 2), 60, "the ligature");
+    crate::port::assert_eq(crate::port::cells_at(uni, 3), 1604, "stands for its own cluster's character");
+    crate::port::assert_eq(crate::port::cells_at(uni, 5), 1575, "and the one after it");
+    crate::port::assert_eq(crate::port::cells_at(uni, 7), 1604, "and the last glyph for the first character");
+}
+#[test]
+fn test_glyphs_sharing_a_cluster_stand_for_one_character_each() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 233);
+    crate::port::cells_push(text, 120);
+    push_glyph(buf, 40, 0, 0, 512, 0, 0);
+    push_glyph(buf, 41, 0, 0, 0, 0, 0);
+    push_glyph(buf, 88, 1, 0, 512, 0, 0);
+    crate::port::assert_eq(pa_unicode(text, buf, uni), 3, "three glyphs named");
+    crate::port::assert_eq(crate::port::cells_len(uni), 6, "in three pairs, one each");
 }
 #[test]
 fn test_a_hidden_glyph_is_not_named() {

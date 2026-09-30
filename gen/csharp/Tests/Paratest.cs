@@ -1041,16 +1041,55 @@ public static class Paratest {
         nome.Port.AssertEq(nome.Port.CellsLen(uni), 4, "so the table is still two pairs long");
     }
     [Xunit.Fact]
-    public static void TestALigatureMapsToItsFirstCharacter() {
+    public static void TestALigatureMapsToEveryCharacterItCovers() {
         nome.Port.Cells text = nome.Port.NewCells();
         nome.Port.Cells buf = nome.Port.NewCells();
         nome.Port.Cells uni = nome.Port.NewCells();
         nome.Port.CellsPush(text, 102);
         nome.Port.CellsPush(text, 105);
-        // One glyph, 300, for both characters -- its cluster is 0.
+        nome.Port.CellsPush(text, 120);
+        // `fi` as glyph 300 at cluster 0, then `x` at cluster 2.
         PushGlyph(buf, 300, 0, 0, 1024, 0, 0);
-        nome.Port.AssertEq(Para.PaUnicode(text, buf, uni), 1, "one glyph, one pair");
-        nome.Port.AssertEq(nome.Port.CellsAt(uni, 1), 102, "and it names the `f` alone");
+        PushGlyph(buf, 88, 2, 0, 512, 0, 0);
+        nome.Port.AssertEq(Para.PaUnicode(text, buf, uni), 2, "two glyphs named");
+        nome.Port.AssertEq(nome.Port.CellsLen(uni), 6, "in three pairs");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 0), 300, "the ligature");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 1), 102, "stands for `f`");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 2), 300, "and, the same glyph again");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 3), 105, "for `i`");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 5), 120, "and the `x` for itself alone");
+    }
+    [Xunit.Fact]
+    public static void TestARightToLeftLigatureCoversUpToTheGlyphBefore() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 1604);
+        nome.Port.CellsPush(text, 1604);
+        nome.Port.CellsPush(text, 1575);
+        nome.Port.CellsPush(text, 1607);
+        PushGlyph(buf, 50, 3, 0, 512, 0, 0);
+        PushGlyph(buf, 60, 1, 0, 512, 0, 0);
+        PushGlyph(buf, 70, 0, 0, 512, 0, 0);
+        nome.Port.AssertEq(Para.PaUnicode(text, buf, uni), 3, "three glyphs named");
+        nome.Port.AssertEq(nome.Port.CellsLen(uni), 8, "in four pairs");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 2), 60, "the ligature");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 3), 1604, "stands for its own cluster's character");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 5), 1575, "and the one after it");
+        nome.Port.AssertEq(nome.Port.CellsAt(uni, 7), 1604, "and the last glyph for the first character");
+    }
+    [Xunit.Fact]
+    public static void TestGlyphsSharingAClusterStandForOneCharacterEach() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 233);
+        nome.Port.CellsPush(text, 120);
+        PushGlyph(buf, 40, 0, 0, 512, 0, 0);
+        PushGlyph(buf, 41, 0, 0, 0, 0, 0);
+        PushGlyph(buf, 88, 1, 0, 512, 0, 0);
+        nome.Port.AssertEq(Para.PaUnicode(text, buf, uni), 3, "three glyphs named");
+        nome.Port.AssertEq(nome.Port.CellsLen(uni), 6, "in three pairs, one each");
     }
     [Xunit.Fact]
     public static void TestAHiddenGlyphIsNotNamed() {

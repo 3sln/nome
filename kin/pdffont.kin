@@ -66,7 +66,7 @@
               fw-font-file3 fw-cid-font-type0 fw-cid-font-type0c
               fw-cmap-head fw-cmap-tail fw-begin-bfchar fw-end-bfchar]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+                              + - * < > <= >= == != quot rem and]]))
 
 (defn ^:pub ^I32 pf-glyph-space []
   (comment "§9.7.4.3: a CIDFont's widths are in glyph space, which for")
@@ -360,16 +360,34 @@
   (pf-hex16 out cp)
   (return 0))
 
-(defn ^I32 pf-bfchar [^:mut ^Cells out ^I32 gid ^I32 cp]
+(defn ^I32 pf-bfstring [^:mut ^Cells out ^Cells uni ^I32 from ^I32 to]
+  (comment "One `bfchar` entry for the run of pairs `from` to `to`: the")
+  (comment "glyph once, and its string as every code point of the run.")
   (cells-push out 60)
-  (pf-hex16 out gid)
+  (pf-hex16 out (cells-at uni (* from 2)))
   (cells-push out 62)
   (pw-space out)
   (cells-push out 60)
-  (pf-utf16 out cp)
+  (let [^:mut ^I32 k from]
+    (while (< k to)
+      (do (pf-utf16 out (cells-at uni (+ (* k 2) 1)))
+          (set k (+ k 1)))))
   (cells-push out 62)
   (cells-push out 10)
   (return 0))
+
+(defn ^:pub ^I32 pf-run-end [^Cells uni ^I32 at]
+  (comment "The pair after the run of pairs that starts at `at` and names the")
+  (comment "same glyph -- one CMap entry, whose string is the run's code")
+  (comment "points in order. A glyph named once is a run of one.")
+  (let [^I32 n (quot (cells-len uni) 2)
+        ^I32 g (cells-at uni (* at 2))
+        ^:mut ^I32 j (+ at 1)]
+    (while (< j n)
+      (do (if (!= (cells-at uni (* j 2)) g)
+            (return j))
+          (set j (+ j 1))))
+    (return n)))
 
 (defn ^:pub ^I32 pf-cmap [^Cells uni ^:mut ^Cells body]
   (comment "The ToUnicode CMap, from 9.10.3's EXAMPLE 2: the boilerplate,")
@@ -379,26 +397,30 @@
   (comment "text and nothing here can improve on it.")
   (comment "")
   (comment "A HUNDRED TO A BLOCK. The count before `beginbfchar` is the")
-  (comment "number of entries that follow, so the blocks are where the")
-  (comment "arithmetic is.")
+  (comment "number of ENTRIES that follow, so the blocks are where the")
+  (comment "arithmetic is -- and since D854 an entry is a RUN of pairs for")
+  (comment "one glyph (`pf-run-end`), so the count is runs and not pairs.")
+  (comment "A ligature is one entry: `<0039> <00660069>`.")
   (cells-drop body 0)
   (fw-write body (fw-cmap-head))
   (let [^I32 n (quot (cells-len uni) 2)
         ^:mut ^I32 at 0]
     (while (< at n)
       (do (comment "`run` and not `this`, which is Java's own word.")
-          (let [^:mut ^I32 run (- n at)]
-            (if (> run (pf-block))
-              (set run (pf-block)))
+          (let [^:mut ^I32 run 0
+                ^:mut ^I32 look at]
+            (while (and (< look n) (< run (pf-block)))
+              (do (set look (pf-run-end uni look))
+                  (set run (+ run 1))))
             (pw-int body run)
             (fw-write body (fw-begin-bfchar))
             (let [^:mut ^I32 k 0]
               (while (< k run)
-                (do (pf-bfchar body (cells-at uni (* (+ at k) 2))
-                               (cells-at uni (+ (* (+ at k) 2) 1)))
+                (do (let [^I32 stop (pf-run-end uni at)]
+                      (pf-bfstring body uni at stop))
+                    (set at (pf-run-end uni at))
                     (set k (+ k 1)))))
-            (fw-write body (fw-end-bfchar))
-            (set at (+ at run))))))
+            (fw-write body (fw-end-bfchar))))))
   (fw-write body (fw-cmap-tail))
   (return 0))
 

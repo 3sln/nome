@@ -1652,6 +1652,33 @@ func main() {
 	// one glyph, so a writer that appended every occurrence would say five.
 	check("and a repeated letter is one entry",
 		fmt.Sprint(bytes.Count(textPDF, []byte("<006C>"))), "1")
+	// AND A LIGATURE COPIES AS EVERY CHARACTER IT DREW, which until D854 it
+	// did not: `fi` in LookupsLatin is ONE glyph, 57, and its entry named the
+	// `f` alone, so a reader copying `fix` got `fx`. §9.10.3 allows a string.
+	ligFace, lErr := os.ReadFile(filepath.Join(os.Args[1], "..", "fonts",
+		"LookupsLatin.ttf"))
+	if lErr != nil {
+		check("the ligature face is readable", lErr.Error(), "nil")
+	}
+	ligCfg := nomeapi.NewConfig()
+	ligCfg.BaseURL = "https://example.org/l/"
+	ligCfg.Resolver("https", func(u string) resources.Outcome {
+		return resources.Outcome{Kind: resources.Found, Bytes: ligFace}
+	})
+	ligPDF := readable(nomeapi.New(ligCfg).Render(`<html><head><style>`+
+		fontCSS+`body{margin:0;display:contents}`+
+		`p{font:16px A;line-height:20px;width:400px;margin:0}`+
+		`</style></head><body><p>fix</p></body></html>`, nomeapi.Medium{
+		Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+		Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+	}))
+	check("a ligature is one glyph drawn",
+		fmt.Sprint(bytes.Count(ligPDF, []byte(" Tj\n"))), "2")
+	check("and copies as both of its characters",
+		fmt.Sprint(bytes.Contains(ligPDF, []byte("<0039> <00660069>\n"))),
+		"true")
+	check("in a map of two entries, not three",
+		fmt.Sprint(bytes.Contains(ligPDF, []byte("\n2 beginbfchar\n"))), "true")
 
 	// AND A PICTURE REACHES THE PAGE, which needs an image XObject: Table 89's
 	// dictionary with the JPEG's own bytes as its stream (SPEC 2.3: `JPEG ...

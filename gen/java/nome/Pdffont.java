@@ -279,16 +279,37 @@ public final class Pdffont {
         pfHex16(out, cp);
         return 0;
     }
-    public static int pfBfchar(nome.Port.Cells out, int gid, int cp) {
+    public static int pfBfstring(nome.Port.Cells out, nome.Port.Cells uni, int from, int to) {
+        // One `bfchar` entry for the run of pairs `from` to `to`: the
+        // glyph once, and its string as every code point of the run.
         nome.Port.cellsPush(out, 60);
-        pfHex16(out, gid);
+        pfHex16(out, nome.Port.cellsAt(uni, from * 2));
         nome.Port.cellsPush(out, 62);
         Pdfwrite.pwSpace(out);
         nome.Port.cellsPush(out, 60);
-        pfUtf16(out, cp);
+        int k = from;
+        while (k < to) {
+            pfUtf16(out, nome.Port.cellsAt(uni, (k * 2) + 1));
+            k += 1;
+        }
         nome.Port.cellsPush(out, 62);
         nome.Port.cellsPush(out, 10);
         return 0;
+    }
+    public static int pfRunEnd(nome.Port.Cells uni, int at) {
+        // The pair after the run of pairs that starts at `at` and names the
+        // same glyph -- one CMap entry, whose string is the run's code
+        // points in order. A glyph named once is a run of one.
+        int n = nome.Port.cellsLen(uni) / 2;
+        int g = nome.Port.cellsAt(uni, at * 2);
+        int j = at + 1;
+        while (j < n) {
+            if (nome.Port.cellsAt(uni, j * 2) != g) {
+                return j;
+            }
+            j += 1;
+        }
+        return n;
     }
     public static int pfCmap(nome.Port.Cells uni, nome.Port.Cells body) {
         // The ToUnicode CMap, from 9.10.3's EXAMPLE 2: the boilerplate,
@@ -298,27 +319,32 @@ public final class Pdffont {
         // text and nothing here can improve on it.
         // 
         // A HUNDRED TO A BLOCK. The count before `beginbfchar` is the
-        // number of entries that follow, so the blocks are where the
-        // arithmetic is.
+        // number of ENTRIES that follow, so the blocks are where the
+        // arithmetic is -- and since D854 an entry is a RUN of pairs for
+        // one glyph (`pf-run-end`), so the count is runs and not pairs.
+        // A ligature is one entry: `<0039> <00660069>`.
         nome.Port.cellsDrop(body, 0);
         Pdfwords.fwWrite(body, Pdfwords.fwCmapHead());
         int n = nome.Port.cellsLen(uni) / 2;
         int at = 0;
         while (at < n) {
             // `run` and not `this`, which is Java's own word.
-            int run = n - at;
-            if (run > pfBlock()) {
-                run = pfBlock();
+            int run = 0;
+            int look = at;
+            while ((look < n) && (run < pfBlock())) {
+                look = pfRunEnd(uni, look);
+                run += 1;
             }
             Pdfwrite.pwInt(body, run);
             Pdfwords.fwWrite(body, Pdfwords.fwBeginBfchar());
             int k = 0;
             while (k < run) {
-                pfBfchar(body, nome.Port.cellsAt(uni, (at + k) * 2), nome.Port.cellsAt(uni, ((at + k) * 2) + 1));
+                int stop = pfRunEnd(uni, at);
+                pfBfstring(body, uni, at, stop);
+                at = pfRunEnd(uni, at);
                 k += 1;
             }
             Pdfwords.fwWrite(body, Pdfwords.fwEndBfchar());
-            at += run;
         }
         Pdfwords.fwWrite(body, Pdfwords.fwCmapTail());
         return 0;
