@@ -72,7 +72,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 34))
+(defn ^:pub ^I32 bm-stride [] (return 35))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -179,6 +179,10 @@
 ;; `intrinsic` and `round` read a size cell that is not `auto` as a definite
 ;; width, and this is not one.
 (defn ^:pub ^I32 bm-inline-pct-add [] (return 33))
+;; AND THE SAME FOR A PERCENTAGE BLOCK SIZE (D908), added when `bm-resolve-blocks`
+;; resolves it against a definite height -- and, like the inline one, not the
+;; size cell, which reads as a definite height when it is not `auto`.
+(defn ^:pub ^I32 bm-block-pct-add [] (return 34))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -244,6 +248,11 @@
 (defn ^:pub ^I32 bm-set-pct-add [^:mut ^Cells model ^I32 box ^I32 add]
   (comment "And the length a `calc()` adds to it (D906).")
   (cells-set model (+ (* box (bm-stride)) (bm-inline-pct-add)) add)
+  (return 0))
+
+(defn ^:pub ^I32 bm-set-block-pct-add [^:mut ^Cells model ^I32 box ^I32 add]
+  (comment "What a `calc()` adds to a percentage block size (D908).")
+  (cells-set model (+ (* box (bm-stride)) (bm-block-pct-add)) add)
   (return 0))
 
 (defn ^:pub ^I32 bm-pct-add-of [^Cells model ^I32 box]
@@ -330,7 +339,9 @@
         ^I32 pct (cells-at model (+ row (bm-block-pct)))]
     (if (== (sz-is-auto pct) 0)
       (do (if (== (sz-is-auto cblock) 0)
-            (let [^I32 v (lu-scale cblock pct 6400)]
+            (let [^I32 v (lu-add (lu-scale cblock pct 6400)
+                                 (cells-at model (+ row (bm-block-pct-add))))]
+              (comment "AND WHAT A `calc()` ADDS (D908), nought for a bare one.")
               (cells-set model (+ row (bm-block-size)) v)
               (comment "AND THE FACTS FOLLOW: a box whose height was a")
               (comment "percentage was pushed as `height-auto`, and an empty")
@@ -347,8 +358,14 @@
                 ^I32 bpct (cells-at model bcell)]
             (if (== (sz-is-auto bpct) 0)
               (do (if (== (sz-is-auto cblock) 0)
-                    (cells-set model (+ brow (+ (bm-min-block) j))
-                               (lu-scale cblock bpct 6400))
+                    (let [^I32 bat (+ brow (+ (bm-min-block) j))
+                          ^:mut ^I32 badd (cells-at model bat)]
+                      (comment "AND WHAT A `calc()` ADDS (D908), which the")
+                      (comment "clamp's cell holds; `none` is nothing added.")
+                      (if (== badd (sz-no-max))
+                        (set badd 0))
+                      (cells-set model bat (lu-add (lu-scale cblock bpct 6400)
+                                                   badd)))
                     (if (== j 0)
                       (cells-set model (+ brow (bm-min-block)) 0)
                       (cells-set model (+ brow (bm-max-block)) (sz-no-max))))
@@ -513,6 +530,7 @@
     (cells-push model (sz-no-max))
     (cells-push model (sz-auto))
     (cells-push model (sz-auto))
+    (cells-push model 0)
     (cells-push model 0)
     (cells-push model 0)
     (return row)))

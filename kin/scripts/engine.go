@@ -1990,6 +1990,21 @@ func main() {
 				after(`<div style="height:50px"></div>`)), "true")
 		check("and a percentage min-height is of the containing block",
 			fmt.Sprint(after(`<div style="min-height:25%"></div>`) == y25), "true")
+		// AND A `calc()` WITH A PERCENTAGE IN THE BLOCK AXIS (D908): the size and
+		// both clamps are the percentage of the definite height plus the length
+		// -- 20px is 15pt further down than 25% alone.
+		check("a calc height and min-height are a percentage plus a length",
+			fmt.Sprint(math.Abs(after(`<div style="height:calc(25% + 20px)"></div>`)-(y25-15)) < 0.01,
+				math.Abs(after(`<div style="min-height:calc(25% + 20px)"></div>`)-(y25-15)) < 0.01),
+			"true true")
+		// AND A BARE PERCENTAGE MAX-HEIGHT, which no row asked: its cell holds
+		// `none` until it resolves, and `none` must not be added to it.
+		check("a percentage max-height caps a box its content would make taller",
+			fmt.Sprint(after(`<div style="max-height:10%"><div style="height:400px"></div></div>`) ==
+				after(`<div style="height:10%"></div>`)), "true")
+		check("and a calc max-height caps like the height it names",
+			fmt.Sprint(after(`<div style="max-height:calc(10% + 30px)"><div style="height:400px"></div></div>`) ==
+				after(`<div style="height:calc(10% + 30px)"></div>`)), "true")
 		check("and a border-box height holds its padding",
 			fmt.Sprint(after(`<div style="height:100px;padding-top:20px;box-sizing:border-box"></div>`) ==
 				after(`<div style="height:100px"></div>`)), "true")

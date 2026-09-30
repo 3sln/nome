@@ -458,7 +458,7 @@ fn test_layout_is_a_pure_function() {
 }
 #[test]
 fn test_the_arenas() {
-    crate::port::assert_eq(bm_stride(), 34, "the box model stride is thirty-four");
+    crate::port::assert_eq(bm_stride(), 35, "the box model stride is thirty-five");
     crate::port::assert_eq(br_stride(), 3, "a result row is three");
     crate::port::assert_eq(bl_margin(sz_auto()), 0, "an auto block margin is zero");
     crate::port::assert_eq(bl_margin(1280), 1280, "and a real one is itself");

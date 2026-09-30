@@ -3487,20 +3487,27 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		if wm.WmVertical(mode) == 1 {
 			blockProp = "width"
 		}
-		if p := sizing.SzPctOf([]byte(d.Value(el, blockProp))); p != sizing.SzAuto() {
+		// AND A `calc()` WITH ONE IN IT (D908), whose length rides beside.
+		if p, add, ok := d.pctOrSplit(el, blockProp); ok {
 			blocklayout.BmSetBlockPct(model, row, p)
+			blocklayout.BmSetBlockPctAdd(model, row, add)
 		}
 		// AND §10.7's BLOCK-AXIS CLAMPS (D884), the other pair.
 		bminv := strings.TrimSpace(d.Value(el, "min-"+blockProp))
 		bmaxv := strings.TrimSpace(d.Value(el, "max-"+blockProp))
 		blo, bhi := int32(0), sizing.SzNoMax()
-		if p := sizing.SzPctOf([]byte(bminv)); p != sizing.SzAuto() {
+		if p, add, ok := d.pctOrSplit(el, "min-"+blockProp); ok {
 			blocklayout.BmSetBlockBoundPct(model, row, 0, p)
+			blo = add
 		} else if bminv != "" && bminv != "auto" {
 			blo = d.lengthIn(el, "min-"+blockProp, bminv)
 		}
-		if p := sizing.SzPctOf([]byte(bmaxv)); p != sizing.SzAuto() {
+		if p, add, ok := d.pctOrSplit(el, "max-"+blockProp); ok {
 			blocklayout.BmSetBlockBoundPct(model, row, 1, p)
+			// A BARE PERCENTAGE KEEPS `none` UNTIL IT IS RESOLVED (D907).
+			if add != 0 {
+				bhi = add
+			}
 		} else if bmaxv != "" && bmaxv != "none" {
 			bhi = d.lengthIn(el, "max-"+blockProp, bmaxv)
 		}

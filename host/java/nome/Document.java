@@ -996,22 +996,27 @@ public final class Document {
             }
             nome.Blocklayout.bmSetBounds(model, row, lo, hi);
             // AND A PERCENTAGE BLOCK SIZE (D883).
-            int pb = nome.Sizing.szPctOf(value(el, vert ? "width" : "height").getBytes(
-                java.nio.charset.StandardCharsets.UTF_8));
-            if (pb != nome.Sizing.szAuto()) nome.Blocklayout.bmSetBlockPct(model, row, pb);
+            // AND A `calc()` WITH ONE IN IT (D908).
+            int[] pb = pctOrSplit(el, vert ? "width" : "height");
+            if (pb != null) {
+                nome.Blocklayout.bmSetBlockPct(model, row, pb[0]);
+                nome.Blocklayout.bmSetBlockPctAdd(model, row, pb[1]);
+            }
             // AND §10.7's BLOCK-AXIS CLAMPS (D884).
             String bminv = value(el, vert ? "min-width" : "min-height").trim();
             String bmaxv = value(el, vert ? "max-width" : "max-height").trim();
             int blo = 0, bhi = nome.Sizing.szNoMax();
-            int pbmin = nome.Sizing.szPctOf(bminv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if (pbmin != nome.Sizing.szAuto()) {
-                nome.Blocklayout.bmSetBlockBoundPct(model, row, 0, pbmin);
+            int[] pbmin = pctOrSplit(el, vert ? "min-width" : "min-height");
+            if (pbmin != null) {
+                nome.Blocklayout.bmSetBlockBoundPct(model, row, 0, pbmin[0]);
+                blo = pbmin[1];
             } else if (!bminv.isEmpty() && !bminv.equals("auto")) {
                 blo = lengthIn(el, vert ? "min-width" : "min-height", bminv);
             }
-            int pbmax = nome.Sizing.szPctOf(bmaxv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            if (pbmax != nome.Sizing.szAuto()) {
-                nome.Blocklayout.bmSetBlockBoundPct(model, row, 1, pbmax);
+            int[] pbmax = pctOrSplit(el, vert ? "max-width" : "max-height");
+            if (pbmax != null) {
+                nome.Blocklayout.bmSetBlockBoundPct(model, row, 1, pbmax[0]);
+                if (pbmax[1] != 0) bhi = pbmax[1];
             } else if (!bmaxv.isEmpty() && !bmaxv.equals("none")) {
                 bhi = lengthIn(el, vert ? "max-width" : "max-height", bmaxv);
             }

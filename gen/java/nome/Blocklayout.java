@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 34;
+        return 35;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -83,6 +83,9 @@ public final class Blocklayout {
     public static int bmInlinePctAdd() {
         return 33;
     }
+    public static int bmBlockPctAdd() {
+        return 34;
+    }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
     }
@@ -155,6 +158,11 @@ public final class Blocklayout {
     public static int bmSetPctAdd(nome.Port.Cells model, int box, int add) {
         // And the length a `calc()` adds to it (D906).
         nome.Port.cellsSet(model, (box * bmStride()) + bmInlinePctAdd(), add);
+        return 0;
+    }
+    public static int bmSetBlockPctAdd(nome.Port.Cells model, int box, int add) {
+        // What a `calc()` adds to a percentage block size (D908).
+        nome.Port.cellsSet(model, (box * bmStride()) + bmBlockPctAdd(), add);
         return 0;
     }
     public static int bmPctAddOf(nome.Port.Cells model, int box) {
@@ -241,7 +249,8 @@ public final class Blocklayout {
         int pct = nome.Port.cellsAt(model, row + bmBlockPct());
         if (Sizing.szIsAuto(pct) == 0) {
             if (Sizing.szIsAuto(cblock) == 0) {
-                int v = Lu.luScale(cblock, pct, 6400);
+                int v = Lu.luAdd(Lu.luScale(cblock, pct, 6400), nome.Port.cellsAt(model, row + bmBlockPctAdd()));
+                // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
                 nome.Port.cellsSet(model, row + bmBlockSize(), v);
                 // AND THE FACTS FOLLOW: a box whose height was a
                 // percentage was pushed as `height-auto`, and an empty
@@ -262,7 +271,14 @@ public final class Blocklayout {
             int bpct = nome.Port.cellsAt(model, bcell);
             if (Sizing.szIsAuto(bpct) == 0) {
                 if (Sizing.szIsAuto(cblock) == 0) {
-                    nome.Port.cellsSet(model, brow + (bmMinBlock() + j), Lu.luScale(cblock, bpct, 6400));
+                    int bat = brow + (bmMinBlock() + j);
+                    int badd = nome.Port.cellsAt(model, bat);
+                    // AND WHAT A `calc()` ADDS (D908), which the
+                    // clamp's cell holds; `none` is nothing added.
+                    if (badd == Sizing.szNoMax()) {
+                        badd = 0;
+                    }
+                    nome.Port.cellsSet(model, bat, Lu.luAdd(Lu.luScale(cblock, bpct, 6400), badd));
                 } else if (j == 0) {
                     nome.Port.cellsSet(model, brow + bmMinBlock(), 0);
                 } else {
@@ -443,6 +459,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, Sizing.szNoMax());
         nome.Port.cellsPush(model, Sizing.szAuto());
         nome.Port.cellsPush(model, Sizing.szAuto());
+        nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, 0);
         return row;

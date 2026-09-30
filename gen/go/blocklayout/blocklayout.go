@@ -18,7 +18,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 34
+	return 35
 }
 
 func BmMarginBlockStart() int32 {
@@ -121,6 +121,10 @@ func BmInlinePctAdd() int32 {
 	return 33
 }
 
+func BmBlockPctAdd() int32 {
+	return 34
+}
+
 func BmCount(model *port.Cells) int32 {
 	return port.CellsLen(model) / BmStride()
 }
@@ -199,6 +203,12 @@ func BmSetPct(model *port.Cells, box int32, pct int32) int32 {
 func BmSetPctAdd(model *port.Cells, box int32, add int32) int32 {
 	// And the length a `calc()` adds to it (D906).
 	port.CellsSet(model, (box*BmStride())+BmInlinePctAdd(), add)
+	return 0
+}
+
+func BmSetBlockPctAdd(model *port.Cells, box int32, add int32) int32 {
+	// What a `calc()` adds to a percentage block size (D908).
+	port.CellsSet(model, (box*BmStride())+BmBlockPctAdd(), add)
 	return 0
 }
 
@@ -295,7 +305,8 @@ func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 	var pct int32 = port.CellsAt(model, row+BmBlockPct())
 	if sizing.SzIsAuto(pct) == 0 {
 		if sizing.SzIsAuto(cblock) == 0 {
-			var v int32 = lu.LuScale(cblock, pct, 6400)
+			var v int32 = lu.LuAdd(lu.LuScale(cblock, pct, 6400), port.CellsAt(model, row+BmBlockPctAdd()))
+			// AND WHAT A `calc()` ADDS (D908), nought for a bare one.
 			port.CellsSet(model, row+BmBlockSize(), v)
 			// AND THE FACTS FOLLOW: a box whose height was a
 			// percentage was pushed as `height-auto`, and an empty
@@ -316,7 +327,14 @@ func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 		var bpct int32 = port.CellsAt(model, bcell)
 		if sizing.SzIsAuto(bpct) == 0 {
 			if sizing.SzIsAuto(cblock) == 0 {
-				port.CellsSet(model, brow+(BmMinBlock()+j), lu.LuScale(cblock, bpct, 6400))
+				var bat int32 = brow + (BmMinBlock() + j)
+				var badd int32 = port.CellsAt(model, bat)
+				// AND WHAT A `calc()` ADDS (D908), which the
+				// clamp's cell holds; `none` is nothing added.
+				if badd == sizing.SzNoMax() {
+					badd = 0
+				}
+				port.CellsSet(model, bat, lu.LuAdd(lu.LuScale(cblock, bpct, 6400), badd))
 			} else if j == 0 {
 				port.CellsSet(model, brow+BmMinBlock(), 0)
 			} else {
@@ -501,6 +519,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, sizing.SzNoMax())
 	port.CellsPush(model, sizing.SzAuto())
 	port.CellsPush(model, sizing.SzAuto())
+	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	return row

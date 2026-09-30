@@ -1669,22 +1669,27 @@ public sealed class Document {
             }
             nome.Blocklayout.BmSetBounds(model, row, lo, hi);
             // AND A PERCENTAGE BLOCK SIZE (D883).
-            int pb = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(
-                Value(el, vert ? "width" : "height")));
-            if (pb != nome.Sizing.SzAuto()) nome.Blocklayout.BmSetBlockPct(model, row, pb);
+            // AND A `calc()` WITH ONE IN IT (D908).
+            int[] pb = PctOrSplit(el, vert ? "width" : "height");
+            if (pb != null) {
+                nome.Blocklayout.BmSetBlockPct(model, row, pb[0]);
+                nome.Blocklayout.BmSetBlockPctAdd(model, row, pb[1]);
+            }
             // AND §10.7's BLOCK-AXIS CLAMPS (D884).
             string bminv = Value(el, vert ? "min-width" : "min-height").Trim();
             string bmaxv = Value(el, vert ? "max-width" : "max-height").Trim();
             int blo = 0, bhi = nome.Sizing.SzNoMax();
-            int pbmin = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(bminv));
-            if (pbmin != nome.Sizing.SzAuto()) {
-                nome.Blocklayout.BmSetBlockBoundPct(model, row, 0, pbmin);
+            int[] pbmin = PctOrSplit(el, vert ? "min-width" : "min-height");
+            if (pbmin != null) {
+                nome.Blocklayout.BmSetBlockBoundPct(model, row, 0, pbmin[0]);
+                blo = pbmin[1];
             } else if (bminv.Length > 0 && bminv != "auto") {
                 blo = LengthIn(el, vert ? "min-width" : "min-height", bminv);
             }
-            int pbmax = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(bmaxv));
-            if (pbmax != nome.Sizing.SzAuto()) {
-                nome.Blocklayout.BmSetBlockBoundPct(model, row, 1, pbmax);
+            int[] pbmax = PctOrSplit(el, vert ? "max-width" : "max-height");
+            if (pbmax != null) {
+                nome.Blocklayout.BmSetBlockBoundPct(model, row, 1, pbmax[0]);
+                if (pbmax[1] != 0) bhi = pbmax[1];
             } else if (bmaxv.Length > 0 && bmaxv != "none") {
                 bhi = LengthIn(el, vert ? "max-width" : "max-height", bmaxv);
             }

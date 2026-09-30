@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 34;
+        return 35;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -83,6 +83,9 @@ public static class Blocklayout {
     public static int BmInlinePctAdd() {
         return 33;
     }
+    public static int BmBlockPctAdd() {
+        return 34;
+    }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
     }
@@ -155,6 +158,11 @@ public static class Blocklayout {
     public static int BmSetPctAdd(nome.Port.Cells model, int box, int add) {
         // And the length a `calc()` adds to it (D906).
         nome.Port.CellsSet(model, (box * BmStride()) + BmInlinePctAdd(), add);
+        return 0;
+    }
+    public static int BmSetBlockPctAdd(nome.Port.Cells model, int box, int add) {
+        // What a `calc()` adds to a percentage block size (D908).
+        nome.Port.CellsSet(model, (box * BmStride()) + BmBlockPctAdd(), add);
         return 0;
     }
     public static int BmPctAddOf(nome.Port.Cells model, int box) {
@@ -241,7 +249,8 @@ public static class Blocklayout {
         int pct = nome.Port.CellsAt(model, row + BmBlockPct());
         if (Sizing.SzIsAuto(pct) == 0) {
             if (Sizing.SzIsAuto(cblock) == 0) {
-                int v = Lu.LuScale(cblock, pct, 6400);
+                int v = Lu.LuAdd(Lu.LuScale(cblock, pct, 6400), nome.Port.CellsAt(model, row + BmBlockPctAdd()));
+                // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
                 nome.Port.CellsSet(model, row + BmBlockSize(), v);
                 // AND THE FACTS FOLLOW: a box whose height was a
                 // percentage was pushed as `height-auto`, and an empty
@@ -262,7 +271,14 @@ public static class Blocklayout {
             int bpct = nome.Port.CellsAt(model, bcell);
             if (Sizing.SzIsAuto(bpct) == 0) {
                 if (Sizing.SzIsAuto(cblock) == 0) {
-                    nome.Port.CellsSet(model, brow + (BmMinBlock() + j), Lu.LuScale(cblock, bpct, 6400));
+                    int bat = brow + (BmMinBlock() + j);
+                    int badd = nome.Port.CellsAt(model, bat);
+                    // AND WHAT A `calc()` ADDS (D908), which the
+                    // clamp's cell holds; `none` is nothing added.
+                    if (badd == Sizing.SzNoMax()) {
+                        badd = 0;
+                    }
+                    nome.Port.CellsSet(model, bat, Lu.LuAdd(Lu.LuScale(cblock, bpct, 6400), badd));
                 } else if (j == 0) {
                     nome.Port.CellsSet(model, brow + BmMinBlock(), 0);
                 } else {
@@ -443,6 +459,7 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, Sizing.SzNoMax());
         nome.Port.CellsPush(model, Sizing.SzAuto());
         nome.Port.CellsPush(model, Sizing.SzAuto());
+        nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, 0);
         return row;

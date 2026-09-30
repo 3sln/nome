@@ -13,7 +13,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 34;
+    return 35;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -90,6 +90,9 @@ pub fn bm_border_box() -> i32 {
 pub fn bm_inline_pct_add() -> i32 {
     return 33;
 }
+pub fn bm_block_pct_add() -> i32 {
+    return 34;
+}
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
 }
@@ -162,6 +165,11 @@ pub fn bm_set_pct(mut model: &mut crate::port::Cells, r#box: i32, pct: i32) -> i
 pub fn bm_set_pct_add(mut model: &mut crate::port::Cells, r#box: i32, add: i32) -> i32 {
     // And the length a `calc()` adds to it (D906).
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_pct_add(), add);
+    return 0;
+}
+pub fn bm_set_block_pct_add(mut model: &mut crate::port::Cells, r#box: i32, add: i32) -> i32 {
+    // What a `calc()` adds to a percentage block size (D908).
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_block_pct_add(), add);
     return 0;
 }
 pub fn bm_pct_add_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
@@ -248,7 +256,8 @@ pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut cra
     let pct: i32 = crate::port::cells_at(model, row + bm_block_pct());
     if sz_is_auto(pct) == 0 {
         if sz_is_auto(cblock) == 0 {
-            let v: i32 = lu_scale(cblock, pct, 6400);
+            let v: i32 = lu_add(lu_scale(cblock, pct, 6400), crate::port::cells_at(model, row + bm_block_pct_add()));
+            // AND WHAT A `calc()` ADDS (D908), nought for a bare one.
             crate::port::cells_set(model, row + bm_block_size(), v);
             // AND THE FACTS FOLLOW: a box whose height was a
             // percentage was pushed as `height-auto`, and an empty
@@ -269,7 +278,14 @@ pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut cra
         let bpct: i32 = crate::port::cells_at(model, bcell);
         if sz_is_auto(bpct) == 0 {
             if sz_is_auto(cblock) == 0 {
-                crate::port::cells_set(model, brow + (bm_min_block() + j), lu_scale(cblock, bpct, 6400));
+                let bat: i32 = brow + (bm_min_block() + j);
+                let mut badd: i32 = crate::port::cells_at(model, bat);
+                // AND WHAT A `calc()` ADDS (D908), which the
+                // clamp's cell holds; `none` is nothing added.
+                if badd == sz_no_max() {
+                    badd = 0;
+                }
+                crate::port::cells_set(model, bat, lu_add(lu_scale(cblock, bpct, 6400), badd));
             } else if j == 0 {
                 crate::port::cells_set(model, brow + bm_min_block(), 0);
             } else {
@@ -450,6 +466,7 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, sz_no_max());
     crate::port::cells_push(model, sz_auto());
     crate::port::cells_push(model, sz_auto());
+    crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
     return row;

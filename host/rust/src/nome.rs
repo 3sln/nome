@@ -5391,24 +5391,26 @@ impl Document {
             blocklayout::bm_set_bounds(model, row, lo, hi);
             // AND A PERCENTAGE BLOCK SIZE (D883).
             let block_prop = if wm::wm_vertical(mode) == 1 { "width" } else { "height" };
-            let bv = self.value(el, block_prop).into_bytes();
-            let pb = sizing::sz_pct_of(&bv);
-            if pb != sizing::sz_auto() {
+            // AND A `calc()` WITH ONE IN IT (D908).
+            if let Some((pb, add)) = self.pct_or_split(el, block_prop) {
                 blocklayout::bm_set_block_pct(model, row, pb);
+                blocklayout::bm_set_block_pct_add(model, row, add);
             }
             // AND §10.7's BLOCK-AXIS CLAMPS (D884).
             let bminv = self.value(el, &format!("min-{}", block_prop)).trim().to_string();
             let bmaxv = self.value(el, &format!("max-{}", block_prop)).trim().to_string();
             let (mut blo, mut bhi) = (0, sizing::sz_no_max());
-            let pbmin = sizing::sz_pct_of(bminv.as_bytes());
-            if pbmin != sizing::sz_auto() {
+            if let Some((pbmin, add)) = self.pct_or_split(el, &format!("min-{}", block_prop)) {
                 blocklayout::bm_set_block_bound_pct(model, row, 0, pbmin);
+                blo = add;
             } else if !bminv.is_empty() && bminv != "auto" {
                 blo = self.length_in(el, &format!("min-{}", block_prop), &bminv);
             }
-            let pbmax = sizing::sz_pct_of(bmaxv.as_bytes());
-            if pbmax != sizing::sz_auto() {
+            if let Some((pbmax, add)) = self.pct_or_split(el, &format!("max-{}", block_prop)) {
                 blocklayout::bm_set_block_bound_pct(model, row, 1, pbmax);
+                if add != 0 {
+                    bhi = add;
+                }
             } else if !bmaxv.is_empty() && bmaxv != "none" {
                 bhi = self.length_in(el, &format!("max-{}", block_prop), &bmaxv);
             }
