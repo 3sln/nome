@@ -51,7 +51,8 @@
                                 ln-expansion ln-word-separator
                                 ln-fit-hyphens]]
             [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
-            [nome.linebox :refer [lb-stride lb-count lb-height]]
+            [nome.linebox :refer [lb-stride lb-count lb-height
+                                  lb-baseline-from-top]]
             [nome.lu :refer [lu-mul lu-add lu-sub lu-scale]]
             [nome.cmap :refer [glyph-for]]
             [nome.metrics :refer [advance]]
@@ -880,6 +881,14 @@
   (comment "already are.")
   (pa-line-boxes out owner metrics box line lbs)
   (return (lb-height lbs)))
+
+(defn ^:pub ^I32 pa-line-baseline-of [^Cells out ^Cells owner ^Cells metrics
+                                     ^I32 box ^I32 line ^:mut ^Cells lbs]
+  (comment "Where one line's BASELINE sits, measured down from the line box's")
+  (comment "top, when its boxes are not all in one font (D896): a taller")
+  (comment "inline lowers it, which `lb-above` of the strut alone cannot say.")
+  (pa-line-boxes out owner metrics box line lbs)
+  (return (lb-baseline-from-top lbs)))
 
 (defn ^:pub ^I32 pa-height-of [^Cells out ^Cells owner ^Cells metrics
                                ^I32 box ^:mut ^Cells lbs]

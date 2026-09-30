@@ -5422,6 +5422,10 @@ impl Document {
             port::cells_push(texts, 0);
             port::cells_push(texts, -1);
         }
+        // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
+        // host's `lineMetrics` has the rest.
+        let mut lmetrics = self.line_metrics(e, n);
+        let mut lbs = port::Cells::new();
         let mut measured = 0;
         for b in 0..n {
             // THE ARENA IS WIDENED FOR EVERY BOX, so `bl_line_count` reads a real
@@ -5613,9 +5617,13 @@ impl Document {
             port::cells_set(lines, b * blocklayout::bl_lines_stride(), count);
             port::cells_set(lines, b * blocklayout::bl_lines_stride() + 1,
                             port::cells_len(heights));
-            let h = para::pa_line_height(lh);
-            for _ in 0..count {
-                port::cells_push(heights, h);
+            // EACH LINE'S OWN HEIGHT (D896).
+            let mut total = 0;
+            for i in 0..count {
+                let hi = para::pa_line_box_height(&mut out, &mut owner, &mut lmetrics, b, i,
+                                                  &mut lbs);
+                port::cells_push(heights, hi);
+                total += hi;
             }
             // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
             // what `bl_para_size` says the caller must do in its own words.
@@ -5632,7 +5640,7 @@ impl Document {
             if blocklayout::bm_at(model, b, blocklayout::bm_block_size())
                 == sizing::sz_auto() {
                 port::cells_set(model, b * blocklayout::bm_stride()
-                    + blocklayout::bm_block_size(), h * count);
+                    + blocklayout::bm_block_size(), total);
             }
             // AND THE GLYPH RUNS, one per line -- the last thing the TEXT stage
             // owes a backend. The positions are relative to the BOX and not the
@@ -5641,16 +5649,11 @@ impl Document {
             // point where a glyph and its character are one array read apart.
             para::pa_unicode(&mut cps, &mut buf, uni);
             if let Some(colour) = self.colour_of(el, "color") {
-                let face = self.face_bytes(0);
                 let (align, rtl) = self.text_align(el);
-                let ascent = lu::lu_scale(metrics::hhea_ascender(&face), size, upem);
-                let descent = lu::lu_scale(-metrics::hhea_descender(&face), size,
-                                           upem);
                 let x0 = blocklayout::bm_at(model, b,
                                             blocklayout::bm_edges_inline_start());
                 let y0 = blocklayout::bm_at(model, b,
                                             blocklayout::bm_edges_block_start());
-                let above = linebox::lb_above(lh, ascent, descent);
                 // ONE ROW PER TEXT BOX (D893): each holds, per line, only the
                 // glyphs its characters own, in its own colour; a hidden text
                 // box files none (D889). The Go host's comment has the rest.
@@ -5678,7 +5681,11 @@ impl Document {
                     }
                     let at = port::cells_len(runs);
                     for i in 0..count {
-                        let top = para::pa_line_top(&mut out, lh, i);
+                        // EACH LINE'S OWN TOP AND BASELINE (D896).
+                        let top = para::pa_line_top_of(&mut out, &mut owner, &mut lmetrics, b,
+                                                       &mut lbs, i);
+                        let above = para::pa_line_baseline_of(&mut out, &mut owner,
+                                                              &mut lmetrics, b, i, &mut lbs);
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
                         let off = para::pa_line_offset(&mut cps, &mut out, i, align,
                                                        rtl, avail, indent);
@@ -6603,6 +6610,39 @@ impl Document {
 
     /// `white-space` as `pa_white_space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /// `nome.linebox`'s arena, one seven-cell row per box (D896); see the Go
+    /// host's `lineMetrics`.
+    fn line_metrics(&mut self, e: &Engine, n: i32) -> port::Cells {
+        let mut out = port::Cells::new();
+        let have = self.face_count() > 0;
+        let face = if have { self.face_bytes(0) } else { Vec::new() };
+        let upem = if have { metrics::units_per_em(&face) } else { 0 };
+        for b in 0..n {
+            let mut el = self.box_at(e, b, boxtree::bf_el());
+            if el >= 0 && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_text() {
+                el = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+            }
+            let (mut asc, mut desc, mut lh) = (0, 0, 0);
+            if el >= 0 && have && upem > 0 {
+                let fs = self.value(el, "font-size");
+                let size = self.length_lu(&fs);
+                if size > 0 {
+                    asc = lu::lu_scale(metrics::hhea_ascender(&face), size, upem);
+                    desc = lu::lu_scale(-metrics::hhea_descender(&face), size, upem);
+                }
+                let lv = self.value(el, "line-height");
+                lh = self.length_lu(&lv);
+                if lh <= 0 {
+                    lh = asc + desc;
+                }
+            }
+            for v in [asc, desc, lh, linebox::lb_baseline(), 0, 0, 0] {
+                port::cells_push(&mut out, v);
+            }
+        }
+        out
+    }
+
     /// `hyphens` as `nome.lines`' mode; `manual` is the initial value (D894).
     fn hyphens_mode(&mut self, el: i32) -> i32 {
         match self.value(el, "hyphens").trim() {

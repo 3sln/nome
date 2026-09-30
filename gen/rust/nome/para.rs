@@ -818,6 +818,13 @@ pub fn pa_line_box_height(out: &mut crate::port::Cells, owner: &mut crate::port:
     pa_line_boxes(out, owner, metrics, r#box, line, lbs);
     return lb_height(lbs);
 }
+pub fn pa_line_baseline_of(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, r#box: i32, line: i32, mut lbs: &mut crate::port::Cells) -> i32 {
+    // Where one line's BASELINE sits, measured down from the line box's
+    // top, when its boxes are not all in one font (D896): a taller
+    // inline lowers it, which `lb-above` of the strut alone cannot say.
+    pa_line_boxes(out, owner, metrics, r#box, line, lbs);
+    return lb_baseline_from_top(lbs);
+}
 pub fn pa_height_of(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, r#box: i32, mut lbs: &mut crate::port::Cells) -> i32 {
     // The paragraph's block size when its lines are NOT all the same
     // height: the sum of them. `pa-height` multiplies instead, which is

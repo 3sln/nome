@@ -808,6 +808,13 @@ public final class Para {
         paLineBoxes(out, owner, metrics, box, line, lbs);
         return Linebox.lbHeight(lbs);
     }
+    public static int paLineBaselineOf(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, int line, nome.Port.Cells lbs) {
+        // Where one line's BASELINE sits, measured down from the line box's
+        // top, when its boxes are not all in one font (D896): a taller
+        // inline lowers it, which `lb-above` of the strut alone cannot say.
+        paLineBoxes(out, owner, metrics, box, line, lbs);
+        return Linebox.lbBaselineFromTop(lbs);
+    }
     public static int paHeightOf(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, nome.Port.Cells lbs) {
         // The paragraph's block size when its lines are NOT all the same
         // height: the sum of them. `pa-height` multiplies instead, which is

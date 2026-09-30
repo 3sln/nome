@@ -1090,6 +1090,10 @@ public final class Document {
             nome.Port.cellsPush(texts, -1);
         }
         int measured = 0;
+        // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
+        // host's `lineMetrics` has the rest.
+        nome.Port.Cells lmetrics = lineMetrics(e, n);
+        nome.Port.Cells lbs = nome.Port.newCells();
         for (int b = 0; b < n; b++) {
             nome.Port.cellsPush(lines, 0);
             nome.Port.cellsPush(lines, 0);
@@ -1230,9 +1234,12 @@ public final class Document {
             nome.Port.cellsSet(lines, b * nome.Blocklayout.blLinesStride(), count);
             nome.Port.cellsSet(lines, b * nome.Blocklayout.blLinesStride() + 1,
                 nome.Port.cellsLen(heights));
-            int h = nome.Para.paLineHeight(lh);
+            // EACH LINE'S OWN HEIGHT (D896).
+            int total = 0;
             for (int i = 0; i < count; i++) {
-                nome.Port.cellsPush(heights, h);
+                int hi = nome.Para.paLineBoxHeight(out, owner, lmetrics, b, i, lbs);
+                nome.Port.cellsPush(heights, hi);
+                total += hi;
             }
             // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
             // what `blParaSize` says the caller must do. WITHOUT IT A PARAGRAPH
@@ -1246,7 +1253,7 @@ public final class Document {
             if (nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmBlockSize())
                     == nome.Sizing.szAuto()) {
                 nome.Port.cellsSet(model, b * nome.Blocklayout.bmStride()
-                    + nome.Blocklayout.bmBlockSize(), h * count);
+                    + nome.Blocklayout.bmBlockSize(), total);
             }
             // AND THE GLYPH RUNS, one per line -- the last thing the TEXT stage
             // owes a backend. The positions are relative to the BOX and not the
@@ -1287,7 +1294,9 @@ public final class Document {
                     for (int i = 0; i < count; i++) {
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
                         int lx = x0 + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], avail, indent);
-                        int ly = y0 + nome.Para.paLineTop(out, lh, i) + above;
+                        // EACH LINE'S OWN TOP AND BASELINE (D896).
+                        int ly = y0 + nome.Para.paLineTopOf(out, owner, lmetrics, b, lbs, i)
+                            + nome.Para.paLineBaselineOf(out, owner, lmetrics, b, i, lbs);
                         int ng = nome.Para.paRunOf(cps, buf, out, owner, tb, i, lx, ly,
                             nome.Para.paLineStretch(cps, out, i, ta[0], avail, indent), run);
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
@@ -3692,6 +3701,34 @@ public final class Document {
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /** `nome.linebox`'s arena, one row per box (D896); see the Go host. */
+    private nome.Port.Cells lineMetrics(nome.Engine e, int n) {
+        nome.Port.Cells out = nome.Port.newCells();
+        boolean have = faceCount() > 0;
+        byte[] face = have ? faceBytes(0) : null;
+        int upem = have ? nome.Metrics.unitsPerEm(face) : 0;
+        for (int b = 0; b < n; b++) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) == nome.Dom.nkText()) {
+                el = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
+            }
+            int asc = 0, desc = 0, lh = 0;
+            if (el >= 0 && have && upem > 0) {
+                int size = lengthLu(value(el, "font-size"));
+                if (size > 0) {
+                    asc = nome.Lu.luScale(nome.Metrics.hheaAscender(face), size, upem);
+                    desc = nome.Lu.luScale(-nome.Metrics.hheaDescender(face), size, upem);
+                }
+                lh = lengthLu(value(el, "line-height"));
+                if (lh <= 0) lh = asc + desc;
+            }
+            for (int v : new int[] {asc, desc, lh, nome.Linebox.lbBaseline(), 0, 0, 0}) {
+                nome.Port.cellsPush(out, v);
+            }
+        }
+        return out;
+    }
+
     /** `hyphens` as `nome.lines`' mode; `manual` is the initial value (D894). */
     private int hyphensMode(int el) {
         String h = value(el, "hyphens").trim();

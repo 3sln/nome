@@ -859,6 +859,14 @@ func PaLineBoxHeight(out *port.Cells, owner *port.Cells, metrics *port.Cells, bo
 	return linebox.LbHeight(lbs)
 }
 
+func PaLineBaselineOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, line int32, lbs *port.Cells) int32 {
+	// Where one line's BASELINE sits, measured down from the line box's
+	// top, when its boxes are not all in one font (D896): a taller
+	// inline lowers it, which `lb-above` of the strut alone cannot say.
+	PaLineBoxes(out, owner, metrics, box, line, lbs)
+	return linebox.LbBaselineFromTop(lbs)
+}
+
 func PaHeightOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, lbs *port.Cells) int32 {
 	// The paragraph's block size when its lines are NOT all the same
 	// height: the sum of them. `pa-height` multiplies instead, which is

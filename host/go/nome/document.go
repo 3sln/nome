@@ -3586,6 +3586,12 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		port.CellsPush(texts, -1)
 	}
 	measured := int32(0)
+	// THE LINE-BOX METRICS, one `nome.linebox` row per box (D896): each box's
+	// own font's ascent and descent at its own size, and its own `line-height`
+	// -- so a line holding a larger span is as tall as §10.8 says rather than
+	// the paragraph's height.
+	lmetrics := d.lineMetrics(n)
+	lbs := port.NewCells()
 	for b := int32(0); b < n; b++ {
 		// THE ARENA IS WIDENED FOR EVERY BOX, so `bl-line-count` reads a real
 		// nought for a box that is not a paragraph rather than running off the end
@@ -3753,16 +3759,17 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		if count <= 0 {
 			continue
 		}
-		// ONE HEIGHT PER LINE, all the same, which is the ONE-FONT boundary
-		// stated: `pa-line-height` is `for a paragraph in ONE font`, and a
-		// paragraph in two is `nome.fontrun`'s question asked through the metrics
-		// arena this does not build.
+		// ONE HEIGHT PER LINE, each line's own (D896): `pa-line-box-height`
+		// over the boxes on it, which is the paragraph's `line-height` for a
+		// line in one font and more for a line holding a larger span.
 		port.CellsSet(lines, b*blocklayout.BlLinesStride(), count)
 		port.CellsSet(lines, b*blocklayout.BlLinesStride()+1,
 			port.CellsLen(heights))
-		h := para.PaLineHeight(lh)
+		total := int32(0)
 		for i := int32(0); i < count; i++ {
-			port.CellsPush(heights, h)
+			hi := para.PaLineBoxHeight(out, owner, lmetrics, b, i, lbs)
+			port.CellsPush(heights, hi)
+			total += hi
 		}
 		// AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is what
 		// `bl-para-size` says the caller must do in its own words: `the caller
@@ -3783,7 +3790,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		if blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) ==
 			sizing.SzAuto() {
 			port.CellsSet(model, b*blocklayout.BmStride()+
-				blocklayout.BmBlockSize(), h*count)
+				blocklayout.BmBlockSize(), total)
 		}
 		// AND THE GLYPH RUNS, one per line, which is the last thing the TEXT
 		// stage owes a backend: everything above says where a line IS, and this
@@ -3802,18 +3809,12 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// the runs below carry ids and positions and forget the text.
 		para.PaUnicode(cps, buf, uni)
 		if colour, ok := d.colourOf(el, "color"); ok {
-			face := d.FaceBytes(0)
 			size := d.lengthLu(d.Value(el, "font-size"))
 			// THE ASCENT AND THE DESCENT COME FROM `hhea` AND ARE SCALED LIKE THE
-			// ADVANCES (D838), and the descender is NEGATIVE there where
-			// `lb-above` wants a magnitude -- `hhea`'s sign convention is `up is
-			// positive` and a descent goes down.
+			// ADVANCES (D838), per box now, in `lineMetrics` (D896).
 			align, rtl := d.textAlign(el)
-			ascent := lu.LuScale(metrics.HheaAscender(face), size, upem)
-			descent := lu.LuScale(-metrics.HheaDescender(face), size, upem)
 			x0 := blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
 			y0 := blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
-			above := linebox.LbAbove(lh, ascent, descent)
 			// ONE ROW PER TEXT BOX (D893), which is what Appendix E paints --
 			// `pa-content` per TEXT box -- and what lets a `<span>` be drawn in
 			// its own colour: each text box's row holds, per line, only the
@@ -3847,7 +3848,9 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					// top. AND WHERE ON ITS LINE IT STARTS, `text-align` (D866),
 					// AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
 					lx := x0 + para.PaLineOffset(cps, out, i, align, rtl, avail, indent)
-					ly := y0 + para.PaLineTop(out, lh, i) + above
+					// AND EACH LINE'S OWN TOP AND BASELINE (D896).
+					ly := y0 + para.PaLineTopOf(out, owner, lmetrics, b, lbs, i) +
+						para.PaLineBaselineOf(out, owner, lmetrics, b, i, lbs)
 					n := para.PaRunOf(cps, buf, out, owner, tb, i, lx, ly,
 						para.PaLineStretch(cps, out, i, align, avail, indent), run)
 					// THE HYPHEN IS THE LAST CHARACTER'S BOX'S, drawn where the
@@ -5342,6 +5345,43 @@ func (d *Document) resolver() func(el, row int32, depth int) Resolved {
 		func(which, decl int32) string {
 			return d.sheetAt(which).declText(decl)
 		}, nil)
+}
+
+// lineMetrics is `nome.linebox`'s arena, one seven-cell row per box (D896):
+// the ascent and descent of face 0 scaled to the box's own `font-size`, its
+// used `line-height` -- the content area for `normal`, which this measures no
+// better -- and `baseline` alignment hanging from the strut. A text box answers
+// for its parent element, and a box with no element gets nought throughout,
+// which contributes nothing to a line's maximum.
+func (d *Document) lineMetrics(n int32) *port.Cells {
+	out := port.NewCells()
+	var face []byte
+	upem := int32(0)
+	if d.FaceCount() > 0 {
+		face = d.FaceBytes(0)
+		_, upem, _ = d.FaceAt(0)
+	}
+	for b := int32(0); b < n; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
+			el = dom.NodeAt(d.Nodes, el, dom.NfParent())
+		}
+		asc, desc, lh := int32(0), int32(0), int32(0)
+		if el >= 0 && face != nil && upem > 0 {
+			if size := d.lengthLu(d.Value(el, "font-size")); size > 0 {
+				asc = lu.LuScale(metrics.HheaAscender(face), size, upem)
+				desc = lu.LuScale(-metrics.HheaDescender(face), size, upem)
+			}
+			lh = d.lengthLu(d.Value(el, "line-height"))
+			if lh <= 0 {
+				lh = asc + desc
+			}
+		}
+		for _, v := range []int32{asc, desc, lh, linebox.LbBaseline(), 0, 0, 0} {
+			port.CellsPush(out, v)
+		}
+	}
+	return out
 }
 
 // hyphensMode is an element's `hyphens` as `nome.lines`' mode; `manual` is the

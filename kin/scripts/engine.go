@@ -2172,6 +2172,28 @@ func main() {
 		v, _ := strconv.ParseFloat(string(m[len(m)-1][1]), 64)
 		return v
 	}
+	// AND A LINE IS AS TALL AS ITS TALLEST INLINE (D896), CSS 2.1 §10.8: every
+	// line had the paragraph's height, so a span with a larger `line-height`
+	// overlapped the lines around it. The paragraph after it moves down, and the
+	// small glyphs on its line sit on a lower baseline.
+	yAt := func(body string, last bool) float64 {
+		m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(dtDoc(body), -1)
+		if len(m) == 0 {
+			return -1
+		}
+		k := 0
+		if last {
+			k = len(m) - 1
+		}
+		v, _ := strconv.ParseFloat(string(m[k][1]), 64)
+		return v
+	}
+	tall := `<p>ab<span style="font-size:32px;line-height:40px">cd</span></p><p>x</p>`
+	flat := `<p>abcd</p><p>x</p>`
+	check("a line holding a taller span is taller",
+		fmt.Sprint(yAt(tall, true) < yAt(flat, true)), "true")
+	check("and its baseline is lower",
+		fmt.Sprint(yAt(tall, false) < yAt(flat, false)), "true")
 	check("and the text after a larger span is pushed along",
 		fmt.Sprint(lastX(`<p>ab<span style="font-size:32px">cd</span>ef</p>`) >
 			lastX(`<p>ab<span>cd</span>ef</p>`)), "true")

@@ -1754,6 +1754,10 @@ public sealed class Document {
             nome.Port.CellsPush(texts, -1);
         }
         int measured = 0;
+        // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
+        // host's `lineMetrics` has the rest.
+        nome.Port.Cells lmetrics = LineMetrics(e, n);
+        nome.Port.Cells lbs = nome.Port.NewCells();
         for (int b = 0; b < n; b++) {
             nome.Port.CellsPush(lines, 0);
             nome.Port.CellsPush(lines, 0);
@@ -1894,9 +1898,12 @@ public sealed class Document {
             nome.Port.CellsSet(lines, b * nome.Blocklayout.BlLinesStride(), count);
             nome.Port.CellsSet(lines, b * nome.Blocklayout.BlLinesStride() + 1,
                 nome.Port.CellsLen(heights));
-            int h = nome.Para.PaLineHeight(lh);
+            // EACH LINE'S OWN HEIGHT (D896).
+            int total = 0;
             for (int i = 0; i < count; i++) {
-                nome.Port.CellsPush(heights, h);
+                int hi = nome.Para.PaLineBoxHeight(outp, owner, lmetrics, b, i, lbs);
+                nome.Port.CellsPush(heights, hi);
+                total += hi;
             }
             // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
             // what `BlParaSize` says the caller must do. WITHOUT IT A PARAGRAPH
@@ -1908,7 +1915,7 @@ public sealed class Document {
             if (nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmBlockSize())
                     == nome.Sizing.SzAuto()) {
                 nome.Port.CellsSet(model, b * nome.Blocklayout.BmStride()
-                    + nome.Blocklayout.BmBlockSize(), h * count);
+                    + nome.Blocklayout.BmBlockSize(), total);
             }
             // AND THE GLYPH RUNS, one per line -- the last thing the TEXT stage
             // owes a backend. The positions are relative to the BOX and not the
@@ -1949,7 +1956,9 @@ public sealed class Document {
                     for (int i = 0; i < count; i++) {
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
                         int lx = x0 + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], avail, indent);
-                        int ly = y0 + nome.Para.PaLineTop(outp, lh, i) + above;
+                        // EACH LINE'S OWN TOP AND BASELINE (D896).
+                        int ly = y0 + nome.Para.PaLineTopOf(outp, owner, lmetrics, b, lbs, i)
+                            + nome.Para.PaLineBaselineOf(outp, owner, lmetrics, b, i, lbs);
                         int ng = nome.Para.PaRunOf(cps, buf, outp, owner, tb, i, lx, ly,
                             nome.Para.PaLineStretch(cps, outp, i, ta[0], avail, indent), run);
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
@@ -4527,6 +4536,35 @@ public sealed class Document {
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /// <summary>`nome.linebox`'s arena, one row per box (D896); see the Go
+    /// host.</summary>
+    private nome.Port.Cells LineMetrics(nome.Engine e, int n) {
+        var outm = nome.Port.NewCells();
+        bool have = FaceCount() > 0;
+        byte[] face = have ? FaceBytes(0) : null;
+        int upem = have ? nome.Metrics.UnitsPerEm(face) : 0;
+        for (int b = 0; b < n; b++) {
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            if (el >= 0 && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkText()) {
+                el = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
+            }
+            int asc = 0, desc = 0, lh = 0;
+            if (el >= 0 && have && upem > 0) {
+                int size = LengthLu(Value(el, "font-size"));
+                if (size > 0) {
+                    asc = nome.Lu.LuScale(nome.Metrics.HheaAscender(face), size, upem);
+                    desc = nome.Lu.LuScale(-nome.Metrics.HheaDescender(face), size, upem);
+                }
+                lh = LengthLu(Value(el, "line-height"));
+                if (lh <= 0) lh = asc + desc;
+            }
+            foreach (int v in new int[] {asc, desc, lh, nome.Linebox.LbBaseline(), 0, 0, 0}) {
+                nome.Port.CellsPush(outm, v);
+            }
+        }
+        return outm;
+    }
+
     /// <summary>`hyphens` as `nome.lines`' mode; `manual` is the initial value
     /// (D894).</summary>
     private int HyphensMode(int el) {
