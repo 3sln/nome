@@ -162,4 +162,46 @@ public static class Casemaptest {
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 12484, "small tsu is tsu");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 12354, "and a stays a");
     }
+    [Xunit.Fact]
+    public static void TestTurkishKeepsTheTwoIsApart() {
+        nome.Port.Cells para = nome.Port.NewCells();
+        nome.Port.Cells modes = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owned = nome.Port.NewCells();
+        int up = Casemap.TtUppercase() + Casemap.TtLangTr();
+        int low = Casemap.TtLowercase() + Casemap.TtLangTr();
+        Fill(para, modes, owner, 105, up);
+        Fill(para, modes, owner, 73, low);
+        Fill(para, modes, owner, 73, low);
+        Fill(para, modes, owner, 775, low);
+        nome.Port.AssertEq(Casemap.CmTransform(modes, para, owner, @out, owned), 3, "the dot above is folded in");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 304, "i uppercases to dotted capital I");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 305, "I lowercases to dotless i");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 105, "and I with a dot is a plain i");
+    }
+    [Xunit.Fact]
+    public static void TestLithuanianKeepsTheDotUnderAnAccent() {
+        nome.Port.Cells para = nome.Port.NewCells();
+        nome.Port.Cells modes = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owned = nome.Port.NewCells();
+        int low = Casemap.TtLowercase() + Casemap.TtLangLt();
+        int up = Casemap.TtUppercase() + Casemap.TtLangLt();
+        Fill(para, modes, owner, 205, low);
+        Fill(para, modes, owner, 105, up);
+        Fill(para, modes, owner, 775, up);
+        nome.Port.AssertEq(Casemap.CmTransform(modes, para, owner, @out, owned), 4, "three for the accented capital and one for the i");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 105, "i");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 775, "the dot above kept");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 769, "and the acute");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 73, "and uppercasing drops the dot after i");
+        nome.Port.CellsDrop(para, 0);
+        nome.Port.CellsDrop(modes, 0);
+        nome.Port.CellsDrop(owner, 0);
+        Fill(para, modes, owner, 205, Casemap.TtLowercase());
+        Casemap.CmTransform(modes, para, owner, @out, owned);
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 237, "without the language it is i acute");
+    }
 }

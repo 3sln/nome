@@ -22,6 +22,7 @@
             [nome.casetable :refer [ct-runs-count ct-runs-at ct-specials-count
                                     ct-specials-at]]
             [nome.uctable :refer [uc-class-of]]
+            [nome.normalize :refer [nz-ccc-of]]
             [kin.lang :refer [defn return let set while if comment do and or
                               + - * < > <= >= == != quot rem]]))
 
@@ -41,6 +42,11 @@
 ;; `tt-uppercase` or'd with `tt-full-width` for `uppercase full-width`.
 (defn ^:pub ^I32 tt-full-width [] (return 4))
 (defn ^:pub ^I32 tt-full-size-kana [] (return 8))
+;; AND THE LANGUAGE, two bits above those (D911), for SpecialCasing's
+;; language-conditional rules: Turkish and Azeri one code, Lithuanian another.
+;; A host adds it from each character's nearest `lang`, as it adds the rest.
+(defn ^:pub ^I32 tt-lang-tr [] (return 16))
+(defn ^:pub ^I32 tt-lang-lt [] (return 32))
 
 (defn ^I32 cm-before [^I32 ak ^I32 acp ^I32 bk ^I32 bcp]
   (comment "Whether (ak, acp) sorts at or before (bk, bcp).")
@@ -244,6 +250,77 @@
       (return 0))
     (return 1)))
 
+(defn ^I32 cm-soft-dotted [^I32 cp]
+  (comment "Soft_Dotted, narrowed to the three Lithuanian writes: i, j, į.")
+  (if (or (== cp 105) (or (== cp 106) (== cp 303)))
+    (return 1))
+  (return 0))
+
+(defn ^I32 cm-more-above [^Cells para ^I32 i]
+  (comment "SpecialCasing's More_Above: the next character is a mark of")
+  (comment "combining class 230, an accent drawn above.")
+  (if (>= (+ i 1) (cells-len para))
+    (return 0))
+  (if (== (nz-ccc-of (cells-at para (+ i 1))) 230)
+    (return 1))
+  (return 0))
+
+(defn ^I32 cm-lang [^I32 lang ^I32 kind ^Cells para ^I32 i
+                   ^:mut ^Cells out]
+  (comment "SpecialCasing's LANGUAGE-CONDITIONAL rules for character `i`")
+  (comment "(D911). Answers how many FURTHER source characters it consumed --")
+  (comment "nought, or one where a following U+0307 folds into the mapping --")
+  (comment "or -1 where no rule applies and the plain mapping does.")
+  (let [^I32 cp (cells-at para i)]
+    (if (== lang 1)
+      (do (comment "TURKISH AND AZERI: the dotted and dotless i are two")
+          (comment "letters, so `i` uppercases to `İ` and `I` lowercases to")
+          (comment "`ı` -- unless a U+0307 follows, which is the dot, and `İ`")
+          (comment "lowercases to a plain `i`.")
+          (if (and (== cp 105) (!= kind (cm-lower)))
+            (do (cells-push out 304)
+                (return 0)))
+          (if (and (== cp 304) (== kind (cm-lower)))
+            (do (cells-push out 105)
+                (return 0)))
+          (if (and (== cp 73) (== kind (cm-lower)))
+            (do (if (< (+ i 1) (cells-len para))
+                  (if (== (cells-at para (+ i 1)) 775)
+                    (do (cells-push out 105)
+                        (return 1))))
+                (cells-push out 305)
+                (return 0)))))
+    (if (== lang 2)
+      (do (comment "LITHUANIAN keeps the dot on a lowercased i, j or į that")
+          (comment "carries an accent above, and writes it into the three")
+          (comment "precomposed accented capitals; uppercasing takes it off")
+          (comment "again after a soft-dotted letter.")
+          (if (== kind (cm-lower))
+            (do (if (== (cm-more-above para i) 1)
+                  (do (if (== cp 73)
+                        (do (cells-push out 105) (cells-push out 775)
+                            (return 0)))
+                      (if (== cp 74)
+                        (do (cells-push out 106) (cells-push out 775)
+                            (return 0)))
+                      (if (== cp 302)
+                        (do (cells-push out 303) (cells-push out 775)
+                            (return 0)))))
+                (if (== cp 204)
+                  (do (cells-push out 105) (cells-push out 775)
+                      (cells-push out 768) (return 0)))
+                (if (== cp 205)
+                  (do (cells-push out 105) (cells-push out 775)
+                      (cells-push out 769) (return 0)))
+                (if (== cp 296)
+                  (do (cells-push out 105) (cells-push out 775)
+                      (cells-push out 771) (return 0)))))
+          (if (!= kind (cm-lower))
+            (if (and (== cp 775) (> i 0))
+              (if (== (cm-soft-dotted (cells-at para (- i 1))) 1)
+                (return 0))))))
+    (return -1)))
+
 (defn ^:pub ^I32 cm-transform [^Cells modes ^Cells para ^Cells owner
                                ^:mut ^Cells out ^:mut ^Cells owned]
   (comment "`para` transformed character by character by `modes` -- one")
@@ -255,6 +332,7 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (let [^I32 cp (cells-at para i)
+                ^:mut ^I32 extra 0
                 ^I32 whole (cells-at modes i)
                 ^I32 m (rem whole 4)
                 ^I32 start (cells-len out)
@@ -272,12 +350,22 @@
             (comment "AND FINAL SIGMA (D910), the one conditional mapping")
             (comment "that needs no language: a capital sigma ending a word")
             (comment "lowercases to `ς`.")
-            (if (< kind 0)
-              (cells-push out cp)
-              (if (and (== kind (cm-lower))
-                       (and (== cp 931) (== (cm-final-sigma para i) 1)))
-                (cells-push out 962)
-                (cm-map kind cp out)))
+            (comment "AND THE LANGUAGE'S OWN RULES FIRST (D911), which answer")
+            (comment "how many more source characters they took, or -1.")
+            (let [^I32 lang (rem (quot whole 16) 4)
+                  ^:mut ^I32 took -1]
+              (if (>= kind 0)
+                (if (> lang 0)
+                  (set took (cm-lang lang kind para i out))))
+              (if (< took 0)
+                (if (< kind 0)
+                  (cells-push out cp)
+                  (if (and (== kind (cm-lower))
+                           (and (== cp 931) (== (cm-final-sigma para i) 1)))
+                    (cells-push out 962)
+                    (cm-map kind cp out))))
+              (if (> took 0)
+                (set extra took)))
             (comment "THEN THE WIDTH AND THE KANA, over every code point the")
             (comment "case mapping wrote -- css-text-3 applies them after it.")
             (let [^I32 fw (rem (quot whole 4) 2)
@@ -293,6 +381,8 @@
                   ^:mut ^I32 k 0]
               (while (< k added)
                 (do (cells-push owned (cells-at owner i))
-                    (set k (+ k 1))))))
+                    (set k (+ k 1)))))
+            (comment "AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.")
+            (set i (+ i extra)))
           (set i (+ i 1))))
     (return (cells-len out))))

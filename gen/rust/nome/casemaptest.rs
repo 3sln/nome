@@ -160,3 +160,45 @@ fn test_small_kana_are_full_size() {
     crate::port::assert_eq(crate::port::cells_at(out, 1), 12484, "small tsu is tsu");
     crate::port::assert_eq(crate::port::cells_at(out, 2), 12354, "and a stays a");
 }
+#[test]
+fn test_turkish_keeps_the_two_is_apart() {
+    let mut para: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut modes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let up: i32 = tt_uppercase() + tt_lang_tr();
+    let low: i32 = tt_lowercase() + tt_lang_tr();
+    fill(para, modes, owner, 105, up);
+    fill(para, modes, owner, 73, low);
+    fill(para, modes, owner, 73, low);
+    fill(para, modes, owner, 775, low);
+    crate::port::assert_eq(cm_transform(modes, para, owner, out, owned), 3, "the dot above is folded in");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 304, "i uppercases to dotted capital I");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 305, "I lowercases to dotless i");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 105, "and I with a dot is a plain i");
+}
+#[test]
+fn test_lithuanian_keeps_the_dot_under_an_accent() {
+    let mut para: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut modes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let low: i32 = tt_lowercase() + tt_lang_lt();
+    let up: i32 = tt_uppercase() + tt_lang_lt();
+    fill(para, modes, owner, 205, low);
+    fill(para, modes, owner, 105, up);
+    fill(para, modes, owner, 775, up);
+    crate::port::assert_eq(cm_transform(modes, para, owner, out, owned), 4, "three for the accented capital and one for the i");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 105, "i");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 775, "the dot above kept");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 769, "and the acute");
+    crate::port::assert_eq(crate::port::cells_at(out, 3), 73, "and uppercasing drops the dot after i");
+    crate::port::cells_drop(para, 0);
+    crate::port::cells_drop(modes, 0);
+    crate::port::cells_drop(owner, 0);
+    fill(para, modes, owner, 205, tt_lowercase());
+    cm_transform(modes, para, owner, out, owned);
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 237, "without the language it is i acute");
+}

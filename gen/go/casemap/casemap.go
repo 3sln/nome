@@ -5,6 +5,7 @@ package casemap
 
 import (
 	"nome/casetable"
+	"nome/normalize"
 	"nome/port"
 	"nome/uctable"
 )
@@ -43,6 +44,14 @@ func TtFullWidth() int32 {
 
 func TtFullSizeKana() int32 {
 	return 8
+}
+
+func TtLangTr() int32 {
+	return 16
+}
+
+func TtLangLt() int32 {
+	return 32
 }
 
 func cmBefore(ak int32, acp int32, bk int32, bcp int32) int32 {
@@ -405,6 +414,109 @@ func cmFinalSigma(para *port.Cells, i int32) int32 {
 	return 1
 }
 
+func cmSoftDotted(cp int32) int32 {
+	// Soft_Dotted, narrowed to the three Lithuanian writes: i, j, į.
+	if (cp == 105) || ((cp == 106) || (cp == 303)) {
+		return 1
+	}
+	return 0
+}
+
+func cmMoreAbove(para *port.Cells, i int32) int32 {
+	// SpecialCasing's More_Above: the next character is a mark of
+	// combining class 230, an accent drawn above.
+	if (i + 1) >= port.CellsLen(para) {
+		return 0
+	}
+	if normalize.NzCccOf(port.CellsAt(para, i+1)) == 230 {
+		return 1
+	}
+	return 0
+}
+
+func cmLang(lang int32, kind int32, para *port.Cells, i int32, out *port.Cells) int32 {
+	// SpecialCasing's LANGUAGE-CONDITIONAL rules for character `i`
+	// (D911). Answers how many FURTHER source characters it consumed --
+	// nought, or one where a following U+0307 folds into the mapping --
+	// or -1 where no rule applies and the plain mapping does.
+	var cp int32 = port.CellsAt(para, i)
+	if lang == 1 {
+		// TURKISH AND AZERI: the dotted and dotless i are two
+		// letters, so `i` uppercases to `İ` and `I` lowercases to
+		// `ı` -- unless a U+0307 follows, which is the dot, and `İ`
+		// lowercases to a plain `i`.
+		if (cp == 105) && (kind != CmLower()) {
+			port.CellsPush(out, 304)
+			return 0
+		}
+		if (cp == 304) && (kind == CmLower()) {
+			port.CellsPush(out, 105)
+			return 0
+		}
+		if (cp == 73) && (kind == CmLower()) {
+			if (i + 1) < port.CellsLen(para) {
+				if port.CellsAt(para, i+1) == 775 {
+					port.CellsPush(out, 105)
+					return 1
+				}
+			}
+			port.CellsPush(out, 305)
+			return 0
+		}
+	}
+	if lang == 2 {
+		// LITHUANIAN keeps the dot on a lowercased i, j or į that
+		// carries an accent above, and writes it into the three
+		// precomposed accented capitals; uppercasing takes it off
+		// again after a soft-dotted letter.
+		if kind == CmLower() {
+			if cmMoreAbove(para, i) == 1 {
+				if cp == 73 {
+					port.CellsPush(out, 105)
+					port.CellsPush(out, 775)
+					return 0
+				}
+				if cp == 74 {
+					port.CellsPush(out, 106)
+					port.CellsPush(out, 775)
+					return 0
+				}
+				if cp == 302 {
+					port.CellsPush(out, 303)
+					port.CellsPush(out, 775)
+					return 0
+				}
+			}
+			if cp == 204 {
+				port.CellsPush(out, 105)
+				port.CellsPush(out, 775)
+				port.CellsPush(out, 768)
+				return 0
+			}
+			if cp == 205 {
+				port.CellsPush(out, 105)
+				port.CellsPush(out, 775)
+				port.CellsPush(out, 769)
+				return 0
+			}
+			if cp == 296 {
+				port.CellsPush(out, 105)
+				port.CellsPush(out, 775)
+				port.CellsPush(out, 771)
+				return 0
+			}
+		}
+		if kind != CmLower() {
+			if (cp == 775) && (i > 0) {
+				if cmSoftDotted(port.CellsAt(para, i-1)) == 1 {
+					return 0
+				}
+			}
+		}
+	}
+	return -1
+}
+
 func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *port.Cells, owned *port.Cells) int32 {
 	// `para` transformed character by character by `modes` -- one
 	// `tt-*` per character, each its own inline's -- into `out`, with
@@ -415,6 +527,7 @@ func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *po
 	var i int32 = 0
 	for i < n {
 		var cp int32 = port.CellsAt(para, i)
+		var extra int32 = 0
 		var whole int32 = port.CellsAt(modes, i)
 		var m int32 = whole % 4
 		var start int32 = port.CellsLen(out)
@@ -437,12 +550,26 @@ func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *po
 		// AND FINAL SIGMA (D910), the one conditional mapping
 		// that needs no language: a capital sigma ending a word
 		// lowercases to `ς`.
-		if kind < 0 {
-			port.CellsPush(out, cp)
-		} else if (kind == CmLower()) && ((cp == 931) && (cmFinalSigma(para, i) == 1)) {
-			port.CellsPush(out, 962)
-		} else {
-			CmMap(kind, cp, out)
+		// AND THE LANGUAGE'S OWN RULES FIRST (D911), which answer
+		// how many more source characters they took, or -1.
+		var lang int32 = (whole / 16) % 4
+		var took int32 = -1
+		if kind >= 0 {
+			if lang > 0 {
+				took = cmLang(lang, kind, para, i, out)
+			}
+		}
+		if took < 0 {
+			if kind < 0 {
+				port.CellsPush(out, cp)
+			} else if (kind == CmLower()) && ((cp == 931) && (cmFinalSigma(para, i) == 1)) {
+				port.CellsPush(out, 962)
+			} else {
+				CmMap(kind, cp, out)
+			}
+		}
+		if took > 0 {
+			extra = took
 		}
 		// THEN THE WIDTH AND THE KANA, over every code point the
 		// case mapping wrote -- css-text-3 applies them after it.
@@ -464,6 +591,8 @@ func CmTransform(modes *port.Cells, para *port.Cells, owner *port.Cells, out *po
 			port.CellsPush(owned, port.CellsAt(owner, i))
 			k += 1
 		}
+		// AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
+		i += extra
 		i += 1
 	}
 	return port.CellsLen(out)

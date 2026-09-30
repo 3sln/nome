@@ -4984,7 +4984,27 @@ public sealed class Document {
             if (w == "full-width") mode += nome.Casemap.TtFullWidth();
             if (w == "full-size-kana") mode += nome.Casemap.TtFullSizeKana();
         }
+        // AND THE LANGUAGE (D911); see the Go host.
+        if (mode % 4 != 0) {
+            string l = LangOf(el);
+            if (l == "tr" || l == "az") mode += nome.Casemap.TtLangTr();
+            if (l == "lt") mode += nome.Casemap.TtLangLt();
+        }
         return mode;
+    }
+
+    /// <summary>The primary subtag of an element's nearest `lang`, lowercased
+    /// (D911).</summary>
+    private string LangOf(int el) {
+        for (int e = el; e >= 0; e = nome.Dom.NodeAt(Nodes, e, nome.Dom.NfParent())) {
+            if (nome.Dom.NodeAt(Nodes, e, nome.Dom.NfKind()) == nome.Dom.NkElement()
+                    && HasAttr(e, "lang")) {
+                string l = Attr(e, "lang").Trim().ToLowerInvariant();
+                int dash = l.IndexOf('-');
+                return dash >= 0 ? l.Substring(0, dash) : l;
+            }
+        }
+        return "";
     }
 
     private int WhiteSpace(int el) {

@@ -7153,7 +7153,30 @@ impl Document {
                 _ => 0,
             };
         }
+        // AND THE LANGUAGE (D911); see the Go host.
+        if mode % 4 != 0 {
+            match self.lang_of(el).as_str() {
+                "tr" | "az" => mode += casemap::tt_lang_tr(),
+                "lt" => mode += casemap::tt_lang_lt(),
+                _ => {}
+            }
+        }
         mode
+    }
+
+    /// The primary subtag of an element's nearest `lang`, lowercased (D911).
+    fn lang_of(&mut self, el: i32) -> String {
+        let mut e = el;
+        while e >= 0 {
+            if dom::node_at(&mut self.nodes, e, dom::nf_kind()) == dom::nk_element()
+                && self.has_attr(e, "lang")
+            {
+                let l = self.attr(e, "lang").trim().to_lowercase();
+                return l.split('-').next().unwrap_or("").to_string();
+            }
+            e = dom::node_at(&mut self.nodes, e, dom::nf_parent());
+        }
+        String::new()
     }
 
     fn white_space(&mut self, el: i32) -> i32 {

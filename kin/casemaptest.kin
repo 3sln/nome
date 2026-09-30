@@ -7,7 +7,7 @@
             [nome.casemap :refer [cm-map cm-upper cm-lower cm-title
                                   cm-transform tt-none tt-uppercase
                                   tt-lowercase tt-capitalize tt-full-width
-                                  tt-full-size-kana]]
+                                  tt-full-size-kana tt-lang-tr tt-lang-lt]]
             [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (defn ^I32 one [^I32 kind ^I32 cp]
@@ -152,3 +152,45 @@
     (assert-eq (cells-at out 0) 12354 "small a is a")
     (assert-eq (cells-at out 1) 12484 "small tsu is tsu")
     (assert-eq (cells-at out 2) 12354 "and a stays a")))
+
+;; TURKISH (D911): the dotted and dotless i are two letters. `i` uppercases to
+;; `İ`, `I` lowercases to `ı`, and `I` with a U+0307 after it is a plain `i`,
+;; the dot folded in.
+(deftest test-turkish-keeps-the-two-is-apart
+  (let [^:mut ^Cells para (new-cells) ^:mut ^Cells modes (new-cells)
+        ^:mut ^Cells owner (new-cells) ^:mut ^Cells out (new-cells)
+        ^:mut ^Cells owned (new-cells)
+        ^I32 up (+ (tt-uppercase) (tt-lang-tr))
+        ^I32 low (+ (tt-lowercase) (tt-lang-tr))]
+    (fill para modes owner 105 up)
+    (fill para modes owner 73 low)
+    (fill para modes owner 73 low)
+    (fill para modes owner 775 low)
+    (assert-eq (cm-transform modes para owner out owned) 3
+               "the dot above is folded in")
+    (assert-eq (cells-at out 0) 304 "i uppercases to dotted capital I")
+    (assert-eq (cells-at out 1) 305 "I lowercases to dotless i")
+    (assert-eq (cells-at out 2) 105 "and I with a dot is a plain i")))
+
+;; LITHUANIAN (D911): a lowercased `Í` keeps its dot, `i U+0307 U+0301`, and
+;; uppercasing takes the U+0307 off again after an `i`. Without the language,
+;; `Í` is simply `í`.
+(deftest test-lithuanian-keeps-the-dot-under-an-accent
+  (let [^:mut ^Cells para (new-cells) ^:mut ^Cells modes (new-cells)
+        ^:mut ^Cells owner (new-cells) ^:mut ^Cells out (new-cells)
+        ^:mut ^Cells owned (new-cells)
+        ^I32 low (+ (tt-lowercase) (tt-lang-lt))
+        ^I32 up (+ (tt-uppercase) (tt-lang-lt))]
+    (fill para modes owner 205 low)
+    (fill para modes owner 105 up)
+    (fill para modes owner 775 up)
+    (assert-eq (cm-transform modes para owner out owned) 4
+               "three for the accented capital and one for the i")
+    (assert-eq (cells-at out 0) 105 "i")
+    (assert-eq (cells-at out 1) 775 "the dot above kept")
+    (assert-eq (cells-at out 2) 769 "and the acute")
+    (assert-eq (cells-at out 3) 73 "and uppercasing drops the dot after i")
+    (cells-drop para 0) (cells-drop modes 0) (cells-drop owner 0)
+    (fill para modes owner 205 (tt-lowercase))
+    (cm-transform modes para owner out owned)
+    (assert-eq (cells-at out 0) 237 "without the language it is i acute")))

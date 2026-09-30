@@ -2,6 +2,7 @@
 // source: nome.casemap
 
 use crate::nome::casetable::*;
+use crate::nome::normalize::*;
 use crate::nome::uctable::*;
 
 pub fn cm_upper() -> i32 {
@@ -30,6 +31,12 @@ pub fn tt_full_width() -> i32 {
 }
 pub fn tt_full_size_kana() -> i32 {
     return 8;
+}
+pub fn tt_lang_tr() -> i32 {
+    return 16;
+}
+pub fn tt_lang_lt() -> i32 {
+    return 32;
 }
 pub(crate) fn cm_before(ak: i32, acp: i32, bk: i32, bcp: i32) -> i32 {
     // Whether (ak, acp) sorts at or before (bk, bcp).
@@ -380,6 +387,106 @@ pub(crate) fn cm_final_sigma(para: &mut crate::port::Cells, i: i32) -> i32 {
     }
     return 1;
 }
+pub(crate) fn cm_soft_dotted(cp: i32) -> i32 {
+    // Soft_Dotted, narrowed to the three Lithuanian writes: i, j, į.
+    if (cp == 105) || ((cp == 106) || (cp == 303)) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_more_above(para: &mut crate::port::Cells, i: i32) -> i32 {
+    // SpecialCasing's More_Above: the next character is a mark of
+    // combining class 230, an accent drawn above.
+    if (i + 1) >= crate::port::cells_len(para) {
+        return 0;
+    }
+    if nz_ccc_of(crate::port::cells_at(para, i + 1)) == 230 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_lang(lang: i32, kind: i32, para: &mut crate::port::Cells, i: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // SpecialCasing's LANGUAGE-CONDITIONAL rules for character `i`
+    // (D911). Answers how many FURTHER source characters it consumed --
+    // nought, or one where a following U+0307 folds into the mapping --
+    // or -1 where no rule applies and the plain mapping does.
+    let cp: i32 = crate::port::cells_at(para, i);
+    if lang == 1 {
+        // TURKISH AND AZERI: the dotted and dotless i are two
+        // letters, so `i` uppercases to `İ` and `I` lowercases to
+        // `ı` -- unless a U+0307 follows, which is the dot, and `İ`
+        // lowercases to a plain `i`.
+        if (cp == 105) && (kind != cm_lower()) {
+            crate::port::cells_push(out, 304);
+            return 0;
+        }
+        if (cp == 304) && (kind == cm_lower()) {
+            crate::port::cells_push(out, 105);
+            return 0;
+        }
+        if (cp == 73) && (kind == cm_lower()) {
+            if (i + 1) < crate::port::cells_len(para) {
+                if crate::port::cells_at(para, i + 1) == 775 {
+                    crate::port::cells_push(out, 105);
+                    return 1;
+                }
+            }
+            crate::port::cells_push(out, 305);
+            return 0;
+        }
+    }
+    if lang == 2 {
+        // LITHUANIAN keeps the dot on a lowercased i, j or į that
+        // carries an accent above, and writes it into the three
+        // precomposed accented capitals; uppercasing takes it off
+        // again after a soft-dotted letter.
+        if kind == cm_lower() {
+            if cm_more_above(para, i) == 1 {
+                if cp == 73 {
+                    crate::port::cells_push(out, 105);
+                    crate::port::cells_push(out, 775);
+                    return 0;
+                }
+                if cp == 74 {
+                    crate::port::cells_push(out, 106);
+                    crate::port::cells_push(out, 775);
+                    return 0;
+                }
+                if cp == 302 {
+                    crate::port::cells_push(out, 303);
+                    crate::port::cells_push(out, 775);
+                    return 0;
+                }
+            }
+            if cp == 204 {
+                crate::port::cells_push(out, 105);
+                crate::port::cells_push(out, 775);
+                crate::port::cells_push(out, 768);
+                return 0;
+            }
+            if cp == 205 {
+                crate::port::cells_push(out, 105);
+                crate::port::cells_push(out, 775);
+                crate::port::cells_push(out, 769);
+                return 0;
+            }
+            if cp == 296 {
+                crate::port::cells_push(out, 105);
+                crate::port::cells_push(out, 775);
+                crate::port::cells_push(out, 771);
+                return 0;
+            }
+        }
+        if kind != cm_lower() {
+            if (cp == 775) && (i > 0) {
+                if cm_soft_dotted(crate::port::cells_at(para, i - 1)) == 1 {
+                    return 0;
+                }
+            }
+        }
+    }
+    return -1;
+}
 pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut owned: &mut crate::port::Cells) -> i32 {
     // `para` transformed character by character by `modes` -- one
     // `tt-*` per character, each its own inline's -- into `out`, with
@@ -390,6 +497,7 @@ pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cell
     let mut i: i32 = 0;
     while i < n {
         let cp: i32 = crate::port::cells_at(para, i);
+        let mut extra: i32 = 0;
         let whole: i32 = crate::port::cells_at(modes, i);
         let m: i32 = whole % 4;
         let start: i32 = crate::port::cells_len(out);
@@ -412,12 +520,26 @@ pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cell
         // AND FINAL SIGMA (D910), the one conditional mapping
         // that needs no language: a capital sigma ending a word
         // lowercases to `ς`.
-        if kind < 0 {
-            crate::port::cells_push(out, cp);
-        } else if (kind == cm_lower()) && ((cp == 931) && (cm_final_sigma(para, i) == 1)) {
-            crate::port::cells_push(out, 962);
-        } else {
-            cm_map(kind, cp, out);
+        // AND THE LANGUAGE'S OWN RULES FIRST (D911), which answer
+        // how many more source characters they took, or -1.
+        let lang: i32 = (whole / 16) % 4;
+        let mut took: i32 = -1;
+        if kind >= 0 {
+            if lang > 0 {
+                took = cm_lang(lang, kind, para, i, out);
+            }
+        }
+        if took < 0 {
+            if kind < 0 {
+                crate::port::cells_push(out, cp);
+            } else if (kind == cm_lower()) && ((cp == 931) && (cm_final_sigma(para, i) == 1)) {
+                crate::port::cells_push(out, 962);
+            } else {
+                cm_map(kind, cp, out);
+            }
+        }
+        if took > 0 {
+            extra = took;
         }
         // THEN THE WIDTH AND THE KANA, over every code point the
         // case mapping wrote -- css-text-3 applies them after it.
@@ -439,6 +561,8 @@ pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cell
             crate::port::cells_push(owned, crate::port::cells_at(owner, i));
             k += 1;
         }
+        // AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
+        i += extra;
         i += 1;
     }
     return crate::port::cells_len(out);

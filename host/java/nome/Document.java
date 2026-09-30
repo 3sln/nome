@@ -4138,7 +4138,26 @@ public final class Document {
             if (w.equals("full-width")) mode += nome.Casemap.ttFullWidth();
             if (w.equals("full-size-kana")) mode += nome.Casemap.ttFullSizeKana();
         }
+        // AND THE LANGUAGE (D911); see the Go host.
+        if (mode % 4 != 0) {
+            String l = langOf(el);
+            if (l.equals("tr") || l.equals("az")) mode += nome.Casemap.ttLangTr();
+            if (l.equals("lt")) mode += nome.Casemap.ttLangLt();
+        }
         return mode;
+    }
+
+    /** The primary subtag of an element's nearest `lang`, lowercased (D911). */
+    private String langOf(int el) {
+        for (int e = el; e >= 0; e = nome.Dom.nodeAt(nodes, e, nome.Dom.nfParent())) {
+            if (nome.Dom.nodeAt(nodes, e, nome.Dom.nfKind()) == nome.Dom.nkElement()
+                    && hasAttr(e, "lang")) {
+                String l = attr(e, "lang").trim().toLowerCase(java.util.Locale.ROOT);
+                int dash = l.indexOf('-');
+                return dash >= 0 ? l.substring(0, dash) : l;
+            }
+        }
+        return "";
     }
 
     private int whiteSpace(int el) {

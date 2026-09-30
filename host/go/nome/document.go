@@ -5911,7 +5911,35 @@ func (d *Document) textTransform(el int32) int32 {
 			mode += casemap.TtFullSizeKana()
 		}
 	}
+	// AND THE LANGUAGE, for SpecialCasing's conditional rules (D911): the
+	// nearest `lang`'s primary subtag, where a case is being changed at all.
+	if mode%4 != 0 {
+		switch d.langOf(el) {
+		case "tr", "az":
+			mode += casemap.TtLangTr()
+		case "lt":
+			mode += casemap.TtLangLt()
+		}
+	}
 	return mode
+}
+
+// langOf is the primary language subtag of an element's nearest `lang`,
+// lowercased, or "" where no ancestor says (D911).
+func (d *Document) langOf(el int32) string {
+	for e := el; e >= 0; e = dom.NodeAt(d.Nodes, e, dom.NfParent()) {
+		if dom.NodeAt(d.Nodes, e, dom.NfKind()) != dom.NkElement() {
+			continue
+		}
+		if d.HasAttr(e, "lang") {
+			l := strings.ToLower(strings.TrimSpace(d.Attr(e, "lang")))
+			if i := strings.IndexByte(l, '-'); i >= 0 {
+				l = l[:i]
+			}
+			return l
+		}
+	}
+	return ""
 }
 
 // breakValues fills `nome.blocklayout`'s `brk` arena, six cells a box in box order

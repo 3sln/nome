@@ -32,6 +32,12 @@ public final class Casemap {
     public static int ttFullSizeKana() {
         return 8;
     }
+    public static int ttLangTr() {
+        return 16;
+    }
+    public static int ttLangLt() {
+        return 32;
+    }
     public static int cmBefore(int ak, int acp, int bk, int bcp) {
         // Whether (ak, acp) sorts at or before (bk, bcp).
         if (ak < bk) {
@@ -381,6 +387,106 @@ public final class Casemap {
         }
         return 1;
     }
+    public static int cmSoftDotted(int cp) {
+        // Soft_Dotted, narrowed to the three Lithuanian writes: i, j, į.
+        if ((cp == 105) || ((cp == 106) || (cp == 303))) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int cmMoreAbove(nome.Port.Cells para, int i) {
+        // SpecialCasing's More_Above: the next character is a mark of
+        // combining class 230, an accent drawn above.
+        if ((i + 1) >= nome.Port.cellsLen(para)) {
+            return 0;
+        }
+        if (Normalize.nzCccOf(nome.Port.cellsAt(para, i + 1)) == 230) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int cmLang(int lang, int kind, nome.Port.Cells para, int i, nome.Port.Cells out) {
+        // SpecialCasing's LANGUAGE-CONDITIONAL rules for character `i`
+        // (D911). Answers how many FURTHER source characters it consumed --
+        // nought, or one where a following U+0307 folds into the mapping --
+        // or -1 where no rule applies and the plain mapping does.
+        int cp = nome.Port.cellsAt(para, i);
+        if (lang == 1) {
+            // TURKISH AND AZERI: the dotted and dotless i are two
+            // letters, so `i` uppercases to `İ` and `I` lowercases to
+            // `ı` -- unless a U+0307 follows, which is the dot, and `İ`
+            // lowercases to a plain `i`.
+            if ((cp == 105) && (kind != cmLower())) {
+                nome.Port.cellsPush(out, 304);
+                return 0;
+            }
+            if ((cp == 304) && (kind == cmLower())) {
+                nome.Port.cellsPush(out, 105);
+                return 0;
+            }
+            if ((cp == 73) && (kind == cmLower())) {
+                if ((i + 1) < nome.Port.cellsLen(para)) {
+                    if (nome.Port.cellsAt(para, i + 1) == 775) {
+                        nome.Port.cellsPush(out, 105);
+                        return 1;
+                    }
+                }
+                nome.Port.cellsPush(out, 305);
+                return 0;
+            }
+        }
+        if (lang == 2) {
+            // LITHUANIAN keeps the dot on a lowercased i, j or į that
+            // carries an accent above, and writes it into the three
+            // precomposed accented capitals; uppercasing takes it off
+            // again after a soft-dotted letter.
+            if (kind == cmLower()) {
+                if (cmMoreAbove(para, i) == 1) {
+                    if (cp == 73) {
+                        nome.Port.cellsPush(out, 105);
+                        nome.Port.cellsPush(out, 775);
+                        return 0;
+                    }
+                    if (cp == 74) {
+                        nome.Port.cellsPush(out, 106);
+                        nome.Port.cellsPush(out, 775);
+                        return 0;
+                    }
+                    if (cp == 302) {
+                        nome.Port.cellsPush(out, 303);
+                        nome.Port.cellsPush(out, 775);
+                        return 0;
+                    }
+                }
+                if (cp == 204) {
+                    nome.Port.cellsPush(out, 105);
+                    nome.Port.cellsPush(out, 775);
+                    nome.Port.cellsPush(out, 768);
+                    return 0;
+                }
+                if (cp == 205) {
+                    nome.Port.cellsPush(out, 105);
+                    nome.Port.cellsPush(out, 775);
+                    nome.Port.cellsPush(out, 769);
+                    return 0;
+                }
+                if (cp == 296) {
+                    nome.Port.cellsPush(out, 105);
+                    nome.Port.cellsPush(out, 775);
+                    nome.Port.cellsPush(out, 771);
+                    return 0;
+                }
+            }
+            if (kind != cmLower()) {
+                if ((cp == 775) && (i > 0)) {
+                    if (cmSoftDotted(nome.Port.cellsAt(para, i - 1)) == 1) {
+                        return 0;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
     public static int cmTransform(nome.Port.Cells modes, nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells out, nome.Port.Cells owned) {
         // `para` transformed character by character by `modes` -- one
         // `tt-*` per character, each its own inline's -- into `out`, with
@@ -391,6 +497,7 @@ public final class Casemap {
         int i = 0;
         while (i < n) {
             int cp = nome.Port.cellsAt(para, i);
+            int extra = 0;
             int whole = nome.Port.cellsAt(modes, i);
             int m = whole % 4;
             int start = nome.Port.cellsLen(out);
@@ -413,12 +520,26 @@ public final class Casemap {
             // AND FINAL SIGMA (D910), the one conditional mapping
             // that needs no language: a capital sigma ending a word
             // lowercases to `ς`.
-            if (kind < 0) {
-                nome.Port.cellsPush(out, cp);
-            } else if ((kind == cmLower()) && ((cp == 931) && (cmFinalSigma(para, i) == 1))) {
-                nome.Port.cellsPush(out, 962);
-            } else {
-                cmMap(kind, cp, out);
+            // AND THE LANGUAGE'S OWN RULES FIRST (D911), which answer
+            // how many more source characters they took, or -1.
+            int lang = (whole / 16) % 4;
+            int took = -1;
+            if (kind >= 0) {
+                if (lang > 0) {
+                    took = cmLang(lang, kind, para, i, out);
+                }
+            }
+            if (took < 0) {
+                if (kind < 0) {
+                    nome.Port.cellsPush(out, cp);
+                } else if ((kind == cmLower()) && ((cp == 931) && (cmFinalSigma(para, i) == 1))) {
+                    nome.Port.cellsPush(out, 962);
+                } else {
+                    cmMap(kind, cp, out);
+                }
+            }
+            if (took > 0) {
+                extra = took;
             }
             // THEN THE WIDTH AND THE KANA, over every code point the
             // case mapping wrote -- css-text-3 applies them after it.
@@ -440,6 +561,8 @@ public final class Casemap {
                 nome.Port.cellsPush(owned, nome.Port.cellsAt(owner, i));
                 k += 1;
             }
+            // AND PAST WHAT A RULE FOLDED IN, a U+0307 after `I`.
+            i += extra;
             i += 1;
         }
         return nome.Port.cellsLen(out);

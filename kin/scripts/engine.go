@@ -2194,6 +2194,11 @@ func main() {
 	low := dtDoc(`<p style="text-transform:lowercase">AB</p>`)
 	check("and lowercase draws small letters",
 		fmt.Sprint(has(low, 'a'), has(low, 'A')), "true false")
+	// AND TURKISH CASING (D911): under `lang="tr"` an uppercased `i` is `İ`,
+	// so no plain `I` is drawn where one is without the language.
+	check("uppercase in Turkish draws no plain I for an i",
+		fmt.Sprint(has(dtDoc(`<p lang="tr" style="text-transform:uppercase">i</p>`), 'I'),
+			has(dtDoc(`<p style="text-transform:uppercase">i</p>`), 'I')), "false true")
 	// AND `full-width` COMBINES WITH A CASE (D910): `uppercase full-width`
 	// draws no narrow `A` where `uppercase` alone does.
 	wide := dtDoc(`<p style="text-transform:uppercase full-width">ab</p>`)
