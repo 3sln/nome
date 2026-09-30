@@ -1037,6 +1037,36 @@ pub fn sh_rescale(mut buf: &mut crate::port::Cells, num: i32, den: i32) -> i32 {
     }
     return n;
 }
+pub fn sh_rescale_each(mut buf: &mut crate::port::Cells, sizes: &mut crate::port::Cells, den: i32) -> i32 {
+    // `sh-rescale` with each glyph's own SIZE (D895): `sizes` holds one
+    // per character of the shaped text, read through the glyph's
+    // cluster, so a `<span>` with its own `font-size` is scaled apart
+    // from its paragraph. Shaping is in font units and independent of
+    // size, which is why a paragraph can be shaped ONCE and sized after.
+    if den <= 0 {
+        return 0;
+    }
+    let n: i32 = sh_buffer_len(buf);
+    let chars: i32 = crate::port::cells_len(sizes);
+    let mut i: i32 = 0;
+    while i < n {
+        let c: i32 = sh_cluster_at(buf, i);
+        let mut num: i32 = 0;
+        if (c >= 0) && (c < chars) {
+            num = crate::port::cells_at(sizes, c);
+        }
+        if num > 0 {
+            let adv: i32 = crate::port::cells_at(buf, (i * 12) + 3);
+            let dx: i32 = crate::port::cells_at(buf, (i * 12) + 4);
+            let dy: i32 = crate::port::cells_at(buf, (i * 12) + 5);
+            crate::port::cells_set(buf, (i * 12) + 3, lu_scale(adv, num, den));
+            crate::port::cells_set(buf, (i * 12) + 4, lu_scale(dx, num, den));
+            crate::port::cells_set(buf, (i * 12) + 5, lu_scale(dy, num, den));
+        }
+        i += 1;
+    }
+    return n;
+}
 pub(crate) fn sh_set_row(mut buf: &mut crate::port::Cells, i: i32, g: i32, cl: i32, h: i32, adv: i32, xo: i32, yo: i32) -> i32 {
     // Everything but the attachment, which only a mark lookup writes.
     crate::port::cells_set(buf, i * 12, g);

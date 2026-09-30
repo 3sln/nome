@@ -3677,8 +3677,25 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// font units is wrong, where one measured in noughts is one line however
 		// long it is.
 		_, upem, _ := d.FaceAt(0)
-		if size := d.lengthLu(d.Value(el, "font-size")); size > 0 {
-			shape.ShRescale(buf, size, upem)
+		// EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895): the paragraph
+		// is shaped once in font units, and a `<span>` with a size of its own
+		// is scaled apart. A character whose box gives no size takes the
+		// paragraph's.
+		psize := d.lengthLu(d.Value(el, "font-size"))
+		sizes := port.NewCells()
+		for i, last, sz := int32(0), int32(-1), psize; i < port.CellsLen(owner); i++ {
+			if box := port.CellsAt(owner, i); box != last {
+				last, sz = box, psize
+				if oe := para.PaOwnerEl(d.boxes, d.Nodes, box); oe >= 0 {
+					if v := d.lengthLu(d.Value(oe, "font-size")); v > 0 {
+						sz = v
+					}
+				}
+			}
+			port.CellsPush(sizes, sz)
+		}
+		if psize > 0 {
+			shape.ShRescaleEach(buf, sizes, upem)
 		}
 		// AND `letter-spacing` AND `word-spacing` (D891), which no host read:
 		// each character's own inline's, added to the ADVANCES, so the line
@@ -3855,7 +3872,14 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				// `nome.fontrun` picking a face per run is the slice that makes
 				// this a real id rather than a constant.
 				port.CellsSet(texts, row+2, 0)
-				port.CellsSet(texts, row+3, size)
+				// AND ITS OWN SIZE, which the PDF's `Tf` is (D895).
+				tsize := size
+				if pe := dom.NodeAt(d.Nodes, tel, dom.NfParent()); pe >= 0 {
+					if v := d.lengthLu(d.Value(pe, "font-size")); v > 0 {
+						tsize = v
+					}
+				}
+				port.CellsSet(texts, row+3, tsize)
 				port.CellsSet(texts, row+4, displaylist.DlSrgb())
 				port.CellsSet(texts, row+5, tcolour)
 				port.CellsSet(texts, row+6, b)

@@ -2157,6 +2157,24 @@ func main() {
 	check("and splitting a line by box moves no glyph",
 		fmt.Sprint(firstX(`<p><span style="visibility:hidden">ab </span>cd</p>`) != firstX(`<p>cd</p>`)),
 		"true")
+	// AND A SPAN AT ITS OWN SIZE (D895): the paragraph was scaled by its own
+	// `font-size`, so a `<span style="font-size:32px">` drew at 16. Its glyphs
+	// are set in a `Tf` of its size now, and the text after it moves further.
+	bigSpan := dtDoc(`<p>ab<span style="font-size:32px">cd</span>ef</p>`)
+	check("a span is drawn at its own size",
+		fmt.Sprint(regexp.MustCompile(` 24 Tf`).Match(bigSpan), regexp.MustCompile(` 12 Tf`).Match(bigSpan)),
+		"true true")
+	lastX := func(body string) float64 {
+		m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindAllSubmatch(dtDoc(body), -1)
+		if len(m) == 0 {
+			return -1
+		}
+		v, _ := strconv.ParseFloat(string(m[len(m)-1][1]), 64)
+		return v
+	}
+	check("and the text after a larger span is pushed along",
+		fmt.Sprint(lastX(`<p>ab<span style="font-size:32px">cd</span>ef</p>`) >
+			lastX(`<p>ab<span>cd</span>ef</p>`)), "true")
 	// AND `visibility: hidden` PAINTS NOTHING AND KEEPS ITS SPACE (D889):
 	// no host read it, so a hidden element drew like any other.
 	check("a hidden paragraph draws no glyphs",

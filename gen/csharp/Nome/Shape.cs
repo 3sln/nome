@@ -1034,6 +1034,36 @@ public static class Shape {
         }
         return n;
     }
+    public static int ShRescaleEach(nome.Port.Cells buf, nome.Port.Cells sizes, int den) {
+        // `sh-rescale` with each glyph's own SIZE (D895): `sizes` holds one
+        // per character of the shaped text, read through the glyph's
+        // cluster, so a `<span>` with its own `font-size` is scaled apart
+        // from its paragraph. Shaping is in font units and independent of
+        // size, which is why a paragraph can be shaped ONCE and sized after.
+        if (den <= 0) {
+            return 0;
+        }
+        int n = ShBufferLen(buf);
+        int chars = nome.Port.CellsLen(sizes);
+        int i = 0;
+        while (i < n) {
+            int c = ShClusterAt(buf, i);
+            int num = 0;
+            if ((c >= 0) && (c < chars)) {
+                num = nome.Port.CellsAt(sizes, c);
+            }
+            if (num > 0) {
+                int adv = nome.Port.CellsAt(buf, (i * 12) + 3);
+                int dx = nome.Port.CellsAt(buf, (i * 12) + 4);
+                int dy = nome.Port.CellsAt(buf, (i * 12) + 5);
+                nome.Port.CellsSet(buf, (i * 12) + 3, Lu.LuScale(adv, num, den));
+                nome.Port.CellsSet(buf, (i * 12) + 4, Lu.LuScale(dx, num, den));
+                nome.Port.CellsSet(buf, (i * 12) + 5, Lu.LuScale(dy, num, den));
+            }
+            i += 1;
+        }
+        return n;
+    }
     internal static int ShSetRow(nome.Port.Cells buf, int i, int g, int cl, int h, int adv, int xo, int yo) {
         // Everything but the attachment, which only a mark lookup writes.
         nome.Port.CellsSet(buf, i * 12, g);

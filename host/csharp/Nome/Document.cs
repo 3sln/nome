@@ -1829,8 +1829,23 @@ public sealed class Document {
             // SCALED rather than scaled by nought.
             int upem = int.Parse(FaceAt(0)[1]);
             int fsize = LengthLu(Value(el, "font-size"));
+            // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
+            var sizes = nome.Port.NewCells();
+            for (int i = 0, last = -1, sz = fsize; i < nome.Port.CellsLen(owner); i++) {
+                int bx = nome.Port.CellsAt(owner, i);
+                if (bx != last) {
+                    last = bx;
+                    sz = fsize;
+                    int oe = nome.Para.PaOwnerEl(boxes, Nodes, bx);
+                    if (oe >= 0) {
+                        int v = LengthLu(Value(oe, "font-size"));
+                        if (v > 0) sz = v;
+                    }
+                }
+                nome.Port.CellsPush(sizes, sz);
+            }
             if (fsize > 0) {
-                nome.Shape.ShRescale(buf, fsize, upem);
+                nome.Shape.ShRescaleEach(buf, sizes, upem);
             }
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             var letters = nome.Port.NewCells();
@@ -1957,7 +1972,12 @@ public sealed class Document {
                     nome.Port.CellsSet(texts, row, at);
                     nome.Port.CellsSet(texts, row + 1, count);
                     nome.Port.CellsSet(texts, row + 2, 0);
-                    nome.Port.CellsSet(texts, row + 3, fsize);
+                    int tsize = fsize;
+                    if (pe >= 0) {
+                        int v = LengthLu(Value(pe, "font-size"));
+                        if (v > 0) tsize = v;
+                    }
+                    nome.Port.CellsSet(texts, row + 3, tsize);
                     nome.Port.CellsSet(texts, row + 4, nome.Displaylist.DlSrgb());
                     nome.Port.CellsSet(texts, row + 5, (int) tcolour);
                     nome.Port.CellsSet(texts, row + 6, b);

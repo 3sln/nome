@@ -30,7 +30,7 @@
             [nome.igtable :refer [ig-range-count ig-range-at]]
             [nome.jntable :refer [jn-range-count jn-range-at]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+                              and + - * < > <= >= == != quot rem]]))
 
 ;; --------------------------------------------------------------- the tags
 
@@ -690,6 +690,32 @@
                      (lu-scale (cells-at buf (+ (* i 12) 4)) num den))
           (cells-set buf (+ (* i 12) 5)
                      (lu-scale (cells-at buf (+ (* i 12) 5)) num den))
+          (set i (+ i 1))))
+    (return n)))
+
+(defn ^:pub ^I32 sh-rescale-each [^:mut ^Cells buf ^Cells sizes ^I32 den]
+  (comment "`sh-rescale` with each glyph's own SIZE (D895): `sizes` holds one")
+  (comment "per character of the shaped text, read through the glyph's")
+  (comment "cluster, so a `<span>` with its own `font-size` is scaled apart")
+  (comment "from its paragraph. Shaping is in font units and independent of")
+  (comment "size, which is why a paragraph can be shaped ONCE and sized after.")
+  (if (<= den 0)
+    (return 0))
+  (let [^I32 n (sh-buffer-len buf)
+        ^I32 chars (cells-len sizes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 c (sh-cluster-at buf i)
+                ^:mut ^I32 num 0]
+            (if (and (>= c 0) (< c chars))
+              (set num (cells-at sizes c)))
+            (if (> num 0)
+              (let [^I32 adv (cells-at buf (+ (* i 12) 3))
+                    ^I32 dx (cells-at buf (+ (* i 12) 4))
+                    ^I32 dy (cells-at buf (+ (* i 12) 5))]
+                (cells-set buf (+ (* i 12) 3) (lu-scale adv num den))
+                (cells-set buf (+ (* i 12) 4) (lu-scale dx num den))
+                (cells-set buf (+ (* i 12) 5) (lu-scale dy num den)))))
           (set i (+ i 1))))
     (return n)))
 

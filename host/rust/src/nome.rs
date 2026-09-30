@@ -5524,8 +5524,29 @@ impl Document {
             let (_, upem, _) = self.face_at(0);
             let fs = self.value(el, "font-size");
             let size = self.length_lu(&fs);
+            // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
+            let mut sizes = port::Cells::new();
+            let (mut zlast, mut zsz) = (-1, size);
+            for i in 0..port::cells_len(&owner) {
+                let bx = port::cells_at(&owner, i);
+                if bx != zlast {
+                    zlast = bx;
+                    zsz = size;
+                    let (mut boxes, kids, root) = self.boxes.take().unwrap();
+                    let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
+                    self.boxes = Some((boxes, kids, root));
+                    if oe >= 0 {
+                        let v = self.value(oe, "font-size");
+                        let v = self.length_lu(&v);
+                        if v > 0 {
+                            zsz = v;
+                        }
+                    }
+                }
+                port::cells_push(&mut sizes, zsz);
+            }
             if size > 0 {
-                shape::sh_rescale(&mut buf, size, upem);
+                shape::sh_rescale_each(&mut buf, &mut sizes, upem);
             }
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             let mut letters = port::Cells::new();
@@ -5692,7 +5713,16 @@ impl Document {
                     port::cells_set(texts, row, at);
                     port::cells_set(texts, row + 1, count);
                     port::cells_set(texts, row + 2, 0);
-                    port::cells_set(texts, row + 3, size);
+                    // AND ITS OWN SIZE (D895).
+                    let mut tsize = size;
+                    if pe >= 0 {
+                        let v = self.value(pe, "font-size");
+                        let v = self.length_lu(&v);
+                        if v > 0 {
+                            tsize = v;
+                        }
+                    }
+                    port::cells_set(texts, row + 3, tsize);
                     port::cells_set(texts, row + 4, displaylist::dl_srgb());
                     port::cells_set(texts, row + 5, tcolour);
                     port::cells_set(texts, row + 6, b);

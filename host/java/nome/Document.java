@@ -1165,8 +1165,23 @@ public final class Document {
             // SCALED rather than scaled by nought.
             int upem = Integer.parseInt(faceAt(0)[1]);
             int fsize = lengthLu(value(el, "font-size"));
+            // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
+            nome.Port.Cells sizes = nome.Port.newCells();
+            for (int i = 0, last = -1, sz = fsize; i < nome.Port.cellsLen(owner); i++) {
+                int bx = nome.Port.cellsAt(owner, i);
+                if (bx != last) {
+                    last = bx;
+                    sz = fsize;
+                    int oe = nome.Para.paOwnerEl(boxes, nodes, bx);
+                    if (oe >= 0) {
+                        int v = lengthLu(value(oe, "font-size"));
+                        if (v > 0) sz = v;
+                    }
+                }
+                nome.Port.cellsPush(sizes, sz);
+            }
             if (fsize > 0) {
-                nome.Shape.shRescale(buf, fsize, upem);
+                nome.Shape.shRescaleEach(buf, sizes, upem);
             }
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             nome.Port.Cells letters = nome.Port.newCells();
@@ -1295,7 +1310,12 @@ public final class Document {
                     nome.Port.cellsSet(texts, row, at);
                     nome.Port.cellsSet(texts, row + 1, count);
                     nome.Port.cellsSet(texts, row + 2, 0);
-                    nome.Port.cellsSet(texts, row + 3, fsize);
+                    int tsize = fsize;
+                    if (pe >= 0) {
+                        int v = lengthLu(value(pe, "font-size"));
+                        if (v > 0) tsize = v;
+                    }
+                    nome.Port.cellsSet(texts, row + 3, tsize);
                     nome.Port.cellsSet(texts, row + 4, nome.Displaylist.dlSrgb());
                     nome.Port.cellsSet(texts, row + 5, (int) tcolour);
                     nome.Port.cellsSet(texts, row + 6, b);

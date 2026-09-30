@@ -1093,6 +1093,37 @@ func ShRescale(buf *port.Cells, num int32, den int32) int32 {
 	return n
 }
 
+func ShRescaleEach(buf *port.Cells, sizes *port.Cells, den int32) int32 {
+	// `sh-rescale` with each glyph's own SIZE (D895): `sizes` holds one
+	// per character of the shaped text, read through the glyph's
+	// cluster, so a `<span>` with its own `font-size` is scaled apart
+	// from its paragraph. Shaping is in font units and independent of
+	// size, which is why a paragraph can be shaped ONCE and sized after.
+	if den <= 0 {
+		return 0
+	}
+	var n int32 = ShBufferLen(buf)
+	var chars int32 = port.CellsLen(sizes)
+	var i int32 = 0
+	for i < n {
+		var c int32 = ShClusterAt(buf, i)
+		var num int32 = 0
+		if (c >= 0) && (c < chars) {
+			num = port.CellsAt(sizes, c)
+		}
+		if num > 0 {
+			var adv int32 = port.CellsAt(buf, (i*12)+3)
+			var dx int32 = port.CellsAt(buf, (i*12)+4)
+			var dy int32 = port.CellsAt(buf, (i*12)+5)
+			port.CellsSet(buf, (i*12)+3, lu.LuScale(adv, num, den))
+			port.CellsSet(buf, (i*12)+4, lu.LuScale(dx, num, den))
+			port.CellsSet(buf, (i*12)+5, lu.LuScale(dy, num, den))
+		}
+		i += 1
+	}
+	return n
+}
+
 func shSetRow(buf *port.Cells, i int32, g int32, cl int32, h int32, adv int32, xo int32, yo int32) int32 {
 	// Everything but the attachment, which only a mark lookup writes.
 	port.CellsSet(buf, i*12, g)
