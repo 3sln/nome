@@ -1279,3 +1279,28 @@ func TestABoxHasItsOwnExtentOnALine(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(ext, 1), 1300, "to the last, across box 2")
 	port.AssertEq(t, para.PaRunExtent(text, buf, out, owner, 5, 0, 1000, -1, ext), 0, "and a box not on the line has none")
 }
+
+func TestATabReachesTheNextStop(t *testing.T) {
+	var buf *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 9)
+	port.CellsPush(text, 10)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 9)
+	pushRow(buf, 40, 0, 100, -1)
+	pushRow(buf, 3, 1, 100, -1)
+	pushRow(buf, 41, 2, 100, -1)
+	pushRow(buf, 40, 3, 100, -1)
+	pushRow(buf, 40, 4, 100, -1)
+	pushRow(buf, 40, 5, 100, -1)
+	pushRow(buf, 3, 6, 100, -1)
+	port.AssertEq(t, para.PaTabs(text, buf, 400, 150, 0), 2, "two tabs")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 300, "the first to the stop at 400")
+	port.AssertEq(t, shape.ShHiddenAt(buf, 1), 1, "and not drawn")
+	// after the newline the pen is at 300, so the stop at 400 is 100
+	// away -- nearer than 150 -- and the tab goes to 800.
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 6), 500, "a stop too near is passed")
+}

@@ -1242,6 +1242,11 @@ public final class Document {
             int tp = nome.Sizing.szPctOf(tv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             int indent = tv.isEmpty() ? 0 : tp != nome.Sizing.szAuto()
                 ? nome.Lu.luScale(avail, tp, 6400) : lengthIn(el, "text-indent", tv);
+            // AND `tab-size` (D905); the Go host has the rest.
+            int space = nome.Para.paSpaceAdvance(faceBytes(pface), fsize, upem);
+            if (space > 0) {
+                nome.Para.paTabs(cps, buf, tabWidth(el, space), space / 2, indent);
+            }
             int count = nome.Para.paLinesIndent(cps, buf, avail, out, indent);
             // AND `hyphens` (D894); the Go host's comment has the rest.
             nome.Port.Cells hflags = nome.Port.newCells();
@@ -1391,6 +1396,19 @@ public final class Document {
             measured++;
         }
         return measured;
+    }
+
+    /** The distance between tab stops (D905); see the Go host's `tabWidth`. */
+    private int tabWidth(int el, int space) {
+        String v = value(el, "tab-size").trim();
+        int per = space + lengthIn(el, "letter-spacing", value(el, "letter-spacing"))
+            + lengthIn(el, "word-spacing", value(el, "word-spacing"));
+        try {
+            double n = Double.parseDouble(v);
+            return (int) Math.floor(n * per + 0.5);
+        } catch (NumberFormatException ex) {
+            return lengthIn(el, "tab-size", v);
+        }
     }
 
     /** The three `text-decoration-line` values that draw, as bits (D904). */

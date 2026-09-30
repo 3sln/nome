@@ -438,6 +438,64 @@
     (return 0))
   (return (lu-scale (advance face glyph) size upem)))
 
+(defn ^:pub ^I32 pa-space-advance [^Blob face ^I32 size ^I32 upem]
+  (comment "U+0020's advance in layout units, which a numeric `tab-size` is a")
+  (comment "multiple of (D905). A face with no space answers a quarter em,")
+  (comment "which is what a space commonly is and not nought -- a tab stop of")
+  (comment "nought would put every tab where it stands.")
+  (let [^I32 g (glyph-for face 32)]
+    (if (<= g 0)
+      (return (quot size 4)))
+    (return (lu-scale (advance face g) size upem))))
+
+(defn ^:pub ^I32 pa-tabs [^Cells text ^:mut ^Cells buf ^I32 tabw ^I32 half
+                          ^I32 indent]
+  (comment "Every PRESERVED TAB's advance set to reach the next tab stop, and")
+  (comment "the tab hidden: css-text-3 §4.2, `tab-size`. Answers how many.")
+  (comment "")
+  (comment "A STOP IS A MULTIPLE OF `tabw` FROM THE BLOCK'S START EDGE, so the")
+  (comment "pen is measured from the start of each line -- the first starting")
+  (comment "at `indent` -- and a newline starts the next one. A stop nearer")
+  (comment "than `half` (half a space, §4.2's `0.5ch`) is skipped for the one")
+  (comment "after it. By the time this runs, white space the paragraph does")
+  (comment "not preserve is already spaces, so every tab left is a real one.")
+  (comment "")
+  (comment "AND IT RUNS BEFORE THE LINES ARE BROKEN, because the breaker")
+  (comment "measures with the advances. That is exact wherever lines end at")
+  (comment "newlines -- `pre`, which is where tabs live -- and approximate")
+  (comment "where a wrapped line moves a tab: its stop was measured from the")
+  (comment "line it would have been on. A leaf, stated.")
+  (comment "")
+  (comment "THE TAB IS HIDDEN, because a font's glyph for U+0009 is its")
+  (comment "`.notdef` or nothing, and a tab is space, not ink.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^I32 chars (cells-len text)
+        ^:mut ^I32 pen indent
+        ^:mut ^I32 tabs 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 c (sh-cluster-at buf i)
+                ^:mut ^I32 ch 0]
+            (if (>= c 0)
+              (if (< c chars)
+                (set ch (cells-at text c))))
+            (if (== ch 9)
+              (if (> tabw 0)
+                (let [^:mut ^I32 m (rem pen tabw)]
+                  (if (< m 0)
+                    (set m (+ m tabw)))
+                  (let [^:mut ^I32 adv (- tabw m)]
+                    (if (< adv half)
+                      (set adv (+ adv tabw)))
+                    (cells-set buf (+ (* i 12) 3) adv)
+                    (cells-set buf (+ (* i 12) 2) 1)
+                    (set tabs (+ tabs 1))))))
+            (set pen (+ pen (sh-advance-at buf i)))
+            (if (== ch 10)
+              (set pen 0)))
+          (set i (+ i 1))))
+    (return tabs)))
+
 (defn ^:pub ^I32 pa-lines-hyphenated [^Cells para ^Cells buf ^I32 avail
                                       ^Cells hyps ^I32 hyw ^I32 mode
                                       ^:mut ^Cells raw ^:mut ^Cells out

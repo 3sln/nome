@@ -1906,6 +1906,11 @@ public sealed class Document {
             int tp = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(tv));
             int indent = tv.Length == 0 ? 0 : tp != nome.Sizing.SzAuto()
                 ? nome.Lu.LuScale(avail, tp, 6400) : LengthIn(el, "text-indent", tv);
+            // AND `tab-size` (D905); the Go host has the rest.
+            int tspace = nome.Para.PaSpaceAdvance(FaceBytes(pface), fsize, upem);
+            if (tspace > 0) {
+                nome.Para.PaTabs(cps, buf, TabWidth(el, tspace), tspace / 2, indent);
+            }
             int count = nome.Para.PaLinesIndent(cps, buf, avail, outp, indent);
             // AND `hyphens` (D894); the Go host's comment has the rest.
             var hflags = nome.Port.NewCells();
@@ -2054,6 +2059,19 @@ public sealed class Document {
             measured++;
         }
         return measured;
+    }
+
+    /// <summary>The distance between tab stops (D905); see the Go host's
+    /// `tabWidth`.</summary>
+    private int TabWidth(int el, int space) {
+        string v = Value(el, "tab-size").Trim();
+        int per = space + LengthIn(el, "letter-spacing", Value(el, "letter-spacing"))
+            + LengthIn(el, "word-spacing", Value(el, "word-spacing"));
+        if (double.TryParse(v, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double n)) {
+            return (int) System.Math.Floor(n * per + 0.5);
+        }
+        return LengthIn(el, "tab-size", v);
     }
 
     // The three `text-decoration-line` values that draw, as bits (D904).

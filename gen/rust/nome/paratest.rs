@@ -1259,3 +1259,28 @@ fn test_a_box_has_its_own_extent_on_a_line() {
     crate::port::assert_eq(crate::port::cells_at(ext, 1), 1300, "to the last, across box 2");
     crate::port::assert_eq(pa_run_extent(text, buf, out, owner, 5, 0, 1000, -1, ext), 0, "and a box not on the line has none");
 }
+#[test]
+fn test_a_tab_reaches_the_next_stop() {
+    let mut buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 9);
+    crate::port::cells_push(text, 10);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 9);
+    push_row(buf, 40, 0, 100, -1);
+    push_row(buf, 3, 1, 100, -1);
+    push_row(buf, 41, 2, 100, -1);
+    push_row(buf, 40, 3, 100, -1);
+    push_row(buf, 40, 4, 100, -1);
+    push_row(buf, 40, 5, 100, -1);
+    push_row(buf, 3, 6, 100, -1);
+    crate::port::assert_eq(pa_tabs(text, buf, 400, 150, 0), 2, "two tabs");
+    crate::port::assert_eq(sh_advance_at(buf, 1), 300, "the first to the stop at 400");
+    crate::port::assert_eq(sh_hidden_at(buf, 1), 1, "and not drawn");
+    // after the newline the pen is at 300, so the stop at 400 is 100
+    // away -- nearer than 150 -- and the tab goes to 800.
+    crate::port::assert_eq(sh_advance_at(buf, 6), 500, "a stop too near is passed");
+}

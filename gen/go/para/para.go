@@ -422,6 +422,74 @@ func PaHyphenAdvance(face []byte, glyph int32, size int32, upem int32) int32 {
 	return lu.LuScale(metrics.Advance(face, glyph), size, upem)
 }
 
+func PaSpaceAdvance(face []byte, size int32, upem int32) int32 {
+	// U+0020's advance in layout units, which a numeric `tab-size` is a
+	// multiple of (D905). A face with no space answers a quarter em,
+	// which is what a space commonly is and not nought -- a tab stop of
+	// nought would put every tab where it stands.
+	var g int32 = cmap.GlyphFor(face, 32)
+	if g <= 0 {
+		return size / 4
+	}
+	return lu.LuScale(metrics.Advance(face, g), size, upem)
+}
+
+func PaTabs(text *port.Cells, buf *port.Cells, tabw int32, half int32, indent int32) int32 {
+	// Every PRESERVED TAB's advance set to reach the next tab stop, and
+	// the tab hidden: css-text-3 §4.2, `tab-size`. Answers how many.
+	//
+	// A STOP IS A MULTIPLE OF `tabw` FROM THE BLOCK'S START EDGE, so the
+	// pen is measured from the start of each line -- the first starting
+	// at `indent` -- and a newline starts the next one. A stop nearer
+	// than `half` (half a space, §4.2's `0.5ch`) is skipped for the one
+	// after it. By the time this runs, white space the paragraph does
+	// not preserve is already spaces, so every tab left is a real one.
+	//
+	// AND IT RUNS BEFORE THE LINES ARE BROKEN, because the breaker
+	// measures with the advances. That is exact wherever lines end at
+	// newlines -- `pre`, which is where tabs live -- and approximate
+	// where a wrapped line moves a tab: its stop was measured from the
+	// line it would have been on. A leaf, stated.
+	//
+	// THE TAB IS HIDDEN, because a font's glyph for U+0009 is its
+	// `.notdef` or nothing, and a tab is space, not ink.
+	var n int32 = shape.ShBufferLen(buf)
+	var chars int32 = port.CellsLen(text)
+	var pen int32 = indent
+	var tabs int32 = 0
+	var i int32 = 0
+	for i < n {
+		var c int32 = shape.ShClusterAt(buf, i)
+		var ch int32 = 0
+		if c >= 0 {
+			if c < chars {
+				ch = port.CellsAt(text, c)
+			}
+		}
+		if ch == 9 {
+			if tabw > 0 {
+				var m int32 = pen % tabw
+				if m < 0 {
+					m += tabw
+				}
+				var adv int32 = tabw - m
+				if adv < half {
+					adv += tabw
+				}
+				port.CellsSet(buf, (i*12)+3, adv)
+				port.CellsSet(buf, (i*12)+2, 1)
+				tabs += 1
+			}
+		}
+		pen += shape.ShAdvanceAt(buf, i)
+		if ch == 10 {
+			pen = 0
+		}
+		i += 1
+	}
+	return tabs
+}
+
 func PaLinesHyphenated(para *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, raw *port.Cells, out *port.Cells, flags *port.Cells, indent int32) int32 {
 	// `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
 	// fourth says the line ends mid-word -- as the THREE every

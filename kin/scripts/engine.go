@@ -2317,6 +2317,20 @@ func main() {
 	check("and an overline sits above the baseline and an underline below it",
 		fmt.Sprint(strokeY(over) > yAt(`<p>ab</p>`, false), strokeY(under) < yAt(`<p>ab</p>`, false)),
 		"true true")
+	// AND `tab-size` (D905), which no host read: a preserved tab went only as
+	// far as the font's glyph for it. It reaches the next stop now -- eight
+	// spaces by default, or what `tab-size` says -- and draws nothing.
+	tabDoc := func(style, text string) string {
+		return "<p style=\"white-space:pre;" + style + "\">" + text + "</p>"
+	}
+	check("a tab reaches the stop eight spaces along",
+		fmt.Sprint(lastX(tabDoc("", "\tb")) == lastX(tabDoc("", "        b"))), "true")
+	check("and tab-size 4 the one four along",
+		fmt.Sprint(lastX(tabDoc("tab-size:4", "\tb")) == lastX(tabDoc("", "    b"))), "true")
+	check("and a length tab-size is itself",
+		fmt.Sprint(lastX(tabDoc("tab-size:40px", "\tb"))), "30")
+	check("and the tab draws nothing",
+		fmt.Sprint(tjs(dtDoc(tabDoc("", "\tb")))), "1")
 	raised := `<p>ab<span style="vertical-align:4px">cd</span></p>`
 	check("and a length raises a box by itself",
 		fmt.Sprintf("%.2f", yAt(raised, true)-yAt(raised, false)), "3.00")

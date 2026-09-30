@@ -1247,4 +1247,29 @@ public static class Paratest {
         nome.Port.AssertEq(nome.Port.CellsAt(ext, 1), 1300, "to the last, across box 2");
         nome.Port.AssertEq(Para.PaRunExtent(text, buf, @out, owner, 5, 0, 1000, -1, ext), 0, "and a box not on the line has none");
     }
+    [Xunit.Fact]
+    public static void TestATabReachesTheNextStop() {
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 9);
+        nome.Port.CellsPush(text, 10);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 9);
+        PushRow(buf, 40, 0, 100, -1);
+        PushRow(buf, 3, 1, 100, -1);
+        PushRow(buf, 41, 2, 100, -1);
+        PushRow(buf, 40, 3, 100, -1);
+        PushRow(buf, 40, 4, 100, -1);
+        PushRow(buf, 40, 5, 100, -1);
+        PushRow(buf, 3, 6, 100, -1);
+        nome.Port.AssertEq(Para.PaTabs(text, buf, 400, 150, 0), 2, "two tabs");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 300, "the first to the stop at 400");
+        nome.Port.AssertEq(Shape.ShHiddenAt(buf, 1), 1, "and not drawn");
+        // after the newline the pen is at 300, so the stop at 400 is 100
+        // away -- nearer than 150 -- and the tab goes to 800.
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 6), 500, "a stop too near is passed");
+    }
 }

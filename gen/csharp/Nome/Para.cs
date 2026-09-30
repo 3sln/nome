@@ -390,6 +390,72 @@ public static class Para {
         }
         return Lu.LuScale(Metrics.Advance(face, glyph), size, upem);
     }
+    public static int PaSpaceAdvance(byte[] face, int size, int upem) {
+        // U+0020's advance in layout units, which a numeric `tab-size` is a
+        // multiple of (D905). A face with no space answers a quarter em,
+        // which is what a space commonly is and not nought -- a tab stop of
+        // nought would put every tab where it stands.
+        int g = Cmap.GlyphFor(face, 32);
+        if (g <= 0) {
+            return size / 4;
+        }
+        return Lu.LuScale(Metrics.Advance(face, g), size, upem);
+    }
+    public static int PaTabs(nome.Port.Cells text, nome.Port.Cells buf, int tabw, int half, int indent) {
+        // Every PRESERVED TAB's advance set to reach the next tab stop, and
+        // the tab hidden: css-text-3 §4.2, `tab-size`. Answers how many.
+        // 
+        // A STOP IS A MULTIPLE OF `tabw` FROM THE BLOCK'S START EDGE, so the
+        // pen is measured from the start of each line -- the first starting
+        // at `indent` -- and a newline starts the next one. A stop nearer
+        // than `half` (half a space, §4.2's `0.5ch`) is skipped for the one
+        // after it. By the time this runs, white space the paragraph does
+        // not preserve is already spaces, so every tab left is a real one.
+        // 
+        // AND IT RUNS BEFORE THE LINES ARE BROKEN, because the breaker
+        // measures with the advances. That is exact wherever lines end at
+        // newlines -- `pre`, which is where tabs live -- and approximate
+        // where a wrapped line moves a tab: its stop was measured from the
+        // line it would have been on. A leaf, stated.
+        // 
+        // THE TAB IS HIDDEN, because a font's glyph for U+0009 is its
+        // `.notdef` or nothing, and a tab is space, not ink.
+        int n = Shape.ShBufferLen(buf);
+        int chars = nome.Port.CellsLen(text);
+        int pen = indent;
+        int tabs = 0;
+        int i = 0;
+        while (i < n) {
+            int c = Shape.ShClusterAt(buf, i);
+            int ch = 0;
+            if (c >= 0) {
+                if (c < chars) {
+                    ch = nome.Port.CellsAt(text, c);
+                }
+            }
+            if (ch == 9) {
+                if (tabw > 0) {
+                    int m = pen % tabw;
+                    if (m < 0) {
+                        m += tabw;
+                    }
+                    int adv = tabw - m;
+                    if (adv < half) {
+                        adv += tabw;
+                    }
+                    nome.Port.CellsSet(buf, (i * 12) + 3, adv);
+                    nome.Port.CellsSet(buf, (i * 12) + 2, 1);
+                    tabs += 1;
+                }
+            }
+            pen += Shape.ShAdvanceAt(buf, i);
+            if (ch == 10) {
+                pen = 0;
+            }
+            i += 1;
+        }
+        return tabs;
+    }
     public static int PaLinesHyphenated(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells raw, nome.Port.Cells @out, nome.Port.Cells flags, int indent) {
         // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
         // fourth says the line ends mid-word -- as the THREE every

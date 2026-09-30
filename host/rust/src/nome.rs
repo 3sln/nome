@@ -5686,6 +5686,13 @@ impl Document {
             } else {
                 self.length_in(el, "text-indent", &tv)
             };
+            // AND `tab-size` (D905); the Go host has the rest.
+            let tface = self.face_bytes(pface as usize);
+            let space = para::pa_space_advance(&tface, size, upem);
+            if space > 0 {
+                let tabw = self.tab_width(el, space);
+                para::pa_tabs(&mut cps, &mut buf, tabw, space / 2, indent);
+            }
             let mut count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
             // AND `hyphens` (D894); the Go host's comment has the rest.
             let mut hflags = port::Cells::new();
@@ -5865,6 +5872,19 @@ impl Document {
             measured += 1;
         }
         measured
+    }
+
+    /// The distance between tab stops (D905); see the Go host's `tabWidth`.
+    fn tab_width(&mut self, el: i32, space: i32) -> i32 {
+        let v = self.value(el, "tab-size").trim().to_string();
+        let lsv = self.value(el, "letter-spacing");
+        let wsv = self.value(el, "word-spacing");
+        let per = space + self.length_in(el, "letter-spacing", &lsv)
+            + self.length_in(el, "word-spacing", &wsv);
+        if let Ok(n) = v.parse::<f64>() {
+            return (n * per as f64 + 0.5).floor() as i32;
+        }
+        self.length_in(el, "tab-size", &v)
     }
 
     /// Which lines a text node is decorated with and in what colour (D904);

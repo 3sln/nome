@@ -400,6 +400,72 @@ pub fn pa_hyphen_advance(face: &[u8], glyph: i32, size: i32, upem: i32) -> i32 {
     }
     return lu_scale(advance(face, glyph), size, upem);
 }
+pub fn pa_space_advance(face: &[u8], size: i32, upem: i32) -> i32 {
+    // U+0020's advance in layout units, which a numeric `tab-size` is a
+    // multiple of (D905). A face with no space answers a quarter em,
+    // which is what a space commonly is and not nought -- a tab stop of
+    // nought would put every tab where it stands.
+    let g: i32 = glyph_for(face, 32);
+    if g <= 0 {
+        return size / 4;
+    }
+    return lu_scale(advance(face, g), size, upem);
+}
+pub fn pa_tabs(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, tabw: i32, half: i32, indent: i32) -> i32 {
+    // Every PRESERVED TAB's advance set to reach the next tab stop, and
+    // the tab hidden: css-text-3 §4.2, `tab-size`. Answers how many.
+    // 
+    // A STOP IS A MULTIPLE OF `tabw` FROM THE BLOCK'S START EDGE, so the
+    // pen is measured from the start of each line -- the first starting
+    // at `indent` -- and a newline starts the next one. A stop nearer
+    // than `half` (half a space, §4.2's `0.5ch`) is skipped for the one
+    // after it. By the time this runs, white space the paragraph does
+    // not preserve is already spaces, so every tab left is a real one.
+    // 
+    // AND IT RUNS BEFORE THE LINES ARE BROKEN, because the breaker
+    // measures with the advances. That is exact wherever lines end at
+    // newlines -- `pre`, which is where tabs live -- and approximate
+    // where a wrapped line moves a tab: its stop was measured from the
+    // line it would have been on. A leaf, stated.
+    // 
+    // THE TAB IS HIDDEN, because a font's glyph for U+0009 is its
+    // `.notdef` or nothing, and a tab is space, not ink.
+    let n: i32 = sh_buffer_len(buf);
+    let chars: i32 = crate::port::cells_len(text);
+    let mut pen: i32 = indent;
+    let mut tabs: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        let c: i32 = sh_cluster_at(buf, i);
+        let mut ch: i32 = 0;
+        if c >= 0 {
+            if c < chars {
+                ch = crate::port::cells_at(text, c);
+            }
+        }
+        if ch == 9 {
+            if tabw > 0 {
+                let mut m: i32 = pen % tabw;
+                if m < 0 {
+                    m += tabw;
+                }
+                let mut adv: i32 = tabw - m;
+                if adv < half {
+                    adv += tabw;
+                }
+                crate::port::cells_set(buf, (i * 12) + 3, adv);
+                crate::port::cells_set(buf, (i * 12) + 2, 1);
+                tabs += 1;
+            }
+        }
+        pen += sh_advance_at(buf, i);
+        if ch == 10 {
+            pen = 0;
+        }
+        i += 1;
+    }
+    return tabs;
+}
 pub fn pa_lines_hyphenated(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, indent: i32) -> i32 {
     // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the
     // fourth says the line ends mid-word -- as the THREE every

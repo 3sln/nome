@@ -3781,6 +3781,11 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				indent = d.lengthIn(el, "text-indent", tv)
 			}
 		}
+		// AND `tab-size` (D905), which no host read: a preserved tab went as far
+		// as the font's glyph for U+0009, and is set to reach the next stop now.
+		if space := para.PaSpaceAdvance(d.FaceBytes(int(pface)), psize, upem); space > 0 {
+			para.PaTabs(cps, buf, d.tabWidth(el, space), space/2, indent)
+		}
 		count := para.PaLinesIndent(cps, buf, avail, out, indent)
 		// AND `hyphens` (D894), which no host read: `auto` adds P3.12's
 		// patterns where the language is one there are patterns for -- css-
@@ -3962,6 +3967,21 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		measured++
 	}
 	return measured
+}
+
+// tabWidth is the distance between tab stops (D905): `tab-size` as a NUMBER of
+// spaces, each the space's advance with the paragraph's `letter-spacing` and
+// `word-spacing` added -- css-text-3 §4.2 counts them -- or as a length. Its
+// initial value, 8, is the property table's, which `Value` answers when nothing
+// is declared -- so there is no default here to disagree with it.
+func (d *Document) tabWidth(el, space int32) int32 {
+	v := strings.TrimSpace(d.Value(el, "tab-size"))
+	per := space + d.lengthIn(el, "letter-spacing", d.Value(el, "letter-spacing")) +
+		d.lengthIn(el, "word-spacing", d.Value(el, "word-spacing"))
+	if n, err := strconv.ParseFloat(v, 64); err == nil {
+		return int32(math.Floor(n*float64(per) + 0.5))
+	}
+	return d.lengthIn(el, "tab-size", v)
 }
 
 // The three `text-decoration-line` values that draw, as bits (D904).

@@ -30,7 +30,7 @@
             [nome.shape :refer [sh-rescale sh-advance-at sh-x-offset-at
                                 sh-y-offset-at sh-glyph-at
                                 sh-cluster-at sh-buffer-len sh-append
-                                sh-attached-to]]
+                                sh-attached-to sh-hidden-at]]
             [nome.lines :refer [ln-line-count ln-line-start ln-line-end
                                 ln-line-width]]
             [nome.para :refer [pa-context pa-inline-box pa-gather pa-lines
@@ -43,7 +43,7 @@
                                pa-text-strictness pa-text-words pa-text-cjk
                                pa-text-wrap pa-text-at pa-text-tailor
                                pa-text-overflow pa-lines-box
-                               pa-unicode pa-unicode-faced pa-uni-face pa-box-baseline-of pa-line-baseline-of pa-run-extent]]
+                               pa-unicode pa-unicode-faced pa-uni-face pa-box-baseline-of pa-line-baseline-of pa-run-extent pa-tabs]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
                                     lb-wb-break-all lb-wb-break-word]]
@@ -1448,3 +1448,25 @@
     (assert-eq (cells-at ext 1) 1300 "to the last, across box 2")
     (assert-eq (pa-run-extent text buf out owner 5 0 1000 -1 ext) 0
                "and a box not on the line has none")))
+
+;; A TAB REACHES THE NEXT STOP (D905): every glyph advances 100 and a stop is
+;; every 400. `a` then a tab is a tab of 300, hidden; after a newline the pen
+;; starts again; and a stop nearer than `half` is passed for the next one.
+(deftest test-a-tab-reaches-the-next-stop
+  (let [^:mut ^Cells buf (new-cells) ^:mut ^Cells text (new-cells)]
+    (cells-push text 97) (cells-push text 9) (cells-push text 10)
+    (cells-push text 97) (cells-push text 97) (cells-push text 97)
+    (cells-push text 9)
+    (push-row buf 40 0 100 -1)
+    (push-row buf 3 1 100 -1)
+    (push-row buf 41 2 100 -1)
+    (push-row buf 40 3 100 -1)
+    (push-row buf 40 4 100 -1)
+    (push-row buf 40 5 100 -1)
+    (push-row buf 3 6 100 -1)
+    (assert-eq (pa-tabs text buf 400 150 0) 2 "two tabs")
+    (assert-eq (sh-advance-at buf 1) 300 "the first to the stop at 400")
+    (assert-eq (sh-hidden-at buf 1) 1 "and not drawn")
+    (comment "after the newline the pen is at 300, so the stop at 400 is 100")
+    (comment "away -- nearer than 150 -- and the tab goes to 800.")
+    (assert-eq (sh-advance-at buf 6) 500 "a stop too near is passed")))
