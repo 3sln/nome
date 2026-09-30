@@ -17,11 +17,12 @@
 ;; specification's `2nd` example asks.
 (ns nome.casemap
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
             [nome.casetable :refer [ct-runs-count ct-runs-at ct-specials-count
                                     ct-specials-at]]
             [nome.uctable :refer [uc-class-of]]
-            [kin.lang :refer [defn return let set while if comment do and
+            [kin.lang :refer [defn return let set while if comment do and or
                               + - * < > <= >= == != quot rem]]))
 
 (defn ^:pub ^I32 cm-upper [] (return 0))
@@ -34,6 +35,12 @@
 (defn ^:pub ^I32 tt-uppercase [] (return 1))
 (defn ^:pub ^I32 tt-lowercase [] (return 2))
 (defn ^:pub ^I32 tt-capitalize [] (return 3))
+;; AND THE OTHER TWO VALUES, which COMBINE with a case (D910): css-text-3's
+;; grammar is `none | [capitalize | uppercase | lowercase] || full-width ||
+;; full-size-kana`, so they are BITS above the case mode's two, and a mode is
+;; `tt-uppercase` or'd with `tt-full-width` for `uppercase full-width`.
+(defn ^:pub ^I32 tt-full-width [] (return 4))
+(defn ^:pub ^I32 tt-full-size-kana [] (return 8))
 
 (defn ^I32 cm-before [^I32 ak ^I32 acp ^I32 bk ^I32 bcp]
   (comment "Whether (ak, acp) sorts at or before (bk, bcp).")
@@ -112,6 +119,131 @@
       (return 1))
     (return 0)))
 
+(defn ^I32 cm-full-width [^I32 cp]
+  (comment "`full-width`: a character's <wide> form, the reverse of its")
+  (comment "compatibility decomposition -- ASCII's printable run at U+FF01,")
+  (comment "the space at U+3000, and the seven signs with wide forms. THE")
+  (comment "HALF-WIDTH KATAKANA ARE NOT WIDENED, which wants their")
+  (comment "decompositions; a leaf.")
+  (if (== cp 32) (return 12288))
+  (if (and (>= cp 33) (<= cp 126)) (return (+ cp 65248)))
+  (if (== cp 162) (return 65504))
+  (if (== cp 163) (return 65505))
+  (if (== cp 172) (return 65506))
+  (if (== cp 175) (return 65507))
+  (if (== cp 166) (return 65508))
+  (if (== cp 165) (return 65509))
+  (if (== cp 8361) (return 65510))
+  (return cp))
+
+(defn ^I32 cm-kana [^I32 cp]
+  (comment "`full-size-kana`: css-text-3 Appendix G's table, a small kana to")
+  (comment "its full-size one -- hiragana, katakana, the Katakana Phonetic")
+  (comment "Extensions and the half-width forms. The supplementary small kana")
+  (comment "(U+1B132 and on) are not here yet, a leaf.")
+  (if (== cp 12353) (return 12354))
+  (if (== cp 12355) (return 12356))
+  (if (== cp 12357) (return 12358))
+  (if (== cp 12359) (return 12360))
+  (if (== cp 12361) (return 12362))
+  (if (== cp 12437) (return 12363))
+  (if (== cp 12438) (return 12369))
+  (if (== cp 12387) (return 12388))
+  (if (== cp 12419) (return 12420))
+  (if (== cp 12421) (return 12422))
+  (if (== cp 12423) (return 12424))
+  (if (== cp 12430) (return 12431))
+  (if (== cp 12449) (return 12450))
+  (if (== cp 12451) (return 12452))
+  (if (== cp 12453) (return 12454))
+  (if (== cp 12455) (return 12456))
+  (if (== cp 12457) (return 12458))
+  (if (== cp 12533) (return 12459))
+  (if (== cp 12534) (return 12465))
+  (if (== cp 12483) (return 12484))
+  (if (== cp 12515) (return 12516))
+  (if (== cp 12517) (return 12518))
+  (if (== cp 12519) (return 12520))
+  (if (== cp 12526) (return 12527))
+  (if (== cp 12784) (return 12463))
+  (if (== cp 12785) (return 12471))
+  (if (== cp 12786) (return 12473))
+  (if (== cp 12787) (return 12488))
+  (if (== cp 12788) (return 12492))
+  (if (== cp 12789) (return 12495))
+  (if (== cp 12790) (return 12498))
+  (if (== cp 12791) (return 12501))
+  (if (== cp 12792) (return 12504))
+  (if (== cp 12793) (return 12507))
+  (if (== cp 12794) (return 12512))
+  (if (== cp 12795) (return 12521))
+  (if (== cp 12796) (return 12522))
+  (if (== cp 12797) (return 12523))
+  (if (== cp 12798) (return 12524))
+  (if (== cp 12799) (return 12525))
+  (if (== cp 65383) (return 65393))
+  (if (== cp 65384) (return 65394))
+  (if (== cp 65385) (return 65395))
+  (if (== cp 65386) (return 65396))
+  (if (== cp 65387) (return 65397))
+  (if (== cp 65388) (return 65428))
+  (if (== cp 65389) (return 65429))
+  (if (== cp 65390) (return 65430))
+  (if (== cp 65391) (return 65410))
+  (return cp))
+
+(defn ^I32 cm-cased [^I32 cp]
+  (comment "Unicode's Cased, narrowed to Lu, Ll and Lt -- the letters that")
+  (comment "HAVE case; the derived property adds a few dozen modifier letters.")
+  (let [^I32 c (uc-class-of cp)]
+    (if (and (>= c 1) (<= c 3))
+      (return 1))
+    (return 0)))
+
+(defn ^I32 cm-ignorable [^I32 cp]
+  (comment "Unicode's Case_Ignorable, narrowed the same way: the marks, the")
+  (comment "modifier letters and symbols, the format controls, and the")
+  (comment "MidLetter punctuation a word runs through -- the apostrophes, the")
+  (comment "full stop, the colon and the middle dot.")
+  (let [^I32 c (uc-class-of cp)]
+    (if (or (== c 6) (== c 8))
+      (return 1))
+    (if (or (== c 4) (== c 21))
+      (return 1))
+    (if (== c 27)
+      (return 1))
+    (if (or (== cp 39) (== cp 8217))
+      (return 1))
+    (if (or (== cp 46) (or (== cp 58) (== cp 183)))
+      (return 1))
+    (return 0)))
+
+(defn ^I32 cm-final-sigma [^Cells para ^I32 i]
+  (comment "SpecialCasing's Final_Sigma at character `i`: a cased letter")
+  (comment "before it and none after it, each looked for past any")
+  (comment "case-ignorables -- which is what makes the last `Σ` of `ΟΔΟΣ` a")
+  (comment "`ς` and the one in `ΣΑ` a `σ`.")
+  (let [^I32 n (cells-len para)
+        ^:mut ^I32 j (- i 1)
+        ^:mut ^I32 before 0
+        ^:mut ^I32 after 0]
+    (while (>= j 0)
+      (if (== (cm-ignorable (cells-at para j)) 1)
+        (set j (- j 1))
+        (do (set before (cm-cased (cells-at para j)))
+            (set j -1))))
+    (if (== before 0)
+      (return 0))
+    (let [^:mut ^I32 k (+ i 1)]
+      (while (< k n)
+        (if (== (cm-ignorable (cells-at para k)) 1)
+          (set k (+ k 1))
+          (do (set after (cm-cased (cells-at para k)))
+              (set k n)))))
+    (if (== after 1)
+      (return 0))
+    (return 1)))
+
 (defn ^:pub ^I32 cm-transform [^Cells modes ^Cells para ^Cells owner
                                ^:mut ^Cells out ^:mut ^Cells owned]
   (comment "`para` transformed character by character by `modes` -- one")
@@ -123,7 +255,8 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (let [^I32 cp (cells-at para i)
-                ^I32 m (cells-at modes i)
+                ^I32 whole (cells-at modes i)
+                ^I32 m (rem whole 4)
                 ^I32 start (cells-len out)
                 ^:mut ^I32 kind -1]
             (if (== m (tt-uppercase))
@@ -136,9 +269,26 @@
                   (set kind (cm-title))
                   (if (== (cm-word-part (cells-at para (- i 1))) 0)
                     (set kind (cm-title))))))
+            (comment "AND FINAL SIGMA (D910), the one conditional mapping")
+            (comment "that needs no language: a capital sigma ending a word")
+            (comment "lowercases to `ς`.")
             (if (< kind 0)
               (cells-push out cp)
-              (cm-map kind cp out))
+              (if (and (== kind (cm-lower))
+                       (and (== cp 931) (== (cm-final-sigma para i) 1)))
+                (cells-push out 962)
+                (cm-map kind cp out)))
+            (comment "THEN THE WIDTH AND THE KANA, over every code point the")
+            (comment "case mapping wrote -- css-text-3 applies them after it.")
+            (let [^I32 fw (rem (quot whole 4) 2)
+                  ^I32 fk (rem (quot whole 8) 2)
+                  ^:mut ^I32 w start]
+              (while (< w (cells-len out))
+                (do (if (== fw 1)
+                      (cells-set out w (cm-full-width (cells-at out w))))
+                    (if (== fk 1)
+                      (cells-set out w (cm-kana (cells-at out w))))
+                    (set w (+ w 1)))))
             (let [^I32 added (- (cells-len out) start)
                   ^:mut ^I32 k 0]
               (while (< k added)

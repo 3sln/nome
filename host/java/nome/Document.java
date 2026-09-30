@@ -4127,11 +4127,18 @@ public final class Document {
 
     /** `text-transform` as `nome.casemap`'s mode (D890). */
     private int textTransform(int el) {
+        // AND `full-width` AND `full-size-kana`, bits above the case (D910).
+        int mode = nome.Casemap.ttNone();
         String t = value(el, "text-transform").trim();
-        if (t.equals("uppercase")) return nome.Casemap.ttUppercase();
-        if (t.equals("lowercase")) return nome.Casemap.ttLowercase();
-        if (t.equals("capitalize")) return nome.Casemap.ttCapitalize();
-        return nome.Casemap.ttNone();
+        if (t.isEmpty()) return mode;
+        for (String w : t.split("\\s+")) {
+            if (w.equals("uppercase")) mode += nome.Casemap.ttUppercase();
+            if (w.equals("lowercase")) mode += nome.Casemap.ttLowercase();
+            if (w.equals("capitalize")) mode += nome.Casemap.ttCapitalize();
+            if (w.equals("full-width")) mode += nome.Casemap.ttFullWidth();
+            if (w.equals("full-size-kana")) mode += nome.Casemap.ttFullSizeKana();
+        }
+        return mode;
     }
 
     private int whiteSpace(int el) {

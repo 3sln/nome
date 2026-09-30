@@ -97,3 +97,66 @@ fn test_an_expansion_keeps_its_owner() {
     crate::port::assert_eq(crate::port::cells_at(owned, 2), 4, "and so is the second");
     crate::port::assert_eq(crate::port::cells_at(owned, 3), 5, "and b is its own");
 }
+pub(crate) fn fill(mut para: &mut crate::port::Cells, mut modes: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, cp: i32, mode: i32) -> i32 {
+    crate::port::cells_push(para, cp);
+    crate::port::cells_push(modes, mode);
+    crate::port::cells_push(owner, 0);
+    return 0;
+}
+#[test]
+fn test_a_final_sigma_is_final() {
+    let mut para: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut modes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fill(para, modes, owner, 927, tt_lowercase());
+    fill(para, modes, owner, 916, tt_lowercase());
+    fill(para, modes, owner, 927, tt_lowercase());
+    fill(para, modes, owner, 931, tt_lowercase());
+    fill(para, modes, owner, 32, tt_lowercase());
+    fill(para, modes, owner, 931, tt_lowercase());
+    fill(para, modes, owner, 913, tt_lowercase());
+    // AND ONE MID-WORD, `ΟΣΑ`: a cased letter before it, which
+    // passes the first test, and one after it, which the second one
+    // has to catch -- a sigma beginning a word never reaches it.
+    fill(para, modes, owner, 32, tt_lowercase());
+    fill(para, modes, owner, 927, tt_lowercase());
+    fill(para, modes, owner, 931, tt_lowercase());
+    fill(para, modes, owner, 913, tt_lowercase());
+    cm_transform(modes, para, owner, out, owned);
+    crate::port::assert_eq(crate::port::cells_at(out, 3), 962, "a sigma ending a word is final");
+    crate::port::assert_eq(crate::port::cells_at(out, 5), 963, "and one beginning a word is not");
+    crate::port::assert_eq(crate::port::cells_at(out, 9), 963, "nor one in the middle of one");
+}
+#[test]
+fn test_full_width_follows_the_case() {
+    let mut para: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut modes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let m: i32 = tt_uppercase() + tt_full_width();
+    fill(para, modes, owner, 97, m);
+    fill(para, modes, owner, 32, m);
+    fill(para, modes, owner, 98, m);
+    cm_transform(modes, para, owner, out, owned);
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 65313, "a wide capital A");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 12288, "an ideographic space");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 65314, "and a wide capital B");
+}
+#[test]
+fn test_small_kana_are_full_size() {
+    let mut para: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut modes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owned: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    fill(para, modes, owner, 12353, tt_full_size_kana());
+    fill(para, modes, owner, 12483, tt_full_size_kana());
+    fill(para, modes, owner, 12354, tt_full_size_kana());
+    cm_transform(modes, para, owner, out, owned);
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 12354, "small a is a");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 12484, "small tsu is tsu");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 12354, "and a stays a");
+}

@@ -5894,15 +5894,24 @@ func (d *Document) englishAt(el int32) bool {
 // three case keywords, and `none` for anything else -- `full-width` and
 // `full-size-kana` are not implemented (D890).
 func (d *Document) textTransform(el int32) int32 {
-	switch strings.TrimSpace(d.Value(el, "text-transform")) {
-	case "uppercase":
-		return casemap.TtUppercase()
-	case "lowercase":
-		return casemap.TtLowercase()
-	case "capitalize":
-		return casemap.TtCapitalize()
+	// AND `full-width` AND `full-size-kana`, which combine with a case and are
+	// bits above it (D910).
+	mode := casemap.TtNone()
+	for _, w := range strings.Fields(d.Value(el, "text-transform")) {
+		switch w {
+		case "uppercase":
+			mode += casemap.TtUppercase()
+		case "lowercase":
+			mode += casemap.TtLowercase()
+		case "capitalize":
+			mode += casemap.TtCapitalize()
+		case "full-width":
+			mode += casemap.TtFullWidth()
+		case "full-size-kana":
+			mode += casemap.TtFullSizeKana()
+		}
 	}
-	return casemap.TtNone()
+	return mode
 }
 
 // breakValues fills `nome.blocklayout`'s `brk` arena, six cells a box in box order

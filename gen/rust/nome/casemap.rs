@@ -25,6 +25,12 @@ pub fn tt_lowercase() -> i32 {
 pub fn tt_capitalize() -> i32 {
     return 3;
 }
+pub fn tt_full_width() -> i32 {
+    return 4;
+}
+pub fn tt_full_size_kana() -> i32 {
+    return 8;
+}
 pub(crate) fn cm_before(ak: i32, acp: i32, bk: i32, bcp: i32) -> i32 {
     // Whether (ak, acp) sorts at or before (bk, bcp).
     if ak < bk {
@@ -119,6 +125,261 @@ pub(crate) fn cm_letter(cp: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn cm_full_width(cp: i32) -> i32 {
+    // `full-width`: a character's <wide> form, the reverse of its
+    // compatibility decomposition -- ASCII's printable run at U+FF01,
+    // the space at U+3000, and the seven signs with wide forms. THE
+    // HALF-WIDTH KATAKANA ARE NOT WIDENED, which wants their
+    // decompositions; a leaf.
+    if cp == 32 {
+        return 12288;
+    }
+    if (cp >= 33) && (cp <= 126) {
+        return cp + 65248;
+    }
+    if cp == 162 {
+        return 65504;
+    }
+    if cp == 163 {
+        return 65505;
+    }
+    if cp == 172 {
+        return 65506;
+    }
+    if cp == 175 {
+        return 65507;
+    }
+    if cp == 166 {
+        return 65508;
+    }
+    if cp == 165 {
+        return 65509;
+    }
+    if cp == 8361 {
+        return 65510;
+    }
+    return cp;
+}
+pub(crate) fn cm_kana(cp: i32) -> i32 {
+    // `full-size-kana`: css-text-3 Appendix G's table, a small kana to
+    // its full-size one -- hiragana, katakana, the Katakana Phonetic
+    // Extensions and the half-width forms. The supplementary small kana
+    // (U+1B132 and on) are not here yet, a leaf.
+    if cp == 12353 {
+        return 12354;
+    }
+    if cp == 12355 {
+        return 12356;
+    }
+    if cp == 12357 {
+        return 12358;
+    }
+    if cp == 12359 {
+        return 12360;
+    }
+    if cp == 12361 {
+        return 12362;
+    }
+    if cp == 12437 {
+        return 12363;
+    }
+    if cp == 12438 {
+        return 12369;
+    }
+    if cp == 12387 {
+        return 12388;
+    }
+    if cp == 12419 {
+        return 12420;
+    }
+    if cp == 12421 {
+        return 12422;
+    }
+    if cp == 12423 {
+        return 12424;
+    }
+    if cp == 12430 {
+        return 12431;
+    }
+    if cp == 12449 {
+        return 12450;
+    }
+    if cp == 12451 {
+        return 12452;
+    }
+    if cp == 12453 {
+        return 12454;
+    }
+    if cp == 12455 {
+        return 12456;
+    }
+    if cp == 12457 {
+        return 12458;
+    }
+    if cp == 12533 {
+        return 12459;
+    }
+    if cp == 12534 {
+        return 12465;
+    }
+    if cp == 12483 {
+        return 12484;
+    }
+    if cp == 12515 {
+        return 12516;
+    }
+    if cp == 12517 {
+        return 12518;
+    }
+    if cp == 12519 {
+        return 12520;
+    }
+    if cp == 12526 {
+        return 12527;
+    }
+    if cp == 12784 {
+        return 12463;
+    }
+    if cp == 12785 {
+        return 12471;
+    }
+    if cp == 12786 {
+        return 12473;
+    }
+    if cp == 12787 {
+        return 12488;
+    }
+    if cp == 12788 {
+        return 12492;
+    }
+    if cp == 12789 {
+        return 12495;
+    }
+    if cp == 12790 {
+        return 12498;
+    }
+    if cp == 12791 {
+        return 12501;
+    }
+    if cp == 12792 {
+        return 12504;
+    }
+    if cp == 12793 {
+        return 12507;
+    }
+    if cp == 12794 {
+        return 12512;
+    }
+    if cp == 12795 {
+        return 12521;
+    }
+    if cp == 12796 {
+        return 12522;
+    }
+    if cp == 12797 {
+        return 12523;
+    }
+    if cp == 12798 {
+        return 12524;
+    }
+    if cp == 12799 {
+        return 12525;
+    }
+    if cp == 65383 {
+        return 65393;
+    }
+    if cp == 65384 {
+        return 65394;
+    }
+    if cp == 65385 {
+        return 65395;
+    }
+    if cp == 65386 {
+        return 65396;
+    }
+    if cp == 65387 {
+        return 65397;
+    }
+    if cp == 65388 {
+        return 65428;
+    }
+    if cp == 65389 {
+        return 65429;
+    }
+    if cp == 65390 {
+        return 65430;
+    }
+    if cp == 65391 {
+        return 65410;
+    }
+    return cp;
+}
+pub(crate) fn cm_cased(cp: i32) -> i32 {
+    // Unicode's Cased, narrowed to Lu, Ll and Lt -- the letters that
+    // HAVE case; the derived property adds a few dozen modifier letters.
+    let c: i32 = uc_class_of(cp);
+    if (c >= 1) && (c <= 3) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_ignorable(cp: i32) -> i32 {
+    // Unicode's Case_Ignorable, narrowed the same way: the marks, the
+    // modifier letters and symbols, the format controls, and the
+    // MidLetter punctuation a word runs through -- the apostrophes, the
+    // full stop, the colon and the middle dot.
+    let c: i32 = uc_class_of(cp);
+    if (c == 6) || (c == 8) {
+        return 1;
+    }
+    if (c == 4) || (c == 21) {
+        return 1;
+    }
+    if c == 27 {
+        return 1;
+    }
+    if (cp == 39) || (cp == 8217) {
+        return 1;
+    }
+    if (cp == 46) || ((cp == 58) || (cp == 183)) {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn cm_final_sigma(para: &mut crate::port::Cells, i: i32) -> i32 {
+    // SpecialCasing's Final_Sigma at character `i`: a cased letter
+    // before it and none after it, each looked for past any
+    // case-ignorables -- which is what makes the last `Σ` of `ΟΔΟΣ` a
+    // `ς` and the one in `ΣΑ` a `σ`.
+    let n: i32 = crate::port::cells_len(para);
+    let mut j: i32 = i - 1;
+    let mut before: i32 = 0;
+    let mut after: i32 = 0;
+    while j >= 0 {
+        if cm_ignorable(crate::port::cells_at(para, j)) == 1 {
+            j -= 1;
+        } else {
+            before = cm_cased(crate::port::cells_at(para, j));
+            j = -1;
+        }
+    }
+    if before == 0 {
+        return 0;
+    }
+    let mut k: i32 = i + 1;
+    while k < n {
+        if cm_ignorable(crate::port::cells_at(para, k)) == 1 {
+            k += 1;
+        } else {
+            after = cm_cased(crate::port::cells_at(para, k));
+            k = n;
+        }
+    }
+    if after == 1 {
+        return 0;
+    }
+    return 1;
+}
 pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cells, owner: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut owned: &mut crate::port::Cells) -> i32 {
     // `para` transformed character by character by `modes` -- one
     // `tt-*` per character, each its own inline's -- into `out`, with
@@ -129,7 +390,8 @@ pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cell
     let mut i: i32 = 0;
     while i < n {
         let cp: i32 = crate::port::cells_at(para, i);
-        let m: i32 = crate::port::cells_at(modes, i);
+        let whole: i32 = crate::port::cells_at(modes, i);
+        let m: i32 = whole % 4;
         let start: i32 = crate::port::cells_len(out);
         let mut kind: i32 = -1;
         if m == tt_uppercase() {
@@ -147,10 +409,29 @@ pub fn cm_transform(modes: &mut crate::port::Cells, para: &mut crate::port::Cell
                 }
             }
         }
+        // AND FINAL SIGMA (D910), the one conditional mapping
+        // that needs no language: a capital sigma ending a word
+        // lowercases to `ς`.
         if kind < 0 {
             crate::port::cells_push(out, cp);
+        } else if (kind == cm_lower()) && ((cp == 931) && (cm_final_sigma(para, i) == 1)) {
+            crate::port::cells_push(out, 962);
         } else {
             cm_map(kind, cp, out);
+        }
+        // THEN THE WIDTH AND THE KANA, over every code point the
+        // case mapping wrote -- css-text-3 applies them after it.
+        let fw: i32 = (whole / 4) % 2;
+        let fk: i32 = (whole / 8) % 2;
+        let mut w: i32 = start;
+        while w < crate::port::cells_len(out) {
+            if fw == 1 {
+                crate::port::cells_set(out, w, cm_full_width(crate::port::cells_at(out, w)));
+            }
+            if fk == 1 {
+                crate::port::cells_set(out, w, cm_kana(crate::port::cells_at(out, w)));
+            }
+            w += 1;
         }
         let added: i32 = crate::port::cells_len(out) - start;
         let mut k: i32 = 0;

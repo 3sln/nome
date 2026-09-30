@@ -6,8 +6,9 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.casemap :refer [cm-map cm-upper cm-lower cm-title
                                   cm-transform tt-none tt-uppercase
-                                  tt-lowercase tt-capitalize]]
-            [kin.lang :refer [defn return let set while if do + <]]))
+                                  tt-lowercase tt-capitalize tt-full-width
+                                  tt-full-size-kana]]
+            [kin.lang :refer [defn return let set while if do comment + <]]))
 
 (defn ^I32 one [^I32 kind ^I32 cp]
   (let [^Cells out (new-cells)]
@@ -90,3 +91,64 @@
     (assert-eq (cells-at owned 1) 4 "the first S is the sharp s's box")
     (assert-eq (cells-at owned 2) 4 "and so is the second")
     (assert-eq (cells-at owned 3) 5 "and b is its own")))
+
+(defn ^I32 fill [^:mut ^Cells para ^:mut ^Cells modes ^:mut ^Cells owner
+                 ^I32 cp ^I32 mode]
+  (cells-push para cp)
+  (cells-push modes mode)
+  (cells-push owner 0)
+  (return 0))
+
+;; FINAL SIGMA (D910): `ΟΔΟΣ` lowercased ends in `ς`, and the `Σ` of `ΣΑ`,
+;; which begins a word, is `σ`.
+(deftest test-a-final-sigma-is-final
+  (let [^:mut ^Cells para (new-cells) ^:mut ^Cells modes (new-cells)
+        ^:mut ^Cells owner (new-cells) ^:mut ^Cells out (new-cells)
+        ^:mut ^Cells owned (new-cells)]
+    (fill para modes owner 927 (tt-lowercase))
+    (fill para modes owner 916 (tt-lowercase))
+    (fill para modes owner 927 (tt-lowercase))
+    (fill para modes owner 931 (tt-lowercase))
+    (fill para modes owner 32 (tt-lowercase))
+    (fill para modes owner 931 (tt-lowercase))
+    (fill para modes owner 913 (tt-lowercase))
+    (comment "AND ONE MID-WORD, `ΟΣΑ`: a cased letter before it, which")
+    (comment "passes the first test, and one after it, which the second one")
+    (comment "has to catch -- a sigma beginning a word never reaches it.")
+    (fill para modes owner 32 (tt-lowercase))
+    (fill para modes owner 927 (tt-lowercase))
+    (fill para modes owner 931 (tt-lowercase))
+    (fill para modes owner 913 (tt-lowercase))
+    (cm-transform modes para owner out owned)
+    (assert-eq (cells-at out 3) 962 "a sigma ending a word is final")
+    (assert-eq (cells-at out 5) 963 "and one beginning a word is not")
+    (assert-eq (cells-at out 9) 963 "nor one in the middle of one")))
+
+;; FULL-WIDTH COMBINES WITH A CASE (D910): `uppercase full-width` makes `a b`
+;; a wide `A`, an ideographic space and a wide `B`.
+(deftest test-full-width-follows-the-case
+  (let [^:mut ^Cells para (new-cells) ^:mut ^Cells modes (new-cells)
+        ^:mut ^Cells owner (new-cells) ^:mut ^Cells out (new-cells)
+        ^:mut ^Cells owned (new-cells)
+        ^I32 m (+ (tt-uppercase) (tt-full-width))]
+    (fill para modes owner 97 m)
+    (fill para modes owner 32 m)
+    (fill para modes owner 98 m)
+    (cm-transform modes para owner out owned)
+    (assert-eq (cells-at out 0) 65313 "a wide capital A")
+    (assert-eq (cells-at out 1) 12288 "an ideographic space")
+    (assert-eq (cells-at out 2) 65314 "and a wide capital B")))
+
+;; FULL-SIZE-KANA (D910): a small `ぁ` and a small `ッ` are their full sizes,
+;; and a full-size one stays.
+(deftest test-small-kana-are-full-size
+  (let [^:mut ^Cells para (new-cells) ^:mut ^Cells modes (new-cells)
+        ^:mut ^Cells owner (new-cells) ^:mut ^Cells out (new-cells)
+        ^:mut ^Cells owned (new-cells)]
+    (fill para modes owner 12353 (tt-full-size-kana))
+    (fill para modes owner 12483 (tt-full-size-kana))
+    (fill para modes owner 12354 (tt-full-size-kana))
+    (cm-transform modes para owner out owned)
+    (assert-eq (cells-at out 0) 12354 "small a is a")
+    (assert-eq (cells-at out 1) 12484 "small tsu is tsu")
+    (assert-eq (cells-at out 2) 12354 "and a stays a")))

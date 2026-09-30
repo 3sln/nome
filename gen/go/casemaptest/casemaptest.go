@@ -105,3 +105,67 @@ func TestAnExpansionKeepsItsOwner(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(owned, 2), 4, "and so is the second")
 	port.AssertEq(t, port.CellsAt(owned, 3), 5, "and b is its own")
 }
+
+func fill(para *port.Cells, modes *port.Cells, owner *port.Cells, cp int32, mode int32) int32 {
+	port.CellsPush(para, cp)
+	port.CellsPush(modes, mode)
+	port.CellsPush(owner, 0)
+	return 0
+}
+
+func TestAFinalSigmaIsFinal(t *testing.T) {
+	var para *port.Cells = port.NewCells()
+	var modes *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var owned *port.Cells = port.NewCells()
+	fill(para, modes, owner, 927, casemap.TtLowercase())
+	fill(para, modes, owner, 916, casemap.TtLowercase())
+	fill(para, modes, owner, 927, casemap.TtLowercase())
+	fill(para, modes, owner, 931, casemap.TtLowercase())
+	fill(para, modes, owner, 32, casemap.TtLowercase())
+	fill(para, modes, owner, 931, casemap.TtLowercase())
+	fill(para, modes, owner, 913, casemap.TtLowercase())
+	// AND ONE MID-WORD, `ΟΣΑ`: a cased letter before it, which
+	// passes the first test, and one after it, which the second one
+	// has to catch -- a sigma beginning a word never reaches it.
+	fill(para, modes, owner, 32, casemap.TtLowercase())
+	fill(para, modes, owner, 927, casemap.TtLowercase())
+	fill(para, modes, owner, 931, casemap.TtLowercase())
+	fill(para, modes, owner, 913, casemap.TtLowercase())
+	casemap.CmTransform(modes, para, owner, out, owned)
+	port.AssertEq(t, port.CellsAt(out, 3), 962, "a sigma ending a word is final")
+	port.AssertEq(t, port.CellsAt(out, 5), 963, "and one beginning a word is not")
+	port.AssertEq(t, port.CellsAt(out, 9), 963, "nor one in the middle of one")
+}
+
+func TestFullWidthFollowsTheCase(t *testing.T) {
+	var para *port.Cells = port.NewCells()
+	var modes *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var owned *port.Cells = port.NewCells()
+	var m int32 = casemap.TtUppercase() + casemap.TtFullWidth()
+	fill(para, modes, owner, 97, m)
+	fill(para, modes, owner, 32, m)
+	fill(para, modes, owner, 98, m)
+	casemap.CmTransform(modes, para, owner, out, owned)
+	port.AssertEq(t, port.CellsAt(out, 0), 65313, "a wide capital A")
+	port.AssertEq(t, port.CellsAt(out, 1), 12288, "an ideographic space")
+	port.AssertEq(t, port.CellsAt(out, 2), 65314, "and a wide capital B")
+}
+
+func TestSmallKanaAreFullSize(t *testing.T) {
+	var para *port.Cells = port.NewCells()
+	var modes *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var owned *port.Cells = port.NewCells()
+	fill(para, modes, owner, 12353, casemap.TtFullSizeKana())
+	fill(para, modes, owner, 12483, casemap.TtFullSizeKana())
+	fill(para, modes, owner, 12354, casemap.TtFullSizeKana())
+	casemap.CmTransform(modes, para, owner, out, owned)
+	port.AssertEq(t, port.CellsAt(out, 0), 12354, "small a is a")
+	port.AssertEq(t, port.CellsAt(out, 1), 12484, "small tsu is tsu")
+	port.AssertEq(t, port.CellsAt(out, 2), 12354, "and a stays a")
+}

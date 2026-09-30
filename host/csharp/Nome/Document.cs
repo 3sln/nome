@@ -4974,11 +4974,17 @@ public sealed class Document {
 
     /// <summary>`text-transform` as `nome.casemap`'s mode (D890).</summary>
     private int TextTransform(int el) {
-        string t = Value(el, "text-transform").Trim();
-        if (t == "uppercase") return nome.Casemap.TtUppercase();
-        if (t == "lowercase") return nome.Casemap.TtLowercase();
-        if (t == "capitalize") return nome.Casemap.TtCapitalize();
-        return nome.Casemap.TtNone();
+        // AND `full-width` AND `full-size-kana`, bits above the case (D910).
+        int mode = nome.Casemap.TtNone();
+        foreach (string w in Value(el, "text-transform").Split(
+                     (char[]) null, System.StringSplitOptions.RemoveEmptyEntries)) {
+            if (w == "uppercase") mode += nome.Casemap.TtUppercase();
+            if (w == "lowercase") mode += nome.Casemap.TtLowercase();
+            if (w == "capitalize") mode += nome.Casemap.TtCapitalize();
+            if (w == "full-width") mode += nome.Casemap.TtFullWidth();
+            if (w == "full-size-kana") mode += nome.Casemap.TtFullSizeKana();
+        }
+        return mode;
     }
 
     private int WhiteSpace(int el) {

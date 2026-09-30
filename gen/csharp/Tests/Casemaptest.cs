@@ -99,4 +99,67 @@ public static class Casemaptest {
         nome.Port.AssertEq(nome.Port.CellsAt(owned, 2), 4, "and so is the second");
         nome.Port.AssertEq(nome.Port.CellsAt(owned, 3), 5, "and b is its own");
     }
+    internal static int Fill(nome.Port.Cells para, nome.Port.Cells modes, nome.Port.Cells owner, int cp, int mode) {
+        nome.Port.CellsPush(para, cp);
+        nome.Port.CellsPush(modes, mode);
+        nome.Port.CellsPush(owner, 0);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestAFinalSigmaIsFinal() {
+        nome.Port.Cells para = nome.Port.NewCells();
+        nome.Port.Cells modes = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owned = nome.Port.NewCells();
+        Fill(para, modes, owner, 927, Casemap.TtLowercase());
+        Fill(para, modes, owner, 916, Casemap.TtLowercase());
+        Fill(para, modes, owner, 927, Casemap.TtLowercase());
+        Fill(para, modes, owner, 931, Casemap.TtLowercase());
+        Fill(para, modes, owner, 32, Casemap.TtLowercase());
+        Fill(para, modes, owner, 931, Casemap.TtLowercase());
+        Fill(para, modes, owner, 913, Casemap.TtLowercase());
+        // AND ONE MID-WORD, `ΟΣΑ`: a cased letter before it, which
+        // passes the first test, and one after it, which the second one
+        // has to catch -- a sigma beginning a word never reaches it.
+        Fill(para, modes, owner, 32, Casemap.TtLowercase());
+        Fill(para, modes, owner, 927, Casemap.TtLowercase());
+        Fill(para, modes, owner, 931, Casemap.TtLowercase());
+        Fill(para, modes, owner, 913, Casemap.TtLowercase());
+        Casemap.CmTransform(modes, para, owner, @out, owned);
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), 962, "a sigma ending a word is final");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 5), 963, "and one beginning a word is not");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 9), 963, "nor one in the middle of one");
+    }
+    [Xunit.Fact]
+    public static void TestFullWidthFollowsTheCase() {
+        nome.Port.Cells para = nome.Port.NewCells();
+        nome.Port.Cells modes = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owned = nome.Port.NewCells();
+        int m = Casemap.TtUppercase() + Casemap.TtFullWidth();
+        Fill(para, modes, owner, 97, m);
+        Fill(para, modes, owner, 32, m);
+        Fill(para, modes, owner, 98, m);
+        Casemap.CmTransform(modes, para, owner, @out, owned);
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 65313, "a wide capital A");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 12288, "an ideographic space");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 65314, "and a wide capital B");
+    }
+    [Xunit.Fact]
+    public static void TestSmallKanaAreFullSize() {
+        nome.Port.Cells para = nome.Port.NewCells();
+        nome.Port.Cells modes = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owned = nome.Port.NewCells();
+        Fill(para, modes, owner, 12353, Casemap.TtFullSizeKana());
+        Fill(para, modes, owner, 12483, Casemap.TtFullSizeKana());
+        Fill(para, modes, owner, 12354, Casemap.TtFullSizeKana());
+        Casemap.CmTransform(modes, para, owner, @out, owned);
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 12354, "small a is a");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 12484, "small tsu is tsu");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 12354, "and a stays a");
+    }
 }

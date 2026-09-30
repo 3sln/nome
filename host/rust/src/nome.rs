@@ -7140,12 +7140,20 @@ impl Document {
     /// `text-transform` as `nome.casemap`'s mode (D890); `full-width` and
     /// `full-size-kana` are not implemented.
     fn text_transform(&mut self, el: i32) -> i32 {
-        match self.value(el, "text-transform").trim() {
-            "uppercase" => casemap::tt_uppercase(),
-            "lowercase" => casemap::tt_lowercase(),
-            "capitalize" => casemap::tt_capitalize(),
-            _ => casemap::tt_none(),
+        // AND `full-width` AND `full-size-kana`, bits above the case (D910).
+        let v = self.value(el, "text-transform");
+        let mut mode = casemap::tt_none();
+        for w in v.split_whitespace() {
+            mode += match w {
+                "uppercase" => casemap::tt_uppercase(),
+                "lowercase" => casemap::tt_lowercase(),
+                "capitalize" => casemap::tt_capitalize(),
+                "full-width" => casemap::tt_full_width(),
+                "full-size-kana" => casemap::tt_full_size_kana(),
+                _ => 0,
+            };
         }
+        mode
     }
 
     fn white_space(&mut self, el: i32) -> i32 {
