@@ -523,4 +523,53 @@ public static class Fontpick {
         }
         return -1;
     }
+    public static int FpRangeOf(byte[] b, nome.Port.Cells toks, nome.Port.Cells @out) {
+        // A face's `unicode-range` (D916), the FIFTH part of the string
+        // `fp-describe` reads -- `family;weight;style;stretch;range` -- as
+        // `nome.urange`'s rows in `out`. Answers how many, and NOUGHT for
+        // none written or one that does not parse: the descriptor's initial
+        // value is U+0-10FFFF, and CSS Fonts drops an invalid one whole, so
+        // both mean every character -- which is what an empty arena means to
+        // a caller asking whether a face covers one.
+        // 
+        // THE PART IS FOUND BY TOKENS, as the other four are, so a `;` in a
+        // quoted family name cannot move it; then the bytes from its first
+        // token to its last are `ur-parse`'s, which reads a range from the
+        // bytes because the tokenizer cuts `U+0-7F` the wrong way.
+        nome.Port.CellsDrop(@out, 0);
+        int to = nome.Port.CellsLen(toks);
+        int e1 = PartEnd(toks, 0, to);
+        int s2 = PartAfter(e1, to);
+        int e2 = PartEnd(toks, s2, to);
+        int s3 = PartAfter(e2, to);
+        int e3 = PartEnd(toks, s3, to);
+        int s4 = PartAfter(e3, to);
+        int e4 = PartEnd(toks, s4, to);
+        int s5 = PartAfter(e4, to);
+        if (s5 >= to) {
+            return 0;
+        }
+        // THE END IS THE FURTHEST ANY REAL TOKEN REACHES, not the last
+        // row's: kind 25 and up is a NOTE about the token before it (D499's
+        // trap), and the last row is one -- whose span stopped short and cut
+        // `U+400-4FF` to an invalid `U+400-4` until the law caught it.
+        int from = nome.Port.CellsAt(toks, s5 + 1);
+        int end = from;
+        int k = s5;
+        while (k < to) {
+            if (nome.Port.CellsAt(toks, k) < 25) {
+                int reach = nome.Port.CellsAt(toks, k + 1) + nome.Port.CellsAt(toks, k + 2);
+                if (reach > end) {
+                    end = reach;
+                }
+            }
+            k += 3;
+        }
+        int n = Urange.UrParse(@out, b, from, end);
+        if (n < 0) {
+            nome.Port.CellsDrop(@out, 0);
+            return 0;
+        }
+        return n;
+    }
 }

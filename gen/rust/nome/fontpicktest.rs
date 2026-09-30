@@ -99,3 +99,18 @@ fn test_the_family_list_chooses_among_faces_that_can() {
     crate::port::cells_push(has, 1);
     crate::port::assert_eq(drawing(&crate::port::text_blob("A, C")[..], faces, names, text, has), 2, "C, which the element named, and not B");
 }
+pub(crate) fn ranges(b: &[u8], mut out: &mut crate::port::Cells) -> i32 {
+    let mut t: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(t, b);
+    return fp_range_of(b, t, out);
+}
+#[test]
+fn test_a_face_range_is_the_fifth_part() {
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(ranges(&crate::port::text_blob("A;;;;U+0-7F, U+400-4FF")[..], out), 2, "two ranges");
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 0, "the first from nought");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 127, "to 7F");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 1024, "the second from 400");
+    crate::port::assert_eq(ranges(&crate::port::text_blob("A;700")[..], out), 0, "none written");
+    crate::port::assert_eq(ranges(&crate::port::text_blob("A;;;;U+ZZ")[..], out), 0, "and a bad one dropped");
+}

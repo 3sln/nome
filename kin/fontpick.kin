@@ -31,6 +31,7 @@
             [nome.fontmatch :refer [fc-count fm-covers fm-sift fc-add fm-one
                                     fm-weight fm-style fm-stretch fs-normal
                                     cv-add]]
+            [nome.urange :refer [ur-parse]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               and + - * < > <= >= == != quot]]))
 
@@ -513,3 +514,47 @@
                 (return k))
               (set k (+ k 1)))))
       (return -1))))
+
+(defn ^:pub ^I32 fp-range-of [^Blob b ^Cells toks ^:mut ^Cells out]
+  (comment "A face's `unicode-range` (D916), the FIFTH part of the string")
+  (comment "`fp-describe` reads -- `family;weight;style;stretch;range` -- as")
+  (comment "`nome.urange`'s rows in `out`. Answers how many, and NOUGHT for")
+  (comment "none written or one that does not parse: the descriptor's initial")
+  (comment "value is U+0-10FFFF, and CSS Fonts drops an invalid one whole, so")
+  (comment "both mean every character -- which is what an empty arena means to")
+  (comment "a caller asking whether a face covers one.")
+  (comment "")
+  (comment "THE PART IS FOUND BY TOKENS, as the other four are, so a `;` in a")
+  (comment "quoted family name cannot move it; then the bytes from its first")
+  (comment "token to its last are `ur-parse`'s, which reads a range from the")
+  (comment "bytes because the tokenizer cuts `U+0-7F` the wrong way.")
+  (cells-drop out 0)
+  (let [^I32 to (cells-len toks)
+        ^I32 e1 (part-end toks 0 to)
+        ^I32 s2 (part-after e1 to)
+        ^I32 e2 (part-end toks s2 to)
+        ^I32 s3 (part-after e2 to)
+        ^I32 e3 (part-end toks s3 to)
+        ^I32 s4 (part-after e3 to)
+        ^I32 e4 (part-end toks s4 to)
+        ^I32 s5 (part-after e4 to)]
+    (if (>= s5 to)
+      (return 0))
+    (comment "THE END IS THE FURTHEST ANY REAL TOKEN REACHES, not the last")
+    (comment "row's: kind 25 and up is a NOTE about the token before it (D499's")
+    (comment "trap), and the last row is one -- whose span stopped short and cut")
+    (comment "`U+400-4FF` to an invalid `U+400-4` until the law caught it.")
+    (let [^I32 from (cells-at toks (+ s5 1))
+          ^:mut ^I32 end from
+          ^:mut ^I32 k s5]
+      (while (< k to)
+        (do (if (< (cells-at toks k) 25)
+              (let [^I32 reach (+ (cells-at toks (+ k 1)) (cells-at toks (+ k 2)))]
+                (if (> reach end)
+                  (set end reach))))
+            (set k (+ k 3))))
+      (let [^I32 n (ur-parse out b from end)]
+        (if (< n 0)
+          (do (cells-drop out 0)
+              (return 0)))
+        (return n)))))

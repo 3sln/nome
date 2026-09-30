@@ -1195,7 +1195,7 @@ public final class Document {
                 // AND A CHARACTER ITS FACE CANNOT DRAW FALLS BACK (D915).
                 int cf = f;
                 int ccp = nome.Port.cellsAt(cps, i);
-                if (ccp > 32 && nome.Cmap.glyphFor(faceBytes(f), ccp) <= 0) {
+                if (ccp > 32 && !covers(fset, f, ccp)) {
                     int g = faceDrawing(fset, fel, ccp);
                     if (g >= 0) cf = g;
                 }
@@ -2359,8 +2359,9 @@ public final class Document {
                                 java.nio.charset.StandardCharsets.UTF_8);
         }
         StringBuilder descr = new StringBuilder(family);
+        // AND `unicode-range` AS A FIFTH PART (D916).
         for (int which : new int[] {nome.Sheet.dsWeight(), nome.Sheet.dsStyle(),
-                                    nome.Sheet.dsStretch()}) {
+                                    nome.Sheet.dsStretch(), nome.Sheet.dsUnicodeRange()}) {
             descr.append(';');
             int dd = descriptorOf(sh, r, which);
             if (dd >= 0) {
@@ -3932,6 +3933,8 @@ public final class Document {
         final java.util.HashMap<Integer, Integer> memo = new java.util.HashMap<>();
         final java.util.HashMap<Integer, Integer> weights = new java.util.HashMap<>();
         final java.util.HashMap<Long, Integer> drawing = new java.util.HashMap<>();
+        /// Each face's `unicode-range` (D916), empty for every character.
+        final java.util.List<nome.Port.Cells> ranges = new java.util.ArrayList<>();
     }
 
     private FaceSet faceSet() {
@@ -3942,6 +3945,9 @@ public final class Document {
             nome.Csstokens.cssTokenize(toks, b);
             nome.Fontpick.fpDescribe(b, toks, fs.faces, fs.names, fs.text,
                 nome.Port.newCells(), nome.Port.newCells());
+            nome.Port.Cells r = nome.Port.newCells();
+            nome.Fontpick.fpRangeOf(b, toks, r);
+            fs.ranges.add(r);
         }
         return fs;
     }
@@ -4066,6 +4072,14 @@ public final class Document {
         return lengthIn(el, "line-height", t);
     }
 
+    /** Whether face `j` can draw `cp` (D916); see the Go host's `covers`. */
+    private boolean covers(FaceSet fs, int j, int cp) {
+        if (j < 0 || j >= fs.ranges.size()) return false;
+        if (nome.Cmap.glyphFor(faceBytes(j), cp) <= 0) return false;
+        nome.Port.Cells r = fs.ranges.get(j);
+        return nome.Urange.urCount(r) == 0 || nome.Urange.urCovers(r, cp) == 1;
+    }
+
     /** The face that draws `cp` for `el` when its own cannot (D915); see the Go host's `faceDrawing`. */
     private int faceDrawing(FaceSet fs, int el, int cp) {
         long key = ((long) el << 32) | (cp & 0xffffffffL);
@@ -4073,7 +4087,7 @@ public final class Document {
         if (hit != null) return hit;
         nome.Port.Cells has = nome.Port.newCells();
         for (int j = 0; j < faceCount(); j++) {
-            nome.Port.cellsPush(has, nome.Cmap.glyphFor(faceBytes(j), cp) > 0 ? 1 : 0);
+            nome.Port.cellsPush(has, covers(fs, j, cp) ? 1 : 0);
         }
         byte[] b = (value(el, "font-family") + ";" + value(el, "font-weight") + ";"
             + value(el, "font-style") + ";" + value(el, "font-stretch"))

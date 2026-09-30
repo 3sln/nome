@@ -108,3 +108,19 @@ func TestTheFamilyListChoosesAmongFacesThatCan(t *testing.T) {
 	port.CellsPush(has, 1)
 	port.AssertEq(t, drawing(port.TextBlob("A, C"), faces, names, text, has), 2, "C, which the element named, and not B")
 }
+
+func ranges(b []byte, out *port.Cells) int32 {
+	var t *port.Cells = port.NewCells()
+	csstokens.CssTokenize(t, b)
+	return fontpick.FpRangeOf(b, t, out)
+}
+
+func TestAFaceRangeIsTheFifthPart(t *testing.T) {
+	var out *port.Cells = port.NewCells()
+	port.AssertEq(t, ranges(port.TextBlob("A;;;;U+0-7F, U+400-4FF"), out), 2, "two ranges")
+	port.AssertEq(t, port.CellsAt(out, 0), 0, "the first from nought")
+	port.AssertEq(t, port.CellsAt(out, 1), 127, "to 7F")
+	port.AssertEq(t, port.CellsAt(out, 2), 1024, "the second from 400")
+	port.AssertEq(t, ranges(port.TextBlob("A;700"), out), 0, "none written")
+	port.AssertEq(t, ranges(port.TextBlob("A;;;;U+ZZ"), out), 0, "and a bad one dropped")
+}

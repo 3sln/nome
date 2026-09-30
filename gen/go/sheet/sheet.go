@@ -356,6 +356,10 @@ func atWord(which int32, k int32) int32 {
 	if which == 15 {
 		return fontStretchByte(k)
 	}
+	// AND `unicode-range` (D916), the face's declared coverage.
+	if which == 16 {
+		return unicodeRangeByte(k)
+	}
 	return importByte(k)
 }
 
@@ -676,6 +680,46 @@ func fontStretchByte(k int32) int32 {
 	return 104
 }
 
+func unicodeRangeByte(k int32) int32 {
+	if k == 0 {
+		return 117
+	}
+	if k == 1 {
+		return 110
+	}
+	if k == 2 {
+		return 105
+	}
+	if k == 3 {
+		return 99
+	}
+	if k == 4 {
+		return 111
+	}
+	if k == 5 {
+		return 100
+	}
+	if k == 6 {
+		return 101
+	}
+	if k == 7 {
+		return 45
+	}
+	if k == 8 {
+		return 114
+	}
+	if k == 9 {
+		return 97
+	}
+	if k == 10 {
+		return 110
+	}
+	if k == 11 {
+		return 103
+	}
+	return 101
+}
+
 func fold(c int32) int32 {
 	if c >= 65 {
 		if c <= 90 {
@@ -743,6 +787,10 @@ func DsStretch() int32 {
 	return 15
 }
 
+func DsUnicodeRange() int32 {
+	return 16
+}
+
 func DsSize(which int32) int32 {
 	// How long a descriptor's name is, which `span-word` compares
 	// against. A HOST ASKED THIS rather than spelling the numbers, so
@@ -761,6 +809,9 @@ func DsSize(which int32) int32 {
 	}
 	if which == DsStretch() {
 		return 12
+	}
+	if which == DsUnicodeRange() {
+		return 13
 	}
 	return 0
 }

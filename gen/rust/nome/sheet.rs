@@ -314,6 +314,10 @@ pub(crate) fn at_word(which: i32, k: i32) -> i32 {
     if which == 15 {
         return font_stretch_byte(k);
     }
+    // AND `unicode-range` (D916), the face's declared coverage.
+    if which == 16 {
+        return unicode_range_byte(k);
+    }
     return import_byte(k);
 }
 pub(crate) fn page_byte(k: i32) -> i32 {
@@ -619,6 +623,45 @@ pub(crate) fn font_stretch_byte(k: i32) -> i32 {
     }
     return 104;
 }
+pub(crate) fn unicode_range_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 117;
+    }
+    if k == 1 {
+        return 110;
+    }
+    if k == 2 {
+        return 105;
+    }
+    if k == 3 {
+        return 99;
+    }
+    if k == 4 {
+        return 111;
+    }
+    if k == 5 {
+        return 100;
+    }
+    if k == 6 {
+        return 101;
+    }
+    if k == 7 {
+        return 45;
+    }
+    if k == 8 {
+        return 114;
+    }
+    if k == 9 {
+        return 97;
+    }
+    if k == 10 {
+        return 110;
+    }
+    if k == 11 {
+        return 103;
+    }
+    return 101;
+}
 pub(crate) fn fold(c: i32) -> i32 {
     if c >= 65 {
         if c <= 90 {
@@ -676,6 +719,9 @@ pub fn ds_style() -> i32 {
 pub fn ds_stretch() -> i32 {
     return 15;
 }
+pub fn ds_unicode_range() -> i32 {
+    return 16;
+}
 pub fn ds_size(which: i32) -> i32 {
     // How long a descriptor's name is, which `span-word` compares
     // against. A HOST ASKED THIS rather than spelling the numbers, so
@@ -694,6 +740,9 @@ pub fn ds_size(which: i32) -> i32 {
     }
     if which == ds_stretch() {
         return 12;
+    }
+    if which == ds_unicode_range() {
+        return 13;
     }
     return 0;
 }

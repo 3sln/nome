@@ -2272,7 +2272,7 @@ func main() {
 		fmt.Printf("  FAIL the Arabic font is unreadable: %v\n", arErr)
 		fail++
 	}
-	twoFonts := func(body string) []byte {
+	twoFontsIn := func(faces, body string) []byte {
 		cfg := nomeapi.NewConfig()
 		cfg.BaseURL = "https://example.org/t/"
 		cfg.Resolver("https", func(u string) resources.Outcome {
@@ -2282,19 +2282,31 @@ func main() {
 			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
 		})
 		g := nomeapi.New(cfg)
-		return readable(g.Render(`<html><head><style>`+fontCSS+
-			`@font-face{font-family:B;src:url(ar.ttf)}`+
+		return readable(g.Render(`<html><head><style>`+faces+
 			`body{margin:0;display:contents}p{font:16px A;line-height:20px;margin:0}`+
 			`</style></head><body>`+body+`</body></html>`, nomeapi.Medium{
 			Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
 			Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
 		}))
 	}
+	twoFonts := func(body string) []byte {
+		return twoFontsIn(fontCSS+`@font-face{font-family:B;src:url(ar.ttf)}`, body)
+	}
 	mixed2 := twoFonts("<p>ab \u0628</p>")
 	check("a character its face cannot draw is drawn in one that can",
 		fmt.Sprint(inFace(mixed2, "F0"), inFace(mixed2, "F1")), "true true")
 	check("and text its face can draw stays in it",
 		fmt.Sprint(inFace(twoFonts("<p>ab</p>"), "F1")), "false")
+	// AND A FAMILY SPLIT BY `unicode-range` (D916): A is two files, one for
+	// U+0 to U+60 and one for U+61 to U+7A -- both Liberation, at two URLs, so
+	// each COULD draw every letter and only its range says which may. `!` is
+	// the first file's and `a` the second's. (The Arabic subset cannot stand in
+	// for the second: `hb-subset` kept only the ASCII its source had, and Noto
+	// Sans Arabic has no Latin letters.)
+	split := twoFontsIn(`@font-face{font-family:A;src:url(a.ttf);unicode-range:U+0-60}`+
+		`@font-face{font-family:A;src:url(b.ttf);unicode-range:U+61-7A}`, "<p>! a</p>")
+	check("a family split by unicode-range draws each character from its file",
+		fmt.Sprint(inFace(split, "F0"), inFace(split, "F1")), "true true")
 	fallback := faceDoc(`@font-face{font-family:B;src:url(a.ttf)}`,
 		`<p>ab <span style="font-family:Nobody, B">cd</span></p>`)
 	check("and a family list falls through to a family the document declared",

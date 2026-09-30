@@ -3,6 +3,7 @@
 
 use crate::nome::csstokens::*;
 use crate::nome::fontmatch::*;
+use crate::nome::urange::*;
 
 pub fn fn_stride() -> i32 {
     return 2;
@@ -521,4 +522,53 @@ pub fn fp_choose_drawing(b: &[u8], toks: &mut crate::port::Cells, faces: &mut cr
         k += 1;
     }
     return -1;
+}
+pub fn fp_range_of(b: &[u8], toks: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // A face's `unicode-range` (D916), the FIFTH part of the string
+    // `fp-describe` reads -- `family;weight;style;stretch;range` -- as
+    // `nome.urange`'s rows in `out`. Answers how many, and NOUGHT for
+    // none written or one that does not parse: the descriptor's initial
+    // value is U+0-10FFFF, and CSS Fonts drops an invalid one whole, so
+    // both mean every character -- which is what an empty arena means to
+    // a caller asking whether a face covers one.
+    // 
+    // THE PART IS FOUND BY TOKENS, as the other four are, so a `;` in a
+    // quoted family name cannot move it; then the bytes from its first
+    // token to its last are `ur-parse`'s, which reads a range from the
+    // bytes because the tokenizer cuts `U+0-7F` the wrong way.
+    crate::port::cells_drop(out, 0);
+    let to: i32 = crate::port::cells_len(toks);
+    let e1: i32 = part_end(toks, 0, to);
+    let s2: i32 = part_after(e1, to);
+    let e2: i32 = part_end(toks, s2, to);
+    let s3: i32 = part_after(e2, to);
+    let e3: i32 = part_end(toks, s3, to);
+    let s4: i32 = part_after(e3, to);
+    let e4: i32 = part_end(toks, s4, to);
+    let s5: i32 = part_after(e4, to);
+    if s5 >= to {
+        return 0;
+    }
+    // THE END IS THE FURTHEST ANY REAL TOKEN REACHES, not the last
+    // row's: kind 25 and up is a NOTE about the token before it (D499's
+    // trap), and the last row is one -- whose span stopped short and cut
+    // `U+400-4FF` to an invalid `U+400-4` until the law caught it.
+    let from: i32 = crate::port::cells_at(toks, s5 + 1);
+    let mut end: i32 = from;
+    let mut k: i32 = s5;
+    while k < to {
+        if crate::port::cells_at(toks, k) < 25 {
+            let reach: i32 = crate::port::cells_at(toks, k + 1) + crate::port::cells_at(toks, k + 2);
+            if reach > end {
+                end = reach;
+            }
+        }
+        k += 3;
+    }
+    let n: i32 = ur_parse(out, b, from, end);
+    if n < 0 {
+        crate::port::cells_drop(out, 0);
+        return 0;
+    }
+    return n;
 }

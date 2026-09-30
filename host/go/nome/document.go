@@ -71,6 +71,7 @@ import (
 	"nome/tree"
 	"nome/url"
 	"nome/values"
+	"nome/urange"
 	"nome/wm"
 	"nome/woff"
 )
@@ -1965,7 +1966,10 @@ func (d *Document) faceFrom(res *resources.Resources, s *Sheet, r int32, base st
 		family = s.declText(fd)
 	}
 	descr := family
-	for _, which := range []int32{sheet.DsWeight(), sheet.DsStyle(), sheet.DsStretch()} {
+	// AND ITS `unicode-range` AS A FIFTH PART (D916), which `fp-describe`
+	// does not read and `fp-range-of` does.
+	for _, which := range []int32{sheet.DsWeight(), sheet.DsStyle(), sheet.DsStretch(),
+		sheet.DsUnicodeRange()} {
 		descr += ";"
 		if dd := s.descriptorOf(r, which); dd >= 0 {
 			descr += s.declText(dd)
@@ -3730,7 +3734,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			// §5.2 chooses per character, so a `ب` in a Latin face is drawn in
 			// whichever declared face has it rather than as `.notdef`.
 			cf := f
-			if cp := port.CellsAt(cps, i); cp > 32 && cmap.GlyphFor(d.FaceBytes(int(f)), cp) <= 0 {
+			if cp := port.CellsAt(cps, i); cp > 32 && !d.covers(fs, f, cp) {
 				if g := d.faceDrawing(fs, fel, cp); g >= 0 {
 					cf = g
 				}
@@ -5685,19 +5689,36 @@ type faceSet struct {
 	faces, names, text *port.Cells
 	memo, weights      map[int32]int32
 	drawing            map[[2]int32]int32
+	// ranges is each face's `unicode-range` (D916), empty for every character.
+	ranges []*port.Cells
 }
 
 func (d *Document) faceSet() *faceSet {
 	fs := &faceSet{port.NewCells(), port.NewCells(), port.NewCells(),
-		map[int32]int32{}, map[int32]int32{}, map[[2]int32]int32{}}
+		map[int32]int32{}, map[int32]int32{}, map[[2]int32]int32{}, nil}
 	for _, f := range d.faces {
 		b := []byte(f.Descr)
 		toks := port.NewCells()
 		csstokens.CssTokenize(toks, b)
 		fontpick.FpDescribe(b, toks, fs.faces, fs.names, fs.text,
 			port.NewCells(), port.NewCells())
+		r := port.NewCells()
+		fontpick.FpRangeOf(b, toks, r)
+		fs.ranges = append(fs.ranges, r)
 	}
 	return fs
+}
+
+// covers is whether face `j` can draw `cp` (D916): its `cmap` has a glyph for
+// it and its `unicode-range` -- every character, where it wrote none -- takes
+// it in. A face that lists a range is a face the document asked for ONLY there,
+// which is how one family is split across files.
+func (d *Document) covers(fs *faceSet, j, cp int32) bool {
+	if int(j) >= len(fs.ranges) || cmap.GlyphFor(d.FaceBytes(int(j)), cp) <= 0 {
+		return false
+	}
+	r := fs.ranges[j]
+	return urange.UrCount(r) == 0 || urange.UrCovers(r, cp) == 1
 }
 
 // faceOf is the face an element's text is drawn in (D898): its computed
@@ -5868,7 +5889,7 @@ func (d *Document) faceDrawing(fs *faceSet, el, cp int32) int32 {
 	has := port.NewCells()
 	for j := 0; j < d.FaceCount(); j++ {
 		v := int32(0)
-		if cmap.GlyphFor(d.FaceBytes(j), cp) > 0 {
+		if d.covers(fs, int32(j), cp) {
 			v = 1
 		}
 		port.CellsPush(has, v)

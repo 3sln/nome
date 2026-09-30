@@ -6,11 +6,11 @@
 ;; by hand and these run on every arm the unit gate has.
 (ns nome.fontpicktest
   (:require [nome.lang :refer [I32 Blob Cells]]
-            [nome.port :refer [cells-len cells-push]]
+            [nome.port :refer [cells-len cells-push cells-at]]
             [nome.test :refer [deftest assert-eq text-blob new-cells]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.fontpick :refer [fp-describe fp-choose fp-computed-weight
-                                   fp-choose-drawing]]
+                                   fp-choose-drawing fp-range-of]]
             [kin.lang :refer [defn return let comment]]))
 
 (defn ^I32 describe [^Blob b ^:mut ^Cells faces ^:mut ^Cells names
@@ -133,3 +133,20 @@
     (cells-push has 0) (cells-push has 1) (cells-push has 1)
     (assert-eq (drawing (text-blob "A, C") faces names text has) 2
                "C, which the element named, and not B")))
+
+(defn ^I32 ranges [^Blob b ^:mut ^Cells out]
+  (let [^:mut ^Cells t (new-cells)]
+    (css-tokenize t b)
+    (return (fp-range-of b t out))))
+
+;; A FACE'S UNICODE-RANGE IS ITS DESCRIPTOR STRING'S FIFTH PART (D916): two
+;; ranges read in written order; none written is nought, every character; and
+;; one that does not parse is nought too, the descriptor dropped whole.
+(deftest test-a-face-range-is-the-fifth-part
+  (let [^:mut ^Cells out (new-cells)]
+    (assert-eq (ranges (text-blob "A;;;;U+0-7F, U+400-4FF") out) 2 "two ranges")
+    (assert-eq (cells-at out 0) 0 "the first from nought")
+    (assert-eq (cells-at out 1) 127 "to 7F")
+    (assert-eq (cells-at out 2) 1024 "the second from 400")
+    (assert-eq (ranges (text-blob "A;700") out) 0 "none written")
+    (assert-eq (ranges (text-blob "A;;;;U+ZZ") out) 0 "and a bad one dropped")))

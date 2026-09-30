@@ -60,6 +60,7 @@
 (declarefn font-weight-byte)
 (declarefn font-style-byte)
 (declarefn font-stretch-byte)
+(declarefn unicode-range-byte)
 (declarefn url-here)
 (declarefn string-after)
 (declarefn space-from)
@@ -307,6 +308,8 @@
   (if (== which 13) (return (font-weight-byte k)))
   (if (== which 14) (return (font-style-byte k)))
   (if (== which 15) (return (font-stretch-byte k)))
+  (comment "AND `unicode-range` (D916), the face's declared coverage.")
+  (if (== which 16) (return (unicode-range-byte k)))
   (return (import-byte k)))
 
 (defn ^I32 page-byte [^I32 k]
@@ -438,6 +441,21 @@
   (if (== k 10) (return 99))
   (return 104))
 
+(defn ^I32 unicode-range-byte [^I32 k]
+  (if (== k 0) (return 117))
+  (if (== k 1) (return 110))
+  (if (== k 2) (return 105))
+  (if (== k 3) (return 99))
+  (if (== k 4) (return 111))
+  (if (== k 5) (return 100))
+  (if (== k 6) (return 101))
+  (if (== k 7) (return 45))
+  (if (== k 8) (return 114))
+  (if (== k 9) (return 97))
+  (if (== k 10) (return 110))
+  (if (== k 11) (return 103))
+  (return 101))
+
 (defn ^I32 fold [^I32 c]
   (if (>= c 65)
     (if (<= c 90)
@@ -479,6 +497,7 @@
 (defn ^:pub ^I32 ds-weight [] (return 13))
 (defn ^:pub ^I32 ds-style [] (return 14))
 (defn ^:pub ^I32 ds-stretch [] (return 15))
+(defn ^:pub ^I32 ds-unicode-range [] (return 16))
 
 (defn ^:pub ^I32 ds-size [^I32 which]
   (comment "How long a descriptor's name is, which `span-word` compares")
@@ -489,6 +508,7 @@
   (if (== which (ds-weight)) (return 11))
   (if (== which (ds-style)) (return 10))
   (if (== which (ds-stretch)) (return 12))
+  (if (== which (ds-unicode-range)) (return 13))
   (return 0))
 
 (defn ^:pub ^I32 at-is-import [^Blob b ^Cells toks ^I32 i]

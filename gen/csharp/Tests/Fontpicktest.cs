@@ -100,4 +100,19 @@ public static class Fontpicktest {
         nome.Port.CellsPush(has, 1);
         nome.Port.AssertEq(Drawing(nome.Port.TextBlob("A, C"), faces, names, text, has), 2, "C, which the element named, and not B");
     }
+    internal static int Ranges(byte[] b, nome.Port.Cells @out) {
+        nome.Port.Cells t = nome.Port.NewCells();
+        Csstokens.CssTokenize(t, b);
+        return Fontpick.FpRangeOf(b, t, @out);
+    }
+    [Xunit.Fact]
+    public static void TestAFaceRangeIsTheFifthPart() {
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.AssertEq(Ranges(nome.Port.TextBlob("A;;;;U+0-7F, U+400-4FF"), @out), 2, "two ranges");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 0, "the first from nought");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 127, "to 7F");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 1024, "the second from 400");
+        nome.Port.AssertEq(Ranges(nome.Port.TextBlob("A;700"), @out), 0, "none written");
+        nome.Port.AssertEq(Ranges(nome.Port.TextBlob("A;;;;U+ZZ"), @out), 0, "and a bad one dropped");
+    }
 }

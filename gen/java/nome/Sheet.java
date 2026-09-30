@@ -313,6 +313,10 @@ public final class Sheet {
         if (which == 15) {
             return fontStretchByte(k);
         }
+        // AND `unicode-range` (D916), the face's declared coverage.
+        if (which == 16) {
+            return unicodeRangeByte(k);
+        }
         return importByte(k);
     }
     public static int pageByte(int k) {
@@ -618,6 +622,45 @@ public final class Sheet {
         }
         return 104;
     }
+    public static int unicodeRangeByte(int k) {
+        if (k == 0) {
+            return 117;
+        }
+        if (k == 1) {
+            return 110;
+        }
+        if (k == 2) {
+            return 105;
+        }
+        if (k == 3) {
+            return 99;
+        }
+        if (k == 4) {
+            return 111;
+        }
+        if (k == 5) {
+            return 100;
+        }
+        if (k == 6) {
+            return 101;
+        }
+        if (k == 7) {
+            return 45;
+        }
+        if (k == 8) {
+            return 114;
+        }
+        if (k == 9) {
+            return 97;
+        }
+        if (k == 10) {
+            return 110;
+        }
+        if (k == 11) {
+            return 103;
+        }
+        return 101;
+    }
     public static int fold(int c) {
         if (c >= 65) {
             if (c <= 90) {
@@ -675,6 +718,9 @@ public final class Sheet {
     public static int dsStretch() {
         return 15;
     }
+    public static int dsUnicodeRange() {
+        return 16;
+    }
     public static int dsSize(int which) {
         // How long a descriptor's name is, which `span-word` compares
         // against. A HOST ASKED THIS rather than spelling the numbers, so
@@ -693,6 +739,9 @@ public final class Sheet {
         }
         if (which == dsStretch()) {
             return 12;
+        }
+        if (which == dsUnicodeRange()) {
+            return 13;
         }
         return 0;
     }

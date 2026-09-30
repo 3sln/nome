@@ -7,6 +7,7 @@ import (
 	"nome/csstokens"
 	"nome/fontmatch"
 	"nome/port"
+	"nome/urange"
 )
 
 func FnStride() int32 {
@@ -550,4 +551,54 @@ func FpChooseDrawing(b []byte, toks *port.Cells, faces *port.Cells, names *port.
 		k += 1
 	}
 	return -1
+}
+
+func FpRangeOf(b []byte, toks *port.Cells, out *port.Cells) int32 {
+	// A face's `unicode-range` (D916), the FIFTH part of the string
+	// `fp-describe` reads -- `family;weight;style;stretch;range` -- as
+	// `nome.urange`'s rows in `out`. Answers how many, and NOUGHT for
+	// none written or one that does not parse: the descriptor's initial
+	// value is U+0-10FFFF, and CSS Fonts drops an invalid one whole, so
+	// both mean every character -- which is what an empty arena means to
+	// a caller asking whether a face covers one.
+	//
+	// THE PART IS FOUND BY TOKENS, as the other four are, so a `;` in a
+	// quoted family name cannot move it; then the bytes from its first
+	// token to its last are `ur-parse`'s, which reads a range from the
+	// bytes because the tokenizer cuts `U+0-7F` the wrong way.
+	port.CellsDrop(out, 0)
+	var to int32 = port.CellsLen(toks)
+	var e1 int32 = partEnd(toks, 0, to)
+	var s2 int32 = partAfter(e1, to)
+	var e2 int32 = partEnd(toks, s2, to)
+	var s3 int32 = partAfter(e2, to)
+	var e3 int32 = partEnd(toks, s3, to)
+	var s4 int32 = partAfter(e3, to)
+	var e4 int32 = partEnd(toks, s4, to)
+	var s5 int32 = partAfter(e4, to)
+	if s5 >= to {
+		return 0
+	}
+	// THE END IS THE FURTHEST ANY REAL TOKEN REACHES, not the last
+	// row's: kind 25 and up is a NOTE about the token before it (D499's
+	// trap), and the last row is one -- whose span stopped short and cut
+	// `U+400-4FF` to an invalid `U+400-4` until the law caught it.
+	var from int32 = port.CellsAt(toks, s5+1)
+	var end int32 = from
+	var k int32 = s5
+	for k < to {
+		if port.CellsAt(toks, k) < 25 {
+			var reach int32 = port.CellsAt(toks, k+1) + port.CellsAt(toks, k+2)
+			if reach > end {
+				end = reach
+			}
+		}
+		k += 3
+	}
+	var n int32 = urange.UrParse(out, b, from, end)
+	if n < 0 {
+		port.CellsDrop(out, 0)
+		return 0
+	}
+	return n
 }

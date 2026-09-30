@@ -46,6 +46,7 @@ use crate::nome::counters;
 use crate::nome::counterstyle;
 use crate::nome::cmap;
 use crate::nome::csstokens;
+use crate::nome::urange;
 use crate::nome::fontmatch;
 use crate::nome::fontpick;
 use crate::nome::pdfwrite;
@@ -2771,6 +2772,8 @@ pub struct FaceSet {
     memo: HashMap<i32, i32>,
     weights: HashMap<i32, i32>,
     drawing: HashMap<(i32, i32), i32>,
+    /// Each face's `unicode-range` (D916), empty for every character.
+    ranges: Vec<port::Cells>,
 }
 
 /// Whether this build can turn a `format()` code into an sfnt.
@@ -4381,7 +4384,9 @@ impl Document {
             String::new()
         };
         let mut descr = family.clone();
-        for which in [sheet::ds_weight(), sheet::ds_style(), sheet::ds_stretch()] {
+        // AND `unicode-range` AS A FIFTH PART (D916).
+        for which in [sheet::ds_weight(), sheet::ds_style(), sheet::ds_stretch(),
+                      sheet::ds_unicode_range()] {
             descr.push(';');
             let dd = self.descriptor_of(i, r, which);
             if dd >= 0 {
@@ -5619,8 +5624,7 @@ impl Document {
                 let mut cf = fcur;
                 let cp = port::cells_at(&cps, i);
                 if cp > 32 {
-                    let fb = self.face_bytes(fcur as usize);
-                    if cmap::glyph_for(&fb, cp) <= 0 {
+                    if !self.covers(&mut fset, fcur, cp) {
                         let g = self.face_drawing(&mut fset, fel, cp);
                         if g >= 0 {
                             cf = g;
@@ -6922,6 +6926,7 @@ impl Document {
             memo: HashMap::new(),
             weights: HashMap::new(),
             drawing: HashMap::new(),
+            ranges: Vec::new(),
         };
         for f in &self.faces {
             let b = f.descr.as_bytes().to_vec();
@@ -6930,6 +6935,9 @@ impl Document {
             fontpick::fp_describe(&b, &mut toks, &mut fs.faces, &mut fs.names,
                                   &mut fs.text, &mut port::Cells::new(),
                                   &mut port::Cells::new());
+            let mut r = port::Cells::new();
+            fontpick::fp_range_of(&b, &mut toks, &mut r);
+            fs.ranges.push(r);
         }
         fs
     }
@@ -7111,6 +7119,19 @@ impl Document {
         self.length_in(el, "line-height", &t)
     }
 
+    /// Whether face `j` can draw `cp` (D916); see the Go host's `covers`.
+    fn covers(&mut self, fs: &mut FaceSet, j: i32, cp: i32) -> bool {
+        if j < 0 || j as usize >= fs.ranges.len() {
+            return false;
+        }
+        let fb = self.face_bytes(j as usize);
+        if cmap::glyph_for(&fb, cp) <= 0 {
+            return false;
+        }
+        let r = &mut fs.ranges[j as usize];
+        urange::ur_count(r) == 0 || urange::ur_covers(r, cp) == 1
+    }
+
     /// The face that draws `cp` for `el` when its own cannot (D915); see the
     /// Go host's `faceDrawing`.
     fn face_drawing(&mut self, fs: &mut FaceSet, el: i32, cp: i32) -> i32 {
@@ -7119,8 +7140,8 @@ impl Document {
         }
         let mut has = port::Cells::new();
         for j in 0..self.face_count() {
-            let fb = self.face_bytes(j);
-            port::cells_push(&mut has, if cmap::glyph_for(&fb, cp) > 0 { 1 } else { 0 });
+            let v = if self.covers(fs, j as i32, cp) { 1 } else { 0 };
+            port::cells_push(&mut has, v);
         }
         let text = format!("{};{};{};{}", self.value(el, "font-family"),
                            self.value(el, "font-weight"),

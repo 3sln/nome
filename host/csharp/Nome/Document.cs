@@ -1859,7 +1859,7 @@ public sealed class Document {
                 // AND A CHARACTER ITS FACE CANNOT DRAW FALLS BACK (D915).
                 int charFace = cf;
                 int ccp = nome.Port.CellsAt(cps, i);
-                if (ccp > 32 && nome.Cmap.GlyphFor(FaceBytes(cf), ccp) <= 0) {
+                if (ccp > 32 && !Covers(fset, cf, ccp)) {
                     int g = FaceDrawing(fset, fel, ccp);
                     if (g >= 0) charFace = g;
                 }
@@ -3012,8 +3012,9 @@ public sealed class Document {
                 DeclText(SheetIndexOf(sh), fd));
         }
         var descr = new System.Text.StringBuilder(family);
+        // AND `unicode-range` AS A FIFTH PART (D916).
         foreach (int which in new[] { nome.Sheet.DsWeight(), nome.Sheet.DsStyle(),
-                                      nome.Sheet.DsStretch() }) {
+                                      nome.Sheet.DsStretch(), nome.Sheet.DsUnicodeRange() }) {
             descr.Append(';');
             int dd = DescriptorOf(sh, r, which);
             if (dd >= 0) {
@@ -4775,6 +4776,8 @@ public sealed class Document {
         public readonly System.Collections.Generic.Dictionary<int, int> Memo = new();
         public readonly System.Collections.Generic.Dictionary<int, int> Weights = new();
         public readonly System.Collections.Generic.Dictionary<(int, int), int> Drawing = new();
+        // Each face's `unicode-range` (D916), empty for every character.
+        public readonly System.Collections.Generic.List<nome.Port.Cells> Ranges = new();
     }
 
     private FaceSet MakeFaceSet() {
@@ -4785,6 +4788,9 @@ public sealed class Document {
             nome.Csstokens.CssTokenize(toks, b);
             nome.Fontpick.FpDescribe(b, toks, fs.Faces, fs.Names, fs.Text,
                 nome.Port.NewCells(), nome.Port.NewCells());
+            var r = nome.Port.NewCells();
+            nome.Fontpick.FpRangeOf(b, toks, r);
+            fs.Ranges.Add(r);
         }
         return fs;
     }
@@ -4910,13 +4916,22 @@ public sealed class Document {
         return LengthIn(el, "line-height", t);
     }
 
+    /// <summary>Whether face `j` can draw `cp` (D916); see the Go host's
+    /// `covers`.</summary>
+    private bool Covers(FaceSet fs, int j, int cp) {
+        if (j < 0 || j >= fs.Ranges.Count) return false;
+        if (nome.Cmap.GlyphFor(FaceBytes(j), cp) <= 0) return false;
+        var r = fs.Ranges[j];
+        return nome.Urange.UrCount(r) == 0 || nome.Urange.UrCovers(r, cp) == 1;
+    }
+
     /// <summary>The face that draws `cp` for `el` when its own cannot (D915);
     /// see the Go host's `faceDrawing`.</summary>
     private int FaceDrawing(FaceSet fs, int el, int cp) {
         if (fs.Drawing.TryGetValue((el, cp), out int hit)) return hit;
         var has = nome.Port.NewCells();
         for (int j = 0; j < FaceCount(); j++) {
-            nome.Port.CellsPush(has, nome.Cmap.GlyphFor(FaceBytes(j), cp) > 0 ? 1 : 0);
+            nome.Port.CellsPush(has, Covers(fs, j, cp) ? 1 : 0);
         }
         byte[] b = System.Text.Encoding.UTF8.GetBytes(Value(el, "font-family") + ";"
             + Value(el, "font-weight") + ";" + Value(el, "font-style") + ";"
