@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 17;
+        return 25;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -58,6 +58,9 @@ public final class Blocklayout {
     }
     public static int bmInlinePct() {
         return 16;
+    }
+    public static int bmEdgePct() {
+        return 17;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -128,6 +131,45 @@ public final class Blocklayout {
         nome.Port.cellsSet(model, (box * bmStride()) + bmInlinePct(), pct);
         return 0;
     }
+    public static int bmSetEdgePct(nome.Port.Cells model, int box, int k, int pct) {
+        // Give a pushed box a percentage edge: `k` 0 to 3 are the margins
+        // block-start, block-end, inline-start, inline-end, and 4 to 7 the
+        // paddings in the same order; `pct` in 64ths of a percent.
+        nome.Port.cellsSet(model, (box * bmStride()) + (bmEdgePct() + k), pct);
+        return 0;
+    }
+    public static int bmResolveEdges(nome.Port.Cells model, int box, int avail) {
+        // Box `box`'s percentage margins and paddings as lengths, against
+        // a containing block `avail` wide: a margin REPLACES its cell and a
+        // padding is ADDED to its edge, which holds border plus padding.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= bmCount(model)) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(avail) == 1) {
+            return 0;
+        }
+        int row = box * bmStride();
+        int k = 0;
+        while (k < 8) {
+            int cell = row + (bmEdgePct() + k);
+            int pct = nome.Port.cellsAt(model, cell);
+            if (Sizing.szIsAuto(pct) == 0) {
+                int v = Lu.luScale(avail, pct, 6400);
+                if (k < 4) {
+                    nome.Port.cellsSet(model, row + k, v);
+                } else {
+                    int at = row + (bmEdgesBlockStart() + (k - 4));
+                    nome.Port.cellsSet(model, at, Lu.luAdd(nome.Port.cellsAt(model, at), v));
+                }
+                nome.Port.cellsSet(model, cell, Sizing.szAuto());
+            }
+            k += 1;
+        }
+        return 0;
+    }
     public static int bmUsedInline(nome.Port.Cells model, int box, int avail) {
         // The inline size §10.3.3 is given for a box whose containing
         // block is `avail` wide: its percentage of `avail` where it has
@@ -168,6 +210,11 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, minsize);
         nome.Port.cellsPush(model, maxsize);
         nome.Port.cellsPush(model, Sizing.szAuto());
+        int k = 0;
+        while (k < 8) {
+            nome.Port.cellsPush(model, Sizing.szAuto());
+            k += 1;
+        }
         return row;
     }
     public static int bmPushBordered(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
@@ -292,6 +339,10 @@ public final class Blocklayout {
         // -- is the `auto` sentinel and not a width: such a paragraph broke
         // at nearly nothing and stacked two words a line. The used width
         // needs only the containing blocks' widths, which is this walk.
+        // AND IT RESOLVES EACH BOX'S PERCENTAGE MARGINS AND PADDINGS
+        // FIRST (D881), against the same `avail` -- the containing block's
+        // content width -- which is why the resolution lives in this walk.
+        bmResolveEdges(model, box, avail);
         int content = avail;
         if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) != Display.otInline()) {
             content = Lu.luSub(Lu.luSub(blInlineSize(model, box, avail, dir), Lu.luClamp(bmAt(model, box, bmEdgesInlineStart()))), Lu.luClamp(bmAt(model, box, bmEdgesInlineEnd())));

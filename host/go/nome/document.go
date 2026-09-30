@@ -3410,6 +3410,18 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		if p := sizing.SzPctOf([]byte(d.Value(el, pctProp))); p != sizing.SzAuto() {
 			blocklayout.BmSetPct(model, row, p)
 		}
+		// AND PERCENTAGE MARGINS AND PADDINGS (D881), which `edgeLen` reads as
+		// nought: the same logical sides, resolved by `bl-content-inline`.
+		for k, term := range []int32{wm.LgBlockStart(), wm.LgBlockEnd(),
+			wm.LgInlineStart(), wm.LgInlineEnd()} {
+			side := sideName(wm.WmPhysical(term, mode, used))
+			if p := sizing.SzPctOf([]byte(d.Value(el, "margin-"+side))); p != sizing.SzAuto() {
+				blocklayout.BmSetEdgePct(model, row, int32(k), p)
+			}
+			if p := sizing.SzPctOf([]byte(d.Value(el, "padding-"+side))); p != sizing.SzAuto() {
+				blocklayout.BmSetEdgePct(model, row, int32(k)+4, p)
+			}
+		}
 		// THE FACTS, and each is one question about the cascade.
 		block := int32(0)
 		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtBlock() {
@@ -3747,11 +3759,9 @@ func (d *Document) edgeLen(el int32, which string, term, mode, used int32) int32
 // sizeLen is `width` or `height` in LayoutUnits, or `sz-auto` for the keyword and
 // for anything this does not resolve.
 //
-// AND A PERCENTAGE IS `sz-auto` HERE, which is a STATED GAP and not a rounding: a
-// percentage resolves against the containing block's size, which is layout's to
-// know and not the cascade's -- §7.2's dimensional mapping, and the roadmap's own
-// open leaf for it. Treating one as auto means a percentage-sized box is sized by
-// its contents, which is wrong and is visibly wrong rather than quietly so.
+// AND A PERCENTAGE IS `sz-auto` HERE, because it resolves against the containing
+// block's size, which is layout's to know: the caller hands it to `bm-set-pct`
+// and `bl-inline-size` resolves it (D877).
 func (d *Document) sizeLen(el int32, prop string) int32 {
 	v := strings.TrimSpace(d.Value(el, prop))
 	if v == "" || v == "auto" || strings.HasSuffix(v, "%") {

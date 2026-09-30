@@ -18,7 +18,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 17
+	return 25
 }
 
 func BmMarginBlockStart() int32 {
@@ -87,6 +87,10 @@ func BmMaxInlineSize() int32 {
 
 func BmInlinePct() int32 {
 	return 16
+}
+
+func BmEdgePct() int32 {
+	return 17
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -164,6 +168,47 @@ func BmSetPct(model *port.Cells, box int32, pct int32) int32 {
 	return 0
 }
 
+func BmSetEdgePct(model *port.Cells, box int32, k int32, pct int32) int32 {
+	// Give a pushed box a percentage edge: `k` 0 to 3 are the margins
+	// block-start, block-end, inline-start, inline-end, and 4 to 7 the
+	// paddings in the same order; `pct` in 64ths of a percent.
+	port.CellsSet(model, (box*BmStride())+(BmEdgePct()+k), pct)
+	return 0
+}
+
+func bmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
+	// Box `box`'s percentage margins and paddings as lengths, against
+	// a containing block `avail` wide: a margin REPLACES its cell and a
+	// padding is ADDED to its edge, which holds border plus padding.
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	if sizing.SzIsAuto(avail) == 1 {
+		return 0
+	}
+	var row int32 = box * BmStride()
+	var k int32 = 0
+	for k < 8 {
+		var cell int32 = row + (BmEdgePct() + k)
+		var pct int32 = port.CellsAt(model, cell)
+		if sizing.SzIsAuto(pct) == 0 {
+			var v int32 = lu.LuScale(avail, pct, 6400)
+			if k < 4 {
+				port.CellsSet(model, row+k, v)
+			} else {
+				var at int32 = row + (BmEdgesBlockStart() + (k - 4))
+				port.CellsSet(model, at, lu.LuAdd(port.CellsAt(model, at), v))
+			}
+			port.CellsSet(model, cell, sizing.SzAuto())
+		}
+		k += 1
+	}
+	return 0
+}
+
 func BmUsedInline(model *port.Cells, box int32, avail int32) int32 {
 	// The inline size §10.3.3 is given for a box whose containing
 	// block is `avail` wide: its percentage of `avail` where it has
@@ -205,6 +250,11 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, minsize)
 	port.CellsPush(model, maxsize)
 	port.CellsPush(model, sizing.SzAuto())
+	var k int32 = 0
+	for k < 8 {
+		port.CellsPush(model, sizing.SzAuto())
+		k += 1
+	}
 	return row
 }
 
@@ -345,6 +395,10 @@ func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box
 	// -- is the `auto` sentinel and not a width: such a paragraph broke
 	// at nearly nothing and stacked two words a line. The used width
 	// needs only the containing blocks' widths, which is this walk.
+	// AND IT RESOLVES EACH BOX'S PERCENTAGE MARGINS AND PADDINGS
+	// FIRST (D881), against the same `avail` -- the containing block's
+	// content width -- which is why the resolution lives in this walk.
+	bmResolveEdges(model, box, avail)
 	var content int32 = avail
 	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline() {
 		content = lu.LuSub(lu.LuSub(BlInlineSize(model, box, avail, dir), lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))

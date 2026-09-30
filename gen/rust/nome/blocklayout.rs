@@ -13,7 +13,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 17;
+    return 25;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -65,6 +65,9 @@ pub fn bm_max_inline_size() -> i32 {
 }
 pub fn bm_inline_pct() -> i32 {
     return 16;
+}
+pub fn bm_edge_pct() -> i32 {
+    return 17;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -135,6 +138,45 @@ pub fn bm_set_pct(mut model: &mut crate::port::Cells, r#box: i32, pct: i32) -> i
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_pct(), pct);
     return 0;
 }
+pub fn bm_set_edge_pct(mut model: &mut crate::port::Cells, r#box: i32, k: i32, pct: i32) -> i32 {
+    // Give a pushed box a percentage edge: `k` 0 to 3 are the margins
+    // block-start, block-end, inline-start, inline-end, and 4 to 7 the
+    // paddings in the same order; `pct` in 64ths of a percent.
+    crate::port::cells_set(model, (r#box * bm_stride()) + (bm_edge_pct() + k), pct);
+    return 0;
+}
+pub(crate) fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
+    // Box `box`'s percentage margins and paddings as lengths, against
+    // a containing block `avail` wide: a margin REPLACES its cell and a
+    // padding is ADDED to its edge, which holds border plus padding.
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    if sz_is_auto(avail) == 1 {
+        return 0;
+    }
+    let row: i32 = r#box * bm_stride();
+    let mut k: i32 = 0;
+    while k < 8 {
+        let cell: i32 = row + (bm_edge_pct() + k);
+        let pct: i32 = crate::port::cells_at(model, cell);
+        if sz_is_auto(pct) == 0 {
+            let v: i32 = lu_scale(avail, pct, 6400);
+            if k < 4 {
+                crate::port::cells_set(model, row + k, v);
+            } else {
+                let at: i32 = row + (bm_edges_block_start() + (k - 4));
+                crate::port::cells_set(model, at, lu_add(crate::port::cells_at(model, at), v));
+            }
+            crate::port::cells_set(model, cell, sz_auto());
+        }
+        k += 1;
+    }
+    return 0;
+}
 pub fn bm_used_inline(model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
     // The inline size §10.3.3 is given for a box whose containing
     // block is `avail` wide: its percentage of `avail` where it has
@@ -175,6 +217,11 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, minsize);
     crate::port::cells_push(model, maxsize);
     crate::port::cells_push(model, sz_auto());
+    let mut k: i32 = 0;
+    while k < 8 {
+        crate::port::cells_push(model, sz_auto());
+        k += 1;
+    }
     return row;
 }
 pub fn bm_push_bordered(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32) -> i32 {
@@ -285,7 +332,7 @@ pub fn bl_inline_size(model: &mut crate::port::Cells, r#box: i32, avail: i32, di
     // `sz-inline-mm`.
     return lu_add(lu_add(sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_used_inline(model, r#box, avail), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), dir, sz_size()), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
 }
-pub fn bl_content_inline(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub fn bl_content_inline(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Every box's USED CONTENT inline size, into `out` (which the
     // caller has sized to the box count), for `box` and everything
     // under it -- given `avail`, the content width of the box it sits
@@ -299,6 +346,10 @@ pub fn bl_content_inline(model: &mut crate::port::Cells, boxes: &mut crate::port
     // -- is the `auto` sentinel and not a width: such a paragraph broke
     // at nearly nothing and stacked two words a line. The used width
     // needs only the containing blocks' widths, which is this walk.
+    // AND IT RESOLVES EACH BOX'S PERCENTAGE MARGINS AND PADDINGS
+    // FIRST (D881), against the same `avail` -- the containing block's
+    // content width -- which is why the resolution lives in this walk.
+    bm_resolve_edges(model, r#box, avail);
     let mut content: i32 = avail;
     if bx_at(boxes, r#box, bf_outer()) != ot_inline() {
         content = lu_sub(lu_sub(bl_inline_size(model, r#box, avail, dir), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));

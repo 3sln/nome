@@ -70,7 +70,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 17))
+(defn ^:pub ^I32 bm-stride [] (return 25))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -135,6 +135,15 @@
 ;; percentage as `auto` for an INTRINSIC size contribution, and
 ;; `nome.intrinsic` reads that cell and nothing else.
 (defn ^:pub ^I32 bm-inline-pct [] (return 16))
+;; AND EIGHT PERCENTAGE EDGES (D881): a margin or padding PERCENTAGE per side,
+;; in 64ths of a percent or `sz-auto` -- the four margins in the order of the
+;; first four cells, then the four paddings. CSS 2.2 §8.3 and §8.4: `the
+;; percentage is calculated with respect to the WIDTH of the generated box's
+;; containing block`, in BOTH axes, so a top margin of 10% is a tenth of the
+;; width. They are resolved INTO cells 0 to 7 by `bl-content-inline`, which is
+;; the one walk that knows each box's containing-block width, and cleared as
+;; they are, so a second walk changes nothing.
+(defn ^:pub ^I32 bm-edge-pct [] (return 17))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -197,6 +206,39 @@
   (cells-set model (+ (* box (bm-stride)) (bm-inline-pct)) pct)
   (return 0))
 
+(defn ^:pub ^I32 bm-set-edge-pct [^:mut ^Cells model ^I32 box ^I32 k
+                                  ^I32 pct]
+  (comment "Give a pushed box a percentage edge: `k` 0 to 3 are the margins")
+  (comment "block-start, block-end, inline-start, inline-end, and 4 to 7 the")
+  (comment "paddings in the same order; `pct` in 64ths of a percent.")
+  (cells-set model (+ (* box (bm-stride)) (+ (bm-edge-pct) k)) pct)
+  (return 0))
+
+(defn ^I32 bm-resolve-edges [^:mut ^Cells model ^I32 box ^I32 avail]
+  (comment "Box `box`'s percentage margins and paddings as lengths, against")
+  (comment "a containing block `avail` wide: a margin REPLACES its cell and a")
+  (comment "padding is ADDED to its edge, which holds border plus padding.")
+  (if (< box 0)
+    (return 0))
+  (if (>= box (bm-count model))
+    (return 0))
+  (if (== (sz-is-auto avail) 1)
+    (return 0))
+  (let [^I32 row (* box (bm-stride))
+        ^:mut ^I32 k 0]
+    (while (< k 8)
+      (do (let [^I32 cell (+ row (+ (bm-edge-pct) k))
+                ^I32 pct (cells-at model cell)]
+            (if (== (sz-is-auto pct) 0)
+              (let [^I32 v (lu-scale avail pct 6400)]
+                (if (< k 4)
+                  (cells-set model (+ row k) v)
+                  (let [^I32 at (+ row (+ (bm-edges-block-start) (- k 4)))]
+                    (cells-set model at (lu-add (cells-at model at) v))))
+                (cells-set model cell (sz-auto)))))
+          (set k (+ k 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 bm-used-inline [^Cells model ^I32 box ^I32 avail]
   (comment "The inline size §10.3.3 is given for a box whose containing")
   (comment "block is `avail` wide: its percentage of `avail` where it has")
@@ -239,6 +281,10 @@
     (cells-push model minsize)
     (cells-push model maxsize)
     (cells-push model (sz-auto))
+    (let [^:mut ^I32 k 0]
+      (while (< k 8)
+        (do (cells-push model (sz-auto))
+            (set k (+ k 1)))))
     (return row)))
 
 (defn ^:pub ^I32 bm-push-bordered [^:mut ^Cells model ^I32 mbs ^I32 mbe
@@ -375,8 +421,8 @@
                           (lu-clamp (bm-at model box (bm-edges-inline-start))))
                   (lu-clamp (bm-at model box (bm-edges-inline-end))))))
 
-(defn ^:pub ^I32 bl-content-inline [^Cells model ^Cells boxes ^Cells kids
-                                    ^I32 box ^I32 avail ^I32 dir
+(defn ^:pub ^I32 bl-content-inline [^:mut ^Cells model ^Cells boxes
+                                    ^Cells kids ^I32 box ^I32 avail ^I32 dir
                                     ^:mut ^Cells out]
   (comment "Every box's USED CONTENT inline size, into `out` (which the")
   (comment "caller has sized to the box count), for `box` and everything")
@@ -391,6 +437,10 @@
   (comment "-- is the `auto` sentinel and not a width: such a paragraph broke")
   (comment "at nearly nothing and stacked two words a line. The used width")
   (comment "needs only the containing blocks' widths, which is this walk.")
+  (comment "AND IT RESOLVES EACH BOX'S PERCENTAGE MARGINS AND PADDINGS")
+  (comment "FIRST (D881), against the same `avail` -- the containing block's")
+  (comment "content width -- which is why the resolution lives in this walk.")
+  (bm-resolve-edges model box avail)
   (let [^:mut ^I32 content avail]
     (if (!= (bx-at boxes box (bf-outer)) (ot-inline))
       (set content (lu-sub (lu-sub (bl-inline-size model box avail dir)

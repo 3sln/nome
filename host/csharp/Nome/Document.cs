@@ -1626,6 +1626,18 @@ public sealed class Document {
             if (p != nome.Sizing.SzAuto()) {
                 nome.Blocklayout.BmSetPct(model, row, p);
             }
+            // AND PERCENTAGE MARGINS AND PADDINGS (D881).
+            int[] terms = {nome.Wm.LgBlockStart(), nome.Wm.LgBlockEnd(),
+                nome.Wm.LgInlineStart(), nome.Wm.LgInlineEnd()};
+            for (int k = 0; k < 4; k++) {
+                string side = SideName(nome.Wm.WmPhysical(terms[k], mode, used));
+                int pm = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(
+                    Value(el, "margin-" + side)));
+                if (pm != nome.Sizing.SzAuto()) nome.Blocklayout.BmSetEdgePct(model, row, k, pm);
+                int pp = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(
+                    Value(el, "padding-" + side)));
+                if (pp != nome.Sizing.SzAuto()) nome.Blocklayout.BmSetEdgePct(model, row, k + 4, pp);
+            }
             int block = BoxAt(e, b, nome.Boxtree.BfOuter())
                 == nome.Display.OtBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.SzAuto()) ? 1 : 0;
@@ -1863,8 +1875,8 @@ public sealed class Document {
     }
 
     /// <summary>`width` or `height` in LayoutUnits, or `sz-auto`. A PERCENTAGE IS
-    /// `sz-auto` HERE, a stated gap: it resolves against the containing block's
-    /// size, which is layout's to know and not the cascade's.</summary>
+    /// `sz-auto` HERE: it resolves against the containing block's size, which is
+    /// layout's to know, so the caller hands it to `bm-set-pct` (D877).</summary>
     private int SizeLu(int el, string prop) {
         string v = Value(el, prop).Trim();
         if (v.Length == 0 || v == "auto" || v.EndsWith("%")) {

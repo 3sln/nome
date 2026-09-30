@@ -1839,6 +1839,38 @@ func main() {
 			"true true")
 		check("and a fractional one is read exactly",
 			fmt.Sprint(doc("width:37.5%") == doc("width:239.0625px")), "true")
+		// AND PERCENTAGE MARGINS AND PADDING ARE OF IT TOO (D881), CSS 2.2 §8.3
+		// and §8.4 -- in BOTH axes, so a top margin of 10% is a tenth of the
+		// WIDTH. All three read as nought before.
+		check("a percentage padding is of the containing block's width",
+			fmt.Sprint(doc("padding:0 10%") == doc("width:510px"), doc("padding:0 10%") > doc("")),
+			"true true")
+		check("and so is a percentage margin",
+			fmt.Sprint(doc("margin:0 10%") == doc("width:510px")), "true")
+		topY := func(css string) string {
+			m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindSubmatch(renderText(
+				`<html><head><style>` + fontCSS + `body{margin:0}p{font:16px A;line-height:20px;margin:0;` +
+					css + `}</style></head><body><p>x</p></body></html>`))
+			if m == nil {
+				return "none"
+			}
+			return string(m[1])
+		}
+		leftX := func(css string) string {
+			m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindSubmatch(renderText(
+				`<html><head><style>` + fontCSS + `body{margin:0}p{font:16px A;line-height:20px;margin:0;` +
+					css + `}</style></head><body><p>x</p></body></html>`))
+			if m == nil {
+				return "none"
+			}
+			return string(m[1])
+		}
+		check("and a percentage padding is added to the border, not in place of it",
+			fmt.Sprint(leftX("border-left:10px solid;padding-left:10%") ==
+				leftX("border-left:10px solid;padding-left:63.75px")), "true")
+		check("and a percentage top margin is of the width, not the height",
+			fmt.Sprint(topY("margin-top:10%") == topY("margin-top:63.75px"),
+				topY("margin-top:10%") != topY("")), "true true")
 		// AND SO DOES ITS CONTAINER'S: the width handed down is the
 		// container's CONTENT width, not its border box.
 		inDiv := func() int {

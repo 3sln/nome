@@ -5263,6 +5263,24 @@ impl Document {
             if p != sizing::sz_auto() {
                 blocklayout::bm_set_pct(model, row, p);
             }
+            // AND PERCENTAGE MARGINS AND PADDINGS (D881).
+            let terms = [wm::lg_block_start(), wm::lg_block_end(),
+                         wm::lg_inline_start(), wm::lg_inline_end()];
+            for (k, term) in terms.iter().enumerate() {
+                let side = match wm::wm_physical(*term, mode, used) {
+                    s if s == wm::px_top() => "top",
+                    s if s == wm::px_right() => "right",
+                    s if s == wm::px_bottom() => "bottom",
+                    _ => "left",
+                };
+                for (base, which) in [(0, "margin"), (4, "padding")] {
+                    let v = self.value(el, &format!("{}-{}", which, side)).into_bytes();
+                    let p = sizing::sz_pct_of(&v);
+                    if p != sizing::sz_auto() {
+                        blocklayout::bm_set_edge_pct(model, row, k as i32 + base, p);
+                    }
+                }
+            }
             let block = if self.box_at(e, b, boxtree::bf_outer())
                 == display::ot_block() { 1 } else { 0 };
             // `height-auto` IS ABOUT THE BLOCK SIZE and not about `height`: in a
@@ -5561,11 +5579,9 @@ impl Document {
 
     /// `width` or `height` in LayoutUnits, or `sz-auto`.
     ///
-    /// AND A PERCENTAGE IS `sz-auto` HERE, which is a STATED GAP: a percentage
-    /// resolves against the containing block's size, which is layout's to know and
-    /// not the cascade's (§7.2's dimensional mapping, and the roadmap's own open
-    /// leaf). Treating one as auto sizes the box by its contents, which is wrong
-    /// and is visibly wrong rather than quietly so.
+    /// AND A PERCENTAGE IS `sz-auto` HERE: it resolves against the containing
+    /// block's size, which is layout's to know, so the caller hands it to
+    /// `bm_set_pct` (D877).
     fn size_lu(&mut self, el: i32, prop: &str) -> i32 {
         let v = self.value(el, prop).trim().to_string();
         if v.is_empty() || v == "auto" || v.ends_with('%') {

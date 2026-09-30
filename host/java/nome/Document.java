@@ -953,6 +953,18 @@ public final class Document {
             if (p != nome.Sizing.szAuto()) {
                 nome.Blocklayout.bmSetPct(model, row, p);
             }
+            // AND PERCENTAGE MARGINS AND PADDINGS (D881).
+            int[] terms = {nome.Wm.lgBlockStart(), nome.Wm.lgBlockEnd(),
+                nome.Wm.lgInlineStart(), nome.Wm.lgInlineEnd()};
+            for (int k = 0; k < 4; k++) {
+                String side = sideName(nome.Wm.wmPhysical(terms[k], mode, used));
+                int pm = nome.Sizing.szPctOf(value(el, "margin-" + side).getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8));
+                if (pm != nome.Sizing.szAuto()) nome.Blocklayout.bmSetEdgePct(model, row, k, pm);
+                int pp = nome.Sizing.szPctOf(value(el, "padding-" + side).getBytes(
+                    java.nio.charset.StandardCharsets.UTF_8));
+                if (pp != nome.Sizing.szAuto()) nome.Blocklayout.bmSetEdgePct(model, row, k + 4, pp);
+            }
             int block = boxAt(e, b, nome.Boxtree.bfOuter())
                 == nome.Display.otBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.szAuto()) ? 1 : 0;
@@ -1205,8 +1217,8 @@ public final class Document {
 
     /**
      * `width` or `height` in LayoutUnits, or `sz-auto`. AND A PERCENTAGE IS
-     * `sz-auto` HERE, a STATED GAP: a percentage resolves against the containing
-     * block's size, which is layout's to know and not the cascade's.
+     * `sz-auto` HERE: it resolves against the containing block's size, which is
+     * layout's to know, so the caller hands it to `bm-set-pct` (D877).
      */
     private int sizeLu(int el, String prop) {
         String v = value(el, prop).trim();
