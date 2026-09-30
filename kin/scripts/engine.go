@@ -1499,6 +1499,38 @@ func main() {
 	check("and the embedded program weighs what the face does",
 		fmt.Sprint(bytes.Contains(textPDF,
 			[]byte("/Length1 "+fmt.Sprint(len(realFont))))), "true")
+	// AND TEXT WITH NO DECLARED COLOUR IS DRAWN, which until D851 it was not.
+	// `color`'s INITIAL VALUE IS `canvastext` -- a css-color-4 SYSTEM COLOUR --
+	// and `parse-color` knew no system colours, so the paragraph had no colour,
+	// no text run, and the PDF no `Tj`. Every row above sets `color`; an
+	// ordinary document does not.
+	plainPDF := renderText(`<html><head><style>` + fontCSS +
+		`body{margin:0;display:contents}` +
+		`p{font:16px A;line-height:20px;width:400px;margin:0}` +
+		`</style></head><body><p>hello</p></body></html>`)
+	check("a paragraph with no declared colour is drawn",
+		fmt.Sprint(bytes.Count(plainPDF, []byte(" Tj\n"))), "5")
+	check("and in canvastext, which prints black",
+		fmt.Sprint(bytes.Contains(plainPDF, []byte("\n0 0 0 rg\n"))), "true")
+	// AND A SYSTEM COLOUR IS ITS OWN COLOUR AND NOT A FALLBACK TO BLACK, in the
+	// case the author wrote it: `LinkText` is #0000ee, and 238/256 is exact.
+	linkPDF := renderText(`<html><head><style>` + fontCSS +
+		`body{margin:0;display:contents}` +
+		`p{font:16px A;line-height:20px;width:400px;margin:0;color:LinkText}` +
+		`</style></head><body><p>hello</p></body></html>`)
+	check("and a declared LinkText is the link blue",
+		fmt.Sprint(bytes.Contains(linkPDF, []byte("\n0 0 0.9296875 rg\n"))),
+		"true")
+	// AND A BORDER WITH NO DECLARED COLOUR PAINTS, which is the same gap one
+	// step further: `border-color` is `currentcolor`, and that was `canvastext`.
+	boxPDF := renderText(`<html><head><style>` + fontCSS +
+		`body{margin:0;display:contents}` +
+		`div{width:100px;height:50px;border:3px solid;color:Mark}` +
+		`</style></head><body><div></div></body></html>`)
+	check("and a border with no colour of its own paints its currentcolor",
+		fmt.Sprint(bytes.Contains(boxPDF,
+			[]byte("\n0.99609375 0.99609375 0 rg\n"))), "true")
+
 	// AND THE TEXT COPIES, which until D847 it did not: the ToUnicode CMap was
 	// written from an EMPTY pair list, so a reader selecting `hello` got nothing.
 	// 9.10.3's `bfchar` maps a glyph to a character, and `hello` is four distinct

@@ -47,11 +47,58 @@ for name, row in EXTRA.items():
     if name not in seen:
         seen[name] = row
 
+# THE SYSTEM COLOURS, css-color-4 §6.2, which are not in the keyword corpus
+# because their values are the UA's to choose. `color`'s INITIAL VALUE IS ONE
+# OF THEM -- `canvastext` -- so an engine without them paints no text in any
+# document that never sets `color`, which is most documents.
+#
+# THE VALUES ARE A PRINT PALETTE, the light scheme, fixed: nome prints on
+# paper and has no desktop theme to consult. Chosen to agree with what the
+# mainstream engines answer in their default light scheme, so a page's
+# `canvastext` prints as the black it shows as on screen.
+SYSTEM = {
+    "accentcolor": (0, 117, 255), "accentcolortext": (255, 255, 255),
+    "activetext": (255, 0, 0), "buttonborder": (118, 118, 118),
+    "buttonface": (239, 239, 239), "buttontext": (0, 0, 0),
+    "canvas": (255, 255, 255), "canvastext": (0, 0, 0),
+    "field": (255, 255, 255), "fieldtext": (0, 0, 0),
+    "graytext": (128, 128, 128), "highlight": (181, 213, 255),
+    "highlighttext": (0, 0, 0), "linktext": (0, 0, 238),
+    "mark": (255, 255, 0), "marktext": (0, 0, 0),
+    "selecteditem": (0, 117, 255), "selecteditemtext": (255, 255, 255),
+    "visitedtext": (85, 26, 139),
+}
+# AND THE DEPRECATED ONES, css-color-4 §6.3, each of which the specification
+# maps to one of the above -- so they are spelled as that mapping and not as
+# colours of their own.
+DEPRECATED = {
+    "activeborder": "buttonborder", "activecaption": "canvas",
+    "appworkspace": "canvas", "background": "canvas",
+    "buttonhighlight": "buttonface", "buttonshadow": "buttonface",
+    "captiontext": "canvastext", "inactiveborder": "buttonborder",
+    "inactivecaption": "canvas", "inactivecaptiontext": "graytext",
+    "infobackground": "canvas", "infotext": "canvastext",
+    "menu": "canvas", "menutext": "canvastext", "scrollbar": "canvas",
+    "threeddarkshadow": "buttonborder", "threedface": "buttonface",
+    "threedhighlight": "buttonborder", "threedlightshadow": "buttonborder",
+    "threedshadow": "buttonborder", "window": "canvas",
+    "windowframe": "buttonborder", "windowtext": "canvastext",
+}
+system = dict(SYSTEM)
+for name, to in DEPRECATED.items():
+    system[name] = SYSTEM[to]
+
 names = sorted(seen)
 blob, rows = [], []
 for n in names:
     r, g, b, a = seen[n]
     rows.append((len(blob), len(n), r, g, b, a))
+    blob.extend(n.encode("ascii"))
+# ONE BLOB for both tables, so one comparison reads either.
+srows = []
+for n in sorted(system):
+    r, g, b = system[n]
+    srows.append((len(blob), len(n), r, g, b, 100000))
     blob.extend(n.encode("ascii"))
 
 
@@ -86,4 +133,13 @@ print(f''';; The CSS named colours -- all {len(names)} of them, including `trans
   :stride 6
   :data [{flat([x for r in rows for x in r], per=12)}]
   :accessors {{^I32 color-count [^I32 ignored]
-              ^I32 color-at [^I32 ignored ^I32 i ^I32 f]}})''')
+              ^I32 color-at [^I32 ignored ^I32 i ^I32 f]}})
+
+;; The system colours (css-color-4 §6.2 and the deprecated §6.3 names), the
+;; same row shape, sorted, their names in the same blob.
+(defdata ^:pub system-rows
+  :emitter kin.lang/flat-array
+  :stride 6
+  :data [{flat([x for r in srows for x in r], per=12)}]
+  :accessors {{^I32 system-count [^I32 ignored]
+              ^I32 system-at [^I32 ignored ^I32 i ^I32 f]}})''')

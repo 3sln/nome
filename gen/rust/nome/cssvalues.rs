@@ -3728,20 +3728,9 @@ pub fn alpha_from_percent(v: i32) -> i32 {
     }
     return a;
 }
-pub(crate) fn name_cmp(b: &[u8], at: i32, end: i32, row: i32) -> i32 {
-    // The lowercased name at `at` against colour row `row`.
-    // 
-    // DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
-    // and a raw byte comparison would say it is not. This is the same
-    // decision the selector matcher made for the same reason, and it
-    // uses the tokenizer's own `name-cp`/`name-next` so that what
-    // counts as an escape is decided in exactly one place.
-    // 
-    // A non-ASCII code point compares above every byte in the table,
-    // which keeps the ordering total and so keeps the binary search
-    // honest.
-    let off: i32 = COLOR_ROWS[(row * 6 + 0) as usize];
-    let want: i32 = COLOR_ROWS[(row * 6 + 1) as usize];
+pub(crate) fn span_cmp(b: &[u8], at: i32, end: i32, off: i32, want: i32) -> i32 {
+    // The lowercased name at `at` against `want` bytes of the name
+    // blob at `off` -- `name-cmp`'s comparison, for either table.
     let mut j: i32 = at;
     let mut k: i32 = 0;
     while j < end {
@@ -3763,6 +3752,45 @@ pub(crate) fn name_cmp(b: &[u8], at: i32, end: i32, row: i32) -> i32 {
         return -1;
     }
     return 0;
+}
+pub(crate) fn name_cmp(b: &[u8], at: i32, end: i32, row: i32) -> i32 {
+    // The lowercased name at `at` against colour row `row`.
+    // 
+    // DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
+    // and a raw byte comparison would say it is not. This is the same
+    // decision the selector matcher made for the same reason, and it
+    // uses the tokenizer's own `name-cp`/`name-next` so that what
+    // counts as an escape is decided in exactly one place.
+    // 
+    // A non-ASCII code point compares above every byte in the table,
+    // which keeps the ordering total and so keeps the binary search
+    // honest.
+    return span_cmp(b, at, end, COLOR_ROWS[(row * 6 + 0) as usize], COLOR_ROWS[(row * 6 + 1) as usize]);
+}
+pub fn system_keyword(b: &[u8], at: i32, end: i32) -> i32 {
+    // The row for a SYSTEM colour -- css-color-4 §6.2, and the
+    // deprecated §6.3 names mapped as §6.3 maps them -- or -1.
+    // 
+    // A USED VALUE, and a print palette: the specification leaves
+    // their values to the UA, and nome's are the light scheme's,
+    // fixed, generated with the named colours in `colornames.kin`.
+    // `color`'s initial value is `canvastext`, so this is what an
+    // undeclared text colour resolves through.
+    let mut lo: i32 = 0;
+    let mut hi: i32 = 42;
+    while lo < hi {
+        let mid: i32 = lo + ((hi - lo) / 2);
+        let c: i32 = span_cmp(b, at, end, SYSTEM_ROWS[(mid * 6 + 0) as usize], SYSTEM_ROWS[(mid * 6 + 1) as usize]);
+        if c == 0 {
+            return mid;
+        }
+        if c < 0 {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    return -1;
 }
 pub fn color_keyword(b: &[u8], at: i32, end: i32) -> i32 {
     // The row for a named colour, or -1. A binary search, because the
@@ -4488,7 +4516,12 @@ pub fn parse_color_range(mut out: &mut crate::port::Cells, mut mprog: &mut crate
         }
         let row: i32 = color_keyword(b, crate::port::cells_at(toks, i + 1), crate::port::cells_at(toks, i + 1) + crate::port::cells_at(toks, i + 2));
         if row < 0 {
-            return ck_none();
+            let at: i32 = crate::port::cells_at(toks, i + 1);
+            let sys: i32 = system_keyword(b, at, at + crate::port::cells_at(toks, i + 2));
+            if sys < 0 {
+                return ck_none();
+            }
+            return push_rgba(out, SYSTEM_ROWS[(sys * 6 + 2) as usize], SYSTEM_ROWS[(sys * 6 + 3) as usize], SYSTEM_ROWS[(sys * 6 + 4) as usize], SYSTEM_ROWS[(sys * 6 + 5) as usize]);
         }
         return push_rgba(out, COLOR_ROWS[(row * 6 + 2) as usize], COLOR_ROWS[(row * 6 + 3) as usize], COLOR_ROWS[(row * 6 + 4) as usize], COLOR_ROWS[(row * 6 + 5) as usize]);
     }

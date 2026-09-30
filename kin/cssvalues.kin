@@ -13,7 +13,8 @@
   (:require [nome.lang :refer [I32 I64 Blob Cells i64 i32]]
             [nome.port :refer [blob-u8 cells-len cells-at cells-push cells-set
                                cells-drop]]
-            [nome.colornames :refer [color-byte color-at color-count]]
+            [nome.colornames :refer [color-byte color-at color-count
+                                         system-at system-count]]
             [nome.lu :refer [lu-one lu-limit lu-clamp round-div]]
             [nome.mathfn :refer [mt-one mt-sin mt-cos mt-tan
                                  mt-sin-at mt-cos-at mt-tan-at mt-asin
@@ -3110,21 +3111,10 @@
 
 ;; ---------------------------------------------------------- the keywords
 
-(defn ^I32 name-cmp [^Blob b ^I32 at ^I32 end ^I32 row]
-  (comment "The lowercased name at `at` against colour row `row`.")
-  (comment "")
-  (comment "DECODED AS IT GOES, never materialised: `b\\6C ack` is `black`")
-  (comment "and a raw byte comparison would say it is not. This is the same")
-  (comment "decision the selector matcher made for the same reason, and it")
-  (comment "uses the tokenizer's own `name-cp`/`name-next` so that what")
-  (comment "counts as an escape is decided in exactly one place.")
-  (comment "")
-  (comment "A non-ASCII code point compares above every byte in the table,")
-  (comment "which keeps the ordering total and so keeps the binary search")
-  (comment "honest.")
-  (let [^I32 off (color-at 0 row 0)
-        ^I32 want (color-at 0 row 1)
-        ^:mut ^I32 j at
+(defn ^I32 span-cmp [^Blob b ^I32 at ^I32 end ^I32 off ^I32 want]
+  (comment "The lowercased name at `at` against `want` bytes of the name")
+  (comment "blob at `off` -- `name-cmp`'s comparison, for either table.")
+  (let [^:mut ^I32 j at
         ^:mut ^I32 k 0]
     (while (< j end)
       (do (if (>= k want)
@@ -3138,6 +3128,42 @@
     (if (< k want)
       (return -1))
     (return 0)))
+
+(defn ^I32 name-cmp [^Blob b ^I32 at ^I32 end ^I32 row]
+  (comment "The lowercased name at `at` against colour row `row`.")
+  (comment "")
+  (comment "DECODED AS IT GOES, never materialised: `b\\6C ack` is `black`")
+  (comment "and a raw byte comparison would say it is not. This is the same")
+  (comment "decision the selector matcher made for the same reason, and it")
+  (comment "uses the tokenizer's own `name-cp`/`name-next` so that what")
+  (comment "counts as an escape is decided in exactly one place.")
+  (comment "")
+  (comment "A non-ASCII code point compares above every byte in the table,")
+  (comment "which keeps the ordering total and so keeps the binary search")
+  (comment "honest.")
+  (return (span-cmp b at end (color-at 0 row 0) (color-at 0 row 1))))
+
+(defn ^:pub ^I32 system-keyword [^Blob b ^I32 at ^I32 end]
+  (comment "The row for a SYSTEM colour -- css-color-4 §6.2, and the")
+  (comment "deprecated §6.3 names mapped as §6.3 maps them -- or -1.")
+  (comment "")
+  (comment "A USED VALUE, and a print palette: the specification leaves")
+  (comment "their values to the UA, and nome's are the light scheme's,")
+  (comment "fixed, generated with the named colours in `colornames.kin`.")
+  (comment "`color`'s initial value is `canvastext`, so this is what an")
+  (comment "undeclared text colour resolves through.")
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (system-count 0)]
+    (while (< lo hi)
+      (let [^I32 mid (+ lo (quot (- hi lo) 2))
+            ^I32 c (span-cmp b at end (system-at 0 mid 0)
+                             (system-at 0 mid 1))]
+        (if (== c 0)
+          (return mid))
+        (if (< c 0)
+          (set hi mid)
+          (set lo (+ mid 1)))))
+    (return -1)))
 
 (defn ^:pub ^I32 color-keyword [^Blob b ^I32 at ^I32 end]
   (comment "The row for a named colour, or -1. A binary search, because the")
@@ -3776,7 +3802,14 @@
                                           (+ (cells-at toks (+ i 1))
                                              (cells-at toks (+ i 2))))]
               (if (< row 0)
-                (return (ck-none)))
+                (let [^I32 at (cells-at toks (+ i 1))
+                      ^I32 sys (system-keyword b at
+                                               (+ at (cells-at toks (+ i 2))))]
+                  (if (< sys 0)
+                    (return (ck-none)))
+                  (return (push-rgba out (system-at 0 sys 2)
+                                     (system-at 0 sys 3) (system-at 0 sys 4)
+                                     (system-at 0 sys 5)))))
               (return (push-rgba out (color-at 0 row 2) (color-at 0 row 3)
                                  (color-at 0 row 4) (color-at 0 row 5))))))
       (if (== k (ct-hash))

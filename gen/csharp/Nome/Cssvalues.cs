@@ -3725,20 +3725,9 @@ public static class Cssvalues {
         }
         return a;
     }
-    internal static int NameCmp(byte[] b, int at, int end, int row) {
-        // The lowercased name at `at` against colour row `row`.
-        // 
-        // DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
-        // and a raw byte comparison would say it is not. This is the same
-        // decision the selector matcher made for the same reason, and it
-        // uses the tokenizer's own `name-cp`/`name-next` so that what
-        // counts as an escape is decided in exactly one place.
-        // 
-        // A non-ASCII code point compares above every byte in the table,
-        // which keeps the ordering total and so keeps the binary search
-        // honest.
-        int off = Colornames.ColorRows[row * 6 + 0];
-        int want = Colornames.ColorRows[row * 6 + 1];
+    internal static int SpanCmp(byte[] b, int at, int end, int off, int want) {
+        // The lowercased name at `at` against `want` bytes of the name
+        // blob at `off` -- `name-cmp`'s comparison, for either table.
         int j = at;
         int k = 0;
         while (j < end) {
@@ -3760,6 +3749,45 @@ public static class Cssvalues {
             return -1;
         }
         return 0;
+    }
+    internal static int NameCmp(byte[] b, int at, int end, int row) {
+        // The lowercased name at `at` against colour row `row`.
+        // 
+        // DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
+        // and a raw byte comparison would say it is not. This is the same
+        // decision the selector matcher made for the same reason, and it
+        // uses the tokenizer's own `name-cp`/`name-next` so that what
+        // counts as an escape is decided in exactly one place.
+        // 
+        // A non-ASCII code point compares above every byte in the table,
+        // which keeps the ordering total and so keeps the binary search
+        // honest.
+        return SpanCmp(b, at, end, Colornames.ColorRows[row * 6 + 0], Colornames.ColorRows[row * 6 + 1]);
+    }
+    public static int SystemKeyword(byte[] b, int at, int end) {
+        // The row for a SYSTEM colour -- css-color-4 §6.2, and the
+        // deprecated §6.3 names mapped as §6.3 maps them -- or -1.
+        // 
+        // A USED VALUE, and a print palette: the specification leaves
+        // their values to the UA, and nome's are the light scheme's,
+        // fixed, generated with the named colours in `colornames.kin`.
+        // `color`'s initial value is `canvastext`, so this is what an
+        // undeclared text colour resolves through.
+        int lo = 0;
+        int hi = 42;
+        while (lo < hi) {
+            int mid = lo + ((hi - lo) / 2);
+            int c = SpanCmp(b, at, end, Colornames.SystemRows[mid * 6 + 0], Colornames.SystemRows[mid * 6 + 1]);
+            if (c == 0) {
+                return mid;
+            }
+            if (c < 0) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        return -1;
     }
     public static int ColorKeyword(byte[] b, int at, int end) {
         // The row for a named colour, or -1. A binary search, because the
@@ -4485,7 +4513,12 @@ public static class Cssvalues {
             }
             int row = ColorKeyword(b, nome.Port.CellsAt(toks, i + 1), nome.Port.CellsAt(toks, i + 1) + nome.Port.CellsAt(toks, i + 2));
             if (row < 0) {
-                return CkNone();
+                int at = nome.Port.CellsAt(toks, i + 1);
+                int sys = SystemKeyword(b, at, at + nome.Port.CellsAt(toks, i + 2));
+                if (sys < 0) {
+                    return CkNone();
+                }
+                return PushRgba(@out, Colornames.SystemRows[sys * 6 + 2], Colornames.SystemRows[sys * 6 + 3], Colornames.SystemRows[sys * 6 + 4], Colornames.SystemRows[sys * 6 + 5]);
             }
             return PushRgba(@out, Colornames.ColorRows[row * 6 + 2], Colornames.ColorRows[row * 6 + 3], Colornames.ColorRows[row * 6 + 4], Colornames.ColorRows[row * 6 + 5]);
         }

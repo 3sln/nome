@@ -839,6 +839,14 @@ absolutely sized boxes, with resolved colours, resolved fonts, resolved glyph
 runs and no unresolved references. It is *static* — every question a painter
 could ask has already been answered.
 
+**A system colour is resolved there too, to a fixed print palette.**
+css-color-4 §6.2 leaves the values of `Canvas`, `CanvasText`, `LinkText` and
+the rest to the UA, and a computed value keeps the keyword (`color` computes to
+`canvastext` when nothing sets it). The USED value is nome's: the light
+scheme, fixed, black text on white — nome prints on paper and has no desktop
+theme to consult. The palette is generated with the named colours in
+`kin/colornames.kin`, and §6.3's deprecated names map as §6.3 maps them.
+
 **Projection is a loop, not a pass.** `target-counter()` and page references
 cannot be resolved before layout — a page number is only known once pagination
 is — but the rendered text of a reference changes the width of the line holding

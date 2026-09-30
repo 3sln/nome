@@ -3725,20 +3725,9 @@ public final class Cssvalues {
         }
         return a;
     }
-    public static int nameCmp(byte[] b, int at, int end, int row) {
-        // The lowercased name at `at` against colour row `row`.
-        // 
-        // DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
-        // and a raw byte comparison would say it is not. This is the same
-        // decision the selector matcher made for the same reason, and it
-        // uses the tokenizer's own `name-cp`/`name-next` so that what
-        // counts as an escape is decided in exactly one place.
-        // 
-        // A non-ASCII code point compares above every byte in the table,
-        // which keeps the ordering total and so keeps the binary search
-        // honest.
-        int off = Colornames.COLOR_ROWS[row * 6 + 0];
-        int want = Colornames.COLOR_ROWS[row * 6 + 1];
+    public static int spanCmp(byte[] b, int at, int end, int off, int want) {
+        // The lowercased name at `at` against `want` bytes of the name
+        // blob at `off` -- `name-cmp`'s comparison, for either table.
         int j = at;
         int k = 0;
         while (j < end) {
@@ -3760,6 +3749,45 @@ public final class Cssvalues {
             return -1;
         }
         return 0;
+    }
+    public static int nameCmp(byte[] b, int at, int end, int row) {
+        // The lowercased name at `at` against colour row `row`.
+        // 
+        // DECODED AS IT GOES, never materialised: `b\6C ack` is `black`
+        // and a raw byte comparison would say it is not. This is the same
+        // decision the selector matcher made for the same reason, and it
+        // uses the tokenizer's own `name-cp`/`name-next` so that what
+        // counts as an escape is decided in exactly one place.
+        // 
+        // A non-ASCII code point compares above every byte in the table,
+        // which keeps the ordering total and so keeps the binary search
+        // honest.
+        return spanCmp(b, at, end, Colornames.COLOR_ROWS[row * 6 + 0], Colornames.COLOR_ROWS[row * 6 + 1]);
+    }
+    public static int systemKeyword(byte[] b, int at, int end) {
+        // The row for a SYSTEM colour -- css-color-4 §6.2, and the
+        // deprecated §6.3 names mapped as §6.3 maps them -- or -1.
+        // 
+        // A USED VALUE, and a print palette: the specification leaves
+        // their values to the UA, and nome's are the light scheme's,
+        // fixed, generated with the named colours in `colornames.kin`.
+        // `color`'s initial value is `canvastext`, so this is what an
+        // undeclared text colour resolves through.
+        int lo = 0;
+        int hi = 42;
+        while (lo < hi) {
+            int mid = lo + ((hi - lo) / 2);
+            int c = spanCmp(b, at, end, Colornames.SYSTEM_ROWS[mid * 6 + 0], Colornames.SYSTEM_ROWS[mid * 6 + 1]);
+            if (c == 0) {
+                return mid;
+            }
+            if (c < 0) {
+                hi = mid;
+            } else {
+                lo = mid + 1;
+            }
+        }
+        return -1;
     }
     public static int colorKeyword(byte[] b, int at, int end) {
         // The row for a named colour, or -1. A binary search, because the
@@ -4485,7 +4513,12 @@ public final class Cssvalues {
             }
             int row = colorKeyword(b, nome.Port.cellsAt(toks, i + 1), nome.Port.cellsAt(toks, i + 1) + nome.Port.cellsAt(toks, i + 2));
             if (row < 0) {
-                return ckNone();
+                int at = nome.Port.cellsAt(toks, i + 1);
+                int sys = systemKeyword(b, at, at + nome.Port.cellsAt(toks, i + 2));
+                if (sys < 0) {
+                    return ckNone();
+                }
+                return pushRgba(out, Colornames.SYSTEM_ROWS[sys * 6 + 2], Colornames.SYSTEM_ROWS[sys * 6 + 3], Colornames.SYSTEM_ROWS[sys * 6 + 4], Colornames.SYSTEM_ROWS[sys * 6 + 5]);
             }
             return pushRgba(out, Colornames.COLOR_ROWS[row * 6 + 2], Colornames.COLOR_ROWS[row * 6 + 3], Colornames.COLOR_ROWS[row * 6 + 4], Colornames.COLOR_ROWS[row * 6 + 5]);
         }
