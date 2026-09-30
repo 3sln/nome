@@ -1624,10 +1624,17 @@ public sealed class Document {
                 eis, eie, bsize, isize);
             // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
             string pctProp = nome.Wm.WmVertical(mode) == 1 ? "height" : "width";
-            int p = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(
-                Value(el, pctProp)));
+            string pv = Value(el, pctProp).Trim();
+            int p = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(pv));
             if (p != nome.Sizing.SzAuto()) {
                 nome.Blocklayout.BmSetPct(model, row, p);
+            } else if (pv.Contains("%")) {
+                // AND A `calc()` WITH A PERCENTAGE IN IT (D906).
+                var split = LengthSplit(el, pctProp, pv);
+                if (split != null) {
+                    nome.Blocklayout.BmSetPct(model, row, split[0]);
+                    nome.Blocklayout.BmSetPctAdd(model, row, split[1]);
+                }
             }
             // AND PERCENTAGE MARGINS AND PADDINGS (D881).
             int[] terms = {nome.Wm.LgBlockStart(), nome.Wm.LgBlockEnd(),
@@ -2171,7 +2178,8 @@ public sealed class Document {
     /// layout's to know, so the caller hands it to `bm-set-pct` (D877).</summary>
     private int SizeLu(int el, string prop) {
         string v = Value(el, prop).Trim();
-        if (v.Length == 0 || v == "auto" || v.EndsWith("%")) {
+        // ANY PERCENTAGE, bare or inside a `calc()` (D906).
+        if (v.Length == 0 || v == "auto" || v.Contains("%")) {
             return nome.Sizing.SzAuto();
         }
         return LengthIn(el, prop, v);
@@ -4824,6 +4832,23 @@ public sealed class Document {
         nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, prop)), Cfg.RootFontSize,
             0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
         return LengthWith(ctx, text);
+    }
+
+    /// <summary>A length with a percentage in it, split for layout (D906); see
+    /// the Go host's `lengthSplit`.</summary>
+    private int[] LengthSplit(int el, string prop, string text) {
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(text.Trim());
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, b);
+        var ctx = nome.Port.NewCells();
+        nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, prop)), Cfg.RootFontSize,
+            0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
+        var outs = nome.Port.NewCells();
+        if (nome.Cssvalues.AbsLengthSplit(nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), ctx, b, toks, 0, nome.Port.CellsLen(toks), outs) != 1) {
+            return null;
+        }
+        return new int[] {nome.Port.CellsAt(outs, 0), nome.Port.CellsAt(outs, 1)};
     }
 
     /// <summary>An element's used `line-height`, or nought for `normal` (D902);

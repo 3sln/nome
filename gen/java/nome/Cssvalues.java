@@ -2973,6 +2973,60 @@ public final class Cssvalues {
         }
         return evalMath(stack, prog, ctx);
     }
+    public static int absLengthSplit(nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks, int from, int to, nome.Port.Cells out) {
+        // A length with a PERCENTAGE in it -- `calc(100% - 20px)` -- as the
+        // two numbers layout can hold before it knows the basis: the
+        // percentage, in 64ths of a percent (`50%` is 3200), and the length
+        // added to it (D906). Pushes both onto `out` and answers 1, or
+        // answers nought for a value that is not a length or not LINEAR in
+        // its basis.
+        // 
+        // IT ASKS THE VALUE THREE TIMES rather than taking the calculation
+        // apart: at a basis of nought the percentage vanishes and what is
+        // left is the length; at 6400 LayoutUnits the difference IS the
+        // percentage in 64ths of one; and at 12800 the difference must be
+        // twice that, or the value is `min()`, `max()` or `clamp()` across
+        // the basis -- which is not a percentage plus a length and has no
+        // place in two cells. Nought then, and the caller's `auto`. One
+        // LayoutUnit of rounding is allowed each way.
+        // 
+        // THE CONTEXT's BASIS IS RESTORED, so a caller's context is the one
+        // it passed.
+        int was = nome.Port.cellsAt(ctx, cxBasis());
+        int wasok = nome.Port.cellsAt(ctx, cxBasisOk());
+        nome.Port.cellsSet(ctx, cxBasisOk(), 1);
+        nome.Port.cellsSet(ctx, cxBasis(), 0);
+        int k0 = absLength(prog, ops, stack, ctx, b, toks, from, to);
+        int f0 = mathValue(stack);
+        nome.Port.cellsSet(ctx, cxBasis(), 6400);
+        int k1 = absLength(prog, ops, stack, ctx, b, toks, from, to);
+        int f1 = mathValue(stack);
+        nome.Port.cellsSet(ctx, cxBasis(), 12800);
+        int k2 = absLength(prog, ops, stack, ctx, b, toks, from, to);
+        int f2 = mathValue(stack);
+        nome.Port.cellsSet(ctx, cxBasis(), was);
+        nome.Port.cellsSet(ctx, cxBasisOk(), wasok);
+        if (k0 != evLength()) {
+            return 0;
+        }
+        if (k1 != evLength()) {
+            return 0;
+        }
+        if (k2 != evLength()) {
+            return 0;
+        }
+        int d1 = f1 - f0;
+        int off = (f2 - f0) - (2 * d1);
+        if (off > 1) {
+            return 0;
+        }
+        if (off < -1) {
+            return 0;
+        }
+        nome.Port.cellsPush(out, d1);
+        nome.Port.cellsPush(out, f0);
+        return 1;
+    }
     public static int fsLoneIdent(nome.Port.Cells toks, int from, int to) {
         // The one IDENT token in `from`..`to`, or -1 when the range holds
         // anything else. Whitespace and comments do not count, so

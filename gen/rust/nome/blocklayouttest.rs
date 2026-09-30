@@ -458,7 +458,7 @@ fn test_layout_is_a_pure_function() {
 }
 #[test]
 fn test_the_arenas() {
-    crate::port::assert_eq(bm_stride(), 33, "the box model stride is thirty-three");
+    crate::port::assert_eq(bm_stride(), 34, "the box model stride is thirty-four");
     crate::port::assert_eq(br_stride(), 3, "a result row is three");
     crate::port::assert_eq(bl_margin(sz_auto()), 0, "an auto block margin is zero");
     crate::port::assert_eq(bl_margin(1280), 1280, "and a real one is itself");
@@ -1685,4 +1685,14 @@ fn test_the_minimums_initial_value_floors_a_negative_width() {
     let r: i32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
     let kid: i32 = fr_child(frags, links, r, 0);
     crate::port::assert_eq(isize(frags, kid), 16000, "the content is nought and the border box is the edges");
+}
+#[test]
+fn test_a_calc_width_is_a_percentage_plus_a_length() {
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    bm_set_pct(model, 0, 6400);
+    bm_set_pct_add(model, 0, -1280);
+    crate::port::assert_eq(bm_used_inline(model, 0, 25600), 24320, "a 400px block less 20px");
+    bm_set_pct_add(model, 0, 0);
+    crate::port::assert_eq(bm_used_inline(model, 0, 25600), 25600, "and a bare percentage adds nothing");
 }

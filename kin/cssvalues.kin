@@ -43,6 +43,7 @@
                               and or bit-and bit-or]]))
 
 (declarefn skip-to-dot)
+(declarefn math-value)
 (declarefn milli-value)
 (declarefn exponent-of)
 (declarefn read-exponent)
@@ -2454,6 +2455,58 @@
   (if (!= (parse-math-range prog ops b toks from to) 1)
     (return (ev-invalid)))
   (return (eval-math stack prog ctx)))
+
+(defn ^:pub ^I32 abs-length-split [^:mut ^Cells prog ^:mut ^Cells ops
+                                  ^:mut ^Cells stack ^:mut ^Cells ctx ^Blob b
+                                  ^Cells toks ^I32 from ^I32 to
+                                  ^:mut ^Cells out]
+  (comment "A length with a PERCENTAGE in it -- `calc(100% - 20px)` -- as the")
+  (comment "two numbers layout can hold before it knows the basis: the")
+  (comment "percentage, in 64ths of a percent (`50%` is 3200), and the length")
+  (comment "added to it (D906). Pushes both onto `out` and answers 1, or")
+  (comment "answers nought for a value that is not a length or not LINEAR in")
+  (comment "its basis.")
+  (comment "")
+  (comment "IT ASKS THE VALUE THREE TIMES rather than taking the calculation")
+  (comment "apart: at a basis of nought the percentage vanishes and what is")
+  (comment "left is the length; at 6400 LayoutUnits the difference IS the")
+  (comment "percentage in 64ths of one; and at 12800 the difference must be")
+  (comment "twice that, or the value is `min()`, `max()` or `clamp()` across")
+  (comment "the basis -- which is not a percentage plus a length and has no")
+  (comment "place in two cells. Nought then, and the caller's `auto`. One")
+  (comment "LayoutUnit of rounding is allowed each way.")
+  (comment "")
+  (comment "THE CONTEXT's BASIS IS RESTORED, so a caller's context is the one")
+  (comment "it passed.")
+  (let [^I32 was (cells-at ctx (cx-basis))
+        ^I32 wasok (cells-at ctx (cx-basis-ok))]
+    (cells-set ctx (cx-basis-ok) 1)
+    (cells-set ctx (cx-basis) 0)
+    (let [^I32 k0 (abs-length prog ops stack ctx b toks from to)
+          ^I32 f0 (math-value stack)]
+      (cells-set ctx (cx-basis) 6400)
+      (let [^I32 k1 (abs-length prog ops stack ctx b toks from to)
+            ^I32 f1 (math-value stack)]
+        (cells-set ctx (cx-basis) 12800)
+        (let [^I32 k2 (abs-length prog ops stack ctx b toks from to)
+              ^I32 f2 (math-value stack)]
+          (cells-set ctx (cx-basis) was)
+          (cells-set ctx (cx-basis-ok) wasok)
+          (if (!= k0 (ev-length))
+            (return 0))
+          (if (!= k1 (ev-length))
+            (return 0))
+          (if (!= k2 (ev-length))
+            (return 0))
+          (let [^I32 d1 (- f1 f0)
+                ^I32 off (- (- f2 f0) (* 2 d1))]
+            (if (> off 1)
+              (return 0))
+            (if (< off -1)
+              (return 0))
+            (cells-push out d1)
+            (cells-push out f0)
+            (return 1)))))))
 
 (defn ^I32 fs-lone-ident [^Cells toks ^I32 from ^I32 to]
   (comment "The one IDENT token in `from`..`to`, or -1 when the range holds")

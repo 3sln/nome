@@ -951,10 +951,17 @@ public final class Document {
                 eis, eie, bsize, isize);
             // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
             String pctProp = nome.Wm.wmVertical(mode) == 1 ? "height" : "width";
-            int p = nome.Sizing.szPctOf(value(el, pctProp).getBytes(
-                java.nio.charset.StandardCharsets.UTF_8));
+            String pv = value(el, pctProp).trim();
+            int p = nome.Sizing.szPctOf(pv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
             if (p != nome.Sizing.szAuto()) {
                 nome.Blocklayout.bmSetPct(model, row, p);
+            } else if (pv.contains("%")) {
+                // AND A `calc()` WITH A PERCENTAGE IN IT (D906).
+                int[] split = lengthSplit(el, pctProp, pv);
+                if (split != null) {
+                    nome.Blocklayout.bmSetPct(model, row, split[0]);
+                    nome.Blocklayout.bmSetPctAdd(model, row, split[1]);
+                }
             }
             // AND PERCENTAGE MARGINS AND PADDINGS (D881).
             int[] terms = {nome.Wm.lgBlockStart(), nome.Wm.lgBlockEnd(),
@@ -1510,7 +1517,8 @@ public final class Document {
      */
     private int sizeLu(int el, String prop) {
         String v = value(el, prop).trim();
-        if (v.isEmpty() || v.equals("auto") || v.endsWith("%")) {
+        // ANY PERCENTAGE, bare or inside a `calc()` (D906).
+        if (v.isEmpty() || v.equals("auto") || v.contains("%")) {
             return nome.Sizing.szAuto();
         }
         return lengthIn(el, prop, v);
@@ -3980,6 +3988,22 @@ public final class Document {
         nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, prop)), cfg.rootFontSize,
             0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
         return lengthWith(ctx, text);
+    }
+
+    /** A length with a percentage in it, split for layout (D906); see the Go host's `lengthSplit`. */
+    private int[] lengthSplit(int el, String prop, String text) {
+        byte[] b = text.trim().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, b);
+        nome.Port.Cells ctx = nome.Port.newCells();
+        nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, prop)), cfg.rootFontSize,
+            0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
+        nome.Port.Cells out = nome.Port.newCells();
+        if (nome.Cssvalues.absLengthSplit(nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), ctx, b, toks, 0, nome.Port.cellsLen(toks), out) != 1) {
+            return null;
+        }
+        return new int[] {nome.Port.cellsAt(out, 0), nome.Port.cellsAt(out, 1)};
     }
 
     /** An element's used `line-height`, or nought for `normal` (D902); see the Go host's `lineHeightOf`. */

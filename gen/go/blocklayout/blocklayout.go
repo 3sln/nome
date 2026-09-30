@@ -18,7 +18,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 33
+	return 34
 }
 
 func BmMarginBlockStart() int32 {
@@ -117,6 +117,10 @@ func BmBorderBox() int32 {
 	return 32
 }
 
+func BmInlinePctAdd() int32 {
+	return 33
+}
+
 func BmCount(model *port.Cells) int32 {
 	return port.CellsLen(model) / BmStride()
 }
@@ -190,6 +194,22 @@ func BmSetPct(model *port.Cells, box int32, pct int32) int32 {
 	// percent: `50%` is 3200.
 	port.CellsSet(model, (box*BmStride())+BmInlinePct(), pct)
 	return 0
+}
+
+func BmSetPctAdd(model *port.Cells, box int32, add int32) int32 {
+	// And the length a `calc()` adds to it (D906).
+	port.CellsSet(model, (box*BmStride())+BmInlinePctAdd(), add)
+	return 0
+}
+
+func BmPctAddOf(model *port.Cells, box int32) int32 {
+	if box < 0 {
+		return 0
+	}
+	if box >= BmCount(model) {
+		return 0
+	}
+	return port.CellsAt(model, (box*BmStride())+BmInlinePctAdd())
 }
 
 func BmSetEdgePct(model *port.Cells, box int32, k int32, pct int32) int32 {
@@ -403,7 +423,7 @@ func bmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 		// because its edges have to come off it and `avail` is in
 		// hand: the same number `bm-used-inline` would reach.
 		if sizing.SzIsAuto(pct) == 0 {
-			port.CellsSet(model, row+BmInlineSize(), bmLessEdges(lu.LuScale(avail, pct, 6400), edges))
+			port.CellsSet(model, row+BmInlineSize(), bmLessEdges(lu.LuAdd(lu.LuScale(avail, pct, 6400), port.CellsAt(model, row+BmInlinePctAdd())), edges))
 			port.CellsSet(model, row+BmInlinePct(), sizing.SzAuto())
 		}
 		if sizing.SzIsAuto(pct) == 1 {
@@ -433,7 +453,8 @@ func BmUsedInline(model *port.Cells, box int32, avail int32) int32 {
 	if sizing.SzIsAuto(avail) == 1 {
 		return sizing.SzAuto()
 	}
-	return lu.LuScale(avail, pct, 6400)
+	// AND WHAT A `calc()` ADDS (D906), nought for a bare percentage.
+	return lu.LuAdd(lu.LuScale(avail, pct, 6400), BmPctAddOf(model, box))
 }
 
 func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32, bbs int32, bbe int32, bis int32, bie int32, minsize int32, maxsize int32) int32 {
@@ -472,6 +493,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, sizing.SzNoMax())
 	port.CellsPush(model, sizing.SzAuto())
 	port.CellsPush(model, sizing.SzAuto())
+	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	return row
 }

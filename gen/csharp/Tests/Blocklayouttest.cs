@@ -453,7 +453,7 @@ public static class Blocklayouttest {
     }
     [Xunit.Fact]
     public static void TestTheArenas() {
-        nome.Port.AssertEq(Blocklayout.BmStride(), 33, "the box model stride is thirty-three");
+        nome.Port.AssertEq(Blocklayout.BmStride(), 34, "the box model stride is thirty-four");
         nome.Port.AssertEq(Blocklayout.BrStride(), 3, "a result row is three");
         nome.Port.AssertEq(Blocklayout.BlMargin(Sizing.SzAuto()), 0, "an auto block margin is zero");
         nome.Port.AssertEq(Blocklayout.BlMargin(1280), 1280, "and a real one is itself");
@@ -1680,5 +1680,15 @@ public static class Blocklayouttest {
         int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
         int kid = Fragment.FrChild(frags, links, r, 0);
         nome.Port.AssertEq(Isize(frags, kid), 16000, "the content is nought and the border box is the edges");
+    }
+    [Xunit.Fact]
+    public static void TestACalcWidthIsAPercentagePlusALength() {
+        nome.Port.Cells model = nome.Port.NewCells();
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        Blocklayout.BmSetPct(model, 0, 6400);
+        Blocklayout.BmSetPctAdd(model, 0, -1280);
+        nome.Port.AssertEq(Blocklayout.BmUsedInline(model, 0, 25600), 24320, "a 400px block less 20px");
+        Blocklayout.BmSetPctAdd(model, 0, 0);
+        nome.Port.AssertEq(Blocklayout.BmUsedInline(model, 0, 25600), 25600, "and a bare percentage adds nothing");
     }
 }

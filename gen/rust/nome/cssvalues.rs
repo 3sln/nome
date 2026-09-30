@@ -2976,6 +2976,60 @@ pub fn abs_length(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::
     }
     return eval_math(stack, prog, ctx);
 }
+pub fn abs_length_split(mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // A length with a PERCENTAGE in it -- `calc(100% - 20px)` -- as the
+    // two numbers layout can hold before it knows the basis: the
+    // percentage, in 64ths of a percent (`50%` is 3200), and the length
+    // added to it (D906). Pushes both onto `out` and answers 1, or
+    // answers nought for a value that is not a length or not LINEAR in
+    // its basis.
+    // 
+    // IT ASKS THE VALUE THREE TIMES rather than taking the calculation
+    // apart: at a basis of nought the percentage vanishes and what is
+    // left is the length; at 6400 LayoutUnits the difference IS the
+    // percentage in 64ths of one; and at 12800 the difference must be
+    // twice that, or the value is `min()`, `max()` or `clamp()` across
+    // the basis -- which is not a percentage plus a length and has no
+    // place in two cells. Nought then, and the caller's `auto`. One
+    // LayoutUnit of rounding is allowed each way.
+    // 
+    // THE CONTEXT's BASIS IS RESTORED, so a caller's context is the one
+    // it passed.
+    let was: i32 = crate::port::cells_at(ctx, cx_basis());
+    let wasok: i32 = crate::port::cells_at(ctx, cx_basis_ok());
+    crate::port::cells_set(ctx, cx_basis_ok(), 1);
+    crate::port::cells_set(ctx, cx_basis(), 0);
+    let k0: i32 = abs_length(prog, ops, stack, ctx, b, toks, from, to);
+    let f0: i32 = math_value(stack);
+    crate::port::cells_set(ctx, cx_basis(), 6400);
+    let k1: i32 = abs_length(prog, ops, stack, ctx, b, toks, from, to);
+    let f1: i32 = math_value(stack);
+    crate::port::cells_set(ctx, cx_basis(), 12800);
+    let k2: i32 = abs_length(prog, ops, stack, ctx, b, toks, from, to);
+    let f2: i32 = math_value(stack);
+    crate::port::cells_set(ctx, cx_basis(), was);
+    crate::port::cells_set(ctx, cx_basis_ok(), wasok);
+    if k0 != ev_length() {
+        return 0;
+    }
+    if k1 != ev_length() {
+        return 0;
+    }
+    if k2 != ev_length() {
+        return 0;
+    }
+    let d1: i32 = f1 - f0;
+    let off: i32 = (f2 - f0) - (2 * d1);
+    if off > 1 {
+        return 0;
+    }
+    if off < -1 {
+        return 0;
+    }
+    crate::port::cells_push(out, d1);
+    crate::port::cells_push(out, f0);
+    return 1;
+}
 pub(crate) fn fs_lone_ident(toks: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     // The one IDENT token in `from`..`to`, or -1 when the range holds
     // anything else. Whitespace and comments do not count, so

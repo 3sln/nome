@@ -1,0 +1,49 @@
+;; A length with a percentage in it, split for layout -- D906.
+;;
+;; `abs-length-split` asks one value at three percentage bases and answers the
+;; percentage (in 64ths of one) and the length added to it -- or refuses a value
+;; that is not linear in its basis, which `min()` and `max()` across the basis
+;; are not.
+(ns nome.lengthsplittest
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.test :refer [deftest assert-eq text-blob new-cells]]
+            [nome.port :refer [cells-len cells-at]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.cssvalues :refer [abs-length-split ctx-fill]]
+            [kin.lang :refer [defn return let comment]]))
+
+(defn ^I32 split [^Blob b ^:mut ^Cells out]
+  (comment "One value split in a context whose em is 16px (1024).")
+  (let [^:mut ^Cells t (new-cells)
+        ^:mut ^Cells ctx (new-cells)]
+    (css-tokenize t b)
+    (ctx-fill ctx 1024 1024 0 0 0 0 51200 38400 0)
+    (return (abs-length-split (new-cells) (new-cells) (new-cells) ctx b t 0
+                              (cells-len t) out))))
+
+(deftest test-a-calc-is-split-into-a-percentage-and-a-length
+  (let [^:mut ^Cells out (new-cells)]
+    (assert-eq (split (text-blob "calc(100% - 20px)") out) 1 "a calc splits")
+    (assert-eq (cells-at out 0) 6400 "into all of the basis")
+    (assert-eq (cells-at out 1) -1280 "less twenty pixels")))
+
+(deftest test-an-em-in-the-length-is-the-contexts
+  (let [^:mut ^Cells out (new-cells)]
+    (assert-eq (split (text-blob "calc(50% + 1em)") out) 1 "a calc splits")
+    (assert-eq (cells-at out 0) 3200 "into half the basis")
+    (assert-eq (cells-at out 1) 1024 "and one em")))
+
+;; `min(50%, 60px)` IS NOT A PERCENTAGE PLUS A LENGTH: half the basis while
+;; that is under 60px, and 60px after. Two cells cannot hold it.
+(deftest test-a-min-across-the-basis-is-refused
+  (let [^:mut ^Cells out (new-cells)]
+    (assert-eq (split (text-blob "min(50%, 60px)") out) 0
+               "a min across the basis is refused")))
+
+;; AND `max(50%, 60px)` BENDS THE OTHER WAY: 60px until half the basis passes
+;; it, so the third answer is ABOVE twice the second where a `min()` is below --
+;; and each side of the linearity test is the only one that sees one of them.
+(deftest test-a-max-across-the-basis-is-refused
+  (let [^:mut ^Cells out (new-cells)]
+    (assert-eq (split (text-blob "max(50%, 60px)") out) 0
+               "a max across the basis is refused")))

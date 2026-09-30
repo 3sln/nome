@@ -3197,6 +3197,61 @@ func AbsLength(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.C
 	return EvalMath(stack, prog, ctx)
 }
 
+func AbsLengthSplit(prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, b []byte, toks *port.Cells, from int32, to int32, out *port.Cells) int32 {
+	// A length with a PERCENTAGE in it -- `calc(100% - 20px)` -- as the
+	// two numbers layout can hold before it knows the basis: the
+	// percentage, in 64ths of a percent (`50%` is 3200), and the length
+	// added to it (D906). Pushes both onto `out` and answers 1, or
+	// answers nought for a value that is not a length or not LINEAR in
+	// its basis.
+	//
+	// IT ASKS THE VALUE THREE TIMES rather than taking the calculation
+	// apart: at a basis of nought the percentage vanishes and what is
+	// left is the length; at 6400 LayoutUnits the difference IS the
+	// percentage in 64ths of one; and at 12800 the difference must be
+	// twice that, or the value is `min()`, `max()` or `clamp()` across
+	// the basis -- which is not a percentage plus a length and has no
+	// place in two cells. Nought then, and the caller's `auto`. One
+	// LayoutUnit of rounding is allowed each way.
+	//
+	// THE CONTEXT's BASIS IS RESTORED, so a caller's context is the one
+	// it passed.
+	var was int32 = port.CellsAt(ctx, CxBasis())
+	var wasok int32 = port.CellsAt(ctx, CxBasisOk())
+	port.CellsSet(ctx, CxBasisOk(), 1)
+	port.CellsSet(ctx, CxBasis(), 0)
+	var k0 int32 = AbsLength(prog, ops, stack, ctx, b, toks, from, to)
+	var f0 int32 = MathValue(stack)
+	port.CellsSet(ctx, CxBasis(), 6400)
+	var k1 int32 = AbsLength(prog, ops, stack, ctx, b, toks, from, to)
+	var f1 int32 = MathValue(stack)
+	port.CellsSet(ctx, CxBasis(), 12800)
+	var k2 int32 = AbsLength(prog, ops, stack, ctx, b, toks, from, to)
+	var f2 int32 = MathValue(stack)
+	port.CellsSet(ctx, CxBasis(), was)
+	port.CellsSet(ctx, CxBasisOk(), wasok)
+	if k0 != EvLength() {
+		return 0
+	}
+	if k1 != EvLength() {
+		return 0
+	}
+	if k2 != EvLength() {
+		return 0
+	}
+	var d1 int32 = f1 - f0
+	var off int32 = (f2 - f0) - (2 * d1)
+	if off > 1 {
+		return 0
+	}
+	if off < -1 {
+		return 0
+	}
+	port.CellsPush(out, d1)
+	port.CellsPush(out, f0)
+	return 1
+}
+
 func fsLoneIdent(toks *port.Cells, from int32, to int32) int32 {
 	// The one IDENT token in `from`..`to`, or -1 when the range holds
 	// anything else. Whitespace and comments do not count, so

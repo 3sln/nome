@@ -72,7 +72,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 33))
+(defn ^:pub ^I32 bm-stride [] (return 34))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -172,6 +172,13 @@
 ;; percentage paddings are lengths, `bm-resolve-blocks` after it. Each clears
 ;; its bit, so a second walk subtracts nothing.
 (defn ^:pub ^I32 bm-border-box [] (return 32))
+;; AND THE LENGTH A `calc()` ADDS TO A PERCENTAGE INLINE SIZE (D906):
+;; `calc(100% - 20px)` is the percentage in `bm-inline-pct` and -20px here, so
+;; the used size is the percentage of the containing block plus this. Nought for
+;; a bare percentage, which is every row before D906. NOT THE SIZE CELL, because
+;; `intrinsic` and `round` read a size cell that is not `auto` as a definite
+;; width, and this is not one.
+(defn ^:pub ^I32 bm-inline-pct-add [] (return 33))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -233,6 +240,18 @@
   (comment "percent: `50%` is 3200.")
   (cells-set model (+ (* box (bm-stride)) (bm-inline-pct)) pct)
   (return 0))
+
+(defn ^:pub ^I32 bm-set-pct-add [^:mut ^Cells model ^I32 box ^I32 add]
+  (comment "And the length a `calc()` adds to it (D906).")
+  (cells-set model (+ (* box (bm-stride)) (bm-inline-pct-add)) add)
+  (return 0))
+
+(defn ^:pub ^I32 bm-pct-add-of [^Cells model ^I32 box]
+  (if (< box 0)
+    (return 0))
+  (if (>= box (bm-count model))
+    (return 0))
+  (return (cells-at model (+ (* box (bm-stride)) (bm-inline-pct-add)))))
 
 (defn ^:pub ^I32 bm-set-edge-pct [^:mut ^Cells model ^I32 box ^I32 k
                                   ^I32 pct]
@@ -419,7 +438,10 @@
           (comment "hand: the same number `bm-used-inline` would reach.")
           (if (== (sz-is-auto pct) 0)
             (do (cells-set model (+ row (bm-inline-size))
-                           (bm-less-edges (lu-scale avail pct 6400) edges))
+                           (bm-less-edges
+                            (lu-add (lu-scale avail pct 6400)
+                                    (cells-at model (+ row (bm-inline-pct-add))))
+                            edges))
                 (cells-set model (+ row (bm-inline-pct)) (sz-auto))))
           (if (== (sz-is-auto pct) 1)
             (if (== (sz-is-auto isz) 0)
@@ -443,7 +465,8 @@
       (return (bm-inline-of model box)))
     (if (== (sz-is-auto avail) 1)
       (return (sz-auto)))
-    (return (lu-scale avail pct 6400))))
+    (comment "AND WHAT A `calc()` ADDS (D906), nought for a bare percentage.")
+    (return (lu-add (lu-scale avail pct 6400) (bm-pct-add-of model box)))))
 
 (defn ^:pub ^I32 bm-push-bounded [^:mut ^Cells model ^I32 mbs ^I32 mbe
                                   ^I32 mis ^I32 mie ^I32 ebs ^I32 ebe
@@ -484,6 +507,7 @@
     (cells-push model (sz-no-max))
     (cells-push model (sz-auto))
     (cells-push model (sz-auto))
+    (cells-push model 0)
     (cells-push model 0)
     (return row)))
 

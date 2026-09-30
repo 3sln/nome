@@ -5334,10 +5334,17 @@ impl Document {
                                            eie, bsize, isize);
             // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
             let pct_prop = if wm::wm_vertical(mode) == 1 { "height" } else { "width" };
-            let pv = self.value(el, pct_prop).into_bytes();
+            let pvs = self.value(el, pct_prop).trim().to_string();
+            let pv = pvs.clone().into_bytes();
             let p = sizing::sz_pct_of(&pv);
             if p != sizing::sz_auto() {
                 blocklayout::bm_set_pct(model, row, p);
+            } else if pvs.contains('%') {
+                // AND A `calc()` WITH A PERCENTAGE IN IT (D906).
+                if let Some((pct, add)) = self.length_split(el, pct_prop, &pvs) {
+                    blocklayout::bm_set_pct(model, row, pct);
+                    blocklayout::bm_set_pct_add(model, row, add);
+                }
             }
             // AND PERCENTAGE MARGINS AND PADDINGS (D881).
             let terms = [wm::lg_block_start(), wm::lg_block_end(),
@@ -5953,7 +5960,8 @@ impl Document {
     /// `bm_set_pct` (D877).
     fn size_lu(&mut self, el: i32, prop: &str) -> i32 {
         let v = self.value(el, prop).trim().to_string();
-        if v.is_empty() || v == "auto" || v.ends_with('%') {
+        // ANY PERCENTAGE, bare or inside a `calc()` (D906).
+        if v.is_empty() || v == "auto" || v.contains('%') {
             return sizing::sz_auto();
         }
         self.length_in(el, prop, &v)
@@ -7009,6 +7017,27 @@ impl Document {
         cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
                             self.cfg.viewport_width, self.cfg.viewport_height, 0);
         self.length_with(&mut ctx, text)
+    }
+
+    /// A length with a percentage in it, split for layout (D906); see the Go
+    /// host's `lengthSplit`.
+    fn length_split(&mut self, el: i32, prop: &str, text: &str) -> Option<(i32, i32)> {
+        let b = text.trim().as_bytes().to_vec();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &b);
+        let at = self.writer_of(el, prop);
+        let em = self.font_size_of(at);
+        let mut ctx = port::Cells::new();
+        cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
+                            self.cfg.viewport_width, self.cfg.viewport_height, 0);
+        let mut out = port::Cells::new();
+        let n = port::cells_len(&toks);
+        if cssvalues::abs_length_split(&mut port::Cells::new(), &mut port::Cells::new(),
+                                       &mut port::Cells::new(), &mut ctx, &b, &mut toks,
+                                       0, n, &mut out) != 1 {
+            return None;
+        }
+        Some((port::cells_at(&out, 0), port::cells_at(&out, 1)))
     }
 
     /// An element's used `line-height`, or nought for `normal` (D902); see

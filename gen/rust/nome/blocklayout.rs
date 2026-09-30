@@ -13,7 +13,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 33;
+    return 34;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -87,6 +87,9 @@ pub fn bm_block_bound_pct() -> i32 {
 pub fn bm_border_box() -> i32 {
     return 32;
 }
+pub fn bm_inline_pct_add() -> i32 {
+    return 33;
+}
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
 }
@@ -155,6 +158,20 @@ pub fn bm_set_pct(mut model: &mut crate::port::Cells, r#box: i32, pct: i32) -> i
     // percent: `50%` is 3200.
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_pct(), pct);
     return 0;
+}
+pub fn bm_set_pct_add(mut model: &mut crate::port::Cells, r#box: i32, add: i32) -> i32 {
+    // And the length a `calc()` adds to it (D906).
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_inline_pct_add(), add);
+    return 0;
+}
+pub fn bm_pct_add_of(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bm_count(model) {
+        return 0;
+    }
+    return crate::port::cells_at(model, (r#box * bm_stride()) + bm_inline_pct_add());
 }
 pub fn bm_set_edge_pct(mut model: &mut crate::port::Cells, r#box: i32, k: i32, pct: i32) -> i32 {
     // Give a pushed box a percentage edge: `k` 0 to 3 are the margins
@@ -357,7 +374,7 @@ pub(crate) fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, a
         // because its edges have to come off it and `avail` is in
         // hand: the same number `bm-used-inline` would reach.
         if sz_is_auto(pct) == 0 {
-            crate::port::cells_set(model, row + bm_inline_size(), bm_less_edges(lu_scale(avail, pct, 6400), edges));
+            crate::port::cells_set(model, row + bm_inline_size(), bm_less_edges(lu_add(lu_scale(avail, pct, 6400), crate::port::cells_at(model, row + bm_inline_pct_add())), edges));
             crate::port::cells_set(model, row + bm_inline_pct(), sz_auto());
         }
         if sz_is_auto(pct) == 1 {
@@ -386,7 +403,8 @@ pub fn bm_used_inline(model: &mut crate::port::Cells, r#box: i32, avail: i32) ->
     if sz_is_auto(avail) == 1 {
         return sz_auto();
     }
-    return lu_scale(avail, pct, 6400);
+    // AND WHAT A `calc()` ADDS (D906), nought for a bare percentage.
+    return lu_add(lu_scale(avail, pct, 6400), bm_pct_add_of(model, r#box));
 }
 pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32, minsize: i32, maxsize: i32) -> i32 {
     // One box's model row with §10.4's two clamps as well (D755).
@@ -424,6 +442,7 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, sz_no_max());
     crate::port::cells_push(model, sz_auto());
     crate::port::cells_push(model, sz_auto());
+    crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
     return row;
 }

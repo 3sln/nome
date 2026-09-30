@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 33;
+        return 34;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -80,6 +80,9 @@ public static class Blocklayout {
     public static int BmBorderBox() {
         return 32;
     }
+    public static int BmInlinePctAdd() {
+        return 33;
+    }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
     }
@@ -148,6 +151,20 @@ public static class Blocklayout {
         // percent: `50%` is 3200.
         nome.Port.CellsSet(model, (box * BmStride()) + BmInlinePct(), pct);
         return 0;
+    }
+    public static int BmSetPctAdd(nome.Port.Cells model, int box, int add) {
+        // And the length a `calc()` adds to it (D906).
+        nome.Port.CellsSet(model, (box * BmStride()) + BmInlinePctAdd(), add);
+        return 0;
+    }
+    public static int BmPctAddOf(nome.Port.Cells model, int box) {
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= BmCount(model)) {
+            return 0;
+        }
+        return nome.Port.CellsAt(model, (box * BmStride()) + BmInlinePctAdd());
     }
     public static int BmSetEdgePct(nome.Port.Cells model, int box, int k, int pct) {
         // Give a pushed box a percentage edge: `k` 0 to 3 are the margins
@@ -350,7 +367,7 @@ public static class Blocklayout {
             // because its edges have to come off it and `avail` is in
             // hand: the same number `bm-used-inline` would reach.
             if (Sizing.SzIsAuto(pct) == 0) {
-                nome.Port.CellsSet(model, row + BmInlineSize(), BmLessEdges(Lu.LuScale(avail, pct, 6400), edges));
+                nome.Port.CellsSet(model, row + BmInlineSize(), BmLessEdges(Lu.LuAdd(Lu.LuScale(avail, pct, 6400), nome.Port.CellsAt(model, row + BmInlinePctAdd())), edges));
                 nome.Port.CellsSet(model, row + BmInlinePct(), Sizing.SzAuto());
             }
             if (Sizing.SzIsAuto(pct) == 1) {
@@ -379,7 +396,8 @@ public static class Blocklayout {
         if (Sizing.SzIsAuto(avail) == 1) {
             return Sizing.SzAuto();
         }
-        return Lu.LuScale(avail, pct, 6400);
+        // AND WHAT A `calc()` ADDS (D906), nought for a bare percentage.
+        return Lu.LuAdd(Lu.LuScale(avail, pct, 6400), BmPctAddOf(model, box));
     }
     public static int BmPushBounded(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie, int minsize, int maxsize) {
         // One box's model row with §10.4's two clamps as well (D755).
@@ -417,6 +435,7 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, Sizing.SzNoMax());
         nome.Port.CellsPush(model, Sizing.SzAuto());
         nome.Port.CellsPush(model, Sizing.SzAuto());
+        nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, 0);
         return row;
     }

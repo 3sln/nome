@@ -3428,8 +3428,17 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		if wm.WmVertical(mode) == 1 {
 			pctProp = "height"
 		}
-		if p := sizing.SzPctOf([]byte(d.Value(el, pctProp))); p != sizing.SzAuto() {
+		pv := strings.TrimSpace(d.Value(el, pctProp))
+		if p := sizing.SzPctOf([]byte(pv)); p != sizing.SzAuto() {
 			blocklayout.BmSetPct(model, row, p)
+		} else if strings.Contains(pv, "%") {
+			// AND A `calc()` WITH A PERCENTAGE IN IT (D906) -- `calc(100% -
+			// 20px)` -- which was a length that failed to resolve, so nought:
+			// the percentage and the length beside it, which layout adds.
+			if pct, add, ok := d.lengthSplit(el, pctProp, pv); ok {
+				blocklayout.BmSetPct(model, row, pct)
+				blocklayout.BmSetPctAdd(model, row, add)
+			}
 		}
 		// AND PERCENTAGE MARGINS AND PADDINGS (D881), which `edgeLen` reads as
 		// nought: the same logical sides, resolved by `bl-content-inline`.
@@ -4108,7 +4117,9 @@ func (d *Document) edgeLen(el int32, which string, term, mode, used int32) int32
 // and `bl-inline-size` resolves it (D877).
 func (d *Document) sizeLen(el int32, prop string) int32 {
 	v := strings.TrimSpace(d.Value(el, prop))
-	if v == "" || v == "auto" || strings.HasSuffix(v, "%") {
+	// ANY PERCENTAGE, bare or inside a `calc()` (D906): a `calc(100% - 20px)`
+	// is not a length until layout, and was nought here.
+	if v == "" || v == "auto" || strings.Contains(v, "%") {
 		return sizing.SzAuto()
 	}
 	return d.lengthIn(el, prop, v)
@@ -5746,6 +5757,24 @@ func (d *Document) lengthIn(el int32, prop, text string) int32 {
 	cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, prop)), d.cfg.RootFontSize,
 		0, 0, 0, 0, d.cfg.ViewportWidth, d.cfg.ViewportHeight, 0)
 	return d.lengthWith(ctx, t)
+}
+
+// lengthSplit is a length with a percentage in it as the percentage, in 64ths of
+// one, and the length added to it -- `abs-length-split` in the element's own
+// context (D906). Not ok for a value that is not linear in its basis.
+func (d *Document) lengthSplit(el int32, prop, text string) (int32, int32, bool) {
+	b := []byte(strings.TrimSpace(text))
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	ctx := port.NewCells()
+	cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, prop)), d.cfg.RootFontSize,
+		0, 0, 0, 0, d.cfg.ViewportWidth, d.cfg.ViewportHeight, 0)
+	out := port.NewCells()
+	if cssvalues.AbsLengthSplit(port.NewCells(), port.NewCells(), port.NewCells(),
+		ctx, b, toks, 0, port.CellsLen(toks), out) != 1 {
+		return 0, 0, false
+	}
+	return port.CellsAt(out, 0), port.CellsAt(out, 1), true
 }
 
 // lineHeightOf is an element's used `line-height` in LayoutUnits, or nought for

@@ -473,7 +473,7 @@ func TestLayoutIsAPureFunction(t *testing.T) {
 }
 
 func TestTheArenas(t *testing.T) {
-	port.AssertEq(t, blocklayout.BmStride(), 33, "the box model stride is thirty-three")
+	port.AssertEq(t, blocklayout.BmStride(), 34, "the box model stride is thirty-four")
 	port.AssertEq(t, blocklayout.BrStride(), 3, "a result row is three")
 	port.AssertEq(t, blocklayout.BlMargin(sizing.SzAuto()), 0, "an auto block margin is zero")
 	port.AssertEq(t, blocklayout.BlMargin(1280), 1280, "and a real one is itself")
@@ -1718,4 +1718,14 @@ func TestTheMinimumsInitialValueFloorsANegativeWidth(t *testing.T) {
 	var r int32 = lay(frags, links, results, boxes, kids, facts, model, flts, 12800)
 	var kid int32 = fragment.FrChild(frags, links, r, 0)
 	port.AssertEq(t, isize(frags, kid), 16000, "the content is nought and the border box is the edges")
+}
+
+func TestACalcWidthIsAPercentagePlusALength(t *testing.T) {
+	var model *port.Cells = port.NewCells()
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	blocklayout.BmSetPct(model, 0, 6400)
+	blocklayout.BmSetPctAdd(model, 0, -1280)
+	port.AssertEq(t, blocklayout.BmUsedInline(model, 0, 25600), 24320, "a 400px block less 20px")
+	blocklayout.BmSetPctAdd(model, 0, 0)
+	port.AssertEq(t, blocklayout.BmUsedInline(model, 0, 25600), 25600, "and a bare percentage adds nothing")
 }

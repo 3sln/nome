@@ -1874,6 +1874,18 @@ func main() {
 			"true true")
 		check("and a fractional one is read exactly",
 			fmt.Sprint(doc("width:37.5%") == doc("width:239.0625px")), "true")
+		// AND A `calc()` THAT MIXES ONE WITH A LENGTH (D906): `calc(50% -
+		// 20px)` failed to resolve as a length and every host drew the box
+		// nought wide. It is the percentage of the containing block with the
+		// length added now, and a `min()` across the basis stays `auto`.
+		check("a calc of a percentage and a length is both",
+			fmt.Sprint(doc("width:calc(50% - 20px)") == doc("width:298.75px"),
+				doc("width:calc(25% + 1em)") == doc("width:175.375px")), "true true")
+		check("and a min across the basis is auto",
+			fmt.Sprint(doc("width:min(50%, 60px)") == doc("")), "true")
+		check("and a border-box calc width takes its edges off the sum",
+			fmt.Sprint(doc("box-sizing:border-box;padding:0 10px;width:calc(50% - 20px)") ==
+				doc("box-sizing:border-box;padding:0 10px;width:298.75px")), "true")
 		// AND PERCENTAGE MARGINS AND PADDING ARE OF IT TOO (D881), CSS 2.2 §8.3
 		// and §8.4 -- in BOTH axes, so a top margin of 10% is a tenth of the
 		// WIDTH. All three read as nought before.
