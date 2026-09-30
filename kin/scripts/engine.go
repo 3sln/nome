@@ -1847,6 +1847,16 @@ func main() {
 			"true true")
 		check("and so is a percentage margin",
 			fmt.Sprint(doc("margin:0 10%") == doc("width:510px")), "true")
+		// AND §10.4's CLAMPS REACH THE PAGE (D882): `bl-inline-size` has applied
+		// them since D755 and no host ever passed them, even as lengths.
+		check("max-width narrows an auto-width box",
+			fmt.Sprint(doc("max-width:400px") == doc("width:400px"), doc("max-width:400px") > doc("")),
+			"true true")
+		check("and a percentage max-width is of the containing block",
+			fmt.Sprint(doc("max-width:50%") == doc("width:318.75px")), "true")
+		check("and min-width widens a box narrower than it",
+			fmt.Sprint(doc("width:300px;min-width:500px") == doc("width:500px"),
+				doc("width:300px;min-width:500px") < doc("width:300px")), "true true")
 		topY := func(css string) string {
 			m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindSubmatch(renderText(
 				`<html><head><style>` + fontCSS + `body{margin:0}p{font:16px A;line-height:20px;margin:0;` +

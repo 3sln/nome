@@ -965,6 +965,24 @@ public final class Document {
                     java.nio.charset.StandardCharsets.UTF_8));
                 if (pp != nome.Sizing.szAuto()) nome.Blocklayout.bmSetEdgePct(model, row, k + 4, pp);
             }
+            // AND §10.4's CLAMPS (D882), which no host passed even as lengths.
+            boolean vert = nome.Wm.wmVertical(mode) == 1;
+            String minv = value(el, vert ? "min-height" : "min-width").trim();
+            String maxv = value(el, vert ? "max-height" : "max-width").trim();
+            int lo = 0, hi = nome.Sizing.szNoMax();
+            int pmin = nome.Sizing.szPctOf(minv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (pmin != nome.Sizing.szAuto()) {
+                nome.Blocklayout.bmSetBoundPct(model, row, 0, pmin);
+            } else if (!minv.isEmpty() && !minv.equals("auto")) {
+                lo = lengthLu(minv);
+            }
+            int pmax = nome.Sizing.szPctOf(maxv.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (pmax != nome.Sizing.szAuto()) {
+                nome.Blocklayout.bmSetBoundPct(model, row, 1, pmax);
+            } else if (!maxv.isEmpty() && !maxv.equals("none")) {
+                hi = lengthLu(maxv);
+            }
+            nome.Blocklayout.bmSetBounds(model, row, lo, hi);
             int block = boxAt(e, b, nome.Boxtree.bfOuter())
                 == nome.Display.otBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.szAuto()) ? 1 : 0;

@@ -1638,6 +1638,24 @@ public sealed class Document {
                     Value(el, "padding-" + side)));
                 if (pp != nome.Sizing.SzAuto()) nome.Blocklayout.BmSetEdgePct(model, row, k + 4, pp);
             }
+            // AND §10.4's CLAMPS (D882), which no host passed even as lengths.
+            bool vert = nome.Wm.WmVertical(mode) == 1;
+            string minv = Value(el, vert ? "min-height" : "min-width").Trim();
+            string maxv = Value(el, vert ? "max-height" : "max-width").Trim();
+            int lo = 0, hi = nome.Sizing.SzNoMax();
+            int pmin = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(minv));
+            if (pmin != nome.Sizing.SzAuto()) {
+                nome.Blocklayout.BmSetBoundPct(model, row, 0, pmin);
+            } else if (minv.Length > 0 && minv != "auto") {
+                lo = LengthLu(minv);
+            }
+            int pmax = nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(maxv));
+            if (pmax != nome.Sizing.SzAuto()) {
+                nome.Blocklayout.BmSetBoundPct(model, row, 1, pmax);
+            } else if (maxv.Length > 0 && maxv != "none") {
+                hi = LengthLu(maxv);
+            }
+            nome.Blocklayout.BmSetBounds(model, row, lo, hi);
             int block = BoxAt(e, b, nome.Boxtree.BfOuter())
                 == nome.Display.OtBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.SzAuto()) ? 1 : 0;

@@ -18,7 +18,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 25
+	return 27
 }
 
 func BmMarginBlockStart() int32 {
@@ -91,6 +91,10 @@ func BmInlinePct() int32 {
 
 func BmEdgePct() int32 {
 	return 17
+}
+
+func BmBoundPct() int32 {
+	return 25
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -176,6 +180,22 @@ func BmSetEdgePct(model *port.Cells, box int32, k int32, pct int32) int32 {
 	return 0
 }
 
+func BmSetBounds(model *port.Cells, box int32, minsize int32, maxsize int32) int32 {
+	// Give a pushed box its §10.4 clamps: `min-inline-size` and
+	// `max-inline-size`, the latter `sz-no-max` for `none` (D882). The
+	// cells existed since D755 and no host wrote them.
+	port.CellsSet(model, (box*BmStride())+BmMinInlineSize(), minsize)
+	port.CellsSet(model, (box*BmStride())+BmMaxInlineSize(), maxsize)
+	return 0
+}
+
+func BmSetBoundPct(model *port.Cells, box int32, which int32, pct int32) int32 {
+	// A percentage clamp: `which` 0 is the minimum, 1 the maximum;
+	// `pct` in 64ths of a percent.
+	port.CellsSet(model, (box*BmStride())+(BmBoundPct()+which), pct)
+	return 0
+}
+
 func bmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 	// Box `box`'s percentage margins and paddings as lengths, against
 	// a containing block `avail` wide: a margin REPLACES its cell and a
@@ -205,6 +225,16 @@ func bmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 			port.CellsSet(model, cell, sizing.SzAuto())
 		}
 		k += 1
+	}
+	var j int32 = 0
+	for j < 2 {
+		var cell int32 = row + (BmBoundPct() + j)
+		var pct int32 = port.CellsAt(model, cell)
+		if sizing.SzIsAuto(pct) == 0 {
+			port.CellsSet(model, row+(BmMinInlineSize()+j), lu.LuScale(avail, pct, 6400))
+			port.CellsSet(model, cell, sizing.SzAuto())
+		}
+		j += 1
 	}
 	return 0
 }
@@ -251,7 +281,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, maxsize)
 	port.CellsPush(model, sizing.SzAuto())
 	var k int32 = 0
-	for k < 8 {
+	for k < 10 {
 		port.CellsPush(model, sizing.SzAuto())
 		k += 1
 	}

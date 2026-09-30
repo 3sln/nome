@@ -13,7 +13,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 25;
+    return 27;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -68,6 +68,9 @@ pub fn bm_inline_pct() -> i32 {
 }
 pub fn bm_edge_pct() -> i32 {
     return 17;
+}
+pub fn bm_bound_pct() -> i32 {
+    return 25;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -145,6 +148,20 @@ pub fn bm_set_edge_pct(mut model: &mut crate::port::Cells, r#box: i32, k: i32, p
     crate::port::cells_set(model, (r#box * bm_stride()) + (bm_edge_pct() + k), pct);
     return 0;
 }
+pub fn bm_set_bounds(mut model: &mut crate::port::Cells, r#box: i32, minsize: i32, maxsize: i32) -> i32 {
+    // Give a pushed box its §10.4 clamps: `min-inline-size` and
+    // `max-inline-size`, the latter `sz-no-max` for `none` (D882). The
+    // cells existed since D755 and no host wrote them.
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_min_inline_size(), minsize);
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_max_inline_size(), maxsize);
+    return 0;
+}
+pub fn bm_set_bound_pct(mut model: &mut crate::port::Cells, r#box: i32, which: i32, pct: i32) -> i32 {
+    // A percentage clamp: `which` 0 is the minimum, 1 the maximum;
+    // `pct` in 64ths of a percent.
+    crate::port::cells_set(model, (r#box * bm_stride()) + (bm_bound_pct() + which), pct);
+    return 0;
+}
 pub(crate) fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
     // Box `box`'s percentage margins and paddings as lengths, against
     // a containing block `avail` wide: a margin REPLACES its cell and a
@@ -174,6 +191,16 @@ pub(crate) fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, a
             crate::port::cells_set(model, cell, sz_auto());
         }
         k += 1;
+    }
+    let mut j: i32 = 0;
+    while j < 2 {
+        let cell: i32 = row + (bm_bound_pct() + j);
+        let pct: i32 = crate::port::cells_at(model, cell);
+        if sz_is_auto(pct) == 0 {
+            crate::port::cells_set(model, row + (bm_min_inline_size() + j), lu_scale(avail, pct, 6400));
+            crate::port::cells_set(model, cell, sz_auto());
+        }
+        j += 1;
     }
     return 0;
 }
@@ -218,7 +245,7 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, maxsize);
     crate::port::cells_push(model, sz_auto());
     let mut k: i32 = 0;
-    while k < 8 {
+    while k < 10 {
         crate::port::cells_push(model, sz_auto());
         k += 1;
     }

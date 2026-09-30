@@ -5281,6 +5281,28 @@ impl Document {
                     }
                 }
             }
+            // AND §10.4's CLAMPS (D882), which no host passed even as lengths.
+            let (min_prop, max_prop) = if wm::wm_vertical(mode) == 1 {
+                ("min-height", "max-height")
+            } else {
+                ("min-width", "max-width")
+            };
+            let (mut lo, mut hi) = (0, sizing::sz_no_max());
+            let minv = self.value(el, min_prop).trim().to_string();
+            let pmin = sizing::sz_pct_of(minv.as_bytes());
+            if pmin != sizing::sz_auto() {
+                blocklayout::bm_set_bound_pct(model, row, 0, pmin);
+            } else if !minv.is_empty() && minv != "auto" {
+                lo = self.length_lu(&minv);
+            }
+            let maxv = self.value(el, max_prop).trim().to_string();
+            let pmax = sizing::sz_pct_of(maxv.as_bytes());
+            if pmax != sizing::sz_auto() {
+                blocklayout::bm_set_bound_pct(model, row, 1, pmax);
+            } else if !maxv.is_empty() && maxv != "none" {
+                hi = self.length_lu(&maxv);
+            }
+            blocklayout::bm_set_bounds(model, row, lo, hi);
             let block = if self.box_at(e, b, boxtree::bf_outer())
                 == display::ot_block() { 1 } else { 0 };
             // `height-auto` IS ABOUT THE BLOCK SIZE and not about `height`: in a

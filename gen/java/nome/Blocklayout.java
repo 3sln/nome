@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 25;
+        return 27;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -61,6 +61,9 @@ public final class Blocklayout {
     }
     public static int bmEdgePct() {
         return 17;
+    }
+    public static int bmBoundPct() {
+        return 25;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -138,6 +141,20 @@ public final class Blocklayout {
         nome.Port.cellsSet(model, (box * bmStride()) + (bmEdgePct() + k), pct);
         return 0;
     }
+    public static int bmSetBounds(nome.Port.Cells model, int box, int minsize, int maxsize) {
+        // Give a pushed box its §10.4 clamps: `min-inline-size` and
+        // `max-inline-size`, the latter `sz-no-max` for `none` (D882). The
+        // cells existed since D755 and no host wrote them.
+        nome.Port.cellsSet(model, (box * bmStride()) + bmMinInlineSize(), minsize);
+        nome.Port.cellsSet(model, (box * bmStride()) + bmMaxInlineSize(), maxsize);
+        return 0;
+    }
+    public static int bmSetBoundPct(nome.Port.Cells model, int box, int which, int pct) {
+        // A percentage clamp: `which` 0 is the minimum, 1 the maximum;
+        // `pct` in 64ths of a percent.
+        nome.Port.cellsSet(model, (box * bmStride()) + (bmBoundPct() + which), pct);
+        return 0;
+    }
     public static int bmResolveEdges(nome.Port.Cells model, int box, int avail) {
         // Box `box`'s percentage margins and paddings as lengths, against
         // a containing block `avail` wide: a margin REPLACES its cell and a
@@ -167,6 +184,16 @@ public final class Blocklayout {
                 nome.Port.cellsSet(model, cell, Sizing.szAuto());
             }
             k += 1;
+        }
+        int j = 0;
+        while (j < 2) {
+            int cell = row + (bmBoundPct() + j);
+            int pct = nome.Port.cellsAt(model, cell);
+            if (Sizing.szIsAuto(pct) == 0) {
+                nome.Port.cellsSet(model, row + (bmMinInlineSize() + j), Lu.luScale(avail, pct, 6400));
+                nome.Port.cellsSet(model, cell, Sizing.szAuto());
+            }
+            j += 1;
         }
         return 0;
     }
@@ -211,7 +238,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, maxsize);
         nome.Port.cellsPush(model, Sizing.szAuto());
         int k = 0;
-        while (k < 8) {
+        while (k < 10) {
             nome.Port.cellsPush(model, Sizing.szAuto());
             k += 1;
         }

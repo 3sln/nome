@@ -3422,6 +3422,26 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 				blocklayout.BmSetEdgePct(model, row, int32(k)+4, p)
 			}
 		}
+		// AND §10.4's CLAMPS (D882), which no host passed even as lengths:
+		// `min-width` and `max-width`, or the heights in a vertical mode.
+		minProp, maxProp := "min-width", "max-width"
+		if wm.WmVertical(mode) == 1 {
+			minProp, maxProp = "min-height", "max-height"
+		}
+		lo, hi := int32(0), sizing.SzNoMax()
+		minv := strings.TrimSpace(d.Value(el, minProp))
+		if p := sizing.SzPctOf([]byte(minv)); p != sizing.SzAuto() {
+			blocklayout.BmSetBoundPct(model, row, 0, p)
+		} else if minv != "" && minv != "auto" {
+			lo = d.lengthLu(minv)
+		}
+		maxv := strings.TrimSpace(d.Value(el, maxProp))
+		if p := sizing.SzPctOf([]byte(maxv)); p != sizing.SzAuto() {
+			blocklayout.BmSetBoundPct(model, row, 1, p)
+		} else if maxv != "" && maxv != "none" {
+			hi = d.lengthLu(maxv)
+		}
+		blocklayout.BmSetBounds(model, row, lo, hi)
 		// THE FACTS, and each is one question about the cascade.
 		block := int32(0)
 		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtBlock() {
