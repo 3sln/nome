@@ -74,6 +74,29 @@ public static class Counters {
         }
         return 0;
     }
+    public static int CtStep(nome.Port.Cells tree, int e, int @implicit, int creator) {
+        // What element `e` adds to the counter `creator` instantiated:
+        // `ct-increment-by`, except that the IMPLICIT list-item increment
+        // is -1 when that counter is reversed -- §4.6 as the Editor's Draft
+        // has it: `incremented by 1 on every list item, or if the counter
+        // is reversed, it must be incremented by -1 on every list item
+        // instead` (D871). An explicit increment is the author's, reversed
+        // or not.
+        if (CtHasIncrement(tree, e) == 1) {
+            return CtIncrement(tree, e);
+        }
+        if (@implicit == CtImplicit()) {
+            if (CtListItem(tree, e) == 1) {
+                if (creator >= 0) {
+                    if (CtHasReset(tree, creator) >= 2) {
+                        return -1;
+                    }
+                }
+                return 1;
+            }
+        }
+        return 0;
+    }
     public static int CtDepth(nome.Port.Cells index, int e) {
         // How many counters of the name are in scope at this element --
         // the length of what `counters()` would join.
@@ -115,7 +138,7 @@ public static class Counters {
         }
         return found;
     }
-    public static int CtResolve(nome.Port.Cells tree, int @implicit, nome.Port.Cells sets, nome.Port.Cells index) {
+    internal static int CtResolveOnce(nome.Port.Cells tree, int @implicit, nome.Port.Cells sets, nome.Port.Cells index) {
         // Every element's counters set, in tree order.
         // 
         // THE ELEMENTS ARE GIVEN IN TREE ORDER and that is not a
@@ -170,7 +193,7 @@ public static class Counters {
                 }
             }
             if (CtBoxed(tree, e) == 1) {
-                if (CtHasReset(tree, e) == 1) {
+                if (CtHasReset(tree, e) >= 1) {
                     int mine = (nome.Port.CellsLen(sets) / 2) - start;
                     if (mine > 0) {
                         int last = start + (mine - 1);
@@ -192,7 +215,8 @@ public static class Counters {
                 if (after > 0) {
                     int last = start + (after - 1);
                     if (CtDoesIncrement(tree, e, @implicit) == 1) {
-                        nome.Port.CellsSet(sets, (last * 2) + 1, nome.Port.CellsAt(sets, (last * 2) + 1) + CtIncrementBy(tree, e, @implicit));
+                        int by = CtStep(tree, e, @implicit, nome.Port.CellsAt(sets, last * 2));
+                        nome.Port.CellsSet(sets, (last * 2) + 1, nome.Port.CellsAt(sets, (last * 2) + 1) + by);
                     }
                     if (CtHasSet(tree, e) == 1) {
                         nome.Port.CellsSet(sets, (last * 2) + 1, CtSetTo(tree, e));
@@ -202,6 +226,69 @@ public static class Counters {
             nome.Port.CellsPush(index, start);
             nome.Port.CellsPush(index, (nome.Port.CellsLen(sets) / 2) - start);
             e += 1;
+        }
+        return 0;
+    }
+    internal static int CtReversedStart(nome.Port.Cells tree, int @implicit, nome.Port.Cells sets, nome.Port.Cells index, int c) {
+        // The starting value of the reversed counter element `c`
+        // instantiated without one -- §4.4.2's algorithm, over a first
+        // resolution whose VALUES do not matter and whose SCOPES do: an
+        // element increments or sets `the same counter in the same scope`
+        // exactly when, after its own properties, its innermost list-item
+        // counter is the one `c` made.
+        int n = CtCount(tree);
+        int num = 0;
+        int lastNz = 0;
+        int e = c;
+        while (e < n) {
+            if (CtBoxed(tree, e) == 1) {
+                int d = CtDepth(index, e);
+                if (d > 0) {
+                    if (CtNthCreator(index, sets, e, d - 1) == c) {
+                        int inc = CtDoesIncrement(tree, e, @implicit);
+                        int setsIt = CtHasSet(tree, e);
+                        if ((inc + setsIt) > 0) {
+                            int neg = 0 - (inc * CtStep(tree, e, @implicit, c));
+                            if (neg != 0) {
+                                lastNz = neg;
+                            }
+                            if (setsIt == 1) {
+                                num += CtSetTo(tree, e);
+                                e = n;
+                            } else {
+                                num += neg;
+                            }
+                        }
+                    }
+                }
+            }
+            e += 1;
+        }
+        return num + lastNz;
+    }
+    public static int CtResolve(nome.Port.Cells tree, int @implicit, nome.Port.Cells sets, nome.Port.Cells index) {
+        // Every element's counter set, css-lists-3 §4.4. A reversed
+        // counter instantiated WITHOUT a starting value (has-reset 3) has
+        // it computed at layout time from the elements that count it --
+        // which needs the scopes first -- so the tree is resolved once,
+        // each such start is written back into its row as a reversed
+        // counter WITH a value (has-reset 2), and it is resolved again
+        // (D871). A tree with none resolves once.
+        CtResolveOnce(tree, @implicit, sets, index);
+        int n = CtCount(tree);
+        int c = 0;
+        int @fixed = 0;
+        while (c < n) {
+            if (CtHasReset(tree, c) == 3) {
+                int v = CtReversedStart(tree, @implicit, sets, index, c);
+                nome.Port.CellsSet(tree, (c * CtStride()) + 4, v);
+                nome.Port.CellsSet(tree, (c * CtStride()) + 3, 2);
+                @fixed = 1;
+            }
+            c += 1;
+        }
+        if (@fixed == 1) {
+            CtResolveOnce(tree, @implicit, sets, index);
         }
         return 0;
     }
@@ -493,12 +580,45 @@ public static class Counters {
             }
             if (k != Csstokens.CtWhitespace()) {
                 if (k != Csstokens.CtComment()) {
-                    return dflt;
+                    if (k != Csstokens.CtRparen()) {
+                        return dflt;
+                    }
                 }
             }
             i += 3;
         }
         return dflt;
+    }
+    public static int CtResetKind(byte[] b, nome.Port.Cells toks) {
+        // What a `counter-reset` value does to `list-item`, as
+        // `ct-resolve`'s has-reset cell: 0 nothing, 1 a counter, 2 a
+        // REVERSED counter with a starting value, 3 a reversed counter
+        // without one, whose start `ct-resolve` computes (D871).
+        // `reversed(list-item)` is a function token, the name, and a `)`.
+        int at = CtListItemAt(b, toks);
+        if (at < 0) {
+            return 0;
+        }
+        int rev = 0;
+        if (at >= 3) {
+            if (nome.Port.CellsAt(toks, at - 3) == Csstokens.CtFunction()) {
+                int f = nome.Port.CellsAt(toks, at - 2);
+                if (nome.Port.CellsAt(toks, at - 1) == 9) {
+                    if ((nome.Port.BlobU8(b, f) | 32) == 114) {
+                        if ((nome.Port.BlobU8(b, f + 2) | 32) == 118) {
+                            rev = 1;
+                        }
+                    }
+                }
+            }
+        }
+        if (rev == 0) {
+            return 1;
+        }
+        if (CtListItemAmount(b, toks, -2147483647) == -2147483647) {
+            return 3;
+        }
+        return 2;
     }
     public static int CtPushRow(nome.Port.Cells tree, int parent, int prev, int boxed, int hasReset, int reset, int hasInc, int inc, int hasSet, int setTo, int listItem) {
         // One element's row, in the order `ct-resolve` reads it.
@@ -515,23 +635,35 @@ public static class Counters {
         return 0;
     }
     internal static readonly int[] LhFragBytes = new int[] {
-        58, 119, 104, 101, 114, 101, 40, 111, 108, 91, 115, 116, 97, 114, 116, 61,
+        58, 119, 104, 101, 114, 101, 40, 111, 108, 58, 110, 111, 116, 40, 91, 114,
+        101, 118, 101, 114, 115, 101, 100, 93, 41, 91, 115, 116, 97, 114, 116, 61,
         34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
         101, 116, 58, 108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 125, 10, 58,
         119, 104, 101, 114, 101, 40, 108, 105, 91, 118, 97, 108, 117, 101, 61, 34,
         34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 115, 101, 116, 58,
         108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 115, 116, 97, 114, 116, 118,
-        97, 108, 117, 101, 114, 101, 118, 101, 114, 115, 101, 100
+        97, 108, 117, 101, 114, 101, 118, 101, 114, 115, 101, 100, 58, 119, 104, 101,
+        114, 101, 40, 111, 108, 91, 114, 101, 118, 101, 114, 115, 101, 100, 93, 41,
+        123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115, 101, 116, 58, 114,
+        101, 118, 101, 114, 115, 101, 100, 40, 108, 105, 115, 116, 45, 105, 116, 101,
+        109, 41, 125, 10, 58, 119, 104, 101, 114, 101, 40, 111, 108, 91, 114, 101,
+        118, 101, 114, 115, 101, 100, 93, 91, 115, 116, 97, 114, 116, 61, 34, 34,
+        93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115, 101, 116,
+        58, 114, 101, 118, 101, 114, 115, 101, 100, 40, 108, 105, 115, 116, 45, 105,
+        116, 101, 109, 41, 32
     };
     internal static readonly int[] LhFragSlots = new int[] {
-        0, 17,
-        17, 28,
-        45, 2,
-        47, 17,
-        64, 26,
-        90, 5,
-        95, 5,
-        100, 8
+        0, 33,
+        33, 28,
+        61, 2,
+        63, 17,
+        80, 26,
+        106, 5,
+        111, 5,
+        116, 8,
+        124, 56,
+        180, 27,
+        207, 38
     };
     internal static int LhPushFrag(nome.Port.Cells @out, int k) {
         int at = LhFragSlots[k * 2 + 0];
@@ -721,6 +853,24 @@ public static class Counters {
         }
         return -1;
     }
+    internal static int LhIsTag(nome.Port.Cells nodes, int el, int tag) {
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfNs()) != Dom.NsHtml()) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfTag()) != tag) {
+            return 0;
+        }
+        return 1;
+    }
+    internal static int LhIsOl(nome.Port.Cells nodes, int el) {
+        return LhIsTag(nodes, el, Tags.TagOl());
+    }
+    internal static int LhIsLi(nome.Port.Cells nodes, int el) {
+        return LhIsTag(nodes, el, Tags.TagLi());
+    }
     public static int LhSheet(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, nome.Port.Cells @out) {
         // The list-attribute hints for one document, as UTF-8 bytes of
         // CSS in `out`. Answers how many rules it wrote.
@@ -729,38 +879,46 @@ public static class Counters {
         int rules = 0;
         int el = 0;
         while (el < n) {
-            if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkElement()) {
-                if (Dom.NodeAt(nodes, el, Dom.NfNs()) == Dom.NsHtml()) {
-                    int tag = Dom.NodeAt(nodes, el, Dom.NfTag());
-                    int a = -1;
-                    int head = -1;
-                    if (tag == Tags.TagOl()) {
-                        if (LhAttr(nodes, attrs, text, el, 7) < 0) {
-                            a = LhAttr(nodes, attrs, text, el, 5);
-                            head = 0;
-                        }
+            if (LhIsOl(nodes, el) == 1) {
+                if (LhAttr(nodes, attrs, text, el, 7) >= 0) {
+                    if (rules == 0) {
+                        LhPushFrag(@out, 8);
+                        rules = 1;
                     }
-                    if (tag == Tags.TagLi()) {
-                        a = LhAttr(nodes, attrs, text, el, 6);
-                        head = 3;
-                    }
-                    if (a >= 0) {
-                        int at = Dom.AttrAt(attrs, a, Dom.AfValue());
-                        int span = Dom.AttrAt(attrs, a, Dom.AfValueSpan());
-                        int d = LhDigitsAt(text, at, span);
-                        if (d >= 0) {
-                            int v = LhInt(text, at, span, d);
-                            if (head == 0) {
-                                v -= 1;
-                            }
-                            LhPushFrag(@out, head);
-                            LhPushString(@out, text, at, span);
-                            LhPushFrag(@out, head + 1);
-                            LhPushInt(@out, v);
-                            LhPushFrag(@out, 2);
-                            rules += 1;
-                        }
-                    }
+                }
+            }
+            el += 1;
+        }
+        el = 0;
+        while (el < n) {
+            int a = -1;
+            int head = -1;
+            int bump = 0;
+            if (LhIsOl(nodes, el) == 1) {
+                a = LhAttr(nodes, attrs, text, el, 5);
+                if (LhAttr(nodes, attrs, text, el, 7) >= 0) {
+                    head = 9;
+                    bump = 1;
+                } else {
+                    head = 0;
+                    bump = -1;
+                }
+            }
+            if (LhIsLi(nodes, el) == 1) {
+                a = LhAttr(nodes, attrs, text, el, 6);
+                head = 3;
+            }
+            if (a >= 0) {
+                int at = Dom.AttrAt(attrs, a, Dom.AfValue());
+                int span = Dom.AttrAt(attrs, a, Dom.AfValueSpan());
+                int d = LhDigitsAt(text, at, span);
+                if (d >= 0) {
+                    LhPushFrag(@out, head);
+                    LhPushString(@out, text, at, span);
+                    LhPushFrag(@out, head + 1);
+                    LhPushInt(@out, LhInt(text, at, span, d) + bump);
+                    LhPushFrag(@out, 2);
+                    rules += 1;
                 }
             }
             el += 1;

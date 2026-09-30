@@ -4733,8 +4733,13 @@ func (d *Document) listItemValue(el int32) int32 {
 			vb := []byte(v)
 			toks := port.NewCells()
 			csstokens.CssTokenize(toks, vb)
-			return counters.CtNamesListItem(vb, toks),
-				counters.CtListItemAmount(vb, toks, dflt)
+			// `counter-reset` ANSWERS ITS KIND, which also says whether the
+			// counter is reversed and whether it has a start (D871).
+			has := counters.CtNamesListItem(vb, toks)
+			if prop == "counter-reset" {
+				has = counters.CtResetKind(vb, toks)
+			}
+			return has, counters.CtListItemAmount(vb, toks, dflt)
 		}
 		for _, e := range els {
 			parent := int32(-1)

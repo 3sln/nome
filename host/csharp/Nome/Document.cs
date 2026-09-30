@@ -4411,8 +4411,11 @@ public sealed class Document {
         byte[] vb = System.Text.Encoding.UTF8.GetBytes(v);
         nome.Port.Cells toks = nome.Port.NewCells();
         nome.Csstokens.CssTokenize(toks, vb);
-        return new int[] {nome.Counters.CtNamesListItem(vb, toks),
-            nome.Counters.CtListItemAmount(vb, toks, dflt)};
+        // `counter-reset` ANSWERS ITS KIND, which also says whether the counter
+        // is reversed (D871).
+        int has = prop == "counter-reset" ? nome.Counters.CtResetKind(vb, toks)
+            : nome.Counters.CtNamesListItem(vb, toks);
+        return new int[] {has, nome.Counters.CtListItemAmount(vb, toks, dflt)};
     }
 
     private int ImageNode(int el, int prop, int pseudo, int nth) {

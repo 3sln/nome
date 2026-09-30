@@ -6477,8 +6477,9 @@ impl Document {
         *self.li_values.as_ref().unwrap().get(&el).unwrap_or(&0)
     }
 
-    /// What one counter property says about `list-item`: whether it names it,
-    /// and the amount, `dflt` for a bare name.
+    /// What one counter property says about `list-item`: whether it names it
+    /// -- for `counter-reset`, `ct_reset_kind`'s answer, which also says
+    /// whether it is reversed (D871) -- and the amount, `dflt` for a bare name.
     fn counter_read(&mut self, e: i32, prop: &str, dflt: i32) -> (i32, i32) {
         let v = self.value(e, prop).trim().to_string();
         if v.is_empty() || v == "none" {
@@ -6487,8 +6488,12 @@ impl Document {
         let vb = v.into_bytes();
         let mut toks = port::Cells::new();
         csstokens::css_tokenize(&mut toks, &vb);
-        (counters::ct_names_list_item(&vb, &mut toks),
-         counters::ct_list_item_amount(&vb, &mut toks, dflt))
+        let has = if prop == "counter-reset" {
+            counters::ct_reset_kind(&vb, &mut toks)
+        } else {
+            counters::ct_names_list_item(&vb, &mut toks)
+        };
+        (has, counters::ct_list_item_amount(&vb, &mut toks, dflt))
     }
 
     fn content_node(&mut self, tb: &[u8], toks: &mut port::Cells, n: i32,

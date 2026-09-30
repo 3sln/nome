@@ -3576,8 +3576,11 @@ public final class Document {
         byte[] vb = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         nome.Port.Cells toks = nome.Port.newCells();
         nome.Csstokens.cssTokenize(toks, vb);
-        return new int[] {nome.Counters.ctNamesListItem(vb, toks),
-            nome.Counters.ctListItemAmount(vb, toks, dflt)};
+        // `counter-reset` ANSWERS ITS KIND, which also says whether the counter
+        // is reversed (D871).
+        int has = prop.equals("counter-reset") ? nome.Counters.ctResetKind(vb, toks)
+            : nome.Counters.ctNamesListItem(vb, toks);
+        return new int[] {has, nome.Counters.ctListItemAmount(vb, toks, dflt)};
     }
 
     private int imageNode(int el, int prop, int pseudo, int nth) {

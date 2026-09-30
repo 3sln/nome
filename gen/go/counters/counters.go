@@ -95,6 +95,30 @@ func CtIncrementBy(tree *port.Cells, e int32, implicit int32) int32 {
 	return 0
 }
 
+func CtStep(tree *port.Cells, e int32, implicit int32, creator int32) int32 {
+	// What element `e` adds to the counter `creator` instantiated:
+	// `ct-increment-by`, except that the IMPLICIT list-item increment
+	// is -1 when that counter is reversed -- §4.6 as the Editor's Draft
+	// has it: `incremented by 1 on every list item, or if the counter
+	// is reversed, it must be incremented by -1 on every list item
+	// instead` (D871). An explicit increment is the author's, reversed
+	// or not.
+	if CtHasIncrement(tree, e) == 1 {
+		return CtIncrement(tree, e)
+	}
+	if implicit == CtImplicit() {
+		if CtListItem(tree, e) == 1 {
+			if creator >= 0 {
+				if CtHasReset(tree, creator) >= 2 {
+					return -1
+				}
+			}
+			return 1
+		}
+	}
+	return 0
+}
+
 func CtDepth(index *port.Cells, e int32) int32 {
 	// How many counters of the name are in scope at this element --
 	// the length of what `counters()` would join.
@@ -141,7 +165,7 @@ func ctIsAncestorSibling(tree *port.Cells, creator int32, e int32) int32 {
 	return found
 }
 
-func CtResolve(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells) int32 {
+func ctResolveOnce(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells) int32 {
 	// Every element's counters set, in tree order.
 	//
 	// THE ELEMENTS ARE GIVEN IN TREE ORDER and that is not a
@@ -196,7 +220,7 @@ func CtResolve(tree *port.Cells, implicit int32, sets *port.Cells, index *port.C
 			}
 		}
 		if CtBoxed(tree, e) == 1 {
-			if CtHasReset(tree, e) == 1 {
+			if CtHasReset(tree, e) >= 1 {
 				var mine int32 = (port.CellsLen(sets) / 2) - start
 				if mine > 0 {
 					var last int32 = start + (mine - 1)
@@ -218,7 +242,8 @@ func CtResolve(tree *port.Cells, implicit int32, sets *port.Cells, index *port.C
 			if after > 0 {
 				var last int32 = start + (after - 1)
 				if CtDoesIncrement(tree, e, implicit) == 1 {
-					port.CellsSet(sets, (last*2)+1, port.CellsAt(sets, (last*2)+1)+CtIncrementBy(tree, e, implicit))
+					var by int32 = CtStep(tree, e, implicit, port.CellsAt(sets, last*2))
+					port.CellsSet(sets, (last*2)+1, port.CellsAt(sets, (last*2)+1)+by)
 				}
 				if CtHasSet(tree, e) == 1 {
 					port.CellsSet(sets, (last*2)+1, CtSetTo(tree, e))
@@ -228,6 +253,71 @@ func CtResolve(tree *port.Cells, implicit int32, sets *port.Cells, index *port.C
 		port.CellsPush(index, start)
 		port.CellsPush(index, (port.CellsLen(sets)/2)-start)
 		e += 1
+	}
+	return 0
+}
+
+func ctReversedStart(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells, c int32) int32 {
+	// The starting value of the reversed counter element `c`
+	// instantiated without one -- §4.4.2's algorithm, over a first
+	// resolution whose VALUES do not matter and whose SCOPES do: an
+	// element increments or sets `the same counter in the same scope`
+	// exactly when, after its own properties, its innermost list-item
+	// counter is the one `c` made.
+	var n int32 = CtCount(tree)
+	var num int32 = 0
+	var lastNz int32 = 0
+	var e int32 = c
+	for e < n {
+		if CtBoxed(tree, e) == 1 {
+			var d int32 = CtDepth(index, e)
+			if d > 0 {
+				if CtNthCreator(index, sets, e, d-1) == c {
+					var inc int32 = CtDoesIncrement(tree, e, implicit)
+					var setsIt int32 = CtHasSet(tree, e)
+					if (inc + setsIt) > 0 {
+						var neg int32 = 0 - (inc * CtStep(tree, e, implicit, c))
+						if neg != 0 {
+							lastNz = neg
+						}
+						if setsIt == 1 {
+							num += CtSetTo(tree, e)
+							e = n
+						} else {
+							num += neg
+						}
+					}
+				}
+			}
+		}
+		e += 1
+	}
+	return num + lastNz
+}
+
+func CtResolve(tree *port.Cells, implicit int32, sets *port.Cells, index *port.Cells) int32 {
+	// Every element's counter set, css-lists-3 §4.4. A reversed
+	// counter instantiated WITHOUT a starting value (has-reset 3) has
+	// it computed at layout time from the elements that count it --
+	// which needs the scopes first -- so the tree is resolved once,
+	// each such start is written back into its row as a reversed
+	// counter WITH a value (has-reset 2), and it is resolved again
+	// (D871). A tree with none resolves once.
+	ctResolveOnce(tree, implicit, sets, index)
+	var n int32 = CtCount(tree)
+	var c int32 = 0
+	var fixed int32 = 0
+	for c < n {
+		if CtHasReset(tree, c) == 3 {
+			var v int32 = ctReversedStart(tree, implicit, sets, index, c)
+			port.CellsSet(tree, (c*CtStride())+4, v)
+			port.CellsSet(tree, (c*CtStride())+3, 2)
+			fixed = 1
+		}
+		c += 1
+	}
+	if fixed == 1 {
+		ctResolveOnce(tree, implicit, sets, index)
 	}
 	return 0
 }
@@ -536,12 +626,46 @@ func CtListItemAmount(b []byte, toks *port.Cells, dflt int32) int32 {
 		}
 		if k != csstokens.CtWhitespace() {
 			if k != csstokens.CtComment() {
-				return dflt
+				if k != csstokens.CtRparen() {
+					return dflt
+				}
 			}
 		}
 		i += 3
 	}
 	return dflt
+}
+
+func CtResetKind(b []byte, toks *port.Cells) int32 {
+	// What a `counter-reset` value does to `list-item`, as
+	// `ct-resolve`'s has-reset cell: 0 nothing, 1 a counter, 2 a
+	// REVERSED counter with a starting value, 3 a reversed counter
+	// without one, whose start `ct-resolve` computes (D871).
+	// `reversed(list-item)` is a function token, the name, and a `)`.
+	var at int32 = ctListItemAt(b, toks)
+	if at < 0 {
+		return 0
+	}
+	var rev int32 = 0
+	if at >= 3 {
+		if port.CellsAt(toks, at-3) == csstokens.CtFunction() {
+			var f int32 = port.CellsAt(toks, at-2)
+			if port.CellsAt(toks, at-1) == 9 {
+				if (port.BlobU8(b, f) | 32) == 114 {
+					if (port.BlobU8(b, f+2) | 32) == 118 {
+						rev = 1
+					}
+				}
+			}
+		}
+	}
+	if rev == 0 {
+		return 1
+	}
+	if CtListItemAmount(b, toks, -2147483647) == -2147483647 {
+		return 3
+	}
+	return 2
 }
 
 func CtPushRow(tree *port.Cells, parent int32, prev int32, boxed int32, hasReset int32, reset int32, hasInc int32, inc int32, hasSet int32, setTo int32, listItem int32) int32 {
@@ -559,25 +683,37 @@ func CtPushRow(tree *port.Cells, parent int32, prev int32, boxed int32, hasReset
 	return 0
 }
 
-var lhFragBytes [108]int32 = [108]int32{
-	58, 119, 104, 101, 114, 101, 40, 111, 108, 91, 115, 116, 97, 114, 116, 61,
+var lhFragBytes [245]int32 = [245]int32{
+	58, 119, 104, 101, 114, 101, 40, 111, 108, 58, 110, 111, 116, 40, 91, 114,
+	101, 118, 101, 114, 115, 101, 100, 93, 41, 91, 115, 116, 97, 114, 116, 61,
 	34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
 	101, 116, 58, 108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 125, 10, 58,
 	119, 104, 101, 114, 101, 40, 108, 105, 91, 118, 97, 108, 117, 101, 61, 34,
 	34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 115, 101, 116, 58,
 	108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 115, 116, 97, 114, 116, 118,
-	97, 108, 117, 101, 114, 101, 118, 101, 114, 115, 101, 100,
+	97, 108, 117, 101, 114, 101, 118, 101, 114, 115, 101, 100, 58, 119, 104, 101,
+	114, 101, 40, 111, 108, 91, 114, 101, 118, 101, 114, 115, 101, 100, 93, 41,
+	123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115, 101, 116, 58, 114,
+	101, 118, 101, 114, 115, 101, 100, 40, 108, 105, 115, 116, 45, 105, 116, 101,
+	109, 41, 125, 10, 58, 119, 104, 101, 114, 101, 40, 111, 108, 91, 114, 101,
+	118, 101, 114, 115, 101, 100, 93, 91, 115, 116, 97, 114, 116, 61, 34, 34,
+	93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115, 101, 116,
+	58, 114, 101, 118, 101, 114, 115, 101, 100, 40, 108, 105, 115, 116, 45, 105,
+	116, 101, 109, 41, 32,
 }
 
-var lhFragSlots [16]int32 = [16]int32{
-	0, 17,
-	17, 28,
-	45, 2,
-	47, 17,
-	64, 26,
-	90, 5,
-	95, 5,
-	100, 8,
+var lhFragSlots [22]int32 = [22]int32{
+	0, 33,
+	33, 28,
+	61, 2,
+	63, 17,
+	80, 26,
+	106, 5,
+	111, 5,
+	116, 8,
+	124, 56,
+	180, 27,
+	207, 38,
 }
 
 func lhPushFrag(out *port.Cells, k int32) int32 {
@@ -777,6 +913,27 @@ func lhAttr(nodes *port.Cells, attrs *port.Cells, text *port.Cells, el int32, k 
 	return -1
 }
 
+func lhIsTag(nodes *port.Cells, el int32, tag int32) int32 {
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfNs()) != dom.NsHtml() {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfTag()) != tag {
+		return 0
+	}
+	return 1
+}
+
+func lhIsOl(nodes *port.Cells, el int32) int32 {
+	return lhIsTag(nodes, el, tags.TagOl())
+}
+
+func lhIsLi(nodes *port.Cells, el int32) int32 {
+	return lhIsTag(nodes, el, tags.TagLi())
+}
+
 func LhSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.Cells) int32 {
 	// The list-attribute hints for one document, as UTF-8 bytes of
 	// CSS in `out`. Answers how many rules it wrote.
@@ -785,38 +942,46 @@ func LhSheet(nodes *port.Cells, attrs *port.Cells, text *port.Cells, out *port.C
 	var rules int32 = 0
 	var el int32 = 0
 	for el < n {
-		if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
-			if dom.NodeAt(nodes, el, dom.NfNs()) == dom.NsHtml() {
-				var tag int32 = dom.NodeAt(nodes, el, dom.NfTag())
-				var a int32 = -1
-				var head int32 = -1
-				if tag == tags.TagOl() {
-					if lhAttr(nodes, attrs, text, el, 7) < 0 {
-						a = lhAttr(nodes, attrs, text, el, 5)
-						head = 0
-					}
+		if lhIsOl(nodes, el) == 1 {
+			if lhAttr(nodes, attrs, text, el, 7) >= 0 {
+				if rules == 0 {
+					lhPushFrag(out, 8)
+					rules = 1
 				}
-				if tag == tags.TagLi() {
-					a = lhAttr(nodes, attrs, text, el, 6)
-					head = 3
-				}
-				if a >= 0 {
-					var at int32 = dom.AttrAt(attrs, a, dom.AfValue())
-					var span int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
-					var d int32 = lhDigitsAt(text, at, span)
-					if d >= 0 {
-						var v int32 = lhInt(text, at, span, d)
-						if head == 0 {
-							v -= 1
-						}
-						lhPushFrag(out, head)
-						lhPushString(out, text, at, span)
-						lhPushFrag(out, head+1)
-						lhPushInt(out, v)
-						lhPushFrag(out, 2)
-						rules += 1
-					}
-				}
+			}
+		}
+		el += 1
+	}
+	el = 0
+	for el < n {
+		var a int32 = -1
+		var head int32 = -1
+		var bump int32 = 0
+		if lhIsOl(nodes, el) == 1 {
+			a = lhAttr(nodes, attrs, text, el, 5)
+			if lhAttr(nodes, attrs, text, el, 7) >= 0 {
+				head = 9
+				bump = 1
+			} else {
+				head = 0
+				bump = -1
+			}
+		}
+		if lhIsLi(nodes, el) == 1 {
+			a = lhAttr(nodes, attrs, text, el, 6)
+			head = 3
+		}
+		if a >= 0 {
+			var at int32 = dom.AttrAt(attrs, a, dom.AfValue())
+			var span int32 = dom.AttrAt(attrs, a, dom.AfValueSpan())
+			var d int32 = lhDigitsAt(text, at, span)
+			if d >= 0 {
+				lhPushFrag(out, head)
+				lhPushString(out, text, at, span)
+				lhPushFrag(out, head+1)
+				lhPushInt(out, lhInt(text, at, span, d)+bump)
+				lhPushFrag(out, 2)
+				rules += 1
 			}
 		}
 		el += 1

@@ -2027,12 +2027,24 @@ func main() {
 		numbers("", `start="-."`, "<li>b</li><li>c</li>"), "12")
 	check("and start=0 numbers from nought",
 		numbers("", "start=0", "<li>b</li>"), "0")
-	// AND A REVERSED LIST IS NOT COUNTED UP FROM ITS START: its hint is
-	// `reversed(list-item)`, which nome does not have yet, and giving it the
-	// forward hint would number it 5, 6. Once it has it the list is 5, 4.
-	check("and a reversed list is not counted upward from its start",
-		fmt.Sprint(strings.Contains(numbers("", "reversed start=5",
-			"<li>b</li><li>c</li>"), "6")), "false")
+	// AND A REVERSED LIST COUNTS DOWN (D871): `reversed(list-item)`, whose
+	// start with no `start` attribute is the number of items, and whose
+	// implicit increment is -1. The digit set loses the ORDER, so each row
+	// names digits only the right answer has.
+	// A LAST ITEM OF 9 MAKES THE START 11 -- §4.4.2 counts the items before
+	// the set, adds the set, and adds one more step -- so the list is 11,
+	// 10, 9 where a forward one would be 1, 2, 9.
+	check("a reversed list counts down to its last item",
+		numbers("", "reversed", "<li>b</li><li>c</li><li value=9>d</li>"), "019")
+	check("and a reversed list with a start counts down from it",
+		numbers("", "reversed start=5", "<li>b</li><li>c</li>"), "45")
+	check("and a value inside one resets it, and the count goes on down",
+		numbers("", "reversed", "<li>b</li><li value=7>c</li><li>d</li>"), "678")
+	// AND A REVERSED LIST'S START COUNTS ONLY ITS OWN ITEMS: a nested
+	// forward list is another scope, so the outer 2, 1 does not become 5, 4.
+	check("and a nested list's items are not the reversed list's",
+		numbers("", "reversed", "<li>b<ol><li>x</li><li>y</li><li>z</li></ol></li><li>c</li>"),
+		"123")
 	check("and an author's counter-reset beats the hint",
 		numbers("<style>ol{counter-reset:list-item}</style>", "start=5",
 			"<li>b</li><li>c</li>"), "12")

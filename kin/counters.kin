@@ -24,13 +24,14 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set blob-u8]]
             [nome.csstokens :refer [ct-ident ct-number ct-whitespace
-                                    ct-comment]]
+                                    ct-comment ct-function ct-rparen]]
             [nome.dom :refer [node-at node-count nf-kind nf-ns nf-tag
                               nf-attrs nk-element ns-html attr-at af-name
                               af-name-span af-value af-value-span af-next]]
             [nome.tags :refer [tag-ol tag-li]]
-            [kin.lang :refer [defn defdata return let set while if comment
-                              do + - * < > <= >= == != quot]]))
+            [kin.lang :refer [defn defdata return let set while if
+                              comment do + - * < > <= >= == != quot
+                              bit-or]]))
 
 ;; An element row is NINE CELLS: its parent and its preceding sibling (-1 for
 ;; none), whether it generates a box, and the three counter properties as a
@@ -122,6 +123,24 @@
       (return 1)))
   (return 0))
 
+(defn ^:pub ^I32 ct-step [^Cells tree ^I32 e ^I32 implicit ^I32 creator]
+  (comment "What element `e` adds to the counter `creator` instantiated:")
+  (comment "`ct-increment-by`, except that the IMPLICIT list-item increment")
+  (comment "is -1 when that counter is reversed -- §4.6 as the Editor's Draft")
+  (comment "has it: `incremented by 1 on every list item, or if the counter")
+  (comment "is reversed, it must be incremented by -1 on every list item")
+  (comment "instead` (D871). An explicit increment is the author's, reversed")
+  (comment "or not.")
+  (if (== (ct-has-increment tree e) 1)
+    (return (ct-increment tree e)))
+  (if (== implicit (ct-implicit))
+    (if (== (ct-list-item tree e) 1)
+      (do (if (>= creator 0)
+            (if (>= (ct-has-reset tree creator) 2)
+              (return -1)))
+          (return 1))))
+  (return 0))
+
 ;; The answer: `index` holds (start, count) per element into `sets`, which
 ;; holds (creator, value) pairs. The set is ordered OUTERMOST FIRST, which is
 ;; the order `counters()` joins them in.
@@ -163,8 +182,8 @@
           (set p (ct-prev-sibling tree p))))
     (return found)))
 
-(defn ^:pub ^I32 ct-resolve [^Cells tree ^I32 implicit ^:mut ^Cells sets
-                             ^:mut ^Cells index]
+(defn ^I32 ct-resolve-once [^Cells tree ^I32 implicit ^:mut ^Cells sets
+                            ^:mut ^Cells index]
   (comment "Every element's counters set, in tree order.")
   (comment "")
   (comment "THE ELEMENTS ARE GIVEN IN TREE ORDER and that is not a")
@@ -222,7 +241,7 @@
                       (set i (+ i 1))))))
             ;; 4. and then this element's own three properties
             (if (== (ct-boxed tree e) 1)
-              (do (if (== (ct-has-reset tree e) 1)
+              (do (if (>= (ct-has-reset tree e) 1)
                     (let [^I32 mine (- (quot (cells-len sets) 2) start)]
                       ;; the innermost counter is replaced when it came from
                       ;; this element or a preceding sibling, and nested
@@ -246,15 +265,72 @@
                     (if (> after 0)
                       (let [^I32 last (+ start (- after 1))]
                         (if (== (ct-does-increment tree e implicit) 1)
-                          (cells-set sets (+ (* last 2) 1)
-                                     (+ (cells-at sets (+ (* last 2) 1))
-                                        (ct-increment-by tree e implicit))))
+                          (let [^I32 by (ct-step tree e implicit
+                                                 (cells-at sets (* last 2)))]
+                            (cells-set sets (+ (* last 2) 1)
+                                       (+ (cells-at sets (+ (* last 2) 1))
+                                          by))))
                         (if (== (ct-has-set tree e) 1)
                           (cells-set sets (+ (* last 2) 1)
                                      (ct-set-to tree e))))))))
             (cells-push index start)
             (cells-push index (- (quot (cells-len sets) 2) start)))
           (set e (+ e 1)))))
+  (return 0))
+
+(defn ^I32 ct-reversed-start [^Cells tree ^I32 implicit ^Cells sets
+                              ^Cells index ^I32 c]
+  (comment "The starting value of the reversed counter element `c`")
+  (comment "instantiated without one -- §4.4.2's algorithm, over a first")
+  (comment "resolution whose VALUES do not matter and whose SCOPES do: an")
+  (comment "element increments or sets `the same counter in the same scope`")
+  (comment "exactly when, after its own properties, its innermost list-item")
+  (comment "counter is the one `c` made.")
+  (let [^I32 n (ct-count tree)
+        ^:mut ^I32 num 0
+        ^:mut ^I32 last-nz 0
+        ^:mut ^I32 e c]
+    (while (< e n)
+      (do (if (== (ct-boxed tree e) 1)
+            (let [^I32 d (ct-depth index e)]
+              (if (> d 0)
+                (if (== (ct-nth-creator index sets e (- d 1)) c)
+                  (let [^I32 inc (ct-does-increment tree e implicit)
+                        ^I32 sets-it (ct-has-set tree e)]
+                    (if (> (+ inc sets-it) 0)
+                      (let [^I32 neg (- 0 (* inc (ct-step tree e implicit
+                                                          c)))]
+                        (if (!= neg 0)
+                          (set last-nz neg))
+                        (if (== sets-it 1)
+                          (do (set num (+ num (ct-set-to tree e)))
+                              (set e n))
+                          (set num (+ num neg))))))))))
+          (set e (+ e 1))))
+    (return (+ num last-nz))))
+
+(defn ^:pub ^I32 ct-resolve [^:mut ^Cells tree ^I32 implicit
+                             ^:mut ^Cells sets ^:mut ^Cells index]
+  (comment "Every element's counter set, css-lists-3 §4.4. A reversed")
+  (comment "counter instantiated WITHOUT a starting value (has-reset 3) has")
+  (comment "it computed at layout time from the elements that count it --")
+  (comment "which needs the scopes first -- so the tree is resolved once,")
+  (comment "each such start is written back into its row as a reversed")
+  (comment "counter WITH a value (has-reset 2), and it is resolved again")
+  (comment "(D871). A tree with none resolves once.")
+  (ct-resolve-once tree implicit sets index)
+  (let [^I32 n (ct-count tree)
+        ^:mut ^I32 c 0
+        ^:mut ^I32 fixed 0]
+    (while (< c n)
+      (do (if (== (ct-has-reset tree c) 3)
+            (let [^I32 v (ct-reversed-start tree implicit sets index c)]
+              (cells-set tree (+ (* c (ct-stride)) 4) v)
+              (cells-set tree (+ (* c (ct-stride)) 3) 2)
+              (set fixed 1)))
+          (set c (+ c 1))))
+    (if (== fixed 1)
+      (ct-resolve-once tree implicit sets index)))
   (return 0))
 
 ;; --------------------------------------------- the page counters (D717)
@@ -546,9 +622,33 @@
                                    (cells-at toks (+ i 2)))))
               (if (!= k (ct-whitespace))
                 (if (!= k (ct-comment))
-                  (return dflt))))
+                  (if (!= k (ct-rparen))
+                    (return dflt)))))
             (set i (+ i 3))))
       (return dflt))))
+
+(defn ^:pub ^I32 ct-reset-kind [^Blob b ^Cells toks]
+  (comment "What a `counter-reset` value does to `list-item`, as")
+  (comment "`ct-resolve`'s has-reset cell: 0 nothing, 1 a counter, 2 a")
+  (comment "REVERSED counter with a starting value, 3 a reversed counter")
+  (comment "without one, whose start `ct-resolve` computes (D871).")
+  (comment "`reversed(list-item)` is a function token, the name, and a `)`.")
+  (let [^I32 at (ct-list-item-at b toks)]
+    (if (< at 0)
+      (return 0))
+    (let [^:mut ^I32 rev 0]
+      (if (>= at 3)
+        (if (== (cells-at toks (- at 3)) (ct-function))
+          (let [^I32 f (cells-at toks (- at 2))]
+            (if (== (cells-at toks (- at 1)) 9)
+              (if (== (bit-or (blob-u8 b f) 32) 114)
+                (if (== (bit-or (blob-u8 b (+ f 2)) 32) 118)
+                  (set rev 1)))))))
+      (if (== rev 0)
+        (return 1))
+      (if (== (ct-list-item-amount b toks -2147483647) -2147483647)
+        (return 3))
+      (return 2))))
 
 (defn ^:pub ^I32 ct-push-row [^:mut ^Cells tree ^I32 parent ^I32 prev
                               ^I32 boxed ^I32 has-reset ^I32 reset
@@ -583,29 +683,42 @@
 ;; exact value can only match elements whose attribute parses to the same
 ;; integer. A host adds it beside the static hints sheet (D870).
 ;;
-;; `reversed` IS NOT HERE. HTML maps it to `reversed(list-item)`, a counter
-;; whose first value is the number of items, which `ct-resolve` does not
-;; have; an `<ol reversed>` gets no `start` hint either, because its hint is
-;; `start` PLUS one and giving it the other would count the wrong way.
+;; AND `reversed` IS THE THIRD (D871): HTML maps `<ol reversed>` to
+;; `counter-reset: reversed(list-item)`, and one with a `start` to
+;; `reversed(list-item) start+1` -- plus, because a reversed list's items
+;; count DOWN. The bare rule is written once, FIRST, so a `start` rule after
+;; it wins the tie; and the forward `start` rule says `:not([reversed])`, or
+;; a reversed list whose `start` text another list shared would match both.
 
 (defdata lh-frag-bytes
   :emitter kin.lang/flat-array
-  :data [58 119 104 101 114 101 40 111 108 91 115 116 97 114 116 61 34
-         34 93 41 123 99 111 117 110 116 101 114 45 114 101 115 101 116
-         58 108 105 115 116 45 105 116 101 109 32 125 10 58 119 104 101
-         114 101 40 108 105 91 118 97 108 117 101 61 34 34 93 41 123 99
-         111 117 110 116 101 114 45 115 101 116 58 108 105 115 116 45 105
-         116 101 109 32 115 116 97 114 116 118 97 108 117 101 114 101 118
-         101 114 115 101 100]
+  :data [58 119 104 101 114 101 40 111 108 58 110 111 116 40 91 114 101
+         118 101 114 115 101 100 93 41 91 115 116 97 114 116 61 34 34 93
+         41 123 99 111 117 110 116 101 114 45 114 101 115 101 116 58 108
+         105 115 116 45 105 116 101 109 32 125 10 58 119 104 101 114 101
+         40 108 105 91 118 97 108 117 101 61 34 34 93 41 123 99 111 117
+         110 116 101 114 45 115 101 116 58 108 105 115 116 45 105 116 101
+         109 32 115 116 97 114 116 118 97 108 117 101 114 101 118 101 114
+         115 101 100 58 119 104 101 114 101 40 111 108 91 114 101 118 101
+         114 115 101 100 93 41 123 99 111 117 110 116 101 114 45 114 101
+         115 101 116 58 114 101 118 101 114 115 101 100 40 108 105 115
+         116 45 105 116 101 109 41 125 10 58 119 104 101 114 101 40 111
+         108 91 114 101 118 101 114 115 101 100 93 91 115 116 97 114 116
+         61 34 34 93 41 123 99 111 117 110 116 101 114 45 114 101 115 101
+         116 58 114 101 118 101 114 115 101 100 40 108 105 115 116 45 105
+         116 101 109 41 32]
   :accessors {^I32 lh-frag-len [^I32 ignored]
               ^I32 lh-frag-byte [^I32 ignored ^I32 i]})
 
-;; The five fragments of a rule, then the three attribute NAMES asked for:
-;; `start`, `value` and `reversed` (5, 6 and 7).
+;; The five fragments of a forward rule; the three attribute NAMES asked for,
+;; `start`, `value` and `reversed` (5, 6 and 7); and the reversed list's three
+;; (8 to 10) -- the whole rule for a bare `reversed`, then the two halves of
+;; one with a `start`.
 (defdata lh-frag-slots
   :emitter kin.lang/flat-array
   :stride 2
-  :data [0 17 17 28 45 2 47 17 64 26 90 5 95 5 100 8]
+  :data [0 33 33 28 61 2 63 17 80 26 106 5 111 5 116 8 124 56 180 27 207
+         38]
   :accessors {^I32 lh-frag-count [^I32 ignored]
               ^I32 lh-frag-at [^I32 ignored ^I32 k ^I32 field]})
 
@@ -750,6 +863,21 @@
           (set a (attr-at attrs a (af-next)))))
     (return -1)))
 
+(defn ^I32 lh-is-tag [^Cells nodes ^I32 el ^I32 tag]
+  (if (!= (node-at nodes el (nf-kind)) (nk-element))
+    (return 0))
+  (if (!= (node-at nodes el (nf-ns)) (ns-html))
+    (return 0))
+  (if (!= (node-at nodes el (nf-tag)) tag)
+    (return 0))
+  (return 1))
+
+(defn ^I32 lh-is-ol [^Cells nodes ^I32 el]
+  (return (lh-is-tag nodes el (tag-ol))))
+
+(defn ^I32 lh-is-li [^Cells nodes ^I32 el]
+  (return (lh-is-tag nodes el (tag-li))))
+
 (defn ^:pub ^I32 lh-sheet [^Cells nodes ^Cells attrs ^Cells text
                            ^:mut ^Cells out]
   (comment "The list-attribute hints for one document, as UTF-8 bytes of")
@@ -759,31 +887,37 @@
         ^:mut ^I32 rules 0
         ^:mut ^I32 el 0]
     (while (< el n)
-      (do (if (== (node-at nodes el (nf-kind)) (nk-element))
-            (if (== (node-at nodes el (nf-ns)) (ns-html))
-              (let [^I32 tag (node-at nodes el (nf-tag))
-                    ^:mut ^I32 a -1
-                    ^:mut ^I32 head -1]
-                (if (== tag (tag-ol))
-                  (if (< (lh-attr nodes attrs text el 7) 0)
-                    (do (set a (lh-attr nodes attrs text el 5))
-                        (set head 0))))
-                (if (== tag (tag-li))
-                  (do (set a (lh-attr nodes attrs text el 6))
-                      (set head 3)))
-                (if (>= a 0)
-                  (let [^I32 at (attr-at attrs a (af-value))
-                        ^I32 span (attr-at attrs a (af-value-span))
-                        ^I32 d (lh-digits-at text at span)]
-                    (if (>= d 0)
-                      (let [^:mut ^I32 v (lh-int text at span d)]
-                        (if (== head 0)
-                          (set v (- v 1)))
-                        (lh-push-frag out head)
-                        (lh-push-string out text at span)
-                        (lh-push-frag out (+ head 1))
-                        (lh-push-int out v)
-                        (lh-push-frag out 2)
-                        (set rules (+ rules 1)))))))))
+      (do (if (== (lh-is-ol nodes el) 1)
+            (if (>= (lh-attr nodes attrs text el 7) 0)
+              (if (== rules 0)
+                (do (lh-push-frag out 8)
+                    (set rules 1)))))
+          (set el (+ el 1))))
+    (set el 0)
+    (while (< el n)
+      (do (let [^:mut ^I32 a -1
+                ^:mut ^I32 head -1
+                ^:mut ^I32 bump 0]
+            (if (== (lh-is-ol nodes el) 1)
+              (do (set a (lh-attr nodes attrs text el 5))
+                  (if (>= (lh-attr nodes attrs text el 7) 0)
+                    (do (set head 9)
+                        (set bump 1))
+                    (do (set head 0)
+                        (set bump -1)))))
+            (if (== (lh-is-li nodes el) 1)
+              (do (set a (lh-attr nodes attrs text el 6))
+                  (set head 3)))
+            (if (>= a 0)
+              (let [^I32 at (attr-at attrs a (af-value))
+                    ^I32 span (attr-at attrs a (af-value-span))
+                    ^I32 d (lh-digits-at text at span)]
+                (if (>= d 0)
+                  (do (lh-push-frag out head)
+                      (lh-push-string out text at span)
+                      (lh-push-frag out (+ head 1))
+                      (lh-push-int out (+ (lh-int text at span d) bump))
+                      (lh-push-frag out 2)
+                      (set rules (+ rules 1)))))))
           (set el (+ el 1))))
     (return rules)))

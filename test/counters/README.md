@@ -75,6 +75,16 @@ Which counter a `counter()` means. P3.17b, `bb counters`.
 | file | sha256 |
 | --- | --- |
 | `css-lists-3.html` | `f898eb5b58818862a598d23d225da2ca3a58396b7bb32c9515c2cc8e31470ccf` |
+| `css-lists-3-ed.html` | `8733dc3812d5fd9b4211db163799032faefd478678e089c9a33a8308683fcdb9` |
+
+`css-lists-3-ed.html` is the **Editor's Draft of 28 April 2026**, fetched from
+`drafts.csswg.org/css-lists-3/` for D871. The snapshot above predates
+`reversed()`: it says ol[reversed] support *"is ongoing (Issue 4181)"*, while
+HTML's rendering section already maps `<ol reversed>` to
+`counter-reset: reversed(list-item)`. The draft defines the function, the
+start a reversed counter computes when it is given none (§4.4.2), and the
+implicit `list-item` increment of -1 on a reversed counter (§4.6) -- the three
+things `ct-resolve` now does. Everything else still reads the snapshot.
 
 ## CSS 2.1 stated it as prose; css-lists-3 states it as an algorithm
 

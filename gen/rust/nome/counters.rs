@@ -74,6 +74,29 @@ pub fn ct_increment_by(tree: &mut crate::port::Cells, e: i32, implicit: i32) -> 
     }
     return 0;
 }
+pub fn ct_step(tree: &mut crate::port::Cells, e: i32, implicit: i32, creator: i32) -> i32 {
+    // What element `e` adds to the counter `creator` instantiated:
+    // `ct-increment-by`, except that the IMPLICIT list-item increment
+    // is -1 when that counter is reversed -- §4.6 as the Editor's Draft
+    // has it: `incremented by 1 on every list item, or if the counter
+    // is reversed, it must be incremented by -1 on every list item
+    // instead` (D871). An explicit increment is the author's, reversed
+    // or not.
+    if ct_has_increment(tree, e) == 1 {
+        return ct_increment(tree, e);
+    }
+    if implicit == ct_implicit() {
+        if ct_list_item(tree, e) == 1 {
+            if creator >= 0 {
+                if ct_has_reset(tree, creator) >= 2 {
+                    return -1;
+                }
+            }
+            return 1;
+        }
+    }
+    return 0;
+}
 pub fn ct_depth(index: &mut crate::port::Cells, e: i32) -> i32 {
     // How many counters of the name are in scope at this element --
     // the length of what `counters()` would join.
@@ -115,7 +138,7 @@ pub(crate) fn ct_is_ancestor_sibling(tree: &mut crate::port::Cells, creator: i32
     }
     return found;
 }
-pub fn ct_resolve(tree: &mut crate::port::Cells, implicit: i32, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
+pub(crate) fn ct_resolve_once(tree: &mut crate::port::Cells, implicit: i32, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
     // Every element's counters set, in tree order.
     // 
     // THE ELEMENTS ARE GIVEN IN TREE ORDER and that is not a
@@ -170,7 +193,7 @@ pub fn ct_resolve(tree: &mut crate::port::Cells, implicit: i32, mut sets: &mut c
             }
         }
         if ct_boxed(tree, e) == 1 {
-            if ct_has_reset(tree, e) == 1 {
+            if ct_has_reset(tree, e) >= 1 {
                 let mine: i32 = (crate::port::cells_len(sets) / 2) - start;
                 if mine > 0 {
                     let last: i32 = start + (mine - 1);
@@ -192,7 +215,8 @@ pub fn ct_resolve(tree: &mut crate::port::Cells, implicit: i32, mut sets: &mut c
             if after > 0 {
                 let last: i32 = start + (after - 1);
                 if ct_does_increment(tree, e, implicit) == 1 {
-                    crate::port::cells_set(sets, (last * 2) + 1, crate::port::cells_at(sets, (last * 2) + 1) + ct_increment_by(tree, e, implicit));
+                    let by: i32 = ct_step(tree, e, implicit, crate::port::cells_at(sets, last * 2));
+                    crate::port::cells_set(sets, (last * 2) + 1, crate::port::cells_at(sets, (last * 2) + 1) + by);
                 }
                 if ct_has_set(tree, e) == 1 {
                     crate::port::cells_set(sets, (last * 2) + 1, ct_set_to(tree, e));
@@ -202,6 +226,69 @@ pub fn ct_resolve(tree: &mut crate::port::Cells, implicit: i32, mut sets: &mut c
         crate::port::cells_push(index, start);
         crate::port::cells_push(index, (crate::port::cells_len(sets) / 2) - start);
         e += 1;
+    }
+    return 0;
+}
+pub(crate) fn ct_reversed_start(tree: &mut crate::port::Cells, implicit: i32, sets: &mut crate::port::Cells, index: &mut crate::port::Cells, c: i32) -> i32 {
+    // The starting value of the reversed counter element `c`
+    // instantiated without one -- §4.4.2's algorithm, over a first
+    // resolution whose VALUES do not matter and whose SCOPES do: an
+    // element increments or sets `the same counter in the same scope`
+    // exactly when, after its own properties, its innermost list-item
+    // counter is the one `c` made.
+    let n: i32 = ct_count(tree);
+    let mut num: i32 = 0;
+    let mut last_nz: i32 = 0;
+    let mut e: i32 = c;
+    while e < n {
+        if ct_boxed(tree, e) == 1 {
+            let d: i32 = ct_depth(index, e);
+            if d > 0 {
+                if ct_nth_creator(index, sets, e, d - 1) == c {
+                    let inc: i32 = ct_does_increment(tree, e, implicit);
+                    let sets_it: i32 = ct_has_set(tree, e);
+                    if (inc + sets_it) > 0 {
+                        let neg: i32 = 0 - (inc * ct_step(tree, e, implicit, c));
+                        if neg != 0 {
+                            last_nz = neg;
+                        }
+                        if sets_it == 1 {
+                            num += ct_set_to(tree, e);
+                            e = n;
+                        } else {
+                            num += neg;
+                        }
+                    }
+                }
+            }
+        }
+        e += 1;
+    }
+    return num + last_nz;
+}
+pub fn ct_resolve(mut tree: &mut crate::port::Cells, implicit: i32, mut sets: &mut crate::port::Cells, mut index: &mut crate::port::Cells) -> i32 {
+    // Every element's counter set, css-lists-3 §4.4. A reversed
+    // counter instantiated WITHOUT a starting value (has-reset 3) has
+    // it computed at layout time from the elements that count it --
+    // which needs the scopes first -- so the tree is resolved once,
+    // each such start is written back into its row as a reversed
+    // counter WITH a value (has-reset 2), and it is resolved again
+    // (D871). A tree with none resolves once.
+    ct_resolve_once(tree, implicit, sets, index);
+    let n: i32 = ct_count(tree);
+    let mut c: i32 = 0;
+    let mut fixed: i32 = 0;
+    while c < n {
+        if ct_has_reset(tree, c) == 3 {
+            let v: i32 = ct_reversed_start(tree, implicit, sets, index, c);
+            crate::port::cells_set(tree, (c * ct_stride()) + 4, v);
+            crate::port::cells_set(tree, (c * ct_stride()) + 3, 2);
+            fixed = 1;
+        }
+        c += 1;
+    }
+    if fixed == 1 {
+        ct_resolve_once(tree, implicit, sets, index);
     }
     return 0;
 }
@@ -493,12 +580,45 @@ pub fn ct_list_item_amount(b: &[u8], toks: &mut crate::port::Cells, dflt: i32) -
         }
         if k != ct_whitespace() {
             if k != ct_comment() {
-                return dflt;
+                if k != ct_rparen() {
+                    return dflt;
+                }
             }
         }
         i += 3;
     }
     return dflt;
+}
+pub fn ct_reset_kind(b: &[u8], toks: &mut crate::port::Cells) -> i32 {
+    // What a `counter-reset` value does to `list-item`, as
+    // `ct-resolve`'s has-reset cell: 0 nothing, 1 a counter, 2 a
+    // REVERSED counter with a starting value, 3 a reversed counter
+    // without one, whose start `ct-resolve` computes (D871).
+    // `reversed(list-item)` is a function token, the name, and a `)`.
+    let at: i32 = ct_list_item_at(b, toks);
+    if at < 0 {
+        return 0;
+    }
+    let mut rev: i32 = 0;
+    if at >= 3 {
+        if crate::port::cells_at(toks, at - 3) == ct_function() {
+            let f: i32 = crate::port::cells_at(toks, at - 2);
+            if crate::port::cells_at(toks, at - 1) == 9 {
+                if (crate::port::blob_u8(b, f) | 32) == 114 {
+                    if (crate::port::blob_u8(b, f + 2) | 32) == 118 {
+                        rev = 1;
+                    }
+                }
+            }
+        }
+    }
+    if rev == 0 {
+        return 1;
+    }
+    if ct_list_item_amount(b, toks, -2147483647) == -2147483647 {
+        return 3;
+    }
+    return 2;
 }
 pub fn ct_push_row(mut tree: &mut crate::port::Cells, parent: i32, prev: i32, boxed: i32, has_reset: i32, reset: i32, has_inc: i32, inc: i32, has_set: i32, set_to: i32, list_item: i32) -> i32 {
     // One element's row, in the order `ct-resolve` reads it.
@@ -514,24 +634,36 @@ pub fn ct_push_row(mut tree: &mut crate::port::Cells, parent: i32, prev: i32, bo
     crate::port::cells_push(tree, list_item);
     return 0;
 }
-pub(crate) static LH_FRAG_BYTES: [i32; 108] = [
-    58, 119, 104, 101, 114, 101, 40, 111, 108, 91, 115, 116, 97, 114, 116, 61,
+pub(crate) static LH_FRAG_BYTES: [i32; 245] = [
+    58, 119, 104, 101, 114, 101, 40, 111, 108, 58, 110, 111, 116, 40, 91, 114,
+    101, 118, 101, 114, 115, 101, 100, 93, 41, 91, 115, 116, 97, 114, 116, 61,
     34, 34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115,
     101, 116, 58, 108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 125, 10, 58,
     119, 104, 101, 114, 101, 40, 108, 105, 91, 118, 97, 108, 117, 101, 61, 34,
     34, 93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 115, 101, 116, 58,
     108, 105, 115, 116, 45, 105, 116, 101, 109, 32, 115, 116, 97, 114, 116, 118,
-    97, 108, 117, 101, 114, 101, 118, 101, 114, 115, 101, 100
+    97, 108, 117, 101, 114, 101, 118, 101, 114, 115, 101, 100, 58, 119, 104, 101,
+    114, 101, 40, 111, 108, 91, 114, 101, 118, 101, 114, 115, 101, 100, 93, 41,
+    123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115, 101, 116, 58, 114,
+    101, 118, 101, 114, 115, 101, 100, 40, 108, 105, 115, 116, 45, 105, 116, 101,
+    109, 41, 125, 10, 58, 119, 104, 101, 114, 101, 40, 111, 108, 91, 114, 101,
+    118, 101, 114, 115, 101, 100, 93, 91, 115, 116, 97, 114, 116, 61, 34, 34,
+    93, 41, 123, 99, 111, 117, 110, 116, 101, 114, 45, 114, 101, 115, 101, 116,
+    58, 114, 101, 118, 101, 114, 115, 101, 100, 40, 108, 105, 115, 116, 45, 105,
+    116, 101, 109, 41, 32
 ];
-pub(crate) static LH_FRAG_SLOTS: [i32; 16] = [
-    0, 17,
-    17, 28,
-    45, 2,
-    47, 17,
-    64, 26,
-    90, 5,
-    95, 5,
-    100, 8
+pub(crate) static LH_FRAG_SLOTS: [i32; 22] = [
+    0, 33,
+    33, 28,
+    61, 2,
+    63, 17,
+    80, 26,
+    106, 5,
+    111, 5,
+    116, 8,
+    124, 56,
+    180, 27,
+    207, 38
 ];
 pub(crate) fn lh_push_frag(mut out: &mut crate::port::Cells, k: i32) -> i32 {
     let at: i32 = LH_FRAG_SLOTS[(k * 2 + 0) as usize];
@@ -721,6 +853,24 @@ pub(crate) fn lh_attr(nodes: &mut crate::port::Cells, attrs: &mut crate::port::C
     }
     return -1;
 }
+pub(crate) fn lh_is_tag(nodes: &mut crate::port::Cells, el: i32, tag: i32) -> i32 {
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
+    if node_at(nodes, el, nf_ns()) != ns_html() {
+        return 0;
+    }
+    if node_at(nodes, el, nf_tag()) != tag {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn lh_is_ol(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    return lh_is_tag(nodes, el, tag_ol());
+}
+pub(crate) fn lh_is_li(nodes: &mut crate::port::Cells, el: i32) -> i32 {
+    return lh_is_tag(nodes, el, tag_li());
+}
 pub fn lh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // The list-attribute hints for one document, as UTF-8 bytes of
     // CSS in `out`. Answers how many rules it wrote.
@@ -729,38 +879,46 @@ pub fn lh_sheet(nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, 
     let mut rules: i32 = 0;
     let mut el: i32 = 0;
     while el < n {
-        if node_at(nodes, el, nf_kind()) == nk_element() {
-            if node_at(nodes, el, nf_ns()) == ns_html() {
-                let tag: i32 = node_at(nodes, el, nf_tag());
-                let mut a: i32 = -1;
-                let mut head: i32 = -1;
-                if tag == tag_ol() {
-                    if lh_attr(nodes, attrs, text, el, 7) < 0 {
-                        a = lh_attr(nodes, attrs, text, el, 5);
-                        head = 0;
-                    }
+        if lh_is_ol(nodes, el) == 1 {
+            if lh_attr(nodes, attrs, text, el, 7) >= 0 {
+                if rules == 0 {
+                    lh_push_frag(out, 8);
+                    rules = 1;
                 }
-                if tag == tag_li() {
-                    a = lh_attr(nodes, attrs, text, el, 6);
-                    head = 3;
-                }
-                if a >= 0 {
-                    let at: i32 = attr_at(attrs, a, af_value());
-                    let span: i32 = attr_at(attrs, a, af_value_span());
-                    let d: i32 = lh_digits_at(text, at, span);
-                    if d >= 0 {
-                        let mut v: i32 = lh_int(text, at, span, d);
-                        if head == 0 {
-                            v -= 1;
-                        }
-                        lh_push_frag(out, head);
-                        lh_push_string(out, text, at, span);
-                        lh_push_frag(out, head + 1);
-                        lh_push_int(out, v);
-                        lh_push_frag(out, 2);
-                        rules += 1;
-                    }
-                }
+            }
+        }
+        el += 1;
+    }
+    el = 0;
+    while el < n {
+        let mut a: i32 = -1;
+        let mut head: i32 = -1;
+        let mut bump: i32 = 0;
+        if lh_is_ol(nodes, el) == 1 {
+            a = lh_attr(nodes, attrs, text, el, 5);
+            if lh_attr(nodes, attrs, text, el, 7) >= 0 {
+                head = 9;
+                bump = 1;
+            } else {
+                head = 0;
+                bump = -1;
+            }
+        }
+        if lh_is_li(nodes, el) == 1 {
+            a = lh_attr(nodes, attrs, text, el, 6);
+            head = 3;
+        }
+        if a >= 0 {
+            let at: i32 = attr_at(attrs, a, af_value());
+            let span: i32 = attr_at(attrs, a, af_value_span());
+            let d: i32 = lh_digits_at(text, at, span);
+            if d >= 0 {
+                lh_push_frag(out, head);
+                lh_push_string(out, text, at, span);
+                lh_push_frag(out, head + 1);
+                lh_push_int(out, lh_int(text, at, span, d) + bump);
+                lh_push_frag(out, 2);
+                rules += 1;
             }
         }
         el += 1;
