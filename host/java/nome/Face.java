@@ -21,4 +21,8 @@ public final class Face {
     /// The `head` table's units per em, which is the font's own scale: nothing
     /// about a font means anything in pixels until it is divided by this.
     public int unitsPerEm;
+    /// The rule's `font-family`, `font-weight`, `font-style` and
+    /// `font-stretch` joined by semicolons -- what `fp-describe` reads to match
+    /// an element to this face (D898).
+    public String descr = "";
 }

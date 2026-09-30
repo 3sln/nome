@@ -321,3 +321,158 @@ pub fn fp_pick(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, name
     }
     return -1;
 }
+pub(crate) fn part_end(toks: &mut crate::port::Cells, i: i32, to: i32) -> i32 {
+    // Where the part starting at token `i` ends: the next semicolon.
+    let mut j: i32 = i;
+    while j < to {
+        if crate::port::cells_at(toks, j) == ct_semicolon() {
+            return j;
+        }
+        j += 3;
+    }
+    return to;
+}
+pub(crate) fn part_after(e: i32, to: i32) -> i32 {
+    // Where the next part starts: past the semicolon, or `to`.
+    if e < to {
+        return e + 3;
+    }
+    return to;
+}
+pub fn fp_bolder(w: i32) -> i32 {
+    // Fonts 4 §2.2's `bolder` over an inherited weight, at `fm-one`.
+    if w < (350 * fm_one()) {
+        return 400 * fm_one();
+    }
+    if w < (550 * fm_one()) {
+        return 700 * fm_one();
+    }
+    if w < (900 * fm_one()) {
+        return 900 * fm_one();
+    }
+    return w;
+}
+pub fn fp_lighter(w: i32) -> i32 {
+    // And `lighter`.
+    if w < (100 * fm_one()) {
+        return w;
+    }
+    if w < (550 * fm_one()) {
+        return 100 * fm_one();
+    }
+    if w < (750 * fm_one()) {
+        return 400 * fm_one();
+    }
+    return 700 * fm_one();
+}
+pub fn fp_computed_weight(b: &[u8], toks: &mut crate::port::Cells, from: i32, to: i32, inherited: i32, mut work: &mut crate::port::Cells, mut got: &mut crate::port::Cells) -> i32 {
+    // An element's `font-weight` as a number at `fm-one`: `bolder` and
+    // `lighter` relative to `inherited`, anything `fm-weight` reads as
+    // itself, and anything else -- nothing written -- the inherited
+    // weight, because `font-weight` inherits.
+    let i: i32 = only_ident(toks, from, to);
+    if i >= 0 {
+        let at: i32 = crate::port::cells_at(toks, i + 1);
+        let end: i32 = at + crate::port::cells_at(toks, i + 2);
+        if spelled(b, at, end, 6, 98, 111, 108, 100) == 1 {
+            return fp_bolder(inherited);
+        }
+        if spelled(b, at, end, 7, 108, 105, 103, 104) == 1 {
+            return fp_lighter(inherited);
+        }
+    }
+    crate::port::cells_drop(got, 0);
+    if fm_weight(got, work, b, toks, from, to) == 1 {
+        return crate::port::cells_at(got, 0);
+    }
+    return inherited;
+}
+pub fn fp_describe(b: &[u8], toks: &mut crate::port::Cells, mut faces: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut work: &mut crate::port::Cells, mut got: &mut crate::port::Cells) -> i32 {
+    // One `@font-face` rule as a row of `faces` and a row of `names`.
+    // Answers the face's index, which is its place in both.
+    // 
+    // A FACE WITH NO NAME, or a name that is not one, gets an EMPTY
+    // name, which no family an element writes can equal -- the rule
+    // still has a row, so the indices stay the document's order.
+    let to: i32 = crate::port::cells_len(toks);
+    let e1: i32 = part_end(toks, 0, to);
+    let s2: i32 = part_after(e1, to);
+    let e2: i32 = part_end(toks, s2, to);
+    let s3: i32 = part_after(e2, to);
+    let e3: i32 = part_end(toks, s3, to);
+    let s4: i32 = part_after(e3, to);
+    let e4: i32 = part_end(toks, s4, to);
+    let at: i32 = crate::port::cells_len(text);
+    let n: i32 = fp_canon(text, b, toks, 0, e1);
+    let mut wlo: i32 = 400 * fm_one();
+    let mut whi: i32 = 400 * fm_one();
+    let mut style: i32 = fs_normal();
+    let mut alo: i32 = 0;
+    let mut ahi: i32 = 0;
+    let mut slo: i32 = fm_one();
+    let mut shi: i32 = fm_one();
+    if n > 0 {
+        fn_add(names, at, n);
+    } else {
+        crate::port::cells_drop(text, at);
+        fn_add(names, at, 0);
+    }
+    crate::port::cells_drop(got, 0);
+    if fm_weight(got, work, b, toks, s2, e2) == 1 {
+        wlo = crate::port::cells_at(got, 0);
+        whi = crate::port::cells_at(got, 1);
+    }
+    crate::port::cells_drop(got, 0);
+    if fm_style(got, work, b, toks, s3, e3) == 1 {
+        style = crate::port::cells_at(got, 0);
+        alo = crate::port::cells_at(got, 1);
+        ahi = crate::port::cells_at(got, 2);
+    }
+    crate::port::cells_drop(got, 0);
+    if fm_stretch(got, work, b, toks, s4, e4) == 1 {
+        slo = crate::port::cells_at(got, 0);
+        shi = crate::port::cells_at(got, 1);
+    }
+    return fc_add(faces, slo, shi, style, alo, ahi, wlo, whi);
+}
+pub fn fp_choose(b: &[u8], toks: &mut crate::port::Cells, faces: &mut crate::port::Cells, names: &mut crate::port::Cells, text: &mut crate::port::Cells, cover: &mut crate::port::Cells, ranges: &mut crate::port::Cells, cp: i32, inherited: i32, mut work: &mut crate::port::Cells, mut got: &mut crate::port::Cells, mut live: &mut crate::port::Cells, mut rank: &mut crate::port::Cells, mut scratch: &mut crate::port::Cells) -> i32 {
+    // The face an element's text is drawn in: `fp-pick` over its
+    // family list at its weight, style and stretch. `inherited` is
+    // its parent's computed weight, which `bolder` and `lighter` are
+    // relative to.
+    // 
+    // NOTHING MATCHED IS FACE NOUGHT, which is the host's stand-in for
+    // the user agent's default font: nome has no system font source
+    // (P2.23), and face nought is what every paragraph was drawn in
+    // before this -- so a family nobody declared changes nothing.
+    // Nought faces is -1, which is a paragraph with no font at all.
+    if fc_count(faces) == 0 {
+        return -1;
+    }
+    let to: i32 = crate::port::cells_len(toks);
+    let e1: i32 = part_end(toks, 0, to);
+    let s2: i32 = part_after(e1, to);
+    let e2: i32 = part_end(toks, s2, to);
+    let s3: i32 = part_after(e2, to);
+    let e3: i32 = part_end(toks, s3, to);
+    let s4: i32 = part_after(e3, to);
+    let e4: i32 = part_end(toks, s4, to);
+    let weight: i32 = fp_computed_weight(b, toks, s2, e2, inherited, work, got);
+    let mut style: i32 = fs_normal();
+    let mut angle: i32 = 0;
+    let mut stretch: i32 = fm_one();
+    crate::port::cells_drop(got, 0);
+    if fm_style(got, work, b, toks, s3, e3) == 1 {
+        style = crate::port::cells_at(got, 0);
+        angle = crate::port::cells_at(got, 1);
+    }
+    crate::port::cells_drop(got, 0);
+    if fm_stretch(got, work, b, toks, s4, e4) == 1 {
+        stretch = crate::port::cells_at(got, 0);
+    }
+    let f: i32 = fp_pick(b, toks, 0, e1, names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch);
+    if f < 0 {
+        return 0;
+    }
+    return f;
+}

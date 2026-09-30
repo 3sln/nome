@@ -1064,6 +1064,54 @@ public static class Shape {
         }
         return n;
     }
+    public static int ShAppend(nome.Port.Cells buf, nome.Port.Cells part, int @base, nome.Port.Cells sizes, int den) {
+        // One RUN's shaped buffer appended to a paragraph's (D898), which
+        // is how a paragraph in two faces is shaped: each run by its own
+        // face, from nought, and joined after. Answers how many glyphs.
+        // 
+        // THE CLUSTER MOVES BY `base`, the run's first character in the
+        // paragraph, because the run was shaped as text of its own and its
+        // clusters count from nought. AN ATTACHMENT MOVES BY THE GLYPHS
+        // ALREADY THERE, because it names a glyph and not a character. A
+        // ligature id does not move: it only ever meant something inside
+        // the shaping that made it, and nothing after reads it across runs.
+        // 
+        // AND IT IS SCALED AS IT GOES, `sh-rescale-each` over the run with
+        // the run's own `den` -- two faces need not share an em square, so
+        // the paragraph cannot be scaled once after joining. `sizes` is the
+        // paragraph's, one a character, read at the moved cluster; a `den`
+        // of nought or less is a face with no em square and is not scaled.
+        int n = ShBufferLen(part);
+        int before = ShBufferLen(buf);
+        int chars = nome.Port.CellsLen(sizes);
+        int i = 0;
+        while (i < n) {
+            int k = 0;
+            while (k < 12) {
+                nome.Port.CellsPush(buf, nome.Port.CellsAt(part, (i * 12) + k));
+                k += 1;
+            }
+            int row = (before + i) * 12;
+            int c = ShClusterAt(part, i) + @base;
+            int to = ShAttachedTo(part, i);
+            nome.Port.CellsSet(buf, row + 1, c);
+            if (to >= 0) {
+                nome.Port.CellsSet(buf, row + 6, to + before);
+            }
+            if (den > 0) {
+                if ((c >= 0) && (c < chars)) {
+                    int num = nome.Port.CellsAt(sizes, c);
+                    if (num > 0) {
+                        nome.Port.CellsSet(buf, row + 3, Lu.LuScale(nome.Port.CellsAt(buf, row + 3), num, den));
+                        nome.Port.CellsSet(buf, row + 4, Lu.LuScale(nome.Port.CellsAt(buf, row + 4), num, den));
+                        nome.Port.CellsSet(buf, row + 5, Lu.LuScale(nome.Port.CellsAt(buf, row + 5), num, den));
+                    }
+                }
+            }
+            i += 1;
+        }
+        return n;
+    }
     internal static int ShSetRow(nome.Port.Cells buf, int i, int g, int cl, int h, int adv, int xo, int yo) {
         // Everything but the attachment, which only a mark lookup writes.
         nome.Port.CellsSet(buf, i * 12, g);

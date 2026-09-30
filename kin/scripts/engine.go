@@ -2164,6 +2164,39 @@ func main() {
 	check("a span is drawn at its own size",
 		fmt.Sprint(regexp.MustCompile(` 24 Tf`).Match(bigSpan), regexp.MustCompile(` 12 Tf`).Match(bigSpan)),
 		"true true")
+	// AND A SPAN IN ITS OWN FACE (D898): every paragraph was shaped and drawn
+	// in face nought, so a `<b>` in a document that declared a bold face was
+	// drawn regular. Each element's family, weight, style and stretch pick its
+	// face now, each run is shaped in it, and each face is its own font.
+	faceDoc := func(faces, body string) []byte {
+		return renderText(`<html><head><style>` + fontCSS + faces +
+			`body{margin:0;display:contents}` +
+			`p{font:16px A;line-height:20px;width:400px;margin:0}` +
+			`</style></head><body>` + body + `</body></html>`)
+	}
+	const boldFace = `@font-face{font-family:A;font-weight:700;src:url(a.ttf)}`
+	inFace := func(pdf []byte, f string) bool {
+		return bytes.Contains(pdf, []byte("/"+f+" 12 Tf"))
+	}
+	bold := faceDoc(boldFace, `<p>ab <b>cd</b></p>`)
+	check("a bold span is drawn in the bold face",
+		fmt.Sprint(inFace(bold, "F0"), inFace(bold, "F1")), "true true")
+	check("and each face is its own font",
+		fmt.Sprint(bytes.Count(bold, []byte("/Subtype /Type0"))), "2")
+	check("and with no bold face declared it stays in face nought",
+		fmt.Sprint(inFace(dtDoc(`<p>ab <b>cd</b></p>`), "F1")), "false")
+	onlyBold := faceDoc(boldFace, `<p><b>cd</b></p>`)
+	check("and a face nothing drew is not embedded",
+		fmt.Sprint(inFace(onlyBold, "F0"), inFace(onlyBold, "F1"),
+			bytes.Count(onlyBold, []byte("/Subtype /Type0"))), "false true 1")
+	italic := faceDoc(`@font-face{font-family:A;font-style:italic;src:url(a.ttf)}`,
+		`<p>ab <i>cd</i></p>`)
+	check("an italic span is drawn in the italic face",
+		fmt.Sprint(inFace(italic, "F1")), "true")
+	fallback := faceDoc(`@font-face{font-family:B;src:url(a.ttf)}`,
+		`<p>ab <span style="font-family:Nobody, B">cd</span></p>`)
+	check("and a family list falls through to a family the document declared",
+		fmt.Sprint(inFace(fallback, "F1")), "true")
 	lastX := func(body string) float64 {
 		m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindAllSubmatch(dtDoc(body), -1)
 		if len(m) == 0 {

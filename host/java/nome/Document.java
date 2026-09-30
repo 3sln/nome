@@ -1092,7 +1092,8 @@ public final class Document {
         int measured = 0;
         // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
         // host's `lineMetrics` has the rest.
-        nome.Port.Cells lmetrics = lineMetrics(e, n);
+        FaceSet fset = faceSet();
+        nome.Port.Cells lmetrics = lineMetrics(e, n, fset);
         nome.Port.Cells lbs = nome.Port.newCells();
         for (int b = 0; b < n; b++) {
             nome.Port.cellsPush(lines, 0);
@@ -1152,22 +1153,22 @@ public final class Document {
             nome.Casemap.cmTransform(tts, cps, owner, tcps, towner);
             cps = tcps;
             owner = towner;
-            nome.Port.Cells buf = nome.Port.newCells();
-            nome.Port.Cells norm = nome.Port.newCells();
-            nome.Port.Cells work = nome.Port.newCells();
-            nome.Port.Cells plan = nome.Port.newCells();
-            nome.Port.Cells want = nome.Port.newCells();
-            nome.Shape.shDefaultFeatures(want);
-            nome.Shape.shShape(faceBytes(0), cps, LATN_TAG, DFLT_TAG, want, buf,
-                norm, work, plan, 0);
-            // AND THE ADVANCES ARE BROUGHT INTO LAYOUT UNITS, which is the
-            // step that was missing: `hmtx` is in FONT units and `lnFit`
-            // compares a line's width against `avail`, which is in LAYOUT
-            // units. A 1000-unit em at sixteen pixels makes one font unit 1.024
-            // layout units, so the two agreed to within three per cent at the
-            // one size every fixture used. A FONT WITH NO EM SQUARE IS NOT
-            // SCALED rather than scaled by nought.
-            int upem = Integer.parseInt(faceAt(0)[1]);
+            // EACH CHARACTER IN ITS OWN INLINE'S FACE (D898); the Go host's
+            // comment has the rest.
+            int pface = faceOf(fset, el);
+            nome.Port.Cells chface = nome.Port.newCells();
+            java.util.HashMap<Integer, Integer> boxFace = new java.util.HashMap<>();
+            for (int i = 0, last = -1, f = pface; i < nome.Port.cellsLen(owner); i++) {
+                int bx = nome.Port.cellsAt(owner, i);
+                if (bx != last) {
+                    last = bx;
+                    f = pface;
+                    int oe = nome.Para.paOwnerEl(boxes, nodes, bx);
+                    if (oe >= 0) f = faceOf(fset, oe);
+                    boxFace.put(bx, f);
+                }
+                nome.Port.cellsPush(chface, f);
+            }
             int fsize = lengthLu(value(el, "font-size"));
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
             nome.Port.Cells sizes = nome.Port.newCells();
@@ -1184,9 +1185,33 @@ public final class Document {
                 }
                 nome.Port.cellsPush(sizes, sz);
             }
-            if (fsize > 0) {
-                nome.Shape.shRescaleEach(buf, sizes, upem);
+            // THE SHAPER, once per run of one face (D898), each run joined by
+            // `shAppend` and scaled by its own face's em square into LAYOUT
+            // UNITS; a face with no em square is not scaled.
+            nome.Port.Cells buf = nome.Port.newCells();
+            nome.Port.Cells norm = nome.Port.newCells();
+            nome.Port.Cells work = nome.Port.newCells();
+            nome.Port.Cells plan = nome.Port.newCells();
+            nome.Port.Cells want = nome.Port.newCells();
+            nome.Shape.shDefaultFeatures(want);
+            nome.Port.Cells part = nome.Port.newCells();
+            nome.Port.Cells sub = nome.Port.newCells();
+            int totalCps = nome.Port.cellsLen(cps);
+            for (int start = 0; start < totalCps; ) {
+                int f = nome.Port.cellsAt(chface, start);
+                int end = start;
+                nome.Port.cellsDrop(sub, 0);
+                while (end < totalCps && nome.Port.cellsAt(chface, end) == f) {
+                    nome.Port.cellsPush(sub, nome.Port.cellsAt(cps, end));
+                    end++;
+                }
+                nome.Shape.shShape(faceBytes(f), sub, LATN_TAG, DFLT_TAG, want,
+                    part, norm, work, plan, 0);
+                int den = fsize > 0 ? Integer.parseInt(faceAt(f)[1]) : 0;
+                nome.Shape.shAppend(buf, part, start, sizes, den);
+                start = end;
             }
+            int upem = Integer.parseInt(faceAt(pface)[1]);
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             nome.Port.Cells letters = nome.Port.newCells();
             nome.Port.Cells words = nome.Port.newCells();
@@ -1220,7 +1245,7 @@ public final class Document {
                 if (hmode == nome.Lines.lnHyAuto() && englishAt(el)) {
                     nome.Lines.lnHyphens(cps, nome.Port.newCells(), nome.Port.newCells(),
                         nome.Port.newCells(), hyps, 2, 3, hmode);
-                    byte[] hface = faceBytes(0);
+                    byte[] hface = faceBytes(pface);
                     hglyph = nome.Para.paHyphenGlyph(hface);
                     int hs = lengthLu(value(el, "font-size"));
                     if (hs > 0) hyw = nome.Para.paHyphenAdvance(hface, hglyph, hs, upem);
@@ -1259,10 +1284,10 @@ public final class Document {
             // owes a backend. The positions are relative to the BOX and not the
             // page, because this stage runs once and a box may land on any page.
             // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode.
-            nome.Para.paUnicode(cps, buf, uni);
+            nome.Para.paUnicodeFaced(cps, buf, chface, uni);
             long gotColour = colourOf(el, "color");
             if (gotColour != NO_COLOUR) {
-                byte[] face = faceBytes(0);
+                byte[] face = faceBytes(pface);
                 int[] ta = textAlign(el);
                 int ascent = nome.Lu.luScale(nome.Metrics.hheaAscender(face),
                     fsize, upem);
@@ -1318,7 +1343,8 @@ public final class Document {
                     int row = tb * nome.Dlbuild.txStride();
                     nome.Port.cellsSet(texts, row, at);
                     nome.Port.cellsSet(texts, row + 1, count);
-                    nome.Port.cellsSet(texts, row + 2, 0);
+                    // AND ITS OWN FACE (D898), the `/Fn` its glyphs are drawn in.
+                    nome.Port.cellsSet(texts, row + 2, boxFace.getOrDefault(tb, 0));
                     int tsize = fsize;
                     if (pe >= 0) {
                         int v = lengthLu(value(pe, "font-size"));
@@ -2174,6 +2200,16 @@ public final class Document {
             family = new String(declText(sheetIndexOf(sh), fd),
                                 java.nio.charset.StandardCharsets.UTF_8);
         }
+        StringBuilder descr = new StringBuilder(family);
+        for (int which : new int[] {nome.Sheet.dsWeight(), nome.Sheet.dsStyle(),
+                                    nome.Sheet.dsStretch()}) {
+            descr.append(';');
+            int dd = descriptorOf(sh, r, which);
+            if (dd >= 0) {
+                descr.append(new String(declText(sheetIndexOf(sh), dd),
+                                        java.nio.charset.StandardCharsets.UTF_8));
+            }
+        }
         nome.Port.Cells list = nome.Port.newCells();
         int count = nome.Fontface.ffSrc(list, sh.src, sh.toks,
             nome.Sheet.declAt(sh.decls, sd, nome.Sheet.dfValue()),
@@ -2223,6 +2259,7 @@ public final class Document {
                 again.sfnt = hit.sfnt;
                 again.kind = hit.kind;
                 again.unitsPerEm = hit.unitsPerEm;
+                again.descr = descr.toString();
                 return again;
             }
             nome.Resources.Outcome out = res.get(u);
@@ -2237,6 +2274,7 @@ public final class Document {
             }
             nome.Face f = new nome.Face();
             f.family = family;
+            f.descr = descr.toString();
             byte[][] sk = sfntOf(out.bytes);
             f.sfnt = sk[0];
             f.kind = new String(sk[1], java.nio.charset.StandardCharsets.UTF_8);
@@ -2264,8 +2302,8 @@ public final class Document {
             }
             int at = nome.Port.cellsAt(sh.toks, t + 1);
             int end = at + nome.Port.cellsAt(sh.toks, t + 2);
-            int size = which == nome.Sheet.dsFamily() ? 11 : 3;
-            if (nome.Sheet.spanWord(sh.src, at, end, size, which) == 1) {
+            if (nome.Sheet.spanWord(sh.src, at, end, nome.Sheet.dsSize(which),
+                                    which) == 1) {
                 return d;
             }
         }
@@ -3701,17 +3739,75 @@ public final class Document {
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /** The document's faces as `nome.fontpick` reads them (D898); see the Go host. */
+    private static final class FaceSet {
+        final nome.Port.Cells faces = nome.Port.newCells();
+        final nome.Port.Cells names = nome.Port.newCells();
+        final nome.Port.Cells text = nome.Port.newCells();
+        final java.util.HashMap<Integer, Integer> memo = new java.util.HashMap<>();
+        final java.util.HashMap<Integer, Integer> weights = new java.util.HashMap<>();
+    }
+
+    private FaceSet faceSet() {
+        FaceSet fs = new FaceSet();
+        for (int i = 0; i < faceCount(); i++) {
+            byte[] b = faces.get(i).descr.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            nome.Port.Cells toks = nome.Port.newCells();
+            nome.Csstokens.cssTokenize(toks, b);
+            nome.Fontpick.fpDescribe(b, toks, fs.faces, fs.names, fs.text,
+                nome.Port.newCells(), nome.Port.newCells());
+        }
+        return fs;
+    }
+
+    /** The face an element's text is drawn in (D898); see the Go host's `faceOf`. */
+    private int faceOf(FaceSet fs, int el) {
+        Integer hit = fs.memo.get(el);
+        if (hit != null) return hit;
+        byte[] b = (value(el, "font-family") + ";" + value(el, "font-weight") + ";"
+            + value(el, "font-style") + ";" + value(el, "font-stretch"))
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, b);
+        int inherited = weightOf(fs, nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent()));
+        int f = nome.Fontpick.fpChoose(b, toks, fs.faces, fs.names, fs.text,
+            nome.Port.newCells(), nome.Port.newCells(), 0, inherited,
+            nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), nome.Port.newCells());
+        if (f < 0) f = 0;
+        fs.memo.put(el, f);
+        return f;
+    }
+
+    /** An element's computed `font-weight` as a number (D898); see the Go host. */
+    private int weightOf(FaceSet fs, int el) {
+        if (el < 0 || nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
+            return 400 * nome.Fontmatch.fmOne();
+        }
+        Integer hit = fs.weights.get(el);
+        if (hit != null) return hit;
+        byte[] b = value(el, "font-weight").getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, b);
+        int inherited = weightOf(fs, nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent()));
+        int w = nome.Fontpick.fpComputedWeight(b, toks, 0, nome.Port.cellsLen(toks),
+            inherited, nome.Port.newCells(), nome.Port.newCells());
+        fs.weights.put(el, w);
+        return w;
+    }
+
     /** `nome.linebox`'s arena, one row per box (D896); see the Go host. */
-    private nome.Port.Cells lineMetrics(nome.Engine e, int n) {
+    private nome.Port.Cells lineMetrics(nome.Engine e, int n, FaceSet fset) {
         nome.Port.Cells out = nome.Port.newCells();
         boolean have = faceCount() > 0;
-        byte[] face = have ? faceBytes(0) : null;
-        int upem = have ? nome.Metrics.unitsPerEm(face) : 0;
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
             if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) == nome.Dom.nkText()) {
                 el = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
             }
+            // THE BOX'S OWN FACE (D898).
+            byte[] face = have && el >= 0 ? faceBytes(faceOf(fset, el)) : null;
+            int upem = face != null ? nome.Metrics.unitsPerEm(face) : 0;
             int asc = 0, desc = 0, lh = 0;
             if (el >= 0 && have && upem > 0) {
                 int size = lengthLu(value(el, "font-size"));
@@ -5314,6 +5410,12 @@ public final class Document {
             }
         }
         nome.Port.cellsPush(c, f.unitsPerEm);
+        // AND ITS DESCRIPTORS AFTER (D898), last so an older bundle still reads.
+        byte[] db = f.descr.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.cellsPush(c, db.length);
+        for (int i = 0; i < db.length; i++) {
+            nome.Port.cellsPush(c, db[i] & 0xff);
+        }
         return c;
     }
 
@@ -5343,6 +5445,20 @@ public final class Document {
         f.family = out[0];
         f.kind = out[1];
         f.unitsPerEm = nome.Port.cellsAt(c, at);
+        f.descr = out[0];
+        at++;
+        if (at < nome.Port.cellsLen(c)) {
+            int n = nome.Port.cellsAt(c, at);
+            at++;
+            if (n < 0 || at + n > nome.Port.cellsLen(c)) {
+                return null;
+            }
+            byte[] b = new byte[n];
+            for (int i = 0; i < n; i++) {
+                b[i] = (byte) nome.Port.cellsAt(c, at + i);
+            }
+            f.descr = new String(b, java.nio.charset.StandardCharsets.UTF_8);
+        }
         return f;
     }
 

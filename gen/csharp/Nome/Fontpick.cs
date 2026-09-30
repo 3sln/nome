@@ -322,4 +322,159 @@ public static class Fontpick {
         }
         return -1;
     }
+    internal static int PartEnd(nome.Port.Cells toks, int i, int to) {
+        // Where the part starting at token `i` ends: the next semicolon.
+        int j = i;
+        while (j < to) {
+            if (nome.Port.CellsAt(toks, j) == Csstokens.CtSemicolon()) {
+                return j;
+            }
+            j += 3;
+        }
+        return to;
+    }
+    internal static int PartAfter(int e, int to) {
+        // Where the next part starts: past the semicolon, or `to`.
+        if (e < to) {
+            return e + 3;
+        }
+        return to;
+    }
+    public static int FpBolder(int w) {
+        // Fonts 4 §2.2's `bolder` over an inherited weight, at `fm-one`.
+        if (w < (350 * Fontmatch.FmOne())) {
+            return 400 * Fontmatch.FmOne();
+        }
+        if (w < (550 * Fontmatch.FmOne())) {
+            return 700 * Fontmatch.FmOne();
+        }
+        if (w < (900 * Fontmatch.FmOne())) {
+            return 900 * Fontmatch.FmOne();
+        }
+        return w;
+    }
+    public static int FpLighter(int w) {
+        // And `lighter`.
+        if (w < (100 * Fontmatch.FmOne())) {
+            return w;
+        }
+        if (w < (550 * Fontmatch.FmOne())) {
+            return 100 * Fontmatch.FmOne();
+        }
+        if (w < (750 * Fontmatch.FmOne())) {
+            return 400 * Fontmatch.FmOne();
+        }
+        return 700 * Fontmatch.FmOne();
+    }
+    public static int FpComputedWeight(byte[] b, nome.Port.Cells toks, int from, int to, int inherited, nome.Port.Cells work, nome.Port.Cells got) {
+        // An element's `font-weight` as a number at `fm-one`: `bolder` and
+        // `lighter` relative to `inherited`, anything `fm-weight` reads as
+        // itself, and anything else -- nothing written -- the inherited
+        // weight, because `font-weight` inherits.
+        int i = OnlyIdent(toks, from, to);
+        if (i >= 0) {
+            int at = nome.Port.CellsAt(toks, i + 1);
+            int end = at + nome.Port.CellsAt(toks, i + 2);
+            if (Spelled(b, at, end, 6, 98, 111, 108, 100) == 1) {
+                return FpBolder(inherited);
+            }
+            if (Spelled(b, at, end, 7, 108, 105, 103, 104) == 1) {
+                return FpLighter(inherited);
+            }
+        }
+        nome.Port.CellsDrop(got, 0);
+        if (Fontmatch.FmWeight(got, work, b, toks, from, to) == 1) {
+            return nome.Port.CellsAt(got, 0);
+        }
+        return inherited;
+    }
+    public static int FpDescribe(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells work, nome.Port.Cells got) {
+        // One `@font-face` rule as a row of `faces` and a row of `names`.
+        // Answers the face's index, which is its place in both.
+        // 
+        // A FACE WITH NO NAME, or a name that is not one, gets an EMPTY
+        // name, which no family an element writes can equal -- the rule
+        // still has a row, so the indices stay the document's order.
+        int to = nome.Port.CellsLen(toks);
+        int e1 = PartEnd(toks, 0, to);
+        int s2 = PartAfter(e1, to);
+        int e2 = PartEnd(toks, s2, to);
+        int s3 = PartAfter(e2, to);
+        int e3 = PartEnd(toks, s3, to);
+        int s4 = PartAfter(e3, to);
+        int e4 = PartEnd(toks, s4, to);
+        int at = nome.Port.CellsLen(text);
+        int n = FpCanon(text, b, toks, 0, e1);
+        int wlo = 400 * Fontmatch.FmOne();
+        int whi = 400 * Fontmatch.FmOne();
+        int style = Fontmatch.FsNormal();
+        int alo = 0;
+        int ahi = 0;
+        int slo = Fontmatch.FmOne();
+        int shi = Fontmatch.FmOne();
+        if (n > 0) {
+            FnAdd(names, at, n);
+        } else {
+            nome.Port.CellsDrop(text, at);
+            FnAdd(names, at, 0);
+        }
+        nome.Port.CellsDrop(got, 0);
+        if (Fontmatch.FmWeight(got, work, b, toks, s2, e2) == 1) {
+            wlo = nome.Port.CellsAt(got, 0);
+            whi = nome.Port.CellsAt(got, 1);
+        }
+        nome.Port.CellsDrop(got, 0);
+        if (Fontmatch.FmStyle(got, work, b, toks, s3, e3) == 1) {
+            style = nome.Port.CellsAt(got, 0);
+            alo = nome.Port.CellsAt(got, 1);
+            ahi = nome.Port.CellsAt(got, 2);
+        }
+        nome.Port.CellsDrop(got, 0);
+        if (Fontmatch.FmStretch(got, work, b, toks, s4, e4) == 1) {
+            slo = nome.Port.CellsAt(got, 0);
+            shi = nome.Port.CellsAt(got, 1);
+        }
+        return Fontmatch.FcAdd(faces, slo, shi, style, alo, ahi, wlo, whi);
+    }
+    public static int FpChoose(byte[] b, nome.Port.Cells toks, nome.Port.Cells faces, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells cover, nome.Port.Cells ranges, int cp, int inherited, nome.Port.Cells work, nome.Port.Cells got, nome.Port.Cells live, nome.Port.Cells rank, nome.Port.Cells scratch) {
+        // The face an element's text is drawn in: `fp-pick` over its
+        // family list at its weight, style and stretch. `inherited` is
+        // its parent's computed weight, which `bolder` and `lighter` are
+        // relative to.
+        // 
+        // NOTHING MATCHED IS FACE NOUGHT, which is the host's stand-in for
+        // the user agent's default font: nome has no system font source
+        // (P2.23), and face nought is what every paragraph was drawn in
+        // before this -- so a family nobody declared changes nothing.
+        // Nought faces is -1, which is a paragraph with no font at all.
+        if (Fontmatch.FcCount(faces) == 0) {
+            return -1;
+        }
+        int to = nome.Port.CellsLen(toks);
+        int e1 = PartEnd(toks, 0, to);
+        int s2 = PartAfter(e1, to);
+        int e2 = PartEnd(toks, s2, to);
+        int s3 = PartAfter(e2, to);
+        int e3 = PartEnd(toks, s3, to);
+        int s4 = PartAfter(e3, to);
+        int e4 = PartEnd(toks, s4, to);
+        int weight = FpComputedWeight(b, toks, s2, e2, inherited, work, got);
+        int style = Fontmatch.FsNormal();
+        int angle = 0;
+        int stretch = Fontmatch.FmOne();
+        nome.Port.CellsDrop(got, 0);
+        if (Fontmatch.FmStyle(got, work, b, toks, s3, e3) == 1) {
+            style = nome.Port.CellsAt(got, 0);
+            angle = nome.Port.CellsAt(got, 1);
+        }
+        nome.Port.CellsDrop(got, 0);
+        if (Fontmatch.FmStretch(got, work, b, toks, s4, e4) == 1) {
+            stretch = nome.Port.CellsAt(got, 0);
+        }
+        int f = FpPick(b, toks, 0, e1, names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch);
+        if (f < 0) {
+            return 0;
+        }
+        return f;
+    }
 }

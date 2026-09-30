@@ -342,3 +342,165 @@ func FpPick(b []byte, toks *port.Cells, from int32, to int32, names *port.Cells,
 	}
 	return -1
 }
+
+func partEnd(toks *port.Cells, i int32, to int32) int32 {
+	// Where the part starting at token `i` ends: the next semicolon.
+	var j int32 = i
+	for j < to {
+		if port.CellsAt(toks, j) == csstokens.CtSemicolon() {
+			return j
+		}
+		j += 3
+	}
+	return to
+}
+
+func partAfter(e int32, to int32) int32 {
+	// Where the next part starts: past the semicolon, or `to`.
+	if e < to {
+		return e + 3
+	}
+	return to
+}
+
+func FpBolder(w int32) int32 {
+	// Fonts 4 §2.2's `bolder` over an inherited weight, at `fm-one`.
+	if w < (350 * fontmatch.FmOne()) {
+		return 400 * fontmatch.FmOne()
+	}
+	if w < (550 * fontmatch.FmOne()) {
+		return 700 * fontmatch.FmOne()
+	}
+	if w < (900 * fontmatch.FmOne()) {
+		return 900 * fontmatch.FmOne()
+	}
+	return w
+}
+
+func FpLighter(w int32) int32 {
+	// And `lighter`.
+	if w < (100 * fontmatch.FmOne()) {
+		return w
+	}
+	if w < (550 * fontmatch.FmOne()) {
+		return 100 * fontmatch.FmOne()
+	}
+	if w < (750 * fontmatch.FmOne()) {
+		return 400 * fontmatch.FmOne()
+	}
+	return 700 * fontmatch.FmOne()
+}
+
+func FpComputedWeight(b []byte, toks *port.Cells, from int32, to int32, inherited int32, work *port.Cells, got *port.Cells) int32 {
+	// An element's `font-weight` as a number at `fm-one`: `bolder` and
+	// `lighter` relative to `inherited`, anything `fm-weight` reads as
+	// itself, and anything else -- nothing written -- the inherited
+	// weight, because `font-weight` inherits.
+	var i int32 = onlyIdent(toks, from, to)
+	if i >= 0 {
+		var at int32 = port.CellsAt(toks, i+1)
+		var end int32 = at + port.CellsAt(toks, i+2)
+		if spelled(b, at, end, 6, 98, 111, 108, 100) == 1 {
+			return FpBolder(inherited)
+		}
+		if spelled(b, at, end, 7, 108, 105, 103, 104) == 1 {
+			return FpLighter(inherited)
+		}
+	}
+	port.CellsDrop(got, 0)
+	if fontmatch.FmWeight(got, work, b, toks, from, to) == 1 {
+		return port.CellsAt(got, 0)
+	}
+	return inherited
+}
+
+func FpDescribe(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, work *port.Cells, got *port.Cells) int32 {
+	// One `@font-face` rule as a row of `faces` and a row of `names`.
+	// Answers the face's index, which is its place in both.
+	//
+	// A FACE WITH NO NAME, or a name that is not one, gets an EMPTY
+	// name, which no family an element writes can equal -- the rule
+	// still has a row, so the indices stay the document's order.
+	var to int32 = port.CellsLen(toks)
+	var e1 int32 = partEnd(toks, 0, to)
+	var s2 int32 = partAfter(e1, to)
+	var e2 int32 = partEnd(toks, s2, to)
+	var s3 int32 = partAfter(e2, to)
+	var e3 int32 = partEnd(toks, s3, to)
+	var s4 int32 = partAfter(e3, to)
+	var e4 int32 = partEnd(toks, s4, to)
+	var at int32 = port.CellsLen(text)
+	var n int32 = FpCanon(text, b, toks, 0, e1)
+	var wlo int32 = 400 * fontmatch.FmOne()
+	var whi int32 = 400 * fontmatch.FmOne()
+	var style int32 = fontmatch.FsNormal()
+	var alo int32 = 0
+	var ahi int32 = 0
+	var slo int32 = fontmatch.FmOne()
+	var shi int32 = fontmatch.FmOne()
+	if n > 0 {
+		FnAdd(names, at, n)
+	} else {
+		port.CellsDrop(text, at)
+		FnAdd(names, at, 0)
+	}
+	port.CellsDrop(got, 0)
+	if fontmatch.FmWeight(got, work, b, toks, s2, e2) == 1 {
+		wlo = port.CellsAt(got, 0)
+		whi = port.CellsAt(got, 1)
+	}
+	port.CellsDrop(got, 0)
+	if fontmatch.FmStyle(got, work, b, toks, s3, e3) == 1 {
+		style = port.CellsAt(got, 0)
+		alo = port.CellsAt(got, 1)
+		ahi = port.CellsAt(got, 2)
+	}
+	port.CellsDrop(got, 0)
+	if fontmatch.FmStretch(got, work, b, toks, s4, e4) == 1 {
+		slo = port.CellsAt(got, 0)
+		shi = port.CellsAt(got, 1)
+	}
+	return fontmatch.FcAdd(faces, slo, shi, style, alo, ahi, wlo, whi)
+}
+
+func FpChoose(b []byte, toks *port.Cells, faces *port.Cells, names *port.Cells, text *port.Cells, cover *port.Cells, ranges *port.Cells, cp int32, inherited int32, work *port.Cells, got *port.Cells, live *port.Cells, rank *port.Cells, scratch *port.Cells) int32 {
+	// The face an element's text is drawn in: `fp-pick` over its
+	// family list at its weight, style and stretch. `inherited` is
+	// its parent's computed weight, which `bolder` and `lighter` are
+	// relative to.
+	//
+	// NOTHING MATCHED IS FACE NOUGHT, which is the host's stand-in for
+	// the user agent's default font: nome has no system font source
+	// (P2.23), and face nought is what every paragraph was drawn in
+	// before this -- so a family nobody declared changes nothing.
+	// Nought faces is -1, which is a paragraph with no font at all.
+	if fontmatch.FcCount(faces) == 0 {
+		return -1
+	}
+	var to int32 = port.CellsLen(toks)
+	var e1 int32 = partEnd(toks, 0, to)
+	var s2 int32 = partAfter(e1, to)
+	var e2 int32 = partEnd(toks, s2, to)
+	var s3 int32 = partAfter(e2, to)
+	var e3 int32 = partEnd(toks, s3, to)
+	var s4 int32 = partAfter(e3, to)
+	var e4 int32 = partEnd(toks, s4, to)
+	var weight int32 = FpComputedWeight(b, toks, s2, e2, inherited, work, got)
+	var style int32 = fontmatch.FsNormal()
+	var angle int32 = 0
+	var stretch int32 = fontmatch.FmOne()
+	port.CellsDrop(got, 0)
+	if fontmatch.FmStyle(got, work, b, toks, s3, e3) == 1 {
+		style = port.CellsAt(got, 0)
+		angle = port.CellsAt(got, 1)
+	}
+	port.CellsDrop(got, 0)
+	if fontmatch.FmStretch(got, work, b, toks, s4, e4) == 1 {
+		stretch = port.CellsAt(got, 0)
+	}
+	var f int32 = FpPick(b, toks, 0, e1, names, text, faces, cover, ranges, cp, stretch, style, angle, weight, live, rank, scratch)
+	if f < 0 {
+		return 0
+	}
+	return f
+}

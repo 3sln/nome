@@ -1159,3 +1159,63 @@ func TestAClusterOutsideTheTextIsSkipped(t *testing.T) {
 	pushGlyph(buf, 69, 5, 0, 512, 0, 0)
 	port.AssertEq(t, para.PaUnicode(text, buf, uni), 1, "the glyph pointing past the end adds nothing")
 }
+
+func pushRow(buf *port.Cells, g int32, cl int32, adv int32, to int32) int32 {
+	// One shaped row by hand: glyph, cluster, not hidden, advance, no
+	// offsets, attached to `to`, no ligature, mask 1, safe.
+	port.CellsPush(buf, g)
+	port.CellsPush(buf, cl)
+	port.CellsPush(buf, 0)
+	port.CellsPush(buf, adv)
+	port.CellsPush(buf, 0)
+	port.CellsPush(buf, 0)
+	port.CellsPush(buf, to)
+	port.CellsPush(buf, 0)
+	port.CellsPush(buf, 0)
+	port.CellsPush(buf, 0)
+	port.CellsPush(buf, 1)
+	port.CellsPush(buf, 0)
+	return 0
+}
+
+func TestARunIsAppendedMovedAndScaled(t *testing.T) {
+	var buf *port.Cells = port.NewCells()
+	var part *port.Cells = port.NewCells()
+	var sizes *port.Cells = port.NewCells()
+	pushRow(buf, 7, 0, 100, -1)
+	pushRow(part, 40, 0, 500, -1)
+	pushRow(part, 41, 1, 250, 0)
+	port.CellsPush(sizes, 0)
+	port.CellsPush(sizes, 0)
+	port.CellsPush(sizes, 16)
+	port.CellsPush(sizes, 32)
+	port.AssertEq(t, shape.ShAppend(buf, part, 2, sizes, 1000), 2, "two glyphs appended")
+	port.AssertEq(t, shape.ShBufferLen(buf), 3, "after the one already there")
+	port.AssertEq(t, shape.ShClusterAt(buf, 1), 2, "the run's first character is 2")
+	port.AssertEq(t, shape.ShClusterAt(buf, 2), 3, "and its second 3")
+	port.AssertEq(t, shape.ShAttachedTo(buf, 2), 1, "a mark on the run's base, moved")
+	port.AssertEq(t, shape.ShAttachedTo(buf, 1), -1, "and a base stays unattached")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 8, "500 units at 16 over 1000")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 2), 8, "250 units at 32 over 1000")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 0), 100, "and the row already there untouched")
+}
+
+func TestAGlyphIsNamedByItsFace(t *testing.T) {
+	var buf *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var faceof *port.Cells = port.NewCells()
+	var uni *port.Cells = port.NewCells()
+	var one *port.Cells = port.NewCells()
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 98)
+	port.CellsPush(faceof, 0)
+	port.CellsPush(faceof, 1)
+	pushRow(buf, 40, 0, 500, -1)
+	pushRow(buf, 40, 1, 500, -1)
+	port.AssertEq(t, para.PaUnicodeFaced(text, buf, faceof, uni), 2, "one id in two faces is two glyphs")
+	port.AssertEq(t, para.PaUniFace(uni, 1, one), 1, "face one has one pair")
+	port.AssertEq(t, port.CellsAt(one, 0), 40, "its id bare")
+	port.AssertEq(t, port.CellsAt(one, 1), 98, "and its character")
+	port.AssertEq(t, para.PaUniFace(uni, 0, one), 1, "and face nought its own")
+	port.AssertEq(t, port.CellsAt(one, 1), 97, "which is the other character")
+}

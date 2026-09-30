@@ -300,6 +300,20 @@ pub(crate) fn at_word(which: i32, k: i32) -> i32 {
     // for its NAME and not for its body -- `at-name-is` is the only
     // decoder there is, and `body-mode` never asks about a rule with
     // no block.
+    // 
+    // AND THE THREE DESCRIPTORS A FACE IS MATCHED BY (D898): `font-weight`,
+    // `font-style` and `font-stretch`, which `nome.fontmatch` parses and
+    // no host had read -- so every face was weight 400, upright and
+    // normal-width, whatever its rule said.
+    if which == 13 {
+        return font_weight_byte(k);
+    }
+    if which == 14 {
+        return font_style_byte(k);
+    }
+    if which == 15 {
+        return font_stretch_byte(k);
+    }
     return import_byte(k);
 }
 pub(crate) fn page_byte(k: i32) -> i32 {
@@ -506,6 +520,105 @@ pub(crate) fn font_family_byte(k: i32) -> i32 {
     }
     return 121;
 }
+pub(crate) fn font_weight_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 102;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 110;
+    }
+    if k == 3 {
+        return 116;
+    }
+    if k == 4 {
+        return 45;
+    }
+    if k == 5 {
+        return 119;
+    }
+    if k == 6 {
+        return 101;
+    }
+    if k == 7 {
+        return 105;
+    }
+    if k == 8 {
+        return 103;
+    }
+    if k == 9 {
+        return 104;
+    }
+    return 116;
+}
+pub(crate) fn font_style_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 102;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 110;
+    }
+    if k == 3 {
+        return 116;
+    }
+    if k == 4 {
+        return 45;
+    }
+    if k == 5 {
+        return 115;
+    }
+    if k == 6 {
+        return 116;
+    }
+    if k == 7 {
+        return 121;
+    }
+    if k == 8 {
+        return 108;
+    }
+    return 101;
+}
+pub(crate) fn font_stretch_byte(k: i32) -> i32 {
+    if k == 0 {
+        return 102;
+    }
+    if k == 1 {
+        return 111;
+    }
+    if k == 2 {
+        return 110;
+    }
+    if k == 3 {
+        return 116;
+    }
+    if k == 4 {
+        return 45;
+    }
+    if k == 5 {
+        return 115;
+    }
+    if k == 6 {
+        return 116;
+    }
+    if k == 7 {
+        return 114;
+    }
+    if k == 8 {
+        return 101;
+    }
+    if k == 9 {
+        return 116;
+    }
+    if k == 10 {
+        return 99;
+    }
+    return 104;
+}
 pub(crate) fn fold(c: i32) -> i32 {
     if c >= 65 {
         if c <= 90 {
@@ -553,6 +666,36 @@ pub fn ds_src() -> i32 {
 }
 pub fn ds_family() -> i32 {
     return 11;
+}
+pub fn ds_weight() -> i32 {
+    return 13;
+}
+pub fn ds_style() -> i32 {
+    return 14;
+}
+pub fn ds_stretch() -> i32 {
+    return 15;
+}
+pub fn ds_size(which: i32) -> i32 {
+    // How long a descriptor's name is, which `span-word` compares
+    // against. A HOST ASKED THIS rather than spelling the numbers, so
+    // a descriptor added here is one a host cannot mis-measure.
+    if which == ds_src() {
+        return 3;
+    }
+    if which == ds_family() {
+        return 11;
+    }
+    if which == ds_weight() {
+        return 11;
+    }
+    if which == ds_style() {
+        return 10;
+    }
+    if which == ds_stretch() {
+        return 12;
+    }
+    return 0;
 }
 pub fn at_is_import(b: &[u8], toks: &mut crate::port::Cells, i: i32) -> i32 {
     // Is the at-keyword at token `i` `@import`?

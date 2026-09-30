@@ -692,13 +692,15 @@ public sealed class Engine {
             nome.Port.CellsPush(sizes, p.PageWidth(pg));
             nome.Port.CellsPush(sizes, h);
         }
-        // AND THE FONT, when any page drew a glyph. `keep` is the set of glyph
-        // ids the document used, and an EMPTY one is how `PdFile` is told there is
-        // no text. THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET.
-        nome.Port.Cells keep = nome.Port.NewCells();
+        // AND THE FONTS, one for each face a page drew a glyph in. THE WHOLE
+        // FACE IS EMBEDDED AND NOT A SUBSET.
         // THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote.
         nome.Port.Cells uni = p.UniPairs();
-        var seen = new System.Collections.Generic.HashSet<int>();
+        // ONE `keep` PER FACE (D898): a glyph id means nothing outside its own
+        // font, so each run's ids go to the face the tape says drew them.
+        var keeps = new System.Collections.Generic.Dictionary<int, nome.Port.Cells>();
+        var seen = new System.Collections.Generic.Dictionary<int,
+            System.Collections.Generic.HashSet<int>>();
         // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
         // to declare so that `PdOps`' `/A128 gs` resolves.
         nome.Port.Cells alphas = nome.Port.NewCells();
@@ -723,27 +725,25 @@ public sealed class Engine {
                 if (nome.Displaylist.DlOp(tape, at) ==
                         nome.Displaylist.DlGlyphs()) {
                     int g = nome.Displaylist.DlGlyphCount(tape, at);
+                    int gf = nome.Displaylist.DlGlyphFont(tape, at);
+                    if (!keeps.ContainsKey(gf)) {
+                        keeps[gf] = nome.Port.NewCells();
+                        seen[gf] = new System.Collections.Generic.HashSet<int>();
+                    }
                     for (int k = 0; k < g; k++) {
                         int id = nome.Displaylist.DlGlyphId(tape, at, k);
-                        if (seen.Add(id)) {
-                            nome.Port.CellsPush(keep, id);
+                        if (seen[gf].Add(id)) {
+                            nome.Port.CellsPush(keeps[gf], id);
                         }
                     }
                 }
                 at = nome.Displaylist.DlNext(tape, at);
             }
         }
-        byte[] face = new byte[0];
-        if (nome.Port.CellsLen(keep) > 0 && d.FaceCount() > 0) {
-            face = d.FaceBytes(0);
-        }
-        nome.Port.Cells sub = nome.Port.NewCells();
-        foreach (byte b in face) {
-            nome.Port.CellsPush(sub, b);
-        }
-        nome.Port.Cells fname = nome.Port.NewCells();
-        foreach (byte b in System.Text.Encoding.UTF8.GetBytes("Nome")) {
-            nome.Port.CellsPush(fname, b);
+        // A DOCUMENT OF NO PAGES IS NO FILE, asked FIRST because the fonts are
+        // written before `PdBody`.
+        if (nome.Pdfdl.PdPages(index) <= 0) {
+            return new byte[0];
         }
         nome.Port.Cells fbase = nome.Port.NewCells();
         nome.Port.Cells ftmp = nome.Port.NewCells();
@@ -751,13 +751,50 @@ public sealed class Engine {
         nome.Port.Cells outp = nome.Port.NewCells();
         nome.Port.Cells xref = nome.Port.NewCells();
         nome.Port.Cells xobjects = nome.Port.NewCells();
-        if (nome.Pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
-                alphas, imgbytes, images, xobjects, buf, nome.Port.NewCells(),
-                outp, xref, fbase, ftmp, nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(), 1,
-                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells(), patterns, nome.Port.NewCells()) < 0) {
+        nome.Port.Cells flags = nome.Port.NewCells(), fbytes = nome.Port.NewCells(),
+            flo = nome.Port.NewCells(), fdir = nome.Port.NewCells();
+        nome.Port.Cells zout = nome.Port.NewCells(), ztmp = nome.Port.NewCells(),
+            zst = nome.Port.NewCells(), zhead = nome.Port.NewCells();
+        nome.Port.Cells zprev = nome.Port.NewCells(), zbest = nome.Port.NewCells(),
+            ztoks = nome.Port.NewCells();
+        nome.Pdfwrite.PwBegin(outp, xref);
+        // EACH FACE A PAGE DREW EMBEDDED ONCE (D898), at its face's index in
+        // `fonts`; a face nothing drew is -1. The Go host has the rest.
+        nome.Port.Cells fonts = nome.Port.NewCells();
+        for (int fi = 0; fi < d.FaceCount(); fi++) {
+            if (!keeps.TryGetValue(fi, out nome.Port.Cells fkeep)
+                    || nome.Port.CellsLen(fkeep) == 0) {
+                nome.Port.CellsPush(fonts, -1);
+                continue;
+            }
+            byte[] face = d.FaceBytes(fi);
+            nome.Port.Cells sub = nome.Port.NewCells();
+            foreach (byte fb in face) {
+                nome.Port.CellsPush(sub, fb);
+            }
+            nome.Port.Cells fname = nome.Port.NewCells();
+            foreach (byte fb in System.Text.Encoding.UTF8.GetBytes(
+                         fi > 0 ? "Nome" + fi : "Nome")) {
+                nome.Port.CellsPush(fname, fb);
+            }
+            nome.Port.Cells funi = nome.Port.NewCells();
+            nome.Para.PaUniFace(uni, fi, funi);
+            int obj = nome.Pdfdl.PdFont(face, sub, fkeep, fname, funi, 1, outp,
+                xref, fbase, ftmp, flags, fbytes, flo, fdir, zout, ztmp, zst,
+                zhead, zprev, zbest, ztoks);
+            if (obj < 0) {
+                return new byte[0];
+            }
+            nome.Port.CellsPush(fonts, obj);
+        }
+        while (nome.Port.CellsLen(fonts) > 0
+                && nome.Port.CellsAt(fonts, nome.Port.CellsLen(fonts) - 1) < 0) {
+            nome.Port.CellsDrop(fonts, nome.Port.CellsLen(fonts) - 1);
+        }
+        if (nome.Pdfdl.PdBody(streams, index, sizes, fonts, alphas, imgbytes,
+                images, xobjects, buf, nome.Port.NewCells(), outp, xref, 1, zout,
+                ztmp, zst, zhead, zprev, zbest, ztoks, patterns,
+                nome.Port.NewCells()) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.CellsLen(outp)];

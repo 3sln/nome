@@ -1124,6 +1124,55 @@ func ShRescaleEach(buf *port.Cells, sizes *port.Cells, den int32) int32 {
 	return n
 }
 
+func ShAppend(buf *port.Cells, part *port.Cells, base int32, sizes *port.Cells, den int32) int32 {
+	// One RUN's shaped buffer appended to a paragraph's (D898), which
+	// is how a paragraph in two faces is shaped: each run by its own
+	// face, from nought, and joined after. Answers how many glyphs.
+	//
+	// THE CLUSTER MOVES BY `base`, the run's first character in the
+	// paragraph, because the run was shaped as text of its own and its
+	// clusters count from nought. AN ATTACHMENT MOVES BY THE GLYPHS
+	// ALREADY THERE, because it names a glyph and not a character. A
+	// ligature id does not move: it only ever meant something inside
+	// the shaping that made it, and nothing after reads it across runs.
+	//
+	// AND IT IS SCALED AS IT GOES, `sh-rescale-each` over the run with
+	// the run's own `den` -- two faces need not share an em square, so
+	// the paragraph cannot be scaled once after joining. `sizes` is the
+	// paragraph's, one a character, read at the moved cluster; a `den`
+	// of nought or less is a face with no em square and is not scaled.
+	var n int32 = ShBufferLen(part)
+	var before int32 = ShBufferLen(buf)
+	var chars int32 = port.CellsLen(sizes)
+	var i int32 = 0
+	for i < n {
+		var k int32 = 0
+		for k < 12 {
+			port.CellsPush(buf, port.CellsAt(part, (i*12)+k))
+			k += 1
+		}
+		var row int32 = (before + i) * 12
+		var c int32 = ShClusterAt(part, i) + base
+		var to int32 = ShAttachedTo(part, i)
+		port.CellsSet(buf, row+1, c)
+		if to >= 0 {
+			port.CellsSet(buf, row+6, to+before)
+		}
+		if den > 0 {
+			if (c >= 0) && (c < chars) {
+				var num int32 = port.CellsAt(sizes, c)
+				if num > 0 {
+					port.CellsSet(buf, row+3, lu.LuScale(port.CellsAt(buf, row+3), num, den))
+					port.CellsSet(buf, row+4, lu.LuScale(port.CellsAt(buf, row+4), num, den))
+					port.CellsSet(buf, row+5, lu.LuScale(port.CellsAt(buf, row+5), num, den))
+				}
+			}
+		}
+		i += 1
+	}
+	return n
+}
+
 func shSetRow(buf *port.Cells, i int32, g int32, cl int32, h int32, adv int32, xo int32, yo int32) int32 {
 	// Everything but the attachment, which only a mark lookup writes.
 	port.CellsSet(buf, i*12, g)

@@ -676,6 +676,70 @@ public final class Para {
         }
         return added;
     }
+    public static int paFaceKey() {
+        return 65536;
+    }
+    public static int paUnicodeFaced(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells faceof, nome.Port.Cells uni) {
+        // `pa-unicode` for a paragraph in more than one face (D898): each
+        // character's face is `faceof`'s, and a glyph is named by FACE AND
+        // ID, `face * pa-face-key + id`, because a glyph id means nothing
+        // outside its own font -- glyph 40 in the regular and glyph 40 in
+        // the bold are two different glyphs and may be two different
+        // letters. A character past `faceof`'s end is face nought, so face
+        // nought's keys are the ids themselves and a document in one face
+        // builds the table `pa-unicode` always built. `pa-uni-face` takes
+        // one face's pairs back out for `pd-font`.
+        int n = Shape.shBufferLen(buf);
+        int chars = nome.Port.cellsLen(text);
+        int known = nome.Port.cellsLen(faceof);
+        int i = 0;
+        int added = 0;
+        while (i < n) {
+            int c = Shape.shClusterAt(buf, i);
+            if (Shape.shHiddenAt(buf, i) == 0) {
+                if (c >= 0) {
+                    if (c < chars) {
+                        int f = 0;
+                        if (c < known) {
+                            f = nome.Port.cellsAt(faceof, c);
+                        }
+                        int key = (f * paFaceKey()) + Shape.shGlyphAt(buf, i);
+                        if (paHasGlyph(uni, key) == 0) {
+                            int e = paSpan(buf, i, chars);
+                            int k = c;
+                            while (k < e) {
+                                nome.Port.cellsPush(uni, key);
+                                nome.Port.cellsPush(uni, nome.Port.cellsAt(text, k));
+                                k += 1;
+                            }
+                            added += 1;
+                        }
+                    }
+                }
+            }
+            i += 1;
+        }
+        return added;
+    }
+    public static int paUniFace(nome.Port.Cells uni, int face, nome.Port.Cells out) {
+        // One face's pairs from a `pa-unicode-faced` table, its ids bare
+        // again -- the table `pf-cmap` reads for that face's font. Answers
+        // how many pairs.
+        nome.Port.cellsDrop(out, 0);
+        int pairs = nome.Port.cellsLen(uni) / 2;
+        int i = 0;
+        int got = 0;
+        while (i < pairs) {
+            int key = nome.Port.cellsAt(uni, i * 2);
+            if ((key / paFaceKey()) == face) {
+                nome.Port.cellsPush(out, key % paFaceKey());
+                nome.Port.cellsPush(out, nome.Port.cellsAt(uni, (i * 2) + 1));
+                got += 1;
+            }
+            i += 1;
+        }
+        return got;
+    }
     public static int paFirstLine(nome.Port.Cells out, nome.Port.Cells owner, int box) {
         // The first line any of this box's text appears on, or -1 for a box
         // that contributed no characters -- an empty `<span>`, or a box

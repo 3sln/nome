@@ -1,0 +1,92 @@
+;; The host's door into `nome.fontpick`, as laws -- D898.
+;;
+;; `bb fontpick` asks `fp-pick` a corpus in Go. What is here is the two calls a
+;; HOST makes, `fp-describe` for a face and `fp-choose` for an element, each
+;; reading `family;weight;style;stretch` -- so the four hosts assemble nothing
+;; by hand and these run on every arm the unit gate has.
+(ns nome.fontpicktest
+  (:require [nome.lang :refer [I32 Blob Cells]]
+            [nome.port :refer [cells-len]]
+            [nome.test :refer [deftest assert-eq text-blob new-cells]]
+            [nome.csstokens :refer [css-tokenize]]
+            [nome.fontpick :refer [fp-describe fp-choose fp-computed-weight]]
+            [kin.lang :refer [defn return let comment]]))
+
+(defn ^I32 describe [^Blob b ^:mut ^Cells faces ^:mut ^Cells names
+                     ^:mut ^Cells text]
+  (let [^:mut ^Cells t (new-cells)]
+    (css-tokenize t b)
+    (return (fp-describe b t faces names text (new-cells) (new-cells)))))
+
+(defn ^I32 choose [^Blob b ^Cells faces ^Cells names ^Cells text]
+  (let [^:mut ^Cells t (new-cells)]
+    (css-tokenize t b)
+    (return (fp-choose b t faces names text (new-cells) (new-cells) 65
+                       400000000 (new-cells) (new-cells) (new-cells) (new-cells)
+                       (new-cells)))))
+
+;; A REGULAR AND A BOLD OF ONE FAMILY, and an element asks for each by its
+;; weight -- which is the whole of what no host did: every face was weight 400.
+(deftest test-a-weight-picks-its-face
+  (let [^:mut ^Cells faces (new-cells) ^:mut ^Cells names (new-cells)
+        ^:mut ^Cells text (new-cells)]
+    (assert-eq (describe (text-blob "Acme;400") faces names text) 0
+               "the regular is face nought")
+    (assert-eq (describe (text-blob "Acme;bold") faces names text) 1
+               "the bold is face one")
+    (assert-eq (choose (text-blob "Acme;700") faces names text) 1
+               "a computed 700 is the bold")
+    (assert-eq (choose (text-blob "Acme;bolder") faces names text) 1
+               "and so is bolder than an inherited 400")
+    (assert-eq (choose (text-blob "Acme;400") faces names text) 0
+               "and 400 the regular")
+    (assert-eq (choose (text-blob "\"acme\"") faces names text) 0
+               "no weight is 400, and a name folds")))
+
+;; A STYLE AND A FAMILY LIST: `italic` picks the italic face, and a family the
+;; document never declared falls through to the next one written.
+(deftest test-a-style-and-a-fallback-pick-their-face
+  (let [^:mut ^Cells faces (new-cells) ^:mut ^Cells names (new-cells)
+        ^:mut ^Cells text (new-cells)]
+    (describe (text-blob "Acme") faces names text)
+    (describe (text-blob "Acme;;italic") faces names text)
+    (describe (text-blob "Other") faces names text)
+    (assert-eq (choose (text-blob "Acme;400;italic") faces names text) 1
+               "italic is the italic face")
+    (assert-eq (choose (text-blob "Nobody, Other") faces names text) 2
+               "an undeclared family falls through to the next")
+    (comment "AND NOTHING MATCHED IS FACE NOUGHT, the stand-in for the")
+    (comment "default font nome does not have.")
+    (assert-eq (choose (text-blob "Nobody, serif") faces names text) 0
+               "nothing matched is face nought")))
+
+;; NO FACES IS -1: a paragraph with no font at all, which the host does not
+;; measure.
+(deftest test-no-faces-is-no-face
+  (assert-eq (choose (text-blob "Acme") (new-cells) (new-cells) (new-cells)) -1
+             "no faces, no face"))
+
+(defn ^I32 weight [^Blob b ^I32 inherited]
+  (let [^:mut ^Cells t (new-cells)]
+    (css-tokenize t b)
+    (return (fp-computed-weight b t 0 (cells-len t) inherited (new-cells)
+                                (new-cells)))))
+
+;; `bolder` AND `lighter` ARE FONTS 4 §2.2's TABLE over the inherited weight,
+;; which is what every `<b>` computes to -- the user agent sheet writes
+;; `bolder`, and a host that read it as nothing drew every `<b>` at 400.
+(deftest test-bolder-and-lighter-are-relative
+  (assert-eq (weight (text-blob "bolder") 400000000) 700000000
+             "bolder than 400 is 700")
+  (assert-eq (weight (text-blob "bolder") 700000000) 900000000
+             "bolder than 700 is 900")
+  (assert-eq (weight (text-blob "bolder") 300000000) 400000000
+             "bolder than 300 is 400")
+  (assert-eq (weight (text-blob "lighter") 400000000) 100000000
+             "lighter than 400 is 100")
+  (assert-eq (weight (text-blob "lighter") 700000000) 400000000
+             "lighter than 700 is 400")
+  (assert-eq (weight (text-blob "600") 400000000) 600000000
+             "a number is itself")
+  (assert-eq (weight (text-blob "") 500000000) 500000000
+             "and nothing is the inherited weight"))

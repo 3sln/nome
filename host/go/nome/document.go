@@ -30,6 +30,8 @@ import (
 	"nome/dom"
 	"nome/expand"
 	"nome/fontface"
+	"nome/fontmatch"
+	"nome/fontpick"
 	"nome/geom"
 	"nome/imageset"
 	"nome/jpeg"
@@ -47,6 +49,7 @@ import (
 	"nome/paint"
 	"nome/para"
 	"nome/pdfdl"
+	"nome/pdfwrite"
 	"nome/pngread"
 	"nome/port"
 	"nome/propname"
@@ -1741,6 +1744,11 @@ type Face struct {
 	// the analogue of an image's intrinsic size -- nothing about the font
 	// means anything in pixels until it is divided by this.
 	UnitsPerEm int32
+	// Descr: the rule's `font-family`, `font-weight`, `font-style` and
+	// `font-stretch`, joined by semicolons -- what `fp-describe` reads to
+	// match an element to this face (D898). Until then every face was
+	// weight 400, upright and normal-width, whatever its rule said.
+	Descr string
 }
 
 // FaceCount is how many `@font-face` rules the resolve phase filled.
@@ -1835,11 +1843,7 @@ func (s *Sheet) descriptorOf(rule, which int32) int32 {
 		}
 		at := port.CellsAt(s.Toks, t+1)
 		end := at + port.CellsAt(s.Toks, t+2)
-		size := int32(3)
-		if which == sheet.DsFamily() {
-			size = 11
-		}
-		if sheet.SpanWord(s.Src, at, end, size, which) == 1 {
+		if sheet.SpanWord(s.Src, at, end, sheet.DsSize(which), which) == 1 {
 			return d
 		}
 	}
@@ -1955,6 +1959,13 @@ func (d *Document) faceFrom(res *resources.Resources, s *Sheet, r int32, base st
 	if fd := s.descriptorOf(r, sheet.DsFamily()); fd >= 0 {
 		family = s.declText(fd)
 	}
+	descr := family
+	for _, which := range []int32{sheet.DsWeight(), sheet.DsStyle(), sheet.DsStretch()} {
+		descr += ";"
+		if dd := s.descriptorOf(r, which); dd >= 0 {
+			descr += s.declText(dd)
+		}
+	}
 	list := port.NewCells()
 	count := fontface.FfSrc(list, s.Src, s.Toks,
 		sheet.DeclAt(s.Decls, sd, sheet.DfValue()),
@@ -1993,7 +2004,7 @@ func (d *Document) faceFrom(res *resources.Resources, s *Sheet, r int32, base st
 				continue
 			}
 			return &Face{Family: family, Sfnt: hit.Sfnt, Kind: hit.Kind,
-				UnitsPerEm: hit.UnitsPerEm}
+				UnitsPerEm: hit.UnitsPerEm, Descr: descr}
 		}
 		out := res.Get(u)
 		// NOT YET (SPEC 5.3 rule 8): nothing goes in faceByURL, so a later
@@ -2006,7 +2017,7 @@ func (d *Document) faceFrom(res *resources.Resources, s *Sheet, r int32, base st
 			continue
 		}
 		sfnt, kind := sfntOf(out.Bytes)
-		f := &Face{Family: family, Sfnt: sfnt, Kind: kind}
+		f := &Face{Family: family, Sfnt: sfnt, Kind: kind, Descr: descr}
 		if kind != "" {
 			f.UnitsPerEm = metrics.UnitsPerEm(sfnt)
 		}
@@ -3590,7 +3601,8 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	// own font's ascent and descent at its own size, and its own `line-height`
 	// -- so a line holding a larger span is as tall as §10.8 says rather than
 	// the paragraph's height.
-	lmetrics := d.lineMetrics(n)
+	fs := d.faceSet()
+	lmetrics := d.lineMetrics(n, fs)
 	lbs := port.NewCells()
 	for b := int32(0); b < n; b++ {
 		// THE ARENA IS WIDENED FOR EVERY BOX, so `bl-line-count` reads a real
@@ -3662,31 +3674,25 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		tcps, towner := port.NewCells(), port.NewCells()
 		casemap.CmTransform(tts, cps, owner, tcps, towner)
 		cps, owner = tcps, towner
-		// THE SHAPER, driven exactly as `bb lines` drives it.
-		buf, norm, work, plan := port.NewCells(), port.NewCells(),
-			port.NewCells(), port.NewCells()
-		want := port.NewCells()
-		shape.ShDefaultFeatures(want)
-		shape.ShShape(d.FaceBytes(0), cps, latnTag, dfltTag, want, buf, norm,
-			work, plan, 0)
-		// AND THE ADVANCES ARE BROUGHT INTO LAYOUT UNITS, which is the step that
-		// was missing: `hmtx` is in FONT units and `ln-fit` compares a line's
-		// width against `avail`, which is in LAYOUT units. Nothing converted, and
-		// a 1000-unit em at sixteen pixels makes one font unit 1.024 layout
-		// units -- so the two agreed to within three per cent at the one size
-		// every fixture used. The row that found it asks the same text at eight
-		// pixels and at thirty-two.
-		//
-		// A FONT WITH NO EM SQUARE IS NOT SCALED rather than scaled by nought:
-		// `sh-rescale` answers nothing for a nonpositive divisor, so a malformed
-		// face leaves the buffer as it found it -- and a paragraph measured in
-		// font units is wrong, where one measured in noughts is one line however
-		// long it is.
-		_, upem, _ := d.FaceAt(0)
-		// EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895): the paragraph
-		// is shaped once in font units, and a `<span>` with a size of its own
-		// is scaled apart. A character whose box gives no size takes the
-		// paragraph's.
+		// EACH CHARACTER IN ITS OWN INLINE'S FACE (D898), which `faceOf`
+		// answers from the element's family, weight, style and stretch; an
+		// anonymous box's characters take the paragraph's. `boxFace` is the
+		// same answer by box, which is what a text row carries.
+		pface := d.faceOf(fs, el)
+		chface := port.NewCells()
+		boxFace := map[int32]int32{}
+		for i, last, f := int32(0), int32(-1), pface; i < port.CellsLen(owner); i++ {
+			if box := port.CellsAt(owner, i); box != last {
+				last, f = box, pface
+				if oe := para.PaOwnerEl(d.boxes, d.Nodes, box); oe >= 0 {
+					f = d.faceOf(fs, oe)
+				}
+				boxFace[box] = f
+			}
+			port.CellsPush(chface, f)
+		}
+		// EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895). A character
+		// whose box gives no size takes the paragraph's.
 		psize := d.lengthLu(d.Value(el, "font-size"))
 		sizes := port.NewCells()
 		for i, last, sz := int32(0), int32(-1), psize; i < port.CellsLen(owner); i++ {
@@ -3700,9 +3706,40 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			}
 			port.CellsPush(sizes, sz)
 		}
-		if psize > 0 {
-			shape.ShRescaleEach(buf, sizes, upem)
+		// THE SHAPER, driven exactly as `bb lines` drives it -- ONCE PER RUN
+		// OF ONE FACE (D898), because a different face is a different shaping,
+		// and each run joined to the paragraph by `sh-append`. A paragraph in
+		// one face is one run and the buffer it always was.
+		//
+		// AND THE ADVANCES ARE BROUGHT INTO LAYOUT UNITS as each run is joined:
+		// `hmtx` is in FONT units and `ln-fit` compares a line's width against
+		// `avail`, which is in LAYOUT units. Each run by ITS face's em square,
+		// since two faces need not share one; a face with no em square is not
+		// scaled rather than scaled by nought, and neither is a paragraph with
+		// no size.
+		buf, norm, work, plan := port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells()
+		want := port.NewCells()
+		shape.ShDefaultFeatures(want)
+		part, sub := port.NewCells(), port.NewCells()
+		for start := int32(0); start < port.CellsLen(cps); {
+			f := port.CellsAt(chface, start)
+			end := start
+			port.CellsDrop(sub, 0)
+			for end < port.CellsLen(cps) && port.CellsAt(chface, end) == f {
+				port.CellsPush(sub, port.CellsAt(cps, end))
+				end++
+			}
+			shape.ShShape(d.FaceBytes(int(f)), sub, latnTag, dfltTag, want, part,
+				norm, work, plan, 0)
+			den := int32(0)
+			if psize > 0 {
+				_, den, _ = d.FaceAt(int(f))
+			}
+			shape.ShAppend(buf, part, start, sizes, den)
+			start = end
 		}
+		_, upem, _ := d.FaceAt(int(pface))
 		// AND `letter-spacing` AND `word-spacing` (D891), which no host read:
 		// each character's own inline's, added to the ADVANCES, so the line
 		// breaker below measures with them.
@@ -3747,7 +3784,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			if hmode == lnk.LnHyAuto() && d.englishAt(el) {
 				lnk.LnHyphens(cps, port.NewCells(), port.NewCells(), port.NewCells(),
 					hyps, 2, 3, hmode)
-				face := d.FaceBytes(0)
+				face := d.FaceBytes(int(pface))
 				hglyph = para.PaHyphenGlyph(face)
 				if size := d.lengthLu(d.Value(el, "font-size")); size > 0 {
 					hyw = para.PaHyphenAdvance(face, hglyph, size, upem)
@@ -3807,7 +3844,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// difference between text that DRAWS and text that COPIES. This is the
 		// last point where a glyph and its character are one array read apart:
 		// the runs below carry ids and positions and forget the text.
-		para.PaUnicode(cps, buf, uni)
+		para.PaUnicodeFaced(cps, buf, chface, uni)
 		if colour, ok := d.colourOf(el, "color"); ok {
 			size := d.lengthLu(d.Value(el, "font-size"))
 			// THE ASCENT AND THE DESCENT COME FROM `hhea` AND ARE SCALED LIKE THE
@@ -3871,10 +3908,8 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				row := tb * dlbuild.TxStride()
 				port.CellsSet(texts, row, at)
 				port.CellsSet(texts, row+1, count)
-				// FACE NOUGHT, because that is the face the shaper was given --
-				// `nome.fontrun` picking a face per run is the slice that makes
-				// this a real id rather than a constant.
-				port.CellsSet(texts, row+2, 0)
+				// AND ITS OWN FACE (D898), the `/Fn` its glyphs are drawn in.
+				port.CellsSet(texts, row+2, boxFace[tb])
 				// AND ITS OWN SIZE, which the PDF's `Tf` is (D895).
 				tsize := size
 				if pe := dom.NodeAt(d.Nodes, tel, dom.NfParent()); pe >= 0 {
@@ -5348,23 +5383,24 @@ func (d *Document) resolver() func(el, row int32, depth int) Resolved {
 }
 
 // lineMetrics is `nome.linebox`'s arena, one seven-cell row per box (D896):
-// the ascent and descent of face 0 scaled to the box's own `font-size`, its
+// the ascent and descent of the box's own face (D898) scaled to its `font-size`, its
 // used `line-height` -- the content area for `normal`, which this measures no
 // better -- and `baseline` alignment hanging from the strut. A text box answers
 // for its parent element, and a box with no element gets nought throughout,
 // which contributes nothing to a line's maximum.
-func (d *Document) lineMetrics(n int32) *port.Cells {
+func (d *Document) lineMetrics(n int32, fs *faceSet) *port.Cells {
 	out := port.NewCells()
-	var face []byte
-	upem := int32(0)
-	if d.FaceCount() > 0 {
-		face = d.FaceBytes(0)
-		_, upem, _ = d.FaceAt(0)
-	}
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
 		if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
 			el = dom.NodeAt(d.Nodes, el, dom.NfParent())
+		}
+		var face []byte
+		upem := int32(0)
+		if el >= 0 && d.FaceCount() > 0 {
+			f := d.faceOf(fs, el)
+			face = d.FaceBytes(int(f))
+			_, upem, _ = d.FaceAt(int(f))
 		}
 		asc, desc, lh := int32(0), int32(0), int32(0)
 		if el >= 0 && face != nil && upem > 0 {
@@ -5382,6 +5418,73 @@ func (d *Document) lineMetrics(n int32) *port.Cells {
 		}
 	}
 	return out
+}
+
+// faceSet is the document's faces as `nome.fontpick` reads them (D898): one
+// row of `faces` and one of `names` per `@font-face`, built by `fp-describe`
+// from each face's descriptors, and the answer per element remembered for the
+// one pass it is built for.
+type faceSet struct {
+	faces, names, text *port.Cells
+	memo, weights      map[int32]int32
+}
+
+func (d *Document) faceSet() *faceSet {
+	fs := &faceSet{port.NewCells(), port.NewCells(), port.NewCells(),
+		map[int32]int32{}, map[int32]int32{}}
+	for _, f := range d.faces {
+		b := []byte(f.Descr)
+		toks := port.NewCells()
+		csstokens.CssTokenize(toks, b)
+		fontpick.FpDescribe(b, toks, fs.faces, fs.names, fs.text,
+			port.NewCells(), port.NewCells())
+	}
+	return fs
+}
+
+// faceOf is the face an element's text is drawn in (D898): its computed
+// `font-family`, `font-weight`, `font-style` and `font-stretch` through
+// `fp-choose`, which answers face nought when nothing matches. No face has a
+// `unicode-range` here, so every face covers every character and the answer is
+// the element's rather than each character's.
+func (d *Document) faceOf(fs *faceSet, el int32) int32 {
+	if f, ok := fs.memo[el]; ok {
+		return f
+	}
+	b := []byte(d.Value(el, "font-family") + ";" + d.Value(el, "font-weight") +
+		";" + d.Value(el, "font-style") + ";" + d.Value(el, "font-stretch"))
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	f := fontpick.FpChoose(b, toks, fs.faces, fs.names, fs.text, port.NewCells(),
+		port.NewCells(), 0, d.weightOf(fs, dom.NodeAt(d.Nodes, el, dom.NfParent())),
+		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells())
+	if f < 0 {
+		f = 0
+	}
+	fs.memo[el] = f
+	return f
+}
+
+// weightOf is an element's computed `font-weight` as a number (D898): the
+// cascade hands `bolder` over as it was written -- the user agent sheet's for
+// every `<b>` -- and Fonts 4 §2.2 makes it relative to the parent's, so the
+// walk is up the tree and the answer down it. Above the root is 400.
+func (d *Document) weightOf(fs *faceSet, el int32) int32 {
+	if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 400 * fontmatch.FmOne()
+	}
+	if w, ok := fs.weights[el]; ok {
+		return w
+	}
+	b := []byte(d.Value(el, "font-weight"))
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	w := fontpick.FpComputedWeight(b, toks, 0, port.CellsLen(toks),
+		d.weightOf(fs, dom.NodeAt(d.Nodes, el, dom.NfParent())), port.NewCells(),
+		port.NewCells())
+	fs.weights[el] = w
+	return w
 }
 
 // hyphensMode is an element's `hyphens` as `nome.lines`' mode; `manual` is the
@@ -5709,6 +5812,13 @@ func faceHead(f *Face) *port.Cells {
 		}
 	}
 	port.CellsPush(c, f.UnitsPerEm)
+	// AND ITS DESCRIPTORS AFTER (D898), last so a bundle written before
+	// them still reads: a head that ends at the em square is a face whose
+	// descriptors are its family alone.
+	port.CellsPush(c, int32(len(f.Descr)))
+	for _, by := range []byte(f.Descr) {
+		port.CellsPush(c, int32(by))
+	}
 	return c
 }
 
@@ -5735,8 +5845,22 @@ func faceFromHead(c *port.Cells) *Face {
 	if at >= port.CellsLen(c) {
 		return nil
 	}
-	return &Face{Family: out[0], Kind: out[1],
-		UnitsPerEm: port.CellsAt(c, at)}
+	f := &Face{Family: out[0], Kind: out[1],
+		UnitsPerEm: port.CellsAt(c, at), Descr: out[0]}
+	at++
+	if at < port.CellsLen(c) {
+		n := port.CellsAt(c, at)
+		at++
+		if n < 0 || at+n > port.CellsLen(c) {
+			return nil
+		}
+		b := make([]byte, 0, n)
+		for i := int32(0); i < n; i++ {
+			b = append(b, byte(port.CellsAt(c, at+i)))
+		}
+		f.Descr = string(b)
+	}
+	return f
 }
 
 // Unmarshal reads one back. The arenas are restored exactly; what a host port
@@ -6297,8 +6421,11 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	// than a wrong one.
 	// THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote: until D847
 	// this was an empty arena and every PDF's text drew and did not copy.
-	keep, uni := port.NewCells(), p.uni
-	seen := map[int32]bool{}
+	// ONE `keep` PER FACE (D898), because a glyph id means nothing outside
+	// its own font: each run's ids go to the face the tape says drew them.
+	uni := p.uni
+	keeps := map[int32]*port.Cells{}
+	seen := map[int32]map[int32]bool{}
 	// AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has to
 	// declare so that `pd-ops`' `/A128 gs` resolves. Collected in the same walk
 	// as the glyphs, because both are questions about what the tapes contain.
@@ -6322,39 +6449,75 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 				continue
 			}
 			noteAlpha(displaylist.DlGlyphColour(tape, at))
+			f := displaylist.DlGlyphFont(tape, at)
+			if keeps[f] == nil {
+				keeps[f], seen[f] = port.NewCells(), map[int32]bool{}
+			}
 			for g := int32(0); g < displaylist.DlGlyphCount(tape, at); g++ {
 				id := displaylist.DlGlyphId(tape, at, g)
-				if !seen[id] {
-					seen[id] = true
-					port.CellsPush(keep, id)
+				if !seen[f][id] {
+					seen[f][id] = true
+					port.CellsPush(keeps[f], id)
 				}
 			}
 		}
 	}
-	face := []byte{}
-	if port.CellsLen(keep) > 0 && d.FaceCount() > 0 {
-		face = d.FaceBytes(0)
-	}
-	sub := port.NewCells()
-	for _, b := range face {
-		port.CellsPush(sub, int32(b))
-	}
-	fname := port.NewCells()
-	for _, b := range []byte("Nome") {
-		port.CellsPush(fname, int32(b))
+	// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-pages` decides and this
+	// reports as it was given: nought bytes rather than a header with nothing
+	// after it. Asked FIRST, because the fonts are written before `pd-body`.
+	if pdfdl.PdPages(index) <= 0 {
+		return nil
 	}
 	buf, out, xref := port.NewCells(), port.NewCells(), port.NewCells()
 	base, tmp := port.NewCells(), port.NewCells()
 	xobjects := port.NewCells()
-	if pdfdl.PdFile(streams, index, sizes, face, sub, keep, fname, uni,
-		alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref,
-		base, tmp, port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), 1, port.NewCells(), port.NewCells(),
-		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells(), patterns, port.NewCells()) < 0 {
-		// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-file` decides and this
-		// reports as it was given: nought bytes rather than a header with
-		// nothing after it.
+	flags, fbytes, lo, dir := port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells()
+	zout, ztmp, zst, zhead := port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells()
+	zprev, zbest, ztoks := port.NewCells(), port.NewCells(), port.NewCells()
+	pdfwrite.PwBegin(out, xref)
+	// EACH FACE A PAGE DREW EMBEDDED ONCE (D898), with its own glyphs and its
+	// own ToUnicode pairs, and `fonts` is each one's number at its face's index
+	// -- the `/Fn` the tape's runs name. A face nothing drew is -1, which
+	// `pd-resources` does not name; face nought keeps the name `Nome`, so a
+	// document in one face is the file it always was.
+	fonts := port.NewCells()
+	for f := 0; f < d.FaceCount(); f++ {
+		keep := keeps[int32(f)]
+		if keep == nil || port.CellsLen(keep) == 0 {
+			port.CellsPush(fonts, -1)
+			continue
+		}
+		face := d.FaceBytes(f)
+		sub := port.NewCells()
+		for _, b := range face {
+			port.CellsPush(sub, int32(b))
+		}
+		name := "Nome"
+		if f > 0 {
+			name += strconv.Itoa(f)
+		}
+		fname := port.NewCells()
+		for _, b := range []byte(name) {
+			port.CellsPush(fname, int32(b))
+		}
+		funi := port.NewCells()
+		para.PaUniFace(uni, int32(f), funi)
+		obj := pdfdl.PdFont(face, sub, keep, fname, funi, 1, out, xref, base,
+			tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest,
+			ztoks)
+		if obj < 0 {
+			return nil
+		}
+		port.CellsPush(fonts, obj)
+	}
+	for port.CellsLen(fonts) > 0 && port.CellsAt(fonts, port.CellsLen(fonts)-1) < 0 {
+		port.CellsDrop(fonts, port.CellsLen(fonts)-1)
+	}
+	if pdfdl.PdBody(streams, index, sizes, fonts, alphas, imgbytes, images,
+		xobjects, buf, port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead,
+		zprev, zbest, ztoks, patterns, port.NewCells()) < 0 {
 		return nil
 	}
 	file := make([]byte, port.CellsLen(out))

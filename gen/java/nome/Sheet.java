@@ -299,6 +299,20 @@ public final class Sheet {
         // for its NAME and not for its body -- `at-name-is` is the only
         // decoder there is, and `body-mode` never asks about a rule with
         // no block.
+        // 
+        // AND THE THREE DESCRIPTORS A FACE IS MATCHED BY (D898): `font-weight`,
+        // `font-style` and `font-stretch`, which `nome.fontmatch` parses and
+        // no host had read -- so every face was weight 400, upright and
+        // normal-width, whatever its rule said.
+        if (which == 13) {
+            return fontWeightByte(k);
+        }
+        if (which == 14) {
+            return fontStyleByte(k);
+        }
+        if (which == 15) {
+            return fontStretchByte(k);
+        }
         return importByte(k);
     }
     public static int pageByte(int k) {
@@ -505,6 +519,105 @@ public final class Sheet {
         }
         return 121;
     }
+    public static int fontWeightByte(int k) {
+        if (k == 0) {
+            return 102;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 110;
+        }
+        if (k == 3) {
+            return 116;
+        }
+        if (k == 4) {
+            return 45;
+        }
+        if (k == 5) {
+            return 119;
+        }
+        if (k == 6) {
+            return 101;
+        }
+        if (k == 7) {
+            return 105;
+        }
+        if (k == 8) {
+            return 103;
+        }
+        if (k == 9) {
+            return 104;
+        }
+        return 116;
+    }
+    public static int fontStyleByte(int k) {
+        if (k == 0) {
+            return 102;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 110;
+        }
+        if (k == 3) {
+            return 116;
+        }
+        if (k == 4) {
+            return 45;
+        }
+        if (k == 5) {
+            return 115;
+        }
+        if (k == 6) {
+            return 116;
+        }
+        if (k == 7) {
+            return 121;
+        }
+        if (k == 8) {
+            return 108;
+        }
+        return 101;
+    }
+    public static int fontStretchByte(int k) {
+        if (k == 0) {
+            return 102;
+        }
+        if (k == 1) {
+            return 111;
+        }
+        if (k == 2) {
+            return 110;
+        }
+        if (k == 3) {
+            return 116;
+        }
+        if (k == 4) {
+            return 45;
+        }
+        if (k == 5) {
+            return 115;
+        }
+        if (k == 6) {
+            return 116;
+        }
+        if (k == 7) {
+            return 114;
+        }
+        if (k == 8) {
+            return 101;
+        }
+        if (k == 9) {
+            return 116;
+        }
+        if (k == 10) {
+            return 99;
+        }
+        return 104;
+    }
     public static int fold(int c) {
         if (c >= 65) {
             if (c <= 90) {
@@ -552,6 +665,36 @@ public final class Sheet {
     }
     public static int dsFamily() {
         return 11;
+    }
+    public static int dsWeight() {
+        return 13;
+    }
+    public static int dsStyle() {
+        return 14;
+    }
+    public static int dsStretch() {
+        return 15;
+    }
+    public static int dsSize(int which) {
+        // How long a descriptor's name is, which `span-word` compares
+        // against. A HOST ASKED THIS rather than spelling the numbers, so
+        // a descriptor added here is one a host cannot mis-measure.
+        if (which == dsSrc()) {
+            return 3;
+        }
+        if (which == dsFamily()) {
+            return 11;
+        }
+        if (which == dsWeight()) {
+            return 11;
+        }
+        if (which == dsStyle()) {
+            return 10;
+        }
+        if (which == dsStretch()) {
+            return 12;
+        }
+        return 0;
     }
     public static int atIsImport(byte[] b, nome.Port.Cells toks, int i) {
         // Is the at-keyword at token `i` `@import`?

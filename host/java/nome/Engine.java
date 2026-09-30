@@ -560,10 +560,12 @@ public final class Engine {
         // AND THE FONT, when any page drew a glyph. `keep` is the set of glyph
         // ids the document used, and an EMPTY one is how `pdFile` is told there is
         // no text. THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET.
-        nome.Port.Cells keep = nome.Port.newCells();
+        // ONE `keep` PER FACE (D898): a glyph id means nothing outside its own
+        // font, so each run's ids go to the face the tape says drew them.
+        java.util.HashMap<Integer, nome.Port.Cells> keeps = new java.util.HashMap<>();
+        java.util.HashMap<Integer, java.util.HashSet<Integer>> seen = new java.util.HashMap<>();
         // THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote.
         nome.Port.Cells uni = p.uniPairs();
-        java.util.HashSet<Integer> seen = new java.util.HashSet<>();
         // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
         // to declare so that `pdOps`' `/A128 gs` resolves.
         nome.Port.Cells alphas = nome.Port.newCells();
@@ -588,27 +590,24 @@ public final class Engine {
                 if (nome.Displaylist.dlOp(tape, at) ==
                         nome.Displaylist.dlGlyphs()) {
                     int g = nome.Displaylist.dlGlyphCount(tape, at);
+                    int gf = nome.Displaylist.dlGlyphFont(tape, at);
+                    nome.Port.Cells fk = keeps.computeIfAbsent(gf, x -> nome.Port.newCells());
+                    java.util.HashSet<Integer> fseen = seen.computeIfAbsent(gf,
+                        x -> new java.util.HashSet<>());
                     for (int k = 0; k < g; k++) {
                         int id = nome.Displaylist.dlGlyphId(tape, at, k);
-                        if (seen.add(id)) {
-                            nome.Port.cellsPush(keep, id);
+                        if (fseen.add(id)) {
+                            nome.Port.cellsPush(fk, id);
                         }
                     }
                 }
                 at = nome.Displaylist.dlNext(tape, at);
             }
         }
-        byte[] face = new byte[0];
-        if (nome.Port.cellsLen(keep) > 0 && d.faceCount() > 0) {
-            face = d.faceBytes(0);
-        }
-        nome.Port.Cells sub = nome.Port.newCells();
-        for (byte b : face) {
-            nome.Port.cellsPush(sub, b & 0xFF);
-        }
-        nome.Port.Cells fname = nome.Port.newCells();
-        for (byte b : "Nome".getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
-            nome.Port.cellsPush(fname, b & 0xFF);
+        // A DOCUMENT OF NO PAGES IS NO FILE, asked FIRST because the fonts are
+        // written before `pdBody`.
+        if (nome.Pdfdl.pdPages(index) <= 0) {
+            return new byte[0];
         }
         nome.Port.Cells base = nome.Port.newCells();
         nome.Port.Cells tmp = nome.Port.newCells();
@@ -616,13 +615,50 @@ public final class Engine {
         nome.Port.Cells out = nome.Port.newCells();
         nome.Port.Cells xref = nome.Port.newCells();
         nome.Port.Cells xobjects = nome.Port.newCells();
-        if (nome.Pdfdl.pdFile(streams, index, sizes, face, sub, keep, fname, uni,
-                alphas, imgbytes, images, xobjects, buf, nome.Port.newCells(),
-                out, xref, base, tmp, nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(), 1,
-                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), patterns, nome.Port.newCells()) < 0) {
+        nome.Port.Cells flags = nome.Port.newCells(), fbytes = nome.Port.newCells(),
+            lo = nome.Port.newCells(), dir = nome.Port.newCells();
+        nome.Port.Cells zout = nome.Port.newCells(), ztmp = nome.Port.newCells(),
+            zst = nome.Port.newCells(), zhead = nome.Port.newCells();
+        nome.Port.Cells zprev = nome.Port.newCells(), zbest = nome.Port.newCells(),
+            ztoks = nome.Port.newCells();
+        nome.Pdfwrite.pwBegin(out, xref);
+        // EACH FACE A PAGE DREW EMBEDDED ONCE (D898), at its face's index in
+        // `fonts`; a face nothing drew is -1. The Go host has the rest.
+        nome.Port.Cells fonts = nome.Port.newCells();
+        for (int f = 0; f < d.faceCount(); f++) {
+            nome.Port.Cells keep = keeps.get(f);
+            if (keep == null || nome.Port.cellsLen(keep) == 0) {
+                nome.Port.cellsPush(fonts, -1);
+                continue;
+            }
+            byte[] face = d.faceBytes(f);
+            nome.Port.Cells sub = nome.Port.newCells();
+            for (byte fb : face) {
+                nome.Port.cellsPush(sub, fb & 0xFF);
+            }
+            nome.Port.Cells fname = nome.Port.newCells();
+            for (byte fb : (f > 0 ? "Nome" + f : "Nome")
+                    .getBytes(java.nio.charset.StandardCharsets.UTF_8)) {
+                nome.Port.cellsPush(fname, fb & 0xFF);
+            }
+            nome.Port.Cells funi = nome.Port.newCells();
+            nome.Para.paUniFace(uni, f, funi);
+            int obj = nome.Pdfdl.pdFont(face, sub, keep, fname, funi, 1, out, xref,
+                base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev,
+                zbest, ztoks);
+            if (obj < 0) {
+                return new byte[0];
+            }
+            nome.Port.cellsPush(fonts, obj);
+        }
+        while (nome.Port.cellsLen(fonts) > 0
+                && nome.Port.cellsAt(fonts, nome.Port.cellsLen(fonts) - 1) < 0) {
+            nome.Port.cellsDrop(fonts, nome.Port.cellsLen(fonts) - 1);
+        }
+        if (nome.Pdfdl.pdBody(streams, index, sizes, fonts, alphas, imgbytes,
+                images, xobjects, buf, nome.Port.newCells(), out, xref, 1, zout,
+                ztmp, zst, zhead, zprev, zbest, ztoks, patterns,
+                nome.Port.newCells()) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.cellsLen(out)];

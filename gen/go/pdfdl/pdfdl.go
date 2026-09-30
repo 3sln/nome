@@ -1192,12 +1192,16 @@ func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobject
 		// reason the alphas are: a page that declares a font it does
 		// not draw costs a few bytes, and one that draws a font it
 		// does not declare is a page a reader refuses (D897).
+		// A FACE NOTHING DREW IS -1 AND NOT NAMED, so a document
+		// whose only text is in its second face has no `/F0`.
 		var fi int32 = 0
 		for fi < faces {
-			pdFontName(out, fi)
-			pdfwrite.PwSpace(out)
-			pdfwrite.PwRef(out, port.CellsAt(fonts, fi))
-			pdfwrite.PwSpace(out)
+			if port.CellsAt(fonts, fi) >= 0 {
+				pdFontName(out, fi)
+				pdfwrite.PwSpace(out)
+				pdfwrite.PwRef(out, port.CellsAt(fonts, fi))
+				pdfwrite.PwSpace(out)
+			}
 			fi += 1
 		}
 		pdfwrite.PwDictClose(out)

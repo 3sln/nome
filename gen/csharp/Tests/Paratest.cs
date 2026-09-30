@@ -1129,4 +1129,63 @@ public static class Paratest {
         PushGlyph(buf, 69, 5, 0, 512, 0, 0);
         nome.Port.AssertEq(Para.PaUnicode(text, buf, uni), 1, "the glyph pointing past the end adds nothing");
     }
+    internal static int PushRow(nome.Port.Cells buf, int g, int cl, int adv, int to) {
+        // One shaped row by hand: glyph, cluster, not hidden, advance, no
+        // offsets, attached to `to`, no ligature, mask 1, safe.
+        nome.Port.CellsPush(buf, g);
+        nome.Port.CellsPush(buf, cl);
+        nome.Port.CellsPush(buf, 0);
+        nome.Port.CellsPush(buf, adv);
+        nome.Port.CellsPush(buf, 0);
+        nome.Port.CellsPush(buf, 0);
+        nome.Port.CellsPush(buf, to);
+        nome.Port.CellsPush(buf, 0);
+        nome.Port.CellsPush(buf, 0);
+        nome.Port.CellsPush(buf, 0);
+        nome.Port.CellsPush(buf, 1);
+        nome.Port.CellsPush(buf, 0);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestARunIsAppendedMovedAndScaled() {
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells part = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        PushRow(buf, 7, 0, 100, -1);
+        PushRow(part, 40, 0, 500, -1);
+        PushRow(part, 41, 1, 250, 0);
+        nome.Port.CellsPush(sizes, 0);
+        nome.Port.CellsPush(sizes, 0);
+        nome.Port.CellsPush(sizes, 16);
+        nome.Port.CellsPush(sizes, 32);
+        nome.Port.AssertEq(Shape.ShAppend(buf, part, 2, sizes, 1000), 2, "two glyphs appended");
+        nome.Port.AssertEq(Shape.ShBufferLen(buf), 3, "after the one already there");
+        nome.Port.AssertEq(Shape.ShClusterAt(buf, 1), 2, "the run's first character is 2");
+        nome.Port.AssertEq(Shape.ShClusterAt(buf, 2), 3, "and its second 3");
+        nome.Port.AssertEq(Shape.ShAttachedTo(buf, 2), 1, "a mark on the run's base, moved");
+        nome.Port.AssertEq(Shape.ShAttachedTo(buf, 1), -1, "and a base stays unattached");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 8, "500 units at 16 over 1000");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 2), 8, "250 units at 32 over 1000");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 0), 100, "and the row already there untouched");
+    }
+    [Xunit.Fact]
+    public static void TestAGlyphIsNamedByItsFace() {
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells faceof = nome.Port.NewCells();
+        nome.Port.Cells uni = nome.Port.NewCells();
+        nome.Port.Cells one = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 98);
+        nome.Port.CellsPush(faceof, 0);
+        nome.Port.CellsPush(faceof, 1);
+        PushRow(buf, 40, 0, 500, -1);
+        PushRow(buf, 40, 1, 500, -1);
+        nome.Port.AssertEq(Para.PaUnicodeFaced(text, buf, faceof, uni), 2, "one id in two faces is two glyphs");
+        nome.Port.AssertEq(Para.PaUniFace(uni, 1, one), 1, "face one has one pair");
+        nome.Port.AssertEq(nome.Port.CellsAt(one, 0), 40, "its id bare");
+        nome.Port.AssertEq(nome.Port.CellsAt(one, 1), 98, "and its character");
+        nome.Port.AssertEq(Para.PaUniFace(uni, 0, one), 1, "and face nought its own");
+        nome.Port.AssertEq(nome.Port.CellsAt(one, 1), 97, "which is the other character");
+    }
 }

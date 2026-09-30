@@ -1118,12 +1118,16 @@ public final class Pdfdl {
             // reason the alphas are: a page that declares a font it does
             // not draw costs a few bytes, and one that draws a font it
             // does not declare is a page a reader refuses (D897).
+            // A FACE NOTHING DREW IS -1 AND NOT NAMED, so a document
+            // whose only text is in its second face has no `/F0`.
             int fi = 0;
             while (fi < faces) {
-                pdFontName(out, fi);
-                Pdfwrite.pwSpace(out);
-                Pdfwrite.pwRef(out, nome.Port.cellsAt(fonts, fi));
-                Pdfwrite.pwSpace(out);
+                if (nome.Port.cellsAt(fonts, fi) >= 0) {
+                    pdFontName(out, fi);
+                    Pdfwrite.pwSpace(out);
+                    Pdfwrite.pwRef(out, nome.Port.cellsAt(fonts, fi));
+                    Pdfwrite.pwSpace(out);
+                }
                 fi += 1;
             }
             Pdfwrite.pwDictClose(out);

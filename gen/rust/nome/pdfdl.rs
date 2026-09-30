@@ -1126,12 +1126,16 @@ pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, fonts: &mut crate::
         // reason the alphas are: a page that declares a font it does
         // not draw costs a few bytes, and one that draws a font it
         // does not declare is a page a reader refuses (D897).
+        // A FACE NOTHING DREW IS -1 AND NOT NAMED, so a document
+        // whose only text is in its second face has no `/F0`.
         let mut fi: i32 = 0;
         while fi < faces {
-            pd_font_name(out, fi);
-            pw_space(out);
-            pw_ref(out, crate::port::cells_at(fonts, fi));
-            pw_space(out);
+            if crate::port::cells_at(fonts, fi) >= 0 {
+                pd_font_name(out, fi);
+                pw_space(out);
+                pw_ref(out, crate::port::cells_at(fonts, fi));
+                pw_space(out);
+            }
             fi += 1;
         }
         pw_dict_close(out);

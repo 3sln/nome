@@ -29,7 +29,8 @@
             [nome.tags :refer [un-none]]
             [nome.shape :refer [sh-rescale sh-advance-at sh-x-offset-at
                                 sh-y-offset-at sh-glyph-at
-                                sh-cluster-at sh-buffer-len]]
+                                sh-cluster-at sh-buffer-len sh-append
+                                sh-attached-to]]
             [nome.lines :refer [ln-line-count ln-line-start ln-line-end
                                 ln-line-width]]
             [nome.para :refer [pa-context pa-inline-box pa-gather pa-lines
@@ -42,7 +43,7 @@
                                pa-text-strictness pa-text-words pa-text-cjk
                                pa-text-wrap pa-text-at pa-text-tailor
                                pa-text-overflow pa-lines-box
-                               pa-unicode]]
+                               pa-unicode pa-unicode-faced pa-uni-face]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
                                     lb-wb-break-all lb-wb-break-word]]
@@ -1347,3 +1348,52 @@
     (push-glyph buf 68 0 0 512 0 0)
     (push-glyph buf 69 5 0 512 0 0)
     (assert-eq (pa-unicode text buf uni) 1 "the glyph pointing past the end adds nothing")))
+
+(defn ^I32 push-row [^:mut ^Cells buf ^I32 g ^I32 cl ^I32 adv ^I32 to]
+  (comment "One shaped row by hand: glyph, cluster, not hidden, advance, no")
+  (comment "offsets, attached to `to`, no ligature, mask 1, safe.")
+  (cells-push buf g) (cells-push buf cl) (cells-push buf 0)
+  (cells-push buf adv) (cells-push buf 0) (cells-push buf 0)
+  (cells-push buf to) (cells-push buf 0) (cells-push buf 0)
+  (cells-push buf 0) (cells-push buf 1) (cells-push buf 0)
+  (return 0))
+
+;; A RUN SHAPED ON ITS OWN IS JOINED TO ITS PARAGRAPH (D898): its clusters move
+;; by where the run starts, its attachments by the glyphs already there, and it
+;; is scaled by ITS OWN em square -- which is why a paragraph in two faces cannot
+;; be scaled once after joining.
+(deftest test-a-run-is-appended-moved-and-scaled
+  (let [^:mut ^Cells buf (new-cells) ^:mut ^Cells part (new-cells)
+        ^:mut ^Cells sizes (new-cells)]
+    (push-row buf 7 0 100 -1)
+    (push-row part 40 0 500 -1)
+    (push-row part 41 1 250 0)
+    (cells-push sizes 0) (cells-push sizes 0) (cells-push sizes 16)
+    (cells-push sizes 32)
+    (assert-eq (sh-append buf part 2 sizes 1000) 2 "two glyphs appended")
+    (assert-eq (sh-buffer-len buf) 3 "after the one already there")
+    (assert-eq (sh-cluster-at buf 1) 2 "the run's first character is 2")
+    (assert-eq (sh-cluster-at buf 2) 3 "and its second 3")
+    (assert-eq (sh-attached-to buf 2) 1 "a mark on the run's base, moved")
+    (assert-eq (sh-attached-to buf 1) -1 "and a base stays unattached")
+    (assert-eq (sh-advance-at buf 1) 8 "500 units at 16 over 1000")
+    (assert-eq (sh-advance-at buf 2) 8 "250 units at 32 over 1000")
+    (assert-eq (sh-advance-at buf 0) 100 "and the row already there untouched")))
+
+;; A GLYPH IS NAMED BY ITS FACE AND ITS ID (D898): the same id in two faces is
+;; two glyphs, and each face's font gets its own pairs back with bare ids.
+(deftest test-a-glyph-is-named-by-its-face
+  (let [^:mut ^Cells buf (new-cells) ^:mut ^Cells text (new-cells)
+        ^:mut ^Cells faceof (new-cells) ^:mut ^Cells uni (new-cells)
+        ^:mut ^Cells one (new-cells)]
+    (cells-push text 97) (cells-push text 98)
+    (cells-push faceof 0) (cells-push faceof 1)
+    (push-row buf 40 0 500 -1)
+    (push-row buf 40 1 500 -1)
+    (assert-eq (pa-unicode-faced text buf faceof uni) 2
+               "one id in two faces is two glyphs")
+    (assert-eq (pa-uni-face uni 1 one) 1 "face one has one pair")
+    (assert-eq (cells-at one 0) 40 "its id bare")
+    (assert-eq (cells-at one 1) 98 "and its character")
+    (assert-eq (pa-uni-face uni 0 one) 1 "and face nought its own")
+    (assert-eq (cells-at one 1) 97 "which is the other character")))

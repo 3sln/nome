@@ -720,6 +720,73 @@ func PaUnicode(text *port.Cells, buf *port.Cells, uni *port.Cells) int32 {
 	return added
 }
 
+func PaFaceKey() int32 {
+	return 65536
+}
+
+func PaUnicodeFaced(text *port.Cells, buf *port.Cells, faceof *port.Cells, uni *port.Cells) int32 {
+	// `pa-unicode` for a paragraph in more than one face (D898): each
+	// character's face is `faceof`'s, and a glyph is named by FACE AND
+	// ID, `face * pa-face-key + id`, because a glyph id means nothing
+	// outside its own font -- glyph 40 in the regular and glyph 40 in
+	// the bold are two different glyphs and may be two different
+	// letters. A character past `faceof`'s end is face nought, so face
+	// nought's keys are the ids themselves and a document in one face
+	// builds the table `pa-unicode` always built. `pa-uni-face` takes
+	// one face's pairs back out for `pd-font`.
+	var n int32 = shape.ShBufferLen(buf)
+	var chars int32 = port.CellsLen(text)
+	var known int32 = port.CellsLen(faceof)
+	var i int32 = 0
+	var added int32 = 0
+	for i < n {
+		var c int32 = shape.ShClusterAt(buf, i)
+		if shape.ShHiddenAt(buf, i) == 0 {
+			if c >= 0 {
+				if c < chars {
+					var f int32 = 0
+					if c < known {
+						f = port.CellsAt(faceof, c)
+					}
+					var key int32 = (f * PaFaceKey()) + shape.ShGlyphAt(buf, i)
+					if paHasGlyph(uni, key) == 0 {
+						var e int32 = PaSpan(buf, i, chars)
+						var k int32 = c
+						for k < e {
+							port.CellsPush(uni, key)
+							port.CellsPush(uni, port.CellsAt(text, k))
+							k += 1
+						}
+						added += 1
+					}
+				}
+			}
+		}
+		i += 1
+	}
+	return added
+}
+
+func PaUniFace(uni *port.Cells, face int32, out *port.Cells) int32 {
+	// One face's pairs from a `pa-unicode-faced` table, its ids bare
+	// again -- the table `pf-cmap` reads for that face's font. Answers
+	// how many pairs.
+	port.CellsDrop(out, 0)
+	var pairs int32 = port.CellsLen(uni) / 2
+	var i int32 = 0
+	var got int32 = 0
+	for i < pairs {
+		var key int32 = port.CellsAt(uni, i*2)
+		if (key / PaFaceKey()) == face {
+			port.CellsPush(out, key%PaFaceKey())
+			port.CellsPush(out, port.CellsAt(uni, (i*2)+1))
+			got += 1
+		}
+		i += 1
+	}
+	return got
+}
+
 func PaFirstLine(out *port.Cells, owner *port.Cells, box int32) int32 {
 	// The first line any of this box's text appears on, or -1 for a box
 	// that contributed no characters -- an empty `<span>`, or a box

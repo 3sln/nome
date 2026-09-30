@@ -662,6 +662,7 @@ public static class Pdfdltest {
         PushPage(streams, index, sizes, 65, 4, 40800, 52800);
         Pdfwrite.PwBegin(@out, xref);
         nome.Port.CellsPush(fonts, 3);
+        nome.Port.CellsPush(fonts, -1);
         nome.Port.CellsPush(fonts, 5);
         nome.Port.AssertThat(Pdfdl.PdBody(streams, index, sizes, fonts, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), @out, xref, 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()) > 0, "a file of one page");
         nome.Port.CellsPush(want, 47);
@@ -676,7 +677,7 @@ public static class Pdfdltest {
         nome.Port.CellsPush(want, 32);
         nome.Port.CellsPush(want, 47);
         nome.Port.CellsPush(want, 70);
-        nome.Port.CellsPush(want, 49);
+        nome.Port.CellsPush(want, 50);
         nome.Port.CellsPush(want, 32);
         nome.Port.CellsPush(want, 53);
         nome.Port.CellsPush(want, 32);
@@ -686,7 +687,7 @@ public static class Pdfdltest {
         nome.Port.CellsPush(want, 32);
         nome.Port.CellsPush(want, 62);
         nome.Port.CellsPush(want, 62);
-        nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "both faces, each at its own number, in order");
+        nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "each face at its own number and its own `/Fn`, and a face nothing drew not named");
         // AND NO FACES IS NO `/Font`, which is a document of no text.
         nome.Port.Cells bare = nome.Port.NewCells();
         nome.Port.Cells bxref = nome.Port.NewCells();

@@ -1067,6 +1067,54 @@ pub fn sh_rescale_each(mut buf: &mut crate::port::Cells, sizes: &mut crate::port
     }
     return n;
 }
+pub fn sh_append(mut buf: &mut crate::port::Cells, part: &mut crate::port::Cells, base: i32, sizes: &mut crate::port::Cells, den: i32) -> i32 {
+    // One RUN's shaped buffer appended to a paragraph's (D898), which
+    // is how a paragraph in two faces is shaped: each run by its own
+    // face, from nought, and joined after. Answers how many glyphs.
+    // 
+    // THE CLUSTER MOVES BY `base`, the run's first character in the
+    // paragraph, because the run was shaped as text of its own and its
+    // clusters count from nought. AN ATTACHMENT MOVES BY THE GLYPHS
+    // ALREADY THERE, because it names a glyph and not a character. A
+    // ligature id does not move: it only ever meant something inside
+    // the shaping that made it, and nothing after reads it across runs.
+    // 
+    // AND IT IS SCALED AS IT GOES, `sh-rescale-each` over the run with
+    // the run's own `den` -- two faces need not share an em square, so
+    // the paragraph cannot be scaled once after joining. `sizes` is the
+    // paragraph's, one a character, read at the moved cluster; a `den`
+    // of nought or less is a face with no em square and is not scaled.
+    let n: i32 = sh_buffer_len(part);
+    let before: i32 = sh_buffer_len(buf);
+    let chars: i32 = crate::port::cells_len(sizes);
+    let mut i: i32 = 0;
+    while i < n {
+        let mut k: i32 = 0;
+        while k < 12 {
+            crate::port::cells_push(buf, crate::port::cells_at(part, (i * 12) + k));
+            k += 1;
+        }
+        let row: i32 = (before + i) * 12;
+        let c: i32 = sh_cluster_at(part, i) + base;
+        let to: i32 = sh_attached_to(part, i);
+        crate::port::cells_set(buf, row + 1, c);
+        if to >= 0 {
+            crate::port::cells_set(buf, row + 6, to + before);
+        }
+        if den > 0 {
+            if (c >= 0) && (c < chars) {
+                let num: i32 = crate::port::cells_at(sizes, c);
+                if num > 0 {
+                    crate::port::cells_set(buf, row + 3, lu_scale(crate::port::cells_at(buf, row + 3), num, den));
+                    crate::port::cells_set(buf, row + 4, lu_scale(crate::port::cells_at(buf, row + 4), num, den));
+                    crate::port::cells_set(buf, row + 5, lu_scale(crate::port::cells_at(buf, row + 5), num, den));
+                }
+            }
+        }
+        i += 1;
+    }
+    return n;
+}
 pub(crate) fn sh_set_row(mut buf: &mut crate::port::Cells, i: i32, g: i32, cl: i32, h: i32, adv: i32, xo: i32, yo: i32) -> i32 {
     // Everything but the attachment, which only a mark lookup writes.
     crate::port::cells_set(buf, i * 12, g);

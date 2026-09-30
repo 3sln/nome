@@ -1118,12 +1118,16 @@ public static class Pdfdl {
             // reason the alphas are: a page that declares a font it does
             // not draw costs a few bytes, and one that draws a font it
             // does not declare is a page a reader refuses (D897).
+            // A FACE NOTHING DREW IS -1 AND NOT NAMED, so a document
+            // whose only text is in its second face has no `/F0`.
             int fi = 0;
             while (fi < faces) {
-                PdFontName(@out, fi);
-                Pdfwrite.PwSpace(@out);
-                Pdfwrite.PwRef(@out, nome.Port.CellsAt(fonts, fi));
-                Pdfwrite.PwSpace(@out);
+                if (nome.Port.CellsAt(fonts, fi) >= 0) {
+                    PdFontName(@out, fi);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwRef(@out, nome.Port.CellsAt(fonts, fi));
+                    Pdfwrite.PwSpace(@out);
+                }
                 fi += 1;
             }
             Pdfwrite.PwDictClose(@out);

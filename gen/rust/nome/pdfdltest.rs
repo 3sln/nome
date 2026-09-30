@@ -663,6 +663,7 @@ fn test_two_faces_are_two_fonts() {
     push_page(streams, index, sizes, 65, 4, 40800, 52800);
     pw_begin(out, xref);
     crate::port::cells_push(fonts, 3);
+    crate::port::cells_push(fonts, -1);
     crate::port::cells_push(fonts, 5);
     crate::port::assert_that(pd_body(streams, index, sizes, fonts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), out, xref, 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()) > 0, "a file of one page");
     crate::port::cells_push(want, 47);
@@ -677,7 +678,7 @@ fn test_two_faces_are_two_fonts() {
     crate::port::cells_push(want, 32);
     crate::port::cells_push(want, 47);
     crate::port::cells_push(want, 70);
-    crate::port::cells_push(want, 49);
+    crate::port::cells_push(want, 50);
     crate::port::cells_push(want, 32);
     crate::port::cells_push(want, 53);
     crate::port::cells_push(want, 32);
@@ -687,7 +688,7 @@ fn test_two_faces_are_two_fonts() {
     crate::port::cells_push(want, 32);
     crate::port::cells_push(want, 62);
     crate::port::cells_push(want, 62);
-    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "both faces, each at its own number, in order");
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "each face at its own number and its own `/Fn`, and a face nothing drew not named");
     // AND NO FACES IS NO `/Font`, which is a document of no text.
     let bare: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let bxref: &mut crate::port::Cells = &mut crate::port::Cells::new();

@@ -1756,7 +1756,8 @@ public sealed class Document {
         int measured = 0;
         // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
         // host's `lineMetrics` has the rest.
-        nome.Port.Cells lmetrics = LineMetrics(e, n);
+        FaceSet fset = MakeFaceSet();
+        nome.Port.Cells lmetrics = LineMetrics(e, n, fset);
         nome.Port.Cells lbs = nome.Port.NewCells();
         for (int b = 0; b < n; b++) {
             nome.Port.CellsPush(lines, 0);
@@ -1816,22 +1817,22 @@ public sealed class Document {
             nome.Casemap.CmTransform(tts, cps, owner, tcps, towner);
             cps = tcps;
             owner = towner;
-            nome.Port.Cells buf = nome.Port.NewCells();
-            nome.Port.Cells norm = nome.Port.NewCells();
-            nome.Port.Cells work = nome.Port.NewCells();
-            nome.Port.Cells plan = nome.Port.NewCells();
-            nome.Port.Cells want = nome.Port.NewCells();
-            nome.Shape.ShDefaultFeatures(want);
-            nome.Shape.ShShape(FaceBytes(0), cps, LatnTag, DfltTag, want, buf,
-                norm, work, plan, 0);
-            // AND THE ADVANCES ARE BROUGHT INTO LAYOUT UNITS, which is the
-            // step that was missing: `hmtx` is in FONT units and `LnFit`
-            // compares a line's width against `avail`, which is in LAYOUT
-            // units. A 1000-unit em at sixteen pixels makes one font unit 1.024
-            // layout units, so the two agreed to within three per cent at the
-            // one size every fixture used. A FONT WITH NO EM SQUARE IS NOT
-            // SCALED rather than scaled by nought.
-            int upem = int.Parse(FaceAt(0)[1]);
+            // EACH CHARACTER IN ITS OWN INLINE'S FACE (D898); the Go host's
+            // comment has the rest.
+            int pface = FaceOf(fset, el);
+            var chface = nome.Port.NewCells();
+            var boxFace = new System.Collections.Generic.Dictionary<int, int>();
+            for (int i = 0, last = -1, cf = pface; i < nome.Port.CellsLen(owner); i++) {
+                int bx = nome.Port.CellsAt(owner, i);
+                if (bx != last) {
+                    last = bx;
+                    cf = pface;
+                    int oe = nome.Para.PaOwnerEl(boxes, Nodes, bx);
+                    if (oe >= 0) cf = FaceOf(fset, oe);
+                    boxFace[bx] = cf;
+                }
+                nome.Port.CellsPush(chface, cf);
+            }
             int fsize = LengthLu(Value(el, "font-size"));
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
             var sizes = nome.Port.NewCells();
@@ -1848,9 +1849,33 @@ public sealed class Document {
                 }
                 nome.Port.CellsPush(sizes, sz);
             }
-            if (fsize > 0) {
-                nome.Shape.ShRescaleEach(buf, sizes, upem);
+            // THE SHAPER, once per run of one face (D898), each run joined by
+            // `ShAppend` and scaled by its own face's em square into LAYOUT
+            // UNITS; a face with no em square is not scaled.
+            nome.Port.Cells buf = nome.Port.NewCells();
+            nome.Port.Cells norm = nome.Port.NewCells();
+            nome.Port.Cells work = nome.Port.NewCells();
+            nome.Port.Cells plan = nome.Port.NewCells();
+            nome.Port.Cells want = nome.Port.NewCells();
+            nome.Shape.ShDefaultFeatures(want);
+            var runPart = nome.Port.NewCells();
+            var runCps = nome.Port.NewCells();
+            int totalCps = nome.Port.CellsLen(cps);
+            for (int rs = 0; rs < totalCps; ) {
+                int rf = nome.Port.CellsAt(chface, rs);
+                int re = rs;
+                nome.Port.CellsDrop(runCps, 0);
+                while (re < totalCps && nome.Port.CellsAt(chface, re) == rf) {
+                    nome.Port.CellsPush(runCps, nome.Port.CellsAt(cps, re));
+                    re++;
+                }
+                nome.Shape.ShShape(FaceBytes(rf), runCps, LatnTag, DfltTag, want,
+                    runPart, norm, work, plan, 0);
+                int runDen = fsize > 0 ? int.Parse(FaceAt(rf)[1]) : 0;
+                nome.Shape.ShAppend(buf, runPart, rs, sizes, runDen);
+                rs = re;
             }
+            int upem = int.Parse(FaceAt(pface)[1]);
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             var letters = nome.Port.NewCells();
             var words = nome.Port.NewCells();
@@ -1884,7 +1909,7 @@ public sealed class Document {
                 if (hmode == nome.Lines.LnHyAuto() && EnglishAt(el)) {
                     nome.Lines.LnHyphens(cps, nome.Port.NewCells(), nome.Port.NewCells(),
                         nome.Port.NewCells(), hyps, 2, 3, hmode);
-                    byte[] hface = FaceBytes(0);
+                    byte[] hface = FaceBytes(pface);
                     hglyph = nome.Para.PaHyphenGlyph(hface);
                     int hs = LengthLu(Value(el, "font-size"));
                     if (hs > 0) hyw = nome.Para.PaHyphenAdvance(hface, hglyph, hs, upem);
@@ -1921,10 +1946,10 @@ public sealed class Document {
             // owes a backend. The positions are relative to the BOX and not the
             // page, because this stage runs once and a box may land on any page.
             // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode.
-            nome.Para.PaUnicode(cps, buf, uni);
+            nome.Para.PaUnicodeFaced(cps, buf, chface, uni);
             long gotColour = ColourOf(el, "color");
             if (gotColour != NoColour) {
-                byte[] face = FaceBytes(0);
+                byte[] face = FaceBytes(pface);
                 int[] ta = TextAlign(el);
                 int ascent = nome.Lu.LuScale(nome.Metrics.HheaAscender(face),
                     fsize, upem);
@@ -1980,7 +2005,9 @@ public sealed class Document {
                     int row = tb * nome.Dlbuild.TxStride();
                     nome.Port.CellsSet(texts, row, at);
                     nome.Port.CellsSet(texts, row + 1, count);
-                    nome.Port.CellsSet(texts, row + 2, 0);
+                    // AND ITS OWN FACE (D898), the `/Fn` its glyphs are drawn in.
+                    nome.Port.CellsSet(texts, row + 2,
+                        boxFace.TryGetValue(tb, out int tface) ? tface : 0);
                     int tsize = fsize;
                     if (pe >= 0) {
                         int v = LengthLu(Value(pe, "font-size"));
@@ -2822,6 +2849,16 @@ public sealed class Document {
             family = System.Text.Encoding.UTF8.GetString(
                 DeclText(SheetIndexOf(sh), fd));
         }
+        var descr = new System.Text.StringBuilder(family);
+        foreach (int which in new[] { nome.Sheet.DsWeight(), nome.Sheet.DsStyle(),
+                                      nome.Sheet.DsStretch() }) {
+            descr.Append(';');
+            int dd = DescriptorOf(sh, r, which);
+            if (dd >= 0) {
+                descr.Append(System.Text.Encoding.UTF8.GetString(
+                    DeclText(SheetIndexOf(sh), dd)));
+            }
+        }
         var list = nome.Port.NewCells();
         int count = nome.Fontface.FfSrc(list, sh.Src, sh.Toks,
             nome.Sheet.DeclAt(sh.Decls, sd, nome.Sheet.DfValue()),
@@ -2884,6 +2921,7 @@ public sealed class Document {
                 again.Sfnt = hit.Sfnt;
                 again.Kind = hit.Kind;
                 again.UnitsPerEm = hit.UnitsPerEm;
+                again.Descr = descr.ToString();
                 return again;
             }
             nome.Resources.Outcome outc = res.Get(u);
@@ -2898,6 +2936,7 @@ public sealed class Document {
             }
             var f = new nome.Face();
             f.Family = family;
+            f.Descr = descr.ToString();
             byte[][] sk = SfntOf(outc.Bytes);
             f.Sfnt = sk[0];
             f.Kind = System.Text.Encoding.UTF8.GetString(sk[1]);
@@ -2925,8 +2964,8 @@ public sealed class Document {
             }
             int at = nome.Port.CellsAt(sh.Toks, t + 1);
             int end = at + nome.Port.CellsAt(sh.Toks, t + 2);
-            int size = which == nome.Sheet.DsFamily() ? 11 : 3;
-            if (nome.Sheet.SpanWord(sh.Src, at, end, size, which) == 1) {
+            if (nome.Sheet.SpanWord(sh.Src, at, end, nome.Sheet.DsSize(which),
+                                    which) == 1) {
                 return d;
             }
         }
@@ -4536,18 +4575,77 @@ public sealed class Document {
 
     /// `white-space` as `pa-white-space`'s mode, read from its two longhands:
     /// the cascade expands the shorthand into them (D869).
+    /// <summary>The document's faces as `nome.fontpick` reads them (D898); see
+    /// the Go host.</summary>
+    private sealed class FaceSet {
+        public readonly nome.Port.Cells Faces = nome.Port.NewCells();
+        public readonly nome.Port.Cells Names = nome.Port.NewCells();
+        public readonly nome.Port.Cells Text = nome.Port.NewCells();
+        public readonly System.Collections.Generic.Dictionary<int, int> Memo = new();
+        public readonly System.Collections.Generic.Dictionary<int, int> Weights = new();
+    }
+
+    private FaceSet MakeFaceSet() {
+        var fs = new FaceSet();
+        for (int i = 0; i < FaceCount(); i++) {
+            byte[] b = System.Text.Encoding.UTF8.GetBytes(faces[i].Descr);
+            var toks = nome.Port.NewCells();
+            nome.Csstokens.CssTokenize(toks, b);
+            nome.Fontpick.FpDescribe(b, toks, fs.Faces, fs.Names, fs.Text,
+                nome.Port.NewCells(), nome.Port.NewCells());
+        }
+        return fs;
+    }
+
+    /// <summary>The face an element's text is drawn in (D898); see the Go
+    /// host's `faceOf`.</summary>
+    private int FaceOf(FaceSet fs, int el) {
+        if (fs.Memo.TryGetValue(el, out int hit)) return hit;
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(Value(el, "font-family") + ";"
+            + Value(el, "font-weight") + ";" + Value(el, "font-style") + ";"
+            + Value(el, "font-stretch"));
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, b);
+        int inherited = WeightOf(fs, nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent()));
+        int f = nome.Fontpick.FpChoose(b, toks, fs.Faces, fs.Names, fs.Text,
+            nome.Port.NewCells(), nome.Port.NewCells(), 0, inherited,
+            nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+            nome.Port.NewCells(), nome.Port.NewCells());
+        if (f < 0) f = 0;
+        fs.Memo[el] = f;
+        return f;
+    }
+
+    /// <summary>An element's computed `font-weight` as a number (D898); see
+    /// the Go host.</summary>
+    private int WeightOf(FaceSet fs, int el) {
+        if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
+            return 400 * nome.Fontmatch.FmOne();
+        }
+        if (fs.Weights.TryGetValue(el, out int hit)) return hit;
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(Value(el, "font-weight"));
+        var toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, b);
+        int inherited = WeightOf(fs, nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent()));
+        int w = nome.Fontpick.FpComputedWeight(b, toks, 0, nome.Port.CellsLen(toks),
+            inherited, nome.Port.NewCells(), nome.Port.NewCells());
+        fs.Weights[el] = w;
+        return w;
+    }
+
     /// <summary>`nome.linebox`'s arena, one row per box (D896); see the Go
     /// host.</summary>
-    private nome.Port.Cells LineMetrics(nome.Engine e, int n) {
+    private nome.Port.Cells LineMetrics(nome.Engine e, int n, FaceSet fset) {
         var outm = nome.Port.NewCells();
         bool have = FaceCount() > 0;
-        byte[] face = have ? FaceBytes(0) : null;
-        int upem = have ? nome.Metrics.UnitsPerEm(face) : 0;
         for (int b = 0; b < n; b++) {
             int el = BoxAt(e, b, nome.Boxtree.BfEl());
             if (el >= 0 && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkText()) {
                 el = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
             }
+            // THE BOX'S OWN FACE (D898).
+            byte[] face = have && el >= 0 ? FaceBytes(FaceOf(fset, el)) : null;
+            int upem = face != null ? nome.Metrics.UnitsPerEm(face) : 0;
             int asc = 0, desc = 0, lh = 0;
             if (el >= 0 && have && upem > 0) {
                 int size = LengthLu(Value(el, "font-size"));
@@ -5247,6 +5345,12 @@ public sealed class Document {
             }
         }
         nome.Port.CellsPush(c, f.UnitsPerEm);
+        // AND ITS DESCRIPTORS AFTER (D898), last so an older bundle still reads.
+        byte[] db = System.Text.Encoding.UTF8.GetBytes(f.Descr);
+        nome.Port.CellsPush(c, db.Length);
+        for (int j = 0; j < db.Length; j++) {
+            nome.Port.CellsPush(c, db[j] & 0xff);
+        }
         return c;
     }
 
@@ -5276,6 +5380,20 @@ public sealed class Document {
         f.Family = outs[0];
         f.Kind = outs[1];
         f.UnitsPerEm = nome.Port.CellsAt(c, at);
+        f.Descr = outs[0];
+        at++;
+        if (at < nome.Port.CellsLen(c)) {
+            int dn = nome.Port.CellsAt(c, at);
+            at++;
+            if (dn < 0 || at + dn > nome.Port.CellsLen(c)) {
+                return null;
+            }
+            var db = new byte[dn];
+            for (int j = 0; j < dn; j++) {
+                db[j] = (byte) nome.Port.CellsAt(c, at + j);
+            }
+            f.Descr = System.Text.Encoding.UTF8.GetString(db);
+        }
         return f;
     }
 

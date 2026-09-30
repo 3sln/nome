@@ -1141,3 +1141,62 @@ fn test_a_cluster_outside_the_text_is_skipped() {
     push_glyph(buf, 69, 5, 0, 512, 0, 0);
     crate::port::assert_eq(pa_unicode(text, buf, uni), 1, "the glyph pointing past the end adds nothing");
 }
+pub(crate) fn push_row(mut buf: &mut crate::port::Cells, g: i32, cl: i32, adv: i32, to: i32) -> i32 {
+    // One shaped row by hand: glyph, cluster, not hidden, advance, no
+    // offsets, attached to `to`, no ligature, mask 1, safe.
+    crate::port::cells_push(buf, g);
+    crate::port::cells_push(buf, cl);
+    crate::port::cells_push(buf, 0);
+    crate::port::cells_push(buf, adv);
+    crate::port::cells_push(buf, 0);
+    crate::port::cells_push(buf, 0);
+    crate::port::cells_push(buf, to);
+    crate::port::cells_push(buf, 0);
+    crate::port::cells_push(buf, 0);
+    crate::port::cells_push(buf, 0);
+    crate::port::cells_push(buf, 1);
+    crate::port::cells_push(buf, 0);
+    return 0;
+}
+#[test]
+fn test_a_run_is_appended_moved_and_scaled() {
+    let mut buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut part: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_row(buf, 7, 0, 100, -1);
+    push_row(part, 40, 0, 500, -1);
+    push_row(part, 41, 1, 250, 0);
+    crate::port::cells_push(sizes, 0);
+    crate::port::cells_push(sizes, 0);
+    crate::port::cells_push(sizes, 16);
+    crate::port::cells_push(sizes, 32);
+    crate::port::assert_eq(sh_append(buf, part, 2, sizes, 1000), 2, "two glyphs appended");
+    crate::port::assert_eq(sh_buffer_len(buf), 3, "after the one already there");
+    crate::port::assert_eq(sh_cluster_at(buf, 1), 2, "the run's first character is 2");
+    crate::port::assert_eq(sh_cluster_at(buf, 2), 3, "and its second 3");
+    crate::port::assert_eq(sh_attached_to(buf, 2), 1, "a mark on the run's base, moved");
+    crate::port::assert_eq(sh_attached_to(buf, 1), -1, "and a base stays unattached");
+    crate::port::assert_eq(sh_advance_at(buf, 1), 8, "500 units at 16 over 1000");
+    crate::port::assert_eq(sh_advance_at(buf, 2), 8, "250 units at 32 over 1000");
+    crate::port::assert_eq(sh_advance_at(buf, 0), 100, "and the row already there untouched");
+}
+#[test]
+fn test_a_glyph_is_named_by_its_face() {
+    let mut buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut faceof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut uni: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut one: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 98);
+    crate::port::cells_push(faceof, 0);
+    crate::port::cells_push(faceof, 1);
+    push_row(buf, 40, 0, 500, -1);
+    push_row(buf, 40, 1, 500, -1);
+    crate::port::assert_eq(pa_unicode_faced(text, buf, faceof, uni), 2, "one id in two faces is two glyphs");
+    crate::port::assert_eq(pa_uni_face(uni, 1, one), 1, "face one has one pair");
+    crate::port::assert_eq(crate::port::cells_at(one, 0), 40, "its id bare");
+    crate::port::assert_eq(crate::port::cells_at(one, 1), 98, "and its character");
+    crate::port::assert_eq(pa_uni_face(uni, 0, one), 1, "and face nought its own");
+    crate::port::assert_eq(crate::port::cells_at(one, 1), 97, "which is the other character");
+}

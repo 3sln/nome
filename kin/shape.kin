@@ -719,6 +719,53 @@
           (set i (+ i 1))))
     (return n)))
 
+(defn ^:pub ^I32 sh-append [^:mut ^Cells buf ^Cells part ^I32 base
+                            ^Cells sizes ^I32 den]
+  (comment "One RUN's shaped buffer appended to a paragraph's (D898), which")
+  (comment "is how a paragraph in two faces is shaped: each run by its own")
+  (comment "face, from nought, and joined after. Answers how many glyphs.")
+  (comment "")
+  (comment "THE CLUSTER MOVES BY `base`, the run's first character in the")
+  (comment "paragraph, because the run was shaped as text of its own and its")
+  (comment "clusters count from nought. AN ATTACHMENT MOVES BY THE GLYPHS")
+  (comment "ALREADY THERE, because it names a glyph and not a character. A")
+  (comment "ligature id does not move: it only ever meant something inside")
+  (comment "the shaping that made it, and nothing after reads it across runs.")
+  (comment "")
+  (comment "AND IT IS SCALED AS IT GOES, `sh-rescale-each` over the run with")
+  (comment "the run's own `den` -- two faces need not share an em square, so")
+  (comment "the paragraph cannot be scaled once after joining. `sizes` is the")
+  (comment "paragraph's, one a character, read at the moved cluster; a `den`")
+  (comment "of nought or less is a face with no em square and is not scaled.")
+  (let [^I32 n (sh-buffer-len part)
+        ^I32 before (sh-buffer-len buf)
+        ^I32 chars (cells-len sizes)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^:mut ^I32 k 0]
+            (while (< k 12)
+              (do (cells-push buf (cells-at part (+ (* i 12) k)))
+                  (set k (+ k 1)))))
+          (let [^I32 row (* (+ before i) 12)
+                ^I32 c (+ (sh-cluster-at part i) base)
+                ^I32 to (sh-attached-to part i)]
+            (cells-set buf (+ row 1) c)
+            (if (>= to 0)
+              (cells-set buf (+ row 6) (+ to before)))
+            (if (> den 0)
+              (if (and (>= c 0) (< c chars))
+                (let [^I32 num (cells-at sizes c)]
+                  (if (> num 0)
+                    (do (cells-set buf (+ row 3)
+                                   (lu-scale (cells-at buf (+ row 3)) num den))
+                        (cells-set buf (+ row 4)
+                                   (lu-scale (cells-at buf (+ row 4)) num den))
+                        (cells-set buf (+ row 5)
+                                   (lu-scale (cells-at buf (+ row 5)) num
+                                             den))))))))
+          (set i (+ i 1))))
+    (return n)))
+
 (defn ^I32 sh-set-row [^:mut ^Cells buf ^I32 i ^I32 g ^I32 cl ^I32 h
                        ^I32 adv ^I32 xo ^I32 yo]
   (comment "Everything but the attachment, which only a mark lookup writes.")

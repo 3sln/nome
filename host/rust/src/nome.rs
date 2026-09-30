@@ -45,6 +45,9 @@ use crate::nome::conds;
 use crate::nome::counters;
 use crate::nome::counterstyle;
 use crate::nome::csstokens;
+use crate::nome::fontmatch;
+use crate::nome::fontpick;
+use crate::nome::pdfwrite;
 use crate::nome::cssvalues;
 use crate::nome::custom;
 use crate::nome::docurl;
@@ -1964,10 +1967,11 @@ impl Engine {
         // ids the document used, and an EMPTY one is how `pd_file` is told there
         // is no text. THE WHOLE FACE IS EMBEDDED AND NOT A SUBSET, which is a
         // slice of its own -- a whole face is a larger file, not a wrong one.
-        let mut keep = port::Cells::new();
+        // ONE `keep` PER FACE (D898): a glyph id means nothing outside its own
+        // font, so each run's ids go to the face the tape says drew them.
+        let mut keeps: HashMap<i32, (port::Cells, Vec<i32>)> = HashMap::new();
         // THE PAIRS ARE THE PROJECTION'S, which the TEXT stage wrote.
         let mut uni = p.uni_pairs();
-        let mut seen: Vec<i32> = Vec::new();
         // AND EVERY DISTINCT ALPHA BELOW 255, which the page's `/ExtGState` has
         // to declare so that `pd_ops`' `/A128 gs` resolves.
         let mut alphas = port::Cells::new();
@@ -1995,30 +1999,23 @@ impl Engine {
                 }
                 if displaylist::dl_op(&mut tape, at) == displaylist::dl_glyphs() {
                     let g = displaylist::dl_glyph_count(&mut tape, at);
+                    let f = displaylist::dl_glyph_font(&mut tape, at);
+                    let entry = keeps.entry(f).or_insert_with(|| (port::Cells::new(), Vec::new()));
                     for k in 0..g {
                         let id = displaylist::dl_glyph_id(&mut tape, at, k);
-                        if !seen.contains(&id) {
-                            seen.push(id);
-                            port::cells_push(&mut keep, id);
+                        if !entry.1.contains(&id) {
+                            entry.1.push(id);
+                            port::cells_push(&mut entry.0, id);
                         }
                     }
                 }
                 at = displaylist::dl_next(&mut tape, at);
             }
         }
-        let face: Vec<u8> = if port::cells_len(&mut keep) > 0
-            && d.face_count() > 0 {
-            d.face_bytes(0)
-        } else {
-            Vec::new()
-        };
-        let mut sub = port::Cells::new();
-        for b in &face {
-            port::cells_push(&mut sub, *b as i32);
-        }
-        let mut fname = port::Cells::new();
-        for b in b"Nome" {
-            port::cells_push(&mut fname, *b as i32);
+        // A DOCUMENT OF NO PAGES IS NO FILE, asked FIRST because the fonts are
+        // written before `pd_body`.
+        if pdfdl::pd_pages(&mut index) <= 0 {
+            return Vec::new();
         }
         let mut buf = port::Cells::new();
         let mut out = port::Cells::new();
@@ -2026,17 +2023,57 @@ impl Engine {
         let mut base = port::Cells::new();
         let mut tmp = port::Cells::new();
         let mut xobjects = port::Cells::new();
-        if pdfdl::pd_file(&mut streams, &mut index, &mut sizes, &face, &mut sub,
-                          &mut keep, &mut fname, &mut uni, &mut alphas,
-                          &mut imgbytes, &mut images, &mut xobjects,
-                          &mut buf, &mut port::Cells::new(),
-                          &mut out, &mut xref, &mut base, &mut tmp,
-                          &mut port::Cells::new(), &mut port::Cells::new(),
-                          &mut port::Cells::new(), &mut port::Cells::new(), 1,
-                          &mut port::Cells::new(), &mut port::Cells::new(),
-                          &mut port::Cells::new(), &mut port::Cells::new(),
-                          &mut port::Cells::new(), &mut port::Cells::new(),
-                          &mut port::Cells::new(), &mut patterns,
+        let (mut flags, mut fbytes, mut lo, mut dir) = (port::Cells::new(),
+            port::Cells::new(), port::Cells::new(), port::Cells::new());
+        let (mut zout, mut ztmp, mut zst, mut zhead) = (port::Cells::new(),
+            port::Cells::new(), port::Cells::new(), port::Cells::new());
+        let (mut zprev, mut zbest, mut ztoks) = (port::Cells::new(),
+            port::Cells::new(), port::Cells::new());
+        pdfwrite::pw_begin(&mut out, &mut xref);
+        // EACH FACE A PAGE DREW EMBEDDED ONCE (D898), at its face's index in
+        // `fonts`; a face nothing drew is -1. The Go host has the rest.
+        let mut fonts = port::Cells::new();
+        for f in 0..d.face_count() {
+            let keep = match keeps.get_mut(&(f as i32)) {
+                Some((k, _)) if port::cells_len(k) > 0 => k,
+                _ => {
+                    port::cells_push(&mut fonts, -1);
+                    continue;
+                }
+            };
+            let face = d.face_bytes(f);
+            let mut sub = port::Cells::new();
+            for b in &face {
+                port::cells_push(&mut sub, *b as i32);
+            }
+            let name = if f > 0 { format!("Nome{}", f) } else { "Nome".to_string() };
+            let mut fname = port::Cells::new();
+            for b in name.as_bytes() {
+                port::cells_push(&mut fname, *b as i32);
+            }
+            let mut funi = port::Cells::new();
+            para::pa_uni_face(&mut uni, f as i32, &mut funi);
+            let obj = pdfdl::pd_font(&face, &mut sub, keep, &mut fname, &mut funi,
+                                     1, &mut out, &mut xref, &mut base, &mut tmp,
+                                     &mut flags, &mut fbytes, &mut lo, &mut dir,
+                                     &mut zout, &mut ztmp, &mut zst, &mut zhead,
+                                     &mut zprev, &mut zbest, &mut ztoks);
+            if obj < 0 {
+                return Vec::new();
+            }
+            port::cells_push(&mut fonts, obj);
+        }
+        while port::cells_len(&fonts) > 0
+            && port::cells_at(&fonts, port::cells_len(&fonts) - 1) < 0 {
+            let last = port::cells_len(&fonts) - 1;
+            port::cells_drop(&mut fonts, last);
+        }
+        if pdfdl::pd_body(&mut streams, &mut index, &mut sizes, &mut fonts,
+                          &mut alphas, &mut imgbytes, &mut images,
+                          &mut xobjects, &mut buf, &mut port::Cells::new(),
+                          &mut out, &mut xref, 1, &mut zout, &mut ztmp,
+                          &mut zst, &mut zhead, &mut zprev, &mut zbest,
+                          &mut ztoks, &mut patterns,
                           &mut port::Cells::new()) < 0 {
             return Vec::new();
         }
@@ -2713,6 +2750,21 @@ pub struct Face {
     /// reads.
     pub kind: String,
     pub units_per_em: i32,
+    /// The rule's `font-family`, `font-weight`, `font-style` and
+    /// `font-stretch` joined by semicolons -- what `fp-describe` reads to
+    /// match an element to this face (D898).
+    pub descr: String,
+}
+
+/// The document's faces as `nome.fontpick` reads them (D898), and the answer
+/// per element remembered for the one pass it is built for; the Go host's
+/// `faceSet` has the rest.
+pub struct FaceSet {
+    faces: port::Cells,
+    names: port::Cells,
+    text: port::Cells,
+    memo: HashMap<i32, i32>,
+    weights: HashMap<i32, i32>,
 }
 
 /// Whether this build can turn a `format()` code into an sfnt.
@@ -4190,8 +4242,8 @@ impl Document {
             if t >= 0 {
                 let at = port::cells_at(&mut self.sheets[i].toks, t + 1);
                 let span = port::cells_at(&mut self.sheets[i].toks, t + 2);
-                let size = if which == sheet::ds_family() { 11 } else { 3 };
-                if sheet::span_word(&src, at, at + span, size, which) == 1 {
+                if sheet::span_word(&src, at, at + span, sheet::ds_size(which),
+                                    which) == 1 {
                     return d;
                 }
             }
@@ -4320,6 +4372,14 @@ impl Document {
         } else {
             String::new()
         };
+        let mut descr = family.clone();
+        for which in [sheet::ds_weight(), sheet::ds_style(), sheet::ds_stretch()] {
+            descr.push(';');
+            let dd = self.descriptor_of(i, r, which);
+            if dd >= 0 {
+                descr.push_str(&self.decl_text(i as i32, dd));
+            }
+        }
         let src = self.sheets[i].src.clone();
         let from = sheet::decl_at(&mut self.sheets[i].decls, sd,
                                   sheet::df_value());
@@ -4366,6 +4426,7 @@ impl Document {
                     sfnt: hit.sfnt.clone(),
                     kind: hit.kind.clone(),
                     units_per_em: hit.units_per_em,
+                    descr,
                 });
             }
             let bytes = match res.get(&u) {
@@ -4389,11 +4450,12 @@ impl Document {
                 sfnt: sfnt.clone(),
                 kind: kind.clone(),
                 units_per_em: upem,
+                descr: String::new(),
             });
             if kind.is_empty() {
                 continue;
             }
-            return Some(Face { family, sfnt, kind, units_per_em: upem });
+            return Some(Face { family, sfnt, kind, units_per_em: upem, descr });
         }
         None
     }
@@ -5424,7 +5486,8 @@ impl Document {
         }
         // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
         // host's `lineMetrics` has the rest.
-        let mut lmetrics = self.line_metrics(e, n);
+        let mut fset = self.face_set();
+        let mut lmetrics = self.line_metrics(e, n, &mut fset);
         let mut lbs = port::Cells::new();
         let mut measured = 0;
         for b in 0..n {
@@ -5508,24 +5571,27 @@ impl Document {
             casemap::cm_transform(&mut tts, &mut cps, &mut owner, &mut tcps, &mut towner);
             cps = tcps;
             owner = towner;
-            // THE SHAPER, driven exactly as `bb lines` drives it.
-            let mut buf = port::Cells::new();
-            let mut norm = port::Cells::new();
-            let mut work = port::Cells::new();
-            let mut plan = port::Cells::new();
-            let mut want = port::Cells::new();
-            shape::sh_default_features(&mut want);
-            let face = self.face_bytes(0);
-            shape::sh_shape(&face, &mut cps, LATN_TAG, DFLT_TAG, &mut want,
-                            &mut buf, &mut norm, &mut work, &mut plan, 0);
-            // AND THE ADVANCES ARE BROUGHT INTO LAYOUT UNITS, which is the step
-            // that was missing: `hmtx` is in FONT units and `ln_fit` compares a
-            // line's width against `avail`, which is in LAYOUT units. A
-            // 1000-unit em at sixteen pixels makes one font unit 1.024 layout
-            // units, so the two agreed to within three per cent at the one size
-            // every fixture used. A FONT WITH NO EM SQUARE IS NOT SCALED rather
-            // than scaled by nought.
-            let (_, upem, _) = self.face_at(0);
+            // EACH CHARACTER IN ITS OWN INLINE'S FACE (D898); the Go host's
+            // comment has the rest.
+            let pface = self.face_of(&mut fset, el);
+            let mut chface = port::Cells::new();
+            let mut box_face: HashMap<i32, i32> = HashMap::new();
+            let (mut flast, mut fcur) = (-1, pface);
+            for i in 0..port::cells_len(&owner) {
+                let bx = port::cells_at(&owner, i);
+                if bx != flast {
+                    flast = bx;
+                    fcur = pface;
+                    let (mut boxes, kids, root) = self.boxes.take().unwrap();
+                    let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
+                    self.boxes = Some((boxes, kids, root));
+                    if oe >= 0 {
+                        fcur = self.face_of(&mut fset, oe);
+                    }
+                    box_face.insert(bx, fcur);
+                }
+                port::cells_push(&mut chface, fcur);
+            }
             let fs = self.value(el, "font-size");
             let size = self.length_lu(&fs);
             // EACH CHARACTER AT ITS OWN INLINE'S `font-size` (D895).
@@ -5549,9 +5615,35 @@ impl Document {
                 }
                 port::cells_push(&mut sizes, zsz);
             }
-            if size > 0 {
-                shape::sh_rescale_each(&mut buf, &mut sizes, upem);
+            // THE SHAPER, driven exactly as `bb lines` drives it -- once per run
+            // of one face (D898), each run joined by `sh_append` and scaled by
+            // its own face's em square into LAYOUT UNITS.
+            let mut buf = port::Cells::new();
+            let mut norm = port::Cells::new();
+            let mut work = port::Cells::new();
+            let mut plan = port::Cells::new();
+            let mut want = port::Cells::new();
+            shape::sh_default_features(&mut want);
+            let mut part = port::Cells::new();
+            let mut sub = port::Cells::new();
+            let total_cps = port::cells_len(&cps);
+            let mut start = 0;
+            while start < total_cps {
+                let f = port::cells_at(&chface, start);
+                let mut end = start;
+                port::cells_drop(&mut sub, 0);
+                while end < total_cps && port::cells_at(&chface, end) == f {
+                    port::cells_push(&mut sub, port::cells_at(&cps, end));
+                    end += 1;
+                }
+                let face = self.face_bytes(f as usize);
+                shape::sh_shape(&face, &mut sub, LATN_TAG, DFLT_TAG, &mut want,
+                                &mut part, &mut norm, &mut work, &mut plan, 0);
+                let den = if size > 0 { self.face_at(f as usize).1 } else { 0 };
+                shape::sh_append(&mut buf, &mut part, start, &mut sizes, den);
+                start = end;
             }
+            let (_, upem, _) = self.face_at(pface as usize);
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             let mut letters = port::Cells::new();
             let mut words = port::Cells::new();
@@ -5597,7 +5689,7 @@ impl Document {
                 if hmode == lines::ln_hy_auto() && self.english_at(el) {
                     lines::ln_hyphens(&mut cps, &mut port::Cells::new(), &mut port::Cells::new(),
                                       &mut port::Cells::new(), &mut hyps, 2, 3, hmode);
-                    let face = self.face_bytes(0);
+                    let face = self.face_bytes(pface as usize);
                     hglyph = para::pa_hyphen_glyph(&face);
                     let fsv = self.value(el, "font-size");
                     let hs = self.length_lu(&fsv);
@@ -5647,7 +5739,7 @@ impl Document {
             // page, because this stage runs once and a box may land on any page.
             // AND WHAT EACH GLYPH STANDS FOR -- 9.10.3's ToUnicode, and the last
             // point where a glyph and its character are one array read apart.
-            para::pa_unicode(&mut cps, &mut buf, uni);
+            para::pa_unicode_faced(&mut cps, &mut buf, &mut chface, uni);
             if let Some(colour) = self.colour_of(el, "color") {
                 let (align, rtl) = self.text_align(el);
                 let x0 = blocklayout::bm_at(model, b,
@@ -5719,7 +5811,8 @@ impl Document {
                     let row = tb * dlbuild::tx_stride();
                     port::cells_set(texts, row, at);
                     port::cells_set(texts, row + 1, count);
-                    port::cells_set(texts, row + 2, 0);
+                    // AND ITS OWN FACE (D898), the `/Fn` its glyphs are drawn in.
+                    port::cells_set(texts, row + 2, *box_face.get(&tb).unwrap_or(&0));
                     // AND ITS OWN SIZE (D895).
                     let mut tsize = size;
                     if pe >= 0 {
@@ -6612,16 +6705,23 @@ impl Document {
     /// the cascade expands the shorthand into them (D869).
     /// `nome.linebox`'s arena, one seven-cell row per box (D896); see the Go
     /// host's `lineMetrics`.
-    fn line_metrics(&mut self, e: &Engine, n: i32) -> port::Cells {
+    fn line_metrics(&mut self, e: &Engine, n: i32, fs: &mut FaceSet) -> port::Cells {
         let mut out = port::Cells::new();
         let have = self.face_count() > 0;
-        let face = if have { self.face_bytes(0) } else { Vec::new() };
-        let upem = if have { metrics::units_per_em(&face) } else { 0 };
         for b in 0..n {
             let mut el = self.box_at(e, b, boxtree::bf_el());
             if el >= 0 && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_text() {
                 el = dom::node_at(&mut self.nodes, el, dom::nf_parent());
             }
+            // THE BOX'S OWN FACE (D898).
+            let (face, upem) = if have && el >= 0 {
+                let f = self.face_of(fs, el) as usize;
+                let face = self.face_bytes(f);
+                let upem = metrics::units_per_em(&face);
+                (face, upem)
+            } else {
+                (Vec::new(), 0)
+            };
             let (mut asc, mut desc, mut lh) = (0, 0, 0);
             if el >= 0 && have && upem > 0 {
                 let fs = self.value(el, "font-size");
@@ -6641,6 +6741,79 @@ impl Document {
             }
         }
         out
+    }
+
+    /// The document's faces as `fp-describe` rows (D898).
+    fn face_set(&mut self) -> FaceSet {
+        let mut fs = FaceSet {
+            faces: port::Cells::new(),
+            names: port::Cells::new(),
+            text: port::Cells::new(),
+            memo: HashMap::new(),
+            weights: HashMap::new(),
+        };
+        for f in &self.faces {
+            let b = f.descr.as_bytes().to_vec();
+            let mut toks = port::Cells::new();
+            csstokens::css_tokenize(&mut toks, &b);
+            fontpick::fp_describe(&b, &mut toks, &mut fs.faces, &mut fs.names,
+                                  &mut fs.text, &mut port::Cells::new(),
+                                  &mut port::Cells::new());
+        }
+        fs
+    }
+
+    /// The face an element's text is drawn in (D898); see the Go host's
+    /// `faceOf`.
+    fn face_of(&mut self, fs: &mut FaceSet, el: i32) -> i32 {
+        if let Some(f) = fs.memo.get(&el) {
+            return *f;
+        }
+        let text = format!("{};{};{};{}", self.value(el, "font-family"),
+                           self.value(el, "font-weight"),
+                           self.value(el, "font-style"),
+                           self.value(el, "font-stretch"));
+        let b = text.as_bytes().to_vec();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &b);
+        let parent = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+        let inherited = self.weight_of(fs, parent);
+        let mut f = fontpick::fp_choose(&b, &mut toks, &mut fs.faces,
+                                        &mut fs.names, &mut fs.text,
+                                        &mut port::Cells::new(),
+                                        &mut port::Cells::new(), 0, inherited,
+                                        &mut port::Cells::new(),
+                                        &mut port::Cells::new(),
+                                        &mut port::Cells::new(),
+                                        &mut port::Cells::new(),
+                                        &mut port::Cells::new());
+        if f < 0 {
+            f = 0;
+        }
+        fs.memo.insert(el, f);
+        f
+    }
+
+    /// An element's computed `font-weight` as a number (D898); see the Go
+    /// host's `weightOf`.
+    fn weight_of(&mut self, fs: &mut FaceSet, el: i32) -> i32 {
+        if el < 0 || dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
+            return 400 * fontmatch::fm_one();
+        }
+        if let Some(w) = fs.weights.get(&el) {
+            return *w;
+        }
+        let b = self.value(el, "font-weight").as_bytes().to_vec();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &b);
+        let parent = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+        let inherited = self.weight_of(fs, parent);
+        let n = port::cells_len(&toks);
+        let w = fontpick::fp_computed_weight(&b, &mut toks, 0, n, inherited,
+                                             &mut port::Cells::new(),
+                                             &mut port::Cells::new());
+        fs.weights.insert(el, w);
+        w
     }
 
     /// `hyphens` as `nome.lines`' mode; `manual` is the initial value (D894).
@@ -7448,6 +7621,11 @@ fn face_head(f: &Face) -> port::Cells {
         }
     }
     port::cells_push(&mut c, f.units_per_em);
+    // AND ITS DESCRIPTORS AFTER (D898), last so an older bundle still reads.
+    port::cells_push(&mut c, f.descr.len() as i32);
+    for by in f.descr.as_bytes() {
+        port::cells_push(&mut c, *by as i32);
+    }
     c
 }
 
@@ -7495,12 +7673,27 @@ fn face_from_head(c: &mut port::Cells) -> Option<Face> {
     if at >= port::cells_len(c) {
         return None;
     }
-    Some(Face {
+    let mut f = Face {
         family: out[0].clone(),
         kind: out[1].clone(),
         sfnt: Vec::new(),
         units_per_em: port::cells_at(c, at),
-    })
+        descr: out[0].clone(),
+    };
+    at += 1;
+    if at < port::cells_len(c) {
+        let n = port::cells_at(c, at);
+        at += 1;
+        if n < 0 || at + n > port::cells_len(c) {
+            return None;
+        }
+        let mut b: Vec<u8> = Vec::new();
+        for i in 0..n {
+            b.push(port::cells_at(c, at + i) as u8);
+        }
+        f.descr = String::from_utf8_lossy(&b).to_string();
+    }
+    Some(f)
 }
 
 /// SPEC §9.1's bundle read back into a `Document`.

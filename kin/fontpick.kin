@@ -27,8 +27,9 @@
   (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.csstokens :refer [ct-ident ct-string ct-comma ct-whitespace
-                                    ct-comment name-cp name-next]]
-            [nome.fontmatch :refer [fc-count fm-covers fm-sift]]
+                                    ct-comment ct-semicolon name-cp name-next]]
+            [nome.fontmatch :refer [fc-count fm-covers fm-sift fc-add fm-one
+                                    fm-weight fm-style fm-stretch fs-normal]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -308,3 +309,162 @@
                                 (return got))))))))
               (set i (+ e 3)))))
       (return -1))))
+
+;; ------------------------------------------------------------ the host's door
+;;
+;; D898: TWO CALLS A HOST MAKES, so the four hosts do not each assemble a face
+;; row, a name row and three parsed descriptors by hand. Both read ONE STRING
+;; of four parts joined by semicolons -- `family;weight;style;stretch` -- which
+;; for a face is its rule's four descriptors and for an element its four
+;; computed values. A part left empty is the initial value: `normal`, which is
+;; weight 400, upright, and 100%. A semicolon cannot occur inside any of the
+;; four values, so it is a separator nothing has to escape.
+;;
+;; `bolder` AND `lighter` ARE READ FOR AN ELEMENT AND NOT FOR A FACE: a
+;; descriptor has no parent to be relative to, which is why `fm-weight` refuses
+;; them, and an element does -- `fp-computed-weight` is Fonts 4 §2.2's table
+;; over the inherited weight, which the host walks down the tree. The cascade
+;; hands `bolder` over as its computed value, which the HTML user agent sheet
+;; gives every `<b>`; until D898 nothing turned it into a number.
+
+(defn ^I32 part-end [^Cells toks ^I32 i ^I32 to]
+  (comment "Where the part starting at token `i` ends: the next semicolon.")
+  (let [^:mut ^I32 j i]
+    (while (< j to)
+      (do (if (== (cells-at toks j) (ct-semicolon))
+            (return j))
+          (set j (+ j 3))))
+    (return to)))
+
+(defn ^I32 part-after [^I32 e ^I32 to]
+  (comment "Where the next part starts: past the semicolon, or `to`.")
+  (if (< e to)
+    (return (+ e 3)))
+  (return to))
+
+(defn ^:pub ^I32 fp-bolder [^I32 w]
+  (comment "Fonts 4 §2.2's `bolder` over an inherited weight, at `fm-one`.")
+  (if (< w (* 350 (fm-one)))
+    (return (* 400 (fm-one))))
+  (if (< w (* 550 (fm-one)))
+    (return (* 700 (fm-one))))
+  (if (< w (* 900 (fm-one)))
+    (return (* 900 (fm-one))))
+  (return w))
+
+(defn ^:pub ^I32 fp-lighter [^I32 w]
+  (comment "And `lighter`.")
+  (if (< w (* 100 (fm-one)))
+    (return w))
+  (if (< w (* 550 (fm-one)))
+    (return (* 100 (fm-one))))
+  (if (< w (* 750 (fm-one)))
+    (return (* 400 (fm-one))))
+  (return (* 700 (fm-one))))
+
+(defn ^:pub ^I32 fp-computed-weight [^Blob b ^Cells toks ^I32 from ^I32 to
+                                     ^I32 inherited ^:mut ^Cells work
+                                     ^:mut ^Cells got]
+  (comment "An element's `font-weight` as a number at `fm-one`: `bolder` and")
+  (comment "`lighter` relative to `inherited`, anything `fm-weight` reads as")
+  (comment "itself, and anything else -- nothing written -- the inherited")
+  (comment "weight, because `font-weight` inherits.")
+  (let [^I32 i (only-ident toks from to)]
+    (if (>= i 0)
+      (let [^I32 at (cells-at toks (+ i 1))
+            ^I32 end (+ at (cells-at toks (+ i 2)))]
+        (if (== (spelled b at end 6 98 111 108 100) 1)
+          (return (fp-bolder inherited)))
+        (if (== (spelled b at end 7 108 105 103 104) 1)
+          (return (fp-lighter inherited)))))
+    (cells-drop got 0)
+    (if (== (fm-weight got work b toks from to) 1)
+      (return (cells-at got 0)))
+    (return inherited)))
+
+(defn ^:pub ^I32 fp-describe [^Blob b ^Cells toks ^:mut ^Cells faces
+                              ^:mut ^Cells names ^:mut ^Cells text
+                              ^:mut ^Cells work ^:mut ^Cells got]
+  (comment "One `@font-face` rule as a row of `faces` and a row of `names`.")
+  (comment "Answers the face's index, which is its place in both.")
+  (comment "")
+  (comment "A FACE WITH NO NAME, or a name that is not one, gets an EMPTY")
+  (comment "name, which no family an element writes can equal -- the rule")
+  (comment "still has a row, so the indices stay the document's order.")
+  (let [^I32 to (cells-len toks)
+        ^I32 e1 (part-end toks 0 to)
+        ^I32 s2 (part-after e1 to)
+        ^I32 e2 (part-end toks s2 to)
+        ^I32 s3 (part-after e2 to)
+        ^I32 e3 (part-end toks s3 to)
+        ^I32 s4 (part-after e3 to)
+        ^I32 e4 (part-end toks s4 to)
+        ^I32 at (cells-len text)
+        ^I32 n (fp-canon text b toks 0 e1)
+        ^:mut ^I32 wlo (* 400 (fm-one))
+        ^:mut ^I32 whi (* 400 (fm-one))
+        ^:mut ^I32 style (fs-normal)
+        ^:mut ^I32 alo 0
+        ^:mut ^I32 ahi 0
+        ^:mut ^I32 slo (fm-one)
+        ^:mut ^I32 shi (fm-one)]
+    (if (> n 0)
+      (fn-add names at n)
+      (do (cells-drop text at)
+          (fn-add names at 0)))
+    (cells-drop got 0)
+    (if (== (fm-weight got work b toks s2 e2) 1)
+      (do (set wlo (cells-at got 0))
+          (set whi (cells-at got 1))))
+    (cells-drop got 0)
+    (if (== (fm-style got work b toks s3 e3) 1)
+      (do (set style (cells-at got 0))
+          (set alo (cells-at got 1))
+          (set ahi (cells-at got 2))))
+    (cells-drop got 0)
+    (if (== (fm-stretch got work b toks s4 e4) 1)
+      (do (set slo (cells-at got 0))
+          (set shi (cells-at got 1))))
+    (return (fc-add faces slo shi style alo ahi wlo whi))))
+
+(defn ^:pub ^I32 fp-choose [^Blob b ^Cells toks ^Cells faces ^Cells names
+                            ^Cells text ^Cells cover ^Cells ranges ^I32 cp
+                            ^I32 inherited ^:mut ^Cells work ^:mut ^Cells got
+                            ^:mut ^Cells live ^:mut ^Cells rank
+                            ^:mut ^Cells scratch]
+  (comment "The face an element's text is drawn in: `fp-pick` over its")
+  (comment "family list at its weight, style and stretch. `inherited` is")
+  (comment "its parent's computed weight, which `bolder` and `lighter` are")
+  (comment "relative to.")
+  (comment "")
+  (comment "NOTHING MATCHED IS FACE NOUGHT, which is the host's stand-in for")
+  (comment "the user agent's default font: nome has no system font source")
+  (comment "(P2.23), and face nought is what every paragraph was drawn in")
+  (comment "before this -- so a family nobody declared changes nothing.")
+  (comment "Nought faces is -1, which is a paragraph with no font at all.")
+  (if (== (fc-count faces) 0)
+    (return -1))
+  (let [^I32 to (cells-len toks)
+        ^I32 e1 (part-end toks 0 to)
+        ^I32 s2 (part-after e1 to)
+        ^I32 e2 (part-end toks s2 to)
+        ^I32 s3 (part-after e2 to)
+        ^I32 e3 (part-end toks s3 to)
+        ^I32 s4 (part-after e3 to)
+        ^I32 e4 (part-end toks s4 to)
+        ^I32 weight (fp-computed-weight b toks s2 e2 inherited work got)
+        ^:mut ^I32 style (fs-normal)
+        ^:mut ^I32 angle 0
+        ^:mut ^I32 stretch (fm-one)]
+    (cells-drop got 0)
+    (if (== (fm-style got work b toks s3 e3) 1)
+      (do (set style (cells-at got 0))
+          (set angle (cells-at got 1))))
+    (cells-drop got 0)
+    (if (== (fm-stretch got work b toks s4 e4) 1)
+      (set stretch (cells-at got 0)))
+    (let [^I32 f (fp-pick b toks 0 e1 names text faces cover ranges cp
+                          stretch style angle weight live rank scratch)]
+      (if (< f 0)
+        (return 0))
+      (return f))))
