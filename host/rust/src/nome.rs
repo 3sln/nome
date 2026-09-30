@@ -2062,10 +2062,6 @@ impl Engine {
         d.layout_facts(self, &mut facts, &mut model);
         let root_box = d.box_tree(self);
         let (mut boxes, mut kids, _) = d.boxes.take().unwrap();
-        // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
-        // (D883): the root's is the first page's area.
-        blocklayout::bm_resolve_blocks(&mut model, &mut facts, &mut boxes, &mut kids, root_box,
-                                       m.first_room);
 
         let mut frags = port::Cells::new();
         let mut links = port::Cells::new();
@@ -2099,6 +2095,10 @@ impl Engine {
         let mut uni = port::Cells::new();
         d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
                     &mut texts, &mut runs, &mut uni, m.inline, m.dir);
+        // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
+        // (D883), after the text pass's percentage paddings (D885).
+        blocklayout::bm_resolve_blocks(&mut model, &mut facts, &mut boxes, &mut kids, root_box,
+                                       m.first_room);
 
         let mut width = 0;
         let mut rounds = 0;
@@ -5331,6 +5331,10 @@ impl Document {
                 bhi = self.length_lu(&bmaxv);
             }
             blocklayout::bm_set_block_bounds(model, row, blo, bhi);
+            // AND `box-sizing` (D885).
+            if self.value(el, "box-sizing").trim() == "border-box" {
+                blocklayout::bm_set_border_box(model, row);
+            }
             let block = if self.box_at(e, b, boxtree::bf_outer())
                 == display::ot_block() { 1 } else { 0 };
             // `height-auto` IS ABOUT THE BLOCK SIZE and not about `height`: in a

@@ -13,7 +13,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 32;
+    return 33;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -83,6 +83,9 @@ pub fn bm_max_block() -> i32 {
 }
 pub fn bm_block_bound_pct() -> i32 {
     return 30;
+}
+pub fn bm_border_box() -> i32 {
+    return 32;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -168,6 +171,20 @@ pub fn bm_set_bounds(mut model: &mut crate::port::Cells, r#box: i32, minsize: i3
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_max_inline_size(), maxsize);
     return 0;
 }
+pub fn bm_set_border_box(mut model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Mark a pushed box `box-sizing: border-box`, both axes pending.
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_border_box(), 3);
+    return 0;
+}
+pub(crate) fn bm_less_edges(v: i32, edges: i32) -> i32 {
+    // A border-box length as a content-box one: less the edges, never
+    // below nought -- CSS Box Sizing 3 floors the content size there.
+    let c: i32 = lu_sub(v, edges);
+    if c < 0 {
+        return 0;
+    }
+    return c;
+}
 pub fn bm_set_block_pct(mut model: &mut crate::port::Cells, r#box: i32, pct: i32) -> i32 {
     // Give a pushed box a percentage block size, in 64ths of a
     // percent.
@@ -248,6 +265,25 @@ pub fn bm_resolve_blocks(mut model: &mut crate::port::Cells, mut facts: &mut cra
     // AND THE MIN-HEIGHT FACT FOLLOWS, which 8.3.1 asks and every host
     // pushed as true: a box with a minimum is not one whose margins may
     // collapse through it.
+    let crow: i32 = r#box * bm_stride();
+    let cflags: i32 = crate::port::cells_at(model, crow + bm_border_box());
+    if (cflags & 2) == 2 {
+        let cedges: i32 = lu_add(crate::port::cells_at(model, crow + bm_edges_block_start()), crate::port::cells_at(model, crow + bm_edges_block_end()));
+        let bsz: i32 = crate::port::cells_at(model, crow + bm_block_size());
+        let blo: i32 = crate::port::cells_at(model, crow + bm_min_block());
+        let bhi: i32 = crate::port::cells_at(model, crow + bm_max_block());
+        // `box-sizing: border-box` on the block axis (D885).
+        if sz_is_auto(bsz) == 0 {
+            crate::port::cells_set(model, crow + bm_block_size(), bm_less_edges(bsz, cedges));
+        }
+        if blo > 0 {
+            crate::port::cells_set(model, crow + bm_min_block(), bm_less_edges(blo, cedges));
+        }
+        if bhi != sz_no_max() {
+            crate::port::cells_set(model, crow + bm_max_block(), bm_less_edges(bhi, cedges));
+        }
+        crate::port::cells_set(model, crow + bm_border_box(), cflags - 2);
+    }
     if bm_at(model, r#box, bm_min_block()) > 0 {
         af_set(facts, r#box, af_min_height_zero(), 0);
     }
@@ -310,6 +346,33 @@ pub(crate) fn bm_resolve_edges(mut model: &mut crate::port::Cells, r#box: i32, a
         }
         j += 1;
     }
+    let flags: i32 = crate::port::cells_at(model, row + bm_border_box());
+    if (flags & 1) == 1 {
+        let edges: i32 = lu_add(crate::port::cells_at(model, row + bm_edges_inline_start()), crate::port::cells_at(model, row + bm_edges_inline_end()));
+        let pct: i32 = crate::port::cells_at(model, row + bm_inline_pct());
+        let isz: i32 = crate::port::cells_at(model, row + bm_inline_size());
+        let lo: i32 = crate::port::cells_at(model, row + bm_min_inline_size());
+        let hi: i32 = crate::port::cells_at(model, row + bm_max_inline_size());
+        // A PERCENTAGE WIDTH IS RESOLVED HERE rather than in layout,
+        // because its edges have to come off it and `avail` is in
+        // hand: the same number `bm-used-inline` would reach.
+        if sz_is_auto(pct) == 0 {
+            crate::port::cells_set(model, row + bm_inline_size(), bm_less_edges(lu_scale(avail, pct, 6400), edges));
+            crate::port::cells_set(model, row + bm_inline_pct(), sz_auto());
+        }
+        if sz_is_auto(pct) == 1 {
+            if sz_is_auto(isz) == 0 {
+                crate::port::cells_set(model, row + bm_inline_size(), bm_less_edges(isz, edges));
+            }
+        }
+        if lo > 0 {
+            crate::port::cells_set(model, row + bm_min_inline_size(), bm_less_edges(lo, edges));
+        }
+        if hi != sz_no_max() {
+            crate::port::cells_set(model, row + bm_max_inline_size(), bm_less_edges(hi, edges));
+        }
+        crate::port::cells_set(model, row + bm_border_box(), flags - 1);
+    }
     return 0;
 }
 pub fn bm_used_inline(model: &mut crate::port::Cells, r#box: i32, avail: i32) -> i32 {
@@ -361,6 +424,7 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, sz_no_max());
     crate::port::cells_push(model, sz_auto());
     crate::port::cells_push(model, sz_auto());
+    crate::port::cells_push(model, 0);
     return row;
 }
 pub fn bm_push_bordered(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32) -> i32 {

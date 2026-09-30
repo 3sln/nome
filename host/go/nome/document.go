@@ -3466,6 +3466,11 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 			bhi = d.lengthLu(bmaxv)
 		}
 		blocklayout.BmSetBlockBounds(model, row, blo, bhi)
+		// AND `box-sizing` (D885), which no host read: `border-box` makes the
+		// sizes above measure the border box, corrected by the two walks.
+		if strings.TrimSpace(d.Value(el, "box-sizing")) == "border-box" {
+			blocklayout.BmSetBorderBox(model, row)
+		}
 		// THE FACTS, and each is one question about the cascade.
 		block := int32(0)
 		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtBlock() {
@@ -6123,9 +6128,6 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	facts, model := port.NewCells(), port.NewCells()
 	d.LayoutFacts(e, facts, model)
 	rootBox := d.BoxTree(e)
-	// AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's (D883):
-	// the root's is the initial containing block's, the first page's area.
-	blocklayout.BmResolveBlocks(model, facts, d.boxes, d.boxKids, rootBox, m.FirstRoom)
 
 	frags, links, results := port.NewCells(), port.NewCells(), port.NewCells()
 	struts, pagefrags := port.NewCells(), port.NewCells()
@@ -6155,6 +6157,11 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	texts, runs, uni := port.NewCells(), port.NewCells(), port.NewCells()
 	d.TextPass(e, facts, model, lines, heights, texts, runs, uni, m.Inline,
 		m.Dir)
+	// AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's (D883):
+	// the root's is the initial containing block's, the first page's area. AFTER
+	// the text pass, whose walk resolves the percentage paddings a
+	// `box-sizing: border-box` height has to come off (D885).
+	blocklayout.BmResolveBlocks(model, facts, d.boxes, d.boxKids, rootBox, m.FirstRoom)
 
 	width := int32(0)
 	rounds := int32(0)

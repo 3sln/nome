@@ -1004,6 +1004,10 @@ public final class Document {
                 bhi = lengthLu(bmaxv);
             }
             nome.Blocklayout.bmSetBlockBounds(model, row, blo, bhi);
+            // AND `box-sizing` (D885).
+            if (value(el, "box-sizing").trim().equals("border-box")) {
+                nome.Blocklayout.bmSetBorderBox(model, row);
+            }
             int block = boxAt(e, b, nome.Boxtree.bfOuter())
                 == nome.Display.otBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.szAuto()) ? 1 : 0;

@@ -18,7 +18,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 32
+	return 33
 }
 
 func BmMarginBlockStart() int32 {
@@ -113,6 +113,10 @@ func BmBlockBoundPct() int32 {
 	return 30
 }
 
+func BmBorderBox() int32 {
+	return 32
+}
+
 func BmCount(model *port.Cells) int32 {
 	return port.CellsLen(model) / BmStride()
 }
@@ -205,6 +209,22 @@ func BmSetBounds(model *port.Cells, box int32, minsize int32, maxsize int32) int
 	return 0
 }
 
+func BmSetBorderBox(model *port.Cells, box int32) int32 {
+	// Mark a pushed box `box-sizing: border-box`, both axes pending.
+	port.CellsSet(model, (box*BmStride())+BmBorderBox(), 3)
+	return 0
+}
+
+func bmLessEdges(v int32, edges int32) int32 {
+	// A border-box length as a content-box one: less the edges, never
+	// below nought -- CSS Box Sizing 3 floors the content size there.
+	var c int32 = lu.LuSub(v, edges)
+	if c < 0 {
+		return 0
+	}
+	return c
+}
+
 func BmSetBlockPct(model *port.Cells, box int32, pct int32) int32 {
 	// Give a pushed box a percentage block size, in 64ths of a
 	// percent.
@@ -289,6 +309,25 @@ func BmResolveBlocks(model *port.Cells, facts *port.Cells, boxes *port.Cells, ki
 	// AND THE MIN-HEIGHT FACT FOLLOWS, which 8.3.1 asks and every host
 	// pushed as true: a box with a minimum is not one whose margins may
 	// collapse through it.
+	var crow int32 = box * BmStride()
+	var cflags int32 = port.CellsAt(model, crow+BmBorderBox())
+	if (cflags & 2) == 2 {
+		var cedges int32 = lu.LuAdd(port.CellsAt(model, crow+BmEdgesBlockStart()), port.CellsAt(model, crow+BmEdgesBlockEnd()))
+		var bsz int32 = port.CellsAt(model, crow+BmBlockSize())
+		var blo int32 = port.CellsAt(model, crow+BmMinBlock())
+		var bhi int32 = port.CellsAt(model, crow+BmMaxBlock())
+		// `box-sizing: border-box` on the block axis (D885).
+		if sizing.SzIsAuto(bsz) == 0 {
+			port.CellsSet(model, crow+BmBlockSize(), bmLessEdges(bsz, cedges))
+		}
+		if blo > 0 {
+			port.CellsSet(model, crow+BmMinBlock(), bmLessEdges(blo, cedges))
+		}
+		if bhi != sizing.SzNoMax() {
+			port.CellsSet(model, crow+BmMaxBlock(), bmLessEdges(bhi, cedges))
+		}
+		port.CellsSet(model, crow+BmBorderBox(), cflags-2)
+	}
 	if BmAt(model, box, BmMinBlock()) > 0 {
 		adjoin.AfSet(facts, box, adjoin.AfMinHeightZero(), 0)
 	}
@@ -353,6 +392,33 @@ func bmResolveEdges(model *port.Cells, box int32, avail int32) int32 {
 		}
 		j += 1
 	}
+	var flags int32 = port.CellsAt(model, row+BmBorderBox())
+	if (flags & 1) == 1 {
+		var edges int32 = lu.LuAdd(port.CellsAt(model, row+BmEdgesInlineStart()), port.CellsAt(model, row+BmEdgesInlineEnd()))
+		var pct int32 = port.CellsAt(model, row+BmInlinePct())
+		var isz int32 = port.CellsAt(model, row+BmInlineSize())
+		var lo int32 = port.CellsAt(model, row+BmMinInlineSize())
+		var hi int32 = port.CellsAt(model, row+BmMaxInlineSize())
+		// A PERCENTAGE WIDTH IS RESOLVED HERE rather than in layout,
+		// because its edges have to come off it and `avail` is in
+		// hand: the same number `bm-used-inline` would reach.
+		if sizing.SzIsAuto(pct) == 0 {
+			port.CellsSet(model, row+BmInlineSize(), bmLessEdges(lu.LuScale(avail, pct, 6400), edges))
+			port.CellsSet(model, row+BmInlinePct(), sizing.SzAuto())
+		}
+		if sizing.SzIsAuto(pct) == 1 {
+			if sizing.SzIsAuto(isz) == 0 {
+				port.CellsSet(model, row+BmInlineSize(), bmLessEdges(isz, edges))
+			}
+		}
+		if lo > 0 {
+			port.CellsSet(model, row+BmMinInlineSize(), bmLessEdges(lo, edges))
+		}
+		if hi != sizing.SzNoMax() {
+			port.CellsSet(model, row+BmMaxInlineSize(), bmLessEdges(hi, edges))
+		}
+		port.CellsSet(model, row+BmBorderBox(), flags-1)
+	}
 	return 0
 }
 
@@ -406,6 +472,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, sizing.SzNoMax())
 	port.CellsPush(model, sizing.SzAuto())
 	port.CellsPush(model, sizing.SzAuto())
+	port.CellsPush(model, 0)
 	return row
 }
 

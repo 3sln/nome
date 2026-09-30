@@ -504,7 +504,7 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (bm-stride) 32 "the box model stride is thirty-two")
+  (assert-eq (bm-stride) 33 "the box model stride is thirty-three")
   (assert-eq (br-stride) 3 "a result row is three")
   (assert-eq (bl-margin (sz-auto)) 0 "an auto block margin is zero")
   (assert-eq (bl-margin 1280) 1280 "and a real one is itself")

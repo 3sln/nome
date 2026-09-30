@@ -58,7 +58,7 @@
                                    fr-child fr-child-block ff-block-size
                                    ff-inline-size ff-break]]
             [kin.lang :refer [defn declarefn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot bit-and]]))
 
 
 ;; ------------------------------------------------------- the box model row
@@ -72,7 +72,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 32))
+(defn ^:pub ^I32 bm-stride [] (return 33))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -164,6 +164,14 @@
 (defn ^:pub ^I32 bm-min-block [] (return 28))
 (defn ^:pub ^I32 bm-max-block [] (return 29))
 (defn ^:pub ^I32 bm-block-bound-pct [] (return 30))
+;; AND `box-sizing: border-box` (D885), which makes `width`, `height` and their
+;; clamps measure the BORDER box, so the content size is the value less the
+;; border and padding on that axis. No host read the property. A cell of two
+;; PENDING bits -- 1 for the inline axis, 2 for the block -- because each axis
+;; is corrected by the walk that knows its edges: `bm-resolve-edges` once the
+;; percentage paddings are lengths, `bm-resolve-blocks` after it. Each clears
+;; its bit, so a second walk subtracts nothing.
+(defn ^:pub ^I32 bm-border-box [] (return 32))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -243,6 +251,19 @@
   (cells-set model (+ (* box (bm-stride)) (bm-max-inline-size)) maxsize)
   (return 0))
 
+(defn ^:pub ^I32 bm-set-border-box [^:mut ^Cells model ^I32 box]
+  (comment "Mark a pushed box `box-sizing: border-box`, both axes pending.")
+  (cells-set model (+ (* box (bm-stride)) (bm-border-box)) 3)
+  (return 0))
+
+(defn ^I32 bm-less-edges [^I32 v ^I32 edges]
+  (comment "A border-box length as a content-box one: less the edges, never")
+  (comment "below nought -- CSS Box Sizing 3 floors the content size there.")
+  (let [^I32 c (lu-sub v edges)]
+    (if (< c 0)
+      (return 0))
+    (return c)))
+
 (defn ^:pub ^I32 bm-set-block-pct [^:mut ^Cells model ^I32 box ^I32 pct]
   (comment "Give a pushed box a percentage block size, in 64ths of a")
   (comment "percent.")
@@ -317,6 +338,22 @@
   (comment "AND THE MIN-HEIGHT FACT FOLLOWS, which 8.3.1 asks and every host")
   (comment "pushed as true: a box with a minimum is not one whose margins may")
   (comment "collapse through it.")
+  (let [^I32 crow (* box (bm-stride))
+        ^I32 cflags (cells-at model (+ crow (bm-border-box)))]
+    (if (== (bit-and cflags 2) 2)
+      (let [^I32 cedges (lu-add (cells-at model (+ crow (bm-edges-block-start)))
+                                (cells-at model (+ crow (bm-edges-block-end))))
+            ^I32 bsz (cells-at model (+ crow (bm-block-size)))
+            ^I32 blo (cells-at model (+ crow (bm-min-block)))
+            ^I32 bhi (cells-at model (+ crow (bm-max-block)))]
+        (comment "`box-sizing: border-box` on the block axis (D885).")
+        (if (== (sz-is-auto bsz) 0)
+          (cells-set model (+ crow (bm-block-size)) (bm-less-edges bsz cedges)))
+        (if (> blo 0)
+          (cells-set model (+ crow (bm-min-block)) (bm-less-edges blo cedges)))
+        (if (!= bhi (sz-no-max))
+          (cells-set model (+ crow (bm-max-block)) (bm-less-edges bhi cedges)))
+        (cells-set model (+ crow (bm-border-box)) (- cflags 2)))))
   (if (> (bm-at model box (bm-min-block)) 0)
     (af-set facts box (af-min-height-zero) 0))
   (let [^:mut ^I32 inner cblock]
@@ -368,7 +405,33 @@
                 (do (cells-set model (+ row (+ (bm-min-inline-size) j))
                                (lu-scale avail pct 6400))
                     (cells-set model cell (sz-auto)))))
-            (set j (+ j 1))))))
+            (set j (+ j 1)))))
+    (let [^I32 flags (cells-at model (+ row (bm-border-box)))]
+      (if (== (bit-and flags 1) 1)
+        (let [^I32 edges (lu-add (cells-at model (+ row (bm-edges-inline-start)))
+                                 (cells-at model (+ row (bm-edges-inline-end))))
+              ^I32 pct (cells-at model (+ row (bm-inline-pct)))
+              ^I32 isz (cells-at model (+ row (bm-inline-size)))
+              ^I32 lo (cells-at model (+ row (bm-min-inline-size)))
+              ^I32 hi (cells-at model (+ row (bm-max-inline-size)))]
+          (comment "A PERCENTAGE WIDTH IS RESOLVED HERE rather than in layout,")
+          (comment "because its edges have to come off it and `avail` is in")
+          (comment "hand: the same number `bm-used-inline` would reach.")
+          (if (== (sz-is-auto pct) 0)
+            (do (cells-set model (+ row (bm-inline-size))
+                           (bm-less-edges (lu-scale avail pct 6400) edges))
+                (cells-set model (+ row (bm-inline-pct)) (sz-auto))))
+          (if (== (sz-is-auto pct) 1)
+            (if (== (sz-is-auto isz) 0)
+              (cells-set model (+ row (bm-inline-size))
+                         (bm-less-edges isz edges))))
+          (if (> lo 0)
+            (cells-set model (+ row (bm-min-inline-size))
+                       (bm-less-edges lo edges)))
+          (if (!= hi (sz-no-max))
+            (cells-set model (+ row (bm-max-inline-size))
+                       (bm-less-edges hi edges)))
+          (cells-set model (+ row (bm-border-box)) (- flags 1))))))
   (return 0))
 
 (defn ^:pub ^I32 bm-used-inline [^Cells model ^I32 box ^I32 avail]
@@ -421,6 +484,7 @@
     (cells-push model (sz-no-max))
     (cells-push model (sz-auto))
     (cells-push model (sz-auto))
+    (cells-push model 0)
     (return row)))
 
 (defn ^:pub ^I32 bm-push-bordered [^:mut ^Cells model ^I32 mbs ^I32 mbe

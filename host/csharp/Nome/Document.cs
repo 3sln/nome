@@ -1677,6 +1677,10 @@ public sealed class Document {
                 bhi = LengthLu(bmaxv);
             }
             nome.Blocklayout.BmSetBlockBounds(model, row, blo, bhi);
+            // AND `box-sizing` (D885).
+            if (Value(el, "box-sizing").Trim() == "border-box") {
+                nome.Blocklayout.BmSetBorderBox(model, row);
+            }
             int block = BoxAt(e, b, nome.Boxtree.BfOuter())
                 == nome.Display.OtBlock() ? 1 : 0;
             int heightAuto = (bsize == nome.Sizing.SzAuto()) ? 1 : 0;

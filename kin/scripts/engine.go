@@ -1853,6 +1853,15 @@ func main() {
 		check("max-width narrows an auto-width box",
 			fmt.Sprint(doc("max-width:400px") == doc("width:400px"), doc("max-width:400px") > doc("")),
 			"true true")
+		// AND `box-sizing: border-box` (D885): the sizes measure the border box,
+		// so padding comes out of them -- and no host read the property.
+		check("box-sizing: border-box takes the padding out of the width",
+			fmt.Sprint(doc("width:400px;padding:0 50px;box-sizing:border-box") == doc("width:300px"),
+				doc("width:400px;padding:0 50px;box-sizing:border-box") > doc("width:400px")),
+			"true true")
+		check("and out of a percentage width",
+			fmt.Sprint(doc("width:50%;padding:0 20px;box-sizing:border-box") == doc("width:278.75px")),
+			"true")
 		check("and a percentage max-width is of the containing block",
 			fmt.Sprint(doc("max-width:50%") == doc("width:318.75px")), "true")
 		check("and min-width widens a box narrower than it",
@@ -1909,6 +1918,9 @@ func main() {
 				after(`<div style="height:50px"></div>`)), "true")
 		check("and a percentage min-height is of the containing block",
 			fmt.Sprint(after(`<div style="min-height:25%"></div>`) == y25), "true")
+		check("and a border-box height holds its padding",
+			fmt.Sprint(after(`<div style="height:100px;padding-top:20px;box-sizing:border-box"></div>`) ==
+				after(`<div style="height:100px"></div>`)), "true")
 		check("and one inside an auto-height parent is auto",
 			fmt.Sprint(after(`<section style="height:auto"><div style="height:50%"></div></section>`) == y0),
 			"true")

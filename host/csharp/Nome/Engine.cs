@@ -569,10 +569,6 @@ public sealed class Engine {
         nome.Port.Cells model = nome.Port.NewCells();
         d.LayoutFacts(this, facts, model);
         int rootBox = d.BoxTree(this);
-        // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
-        // (D883): the root's is the first page's area.
-        nome.Blocklayout.BmResolveBlocks(model, facts, d.BoxesArena(), d.BoxKidsArena(),
-            rootBox, m.FirstRoom);
 
         nome.Port.Cells frags = nome.Port.NewCells();
         nome.Port.Cells links = nome.Port.NewCells();
@@ -603,6 +599,10 @@ public sealed class Engine {
         nome.Port.Cells uni = nome.Port.NewCells();
         d.TextPass(this, facts, model, lines, heights, texts, runs, uni,
             m.Inline, m.Dir);
+        // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
+        // (D883), after the text pass's percentage paddings (D885).
+        nome.Blocklayout.BmResolveBlocks(model, facts, d.BoxesArena(), d.BoxKidsArena(),
+            rootBox, m.FirstRoom);
 
         int width = 0;
         int rounds = 0;
