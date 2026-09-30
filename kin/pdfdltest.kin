@@ -15,8 +15,9 @@
                                 pd-image-stride pd-drawable pd-kind-jpeg
                                 pd-kind-samples pd-png-passes
                                 pd-index-stride pd-size-stride
-                                pd-keep-flags pd-pattern-stride]]
-            [nome.pdfwrite :refer [pw-objects]]
+                                pd-keep-flags pd-pattern-stride
+                                pd-body]]
+            [nome.pdfwrite :refer [pw-objects pw-begin]]
             [nome.displaylist :refer [dl-fill dl-glyphs dl-image dl-tile
                                       dl-put-fill dl-put-glyphs dl-put-image
                                       dl-put-tile dl-count dl-put-clip
@@ -545,6 +546,43 @@
       (do (cells-push streams byte)
           (set i (+ i 1)))))
   (return 0))
+
+;; A DOCUMENT IN TWO FACES NAMES TWO FONTS ON EVERY PAGE (D897). `pd-body` takes the
+;; object number of each face `pd-font` wrote, and the `n`th is `/Fn` -- the font a
+;; glyph run on the tape carries, which `pd-ops` already writes as `/Fn`. Until
+;; D897 `pd-resources` wrote `/F0` and nothing else, so a run in a second face named
+;; a font the page never declared. The numbers here are not real objects: the law
+;; is about the dictionary, and `pd-font`'s five objects are `nome.pdffont`'s.
+(deftest test-two-faces-are-two-fonts
+  (let [^Cells streams (new-cells) ^Cells index (new-cells)
+        ^Cells sizes (new-cells) ^Cells out (new-cells)
+        ^Cells xref (new-cells) ^Cells fonts (new-cells)
+        ^Cells want (new-cells) ^Cells none (new-cells)]
+    (push-page streams index sizes 65 4 40800 52800)
+    (pw-begin out xref)
+    (cells-push fonts 3)
+    (cells-push fonts 5)
+    (assert-that (> (pd-body streams index sizes fonts (new-cells) (new-cells)
+                             (new-cells) (new-cells) (new-cells) (new-cells)
+                             out xref 0 (new-cells) (new-cells) (new-cells)
+                             (new-cells) (new-cells) (new-cells) (new-cells)
+                             (new-cells) (new-cells)) 0)
+                 "a file of one page")
+    (cells-push want 47) (cells-push want 70) (cells-push want 48) (cells-push want 32) (cells-push want 51) (cells-push want 32)
+    (cells-push want 48) (cells-push want 32) (cells-push want 82) (cells-push want 32) (cells-push want 47) (cells-push want 70)
+    (cells-push want 49) (cells-push want 32) (cells-push want 53) (cells-push want 32) (cells-push want 48) (cells-push want 32)
+    (cells-push want 82) (cells-push want 32) (cells-push want 62) (cells-push want 62)
+    (assert-that (>= (find-bytes out want 0) 0)
+                 "both faces, each at its own number, in order")
+    (comment "AND NO FACES IS NO `/Font`, which is a document of no text.")
+    (let [^Cells bare (new-cells) ^Cells bxref (new-cells)]
+      (pw-begin bare bxref)
+      (pd-body streams index sizes (new-cells) (new-cells) (new-cells)
+               (new-cells) (new-cells) (new-cells) (new-cells) bare bxref 0
+               (new-cells) (new-cells) (new-cells) (new-cells) (new-cells)
+               (new-cells) (new-cells) (new-cells) (new-cells))
+    (cells-push none 47) (cells-push none 70) (cells-push none 111) (cells-push none 110) (cells-push none 116)
+      (assert-eq (find-bytes bare none 0) -1 "no fonts, no font dictionary"))))
 
 ;; A PROJECTION OF ONE PAGE IS SIX OBJECTS AND A TRAILER. §7.7.2's catalog,
 ;; §7.7.3's `Pages` node, one page and one content stream -- four objects, which

@@ -650,6 +650,56 @@ public static class Pdfdltest {
         return 0;
     }
     [Xunit.Fact]
+    public static void TestTwoFacesAreTwoFonts() {
+        nome.Port.Cells streams = nome.Port.NewCells();
+        nome.Port.Cells index = nome.Port.NewCells();
+        nome.Port.Cells sizes = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells xref = nome.Port.NewCells();
+        nome.Port.Cells fonts = nome.Port.NewCells();
+        nome.Port.Cells want = nome.Port.NewCells();
+        nome.Port.Cells none = nome.Port.NewCells();
+        PushPage(streams, index, sizes, 65, 4, 40800, 52800);
+        Pdfwrite.PwBegin(@out, xref);
+        nome.Port.CellsPush(fonts, 3);
+        nome.Port.CellsPush(fonts, 5);
+        nome.Port.AssertThat(Pdfdl.PdBody(streams, index, sizes, fonts, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), @out, xref, 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells()) > 0, "a file of one page");
+        nome.Port.CellsPush(want, 47);
+        nome.Port.CellsPush(want, 70);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 51);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 82);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 47);
+        nome.Port.CellsPush(want, 70);
+        nome.Port.CellsPush(want, 49);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 53);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 48);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 82);
+        nome.Port.CellsPush(want, 32);
+        nome.Port.CellsPush(want, 62);
+        nome.Port.CellsPush(want, 62);
+        nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "both faces, each at its own number, in order");
+        // AND NO FACES IS NO `/Font`, which is a document of no text.
+        nome.Port.Cells bare = nome.Port.NewCells();
+        nome.Port.Cells bxref = nome.Port.NewCells();
+        Pdfwrite.PwBegin(bare, bxref);
+        Pdfdl.PdBody(streams, index, sizes, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), bare, bxref, 0, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        nome.Port.CellsPush(none, 47);
+        nome.Port.CellsPush(none, 70);
+        nome.Port.CellsPush(none, 111);
+        nome.Port.CellsPush(none, 110);
+        nome.Port.CellsPush(none, 116);
+        nome.Port.AssertEq(FindBytes(bare, none, 0), -1, "no fonts, no font dictionary");
+    }
+    [Xunit.Fact]
     public static void TestOnePageIsFourObjects() {
         nome.Port.Cells streams = nome.Port.NewCells();
         nome.Port.Cells index = nome.Port.NewCells();

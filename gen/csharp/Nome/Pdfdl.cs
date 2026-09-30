@@ -205,9 +205,10 @@ public static class Pdfdl {
         return 0;
     }
     internal static int PdFontName(nome.Port.Cells @out, int n) {
-        // `/F0` -- one font a document, which is what a single face makes
-        // and what the TEXT stage's ONE-FONT boundary already says. A
-        // document in two faces wants `nome.fontrun` and a name per face.
+        // `/Fn` -- a name per face, `n` being the face's place in the
+        // `fonts` a document embedded (D897) and the font a glyph run on
+        // the tape carries. One face is `/F0`, which is every document
+        // before a span could pick its own.
         nome.Port.CellsPush(@out, 47);
         nome.Port.CellsPush(@out, 70);
         Pdfwrite.PwInt(@out, n);
@@ -1074,7 +1075,7 @@ public static class Pdfdl {
         }
         return c;
     }
-    internal static int PdResources(nome.Port.Cells @out, int font, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int page) {
+    internal static int PdResources(nome.Port.Cells @out, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int page) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
         // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -1092,9 +1093,10 @@ public static class Pdfdl {
         // state it does use is a page a reader refuses. The per-page set is an
         // optimisation with a walk behind it and is not taken.
         int states = nome.Port.CellsLen(alphas);
+        int faces = nome.Port.CellsLen(fonts);
         int pictures = nome.Port.CellsLen(xobjects) / 2;
         int tiles = PdPagePatterns(patterns, page);
-        if (font < 0) {
+        if (faces == 0) {
             if (states == 0) {
                 if (pictures == 0) {
                     if (tiles == 0) {
@@ -1107,17 +1109,23 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwDictOpen(@out);
         Pdfwrite.PwSpace(@out);
-        if (font >= 0) {
+        if (faces > 0) {
             PdNFont(@out);
             Pdfwrite.PwSpace(@out);
             Pdfwrite.PwDictOpen(@out);
             Pdfwrite.PwSpace(@out);
-            // `/F0 n 0 R` -- one font a document, which the TEXT
-            // stage's ONE-FONT boundary already decided.
-            PdFontName(@out, 0);
-            Pdfwrite.PwSpace(@out);
-            Pdfwrite.PwRef(@out, font);
-            Pdfwrite.PwSpace(@out);
+            // `/Fn n 0 R` for EVERY FACE on every page, for the same
+            // reason the alphas are: a page that declares a font it does
+            // not draw costs a few bytes, and one that draws a font it
+            // does not declare is a page a reader refuses (D897).
+            int fi = 0;
+            while (fi < faces) {
+                PdFontName(@out, fi);
+                Pdfwrite.PwSpace(@out);
+                Pdfwrite.PwRef(@out, nome.Port.CellsAt(fonts, fi));
+                Pdfwrite.PwSpace(@out);
+                fi += 1;
+            }
             Pdfwrite.PwDictClose(@out);
             Pdfwrite.PwSpace(@out);
         }
@@ -1423,6 +1431,58 @@ public static class Pdfdl {
         }
         return 0;
     }
+    public static int PdFont(byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, int flate, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        // ONE FACE embedded, after `pw-begin` and before `pd-body`.
+        // Answers the Type 0 font's object number, which is what a page's
+        // `/Fn` names, or -1 for a face `pf-embed` refuses.
+        // 
+        // A FUNCTION OF ITS OWN SO A DOCUMENT CAN HAVE MORE THAN ONE (D897):
+        // a caller embeds each face it drew with, in the order its glyph
+        // runs number them, and hands the answers to `pd-body` as `fonts`.
+        // `keep` and `uni` are THAT FACE'S -- a glyph id means nothing
+        // outside its own font, so two faces cannot share a subset or a
+        // CMap. `fname` is its `/BaseFont`, which two faces should not
+        // share either.
+        // 
+        // THE SCRATCH IS EMPTIED FIRST, because a caller embedding a second
+        // face passes the arenas the first one filled.
+        nome.Port.CellsDrop(flags, 0);
+        nome.Port.CellsDrop(fbytes, 0);
+        nome.Port.CellsDrop(lo, 0);
+        nome.Port.CellsDrop(dir, 0);
+        nome.Port.CellsDrop(@base, 0);
+        nome.Port.CellsDrop(tmp, 0);
+        int font = -1;
+        PdKeepFlags(face, keep, flags);
+        // A SUBSET WHEN THE FACE IS ONE A SUBSETTER CAN CUT, and
+        // neither renumbers a glyph, so `/CIDToGIDMap /Identity`
+        // and every `Tj` already written stay right.
+        // 
+        // A CFF FACE'S PROGRAM IS A BARE CFF, never the OpenType
+        // file around it: `pf-embed` writes it as `FontFile3`
+        // `/CIDFontType0C`, which §9.9 says is the compact font
+        // format itself. Until D852 the whole `OTTO` file went in.
+        // One `cf-subset` cannot cut -- CID-keyed, say -- is
+        // embedded as its whole `CFF ` table, larger but right.
+        if (Pdffont.PfCompact(face) == 1) {
+            if (Cffsubset.CfSubset(face, flags, fbytes) != Cffsubset.CfOk()) {
+                PdCffTable(face, fbytes);
+            }
+            if (nome.Port.CellsLen(fbytes) == 0) {
+                return -1;
+            }
+            font = PdEmbed(face, fbytes, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
+        } else if (Fontsubset.SbReady(face) == 1) {
+            if (Fontsubset.SbSubset(face, flags, fbytes, lo, dir) == Fontsubset.SbOk()) {
+                font = PdEmbed(face, fbytes, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
+            } else {
+                font = PdEmbed(face, sub, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
+            }
+        } else {
+            font = PdEmbed(face, sub, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
+        }
+        return font;
+    }
     public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
@@ -1453,39 +1513,32 @@ public static class Pdfdl {
         // a VERTICAL font with no vertical metrics, and a page naming an
         // object that was never written is a file a reader cannot open --
         // which is worse than no file, the same judgement as no pages.
-        int font = -1;
+        // `flags` DOUBLES AS THE `fonts` `pd-body` reads, because it is
+        // the font's scratch and the font is done with it -- the one face
+        // is `/F0`, or there is none.
         if (nome.Port.CellsLen(keep) > 0) {
-            PdKeepFlags(face, keep, flags);
-            // A SUBSET WHEN THE FACE IS ONE A SUBSETTER CAN CUT, and
-            // neither renumbers a glyph, so `/CIDToGIDMap /Identity`
-            // and every `Tj` already written stay right.
-            // 
-            // A CFF FACE'S PROGRAM IS A BARE CFF, never the OpenType
-            // file around it: `pf-embed` writes it as `FontFile3`
-            // `/CIDFontType0C`, which §9.9 says is the compact font
-            // format itself. Until D852 the whole `OTTO` file went in.
-            // One `cf-subset` cannot cut -- CID-keyed, say -- is
-            // embedded as its whole `CFF ` table, larger but right.
-            if (Pdffont.PfCompact(face) == 1) {
-                if (Cffsubset.CfSubset(face, flags, fbytes) != Cffsubset.CfOk()) {
-                    PdCffTable(face, fbytes);
-                }
-                if (nome.Port.CellsLen(fbytes) == 0) {
-                    return -1;
-                }
-                font = PdEmbed(face, fbytes, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
-            } else if (Fontsubset.SbReady(face) == 1) {
-                if (Fontsubset.SbSubset(face, flags, fbytes, lo, dir) == Fontsubset.SbOk()) {
-                    font = PdEmbed(face, fbytes, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
-                } else {
-                    font = PdEmbed(face, sub, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
-                }
-            } else {
-                font = PdEmbed(face, sub, flate, flags, fname, uni, @out, xref, @base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
-            }
+            int font = PdFont(face, sub, keep, fname, uni, flate, @out, xref, @base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
             if (font < 0) {
                 return -1;
             }
+            nome.Port.CellsDrop(flags, 0);
+            nome.Port.CellsPush(flags, font);
+        } else {
+            nome.Port.CellsDrop(flags, 0);
+        }
+        return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs);
+    }
+    public static int PdBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs) {
+        // Everything after the fonts: images, patterns, content streams,
+        // the page tree and the catalog. Answers the catalog's number, or
+        // -1. `fonts` is the object number of each face `pd-font` wrote,
+        // the `n`th being `/Fn`; empty is a document with no text.
+        // 
+        // A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since
+        // a document of no pages refused here has already written them.
+        int n = PdPages(index);
+        if (n <= 0) {
+            return -1;
         }
         // THEN THE IMAGES, one XObject each for every drawable one, and
         // for the same reason as the font: a page names them, so they come
@@ -1618,7 +1671,7 @@ public static class Pdfdl {
             Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (q * PdSizeStride()) + 1));
             Pdfwrite.PwArrayClose(@out);
             Pdfwrite.PwSpace(@out);
-            PdResources(@out, font, alphas, xobjects, patterns, pobjs, q);
+            PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, q);
             PdNContents(@out);
             Pdfwrite.PwSpace(@out);
             // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

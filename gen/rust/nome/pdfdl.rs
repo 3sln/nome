@@ -213,9 +213,10 @@ pub(crate) fn pd_glyph_string(mut out: &mut crate::port::Cells, g: i32) -> i32 {
     return 0;
 }
 pub(crate) fn pd_font_name(mut out: &mut crate::port::Cells, n: i32) -> i32 {
-    // `/F0` -- one font a document, which is what a single face makes
-    // and what the TEXT stage's ONE-FONT boundary already says. A
-    // document in two faces wants `nome.fontrun` and a name per face.
+    // `/Fn` -- a name per face, `n` being the face's place in the
+    // `fonts` a document embedded (D897) and the font a glyph run on
+    // the tape carries. One face is `/F0`, which is every document
+    // before a span could pick its own.
     crate::port::cells_push(out, 47);
     crate::port::cells_push(out, 70);
     pw_int(out, n);
@@ -1082,7 +1083,7 @@ pub(crate) fn pd_page_patterns(patterns: &mut crate::port::Cells, page: i32) -> 
     }
     return c;
 }
-pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32) -> i32 {
+pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32) -> i32 {
     // A page's `/Resources`, §7.8.3's `a dictionary containing any
     // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
     // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -1100,9 +1101,10 @@ pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: 
     // state it does use is a page a reader refuses. The per-page set is an
     // optimisation with a walk behind it and is not taken.
     let states: i32 = crate::port::cells_len(alphas);
+    let faces: i32 = crate::port::cells_len(fonts);
     let pictures: i32 = crate::port::cells_len(xobjects) / 2;
     let tiles: i32 = pd_page_patterns(patterns, page);
-    if font < 0 {
+    if faces == 0 {
         if states == 0 {
             if pictures == 0 {
                 if tiles == 0 {
@@ -1115,17 +1117,23 @@ pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: 
     pw_space(out);
     pw_dict_open(out);
     pw_space(out);
-    if font >= 0 {
+    if faces > 0 {
         pd_n_font(out);
         pw_space(out);
         pw_dict_open(out);
         pw_space(out);
-        // `/F0 n 0 R` -- one font a document, which the TEXT
-        // stage's ONE-FONT boundary already decided.
-        pd_font_name(out, 0);
-        pw_space(out);
-        pw_ref(out, font);
-        pw_space(out);
+        // `/Fn n 0 R` for EVERY FACE on every page, for the same
+        // reason the alphas are: a page that declares a font it does
+        // not draw costs a few bytes, and one that draws a font it
+        // does not declare is a page a reader refuses (D897).
+        let mut fi: i32 = 0;
+        while fi < faces {
+            pd_font_name(out, fi);
+            pw_space(out);
+            pw_ref(out, crate::port::cells_at(fonts, fi));
+            pw_space(out);
+            fi += 1;
+        }
         pw_dict_close(out);
         pw_space(out);
     }
@@ -1431,6 +1439,58 @@ pub fn pd_keep_flags(face: &[u8], keep: &mut crate::port::Cells, mut flags: &mut
     }
     return 0;
 }
+pub fn pd_font(face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, flate: i32, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut fbytes: &mut crate::port::Cells, mut lo: &mut crate::port::Cells, mut dir: &mut crate::port::Cells, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+    // ONE FACE embedded, after `pw-begin` and before `pd-body`.
+    // Answers the Type 0 font's object number, which is what a page's
+    // `/Fn` names, or -1 for a face `pf-embed` refuses.
+    // 
+    // A FUNCTION OF ITS OWN SO A DOCUMENT CAN HAVE MORE THAN ONE (D897):
+    // a caller embeds each face it drew with, in the order its glyph
+    // runs number them, and hands the answers to `pd-body` as `fonts`.
+    // `keep` and `uni` are THAT FACE'S -- a glyph id means nothing
+    // outside its own font, so two faces cannot share a subset or a
+    // CMap. `fname` is its `/BaseFont`, which two faces should not
+    // share either.
+    // 
+    // THE SCRATCH IS EMPTIED FIRST, because a caller embedding a second
+    // face passes the arenas the first one filled.
+    crate::port::cells_drop(flags, 0);
+    crate::port::cells_drop(fbytes, 0);
+    crate::port::cells_drop(lo, 0);
+    crate::port::cells_drop(dir, 0);
+    crate::port::cells_drop(base, 0);
+    crate::port::cells_drop(tmp, 0);
+    let mut font: i32 = -1;
+    pd_keep_flags(face, keep, flags);
+    // A SUBSET WHEN THE FACE IS ONE A SUBSETTER CAN CUT, and
+    // neither renumbers a glyph, so `/CIDToGIDMap /Identity`
+    // and every `Tj` already written stay right.
+    // 
+    // A CFF FACE'S PROGRAM IS A BARE CFF, never the OpenType
+    // file around it: `pf-embed` writes it as `FontFile3`
+    // `/CIDFontType0C`, which §9.9 says is the compact font
+    // format itself. Until D852 the whole `OTTO` file went in.
+    // One `cf-subset` cannot cut -- CID-keyed, say -- is
+    // embedded as its whole `CFF ` table, larger but right.
+    if pf_compact(face) == 1 {
+        if cf_subset(face, flags, fbytes) != cf_ok() {
+            pd_cff_table(face, fbytes);
+        }
+        if crate::port::cells_len(fbytes) == 0 {
+            return -1;
+        }
+        font = pd_embed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
+    } else if sb_ready(face) == 1 {
+        if sb_subset(face, flags, fbytes, lo, dir) == sb_ok() {
+            font = pd_embed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
+        } else {
+            font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
+        }
+    } else {
+        font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
+    }
+    return font;
+}
 pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut fbytes: &mut crate::port::Cells, mut lo: &mut crate::port::Cells, mut dir: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells) -> i32 {
     // A whole PDF from one content stream a page. Answers the CATALOG's
     // object number, which is what `/Root` in the trailer points at and
@@ -1461,39 +1521,32 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
     // a VERTICAL font with no vertical metrics, and a page naming an
     // object that was never written is a file a reader cannot open --
     // which is worse than no file, the same judgement as no pages.
-    let mut font: i32 = -1;
+    // `flags` DOUBLES AS THE `fonts` `pd-body` reads, because it is
+    // the font's scratch and the font is done with it -- the one face
+    // is `/F0`, or there is none.
     if crate::port::cells_len(keep) > 0 {
-        pd_keep_flags(face, keep, flags);
-        // A SUBSET WHEN THE FACE IS ONE A SUBSETTER CAN CUT, and
-        // neither renumbers a glyph, so `/CIDToGIDMap /Identity`
-        // and every `Tj` already written stay right.
-        // 
-        // A CFF FACE'S PROGRAM IS A BARE CFF, never the OpenType
-        // file around it: `pf-embed` writes it as `FontFile3`
-        // `/CIDFontType0C`, which §9.9 says is the compact font
-        // format itself. Until D852 the whole `OTTO` file went in.
-        // One `cf-subset` cannot cut -- CID-keyed, say -- is
-        // embedded as its whole `CFF ` table, larger but right.
-        if pf_compact(face) == 1 {
-            if cf_subset(face, flags, fbytes) != cf_ok() {
-                pd_cff_table(face, fbytes);
-            }
-            if crate::port::cells_len(fbytes) == 0 {
-                return -1;
-            }
-            font = pd_embed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
-        } else if sb_ready(face) == 1 {
-            if sb_subset(face, flags, fbytes, lo, dir) == sb_ok() {
-                font = pd_embed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
-            } else {
-                font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
-            }
-        } else {
-            font = pd_embed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir);
-        }
+        let font: i32 = pd_font(face, sub, keep, fname, uni, flate, out, xref, base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
         if font < 0 {
             return -1;
         }
+        crate::port::cells_drop(flags, 0);
+        crate::port::cells_push(flags, font);
+    } else {
+        crate::port::cells_drop(flags, 0);
+    }
+    return pd_body(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs);
+}
+pub fn pd_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells) -> i32 {
+    // Everything after the fonts: images, patterns, content streams,
+    // the page tree and the catalog. Answers the catalog's number, or
+    // -1. `fonts` is the object number of each face `pd-font` wrote,
+    // the `n`th being `/Fn`; empty is a document with no text.
+    // 
+    // A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since
+    // a document of no pages refused here has already written them.
+    let n: i32 = pd_pages(index);
+    if n <= 0 {
+        return -1;
     }
     // THEN THE IMAGES, one XObject each for every drawable one, and
     // for the same reason as the font: a page names them, so they come
@@ -1626,7 +1679,7 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
         pw_lu(out, crate::port::cells_at(sizes, (q * pd_size_stride()) + 1));
         pw_array_close(out);
         pw_space(out);
-        pd_resources(out, font, alphas, xobjects, patterns, pobjs, q);
+        pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, q);
         pd_n_contents(out);
         pw_space(out);
         // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

@@ -61,8 +61,10 @@
                                    pw-array-open pw-array-close pw-space
                                    pw-line pw-stream pw-xref pw-trailer]]
             [nome.raster :refer [ra-evenodd]]
-            [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot rem]]))
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot rem]]))
+
+(declarefn pd-body)
 
 ;; ----------------------------------------------------------- the operators
 ;;
@@ -332,9 +334,10 @@
   (return 0))
 
 (defn ^I32 pd-font-name [^:mut ^Cells out ^I32 n]
-  (comment "`/F0` -- one font a document, which is what a single face makes")
-  (comment "and what the TEXT stage's ONE-FONT boundary already says. A")
-  (comment "document in two faces wants `nome.fontrun` and a name per face.")
+  (comment "`/Fn` -- a name per face, `n` being the face's place in the")
+  (comment "`fonts` a document embedded (D897) and the font a glyph run on")
+  (comment "the tape carries. One face is `/F0`, which is every document")
+  (comment "before a span could pick its own.")
   (cells-push out 47)
   (cells-push out 70)
   (pw-int out n)
@@ -1087,7 +1090,7 @@
           (set k (+ k 1))))
     (return c)))
 
-(defn ^I32 pd-resources [^:mut ^Cells out ^I32 font ^Cells alphas
+(defn ^I32 pd-resources [^:mut ^Cells out ^Cells fonts ^Cells alphas
                          ^Cells xobjects ^Cells patterns ^Cells pobjs
                          ^I32 page]
   (comment "A page's `/Resources`, §7.8.3's `a dictionary containing any")
@@ -1107,9 +1110,10 @@
   (comment "state it does use is a page a reader refuses. The per-page set is an")
   (comment "optimisation with a walk behind it and is not taken.")
   (let [^I32 states (cells-len alphas)
+        ^I32 faces (cells-len fonts)
         ^I32 pictures (quot (cells-len xobjects) 2)
         ^I32 tiles (pd-page-patterns patterns page)]
-    (if (< font 0)
+    (if (== faces 0)
       (if (== states 0)
         (if (== pictures 0)
           (if (== tiles 0)
@@ -1118,17 +1122,22 @@
     (pw-space out)
     (pw-dict-open out)
     (pw-space out)
-    (if (>= font 0)
+    (if (> faces 0)
       (do (pd-n-font out)
           (pw-space out)
           (pw-dict-open out)
           (pw-space out)
-          (comment "`/F0 n 0 R` -- one font a document, which the TEXT")
-          (comment "stage's ONE-FONT boundary already decided.")
-          (pd-font-name out 0)
-          (pw-space out)
-          (pw-ref out font)
-          (pw-space out)
+          (comment "`/Fn n 0 R` for EVERY FACE on every page, for the same")
+          (comment "reason the alphas are: a page that declares a font it does")
+          (comment "not draw costs a few bytes, and one that draws a font it")
+          (comment "does not declare is a page a reader refuses (D897).")
+          (let [^:mut ^I32 fi 0]
+            (while (< fi faces)
+              (do (pd-font-name out fi)
+                  (pw-space out)
+                  (pw-ref out (cells-at fonts fi))
+                  (pw-space out)
+                  (set fi (+ fi 1)))))
           (pw-dict-close out)
           (pw-space out)))
     (if (> states 0)
@@ -1423,6 +1432,68 @@
     (sb-close flags face))
   (return 0))
 
+(defn ^:pub ^I32 pd-font [^Blob face ^Cells sub ^Cells keep ^Cells fname
+                          ^Cells uni ^I32 flate ^:mut ^Cells out
+                          ^:mut ^Cells xref ^:mut ^Cells base
+                          ^:mut ^Cells tmp ^:mut ^Cells flags
+                          ^:mut ^Cells fbytes ^:mut ^Cells lo
+                          ^:mut ^Cells dir ^:mut ^Cells zout
+                          ^:mut ^Cells ztmp ^:mut ^Cells zst
+                          ^:mut ^Cells zhead ^:mut ^Cells zprev
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (comment "ONE FACE embedded, after `pw-begin` and before `pd-body`.")
+  (comment "Answers the Type 0 font's object number, which is what a page's")
+  (comment "`/Fn` names, or -1 for a face `pf-embed` refuses.")
+  (comment "")
+  (comment "A FUNCTION OF ITS OWN SO A DOCUMENT CAN HAVE MORE THAN ONE (D897):")
+  (comment "a caller embeds each face it drew with, in the order its glyph")
+  (comment "runs number them, and hands the answers to `pd-body` as `fonts`.")
+  (comment "`keep` and `uni` are THAT FACE'S -- a glyph id means nothing")
+  (comment "outside its own font, so two faces cannot share a subset or a")
+  (comment "CMap. `fname` is its `/BaseFont`, which two faces should not")
+  (comment "share either.")
+  (comment "")
+  (comment "THE SCRATCH IS EMPTIED FIRST, because a caller embedding a second")
+  (comment "face passes the arenas the first one filled.")
+  (cells-drop flags 0)
+  (cells-drop fbytes 0)
+  (cells-drop lo 0)
+  (cells-drop dir 0)
+  (cells-drop base 0)
+  (cells-drop tmp 0)
+  (let [^:mut ^I32 font -1]
+    (pd-keep-flags face keep flags)
+    (comment "A SUBSET WHEN THE FACE IS ONE A SUBSETTER CAN CUT, and")
+    (comment "neither renumbers a glyph, so `/CIDToGIDMap /Identity`")
+    (comment "and every `Tj` already written stay right.")
+    (comment "")
+    (comment "A CFF FACE'S PROGRAM IS A BARE CFF, never the OpenType")
+    (comment "file around it: `pf-embed` writes it as `FontFile3`")
+    (comment "`/CIDFontType0C`, which §9.9 says is the compact font")
+    (comment "format itself. Until D852 the whole `OTTO` file went in.")
+    (comment "One `cf-subset` cannot cut -- CID-keyed, say -- is")
+    (comment "embedded as its whole `CFF ` table, larger but right.")
+    (if (== (pf-compact face) 1)
+      (do (if (!= (cf-subset face flags fbytes) (cf-ok))
+            (pd-cff-table face fbytes))
+          (if (== (cells-len fbytes) 0)
+            (return -1))
+          (set font (pd-embed face fbytes flate flags fname uni out
+                              xref base tmp zout ztmp zst zhead zprev
+                              zbest ztoks lo dir)))
+      (if (== (sb-ready face) 1)
+        (if (== (sb-subset face flags fbytes lo dir) (sb-ok))
+          (set font (pd-embed face fbytes flate flags fname uni out
+                              xref base tmp zout ztmp zst zhead zprev
+                              zbest ztoks lo dir))
+          (set font (pd-embed face sub flate flags fname uni out xref
+                              base tmp zout ztmp zst zhead zprev zbest
+                              ztoks lo dir)))
+        (set font (pd-embed face sub flate flags fname uni out xref
+                            base tmp zout ztmp zst zhead zprev zbest
+                            ztoks lo dir))))
+    (return font)))
+
 (defn ^:pub ^I32 pd-file [^Cells streams ^Cells index ^Cells sizes
                           ^Blob face ^Cells sub ^Cells keep ^Cells fname
                           ^Cells uni ^Cells alphas ^Cells imgbytes
@@ -1464,40 +1535,41 @@
     (comment "a VERTICAL font with no vertical metrics, and a page naming an")
     (comment "object that was never written is a file a reader cannot open --")
     (comment "which is worse than no file, the same judgement as no pages.")
-    (let [^:mut ^I32 font -1]
-      (if (> (cells-len keep) 0)
-        (do (pd-keep-flags face keep flags)
-            (comment "A SUBSET WHEN THE FACE IS ONE A SUBSETTER CAN CUT, and")
-            (comment "neither renumbers a glyph, so `/CIDToGIDMap /Identity`")
-            (comment "and every `Tj` already written stay right.")
-            (comment "")
-            (comment "A CFF FACE'S PROGRAM IS A BARE CFF, never the OpenType")
-            (comment "file around it: `pf-embed` writes it as `FontFile3`")
-            (comment "`/CIDFontType0C`, which §9.9 says is the compact font")
-            (comment "format itself. Until D852 the whole `OTTO` file went in.")
-            (comment "One `cf-subset` cannot cut -- CID-keyed, say -- is")
-            (comment "embedded as its whole `CFF ` table, larger but right.")
-            (if (== (pf-compact face) 1)
-              (do (if (!= (cf-subset face flags fbytes) (cf-ok))
-                    (pd-cff-table face fbytes))
-                  (if (== (cells-len fbytes) 0)
-                    (return -1))
-                  (set font (pd-embed face fbytes flate flags fname uni out
-                                      xref base tmp zout ztmp zst zhead zprev
-                                      zbest ztoks lo dir)))
-              (if (== (sb-ready face) 1)
-                (if (== (sb-subset face flags fbytes lo dir) (sb-ok))
-                  (set font (pd-embed face fbytes flate flags fname uni out
-                                      xref base tmp zout ztmp zst zhead zprev
-                                      zbest ztoks lo dir))
-                  (set font (pd-embed face sub flate flags fname uni out xref
-                                      base tmp zout ztmp zst zhead zprev zbest
-                                      ztoks lo dir)))
-                (set font (pd-embed face sub flate flags fname uni out xref
-                                    base tmp zout ztmp zst zhead zprev zbest
-                                    ztoks lo dir))))
-            (if (< font 0)
-              (return -1))))
+    (comment "`flags` DOUBLES AS THE `fonts` `pd-body` reads, because it is")
+    (comment "the font's scratch and the font is done with it -- the one face")
+    (comment "is `/F0`, or there is none.")
+    (if (> (cells-len keep) 0)
+      (let [^I32 font (pd-font face sub keep fname uni flate out xref base tmp
+                               flags fbytes lo dir zout ztmp zst zhead zprev
+                               zbest ztoks)]
+        (if (< font 0)
+          (return -1))
+        (cells-drop flags 0)
+        (cells-push flags font))
+      (cells-drop flags 0))
+    (return (pd-body streams index sizes flags alphas imgbytes images
+                     xobjects buf pbuf out xref flate zout ztmp zst zhead
+                     zprev zbest ztoks patterns pobjs))))
+
+(defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
+                          ^Cells fonts ^Cells alphas ^Cells imgbytes
+                          ^Cells images ^:mut ^Cells xobjects
+                          ^:mut ^Cells buf ^:mut ^Cells pbuf ^:mut ^Cells out
+                          ^:mut ^Cells xref ^I32 flate ^:mut ^Cells zout
+                          ^:mut ^Cells ztmp ^:mut ^Cells zst
+                          ^:mut ^Cells zhead ^:mut ^Cells zprev
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks
+                          ^Cells patterns ^:mut ^Cells pobjs]
+  (comment "Everything after the fonts: images, patterns, content streams,")
+  (comment "the page tree and the catalog. Answers the catalog's number, or")
+  (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
+  (comment "the `n`th being `/Fn`; empty is a document with no text.")
+  (comment "")
+  (comment "A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since")
+  (comment "a document of no pages refused here has already written them.")
+  (let [^I32 n (pd-pages index)]
+    (if (<= n 0)
+      (return -1))
     (comment "THEN THE IMAGES, one XObject each for every drawable one, and")
     (comment "for the same reason as the font: a page names them, so they come")
     (comment "first and nothing refers forward. `xobjects` collects each id")
@@ -1623,7 +1695,7 @@
               (pw-lu out (cells-at sizes (+ (* q (pd-size-stride)) 1)))
               (pw-array-close out)
               (pw-space out)
-              (pd-resources out font alphas xobjects patterns pobjs q)
+              (pd-resources out fonts alphas xobjects patterns pobjs q)
               (pd-n-contents out)
               (pw-space out)
               (comment "A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from")
@@ -1654,4 +1726,4 @@
         (comment "allow it; the fourth is the one that decides the name.")
         (let [^I32 table-at (pw-xref out xref)]
           (pw-trailer out xref root table-at))
-        (return root))))))
+        (return root)))))

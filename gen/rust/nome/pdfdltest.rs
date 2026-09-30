@@ -651,6 +651,56 @@ pub(crate) fn push_page(mut streams: &mut crate::port::Cells, mut index: &mut cr
     return 0;
 }
 #[test]
+fn test_two_faces_are_two_fonts() {
+    let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let xref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fonts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let want: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_page(streams, index, sizes, 65, 4, 40800, 52800);
+    pw_begin(out, xref);
+    crate::port::cells_push(fonts, 3);
+    crate::port::cells_push(fonts, 5);
+    crate::port::assert_that(pd_body(streams, index, sizes, fonts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), out, xref, 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()) > 0, "a file of one page");
+    crate::port::cells_push(want, 47);
+    crate::port::cells_push(want, 70);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 51);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 82);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 47);
+    crate::port::cells_push(want, 70);
+    crate::port::cells_push(want, 49);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 53);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 48);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 82);
+    crate::port::cells_push(want, 32);
+    crate::port::cells_push(want, 62);
+    crate::port::cells_push(want, 62);
+    crate::port::assert_that(find_bytes(out, want, 0) >= 0, "both faces, each at its own number, in order");
+    // AND NO FACES IS NO `/Font`, which is a document of no text.
+    let bare: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bxref: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    pw_begin(bare, bxref);
+    pd_body(streams, index, sizes, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), bare, bxref, 0, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    crate::port::cells_push(none, 47);
+    crate::port::cells_push(none, 70);
+    crate::port::cells_push(none, 111);
+    crate::port::cells_push(none, 110);
+    crate::port::cells_push(none, 116);
+    crate::port::assert_eq(find_bytes(bare, none, 0), -1, "no fonts, no font dictionary");
+}
+#[test]
 fn test_one_page_is_four_objects() {
     let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let index: &mut crate::port::Cells = &mut crate::port::Cells::new();

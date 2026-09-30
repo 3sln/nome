@@ -235,9 +235,10 @@ func pdGlyphString(out *port.Cells, g int32) int32 {
 }
 
 func pdFontName(out *port.Cells, n int32) int32 {
-	// `/F0` -- one font a document, which is what a single face makes
-	// and what the TEXT stage's ONE-FONT boundary already says. A
-	// document in two faces wants `nome.fontrun` and a name per face.
+	// `/Fn` -- a name per face, `n` being the face's place in the
+	// `fonts` a document embedded (D897) and the font a glyph run on
+	// the tape carries. One face is `/F0`, which is every document
+	// before a span could pick its own.
 	port.CellsPush(out, 47)
 	port.CellsPush(out, 70)
 	pdfwrite.PwInt(out, n)
@@ -1148,7 +1149,7 @@ func pdPagePatterns(patterns *port.Cells, page int32) int32 {
 	return c
 }
 
-func pdResources(out *port.Cells, font int32, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32) int32 {
+func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32) int32 {
 	// A page's `/Resources`, §7.8.3's `a dictionary containing any
 	// resources required by the page`. AN INLINE DICTIONARY AND NOT AN
 	// INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -1166,9 +1167,10 @@ func pdResources(out *port.Cells, font int32, alphas *port.Cells, xobjects *port
 	// state it does use is a page a reader refuses. The per-page set is an
 	// optimisation with a walk behind it and is not taken.
 	var states int32 = port.CellsLen(alphas)
+	var faces int32 = port.CellsLen(fonts)
 	var pictures int32 = port.CellsLen(xobjects) / 2
 	var tiles int32 = pdPagePatterns(patterns, page)
-	if font < 0 {
+	if faces == 0 {
 		if states == 0 {
 			if pictures == 0 {
 				if tiles == 0 {
@@ -1181,17 +1183,23 @@ func pdResources(out *port.Cells, font int32, alphas *port.Cells, xobjects *port
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictOpen(out)
 	pdfwrite.PwSpace(out)
-	if font >= 0 {
+	if faces > 0 {
 		pdNFont(out)
 		pdfwrite.PwSpace(out)
 		pdfwrite.PwDictOpen(out)
 		pdfwrite.PwSpace(out)
-		// `/F0 n 0 R` -- one font a document, which the TEXT
-		// stage's ONE-FONT boundary already decided.
-		pdFontName(out, 0)
-		pdfwrite.PwSpace(out)
-		pdfwrite.PwRef(out, font)
-		pdfwrite.PwSpace(out)
+		// `/Fn n 0 R` for EVERY FACE on every page, for the same
+		// reason the alphas are: a page that declares a font it does
+		// not draw costs a few bytes, and one that draws a font it
+		// does not declare is a page a reader refuses (D897).
+		var fi int32 = 0
+		for fi < faces {
+			pdFontName(out, fi)
+			pdfwrite.PwSpace(out)
+			pdfwrite.PwRef(out, port.CellsAt(fonts, fi))
+			pdfwrite.PwSpace(out)
+			fi += 1
+		}
 		pdfwrite.PwDictClose(out)
 		pdfwrite.PwSpace(out)
 	}
@@ -1504,6 +1512,59 @@ func PdKeepFlags(face []byte, keep *port.Cells, flags *port.Cells) int32 {
 	return 0
 }
 
+func PdFont(face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, flate int32, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	// ONE FACE embedded, after `pw-begin` and before `pd-body`.
+	// Answers the Type 0 font's object number, which is what a page's
+	// `/Fn` names, or -1 for a face `pf-embed` refuses.
+	//
+	// A FUNCTION OF ITS OWN SO A DOCUMENT CAN HAVE MORE THAN ONE (D897):
+	// a caller embeds each face it drew with, in the order its glyph
+	// runs number them, and hands the answers to `pd-body` as `fonts`.
+	// `keep` and `uni` are THAT FACE'S -- a glyph id means nothing
+	// outside its own font, so two faces cannot share a subset or a
+	// CMap. `fname` is its `/BaseFont`, which two faces should not
+	// share either.
+	//
+	// THE SCRATCH IS EMPTIED FIRST, because a caller embedding a second
+	// face passes the arenas the first one filled.
+	port.CellsDrop(flags, 0)
+	port.CellsDrop(fbytes, 0)
+	port.CellsDrop(lo, 0)
+	port.CellsDrop(dir, 0)
+	port.CellsDrop(base, 0)
+	port.CellsDrop(tmp, 0)
+	var font int32 = -1
+	PdKeepFlags(face, keep, flags)
+	// A SUBSET WHEN THE FACE IS ONE A SUBSETTER CAN CUT, and
+	// neither renumbers a glyph, so `/CIDToGIDMap /Identity`
+	// and every `Tj` already written stay right.
+	//
+	// A CFF FACE'S PROGRAM IS A BARE CFF, never the OpenType
+	// file around it: `pf-embed` writes it as `FontFile3`
+	// `/CIDFontType0C`, which §9.9 says is the compact font
+	// format itself. Until D852 the whole `OTTO` file went in.
+	// One `cf-subset` cannot cut -- CID-keyed, say -- is
+	// embedded as its whole `CFF ` table, larger but right.
+	if pdffont.PfCompact(face) == 1 {
+		if cffsubset.CfSubset(face, flags, fbytes) != cffsubset.CfOk() {
+			pdCffTable(face, fbytes)
+		}
+		if port.CellsLen(fbytes) == 0 {
+			return -1
+		}
+		font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
+	} else if fontsubset.SbReady(face) == 1 {
+		if fontsubset.SbSubset(face, flags, fbytes, lo, dir) == fontsubset.SbOk() {
+			font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
+		} else {
+			font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
+		}
+	} else {
+		font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
+	}
+	return font
+}
+
 func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells) int32 {
 	// A whole PDF from one content stream a page. Answers the CATALOG's
 	// object number, which is what `/Root` in the trailer points at and
@@ -1534,39 +1595,33 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 	// a VERTICAL font with no vertical metrics, and a page naming an
 	// object that was never written is a file a reader cannot open --
 	// which is worse than no file, the same judgement as no pages.
-	var font int32 = -1
+	// `flags` DOUBLES AS THE `fonts` `pd-body` reads, because it is
+	// the font's scratch and the font is done with it -- the one face
+	// is `/F0`, or there is none.
 	if port.CellsLen(keep) > 0 {
-		PdKeepFlags(face, keep, flags)
-		// A SUBSET WHEN THE FACE IS ONE A SUBSETTER CAN CUT, and
-		// neither renumbers a glyph, so `/CIDToGIDMap /Identity`
-		// and every `Tj` already written stay right.
-		//
-		// A CFF FACE'S PROGRAM IS A BARE CFF, never the OpenType
-		// file around it: `pf-embed` writes it as `FontFile3`
-		// `/CIDFontType0C`, which §9.9 says is the compact font
-		// format itself. Until D852 the whole `OTTO` file went in.
-		// One `cf-subset` cannot cut -- CID-keyed, say -- is
-		// embedded as its whole `CFF ` table, larger but right.
-		if pdffont.PfCompact(face) == 1 {
-			if cffsubset.CfSubset(face, flags, fbytes) != cffsubset.CfOk() {
-				pdCffTable(face, fbytes)
-			}
-			if port.CellsLen(fbytes) == 0 {
-				return -1
-			}
-			font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
-		} else if fontsubset.SbReady(face) == 1 {
-			if fontsubset.SbSubset(face, flags, fbytes, lo, dir) == fontsubset.SbOk() {
-				font = pdEmbed(face, fbytes, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
-			} else {
-				font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
-			}
-		} else {
-			font = pdEmbed(face, sub, flate, flags, fname, uni, out, xref, base, tmp, zout, ztmp, zst, zhead, zprev, zbest, ztoks, lo, dir)
-		}
+		var font int32 = PdFont(face, sub, keep, fname, uni, flate, out, xref, base, tmp, flags, fbytes, lo, dir, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
 		if font < 0 {
 			return -1
 		}
+		port.CellsDrop(flags, 0)
+		port.CellsPush(flags, font)
+	} else {
+		port.CellsDrop(flags, 0)
+	}
+	return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs)
+}
+
+func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells) int32 {
+	// Everything after the fonts: images, patterns, content streams,
+	// the page tree and the catalog. Answers the catalog's number, or
+	// -1. `fonts` is the object number of each face `pd-font` wrote,
+	// the `n`th being `/Fn`; empty is a document with no text.
+	//
+	// A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since
+	// a document of no pages refused here has already written them.
+	var n int32 = PdPages(index)
+	if n <= 0 {
+		return -1
 	}
 	// THEN THE IMAGES, one XObject each for every drawable one, and
 	// for the same reason as the font: a page names them, so they come
@@ -1699,7 +1754,7 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 		pdfwrite.PwLu(out, port.CellsAt(sizes, (q*PdSizeStride())+1))
 		pdfwrite.PwArrayClose(out)
 		pdfwrite.PwSpace(out)
-		pdResources(out, font, alphas, xobjects, patterns, pobjs, q)
+		pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q)
 		pdNContents(out)
 		pdfwrite.PwSpace(out)
 		// A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from
