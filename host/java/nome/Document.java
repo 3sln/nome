@@ -1001,9 +1001,20 @@ public final class Document {
     public int textPass(nome.Engine e, nome.Port.Cells facts,
                         nome.Port.Cells model, nome.Port.Cells lines,
                         nome.Port.Cells heights, nome.Port.Cells texts,
-                        nome.Port.Cells runs, nome.Port.Cells uni) {
+                        nome.Port.Cells runs, nome.Port.Cells uni,
+                        int inline, int dir) {
         boxTree(e);
         int n = boxCount(e);
+        // EVERY BOX'S USED CONTENT WIDTH (D865), which a paragraph breaks to:
+        // the box model holds the COMPUTED width, `auto` for most paragraphs.
+        nome.Port.Cells widths = nome.Port.newCells();
+        for (int b = 0; b < n; b++) {
+            nome.Port.cellsPush(widths, 0);
+        }
+        if (boxRoot >= 0) {
+            nome.Blocklayout.blContentInline(model, boxes, boxKids, boxRoot,
+                inline, dir, widths);
+        }
         // THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP, which is forced
         // by which box a row belongs to: a paragraph's row is filed under its TEXT
         // box, and a text box comes AFTER its paragraph in box order.
@@ -1068,8 +1079,7 @@ public final class Document {
             if (fsize > 0) {
                 nome.Shape.shRescale(buf, fsize, upem);
             }
-            int avail = nome.Blocklayout.bmAt(model, b,
-                nome.Blocklayout.bmInlineSize());
+            int avail = nome.Port.cellsAt(widths, b);
             nome.Port.Cells out = nome.Port.newCells();
             int count = nome.Para.paLines(cps, buf, avail, out);
             if (count <= 0) {

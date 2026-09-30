@@ -1665,9 +1665,20 @@ public sealed class Document {
     public int TextPass(nome.Engine e, nome.Port.Cells facts,
                         nome.Port.Cells model, nome.Port.Cells lines,
                         nome.Port.Cells heights, nome.Port.Cells texts,
-                        nome.Port.Cells runs, nome.Port.Cells uni) {
+                        nome.Port.Cells runs, nome.Port.Cells uni,
+                        int inline, int dir) {
         BoxTree(e);
         int n = BoxCount(e);
+        // EVERY BOX'S USED CONTENT WIDTH (D865), which a paragraph breaks to:
+        // the box model holds the COMPUTED width, `auto` for most paragraphs.
+        nome.Port.Cells widths = nome.Port.NewCells();
+        for (int b = 0; b < n; b++) {
+            nome.Port.CellsPush(widths, 0);
+        }
+        if (boxRoot >= 0) {
+            nome.Blocklayout.BlContentInline(model, boxes, boxKids, boxRoot,
+                inline, dir, widths);
+        }
         // THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP, which is forced
         // by which box a row belongs to: a paragraph's row is filed under its TEXT
         // box, and a text box comes AFTER its paragraph in box order.
@@ -1732,8 +1743,7 @@ public sealed class Document {
             if (fsize > 0) {
                 nome.Shape.ShRescale(buf, fsize, upem);
             }
-            int avail = nome.Blocklayout.BmAt(model, b,
-                nome.Blocklayout.BmInlineSize());
+            int avail = nome.Port.CellsAt(widths, b);
             nome.Port.Cells outp = nome.Port.NewCells();
             int count = nome.Para.PaLines(cps, buf, avail, outp);
             if (count <= 0) {

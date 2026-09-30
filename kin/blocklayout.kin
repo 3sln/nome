@@ -33,7 +33,8 @@
 ;; resolution, because without floats nothing can force a guess to be wrong.
 (ns nome.blocklayout
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer]]
             [nome.display :refer [ot-inline]]
@@ -335,6 +336,42 @@
                      (bm-max-of model box) dir (sz-size))
                           (lu-clamp (bm-at model box (bm-edges-inline-start))))
                   (lu-clamp (bm-at model box (bm-edges-inline-end))))))
+
+(defn ^:pub ^I32 bl-content-inline [^Cells model ^Cells boxes ^Cells kids
+                                    ^I32 box ^I32 avail ^I32 dir
+                                    ^:mut ^Cells out]
+  (comment "Every box's USED CONTENT inline size, into `out` (which the")
+  (comment "caller has sized to the box count), for `box` and everything")
+  (comment "under it -- given `avail`, the content width of the box it sits")
+  (comment "in. A block box's is its §10.3.3 border box (`bl-inline-size`,")
+  (comment "clamps and all) less its inline edges; an INLINE box's is its")
+  (comment "container's, because its children sit in the same lines.")
+  (comment "")
+  (comment "WHAT THE TEXT STAGE BREAKS A PARAGRAPH TO (D865). It runs before")
+  (comment "layout and read the box model's COMPUTED inline size, which for")
+  (comment "the paragraph every document is mostly made of -- `width: auto`")
+  (comment "-- is the `auto` sentinel and not a width: such a paragraph broke")
+  (comment "at nearly nothing and stacked two words a line. The used width")
+  (comment "needs only the containing blocks' widths, which is this walk.")
+  (let [^:mut ^I32 content avail]
+    (if (!= (bx-at boxes box (bf-outer)) (ot-inline))
+      (set content (lu-sub (lu-sub (bl-inline-size model box avail dir)
+                                   (lu-clamp (bm-at model box
+                                                    (bm-edges-inline-start))))
+                           (lu-clamp (bm-at model box
+                                            (bm-edges-inline-end))))))
+    (if (< content 0)
+      (set content 0))
+    (if (< box (cells-len out))
+      (cells-set out box content))
+    (let [^I32 n (bx-at boxes box (bf-count))
+          ^:mut ^I32 k 0]
+      (while (< k n)
+        (do (comment "BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.")
+            (let [^I32 kid (bx-kid boxes kids box k)]
+              (bl-content-inline model boxes kids kid content dir out))
+            (set k (+ k 1)))))
+    (return content)))
 
 (defn ^:pub ^I32 bl-inline-offset [^Cells model ^I32 box ^I32 avail ^I32 dir]
   (comment "Where the box's border box starts on the inline axis: the used")

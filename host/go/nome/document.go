@@ -3460,9 +3460,20 @@ const (
 // end, so a paragraph nobody measured behaves as a paragraph of no height, which is
 // exactly what a document got before this existed.
 func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
-	texts, runs, uni *port.Cells) int32 {
+	texts, runs, uni *port.Cells, inline, dir int32) int32 {
 	d.BoxTree(e)
 	n := boxtree.BxCount(d.boxes)
+	// EVERY BOX'S USED CONTENT WIDTH, which is what a paragraph breaks to
+	// (D865) -- the box model holds the COMPUTED width, and a `width: auto`
+	// paragraph's is the `auto` sentinel and not a width.
+	widths := port.NewCells()
+	for b := int32(0); b < n; b++ {
+		port.CellsPush(widths, 0)
+	}
+	if d.boxRoot >= 0 {
+		blocklayout.BlContentInline(model, d.boxes, d.boxKids, d.boxRoot,
+			inline, dir, widths)
+	}
 	// THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP AND NOT INSIDE IT,
 	// which is forced by which box a row belongs to: a paragraph's row is filed
 	// under its TEXT box, and a text box comes AFTER its paragraph in box order.
@@ -3549,7 +3560,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		out := port.NewCells()
 		// THE AVAILABLE INLINE SIZE IS THE BOX'S OWN, out of the model the facts
 		// pass wrote -- which is why that pass has to have run.
-		avail := blocklayout.BmAt(model, b, blocklayout.BmInlineSize())
+		avail := port.CellsAt(widths, b)
 		count := para.PaLines(cps, buf, avail, out)
 		if count <= 0 {
 			continue
@@ -6017,7 +6028,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// stops being true -- a running header whose text changes between rounds --
 	// this moves inside the loop, and the state vector is what will say so.
 	texts, runs, uni := port.NewCells(), port.NewCells(), port.NewCells()
-	d.TextPass(e, facts, model, lines, heights, texts, runs, uni)
+	d.TextPass(e, facts, model, lines, heights, texts, runs, uni, m.Inline,
+		m.Dir)
 
 	width := int32(0)
 	rounds := int32(0)

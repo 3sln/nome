@@ -244,6 +244,40 @@ public static class Blocklayout {
         // `sz-inline-mm`.
         return Lu.LuAdd(Lu.LuAdd(Sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmInlineOf(model, box), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, Sizing.SzSize()), Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
     }
+    public static int BlContentInline(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells @out) {
+        // Every box's USED CONTENT inline size, into `out` (which the
+        // caller has sized to the box count), for `box` and everything
+        // under it -- given `avail`, the content width of the box it sits
+        // in. A block box's is its §10.3.3 border box (`bl-inline-size`,
+        // clamps and all) less its inline edges; an INLINE box's is its
+        // container's, because its children sit in the same lines.
+        // 
+        // WHAT THE TEXT STAGE BREAKS A PARAGRAPH TO (D865). It runs before
+        // layout and read the box model's COMPUTED inline size, which for
+        // the paragraph every document is mostly made of -- `width: auto`
+        // -- is the `auto` sentinel and not a width: such a paragraph broke
+        // at nearly nothing and stacked two words a line. The used width
+        // needs only the containing blocks' widths, which is this walk.
+        int content = avail;
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) != Display.OtInline()) {
+            content = Lu.LuSub(Lu.LuSub(BlInlineSize(model, box, avail, dir), Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
+        }
+        if (content < 0) {
+            content = 0;
+        }
+        if (box < nome.Port.CellsLen(@out)) {
+            nome.Port.CellsSet(@out, box, content);
+        }
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int k = 0;
+        while (k < n) {
+            // BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            BlContentInline(model, boxes, kids, kid, content, dir, @out);
+            k += 1;
+        }
+        return content;
+    }
     public static int BlInlineOffset(nome.Port.Cells model, int box, int avail, int dir) {
         // Where the box's border box starts on the inline axis: the used
         // margin-start, which 10.3.3 may have solved for or centred -- and

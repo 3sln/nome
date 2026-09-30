@@ -2093,7 +2093,7 @@ impl Engine {
         let mut runs = port::Cells::new();
         let mut uni = port::Cells::new();
         d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
-                    &mut texts, &mut runs, &mut uni);
+                    &mut texts, &mut runs, &mut uni, m.inline, m.dir);
 
         let mut width = 0;
         let mut rounds = 0;
@@ -5293,9 +5293,24 @@ impl Document {
     pub fn text_pass(&mut self, e: &Engine, facts: &mut port::Cells,
                      model: &mut port::Cells, lines: &mut port::Cells,
                      heights: &mut port::Cells, texts: &mut port::Cells,
-                     runs: &mut port::Cells, uni: &mut port::Cells) -> i32 {
+                     runs: &mut port::Cells, uni: &mut port::Cells,
+                     inline: i32, dir: i32) -> i32 {
         self.box_tree(e);
         let n = self.box_count(e);
+        // EVERY BOX'S USED CONTENT WIDTH (D865), which a paragraph breaks to:
+        // the box model holds the COMPUTED width, `auto` for most paragraphs.
+        let mut widths = port::Cells::new();
+        for _ in 0..n {
+            port::cells_push(&mut widths, 0);
+        }
+        {
+            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+            if root >= 0 {
+                blocklayout::bl_content_inline(model, &mut boxes, &mut kids, root,
+                                               inline, dir, &mut widths);
+            }
+            self.boxes = Some((boxes, kids, root));
+        }
         // THE TEXT INDEX IS FILLED FOR EVERY BOX BEFORE THE LOOP, which is forced
         // by which box a row belongs to: a paragraph's row is filed under its TEXT
         // box, and a text box comes AFTER its paragraph in box order.
@@ -5380,7 +5395,7 @@ impl Document {
             }
             // THE AVAILABLE INLINE SIZE IS THE BOX'S OWN, out of the model the
             // facts pass wrote -- which is why that pass has to have run.
-            let avail = blocklayout::bm_at(model, b, blocklayout::bm_inline_size());
+            let avail = port::cells_at(&mut widths, b);
             let mut out = port::Cells::new();
             let count = para::pa_lines(&mut cps, &mut buf, avail, &mut out);
             if count <= 0 {

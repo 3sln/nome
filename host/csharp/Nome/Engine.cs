@@ -597,7 +597,8 @@ public sealed class Engine {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells uni = nome.Port.NewCells();
-        d.TextPass(this, facts, model, lines, heights, texts, runs, uni);
+        d.TextPass(this, facts, model, lines, heights, texts, runs, uni,
+            m.Inline, m.Dir);
 
         int width = 0;
         int rounds = 0;

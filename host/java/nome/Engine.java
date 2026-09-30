@@ -459,7 +459,8 @@ public final class Engine {
         nome.Port.Cells texts = nome.Port.newCells();
         nome.Port.Cells runs = nome.Port.newCells();
         nome.Port.Cells uni = nome.Port.newCells();
-        d.textPass(this, facts, model, lines, heights, texts, runs, uni);
+        d.textPass(this, facts, model, lines, heights, texts, runs, uni,
+            m.inline, m.dir);
 
         int width = 0;
         int rounds = 0;

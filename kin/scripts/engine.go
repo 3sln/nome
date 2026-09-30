@@ -998,7 +998,8 @@ func main() {
 		doc.LayoutFacts(g, facts, model)
 		lines, heights := port.NewCells(), port.NewCells()
 		doc.TextPass(g, facts, model, lines, heights,
-			port.NewCells(), port.NewCells(), port.NewCells())
+			port.NewCells(), port.NewCells(), port.NewCells(), 25600,
+			wm.WmLtr())
 		var out []int32
 		for b := int32(0); b < doc.BoxCount(g); b++ {
 			if n := blocklayout.BlLineCount(lines, b); n > 0 {
@@ -1808,6 +1809,43 @@ func main() {
 			seen[string(x[1])] = true
 		}
 		return len(seen)
+	}
+	{
+		long := strings.Repeat("word ", 80)
+		doc := func(css string) int {
+			pdf := renderText(`<html><head><style>` + fontCSS + `body{margin:0}p{font:16px A;line-height:20px;margin:0;` + css + `}</style></head><body><p>` + long + `</p></body></html>`)
+			m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(pdf, -1)
+			seen := map[string]bool{}
+			for _, x := range m {
+				seen[string(x[1])] = true
+			}
+			return len(seen)
+		}
+		// A `width: auto` PARAGRAPH BREAKS TO ITS USED WIDTH (D865), which
+		// is its container's -- here the page's 637.5 pixels -- and so breaks
+		// exactly as one that declares that width. Until D865 the text stage
+		// read the COMPUTED width, which for `auto` is a sentinel: the same
+		// eighty words stacked into forty-one lines.
+		check("a width: auto paragraph breaks to its container's width",
+			fmt.Sprint(doc("") == doc("width:637.5px"), doc("") < doc("width:400px"),
+				doc("")), "true true 6")
+		check("and its own padding narrows it",
+			fmt.Sprint(doc("padding:0 100px") == doc("width:437.5px")), "true")
+		// AND SO DOES ITS CONTAINER'S: the width handed down is the
+		// container's CONTENT width, not its border box.
+		inDiv := func() int {
+			pdf := renderText(`<html><head><style>` + fontCSS + `body{margin:0}` +
+				`div{padding:0 100px}p{font:16px A;line-height:20px;margin:0}` +
+				`</style></head><body><div><p>` + long + `</p></div></body></html>`)
+			m := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(pdf, -1)
+			seen := map[string]bool{}
+			for _, x := range m {
+				seen[string(x[1])] = true
+			}
+			return len(seen)
+		}
+		check("and a padded container narrows the paragraph inside it",
+			fmt.Sprint(inDiv() == doc("width:437.5px")), "true")
 	}
 	check("a newline in a paragraph's source is a space, not a break",
 		fmt.Sprint(linesOf("<p>ab\ncd</p>"), tjs(dtDoc("<p>ab\ncd</p>"))), "1 5")

@@ -251,6 +251,40 @@ pub fn bl_inline_size(model: &mut crate::port::Cells, r#box: i32, avail: i32, di
     // `sz-inline-mm`.
     return lu_add(lu_add(sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), dir, sz_size()), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
 }
+pub fn bl_content_inline(model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // Every box's USED CONTENT inline size, into `out` (which the
+    // caller has sized to the box count), for `box` and everything
+    // under it -- given `avail`, the content width of the box it sits
+    // in. A block box's is its §10.3.3 border box (`bl-inline-size`,
+    // clamps and all) less its inline edges; an INLINE box's is its
+    // container's, because its children sit in the same lines.
+    // 
+    // WHAT THE TEXT STAGE BREAKS A PARAGRAPH TO (D865). It runs before
+    // layout and read the box model's COMPUTED inline size, which for
+    // the paragraph every document is mostly made of -- `width: auto`
+    // -- is the `auto` sentinel and not a width: such a paragraph broke
+    // at nearly nothing and stacked two words a line. The used width
+    // needs only the containing blocks' widths, which is this walk.
+    let mut content: i32 = avail;
+    if bx_at(boxes, r#box, bf_outer()) != ot_inline() {
+        content = lu_sub(lu_sub(bl_inline_size(model, r#box, avail, dir), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
+    }
+    if content < 0 {
+        content = 0;
+    }
+    if r#box < crate::port::cells_len(out) {
+        crate::port::cells_set(out, r#box, content);
+    }
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        // BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        bl_content_inline(model, boxes, kids, kid, content, dir, out);
+        k += 1;
+    }
+    return content;
+}
 pub fn bl_inline_offset(model: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32) -> i32 {
     // Where the box's border box starts on the inline axis: the used
     // margin-start, which 10.3.3 may have solved for or centred -- and
