@@ -4701,7 +4701,9 @@ func (d *Document) markerString(pgen *port.Cells, el, base int32) {
 	if strings.TrimSpace(d.Value(el, "direction")) == "rtl" {
 		rtl = 1
 	}
-	counterstyle.CsMarker(row, d.listItemValue(el), rtl, out, d.csSymbols,
+	// AND ITS WRITING MODE, which a disclosure triangle points by (D873).
+	mode := wmCode(d.Value(el, "writing-mode"))
+	counterstyle.CsMarker(row, d.listItemValue(el), mode, rtl, out, d.csSymbols,
 		port.NewCells(), port.NewCells())
 	at := port.CellsLen(d.Text)
 	for i := int32(0); i < port.CellsLen(out); i++ {

@@ -1137,13 +1137,34 @@ public final class Counterstyle {
         }
         return 1;
     }
-    public static int csDisclosureOf(int row, int rtl) {
-        // `disclosure-open` or `disclosure-closed`'s character via
-        // `cs-disclosure`, or 0 for any other style. §6.3 gives these two NO
-        // `symbols` descriptor -- `for symbols, see normative text below` --
-        // so the generated table has no symbol rows for them, correctly, and
-        // `cs-disclosure` holds the text's characters. Told apart by the
-        // name's twelfth letter, `o` or `c`.
+    public static int csDisclosureToward(int side) {
+        // The small black triangle pointing at physical `side`: the
+        // specification's own examples, ▸ ◂ and ▾, and ▴ for the fourth
+        // way.
+        if (side == Wm.pxRight()) {
+            return 9656;
+        }
+        if (side == Wm.pxLeft()) {
+            return 9666;
+        }
+        if (side == Wm.pxTop()) {
+            return 9652;
+        }
+        return 9662;
+    }
+    public static int csDisclosureOf(int row, int mode, int rtl) {
+        // `disclosure-open` or `disclosure-closed`'s character, or 0 for
+        // any other style. §6.3 gives these two NO `symbols` descriptor --
+        // `for symbols, see normative text below` -- so the generated table
+        // has no symbol rows for them, correctly. Told apart by the name's
+        // twelfth letter, `o` or `c`.
+        // 
+        // `IF THE IMAGE IS DIRECTIONAL, IT MUST RESPOND TO THE WRITING MODE
+        // OF THE ELEMENT` (D873): a CLOSED marker points where the line
+        // goes, the INLINE-END side, and an OPEN one where the content
+        // opens, the BLOCK-END side -- so `vertical-rl` closes ▾ and opens
+        // ◂. `cs-disclosure` answered for horizontal text alone, where the
+        // two are ▸ or ◂ and ▾ and it holds them still.
         if (csRowField(row, 0) != csCyclic()) {
             return 0;
         }
@@ -1157,12 +1178,17 @@ public final class Counterstyle {
             return 0;
         }
         int c = Csdefs.CD_NAME_POINTS[(Csdefs.CD_NAME_ROWS[row * 2 + 0] + 11) * 1 + 0];
-        if (c == 111) {
-            return csDisclosure(1, 1 - rtl);
+        int dir = Wm.wmLtr();
+        if (rtl == 1) {
+            dir = Wm.wmRtl();
         }
-        return csDisclosure(0, 1 - rtl);
+        int used = Wm.wmUsedDir(mode, dir, Wm.wmMixed());
+        if (c == 111) {
+            return csDisclosureToward(Wm.wmPhysical(Wm.lgBlockEnd(), mode, used));
+        }
+        return csDisclosureToward(Wm.wmPhysical(Wm.lgInlineEnd(), mode, used));
     }
-    public static int csMarker(int row, int value, int rtl, nome.Port.Cells out, nome.Port.Cells symbols, nome.Port.Cells rows, nome.Port.Cells stack) {
+    public static int csMarker(int row, int value, int mode, int rtl, nome.Port.Cells out, nome.Port.Cells symbols, nome.Port.Cells rows, nome.Port.Cells stack) {
         // The marker string for list item `value` in predefined style
         // `row` (`cs-predefined`'s answer): the representation and the
         // suffix, into `out`. Answers how many code points.
@@ -1180,7 +1206,7 @@ public final class Counterstyle {
         if (style < 0) {
             style = 0;
         }
-        int d = csDisclosureOf(style, rtl);
+        int d = csDisclosureOf(style, mode, rtl);
         if (d > 0) {
             nome.Port.cellsPush(out, d);
             done = 1;

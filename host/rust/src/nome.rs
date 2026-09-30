@@ -6412,7 +6412,9 @@ impl Document {
         let rtl = if self.value(el, "direction").trim() == "rtl" { 1 } else { 0 };
         let value = self.list_item_value(el);
         let mut out = port::Cells::new();
-        counterstyle::cs_marker(row, value, rtl, &mut out, &mut self.cs_symbols,
+        // AND ITS WRITING MODE, which a disclosure triangle points by (D873).
+        let mode = wm_code(&self.value(el, "writing-mode"));
+        counterstyle::cs_marker(row, value, mode, rtl, &mut out, &mut self.cs_symbols,
                                 &mut port::Cells::new(), &mut port::Cells::new());
         let at = port::cells_len(&mut self.text);
         let len = port::cells_len(&mut out);

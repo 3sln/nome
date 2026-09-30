@@ -2,6 +2,7 @@
 // source: nome.counterstyle
 
 use crate::nome::csdefs::*;
+use crate::nome::wm::*;
 
 pub fn cs_cyclic() -> i32 {
     return 0;
@@ -1135,13 +1136,34 @@ pub(crate) fn cs_represent(row: i32, value: i32, mut out: &mut crate::port::Cell
     }
     return 1;
 }
-pub(crate) fn cs_disclosure_of(row: i32, rtl: i32) -> i32 {
-    // `disclosure-open` or `disclosure-closed`'s character via
-    // `cs-disclosure`, or 0 for any other style. §6.3 gives these two NO
-    // `symbols` descriptor -- `for symbols, see normative text below` --
-    // so the generated table has no symbol rows for them, correctly, and
-    // `cs-disclosure` holds the text's characters. Told apart by the
-    // name's twelfth letter, `o` or `c`.
+pub fn cs_disclosure_toward(side: i32) -> i32 {
+    // The small black triangle pointing at physical `side`: the
+    // specification's own examples, ▸ ◂ and ▾, and ▴ for the fourth
+    // way.
+    if side == px_right() {
+        return 9656;
+    }
+    if side == px_left() {
+        return 9666;
+    }
+    if side == px_top() {
+        return 9652;
+    }
+    return 9662;
+}
+pub(crate) fn cs_disclosure_of(row: i32, mode: i32, rtl: i32) -> i32 {
+    // `disclosure-open` or `disclosure-closed`'s character, or 0 for
+    // any other style. §6.3 gives these two NO `symbols` descriptor --
+    // `for symbols, see normative text below` -- so the generated table
+    // has no symbol rows for them, correctly. Told apart by the name's
+    // twelfth letter, `o` or `c`.
+    // 
+    // `IF THE IMAGE IS DIRECTIONAL, IT MUST RESPOND TO THE WRITING MODE
+    // OF THE ELEMENT` (D873): a CLOSED marker points where the line
+    // goes, the INLINE-END side, and an OPEN one where the content
+    // opens, the BLOCK-END side -- so `vertical-rl` closes ▾ and opens
+    // ◂. `cs-disclosure` answered for horizontal text alone, where the
+    // two are ▸ or ◂ and ▾ and it holds them still.
     if cs_row_field(row, 0) != cs_cyclic() {
         return 0;
     }
@@ -1155,12 +1177,17 @@ pub(crate) fn cs_disclosure_of(row: i32, rtl: i32) -> i32 {
         return 0;
     }
     let c: i32 = CD_NAME_POINTS[((CD_NAME_ROWS[(row * 2 + 0) as usize] + 11) * 1 + 0) as usize];
-    if c == 111 {
-        return cs_disclosure(1, 1 - rtl);
+    let mut dir: i32 = wm_ltr();
+    if rtl == 1 {
+        dir = wm_rtl();
     }
-    return cs_disclosure(0, 1 - rtl);
+    let used: i32 = wm_used_dir(mode, dir, wm_mixed());
+    if c == 111 {
+        return cs_disclosure_toward(wm_physical(lg_block_end(), mode, used));
+    }
+    return cs_disclosure_toward(wm_physical(lg_inline_end(), mode, used));
 }
-pub fn cs_marker(row: i32, value: i32, rtl: i32, mut out: &mut crate::port::Cells, mut symbols: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
+pub fn cs_marker(row: i32, value: i32, mode: i32, rtl: i32, mut out: &mut crate::port::Cells, mut symbols: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
     // The marker string for list item `value` in predefined style
     // `row` (`cs-predefined`'s answer): the representation and the
     // suffix, into `out`. Answers how many code points.
@@ -1178,7 +1205,7 @@ pub fn cs_marker(row: i32, value: i32, rtl: i32, mut out: &mut crate::port::Cell
     if style < 0 {
         style = 0;
     }
-    let d: i32 = cs_disclosure_of(style, rtl);
+    let d: i32 = cs_disclosure_of(style, mode, rtl);
     if d > 0 {
         crate::port::cells_push(out, d);
         done = 1;

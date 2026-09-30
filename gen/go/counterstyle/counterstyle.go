@@ -6,6 +6,7 @@ package counterstyle
 import (
 	"nome/csdefs"
 	"nome/port"
+	"nome/wm"
 )
 
 func CsCyclic() int32 {
@@ -1196,13 +1197,35 @@ func csRepresent(row int32, value int32, out *port.Cells, symbols *port.Cells, r
 	return 1
 }
 
-func csDisclosureOf(row int32, rtl int32) int32 {
-	// `disclosure-open` or `disclosure-closed`'s character via
-	// `cs-disclosure`, or 0 for any other style. §6.3 gives these two NO
-	// `symbols` descriptor -- `for symbols, see normative text below` --
-	// so the generated table has no symbol rows for them, correctly, and
-	// `cs-disclosure` holds the text's characters. Told apart by the
-	// name's twelfth letter, `o` or `c`.
+func CsDisclosureToward(side int32) int32 {
+	// The small black triangle pointing at physical `side`: the
+	// specification's own examples, ▸ ◂ and ▾, and ▴ for the fourth
+	// way.
+	if side == wm.PxRight() {
+		return 9656
+	}
+	if side == wm.PxLeft() {
+		return 9666
+	}
+	if side == wm.PxTop() {
+		return 9652
+	}
+	return 9662
+}
+
+func csDisclosureOf(row int32, mode int32, rtl int32) int32 {
+	// `disclosure-open` or `disclosure-closed`'s character, or 0 for
+	// any other style. §6.3 gives these two NO `symbols` descriptor --
+	// `for symbols, see normative text below` -- so the generated table
+	// has no symbol rows for them, correctly. Told apart by the name's
+	// twelfth letter, `o` or `c`.
+	//
+	// `IF THE IMAGE IS DIRECTIONAL, IT MUST RESPOND TO THE WRITING MODE
+	// OF THE ELEMENT` (D873): a CLOSED marker points where the line
+	// goes, the INLINE-END side, and an OPEN one where the content
+	// opens, the BLOCK-END side -- so `vertical-rl` closes ▾ and opens
+	// ◂. `cs-disclosure` answered for horizontal text alone, where the
+	// two are ▸ or ◂ and ▾ and it holds them still.
 	if csRowField(row, 0) != CsCyclic() {
 		return 0
 	}
@@ -1216,13 +1239,18 @@ func csDisclosureOf(row int32, rtl int32) int32 {
 		return 0
 	}
 	var c int32 = csdefs.CdNamePoints[(csdefs.CdNameRows[row*2+0]+11)*1+0]
-	if c == 111 {
-		return CsDisclosure(1, 1-rtl)
+	var dir int32 = wm.WmLtr()
+	if rtl == 1 {
+		dir = wm.WmRtl()
 	}
-	return CsDisclosure(0, 1-rtl)
+	var used int32 = wm.WmUsedDir(mode, dir, wm.WmMixed())
+	if c == 111 {
+		return CsDisclosureToward(wm.WmPhysical(wm.LgBlockEnd(), mode, used))
+	}
+	return CsDisclosureToward(wm.WmPhysical(wm.LgInlineEnd(), mode, used))
 }
 
-func CsMarker(row int32, value int32, rtl int32, out *port.Cells, symbols *port.Cells, rows *port.Cells, stack *port.Cells) int32 {
+func CsMarker(row int32, value int32, mode int32, rtl int32, out *port.Cells, symbols *port.Cells, rows *port.Cells, stack *port.Cells) int32 {
 	// The marker string for list item `value` in predefined style
 	// `row` (`cs-predefined`'s answer): the representation and the
 	// suffix, into `out`. Answers how many code points.
@@ -1240,7 +1268,7 @@ func CsMarker(row int32, value int32, rtl int32, out *port.Cells, symbols *port.
 	if style < 0 {
 		style = 0
 	}
-	var d int32 = csDisclosureOf(style, rtl)
+	var d int32 = csDisclosureOf(style, mode, rtl)
 	if d > 0 {
 		port.CellsPush(out, d)
 		done = 1

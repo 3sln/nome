@@ -4341,7 +4341,9 @@ public sealed class Document {
         }
         int rtl = Value(el, "direction").Trim() == "rtl" ? 1 : 0;
         nome.Port.Cells outc = nome.Port.NewCells();
-        nome.Counterstyle.CsMarker(row, ListItemValue(el), rtl, outc,
+        // AND ITS WRITING MODE, which a disclosure triangle points by (D873).
+        int mode = WmCode(Value(el, "writing-mode"));
+        nome.Counterstyle.CsMarker(row, ListItemValue(el), mode, rtl, outc,
             csSymbols, nome.Port.NewCells(), nome.Port.NewCells());
         int start = nome.Port.CellsLen(Text);
         for (int i = 0; i < nome.Port.CellsLen(outc); i++) {

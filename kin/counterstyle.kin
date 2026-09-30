@@ -25,6 +25,9 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
+            [nome.wm :refer [wm-physical wm-used-dir wm-mixed wm-ltr wm-rtl
+                             lg-inline-end lg-block-end px-top px-right
+                             px-bottom px-left]]
             [nome.csdefs :refer [cd-name-rows-count cd-name-rows-at
                                  cd-name-points-at cd-styles-count
                                  cd-styles-at cd-points-count cd-points-at
@@ -687,11 +690,12 @@
 ;; for four unwritten ones. The characters are the specification's own
 ;; examples, which is the least surprising answer available.
 ;;
-;; AND CLOSED IS DIRECTIONAL WHILE OPEN IS NOT. A closed marker points the
-;; way reading goes; an open one points down, and down is down in every
-;; writing mode this engine has. That asymmetry is in the specification's
-;; example -- two characters for closed and one for open -- and it is the
-;; only reason this takes a direction at all.
+;; AND IN HORIZONTAL TEXT CLOSED IS DIRECTIONAL WHILE OPEN IS NOT: a closed
+;; marker points the way reading goes and an open one points down, which is
+;; the specification's example -- two characters for closed, one for open.
+;; `cs-disclosure` holds that case. IN A VERTICAL MODE BOTH TURN (D873): down
+;; is the inline direction there and the block direction is sideways, so
+;; `cs-disclosure-of` asks `nome.wm` which physical side each points at.
 
 (defn ^:pub ^I32 cs-disclosure [^I32 open ^I32 ltr]
   (comment "The marker character for a disclosure style.")
@@ -1098,13 +1102,31 @@
                                  copies)))))))
         (return 1)))))
 
-(defn ^I32 cs-disclosure-of [^I32 row ^I32 rtl]
-  (comment "`disclosure-open` or `disclosure-closed`'s character via")
-  (comment "`cs-disclosure`, or 0 for any other style. §6.3 gives these two NO")
-  (comment "`symbols` descriptor -- `for symbols, see normative text below` --")
-  (comment "so the generated table has no symbol rows for them, correctly, and")
-  (comment "`cs-disclosure` holds the text's characters. Told apart by the")
-  (comment "name's twelfth letter, `o` or `c`.")
+(defn ^:pub ^I32 cs-disclosure-toward [^I32 side]
+  (comment "The small black triangle pointing at physical `side`: the")
+  (comment "specification's own examples, ▸ ◂ and ▾, and ▴ for the fourth")
+  (comment "way.")
+  (if (== side (px-right))
+    (return 9656))
+  (if (== side (px-left))
+    (return 9666))
+  (if (== side (px-top))
+    (return 9652))
+  (return 9662))
+
+(defn ^I32 cs-disclosure-of [^I32 row ^I32 mode ^I32 rtl]
+  (comment "`disclosure-open` or `disclosure-closed`'s character, or 0 for")
+  (comment "any other style. §6.3 gives these two NO `symbols` descriptor --")
+  (comment "`for symbols, see normative text below` -- so the generated table")
+  (comment "has no symbol rows for them, correctly. Told apart by the name's")
+  (comment "twelfth letter, `o` or `c`.")
+  (comment "")
+  (comment "`IF THE IMAGE IS DIRECTIONAL, IT MUST RESPOND TO THE WRITING MODE")
+  (comment "OF THE ELEMENT` (D873): a CLOSED marker points where the line")
+  (comment "goes, the INLINE-END side, and an OPEN one where the content")
+  (comment "opens, the BLOCK-END side -- so `vertical-rl` closes ▾ and opens")
+  (comment "◂. `cs-disclosure` answered for horizontal text alone, where the")
+  (comment "two are ▸ or ◂ and ▾ and it holds them still.")
   (if (!= (cs-row-field row 0) (cs-cyclic))
     (return 0))
   (if (!= (cs-row-field row 2) 0)
@@ -1114,12 +1136,18 @@
   (comment "cyclic with no symbols.")
   (if (< (cd-name-rows-at 0 row 1) 12)
     (return 0))
-  (let [^I32 c (cd-name-points-at 0 (+ (cd-name-rows-at 0 row 0) 11) 0)]
-    (if (== c 111)
-      (return (cs-disclosure 1 (- 1 rtl))))
-    (return (cs-disclosure 0 (- 1 rtl)))))
+  (let [^I32 c (cd-name-points-at 0 (+ (cd-name-rows-at 0 row 0) 11) 0)
+        ^:mut ^I32 dir (wm-ltr)]
+    (if (== rtl 1)
+      (set dir (wm-rtl)))
+    (let [^I32 used (wm-used-dir mode dir (wm-mixed))]
+      (if (== c 111)
+        (return (cs-disclosure-toward (wm-physical (lg-block-end) mode used))))
+      (return (cs-disclosure-toward (wm-physical (lg-inline-end) mode
+                                                 used))))))
 
-(defn ^:pub ^I32 cs-marker [^I32 row ^I32 value ^I32 rtl ^:mut ^Cells out
+(defn ^:pub ^I32 cs-marker [^I32 row ^I32 value ^I32 mode ^I32 rtl
+                            ^:mut ^Cells out
                             ^:mut ^Cells symbols ^:mut ^Cells rows
                             ^:mut ^Cells stack]
   (comment "The marker string for list item `value` in predefined style")
@@ -1138,7 +1166,7 @@
         ^:mut ^I32 tries 0]
     (if (< style 0)
       (set style 0))
-    (let [^I32 d (cs-disclosure-of style rtl)]
+    (let [^I32 d (cs-disclosure-of style mode rtl)]
       (if (> d 0)
         (do (cells-push out d)
             (set done 1))))

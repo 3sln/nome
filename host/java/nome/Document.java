@@ -3506,7 +3506,9 @@ public final class Document {
         }
         int rtl = value(el, "direction").trim().equals("rtl") ? 1 : 0;
         nome.Port.Cells outc = nome.Port.newCells();
-        nome.Counterstyle.csMarker(row, listItemValue(el), rtl, outc,
+        // AND ITS WRITING MODE, which a disclosure triangle points by (D873).
+        int mode = wmCode(value(el, "writing-mode"));
+        nome.Counterstyle.csMarker(row, listItemValue(el), mode, rtl, outc,
             csSymbols, nome.Port.newCells(), nome.Port.newCells());
         int start = nome.Port.cellsLen(text);
         for (int i = 0; i < nome.Port.cellsLen(outc); i++) {

@@ -2072,6 +2072,31 @@ func main() {
 		styled("decimal", "start=-2", "<li>b</li>"), "-2")
 	check("and a value outside a style's range falls back to decimal",
 		styled("lower-roman", "start=4000", "<li>b</li>"), "04")
+	// AND A DISCLOSURE TRIANGLE POINTS BY THE WRITING MODE (D873), §6.3's
+	// `must respond to the writing mode of the element`: closed points to the
+	// inline end, open to the block end.
+	tri := func(style, css string) string {
+		pdf := dtDoc(`<ul style="font:16px A;line-height:20px;list-style:` + style +
+			` inside;margin:0;padding:0;` + css + `"><li>b</li></ul>`)
+		out := ""
+		for _, c := range []rune{0x25B8, 0x25C2, 0x25BE, 0x25B4} {
+			if bytes.Contains(pdf, []byte(fmt.Sprintf("<%04X>", c))) {
+				out += string(c)
+			}
+		}
+		return out
+	}
+	for _, c := range [][3]string{
+		{"disclosure-closed", "", "▸"},
+		{"disclosure-closed", "direction:rtl", "◂"},
+		{"disclosure-open", "", "▾"},
+		{"disclosure-closed", "writing-mode:vertical-rl", "▾"},
+		{"disclosure-closed", "writing-mode:vertical-rl;direction:rtl", "▴"},
+		{"disclosure-open", "writing-mode:vertical-rl", "◂"},
+		{"disclosure-open", "writing-mode:vertical-lr", "▸"},
+	} {
+		check("a "+c[0]+" marker in "+c[1]+" points its way", tri(c[0], c[1]), c[2])
+	}
 	check("and a disc list's marker is a bullet",
 		fmt.Sprint(bytes.Contains(dtDoc(`<ul style="font:16px A;line-height:20px;`+
 			`list-style:disc inside;margin:0;padding:0"><li>b</li></ul>`), []byte("<2022>"))),
