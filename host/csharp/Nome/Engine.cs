@@ -867,6 +867,8 @@ public sealed class Engine {
         // given the assignment: `::slotted` and every selector that crosses a
         // shadow boundary reads it, and an unassigned arena makes each of them
         // match nothing.
+        // THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5.
+        nome.Slots.UaShadows(d.Nodes, d.Attrs, d.Text);
         nome.Slots.Assign(d.SlotOf, d.Nodes, d.Attrs, d.Text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
         // cascade before the document's own and loses to it on origin.
@@ -891,8 +893,10 @@ public sealed class Engine {
         // is wrapped in `:where()`, so every author rule beats it on specificity
         // and a tie with another zero goes to whichever came later, which is
         // always the author's.
+        // THE HINTS REACH EVERY TREE (D859): they are about each element's
+        // own attributes, wherever the element stands.
         d.AddSheetAt(System.Text.Encoding.UTF8.GetBytes(HintsSheet()),
-                     nome.Cascade.OrAuthor(), 0);
+                     nome.Cascade.OrAuthor(), 0).Tree = nome.Selectors.SelEveryTree();
         d.CollectSheets(this);
         d.Cascade(this);
         return d;

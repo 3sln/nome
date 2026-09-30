@@ -748,6 +748,8 @@ public final class Engine {
         // shadow boundary reads it, and an unassigned arena makes each of them
         // match nothing. The Go half does it after the expansion fixpoint, for
         // the same reason -- a slot's assignment is a function of the tree.
+        // THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5.
+        nome.Slots.uaShadows(d.nodes, d.attrs, d.text);
         nome.Slots.assign(d.slotOf, d.nodes, d.attrs, d.text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
         // cascade before the document's own and loses to it on origin.
@@ -772,9 +774,11 @@ public final class Engine {
         // it is wrapped in `:where()`, so every author rule beats it on
         // specificity and a tie with another zero goes to whichever came later,
         // which is always the author's.
+        // THE HINTS REACH EVERY TREE (D859): they are about each element's
+        // own attributes, wherever the element stands.
         d.addSheetAt(hintsSheet().getBytes(
             java.nio.charset.StandardCharsets.UTF_8),
-            nome.Cascade.orAuthor(), 0);
+            nome.Cascade.orAuthor(), 0).tree = nome.Selectors.selEveryTree();
         d.collectSheets(this);
         d.cascade(this);
         return d;

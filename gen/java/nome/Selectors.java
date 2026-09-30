@@ -2953,6 +2953,18 @@ public final class Selectors {
         // Every simple selector of one compound. Against one element,
         // unless the compound has a `::slotted()` -- then the rest of it
         // is about the slot and only the argument is about the element.
+        // 
+        // AND THE HOST IS FEATURELESS FROM INSIDE (CSS Scoping 1 §3.1): to
+        // a rule written in its shadow tree it matches only a compound that
+        // carries `:host` -- `div` does not match the `div` it hangs off,
+        // whether as the subject or as an ancestor a combinator reached. D859.
+        if (scope >= 0) {
+            if (el == Dom.nodeAt(nodes, scope, Dom.nfParent())) {
+                if (hasHost(prog, at, stop) == 0) {
+                    return 0;
+                }
+            }
+        }
         int sl = slottedAt(prog, at, stop);
         int pt = partAt(prog, at, stop);
         int subject = el;
@@ -3175,6 +3187,16 @@ public final class Selectors {
             if (p < 0) {
                 return 0;
             }
+            // A TOP-LEVEL ELEMENT OF A SHADOW TREE HAS THE HOST FOR ITS
+            // PARENT here, which is what makes `:host > p` mean anything
+            // (CSS Scoping 1 §3.1); `match-compound` then lets only a
+            // compound with `:host` match it. D859.
+            if (Dom.nodeAt(nodes, p, Dom.nfKind()) == Dom.nkShadow()) {
+                p = Dom.nodeAt(nodes, p, Dom.nfParent());
+            }
+            if (p < 0) {
+                return 0;
+            }
             if (Dom.nodeAt(nodes, p, Dom.nfKind()) != Dom.nkElement()) {
                 return 0;
             }
@@ -3210,6 +3232,92 @@ public final class Selectors {
                 }
             }
             anc = Dom.nodeAt(nodes, anc, Dom.nfParent());
+        }
+        return 0;
+    }
+    public static int hasHost(nome.Port.Cells prog, int at, int stop) {
+        // Whether a compound carries `:host` or `:host(…)`.
+        int i = at;
+        int more = 1;
+        while (more == 1) {
+            if (i >= stop) {
+                more = 0;
+            } else {
+                int op = nome.Port.cellsAt(prog, i);
+                if (op == opEnd()) {
+                    more = 0;
+                } else if (op == opOr()) {
+                    more = 0;
+                } else if (isCombinator(op) == 1) {
+                    more = 0;
+                } else {
+                    if (op == opPseudo()) {
+                        if (nome.Port.cellsAt(prog, i + 1) == psHost()) {
+                            return 1;
+                        }
+                    }
+                    if (op == opSub()) {
+                        if (nome.Port.cellsAt(prog, i + 1) == psHost()) {
+                            return 1;
+                        }
+                    }
+                    i += opWidth(prog, i);
+                }
+            }
+        }
+        return 0;
+    }
+    public static int selEveryTree() {
+        // A sheet that reaches every tree: the user-agent and user sheets,
+        // and the presentational hints. Not a node, so no `:host` or
+        // `::slotted()` from it ever matches, which is right: those name a
+        // tree, and this sheet belongs to none.
+        return -2;
+    }
+    public static int selReach(nome.Port.Cells nodes, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int scope) {
+        // Can the complex selector at `at`, written in the tree `scope`
+        // (a shadow root, or -1 for the document), reach `el` AT ALL?
+        // 
+        // CSS Scoping 1 §3: a stylesheet's rules match elements IN ITS OWN
+        // TREE, and cross a shadow boundary only by the three doors the
+        // specification gives them -- `:host` reaches the tree's HOST (and
+        // only a compound carrying it does: from inside, the host is
+        // `featureless`), `::slotted()` reaches the host's children the
+        // tree's slots took, and `::part()` reaches INTO a shadow tree from
+        // outside. `match-compound` already answers what each door
+        // matches; this answers whether the element is behind one at all.
+        // 
+        // UNTIL D859 NOTHING ASKED: a shadow tree's `<style>` styled the
+        // whole document, a document rule styled every shadow tree, and no
+        // host passed a sheet's tree, so `:host` never matched either. It is
+        // asked about the SUBJECT, once, by the cascade -- an ancestor a
+        // combinator walks to may stand in another tree, which is how
+        // `:host(.a) p` works.
+        int base = nome.Port.cellsLen(bounds);
+        int count = scanCompounds(bounds, prog, at, stop);
+        int start = nome.Port.cellsAt(bounds, base + (((count - 1) * 2) + 1));
+        nome.Port.cellsDrop(bounds, base);
+        if (scope == selEveryTree()) {
+            return 1;
+        }
+        if (partAt(prog, start, stop) >= 0) {
+            return 1;
+        }
+        if (slottedAt(prog, start, stop) >= 0) {
+            return 1;
+        }
+        // THE HOST IS BEHIND A DOOR TOO, and which compound may open it
+        // is `match-compound`'s question -- the featureless rule, one
+        // carrying `:host` -- so this lets it through and that decides.
+        // Asking here as well would be the same rule twice (a mutation
+        // showed the second copy could not be told from the first).
+        if (scope >= 0) {
+            if (el == Dom.nodeAt(nodes, scope, Dom.nfParent())) {
+                return 1;
+            }
+        }
+        if (treeOf(nodes, el) == scope) {
+            return 1;
         }
         return 0;
     }
@@ -3276,7 +3384,10 @@ public final class Selectors {
             if (el != Dom.nodeAt(nodes, scope, Dom.nfParent())) {
                 return 0;
             }
-            return matchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope, -1);
+            // THE ARGUMENT SEES THE HOST WITH ITS FEATURES: `:host(div)`
+            // asks whether the host is a `div`, which the featureless rule
+            // would refuse -- so it is matched as from no tree (D860).
+            return matchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, selEveryTree(), -1);
         }
         if (code == psSlotted()) {
             return 0;

@@ -76,6 +76,10 @@ func SrScopedRegistry() int32 {
 	return 16
 }
 
+func SrUaDetails() int32 {
+	return 32
+}
+
 func NfData() int32 {
 	return 4
 }

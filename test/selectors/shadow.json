@@ -27,7 +27,8 @@
   {"selector": "section > slot::slotted(*)", "scope": "host", "expect": ["lightA", "lightB"]},
   {"selector": "section > ::slotted(b)", "scope": "host", "expect": ["lightA"]},
   {"selector": "div > slot::slotted(*)", "scope": "host", "expect": []},
-  {"selector": "div ::slotted(*)", "scope": "host", "expect": ["lightA", "lightB"]},
+  {"selector": "div ::slotted(*)", "scope": "host", "expect": []},
+  {"selector": ":host ::slotted(*)", "scope": "host", "expect": ["lightA", "lightB"]},
   {"selector": "#wrap ::slotted(*)", "scope": "host", "expect": ["lightA", "lightB"]},
 
   {"selector": "::part(foo)", "scope": "host", "expect": []}

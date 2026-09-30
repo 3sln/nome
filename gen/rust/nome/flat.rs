@@ -95,18 +95,21 @@ pub fn flat_children(mut out: &mut crate::port::Cells, mut stack: &mut crate::po
     // trees is the document's to choose (D83).
     let mark: i32 = crate::port::cells_len(out);
     let base: i32 = crate::port::cells_len(stack);
-    let from: i32 = shadow_base(nodes, n);
-    push_reversed(stack, nodes, from);
+    // A SLOT'S CHILDREN are its assignments, or its own when it
+    // has none; anything else's come from its shadow root when it
+    // has one.
+    if is_slot(nodes, n) == 1 {
+        if push_assigned(stack, nodes, slotof, n) == 0 {
+            push_reversed(stack, nodes, n);
+        }
+    } else {
+        let from: i32 = shadow_base(nodes, n);
+        push_reversed(stack, nodes, from);
+    }
     while crate::port::cells_len(stack) > base {
         let c: i32 = crate::port::cells_at(stack, crate::port::cells_len(stack) - 1);
         crate::port::cells_drop(stack, crate::port::cells_len(stack) - 1);
-        if is_slot(nodes, c) == 1 {
-            if push_assigned(stack, nodes, slotof, c) == 0 {
-                push_reversed(stack, nodes, c);
-            }
-        } else {
-            crate::port::cells_push(out, c);
-        }
+        crate::port::cells_push(out, c);
     }
     return crate::port::cells_len(out) - mark;
 }

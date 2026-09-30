@@ -134,7 +134,8 @@
 |   <body>
 |     <div>
 |       <p>
-|         "hello"
+|         <slot>
+|           "hello"
 
 #data
 <div><template shadowrootmode=open><slot>fallback</slot></template></div>
@@ -152,7 +153,8 @@
 |   <head>
 |   <body>
 |     <div>
-|       "fallback"
+|       <slot>
+|         "fallback"
 
 #data
 <div><template shadowrootmode=open><slot name=a>A?</slot><slot>rest</slot></template><b slot=a>A</b>t</div>
@@ -183,10 +185,13 @@
 |   <head>
 |   <body>
 |     <div>
-|       <b>
-|         slot="a"
-|         "A"
-|       "t"
+|       <slot>
+|         name="a"
+|         <b>
+|           slot="a"
+|           "A"
+|       <slot>
+|         "t"
 
 #data
 <div><template shadowrootmode=open><slot>fallback</slot></template>hello</div>
@@ -207,7 +212,8 @@
 |   <head>
 |   <body>
 |     <div>
-|       "hello"
+|       <slot>
+|         "hello"
 
 #data
 <div><template shadowrootmode=open shadowrootslotassignment=manual><slot>fallback</slot></template>hello</div>
@@ -226,4 +232,5 @@
 |   <head>
 |   <body>
 |     <div>
-|       "fallback"
+|       <slot>
+|         "fallback"

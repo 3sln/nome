@@ -1,8 +1,16 @@
 ;; P2.8c: the flattened tree.
 ;;
-;; The tree LAYOUT walks, where a shadow host is replaced by its shadow tree
-;; and every `<slot>` by what was assigned to it -- or, when nothing was, by
-;; the slot's own children, which is what fallback content means.
+;; The tree LAYOUT walks, where a shadow host's children are its shadow tree's
+;; and a `<slot>`'s children are what was assigned to it -- or, when nothing
+;; was, its own children, which is what fallback content means.
+;;
+;; THE SLOT ITSELF STAYS IN THE TREE, which is CSS Scoping 1 §2.2's flat tree:
+;; `the slot's assigned nodes ... as its children`. It vanishes from LAYOUT only
+;; because HTML's user-agent sheet says `slot { display: contents }`. Until
+;; D859 this module replaced the slot outright, which was the same answer for
+;; every slot the sheet governs -- and the wrong one for `<details>`' second
+;; slot, whose `style` attribute is `display: block; content-visibility:
+;; hidden` and which is how a closed `<details>` hides what it holds.
 ;;
 ;; CHILDREN AT A TIME, not an iterator. A flattened `next sibling` would have
 ;; to know how the node was REACHED -- as a slot's assignment or as a plain
@@ -107,15 +115,18 @@
         ^I32 base (cells-len stack)]
     ;; Bound first: a read of  inside a call that also takes it is
     ;; the one thing Rust refuses.
-    (let [^I32 from (shadow-base nodes n)]
-      (push-reversed stack nodes from))
+    (comment "A SLOT'S CHILDREN are its assignments, or its own when it")
+    (comment "has none; anything else's come from its shadow root when it")
+    (comment "has one.")
+    (if (== (is-slot nodes n) 1)
+      (if (== (push-assigned stack nodes slotof n) 0)
+        (push-reversed stack nodes n))
+      (let [^I32 from (shadow-base nodes n)]
+        (push-reversed stack nodes from)))
     (while (> (cells-len stack) base)
       (let [^I32 c (cells-at stack (- (cells-len stack) 1))]
         (cells-drop stack (- (cells-len stack) 1))
-        (if (== (is-slot nodes c) 1)
-          (do (if (== (push-assigned stack nodes slotof c) 0)
-                (push-reversed stack nodes c)))
-          (cells-push out c))))
+        (cells-push out c)))
     (return (- (cells-len out) mark))))
 
 (defn ^:pub ^I32 probe [^:mut ^Cells out ^:mut ^Cells stack ^Cells nodes

@@ -147,7 +147,7 @@ case "$todo" in *rust*)
   cp kin/scripts/driver.rs "$work/rust/main.rs"
   (cd "$work/rust" && rustc --edition 2021 -O -o "$out/driver-rust" main.rs \
      2> "$work/rustc.log" \
-     || { echo "  FAIL rust refused the driver:"; sed 's/^/    /' "$work/rustc.log" | head -30; exit 1; })
+     || { echo "  FAIL rust refused the driver:"; grep -A12 '^error' "$work/rustc.log" | sed 's/^/    /' | head -60; exit 1; })
   ;;
 esac
 

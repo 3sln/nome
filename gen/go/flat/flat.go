@@ -106,18 +106,21 @@ func FlatChildren(out *port.Cells, stack *port.Cells, nodes *port.Cells, slotof 
 	// trees is the document's to choose (D83).
 	var mark int32 = port.CellsLen(out)
 	var base int32 = port.CellsLen(stack)
-	var from int32 = ShadowBase(nodes, n)
-	pushReversed(stack, nodes, from)
+	// A SLOT'S CHILDREN are its assignments, or its own when it
+	// has none; anything else's come from its shadow root when it
+	// has one.
+	if isSlot(nodes, n) == 1 {
+		if pushAssigned(stack, nodes, slotof, n) == 0 {
+			pushReversed(stack, nodes, n)
+		}
+	} else {
+		var from int32 = ShadowBase(nodes, n)
+		pushReversed(stack, nodes, from)
+	}
 	for port.CellsLen(stack) > base {
 		var c int32 = port.CellsAt(stack, port.CellsLen(stack)-1)
 		port.CellsDrop(stack, port.CellsLen(stack)-1)
-		if isSlot(nodes, c) == 1 {
-			if pushAssigned(stack, nodes, slotof, c) == 0 {
-				pushReversed(stack, nodes, c)
-			}
-		} else {
-			port.CellsPush(out, c)
-		}
+		port.CellsPush(out, c)
 	}
 	return port.CellsLen(out) - mark
 }

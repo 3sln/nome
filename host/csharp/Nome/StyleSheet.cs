@@ -61,6 +61,10 @@ public sealed class StyleSheet {
     public readonly System.Collections.Generic.List<string> Chain =
         new System.Collections.Generic.List<string>();
 
+    /// The shadow root the sheet was written in, or -1 for the document
+    /// (D859): `sel-reach` asks it, and `:host` needs it at all.
+    public int Tree = -1;
+
     internal StyleSheet(byte[] src, int origin, int ctx, bool inline) {
         Src = src;
         Origin = origin;
@@ -84,6 +88,7 @@ public sealed class StyleSheet {
         Src = other.Src;
         Origin = other.Origin;
         Ctx = other.Ctx;
+        Tree = other.Tree;
         Inline = other.Inline;
         Rules = other.Rules;
         Decls = other.Decls;

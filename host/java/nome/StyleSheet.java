@@ -78,6 +78,10 @@ public final class StyleSheet {
     /// which is what stops `a.css` importing itself.
     public final java.util.List<String> chain = new java.util.ArrayList<>();
 
+    /// The shadow root the sheet was written in, or -1 for the document
+    /// (D859): `sel-reach` asks it, and `:host` needs it at all.
+    public int tree = -1;
+
     StyleSheet(byte[] src, int origin, int ctx, boolean inline) {
         this.src = src;
         this.origin = origin;
@@ -101,6 +105,7 @@ public final class StyleSheet {
         this.src = other.src;
         this.origin = other.origin;
         this.ctx = other.ctx;
+        this.tree = other.tree;
         this.inline = other.inline;
         this.rules = other.rules;
         this.decls = other.decls;

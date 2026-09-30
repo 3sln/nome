@@ -242,7 +242,7 @@
   },
   {
    "name": "a replaced element's children are not its box's",
-   "html": "<div><object><p>fallback</p></object></div>",
+   "html": "<div><object data=pic.png><p>fallback</p></object></div>",
    "css": "",
    "want": "html[body[div[object[]]]]"
   },
@@ -442,7 +442,13 @@
    "name": "a summary is a list item, which is where the disclosure triangle comes from",
    "html": "<details><summary>s</summary>t</details>",
    "css": "",
-   "want": "html[body[details[summary[marker[]|'s']|anon['t']]]]"
+   "want": "html[body[details[summary[marker[]|'s']|slot[]]]]"
+  },
+  {
+   "name": "and an open details' contents are in its second slot's block (HTML 15.5.5, D859)",
+   "html": "<details open><summary>s</summary>t</details>",
+   "css": "",
+   "want": "html[body[details[summary[marker[]|'s']|slot['t']]]]"
   },
   {
    "name": "a split inline list item has ONE marker, on the first fragment",

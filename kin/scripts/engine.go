@@ -1707,6 +1707,94 @@ func main() {
 	check("and content-visibility: auto draws everything",
 		fmt.Sprint(bytes.Count(cvAuto, []byte(" Tj\n"))), "6")
 
+	// AND A `<details>` IS HTML §15.5.5's SHADOW TREE (D859): its first
+	// `summary` child in the first slot, everything else in a second whose
+	// `content-visibility` is `hidden` until the element is `open`, and a
+	// DEFAULT SUMMARY -- `Details` -- when it has no `<summary>`.
+	dtDoc := func(body string) []byte {
+		return renderText(`<html><head><style>` + fontCSS +
+			`body{margin:0;display:contents}` +
+			`details,p,summary{font:16px A;line-height:20px;width:400px;margin:0}` +
+			`</style></head><body>` + body + `</body></html>`)
+	}
+	tjs := func(pdf []byte) int { return bytes.Count(pdf, []byte(" Tj\n")) }
+	// AND A SHADOW TREE'S STYLES STAY IN IT, BOTH WAYS (D859), CSS Scoping 1
+	// §3: until D859 no host told the cascade which tree a sheet was written
+	// in, so a shadow `<style>` styled the whole document, a document rule
+	// styled every shadow tree, and `:host` never matched -- which is what left
+	// `<details>`' default summary a plain block.
+	{
+		g := nomeapi.New(nomeapi.NewConfig())
+		colourIn := func(html, id string) string {
+			dd := g.Expand(`<html><body>` + html + `</body></html>`)
+			dd.Resolve(g)
+			for _, el := range dd.Elements() {
+				if dd.Attr(el, "id") == id {
+					return dd.Value(el, "color")
+				}
+			}
+			return "missing"
+		}
+		check("a shadow tree's sheet does not reach the document",
+			colourIn(`<div><template shadowrootmode=open><style>p{color:red}</style>`+
+				`<slot></slot></template></div><p id=t>x</p>`, "t"), "canvastext")
+		check("and a document sheet does not reach into a shadow tree",
+			colourIn(`<style>p{color:red}</style><div><template shadowrootmode=open>`+
+				`<p id=t>x</p></template></div>`, "t"), "canvastext")
+		check("but it still styles its own tree",
+			colourIn(`<div><template shadowrootmode=open><style>p{color:red}</style>`+
+				`<p id=t>x</p></template></div>`, "t"), "red")
+		check("and :host is the element it hangs off",
+			colourIn(`<div id=t><template shadowrootmode=open><style>:host{color:red}`+
+				`</style></template></div>`, "t"), "red")
+		check("and :host > p is a top-level element of its tree",
+			colourIn(`<div><template shadowrootmode=open><style>:host > p{color:red}`+
+				`</style><p id=t>x</p></template></div>`, "t"), "red")
+		// THE HOST IS FEATURELESS FROM INSIDE: `div > p` does not match through
+		// the `div` the tree hangs off; only `:host` names it.
+		check("and a plain selector does not match the host",
+			colourIn(`<div><template shadowrootmode=open><style>div > p{color:red}`+
+				`</style><p id=t>x</p></template></div>`, "t"), "canvastext")
+		// AND THE USER-AGENT SHEET STILL REACHES EVERY TREE, which is what the
+		// cascade's origin rule is for: a `<p>` in a shadow tree is a block.
+		dd := g.Expand(`<html><body><div><template shadowrootmode=open><p id=t>x</p>` +
+			`</template></div></body></html>`)
+		dd.Resolve(g)
+		for _, el := range dd.Elements() {
+			if dd.Attr(el, "id") == "t" {
+				check("and the user-agent sheet reaches inside", dd.Value(el, "display"),
+					"block")
+			}
+		}
+		// SO `<details>`' DEFAULT SUMMARY IS A LIST ITEM, by §15.5.5's own
+		// `:host summary` rule.
+		dd = g.Expand(`<html><body><details><p>x</p></details></body></html>`)
+		dd.Resolve(g)
+		for _, el := range dd.Elements() {
+			if dd.TagName(el) == "summary" {
+				check("and a details' default summary is a closed disclosure list item",
+					dd.Value(el, "display")+" "+dd.Value(el, "list-style-type"),
+					"list-item disclosure-closed")
+			}
+		}
+	}
+	check("a closed details draws its summary and not what it holds",
+		fmt.Sprint(tjs(dtDoc(`<details><summary>Hi</summary><p>hello</p></details>`))),
+		"2")
+	check("and an open one draws both",
+		fmt.Sprint(tjs(dtDoc(`<details open><summary>Hi</summary><p>hello</p></details>`))),
+		"7")
+	// THE DEFAULT SUMMARY is seven glyphs, `Details`, and the author's summary
+	// REPLACES it rather than joining it -- the first slot takes the author's.
+	check("and one with no summary shows the default, Details",
+		fmt.Sprint(tjs(dtDoc(`<details><p>hello</p></details>`)),
+			tjs(dtDoc(`<details open><p>hello</p></details>`))), "7 12")
+	// AND ONLY THE FIRST `summary` IS THE SUMMARY: a second one is content, and
+	// hidden with the rest while the element is closed.
+	check("and a second summary is content",
+		fmt.Sprint(tjs(dtDoc(`<details><summary>Hi</summary><summary>hello</summary></details>`))),
+		"2")
+
 	// AND A LIGATURE COPIES AS EVERY CHARACTER IT DREW, which until D854 it
 	// did not: `fi` in LookupsLatin is ONE glyph, 57, and its entry named the
 	// `f` alone, so a reader copying `fix` got `fx`. §9.10.3 allows a string.

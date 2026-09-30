@@ -48,7 +48,12 @@ The two origin rows are written twice over, `author beats user` and
 by nothing but the row index would pass the first one and fail the second.
 
 `a normal outer context wins` and `an important inner context wins` are the
-pair: SPEC follows §6.1 in reversing the context comparison for important
+pair -- and since D860 they are asked about the HOST, `#host` from the document
+against `:host` from its shadow tree, because that is an element both rules can
+REACH. They were written against a `<p>` inside the shadow tree, which a
+document rule cannot match at all (CSS Scoping 1 §3): until D860 no sheet was
+confined to its tree, so the document's `p` reached in and the case measured a
+cascade step on a match that should not have happened. The pair: SPEC follows §6.1 in reversing the context comparison for important
 declarations, exactly as importance reverses the origins, so a single
 comparison that did not flip would answer one of those two rows wrongly. Both
 were seen red against a rank that omits the flip.

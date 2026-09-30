@@ -95,18 +95,21 @@ public static class Flat {
         // trees is the document's to choose (D83).
         int mark = nome.Port.CellsLen(@out);
         int @base = nome.Port.CellsLen(stack);
-        int from = ShadowBase(nodes, n);
-        PushReversed(stack, nodes, from);
+        // A SLOT'S CHILDREN are its assignments, or its own when it
+        // has none; anything else's come from its shadow root when it
+        // has one.
+        if (IsSlot(nodes, n) == 1) {
+            if (PushAssigned(stack, nodes, slotof, n) == 0) {
+                PushReversed(stack, nodes, n);
+            }
+        } else {
+            int from = ShadowBase(nodes, n);
+            PushReversed(stack, nodes, from);
+        }
         while (nome.Port.CellsLen(stack) > @base) {
             int c = nome.Port.CellsAt(stack, nome.Port.CellsLen(stack) - 1);
             nome.Port.CellsDrop(stack, nome.Port.CellsLen(stack) - 1);
-            if (IsSlot(nodes, c) == 1) {
-                if (PushAssigned(stack, nodes, slotof, c) == 0) {
-                    PushReversed(stack, nodes, c);
-                }
-            } else {
-                nome.Port.CellsPush(@out, c);
-            }
+            nome.Port.CellsPush(@out, c);
         }
         return nome.Port.CellsLen(@out) - mark;
     }

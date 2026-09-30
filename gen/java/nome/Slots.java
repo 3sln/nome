@@ -131,6 +131,163 @@ public final class Slots {
         }
         return count;
     }
+    public static final int[] UA_BYTES = {
+        115, 108, 111, 116, 115, 117, 109, 109, 97, 114, 121, 68, 101, 116, 97, 105,
+        108, 115, 115, 116, 121, 108, 101, 100, 105, 115, 112, 108, 97, 121, 58, 32,
+        98, 108, 111, 99, 107, 59, 100, 105, 115, 112, 108, 97, 121, 58, 32, 98,
+        108, 111, 99, 107, 59, 32, 99, 111, 110, 116, 101, 110, 116, 45, 118, 105,
+        115, 105, 98, 105, 108, 105, 116, 121, 58, 32, 104, 105, 100, 100, 101, 110,
+        59, 58, 104, 111, 115, 116, 32, 115, 117, 109, 109, 97, 114, 121, 32, 123,
+        32, 100, 105, 115, 112, 108, 97, 121, 58, 32, 108, 105, 115, 116, 45, 105,
+        116, 101, 109, 59, 32, 99, 111, 117, 110, 116, 101, 114, 45, 105, 110, 99,
+        114, 101, 109, 101, 110, 116, 58, 32, 108, 105, 115, 116, 45, 105, 116, 101,
+        109, 32, 48, 59, 32, 108, 105, 115, 116, 45, 115, 116, 121, 108, 101, 58,
+        32, 100, 105, 115, 99, 108, 111, 115, 117, 114, 101, 45, 99, 108, 111, 115,
+        101, 100, 32, 105, 110, 115, 105, 100, 101, 59, 32, 125, 32, 58, 104, 111,
+        115, 116, 40, 91, 111, 112, 101, 110, 93, 41, 32, 115, 117, 109, 109, 97,
+        114, 121, 32, 123, 32, 108, 105, 115, 116, 45, 115, 116, 121, 108, 101, 45,
+        116, 121, 112, 101, 58, 32, 100, 105, 115, 99, 108, 111, 115, 117, 114, 101,
+        45, 111, 112, 101, 110, 59, 32, 125
+    };
+    public static int uaSlotAt() {
+        return 0;
+    }
+    public static int uaSlotLen() {
+        return 4;
+    }
+    public static int uaSummaryAt() {
+        return 4;
+    }
+    public static int uaSummaryLen() {
+        return 7;
+    }
+    public static int uaLabelAt() {
+        return 11;
+    }
+    public static int uaLabelLen() {
+        return 7;
+    }
+    public static int uaStyleAt() {
+        return 18;
+    }
+    public static int uaStyleLen() {
+        return 5;
+    }
+    public static int uaShownAt() {
+        return 23;
+    }
+    public static int uaShownLen() {
+        return 15;
+    }
+    public static int uaHiddenAt() {
+        return 38;
+    }
+    public static int uaHiddenLen() {
+        return 43;
+    }
+    public static int uaSheetAt() {
+        return 81;
+    }
+    public static int uaSheetLen() {
+        return 167;
+    }
+    public static int uaRun(nome.Port.Cells text, int from, int n) {
+        // Copies `n` bytes of `ua-bytes` into the text arena. Answers
+        // where they start.
+        int start = nome.Port.cellsLen(text);
+        int i = 0;
+        while (i < n) {
+            Dom.textPush(text, UA_BYTES[from + i]);
+            i += 1;
+        }
+        return start;
+    }
+    public static int uaElement(nome.Port.Cells nodes, nome.Port.Cells text, int from, int n, int tag) {
+        int start = uaRun(text, from, n);
+        return Dom.newElement(nodes, start, n, tag, Dom.nsHtml());
+    }
+    public static int uaText(nome.Port.Cells nodes, nome.Port.Cells text, int from, int n) {
+        int start = uaRun(text, from, n);
+        return Dom.newNode(nodes, Dom.nkText(), start, n);
+    }
+    public static int uaDetails(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, int host) {
+        // §15.5.5's three children under a closed root on `host`.
+        int root = Dom.newNode(nodes, Dom.nkShadow(), 0, 0);
+        Dom.nodePut(nodes, root, Dom.nfShadowMode(), Dom.srClosed());
+        Dom.nodePut(nodes, root, Dom.nfShadowFlags(), Dom.srUaDetails());
+        Dom.nodePut(nodes, host, Dom.nfShadow(), root);
+        Dom.nodePut(nodes, root, Dom.nfParent(), host);
+        int first = uaElement(nodes, text, uaSlotAt(), uaSlotLen(), Tags.tagSlot());
+        int fallback = uaElement(nodes, text, uaSummaryAt(), uaSummaryLen(), Tags.tagSummary());
+        int label = uaText(nodes, text, uaLabelAt(), uaLabelLen());
+        int rest = uaElement(nodes, text, uaSlotAt(), uaSlotLen(), Tags.tagSlot());
+        int sheet = uaElement(nodes, text, uaStyleAt(), uaStyleLen(), Tags.tagStyle());
+        int css = uaText(nodes, text, uaSheetAt(), uaSheetLen());
+        Dom.appendChild(nodes, root, first);
+        Dom.appendChild(nodes, first, fallback);
+        Dom.appendChild(nodes, fallback, label);
+        Dom.appendChild(nodes, root, rest);
+        Dom.appendChild(nodes, root, sheet);
+        Dom.appendChild(nodes, sheet, css);
+        // THE SECOND SLOT'S `style`, by whether the host is `open`.
+        int an = uaRun(text, uaStyleAt(), uaStyleLen());
+        if (namedAttr(nodes, attrs, text, host, 111, 112, 101, 110) >= 0) {
+            Dom.addAttr(nodes, attrs, rest, an, uaStyleLen(), uaRun(text, uaShownAt(), uaShownLen()), uaShownLen());
+        } else {
+            Dom.addAttr(nodes, attrs, rest, an, uaStyleLen(), uaRun(text, uaHiddenAt(), uaHiddenLen()), uaHiddenLen());
+        }
+        return root;
+    }
+    public static int uaShadows(nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text) {
+        // Attach every user-agent shadow tree the document needs. Answers
+        // how many. Run once, after expansion and before `assign`: an
+        // element that already has a shadow root keeps it.
+        int n = Dom.nodeCount(nodes);
+        int i = 0;
+        int count = 0;
+        while (i < n) {
+            if (Dom.nodeAt(nodes, i, Dom.nfKind()) == Dom.nkElement()) {
+                if (Dom.nodeAt(nodes, i, Dom.nfTag()) == Tags.tagDetails()) {
+                    if (Dom.nodeAt(nodes, i, Dom.nfShadow()) < 0) {
+                        uaDetails(nodes, attrs, text, i);
+                        count += 1;
+                    }
+                }
+            }
+            i += 1;
+        }
+        return count;
+    }
+    public static int assignDetails(nome.Port.Cells slotof, nome.Port.Cells nodes, int host, int shadow) {
+        // §15.5.5's assignment: the host's FIRST `summary` element child
+        // to the first slot, and every other slottable child to the
+        // second -- by position and tag, not by any `slot` attribute.
+        int first = Dom.firstChild(nodes, shadow);
+        int rest = Dom.nodeAt(nodes, first, Dom.nfNext());
+        int taken = 0;
+        int count = 0;
+        int c = Dom.firstChild(nodes, host);
+        while (c >= 0) {
+            if (slottable(nodes, c) == 1) {
+                if (taken == 0) {
+                    if (Dom.nodeAt(nodes, c, Dom.nfKind()) == Dom.nkElement()) {
+                        if (Dom.nodeAt(nodes, c, Dom.nfTag()) == Tags.tagSummary()) {
+                            taken = 1;
+                        }
+                    }
+                }
+                if (taken == 1) {
+                    nome.Port.cellsSet(slotof, c, first);
+                    taken = 2;
+                } else {
+                    nome.Port.cellsSet(slotof, c, rest);
+                }
+                count += 1;
+            }
+            c = Dom.nodeAt(nodes, c, Dom.nfNext());
+        }
+        return count;
+    }
     public static int assign(nome.Port.Cells slotof, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text) {
         // Assign every shadow host's children in the document. Answers how
         // many slottables found a slot.
@@ -151,7 +308,9 @@ public final class Slots {
                 int sh = Dom.nodeAt(nodes, i, Dom.nfShadow());
                 if (sh >= 0) {
                     if (Dom.nodeAt(nodes, sh, Dom.nfKind()) == Dom.nkShadow()) {
-                        if ((Dom.nodeAt(nodes, sh, Dom.nfShadowFlags()) & Dom.srManualSlots()) == 0) {
+                        if ((Dom.nodeAt(nodes, sh, Dom.nfShadowFlags()) & Dom.srUaDetails()) != 0) {
+                            count += assignDetails(slotof, nodes, i, sh);
+                        } else if ((Dom.nodeAt(nodes, sh, Dom.nfShadowFlags()) & Dom.srManualSlots()) == 0) {
                             count += assignHost(slotof, nodes, attrs, text, i, sh);
                         }
                     }

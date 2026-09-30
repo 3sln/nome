@@ -56,6 +56,9 @@ public static class Dom {
     public static int SrScopedRegistry() {
         return 16;
     }
+    public static int SrUaDetails() {
+        return 32;
+    }
     public static int NfData() {
         return 4;
     }

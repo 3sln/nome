@@ -1824,6 +1824,7 @@
 (declarefn slotted-at)
 (declarefn chain-anchor)
 (declarefn part-at)
+(declarefn has-host)
 (declarefn part-host)
 (declarefn part-names-match)
 (declarefn find-attr-named)
@@ -2289,7 +2290,7 @@
                   (set i (+ i (op-width prog i)))))))))) 
     (return -1)))
 
-(defn ^I32 tree-of [^Cells nodes ^I32 n]
+(defn ^:pub ^I32 tree-of [^Cells nodes ^I32 n]
   (comment "Which tree a node is in: the shadow root above it, or -1 for the")
   (comment "document. A shadow root answers ITSELF, which is what its own")
   (comment "children want and never what its host wants -- so callers pass")
@@ -2538,6 +2539,15 @@
   (comment "Every simple selector of one compound. Against one element,")
   (comment "unless the compound has a `::slotted()` -- then the rest of it")
   (comment "is about the slot and only the argument is about the element.")
+  (comment "")
+  (comment "AND THE HOST IS FEATURELESS FROM INSIDE (CSS Scoping 1 §3.1): to")
+  (comment "a rule written in its shadow tree it matches only a compound that")
+  (comment "carries `:host` -- `div` does not match the `div` it hangs off,")
+  (comment "whether as the subject or as an ancestor a combinator reached. D859.")
+  (if (>= scope 0)
+    (if (== el (node-at nodes scope (nf-parent)))
+      (if (== (has-host prog at stop) 0)
+        (return 0))))
   (let [^I32 sl (slotted-at prog at stop)
         ^I32 pt (part-at prog at stop)
         ^:mut ^I32 subject el]
@@ -2754,7 +2764,15 @@
                                   stop slotof reg el scope)
         ^I32 comb (cells-at bounds (+ base (* k 2)))]
     (if (== comb (op-child))
-      (let [^I32 p (node-at nodes anchor (nf-parent))]
+      (let [^:mut ^I32 p (node-at nodes anchor (nf-parent))]
+        (if (< p 0)
+          (return 0))
+        (comment "A TOP-LEVEL ELEMENT OF A SHADOW TREE HAS THE HOST FOR ITS")
+        (comment "PARENT here, which is what makes `:host > p` mean anything")
+        (comment "(CSS Scoping 1 §3.1); `match-compound` then lets only a")
+        (comment "compound with `:host` match it. D859.")
+        (if (== (node-at nodes p (nf-kind)) (nk-shadow))
+          (set p (node-at nodes p (nf-parent))))
         (if (< p 0)
           (return 0))
         (if (!= (node-at nodes p (nf-kind)) (nk-element))
@@ -2790,6 +2808,78 @@
                 (return 1)))
             (set anc (node-at nodes anc (nf-parent)))))
       (return 0))))
+
+(defn ^I32 has-host [^Cells prog ^I32 at ^I32 stop]
+  (comment "Whether a compound carries `:host` or `:host(…)`.")
+  (let [^:mut ^I32 i at
+        ^:mut ^I32 more 1]
+    (while (== more 1)
+      (if (>= i stop)
+        (set more 0)
+        (let [^I32 op (cells-at prog i)]
+          (if (== op (op-end))
+            (set more 0)
+            (if (== op (op-or))
+              (set more 0)
+              (if (== (is-combinator op) 1)
+                (set more 0)
+                (do (if (== op (op-pseudo))
+                      (if (== (cells-at prog (+ i 1)) (ps-host))
+                        (return 1)))
+                    (if (== op (op-sub))
+                      (if (== (cells-at prog (+ i 1)) (ps-host))
+                        (return 1)))
+                    (set i (+ i (op-width prog i))))))))))
+    (return 0)))
+
+(defn ^:pub ^I32 sel-every-tree []
+  (comment "A sheet that reaches every tree: the user-agent and user sheets,")
+  (comment "and the presentational hints. Not a node, so no `:host` or")
+  (comment "`::slotted()` from it ever matches, which is right: those name a")
+  (comment "tree, and this sheet belongs to none.")
+  (return -2))
+
+(defn ^:pub ^I32 sel-reach [^Cells nodes ^Cells prog ^:mut ^Cells bounds
+                            ^I32 at ^I32 stop ^I32 el ^I32 scope]
+  (comment "Can the complex selector at `at`, written in the tree `scope`")
+  (comment "(a shadow root, or -1 for the document), reach `el` AT ALL?")
+  (comment "")
+  (comment "CSS Scoping 1 §3: a stylesheet's rules match elements IN ITS OWN")
+  (comment "TREE, and cross a shadow boundary only by the three doors the")
+  (comment "specification gives them -- `:host` reaches the tree's HOST (and")
+  (comment "only a compound carrying it does: from inside, the host is")
+  (comment "`featureless`), `::slotted()` reaches the host's children the")
+  (comment "tree's slots took, and `::part()` reaches INTO a shadow tree from")
+  (comment "outside. `match-compound` already answers what each door")
+  (comment "matches; this answers whether the element is behind one at all.")
+  (comment "")
+  (comment "UNTIL D859 NOTHING ASKED: a shadow tree's `<style>` styled the")
+  (comment "whole document, a document rule styled every shadow tree, and no")
+  (comment "host passed a sheet's tree, so `:host` never matched either. It is")
+  (comment "asked about the SUBJECT, once, by the cascade -- an ancestor a")
+  (comment "combinator walks to may stand in another tree, which is how")
+  (comment "`:host(.a) p` works.")
+  (let [^I32 base (cells-len bounds)
+        ^I32 count (scan-compounds bounds prog at stop)
+        ^I32 start (cells-at bounds (+ base (+ (* (- count 1) 2) 1)))]
+    (cells-drop bounds base)
+    (if (== scope (sel-every-tree))
+      (return 1))
+    (if (>= (part-at prog start stop) 0)
+      (return 1))
+    (if (>= (slotted-at prog start stop) 0)
+      (return 1))
+    (comment "THE HOST IS BEHIND A DOOR TOO, and which compound may open it")
+    (comment "is `match-compound`'s question -- the featureless rule, one")
+    (comment "carrying `:host` -- so this lets it through and that decides.")
+    (comment "Asking here as well would be the same rule twice (a mutation")
+    (comment "showed the second copy could not be told from the first).")
+    (if (>= scope 0)
+      (if (== el (node-at nodes scope (nf-parent)))
+        (return 1)))
+    (if (== (tree-of nodes el) scope)
+      (return 1))
+    (return 0)))
 
 (defn ^:pub ^I32 match-complex-as [^Cells nodes ^Cells attrs ^Cells text
                                    ^Blob b ^Cells toks ^Cells prog
@@ -2866,8 +2956,11 @@
     (if (== code (ps-host))
       (do (if (< scope 0) (return 0))
           (if (!= el (node-at nodes scope (nf-parent))) (return 0))
+          (comment "THE ARGUMENT SEES THE HOST WITH ITS FEATURES: `:host(div)`")
+          (comment "asks whether the host is a `div`, which the featureless rule")
+          (comment "would refuse -- so it is matched as from no tree (D860).")
           (return (match-list nodes attrs text b toks prog bounds from stop
-                              el root slotof reg scope -1))))
+                              el root slotof reg (sel-every-tree) -1))))
     ;; `::slotted(x)` IS NOT ANSWERED HERE. It is a pseudo-ELEMENT, and the
     ;; compound carrying it describes two elements at once, so `match-compound`
     ;; takes it out of the compound before any of this runs and asks the two

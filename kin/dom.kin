@@ -80,6 +80,10 @@
 ;; registry is null, then return null", so nothing inside such a tree is ever
 ;; a defined custom element.
 (defn ^:pub ^I32 sr-scoped-registry [] (return 16))
+;; A USER-AGENT SHADOW ROOT for `<details>` (HTML §15.5.5), which nome attaches
+;; and no markup can: its slots take the host's children by §15.5.5's rule --
+;; the first `summary` child, then the rest -- and not by name. D859.
+(defn ^:pub ^I32 sr-ua-details [] (return 32))
 (defn ^:pub ^I32 nf-data [] (return 4))
 (defn ^:pub ^I32 nf-data-span [] (return 5))
 

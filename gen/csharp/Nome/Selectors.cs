@@ -2648,7 +2648,7 @@ public static class Selectors {
         }
         return -1;
     }
-    internal static int TreeOf(nome.Port.Cells nodes, int n) {
+    public static int TreeOf(nome.Port.Cells nodes, int n) {
         // Which tree a node is in: the shadow root above it, or -1 for the
         // document. A shadow root answers ITSELF, which is what its own
         // children want and never what its host wants -- so callers pass
@@ -2953,6 +2953,18 @@ public static class Selectors {
         // Every simple selector of one compound. Against one element,
         // unless the compound has a `::slotted()` -- then the rest of it
         // is about the slot and only the argument is about the element.
+        // 
+        // AND THE HOST IS FEATURELESS FROM INSIDE (CSS Scoping 1 §3.1): to
+        // a rule written in its shadow tree it matches only a compound that
+        // carries `:host` -- `div` does not match the `div` it hangs off,
+        // whether as the subject or as an ancestor a combinator reached. D859.
+        if (scope >= 0) {
+            if (el == Dom.NodeAt(nodes, scope, Dom.NfParent())) {
+                if (HasHost(prog, at, stop) == 0) {
+                    return 0;
+                }
+            }
+        }
         int sl = SlottedAt(prog, at, stop);
         int pt = PartAt(prog, at, stop);
         int subject = el;
@@ -3175,6 +3187,16 @@ public static class Selectors {
             if (p < 0) {
                 return 0;
             }
+            // A TOP-LEVEL ELEMENT OF A SHADOW TREE HAS THE HOST FOR ITS
+            // PARENT here, which is what makes `:host > p` mean anything
+            // (CSS Scoping 1 §3.1); `match-compound` then lets only a
+            // compound with `:host` match it. D859.
+            if (Dom.NodeAt(nodes, p, Dom.NfKind()) == Dom.NkShadow()) {
+                p = Dom.NodeAt(nodes, p, Dom.NfParent());
+            }
+            if (p < 0) {
+                return 0;
+            }
             if (Dom.NodeAt(nodes, p, Dom.NfKind()) != Dom.NkElement()) {
                 return 0;
             }
@@ -3210,6 +3232,92 @@ public static class Selectors {
                 }
             }
             anc = Dom.NodeAt(nodes, anc, Dom.NfParent());
+        }
+        return 0;
+    }
+    internal static int HasHost(nome.Port.Cells prog, int at, int stop) {
+        // Whether a compound carries `:host` or `:host(…)`.
+        int i = at;
+        int more = 1;
+        while (more == 1) {
+            if (i >= stop) {
+                more = 0;
+            } else {
+                int op = nome.Port.CellsAt(prog, i);
+                if (op == OpEnd()) {
+                    more = 0;
+                } else if (op == OpOr()) {
+                    more = 0;
+                } else if (IsCombinator(op) == 1) {
+                    more = 0;
+                } else {
+                    if (op == OpPseudo()) {
+                        if (nome.Port.CellsAt(prog, i + 1) == PsHost()) {
+                            return 1;
+                        }
+                    }
+                    if (op == OpSub()) {
+                        if (nome.Port.CellsAt(prog, i + 1) == PsHost()) {
+                            return 1;
+                        }
+                    }
+                    i += OpWidth(prog, i);
+                }
+            }
+        }
+        return 0;
+    }
+    public static int SelEveryTree() {
+        // A sheet that reaches every tree: the user-agent and user sheets,
+        // and the presentational hints. Not a node, so no `:host` or
+        // `::slotted()` from it ever matches, which is right: those name a
+        // tree, and this sheet belongs to none.
+        return -2;
+    }
+    public static int SelReach(nome.Port.Cells nodes, nome.Port.Cells prog, nome.Port.Cells bounds, int at, int stop, int el, int scope) {
+        // Can the complex selector at `at`, written in the tree `scope`
+        // (a shadow root, or -1 for the document), reach `el` AT ALL?
+        // 
+        // CSS Scoping 1 §3: a stylesheet's rules match elements IN ITS OWN
+        // TREE, and cross a shadow boundary only by the three doors the
+        // specification gives them -- `:host` reaches the tree's HOST (and
+        // only a compound carrying it does: from inside, the host is
+        // `featureless`), `::slotted()` reaches the host's children the
+        // tree's slots took, and `::part()` reaches INTO a shadow tree from
+        // outside. `match-compound` already answers what each door
+        // matches; this answers whether the element is behind one at all.
+        // 
+        // UNTIL D859 NOTHING ASKED: a shadow tree's `<style>` styled the
+        // whole document, a document rule styled every shadow tree, and no
+        // host passed a sheet's tree, so `:host` never matched either. It is
+        // asked about the SUBJECT, once, by the cascade -- an ancestor a
+        // combinator walks to may stand in another tree, which is how
+        // `:host(.a) p` works.
+        int @base = nome.Port.CellsLen(bounds);
+        int count = ScanCompounds(bounds, prog, at, stop);
+        int start = nome.Port.CellsAt(bounds, @base + (((count - 1) * 2) + 1));
+        nome.Port.CellsDrop(bounds, @base);
+        if (scope == SelEveryTree()) {
+            return 1;
+        }
+        if (PartAt(prog, start, stop) >= 0) {
+            return 1;
+        }
+        if (SlottedAt(prog, start, stop) >= 0) {
+            return 1;
+        }
+        // THE HOST IS BEHIND A DOOR TOO, and which compound may open it
+        // is `match-compound`'s question -- the featureless rule, one
+        // carrying `:host` -- so this lets it through and that decides.
+        // Asking here as well would be the same rule twice (a mutation
+        // showed the second copy could not be told from the first).
+        if (scope >= 0) {
+            if (el == Dom.NodeAt(nodes, scope, Dom.NfParent())) {
+                return 1;
+            }
+        }
+        if (TreeOf(nodes, el) == scope) {
+            return 1;
         }
         return 0;
     }
@@ -3276,7 +3384,10 @@ public static class Selectors {
             if (el != Dom.NodeAt(nodes, scope, Dom.NfParent())) {
                 return 0;
             }
-            return MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, scope, -1);
+            // THE ARGUMENT SEES THE HOST WITH ITS FEATURES: `:host(div)`
+            // asks whether the host is a `div`, which the featureless rule
+            // would refuse -- so it is matched as from no tree (D860).
+            return MatchList(nodes, attrs, text, b, toks, prog, bounds, from, stop, el, root, slotof, reg, SelEveryTree(), -1);
         }
         if (code == PsSlotted()) {
             return 0;

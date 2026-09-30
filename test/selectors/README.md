@@ -72,6 +72,13 @@ three consequences — the rest of the compound tests the slot
 (`::slotted(b)`), and the combinator chain continues from the slot
 (`section > slot::slotted(*)` matches, `div > slot::slotted(*)` does not).
 
+**And the host is featureless from inside** (CSS Scoping 1 §3.1): it stands
+at the top of its shadow tree for combinators, but only `:host` matches it. So
+`div ::slotted(*)`, scoped to a `div` host, matches nothing, and
+`:host ::slotted(*)` matches both slotted children. Until D860 this corpus said
+the opposite about `div ::slotted(*)` -- the host matched as an ordinary
+`div` -- and nothing in nome had implemented featurelessness to disagree.
+
 ### `nested.json`
 
 A functional pseudo writes its argument INLINE after a length, so the cell

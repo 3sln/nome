@@ -130,6 +130,163 @@ pub(crate) fn assign_host(mut slotof: &mut crate::port::Cells, nodes: &mut crate
     }
     return count;
 }
+pub(crate) static UA_BYTES: [i32; 248] = [
+    115, 108, 111, 116, 115, 117, 109, 109, 97, 114, 121, 68, 101, 116, 97, 105,
+    108, 115, 115, 116, 121, 108, 101, 100, 105, 115, 112, 108, 97, 121, 58, 32,
+    98, 108, 111, 99, 107, 59, 100, 105, 115, 112, 108, 97, 121, 58, 32, 98,
+    108, 111, 99, 107, 59, 32, 99, 111, 110, 116, 101, 110, 116, 45, 118, 105,
+    115, 105, 98, 105, 108, 105, 116, 121, 58, 32, 104, 105, 100, 100, 101, 110,
+    59, 58, 104, 111, 115, 116, 32, 115, 117, 109, 109, 97, 114, 121, 32, 123,
+    32, 100, 105, 115, 112, 108, 97, 121, 58, 32, 108, 105, 115, 116, 45, 105,
+    116, 101, 109, 59, 32, 99, 111, 117, 110, 116, 101, 114, 45, 105, 110, 99,
+    114, 101, 109, 101, 110, 116, 58, 32, 108, 105, 115, 116, 45, 105, 116, 101,
+    109, 32, 48, 59, 32, 108, 105, 115, 116, 45, 115, 116, 121, 108, 101, 58,
+    32, 100, 105, 115, 99, 108, 111, 115, 117, 114, 101, 45, 99, 108, 111, 115,
+    101, 100, 32, 105, 110, 115, 105, 100, 101, 59, 32, 125, 32, 58, 104, 111,
+    115, 116, 40, 91, 111, 112, 101, 110, 93, 41, 32, 115, 117, 109, 109, 97,
+    114, 121, 32, 123, 32, 108, 105, 115, 116, 45, 115, 116, 121, 108, 101, 45,
+    116, 121, 112, 101, 58, 32, 100, 105, 115, 99, 108, 111, 115, 117, 114, 101,
+    45, 111, 112, 101, 110, 59, 32, 125
+];
+pub(crate) fn ua_slot_at() -> i32 {
+    return 0;
+}
+pub(crate) fn ua_slot_len() -> i32 {
+    return 4;
+}
+pub(crate) fn ua_summary_at() -> i32 {
+    return 4;
+}
+pub(crate) fn ua_summary_len() -> i32 {
+    return 7;
+}
+pub(crate) fn ua_label_at() -> i32 {
+    return 11;
+}
+pub(crate) fn ua_label_len() -> i32 {
+    return 7;
+}
+pub(crate) fn ua_style_at() -> i32 {
+    return 18;
+}
+pub(crate) fn ua_style_len() -> i32 {
+    return 5;
+}
+pub(crate) fn ua_shown_at() -> i32 {
+    return 23;
+}
+pub(crate) fn ua_shown_len() -> i32 {
+    return 15;
+}
+pub(crate) fn ua_hidden_at() -> i32 {
+    return 38;
+}
+pub(crate) fn ua_hidden_len() -> i32 {
+    return 43;
+}
+pub(crate) fn ua_sheet_at() -> i32 {
+    return 81;
+}
+pub(crate) fn ua_sheet_len() -> i32 {
+    return 167;
+}
+pub(crate) fn ua_run(mut text: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
+    // Copies `n` bytes of `ua-bytes` into the text arena. Answers
+    // where they start.
+    let start: i32 = crate::port::cells_len(text);
+    let mut i: i32 = 0;
+    while i < n {
+        text_push(text, UA_BYTES[(from + i) as usize]);
+        i += 1;
+    }
+    return start;
+}
+pub(crate) fn ua_element(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, from: i32, n: i32, tag: i32) -> i32 {
+    let start: i32 = ua_run(text, from, n);
+    return new_element(nodes, start, n, tag, ns_html());
+}
+pub(crate) fn ua_text(mut nodes: &mut crate::port::Cells, mut text: &mut crate::port::Cells, from: i32, n: i32) -> i32 {
+    let start: i32 = ua_run(text, from, n);
+    return new_node(nodes, nk_text(), start, n);
+}
+pub(crate) fn ua_details(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells, host: i32) -> i32 {
+    // §15.5.5's three children under a closed root on `host`.
+    let root: i32 = new_node(nodes, nk_shadow(), 0, 0);
+    node_put(nodes, root, nf_shadow_mode(), sr_closed());
+    node_put(nodes, root, nf_shadow_flags(), sr_ua_details());
+    node_put(nodes, host, nf_shadow(), root);
+    node_put(nodes, root, nf_parent(), host);
+    let first: i32 = ua_element(nodes, text, ua_slot_at(), ua_slot_len(), tag_slot());
+    let fallback: i32 = ua_element(nodes, text, ua_summary_at(), ua_summary_len(), tag_summary());
+    let label: i32 = ua_text(nodes, text, ua_label_at(), ua_label_len());
+    let rest: i32 = ua_element(nodes, text, ua_slot_at(), ua_slot_len(), tag_slot());
+    let sheet: i32 = ua_element(nodes, text, ua_style_at(), ua_style_len(), tag_style());
+    let css: i32 = ua_text(nodes, text, ua_sheet_at(), ua_sheet_len());
+    append_child(nodes, root, first);
+    append_child(nodes, first, fallback);
+    append_child(nodes, fallback, label);
+    append_child(nodes, root, rest);
+    append_child(nodes, root, sheet);
+    append_child(nodes, sheet, css);
+    // THE SECOND SLOT'S `style`, by whether the host is `open`.
+    let an: i32 = ua_run(text, ua_style_at(), ua_style_len());
+    if named_attr(nodes, attrs, text, host, 111, 112, 101, 110) >= 0 {
+        add_attr(nodes, attrs, rest, an, ua_style_len(), ua_run(text, ua_shown_at(), ua_shown_len()), ua_shown_len());
+    } else {
+        add_attr(nodes, attrs, rest, an, ua_style_len(), ua_run(text, ua_hidden_at(), ua_hidden_len()), ua_hidden_len());
+    }
+    return root;
+}
+pub fn ua_shadows(mut nodes: &mut crate::port::Cells, mut attrs: &mut crate::port::Cells, mut text: &mut crate::port::Cells) -> i32 {
+    // Attach every user-agent shadow tree the document needs. Answers
+    // how many. Run once, after expansion and before `assign`: an
+    // element that already has a shadow root keeps it.
+    let n: i32 = node_count(nodes);
+    let mut i: i32 = 0;
+    let mut count: i32 = 0;
+    while i < n {
+        if node_at(nodes, i, nf_kind()) == nk_element() {
+            if node_at(nodes, i, nf_tag()) == tag_details() {
+                if node_at(nodes, i, nf_shadow()) < 0 {
+                    ua_details(nodes, attrs, text, i);
+                    count += 1;
+                }
+            }
+        }
+        i += 1;
+    }
+    return count;
+}
+pub(crate) fn assign_details(mut slotof: &mut crate::port::Cells, nodes: &mut crate::port::Cells, host: i32, shadow: i32) -> i32 {
+    // §15.5.5's assignment: the host's FIRST `summary` element child
+    // to the first slot, and every other slottable child to the
+    // second -- by position and tag, not by any `slot` attribute.
+    let first: i32 = first_child(nodes, shadow);
+    let rest: i32 = node_at(nodes, first, nf_next());
+    let mut taken: i32 = 0;
+    let mut count: i32 = 0;
+    let mut c: i32 = first_child(nodes, host);
+    while c >= 0 {
+        if slottable(nodes, c) == 1 {
+            if taken == 0 {
+                if node_at(nodes, c, nf_kind()) == nk_element() {
+                    if node_at(nodes, c, nf_tag()) == tag_summary() {
+                        taken = 1;
+                    }
+                }
+            }
+            if taken == 1 {
+                crate::port::cells_set(slotof, c, first);
+                taken = 2;
+            } else {
+                crate::port::cells_set(slotof, c, rest);
+            }
+            count += 1;
+        }
+        c = node_at(nodes, c, nf_next());
+    }
+    return count;
+}
 pub fn assign(mut slotof: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells) -> i32 {
     // Assign every shadow host's children in the document. Answers how
     // many slottables found a slot.
@@ -150,7 +307,9 @@ pub fn assign(mut slotof: &mut crate::port::Cells, nodes: &mut crate::port::Cell
             let sh: i32 = node_at(nodes, i, nf_shadow());
             if sh >= 0 {
                 if node_at(nodes, sh, nf_kind()) == nk_shadow() {
-                    if (node_at(nodes, sh, nf_shadow_flags()) & sr_manual_slots()) == 0 {
+                    if (node_at(nodes, sh, nf_shadow_flags()) & sr_ua_details()) != 0 {
+                        count += assign_details(slotof, nodes, i, sh);
+                    } else if (node_at(nodes, sh, nf_shadow_flags()) & sr_manual_slots()) == 0 {
                         count += assign_host(slotof, nodes, attrs, text, i, sh);
                     }
                 }

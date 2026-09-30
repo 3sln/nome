@@ -31,8 +31,12 @@ slot took it — and printing it twice is how the two copies would come to
 disagree.
 
 `#flat` is a second assertion on the same parse: the **flattened tree**, where
-a host is replaced by its shadow tree and a slot by what was assigned to it,
-or by its own children when nothing was.
+a host's children are its shadow tree's and a slot's children are what was
+assigned to it, or its own children when nothing was. **The slot itself stays
+in the tree** — CSS Scoping 1 §2.2 — and vanishes from layout only because
+HTML's user-agent sheet makes it `display: contents`. Until D859 these cases
+printed the slot replaced, which `<details>`' `display: block` slot showed to
+be the wrong tree.
 
 ## The five attributes beyond the mode
 

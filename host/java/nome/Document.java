@@ -488,7 +488,8 @@ public final class Document {
                 addSheetAt(sb.toString().getBytes(
                                java.nio.charset.StandardCharsets.UTF_8),
                            nome.Cascade.orAuthor(),
-                           nome.Dom.shadowDepth(nodes, el));
+                           nome.Dom.shadowDepth(nodes, el)).tree =
+                    nome.Selectors.treeOf(nodes, el);
             } else if (tag.equals("link")) {
                 // `rel` IS A LIST AND IT IS CASE-INSENSITIVE, which HTML says
                 // of every link type -- `rel="Stylesheet alternate"` names two.
@@ -775,6 +776,7 @@ public final class Document {
             }
             nome.StyleSheet made1 = new nome.StyleSheet(new byte[0], s.origin,
                                                         s.ctx, false);
+            made1.tree = s.tree;
             made1.href = ref;
             made1.base = base;
             made1.layer = importLayer(s, r);
@@ -3851,7 +3853,7 @@ public final class Document {
                 nome.Cascade.ccCollectAs(cand, sh.rules, sh.decls, sh.sels,
                     nodes, attrs, text, sh.src, sh.toks, nome.Port.newCells(),
                     sh.owner, ords.get(sh.origin), sh.applies, el, docEl,
-                    slotOf, reg, -1, i, sh.origin, sh.ctx, want);
+                    slotOf, reg, sh.tree, i, sh.origin, sh.ctx, want);
             }
             // THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
             // says something: an inline declaration wins its tier on the style

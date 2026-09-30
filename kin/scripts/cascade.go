@@ -174,6 +174,9 @@ func (b built) value(d int32) string {
 type sheetIn struct {
 	css, origin string
 	ctx         int32
+	// TREE is the shadow root the sheet was written in, or -1 for the
+	// document -- the engine's `Sheet.Tree`, which `sel-reach` asks (D860).
+	tree int32
 }
 
 // buildSheets is the whole parse path, in the order the engine runs it:
@@ -344,7 +347,7 @@ func pageCases(dir, filter, verbose string, vw, vh int32) (int, int) {
 		}
 		var ins []sheetIn
 		for _, s := range cs.Sheets {
-			ins = append(ins, sheetIn{s.CSS, s.Origin, 0})
+			ins = append(ins, sheetIn{s.CSS, s.Origin, 0, -1})
 		}
 		sheets, ords := buildSheets(ins, vw, vh)
 		cand := port.NewCells()
@@ -609,11 +612,11 @@ func main() {
 		// the engine calls, so the number is not computed twice. D616.
 		var ins []sheetIn
 		for _, s := range cs.Sheets {
-			ins = append(ins, sheetIn{s.CSS, s.Origin, s.Ctx})
+			ins = append(ins, sheetIn{s.CSS, s.Origin, s.Ctx, -1})
 		}
 		for _, se := range styleElements(nodes, attrs, text, root) {
 			ins = append(ins, sheetIn{styleTextOf(nodes, text, se), "author",
-				dom.ShadowDepth(nodes, se)})
+				dom.ShadowDepth(nodes, se), selectors.TreeOf(nodes, se)})
 		}
 
 		cand := port.NewCells()
@@ -624,7 +627,7 @@ func main() {
 			b := sheets[i]
 			cascade.CcCollectAs(cand, b.rules, b.decls, b.sels, nodes, attrs,
 				text, b.src, b.toks, port.NewCells(), b.owner, ords[o], b.applies, el,
-				docEl, slotof, reg, -1, int32(i), o, s.ctx,
+				docEl, slotof, reg, s.tree, int32(i), o, s.ctx,
 				pseudoCode(cs.Pseudo))
 		}
 
@@ -690,7 +693,7 @@ func main() {
 				b := sheets[i]
 				cascade.CcCollectAs(ecand, b.rules, b.decls, b.sels, nodes,
 					attrs, text, b.src, b.toks, port.NewCells(), b.owner,
-					ords[o], b.applies, el, docEl, slotof, ereg, -1,
+					ords[o], b.applies, el, docEl, slotof, ereg, sh.tree,
 					int32(i), o, sh.ctx, -1)
 			}
 			mode = wmCode(winnerText(ecand, wmRow))

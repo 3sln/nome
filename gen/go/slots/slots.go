@@ -142,6 +142,184 @@ func assignHost(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *
 	return count
 }
 
+var uaBytes [248]int32 = [248]int32{
+	115, 108, 111, 116, 115, 117, 109, 109, 97, 114, 121, 68, 101, 116, 97, 105,
+	108, 115, 115, 116, 121, 108, 101, 100, 105, 115, 112, 108, 97, 121, 58, 32,
+	98, 108, 111, 99, 107, 59, 100, 105, 115, 112, 108, 97, 121, 58, 32, 98,
+	108, 111, 99, 107, 59, 32, 99, 111, 110, 116, 101, 110, 116, 45, 118, 105,
+	115, 105, 98, 105, 108, 105, 116, 121, 58, 32, 104, 105, 100, 100, 101, 110,
+	59, 58, 104, 111, 115, 116, 32, 115, 117, 109, 109, 97, 114, 121, 32, 123,
+	32, 100, 105, 115, 112, 108, 97, 121, 58, 32, 108, 105, 115, 116, 45, 105,
+	116, 101, 109, 59, 32, 99, 111, 117, 110, 116, 101, 114, 45, 105, 110, 99,
+	114, 101, 109, 101, 110, 116, 58, 32, 108, 105, 115, 116, 45, 105, 116, 101,
+	109, 32, 48, 59, 32, 108, 105, 115, 116, 45, 115, 116, 121, 108, 101, 58,
+	32, 100, 105, 115, 99, 108, 111, 115, 117, 114, 101, 45, 99, 108, 111, 115,
+	101, 100, 32, 105, 110, 115, 105, 100, 101, 59, 32, 125, 32, 58, 104, 111,
+	115, 116, 40, 91, 111, 112, 101, 110, 93, 41, 32, 115, 117, 109, 109, 97,
+	114, 121, 32, 123, 32, 108, 105, 115, 116, 45, 115, 116, 121, 108, 101, 45,
+	116, 121, 112, 101, 58, 32, 100, 105, 115, 99, 108, 111, 115, 117, 114, 101,
+	45, 111, 112, 101, 110, 59, 32, 125,
+}
+
+func uaSlotAt() int32 {
+	return 0
+}
+
+func uaSlotLen() int32 {
+	return 4
+}
+
+func uaSummaryAt() int32 {
+	return 4
+}
+
+func uaSummaryLen() int32 {
+	return 7
+}
+
+func uaLabelAt() int32 {
+	return 11
+}
+
+func uaLabelLen() int32 {
+	return 7
+}
+
+func uaStyleAt() int32 {
+	return 18
+}
+
+func uaStyleLen() int32 {
+	return 5
+}
+
+func uaShownAt() int32 {
+	return 23
+}
+
+func uaShownLen() int32 {
+	return 15
+}
+
+func uaHiddenAt() int32 {
+	return 38
+}
+
+func uaHiddenLen() int32 {
+	return 43
+}
+
+func uaSheetAt() int32 {
+	return 81
+}
+
+func uaSheetLen() int32 {
+	return 167
+}
+
+func uaRun(text *port.Cells, from int32, n int32) int32 {
+	// Copies `n` bytes of `ua-bytes` into the text arena. Answers
+	// where they start.
+	var start int32 = port.CellsLen(text)
+	var i int32 = 0
+	for i < n {
+		dom.TextPush(text, uaBytes[from+i])
+		i += 1
+	}
+	return start
+}
+
+func uaElement(nodes *port.Cells, text *port.Cells, from int32, n int32, tag int32) int32 {
+	var start int32 = uaRun(text, from, n)
+	return dom.NewElement(nodes, start, n, tag, dom.NsHtml())
+}
+
+func uaText(nodes *port.Cells, text *port.Cells, from int32, n int32) int32 {
+	var start int32 = uaRun(text, from, n)
+	return dom.NewNode(nodes, dom.NkText(), start, n)
+}
+
+func uaDetails(nodes *port.Cells, attrs *port.Cells, text *port.Cells, host int32) int32 {
+	// §15.5.5's three children under a closed root on `host`.
+	var root int32 = dom.NewNode(nodes, dom.NkShadow(), 0, 0)
+	dom.NodePut(nodes, root, dom.NfShadowMode(), dom.SrClosed())
+	dom.NodePut(nodes, root, dom.NfShadowFlags(), dom.SrUaDetails())
+	dom.NodePut(nodes, host, dom.NfShadow(), root)
+	dom.NodePut(nodes, root, dom.NfParent(), host)
+	var first int32 = uaElement(nodes, text, uaSlotAt(), uaSlotLen(), tags.TagSlot())
+	var fallback int32 = uaElement(nodes, text, uaSummaryAt(), uaSummaryLen(), tags.TagSummary())
+	var label int32 = uaText(nodes, text, uaLabelAt(), uaLabelLen())
+	var rest int32 = uaElement(nodes, text, uaSlotAt(), uaSlotLen(), tags.TagSlot())
+	var sheet int32 = uaElement(nodes, text, uaStyleAt(), uaStyleLen(), tags.TagStyle())
+	var css int32 = uaText(nodes, text, uaSheetAt(), uaSheetLen())
+	dom.AppendChild(nodes, root, first)
+	dom.AppendChild(nodes, first, fallback)
+	dom.AppendChild(nodes, fallback, label)
+	dom.AppendChild(nodes, root, rest)
+	dom.AppendChild(nodes, root, sheet)
+	dom.AppendChild(nodes, sheet, css)
+	// THE SECOND SLOT'S `style`, by whether the host is `open`.
+	var an int32 = uaRun(text, uaStyleAt(), uaStyleLen())
+	if namedAttr(nodes, attrs, text, host, 111, 112, 101, 110) >= 0 {
+		dom.AddAttr(nodes, attrs, rest, an, uaStyleLen(), uaRun(text, uaShownAt(), uaShownLen()), uaShownLen())
+	} else {
+		dom.AddAttr(nodes, attrs, rest, an, uaStyleLen(), uaRun(text, uaHiddenAt(), uaHiddenLen()), uaHiddenLen())
+	}
+	return root
+}
+
+func UaShadows(nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
+	// Attach every user-agent shadow tree the document needs. Answers
+	// how many. Run once, after expansion and before `assign`: an
+	// element that already has a shadow root keeps it.
+	var n int32 = dom.NodeCount(nodes)
+	var i int32 = 0
+	var count int32 = 0
+	for i < n {
+		if dom.NodeAt(nodes, i, dom.NfKind()) == dom.NkElement() {
+			if dom.NodeAt(nodes, i, dom.NfTag()) == tags.TagDetails() {
+				if dom.NodeAt(nodes, i, dom.NfShadow()) < 0 {
+					uaDetails(nodes, attrs, text, i)
+					count += 1
+				}
+			}
+		}
+		i += 1
+	}
+	return count
+}
+
+func assignDetails(slotof *port.Cells, nodes *port.Cells, host int32, shadow int32) int32 {
+	// §15.5.5's assignment: the host's FIRST `summary` element child
+	// to the first slot, and every other slottable child to the
+	// second -- by position and tag, not by any `slot` attribute.
+	var first int32 = dom.FirstChild(nodes, shadow)
+	var rest int32 = dom.NodeAt(nodes, first, dom.NfNext())
+	var taken int32 = 0
+	var count int32 = 0
+	var c int32 = dom.FirstChild(nodes, host)
+	for c >= 0 {
+		if slottable(nodes, c) == 1 {
+			if taken == 0 {
+				if dom.NodeAt(nodes, c, dom.NfKind()) == dom.NkElement() {
+					if dom.NodeAt(nodes, c, dom.NfTag()) == tags.TagSummary() {
+						taken = 1
+					}
+				}
+			}
+			if taken == 1 {
+				port.CellsSet(slotof, c, first)
+				taken = 2
+			} else {
+				port.CellsSet(slotof, c, rest)
+			}
+			count += 1
+		}
+		c = dom.NodeAt(nodes, c, dom.NfNext())
+	}
+	return count
+}
+
 func Assign(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells) int32 {
 	// Assign every shadow host's children in the document. Answers how
 	// many slottables found a slot.
@@ -162,7 +340,9 @@ func Assign(slotof *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port
 			var sh int32 = dom.NodeAt(nodes, i, dom.NfShadow())
 			if sh >= 0 {
 				if dom.NodeAt(nodes, sh, dom.NfKind()) == dom.NkShadow() {
-					if (dom.NodeAt(nodes, sh, dom.NfShadowFlags()) & dom.SrManualSlots()) == 0 {
+					if (dom.NodeAt(nodes, sh, dom.NfShadowFlags()) & dom.SrUaDetails()) != 0 {
+						count += assignDetails(slotof, nodes, i, sh)
+					} else if (dom.NodeAt(nodes, sh, dom.NfShadowFlags()) & dom.SrManualSlots()) == 0 {
 						count += assignHost(slotof, nodes, attrs, text, i, sh)
 					}
 				}

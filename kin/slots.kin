@@ -18,10 +18,14 @@
                               nf-tag nf-shadow nf-shadow-flags sr-manual-slots
                               nk-element nk-text nk-shadow
                               node-at node-count attr-at af-name af-name-span
-                              af-value af-value-span first-child]]
-            [nome.tags :refer [tag-slot]]
+                              af-value af-value-span first-child
+                              new-node new-element append-child add-attr
+                              text-push node-put nf-shadow-mode sr-closed
+                              sr-ua-details ns-html]]
+            [nome.tags :refer [tag-slot tag-details tag-summary tag-style]]
             [kin.lang :refer [defn declarefn return let set while if comment
-                              do + - * < > <= >= == != quot bit-and]]))
+                              do + - * < > <= >= == != quot bit-and
+                              defdata]]))
 
 (declarefn find-slot)
 (declarefn named-attr)
@@ -138,6 +142,159 @@
           (set c (node-at nodes c (nf-next)))))
     (return count)))
 
+;; ---------------------------------------------- the user-agent shadow trees
+;;
+;; HTML §15.5.5: `the details element is expected to have an internal shadow
+;; tree with three child elements` -- a slot that takes the element's first
+;; `summary` child and holds a DEFAULT SUMMARY of its own (`text content that is
+;; implementation-defined`), a slot that takes the rest and whose `style`
+;; attribute is `display: block; content-visibility: hidden;` when the element
+;; has no `open` attribute and `display: block;` when it does, and a `style`
+;; element with the default summary's sheet. That is how a closed `<details>`
+;; hides what it holds, and how one with no `<summary>` still shows `Details`.
+;;
+;; NOME ATTACHES IT, because no markup can: the parser refuses `details` as a
+;; shadow host (`allows-shadow`), and a user-agent tree is not the author's to
+;; write. It is an ordinary shadow root in the arena otherwise -- the sheet
+;; walk finds its `<style>` at its own depth, and the cascade reads its slot's
+;; `style` attribute -- with ONE difference, `sr-ua-details`, which makes
+;; `assign` use §15.5.5's rule instead of names.
+;;
+;; THE STRINGS ARE §15.5.5's, typed here from `test/ua/rendering.html` -- the
+;; spec's own sheet and style attributes -- and `Details` is the default
+;; summary nome chooses, which is what the mainstream engines show. D859.
+
+(defdata ua-bytes
+  :emitter kin.lang/flat-array
+  :data [115 108 111 116 115 117 109 109 97 114 121 68 101 116 97 105
+         108 115 115 116 121 108 101 100 105 115 112 108 97 121 58 32
+         98 108 111 99 107 59 100 105 115 112 108 97 121 58 32 98
+         108 111 99 107 59 32 99 111 110 116 101 110 116 45 118 105
+         115 105 98 105 108 105 116 121 58 32 104 105 100 100 101 110
+         59 58 104 111 115 116 32 115 117 109 109 97 114 121 32 123
+         32 100 105 115 112 108 97 121 58 32 108 105 115 116 45 105
+         116 101 109 59 32 99 111 117 110 116 101 114 45 105 110 99
+         114 101 109 101 110 116 58 32 108 105 115 116 45 105 116 101
+         109 32 48 59 32 108 105 115 116 45 115 116 121 108 101 58
+         32 100 105 115 99 108 111 115 117 114 101 45 99 108 111 115
+         101 100 32 105 110 115 105 100 101 59 32 125 32 58 104 111
+         115 116 40 91 111 112 101 110 93 41 32 115 117 109 109 97
+         114 121 32 123 32 108 105 115 116 45 115 116 121 108 101 45
+         116 121 112 101 58 32 100 105 115 99 108 111 115 117 114 101
+         45 111 112 101 110 59 32 125]
+  :accessors {^I32 ua-byte-count [^I32 ignored]
+              ^I32 ua-byte [^I32 ignored ^I32 i]})
+
+(defn ^I32 ua-slot-at [] (return 0))
+(defn ^I32 ua-slot-len [] (return 4))
+(defn ^I32 ua-summary-at [] (return 4))
+(defn ^I32 ua-summary-len [] (return 7))
+(defn ^I32 ua-label-at [] (return 11))
+(defn ^I32 ua-label-len [] (return 7))
+(defn ^I32 ua-style-at [] (return 18))
+(defn ^I32 ua-style-len [] (return 5))
+(defn ^I32 ua-shown-at [] (return 23))
+(defn ^I32 ua-shown-len [] (return 15))
+(defn ^I32 ua-hidden-at [] (return 38))
+(defn ^I32 ua-hidden-len [] (return 43))
+(defn ^I32 ua-sheet-at [] (return 81))
+(defn ^I32 ua-sheet-len [] (return 167))
+
+(defn ^I32 ua-run [^:mut ^Cells text ^I32 from ^I32 n]
+  (comment "Copies `n` bytes of `ua-bytes` into the text arena. Answers")
+  (comment "where they start.")
+  (let [^I32 start (cells-len text)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (text-push text (ua-byte 0 (+ from i)))
+          (set i (+ i 1))))
+    (return start)))
+
+(defn ^I32 ua-element [^:mut ^Cells nodes ^:mut ^Cells text ^I32 from ^I32 n
+                       ^I32 tag]
+  (let [^I32 start (ua-run text from n)]
+    (return (new-element nodes start n tag (ns-html)))))
+
+(defn ^I32 ua-text [^:mut ^Cells nodes ^:mut ^Cells text ^I32 from ^I32 n]
+  (let [^I32 start (ua-run text from n)]
+    (return (new-node nodes (nk-text) start n))))
+
+(defn ^I32 ua-details [^:mut ^Cells nodes ^:mut ^Cells attrs
+                       ^:mut ^Cells text ^I32 host]
+  (comment "§15.5.5's three children under a closed root on `host`.")
+  (let [^I32 root (new-node nodes (nk-shadow) 0 0)]
+    (node-put nodes root (nf-shadow-mode) (sr-closed))
+    (node-put nodes root (nf-shadow-flags) (sr-ua-details))
+    (node-put nodes host (nf-shadow) root)
+    (node-put nodes root (nf-parent) host)
+    (let [^I32 first (ua-element nodes text (ua-slot-at) (ua-slot-len)
+                                 (tag-slot))
+          ^I32 fallback (ua-element nodes text (ua-summary-at)
+                                    (ua-summary-len) (tag-summary))
+          ^I32 label (ua-text nodes text (ua-label-at) (ua-label-len))
+          ^I32 rest (ua-element nodes text (ua-slot-at) (ua-slot-len)
+                                (tag-slot))
+          ^I32 sheet (ua-element nodes text (ua-style-at) (ua-style-len)
+                                 (tag-style))
+          ^I32 css (ua-text nodes text (ua-sheet-at) (ua-sheet-len))]
+      (append-child nodes root first)
+      (append-child nodes first fallback)
+      (append-child nodes fallback label)
+      (append-child nodes root rest)
+      (append-child nodes root sheet)
+      (append-child nodes sheet css)
+      (comment "THE SECOND SLOT'S `style`, by whether the host is `open`.")
+      (let [^I32 an (ua-run text (ua-style-at) (ua-style-len))]
+        (if (>= (named-attr nodes attrs text host 111 112 101 110) 0)
+          (add-attr nodes attrs rest an (ua-style-len)
+                    (ua-run text (ua-shown-at) (ua-shown-len))
+                    (ua-shown-len))
+          (add-attr nodes attrs rest an (ua-style-len)
+                    (ua-run text (ua-hidden-at) (ua-hidden-len))
+                    (ua-hidden-len))))
+      (return root))))
+
+(defn ^:pub ^I32 ua-shadows [^:mut ^Cells nodes ^:mut ^Cells attrs
+                             ^:mut ^Cells text]
+  (comment "Attach every user-agent shadow tree the document needs. Answers")
+  (comment "how many. Run once, after expansion and before `assign`: an")
+  (comment "element that already has a shadow root keeps it.")
+  (let [^I32 n (node-count nodes)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 count 0]
+    (while (< i n)
+      (do (if (== (node-at nodes i (nf-kind)) (nk-element))
+            (if (== (node-at nodes i (nf-tag)) (tag-details))
+              (if (< (node-at nodes i (nf-shadow)) 0)
+                (do (ua-details nodes attrs text i)
+                    (set count (+ count 1))))))
+          (set i (+ i 1))))
+    (return count)))
+
+(defn ^I32 assign-details [^:mut ^Cells slotof ^Cells nodes ^I32 host
+                           ^I32 shadow]
+  (comment "§15.5.5's assignment: the host's FIRST `summary` element child")
+  (comment "to the first slot, and every other slottable child to the")
+  (comment "second -- by position and tag, not by any `slot` attribute.")
+  (let [^I32 first (first-child nodes shadow)
+        ^I32 rest (node-at nodes first (nf-next))
+        ^:mut ^I32 taken 0
+        ^:mut ^I32 count 0
+        ^:mut ^I32 c (first-child nodes host)]
+    (while (>= c 0)
+      (do (if (== (slottable nodes c) 1)
+            (do (if (== taken 0)
+                  (if (== (node-at nodes c (nf-kind)) (nk-element))
+                    (if (== (node-at nodes c (nf-tag)) (tag-summary))
+                      (set taken 1))))
+                (if (== taken 1)
+                  (do (cells-set slotof c first)
+                      (set taken 2))
+                  (cells-set slotof c rest))
+                (set count (+ count 1))))
+          (set c (node-at nodes c (nf-next)))))
+    (return count)))
+
 (defn ^:pub ^I32 assign [^:mut ^Cells slotof ^Cells nodes ^Cells attrs
                          ^Cells text]
   (comment "Assign every shadow host's children in the document. Answers how")
@@ -166,11 +323,14 @@
                   ;; That is the attribute's whole observable effect in a
                   ;; print engine, and it is the DEFAULT `named` behaviour
                   ;; being switched OFF rather than a second algorithm.
-                  (if (== (bit-and (node-at nodes sh (nf-shadow-flags))
-                                   (sr-manual-slots)) 0)
-                    (set count (+ count
-                                  (assign-host slotof nodes attrs text
-                                               i sh))))))))
+                  (if (!= (bit-and (node-at nodes sh (nf-shadow-flags))
+                                   (sr-ua-details)) 0)
+                    (set count (+ count (assign-details slotof nodes i sh)))
+                    (if (== (bit-and (node-at nodes sh (nf-shadow-flags))
+                                     (sr-manual-slots)) 0)
+                      (set count (+ count
+                                    (assign-host slotof nodes attrs text
+                                                 i sh)))))))))
           (set i (+ i 1))))
     (return count)))
 

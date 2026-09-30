@@ -226,7 +226,7 @@ pub fn cc_collect_as(mut cand: &mut crate::port::Cells, rules: &mut crate::port:
     while r >= 0 {
         if cd_applies(applies, r) == 1 {
             if rule_at(rules, r, rf_kind()) == rk_style() {
-                let spec: i32 = best_spec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope, want);
+                let spec: i32 = best_spec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, cc_reach_scope(origin, scope), want);
                 if spec >= 0 {
                     let mut d: i32 = rule_at(rules, r, rf_first_decl());
                     while d >= 0 {
@@ -303,6 +303,18 @@ pub fn cc_member_pseudo(sels: &mut crate::port::Cells, mut bounds: &mut crate::p
     }
     return p;
 }
+pub(crate) fn cc_reach_scope(origin: i32, scope: i32) -> i32 {
+    // The tree a sheet's rules may reach (D859). An AUTHOR sheet reaches
+    // the tree it was written in, `scope`. A user-agent or user sheet
+    // reaches EVERY tree -- CSS Scoping applies them to each shadow tree
+    // as to the document -- and so does whatever a host passes
+    // `sel-every-tree` for, which is how the presentational hints, an
+    // author-origin sheet about each element's own attributes, say so.
+    if origin != or_author() {
+        return sel_every_tree();
+    }
+    return scope;
+}
 pub(crate) fn best_spec(rules: &mut crate::port::Cells, decls: &mut crate::port::Cells, sels: &mut crate::port::Cells, nodes: &mut crate::port::Cells, attrs: &mut crate::port::Cells, text: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, mut bounds: &mut crate::port::Cells, r: i32, el: i32, root: i32, slotof: &mut crate::port::Cells, reg: &mut crate::port::Cells, scope: i32, want: i32) -> i32 {
     // The highest specificity among the rule's selectors that match, or
     // -1 when none does.
@@ -329,10 +341,12 @@ pub(crate) fn best_spec(rules: &mut crate::port::Cells, decls: &mut crate::port:
         let at: i32 = selector_at(sels, base, k);
         if at >= 0 {
             if cc_member_pseudo(sels, bounds, at, stop) == want {
-                if match_complex_as(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1 {
-                    let sp: i32 = specificity(sels, at);
-                    if sp > best {
-                        best = sp;
+                if sel_reach(nodes, sels, bounds, at, stop, el, scope) == 1 {
+                    if match_complex_as(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1 {
+                        let sp: i32 = specificity(sels, at);
+                        if sp > best {
+                            best = sp;
+                        }
                     }
                 }
             }

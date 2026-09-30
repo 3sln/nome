@@ -67,7 +67,7 @@
     {
       "name": "details and summary",
       "html": "<details><summary>s</summary>t</details><details open><summary>u</summary>v</details>",
-      "want": "html=block head=none style=none body=block details=block summary=list-item details=block summary=list-item"
+      "want": "html=block head=none style=none body=block details=block slot=contents summary=list-item slot=block style=none summary=list-item details=block slot=contents summary=list-item slot=block style=none summary=list-item"
     },
     {
       "name": "form controls",

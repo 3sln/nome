@@ -753,6 +753,9 @@ pub struct Sheet {
     pub applies: port::Cells,
     pub origin: i32,
     pub ctx: i32,
+    /// The shadow root the sheet was written in, or -1 for the document
+    /// (D859): `sel_reach` asks it, and `:host` needs it at all.
+    pub tree: i32,
     /// Whether this `Sheet` is a `style` ATTRIBUTE and not a stylesheet. It
     /// never appears in `sheets` and is never answered by `style_sheets` —
     /// see `Document::inline`. It IS serialized as a sheet section, because
@@ -2207,6 +2210,8 @@ impl Engine {
     /// SEPARATE FROM `parse` FOR ONE REASON: the expansion loop runs between
     /// them, and a host that cannot block has to be able to stand in the gap.
     pub fn settle(&self, d: &mut Document) {
+        // THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5.
+        slots::ua_shadows(&mut d.nodes, &mut d.attrs, &mut d.text);
         slots::assign(&mut d.slot_of, &mut d.nodes, &mut d.attrs, &mut d.text);
         // THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
         // cascade before the document's own and loses to it on origin.
@@ -2226,6 +2231,9 @@ impl Engine {
             add_sheet(d, quirks_sheet().as_bytes(), 0, 0);
         }
         add_sheet(d, hints_sheet().as_bytes(), cascade::or_author(), 0);
+        // THE HINTS REACH EVERY TREE (D859): they are about each element's
+        // own attributes, wherever the element stands.
+        d.sheets.last_mut().unwrap().tree = selectors::sel_every_tree();
         self.collect_sheets(d);
         self.cascade(d);
     }
@@ -2398,7 +2406,7 @@ fn take_record(d: &mut Document, prepended: bool) {
             // afterwards so that the walk and `add_sheet` do not borrow the
             // document at once. The Go half adds as it walks and needs no
             // second field.
-            Inline(String, i32),
+            Inline(String, i32, i32),
             Linked(String),
         }
         let mut found: Vec<Found> = Vec::new();
@@ -2422,7 +2430,8 @@ fn take_record(d: &mut Document, prepended: bool) {
                     // shadow trees, so a `<style>` inside one arrived here
                     // exactly like a document `<style>`.
                     let depth = dom::shadow_depth(&mut d.nodes, el);
-                    found.push(Found::Inline(s, depth));
+                    let tree = selectors::tree_of(&mut d.nodes, el);
+                    found.push(Found::Inline(s, depth, tree));
                 }
                 "link" => {
                     // `rel` IS A LIST AND IT IS CASE-INSENSITIVE, which HTML
@@ -2441,8 +2450,9 @@ fn take_record(d: &mut Document, prepended: bool) {
         }
         for f in found {
             match f {
-                Found::Inline(s, ctx) => {
-                    add_sheet(d, s.as_bytes(), cascade::or_author(), ctx)
+                Found::Inline(s, ctx, tree) => {
+                    add_sheet(d, s.as_bytes(), cascade::or_author(), ctx);
+                    d.sheets.last_mut().unwrap().tree = tree;
                 }
                 Found::Linked(href) => d.sheets.push(Sheet {
                     src: Vec::new(),
@@ -2456,6 +2466,7 @@ fn take_record(d: &mut Document, prepended: bool) {
                     inline: false,
                     at: -1,
                     ctx: 0,
+                    tree: -1,
                     href,
                     loaded: false,
                     layer: -1,
@@ -2565,6 +2576,7 @@ fn placeholder() -> Sheet {
         inline: false,
         at: -1,
         ctx: 0,
+        tree: -1,
         href: String::new(),
         loaded: false,
         layer: -1,
@@ -2591,6 +2603,7 @@ fn clone_sheet(s: &Sheet) -> Sheet {
         applies: s.applies.clone(),
         origin: s.origin,
         ctx: s.ctx,
+        tree: s.tree,
         inline: s.inline,
         at: s.at,
         href: s.href.clone(),
@@ -2839,6 +2852,7 @@ pub fn add_sheet(d: &mut Document, src: &[u8], origin: i32, ctx: i32) {
         applies: port::Cells::new(),
         origin,
         ctx,
+        tree: -1,
         inline: false,
         at: -1,
         href: String::new(),
@@ -3166,14 +3180,14 @@ impl Engine {
                 // overlap. The Go half indexes and never has to say so.
                 let Sheet {
                     src, rules, decls, sels, toks, owner, applies, origin, ctx,
-                    ..
+                    tree, ..
                 } = &mut d.sheets[i];
                 let oi = d.ords.iter().position(|(o, _)| o == origin).unwrap();
                 cascade::cc_collect_as(
                     &mut cand, rules, decls, sels, &mut d.nodes,
                     &mut d.attrs, &mut d.text, src, toks,
                     &mut port::Cells::new(), owner, &mut d.ords[oi].1,
-                    applies, el, doc_el, &mut d.slot_of, &mut reg, -1,
+                    applies, el, doc_el, &mut d.slot_of, &mut reg, *tree,
                     i as i32, *origin, *ctx, want,
                 );
             }
@@ -4771,6 +4785,7 @@ impl Document {
             let mut p = placeholder();
             p.origin = s.origin;
             p.ctx = s.ctx;
+            p.tree = s.tree;
             p.href = reference;
             p.base = base;
             p.layer = layer;

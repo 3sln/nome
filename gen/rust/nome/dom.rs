@@ -54,6 +54,9 @@ pub fn sr_manual_slots() -> i32 {
 pub fn sr_scoped_registry() -> i32 {
     return 16;
 }
+pub fn sr_ua_details() -> i32 {
+    return 32;
+}
 pub fn nf_data() -> i32 {
     return 4;
 }

@@ -4105,15 +4105,15 @@
   },
   {
    "name": "an important shadow rule beats an important document one",
-   "html": "<html><body><div id=host><template shadowrootmode=open><style>p { color: red !important }</style><p id=p>t</p></template></div></body></html>",
+   "html": "<html><body><div id=host><template shadowrootmode=open><style>:host { color: red !important }</style><p id=p>t</p></template></div></body></html>",
    "sheets": [
     {
-     "css": "p { color: blue !important }",
+     "css": "#host { color: blue !important }",
      "origin": "author",
      "ctx": 0
     }
    ],
-   "on": "p",
+   "on": "host",
    "want": {
     "color": "red"
    },
@@ -4122,15 +4122,15 @@
   },
   {
    "name": "and a normal document rule beats a normal shadow one",
-   "html": "<html><body><div id=host><template shadowrootmode=open><style>p { color: red }</style><p id=p>t</p></template></div></body></html>",
+   "html": "<html><body><div id=host><template shadowrootmode=open><style>:host { color: red }</style><p id=p>t</p></template></div></body></html>",
    "sheets": [
     {
-     "css": "p { color: blue }",
+     "css": "#host { color: blue }",
      "origin": "author",
      "ctx": 0
     }
    ],
-   "on": "p",
+   "on": "host",
    "want": {
     "color": "blue"
    },

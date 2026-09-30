@@ -224,7 +224,7 @@ public final class Cascade {
         while (r >= 0) {
             if (Conds.cdApplies(applies, r) == 1) {
                 if (Sheet.ruleAt(rules, r, Sheet.rfKind()) == Sheet.rkStyle()) {
-                    int spec = bestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope, want);
+                    int spec = bestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, ccReachScope(origin, scope), want);
                     if (spec >= 0) {
                         int d = Sheet.ruleAt(rules, r, Sheet.rfFirstDecl());
                         while (d >= 0) {
@@ -301,6 +301,18 @@ public final class Cascade {
         }
         return p;
     }
+    public static int ccReachScope(int origin, int scope) {
+        // The tree a sheet's rules may reach (D859). An AUTHOR sheet reaches
+        // the tree it was written in, `scope`. A user-agent or user sheet
+        // reaches EVERY tree -- CSS Scoping applies them to each shadow tree
+        // as to the document -- and so does whatever a host passes
+        // `sel-every-tree` for, which is how the presentational hints, an
+        // author-origin sheet about each element's own attributes, say so.
+        if (origin != orAuthor()) {
+            return Selectors.selEveryTree();
+        }
+        return scope;
+    }
     public static int bestSpec(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int r, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int want) {
         // The highest specificity among the rule's selectors that match, or
         // -1 when none does.
@@ -327,10 +339,12 @@ public final class Cascade {
             int at = Selectors.selectorAt(sels, base, k);
             if (at >= 0) {
                 if (ccMemberPseudo(sels, bounds, at, stop) == want) {
-                    if (Selectors.matchComplexAs(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1) {
-                        int sp = Selectors.specificity(sels, at);
-                        if (sp > best) {
-                            best = sp;
+                    if (Selectors.selReach(nodes, sels, bounds, at, stop, el, scope) == 1) {
+                        if (Selectors.matchComplexAs(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1) {
+                            int sp = Selectors.specificity(sels, at);
+                            if (sp > best) {
+                                best = sp;
+                            }
                         }
                     }
                 }

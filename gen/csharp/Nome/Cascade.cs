@@ -224,7 +224,7 @@ public static class Cascade {
         while (r >= 0) {
             if (Conds.CdApplies(applies, r) == 1) {
                 if (Sheet.RuleAt(rules, r, Sheet.RfKind()) == Sheet.RkStyle()) {
-                    int spec = BestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope, want);
+                    int spec = BestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, CcReachScope(origin, scope), want);
                     if (spec >= 0) {
                         int d = Sheet.RuleAt(rules, r, Sheet.RfFirstDecl());
                         while (d >= 0) {
@@ -301,6 +301,18 @@ public static class Cascade {
         }
         return p;
     }
+    internal static int CcReachScope(int origin, int scope) {
+        // The tree a sheet's rules may reach (D859). An AUTHOR sheet reaches
+        // the tree it was written in, `scope`. A user-agent or user sheet
+        // reaches EVERY tree -- CSS Scoping applies them to each shadow tree
+        // as to the document -- and so does whatever a host passes
+        // `sel-every-tree` for, which is how the presentational hints, an
+        // author-origin sheet about each element's own attributes, say so.
+        if (origin != OrAuthor()) {
+            return Selectors.SelEveryTree();
+        }
+        return scope;
+    }
     internal static int BestSpec(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells sels, nome.Port.Cells nodes, nome.Port.Cells attrs, nome.Port.Cells text, byte[] b, nome.Port.Cells toks, nome.Port.Cells bounds, int r, int el, int root, nome.Port.Cells slotof, nome.Port.Cells reg, int scope, int want) {
         // The highest specificity among the rule's selectors that match, or
         // -1 when none does.
@@ -327,10 +339,12 @@ public static class Cascade {
             int at = Selectors.SelectorAt(sels, @base, k);
             if (at >= 0) {
                 if (CcMemberPseudo(sels, bounds, at, stop) == want) {
-                    if (Selectors.MatchComplexAs(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1) {
-                        int sp = Selectors.Specificity(sels, at);
-                        if (sp > best) {
-                            best = sp;
+                    if (Selectors.SelReach(nodes, sels, bounds, at, stop, el, scope) == 1) {
+                        if (Selectors.MatchComplexAs(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1) {
+                            int sp = Selectors.Specificity(sels, at);
+                            if (sp > best) {
+                                best = sp;
+                            }
                         }
                     }
                 }

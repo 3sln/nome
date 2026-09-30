@@ -252,7 +252,7 @@ func CcCollectAs(cand *port.Cells, rules *port.Cells, decls *port.Cells, sels *p
 	for r >= 0 {
 		if conds.CdApplies(applies, r) == 1 {
 			if sheet.RuleAt(rules, r, sheet.RfKind()) == sheet.RkStyle() {
-				var spec int32 = bestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, scope, want)
+				var spec int32 = bestSpec(rules, decls, sels, nodes, attrs, text, b, toks, bounds, r, el, root, slotof, reg, ccReachScope(origin, scope), want)
 				if spec >= 0 {
 					var d int32 = sheet.RuleAt(rules, r, sheet.RfFirstDecl())
 					for d >= 0 {
@@ -333,6 +333,19 @@ func CcMemberPseudo(sels *port.Cells, bounds *port.Cells, at int32, stop int32) 
 	return p
 }
 
+func ccReachScope(origin int32, scope int32) int32 {
+	// The tree a sheet's rules may reach (D859). An AUTHOR sheet reaches
+	// the tree it was written in, `scope`. A user-agent or user sheet
+	// reaches EVERY tree -- CSS Scoping applies them to each shadow tree
+	// as to the document -- and so does whatever a host passes
+	// `sel-every-tree` for, which is how the presentational hints, an
+	// author-origin sheet about each element's own attributes, say so.
+	if origin != OrAuthor() {
+		return selectors.SelEveryTree()
+	}
+	return scope
+}
+
 func bestSpec(rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *port.Cells, attrs *port.Cells, text *port.Cells, b []byte, toks *port.Cells, bounds *port.Cells, r int32, el int32, root int32, slotof *port.Cells, reg *port.Cells, scope int32, want int32) int32 {
 	// The highest specificity among the rule's selectors that match, or
 	// -1 when none does.
@@ -359,10 +372,12 @@ func bestSpec(rules *port.Cells, decls *port.Cells, sels *port.Cells, nodes *por
 		var at int32 = selectors.SelectorAt(sels, base, k)
 		if at >= 0 {
 			if CcMemberPseudo(sels, bounds, at, stop) == want {
-				if selectors.MatchComplexAs(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1 {
-					var sp int32 = selectors.Specificity(sels, at)
-					if sp > best {
-						best = sp
+				if selectors.SelReach(nodes, sels, bounds, at, stop, el, scope) == 1 {
+					if selectors.MatchComplexAs(nodes, attrs, text, b, toks, sels, bounds, at, stop, el, root, slotof, reg, scope, want) == 1 {
+						var sp int32 = selectors.Specificity(sels, at)
+						if sp > best {
+							best = sp
+						}
 					}
 				}
 			}

@@ -452,7 +452,8 @@ public sealed class Document {
                 }
                 AddSheetAt(System.Text.Encoding.UTF8.GetBytes(sb.ToString()),
                            nome.Cascade.OrAuthor(),
-                           nome.Dom.ShadowDepth(Nodes, el));
+                           nome.Dom.ShadowDepth(Nodes, el)).Tree =
+                    nome.Selectors.TreeOf(Nodes, el);
             } else if (tag == "link") {
                 // AND THE TWO CLAIMS BELOW WAIT FOR SLICE 3 rather than being
                 // untested: a placeholder's POSITION and the `rel` list are only
@@ -2904,6 +2905,7 @@ public sealed class Document {
             }
             var made1 = new nome.StyleSheet(new byte[0], s.Origin, s.Ctx,
                                             false);
+            made1.Tree = s.Tree;
             made1.Href = reference;
             made1.Base = b;
             made1.Layer = ImportLayer(s, r);
@@ -3165,7 +3167,7 @@ public sealed class Document {
                 nome.Cascade.CcCollectAs(cand, sh.Rules, sh.Decls, sh.Sels,
                     Nodes, Attrs, Text, sh.Src, sh.Toks, nome.Port.NewCells(),
                     sh.Owner, Ords[sh.Origin], sh.Applies, el, docEl,
-                    SlotOf, reg, -1, i, sh.Origin, sh.Ctx,
+                    SlotOf, reg, sh.Tree, i, sh.Origin, sh.Ctx,
                     want);
             }
             // THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and

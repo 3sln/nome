@@ -95,18 +95,21 @@ public final class Flat {
         // trees is the document's to choose (D83).
         int mark = nome.Port.cellsLen(out);
         int base = nome.Port.cellsLen(stack);
-        int from = shadowBase(nodes, n);
-        pushReversed(stack, nodes, from);
+        // A SLOT'S CHILDREN are its assignments, or its own when it
+        // has none; anything else's come from its shadow root when it
+        // has one.
+        if (isSlot(nodes, n) == 1) {
+            if (pushAssigned(stack, nodes, slotof, n) == 0) {
+                pushReversed(stack, nodes, n);
+            }
+        } else {
+            int from = shadowBase(nodes, n);
+            pushReversed(stack, nodes, from);
+        }
         while (nome.Port.cellsLen(stack) > base) {
             int c = nome.Port.cellsAt(stack, nome.Port.cellsLen(stack) - 1);
             nome.Port.cellsDrop(stack, nome.Port.cellsLen(stack) - 1);
-            if (isSlot(nodes, c) == 1) {
-                if (pushAssigned(stack, nodes, slotof, c) == 0) {
-                    pushReversed(stack, nodes, c);
-                }
-            } else {
-                nome.Port.cellsPush(out, c);
-            }
+            nome.Port.cellsPush(out, c);
         }
         return nome.Port.cellsLen(out) - mark;
     }

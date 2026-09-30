@@ -243,6 +243,10 @@ type Sheet struct {
 	Rules, Decls, Sels, Toks *port.Cells
 	Owner, Applies           *port.Cells
 	Origin                   int32
+	// TREE IS THE SHADOW ROOT THE SHEET WAS WRITTEN IN, PLUS ONE, so the zero
+	// value every other literal gets is the document (D859). `sel-reach` asks
+	// it: a rule reaches only its own tree, and `:host` needs it at all.
+	Tree int32
 	Ctx                      int32
 	// Inline: this Sheet is a `style` ATTRIBUTE and not a stylesheet. It
 	// never appears in `d.sheets` and is never answered by `StyleSheets`
@@ -410,6 +414,9 @@ func (e *Engine) Expand(source string) *Document {
 		defer d.releaseAll()
 		e.runFixpoint(d)
 	}()
+	// THE USER-AGENT SHADOW TREES FIRST (D859): `<details>`' §15.5.5 tree,
+	// which no markup can attach, so that assignment sees its slots.
+	slots.UaShadows(d.Nodes, d.Attrs, d.Text)
 	slots.Assign(d.SlotOf, d.Nodes, d.Attrs, d.Text)
 	// THE CONFIG'S SHEETS FIRST, so that a user-agent sheet is in the
 	// cascade before the document's own and loses to it on origin.
@@ -440,7 +447,10 @@ func (e *Engine) Expand(source string) *Document {
 	// selector in it is wrapped in `:where()`, so every author rule beats
 	// it on specificity and a tie with another zero goes to whichever
 	// came later, which is always the author's.
-	d.addSheet(e, []byte(HintsSheet()), cascade.OrAuthor(), 0)
+	// THE HINTS REACH EVERY TREE (D859): they are about each element's own
+	// attributes, wherever the element stands. `Tree` is the root plus one.
+	d.addSheet(e, []byte(HintsSheet()), cascade.OrAuthor(), 0).Tree =
+		selectors.SelEveryTree() + 1
 	e.collectSheets(d)
 	e.cascade(d)
 	return d
@@ -685,8 +695,9 @@ func (e *Engine) collectSheets(d *Document) {
 			// shadow sheet a shadow sheet. `cascade/cc-rank` has carried
 			// the rule the whole time and nothing in the engine ever
 			// handed it a depth other than zero.
-			d.addSheet(e, []byte(sb.String()), cascade.OrAuthor(),
+			sh := d.addSheet(e, []byte(sb.String()), cascade.OrAuthor(),
 				dom.ShadowDepth(d.Nodes, el))
+			sh.Tree = selectors.TreeOf(d.Nodes, el) + 1
 		case "link":
 			// `rel` IS A LIST AND IT IS CASE-INSENSITIVE, which HTML says
 			// of every link type -- `rel="Stylesheet alternate"` names two.
@@ -2182,7 +2193,7 @@ func (d *Document) spliceImports(res *resources.Resources, at int,
 			Rules: port.NewCells(), Decls: port.NewCells(),
 			Sels: port.NewCells(), Toks: port.NewCells(),
 			Owner: port.NewCells(), Applies: port.NewCells(),
-			Origin: s.Origin, Ctx: s.Ctx,
+			Origin: s.Origin, Ctx: s.Ctx, Tree: s.Tree,
 			Href:  ref,
 			Base:  base,
 			Layer: d.importLayer(s, r),
@@ -2727,8 +2738,8 @@ func (e *Engine) cascadeAs(d *Document, want int32, into *port.Cells) {
 		for i, s := range d.sheets {
 			cascade.CcCollectAs(cand, s.Rules, s.Decls, s.Sels, d.Nodes,
 				d.Attrs, d.Text, s.Src, s.Toks, port.NewCells(), s.Owner,
-				d.ords[s.Origin], s.Applies, el, docEl, d.SlotOf, reg, -1,
-				int32(i), s.Origin, s.Ctx, want)
+				d.ords[s.Origin], s.Applies, el, docEl, d.SlotOf, reg,
+				s.Tree-1, int32(i), s.Origin, s.Ctx, want)
 		}
 		// THE `style` ATTRIBUTE IS COLLECTED LAST, which costs nothing and
 		// says something: an inline declaration wins its tier on the style
