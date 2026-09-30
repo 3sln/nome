@@ -2048,6 +2048,30 @@ func main() {
 	check("and an author's counter-reset beats the hint",
 		numbers("<style>ol{counter-reset:list-item}</style>", "start=5",
 			"<li>b</li><li>c</li>"), "12")
+	// AND A STYLE'S RANGE, ITS DEFAULT SIGN AND ITS PAD (D872): `cs-represent`
+	// called `cs-format` bare, so `decimal-leading-zero` never padded, a
+	// negative item lost its minus, and `lower-roman` wrote 4000 as MMMM
+	// where its `range: 1 3999` sends it to `decimal`.
+	styled := func(style, ol, items string) string {
+		pdf := dtDoc(`<style>ol{list-style-type:` + style + ` !important}</style>` +
+			`<ol ` + ol + ` style="font:16px A;line-height:20px;` +
+			`list-style:decimal inside;margin:0;padding:0">` + items + `</ol>`)
+		out := ""
+		for _, d := range "-0123456789" {
+			if bytes.Contains(pdf, []byte(fmt.Sprintf("<%04X>", d))) {
+				out += string(d)
+			}
+		}
+		return out
+	}
+	check("decimal-leading-zero pads an item to two digits",
+		styled("decimal-leading-zero", "start=5", "<li>b</li>"), "05")
+	check("and a negative item keeps its minus, the sign counted in the width",
+		styled("decimal-leading-zero", "start=-4", "<li>b</li>"), "-4")
+	check("and a decimal negative has its minus",
+		styled("decimal", "start=-2", "<li>b</li>"), "-2")
+	check("and a value outside a style's range falls back to decimal",
+		styled("lower-roman", "start=4000", "<li>b</li>"), "04")
 	check("and a disc list's marker is a bullet",
 		fmt.Sprint(bytes.Contains(dtDoc(`<ul style="font:16px A;line-height:20px;`+
 			`list-style:disc inside;margin:0;padding:0"><li>b</li></ul>`), []byte("<2022>"))),

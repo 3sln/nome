@@ -984,10 +984,101 @@ public final class Counterstyle {
         nome.Port.cellsPush(rows, Csdefs.CD_ROWS[r * 3 + 2]);
         return 0;
     }
+    public static int csChainRow(int row, int f) {
+        // The first row along `row`'s `extends` chain whose field `f` is
+        // set -- a count or a width above nought -- ending at the style
+        // that has a system of its own. A style that extends another
+        // takes every descriptor it does not state from it (§3.1.1).
+        int at = row;
+        int steps = 0;
+        while (steps < 49) {
+            if (csRowField(at, f) > 0) {
+                return at;
+            }
+            if (csRowField(at, 0) >= 0) {
+                return at;
+            }
+            at = csRowField(at, 7);
+            steps += 1;
+        }
+        return at;
+    }
+    public static int csRowInRange(int row, int system, int value) {
+        // §3.5: whether the style's `range` holds `value` -- its own
+        // ranges, found along the chain, or `auto` when it has none.
+        int at = csChainRow(row, 9);
+        int first = csRowField(at, 8);
+        int count = csRowField(at, 9);
+        int k = 0;
+        if (count <= 0) {
+            return csInAutoRange(system, value);
+        }
+        while (k < count) {
+            int r = first + k;
+            int inside = 1;
+            if (Csdefs.CD_RANGES[r * 4 + 1] == 0) {
+                if (value < Csdefs.CD_RANGES[r * 4 + 0]) {
+                    inside = 0;
+                }
+            }
+            if (Csdefs.CD_RANGES[r * 4 + 3] == 0) {
+                if (value > Csdefs.CD_RANGES[r * 4 + 2]) {
+                    inside = 0;
+                }
+            }
+            if (inside == 1) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
+    public static int csInsert(nome.Port.Cells out, nome.Port.Cells stack, int at, nome.Port.Cells symbols, int from, int n, int copies) {
+        // `copies` copies of `symbols[from..from+n)` into `out` at `at`,
+        // the tail parked in `stack` meanwhile.
+        nome.Port.cellsDrop(stack, 0);
+        int size = nome.Port.cellsLen(out);
+        int k = at;
+        while (k < size) {
+            nome.Port.cellsPush(stack, nome.Port.cellsAt(out, k));
+            k += 1;
+        }
+        nome.Port.cellsDrop(out, at);
+        int c = 0;
+        while (c < copies) {
+            int j = 0;
+            while (j < n) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(symbols, from + j));
+                j += 1;
+            }
+            c += 1;
+        }
+        int m = nome.Port.cellsLen(stack);
+        int t = 0;
+        while (t < m) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(stack, t));
+            t += 1;
+        }
+        return 0;
+    }
     public static int csRepresent(int row, int value, nome.Port.Cells out, nome.Port.Cells symbols, nome.Port.Cells rows, nome.Port.Cells stack) {
         // `value` in predefined style `row`, or 0 when it cannot be.
+        // 
+        // WITH ITS RANGE, ITS DEFAULT SIGN AND ITS PAD (D872), which the
+        // bare `cs-format` call before it left out: a value outside the
+        // style's `range` is one it cannot represent and falls back
+        // (§3.5); a negative value in a style that names no `negative`
+        // takes the descriptor's initial `-` (§3.4), where it had taken
+        // nothing and drew -5 as 5; and `pad` fills the INITIAL
+        // representation out to its width with the sign counted in it and
+        // the pad inside it, so `decimal-leading-zero` writes -5 as `-5`
+        // and 5 as `05` (§3.6).
         int base = csBase(row);
-        if (csRowField(base, 0) < 0) {
+        int system = csRowField(base, 0);
+        if (system < 0) {
+            return 0;
+        }
+        if (csRowInRange(row, system, value) == 0) {
             return 0;
         }
         int first = csRowField(base, 1);
@@ -1012,7 +1103,39 @@ public final class Counterstyle {
             after = nome.Port.cellsLen(rows) / 3;
             csPushRow(rows, na);
         }
-        return csFormat(csRowField(base, 0), symbols, rows, count, value, csRowField(base, 3), before, after, out, stack);
+        if (csFormat(system, symbols, rows, count, value, csRowField(base, 3), before, after, out, stack) == 0) {
+            return 0;
+        }
+        int lead = 0;
+        int tail = 0;
+        if (value < 0) {
+            if (csUsesNegative(system) == 1) {
+                if (nb >= 0) {
+                    lead = Csdefs.CD_ROWS[nb * 3 + 1];
+                } else {
+                    nome.Port.cellsDrop(stack, 0);
+                    nome.Port.cellsPush(stack, 45);
+                    csInsert(out, rows, 0, stack, 0, 1, 1);
+                    lead = 1;
+                }
+                if (na >= 0) {
+                    tail = Csdefs.CD_ROWS[na * 3 + 1];
+                }
+            }
+        }
+        int pr = csChainRow(row, 4);
+        int width = csRowField(pr, 4);
+        int ps = csRowField(pr, 5);
+        if (width > 0) {
+            if (ps >= 0) {
+                int copies = csPadCopies(width, nome.Port.cellsLen(out) - (lead + tail), value, csUsesNegative(system), lead);
+                if (copies > 0) {
+                    nome.Port.cellsDrop(stack, 0);
+                    csInsert(out, rows, lead, symbols, Csdefs.CD_ROWS[ps * 3 + 0], Csdefs.CD_ROWS[ps * 3 + 1], copies);
+                }
+            }
+        }
+        return 1;
     }
     public static int csDisclosureOf(int row, int rtl) {
         // `disclosure-open` or `disclosure-closed`'s character via

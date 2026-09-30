@@ -1039,10 +1039,104 @@ func csPushRow(rows *port.Cells, r int32) int32 {
 	return 0
 }
 
+func csChainRow(row int32, f int32) int32 {
+	// The first row along `row`'s `extends` chain whose field `f` is
+	// set -- a count or a width above nought -- ending at the style
+	// that has a system of its own. A style that extends another
+	// takes every descriptor it does not state from it (§3.1.1).
+	var at int32 = row
+	var steps int32 = 0
+	for steps < 49 {
+		if csRowField(at, f) > 0 {
+			return at
+		}
+		if csRowField(at, 0) >= 0 {
+			return at
+		}
+		at = csRowField(at, 7)
+		steps += 1
+	}
+	return at
+}
+
+func csRowInRange(row int32, system int32, value int32) int32 {
+	// §3.5: whether the style's `range` holds `value` -- its own
+	// ranges, found along the chain, or `auto` when it has none.
+	var at int32 = csChainRow(row, 9)
+	var first int32 = csRowField(at, 8)
+	var count int32 = csRowField(at, 9)
+	var k int32 = 0
+	if count <= 0 {
+		return CsInAutoRange(system, value)
+	}
+	for k < count {
+		var r int32 = first + k
+		var inside int32 = 1
+		if csdefs.CdRanges[r*4+1] == 0 {
+			if value < csdefs.CdRanges[r*4+0] {
+				inside = 0
+			}
+		}
+		if csdefs.CdRanges[r*4+3] == 0 {
+			if value > csdefs.CdRanges[r*4+2] {
+				inside = 0
+			}
+		}
+		if inside == 1 {
+			return 1
+		}
+		k += 1
+	}
+	return 0
+}
+
+func csInsert(out *port.Cells, stack *port.Cells, at int32, symbols *port.Cells, from int32, n int32, copies int32) int32 {
+	// `copies` copies of `symbols[from..from+n)` into `out` at `at`,
+	// the tail parked in `stack` meanwhile.
+	port.CellsDrop(stack, 0)
+	var size int32 = port.CellsLen(out)
+	var k int32 = at
+	for k < size {
+		port.CellsPush(stack, port.CellsAt(out, k))
+		k += 1
+	}
+	port.CellsDrop(out, at)
+	var c int32 = 0
+	for c < copies {
+		var j int32 = 0
+		for j < n {
+			port.CellsPush(out, port.CellsAt(symbols, from+j))
+			j += 1
+		}
+		c += 1
+	}
+	var m int32 = port.CellsLen(stack)
+	var t int32 = 0
+	for t < m {
+		port.CellsPush(out, port.CellsAt(stack, t))
+		t += 1
+	}
+	return 0
+}
+
 func csRepresent(row int32, value int32, out *port.Cells, symbols *port.Cells, rows *port.Cells, stack *port.Cells) int32 {
 	// `value` in predefined style `row`, or 0 when it cannot be.
+	//
+	// WITH ITS RANGE, ITS DEFAULT SIGN AND ITS PAD (D872), which the
+	// bare `cs-format` call before it left out: a value outside the
+	// style's `range` is one it cannot represent and falls back
+	// (§3.5); a negative value in a style that names no `negative`
+	// takes the descriptor's initial `-` (§3.4), where it had taken
+	// nothing and drew -5 as 5; and `pad` fills the INITIAL
+	// representation out to its width with the sign counted in it and
+	// the pad inside it, so `decimal-leading-zero` writes -5 as `-5`
+	// and 5 as `05` (§3.6).
 	var base int32 = csBase(row)
-	if csRowField(base, 0) < 0 {
+	var system int32 = csRowField(base, 0)
+	if system < 0 {
+		return 0
+	}
+	if csRowInRange(row, system, value) == 0 {
 		return 0
 	}
 	var first int32 = csRowField(base, 1)
@@ -1067,7 +1161,39 @@ func csRepresent(row int32, value int32, out *port.Cells, symbols *port.Cells, r
 		after = port.CellsLen(rows) / 3
 		csPushRow(rows, na)
 	}
-	return CsFormat(csRowField(base, 0), symbols, rows, count, value, csRowField(base, 3), before, after, out, stack)
+	if CsFormat(system, symbols, rows, count, value, csRowField(base, 3), before, after, out, stack) == 0 {
+		return 0
+	}
+	var lead int32 = 0
+	var tail int32 = 0
+	if value < 0 {
+		if CsUsesNegative(system) == 1 {
+			if nb >= 0 {
+				lead = csdefs.CdRows[nb*3+1]
+			} else {
+				port.CellsDrop(stack, 0)
+				port.CellsPush(stack, 45)
+				csInsert(out, rows, 0, stack, 0, 1, 1)
+				lead = 1
+			}
+			if na >= 0 {
+				tail = csdefs.CdRows[na*3+1]
+			}
+		}
+	}
+	var pr int32 = csChainRow(row, 4)
+	var width int32 = csRowField(pr, 4)
+	var ps int32 = csRowField(pr, 5)
+	if width > 0 {
+		if ps >= 0 {
+			var copies int32 = CsPadCopies(width, port.CellsLen(out)-(lead+tail), value, CsUsesNegative(system), lead)
+			if copies > 0 {
+				port.CellsDrop(stack, 0)
+				csInsert(out, rows, lead, symbols, csdefs.CdRows[ps*3+0], csdefs.CdRows[ps*3+1], copies)
+			}
+		}
+	}
+	return 1
 }
 
 func csDisclosureOf(row int32, rtl int32) int32 {

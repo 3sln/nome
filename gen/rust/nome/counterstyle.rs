@@ -982,10 +982,101 @@ pub(crate) fn cs_push_row(mut rows: &mut crate::port::Cells, r: i32) -> i32 {
     crate::port::cells_push(rows, CD_ROWS[(r * 3 + 2) as usize]);
     return 0;
 }
+pub(crate) fn cs_chain_row(row: i32, f: i32) -> i32 {
+    // The first row along `row`'s `extends` chain whose field `f` is
+    // set -- a count or a width above nought -- ending at the style
+    // that has a system of its own. A style that extends another
+    // takes every descriptor it does not state from it (§3.1.1).
+    let mut at: i32 = row;
+    let mut steps: i32 = 0;
+    while steps < 49 {
+        if cs_row_field(at, f) > 0 {
+            return at;
+        }
+        if cs_row_field(at, 0) >= 0 {
+            return at;
+        }
+        at = cs_row_field(at, 7);
+        steps += 1;
+    }
+    return at;
+}
+pub(crate) fn cs_row_in_range(row: i32, system: i32, value: i32) -> i32 {
+    // §3.5: whether the style's `range` holds `value` -- its own
+    // ranges, found along the chain, or `auto` when it has none.
+    let at: i32 = cs_chain_row(row, 9);
+    let first: i32 = cs_row_field(at, 8);
+    let count: i32 = cs_row_field(at, 9);
+    let mut k: i32 = 0;
+    if count <= 0 {
+        return cs_in_auto_range(system, value);
+    }
+    while k < count {
+        let r: i32 = first + k;
+        let mut inside: i32 = 1;
+        if CD_RANGES[(r * 4 + 1) as usize] == 0 {
+            if value < CD_RANGES[(r * 4 + 0) as usize] {
+                inside = 0;
+            }
+        }
+        if CD_RANGES[(r * 4 + 3) as usize] == 0 {
+            if value > CD_RANGES[(r * 4 + 2) as usize] {
+                inside = 0;
+            }
+        }
+        if inside == 1 {
+            return 1;
+        }
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn cs_insert(mut out: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, at: i32, symbols: &mut crate::port::Cells, from: i32, n: i32, copies: i32) -> i32 {
+    // `copies` copies of `symbols[from..from+n)` into `out` at `at`,
+    // the tail parked in `stack` meanwhile.
+    crate::port::cells_drop(stack, 0);
+    let size: i32 = crate::port::cells_len(out);
+    let mut k: i32 = at;
+    while k < size {
+        crate::port::cells_push(stack, crate::port::cells_at(out, k));
+        k += 1;
+    }
+    crate::port::cells_drop(out, at);
+    let mut c: i32 = 0;
+    while c < copies {
+        let mut j: i32 = 0;
+        while j < n {
+            crate::port::cells_push(out, crate::port::cells_at(symbols, from + j));
+            j += 1;
+        }
+        c += 1;
+    }
+    let m: i32 = crate::port::cells_len(stack);
+    let mut t: i32 = 0;
+    while t < m {
+        crate::port::cells_push(out, crate::port::cells_at(stack, t));
+        t += 1;
+    }
+    return 0;
+}
 pub(crate) fn cs_represent(row: i32, value: i32, mut out: &mut crate::port::Cells, mut symbols: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut stack: &mut crate::port::Cells) -> i32 {
     // `value` in predefined style `row`, or 0 when it cannot be.
+    // 
+    // WITH ITS RANGE, ITS DEFAULT SIGN AND ITS PAD (D872), which the
+    // bare `cs-format` call before it left out: a value outside the
+    // style's `range` is one it cannot represent and falls back
+    // (§3.5); a negative value in a style that names no `negative`
+    // takes the descriptor's initial `-` (§3.4), where it had taken
+    // nothing and drew -5 as 5; and `pad` fills the INITIAL
+    // representation out to its width with the sign counted in it and
+    // the pad inside it, so `decimal-leading-zero` writes -5 as `-5`
+    // and 5 as `05` (§3.6).
     let base: i32 = cs_base(row);
-    if cs_row_field(base, 0) < 0 {
+    let system: i32 = cs_row_field(base, 0);
+    if system < 0 {
+        return 0;
+    }
+    if cs_row_in_range(row, system, value) == 0 {
         return 0;
     }
     let first: i32 = cs_row_field(base, 1);
@@ -1010,7 +1101,39 @@ pub(crate) fn cs_represent(row: i32, value: i32, mut out: &mut crate::port::Cell
         after = crate::port::cells_len(rows) / 3;
         cs_push_row(rows, na);
     }
-    return cs_format(cs_row_field(base, 0), symbols, rows, count, value, cs_row_field(base, 3), before, after, out, stack);
+    if cs_format(system, symbols, rows, count, value, cs_row_field(base, 3), before, after, out, stack) == 0 {
+        return 0;
+    }
+    let mut lead: i32 = 0;
+    let mut tail: i32 = 0;
+    if value < 0 {
+        if cs_uses_negative(system) == 1 {
+            if nb >= 0 {
+                lead = CD_ROWS[(nb * 3 + 1) as usize];
+            } else {
+                crate::port::cells_drop(stack, 0);
+                crate::port::cells_push(stack, 45);
+                cs_insert(out, rows, 0, stack, 0, 1, 1);
+                lead = 1;
+            }
+            if na >= 0 {
+                tail = CD_ROWS[(na * 3 + 1) as usize];
+            }
+        }
+    }
+    let pr: i32 = cs_chain_row(row, 4);
+    let width: i32 = cs_row_field(pr, 4);
+    let ps: i32 = cs_row_field(pr, 5);
+    if width > 0 {
+        if ps >= 0 {
+            let copies: i32 = cs_pad_copies(width, crate::port::cells_len(out) - (lead + tail), value, cs_uses_negative(system), lead);
+            if copies > 0 {
+                crate::port::cells_drop(stack, 0);
+                cs_insert(out, rows, lead, symbols, CD_ROWS[(ps * 3 + 0) as usize], CD_ROWS[(ps * 3 + 1) as usize], copies);
+            }
+        }
+    }
+    return 1;
 }
 pub(crate) fn cs_disclosure_of(row: i32, rtl: i32) -> i32 {
     // `disclosure-open` or `disclosure-closed`'s character via

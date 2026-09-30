@@ -28,7 +28,7 @@
             [nome.csdefs :refer [cd-name-rows-count cd-name-rows-at
                                  cd-name-points-at cd-styles-count
                                  cd-styles-at cd-points-count cd-points-at
-                                 cd-rows-at]]
+                                 cd-rows-at cd-ranges-at]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem and]]))
 
@@ -962,12 +962,89 @@
   (cells-push rows (cd-rows-at 0 r 2))
   (return 0))
 
+(defn ^I32 cs-chain-row [^I32 row ^I32 f]
+  (comment "The first row along `row`'s `extends` chain whose field `f` is")
+  (comment "set -- a count or a width above nought -- ending at the style")
+  (comment "that has a system of its own. A style that extends another")
+  (comment "takes every descriptor it does not state from it (§3.1.1).")
+  (let [^:mut ^I32 at row
+        ^:mut ^I32 steps 0]
+    (while (< steps (cd-styles-count 0))
+      (do (if (> (cs-row-field at f) 0)
+            (return at))
+          (if (>= (cs-row-field at 0) 0)
+            (return at))
+          (set at (cs-row-field at 7))
+          (set steps (+ steps 1))))
+    (return at)))
+
+(defn ^I32 cs-row-in-range [^I32 row ^I32 system ^I32 value]
+  (comment "§3.5: whether the style's `range` holds `value` -- its own")
+  (comment "ranges, found along the chain, or `auto` when it has none.")
+  (let [^I32 at (cs-chain-row row 9)
+        ^I32 first (cs-row-field at 8)
+        ^I32 count (cs-row-field at 9)
+        ^:mut ^I32 k 0]
+    (if (<= count 0)
+      (return (cs-in-auto-range system value)))
+    (while (< k count)
+      (do (let [^I32 r (+ first k)
+                ^:mut ^I32 inside 1]
+            (if (== (cd-ranges-at 0 r 1) 0)
+              (if (< value (cd-ranges-at 0 r 0))
+                (set inside 0)))
+            (if (== (cd-ranges-at 0 r 3) 0)
+              (if (> value (cd-ranges-at 0 r 2))
+                (set inside 0)))
+            (if (== inside 1)
+              (return 1)))
+          (set k (+ k 1))))
+    (return 0)))
+
+(defn ^I32 cs-insert [^:mut ^Cells out ^:mut ^Cells stack ^I32 at
+                      ^Cells symbols ^I32 from ^I32 n ^I32 copies]
+  (comment "`copies` copies of `symbols[from..from+n)` into `out` at `at`,")
+  (comment "the tail parked in `stack` meanwhile.")
+  (cells-drop stack 0)
+  (let [^I32 size (cells-len out)
+        ^:mut ^I32 k at]
+    (while (< k size)
+      (do (cells-push stack (cells-at out k))
+          (set k (+ k 1))))
+    (cells-drop out at)
+    (let [^:mut ^I32 c 0]
+      (while (< c copies)
+        (do (let [^:mut ^I32 j 0]
+              (while (< j n)
+                (do (cells-push out (cells-at symbols (+ from j)))
+                    (set j (+ j 1)))))
+            (set c (+ c 1)))))
+    (let [^I32 m (cells-len stack)
+          ^:mut ^I32 t 0]
+      (while (< t m)
+        (do (cells-push out (cells-at stack t))
+            (set t (+ t 1)))))
+    (return 0)))
+
 (defn ^I32 cs-represent [^I32 row ^I32 value ^:mut ^Cells out
                          ^:mut ^Cells symbols ^:mut ^Cells rows
                          ^:mut ^Cells stack]
   (comment "`value` in predefined style `row`, or 0 when it cannot be.")
-  (let [^I32 base (cs-base row)]
-    (if (< (cs-row-field base 0) 0)
+  (comment "")
+  (comment "WITH ITS RANGE, ITS DEFAULT SIGN AND ITS PAD (D872), which the")
+  (comment "bare `cs-format` call before it left out: a value outside the")
+  (comment "style's `range` is one it cannot represent and falls back")
+  (comment "(§3.5); a negative value in a style that names no `negative`")
+  (comment "takes the descriptor's initial `-` (§3.4), where it had taken")
+  (comment "nothing and drew -5 as 5; and `pad` fills the INITIAL")
+  (comment "representation out to its width with the sign counted in it and")
+  (comment "the pad inside it, so `decimal-leading-zero` writes -5 as `-5`")
+  (comment "and 5 as `05` (§3.6).")
+  (let [^I32 base (cs-base row)
+        ^I32 system (cs-row-field base 0)]
+    (if (< system 0)
+      (return 0))
+    (if (== (cs-row-in-range row system value) 0)
       (return 0))
     (let [^I32 first (cs-row-field base 1)
           ^I32 count (cs-row-field base 2)
@@ -988,8 +1065,38 @@
       (if (>= na 0)
         (do (set after (quot (cells-len rows) 3))
             (cs-push-row rows na)))
-      (return (cs-format (cs-row-field base 0) symbols rows count value
-                         (cs-row-field base 3) before after out stack)))))
+      (if (== (cs-format system symbols rows count value
+                         (cs-row-field base 3) before after out stack) 0)
+        (return 0))
+      (let [^:mut ^I32 lead 0
+            ^:mut ^I32 tail 0]
+        (if (< value 0)
+          (if (== (cs-uses-negative system) 1)
+            (do (if (>= nb 0)
+                  (set lead (cd-rows-at 0 nb 1))
+                  (do (cells-drop stack 0)
+                      (cells-push stack 45)
+                      (cs-insert out rows 0 stack 0 1 1)
+                      (set lead 1)))
+                (if (>= na 0)
+                  (set tail (cd-rows-at 0 na 1))))))
+        (let [^I32 pr (cs-chain-row row 4)
+              ^I32 width (cs-row-field pr 4)
+              ^I32 ps (cs-row-field pr 5)]
+          (if (> width 0)
+            (if (>= ps 0)
+              (let [^I32 copies (cs-pad-copies width
+                                               (- (cells-len out)
+                                                  (+ lead tail))
+                                               value
+                                               (cs-uses-negative system)
+                                               lead)]
+                (if (> copies 0)
+                  (do (cells-drop stack 0)
+                      (cs-insert out rows lead symbols
+                                 (cd-rows-at 0 ps 0) (cd-rows-at 0 ps 1)
+                                 copies)))))))
+        (return 1)))))
 
 (defn ^I32 cs-disclosure-of [^I32 row ^I32 rtl]
   (comment "`disclosure-open` or `disclosure-closed`'s character via")
