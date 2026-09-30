@@ -162,19 +162,6 @@ func wsLast(out *port.Cells) int32 {
 	return port.CellsAt(out, port.CellsLen(out)-1)
 }
 
-func wsRunEnd(in *port.Cells, from int32) int32 {
-	// One past the run of spaces, tabs and breaks starting at `from`.
-	var n int32 = port.CellsLen(in)
-	var i int32 = from
-	for i < n {
-		if WsAny(port.CellsAt(in, i)) == 0 {
-			return i
-		}
-		i += 1
-	}
-	return n
-}
-
 func wsRunHasBreak(in *port.Cells, from int32, to int32) int32 {
 	var i int32 = from
 	for i < to {
@@ -192,6 +179,111 @@ func wsNextAt(in *port.Cells, to int32) int32 {
 		return -1
 	}
 	return port.CellsAt(in, to)
+}
+
+func wsRunEnd(in *port.Cells, from int32) int32 {
+	// One past the run of spaces, tabs and breaks starting at `from`.
+	var n int32 = port.CellsLen(in)
+	var i int32 = from
+	for i < n {
+		if WsAny(port.CellsAt(in, i)) == 0 {
+			return i
+		}
+		i += 1
+	}
+	return n
+}
+
+func wsRunEndBy(in *port.Cells, modes *port.Cells, from int32) int32 {
+	// The same, and also where the mode changes (D868).
+	var n int32 = port.CellsLen(in)
+	var m int32 = port.CellsAt(modes, from)
+	var i int32 = from
+	for i < n {
+		if WsAny(port.CellsAt(in, i)) == 0 {
+			return i
+		}
+		if port.CellsAt(modes, i) != m {
+			return i
+		}
+		i += 1
+	}
+	return n
+}
+
+func wsSpaceBefore(out *port.Cells, from *port.Cells, modes *port.Cells) int32 {
+	// Whether the last character emitted is a COLLAPSIBLE space: a
+	// space, from a character whose mode collapses (D868).
+	if wsLast(out) != WsSpace() {
+		return 0
+	}
+	return WsCollapses(port.CellsAt(modes, port.CellsAt(from, port.CellsLen(from)-1)))
+}
+
+func wsAnswerRun(in *port.Cells, i int32, to int32, m int32, spaceBefore int32, out *port.Cells, from *port.Cells) int32 {
+	// The answer for the run of white space `in[i..to)` in mode `m`,
+	// emitted onto `out`. `space-before` is whether the last character
+	// emitted is a COLLAPSIBLE space, which step 4 asks (D868).
+	var broke int32 = wsRunHasBreak(in, i, to)
+	var after int32 = wsNextAt(in, to)
+	var before int32 = wsLast(out)
+	// A run with a break in it, where breaks are
+	// kept: the spaces around it are gone and what
+	// is left is one preserved line feed -- or as
+	// many as the run held, which is `pre`'s
+	// answer and not `pre-line`'s, so the two
+	// branches differ by whether spaces collapse.
+	if WsCollapses(m) == 0 {
+		// Nothing collapses: every character of
+		// the run is text.
+		var k int32 = i
+		for k < to {
+			wsEmit(out, from, port.CellsAt(in, k), k)
+			k += 1
+		}
+	} else {
+		if broke == 1 {
+			// PRE-LINE KEEPS EVERY BREAK AND
+			// NOT ONE, because §4.1.3 says its
+			// breaks `are not collapsible` --
+			// only the spaces and tabs around
+			// them go. Two blank lines in the
+			// source are two line feeds, which
+			// is the difference between
+			// `pre-line` and `normal` that is
+			// not about spaces.
+			if WsKeepsBreaks(m) == 1 {
+				var k int32 = i
+				for k < to {
+					if port.CellsAt(in, k) == WsBreak() {
+						wsEmit(out, from, WsBreak(), k)
+					}
+					k += 1
+				}
+			}
+			if WsKeepsBreaks(m) == 0 {
+				// And a collapsible run
+				// answers ONCE however many
+				// breaks it held: §4.1.1's
+				// step 2 removes a break
+				// following a break before
+				// the transformation is
+				// asked about at all.
+				if WsRemovesBreak(before, after) == 0 {
+					if spaceBefore == 0 {
+						wsEmit(out, from, WsSpace(), i)
+					}
+				}
+			}
+		} else {
+			// No break: one space, unless the
+			// last character emitted was one.
+			if spaceBefore == 0 {
+				wsEmit(out, from, WsSpace(), i)
+			}
+		}
+	}
+	return 0
 }
 
 func WsCollapse(in *port.Cells, ws int32, out *port.Cells, from *port.Cells) int32 {
@@ -227,65 +319,61 @@ func WsCollapse(in *port.Cells, ws int32, out *port.Cells, from *port.Cells) int
 			i += 1
 		} else {
 			var to int32 = wsRunEnd(in, i)
-			var broke int32 = wsRunHasBreak(in, i, to)
-			var after int32 = wsNextAt(in, to)
-			var before int32 = wsLast(out)
-			// A run with a break in it, where breaks are
-			// kept: the spaces around it are gone and what
-			// is left is one preserved line feed -- or as
-			// many as the run held, which is `pre`'s
-			// answer and not `pre-line`'s, so the two
-			// branches differ by whether spaces collapse.
-			if WsCollapses(ws) == 0 {
-				// Nothing collapses: every character of
-				// the run is text.
-				var k int32 = i
-				for k < to {
-					wsEmit(out, from, port.CellsAt(in, k), k)
-					k += 1
-				}
+			if wsLast(out) == WsSpace() {
+				wsAnswerRun(in, i, to, ws, 1, out, from)
 			} else {
-				if broke == 1 {
-					// PRE-LINE KEEPS EVERY BREAK AND
-					// NOT ONE, because §4.1.3 says its
-					// breaks `are not collapsible` --
-					// only the spaces and tabs around
-					// them go. Two blank lines in the
-					// source are two line feeds, which
-					// is the difference between
-					// `pre-line` and `normal` that is
-					// not about spaces.
-					if WsKeepsBreaks(ws) == 1 {
-						var k int32 = i
-						for k < to {
-							if port.CellsAt(in, k) == WsBreak() {
-								wsEmit(out, from, WsBreak(), k)
-							}
-							k += 1
-						}
-					}
-					if WsKeepsBreaks(ws) == 0 {
-						// And a collapsible run
-						// answers ONCE however many
-						// breaks it held: §4.1.1's
-						// step 2 removes a break
-						// following a break before
-						// the transformation is
-						// asked about at all.
-						if WsRemovesBreak(before, after) == 0 {
-							if before != WsSpace() {
-								wsEmit(out, from, WsSpace(), i)
-							}
-						}
-					}
-				} else {
-					// No break: one space, unless the
-					// last character emitted was one.
-					if before != WsSpace() {
-						wsEmit(out, from, WsSpace(), i)
-					}
-				}
+				wsAnswerRun(in, i, to, ws, 0, out, from)
 			}
+			i = to
+		}
+	}
+	return 0
+}
+
+func WsCollapseBy(in *port.Cells, modes *port.Cells, out *port.Cells, from *port.Cells) int32 {
+	// §4.1.1's Phase I, over a paragraph whose characters each have
+	// their own `white-space`: `modes` holds one mode per character of
+	// `in` -- the mode of the inline it is in (D868). A run of white
+	// space ends where the mode changes, so each run is answered by one
+	// mode, and `ws-collapse` below is the one-mode case.
+	//
+	// AND STEP 4 CROSSES THE BOUNDARY: §4.1.1 collapses `any
+	// collapsible space immediately following another collapsible
+	// space -- even one outside the boundary of the inline containing
+	// that space`. A space a `pre` inline PRESERVED is not collapsible,
+	// so a collapsing run after it still answers with its own space.
+	//
+	// THE FOUR STEPS ARE ONE WALK, because they are about the same
+	// run of characters and doing them in four passes would need the
+	// intermediate text three times. A run of spaces, tabs and breaks
+	// is found whole and answered whole:
+	//
+	//   * step 1 removes the spaces and tabs around a break, so a run
+	//     CONTAINING a break answers only for the break;
+	//   * step 2 collapses consecutive breaks -- a run has at most
+	//     one break's worth of answer however many it holds -- and
+	//     then transforms it;
+	//   * step 3 makes a tab a space, so a run with no break answers
+	//     with a space whatever it was made of;
+	//   * step 4 drops it if the last character emitted was already a
+	//     space.
+	//
+	// AND A PRESERVED RUN IS COPIED CHARACTER FOR CHARACTER, which is
+	// the other branch and is the whole of `pre`: §4.1.1's `any
+	// sequence of spaces is treated as a sequence of non-breaking
+	// spaces` is about wrapping and not about the text.
+	port.CellsDrop(out, 0)
+	port.CellsDrop(from, 0)
+	var n int32 = port.CellsLen(in)
+	var i int32 = 0
+	for i < n {
+		var cp int32 = port.CellsAt(in, i)
+		if WsAny(cp) == 0 {
+			wsEmit(out, from, cp, i)
+			i += 1
+		} else {
+			var to int32 = wsRunEndBy(in, modes, i)
+			wsAnswerRun(in, i, to, port.CellsAt(modes, i), wsSpaceBefore(out, from, modes), out, from)
 			i = to
 		}
 	}

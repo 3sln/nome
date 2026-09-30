@@ -33,8 +33,8 @@ import (
 	"nome/jpeg"
 	"nome/layers"
 	"nome/linebox"
-	"nome/logical"
 	"nome/lines"
+	"nome/logical"
 	"nome/lu"
 	"nome/marker"
 	"nome/media"
@@ -3527,10 +3527,22 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			cps, owner) == 0 {
 			continue
 		}
-		// AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1, by the
-		// paragraph's `white-space` -- which nothing did, so a newline in the
-		// source was a forced break. It is also where `<br>` becomes one.
-		if para.PaWhiteSpace(d.whiteSpace(el), cps, owner, port.NewCells(),
+		// AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1 -- which
+		// nothing did, so a newline in the source was a forced break. It is
+		// also where `<br>` becomes one. EACH CHARACTER BY ITS OWN INLINE'S
+		// `white-space` (D868), so a `pre` span keeps its spaces in a normal
+		// paragraph; an anonymous box's characters take the paragraph's.
+		modes := port.NewCells()
+		for i, last, mode := int32(0), int32(-1), int32(0); i < port.CellsLen(owner); i++ {
+			if box := port.CellsAt(owner, i); box != last {
+				last, mode = box, d.whiteSpace(el)
+				if oe := para.PaOwnerEl(d.boxes, d.Nodes, box); oe >= 0 {
+					mode = d.whiteSpace(oe)
+				}
+			}
+			port.CellsPush(modes, mode)
+		}
+		if para.PaWhiteSpace(modes, cps, owner, port.NewCells(),
 			port.NewCells(), port.NewCells()) == 0 {
 			continue
 		}

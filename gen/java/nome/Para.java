@@ -192,7 +192,24 @@ public final class Para {
         }
         return Wspace.wsNormal();
     }
-    public static int paWhiteSpace(int ws, nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells out, nome.Port.Cells from, nome.Port.Cells owned) {
+    public static int paOwnerEl(nome.Port.Cells boxes, nome.Port.Cells nodes, int box) {
+        // The element whose `white-space` a paragraph character of `box`
+        // is collapsed by: the box's element, or a text box's parent --
+        // the inline the text is in. -1 for an anonymous box (D868).
+        int el = Boxtree.bxAt(boxes, box, Boxtree.bfEl());
+        if (el < 0) {
+            return -1;
+        }
+        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
+            return Dom.nodeAt(nodes, el, Dom.nfParent());
+        }
+        return el;
+    }
+    public static int paWhiteSpace(nome.Port.Cells modes, nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells out, nome.Port.Cells from, nome.Port.Cells owned) {
+        // `modes` holds one `white-space` mode per character of `para`:
+        // each character's own inline's, which is what makes a
+        // `<span style=white-space:pre>` keep its spaces in a normal
+        // paragraph (D868).
         // css-text-3 §4.1.1's Phase I over a gathered paragraph, in place,
         // with each surviving character keeping the box it came from. And
         // a collapsible space at the paragraph's very start or end is
@@ -209,7 +226,7 @@ public final class Para {
         // ONE MODE A PARAGRAPH, the block's: an inline with its own
         // `white-space` is a leaf. And the `<br>` and `<wbr>` sentinels
         // become characters only now, so collapsing cannot take them.
-        Wspace.wsCollapse(para, ws, out, from);
+        Wspace.wsCollapseBy(para, modes, out, from);
         nome.Port.cellsDrop(owned, 0);
         int n = nome.Port.cellsLen(out);
         int i = 0;
@@ -219,14 +236,16 @@ public final class Para {
         }
         int lo = 0;
         int hi = nome.Port.cellsLen(out);
-        if (Wspace.wsCollapses(ws) == 1) {
-            if (hi > 0) {
-                if (nome.Port.cellsAt(out, 0) == 32) {
+        if (hi > 0) {
+            if (nome.Port.cellsAt(out, 0) == 32) {
+                if (Wspace.wsCollapses(nome.Port.cellsAt(modes, nome.Port.cellsAt(from, 0))) == 1) {
                     lo = 1;
                 }
             }
-            if (hi > lo) {
-                if (nome.Port.cellsAt(out, hi - 1) == 32) {
+        }
+        if (hi > lo) {
+            if (nome.Port.cellsAt(out, hi - 1) == 32) {
+                if (Wspace.wsCollapses(nome.Port.cellsAt(modes, nome.Port.cellsAt(from, hi - 1))) == 1) {
                     hi -= 1;
                 }
             }

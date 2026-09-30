@@ -1054,8 +1054,19 @@ public final class Document {
                     owner) == 0) {
                 continue;
             }
-            // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1.
-            if (nome.Para.paWhiteSpace(whiteSpace(el), cps, owner, nome.Port.newCells(),
+            // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1, EACH
+            // CHARACTER BY ITS OWN INLINE'S `white-space` (D868).
+            nome.Port.Cells modes = nome.Port.newCells();
+            for (int i = 0, last = -1, mode = 0; i < nome.Port.cellsLen(owner); i++) {
+                int bx = nome.Port.cellsAt(owner, i);
+                if (bx != last) {
+                    last = bx;
+                    int oe = nome.Para.paOwnerEl(boxes, nodes, bx);
+                    mode = whiteSpace(oe >= 0 ? oe : el);
+                }
+                nome.Port.cellsPush(modes, mode);
+            }
+            if (nome.Para.paWhiteSpace(modes, cps, owner, nome.Port.newCells(),
                     nome.Port.newCells(), nome.Port.newCells()) == 0) {
                 continue;
             }

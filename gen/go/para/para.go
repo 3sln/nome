@@ -215,7 +215,25 @@ func PaWsMode(collapse int32, wrap int32) int32 {
 	return wspace.WsNormal()
 }
 
-func PaWhiteSpace(ws int32, para *port.Cells, owner *port.Cells, out *port.Cells, from *port.Cells, owned *port.Cells) int32 {
+func PaOwnerEl(boxes *port.Cells, nodes *port.Cells, box int32) int32 {
+	// The element whose `white-space` a paragraph character of `box`
+	// is collapsed by: the box's element, or a text box's parent --
+	// the inline the text is in. -1 for an anonymous box (D868).
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	if el < 0 {
+		return -1
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
+		return dom.NodeAt(nodes, el, dom.NfParent())
+	}
+	return el
+}
+
+func PaWhiteSpace(modes *port.Cells, para *port.Cells, owner *port.Cells, out *port.Cells, from *port.Cells, owned *port.Cells) int32 {
+	// `modes` holds one `white-space` mode per character of `para`:
+	// each character's own inline's, which is what makes a
+	// `<span style=white-space:pre>` keep its spaces in a normal
+	// paragraph (D868).
 	// css-text-3 §4.1.1's Phase I over a gathered paragraph, in place,
 	// with each surviving character keeping the box it came from. And
 	// a collapsible space at the paragraph's very start or end is
@@ -232,7 +250,7 @@ func PaWhiteSpace(ws int32, para *port.Cells, owner *port.Cells, out *port.Cells
 	// ONE MODE A PARAGRAPH, the block's: an inline with its own
 	// `white-space` is a leaf. And the `<br>` and `<wbr>` sentinels
 	// become characters only now, so collapsing cannot take them.
-	wspace.WsCollapse(para, ws, out, from)
+	wspace.WsCollapseBy(para, modes, out, from)
 	port.CellsDrop(owned, 0)
 	var n int32 = port.CellsLen(out)
 	var i int32 = 0
@@ -242,14 +260,16 @@ func PaWhiteSpace(ws int32, para *port.Cells, owner *port.Cells, out *port.Cells
 	}
 	var lo int32 = 0
 	var hi int32 = port.CellsLen(out)
-	if wspace.WsCollapses(ws) == 1 {
-		if hi > 0 {
-			if port.CellsAt(out, 0) == 32 {
+	if hi > 0 {
+		if port.CellsAt(out, 0) == 32 {
+			if wspace.WsCollapses(port.CellsAt(modes, port.CellsAt(from, 0))) == 1 {
 				lo = 1
 			}
 		}
-		if hi > lo {
-			if port.CellsAt(out, hi-1) == 32 {
+	}
+	if hi > lo {
+		if port.CellsAt(out, hi-1) == 32 {
+			if wspace.WsCollapses(port.CellsAt(modes, port.CellsAt(from, hi-1))) == 1 {
 				hi -= 1
 			}
 		}

@@ -141,18 +141,6 @@ public final class Wspace {
         }
         return nome.Port.cellsAt(out, nome.Port.cellsLen(out) - 1);
     }
-    public static int wsRunEnd(nome.Port.Cells in, int from) {
-        // One past the run of spaces, tabs and breaks starting at `from`.
-        int n = nome.Port.cellsLen(in);
-        int i = from;
-        while (i < n) {
-            if (wsAny(nome.Port.cellsAt(in, i)) == 0) {
-                return i;
-            }
-            i += 1;
-        }
-        return n;
-    }
     public static int wsRunHasBreak(nome.Port.Cells in, int from, int to) {
         int i = from;
         while (i < to) {
@@ -169,6 +157,107 @@ public final class Wspace {
             return -1;
         }
         return nome.Port.cellsAt(in, to);
+    }
+    public static int wsRunEnd(nome.Port.Cells in, int from) {
+        // One past the run of spaces, tabs and breaks starting at `from`.
+        int n = nome.Port.cellsLen(in);
+        int i = from;
+        while (i < n) {
+            if (wsAny(nome.Port.cellsAt(in, i)) == 0) {
+                return i;
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int wsRunEndBy(nome.Port.Cells in, nome.Port.Cells modes, int from) {
+        // The same, and also where the mode changes (D868).
+        int n = nome.Port.cellsLen(in);
+        int m = nome.Port.cellsAt(modes, from);
+        int i = from;
+        while (i < n) {
+            if (wsAny(nome.Port.cellsAt(in, i)) == 0) {
+                return i;
+            }
+            if (nome.Port.cellsAt(modes, i) != m) {
+                return i;
+            }
+            i += 1;
+        }
+        return n;
+    }
+    public static int wsSpaceBefore(nome.Port.Cells out, nome.Port.Cells from, nome.Port.Cells modes) {
+        // Whether the last character emitted is a COLLAPSIBLE space: a
+        // space, from a character whose mode collapses (D868).
+        if (wsLast(out) != wsSpace()) {
+            return 0;
+        }
+        return wsCollapses(nome.Port.cellsAt(modes, nome.Port.cellsAt(from, nome.Port.cellsLen(from) - 1)));
+    }
+    public static int wsAnswerRun(nome.Port.Cells in, int i, int to, int m, int spaceBefore, nome.Port.Cells out, nome.Port.Cells from) {
+        // The answer for the run of white space `in[i..to)` in mode `m`,
+        // emitted onto `out`. `space-before` is whether the last character
+        // emitted is a COLLAPSIBLE space, which step 4 asks (D868).
+        int broke = wsRunHasBreak(in, i, to);
+        int after = wsNextAt(in, to);
+        int before = wsLast(out);
+        // A run with a break in it, where breaks are
+        // kept: the spaces around it are gone and what
+        // is left is one preserved line feed -- or as
+        // many as the run held, which is `pre`'s
+        // answer and not `pre-line`'s, so the two
+        // branches differ by whether spaces collapse.
+        if (wsCollapses(m) == 0) {
+            // Nothing collapses: every character of
+            // the run is text.
+            int k = i;
+            while (k < to) {
+                wsEmit(out, from, nome.Port.cellsAt(in, k), k);
+                k += 1;
+            }
+        } else {
+            if (broke == 1) {
+                // PRE-LINE KEEPS EVERY BREAK AND
+                // NOT ONE, because §4.1.3 says its
+                // breaks `are not collapsible` --
+                // only the spaces and tabs around
+                // them go. Two blank lines in the
+                // source are two line feeds, which
+                // is the difference between
+                // `pre-line` and `normal` that is
+                // not about spaces.
+                if (wsKeepsBreaks(m) == 1) {
+                    int k = i;
+                    while (k < to) {
+                        if (nome.Port.cellsAt(in, k) == wsBreak()) {
+                            wsEmit(out, from, wsBreak(), k);
+                        }
+                        k += 1;
+                    }
+                }
+                if (wsKeepsBreaks(m) == 0) {
+                    // And a collapsible run
+                    // answers ONCE however many
+                    // breaks it held: §4.1.1's
+                    // step 2 removes a break
+                    // following a break before
+                    // the transformation is
+                    // asked about at all.
+                    if (wsRemovesBreak(before, after) == 0) {
+                        if (spaceBefore == 0) {
+                            wsEmit(out, from, wsSpace(), i);
+                        }
+                    }
+                }
+            } else {
+                // No break: one space, unless the
+                // last character emitted was one.
+                if (spaceBefore == 0) {
+                    wsEmit(out, from, wsSpace(), i);
+                }
+            }
+        }
+        return 0;
     }
     public static int wsCollapse(nome.Port.Cells in, int ws, nome.Port.Cells out, nome.Port.Cells from) {
         // §4.1.1's Phase I, over one inline's worth of text.
@@ -203,65 +292,60 @@ public final class Wspace {
                 i += 1;
             } else {
                 int to = wsRunEnd(in, i);
-                int broke = wsRunHasBreak(in, i, to);
-                int after = wsNextAt(in, to);
-                int before = wsLast(out);
-                // A run with a break in it, where breaks are
-                // kept: the spaces around it are gone and what
-                // is left is one preserved line feed -- or as
-                // many as the run held, which is `pre`'s
-                // answer and not `pre-line`'s, so the two
-                // branches differ by whether spaces collapse.
-                if (wsCollapses(ws) == 0) {
-                    // Nothing collapses: every character of
-                    // the run is text.
-                    int k = i;
-                    while (k < to) {
-                        wsEmit(out, from, nome.Port.cellsAt(in, k), k);
-                        k += 1;
-                    }
+                if (wsLast(out) == wsSpace()) {
+                    wsAnswerRun(in, i, to, ws, 1, out, from);
                 } else {
-                    if (broke == 1) {
-                        // PRE-LINE KEEPS EVERY BREAK AND
-                        // NOT ONE, because §4.1.3 says its
-                        // breaks `are not collapsible` --
-                        // only the spaces and tabs around
-                        // them go. Two blank lines in the
-                        // source are two line feeds, which
-                        // is the difference between
-                        // `pre-line` and `normal` that is
-                        // not about spaces.
-                        if (wsKeepsBreaks(ws) == 1) {
-                            int k = i;
-                            while (k < to) {
-                                if (nome.Port.cellsAt(in, k) == wsBreak()) {
-                                    wsEmit(out, from, wsBreak(), k);
-                                }
-                                k += 1;
-                            }
-                        }
-                        if (wsKeepsBreaks(ws) == 0) {
-                            // And a collapsible run
-                            // answers ONCE however many
-                            // breaks it held: §4.1.1's
-                            // step 2 removes a break
-                            // following a break before
-                            // the transformation is
-                            // asked about at all.
-                            if (wsRemovesBreak(before, after) == 0) {
-                                if (before != wsSpace()) {
-                                    wsEmit(out, from, wsSpace(), i);
-                                }
-                            }
-                        }
-                    } else {
-                        // No break: one space, unless the
-                        // last character emitted was one.
-                        if (before != wsSpace()) {
-                            wsEmit(out, from, wsSpace(), i);
-                        }
-                    }
+                    wsAnswerRun(in, i, to, ws, 0, out, from);
                 }
+                i = to;
+            }
+        }
+        return 0;
+    }
+    public static int wsCollapseBy(nome.Port.Cells in, nome.Port.Cells modes, nome.Port.Cells out, nome.Port.Cells from) {
+        // §4.1.1's Phase I, over a paragraph whose characters each have
+        // their own `white-space`: `modes` holds one mode per character of
+        // `in` -- the mode of the inline it is in (D868). A run of white
+        // space ends where the mode changes, so each run is answered by one
+        // mode, and `ws-collapse` below is the one-mode case.
+        // 
+        // AND STEP 4 CROSSES THE BOUNDARY: §4.1.1 collapses `any
+        // collapsible space immediately following another collapsible
+        // space -- even one outside the boundary of the inline containing
+        // that space`. A space a `pre` inline PRESERVED is not collapsible,
+        // so a collapsing run after it still answers with its own space.
+        // 
+        // THE FOUR STEPS ARE ONE WALK, because they are about the same
+        // run of characters and doing them in four passes would need the
+        // intermediate text three times. A run of spaces, tabs and breaks
+        // is found whole and answered whole:
+        // 
+        //   * step 1 removes the spaces and tabs around a break, so a run
+        //     CONTAINING a break answers only for the break;
+        //   * step 2 collapses consecutive breaks -- a run has at most
+        //     one break's worth of answer however many it holds -- and
+        //     then transforms it;
+        //   * step 3 makes a tab a space, so a run with no break answers
+        //     with a space whatever it was made of;
+        //   * step 4 drops it if the last character emitted was already a
+        //     space.
+        // 
+        // AND A PRESERVED RUN IS COPIED CHARACTER FOR CHARACTER, which is
+        // the other branch and is the whole of `pre`: §4.1.1's `any
+        // sequence of spaces is treated as a sequence of non-breaking
+        // spaces` is about wrapping and not about the text.
+        nome.Port.cellsDrop(out, 0);
+        nome.Port.cellsDrop(from, 0);
+        int n = nome.Port.cellsLen(in);
+        int i = 0;
+        while (i < n) {
+            int cp = nome.Port.cellsAt(in, i);
+            if (wsAny(cp) == 0) {
+                wsEmit(out, from, cp, i);
+                i += 1;
+            } else {
+                int to = wsRunEndBy(in, modes, i);
+                wsAnswerRun(in, i, to, nome.Port.cellsAt(modes, i), wsSpaceBefore(out, from, modes), out, from);
                 i = to;
             }
         }

@@ -5364,9 +5364,23 @@ impl Document {
             if got == 0 {
                 continue;
             }
-            // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1.
-            let ws = self.white_space(el);
-            if para::pa_white_space(ws, &mut cps, &mut owner, &mut port::Cells::new(),
+            // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1, EACH
+            // CHARACTER BY ITS OWN INLINE'S `white-space` (D868).
+            let mut modes = port::Cells::new();
+            let (mut last, mut mode) = (-1, 0);
+            for i in 0..port::cells_len(&owner) {
+                let bx = port::cells_at(&owner, i);
+                if bx != last {
+                    last = bx;
+                    let (mut boxes, kids, root) = self.boxes.take().unwrap();
+                    let oe = para::pa_owner_el(&mut boxes, &mut self.nodes, bx);
+                    self.boxes = Some((boxes, kids, root));
+                    mode = self.white_space(if oe >= 0 { oe } else { el });
+                }
+                port::cells_push(&mut modes, mode);
+            }
+            if para::pa_white_space(&mut modes, &mut cps, &mut owner,
+                                    &mut port::Cells::new(),
                                     &mut port::Cells::new(),
                                     &mut port::Cells::new()) == 0 {
                 continue;

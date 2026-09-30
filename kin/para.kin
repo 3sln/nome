@@ -32,9 +32,10 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.dom :refer [node-at nf-kind nf-start nf-span nk-text
-                              nk-element nf-tag]]
+                              nk-element nf-tag nf-parent]]
             [nome.tags :refer [tag-br tag-wbr]]
-            [nome.wspace :refer [ws-collapse ws-collapses ws-normal ws-pre
+            [nome.wspace :refer [ws-collapse-by ws-collapses
+                                 ws-normal ws-pre
                                  ws-nowrap ws-pre-wrap ws-pre-line
                                  ws-break-spaces]]
             [nome.boxtree :refer [bx-at bx-kid bx-count bf-el bf-count
@@ -246,9 +247,24 @@
     (return (ws-nowrap)))
   (return (ws-normal)))
 
-(defn ^:pub ^I32 pa-white-space [^I32 ws ^:mut ^Cells para ^:mut ^Cells owner
-                                 ^:mut ^Cells out ^:mut ^Cells from
-                                 ^:mut ^Cells owned]
+(defn ^:pub ^I32 pa-owner-el [^Cells boxes ^Cells nodes ^I32 box]
+  (comment "The element whose `white-space` a paragraph character of `box`")
+  (comment "is collapsed by: the box's element, or a text box's parent --")
+  (comment "the inline the text is in. -1 for an anonymous box (D868).")
+  (let [^I32 el (bx-at boxes box (bf-el))]
+    (if (< el 0)
+      (return -1))
+    (if (== (node-at nodes el (nf-kind)) (nk-text))
+      (return (node-at nodes el (nf-parent))))
+    (return el)))
+
+(defn ^:pub ^I32 pa-white-space [^Cells modes ^:mut ^Cells para
+                                 ^:mut ^Cells owner ^:mut ^Cells out
+                                 ^:mut ^Cells from ^:mut ^Cells owned]
+  (comment "`modes` holds one `white-space` mode per character of `para`:")
+  (comment "each character's own inline's, which is what makes a")
+  (comment "`<span style=white-space:pre>` keep its spaces in a normal")
+  (comment "paragraph (D868).")
   (comment "css-text-3 §4.1.1's Phase I over a gathered paragraph, in place,")
   (comment "with each surviving character keeping the box it came from. And")
   (comment "a collapsible space at the paragraph's very start or end is")
@@ -265,7 +281,7 @@
   (comment "ONE MODE A PARAGRAPH, the block's: an inline with its own")
   (comment "`white-space` is a leaf. And the `<br>` and `<wbr>` sentinels")
   (comment "become characters only now, so collapsing cannot take them.")
-  (ws-collapse para ws out from)
+  (ws-collapse-by para modes out from)
   (cells-drop owned 0)
   (let [^I32 n (cells-len out)
         ^:mut ^I32 i 0]
@@ -274,13 +290,15 @@
           (set i (+ i 1)))))
   (let [^:mut ^I32 lo 0
         ^:mut ^I32 hi (cells-len out)]
-    (if (== (ws-collapses ws) 1)
-      (do (if (> hi 0)
-            (if (== (cells-at out 0) 32)
-              (set lo 1)))
-          (if (> hi lo)
-            (if (== (cells-at out (- hi 1)) 32)
-              (set hi (- hi 1))))))
+    (if (> hi 0)
+      (if (== (cells-at out 0) 32)
+        (if (== (ws-collapses (cells-at modes (cells-at from 0))) 1)
+          (set lo 1))))
+    (if (> hi lo)
+      (if (== (cells-at out (- hi 1)) 32)
+        (if (== (ws-collapses (cells-at modes (cells-at from (- hi 1))))
+                1)
+          (set hi (- hi 1)))))
     (cells-drop para 0)
     (cells-drop owner 0)
     (let [^:mut ^I32 k lo]

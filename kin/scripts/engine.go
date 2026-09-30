@@ -1937,6 +1937,24 @@ func main() {
 	// BUT `pre` KEEPS IT: its newline is the break the author wrote.
 	check("but white-space: pre keeps the newline as a break",
 		fmt.Sprint(linesOf("<p style=\"white-space:pre\">ab\ncd</p>")), "2")
+	// AND AN INLINE'S OWN `white-space` GOVERNS ITS TEXT (D868): the paragraph
+	// was collapsed by its block's value, so a `pre` span in a normal
+	// paragraph lost its spaces. A preserved space is not COLLAPSIBLE, so a
+	// collapsible one beside it survives -- §4.1.1's step 4 crosses an
+	// inline's boundary only between two collapsible spaces.
+	pre := func(s string) string { return `<span style="white-space:pre">` + s + `</span>` }
+	check("a pre span keeps its spaces in a normal paragraph",
+		fmt.Sprint(tjs(dtDoc(`<p>a`+pre("   ")+`b</p>`))), "5")
+	check("and a normal span collapses in a pre paragraph",
+		fmt.Sprint(tjs(dtDoc(`<p style="white-space:pre">a<span style="white-space:normal">   </span>b</p>`))), "3")
+	check("and a collapsible space after a preserved one is kept",
+		fmt.Sprint(tjs(dtDoc(`<p>a`+pre(" ")+` b</p>`))), "4")
+	check("and one before a preserved one too",
+		fmt.Sprint(tjs(dtDoc(`<p>a `+pre(" b")+`</p>`))), "4")
+	check("and a preserved space at the paragraph's start is not trimmed",
+		fmt.Sprint(tjs(dtDoc(`<p>`+pre("  a")+`</p>`))), "3")
+	check("but two collapsible spaces across a span's edge are one",
+		fmt.Sprint(tjs(dtDoc(`<p>a <span> b</span></p>`))), "3")
 	// AND `<br>` IS A FORCED BREAK AND `<wbr>` AN OPPORTUNITY (D863), which
 	// HTML's sheet says with values nome does not have: `<br>` breaks the
 	// line, and `<wbr>` lets a word too wide for its line break there.

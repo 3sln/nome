@@ -1718,8 +1718,19 @@ public sealed class Document {
                     owner) == 0) {
                 continue;
             }
-            // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1.
-            if (nome.Para.PaWhiteSpace(WhiteSpace(el), cps, owner, nome.Port.NewCells(),
+            // AND ITS WHITE SPACE IS COLLAPSED (D863), css-text-3 §4.1.1, EACH
+            // CHARACTER BY ITS OWN INLINE'S `white-space` (D868).
+            var modes = nome.Port.NewCells();
+            for (int i = 0, last = -1, mode = 0; i < nome.Port.CellsLen(owner); i++) {
+                int bx = nome.Port.CellsAt(owner, i);
+                if (bx != last) {
+                    last = bx;
+                    int oe = nome.Para.PaOwnerEl(boxes, Nodes, bx);
+                    mode = WhiteSpace(oe >= 0 ? oe : el);
+                }
+                nome.Port.CellsPush(modes, mode);
+            }
+            if (nome.Para.PaWhiteSpace(modes, cps, owner, nome.Port.NewCells(),
                     nome.Port.NewCells(), nome.Port.NewCells()) == 0) {
                 continue;
             }

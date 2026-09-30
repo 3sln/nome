@@ -192,7 +192,24 @@ public static class Para {
         }
         return Wspace.WsNormal();
     }
-    public static int PaWhiteSpace(int ws, nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells @out, nome.Port.Cells from, nome.Port.Cells owned) {
+    public static int PaOwnerEl(nome.Port.Cells boxes, nome.Port.Cells nodes, int box) {
+        // The element whose `white-space` a paragraph character of `box`
+        // is collapsed by: the box's element, or a text box's parent --
+        // the inline the text is in. -1 for an anonymous box (D868).
+        int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+        if (el < 0) {
+            return -1;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) == Dom.NkText()) {
+            return Dom.NodeAt(nodes, el, Dom.NfParent());
+        }
+        return el;
+    }
+    public static int PaWhiteSpace(nome.Port.Cells modes, nome.Port.Cells para, nome.Port.Cells owner, nome.Port.Cells @out, nome.Port.Cells from, nome.Port.Cells owned) {
+        // `modes` holds one `white-space` mode per character of `para`:
+        // each character's own inline's, which is what makes a
+        // `<span style=white-space:pre>` keep its spaces in a normal
+        // paragraph (D868).
         // css-text-3 §4.1.1's Phase I over a gathered paragraph, in place,
         // with each surviving character keeping the box it came from. And
         // a collapsible space at the paragraph's very start or end is
@@ -209,7 +226,7 @@ public static class Para {
         // ONE MODE A PARAGRAPH, the block's: an inline with its own
         // `white-space` is a leaf. And the `<br>` and `<wbr>` sentinels
         // become characters only now, so collapsing cannot take them.
-        Wspace.WsCollapse(para, ws, @out, from);
+        Wspace.WsCollapseBy(para, modes, @out, from);
         nome.Port.CellsDrop(owned, 0);
         int n = nome.Port.CellsLen(@out);
         int i = 0;
@@ -219,14 +236,16 @@ public static class Para {
         }
         int lo = 0;
         int hi = nome.Port.CellsLen(@out);
-        if (Wspace.WsCollapses(ws) == 1) {
-            if (hi > 0) {
-                if (nome.Port.CellsAt(@out, 0) == 32) {
+        if (hi > 0) {
+            if (nome.Port.CellsAt(@out, 0) == 32) {
+                if (Wspace.WsCollapses(nome.Port.CellsAt(modes, nome.Port.CellsAt(from, 0))) == 1) {
                     lo = 1;
                 }
             }
-            if (hi > lo) {
-                if (nome.Port.CellsAt(@out, hi - 1) == 32) {
+        }
+        if (hi > lo) {
+            if (nome.Port.CellsAt(@out, hi - 1) == 32) {
+                if (Wspace.WsCollapses(nome.Port.CellsAt(modes, nome.Port.CellsAt(from, hi - 1))) == 1) {
                     hi -= 1;
                 }
             }

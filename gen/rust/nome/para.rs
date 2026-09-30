@@ -200,7 +200,24 @@ pub fn pa_ws_mode(collapse: i32, wrap: i32) -> i32 {
     }
     return ws_normal();
 }
-pub fn pa_white_space(ws: i32, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut from: &mut crate::port::Cells, mut owned: &mut crate::port::Cells) -> i32 {
+pub fn pa_owner_el(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The element whose `white-space` a paragraph character of `box`
+    // is collapsed by: the box's element, or a text box's parent --
+    // the inline the text is in. -1 for an anonymous box (D868).
+    let el: i32 = bx_at(boxes, r#box, bf_el());
+    if el < 0 {
+        return -1;
+    }
+    if node_at(nodes, el, nf_kind()) == nk_text() {
+        return node_at(nodes, el, nf_parent());
+    }
+    return el;
+}
+pub fn pa_white_space(modes: &mut crate::port::Cells, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut from: &mut crate::port::Cells, mut owned: &mut crate::port::Cells) -> i32 {
+    // `modes` holds one `white-space` mode per character of `para`:
+    // each character's own inline's, which is what makes a
+    // `<span style=white-space:pre>` keep its spaces in a normal
+    // paragraph (D868).
     // css-text-3 §4.1.1's Phase I over a gathered paragraph, in place,
     // with each surviving character keeping the box it came from. And
     // a collapsible space at the paragraph's very start or end is
@@ -217,7 +234,7 @@ pub fn pa_white_space(ws: i32, mut para: &mut crate::port::Cells, mut owner: &mu
     // ONE MODE A PARAGRAPH, the block's: an inline with its own
     // `white-space` is a leaf. And the `<br>` and `<wbr>` sentinels
     // become characters only now, so collapsing cannot take them.
-    ws_collapse(para, ws, out, from);
+    ws_collapse_by(para, modes, out, from);
     crate::port::cells_drop(owned, 0);
     let n: i32 = crate::port::cells_len(out);
     let mut i: i32 = 0;
@@ -227,14 +244,16 @@ pub fn pa_white_space(ws: i32, mut para: &mut crate::port::Cells, mut owner: &mu
     }
     let mut lo: i32 = 0;
     let mut hi: i32 = crate::port::cells_len(out);
-    if ws_collapses(ws) == 1 {
-        if hi > 0 {
-            if crate::port::cells_at(out, 0) == 32 {
+    if hi > 0 {
+        if crate::port::cells_at(out, 0) == 32 {
+            if ws_collapses(crate::port::cells_at(modes, crate::port::cells_at(from, 0))) == 1 {
                 lo = 1;
             }
         }
-        if hi > lo {
-            if crate::port::cells_at(out, hi - 1) == 32 {
+    }
+    if hi > lo {
+        if crate::port::cells_at(out, hi - 1) == 32 {
+            if ws_collapses(crate::port::cells_at(modes, crate::port::cells_at(from, hi - 1))) == 1 {
                 hi -= 1;
             }
         }

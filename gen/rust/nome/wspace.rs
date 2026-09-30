@@ -139,18 +139,6 @@ pub(crate) fn ws_last(out: &mut crate::port::Cells) -> i32 {
     }
     return crate::port::cells_at(out, crate::port::cells_len(out) - 1);
 }
-pub(crate) fn ws_run_end(r#in: &mut crate::port::Cells, from: i32) -> i32 {
-    // One past the run of spaces, tabs and breaks starting at `from`.
-    let n: i32 = crate::port::cells_len(r#in);
-    let mut i: i32 = from;
-    while i < n {
-        if ws_any(crate::port::cells_at(r#in, i)) == 0 {
-            return i;
-        }
-        i += 1;
-    }
-    return n;
-}
 pub(crate) fn ws_run_has_break(r#in: &mut crate::port::Cells, from: i32, to: i32) -> i32 {
     let mut i: i32 = from;
     while i < to {
@@ -167,6 +155,107 @@ pub(crate) fn ws_next_at(r#in: &mut crate::port::Cells, to: i32) -> i32 {
         return -1;
     }
     return crate::port::cells_at(r#in, to);
+}
+pub(crate) fn ws_run_end(r#in: &mut crate::port::Cells, from: i32) -> i32 {
+    // One past the run of spaces, tabs and breaks starting at `from`.
+    let n: i32 = crate::port::cells_len(r#in);
+    let mut i: i32 = from;
+    while i < n {
+        if ws_any(crate::port::cells_at(r#in, i)) == 0 {
+            return i;
+        }
+        i += 1;
+    }
+    return n;
+}
+pub(crate) fn ws_run_end_by(r#in: &mut crate::port::Cells, modes: &mut crate::port::Cells, from: i32) -> i32 {
+    // The same, and also where the mode changes (D868).
+    let n: i32 = crate::port::cells_len(r#in);
+    let m: i32 = crate::port::cells_at(modes, from);
+    let mut i: i32 = from;
+    while i < n {
+        if ws_any(crate::port::cells_at(r#in, i)) == 0 {
+            return i;
+        }
+        if crate::port::cells_at(modes, i) != m {
+            return i;
+        }
+        i += 1;
+    }
+    return n;
+}
+pub(crate) fn ws_space_before(out: &mut crate::port::Cells, from: &mut crate::port::Cells, modes: &mut crate::port::Cells) -> i32 {
+    // Whether the last character emitted is a COLLAPSIBLE space: a
+    // space, from a character whose mode collapses (D868).
+    if ws_last(out) != ws_space() {
+        return 0;
+    }
+    return ws_collapses(crate::port::cells_at(modes, crate::port::cells_at(from, crate::port::cells_len(from) - 1)));
+}
+pub(crate) fn ws_answer_run(r#in: &mut crate::port::Cells, i: i32, to: i32, m: i32, space_before: i32, mut out: &mut crate::port::Cells, mut from: &mut crate::port::Cells) -> i32 {
+    // The answer for the run of white space `in[i..to)` in mode `m`,
+    // emitted onto `out`. `space-before` is whether the last character
+    // emitted is a COLLAPSIBLE space, which step 4 asks (D868).
+    let broke: i32 = ws_run_has_break(r#in, i, to);
+    let after: i32 = ws_next_at(r#in, to);
+    let before: i32 = ws_last(out);
+    // A run with a break in it, where breaks are
+    // kept: the spaces around it are gone and what
+    // is left is one preserved line feed -- or as
+    // many as the run held, which is `pre`'s
+    // answer and not `pre-line`'s, so the two
+    // branches differ by whether spaces collapse.
+    if ws_collapses(m) == 0 {
+        // Nothing collapses: every character of
+        // the run is text.
+        let mut k: i32 = i;
+        while k < to {
+            ws_emit(out, from, crate::port::cells_at(r#in, k), k);
+            k += 1;
+        }
+    } else {
+        if broke == 1 {
+            // PRE-LINE KEEPS EVERY BREAK AND
+            // NOT ONE, because §4.1.3 says its
+            // breaks `are not collapsible` --
+            // only the spaces and tabs around
+            // them go. Two blank lines in the
+            // source are two line feeds, which
+            // is the difference between
+            // `pre-line` and `normal` that is
+            // not about spaces.
+            if ws_keeps_breaks(m) == 1 {
+                let mut k: i32 = i;
+                while k < to {
+                    if crate::port::cells_at(r#in, k) == ws_break() {
+                        ws_emit(out, from, ws_break(), k);
+                    }
+                    k += 1;
+                }
+            }
+            if ws_keeps_breaks(m) == 0 {
+                // And a collapsible run
+                // answers ONCE however many
+                // breaks it held: §4.1.1's
+                // step 2 removes a break
+                // following a break before
+                // the transformation is
+                // asked about at all.
+                if ws_removes_break(before, after) == 0 {
+                    if space_before == 0 {
+                        ws_emit(out, from, ws_space(), i);
+                    }
+                }
+            }
+        } else {
+            // No break: one space, unless the
+            // last character emitted was one.
+            if space_before == 0 {
+                ws_emit(out, from, ws_space(), i);
+            }
+        }
+    }
+    return 0;
 }
 pub fn ws_collapse(r#in: &mut crate::port::Cells, ws: i32, mut out: &mut crate::port::Cells, mut from: &mut crate::port::Cells) -> i32 {
     // §4.1.1's Phase I, over one inline's worth of text.
@@ -201,65 +290,60 @@ pub fn ws_collapse(r#in: &mut crate::port::Cells, ws: i32, mut out: &mut crate::
             i += 1;
         } else {
             let to: i32 = ws_run_end(r#in, i);
-            let broke: i32 = ws_run_has_break(r#in, i, to);
-            let after: i32 = ws_next_at(r#in, to);
-            let before: i32 = ws_last(out);
-            // A run with a break in it, where breaks are
-            // kept: the spaces around it are gone and what
-            // is left is one preserved line feed -- or as
-            // many as the run held, which is `pre`'s
-            // answer and not `pre-line`'s, so the two
-            // branches differ by whether spaces collapse.
-            if ws_collapses(ws) == 0 {
-                // Nothing collapses: every character of
-                // the run is text.
-                let mut k: i32 = i;
-                while k < to {
-                    ws_emit(out, from, crate::port::cells_at(r#in, k), k);
-                    k += 1;
-                }
+            if ws_last(out) == ws_space() {
+                ws_answer_run(r#in, i, to, ws, 1, out, from);
             } else {
-                if broke == 1 {
-                    // PRE-LINE KEEPS EVERY BREAK AND
-                    // NOT ONE, because §4.1.3 says its
-                    // breaks `are not collapsible` --
-                    // only the spaces and tabs around
-                    // them go. Two blank lines in the
-                    // source are two line feeds, which
-                    // is the difference between
-                    // `pre-line` and `normal` that is
-                    // not about spaces.
-                    if ws_keeps_breaks(ws) == 1 {
-                        let mut k: i32 = i;
-                        while k < to {
-                            if crate::port::cells_at(r#in, k) == ws_break() {
-                                ws_emit(out, from, ws_break(), k);
-                            }
-                            k += 1;
-                        }
-                    }
-                    if ws_keeps_breaks(ws) == 0 {
-                        // And a collapsible run
-                        // answers ONCE however many
-                        // breaks it held: §4.1.1's
-                        // step 2 removes a break
-                        // following a break before
-                        // the transformation is
-                        // asked about at all.
-                        if ws_removes_break(before, after) == 0 {
-                            if before != ws_space() {
-                                ws_emit(out, from, ws_space(), i);
-                            }
-                        }
-                    }
-                } else {
-                    // No break: one space, unless the
-                    // last character emitted was one.
-                    if before != ws_space() {
-                        ws_emit(out, from, ws_space(), i);
-                    }
-                }
+                ws_answer_run(r#in, i, to, ws, 0, out, from);
             }
+            i = to;
+        }
+    }
+    return 0;
+}
+pub fn ws_collapse_by(r#in: &mut crate::port::Cells, modes: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut from: &mut crate::port::Cells) -> i32 {
+    // §4.1.1's Phase I, over a paragraph whose characters each have
+    // their own `white-space`: `modes` holds one mode per character of
+    // `in` -- the mode of the inline it is in (D868). A run of white
+    // space ends where the mode changes, so each run is answered by one
+    // mode, and `ws-collapse` below is the one-mode case.
+    // 
+    // AND STEP 4 CROSSES THE BOUNDARY: §4.1.1 collapses `any
+    // collapsible space immediately following another collapsible
+    // space -- even one outside the boundary of the inline containing
+    // that space`. A space a `pre` inline PRESERVED is not collapsible,
+    // so a collapsing run after it still answers with its own space.
+    // 
+    // THE FOUR STEPS ARE ONE WALK, because they are about the same
+    // run of characters and doing them in four passes would need the
+    // intermediate text three times. A run of spaces, tabs and breaks
+    // is found whole and answered whole:
+    // 
+    //   * step 1 removes the spaces and tabs around a break, so a run
+    //     CONTAINING a break answers only for the break;
+    //   * step 2 collapses consecutive breaks -- a run has at most
+    //     one break's worth of answer however many it holds -- and
+    //     then transforms it;
+    //   * step 3 makes a tab a space, so a run with no break answers
+    //     with a space whatever it was made of;
+    //   * step 4 drops it if the last character emitted was already a
+    //     space.
+    // 
+    // AND A PRESERVED RUN IS COPIED CHARACTER FOR CHARACTER, which is
+    // the other branch and is the whole of `pre`: §4.1.1's `any
+    // sequence of spaces is treated as a sequence of non-breaking
+    // spaces` is about wrapping and not about the text.
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_drop(from, 0);
+    let n: i32 = crate::port::cells_len(r#in);
+    let mut i: i32 = 0;
+    while i < n {
+        let cp: i32 = crate::port::cells_at(r#in, i);
+        if ws_any(cp) == 0 {
+            ws_emit(out, from, cp, i);
+            i += 1;
+        } else {
+            let to: i32 = ws_run_end_by(r#in, modes, i);
+            ws_answer_run(r#in, i, to, crate::port::cells_at(modes, i), ws_space_before(out, from, modes), out, from);
             i = to;
         }
     }
