@@ -5696,16 +5696,13 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 			port.CellsPush(images, v)
 		}
 	}
+	// A TILE IS A TILING PATTERN (D856), which `pd-ops` records in `patterns`
+	// -- one row a tile, across every page -- and `pd-file` writes.
+	patterns := port.NewCells()
 	for pg := int32(0); pg < p.Pages(); pg++ {
 		tape := port.NewCells()
 		p.DisplayList(e, d, pg, tape)
-		// A TILE IS FLATTENED BEFORE THE WRITER SEES IT, because the writer draws
-		// no tiling pattern: SPEC 2.3's display-list-to-display-list pass, turning
-		// each background lattice into a clip and one image per cell.
-		flat := port.NewCells()
-		displaylist.DlFlattenTiles(tape, bgBase, pdfdl.PdTileCeiling(),
-			port.NewCells(), flat)
-		pdfdl.PdOps(flat, p.PageHeight(pg), images, ops)
+		pdfdl.PdOps(tape, p.PageHeight(pg), images, bgBase, pg, patterns, ops)
 		port.CellsPush(index, port.CellsLen(streams))
 		port.CellsPush(index, port.CellsLen(ops))
 		for i := int32(0); i < port.CellsLen(ops); i++ {
@@ -5779,7 +5776,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 		base, tmp, port.NewCells(), port.NewCells(), port.NewCells(),
 		port.NewCells(), 1, port.NewCells(), port.NewCells(),
 		port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells()) < 0 {
+		port.NewCells(), patterns, port.NewCells()) < 0 {
 		// A DOCUMENT OF NO PAGES IS NO FILE, which `pd-file` decides and this
 		// reports as it was given: nought bytes rather than a header with
 		// nothing after it.

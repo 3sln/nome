@@ -436,7 +436,200 @@ public final class Pdfdl {
         pdOp1(out, 81);
         return 1;
     }
-    public static int pdOps(nome.Port.Cells tape, int height, nome.Port.Cells images, nome.Port.Cells out) {
+    public static int pdNPattern(nome.Port.Cells out) {
+        // `/Pattern` -- both the colour space and the resource category,
+        // which §8.7.3.1 spells the same.
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 80);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 114);
+        nome.Port.cellsPush(out, 110);
+        return 0;
+    }
+    public static int pdPatternName(nome.Port.Cells out, int k) {
+        // `/P3` -- the pattern's row in the document's pattern table.
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 80);
+        Pdfwrite.pwInt(out, k);
+        return 0;
+    }
+    public static int pdNTiling(nome.Port.Cells out) {
+        // `/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1`:
+        // Table 75's TILING pattern, COLOURED (its cell paints its own
+        // colours, which a picture does) and CONSTANT SPACING, which is
+        // the only one that puts every cell where CSS put it.
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 84);
+        nome.Port.cellsPush(out, 121);
+        nome.Port.cellsPush(out, 112);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 80);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 114);
+        nome.Port.cellsPush(out, 110);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 80);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 114);
+        nome.Port.cellsPush(out, 110);
+        nome.Port.cellsPush(out, 84);
+        nome.Port.cellsPush(out, 121);
+        nome.Port.cellsPush(out, 112);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 49);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 80);
+        nome.Port.cellsPush(out, 97);
+        nome.Port.cellsPush(out, 105);
+        nome.Port.cellsPush(out, 110);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 84);
+        nome.Port.cellsPush(out, 121);
+        nome.Port.cellsPush(out, 112);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 49);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 84);
+        nome.Port.cellsPush(out, 105);
+        nome.Port.cellsPush(out, 108);
+        nome.Port.cellsPush(out, 105);
+        nome.Port.cellsPush(out, 110);
+        nome.Port.cellsPush(out, 103);
+        nome.Port.cellsPush(out, 84);
+        nome.Port.cellsPush(out, 121);
+        nome.Port.cellsPush(out, 112);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 49);
+        nome.Port.cellsPush(out, 32);
+        nome.Port.cellsPush(out, 47);
+        nome.Port.cellsPush(out, 66);
+        nome.Port.cellsPush(out, 66);
+        nome.Port.cellsPush(out, 111);
+        nome.Port.cellsPush(out, 120);
+        return 0;
+    }
+    public static int pdNSteps(nome.Port.Cells out, int which) {
+        // `/XStep`, `/YStep` or `/Matrix`, by `which` 0, 1 or 2.
+        nome.Port.cellsPush(out, 47);
+        if (which == 0) {
+            nome.Port.cellsPush(out, 88);
+        }
+        if (which == 1) {
+            nome.Port.cellsPush(out, 89);
+        }
+        if (which == 2) {
+            nome.Port.cellsPush(out, 77);
+            nome.Port.cellsPush(out, 97);
+            nome.Port.cellsPush(out, 116);
+            nome.Port.cellsPush(out, 114);
+            nome.Port.cellsPush(out, 105);
+            nome.Port.cellsPush(out, 120);
+            return 0;
+        }
+        nome.Port.cellsPush(out, 83);
+        nome.Port.cellsPush(out, 116);
+        nome.Port.cellsPush(out, 101);
+        nome.Port.cellsPush(out, 112);
+        return 0;
+    }
+    public static int pdPatternStride() {
+        return 8;
+    }
+    public static int pdLoneStep(int area, int cell, int off) {
+        // A step for an axis that DOES NOT REPEAT (a step of nought on the
+        // display list): far enough that the cells either side of the first
+        // lie wholly outside the area -- the area, a cell, and however far
+        // the first cell's corner is from the area's.
+        int d = off;
+        if (d < 0) {
+            d = 0 - d;
+        }
+        return ((area + cell) + d) + 1;
+    }
+    public static int pdTile(nome.Port.Cells tape, int at, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells out) {
+        // One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row
+        // in `patterns`: page, picture, cell width and height, the two
+        // steps, and the first cell's lower-left corner flipped. Answers 1,
+        // or nought for a tile whose picture has no XObject or whose cell
+        // is empty.
+        // 
+        // `tbase` IS WHERE THE BACKGROUNDS BEGIN in the one picture table
+        // (D850): a tile numbers its picture among the backgrounds.
+        int id = Displaylist.dlTileId(tape, at) + tbase;
+        int tw = Displaylist.dlTileTw(tape, at);
+        int th = Displaylist.dlTileTh(tape, at);
+        if (pdDrawable(images, id) == 0) {
+            return 0;
+        }
+        if (tw <= 0) {
+            return 0;
+        }
+        if (th <= 0) {
+            return 0;
+        }
+        int x = Displaylist.dlTileX(tape, at);
+        int y = Displaylist.dlTileY(tape, at);
+        int w = Displaylist.dlTileW(tape, at);
+        int h = Displaylist.dlTileH(tape, at);
+        int ox = Displaylist.dlTileOx(tape, at);
+        int oy = Displaylist.dlTileOy(tape, at);
+        int sx = Displaylist.dlTileSx(tape, at);
+        int sy = Displaylist.dlTileSy(tape, at);
+        int k = nome.Port.cellsLen(patterns) / pdPatternStride();
+        if (sx <= 0) {
+            sx = pdLoneStep(w, tw, ox - x);
+        }
+        if (sy <= 0) {
+            sy = pdLoneStep(h, th, oy - y);
+        }
+        nome.Port.cellsPush(patterns, page);
+        nome.Port.cellsPush(patterns, id);
+        nome.Port.cellsPush(patterns, tw);
+        nome.Port.cellsPush(patterns, th);
+        nome.Port.cellsPush(patterns, sx);
+        nome.Port.cellsPush(patterns, sy);
+        nome.Port.cellsPush(patterns, ox);
+        nome.Port.cellsPush(patterns, height - (oy + th));
+        pdOp1(out, 113);
+        pdNPattern(out);
+        pdSp(out);
+        pdOp2(out, 99, 115);
+        pdPatternName(out, k);
+        pdSp(out);
+        nome.Port.cellsPush(out, 115);
+        nome.Port.cellsPush(out, 99);
+        pdOp1(out, 110);
+        Pdfwrite.pwLu(out, x);
+        pdSp(out);
+        Pdfwrite.pwLu(out, height - (y + h));
+        pdSp(out);
+        Pdfwrite.pwLu(out, w);
+        pdSp(out);
+        Pdfwrite.pwLu(out, h);
+        pdSp(out);
+        pdOp2(out, 114, 101);
+        pdOp1(out, 102);
+        pdOp1(out, 81);
+        return 1;
+    }
+    public static int pdOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells out) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
         // many the tape holds, because the ones needing a resource are
@@ -480,6 +673,9 @@ public final class Pdfdl {
             if (Displaylist.dlOp(tape, at) == Displaylist.dlImage()) {
                 wrote += pdImage(tape, at, height, images, out);
             }
+            if (Displaylist.dlOp(tape, at) == Displaylist.dlTile()) {
+                wrote += pdTile(tape, at, height, images, tbase, page, patterns, out);
+            }
             // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
             // operator, which INTERSECTS the current clip with the path, and
             // `n` ends the path without painting it. The `q` is what lets
@@ -507,7 +703,7 @@ public final class Pdfdl {
         }
         return wrote;
     }
-    public static int probe(nome.Port.Cells tape, nome.Port.Cells images, nome.Port.Cells out) {
+    public static int probe(nome.Port.Cells tape, nome.Port.Cells images, nome.Port.Cells out, nome.Port.Cells patterns) {
         int acc = 5417;
         nome.Port.cellsDrop(tape, 0);
         nome.Port.cellsDrop(images, 0);
@@ -625,7 +821,7 @@ public final class Pdfdl {
         nome.Port.cellsPush(tape, 2);
         nome.Port.cellsPush(tape, 1);
         nome.Port.cellsPush(tape, 2);
-        acc = (acc * 31) + (pdOps(tape, 50000, images, out) + 1);
+        acc = (acc * 31) + (pdOps(tape, 50000, images, 0, 0, patterns, out) + 1);
         int m = nome.Port.cellsLen(out);
         int i = 0;
         while (i < m) {
@@ -635,7 +831,7 @@ public final class Pdfdl {
         // AND A SECOND PAGE HEIGHT, because the flip is the one thing here
         // that the height reaches and a probe at one height could not tell
         // a subtraction from a copy.
-        acc = (acc * 31) + (pdOps(tape, 12345, images, out) + 1);
+        acc = (acc * 31) + (pdOps(tape, 12345, images, 0, 0, patterns, out) + 1);
         int m2 = nome.Port.cellsLen(out);
         int j = 0;
         while (j < m2) {
@@ -865,7 +1061,20 @@ public final class Pdfdl {
         }
         return many;
     }
-    public static int pdResources(nome.Port.Cells out, int font, nome.Port.Cells alphas, nome.Port.Cells xobjects) {
+    public static int pdPagePatterns(nome.Port.Cells patterns, int page) {
+        // How many of the document's patterns this page uses.
+        int n = nome.Port.cellsLen(patterns) / pdPatternStride();
+        int k = 0;
+        int c = 0;
+        while (k < n) {
+            if (nome.Port.cellsAt(patterns, k * pdPatternStride()) == page) {
+                c += 1;
+            }
+            k += 1;
+        }
+        return c;
+    }
+    public static int pdResources(nome.Port.Cells out, int font, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int page) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
         // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -884,10 +1093,13 @@ public final class Pdfdl {
         // optimisation with a walk behind it and is not taken.
         int states = nome.Port.cellsLen(alphas);
         int pictures = nome.Port.cellsLen(xobjects) / 2;
+        int tiles = pdPagePatterns(patterns, page);
         if (font < 0) {
             if (states == 0) {
                 if (pictures == 0) {
-                    return 0;
+                    if (tiles == 0) {
+                        return 0;
+                    }
                 }
             }
         }
@@ -953,9 +1165,149 @@ public final class Pdfdl {
             Pdfwrite.pwDictClose(out);
             Pdfwrite.pwSpace(out);
         }
+        // `/Pattern << /P0 14 0 R >>` -- THIS PAGE'S patterns only, because
+        // a pattern's `/Matrix` is in the coordinates of the page it was
+        // made for; `pobjs` is each row's object number, in row order.
+        if (tiles > 0) {
+            pdNPattern(out);
+            Pdfwrite.pwSpace(out);
+            Pdfwrite.pwDictOpen(out);
+            Pdfwrite.pwSpace(out);
+            int n = nome.Port.cellsLen(patterns) / pdPatternStride();
+            int k = 0;
+            while (k < n) {
+                if (nome.Port.cellsAt(patterns, k * pdPatternStride()) == page) {
+                    pdPatternName(out, k);
+                    Pdfwrite.pwSpace(out);
+                    Pdfwrite.pwRef(out, nome.Port.cellsAt(pobjs, k));
+                    Pdfwrite.pwSpace(out);
+                }
+                k += 1;
+            }
+            Pdfwrite.pwDictClose(out);
+            Pdfwrite.pwSpace(out);
+        }
         Pdfwrite.pwDictClose(out);
         Pdfwrite.pwSpace(out);
         return 1;
+    }
+    public static int pdXobjectOf(nome.Port.Cells xobjects, int id) {
+        // The object number written for picture `id`, or -1.
+        int n = nome.Port.cellsLen(xobjects) / 2;
+        int k = 0;
+        while (k < n) {
+            if (nome.Port.cellsAt(xobjects, k * 2) == id) {
+                return nome.Port.cellsAt(xobjects, (k * 2) + 1);
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int pdPatternObject(nome.Port.Cells patterns, int k, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells out, nome.Port.Cells xref) {
+        // Pattern row `k` as §8.7.3.1's tiling pattern object: Table 75's
+        // dictionary, and a content stream that draws the cell's picture
+        // over the cell -- `q tw 0 0 th 0 0 cm /Im3 Do Q`, the same matrix
+        // an `<img>` gets, at the pattern's origin. Answers the object
+        // number, or -1 when the picture has no object.
+        int at = k * pdPatternStride();
+        int id = nome.Port.cellsAt(patterns, at + 1);
+        int tw = nome.Port.cellsAt(patterns, at + 2);
+        int th = nome.Port.cellsAt(patterns, at + 3);
+        int pic = pdXobjectOf(xobjects, id);
+        if (pic < 0) {
+            return -1;
+        }
+        nome.Port.cellsDrop(body, 0);
+        pdOp1(body, 113);
+        Pdfwrite.pwLu(body, tw);
+        pdSp(body);
+        Pdfwrite.pwInt(body, 0);
+        pdSp(body);
+        Pdfwrite.pwInt(body, 0);
+        pdSp(body);
+        Pdfwrite.pwLu(body, th);
+        pdSp(body);
+        Pdfwrite.pwInt(body, 0);
+        pdSp(body);
+        Pdfwrite.pwInt(body, 0);
+        pdSp(body);
+        pdOp2(body, 99, 109);
+        pdImageName(body, id);
+        pdSp(body);
+        pdOp2(body, 68, 111);
+        pdOp1(body, 81);
+        int n = Pdfwrite.pwOpen(out, xref);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        pdNTiling(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwArrayOpen(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, tw);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, th);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwArrayClose(out);
+        Pdfwrite.pwSpace(out);
+        pdNSteps(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, nome.Port.cellsAt(patterns, at + 4));
+        Pdfwrite.pwSpace(out);
+        pdNSteps(out, 1);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, nome.Port.cellsAt(patterns, at + 5));
+        Pdfwrite.pwSpace(out);
+        // §8.7.3.1's `/Matrix`: pattern space to the page's default
+        // space, a translation to the first cell's lower-left corner.
+        pdNSteps(out, 2);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwArrayOpen(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 1);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 0);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, 1);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, nome.Port.cellsAt(patterns, at + 6));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwLu(out, nome.Port.cellsAt(patterns, at + 7));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwArrayClose(out);
+        Pdfwrite.pwSpace(out);
+        // AND ITS OWN RESOURCES, which a pattern cell needs: its content
+        // stream names the picture, and a pattern does not see the page's.
+        pdNResources(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        pdNXobject(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictOpen(out);
+        Pdfwrite.pwSpace(out);
+        pdImageName(out, id);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwRef(out, pic);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwSpace(out);
+        pdNLength(out);
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwInt(out, nome.Port.cellsLen(body));
+        Pdfwrite.pwSpace(out);
+        Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwLine(out);
+        Pdfwrite.pwStream(out, body);
+        Pdfwrite.pwClose(out);
+        return n;
     }
     public static int pdXobject(nome.Port.Cells images, int id, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells out, nome.Port.Cells xref) {
         // One image's XObject by the writer its kind names. Answers the
@@ -1064,7 +1416,7 @@ public final class Pdfdl {
         }
         return 0;
     }
-    public static int pdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+    public static int pdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells out, nome.Port.Cells xref, nome.Port.Cells base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -1159,6 +1511,20 @@ public final class Pdfdl {
             }
             id += 1;
         }
+        // THEN THE PATTERNS, which name the pictures and are named by the
+        // pages -- so between the two. `pobjs` is each row's number.
+        nome.Port.cellsDrop(pobjs, 0);
+        // `pk` and `rows`: Go gives `pd-file`'s sibling scopes one block.
+        int rows = nome.Port.cellsLen(patterns) / pdPatternStride();
+        int pk = 0;
+        while (pk < rows) {
+            int pobj = pdPatternObject(patterns, pk, xobjects, buf, out, xref);
+            if (pobj < 0) {
+                return -1;
+            }
+            nome.Port.cellsPush(pobjs, pobj);
+            pk += 1;
+        }
         // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
         // rather than assumed to be 1: the font's five objects come before
         // them when there is a font, so a `/Contents` that counted from one
@@ -1245,7 +1611,7 @@ public final class Pdfdl {
             Pdfwrite.pwLu(out, nome.Port.cellsAt(sizes, (q * pdSizeStride()) + 1));
             Pdfwrite.pwArrayClose(out);
             Pdfwrite.pwSpace(out);
-            pdResources(out, font, alphas, xobjects);
+            pdResources(out, font, alphas, xobjects, patterns, pobjs, q);
             pdNContents(out);
             Pdfwrite.pwSpace(out);
             // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

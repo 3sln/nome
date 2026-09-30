@@ -1821,32 +1821,63 @@ func main() {
 		fmt.Sprint(len(laceImgs) == 1 && bytes.Equal(laceImgs[0].plain, wantLace) &&
 			!strings.Contains(laceImgs[0].dict, "/SMask")), "true")
 
-	// AND A BACKGROUND IMAGE REACHES THE PAGE, as a CLIP AND ITS CELLS: the writer
-	// draws no tiling pattern, so `dl-flatten-tiles` turns each lattice into one
-	// image per cell inside a clip to the painting area -- SPEC 2.3's
-	// display-list-to-display-list pass, and the first true flattening in nome.
-	// A 4 by 2 PNG tiled over an 80 by 40 box at its natural size is twenty
-	// columns by twenty rows: four hundred cells, under the ceiling.
+	// AND A BACKGROUND IMAGE REACHES THE PAGE AS A TILING PATTERN (D856),
+	// §8.7.3's: one cell drawing the picture, the two steps, and the page
+	// filling the painting area with it. Until D856 it was FLATTENED into a clip
+	// and one `Do` a cell -- four hundred for a 4 by 2 PNG over an 80 by 40 box
+	// -- and a lattice denser than 4096 cells was not drawn at all.
 	bgPDF := renderImg(`<html><head><style>body{margin:0;display:contents}`+
 		`div{margin:0;width:80px;height:40px;background-image:url(t.png)}`+
 		`</style></head><body><div></div></body></html>`, tinyPNG(4, 2, 0))
 	check("a document with a background image is a PDF",
 		fmt.Sprint(bytes.HasPrefix(bgPDF, []byte("%PDF-1.7\n%")) &&
 			bytes.HasSuffix(bgPDF, []byte("%%EOF\n"))), "true")
-	check("and the tile is clipped to its painting area",
-		fmt.Sprint(bytes.Contains(bgPDF, []byte("\nW\nn\n"))), "true")
-	check("and every cell of the lattice is a Do",
-		fmt.Sprint(bytes.Count(bgPDF, []byte("/Im0 Do\n"))), "400")
-	check("and the picture is written once and named by every cell",
+	check("and the tile is one tiling pattern",
+		fmt.Sprint(bytes.Count(bgPDF, []byte("/PatternType 1 /PaintType 1 "+
+			"/TilingType 1"))), "1")
+	check("whose cell draws the picture once",
+		fmt.Sprint(bytes.Count(bgPDF, []byte("/Im0 Do\n"))), "1")
+	// AND OVER THE WHOLE CELL: the cell's stream scales the unit-square picture
+	// to 3 by 1.5 points, the matrix an `<img>` of that size gets.
+	check("scaled to the cell",
+		fmt.Sprint(bytes.Contains(bgPDF, []byte("stream\nq\n3 0 0 1.5 0 0 cm\n"+
+			"/Im0 Do\nQ\n"))), "true")
+	// 4 by 2 pixels is 3 by 1.5 points, and a repeating tile steps by its size.
+	check("over a cell the picture's size, stepping by it",
+		fmt.Sprint(bytes.Contains(bgPDF, []byte("/BBox [ 0 0 3 1.5 ] "+
+			"/XStep 3 /YStep 1.5 "))), "true")
+	// §8.7.3.1's `/Matrix` puts the first cell in the page's default space: the
+	// box's top-left corner, flipped -- 825 pixels less its 2, as points.
+	check("with its first cell at the box's corner, flipped",
+		fmt.Sprint(bytes.Contains(bgPDF, []byte("/Matrix [ 1 0 0 1 0 617.25 ]"))),
+		"true")
+	check("and the page fills the painting area with it",
+		fmt.Sprint(bytes.Contains(bgPDF, []byte("/Pattern cs\n/P0 scn\n"+
+			"0 588.75 60 30 re\nf\n"))), "true")
+	check("naming it in its own resources",
+		fmt.Sprint(bytes.Contains(bgPDF, []byte("/Pattern << /P0 "))), "true")
+	check("and the picture is written once",
 		fmt.Sprint(bytes.Count(bgPDF, []byte("/Subtype /Image"))), "1")
+	// AND A LATTICE DENSER THAN THE OLD CEILING IS DRAWN: a one-pixel tile over a
+	// 200 by 100 box is twenty thousand cells, which flattening refused.
+	densePDF := renderImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{margin:0;width:200px;height:100px;background-image:url(t.png);`+
+		`background-size:1px 1px}`+
+		`</style></head><body><div></div></body></html>`, tinyPNG(4, 2, 0))
+	check("and a lattice of twenty thousand cells is one pattern",
+		fmt.Sprint(bytes.Contains(densePDF, []byte("/XStep 0.75 /YStep 0.75 "))),
+		"true")
 	// AND A NO-REPEAT BACKGROUND IS ONE CELL, which is a tile with a step of
 	// nought -- one shape for a consumer to read, whatever the property said.
 	oncePDF := renderImg(`<html><head><style>body{margin:0;display:contents}`+
 		`div{margin:0;width:80px;height:40px;background-image:url(t.png);`+
 		`background-repeat:no-repeat}`+
 		`</style></head><body><div></div></body></html>`, tinyPNG(4, 2, 0))
-	check("and a no-repeat background is one cell",
-		fmt.Sprint(bytes.Count(oncePDF, []byte("/Im0 Do\n"))), "1")
+	// A step of nought is a step past the area: 80 pixels, the 4-pixel cell and
+	// one layout unit, so the cells either side cannot reach it.
+	check("and a no-repeat background steps clear of its area",
+		fmt.Sprint(bytes.Contains(oncePDF, []byte("/XStep 63.01171875 "+
+			"/YStep 31.51171875 "))), "true")
 	// AND A REPLACED PICTURE AND A BACKGROUND ARE TWO ROWS OF ONE TABLE, which is
 	// the id-space collision this slice resolved: `<img>` is picture 0 and the
 	// background is picture 1, so the file has two XObjects and neither name is

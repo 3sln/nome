@@ -15,7 +15,7 @@
                                 pd-image-stride pd-drawable pd-kind-jpeg
                                 pd-kind-samples pd-png-passes
                                 pd-index-stride pd-size-stride
-                                pd-keep-flags]]
+                                pd-keep-flags pd-pattern-stride]]
             [nome.pdfwrite :refer [pw-objects]]
             [nome.displaylist :refer [dl-fill dl-glyphs dl-image dl-tile
                                       dl-put-fill dl-put-glyphs dl-put-image
@@ -106,7 +106,7 @@
     (comment "is 1.5, so every number here is exact and short.")
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
-    (assert-eq (pd-ops tape 128 (new-cells) out) 1 "one fill is one command")
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out) 1 "one fill is one command")
     (comment "`0 0 0 rg` then the four corners then `h` then `f`. The Y IS")
     (comment "FLIPPED: the tape's top edge at 0 is the page's 1.5, and its")
     (comment "bottom edge at 64 is 0.75.")
@@ -148,11 +148,11 @@
         ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
     (push-rect path 64 128 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
-    (pd-ops tape 1280 (new-cells) out)
+    (pd-ops tape 1280 (new-cells) 0 0 (new-cells) out)
     (comment "AND THE SAME BOX ON A TALLER PAGE, which moves every y and no x.")
     (push-rect path 64 128 64 64)
     (dl-put-fill tape2 (ra-nonzero) 0 (opaque 0) path)
-    (pd-ops tape2 2560 (new-cells) out2)
+    (pd-ops tape2 2560 (new-cells) 0 0 (new-cells) out2)
     (assert-eq (cells-len out) (cells-len out2)
                "the two streams are the same length, since only numbers moved")
     (comment "THE FIRST POINT'S X IS THE SAME BYTE IN BOTH and its Y is not,")
@@ -173,10 +173,10 @@
         ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
-    (pd-ops tape 128 (new-cells) out)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out)
     (push-rect path 0 0 64 64)
     (dl-put-fill tape2 (ra-evenodd) 0 (opaque 0) path)
-    (pd-ops tape2 128 (new-cells) out2)
+    (pd-ops tape2 128 (new-cells) 0 0 (new-cells) out2)
     (assert-eq (+ (cells-len out) 1) (cells-len out2)
                "`f*` is one byte longer than `f`")
     (assert-eq (cells-at out2 (- (cells-len out2) 2)) 42
@@ -192,7 +192,7 @@
     (push-rect path 0 0 64 64)
     (comment "Red at half, green at nought, blue whole: 0x80_00_FF.")
     (dl-put-fill tape (ra-nonzero) 0 (opaque 8388863) path)
-    (pd-ops tape 128 (new-cells) out)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out)
     (comment "`0.5 0 0.99609375 rg`")
     (push-ascii want 48) (push-ascii want 46) (push-ascii want 53)
     (push-ascii want 32)
@@ -230,7 +230,7 @@
     (cells-push path 320) (cells-push path 448)
     (cells-push path 0) (cells-push path 320)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
-    (assert-eq (pd-ops tape 1280 (new-cells) out) 1 "one fill")
+    (assert-eq (pd-ops tape 1280 (new-cells) 0 0 (new-cells) out) 1 "one fill")
     (comment "ONE `m`, FOUR `l`s AND ONE `h`, counted rather than spelled: the")
     (comment "point count is what varies and the operators are what follow it.")
     (let [^:mut ^I32 i 0
@@ -268,7 +268,7 @@
     (cells-push path 480) (cells-push path 480)
     (cells-push path 160) (cells-push path 480)
     (dl-put-fill tape (ra-evenodd) 0 (opaque 0) path)
-    (pd-ops tape 1280 (new-cells) out)
+    (pd-ops tape 1280 (new-cells) 0 0 (new-cells) out)
     (let [^:mut ^I32 i 0
           ^I32 n (cells-len out)
           ^:mut ^I32 moves 0
@@ -304,7 +304,7 @@
     (comment "for: a law whose text is `0 0 0` cannot tell the run's colour")
     (comment "from a nought written in its place. Half green: `0x0080FF00`.")
     (dl-put-glyphs tape 0 1024 0 (opaque 8453888) run)
-    (assert-eq (pd-ops tape 128 (new-cells) out) 1 "one run is one text object")
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out) 1 "one run is one text object")
     (comment "`0.5 0.99609375 0 rg` then `BT` then `/F0 12 Tf` -- 1024 layout")
     (comment "units is sixteen pixels and twelve PDF units.")
     (cells-drop want 0)
@@ -357,9 +357,9 @@
         ^Cells tape2 (new-cells) ^Cells out2 (new-cells)]
     (cells-push run 40) (cells-push run 0) (cells-push run 64)
     (dl-put-glyphs tape 0 1024 0 (opaque 0) run)
-    (pd-ops tape 128 (new-cells) out)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out)
     (dl-put-glyphs tape2 0 1024 0 (opaque 0) run)
-    (pd-ops tape2 256 (new-cells) out2)
+    (pd-ops tape2 256 (new-cells) 0 0 (new-cells) out2)
     (assert-that (!= (same-bytes out out2) -1)
                  "the same run on a taller page is a different stream")))
 
@@ -370,7 +370,7 @@
   (let [^Cells run (new-cells) ^Cells tape (new-cells)
         ^Cells out (new-cells)]
     (dl-put-glyphs tape 0 1024 0 (opaque 0) run)
-    (assert-eq (pd-ops tape 128 (new-cells) out) 0 "no glyphs is no command")
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out) 0 "no glyphs is no command")
     (assert-eq (cells-len out) 0 "and no byte")))
 
 ;; AN IMAGE BECOMES `q w 0 0 h x y cm /Im3 Do Q`. §8.9.5 paints an image XObject
@@ -391,7 +391,7 @@
     (comment "64 by 128 units at (0, 64) on a page 256 tall: the bottom edge is")
     (comment "at 64 + 128 = 192, which flips to 64 -- 0.75 PDF units.")
     (dl-put-image tape 0 0 64 64 128)
-    (assert-eq (pd-ops tape 256 images out) 1 "one image is one command")
+    (assert-eq (pd-ops tape 256 images 0 0 (new-cells) out) 1 "one image is one command")
     (comment "`q` then `0.75 0 0 1.5 0 0.75 cm` then `/Im0 Do` then `Q`")
     (cells-push want 113) (cells-push want 10)
     (cells-push want 48) (cells-push want 46)
@@ -424,20 +424,50 @@
     (cells-push images 0) (cells-push images 0)
     (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (dl-put-image tape 0 0 0 64 64)
-    (assert-eq (pd-ops tape 256 images out) 0
+    (assert-eq (pd-ops tape 256 images 0 0 (new-cells) out) 0
                "an image with no bytes writes no operator")
     (assert-eq (pd-drawable images 0) 0 "because it is not drawable")
     (cells-drop tape 0)
     (dl-put-image tape 7 0 0 64 64)
-    (assert-eq (pd-ops tape 256 images out) 0
+    (assert-eq (pd-ops tape 256 images 0 0 (new-cells) out) 0
                "nor does an image past the end of the index")
     (assert-eq (cells-len out) 0 "and neither wrote a byte")))
 
-;; AND A TILE STILL WRITES NOTHING, which is the one boundary left: a background
-;; image is a LATTICE, which PDF draws with a TILING PATTERN (§8.7.3) -- a pattern
-;; resource and not an XObject `Do` -- and that is its own slice.
-(deftest test-a-tile-writes-nothing-yet
-  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells images (new-cells)]
+;; AND A TILE IS A TILING PATTERN (D856), which is the boundary this file used to
+;; pin as `writes nothing yet`: one fill of the painting area with `/P0`, and one
+;; row in `patterns` -- page, picture, cell, steps, the first cell flipped -- which
+;; `pd-file` writes as the pattern object.
+(deftest test-a-tile-is-one-fill-and-one-pattern-row
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells images (new-cells)
+        ^Cells patterns (new-cells)]
+    (cells-push images 0) (cells-push images 4)
+    (cells-push images 10) (cells-push images 20)
+    (cells-push images 3) (cells-push images 0)
+    (cells-push images (pd-kind-jpeg)) (cells-push images 8)
+    (cells-push images 0) (cells-push images 0)
+    (cells-push images 0) (cells-push images 0) (cells-push images 0)
+    (dl-put-tile tape 0 0 0 3000 4000 500 600 500 700 100 200)
+    (assert-eq (pd-ops tape 1280 images 0 3 patterns out) 1 "one command")
+    (assert-eq (cells-len patterns) (pd-pattern-stride) "and one pattern row")
+    (assert-eq (cells-at patterns 0) 3 "on the page it was drawn on")
+    (assert-eq (cells-at patterns 1) 0 "naming its picture")
+    (assert-eq (cells-at patterns 2) 500 "its cell's width")
+    (assert-eq (cells-at patterns 3) 600 "and height")
+    (assert-eq (cells-at patterns 4) 500 "its step across")
+    (assert-eq (cells-at patterns 5) 700 "and down, which need not be the cell's")
+    (assert-eq (cells-at patterns 6) 100 "the first cell's left edge")
+    (assert-eq (cells-at patterns 7) 480
+               "and its BOTTOM edge flipped: 1280 less 200 less 600")))
+
+;; AND THE PICTURE IS NUMBERED AMONG THE BACKGROUNDS, which begin at `tbase` in the
+;; one picture table (D850) -- and a tile whose picture has no XObject writes
+;; nothing, like an image, rather than a pattern naming nothing.
+(deftest test-a-tile-picture-is-rebased-and-an-undrawable-one-skipped
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells images (new-cells)
+        ^Cells patterns (new-cells)]
+    (let [^:mut ^I32 r 0]
+      (while (< r 13)
+        (do (cells-push images 0) (set r (+ r 1)))))
     (cells-push images 0) (cells-push images 4)
     (cells-push images 10) (cells-push images 20)
     (cells-push images 3) (cells-push images 0)
@@ -445,8 +475,30 @@
     (cells-push images 0) (cells-push images 0)
     (cells-push images 0) (cells-push images 0) (cells-push images 0)
     (dl-put-tile tape 0 0 0 3000 4000 500 600 500 600 0 0)
-    (assert-eq (pd-ops tape 1280 images out) 0 "a tile writes no operator yet")
-    (assert-eq (cells-len out) 0 "and no byte")))
+    (assert-eq (pd-ops tape 1280 images 0 0 patterns out) 0
+               "picture 0 is not drawable")
+    (assert-eq (cells-len out) 0 "so nothing is written")
+    (assert-eq (pd-ops tape 1280 images 1 0 patterns out) 1
+               "but as background 0 after one replaced picture, it is")
+    (assert-eq (cells-at patterns 1) 1 "and the row names picture 1")))
+
+;; AND AN AXIS THAT DOES NOT REPEAT STEPS PAST THE AREA: a step of nought on the
+;; display list is `no-repeat`, and a pattern repeats in both axes whatever it is
+;; told -- so the step is the area, the cell, and the first cell's distance from the
+;; area's corner, and one more, and no neighbour can reach the area.
+(deftest test-a-lone-axis-steps-past-its-area
+  (let [^Cells tape (new-cells) ^Cells out (new-cells) ^Cells images (new-cells)
+        ^Cells patterns (new-cells)]
+    (cells-push images 0) (cells-push images 4)
+    (cells-push images 10) (cells-push images 20)
+    (cells-push images 3) (cells-push images 0)
+    (cells-push images (pd-kind-jpeg)) (cells-push images 8)
+    (cells-push images 0) (cells-push images 0)
+    (cells-push images 0) (cells-push images 0) (cells-push images 0)
+    (dl-put-tile tape 0 1000 2000 3000 4000 500 600 0 0 900 2300)
+    (pd-ops tape 9000 images 0 0 patterns out)
+    (assert-eq (cells-at patterns 4) 3601 "3000 + 500 + |900 - 1000| + 1 across")
+    (assert-eq (cells-at patterns 5) 4901 "4000 + 600 + |2300 - 2000| + 1 down")))
 
 ;; AND A COMMAND FROM THE FUTURE IS WALKED PAST, which is the length field's whole
 ;; purpose and is what makes a new opcode an addition rather than a version: a tape
@@ -460,7 +512,7 @@
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (opaque 0) path)
     (assert-eq (dl-count tape) 2 "the tape holds two commands")
-    (assert-eq (pd-ops tape 128 (new-cells) out) 1
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out) 1
                "and one of them becomes operators")
     (assert-that (> (cells-len out) 0) "which wrote bytes")))
 
@@ -510,7 +562,8 @@
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells)) 4
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells)) 4
                "and the catalog is object four")
     (comment "1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the")
     (comment "xref counts object zero too, so `pw-objects` answers five.")
@@ -536,7 +589,8 @@
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells)) 8
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells)) 8
                "and the catalog is object 2n+2")
     (assert-eq (pw-objects xref) 9 "nine entries including the free one")))
 
@@ -557,7 +611,8 @@
     (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells))
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells))
     (comment "`AAA` appears and so does `BBBBB`, which is only true if each")
     (comment "stream was copied from its own offset for its own length.")
     (cells-push aaa 65) (cells-push aaa 65) (cells-push aaa 65)
@@ -587,7 +642,8 @@
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells)) -1 "and no file")
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells)) -1 "and no file")
     (assert-eq (cells-len out) 0 "not even a header")))
 
 ;; AND THE PAGE SIZE REACHES THE `/MediaBox`, which is the one number in these
@@ -609,7 +665,8 @@
     (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells))
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells))
     (comment "`[0 0 315 446.25]`")
     (cells-push want 91)
     (cells-push want 48) (cells-push want 32)
@@ -642,7 +699,8 @@
     (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells))
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells))
     (cells-push count-key 47)
     (cells-push count-key 67) (cells-push count-key 111)
     (cells-push count-key 117) (cells-push count-key 110)
@@ -674,7 +732,7 @@
     (push-rect path 0 0 64 64)
     (comment "Opaque red: `0xFFFF0000`, which is -65536.")
     (dl-put-fill tape (ra-nonzero) 0 (- 0 65536) path)
-    (pd-ops tape 128 (new-cells) out)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out)
     (comment "`0.99609375 0 0 rg`")
     (cells-push want 48) (cells-push want 46)
     (cells-push want 57) (cells-push want 57)
@@ -699,7 +757,7 @@
     (cells-drop tape 0)
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (- 0 1) path)
-    (pd-ops tape 128 (new-cells) out)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out)
     (cells-drop want 0)
     (let [^:mut ^I32 c 0]
       (while (< c 3)
@@ -746,7 +804,8 @@
     (assert-eq (pd-file streams index sizes (text-blob "") sub keep fname uni
                           alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells)) 6
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells)) 6
                "two pages make the catalog object six")
     (comment "`/Count 2`, which a tree that counted one would not have.")
     (cells-drop want 0)
@@ -818,7 +877,7 @@
         ^Cells out (new-cells) ^Cells want (new-cells)]
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (- 0 2130771968) path)
-    (assert-eq (pd-ops tape 128 (new-cells) out) 1 "one fill")
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out) 1 "one fill")
     (comment "`q` then `/A128 gs`")
     (cells-push want 113) (cells-push want 10)
     (cells-push want 47) (cells-push want 65)
@@ -845,7 +904,7 @@
         ^Cells out (new-cells)]
     (push-rect path 0 0 64 64)
     (dl-put-fill tape (ra-nonzero) 0 (- 0 65536) path)
-    (pd-ops tape 128 (new-cells) out)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out)
     (assert-that (!= (cells-at out 0) 113) "it does not open with `q`")
     (assert-that (!= (cells-at out (- (cells-len out) 2)) 81)
                  "and does not close with `Q`")))
@@ -858,7 +917,7 @@
         ^Cells out (new-cells) ^Cells bt (new-cells)]
     (cells-push run 40) (cells-push run 0) (cells-push run 64)
     (dl-put-glyphs tape 0 1024 0 (- 0 2130771968) run)
-    (pd-ops tape 128 (new-cells) out)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out)
     (cells-push bt 66) (cells-push bt 84) (cells-push bt 10)
     (assert-eq (cells-at out 0) 113 "`q` comes first")
     (assert-that (> (find-bytes out bt 0) 0) "and `BT` after it")
@@ -881,7 +940,8 @@
     (pd-file streams index sizes (text-blob "") sub keep fname uni
              alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells))
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells))
     (comment "`/A128 << /ca 0.5 >>`")
     (cells-push want 47) (cells-push want 65)
     (cells-push want 49) (cells-push want 50) (cells-push want 56)
@@ -908,7 +968,8 @@
     (pd-file streams index sizes (text-blob "") sub keep fname uni
              alphas (new-cells) (new-cells) xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells))
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells))
     (cells-push key 47)
     (cells-push key 82) (cells-push key 101) (cells-push key 115)
     (cells-push key 111) (cells-push key 117) (cells-push key 114)
@@ -943,7 +1004,8 @@
                              uni alphas imgbytes images xobjects buf (new-cells) out xref
                              base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells)) 0)
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells)) 0)
                  "the file is written")
     (assert-eq (cells-len xobjects) 2 "one image, one id and one object")
     (assert-eq (cells-at xobjects 0) 0 "the image is id 0")
@@ -994,7 +1056,8 @@
     (pd-file streams index sizes (text-blob "") sub keep fname uni alphas
              imgbytes images xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells))
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells))
     (assert-eq (cells-len xobjects) 2 "one drawable image")
     (assert-eq (cells-at xobjects 0) 2 "and it is id 2")
     (comment "`/Im2 ` -- and not `/Im0`, which is the undrawable PNG.")
@@ -1061,7 +1124,8 @@
                              uni alphas imgbytes images xobjects buf (new-cells)
                              out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells)) 0)
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells)) 0)
                  "the file is written")
     (comment "`/FlateDecode` -- and NOT `/DCTDecode`, which is the JPEG writer.")
     (cells-push want 70) (cells-push want 108) (cells-push want 97)
@@ -1105,7 +1169,8 @@
     (pd-file streams index sizes (text-blob "") sub keep fname uni alphas
              imgbytes images xobjects buf (new-cells) out xref base tmp (new-cells) (new-cells) (new-cells)
                           (new-cells) 0 (new-cells) (new-cells) (new-cells)
-                          (new-cells) (new-cells) (new-cells) (new-cells))
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          (new-cells) (new-cells))
     (comment "`/Indexed`")
     (cells-push want 47) (cells-push want 73) (cells-push want 110)
     (cells-push want 100) (cells-push want 101) (cells-push want 120)
@@ -1135,7 +1200,7 @@
     (push-rect path 0 0 64 64)
     (dl-put-clip tape (ra-nonzero) path)
     (dl-put-unclip tape)
-    (assert-eq (pd-ops tape 128 (new-cells) out) 2 "a push and a pop")
+    (assert-eq (pd-ops tape 128 (new-cells) 0 0 (new-cells) out) 2 "a push and a pop")
     (assert-eq (cells-at out 0) 113 "the push opens with `q`")
     (comment "`W` then `n`, each on a line -- and NOT `f`, which would paint.")
     (cells-push want 104) (cells-push want 10)
@@ -1152,7 +1217,7 @@
         ^Cells want (new-cells)]
     (push-rect path 0 0 64 64)
     (dl-put-clip tape (ra-evenodd) path)
-    (pd-ops tape 128 (new-cells) out)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out)
     (cells-push want 87) (cells-push want 42) (cells-push want 10)
     (assert-that (>= (find-bytes out want 0) 0) "the clip is `W*`")))
 
@@ -1163,8 +1228,8 @@
         ^Cells out2 (new-cells)]
     (push-rect path 0 0 64 64)
     (dl-put-clip tape (ra-nonzero) path)
-    (pd-ops tape 128 (new-cells) out)
-    (pd-ops tape 256 (new-cells) out2)
+    (pd-ops tape 128 (new-cells) 0 0 (new-cells) out)
+    (pd-ops tape 256 (new-cells) 0 0 (new-cells) out2)
     (assert-that (!= (same-bytes out out2) -1)
                  "the same clip on a taller page is a different stream")))
 

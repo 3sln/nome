@@ -479,7 +479,207 @@ func pdImage(tape *port.Cells, at int32, height int32, index *port.Cells, out *p
 	return 1
 }
 
-func PdOps(tape *port.Cells, height int32, images *port.Cells, out *port.Cells) int32 {
+func pdNPattern(out *port.Cells) int32 {
+	// `/Pattern` -- both the colour space and the resource category,
+	// which §8.7.3.1 spells the same.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 80)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 110)
+	return 0
+}
+
+func pdPatternName(out *port.Cells, k int32) int32 {
+	// `/P3` -- the pattern's row in the document's pattern table.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 80)
+	pdfwrite.PwInt(out, k)
+	return 0
+}
+
+func pdNTiling(out *port.Cells) int32 {
+	// `/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1`:
+	// Table 75's TILING pattern, COLOURED (its cell paints its own
+	// colours, which a picture does) and CONSTANT SPACING, which is
+	// the only one that puts every cell where CSS put it.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 121)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 80)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 80)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 121)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 49)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 80)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 105)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 121)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 49)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 105)
+	port.CellsPush(out, 108)
+	port.CellsPush(out, 105)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 103)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 121)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 49)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 66)
+	port.CellsPush(out, 66)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 120)
+	return 0
+}
+
+func pdNSteps(out *port.Cells, which int32) int32 {
+	// `/XStep`, `/YStep` or `/Matrix`, by `which` 0, 1 or 2.
+	port.CellsPush(out, 47)
+	if which == 0 {
+		port.CellsPush(out, 88)
+	}
+	if which == 1 {
+		port.CellsPush(out, 89)
+	}
+	if which == 2 {
+		port.CellsPush(out, 77)
+		port.CellsPush(out, 97)
+		port.CellsPush(out, 116)
+		port.CellsPush(out, 114)
+		port.CellsPush(out, 105)
+		port.CellsPush(out, 120)
+		return 0
+	}
+	port.CellsPush(out, 83)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 112)
+	return 0
+}
+
+func PdPatternStride() int32 {
+	return 8
+}
+
+func pdLoneStep(area int32, cell int32, off int32) int32 {
+	// A step for an axis that DOES NOT REPEAT (a step of nought on the
+	// display list): far enough that the cells either side of the first
+	// lie wholly outside the area -- the area, a cell, and however far
+	// the first cell's corner is from the area's.
+	var d int32 = off
+	if d < 0 {
+		d = 0 - d
+	}
+	return ((area + cell) + d) + 1
+}
+
+func pdTile(tape *port.Cells, at int32, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells) int32 {
+	// One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row
+	// in `patterns`: page, picture, cell width and height, the two
+	// steps, and the first cell's lower-left corner flipped. Answers 1,
+	// or nought for a tile whose picture has no XObject or whose cell
+	// is empty.
+	//
+	// `tbase` IS WHERE THE BACKGROUNDS BEGIN in the one picture table
+	// (D850): a tile numbers its picture among the backgrounds.
+	var id int32 = displaylist.DlTileId(tape, at) + tbase
+	var tw int32 = displaylist.DlTileTw(tape, at)
+	var th int32 = displaylist.DlTileTh(tape, at)
+	if PdDrawable(images, id) == 0 {
+		return 0
+	}
+	if tw <= 0 {
+		return 0
+	}
+	if th <= 0 {
+		return 0
+	}
+	var x int32 = displaylist.DlTileX(tape, at)
+	var y int32 = displaylist.DlTileY(tape, at)
+	var w int32 = displaylist.DlTileW(tape, at)
+	var h int32 = displaylist.DlTileH(tape, at)
+	var ox int32 = displaylist.DlTileOx(tape, at)
+	var oy int32 = displaylist.DlTileOy(tape, at)
+	var sx int32 = displaylist.DlTileSx(tape, at)
+	var sy int32 = displaylist.DlTileSy(tape, at)
+	var k int32 = port.CellsLen(patterns) / PdPatternStride()
+	if sx <= 0 {
+		sx = pdLoneStep(w, tw, ox-x)
+	}
+	if sy <= 0 {
+		sy = pdLoneStep(h, th, oy-y)
+	}
+	port.CellsPush(patterns, page)
+	port.CellsPush(patterns, id)
+	port.CellsPush(patterns, tw)
+	port.CellsPush(patterns, th)
+	port.CellsPush(patterns, sx)
+	port.CellsPush(patterns, sy)
+	port.CellsPush(patterns, ox)
+	port.CellsPush(patterns, height-(oy+th))
+	pdOp1(out, 113)
+	pdNPattern(out)
+	pdSp(out)
+	pdOp2(out, 99, 115)
+	pdPatternName(out, k)
+	pdSp(out)
+	port.CellsPush(out, 115)
+	port.CellsPush(out, 99)
+	pdOp1(out, 110)
+	pdfwrite.PwLu(out, x)
+	pdSp(out)
+	pdfwrite.PwLu(out, height-(y+h))
+	pdSp(out)
+	pdfwrite.PwLu(out, w)
+	pdSp(out)
+	pdfwrite.PwLu(out, h)
+	pdSp(out)
+	pdOp2(out, 114, 101)
+	pdOp1(out, 102)
+	pdOp1(out, 81)
+	return 1
+}
+
+func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells) int32 {
 	// One page's display list as a content stream's operators. Answers
 	// how many commands it turned into operators -- which is not how
 	// many the tape holds, because the ones needing a resource are
@@ -523,6 +723,9 @@ func PdOps(tape *port.Cells, height int32, images *port.Cells, out *port.Cells) 
 		if displaylist.DlOp(tape, at) == displaylist.DlImage() {
 			wrote += pdImage(tape, at, height, images, out)
 		}
+		if displaylist.DlOp(tape, at) == displaylist.DlTile() {
+			wrote += pdTile(tape, at, height, images, tbase, page, patterns, out)
+		}
 		// A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
 		// operator, which INTERSECTS the current clip with the path, and
 		// `n` ends the path without painting it. The `q` is what lets
@@ -551,7 +754,7 @@ func PdOps(tape *port.Cells, height int32, images *port.Cells, out *port.Cells) 
 	return wrote
 }
 
-func Probe(tape *port.Cells, images *port.Cells, out *port.Cells) int32 {
+func Probe(tape *port.Cells, images *port.Cells, out *port.Cells, patterns *port.Cells) int32 {
 	var acc int32 = 5417
 	port.CellsDrop(tape, 0)
 	port.CellsDrop(images, 0)
@@ -669,7 +872,7 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells) int32 {
 	port.CellsPush(tape, 2)
 	port.CellsPush(tape, 1)
 	port.CellsPush(tape, 2)
-	acc = (acc * 31) + (PdOps(tape, 50000, images, out) + 1)
+	acc = (acc * 31) + (PdOps(tape, 50000, images, 0, 0, patterns, out) + 1)
 	var m int32 = port.CellsLen(out)
 	var i int32 = 0
 	for i < m {
@@ -679,7 +882,7 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells) int32 {
 	// AND A SECOND PAGE HEIGHT, because the flip is the one thing here
 	// that the height reaches and a probe at one height could not tell
 	// a subtraction from a copy.
-	acc = (acc * 31) + (PdOps(tape, 12345, images, out) + 1)
+	acc = (acc * 31) + (PdOps(tape, 12345, images, 0, 0, patterns, out) + 1)
 	var m2 int32 = port.CellsLen(out)
 	var j int32 = 0
 	for j < m2 {
@@ -931,7 +1134,21 @@ func pdCopy(buf *port.Cells, streams *port.Cells, at int32, many int32) int32 {
 	return many
 }
 
-func pdResources(out *port.Cells, font int32, alphas *port.Cells, xobjects *port.Cells) int32 {
+func pdPagePatterns(patterns *port.Cells, page int32) int32 {
+	// How many of the document's patterns this page uses.
+	var n int32 = port.CellsLen(patterns) / PdPatternStride()
+	var k int32 = 0
+	var c int32 = 0
+	for k < n {
+		if port.CellsAt(patterns, k*PdPatternStride()) == page {
+			c += 1
+		}
+		k += 1
+	}
+	return c
+}
+
+func pdResources(out *port.Cells, font int32, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32) int32 {
 	// A page's `/Resources`, §7.8.3's `a dictionary containing any
 	// resources required by the page`. AN INLINE DICTIONARY AND NOT AN
 	// INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -950,10 +1167,13 @@ func pdResources(out *port.Cells, font int32, alphas *port.Cells, xobjects *port
 	// optimisation with a walk behind it and is not taken.
 	var states int32 = port.CellsLen(alphas)
 	var pictures int32 = port.CellsLen(xobjects) / 2
+	var tiles int32 = pdPagePatterns(patterns, page)
 	if font < 0 {
 		if states == 0 {
 			if pictures == 0 {
-				return 0
+				if tiles == 0 {
+					return 0
+				}
 			}
 		}
 	}
@@ -1019,9 +1239,151 @@ func pdResources(out *port.Cells, font int32, alphas *port.Cells, xobjects *port
 		pdfwrite.PwDictClose(out)
 		pdfwrite.PwSpace(out)
 	}
+	// `/Pattern << /P0 14 0 R >>` -- THIS PAGE'S patterns only, because
+	// a pattern's `/Matrix` is in the coordinates of the page it was
+	// made for; `pobjs` is each row's object number, in row order.
+	if tiles > 0 {
+		pdNPattern(out)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwDictOpen(out)
+		pdfwrite.PwSpace(out)
+		var n int32 = port.CellsLen(patterns) / PdPatternStride()
+		var k int32 = 0
+		for k < n {
+			if port.CellsAt(patterns, k*PdPatternStride()) == page {
+				pdPatternName(out, k)
+				pdfwrite.PwSpace(out)
+				pdfwrite.PwRef(out, port.CellsAt(pobjs, k))
+				pdfwrite.PwSpace(out)
+			}
+			k += 1
+		}
+		pdfwrite.PwDictClose(out)
+		pdfwrite.PwSpace(out)
+	}
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwSpace(out)
 	return 1
+}
+
+func pdXobjectOf(xobjects *port.Cells, id int32) int32 {
+	// The object number written for picture `id`, or -1.
+	var n int32 = port.CellsLen(xobjects) / 2
+	var k int32 = 0
+	for k < n {
+		if port.CellsAt(xobjects, k*2) == id {
+			return port.CellsAt(xobjects, (k*2)+1)
+		}
+		k += 1
+	}
+	return -1
+}
+
+func pdPatternObject(patterns *port.Cells, k int32, xobjects *port.Cells, body *port.Cells, out *port.Cells, xref *port.Cells) int32 {
+	// Pattern row `k` as §8.7.3.1's tiling pattern object: Table 75's
+	// dictionary, and a content stream that draws the cell's picture
+	// over the cell -- `q tw 0 0 th 0 0 cm /Im3 Do Q`, the same matrix
+	// an `<img>` gets, at the pattern's origin. Answers the object
+	// number, or -1 when the picture has no object.
+	var at int32 = k * PdPatternStride()
+	var id int32 = port.CellsAt(patterns, at+1)
+	var tw int32 = port.CellsAt(patterns, at+2)
+	var th int32 = port.CellsAt(patterns, at+3)
+	var pic int32 = pdXobjectOf(xobjects, id)
+	if pic < 0 {
+		return -1
+	}
+	port.CellsDrop(body, 0)
+	pdOp1(body, 113)
+	pdfwrite.PwLu(body, tw)
+	pdSp(body)
+	pdfwrite.PwInt(body, 0)
+	pdSp(body)
+	pdfwrite.PwInt(body, 0)
+	pdSp(body)
+	pdfwrite.PwLu(body, th)
+	pdSp(body)
+	pdfwrite.PwInt(body, 0)
+	pdSp(body)
+	pdfwrite.PwInt(body, 0)
+	pdSp(body)
+	pdOp2(body, 99, 109)
+	pdImageName(body, id)
+	pdSp(body)
+	pdOp2(body, 68, 111)
+	pdOp1(body, 81)
+	var n int32 = pdfwrite.PwOpen(out, xref)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdNTiling(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwArrayOpen(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, tw)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, th)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwArrayClose(out)
+	pdfwrite.PwSpace(out)
+	pdNSteps(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, port.CellsAt(patterns, at+4))
+	pdfwrite.PwSpace(out)
+	pdNSteps(out, 1)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, port.CellsAt(patterns, at+5))
+	pdfwrite.PwSpace(out)
+	// §8.7.3.1's `/Matrix`: pattern space to the page's default
+	// space, a translation to the first cell's lower-left corner.
+	pdNSteps(out, 2)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwArrayOpen(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 1)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 1)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, port.CellsAt(patterns, at+6))
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, port.CellsAt(patterns, at+7))
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwArrayClose(out)
+	pdfwrite.PwSpace(out)
+	// AND ITS OWN RESOURCES, which a pattern cell needs: its content
+	// stream names the picture, and a pattern does not see the page's.
+	pdNResources(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdNXobject(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdImageName(out, id)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwRef(out, pic)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwSpace(out)
+	pdNLength(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, port.CellsLen(body))
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwLine(out)
+	pdfwrite.PwStream(out, body)
+	pdfwrite.PwClose(out)
+	return n
 }
 
 func pdXobject(images *port.Cells, id int32, body *port.Cells, palette *port.Cells, mask *port.Cells, none *port.Cells, out *port.Cells, xref *port.Cells) int32 {
@@ -1135,7 +1497,7 @@ func PdKeepFlags(face []byte, keep *port.Cells, flags *port.Cells) int32 {
 	return 0
 }
 
-func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells) int32 {
 	// A whole PDF from one content stream a page. Answers the CATALOG's
 	// object number, which is what `/Root` in the trailer points at and
 	// what a law can check the numbering against.
@@ -1230,6 +1592,20 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 		}
 		id += 1
 	}
+	// THEN THE PATTERNS, which name the pictures and are named by the
+	// pages -- so between the two. `pobjs` is each row's number.
+	port.CellsDrop(pobjs, 0)
+	// `pk` and `rows`: Go gives `pd-file`'s sibling scopes one block.
+	var rows int32 = port.CellsLen(patterns) / PdPatternStride()
+	var pk int32 = 0
+	for pk < rows {
+		var pobj int32 = pdPatternObject(patterns, pk, xobjects, buf, out, xref)
+		if pobj < 0 {
+			return -1
+		}
+		port.CellsPush(pobjs, pobj)
+		pk += 1
+	}
 	// THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
 	// rather than assumed to be 1: the font's five objects come before
 	// them when there is a font, so a `/Contents` that counted from one
@@ -1316,7 +1692,7 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 		pdfwrite.PwLu(out, port.CellsAt(sizes, (q*PdSizeStride())+1))
 		pdfwrite.PwArrayClose(out)
 		pdfwrite.PwSpace(out)
-		pdResources(out, font, alphas, xobjects)
+		pdResources(out, font, alphas, xobjects, patterns, pobjs, q)
 		pdNContents(out)
 		pdfwrite.PwSpace(out)
 		// A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

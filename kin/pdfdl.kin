@@ -38,7 +38,11 @@
                                       dl-glyph-count dl-glyph-id dl-glyph-x
                                       dl-glyph-y dl-image-id dl-image-x
                                       dl-image-y dl-image-w dl-image-h
-                                      dl-clip-rule dl-clip-path-at]]
+                                      dl-clip-rule dl-clip-path-at
+                                      dl-tile-id dl-tile-x dl-tile-y
+                                      dl-tile-w dl-tile-h dl-tile-tw
+                                      dl-tile-th dl-tile-sx dl-tile-sy
+                                      dl-tile-ox dl-tile-oy]]
             [nome.pdffont :refer [pf-embed pf-compact]]
             [nome.fontsubset :refer [sb-keep-none sb-ask sb-close sb-ready
                                      sb-subset sb-ok sb-table-len]]
@@ -578,7 +582,153 @@
 
 ;; ---------------------------------------------------------------- the page
 
+(defn ^I32 pd-n-pattern [^:mut ^Cells out]
+  (comment "`/Pattern` -- both the colour space and the resource category,")
+  (comment "which §8.7.3.1 spells the same.")
+  (cells-push out 47) (cells-push out 80) (cells-push out 97)
+  (cells-push out 116) (cells-push out 116) (cells-push out 101)
+  (cells-push out 114) (cells-push out 110)
+  (return 0))
+
+(defn ^I32 pd-pattern-name [^:mut ^Cells out ^I32 k]
+  (comment "`/P3` -- the pattern's row in the document's pattern table.")
+  (cells-push out 47)
+  (cells-push out 80)
+  (pw-int out k)
+  (return 0))
+
+(defn ^I32 pd-n-tiling [^:mut ^Cells out]
+  (comment "`/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1`:")
+  (comment "Table 75's TILING pattern, COLOURED (its cell paints its own")
+  (comment "colours, which a picture does) and CONSTANT SPACING, which is")
+  (comment "the only one that puts every cell where CSS put it.")
+  (cells-push out 47) (cells-push out 84) (cells-push out 121)
+  (cells-push out 112) (cells-push out 101) (cells-push out 32)
+  (cells-push out 47) (cells-push out 80) (cells-push out 97)
+  (cells-push out 116) (cells-push out 116) (cells-push out 101)
+  (cells-push out 114) (cells-push out 110) (cells-push out 32)
+  (cells-push out 47) (cells-push out 80) (cells-push out 97)
+  (cells-push out 116) (cells-push out 116) (cells-push out 101)
+  (cells-push out 114) (cells-push out 110) (cells-push out 84)
+  (cells-push out 121) (cells-push out 112) (cells-push out 101)
+  (cells-push out 32) (cells-push out 49) (cells-push out 32)
+  (cells-push out 47) (cells-push out 80) (cells-push out 97)
+  (cells-push out 105) (cells-push out 110) (cells-push out 116)
+  (cells-push out 84) (cells-push out 121) (cells-push out 112)
+  (cells-push out 101) (cells-push out 32) (cells-push out 49)
+  (cells-push out 32) (cells-push out 47) (cells-push out 84)
+  (cells-push out 105) (cells-push out 108) (cells-push out 105)
+  (cells-push out 110) (cells-push out 103) (cells-push out 84)
+  (cells-push out 121) (cells-push out 112) (cells-push out 101)
+  (cells-push out 32) (cells-push out 49) (cells-push out 32)
+  (cells-push out 47) (cells-push out 66) (cells-push out 66)
+  (cells-push out 111) (cells-push out 120)
+  (return 0))
+
+(defn ^I32 pd-n-steps [^:mut ^Cells out ^I32 which]
+  (comment "`/XStep`, `/YStep` or `/Matrix`, by `which` 0, 1 or 2.")
+  (cells-push out 47)
+  (if (== which 0)
+    (cells-push out 88))
+  (if (== which 1)
+    (cells-push out 89))
+  (if (== which 2)
+    (do (cells-push out 77) (cells-push out 97) (cells-push out 116) (cells-push out 114) (cells-push out 105) (cells-push out 120)
+        (return 0)))
+  (cells-push out 83) (cells-push out 116) (cells-push out 101)
+  (cells-push out 112)
+  (return 0))
+
+;; ------------------------------------------------------------- the tiles
+;;
+;; A BACKGROUND TILE IS §8.7.3's TILING PATTERN, which is what it has been
+;; waiting for since D841 made `dl-tile` a lattice: one cell's content -- the
+;; picture -- and the two steps, and the reader repeats it over whatever the
+;; page fills with it. The page fills the PAINTING AREA, so the area is the
+;; clip. Until D856 each lattice was FLATTENED into a clip and one image a
+;; cell, and a lattice denser than 4096 cells was not drawn at all.
+;;
+;; THE PATTERN IS THE DOCUMENT'S AND ITS GEOMETRY IS THE PAGE'S: §8.7.3.1's
+;; `/Matrix` maps pattern space to the DEFAULT coordinate space of the page
+;; the pattern is used on, so the first cell's corner is written there, flipped
+;; like everything else. So `pd-ops` records each tile as a row the file
+;; writes as its own pattern object, and the page names it.
+
+(defn ^:pub ^I32 pd-pattern-stride [] (return 8))
+
+(defn ^I32 pd-lone-step [^I32 area ^I32 cell ^I32 off]
+  (comment "A step for an axis that DOES NOT REPEAT (a step of nought on the")
+  (comment "display list): far enough that the cells either side of the first")
+  (comment "lie wholly outside the area -- the area, a cell, and however far")
+  (comment "the first cell's corner is from the area's.")
+  (let [^:mut ^I32 d off]
+    (if (< d 0)
+      (set d (- 0 d)))
+    (return (+ (+ (+ area cell) d) 1))))
+
+(defn ^I32 pd-tile [^Cells tape ^I32 at ^I32 height ^Cells images
+                    ^I32 tbase ^I32 page ^:mut ^Cells patterns
+                    ^:mut ^Cells out]
+  (comment "One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row")
+  (comment "in `patterns`: page, picture, cell width and height, the two")
+  (comment "steps, and the first cell's lower-left corner flipped. Answers 1,")
+  (comment "or nought for a tile whose picture has no XObject or whose cell")
+  (comment "is empty.")
+  (comment "")
+  (comment "`tbase` IS WHERE THE BACKGROUNDS BEGIN in the one picture table")
+  (comment "(D850): a tile numbers its picture among the backgrounds.")
+  (let [^I32 id (+ (dl-tile-id tape at) tbase)
+        ^I32 tw (dl-tile-tw tape at)
+        ^I32 th (dl-tile-th tape at)]
+    (if (== (pd-drawable images id) 0)
+      (return 0))
+    (if (<= tw 0)
+      (return 0))
+    (if (<= th 0)
+      (return 0))
+    (let [^I32 x (dl-tile-x tape at)
+          ^I32 y (dl-tile-y tape at)
+          ^I32 w (dl-tile-w tape at)
+          ^I32 h (dl-tile-h tape at)
+          ^I32 ox (dl-tile-ox tape at)
+          ^I32 oy (dl-tile-oy tape at)
+          ^:mut ^I32 sx (dl-tile-sx tape at)
+          ^:mut ^I32 sy (dl-tile-sy tape at)
+          ^I32 k (quot (cells-len patterns) (pd-pattern-stride))]
+      (if (<= sx 0)
+        (set sx (pd-lone-step w tw (- ox x))))
+      (if (<= sy 0)
+        (set sy (pd-lone-step h th (- oy y))))
+      (cells-push patterns page)
+      (cells-push patterns id)
+      (cells-push patterns tw)
+      (cells-push patterns th)
+      (cells-push patterns sx)
+      (cells-push patterns sy)
+      (cells-push patterns ox)
+      (cells-push patterns (- height (+ oy th)))
+      (pd-op1 out 113)
+      (pd-n-pattern out)
+      (pd-sp out)
+      (pd-op2 out 99 115)
+      (pd-pattern-name out k)
+      (pd-sp out)
+      (cells-push out 115) (cells-push out 99) (pd-op1 out 110)
+      (pw-lu out x)
+      (pd-sp out)
+      (pw-lu out (- height (+ y h)))
+      (pd-sp out)
+      (pw-lu out w)
+      (pd-sp out)
+      (pw-lu out h)
+      (pd-sp out)
+      (pd-op2 out 114 101)
+      (pd-op1 out 102)
+      (pd-op1 out 81)
+      (return 1))))
+
 (defn ^:pub ^I32 pd-ops [^Cells tape ^I32 height ^Cells images
+                         ^I32 tbase ^I32 page ^:mut ^Cells patterns
                          ^:mut ^Cells out]
   (comment "One page's display list as a content stream's operators. Answers")
   (comment "how many commands it turned into operators -- which is not how")
@@ -619,6 +769,9 @@
             (set wrote (+ wrote (pd-text tape at height out))))
           (if (== (dl-op tape at) (dl-image))
             (set wrote (+ wrote (pd-image tape at height images out))))
+          (if (== (dl-op tape at) (dl-tile))
+            (set wrote (+ wrote (pd-tile tape at height images tbase page
+                                         patterns out))))
           (comment "A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path")
           (comment "operator, which INTERSECTS the current clip with the path, and")
           (comment "`n` ends the path without painting it. The `q` is what lets")
@@ -648,7 +801,7 @@
 ;; tile and a command from the future, none of which this answers. The BYTES are
 ;; hashed, because bytes are what this module makes.
 (defn ^:pub ^I32 probe [^:mut ^Cells tape ^:mut ^Cells images
-                        ^:mut ^Cells out]
+                        ^:mut ^Cells out ^:mut ^Cells patterns]
   (let [^:mut ^I32 acc 5417]
     (cells-drop tape 0)
     (cells-drop images 0)
@@ -727,7 +880,7 @@
     (cells-push tape 99)
     (cells-push tape 2)
     (cells-push tape 1) (cells-push tape 2)
-    (set acc (+ (* acc 31) (+ (pd-ops tape 50000 images out) 1)))
+    (set acc (+ (* acc 31) (+ (pd-ops tape 50000 images 0 0 patterns out) 1)))
     (let [^I32 m (cells-len out)
           ^:mut ^I32 i 0]
       (while (< i m)
@@ -736,7 +889,7 @@
     (comment "AND A SECOND PAGE HEIGHT, because the flip is the one thing here")
     (comment "that the height reaches and a probe at one height could not tell")
     (comment "a subtraction from a copy.")
-    (set acc (+ (* acc 31) (+ (pd-ops tape 12345 images out) 1)))
+    (set acc (+ (* acc 31) (+ (pd-ops tape 12345 images 0 0 patterns out) 1)))
     (let [^I32 m2 (cells-len out)
           ^:mut ^I32 j 0]
       (while (< j m2)
@@ -923,8 +1076,20 @@
 
 ;; ---------------------------------------------------------------- the file
 
+(defn ^I32 pd-page-patterns [^Cells patterns ^I32 page]
+  (comment "How many of the document's patterns this page uses.")
+  (let [^I32 n (quot (cells-len patterns) (pd-pattern-stride))
+        ^:mut ^I32 k 0
+        ^:mut ^I32 c 0]
+    (while (< k n)
+      (do (if (== (cells-at patterns (* k (pd-pattern-stride))) page)
+            (set c (+ c 1)))
+          (set k (+ k 1))))
+    (return c)))
+
 (defn ^I32 pd-resources [^:mut ^Cells out ^I32 font ^Cells alphas
-                         ^Cells xobjects]
+                         ^Cells xobjects ^Cells patterns ^Cells pobjs
+                         ^I32 page]
   (comment "A page's `/Resources`, §7.8.3's `a dictionary containing any")
   (comment "resources required by the page`. AN INLINE DICTIONARY AND NOT AN")
   (comment "INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`")
@@ -942,11 +1107,13 @@
   (comment "state it does use is a page a reader refuses. The per-page set is an")
   (comment "optimisation with a walk behind it and is not taken.")
   (let [^I32 states (cells-len alphas)
-        ^I32 pictures (quot (cells-len xobjects) 2)]
+        ^I32 pictures (quot (cells-len xobjects) 2)
+        ^I32 tiles (pd-page-patterns patterns page)]
     (if (< font 0)
       (if (== states 0)
         (if (== pictures 0)
-          (return 0))))
+          (if (== tiles 0)
+            (return 0)))))
     (pd-n-resources out)
     (pw-space out)
     (pw-dict-open out)
@@ -1004,9 +1171,139 @@
                   (set k (+ k 1)))))
           (pw-dict-close out)
           (pw-space out)))
+    (comment "`/Pattern << /P0 14 0 R >>` -- THIS PAGE'S patterns only, because")
+    (comment "a pattern's `/Matrix` is in the coordinates of the page it was")
+    (comment "made for; `pobjs` is each row's object number, in row order.")
+    (if (> tiles 0)
+      (do (pd-n-pattern out)
+          (pw-space out)
+          (pw-dict-open out)
+          (pw-space out)
+          (let [^I32 n (quot (cells-len patterns) (pd-pattern-stride))
+                ^:mut ^I32 k 0]
+            (while (< k n)
+              (do (if (== (cells-at patterns (* k (pd-pattern-stride))) page)
+                    (do (pd-pattern-name out k)
+                        (pw-space out)
+                        (pw-ref out (cells-at pobjs k))
+                        (pw-space out)))
+                  (set k (+ k 1)))))
+          (pw-dict-close out)
+          (pw-space out)))
     (pw-dict-close out)
     (pw-space out)
     (return 1)))
+
+(defn ^I32 pd-xobject-of [^Cells xobjects ^I32 id]
+  (comment "The object number written for picture `id`, or -1.")
+  (let [^I32 n (quot (cells-len xobjects) 2)
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (if (== (cells-at xobjects (* k 2)) id)
+            (return (cells-at xobjects (+ (* k 2) 1))))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^I32 pd-pattern-object [^Cells patterns ^I32 k ^Cells xobjects
+                              ^:mut ^Cells body ^:mut ^Cells out
+                              ^:mut ^Cells xref]
+  (comment "Pattern row `k` as §8.7.3.1's tiling pattern object: Table 75's")
+  (comment "dictionary, and a content stream that draws the cell's picture")
+  (comment "over the cell -- `q tw 0 0 th 0 0 cm /Im3 Do Q`, the same matrix")
+  (comment "an `<img>` gets, at the pattern's origin. Answers the object")
+  (comment "number, or -1 when the picture has no object.")
+  (let [^I32 at (* k (pd-pattern-stride))
+        ^I32 id (cells-at patterns (+ at 1))
+        ^I32 tw (cells-at patterns (+ at 2))
+        ^I32 th (cells-at patterns (+ at 3))
+        ^I32 pic (pd-xobject-of xobjects id)]
+    (if (< pic 0)
+      (return -1))
+    (cells-drop body 0)
+    (pd-op1 body 113)
+    (pw-lu body tw)
+    (pd-sp body)
+    (pw-int body 0)
+    (pd-sp body)
+    (pw-int body 0)
+    (pd-sp body)
+    (pw-lu body th)
+    (pd-sp body)
+    (pw-int body 0)
+    (pd-sp body)
+    (pw-int body 0)
+    (pd-sp body)
+    (pd-op2 body 99 109)
+    (pd-image-name body id)
+    (pd-sp body)
+    (pd-op2 body 68 111)
+    (pd-op1 body 81)
+    (let [^I32 n (pw-open out xref)]
+      (pw-dict-open out)
+      (pw-space out)
+      (pd-n-tiling out)
+      (pw-space out)
+      (pw-array-open out)
+      (pw-space out)
+      (pw-int out 0)
+      (pw-space out)
+      (pw-int out 0)
+      (pw-space out)
+      (pw-lu out tw)
+      (pw-space out)
+      (pw-lu out th)
+      (pw-space out)
+      (pw-array-close out)
+      (pw-space out)
+      (pd-n-steps out 0)
+      (pw-space out)
+      (pw-lu out (cells-at patterns (+ at 4)))
+      (pw-space out)
+      (pd-n-steps out 1)
+      (pw-space out)
+      (pw-lu out (cells-at patterns (+ at 5)))
+      (pw-space out)
+      (comment "§8.7.3.1's `/Matrix`: pattern space to the page's default")
+      (comment "space, a translation to the first cell's lower-left corner.")
+      (pd-n-steps out 2)
+      (pw-space out)
+      (pw-array-open out)
+      (pw-space out)
+      (pw-int out 1) (pw-space out) (pw-int out 0) (pw-space out)
+      (pw-int out 0) (pw-space out) (pw-int out 1) (pw-space out)
+      (pw-lu out (cells-at patterns (+ at 6)))
+      (pw-space out)
+      (pw-lu out (cells-at patterns (+ at 7)))
+      (pw-space out)
+      (pw-array-close out)
+      (pw-space out)
+      (comment "AND ITS OWN RESOURCES, which a pattern cell needs: its content")
+      (comment "stream names the picture, and a pattern does not see the page's.")
+      (pd-n-resources out)
+      (pw-space out)
+      (pw-dict-open out)
+      (pw-space out)
+      (pd-n-xobject out)
+      (pw-space out)
+      (pw-dict-open out)
+      (pw-space out)
+      (pd-image-name out id)
+      (pw-space out)
+      (pw-ref out pic)
+      (pw-space out)
+      (pw-dict-close out)
+      (pw-space out)
+      (pw-dict-close out)
+      (pw-space out)
+      (pd-n-length out)
+      (pw-space out)
+      (pw-int out (cells-len body))
+      (pw-space out)
+      (pw-dict-close out)
+      (pw-line out)
+      (pw-stream out body)
+      (pw-close out)
+      (return n))))
 
 (defn ^I32 pd-xobject [^Cells images ^I32 id ^Cells body ^Cells palette
                        ^Cells mask ^:mut ^Cells none ^:mut ^Cells out
@@ -1131,7 +1428,8 @@
                           ^:mut ^Cells dir ^I32 flate ^:mut ^Cells zout
                           ^:mut ^Cells ztmp ^:mut ^Cells zst
                           ^:mut ^Cells zhead ^:mut ^Cells zprev
-                          ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks
+                          ^Cells patterns ^:mut ^Cells pobjs]
   (comment "A whole PDF from one content stream a page. Answers the CATALOG's")
   (comment "object number, which is what `/Root` in the trailer points at and")
   (comment "what a law can check the numbering against.")
@@ -1225,6 +1523,19 @@
                   (cells-push xobjects id)
                   (cells-push xobjects obj))))
             (set id (+ id 1)))))
+    (comment "THEN THE PATTERNS, which name the pictures and are named by the")
+    (comment "pages -- so between the two. `pobjs` is each row's number.")
+    (cells-drop pobjs 0)
+    (comment "`pk` and `rows`: Go gives `pd-file`'s sibling scopes one block.")
+    (let [^I32 rows (quot (cells-len patterns) (pd-pattern-stride))
+          ^:mut ^I32 pk 0]
+      (while (< pk rows)
+        (do (let [^I32 pobj (pd-pattern-object patterns pk xobjects buf out
+                                               xref)]
+              (if (< pobj 0)
+                (return -1))
+              (cells-push pobjs pobj))
+            (set pk (+ pk 1)))))
     (comment "THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT")
     (comment "rather than assumed to be 1: the font's five objects come before")
     (comment "them when there is a font, so a `/Contents` that counted from one")
@@ -1306,7 +1617,7 @@
               (pw-lu out (cells-at sizes (+ (* q (pd-size-stride)) 1)))
               (pw-array-close out)
               (pw-space out)
-              (pd-resources out font alphas xobjects)
+              (pd-resources out font alphas xobjects patterns pobjs q)
               (pd-n-contents out)
               (pw-space out)
               (comment "A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from")

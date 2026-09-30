@@ -103,7 +103,7 @@ func TestAFillBecomesAColourASubpathAndAPaint(t *testing.T) {
 	// is 1.5, so every number here is exact and short.
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), out), 1, "one fill is one command")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out), 1, "one fill is one command")
 	// `0 0 0 rg` then the four corners then `h` then `f`. The Y IS
 	// FLIPPED: the tape's top edge at 0 is the page's 1.5, and its
 	// bottom edge at 64 is 0.75.
@@ -171,11 +171,11 @@ func TestTheYIsFlippedAndTheXIsNot(t *testing.T) {
 	var out2 *port.Cells = port.NewCells()
 	pushRect(path, 64, 128, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
-	pdfdl.PdOps(tape, 1280, port.NewCells(), out)
+	pdfdl.PdOps(tape, 1280, port.NewCells(), 0, 0, port.NewCells(), out)
 	// AND THE SAME BOX ON A TALLER PAGE, which moves every y and no x.
 	pushRect(path, 64, 128, 64, 64)
 	displaylist.DlPutFill(tape2, raster.RaNonzero(), 0, opaque(0), path)
-	pdfdl.PdOps(tape2, 2560, port.NewCells(), out2)
+	pdfdl.PdOps(tape2, 2560, port.NewCells(), 0, 0, port.NewCells(), out2)
 	port.AssertEq(t, port.CellsLen(out), port.CellsLen(out2), "the two streams are the same length, since only numbers moved")
 	// THE FIRST POINT'S X IS THE SAME BYTE IN BOTH and its Y is not,
 	// which is the claim without spelling either number out: the `rg`
@@ -192,10 +192,10 @@ func TestTheEvenOddRuleIsADifferentOperator(t *testing.T) {
 	var out2 *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), out)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out)
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape2, raster.RaEvenodd(), 0, opaque(0), path)
-	pdfdl.PdOps(tape2, 128, port.NewCells(), out2)
+	pdfdl.PdOps(tape2, 128, port.NewCells(), 0, 0, port.NewCells(), out2)
 	port.AssertEq(t, port.CellsLen(out)+1, port.CellsLen(out2), "`f*` is one byte longer than `f`")
 	port.AssertEq(t, port.CellsAt(out2, port.CellsLen(out2)-2), 42, "and the extra byte is a star")
 }
@@ -208,7 +208,7 @@ func TestAColourIsThreeChannelsOverTwoHundredAndFiftySix(t *testing.T) {
 	pushRect(path, 0, 0, 64, 64)
 	// Red at half, green at nought, blue whole: 0x80_00_FF.
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(8388863), path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), out)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out)
 	// `0.5 0 0.99609375 rg`
 	pushAscii(want, 48)
 	pushAscii(want, 46)
@@ -259,7 +259,7 @@ func TestARingOfAnyLengthIsOneSubpath(t *testing.T) {
 	port.CellsPush(path, 0)
 	port.CellsPush(path, 320)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
-	port.AssertEq(t, pdfdl.PdOps(tape, 1280, port.NewCells(), out), 1, "one fill")
+	port.AssertEq(t, pdfdl.PdOps(tape, 1280, port.NewCells(), 0, 0, port.NewCells(), out), 1, "one fill")
 	// ONE `m`, FOUR `l`s AND ONE `h`, counted rather than spelled: the
 	// point count is what varies and the operators are what follow it.
 	var i int32 = 0
@@ -310,7 +310,7 @@ func TestTwoRingsAreTwoSubpaths(t *testing.T) {
 	port.CellsPush(path, 160)
 	port.CellsPush(path, 480)
 	displaylist.DlPutFill(tape, raster.RaEvenodd(), 0, opaque(0), path)
-	pdfdl.PdOps(tape, 1280, port.NewCells(), out)
+	pdfdl.PdOps(tape, 1280, port.NewCells(), 0, 0, port.NewCells(), out)
 	var i int32 = 0
 	var n int32 = port.CellsLen(out)
 	var moves int32 = 0
@@ -347,7 +347,7 @@ func TestAGlyphRunBecomesATextObject(t *testing.T) {
 	// for: a law whose text is `0 0 0` cannot tell the run's colour
 	// from a nought written in its place. Half green: `0x0080FF00`.
 	displaylist.DlPutGlyphs(tape, 0, 1024, 0, opaque(8453888), run)
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), out), 1, "one run is one text object")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out), 1, "one run is one text object")
 	// `0.5 0.99609375 0 rg` then `BT` then `/F0 12 Tf` -- 1024 layout
 	// units is sixteen pixels and twelve PDF units.
 	port.CellsDrop(want, 0)
@@ -435,9 +435,9 @@ func TestABaselineIsFlippedLikeAnyPoint(t *testing.T) {
 	port.CellsPush(run, 0)
 	port.CellsPush(run, 64)
 	displaylist.DlPutGlyphs(tape, 0, 1024, 0, opaque(0), run)
-	pdfdl.PdOps(tape, 128, port.NewCells(), out)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out)
 	displaylist.DlPutGlyphs(tape2, 0, 1024, 0, opaque(0), run)
-	pdfdl.PdOps(tape2, 256, port.NewCells(), out2)
+	pdfdl.PdOps(tape2, 256, port.NewCells(), 0, 0, port.NewCells(), out2)
 	port.AssertThat(t, sameBytes(out, out2) != -1, "the same run on a taller page is a different stream")
 }
 
@@ -446,7 +446,7 @@ func TestARunWithNoGlyphsIsNoTextObject(t *testing.T) {
 	var tape *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	displaylist.DlPutGlyphs(tape, 0, 1024, 0, opaque(0), run)
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), out), 0, "no glyphs is no command")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out), 0, "no glyphs is no command")
 	port.AssertEq(t, port.CellsLen(out), 0, "and no byte")
 }
 
@@ -472,7 +472,7 @@ func TestAnImageIsAMatrixAndADo(t *testing.T) {
 	// 64 by 128 units at (0, 64) on a page 256 tall: the bottom edge is
 	// at 64 + 128 = 192, which flips to 64 -- 0.75 PDF units.
 	displaylist.DlPutImage(tape, 0, 0, 64, 64, 128)
-	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, out), 1, "one image is one command")
+	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, 0, 0, port.NewCells(), out), 1, "one image is one command")
 	// `q` then `0.75 0 0 1.5 0 0.75 cm` then `/Im0 Do` then `Q`
 	port.CellsPush(want, 113)
 	port.CellsPush(want, 10)
@@ -530,18 +530,55 @@ func TestAnImageWithNoXobjectWritesNothing(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	displaylist.DlPutImage(tape, 0, 0, 0, 64, 64)
-	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, out), 0, "an image with no bytes writes no operator")
+	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, 0, 0, port.NewCells(), out), 0, "an image with no bytes writes no operator")
 	port.AssertEq(t, pdfdl.PdDrawable(images, 0), 0, "because it is not drawable")
 	port.CellsDrop(tape, 0)
 	displaylist.DlPutImage(tape, 7, 0, 0, 64, 64)
-	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, out), 0, "nor does an image past the end of the index")
+	port.AssertEq(t, pdfdl.PdOps(tape, 256, images, 0, 0, port.NewCells(), out), 0, "nor does an image past the end of the index")
 	port.AssertEq(t, port.CellsLen(out), 0, "and neither wrote a byte")
 }
 
-func TestATileWritesNothingYet(t *testing.T) {
+func TestATileIsOneFillAndOnePatternRow(t *testing.T) {
 	var tape *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	var images *port.Cells = port.NewCells()
+	var patterns *port.Cells = port.NewCells()
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 4)
+	port.CellsPush(images, 10)
+	port.CellsPush(images, 20)
+	port.CellsPush(images, 3)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, pdfdl.PdKindJpeg())
+	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	displaylist.DlPutTile(tape, 0, 0, 0, 3000, 4000, 500, 600, 500, 700, 100, 200)
+	port.AssertEq(t, pdfdl.PdOps(tape, 1280, images, 0, 3, patterns, out), 1, "one command")
+	port.AssertEq(t, port.CellsLen(patterns), pdfdl.PdPatternStride(), "and one pattern row")
+	port.AssertEq(t, port.CellsAt(patterns, 0), 3, "on the page it was drawn on")
+	port.AssertEq(t, port.CellsAt(patterns, 1), 0, "naming its picture")
+	port.AssertEq(t, port.CellsAt(patterns, 2), 500, "its cell's width")
+	port.AssertEq(t, port.CellsAt(patterns, 3), 600, "and height")
+	port.AssertEq(t, port.CellsAt(patterns, 4), 500, "its step across")
+	port.AssertEq(t, port.CellsAt(patterns, 5), 700, "and down, which need not be the cell's")
+	port.AssertEq(t, port.CellsAt(patterns, 6), 100, "the first cell's left edge")
+	port.AssertEq(t, port.CellsAt(patterns, 7), 480, "and its BOTTOM edge flipped: 1280 less 200 less 600")
+}
+
+func TestATilePictureIsRebasedAndAnUndrawableOneSkipped(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var patterns *port.Cells = port.NewCells()
+	var r int32 = 0
+	for r < 13 {
+		port.CellsPush(images, 0)
+		r += 1
+	}
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 4)
 	port.CellsPush(images, 10)
@@ -556,8 +593,34 @@ func TestATileWritesNothingYet(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	displaylist.DlPutTile(tape, 0, 0, 0, 3000, 4000, 500, 600, 500, 600, 0, 0)
-	port.AssertEq(t, pdfdl.PdOps(tape, 1280, images, out), 0, "a tile writes no operator yet")
-	port.AssertEq(t, port.CellsLen(out), 0, "and no byte")
+	port.AssertEq(t, pdfdl.PdOps(tape, 1280, images, 0, 0, patterns, out), 0, "picture 0 is not drawable")
+	port.AssertEq(t, port.CellsLen(out), 0, "so nothing is written")
+	port.AssertEq(t, pdfdl.PdOps(tape, 1280, images, 1, 0, patterns, out), 1, "but as background 0 after one replaced picture, it is")
+	port.AssertEq(t, port.CellsAt(patterns, 1), 1, "and the row names picture 1")
+}
+
+func TestALoneAxisStepsPastItsArea(t *testing.T) {
+	var tape *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var patterns *port.Cells = port.NewCells()
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 4)
+	port.CellsPush(images, 10)
+	port.CellsPush(images, 20)
+	port.CellsPush(images, 3)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, pdfdl.PdKindJpeg())
+	port.CellsPush(images, 8)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	port.CellsPush(images, 0)
+	displaylist.DlPutTile(tape, 0, 1000, 2000, 3000, 4000, 500, 600, 0, 0, 900, 2300)
+	pdfdl.PdOps(tape, 9000, images, 0, 0, patterns, out)
+	port.AssertEq(t, port.CellsAt(patterns, 4), 3601, "3000 + 500 + |900 - 1000| + 1 across")
+	port.AssertEq(t, port.CellsAt(patterns, 5), 4901, "4000 + 600 + |2300 - 2000| + 1 down")
 }
 
 func TestACommandFromTheFutureIsWalkedPast(t *testing.T) {
@@ -572,7 +635,7 @@ func TestACommandFromTheFutureIsWalkedPast(t *testing.T) {
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, opaque(0), path)
 	port.AssertEq(t, displaylist.DlCount(tape), 2, "the tape holds two commands")
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), out), 1, "and one of them becomes operators")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out), 1, "and one of them becomes operators")
 	port.AssertThat(t, port.CellsLen(out) > 0, "which wrote bytes")
 }
 
@@ -617,7 +680,7 @@ func TestOnePageIsFourObjects(t *testing.T) {
 	var xobjects *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 10, 40800, 52800)
 	port.AssertEq(t, pdfdl.PdPages(index), 1, "one page")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 4, "and the catalog is object four")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 4, "and the catalog is object four")
 	// 1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the
 	// xref counts object zero too, so `pw-objects` answers five.
 	port.AssertEq(t, pdfwrite.PwObjects(xref), 5, "five entries including the free one")
@@ -643,7 +706,7 @@ func TestTheNumberingIsStreamsThenTreeThenPages(t *testing.T) {
 	pushPage(streams, index, sizes, 66, 4, 40800, 52800)
 	pushPage(streams, index, sizes, 67, 4, 40800, 52800)
 	port.AssertEq(t, pdfdl.PdPages(index), 3, "three pages")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 8, "and the catalog is object 2n+2")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 8, "and the catalog is object 2n+2")
 	port.AssertEq(t, pdfwrite.PwObjects(xref), 9, "nine entries including the free one")
 }
 
@@ -666,7 +729,7 @@ func TestEachPagesBytesAreItsOwn(t *testing.T) {
 	var bbb *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 3, 40800, 52800)
 	pushPage(streams, index, sizes, 66, 5, 40800, 52800)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	// `AAA` appears and so does `BBBBB`, which is only true if each
 	// stream was copied from its own offset for its own length.
 	port.CellsPush(aaa, 65)
@@ -701,7 +764,7 @@ func TestADocumentOfNoPagesIsRefused(t *testing.T) {
 	var alphas *port.Cells = port.NewCells()
 	var xobjects *port.Cells = port.NewCells()
 	port.AssertEq(t, pdfdl.PdPages(index), 0, "no pages")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), -1, "and no file")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), -1, "and no file")
 	port.AssertEq(t, port.CellsLen(out), 0, "not even a header")
 }
 
@@ -724,7 +787,7 @@ func TestThePageSizeReachesTheMediabox(t *testing.T) {
 	// A5 at 64 layout units to the pixel: 420 by 595 CSS pixels, which
 	// is 26880 by 38080 units and 315 by 446.25 PDF units.
 	pushPage(streams, index, sizes, 65, 4, 26880, 38080)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	// `[0 0 315 446.25]`
 	port.CellsPush(want, 91)
 	port.CellsPush(want, 48)
@@ -764,7 +827,7 @@ func TestTheTreeIsWrittenBeforeThePages(t *testing.T) {
 	var mediaKey *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 4, 40800, 52800)
 	pushPage(streams, index, sizes, 66, 4, 40800, 52800)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.CellsPush(countKey, 47)
 	port.CellsPush(countKey, 67)
 	port.CellsPush(countKey, 111)
@@ -795,7 +858,7 @@ func TestAnOpaqueColourIsANegativeWord(t *testing.T) {
 	pushRect(path, 0, 0, 64, 64)
 	// Opaque red: `0xFFFF0000`, which is -65536.
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-65536, path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), out)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out)
 	// `0.99609375 0 0 rg`
 	port.CellsPush(want, 48)
 	port.CellsPush(want, 46)
@@ -829,7 +892,7 @@ func TestAnOpaqueColourIsANegativeWord(t *testing.T) {
 	port.CellsDrop(tape, 0)
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-1, path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), out)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out)
 	port.CellsDrop(want, 0)
 	var c int32 = 0
 	for c < 3 {
@@ -879,7 +942,7 @@ func TestEveryReferenceNamesItsOwnObject(t *testing.T) {
 	// and 2.25 by 3 in PDF units, all four exact and all four short.
 	pushPage(streams, index, sizes, 65, 3, 64, 128)
 	pushPage(streams, index, sizes, 66, 5, 192, 256)
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 6, "two pages make the catalog object six")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 6, "two pages make the catalog object six")
 	// `/Count 2`, which a tree that counted one would not have.
 	port.CellsDrop(want, 0)
 	port.CellsPush(want, 47)
@@ -958,7 +1021,7 @@ func TestATranslucentFillIsBracketed(t *testing.T) {
 	var want *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-2130771968, path)
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), out), 1, "one fill")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out), 1, "one fill")
 	// `q` then `/A128 gs`
 	port.CellsPush(want, 113)
 	port.CellsPush(want, 10)
@@ -988,7 +1051,7 @@ func TestAnOpaqueFillGetsNoBracket(t *testing.T) {
 	var out *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutFill(tape, raster.RaNonzero(), 0, 0-65536, path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), out)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out)
 	port.AssertThat(t, port.CellsAt(out, 0) != 113, "it does not open with `q`")
 	port.AssertThat(t, port.CellsAt(out, port.CellsLen(out)-2) != 81, "and does not close with `Q`")
 }
@@ -1002,7 +1065,7 @@ func TestATranslucentRunIsBracketedOutsideTheTextObject(t *testing.T) {
 	port.CellsPush(run, 0)
 	port.CellsPush(run, 64)
 	displaylist.DlPutGlyphs(tape, 0, 1024, 0, 0-2130771968, run)
-	pdfdl.PdOps(tape, 128, port.NewCells(), out)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out)
 	port.CellsPush(bt, 66)
 	port.CellsPush(bt, 84)
 	port.CellsPush(bt, 10)
@@ -1029,7 +1092,7 @@ func TestThePageDeclaresItsStates(t *testing.T) {
 	var want *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 3, 64, 128)
 	port.CellsPush(alphas, 128)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	// `/A128 << /ca 0.5 >>`
 	port.CellsPush(want, 47)
 	port.CellsPush(want, 65)
@@ -1067,7 +1130,7 @@ func TestNothingToDeclareIsNoResources(t *testing.T) {
 	var xobjects *port.Cells = port.NewCells()
 	var key *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 3, 64, 128)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.CellsPush(key, 47)
 	port.CellsPush(key, 82)
 	port.CellsPush(key, 101)
@@ -1118,7 +1181,7 @@ func TestADrawableImageIsAnXobjectThePageNames(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
-	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "the file is written")
+	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "the file is written")
 	port.AssertEq(t, port.CellsLen(xobjects), 2, "one image, one id and one object")
 	port.AssertEq(t, port.CellsAt(xobjects, 0), 0, "the image is id 0")
 	// `/XObject << /Im0 ` -- the page names it.
@@ -1192,7 +1255,7 @@ func TestEachXobjectIsNamedByItsOwnId(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.AssertEq(t, port.CellsLen(xobjects), 2, "one drawable image")
 	port.AssertEq(t, port.CellsAt(xobjects, 0), 2, "and it is id 2")
 	// `/Im2 ` -- and not `/Im0`, which is the undrawable PNG.
@@ -1261,7 +1324,7 @@ func TestAPngIsAPredictorXobject(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
-	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "the file is written")
+	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "the file is written")
 	// `/FlateDecode` -- and NOT `/DCTDecode`, which is the JPEG writer.
 	port.CellsPush(want, 70)
 	port.CellsPush(want, 108)
@@ -1333,7 +1396,7 @@ func TestAPaletteBecomesAnIndexedSpace(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	// `/Indexed`
 	port.CellsPush(want, 47)
 	port.CellsPush(want, 73)
@@ -1371,7 +1434,7 @@ func TestAClipIsQAPathAndWN(t *testing.T) {
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
 	displaylist.DlPutUnclip(tape)
-	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), out), 2, "a push and a pop")
+	port.AssertEq(t, pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out), 2, "a push and a pop")
 	port.AssertEq(t, port.CellsAt(out, 0), 113, "the push opens with `q`")
 	// `W` then `n`, each on a line -- and NOT `f`, which would paint.
 	port.CellsPush(want, 104)
@@ -1392,7 +1455,7 @@ func TestAnEvenOddClipIsWStar(t *testing.T) {
 	var want *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutClip(tape, raster.RaEvenodd(), path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), out)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out)
 	port.CellsPush(want, 87)
 	port.CellsPush(want, 42)
 	port.CellsPush(want, 10)
@@ -1406,8 +1469,8 @@ func TestAClipIsFlippedLikeAFill(t *testing.T) {
 	var out2 *port.Cells = port.NewCells()
 	pushRect(path, 0, 0, 64, 64)
 	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
-	pdfdl.PdOps(tape, 128, port.NewCells(), out)
-	pdfdl.PdOps(tape, 256, port.NewCells(), out2)
+	pdfdl.PdOps(tape, 128, port.NewCells(), 0, 0, port.NewCells(), out)
+	pdfdl.PdOps(tape, 256, port.NewCells(), 0, 0, port.NewCells(), out2)
 	port.AssertThat(t, sameBytes(out, out2) != -1, "the same clip on a taller page is a different stream")
 }
 

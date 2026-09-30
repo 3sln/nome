@@ -436,7 +436,200 @@ public static class Pdfdl {
         PdOp1(@out, 81);
         return 1;
     }
-    public static int PdOps(nome.Port.Cells tape, int height, nome.Port.Cells images, nome.Port.Cells @out) {
+    internal static int PdNPattern(nome.Port.Cells @out) {
+        // `/Pattern` -- both the colour space and the resource category,
+        // which §8.7.3.1 spells the same.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 80);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 110);
+        return 0;
+    }
+    internal static int PdPatternName(nome.Port.Cells @out, int k) {
+        // `/P3` -- the pattern's row in the document's pattern table.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 80);
+        Pdfwrite.PwInt(@out, k);
+        return 0;
+    }
+    internal static int PdNTiling(nome.Port.Cells @out) {
+        // `/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1`:
+        // Table 75's TILING pattern, COLOURED (its cell paints its own
+        // colours, which a picture does) and CONSTANT SPACING, which is
+        // the only one that puts every cell where CSS put it.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 121);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 80);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 80);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 121);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 49);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 80);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 121);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 49);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 108);
+        nome.Port.CellsPush(@out, 105);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 103);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 121);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 49);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 66);
+        nome.Port.CellsPush(@out, 66);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 120);
+        return 0;
+    }
+    internal static int PdNSteps(nome.Port.Cells @out, int which) {
+        // `/XStep`, `/YStep` or `/Matrix`, by `which` 0, 1 or 2.
+        nome.Port.CellsPush(@out, 47);
+        if (which == 0) {
+            nome.Port.CellsPush(@out, 88);
+        }
+        if (which == 1) {
+            nome.Port.CellsPush(@out, 89);
+        }
+        if (which == 2) {
+            nome.Port.CellsPush(@out, 77);
+            nome.Port.CellsPush(@out, 97);
+            nome.Port.CellsPush(@out, 116);
+            nome.Port.CellsPush(@out, 114);
+            nome.Port.CellsPush(@out, 105);
+            nome.Port.CellsPush(@out, 120);
+            return 0;
+        }
+        nome.Port.CellsPush(@out, 83);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 112);
+        return 0;
+    }
+    public static int PdPatternStride() {
+        return 8;
+    }
+    internal static int PdLoneStep(int area, int cell, int off) {
+        // A step for an axis that DOES NOT REPEAT (a step of nought on the
+        // display list): far enough that the cells either side of the first
+        // lie wholly outside the area -- the area, a cell, and however far
+        // the first cell's corner is from the area's.
+        int d = off;
+        if (d < 0) {
+            d = 0 - d;
+        }
+        return ((area + cell) + d) + 1;
+    }
+    internal static int PdTile(nome.Port.Cells tape, int at, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out) {
+        // One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row
+        // in `patterns`: page, picture, cell width and height, the two
+        // steps, and the first cell's lower-left corner flipped. Answers 1,
+        // or nought for a tile whose picture has no XObject or whose cell
+        // is empty.
+        // 
+        // `tbase` IS WHERE THE BACKGROUNDS BEGIN in the one picture table
+        // (D850): a tile numbers its picture among the backgrounds.
+        int id = Displaylist.DlTileId(tape, at) + tbase;
+        int tw = Displaylist.DlTileTw(tape, at);
+        int th = Displaylist.DlTileTh(tape, at);
+        if (PdDrawable(images, id) == 0) {
+            return 0;
+        }
+        if (tw <= 0) {
+            return 0;
+        }
+        if (th <= 0) {
+            return 0;
+        }
+        int x = Displaylist.DlTileX(tape, at);
+        int y = Displaylist.DlTileY(tape, at);
+        int w = Displaylist.DlTileW(tape, at);
+        int h = Displaylist.DlTileH(tape, at);
+        int ox = Displaylist.DlTileOx(tape, at);
+        int oy = Displaylist.DlTileOy(tape, at);
+        int sx = Displaylist.DlTileSx(tape, at);
+        int sy = Displaylist.DlTileSy(tape, at);
+        int k = nome.Port.CellsLen(patterns) / PdPatternStride();
+        if (sx <= 0) {
+            sx = PdLoneStep(w, tw, ox - x);
+        }
+        if (sy <= 0) {
+            sy = PdLoneStep(h, th, oy - y);
+        }
+        nome.Port.CellsPush(patterns, page);
+        nome.Port.CellsPush(patterns, id);
+        nome.Port.CellsPush(patterns, tw);
+        nome.Port.CellsPush(patterns, th);
+        nome.Port.CellsPush(patterns, sx);
+        nome.Port.CellsPush(patterns, sy);
+        nome.Port.CellsPush(patterns, ox);
+        nome.Port.CellsPush(patterns, height - (oy + th));
+        PdOp1(@out, 113);
+        PdNPattern(@out);
+        PdSp(@out);
+        PdOp2(@out, 99, 115);
+        PdPatternName(@out, k);
+        PdSp(@out);
+        nome.Port.CellsPush(@out, 115);
+        nome.Port.CellsPush(@out, 99);
+        PdOp1(@out, 110);
+        Pdfwrite.PwLu(@out, x);
+        PdSp(@out);
+        Pdfwrite.PwLu(@out, height - (y + h));
+        PdSp(@out);
+        Pdfwrite.PwLu(@out, w);
+        PdSp(@out);
+        Pdfwrite.PwLu(@out, h);
+        PdSp(@out);
+        PdOp2(@out, 114, 101);
+        PdOp1(@out, 102);
+        PdOp1(@out, 81);
+        return 1;
+    }
+    public static int PdOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
         // many the tape holds, because the ones needing a resource are
@@ -480,6 +673,9 @@ public static class Pdfdl {
             if (Displaylist.DlOp(tape, at) == Displaylist.DlImage()) {
                 wrote += PdImage(tape, at, height, images, @out);
             }
+            if (Displaylist.DlOp(tape, at) == Displaylist.DlTile()) {
+                wrote += PdTile(tape, at, height, images, tbase, page, patterns, @out);
+            }
             // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
             // operator, which INTERSECTS the current clip with the path, and
             // `n` ends the path without painting it. The `q` is what lets
@@ -507,7 +703,7 @@ public static class Pdfdl {
         }
         return wrote;
     }
-    public static int Probe(nome.Port.Cells tape, nome.Port.Cells images, nome.Port.Cells @out) {
+    public static int Probe(nome.Port.Cells tape, nome.Port.Cells images, nome.Port.Cells @out, nome.Port.Cells patterns) {
         int acc = 5417;
         nome.Port.CellsDrop(tape, 0);
         nome.Port.CellsDrop(images, 0);
@@ -625,7 +821,7 @@ public static class Pdfdl {
         nome.Port.CellsPush(tape, 2);
         nome.Port.CellsPush(tape, 1);
         nome.Port.CellsPush(tape, 2);
-        acc = (acc * 31) + (PdOps(tape, 50000, images, @out) + 1);
+        acc = (acc * 31) + (PdOps(tape, 50000, images, 0, 0, patterns, @out) + 1);
         int m = nome.Port.CellsLen(@out);
         int i = 0;
         while (i < m) {
@@ -635,7 +831,7 @@ public static class Pdfdl {
         // AND A SECOND PAGE HEIGHT, because the flip is the one thing here
         // that the height reaches and a probe at one height could not tell
         // a subtraction from a copy.
-        acc = (acc * 31) + (PdOps(tape, 12345, images, @out) + 1);
+        acc = (acc * 31) + (PdOps(tape, 12345, images, 0, 0, patterns, @out) + 1);
         int m2 = nome.Port.CellsLen(@out);
         int j = 0;
         while (j < m2) {
@@ -865,7 +1061,20 @@ public static class Pdfdl {
         }
         return many;
     }
-    internal static int PdResources(nome.Port.Cells @out, int font, nome.Port.Cells alphas, nome.Port.Cells xobjects) {
+    internal static int PdPagePatterns(nome.Port.Cells patterns, int page) {
+        // How many of the document's patterns this page uses.
+        int n = nome.Port.CellsLen(patterns) / PdPatternStride();
+        int k = 0;
+        int c = 0;
+        while (k < n) {
+            if (nome.Port.CellsAt(patterns, k * PdPatternStride()) == page) {
+                c += 1;
+            }
+            k += 1;
+        }
+        return c;
+    }
+    internal static int PdResources(nome.Port.Cells @out, int font, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int page) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
         // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -884,10 +1093,13 @@ public static class Pdfdl {
         // optimisation with a walk behind it and is not taken.
         int states = nome.Port.CellsLen(alphas);
         int pictures = nome.Port.CellsLen(xobjects) / 2;
+        int tiles = PdPagePatterns(patterns, page);
         if (font < 0) {
             if (states == 0) {
                 if (pictures == 0) {
-                    return 0;
+                    if (tiles == 0) {
+                        return 0;
+                    }
                 }
             }
         }
@@ -953,9 +1165,149 @@ public static class Pdfdl {
             Pdfwrite.PwDictClose(@out);
             Pdfwrite.PwSpace(@out);
         }
+        // `/Pattern << /P0 14 0 R >>` -- THIS PAGE'S patterns only, because
+        // a pattern's `/Matrix` is in the coordinates of the page it was
+        // made for; `pobjs` is each row's object number, in row order.
+        if (tiles > 0) {
+            PdNPattern(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictOpen(@out);
+            Pdfwrite.PwSpace(@out);
+            int n = nome.Port.CellsLen(patterns) / PdPatternStride();
+            int k = 0;
+            while (k < n) {
+                if (nome.Port.CellsAt(patterns, k * PdPatternStride()) == page) {
+                    PdPatternName(@out, k);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwRef(@out, nome.Port.CellsAt(pobjs, k));
+                    Pdfwrite.PwSpace(@out);
+                }
+                k += 1;
+            }
+            Pdfwrite.PwDictClose(@out);
+            Pdfwrite.PwSpace(@out);
+        }
         Pdfwrite.PwDictClose(@out);
         Pdfwrite.PwSpace(@out);
         return 1;
+    }
+    internal static int PdXobjectOf(nome.Port.Cells xobjects, int id) {
+        // The object number written for picture `id`, or -1.
+        int n = nome.Port.CellsLen(xobjects) / 2;
+        int k = 0;
+        while (k < n) {
+            if (nome.Port.CellsAt(xobjects, k * 2) == id) {
+                return nome.Port.CellsAt(xobjects, (k * 2) + 1);
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    internal static int PdPatternObject(nome.Port.Cells patterns, int k, nome.Port.Cells xobjects, nome.Port.Cells body, nome.Port.Cells @out, nome.Port.Cells xref) {
+        // Pattern row `k` as §8.7.3.1's tiling pattern object: Table 75's
+        // dictionary, and a content stream that draws the cell's picture
+        // over the cell -- `q tw 0 0 th 0 0 cm /Im3 Do Q`, the same matrix
+        // an `<img>` gets, at the pattern's origin. Answers the object
+        // number, or -1 when the picture has no object.
+        int at = k * PdPatternStride();
+        int id = nome.Port.CellsAt(patterns, at + 1);
+        int tw = nome.Port.CellsAt(patterns, at + 2);
+        int th = nome.Port.CellsAt(patterns, at + 3);
+        int pic = PdXobjectOf(xobjects, id);
+        if (pic < 0) {
+            return -1;
+        }
+        nome.Port.CellsDrop(body, 0);
+        PdOp1(body, 113);
+        Pdfwrite.PwLu(body, tw);
+        PdSp(body);
+        Pdfwrite.PwInt(body, 0);
+        PdSp(body);
+        Pdfwrite.PwInt(body, 0);
+        PdSp(body);
+        Pdfwrite.PwLu(body, th);
+        PdSp(body);
+        Pdfwrite.PwInt(body, 0);
+        PdSp(body);
+        Pdfwrite.PwInt(body, 0);
+        PdSp(body);
+        PdOp2(body, 99, 109);
+        PdImageName(body, id);
+        PdSp(body);
+        PdOp2(body, 68, 111);
+        PdOp1(body, 81);
+        int n = Pdfwrite.PwOpen(@out, xref);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNTiling(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwArrayOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, tw);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, th);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwArrayClose(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNSteps(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, nome.Port.CellsAt(patterns, at + 4));
+        Pdfwrite.PwSpace(@out);
+        PdNSteps(@out, 1);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, nome.Port.CellsAt(patterns, at + 5));
+        Pdfwrite.PwSpace(@out);
+        // §8.7.3.1's `/Matrix`: pattern space to the page's default
+        // space, a translation to the first cell's lower-left corner.
+        PdNSteps(@out, 2);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwArrayOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 1);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 1);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, nome.Port.CellsAt(patterns, at + 6));
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, nome.Port.CellsAt(patterns, at + 7));
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwArrayClose(@out);
+        Pdfwrite.PwSpace(@out);
+        // AND ITS OWN RESOURCES, which a pattern cell needs: its content
+        // stream names the picture, and a pattern does not see the page's.
+        PdNResources(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNXobject(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        PdImageName(@out, id);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwRef(@out, pic);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNLength(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, nome.Port.CellsLen(body));
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwLine(@out);
+        Pdfwrite.PwStream(@out, body);
+        Pdfwrite.PwClose(@out);
+        return n;
     }
     internal static int PdXobject(nome.Port.Cells images, int id, nome.Port.Cells body, nome.Port.Cells palette, nome.Port.Cells mask, nome.Port.Cells none, nome.Port.Cells @out, nome.Port.Cells xref) {
         // One image's XObject by the writer its kind names. Answers the
@@ -1064,7 +1416,7 @@ public static class Pdfdl {
         }
         return 0;
     }
-    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -1159,6 +1511,20 @@ public static class Pdfdl {
             }
             id += 1;
         }
+        // THEN THE PATTERNS, which name the pictures and are named by the
+        // pages -- so between the two. `pobjs` is each row's number.
+        nome.Port.CellsDrop(pobjs, 0);
+        // `pk` and `rows`: Go gives `pd-file`'s sibling scopes one block.
+        int rows = nome.Port.CellsLen(patterns) / PdPatternStride();
+        int pk = 0;
+        while (pk < rows) {
+            int pobj = PdPatternObject(patterns, pk, xobjects, buf, @out, xref);
+            if (pobj < 0) {
+                return -1;
+            }
+            nome.Port.CellsPush(pobjs, pobj);
+            pk += 1;
+        }
         // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
         // rather than assumed to be 1: the font's five objects come before
         // them when there is a font, so a `/Contents` that counted from one
@@ -1245,7 +1611,7 @@ public static class Pdfdl {
             Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (q * PdSizeStride()) + 1));
             Pdfwrite.PwArrayClose(@out);
             Pdfwrite.PwSpace(@out);
-            PdResources(@out, font, alphas, xobjects);
+            PdResources(@out, font, alphas, xobjects, patterns, pobjs, q);
             PdNContents(@out);
             Pdfwrite.PwSpace(@out);
             // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from

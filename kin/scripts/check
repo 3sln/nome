@@ -694,7 +694,7 @@ fn main() {
                             &mut port::Cells::new(),
                             &mut port::Cells::new()),
              pdfdl::probe(&mut port::Cells::new(), &mut port::Cells::new(),
-                          &mut port::Cells::new()),
+                          &mut port::Cells::new(), &mut port::Cells::new()),
              pdfwrite::probe(&mut port::Cells::new(), &mut port::Cells::new(),
                              &mut port::Cells::new()),
              deflate::probe(&mut port::Cells::new(), &mut port::Cells::new(),
@@ -1761,7 +1761,8 @@ func main() {
 			port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells()),
-		pdfdl.Probe(port.NewCells(), port.NewCells(), port.NewCells()),
+		pdfdl.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells()),
 		pdfwrite.Probe(port.NewCells(), port.NewCells(), port.NewCells()),
 		deflate.Probe(port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(),
@@ -2345,7 +2346,7 @@ public class Main {
                            + " " + nome.Raster.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Displaylist.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Dlbuild.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
-                           + " " + nome.Pdfdl.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
+                           + " " + nome.Pdfdl.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Pdfwrite.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Deflate.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
                            + " " + nome.Woff.probe(nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells())
@@ -2641,7 +2642,7 @@ System.Console.WriteLine(nome.Hello.Gcd(12, 18) + " " + nome.Hello.Gcd(42, 63)
                          + " " + nome.Raster.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Displaylist.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Dlbuild.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
-                         + " " + nome.Pdfdl.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
+                         + " " + nome.Pdfdl.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Pdfwrite.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Deflate.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())
                          + " " + nome.Woff.Probe(nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells())

@@ -1925,17 +1925,15 @@ impl Engine {
                 port::cells_push(&mut images, v);
             }
         }
+        // A TILE IS A TILING PATTERN (D856), which `pd_ops` records in
+        // `patterns` -- one row a tile, across every page -- and `pd_file` writes.
+        let mut patterns = port::Cells::new();
         for pg in 0..pages {
             let mut tape = port::Cells::new();
             p.display_list(self, d, pg, &mut tape);
             let h = p.page_height(pg);
-            // A TILE IS FLATTENED BEFORE THE WRITER SEES IT, because the writer
-            // draws no tiling pattern (SPEC §2.3's display-list-to-display-list
-            // pass).
-            let mut flat = port::Cells::new();
-            displaylist::dl_flatten_tiles(&mut tape, bg_base, pdfdl::pd_tile_ceiling(),
-                                          &mut port::Cells::new(), &mut flat);
-            pdfdl::pd_ops(&mut flat, h, &mut images, &mut ops);
+            pdfdl::pd_ops(&mut tape, h, &mut images, bg_base, pg, &mut patterns,
+                          &mut ops);
             let at = port::cells_len(&mut streams);
             let many = port::cells_len(&mut ops);
             port::cells_push(&mut index, at);
@@ -2024,6 +2022,7 @@ impl Engine {
                           &mut port::Cells::new(), &mut port::Cells::new(),
                           &mut port::Cells::new(), &mut port::Cells::new(),
                           &mut port::Cells::new(), &mut port::Cells::new(),
+                          &mut port::Cells::new(), &mut patterns,
                           &mut port::Cells::new()) < 0 {
             return Vec::new();
         }

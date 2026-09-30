@@ -669,15 +669,14 @@ public sealed class Engine {
                 nome.Port.CellsPush(images, v);
             }
         }
+        // A TILE IS A TILING PATTERN (D856), which `pd-ops` records in
+        // `patterns` -- one row a tile, across every page -- and `pd-file` writes.
+        nome.Port.Cells patterns = nome.Port.NewCells();
         for (int pg = 0; pg < p.Pages(); pg++) {
             nome.Port.Cells tape = nome.Port.NewCells();
             p.DisplayList(this, d, pg, tape);
             int h = p.PageHeight(pg);
-            // A TILE IS FLATTENED BEFORE THE WRITER SEES IT (SPEC 2.3's pass).
-            nome.Port.Cells flat = nome.Port.NewCells();
-            nome.Displaylist.DlFlattenTiles(tape, bgBase,
-                nome.Pdfdl.PdTileCeiling(), nome.Port.NewCells(), flat);
-            nome.Pdfdl.PdOps(flat, h, images, ops);
+            nome.Pdfdl.PdOps(tape, h, images, bgBase, pg, patterns, ops);
             nome.Port.CellsPush(index, nome.Port.CellsLen(streams));
             nome.Port.CellsPush(index, nome.Port.CellsLen(ops));
             for (int i = 0; i < nome.Port.CellsLen(ops); i++) {
@@ -751,7 +750,7 @@ public sealed class Engine {
                 nome.Port.NewCells(), nome.Port.NewCells(), 1,
                 nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
                 nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
-                nome.Port.NewCells()) < 0) {
+                nome.Port.NewCells(), patterns, nome.Port.NewCells()) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.CellsLen(outp)];

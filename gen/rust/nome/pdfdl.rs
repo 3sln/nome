@@ -444,7 +444,200 @@ pub(crate) fn pd_image(tape: &mut crate::port::Cells, at: i32, height: i32, inde
     pd_op1(out, 81);
     return 1;
 }
-pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_n_pattern(mut out: &mut crate::port::Cells) -> i32 {
+    // `/Pattern` -- both the colour space and the resource category,
+    // which §8.7.3.1 spells the same.
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 80);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 114);
+    crate::port::cells_push(out, 110);
+    return 0;
+}
+pub(crate) fn pd_pattern_name(mut out: &mut crate::port::Cells, k: i32) -> i32 {
+    // `/P3` -- the pattern's row in the document's pattern table.
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 80);
+    pw_int(out, k);
+    return 0;
+}
+pub(crate) fn pd_n_tiling(mut out: &mut crate::port::Cells) -> i32 {
+    // `/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1`:
+    // Table 75's TILING pattern, COLOURED (its cell paints its own
+    // colours, which a picture does) and CONSTANT SPACING, which is
+    // the only one that puts every cell where CSS put it.
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 121);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 80);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 114);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 80);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 114);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 121);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 49);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 80);
+    crate::port::cells_push(out, 97);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 121);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 49);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 108);
+    crate::port::cells_push(out, 105);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 103);
+    crate::port::cells_push(out, 84);
+    crate::port::cells_push(out, 121);
+    crate::port::cells_push(out, 112);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 49);
+    crate::port::cells_push(out, 32);
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 66);
+    crate::port::cells_push(out, 66);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 120);
+    return 0;
+}
+pub(crate) fn pd_n_steps(mut out: &mut crate::port::Cells, which: i32) -> i32 {
+    // `/XStep`, `/YStep` or `/Matrix`, by `which` 0, 1 or 2.
+    crate::port::cells_push(out, 47);
+    if which == 0 {
+        crate::port::cells_push(out, 88);
+    }
+    if which == 1 {
+        crate::port::cells_push(out, 89);
+    }
+    if which == 2 {
+        crate::port::cells_push(out, 77);
+        crate::port::cells_push(out, 97);
+        crate::port::cells_push(out, 116);
+        crate::port::cells_push(out, 114);
+        crate::port::cells_push(out, 105);
+        crate::port::cells_push(out, 120);
+        return 0;
+    }
+    crate::port::cells_push(out, 83);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 101);
+    crate::port::cells_push(out, 112);
+    return 0;
+}
+pub fn pd_pattern_stride() -> i32 {
+    return 8;
+}
+pub(crate) fn pd_lone_step(area: i32, cell: i32, off: i32) -> i32 {
+    // A step for an axis that DOES NOT REPEAT (a step of nought on the
+    // display list): far enough that the cells either side of the first
+    // lie wholly outside the area -- the area, a cell, and however far
+    // the first cell's corner is from the area's.
+    let mut d: i32 = off;
+    if d < 0 {
+        d = 0 - d;
+    }
+    return ((area + cell) + d) + 1;
+}
+pub(crate) fn pd_tile(tape: &mut crate::port::Cells, at: i32, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // One tile as `q /Pattern cs /P3 scn x y w h re f Q`, and its row
+    // in `patterns`: page, picture, cell width and height, the two
+    // steps, and the first cell's lower-left corner flipped. Answers 1,
+    // or nought for a tile whose picture has no XObject or whose cell
+    // is empty.
+    // 
+    // `tbase` IS WHERE THE BACKGROUNDS BEGIN in the one picture table
+    // (D850): a tile numbers its picture among the backgrounds.
+    let id: i32 = dl_tile_id(tape, at) + tbase;
+    let tw: i32 = dl_tile_tw(tape, at);
+    let th: i32 = dl_tile_th(tape, at);
+    if pd_drawable(images, id) == 0 {
+        return 0;
+    }
+    if tw <= 0 {
+        return 0;
+    }
+    if th <= 0 {
+        return 0;
+    }
+    let x: i32 = dl_tile_x(tape, at);
+    let y: i32 = dl_tile_y(tape, at);
+    let w: i32 = dl_tile_w(tape, at);
+    let h: i32 = dl_tile_h(tape, at);
+    let ox: i32 = dl_tile_ox(tape, at);
+    let oy: i32 = dl_tile_oy(tape, at);
+    let mut sx: i32 = dl_tile_sx(tape, at);
+    let mut sy: i32 = dl_tile_sy(tape, at);
+    let k: i32 = crate::port::cells_len(patterns) / pd_pattern_stride();
+    if sx <= 0 {
+        sx = pd_lone_step(w, tw, ox - x);
+    }
+    if sy <= 0 {
+        sy = pd_lone_step(h, th, oy - y);
+    }
+    crate::port::cells_push(patterns, page);
+    crate::port::cells_push(patterns, id);
+    crate::port::cells_push(patterns, tw);
+    crate::port::cells_push(patterns, th);
+    crate::port::cells_push(patterns, sx);
+    crate::port::cells_push(patterns, sy);
+    crate::port::cells_push(patterns, ox);
+    crate::port::cells_push(patterns, height - (oy + th));
+    pd_op1(out, 113);
+    pd_n_pattern(out);
+    pd_sp(out);
+    pd_op2(out, 99, 115);
+    pd_pattern_name(out, k);
+    pd_sp(out);
+    crate::port::cells_push(out, 115);
+    crate::port::cells_push(out, 99);
+    pd_op1(out, 110);
+    pw_lu(out, x);
+    pd_sp(out);
+    pw_lu(out, height - (y + h));
+    pd_sp(out);
+    pw_lu(out, w);
+    pd_sp(out);
+    pw_lu(out, h);
+    pd_sp(out);
+    pd_op2(out, 114, 101);
+    pd_op1(out, 102);
+    pd_op1(out, 81);
+    return 1;
+}
+pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::port::Cells, tbase: i32, page: i32, mut patterns: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // One page's display list as a content stream's operators. Answers
     // how many commands it turned into operators -- which is not how
     // many the tape holds, because the ones needing a resource are
@@ -488,6 +681,9 @@ pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::po
         if dl_op(tape, at) == dl_image() {
             wrote += pd_image(tape, at, height, images, out);
         }
+        if dl_op(tape, at) == dl_tile() {
+            wrote += pd_tile(tape, at, height, images, tbase, page, patterns, out);
+        }
         // A CLIP IS `q`, ITS PATH, AND `W n` -- 8.5.4's clipping path
         // operator, which INTERSECTS the current clip with the path, and
         // `n` ends the path without painting it. The `q` is what lets
@@ -515,7 +711,7 @@ pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::po
     }
     return wrote;
 }
-pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells) -> i32 {
     let mut acc: i32 = 5417;
     crate::port::cells_drop(tape, 0);
     crate::port::cells_drop(images, 0);
@@ -633,7 +829,7 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Ce
     crate::port::cells_push(tape, 2);
     crate::port::cells_push(tape, 1);
     crate::port::cells_push(tape, 2);
-    acc = (acc * 31) + (pd_ops(tape, 50000, images, out) + 1);
+    acc = (acc * 31) + (pd_ops(tape, 50000, images, 0, 0, patterns, out) + 1);
     let m: i32 = crate::port::cells_len(out);
     let mut i: i32 = 0;
     while i < m {
@@ -643,7 +839,7 @@ pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Ce
     // AND A SECOND PAGE HEIGHT, because the flip is the one thing here
     // that the height reaches and a probe at one height could not tell
     // a subtraction from a copy.
-    acc = (acc * 31) + (pd_ops(tape, 12345, images, out) + 1);
+    acc = (acc * 31) + (pd_ops(tape, 12345, images, 0, 0, patterns, out) + 1);
     let m2: i32 = crate::port::cells_len(out);
     let mut j: i32 = 0;
     while j < m2 {
@@ -873,7 +1069,20 @@ pub(crate) fn pd_copy(mut buf: &mut crate::port::Cells, streams: &mut crate::por
     }
     return many;
 }
-pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pd_page_patterns(patterns: &mut crate::port::Cells, page: i32) -> i32 {
+    // How many of the document's patterns this page uses.
+    let n: i32 = crate::port::cells_len(patterns) / pd_pattern_stride();
+    let mut k: i32 = 0;
+    let mut c: i32 = 0;
+    while k < n {
+        if crate::port::cells_at(patterns, k * pd_pattern_stride()) == page {
+            c += 1;
+        }
+        k += 1;
+    }
+    return c;
+}
+pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, page: i32) -> i32 {
     // A page's `/Resources`, §7.8.3's `a dictionary containing any
     // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
     // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -892,10 +1101,13 @@ pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: 
     // optimisation with a walk behind it and is not taken.
     let states: i32 = crate::port::cells_len(alphas);
     let pictures: i32 = crate::port::cells_len(xobjects) / 2;
+    let tiles: i32 = pd_page_patterns(patterns, page);
     if font < 0 {
         if states == 0 {
             if pictures == 0 {
-                return 0;
+                if tiles == 0 {
+                    return 0;
+                }
             }
         }
     }
@@ -961,9 +1173,149 @@ pub(crate) fn pd_resources(mut out: &mut crate::port::Cells, font: i32, alphas: 
         pw_dict_close(out);
         pw_space(out);
     }
+    // `/Pattern << /P0 14 0 R >>` -- THIS PAGE'S patterns only, because
+    // a pattern's `/Matrix` is in the coordinates of the page it was
+    // made for; `pobjs` is each row's object number, in row order.
+    if tiles > 0 {
+        pd_n_pattern(out);
+        pw_space(out);
+        pw_dict_open(out);
+        pw_space(out);
+        let n: i32 = crate::port::cells_len(patterns) / pd_pattern_stride();
+        let mut k: i32 = 0;
+        while k < n {
+            if crate::port::cells_at(patterns, k * pd_pattern_stride()) == page {
+                pd_pattern_name(out, k);
+                pw_space(out);
+                pw_ref(out, crate::port::cells_at(pobjs, k));
+                pw_space(out);
+            }
+            k += 1;
+        }
+        pw_dict_close(out);
+        pw_space(out);
+    }
     pw_dict_close(out);
     pw_space(out);
     return 1;
+}
+pub(crate) fn pd_xobject_of(xobjects: &mut crate::port::Cells, id: i32) -> i32 {
+    // The object number written for picture `id`, or -1.
+    let n: i32 = crate::port::cells_len(xobjects) / 2;
+    let mut k: i32 = 0;
+    while k < n {
+        if crate::port::cells_at(xobjects, k * 2) == id {
+            return crate::port::cells_at(xobjects, (k * 2) + 1);
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub(crate) fn pd_pattern_object(patterns: &mut crate::port::Cells, k: i32, xobjects: &mut crate::port::Cells, mut body: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
+    // Pattern row `k` as §8.7.3.1's tiling pattern object: Table 75's
+    // dictionary, and a content stream that draws the cell's picture
+    // over the cell -- `q tw 0 0 th 0 0 cm /Im3 Do Q`, the same matrix
+    // an `<img>` gets, at the pattern's origin. Answers the object
+    // number, or -1 when the picture has no object.
+    let at: i32 = k * pd_pattern_stride();
+    let id: i32 = crate::port::cells_at(patterns, at + 1);
+    let tw: i32 = crate::port::cells_at(patterns, at + 2);
+    let th: i32 = crate::port::cells_at(patterns, at + 3);
+    let pic: i32 = pd_xobject_of(xobjects, id);
+    if pic < 0 {
+        return -1;
+    }
+    crate::port::cells_drop(body, 0);
+    pd_op1(body, 113);
+    pw_lu(body, tw);
+    pd_sp(body);
+    pw_int(body, 0);
+    pd_sp(body);
+    pw_int(body, 0);
+    pd_sp(body);
+    pw_lu(body, th);
+    pd_sp(body);
+    pw_int(body, 0);
+    pd_sp(body);
+    pw_int(body, 0);
+    pd_sp(body);
+    pd_op2(body, 99, 109);
+    pd_image_name(body, id);
+    pd_sp(body);
+    pd_op2(body, 68, 111);
+    pd_op1(body, 81);
+    let n: i32 = pw_open(out, xref);
+    pw_dict_open(out);
+    pw_space(out);
+    pd_n_tiling(out);
+    pw_space(out);
+    pw_array_open(out);
+    pw_space(out);
+    pw_int(out, 0);
+    pw_space(out);
+    pw_int(out, 0);
+    pw_space(out);
+    pw_lu(out, tw);
+    pw_space(out);
+    pw_lu(out, th);
+    pw_space(out);
+    pw_array_close(out);
+    pw_space(out);
+    pd_n_steps(out, 0);
+    pw_space(out);
+    pw_lu(out, crate::port::cells_at(patterns, at + 4));
+    pw_space(out);
+    pd_n_steps(out, 1);
+    pw_space(out);
+    pw_lu(out, crate::port::cells_at(patterns, at + 5));
+    pw_space(out);
+    // §8.7.3.1's `/Matrix`: pattern space to the page's default
+    // space, a translation to the first cell's lower-left corner.
+    pd_n_steps(out, 2);
+    pw_space(out);
+    pw_array_open(out);
+    pw_space(out);
+    pw_int(out, 1);
+    pw_space(out);
+    pw_int(out, 0);
+    pw_space(out);
+    pw_int(out, 0);
+    pw_space(out);
+    pw_int(out, 1);
+    pw_space(out);
+    pw_lu(out, crate::port::cells_at(patterns, at + 6));
+    pw_space(out);
+    pw_lu(out, crate::port::cells_at(patterns, at + 7));
+    pw_space(out);
+    pw_array_close(out);
+    pw_space(out);
+    // AND ITS OWN RESOURCES, which a pattern cell needs: its content
+    // stream names the picture, and a pattern does not see the page's.
+    pd_n_resources(out);
+    pw_space(out);
+    pw_dict_open(out);
+    pw_space(out);
+    pd_n_xobject(out);
+    pw_space(out);
+    pw_dict_open(out);
+    pw_space(out);
+    pd_image_name(out, id);
+    pw_space(out);
+    pw_ref(out, pic);
+    pw_space(out);
+    pw_dict_close(out);
+    pw_space(out);
+    pw_dict_close(out);
+    pw_space(out);
+    pd_n_length(out);
+    pw_space(out);
+    pw_int(out, crate::port::cells_len(body));
+    pw_space(out);
+    pw_dict_close(out);
+    pw_line(out);
+    pw_stream(out, body);
+    pw_close(out);
+    return n;
 }
 pub(crate) fn pd_xobject(images: &mut crate::port::Cells, id: i32, body: &mut crate::port::Cells, palette: &mut crate::port::Cells, mask: &mut crate::port::Cells, mut none: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells) -> i32 {
     // One image's XObject by the writer its kind names. Answers the
@@ -1072,7 +1424,7 @@ pub fn pd_keep_flags(face: &[u8], keep: &mut crate::port::Cells, mut flags: &mut
     }
     return 0;
 }
-pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut fbytes: &mut crate::port::Cells, mut lo: &mut crate::port::Cells, mut dir: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells) -> i32 {
+pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut fbytes: &mut crate::port::Cells, mut lo: &mut crate::port::Cells, mut dir: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells) -> i32 {
     // A whole PDF from one content stream a page. Answers the CATALOG's
     // object number, which is what `/Root` in the trailer points at and
     // what a law can check the numbering against.
@@ -1167,6 +1519,20 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
         }
         id += 1;
     }
+    // THEN THE PATTERNS, which name the pictures and are named by the
+    // pages -- so between the two. `pobjs` is each row's number.
+    crate::port::cells_drop(pobjs, 0);
+    // `pk` and `rows`: Go gives `pd-file`'s sibling scopes one block.
+    let rows: i32 = crate::port::cells_len(patterns) / pd_pattern_stride();
+    let mut pk: i32 = 0;
+    while pk < rows {
+        let pobj: i32 = pd_pattern_object(patterns, pk, xobjects, buf, out, xref);
+        if pobj < 0 {
+            return -1;
+        }
+        crate::port::cells_push(pobjs, pobj);
+        pk += 1;
+    }
     // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
     // rather than assumed to be 1: the font's five objects come before
     // them when there is a font, so a `/Contents` that counted from one
@@ -1253,7 +1619,7 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
         pw_lu(out, crate::port::cells_at(sizes, (q * pd_size_stride()) + 1));
         pw_array_close(out);
         pw_space(out);
-        pd_resources(out, font, alphas, xobjects);
+        pd_resources(out, font, alphas, xobjects, patterns, pobjs, q);
         pd_n_contents(out);
         pw_space(out);
         // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from
