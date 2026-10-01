@@ -228,6 +228,18 @@ public final class Pagectx {
             }
             return 101;
         }
+        if (which == 10) {
+            if (k == 0) {
+                return 115;
+            }
+            if (k == 1) {
+                return 105;
+            }
+            if (k == 2) {
+                return 122;
+            }
+            return 101;
+        }
         if (k == 0) {
             return 97;
         }
@@ -787,6 +799,111 @@ public final class Pagectx {
         // a declaration nobody wrote and one that says nothing: `size: ;`
         // is a parse error and gets no default.
         return pcxSizeInvalid();
+    }
+    public static int pcxOnlySize(nome.Port.Cells cand, nome.Port.Cells decls, byte[] b, nome.Port.Cells toks, int from) {
+        // Every candidate from `from` on that is in the descriptor bucket
+        // and is NOT `size`, moved to -2 -- a property row nothing asks
+        // for. `from` is where this sheet's candidates began, because the
+        // declaration indices are this sheet's. Answers how many moved.
+        int n = Cascade.candCount(cand);
+        int i = from;
+        int moved = 0;
+        while (i < n) {
+            if (Cascade.candAt(cand, i, Cascade.cfProp()) == -1) {
+                int t = Sheet.declAt(decls, Cascade.candAt(cand, i, Cascade.cfDecl()), Sheet.dfName());
+                int at = nome.Port.cellsAt(toks, t + 1);
+                int end = nome.Port.cellsAt(toks, t + 1) + nome.Port.cellsAt(toks, t + 2);
+                if (pcxWordIs(b, at, end, 10) == 0) {
+                    nome.Port.cellsSet(cand, (i * Cascade.candStride()) + Cascade.cfProp(), -2);
+                    moved += 1;
+                }
+            }
+            i += 1;
+        }
+        return moved;
+    }
+    public static int pcxGeoStride() {
+        return 6;
+    }
+    public static int pcxGeoBoxWidth() {
+        return 0;
+    }
+    public static int pcxGeoBoxHeight() {
+        return 1;
+    }
+    public static int pcxGeoAreaLeft() {
+        return 2;
+    }
+    public static int pcxGeoAreaTop() {
+        return 3;
+    }
+    public static int pcxGeoAreaWidth() {
+        return 4;
+    }
+    public static int pcxGeoAreaHeight() {
+        return 5;
+    }
+    public static int pcxPageBox(nome.Port.Cells out, int kind, nome.Port.Cells size, int dw, int dh) {
+        // The page box's two dimensions into `out`, emptied first: the
+        // `size` winner's when it was definite, and the medium's own
+        // `dw` by `dh` otherwise -- §7.1's `auto`, `a size and orientation
+        // chosen by the UA`, and the UA's choice is the medium's.
+        // 
+        // AN ORIENTATION WITH NO SIZE TURNS THE MEDIUM'S. `size: landscape`
+        // is auto with a direction, so a portrait medium is used on its
+        // side; one already landscape stays as it is.
+        // 
+        // AND AN INVALID WINNER IS NO WINNER, which is the cascade's rule
+        // for a value it cannot use -- so the medium again.
+        nome.Port.cellsDrop(out, 0);
+        if (kind == pcxSizeDefinite()) {
+            nome.Port.cellsPush(out, pcxSizeWidth(size));
+            nome.Port.cellsPush(out, pcxSizeHeight(size));
+            return kind;
+        }
+        if (kind == pcxSizeAuto()) {
+            if (pcxSizeLandscape(size) == 1) {
+                if (dw < dh) {
+                    nome.Port.cellsPush(out, dh);
+                    nome.Port.cellsPush(out, dw);
+                    return kind;
+                }
+            }
+        }
+        nome.Port.cellsPush(out, dw);
+        nome.Port.cellsPush(out, dh);
+        return kind;
+    }
+    public static int pcxPageArea(nome.Port.Cells out, int mt, int mr, int mb, int ml) {
+        // The page area inside the box `pcx-page-box` left in `out`: four
+        // more cells, its left and top edges measured from the box's and
+        // its width and height. Each margin is a `pcx-used` answer, so
+        // `pz-auto` is a legal one -- and §3's ladder (`pz-resolve`) with
+        // the area's own size auto makes every auto margin NOUGHT: an
+        // auto margin beside an auto size is two autos, and that rung
+        // zeroes the margins and gives the size the rest. It is four
+        // lines, so it is written here rather than borrowed.
+        int t = mt;
+        int r = mr;
+        int bt = mb;
+        int l = ml;
+        if (t == Pagesize.pzAuto()) {
+            t = 0;
+        }
+        if (r == Pagesize.pzAuto()) {
+            r = 0;
+        }
+        if (bt == Pagesize.pzAuto()) {
+            bt = 0;
+        }
+        if (l == Pagesize.pzAuto()) {
+            l = 0;
+        }
+        nome.Port.cellsPush(out, l);
+        nome.Port.cellsPush(out, t);
+        nome.Port.cellsPush(out, (nome.Port.cellsAt(out, 0) - l) - r);
+        nome.Port.cellsPush(out, (nome.Port.cellsAt(out, 1) - t) - bt);
+        return 0;
     }
     public static int probe(byte[] b, nome.Port.Cells sels, nome.Port.Cells toks, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, nome.Port.Cells out) {
         // Through the identity gate: the pack, over every corner of the

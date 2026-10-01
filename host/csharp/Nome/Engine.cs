@@ -563,8 +563,17 @@ public sealed class Engine {
     /// THREE ARENAS GO IN EMPTY ON PURPOSE -- `brk` empty means every box at its
     /// INITIAL break values, `flts` empty means no floats, `lines` empty is the
     /// TEXT gap.
-    public nome.Projection Project(nome.Document d, nome.Medium m) {
+    public nome.Projection Project(nome.Document d, nome.Medium given) {
         d.BoxTree(this);
+        // THE PAGE `@page` MAKES OF THE MEDIUM (D959), laid out in its AREA: the
+        // first page's width and height, and a left page's room after it.
+        nome.Port.Cells geo = nome.Port.NewCells();
+        d.PageGeometry(given, geo);
+        nome.Medium m = new nome.Medium(
+            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaWidth()),
+            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoAreaHeight()),
+            nome.Port.CellsAt(geo, nome.Pagectx.PcxGeoStride() + nome.Pagectx.PcxGeoAreaHeight()),
+            given.Mode, given.Dir);
         nome.Port.Cells facts = nome.Port.NewCells();
         nome.Port.Cells model = nome.Port.NewCells();
         d.LayoutFacts(this, facts, model);
@@ -706,7 +715,8 @@ public sealed class Engine {
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(outp, width, nome.Port.CellsLen(pagefrags),
             rounds, status == nome.Settle.SeSettled(), frags, placed, m.Mode,
-            texts, runs, uni, m.Inline, m.FirstRoom, m.NextRoom);
+            texts, runs, uni, m.Inline, m.FirstRoom, m.NextRoom, geo,
+            nome.Round.RdProgression(m.Mode, m.Dir));
     }
 
     /// <summary>SPEC 8's `emit(projection) -> bytes`: a projection as a PDF
@@ -753,16 +763,22 @@ public sealed class Engine {
         for (int pg = 0; pg < p.Pages(); pg++) {
             nome.Port.Cells tape = nome.Port.NewCells();
             p.DisplayList(this, d, pg, tape);
-            int h = p.PageHeight(pg);
-            nome.Pdfdl.PdOps(tape, h, images, bgBase, pg, patterns, ops, gforms,
-                gbytes);
+            // THE AREA IN ITS BOX (D959): flipped against the box less the top
+            // margin, and moved right by the left one ahead of everything else.
+            nome.Pdfdl.PdOps(tape, p.Flip(pg), images, bgBase, pg, patterns, ops,
+                gforms, gbytes);
+            nome.Port.Cells shift = nome.Port.NewCells();
+            nome.Pdfdl.PdShift(shift, p.AreaLeft(pg));
             nome.Port.CellsPush(index, nome.Port.CellsLen(streams));
-            nome.Port.CellsPush(index, nome.Port.CellsLen(ops));
+            nome.Port.CellsPush(index, nome.Port.CellsLen(shift) + nome.Port.CellsLen(ops));
+            for (int i = 0; i < nome.Port.CellsLen(shift); i++) {
+                nome.Port.CellsPush(streams, nome.Port.CellsAt(shift, i));
+            }
             for (int i = 0; i < nome.Port.CellsLen(ops); i++) {
                 nome.Port.CellsPush(streams, nome.Port.CellsAt(ops, i));
             }
-            nome.Port.CellsPush(sizes, p.PageWidth(pg));
-            nome.Port.CellsPush(sizes, h);
+            nome.Port.CellsPush(sizes, p.BoxWidth(pg));
+            nome.Port.CellsPush(sizes, p.BoxHeight(pg));
         }
         // AND THE FONTS, one for each face a page drew a glyph in. THE WHOLE
         // FACE IS EMBEDDED AND NOT A SUBSET.
@@ -887,10 +903,10 @@ public sealed class Engine {
                 int q = d.PlacementOfId(p.PlacedArena(), href.Substring(1));
                 if (q >= 0) {
                     nome.Port.Cells drect = nome.Port.NewCells();
-                    nome.Link.LkFlip(drect, nome.Port.CellsAt(placedLinks, at + 2), nome.Port.CellsAt(placedLinks, at + 3),
-                        nome.Port.CellsAt(placedLinks, at + 4), nome.Port.CellsAt(placedLinks, at + 5), p.PageHeight(pg));
+                    nome.Link.LkFlip(drect, nome.Port.CellsAt(placedLinks, at + 2) + p.AreaLeft(pg), nome.Port.CellsAt(placedLinks, at + 3),
+                        nome.Port.CellsAt(placedLinks, at + 4), nome.Port.CellsAt(placedLinks, at + 5), p.Flip(pg));
                     int tp = nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpPage());
-                    int top = p.PageHeight(tp) - nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpBlock());
+                    int top = p.Flip(tp) - nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpBlock());
                     foreach (int v in new int[] {pg, nome.Link.LkGoto(), nome.Port.CellsAt(drect, 0), nome.Port.CellsAt(drect, 1),
                             nome.Port.CellsAt(drect, 2), nome.Port.CellsAt(drect, 3), tp, top}) {
                         nome.Port.CellsPush(annots, v);
@@ -904,8 +920,8 @@ public sealed class Engine {
             }
             string u = got[0];
             nome.Port.Cells rect = nome.Port.NewCells();
-            nome.Link.LkFlip(rect, nome.Port.CellsAt(placedLinks, at + 2), nome.Port.CellsAt(placedLinks, at + 3),
-                nome.Port.CellsAt(placedLinks, at + 4), nome.Port.CellsAt(placedLinks, at + 5), p.PageHeight(pg));
+            nome.Link.LkFlip(rect, nome.Port.CellsAt(placedLinks, at + 2) + p.AreaLeft(pg), nome.Port.CellsAt(placedLinks, at + 3),
+                nome.Port.CellsAt(placedLinks, at + 4), nome.Port.CellsAt(placedLinks, at + 5), p.Flip(pg));
             byte[] ub = System.Text.Encoding.UTF8.GetBytes(u);
             foreach (int v in new int[] {pg, nome.Link.LkUri(), nome.Port.CellsAt(rect, 0), nome.Port.CellsAt(rect, 1),
                     nome.Port.CellsAt(rect, 2), nome.Port.CellsAt(rect, 3), nome.Port.CellsLen(abytes), ub.Length}) {
@@ -939,7 +955,7 @@ public sealed class Engine {
             int state = d.Value(el, "bookmark-state").Trim() == "closed" ? nome.Bookmark.BoClosed() : nome.Bookmark.BoOpen();
             string title = string.Join(" ", d.ChildText(el).Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries));
             int tp = nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpPage());
-            int top = p.PageHeight(tp) - nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpBlock());
+            int top = p.Flip(tp) - nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpBlock());
             byte[] tbytes = System.Text.Encoding.UTF8.GetBytes(title);
             foreach (int v in new int[] {level, state, tp, top, nome.Port.CellsLen(mbytes), tbytes.Length}) {
                 nome.Port.CellsPush(marks, v);

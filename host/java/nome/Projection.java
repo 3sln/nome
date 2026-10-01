@@ -35,12 +35,16 @@ public final class Projection {
     private final int inlineSize;
     private final int firstRoom;
     private final int nextRoom;
+    /** AND THE PAGE BOX AROUND THAT AREA (D959): three geometry rows, and the
+     * progression that says which a page number reads. */
+    private final nome.Port.Cells geo;
+    private final int prog;
 
     Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
                boolean settled, nome.Port.Cells frags, nome.Port.Cells placed,
                int mode, nome.Port.Cells texts, nome.Port.Cells runs,
                nome.Port.Cells uni, int inlineSize, int firstRoom,
-               int nextRoom) {
+               int nextRoom, nome.Port.Cells geo, int prog) {
         this.state = state;
         this.boxes = boxes;
         this.pages = pages;
@@ -55,10 +59,31 @@ public final class Projection {
         this.inlineSize = inlineSize;
         this.firstRoom = firstRoom;
         this.nextRoom = nextRoom;
+        this.geo = geo;
+        this.prog = prog;
     }
 
+    /** One cell of a page's geometry row: the first page's, else a left or a
+     * right page's by §3.3's parity. */
+    private int pageGeo(int page, int field) {
+        int row = 0;
+        if (page > 0) {
+            row = nome.Round.rdPageLeft(page, prog) == 1 ? 1 : 2;
+        }
+        return nome.Port.cellsAt(geo, row * nome.Pagectx.pcxGeoStride() + field);
+    }
+
+    /** A page's page box -- its `/MediaBox` -- and where its area sits in it. */
+    public int boxWidth(int page) { return pageGeo(page, nome.Pagectx.pcxGeoBoxWidth()); }
+    public int boxHeight(int page) { return pageGeo(page, nome.Pagectx.pcxGeoBoxHeight()); }
+    public int areaLeft(int page) { return pageGeo(page, nome.Pagectx.pcxGeoAreaLeft()); }
+    public int areaTop(int page) { return pageGeo(page, nome.Pagectx.pcxGeoAreaTop()); }
+
+    /** The height a page's y is flipped against: the box's less the top margin. */
+    int flip(int page) { return boxHeight(page) - areaTop(page); }
+
     /** A page's inline size in LayoutUnits. ONE NUMBER FOR EVERY PAGE, because a
-     * medium has one available inline size -- `@page`'s is P4's. */
+     * medium has one available inline size -- the FIRST page's area (D959). */
     public int pageWidth(int page) { return inlineSize; }
 
     /** The TEXT stage's glyph-and-character pairs. */

@@ -1793,6 +1793,100 @@ func main() {
 	check("and the media box is the medium's page",
 		fmt.Sprint(bytes.Contains(pdf,
 			[]byte("/MediaBox [0 0 478.125 618.75]"))), "true")
+	// AND `@page` MAKES THE PAGE (D959): its `size` is the media box and its
+	// margins put the page area inside it -- the vertical half by the flip and
+	// the horizontal half by a `cm`. P5.16's slides are the first case: a
+	// 16:9 page, one slide a page, and 1280px is 960pt.
+	paged := func(page, body string) string {
+		return string(render(`<html><head><style>` + page +
+			`body{margin:0;display:contents}` +
+			`p{width:200px;margin:0;background-color:#ff0000}` +
+			`</style></head><body>` + body + `</body></html>`))
+	}
+	slides := paged(`@page{size:1280px 720px;margin:0}`+
+		`section{height:720px;break-after:page}`,
+		`<section><p style="height:10px">1</p></section>`+
+			`<section><p style="height:10px">2</p></section>`+
+			`<section><p style="height:10px">3</p></section>`)
+	check("a 16:9 @page is a 16:9 media box",
+		fmt.Sprint(strings.Count(slides, "/MediaBox [0 0 960 540]")), "3")
+	check("and one slide is one page",
+		fmt.Sprint(strings.Count(slides, "/Type /Page ")), "3")
+	// A DESCRIPTOR WRITTEN AFTER `size` IS NOT `size`: `marks` has no property
+	// row either, and the cascade's descriptor bucket would hand it the win.
+	check("and a later descriptor does not displace size",
+		fmt.Sprint(strings.Contains(paged(`@page{size:1280px 720px;marks:crop}`,
+			`<p style="height:10px">a</p>`), "/MediaBox [0 0 960 540]")), "true")
+	mediaBox := regexp.MustCompile(`/MediaBox \[[^\]]*\]`)
+	// 210mm by 148mm, each rounded to a 64th of a pixel first: 595.2756pt
+	// and 419.5276pt to the millimetre, and these to the LayoutUnit.
+	check("a named size is its size, turned by landscape",
+		mediaBox.FindString(paged(`@page{size:A5 landscape}`,
+			`<p style="height:10px">a</p>`)), "/MediaBox [0 0 595.27734375 419.53125]")
+	// THE MARGINS: 30px left is a 22.5pt move, and the 20px top puts the
+	// area's top edge at 300px - 20px = 280px from the bottom, which is 210pt.
+	margins := paged(`@page{size:400px 300px;margin:20px 30px}`,
+		`<p style="height:100px">a</p>`)
+	check("a left margin moves the page's content",
+		fmt.Sprint(strings.Contains(margins, "\n1 0 0 1 22.5 0 cm\n")), "true")
+	check("and a top margin moves it down",
+		fmt.Sprint(strings.Contains(margins, " 210 ")), "true")
+	check("and the media box is the page box, margins and all",
+		fmt.Sprint(strings.Contains(margins, "/MediaBox [0 0 300 225]")), "true")
+	// AN ORIENTATION ALONE TURNS THE MEDIUM, and auto margins are nought.
+	check("size: landscape turns a portrait medium",
+		mediaBox.FindString(paged(`@page{size:landscape}`, `<p style="height:10px">a</p>`)),
+		"/MediaBox [0 0 618.75 478.125]")
+	autoMargins := paged(`@page{size:400px 300px;margin:auto}`, `<p style="height:10px">a</p>`)
+	check("and an auto page margin is nought",
+		fmt.Sprintln(strings.Contains(autoMargins, " cm\n"), mediaBox.FindString(autoMargins)),
+		"false /MediaBox [0 0 300 225]\n")
+	check("and no margin is no move",
+		fmt.Sprint(strings.Contains(slides, " cm\n")), "false")
+	// A PERCENTAGE IS OF ITS OWN AXIS (css-page-3 §3): 10% left of a 400px
+	// width is 40px = 30pt, and 10% top of a 200px height is 20px.
+	pct := paged(`@page{size:400px 200px;margin-left:10%;margin-top:10%}`,
+		`<p style="height:100px">a</p>`)
+	check("a horizontal margin's percentage is of the width",
+		fmt.Sprint(strings.Contains(pct, "\n1 0 0 1 30 0 cm\n")), "true")
+	check("and a vertical one's of the height",
+		fmt.Sprint(strings.Contains(pct, " 135 ")), "true")
+	// AND THE AREA IS WHAT IS PAGINATED: two 150px blocks share a 300px page,
+	// and `:first`'s 100px top margin leaves the first page 200px of room.
+	firstPages := func(page string) string {
+		return fmt.Sprint(strings.Count(paged(page,
+			`<p style="height:150px">a</p><p style="height:150px">b</p>`),
+			"/Type /Page "))
+	}
+	check("two blocks that fit a page's area share it",
+		firstPages(`@page{size:400px 300px;margin:0}`), "1")
+	check("and a :first margin takes the first page's room",
+		firstPages(`@page{size:400px 300px;margin:0}@page :first{margin-top:100px}`), "2")
+	// AND THE AREA'S WIDTH IS THE INLINE SIZE: an auto-width block in a 400px
+	// page with 30px side margins is 340px = 255pt wide.
+	wideFill := regexp.MustCompile(`([0-9.]+) [0-9.]+ m\n([0-9.]+) [0-9.]+ l`).FindStringSubmatch(
+		paged(`@page{size:400px 300px;margin:20px 30px}`, `<p style="width:auto;height:10px">a</p>`))
+	got := "no fill"
+	if wideFill != nil {
+		a, _ := strconv.ParseFloat(wideFill[1], 64)
+		b, _ := strconv.ParseFloat(wideFill[2], 64)
+		got = fmt.Sprint(b - a)
+	}
+	check("and an auto width fills the page area", got, "255")
+	check("and a bottom margin takes room too",
+		firstPages(`@page{size:400px 300px;margin:0 0 100px}`), "2")
+	// AND THE ROOM AFTER THE FIRST PAGE IS A LEFT PAGE'S: four 150px blocks
+	// are two pages of 300px, and three when page two has only 200px.
+	check("and the second page's room is a left page's",
+		fmt.Sprint(strings.Count(paged(`@page{size:400px 300px;margin:0}@page :left{margin-top:100px}`,
+			`<p style="height:150px">a</p><p style="height:150px">b</p>`+
+				`<p style="height:150px">c</p><p style="height:150px">d</p>`), "/Type /Page ")), "3")
+	// AND A LEFT PAGE IS THE SECOND: the first page is a right page in a
+	// left-to-right progression (§3.3), so `:left`'s margin moves page two only.
+	sides := paged(`@page{size:400px 300px;margin:0}@page :left{margin-left:40px}`,
+		`<p style="height:250px">a</p><p style="height:250px">b</p>`)
+	check("a :left margin moves the second page and not the first",
+		fmt.Sprint(strings.Count(sides, "\n1 0 0 1 30 0 cm\n")), "1")
 	// AND AN OPACITY GROUP IS A TRANSPARENCY GROUP FORM (D919): the page paints
 	// the form at the group's alpha, and the form holds the group's commands
 	// composited on their own -- css-color-4 §3.2's offscreen image, which an
@@ -3248,6 +3342,21 @@ func main() {
 			got = fmt.Sprintln(strings.Count(jump, "/Subtype /Link"), dest[0][1] == pagesObj[1][1], dest[0][2])
 		}
 		check("a #name link goes to its target's page and top", got, "1 true 603.75\n")
+		// AND IN A PAGE WITH MARGINS (D959) BOTH ARE MOVED WITH THE AREA: the
+		// link starts 30px = 22.5pt in, and the target at the top of page
+		// two's area is 300px - 20px = 280px = 210pt up.
+		inBox := string(renderText(`<html><head><style>` + fontCSS +
+			`@page{size:400px 300px;margin:20px 30px}` +
+			`body{margin:0}p{font:16px A;line-height:20px;margin:0}</style></head><body>` +
+			`<p><a href="#far">jump</a></p><p id="far" style="break-before:page">x</p></body></html>`))
+		got = "no link"
+		if r := regexp.MustCompile(`/Subtype /Link /Rect \[([0-9.]+) `).FindStringSubmatch(inBox); r != nil {
+			got = r[1]
+			if d := regexp.MustCompile(`/XYZ null ([0-9.]+) null`).FindStringSubmatch(inBox); d != nil {
+				got += " " + d[1]
+			}
+		}
+		check("and a page's margins move a link and its destination", got, "22.5 210")
 		// AND HEADINGS ARE AN OUTLINE (D958): the UA sheet gives `h1`..`h6`
 		// their own `bookmark-level`, and the file has an `/Outlines` the
 		// catalog names, items nested by level, a closed item's negative

@@ -241,6 +241,18 @@ func pcxWordByte(which int32, k int32) int32 {
 		}
 		return 101
 	}
+	if which == 10 {
+		if k == 0 {
+			return 115
+		}
+		if k == 1 {
+			return 105
+		}
+		if k == 2 {
+			return 122
+		}
+		return 101
+	}
 	if k == 0 {
 		return 97
 	}
@@ -823,6 +835,121 @@ func PcxSize(out *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cel
 	// a declaration nobody wrote and one that says nothing: `size: ;`
 	// is a parse error and gets no default.
 	return PcxSizeInvalid()
+}
+
+func PcxOnlySize(cand *port.Cells, decls *port.Cells, b []byte, toks *port.Cells, from int32) int32 {
+	// Every candidate from `from` on that is in the descriptor bucket
+	// and is NOT `size`, moved to -2 -- a property row nothing asks
+	// for. `from` is where this sheet's candidates began, because the
+	// declaration indices are this sheet's. Answers how many moved.
+	var n int32 = cascade.CandCount(cand)
+	var i int32 = from
+	var moved int32 = 0
+	for i < n {
+		if cascade.CandAt(cand, i, cascade.CfProp()) == -1 {
+			var t int32 = sheet.DeclAt(decls, cascade.CandAt(cand, i, cascade.CfDecl()), sheet.DfName())
+			var at int32 = port.CellsAt(toks, t+1)
+			var end int32 = port.CellsAt(toks, t+1) + port.CellsAt(toks, t+2)
+			if pcxWordIs(b, at, end, 10) == 0 {
+				port.CellsSet(cand, (i*cascade.CandStride())+cascade.CfProp(), -2)
+				moved += 1
+			}
+		}
+		i += 1
+	}
+	return moved
+}
+
+func PcxGeoStride() int32 {
+	return 6
+}
+
+func PcxGeoBoxWidth() int32 {
+	return 0
+}
+
+func PcxGeoBoxHeight() int32 {
+	return 1
+}
+
+func PcxGeoAreaLeft() int32 {
+	return 2
+}
+
+func PcxGeoAreaTop() int32 {
+	return 3
+}
+
+func PcxGeoAreaWidth() int32 {
+	return 4
+}
+
+func PcxGeoAreaHeight() int32 {
+	return 5
+}
+
+func PcxPageBox(out *port.Cells, kind int32, size *port.Cells, dw int32, dh int32) int32 {
+	// The page box's two dimensions into `out`, emptied first: the
+	// `size` winner's when it was definite, and the medium's own
+	// `dw` by `dh` otherwise -- §7.1's `auto`, `a size and orientation
+	// chosen by the UA`, and the UA's choice is the medium's.
+	//
+	// AN ORIENTATION WITH NO SIZE TURNS THE MEDIUM'S. `size: landscape`
+	// is auto with a direction, so a portrait medium is used on its
+	// side; one already landscape stays as it is.
+	//
+	// AND AN INVALID WINNER IS NO WINNER, which is the cascade's rule
+	// for a value it cannot use -- so the medium again.
+	port.CellsDrop(out, 0)
+	if kind == PcxSizeDefinite() {
+		port.CellsPush(out, PcxSizeWidth(size))
+		port.CellsPush(out, PcxSizeHeight(size))
+		return kind
+	}
+	if kind == PcxSizeAuto() {
+		if PcxSizeLandscape(size) == 1 {
+			if dw < dh {
+				port.CellsPush(out, dh)
+				port.CellsPush(out, dw)
+				return kind
+			}
+		}
+	}
+	port.CellsPush(out, dw)
+	port.CellsPush(out, dh)
+	return kind
+}
+
+func PcxPageArea(out *port.Cells, mt int32, mr int32, mb int32, ml int32) int32 {
+	// The page area inside the box `pcx-page-box` left in `out`: four
+	// more cells, its left and top edges measured from the box's and
+	// its width and height. Each margin is a `pcx-used` answer, so
+	// `pz-auto` is a legal one -- and §3's ladder (`pz-resolve`) with
+	// the area's own size auto makes every auto margin NOUGHT: an
+	// auto margin beside an auto size is two autos, and that rung
+	// zeroes the margins and gives the size the rest. It is four
+	// lines, so it is written here rather than borrowed.
+	var t int32 = mt
+	var r int32 = mr
+	var bt int32 = mb
+	var l int32 = ml
+	if t == pagesize.PzAuto() {
+		t = 0
+	}
+	if r == pagesize.PzAuto() {
+		r = 0
+	}
+	if bt == pagesize.PzAuto() {
+		bt = 0
+	}
+	if l == pagesize.PzAuto() {
+		l = 0
+	}
+	port.CellsPush(out, l)
+	port.CellsPush(out, t)
+	port.CellsPush(out, (port.CellsAt(out, 0)-l)-r)
+	port.CellsPush(out, (port.CellsAt(out, 1)-t)-bt)
+	return 0
 }
 
 func Probe(b []byte, sels *port.Cells, toks *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, out *port.Cells) int32 {

@@ -731,6 +731,13 @@ The document **projected onto a medium**. The medium carries page geometry,
 resolution, colour space and the available font set. The same `Document`
 projected onto two media is two `Projection`s, and neither is privileged.
 
+**The medium's page geometry is the DEFAULT, and the document's `@page` rules
+are applied over it.** css-page-3 §7.1's `size: auto` is "a size chosen by the
+UA", and the UA's choice is the medium's page; a `size` the document declares
+replaces it, and the page-context margins place the page area inside it. So a
+medium says what a page is when the document does not, and a slide deck's
+`@page { size: 1280px 720px }` is a 16:9 page on any medium (D959).
+
 This stage owns:
 
 * **Box tree construction** — outer/inner display, anonymous box generation,

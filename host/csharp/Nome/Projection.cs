@@ -32,13 +32,17 @@ public sealed class Projection {
     private readonly int inlineSize;
     private readonly int firstRoom;
     private readonly int nextRoom;
+    /// AND THE PAGE BOX AROUND THAT AREA (D959): three geometry rows, and the
+    /// progression that says which a page number reads.
+    private readonly nome.Port.Cells geo;
+    private readonly int prog;
 
     internal Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
                         bool settled, nome.Port.Cells frags,
                         nome.Port.Cells placed, int mode,
                         nome.Port.Cells texts, nome.Port.Cells runs,
                         nome.Port.Cells uni, int inlineSize, int firstRoom,
-                        int nextRoom) {
+                        int nextRoom, nome.Port.Cells geo, int prog) {
         this.state = state;
         this.boxes = boxes;
         this.pages = pages;
@@ -53,7 +57,29 @@ public sealed class Projection {
         this.inlineSize = inlineSize;
         this.firstRoom = firstRoom;
         this.nextRoom = nextRoom;
+        this.geo = geo;
+        this.prog = prog;
     }
+
+    /// One cell of a page's geometry row: the first page's, else a left or a
+    /// right page's by §3.3's parity.
+    private int PageGeo(int page, int field) {
+        int row = 0;
+        if (page > 0) {
+            row = nome.Round.RdPageLeft(page, prog) == 1 ? 1 : 2;
+        }
+        return nome.Port.CellsAt(geo, row * nome.Pagectx.PcxGeoStride() + field);
+    }
+
+    /// <summary>A page's page box -- its `/MediaBox` -- and where its area sits
+    /// in it.</summary>
+    public int BoxWidth(int page) { return PageGeo(page, nome.Pagectx.PcxGeoBoxWidth()); }
+    public int BoxHeight(int page) { return PageGeo(page, nome.Pagectx.PcxGeoBoxHeight()); }
+    public int AreaLeft(int page) { return PageGeo(page, nome.Pagectx.PcxGeoAreaLeft()); }
+    public int AreaTop(int page) { return PageGeo(page, nome.Pagectx.PcxGeoAreaTop()); }
+
+    /// The height a page's y is flipped against: the box's less the top margin.
+    internal int Flip(int page) { return BoxHeight(page) - AreaTop(page); }
 
     /// <summary>A page's inline size in LayoutUnits. ONE NUMBER FOR EVERY PAGE,
     /// because a medium has one available inline size.</summary>

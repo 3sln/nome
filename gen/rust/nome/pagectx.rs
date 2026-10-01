@@ -233,6 +233,18 @@ pub(crate) fn pcx_word_byte(which: i32, k: i32) -> i32 {
         }
         return 101;
     }
+    if which == 10 {
+        if k == 0 {
+            return 115;
+        }
+        if k == 1 {
+            return 105;
+        }
+        if k == 2 {
+            return 122;
+        }
+        return 101;
+    }
     if k == 0 {
         return 97;
     }
@@ -792,6 +804,111 @@ pub fn pcx_size(mut out: &mut crate::port::Cells, mut prog: &mut crate::port::Ce
     // a declaration nobody wrote and one that says nothing: `size: ;`
     // is a parse error and gets no default.
     return pcx_size_invalid();
+}
+pub fn pcx_only_size(mut cand: &mut crate::port::Cells, decls: &mut crate::port::Cells, b: &[u8], toks: &mut crate::port::Cells, from: i32) -> i32 {
+    // Every candidate from `from` on that is in the descriptor bucket
+    // and is NOT `size`, moved to -2 -- a property row nothing asks
+    // for. `from` is where this sheet's candidates began, because the
+    // declaration indices are this sheet's. Answers how many moved.
+    let n: i32 = cand_count(cand);
+    let mut i: i32 = from;
+    let mut moved: i32 = 0;
+    while i < n {
+        if cand_at(cand, i, cf_prop()) == -1 {
+            let t: i32 = decl_at(decls, cand_at(cand, i, cf_decl()), df_name());
+            let at: i32 = crate::port::cells_at(toks, t + 1);
+            let end: i32 = crate::port::cells_at(toks, t + 1) + crate::port::cells_at(toks, t + 2);
+            if pcx_word_is(b, at, end, 10) == 0 {
+                crate::port::cells_set(cand, (i * cand_stride()) + cf_prop(), -2);
+                moved += 1;
+            }
+        }
+        i += 1;
+    }
+    return moved;
+}
+pub fn pcx_geo_stride() -> i32 {
+    return 6;
+}
+pub fn pcx_geo_box_width() -> i32 {
+    return 0;
+}
+pub fn pcx_geo_box_height() -> i32 {
+    return 1;
+}
+pub fn pcx_geo_area_left() -> i32 {
+    return 2;
+}
+pub fn pcx_geo_area_top() -> i32 {
+    return 3;
+}
+pub fn pcx_geo_area_width() -> i32 {
+    return 4;
+}
+pub fn pcx_geo_area_height() -> i32 {
+    return 5;
+}
+pub fn pcx_page_box(mut out: &mut crate::port::Cells, kind: i32, size: &mut crate::port::Cells, dw: i32, dh: i32) -> i32 {
+    // The page box's two dimensions into `out`, emptied first: the
+    // `size` winner's when it was definite, and the medium's own
+    // `dw` by `dh` otherwise -- §7.1's `auto`, `a size and orientation
+    // chosen by the UA`, and the UA's choice is the medium's.
+    // 
+    // AN ORIENTATION WITH NO SIZE TURNS THE MEDIUM'S. `size: landscape`
+    // is auto with a direction, so a portrait medium is used on its
+    // side; one already landscape stays as it is.
+    // 
+    // AND AN INVALID WINNER IS NO WINNER, which is the cascade's rule
+    // for a value it cannot use -- so the medium again.
+    crate::port::cells_drop(out, 0);
+    if kind == pcx_size_definite() {
+        crate::port::cells_push(out, pcx_size_width(size));
+        crate::port::cells_push(out, pcx_size_height(size));
+        return kind;
+    }
+    if kind == pcx_size_auto() {
+        if pcx_size_landscape(size) == 1 {
+            if dw < dh {
+                crate::port::cells_push(out, dh);
+                crate::port::cells_push(out, dw);
+                return kind;
+            }
+        }
+    }
+    crate::port::cells_push(out, dw);
+    crate::port::cells_push(out, dh);
+    return kind;
+}
+pub fn pcx_page_area(mut out: &mut crate::port::Cells, mt: i32, mr: i32, mb: i32, ml: i32) -> i32 {
+    // The page area inside the box `pcx-page-box` left in `out`: four
+    // more cells, its left and top edges measured from the box's and
+    // its width and height. Each margin is a `pcx-used` answer, so
+    // `pz-auto` is a legal one -- and §3's ladder (`pz-resolve`) with
+    // the area's own size auto makes every auto margin NOUGHT: an
+    // auto margin beside an auto size is two autos, and that rung
+    // zeroes the margins and gives the size the rest. It is four
+    // lines, so it is written here rather than borrowed.
+    let mut t: i32 = mt;
+    let mut r: i32 = mr;
+    let mut bt: i32 = mb;
+    let mut l: i32 = ml;
+    if t == pz_auto() {
+        t = 0;
+    }
+    if r == pz_auto() {
+        r = 0;
+    }
+    if bt == pz_auto() {
+        bt = 0;
+    }
+    if l == pz_auto() {
+        l = 0;
+    }
+    crate::port::cells_push(out, l);
+    crate::port::cells_push(out, t);
+    crate::port::cells_push(out, (crate::port::cells_at(out, 0) - l) - r);
+    crate::port::cells_push(out, (crate::port::cells_at(out, 1) - t) - bt);
+    return 0;
 }
 pub fn probe(b: &[u8], mut sels: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut ctx: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: the pack, over every corner of the

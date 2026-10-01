@@ -809,6 +809,36 @@ pub fn pd_ops(tape: &mut crate::port::Cells, height: i32, images: &mut crate::po
     }
     return wrote;
 }
+pub fn pd_shift(mut out: &mut crate::port::Cells, x: i32) -> i32 {
+    // The operator that moves a page's content `x` to the right, into
+    // `out` emptied first: §8.4.4's `cm` with a translation, `1 0 0 1
+    // x 0 cm`. Answers whether it wrote one. (D959)
+    // 
+    // A PAGE AREA SITS INSIDE ITS PAGE BOX, and the display list is the
+    // AREA's. The vertical half of the move needs no operator -- `pd-ops`
+    // flips `height - y`, so a caller passes the box's height less the
+    // top margin and the area lands under it -- and this is the half a
+    // flip cannot do. NO MOVE IS NO BYTES, so a page with no left margin
+    // is the stream it was before there were margins.
+    crate::port::cells_drop(out, 0);
+    if x == 0 {
+        return 0;
+    }
+    pw_int(out, 1);
+    pd_sp(out);
+    pw_int(out, 0);
+    pd_sp(out);
+    pw_int(out, 0);
+    pd_sp(out);
+    pw_int(out, 1);
+    pd_sp(out);
+    pw_lu(out, x);
+    pd_sp(out);
+    pw_int(out, 0);
+    pd_sp(out);
+    pd_op2(out, 99, 109);
+    return 1;
+}
 pub fn probe(mut tape: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut patterns: &mut crate::port::Cells, mut forms: &mut crate::port::Cells, mut gbytes: &mut crate::port::Cells) -> i32 {
     let mut acc: i32 = 5417;
     crate::port::cells_drop(tape, 0);

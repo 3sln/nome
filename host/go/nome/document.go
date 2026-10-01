@@ -67,6 +67,7 @@ import (
 	"nome/registry"
 	"nome/resources"
 	"nome/positioned"
+	"nome/pagectx"
 	"nome/round"
 	"nome/selectors"
 	"nome/settle"
@@ -6813,6 +6814,88 @@ func (d *Document) langOf(el int32) string {
 	return ""
 }
 
+// pageGeometry is the page box and page area `@page` makes of a medium (D959),
+// three rows of `pcx-geo-stride` into `geo`: the first page, a left page and a
+// right page -- css-page-3 §4.2's three selectors that a page NUMBER decides.
+//
+// THE MEDIUM IS THE DEFAULT SHEET, which is what makes this a no-op for a
+// document with no `@page`: §7.1's `auto` is `a size chosen by the UA`, and the
+// UA's choice is the caller's `Inline` by `FirstRoom` (or `NextRoom` after the
+// first page), with margins nought -- exactly the page every caller had before.
+//
+// A VERTICAL MEDIUM KEEPS THAT DEFAULT. Its inline size is the page's HEIGHT,
+// and mapping a physical `size` onto it is a step of its own (parked).
+func (d *Document) pageGeometry(m Medium, geo *port.Cells) {
+	prog := round.RdProgression(m.Mode, m.Dir)
+	for k := int32(0); k < 3; k++ {
+		dh := m.NextRoom
+		first, left, right := int32(0), int32(0), int32(0)
+		switch k {
+		case 0:
+			dh, first = m.FirstRoom, 1
+			right = round.RdPageRight(0, prog)
+			left = 1 - right
+		case 1:
+			left = 1
+		default:
+			right = 1
+		}
+		row := port.NewCells()
+		if wm.WmVertical(m.Mode) == 1 {
+			for _, v := range []int32{m.Inline, dh, 0, 0, m.Inline, dh} {
+				port.CellsPush(geo, v)
+			}
+			continue
+		}
+		cand := port.NewCells()
+		for i, s := range d.sheets {
+			from := cascade.CandCount(cand)
+			pagectx.PcxCollect(cand, s.Rules, s.Decls, port.NewCells(), s.Owner,
+				d.ords[s.Origin], s.Applies, s.Src, s.Toks, nil, 0, 0, first, 0,
+				left, right, int32(i), s.Origin)
+			pagectx.PcxOnlySize(cand, s.Decls, s.Src, s.Toks, from)
+		}
+		// THE WINNER'S TOKEN RANGE, in its own sheet's arenas.
+		value := func(prop int32) (*Sheet, int32, int32, bool) {
+			w := cascade.CcWinner(cand, prop)
+			if w < 0 {
+				return nil, 0, 0, false
+			}
+			s := d.sheets[cascade.CandAt(cand, w, cascade.CfSheet())]
+			decl := cascade.CandAt(cand, w, cascade.CfDecl())
+			return s, sheet.DeclAt(s.Decls, decl, sheet.DfValue()),
+				sheet.DeclAt(s.Decls, decl, sheet.DfValueEnd()), true
+		}
+		size, kind := port.NewCells(), pagectx.PcxSizeInvalid()
+		if s, from, to, ok := value(-1); ok {
+			kind = pagectx.PcxSize(size, port.NewCells(), port.NewCells(),
+				port.NewCells(), d.lengthContext(), s.Src, s.Toks, from, to)
+		}
+		pagectx.PcxPageBox(row, kind, size, m.Inline, dh)
+		// A MARGIN'S PERCENTAGE IS OF ITS OWN AXIS (§3), so the context
+		// carries the box's width for left and right and its height for top
+		// and bottom.
+		margin := func(name string, basis int32) int32 {
+			s, from, to, ok := value(propname.PropertyRow([]byte(name), 0,
+				int32(len(name))))
+			if !ok {
+				return 0
+			}
+			ctx := d.lengthContext()
+			port.CellsSet(ctx, cssvalues.CxBasis(), basis)
+			port.CellsSet(ctx, cssvalues.CxBasisOk(), 1)
+			return pagectx.PcxUsed(port.NewCells(), port.NewCells(),
+				port.NewCells(), ctx, s.Src, s.Toks, from, to, 0)
+		}
+		w, h := port.CellsAt(row, 0), port.CellsAt(row, 1)
+		pagectx.PcxPageArea(row, margin("margin-top", h), margin("margin-right", w),
+			margin("margin-bottom", h), margin("margin-left", w))
+		for i := int32(0); i < pagectx.PcxGeoStride(); i++ {
+			port.CellsPush(geo, port.CellsAt(row, i))
+		}
+	}
+}
+
 // breakValues fills `nome.blocklayout`'s `brk` arena, six cells a box in box order
 // (D887): `break-before`, `break-after` and `break-inside` as `bk-value-of` codes,
 // the LEGACY `page-break-*` reaching them as the shorthands css-break-3 §3.4 makes
@@ -7499,11 +7582,11 @@ func (d *Document) ChildTextOf(n int32) string {
 // Medium is what a `Document` is projected ONTO -- SPEC 8: "`Document`,
 // `Projection` and the medium are values."
 //
-// FIVE NUMBERS AND NOT A PAGE BOX YET, which is a stated boundary rather than a
-// simplification: `@page`'s geometry is P4's and nothing in a host reads it, so a
-// caller says how much inline space there is and how much block room the first and
-// later pages have. A page box will fill this in; what it will not do is change
-// what a round means, because `rd-run` has taken exactly these five since D680.
+// FIVE NUMBERS, AND THEY ARE THE DEFAULT PAGE (D959): a caller says how wide a
+// page is and how tall the first and later pages are, and the document's `@page`
+// rules are applied over that -- `size` replaces it and the margins place the
+// page area inside it (SPEC 2.2). What that does not change is what a round
+// means, because `rd-run` has taken exactly these five since D680.
 type Medium struct {
 	Inline    int32 // available inline size, in LayoutUnits
 	FirstRoom int32 // block room on the first page
@@ -7558,16 +7641,55 @@ type Projection struct {
 	uni *port.Cells
 	// AND THE MEDIUM'S GEOMETRY, because SPEC §8's `emit(projection) → bytes`
 	// takes no medium: a page's `/MediaBox` is its size, and a projection that
-	// could not answer that could not be emitted from. `@page`'s own geometry is
-	// P4's and will replace these three numbers with an arena.
+	// could not answer that could not be emitted from. These three are the
+	// AREA's, after `@page` (D959); `geo` below is the box around it.
 	inline    int32
 	firstRoom int32
 	nextRoom  int32
+	// AND THE PAGE BOX AROUND THAT AREA (D959): `pageGeometry`'s three rows,
+	// and the progression that says which row a page number reads.
+	geo  *port.Cells
+	prog int32
+}
+
+// pageGeo is one cell of the geometry row a page reads: the first page's, else
+// a left or a right page's by §3.3's parity.
+func (p *Projection) pageGeo(page, field int32) int32 {
+	row := int32(0)
+	if page > 0 {
+		row = 2
+		if round.RdPageLeft(page, p.prog) == 1 {
+			row = 1
+		}
+	}
+	return port.CellsAt(p.geo, row*pagectx.PcxGeoStride()+field)
+}
+
+// BoxWidth and BoxHeight are a page's page box -- its `/MediaBox` -- and
+// AreaLeft and AreaTop where the page area sits in it. With no `@page` the box
+// is the area and both offsets are nought.
+func (p *Projection) BoxWidth(page int32) int32 {
+	return p.pageGeo(page, pagectx.PcxGeoBoxWidth())
+}
+func (p *Projection) BoxHeight(page int32) int32 {
+	return p.pageGeo(page, pagectx.PcxGeoBoxHeight())
+}
+func (p *Projection) AreaLeft(page int32) int32 {
+	return p.pageGeo(page, pagectx.PcxGeoAreaLeft())
+}
+func (p *Projection) AreaTop(page int32) int32 {
+	return p.pageGeo(page, pagectx.PcxGeoAreaTop())
+}
+
+// flip is the height a page's y is flipped against: the box's, less the top
+// margin -- so `flip - y` is the file's y of a point `y` down the AREA.
+func (p *Projection) flip(page int32) int32 {
+	return p.BoxHeight(page) - p.AreaTop(page)
 }
 
 // PageWidth is a page's inline size in LayoutUnits, which for a horizontal medium
 // is its width. ONE NUMBER FOR EVERY PAGE, because a medium has one available
-// inline size -- `@page`'s per-page geometry is P4's.
+// inline size -- the FIRST page's area (D959).
 func (p *Projection) PageWidth(page int32) int32 { return p.inline }
 
 // PageHeight is a page's block room. THE FIRST PAGE MAY DIFFER FROM THE REST,
@@ -7725,15 +7847,22 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	for pg := int32(0); pg < p.Pages(); pg++ {
 		tape := port.NewCells()
 		p.DisplayList(e, d, pg, tape)
-		pdfdl.PdOps(tape, p.PageHeight(pg), images, bgBase, pg, patterns, ops,
+		// THE AREA IN ITS BOX (D959): flipped against the box less the top
+		// margin, and moved right by the left one ahead of everything else.
+		pdfdl.PdOps(tape, p.flip(pg), images, bgBase, pg, patterns, ops,
 			gforms, gbytes)
+		shift := port.NewCells()
+		pdfdl.PdShift(shift, p.AreaLeft(pg))
 		port.CellsPush(index, port.CellsLen(streams))
-		port.CellsPush(index, port.CellsLen(ops))
+		port.CellsPush(index, port.CellsLen(shift)+port.CellsLen(ops))
+		for i := int32(0); i < port.CellsLen(shift); i++ {
+			port.CellsPush(streams, port.CellsAt(shift, i))
+		}
 		for i := int32(0); i < port.CellsLen(ops); i++ {
 			port.CellsPush(streams, port.CellsAt(ops, i))
 		}
-		port.CellsPush(sizes, p.PageWidth(pg))
-		port.CellsPush(sizes, p.PageHeight(pg))
+		port.CellsPush(sizes, p.BoxWidth(pg))
+		port.CellsPush(sizes, p.BoxHeight(pg))
 	}
 	// AND THE FONT, when any page drew a glyph. `keep` is the set of glyph ids
 	// the document used, which is what the `/W` widths array is written from --
@@ -7860,8 +7989,9 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 			pg := port.CellsAt(placedLinks, at)
 			href := strings.TrimSpace(d.attr(port.CellsAt(placedLinks, at+1), "href"))
 			rect := port.NewCells()
-			link.LkFlip(rect, port.CellsAt(placedLinks, at+2), port.CellsAt(placedLinks, at+3),
-				port.CellsAt(placedLinks, at+4), port.CellsAt(placedLinks, at+5), p.PageHeight(pg))
+			link.LkFlip(rect, port.CellsAt(placedLinks, at+2)+p.AreaLeft(pg),
+				port.CellsAt(placedLinks, at+3), port.CellsAt(placedLinks, at+4),
+				port.CellsAt(placedLinks, at+5), p.flip(pg))
 			// A PLACE IN THIS DOCUMENT (D957): the first placement of the
 			// element whose `id` is the fragment, or of its nearest ancestor
 			// that has one -- its page, and its top in the file's space. A name
@@ -7869,7 +7999,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 			if strings.HasPrefix(href, "#") {
 				if q := d.placementOfID(p.placed, href[1:]); q >= 0 {
 					tp := round.RdFpAt(p.placed, q, round.RdFpPage())
-					top := p.PageHeight(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
+					top := p.flip(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
 					for _, v := range []int32{pg, link.LkGoto(), port.CellsAt(rect, 0), port.CellsAt(rect, 1),
 						port.CellsAt(rect, 2), port.CellsAt(rect, 3), tp, top} {
 						port.CellsPush(annots, v)
@@ -7917,7 +8047,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 		}
 		title := strings.Join(strings.Fields(d.ChildText(el)), " ")
 		tp := round.RdFpAt(p.placed, q, round.RdFpPage())
-		top := p.PageHeight(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
+		top := p.flip(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
 		for _, v := range []int32{int32(level), state, tp, top, port.CellsLen(mbytes), int32(len(title))} {
 			port.CellsPush(marks, v)
 		}
@@ -7973,6 +8103,14 @@ func (e *Engine) Render(source string, m Medium) []byte {
 // was ever honoured; `breakValues` fills it now.
 func (e *Engine) Project(d *Document, m Medium) *Projection {
 	d.BoxTree(e)
+	// THE PAGE `@page` MAKES OF THE MEDIUM (D959), and the projection is laid
+	// out in its AREA: the first page's width is every page's inline size, the
+	// first page's height its room, and a left page's the room after it.
+	geo := port.NewCells()
+	d.pageGeometry(m, geo)
+	m.Inline = port.CellsAt(geo, pagectx.PcxGeoAreaWidth())
+	m.FirstRoom = port.CellsAt(geo, pagectx.PcxGeoAreaHeight())
+	m.NextRoom = port.CellsAt(geo, pagectx.PcxGeoStride()+pagectx.PcxGeoAreaHeight())
 	facts, model := port.NewCells(), port.NewCells()
 	d.LayoutFacts(e, facts, model)
 	rootBox := d.BoxTree(e)
@@ -8169,6 +8307,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		inline:    m.Inline,
 		firstRoom: m.FirstRoom,
 		nextRoom:  m.NextRoom,
+		geo:       geo,
+		prog:      round.RdProgression(m.Mode, m.Dir),
 		// THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page, which is what
 		// `rd-page-frags` fills -- where the fill path counted fragmentainers.
 		pages:   port.CellsLen(pagefrags),

@@ -35,9 +35,10 @@
             [nome.sheet :refer [rule-count rule-at rf-kind rf-first-kid
                                 rf-first-decl rf-prelude rf-prelude-end
                                 rf-name rf-next rk-at decl-at df-next
-                                df-important
+                                df-important df-name
                                 df-prop at-is-page next-in-tree]]
-            [nome.cascade :refer [cc-add cc-rank]]
+            [nome.cascade :refer [cc-add cc-rank cand-count cand-at cand-stride
+                                  cf-prop cf-decl]]
             [nome.conds :refer [cd-applies]]
             [nome.layers :refer [ly-slot]]
             [nome.pagesel :refer [pm-f pm-g pm-h pm-compile pm-best]]
@@ -196,6 +197,11 @@
         (if (== k 5) (return 99))
         (if (== k 6) (return 97))
         (if (== k 7) (return 112))
+        (return 101)))
+  (if (== which 10)
+    (do (if (== k 0) (return 115))
+        (if (== k 1) (return 105))
+        (if (== k 2) (return 122))
         (return 101)))
   (if (== k 0) (return 97))
   (if (== k 1) (return 117))
@@ -712,6 +718,103 @@
     (comment "a declaration nobody wrote and one that says nothing: `size: ;`")
     (comment "is a parse error and gets no default.")
     (return (pcx-size-invalid))))
+
+;; ------------------------------------- and the page a projection is made on
+;;
+;; THE CASCADE'S -1 BUCKET IS EVERY DESCRIPTOR AND NOT ONLY `size`. A name with
+;; no property row lands there (D710), and `marks`, `bleed` and
+;; `page-orientation` have none either -- so `cc-winner` over -1 answers
+;; whichever of them was written last, and `@page { size: A5; marks: crop }`
+;; would hand `crop` to the size grammar. `pcx-only-size` moves every other
+;; name out of the bucket, which keeps the winner a cascade answer: what is
+;; left is the `size` declarations and the six steps choose among them.
+;;
+;; THEN TWO STEPS AND NOT ONE, because a margin's percentage needs the page
+;; box first. §3: a horizontal margin's percentage is of the containing block's
+;; WIDTH and a vertical one's of its HEIGHT, and the containing block is the
+;; page box `size` makes -- so a caller resolves `size`, asks `pcx-page-box`,
+;; fills its length context with that axis' dimension, and only then makes the
+;; four margins numbers for `pcx-page-area`.
+
+(defn ^:pub ^I32 pcx-only-size [^:mut ^Cells cand ^Cells decls ^Blob b
+                                ^Cells toks ^I32 from]
+  (comment "Every candidate from `from` on that is in the descriptor bucket")
+  (comment "and is NOT `size`, moved to -2 -- a property row nothing asks")
+  (comment "for. `from` is where this sheet's candidates began, because the")
+  (comment "declaration indices are this sheet's. Answers how many moved.")
+  (let [^I32 n (cand-count cand)
+        ^:mut ^I32 i from
+        ^:mut ^I32 moved 0]
+    (while (< i n)
+      (do (if (== (cand-at cand i (cf-prop)) -1)
+            (let [^I32 t (decl-at decls (cand-at cand i (cf-decl)) (df-name))
+                  ^I32 at (cells-at toks (+ t 1))
+                  ^I32 end (+ (cells-at toks (+ t 1)) (cells-at toks (+ t 2)))]
+              (if (== (pcx-word-is b at end 10) 0)
+                (do (cells-set cand (+ (* i (cand-stride)) (cf-prop)) -2)
+                    (set moved (+ moved 1))))))
+          (set i (+ i 1))))
+    (return moved)))
+
+(defn ^:pub ^I32 pcx-geo-stride [] (return 6))
+(defn ^:pub ^I32 pcx-geo-box-width [] (return 0))
+(defn ^:pub ^I32 pcx-geo-box-height [] (return 1))
+(defn ^:pub ^I32 pcx-geo-area-left [] (return 2))
+(defn ^:pub ^I32 pcx-geo-area-top [] (return 3))
+(defn ^:pub ^I32 pcx-geo-area-width [] (return 4))
+(defn ^:pub ^I32 pcx-geo-area-height [] (return 5))
+
+(defn ^:pub ^I32 pcx-page-box [^:mut ^Cells out ^I32 kind ^Cells size
+                               ^I32 dw ^I32 dh]
+  (comment "The page box's two dimensions into `out`, emptied first: the")
+  (comment "`size` winner's when it was definite, and the medium's own")
+  (comment "`dw` by `dh` otherwise -- §7.1's `auto`, `a size and orientation")
+  (comment "chosen by the UA`, and the UA's choice is the medium's.")
+  (comment "")
+  (comment "AN ORIENTATION WITH NO SIZE TURNS THE MEDIUM'S. `size: landscape`")
+  (comment "is auto with a direction, so a portrait medium is used on its")
+  (comment "side; one already landscape stays as it is.")
+  (comment "")
+  (comment "AND AN INVALID WINNER IS NO WINNER, which is the cascade's rule")
+  (comment "for a value it cannot use -- so the medium again.")
+  (cells-drop out 0)
+  (if (== kind (pcx-size-definite))
+    (do (cells-push out (pcx-size-width size))
+        (cells-push out (pcx-size-height size))
+        (return kind)))
+  (if (== kind (pcx-size-auto))
+    (if (== (pcx-size-landscape size) 1)
+      (if (< dw dh)
+        (do (cells-push out dh)
+            (cells-push out dw)
+            (return kind)))))
+  (cells-push out dw)
+  (cells-push out dh)
+  (return kind))
+
+(defn ^:pub ^I32 pcx-page-area [^:mut ^Cells out ^I32 mt ^I32 mr ^I32 mb
+                                ^I32 ml]
+  (comment "The page area inside the box `pcx-page-box` left in `out`: four")
+  (comment "more cells, its left and top edges measured from the box's and")
+  (comment "its width and height. Each margin is a `pcx-used` answer, so")
+  (comment "`pz-auto` is a legal one -- and §3's ladder (`pz-resolve`) with")
+  (comment "the area's own size auto makes every auto margin NOUGHT: an")
+  (comment "auto margin beside an auto size is two autos, and that rung")
+  (comment "zeroes the margins and gives the size the rest. It is four")
+  (comment "lines, so it is written here rather than borrowed.")
+  (let [^:mut ^I32 t mt
+        ^:mut ^I32 r mr
+        ^:mut ^I32 bt mb
+        ^:mut ^I32 l ml]
+    (if (== t (pz-auto)) (set t 0))
+    (if (== r (pz-auto)) (set r 0))
+    (if (== bt (pz-auto)) (set bt 0))
+    (if (== l (pz-auto)) (set l 0))
+    (cells-push out l)
+    (cells-push out t)
+    (cells-push out (- (- (cells-at out 0) l) r))
+    (cells-push out (- (- (cells-at out 1) t) bt)))
+  (return 0))
 
 ;; ------------------------------------------------------------- the probe
 

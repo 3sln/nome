@@ -41,6 +41,7 @@ use crate::nome::positioned;
 use crate::nome::settle;
 use crate::nome::para;
 use crate::nome::pdfdl;
+use crate::nome::pagectx;
 use crate::nome::shape;
 use crate::nome::sizing;
 use crate::nome::geom;
@@ -850,10 +851,10 @@ const DFLT_TAG: i32 = (b'd' as i32) << 24 | (b'f' as i32) << 16
 /// What a `Document` is projected ONTO -- SPEC §8: "`Document`, `Projection` and
 /// the medium are values."
 ///
-/// FIVE NUMBERS AND NOT A PAGE BOX YET, a stated boundary rather than a
-/// simplification: `@page`'s geometry is P4's and nothing in a host reads it, so a
-/// caller says how much inline space there is and how much block room the first and
-/// later pages have.
+/// FIVE NUMBERS, AND THEY ARE THE DEFAULT PAGE (D959): a caller says how wide a
+/// page is and how tall the first and later pages are, and a document's `@page`
+/// rules are applied over that -- `size` replaces it and the margins place the
+/// page area inside it. SPEC §2.2.
 #[derive(Clone, Copy)]
 pub struct Medium {
     pub inline: i32,
@@ -1008,9 +1009,39 @@ pub struct Projection {
     inline: i32,
     first_room: i32,
     next_room: i32,
+    /// AND THE PAGE BOX AROUND THAT AREA (D959): three geometry rows, and the
+    /// progression that says which a page number reads.
+    geo: port::Cells,
+    prog: i32,
 }
 
 impl Projection {
+    /// One cell of a page's geometry row: the first page's, else a left or a
+    /// right page's by §3.3's parity.
+    fn page_geo(&mut self, page: i32, field: i32) -> i32 {
+        let mut row = 0;
+        if page > 0 {
+            row = if round::rd_page_left(page, self.prog) == 1 { 1 } else { 2 };
+        }
+        port::cells_at(&mut self.geo, row * pagectx::pcx_geo_stride() + field)
+    }
+    /// A page's page box -- its `/MediaBox` -- and where its area sits in it.
+    pub fn box_width(&mut self, page: i32) -> i32 {
+        self.page_geo(page, pagectx::pcx_geo_box_width())
+    }
+    pub fn box_height(&mut self, page: i32) -> i32 {
+        self.page_geo(page, pagectx::pcx_geo_box_height())
+    }
+    pub fn area_left(&mut self, page: i32) -> i32 {
+        self.page_geo(page, pagectx::pcx_geo_area_left())
+    }
+    pub fn area_top(&mut self, page: i32) -> i32 {
+        self.page_geo(page, pagectx::pcx_geo_area_top())
+    }
+    /// The height a page's y is flipped against: the box's less the top margin.
+    fn flip(&mut self, page: i32) -> i32 {
+        self.box_height(page) - self.area_top(page)
+    }
     pub fn boxes(&self) -> i32 { self.boxes }
     pub fn pages(&self) -> i32 { self.pages }
     /// How many rounds the loop ran. TWO IS THE FLOOR: settling is a cycle of
@@ -1020,7 +1051,7 @@ impl Projection {
     /// answer too; the difference is that the document is AMBIGUOUS, not runaway.
     pub fn settled(&self) -> bool { self.settled }
     /// A page's inline size in LayoutUnits. ONE NUMBER FOR EVERY PAGE, because a
-    /// medium has one available inline size -- `@page`'s per-page geometry is P4's.
+    /// medium has one available inline size -- the FIRST page's area (D959).
     pub fn page_width(&self, _page: i32) -> i32 { self.inline }
 
     /// The TEXT stage's glyph-and-character pairs, as a copy the caller owns.
@@ -1895,6 +1926,97 @@ impl Document {
         );
         c
     }
+
+    /// The page box and page area `@page` makes of a medium (D959): three rows
+    /// of `pcx-geo-stride` into `geo` -- the first page, a left page and a
+    /// right page. THE MEDIUM IS THE DEFAULT SHEET, so a document with no
+    /// `@page` gets the page it always had; a vertical medium keeps it (parked).
+    /// The Go half's comment is the argument.
+    fn page_geometry(&mut self, m: &Medium, geo: &mut port::Cells) {
+        let prog = round::rd_progression(m.mode, m.dir);
+        for k in 0..3 {
+            let (mut dh, mut first, mut left, mut right) = (m.next_room, 0, 0, 0);
+            match k {
+                0 => {
+                    dh = m.first_room;
+                    first = 1;
+                    right = round::rd_page_right(0, prog);
+                    left = 1 - right;
+                }
+                1 => left = 1,
+                _ => right = 1,
+            }
+            if wm::wm_vertical(m.mode) == 1 {
+                for v in [m.inline, dh, 0, 0, m.inline, dh] {
+                    port::cells_push(geo, v);
+                }
+                continue;
+            }
+            let mut cand = port::Cells::new();
+            for i in 0..self.sheets.len() {
+                let Sheet { src, rules, decls, toks, owner, applies, origin, .. } =
+                    &mut self.sheets[i];
+                let oi = self.ords.iter().position(|(o, _)| o == origin).unwrap();
+                let from = cascade::cand_count(&mut cand);
+                pagectx::pcx_collect(&mut cand, rules, decls, &mut port::Cells::new(),
+                    owner, &mut self.ords[oi].1, applies, src, toks, &[], 0, 0,
+                    first, 0, left, right, i as i32, *origin);
+                pagectx::pcx_only_size(&mut cand, decls, src, toks, from);
+            }
+            // THE WINNER'S SHEET AND TOKEN RANGE.
+            let value = |cand: &mut port::Cells, sheets: &mut Vec<Sheet>, prop: i32|
+                -> Option<(usize, i32, i32)> {
+                let w = cascade::cc_winner(cand, prop);
+                if w < 0 {
+                    return None;
+                }
+                let which = cascade::cand_at(cand, w, cascade::cf_sheet()) as usize;
+                let decl = cascade::cand_at(cand, w, cascade::cf_decl());
+                let s = &mut sheets[which];
+                let from = sheet::decl_at(&mut s.decls, decl, sheet::df_value());
+                let to = sheet::decl_at(&mut s.decls, decl, sheet::df_value_end());
+                Some((which, from, to))
+            };
+            let mut size = port::Cells::new();
+            let mut kind = pagectx::pcx_size_invalid();
+            if let Some((which, from, to)) = value(&mut cand, &mut self.sheets, -1) {
+                let mut ctx = self.length_context();
+                let s = &mut self.sheets[which];
+                kind = pagectx::pcx_size(&mut size, &mut port::Cells::new(),
+                    &mut port::Cells::new(), &mut port::Cells::new(), &mut ctx,
+                    &s.src, &mut s.toks, from, to);
+            }
+            let mut row = port::Cells::new();
+            pagectx::pcx_page_box(&mut row, kind, &mut size, m.inline, dh);
+            let w = port::cells_at(&mut row, 0);
+            let h = port::cells_at(&mut row, 1);
+            // A MARGIN'S PERCENTAGE IS OF ITS OWN AXIS (§3).
+            let mut margin = |name: &str, basis: i32| -> i32 {
+                let prop = propname::property_row(name.as_bytes(), 0, name.len() as i32);
+                match value(&mut cand, &mut self.sheets, prop) {
+                    None => 0,
+                    Some((which, from, to)) => {
+                        let mut ctx = self.length_context();
+                        port::cells_set(&mut ctx, cssvalues::cx_basis(), basis);
+                        port::cells_set(&mut ctx, cssvalues::cx_basis_ok(), 1);
+                        let s = &mut self.sheets[which];
+                        pagectx::pcx_used(&mut port::Cells::new(), &mut port::Cells::new(),
+                            &mut port::Cells::new(), &mut ctx, &s.src, &mut s.toks,
+                            from, to, 0)
+                    }
+                }
+            };
+            let mt = margin("margin-top", h);
+            let mr = margin("margin-right", w);
+            let mb = margin("margin-bottom", h);
+            let ml = margin("margin-left", w);
+            pagectx::pcx_page_area(&mut row, mt, mr, mb, ml);
+            for i in 0..pagectx::pcx_geo_stride() {
+                let v = port::cells_at(&mut row, i);
+                port::cells_push(geo, v);
+            }
+        }
+    }
 }
 
 impl Engine {
@@ -2038,18 +2160,29 @@ impl Engine {
         for pg in 0..pages {
             let mut tape = port::Cells::new();
             p.display_list(self, d, pg, &mut tape);
-            let h = p.page_height(pg);
-            pdfdl::pd_ops(&mut tape, h, &mut images, bg_base, pg, &mut patterns,
+            // THE AREA IN ITS BOX (D959): flipped against the box less the top
+            // margin, and moved right by the left one ahead of everything else.
+            let flip = p.flip(pg);
+            pdfdl::pd_ops(&mut tape, flip, &mut images, bg_base, pg, &mut patterns,
                           &mut ops, &mut gforms, &mut gbytes);
+            let mut shift = port::Cells::new();
+            let left = p.area_left(pg);
+            pdfdl::pd_shift(&mut shift, left);
             let at = port::cells_len(&mut streams);
+            let moved = port::cells_len(&mut shift);
             let many = port::cells_len(&mut ops);
             port::cells_push(&mut index, at);
-            port::cells_push(&mut index, many);
+            port::cells_push(&mut index, moved + many);
+            for i in 0..moved {
+                let v = port::cells_at(&mut shift, i);
+                port::cells_push(&mut streams, v);
+            }
             for i in 0..many {
                 let v = port::cells_at(&mut ops, i);
                 port::cells_push(&mut streams, v);
             }
-            let w = p.page_width(pg);
+            let w = p.box_width(pg);
+            let h = p.box_height(pg);
             port::cells_push(&mut sizes, w);
             port::cells_push(&mut sizes, h);
         }
@@ -2179,14 +2312,15 @@ impl Engine {
                 let mut rect = port::Cells::new();
                 let (x, y) = (port::cells_at(&placed_links, at + 2), port::cells_at(&placed_links, at + 3));
                 let (w, h) = (port::cells_at(&placed_links, at + 4), port::cells_at(&placed_links, at + 5));
-                link::lk_flip(&mut rect, x, y, w, h, p.page_height(pg));
+                let (left, flip) = (p.area_left(pg), p.flip(pg));
+                link::lk_flip(&mut rect, x + left, y, w, h, flip);
                 // A PLACE IN THIS DOCUMENT (D957); the Go host's comment has the rest.
                 if let Some(name) = href.strip_prefix('#') {
                     let q = d.placement_of_id(&mut p.placed, name);
                     if q >= 0 {
                         let tp = round::rd_fp_at(&mut p.placed, q, round::rd_fp_page());
                         let ty = round::rd_fp_at(&mut p.placed, q, round::rd_fp_block());
-                        let top = p.page_height(tp) - ty;
+                        let top = p.flip(tp) - ty;
                         for v in [pg, link::lk_goto(), port::cells_at(&rect, 0),
                                   port::cells_at(&rect, 1), port::cells_at(&rect, 2),
                                   port::cells_at(&rect, 3), tp, top] {
@@ -2239,7 +2373,7 @@ impl Engine {
                 };
                 let title = d.child_text(el).split_whitespace().collect::<Vec<_>>().join(" ");
                 let tp = round::rd_fp_at(&mut p.placed, q, round::rd_fp_page());
-                let top = p.page_height(tp) - round::rd_fp_at(&mut p.placed, q, round::rd_fp_block());
+                let top = p.flip(tp) - round::rd_fp_at(&mut p.placed, q, round::rd_fp_block());
                 for v in [level, state, tp, top, port::cells_len(&mbytes), title.len() as i32] {
                     port::cells_push(&mut marks, v);
                 }
@@ -2278,6 +2412,15 @@ impl Engine {
 
     pub fn project(&self, d: &mut Document, m: Medium) -> Projection {
         d.box_tree(self);
+        // THE PAGE `@page` MAKES OF THE MEDIUM (D959), laid out in its AREA:
+        // the first page's width and height, and a left page's room after it.
+        let mut m = m;
+        let mut geo = port::Cells::new();
+        d.page_geometry(&m, &mut geo);
+        m.inline = port::cells_at(&mut geo, pagectx::pcx_geo_area_width());
+        m.first_room = port::cells_at(&mut geo, pagectx::pcx_geo_area_height());
+        m.next_room = port::cells_at(&mut geo,
+            pagectx::pcx_geo_stride() + pagectx::pcx_geo_area_height());
         let mut facts = port::Cells::new();
         let mut model = port::Cells::new();
         d.layout_facts(self, &mut facts, &mut model);
@@ -2474,6 +2617,8 @@ impl Engine {
             inline: m.inline,
             first_room: m.first_room,
             next_room: m.next_room,
+            geo,
+            prog: round::rd_progression(m.mode, m.dir),
         }
     }
 

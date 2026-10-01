@@ -5226,6 +5226,83 @@ public final class Document {
         return c;
     }
 
+    /// The page box and page area `@page` makes of a medium (D959): three rows
+    /// of `pcx-geo-stride` into `geo` -- the first page, a left page and a right
+    /// page. THE MEDIUM IS THE DEFAULT SHEET, so a document with no `@page` gets
+    /// the page it always had; a vertical medium keeps it (parked). The Go
+    /// half's comment is the argument.
+    void pageGeometry(nome.Medium m, nome.Port.Cells geo) {
+        int prog = nome.Round.rdProgression(m.mode, m.dir);
+        for (int k = 0; k < 3; k++) {
+            int dh = m.nextRoom, first = 0, left = 0, right = 0;
+            if (k == 0) {
+                dh = m.firstRoom;
+                first = 1;
+                right = nome.Round.rdPageRight(0, prog);
+                left = 1 - right;
+            } else if (k == 1) {
+                left = 1;
+            } else {
+                right = 1;
+            }
+            if (nome.Wm.wmVertical(m.mode) == 1) {
+                for (int v : new int[] {m.inline, dh, 0, 0, m.inline, dh}) {
+                    nome.Port.cellsPush(geo, v);
+                }
+                continue;
+            }
+            nome.Port.Cells cand = nome.Port.newCells();
+            for (int i = 0; i < sheets.size(); i++) {
+                nome.StyleSheet sh = sheets.get(i);
+                layerArenas(sh.origin);
+                int from = nome.Cascade.candCount(cand);
+                nome.Pagectx.pcxCollect(cand, sh.rules, sh.decls, nome.Port.newCells(),
+                    sh.owner, ords.get(sh.origin), sh.applies, sh.src, sh.toks,
+                    new byte[0], 0, 0, first, 0, left, right, i, sh.origin);
+                nome.Pagectx.pcxOnlySize(cand, sh.decls, sh.src, sh.toks, from);
+            }
+            nome.Port.Cells size = nome.Port.newCells();
+            int kind = nome.Pagectx.pcxSizeInvalid();
+            int w = nome.Cascade.ccWinner(cand, -1);
+            if (w >= 0) {
+                nome.StyleSheet sh = sheets.get(nome.Cascade.candAt(cand, w, nome.Cascade.cfSheet()));
+                int decl = nome.Cascade.candAt(cand, w, nome.Cascade.cfDecl());
+                kind = nome.Pagectx.pcxSize(size, nome.Port.newCells(), nome.Port.newCells(),
+                    nome.Port.newCells(), lengthContext(), sh.src, sh.toks,
+                    nome.Sheet.declAt(sh.decls, decl, nome.Sheet.dfValue()),
+                    nome.Sheet.declAt(sh.decls, decl, nome.Sheet.dfValueEnd()));
+            }
+            nome.Port.Cells row = nome.Port.newCells();
+            nome.Pagectx.pcxPageBox(row, kind, size, m.inline, dh);
+            int bw = nome.Port.cellsAt(row, 0), bh = nome.Port.cellsAt(row, 1);
+            // A MARGIN'S PERCENTAGE IS OF ITS OWN AXIS (§3).
+            nome.Pagectx.pcxPageArea(row, pageMargin(cand, "margin-top", bh),
+                pageMargin(cand, "margin-right", bw), pageMargin(cand, "margin-bottom", bh),
+                pageMargin(cand, "margin-left", bw));
+            for (int i = 0; i < nome.Pagectx.pcxGeoStride(); i++) {
+                nome.Port.cellsPush(geo, nome.Port.cellsAt(row, i));
+            }
+        }
+    }
+
+    /// One page margin's used value, against `basis` for its percentage.
+    private int pageMargin(nome.Port.Cells cand, String name, int basis) {
+        byte[] nb = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int w = nome.Cascade.ccWinner(cand, nome.Propname.propertyRow(nb, 0, nb.length));
+        if (w < 0) {
+            return 0;
+        }
+        nome.StyleSheet sh = sheets.get(nome.Cascade.candAt(cand, w, nome.Cascade.cfSheet()));
+        int decl = nome.Cascade.candAt(cand, w, nome.Cascade.cfDecl());
+        nome.Port.Cells ctx = lengthContext();
+        nome.Port.cellsSet(ctx, nome.Cssvalues.cxBasis(), basis);
+        nome.Port.cellsSet(ctx, nome.Cssvalues.cxBasisOk(), 1);
+        return nome.Pagectx.pcxUsed(nome.Port.newCells(), nome.Port.newCells(),
+            nome.Port.newCells(), ctx, sh.src, sh.toks,
+            nome.Sheet.declAt(sh.decls, decl, nome.Sheet.dfValue()),
+            nome.Sheet.declAt(sh.decls, decl, nome.Sheet.dfValueEnd()), 0);
+    }
+
     /// THE CASCADE: the style arena filled for every element and every property
     /// any sheet declares.
     ///

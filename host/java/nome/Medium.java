@@ -4,8 +4,9 @@ package nome;
  * What a `Document` is projected ONTO -- SPEC 8: "`Document`, `Projection` and the
  * medium are values."
  *
- * FIVE NUMBERS AND NOT A PAGE BOX YET, a stated boundary rather than a
- * simplification: `@page`'s geometry is P4's and nothing in a host reads it.
+ * FIVE NUMBERS, AND THEY ARE THE DEFAULT PAGE (D959): a document's `@page` rules
+ * are applied over them -- `size` replaces them and the margins place the page
+ * area inside. SPEC 2.2.
  */
 public final class Medium {
     public final int inline;

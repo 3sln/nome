@@ -424,8 +424,17 @@ public final class Engine {
      * INITIAL break values, which `blBreakAt` answers by reading off the end
      * deliberately; `flts` empty means no floats; `lines` empty is the TEXT gap.
      */
-    public nome.Projection project(nome.Document d, nome.Medium m) {
+    public nome.Projection project(nome.Document d, nome.Medium given) {
         d.boxTree(this);
+        // THE PAGE `@page` MAKES OF THE MEDIUM (D959), laid out in its AREA: the
+        // first page's width and height, and a left page's room after it.
+        nome.Port.Cells geo = nome.Port.newCells();
+        d.pageGeometry(given, geo);
+        nome.Medium m = new nome.Medium(
+            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaWidth()),
+            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoAreaHeight()),
+            nome.Port.cellsAt(geo, nome.Pagectx.pcxGeoStride() + nome.Pagectx.pcxGeoAreaHeight()),
+            given.mode, given.dir);
         nome.Port.Cells facts = nome.Port.newCells();
         nome.Port.Cells model = nome.Port.newCells();
         d.layoutFacts(this, facts, model);
@@ -570,7 +579,8 @@ public final class Engine {
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(out, width, nome.Port.cellsLen(pagefrags),
             rounds, status == nome.Settle.seSettled(), frags, placed, m.mode,
-            texts, runs, uni, m.inline, m.firstRoom, m.nextRoom);
+            texts, runs, uni, m.inline, m.firstRoom, m.nextRoom, geo,
+            nome.Round.rdProgression(m.mode, m.dir));
     }
 
     /**
@@ -618,16 +628,22 @@ public final class Engine {
         for (int pg = 0; pg < p.pages(); pg++) {
             nome.Port.Cells tape = nome.Port.newCells();
             p.displayList(this, d, pg, tape);
-            int h = p.pageHeight(pg);
-            nome.Pdfdl.pdOps(tape, h, images, bgBase, pg, patterns, ops, gforms,
-                gbytes);
+            // THE AREA IN ITS BOX (D959): flipped against the box less the top
+            // margin, and moved right by the left one ahead of everything else.
+            nome.Pdfdl.pdOps(tape, p.flip(pg), images, bgBase, pg, patterns, ops,
+                gforms, gbytes);
+            nome.Port.Cells shift = nome.Port.newCells();
+            nome.Pdfdl.pdShift(shift, p.areaLeft(pg));
             nome.Port.cellsPush(index, nome.Port.cellsLen(streams));
-            nome.Port.cellsPush(index, nome.Port.cellsLen(ops));
+            nome.Port.cellsPush(index, nome.Port.cellsLen(shift) + nome.Port.cellsLen(ops));
+            for (int i = 0; i < nome.Port.cellsLen(shift); i++) {
+                nome.Port.cellsPush(streams, nome.Port.cellsAt(shift, i));
+            }
             for (int i = 0; i < nome.Port.cellsLen(ops); i++) {
                 nome.Port.cellsPush(streams, nome.Port.cellsAt(ops, i));
             }
-            nome.Port.cellsPush(sizes, p.pageWidth(pg));
-            nome.Port.cellsPush(sizes, h);
+            nome.Port.cellsPush(sizes, p.boxWidth(pg));
+            nome.Port.cellsPush(sizes, p.boxHeight(pg));
         }
         // AND THE FONT, when any page drew a glyph. `keep` is the set of glyph
         // ids the document used, and an EMPTY one is how `pdFile` is told there is
@@ -751,10 +767,10 @@ public final class Engine {
                 int q = d.placementOfId(p.placedArena(), href.substring(1));
                 if (q >= 0) {
                     nome.Port.Cells drect = nome.Port.newCells();
-                    nome.Link.lkFlip(drect, nome.Port.cellsAt(placedLinks, at + 2), nome.Port.cellsAt(placedLinks, at + 3),
-                        nome.Port.cellsAt(placedLinks, at + 4), nome.Port.cellsAt(placedLinks, at + 5), p.pageHeight(pg));
+                    nome.Link.lkFlip(drect, nome.Port.cellsAt(placedLinks, at + 2) + p.areaLeft(pg), nome.Port.cellsAt(placedLinks, at + 3),
+                        nome.Port.cellsAt(placedLinks, at + 4), nome.Port.cellsAt(placedLinks, at + 5), p.flip(pg));
                     int tp = nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpPage());
-                    int top = p.pageHeight(tp) - nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpBlock());
+                    int top = p.flip(tp) - nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpBlock());
                     for (int v : new int[] {pg, nome.Link.lkGoto(), nome.Port.cellsAt(drect, 0), nome.Port.cellsAt(drect, 1),
                             nome.Port.cellsAt(drect, 2), nome.Port.cellsAt(drect, 3), tp, top}) {
                         nome.Port.cellsPush(annots, v);
@@ -768,8 +784,8 @@ public final class Engine {
             }
             String u = got[0];
             nome.Port.Cells rect = nome.Port.newCells();
-            nome.Link.lkFlip(rect, nome.Port.cellsAt(placedLinks, at + 2), nome.Port.cellsAt(placedLinks, at + 3),
-                nome.Port.cellsAt(placedLinks, at + 4), nome.Port.cellsAt(placedLinks, at + 5), p.pageHeight(pg));
+            nome.Link.lkFlip(rect, nome.Port.cellsAt(placedLinks, at + 2) + p.areaLeft(pg), nome.Port.cellsAt(placedLinks, at + 3),
+                nome.Port.cellsAt(placedLinks, at + 4), nome.Port.cellsAt(placedLinks, at + 5), p.flip(pg));
             byte[] ub = u.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             for (int v : new int[] {pg, nome.Link.lkUri(), nome.Port.cellsAt(rect, 0), nome.Port.cellsAt(rect, 1),
                     nome.Port.cellsAt(rect, 2), nome.Port.cellsAt(rect, 3), nome.Port.cellsLen(abytes), ub.length}) {
@@ -806,7 +822,7 @@ public final class Engine {
             int state = d.value(el, "bookmark-state").trim().equals("closed") ? nome.Bookmark.boClosed() : nome.Bookmark.boOpen();
             String title = String.join(" ", d.childText(el).trim().split("\\s+"));
             int tp = nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpPage());
-            int top = p.pageHeight(tp) - nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpBlock());
+            int top = p.flip(tp) - nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpBlock());
             byte[] tbytes = title.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             for (int v : new int[] {level, state, tp, top, nome.Port.cellsLen(mbytes), tbytes.length}) {
                 nome.Port.cellsPush(marks, v);

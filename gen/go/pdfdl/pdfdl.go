@@ -861,6 +861,37 @@ func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page
 	return wrote
 }
 
+func PdShift(out *port.Cells, x int32) int32 {
+	// The operator that moves a page's content `x` to the right, into
+	// `out` emptied first: §8.4.4's `cm` with a translation, `1 0 0 1
+	// x 0 cm`. Answers whether it wrote one. (D959)
+	//
+	// A PAGE AREA SITS INSIDE ITS PAGE BOX, and the display list is the
+	// AREA's. The vertical half of the move needs no operator -- `pd-ops`
+	// flips `height - y`, so a caller passes the box's height less the
+	// top margin and the area lands under it -- and this is the half a
+	// flip cannot do. NO MOVE IS NO BYTES, so a page with no left margin
+	// is the stream it was before there were margins.
+	port.CellsDrop(out, 0)
+	if x == 0 {
+		return 0
+	}
+	pdfwrite.PwInt(out, 1)
+	pdSp(out)
+	pdfwrite.PwInt(out, 0)
+	pdSp(out)
+	pdfwrite.PwInt(out, 0)
+	pdSp(out)
+	pdfwrite.PwInt(out, 1)
+	pdSp(out)
+	pdfwrite.PwLu(out, x)
+	pdSp(out)
+	pdfwrite.PwInt(out, 0)
+	pdSp(out)
+	pdOp2(out, 99, 109)
+	return 1
+}
+
 func Probe(tape *port.Cells, images *port.Cells, out *port.Cells, patterns *port.Cells, forms *port.Cells, gbytes *port.Cells) int32 {
 	var acc int32 = 5417
 	port.CellsDrop(tape, 0)

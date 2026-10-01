@@ -912,6 +912,35 @@
       (set wrote (+ wrote 1)))
     (return wrote)))
 
+(defn ^:pub ^I32 pd-shift [^:mut ^Cells out ^I32 x]
+  (comment "The operator that moves a page's content `x` to the right, into")
+  (comment "`out` emptied first: §8.4.4's `cm` with a translation, `1 0 0 1")
+  (comment "x 0 cm`. Answers whether it wrote one. (D959)")
+  (comment "")
+  (comment "A PAGE AREA SITS INSIDE ITS PAGE BOX, and the display list is the")
+  (comment "AREA's. The vertical half of the move needs no operator -- `pd-ops`")
+  (comment "flips `height - y`, so a caller passes the box's height less the")
+  (comment "top margin and the area lands under it -- and this is the half a")
+  (comment "flip cannot do. NO MOVE IS NO BYTES, so a page with no left margin")
+  (comment "is the stream it was before there were margins.")
+  (cells-drop out 0)
+  (if (== x 0)
+    (return 0))
+  (pw-int out 1)
+  (pd-sp out)
+  (pw-int out 0)
+  (pd-sp out)
+  (pw-int out 0)
+  (pd-sp out)
+  (pw-int out 1)
+  (pd-sp out)
+  (pw-lu out x)
+  (pd-sp out)
+  (pw-int out 0)
+  (pd-sp out)
+  (pd-op2 out 99 109)
+  (return 1))
+
 ;; ------------------------------------------------------------- the probe
 ;;
 ;; Through the identity gate: a tape of two fills -- one a rectangle under the

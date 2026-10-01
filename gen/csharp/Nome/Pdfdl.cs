@@ -799,6 +799,36 @@ public static class Pdfdl {
         }
         return wrote;
     }
+    public static int PdShift(nome.Port.Cells @out, int x) {
+        // The operator that moves a page's content `x` to the right, into
+        // `out` emptied first: §8.4.4's `cm` with a translation, `1 0 0 1
+        // x 0 cm`. Answers whether it wrote one. (D959)
+        // 
+        // A PAGE AREA SITS INSIDE ITS PAGE BOX, and the display list is the
+        // AREA's. The vertical half of the move needs no operator -- `pd-ops`
+        // flips `height - y`, so a caller passes the box's height less the
+        // top margin and the area lands under it -- and this is the half a
+        // flip cannot do. NO MOVE IS NO BYTES, so a page with no left margin
+        // is the stream it was before there were margins.
+        nome.Port.CellsDrop(@out, 0);
+        if (x == 0) {
+            return 0;
+        }
+        Pdfwrite.PwInt(@out, 1);
+        PdSp(@out);
+        Pdfwrite.PwInt(@out, 0);
+        PdSp(@out);
+        Pdfwrite.PwInt(@out, 0);
+        PdSp(@out);
+        Pdfwrite.PwInt(@out, 1);
+        PdSp(@out);
+        Pdfwrite.PwLu(@out, x);
+        PdSp(@out);
+        Pdfwrite.PwInt(@out, 0);
+        PdSp(@out);
+        PdOp2(@out, 99, 109);
+        return 1;
+    }
     public static int Probe(nome.Port.Cells tape, nome.Port.Cells images, nome.Port.Cells @out, nome.Port.Cells patterns, nome.Port.Cells forms, nome.Port.Cells gbytes) {
         int acc = 5417;
         nome.Port.CellsDrop(tape, 0);
