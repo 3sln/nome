@@ -1332,6 +1332,23 @@
           (set k (+ k 1))))
     (return any)))
 
+(defn ^I32 rd-refresh-under [^:mut ^Cells model ^Cells boxes ^Cells kids
+                             ^:mut ^Cells widths ^I32 b ^I32 dir]
+  (comment "Every content width under container `b` measured again, now that")
+  (comment "its items' widths are written (D970). `widths` was filled once")
+  (comment "before any container was resolved, so a flex container INSIDE a")
+  (comment "flex item read the width its item had before the outer one shared")
+  (comment "the line -- and boxes come after their ancestors, so a container")
+  (comment "the walk reaches later reads the answer this leaves.")
+  (let [^I32 n (bx-at boxes b (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids b k)]
+            (bl-content-inline model boxes kids kid (cells-at widths b) dir
+                               widths))
+          (set k (+ k 1)))))
+  (return 0))
+
 (defn ^:pub ^I32 rd-flex-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
                                  ^Cells facts ^Cells intr ^:mut ^Cells widths
                                  ^:mut ^Cells items ^:mut ^Cells target
@@ -1421,11 +1438,13 @@
                   (do (rd-flex-lines model boxes kids facts items target frozen
                                      viol fitems flines lineitems b
                                      (cells-at widths b))
+                      (rd-refresh-under model boxes kids widths b dir)
                       (set wrote (+ wrote 1)))))))
           (if (== (bx-at boxes b (bf-inner)) (it-flex))
             (if (>= (bm-at model b (bm-flex-dir)) 2)
-              (set wrote (+ wrote (rd-flex-column-widths model boxes kids facts
-                                                         intr widths b)))))
+              (do (set wrote (+ wrote (rd-flex-column-widths model boxes kids facts
+                                                             intr widths b)))
+                  (rd-refresh-under model boxes kids widths b dir))))
           (set b (+ b 1))))
     (return wrote)))
 

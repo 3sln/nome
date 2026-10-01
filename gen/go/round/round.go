@@ -1118,6 +1118,23 @@ func rdFlexColumnWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, 
 	return any
 }
 
+func rdRefreshUnder(model *port.Cells, boxes *port.Cells, kids *port.Cells, widths *port.Cells, b int32, dir int32) int32 {
+	// Every content width under container `b` measured again, now that
+	// its items' widths are written (D970). `widths` was filled once
+	// before any container was resolved, so a flex container INSIDE a
+	// flex item read the width its item had before the outer one shared
+	// the line -- and boxes come after their ancestors, so a container
+	// the walk reaches later reads the answer this leaves.
+	var n int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+		blocklayout.BlContentInline(model, boxes, kids, kid, port.CellsAt(widths, b), dir, widths)
+		k += 1
+	}
+	return 0
+}
+
 func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, fitems *port.Cells, flines *port.Cells, lineitems *port.Cells, root int32, inline int32, dir int32) int32 {
 	// Every `row` flex container's item widths, resolved and written
 	// into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
@@ -1206,6 +1223,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				}
 				if got > 0 {
 					rdFlexLines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, port.CellsAt(widths, b))
+					rdRefreshUnder(model, boxes, kids, widths, b, dir)
 					wrote += 1
 				}
 			}
@@ -1213,6 +1231,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex() {
 			if blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) >= 2 {
 				wrote += rdFlexColumnWidths(model, boxes, kids, facts, intr, widths, b)
+				rdRefreshUnder(model, boxes, kids, widths, b, dir)
 			}
 		}
 		b += 1

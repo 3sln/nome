@@ -1029,6 +1029,22 @@ public final class Round {
         }
         return any;
     }
+    public static int rdRefreshUnder(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells widths, int b, int dir) {
+        // Every content width under container `b` measured again, now that
+        // its items' widths are written (D970). `widths` was filled once
+        // before any container was resolved, so a flex container INSIDE a
+        // flex item read the width its item had before the outer one shared
+        // the line -- and boxes come after their ancestors, so a container
+        // the walk reaches later reads the answer this leaves.
+        int n = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, b, k);
+            Blocklayout.blContentInline(model, boxes, kids, kid, nome.Port.cellsAt(widths, b), dir, widths);
+            k += 1;
+        }
+        return 0;
+    }
     public static int rdFlexWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, nome.Port.Cells fitems, nome.Port.Cells flines, nome.Port.Cells lineitems, int root, int inline, int dir) {
         // Every `row` flex container's item widths, resolved and written
         // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
@@ -1117,6 +1133,7 @@ public final class Round {
                     }
                     if (got > 0) {
                         rdFlexLines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, nome.Port.cellsAt(widths, b));
+                        rdRefreshUnder(model, boxes, kids, widths, b, dir);
                         wrote += 1;
                     }
                 }
@@ -1124,6 +1141,7 @@ public final class Round {
             if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlex()) {
                 if (Blocklayout.bmAt(model, b, Blocklayout.bmFlexDir()) >= 2) {
                     wrote += rdFlexColumnWidths(model, boxes, kids, facts, intr, widths, b);
+                    rdRefreshUnder(model, boxes, kids, widths, b, dir);
                 }
             }
             b += 1;

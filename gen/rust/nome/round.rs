@@ -1046,6 +1046,22 @@ pub(crate) fn rd_flex_column_widths(mut model: &mut crate::port::Cells, boxes: &
     }
     return any;
 }
+pub(crate) fn rd_refresh_under(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, b: i32, dir: i32) -> i32 {
+    // Every content width under container `b` measured again, now that
+    // its items' widths are written (D970). `widths` was filled once
+    // before any container was resolved, so a flex container INSIDE a
+    // flex item read the width its item had before the outer one shared
+    // the line -- and boxes come after their ancestors, so a container
+    // the walk reaches later reads the answer this leaves.
+    let n: i32 = bx_at(boxes, b, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, b, k);
+        bl_content_inline(model, boxes, kids, kid, crate::port::cells_at(widths, b), dir, widths);
+        k += 1;
+    }
+    return 0;
+}
 pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells, mut fitems: &mut crate::port::Cells, mut flines: &mut crate::port::Cells, mut lineitems: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
     // Every `row` flex container's item widths, resolved and written
     // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
@@ -1134,6 +1150,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 }
                 if got > 0 {
                     rd_flex_lines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, crate::port::cells_at(widths, b));
+                    rd_refresh_under(model, boxes, kids, widths, b, dir);
                     wrote += 1;
                 }
             }
@@ -1141,6 +1158,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
         if bx_at(boxes, b, bf_inner()) == it_flex() {
             if bm_at(model, b, bm_flex_dir()) >= 2 {
                 wrote += rd_flex_column_widths(model, boxes, kids, facts, intr, widths, b);
+                rd_refresh_under(model, boxes, kids, widths, b, dir);
             }
         }
         b += 1;

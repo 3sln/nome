@@ -3351,6 +3351,15 @@ func main() {
 		check("and justify-content packs the line",
 			at(`<div style="display:flex;justify-content:flex-end;width:400px">`+item("", "ab")+`</div>`, 0),
 			"285.984375 607.08984375")
+		// AND A FLEX ROW INSIDE A FLEX ITEM IS SIZED AGAINST THAT ITEM (D970):
+		// a `flex: 1` item beside a 200px one is 200px of a 400px row, so its
+		// own two `flex: 1` items are 100px each and the second starts at
+		// 75pt -- where it read the item's width from before the outer row
+		// was resolved.
+		check("a flex row inside a flex item shares the item's width",
+			at(`<div style="display:flex;width:400px"><div style="display:flex;flex:1">`+
+				item("flex:1", "ab")+item("flex:1", "cd")+`</div><p style="width:200px">ef</p></div>`, 2),
+			"75 607.08984375")
 		// AND `space-evenly` IS ITS OWN (D964), not `space-around`: two 14pt
 		// items in 300pt leave 271.96875pt, a third of it before the first.
 		check("and space-evenly spaces the ends like the gaps",
