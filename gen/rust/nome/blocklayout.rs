@@ -1441,9 +1441,21 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let mut q: i32 = 0;
     while q < count {
         let fq: i32 = crate::port::cells_at(kidbuf, kmark + (q * 3));
-        let top: i32 = bl_margin(bm_at(model, fr_at(frags, fq, ff_box()), bm_margin_block_start()));
-        let used: i32 = ca_outer(cands, q);
+        let kq: i32 = fr_at(frags, fq, ff_box());
+        let top: i32 = bl_margin(bm_at(model, kq, bm_margin_block_start()));
+        let bot: i32 = bl_margin(bm_at(model, kq, bm_margin_block_end()));
+        let used: i32 = ca_item_cross(cands, q, cross, ca_none(), ca_none(), af_at(facts, kq, af_height_auto()));
         let down: i32 = ebs + (top + ca_offset(cands, q, cross, used, 0));
+        // AND `stretch` MAKES THE ITEM AS TALL AS THE LINE
+        // (D947), §9.4 step 11 by `ca-item-cross`, whose `auto`
+        // is the CASCADE's -- `af-height-auto` -- because the
+        // text pass writes a paragraph's measured height into
+        // `bm-block-size`. Its contents
+        // do not depend on its height, so the fragment's block
+        // size is set rather than the item laid out again.
+        if used != ca_outer(cands, q) {
+            crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), used - (top + bot));
+        }
         crate::port::cells_set(kidbuf, (kmark + (q * 3)) + 2, down);
         q += 1;
     }

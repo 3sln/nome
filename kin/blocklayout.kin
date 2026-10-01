@@ -39,7 +39,8 @@
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner]]
             [nome.display :refer [ot-inline it-flow it-flex]]
             [nome.flexmain :refer [mn-box]]
-            [nome.flexcross :refer [ca-line-cross ca-offset ca-none ca-outer]]
+            [nome.flexcross :refer [ca-line-cross ca-offset ca-none ca-outer
+                                    ca-item-cross]]
             [nome.floats :refer [fl-clear fl-fit fl-band-width
                                  fl-band-start]]
             [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-push aj-through
@@ -58,7 +59,7 @@
             [nome.fragment :refer [fr-push fr-attach fr-complete
                                    fr-no-baseline fr-count fl-count fr-at
                                    fr-child fr-child-block ff-block-size
-                                   ff-inline-size ff-break ff-box]]
+                                   ff-inline-size ff-break ff-box fr-stride]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot bit-and]]))
 
@@ -1635,9 +1636,7 @@
 ;; touched, so a flex container inside an item has finished with it first.
 ;;
 ;; MONOLITHIC, and stated: a flex container is laid out whole, like an
-;; inline-block, rather than broken between pages. `align-self: stretch`, the
-;; initial value, does not stretch yet -- that is a second layout of the item at
-;; the line's cross size -- so it places at the start like `flex-start`.
+;; inline-block, rather than broken between pages.
 
 (declarefn bl-layout)
 
@@ -1724,10 +1723,22 @@
             ^:mut ^I32 q 0]
         (while (< q count)
           (do (let [^I32 fq (cells-at kidbuf (+ kmark (* q 3)))
-                    ^I32 top (bl-margin (bm-at model (fr-at frags fq (ff-box))
-                                               (bm-margin-block-start)))
-                    ^I32 used (ca-outer cands q)
+                    ^I32 kq (fr-at frags fq (ff-box))
+                    ^I32 top (bl-margin (bm-at model kq (bm-margin-block-start)))
+                    ^I32 bot (bl-margin (bm-at model kq (bm-margin-block-end)))
+                    ^I32 used (ca-item-cross cands q cross (ca-none) (ca-none)
+                                             (af-at facts kq (af-height-auto)))
                     ^I32 down (+ ebs (+ top (ca-offset cands q cross used 0)))]
+                (comment "AND `stretch` MAKES THE ITEM AS TALL AS THE LINE")
+                (comment "(D947), §9.4 step 11 by `ca-item-cross`, whose `auto`")
+                (comment "is the CASCADE's -- `af-height-auto` -- because the")
+                (comment "text pass writes a paragraph's measured height into")
+                (comment "`bm-block-size`. Its contents")
+                (comment "do not depend on its height, so the fragment's block")
+                (comment "size is set rather than the item laid out again.")
+                (if (!= used (ca-outer cands q))
+                  (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
+                             (- used (+ top bot))))
                 (cells-set kidbuf (+ (+ kmark (* q 3)) 2) down))
               (set q (+ q 1))))
         (let [^I32 span (bl-flush links kidbuf kmark)

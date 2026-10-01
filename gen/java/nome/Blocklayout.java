@@ -1432,9 +1432,21 @@ public final class Blocklayout {
         int q = 0;
         while (q < count) {
             int fq = nome.Port.cellsAt(kidbuf, kmark + (q * 3));
-            int top = blMargin(bmAt(model, Fragment.frAt(frags, fq, Fragment.ffBox()), bmMarginBlockStart()));
-            int used = Flexcross.caOuter(cands, q);
+            int kq = Fragment.frAt(frags, fq, Fragment.ffBox());
+            int top = blMargin(bmAt(model, kq, bmMarginBlockStart()));
+            int bot = blMargin(bmAt(model, kq, bmMarginBlockEnd()));
+            int used = Flexcross.caItemCross(cands, q, cross, Flexcross.caNone(), Flexcross.caNone(), Adjoin.afAt(facts, kq, Adjoin.afHeightAuto()));
             int down = ebs + (top + Flexcross.caOffset(cands, q, cross, used, 0));
+            // AND `stretch` MAKES THE ITEM AS TALL AS THE LINE
+            // (D947), §9.4 step 11 by `ca-item-cross`, whose `auto`
+            // is the CASCADE's -- `af-height-auto` -- because the
+            // text pass writes a paragraph's measured height into
+            // `bm-block-size`. Its contents
+            // do not depend on its height, so the fragment's block
+            // size is set rather than the item laid out again.
+            if (used != Flexcross.caOuter(cands, q)) {
+                nome.Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), used - (top + bot));
+            }
             nome.Port.cellsSet(kidbuf, (kmark + (q * 3)) + 2, down);
             q += 1;
         }

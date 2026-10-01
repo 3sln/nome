@@ -1569,9 +1569,21 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var q int32 = 0
 	for q < count {
 		var fq int32 = port.CellsAt(kidbuf, kmark+(q*3))
-		var top int32 = BlMargin(BmAt(model, fragment.FrAt(frags, fq, fragment.FfBox()), BmMarginBlockStart()))
-		var used int32 = flexcross.CaOuter(cands, q)
+		var kq int32 = fragment.FrAt(frags, fq, fragment.FfBox())
+		var top int32 = BlMargin(BmAt(model, kq, BmMarginBlockStart()))
+		var bot int32 = BlMargin(BmAt(model, kq, BmMarginBlockEnd()))
+		var used int32 = flexcross.CaItemCross(cands, q, cross, flexcross.CaNone(), flexcross.CaNone(), adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()))
 		var down int32 = ebs + (top + flexcross.CaOffset(cands, q, cross, used, 0))
+		// AND `stretch` MAKES THE ITEM AS TALL AS THE LINE
+		// (D947), §9.4 step 11 by `ca-item-cross`, whose `auto`
+		// is the CASCADE's -- `af-height-auto` -- because the
+		// text pass writes a paragraph's measured height into
+		// `bm-block-size`. Its contents
+		// do not depend on its height, so the fragment's block
+		// size is set rather than the item laid out again.
+		if used != flexcross.CaOuter(cands, q) {
+			port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), used-(top+bot))
+		}
 		port.CellsSet(kidbuf, (kmark+(q*3))+2, down)
 		q += 1
 	}

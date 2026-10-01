@@ -3046,6 +3046,24 @@ func main() {
 			at(`<div style="display:flex">`+item("margin-left:20px", "ab")+item("", "cd")+`</div>`, 0)+" / "+
 				at(`<div style="display:flex">`+item("margin-left:20px", "ab")+item("", "cd")+`</div>`, 2),
 			"15 607.08984375 / 29.015625 607.08984375")
+		// AND `stretch`, THE INITIAL VALUE, MAKES AN ITEM AS TALL AS ITS LINE
+		// (D947): a 20px item's green background beside a 60px one is 60px,
+		// 45pt -- and 15pt with `align-self: flex-start`.
+		fillH := func(body string) string {
+			m := regexp.MustCompile(`[0-9.]+ ([0-9.]+) m\n[0-9.]+ [0-9.]+ l\n[0-9.]+ ([0-9.]+) l`).FindStringSubmatch(string(dtDoc(body)))
+			if m == nil {
+				return "no fill"
+			}
+			a, _ := strconv.ParseFloat(m[1], 64)
+			b, _ := strconv.ParseFloat(m[2], 64)
+			return fmt.Sprint(a - b)
+		}
+		check("and stretch makes an item as tall as its line",
+			fillH(`<div style="display:flex">`+item("background-color:#00ff00", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
+				fillH(`<div style="display:flex">`+item("background-color:#00ff00;align-self:flex-start", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
+				fillH(`<div style="display:flex">`+item("background-color:#00ff00;height:30px", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
+				fillH(`<div style="display:flex">`+item("background-color:#00ff00;margin-top:10px", "ab")+item("line-height:60px", "cd")+`</div>`),
+			"45 / 15 / 22.5 / 37.5")
 		// AND A CONTAINER WITH A HEIGHT IS ITS LINE'S HEIGHT, §9.4 step 8: a
 		// `flex-end` item in a 100px container sits 80px down, 60pt.
 		check("and a container's own height is its line's",
