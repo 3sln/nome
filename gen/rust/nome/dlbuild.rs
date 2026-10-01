@@ -10,6 +10,7 @@ use crate::nome::objectfit::*;
 use crate::nome::paint::*;
 use crate::nome::raster::*;
 use crate::nome::round::*;
+use crate::nome::trig::*;
 use crate::nome::wm::*;
 
 pub fn bg_stride() -> i32 {
@@ -93,15 +94,29 @@ pub fn bs_space(borders: &mut crate::port::Cells, r#box: i32, side: i32) -> i32 
 pub fn bs_colour(borders: &mut crate::port::Cells, r#box: i32, side: i32) -> i32 {
     return bs_cell(borders, r#box, side, 3, 0);
 }
+pub fn bs_runs(borders: &mut crate::port::Cells, r#box: i32, side: i32) -> i32 {
+    // Does this side become a RUN of marks -- `dotted` or `dashed` with
+    // a width and a colour (D922)? The other half of `bs-paints`.
+    if bs_width(borders, r#box, side) <= 0 {
+        return 0;
+    }
+    if bs_space(borders, r#box, side) == bg_none() {
+        return 0;
+    }
+    if bs_style(borders, r#box, side) == bd_dotted() {
+        return 1;
+    }
+    if bs_style(borders, r#box, side) == bd_dashed() {
+        return 1;
+    }
+    return 0;
+}
 pub fn bs_paints(borders: &mut crate::port::Cells, r#box: i32, side: i32) -> i32 {
     // Does this side become a band? EVERY STYLE BUT `dotted` AND
     // `dashed` SINCE D921: `solid`, `inset` and `outset` are one band,
     // `double` two lines of a third (`bd-thirds`), and `groove` and
     // `ridge` two halves (`bd-halves`). `dotted` and `dashed` are runs
-    // of marks (`bd-run`), which is a walk this does not have yet.
-    // 
-    // A law asserts a `dashed` side writes NOTHING, so landing the runs
-    // fails that law rather than needing this paragraph read.
+    // of marks, which `bs-runs` answers and `db-run` draws (D922).
     if bs_width(borders, r#box, side) <= 0 {
         return 0;
     }
@@ -617,6 +632,100 @@ pub(crate) fn db_part(mut quad: &mut crate::port::Cells, width: i32, style: i32,
     }
     return 0;
 }
+pub(crate) fn db_mark(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, dot: i32) -> i32 {
+    // One mark as a path: the rectangle for a dash, and for a dot the
+    // circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
+    // a ring of twenty-four points, which the tape can carry where it
+    // cannot carry a curve. Twenty-four keeps a 20px dot's flats under
+    // a tenth of a pixel from the circle.
+    crate::port::cells_drop(path, 0);
+    crate::port::cells_push(path, 1);
+    if dot == 0 {
+        crate::port::cells_push(path, 4);
+        crate::port::cells_push(path, x);
+        crate::port::cells_push(path, y);
+        crate::port::cells_push(path, x + w);
+        crate::port::cells_push(path, y);
+        crate::port::cells_push(path, x + w);
+        crate::port::cells_push(path, y + h);
+        crate::port::cells_push(path, x);
+        crate::port::cells_push(path, y + h);
+        return 0;
+    }
+    crate::port::cells_push(path, 24);
+    let rx: i32 = w / 2;
+    let ry: i32 = h / 2;
+    let cx: i32 = x + (w / 2);
+    let cy: i32 = y + (h / 2);
+    let mut k: i32 = 0;
+    while k < 24 {
+        let turn: i32 = (k * tg_turn()) / 24;
+        crate::port::cells_push(path, cx + lu_scale(rx, tg_cos(turn), tg_one()));
+        crate::port::cells_push(path, cy + lu_scale(ry, tg_sin(turn), tg_one()));
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn db_run(borders: &mut crate::port::Cells, r#box: i32, side: i32, x: i32, y: i32, w: i32, h: i32, top: i32, right: i32, bottom: i32, left: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // A `dotted` or `dashed` side, as its band for a CLIP and its marks
+    // as fills inside it. Answers how many commands it wrote.
+    // 
+    // THE CLIP IS THE BAND, so the marks at the ends are mitred against
+    // the neighbouring sides exactly as a solid band is -- §4.4's
+    // transition -- and each mark is drawn as a whole across the side's
+    // depth. `bd-run` places a mark at EACH END and spreads the rest,
+    // which is §3.2's `spacing that makes the corners symmetrical`, and
+    // `bd-mark` pins both ends so the gaps differ by a unit at most.
+    let own: i32 = bs_width(borders, r#box, side);
+    let style: i32 = bs_style(borders, r#box, side);
+    let mut dot: i32 = 0;
+    let mut length: i32 = w;
+    let mut wrote: i32 = 0;
+    if style == bd_dotted() {
+        dot = 1;
+    }
+    if side == bd_left() {
+        length = h;
+    }
+    if side == bd_right() {
+        length = h;
+    }
+    bd_run(quad, length, own, style);
+    if crate::port::cells_len(quad) < 2 {
+        return 0;
+    }
+    let n: i32 = crate::port::cells_at(quad, 0);
+    let mark: i32 = crate::port::cells_at(quad, 1);
+    let space: i32 = bs_space(borders, r#box, side);
+    let colour: i32 = bs_colour(borders, r#box, side);
+    bd_side(quad, x, y, w, h, top, right, bottom, left, side);
+    db_ring(path, quad);
+    dl_put_clip(tape, ra_nonzero(), path);
+    wrote = 1;
+    let mut i: i32 = 0;
+    while i < n {
+        let at: i32 = bd_mark(i, n, length, mark);
+        // A MARK SPANS THE SIDE'S DEPTH from the border box's
+        // edge, along the side from its first corner.
+        if side == bd_top() {
+            db_mark(path, x + at, y, mark, own, dot);
+        }
+        if side == bd_bottom() {
+            db_mark(path, x + at, (y + h) - own, mark, own, dot);
+        }
+        if side == bd_left() {
+            db_mark(path, x, y + at, own, mark, dot);
+        }
+        if side == bd_right() {
+            db_mark(path, (x + w) - own, y + at, own, mark, dot);
+        }
+        dl_put_fill(tape, ra_nonzero(), space, colour, path);
+        wrote += 1;
+        i += 1;
+    }
+    dl_put_unclip(tape);
+    return wrote + 1;
+}
 pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's border, as up to four bands. Answers how many it wrote.
     // 
@@ -676,6 +785,9 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: 
                 }
                 ring += 1;
             }
+        }
+        if bs_runs(borders, r#box, side) == 1 {
+            wrote += db_run(borders, r#box, side, x, y, w, h, top, right, bottom, left, path, quad, tape);
         }
         side += 1;
     }
@@ -856,10 +968,10 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(colours, 255);
     // AND THE BORDERS: box 0 has four bands of unequal width, which is
     // what makes the mitre visible -- equal widths are the one case a
-    // forty-five degree split gets right. Box 1 has a `dashed` side
-    // this producer does not answer and a `bd-none` side, so its
-    // border step writes ONE band; box 2 is left off the end of the
-    // arena entirely and writes none.
+    // forty-five degree split gets right. Box 1 has a `dashed` side,
+    // which since D922 is a clipped run of dashes, and a `bd-none`
+    // side; box 2 is left off the end of the arena entirely and
+    // writes none.
     let mut side: i32 = 0;
     while side < bd_sides() {
         crate::port::cells_push(borders, 64 + (side * 32));

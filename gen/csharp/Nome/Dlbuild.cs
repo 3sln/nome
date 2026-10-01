@@ -86,15 +86,29 @@ public static class Dlbuild {
     public static int BsColour(nome.Port.Cells borders, int box, int side) {
         return BsCell(borders, box, side, 3, 0);
     }
+    public static int BsRuns(nome.Port.Cells borders, int box, int side) {
+        // Does this side become a RUN of marks -- `dotted` or `dashed` with
+        // a width and a colour (D922)? The other half of `bs-paints`.
+        if (BsWidth(borders, box, side) <= 0) {
+            return 0;
+        }
+        if (BsSpace(borders, box, side) == BgNone()) {
+            return 0;
+        }
+        if (BsStyle(borders, box, side) == Border.BdDotted()) {
+            return 1;
+        }
+        if (BsStyle(borders, box, side) == Border.BdDashed()) {
+            return 1;
+        }
+        return 0;
+    }
     public static int BsPaints(nome.Port.Cells borders, int box, int side) {
         // Does this side become a band? EVERY STYLE BUT `dotted` AND
         // `dashed` SINCE D921: `solid`, `inset` and `outset` are one band,
         // `double` two lines of a third (`bd-thirds`), and `groove` and
         // `ridge` two halves (`bd-halves`). `dotted` and `dashed` are runs
-        // of marks (`bd-run`), which is a walk this does not have yet.
-        // 
-        // A law asserts a `dashed` side writes NOTHING, so landing the runs
-        // fails that law rather than needing this paragraph read.
+        // of marks, which `bs-runs` answers and `db-run` draws (D922).
         if (BsWidth(borders, box, side) <= 0) {
             return 0;
         }
@@ -610,6 +624,100 @@ public static class Dlbuild {
         }
         return 0;
     }
+    internal static int DbMark(nome.Port.Cells path, int x, int y, int w, int h, int dot) {
+        // One mark as a path: the rectangle for a dash, and for a dot the
+        // circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
+        // a ring of twenty-four points, which the tape can carry where it
+        // cannot carry a curve. Twenty-four keeps a 20px dot's flats under
+        // a tenth of a pixel from the circle.
+        nome.Port.CellsDrop(path, 0);
+        nome.Port.CellsPush(path, 1);
+        if (dot == 0) {
+            nome.Port.CellsPush(path, 4);
+            nome.Port.CellsPush(path, x);
+            nome.Port.CellsPush(path, y);
+            nome.Port.CellsPush(path, x + w);
+            nome.Port.CellsPush(path, y);
+            nome.Port.CellsPush(path, x + w);
+            nome.Port.CellsPush(path, y + h);
+            nome.Port.CellsPush(path, x);
+            nome.Port.CellsPush(path, y + h);
+            return 0;
+        }
+        nome.Port.CellsPush(path, 24);
+        int rx = w / 2;
+        int ry = h / 2;
+        int cx = x + (w / 2);
+        int cy = y + (h / 2);
+        int k = 0;
+        while (k < 24) {
+            int turn = (k * Trig.TgTurn()) / 24;
+            nome.Port.CellsPush(path, cx + Lu.LuScale(rx, Trig.TgCos(turn), Trig.TgOne()));
+            nome.Port.CellsPush(path, cy + Lu.LuScale(ry, Trig.TgSin(turn), Trig.TgOne()));
+            k += 1;
+        }
+        return 0;
+    }
+    internal static int DbRun(nome.Port.Cells borders, int box, int side, int x, int y, int w, int h, int top, int right, int bottom, int left, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // A `dotted` or `dashed` side, as its band for a CLIP and its marks
+        // as fills inside it. Answers how many commands it wrote.
+        // 
+        // THE CLIP IS THE BAND, so the marks at the ends are mitred against
+        // the neighbouring sides exactly as a solid band is -- §4.4's
+        // transition -- and each mark is drawn as a whole across the side's
+        // depth. `bd-run` places a mark at EACH END and spreads the rest,
+        // which is §3.2's `spacing that makes the corners symmetrical`, and
+        // `bd-mark` pins both ends so the gaps differ by a unit at most.
+        int own = BsWidth(borders, box, side);
+        int style = BsStyle(borders, box, side);
+        int dot = 0;
+        int length = w;
+        int wrote = 0;
+        if (style == Border.BdDotted()) {
+            dot = 1;
+        }
+        if (side == Border.BdLeft()) {
+            length = h;
+        }
+        if (side == Border.BdRight()) {
+            length = h;
+        }
+        Border.BdRun(quad, length, own, style);
+        if (nome.Port.CellsLen(quad) < 2) {
+            return 0;
+        }
+        int n = nome.Port.CellsAt(quad, 0);
+        int mark = nome.Port.CellsAt(quad, 1);
+        int space = BsSpace(borders, box, side);
+        int colour = BsColour(borders, box, side);
+        Border.BdSide(quad, x, y, w, h, top, right, bottom, left, side);
+        DbRing(path, quad);
+        Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+        wrote = 1;
+        int i = 0;
+        while (i < n) {
+            int at = Border.BdMark(i, n, length, mark);
+            // A MARK SPANS THE SIDE'S DEPTH from the border box's
+            // edge, along the side from its first corner.
+            if (side == Border.BdTop()) {
+                DbMark(path, x + at, y, mark, own, dot);
+            }
+            if (side == Border.BdBottom()) {
+                DbMark(path, x + at, (y + h) - own, mark, own, dot);
+            }
+            if (side == Border.BdLeft()) {
+                DbMark(path, x, y + at, own, mark, dot);
+            }
+            if (side == Border.BdRight()) {
+                DbMark(path, (x + w) - own, y + at, own, mark, dot);
+            }
+            Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, path);
+            wrote += 1;
+            i += 1;
+        }
+        Displaylist.DlPutUnclip(tape);
+        return wrote + 1;
+    }
     internal static int DbBands(nome.Port.Cells borders, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's border, as up to four bands. Answers how many it wrote.
         // 
@@ -669,6 +777,9 @@ public static class Dlbuild {
                     }
                     ring += 1;
                 }
+            }
+            if (BsRuns(borders, box, side) == 1) {
+                wrote += DbRun(borders, box, side, x, y, w, h, top, right, bottom, left, path, quad, tape);
             }
             side += 1;
         }
@@ -849,10 +960,10 @@ public static class Dlbuild {
         nome.Port.CellsPush(colours, 255);
         // AND THE BORDERS: box 0 has four bands of unequal width, which is
         // what makes the mitre visible -- equal widths are the one case a
-        // forty-five degree split gets right. Box 1 has a `dashed` side
-        // this producer does not answer and a `bd-none` side, so its
-        // border step writes ONE band; box 2 is left off the end of the
-        // arena entirely and writes none.
+        // forty-five degree split gets right. Box 1 has a `dashed` side,
+        // which since D922 is a clipped run of dashes, and a `bd-none`
+        // side; box 2 is left off the end of the arena entirely and
+        // writes none.
         int side = 0;
         while (side < Border.BdSides()) {
             nome.Port.CellsPush(borders, 64 + (side * 32));

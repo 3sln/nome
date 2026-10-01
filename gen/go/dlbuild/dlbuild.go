@@ -14,6 +14,7 @@ import (
 	"nome/port"
 	"nome/raster"
 	"nome/round"
+	"nome/trig"
 	"nome/wm"
 )
 
@@ -110,15 +111,30 @@ func BsColour(borders *port.Cells, box int32, side int32) int32 {
 	return bsCell(borders, box, side, 3, 0)
 }
 
+func BsRuns(borders *port.Cells, box int32, side int32) int32 {
+	// Does this side become a RUN of marks -- `dotted` or `dashed` with
+	// a width and a colour (D922)? The other half of `bs-paints`.
+	if BsWidth(borders, box, side) <= 0 {
+		return 0
+	}
+	if BsSpace(borders, box, side) == BgNone() {
+		return 0
+	}
+	if BsStyle(borders, box, side) == border.BdDotted() {
+		return 1
+	}
+	if BsStyle(borders, box, side) == border.BdDashed() {
+		return 1
+	}
+	return 0
+}
+
 func BsPaints(borders *port.Cells, box int32, side int32) int32 {
 	// Does this side become a band? EVERY STYLE BUT `dotted` AND
 	// `dashed` SINCE D921: `solid`, `inset` and `outset` are one band,
 	// `double` two lines of a third (`bd-thirds`), and `groove` and
 	// `ridge` two halves (`bd-halves`). `dotted` and `dashed` are runs
-	// of marks (`bd-run`), which is a walk this does not have yet.
-	//
-	// A law asserts a `dashed` side writes NOTHING, so landing the runs
-	// fails that law rather than needing this paragraph read.
+	// of marks, which `bs-runs` answers and `db-run` draws (D922).
 	if BsWidth(borders, box, side) <= 0 {
 		return 0
 	}
@@ -673,6 +689,102 @@ func dbPart(quad *port.Cells, width int32, style int32, which int32) int32 {
 	return 0
 }
 
+func dbMark(path *port.Cells, x int32, y int32, w int32, h int32, dot int32) int32 {
+	// One mark as a path: the rectangle for a dash, and for a dot the
+	// circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
+	// a ring of twenty-four points, which the tape can carry where it
+	// cannot carry a curve. Twenty-four keeps a 20px dot's flats under
+	// a tenth of a pixel from the circle.
+	port.CellsDrop(path, 0)
+	port.CellsPush(path, 1)
+	if dot == 0 {
+		port.CellsPush(path, 4)
+		port.CellsPush(path, x)
+		port.CellsPush(path, y)
+		port.CellsPush(path, x+w)
+		port.CellsPush(path, y)
+		port.CellsPush(path, x+w)
+		port.CellsPush(path, y+h)
+		port.CellsPush(path, x)
+		port.CellsPush(path, y+h)
+		return 0
+	}
+	port.CellsPush(path, 24)
+	var rx int32 = w / 2
+	var ry int32 = h / 2
+	var cx int32 = x + (w / 2)
+	var cy int32 = y + (h / 2)
+	var k int32 = 0
+	for k < 24 {
+		var turn int32 = (k * trig.TgTurn()) / 24
+		port.CellsPush(path, cx+lu.LuScale(rx, trig.TgCos(turn), trig.TgOne()))
+		port.CellsPush(path, cy+lu.LuScale(ry, trig.TgSin(turn), trig.TgOne()))
+		k += 1
+	}
+	return 0
+}
+
+func dbRun(borders *port.Cells, box int32, side int32, x int32, y int32, w int32, h int32, top int32, right int32, bottom int32, left int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	// A `dotted` or `dashed` side, as its band for a CLIP and its marks
+	// as fills inside it. Answers how many commands it wrote.
+	//
+	// THE CLIP IS THE BAND, so the marks at the ends are mitred against
+	// the neighbouring sides exactly as a solid band is -- §4.4's
+	// transition -- and each mark is drawn as a whole across the side's
+	// depth. `bd-run` places a mark at EACH END and spreads the rest,
+	// which is §3.2's `spacing that makes the corners symmetrical`, and
+	// `bd-mark` pins both ends so the gaps differ by a unit at most.
+	var own int32 = BsWidth(borders, box, side)
+	var style int32 = BsStyle(borders, box, side)
+	var dot int32 = 0
+	var length int32 = w
+	var wrote int32 = 0
+	if style == border.BdDotted() {
+		dot = 1
+	}
+	if side == border.BdLeft() {
+		length = h
+	}
+	if side == border.BdRight() {
+		length = h
+	}
+	border.BdRun(quad, length, own, style)
+	if port.CellsLen(quad) < 2 {
+		return 0
+	}
+	var n int32 = port.CellsAt(quad, 0)
+	var mark int32 = port.CellsAt(quad, 1)
+	var space int32 = BsSpace(borders, box, side)
+	var colour int32 = BsColour(borders, box, side)
+	border.BdSide(quad, x, y, w, h, top, right, bottom, left, side)
+	dbRing(path, quad)
+	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+	wrote = 1
+	var i int32 = 0
+	for i < n {
+		var at int32 = border.BdMark(i, n, length, mark)
+		// A MARK SPANS THE SIDE'S DEPTH from the border box's
+		// edge, along the side from its first corner.
+		if side == border.BdTop() {
+			dbMark(path, x+at, y, mark, own, dot)
+		}
+		if side == border.BdBottom() {
+			dbMark(path, x+at, (y+h)-own, mark, own, dot)
+		}
+		if side == border.BdLeft() {
+			dbMark(path, x, y+at, own, mark, dot)
+		}
+		if side == border.BdRight() {
+			dbMark(path, (x+w)-own, y+at, own, mark, dot)
+		}
+		displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, path)
+		wrote += 1
+		i += 1
+	}
+	displaylist.DlPutUnclip(tape)
+	return wrote + 1
+}
+
 func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One box's border, as up to four bands. Answers how many it wrote.
 	//
@@ -732,6 +844,9 @@ func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32,
 				}
 				ring += 1
 			}
+		}
+		if BsRuns(borders, box, side) == 1 {
+			wrote += dbRun(borders, box, side, x, y, w, h, top, right, bottom, left, path, quad, tape)
 		}
 		side += 1
 	}
@@ -914,10 +1029,10 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	port.CellsPush(colours, 255)
 	// AND THE BORDERS: box 0 has four bands of unequal width, which is
 	// what makes the mitre visible -- equal widths are the one case a
-	// forty-five degree split gets right. Box 1 has a `dashed` side
-	// this producer does not answer and a `bd-none` side, so its
-	// border step writes ONE band; box 2 is left off the end of the
-	// arena entirely and writes none.
+	// forty-five degree split gets right. Box 1 has a `dashed` side,
+	// which since D922 is a clipped run of dashes, and a `bd-none`
+	// side; box 2 is left off the end of the arena entirely and
+	// writes none.
 	var side int32 = 0
 	for side < border.BdSides() {
 		port.CellsPush(borders, 64+(side*32))

@@ -952,6 +952,15 @@ func main() {
 	dbl, grv, ins := bordered("double"), bordered("groove"), bordered("inset")
 	check("a double border is eight lines and a groove eight halves",
 		fmt.Sprint(displaylist.DlCount(dbl), displaylist.DlCount(grv)), "8 8")
+	// AND `dotted` AND `dashed` ARE RUNS (D922): each side a clip of its band,
+	// its marks, and the unclip. The box is 212px by 112px at 6px: dashes of
+	// 12px, twelve across and seven down; dots of 6px, eighteen and ten.
+	dsh, dtt := bordered("dashed"), bordered("dotted")
+	check("a dashed border is four runs of dashes in their bands",
+		fmt.Sprint(displaylist.DlCount(dsh), displaylist.DlOp(dsh, 0) == displaylist.DlClipPush()),
+		"46 true")
+	check("and a dotted one four runs of round dots",
+		fmt.Sprint(displaylist.DlCount(dtt)), "64")
 	check("and an inset border is four bands, dark on top and lit below",
 		fmt.Sprint(displaylist.DlCount(ins), displaylist.DlFillColour(ins, 0),
 			displaylist.DlFillColour(ins, displaylist.DlNext(ins, displaylist.DlNext(ins, 0)))),
@@ -976,15 +985,20 @@ func main() {
 	mAt := displaylist.DlFillPathAt(tapeMitre, 0)
 	check("so the top band reaches the corner",
 		fmt.Sprint(port.CellsAt(tapeMitre, mAt+8)), "0")
-	// AND A `dashed` SIDE IS NOT A BAND YET, which is the boundary written as a
-	// row: `bd-run` answers the marks and the producer has no walk for them.
-	// Three dashed sides and one solid is ONE command.
+	// AND A `dashed` SIDE IS A RUN AND A `solid` ONE BESIDE IT STILL A BAND
+	// (D922): three dashed sides and a solid left are three clipped runs and,
+	// last, one fill.
 	tapeDash, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
 		`p{height:100px;margin:0;border:1px dashed #ff0000;`+
 		`border-left-style:solid}`+
 		`</style></head><body><p>a</p></body></html>`, 0)
-	check("and a dashed side is not a band yet",
-		fmt.Sprint(displaylist.DlCount(tapeDash)), "1")
+	lastDash := int32(0)
+	for at := int32(0); at < port.CellsLen(tapeDash); at = displaylist.DlNext(tapeDash, at) {
+		lastDash = at
+	}
+	check("and a dashed side is a run beside a solid band",
+		fmt.Sprint(displaylist.DlOp(tapeDash, 0) == displaylist.DlClipPush(),
+			displaylist.DlOp(tapeDash, lastDash) == displaylist.DlFill()), "true true")
 	// AND A BACKGROUND AND A BORDER ARE BOTH PAINTED, IN THAT ORDER, which is
 	// Appendix E's step 2 before its step 4 -- and the row that says the two
 	// phases share one walk rather than being two producers.

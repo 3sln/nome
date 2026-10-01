@@ -13,13 +13,14 @@
             [nome.dlbuild :refer [db-page db-dark bg-stride bg-none bg-space
                                   bg-colour bs-stride bs-side-stride
                                   bs-width bs-style bs-space bs-colour
-                                  bs-paints tx-stride tx-runs-at tx-lines
+                                  bs-paints bs-runs tx-stride tx-runs-at tx-lines
                                   tx-font tx-size tx-space tx-colour tx-owner
                                   im-stride im-id im-at
                                   bi-stride bi-id bi-at dk-beneath
                                   dk-through]]
             [nome.displaylist :refer [dl-walkable dl-count dl-op dl-fill
                                       dl-group dl-ungroup dl-group-alpha
+                                      dl-clip-push dl-clip-pop
                                       dl-fill-colour dl-fill-space
                                       dl-fill-path-at dl-fill-path-len
                                       dl-arg dl-next dl-glyphs
@@ -39,7 +40,7 @@
             [nome.border :refer [bd-top bd-right bd-bottom bd-left bd-sides
                                  bd-none bd-hidden bd-solid bd-dashed
                                  bd-double bd-groove bd-ridge bd-inset
-                                 bd-outset]]
+                                 bd-outset bd-dotted]]
             [nome.round :refer [rd-fp-stride]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if comment do
@@ -332,28 +333,6 @@
     (assert-eq (bs-paints borders 0 (bd-bottom)) 0 "nor a side with no colour")
     (assert-eq (bs-paints borders 0 (bd-left)) 0 "nor `hidden`")))
 
-;; AND A STYLE THIS PRODUCER DOES NOT ANSWER WRITES NOTHING, which is the second
-;; boundary stated as a law rather than a paragraph: `dashed` is a run of marks
-;; `bd-run` already answers and this has no walk for. Landing the runs fails this.
-(deftest test-a-style-not-answered-writes-nothing
-  (let [^Cells order (new-cells) ^Cells placed (new-cells)
-        ^Cells frags (new-cells) ^Cells colours (new-cells)
-        ^Cells borders (new-cells) ^Cells texts (new-cells)
-        ^Cells runs (new-cells) ^Cells images (new-cells)
-        ^Cells lattice (new-cells) ^Cells path (new-cells)
-        ^Cells quad (new-cells) ^Cells tape (new-cells)]
-    (push-frag frags 6400 3200)
-    (push-step order 0 (pa-border))
-    (push-place placed 0 0 0 0 0)
-    (push-band borders (bd-dashed) 64 1 11)
-    (push-band borders (bd-solid) 96 1 22)
-    (push-band borders (bd-dashed) 128 1 33)
-    (push-band borders (bd-dashed) 160 1 44)
-    (assert-eq (db-page order placed frags colours borders texts runs images lattice 0 (wm-horizontal-tb)
-                        path quad tape) 1
-               "only the solid side of four is a band yet")
-    (assert-eq (dl-fill-colour tape 0) 22 "and it is the one that is solid")))
-
 ;; ------------------------------------------------- the styles with parts (D921)
 
 (defn ^I32 nth-at [^Cells tape ^I32 n]
@@ -464,6 +443,79 @@
       (assert-eq (dl-fill-colour tape c3) -8372192 "and light inside")
       (assert-eq (dl-fill-colour tape c4) -8372192 "an inset bottom is lit")
       (assert-eq (dl-fill-colour tape c5) -8372192 "and an outset left, raised, is lit too"))))
+
+;; A `dashed` SIDE IS A RUN OF DASHES IN A CLIP OF ITS BAND (D922): the band is
+;; the clip, so the dashes at the corners are mitred as a solid band is, and
+;; `bd-run` puts a dash at EACH END. 64 deep along 6400 is dashes of 128 and
+;; thirty-four of them, from the corner to the corner.
+(deftest test-a-dashed-side-is-a-run-in-its-band
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (band-box order placed frags)
+    (push-band borders (bd-dashed) 64 1 11)
+    (push-band borders (bd-none) 0 1 22)
+    (push-band borders (bd-none) 0 1 33)
+    (push-band borders (bd-none) 0 1 44)
+    (assert-eq (db-page order placed frags colours borders texts runs images
+                        lattice 0 (wm-horizontal-tb) path quad tape) 36
+               "a clip, thirty-four dashes and the unclip")
+    (assert-eq (dl-op tape 0) (dl-clip-push) "the band is the clip")
+    (let [^I32 d1 (nth-at tape 1)
+          ^I32 p1 (dl-fill-path-at tape d1)
+          ^I32 dn (nth-at tape 34)
+          ^I32 pn (dl-fill-path-at tape dn)
+          ^I32 u (nth-at tape 35)]
+      (assert-eq (dl-fill-colour tape d1) 11 "a dash in the side's colour")
+      (assert-eq (dl-arg tape 0 (- p1 1)) 4 "is a rectangle")
+      (assert-eq (dl-arg tape 0 p1) 0 "from the corner")
+      (assert-eq (dl-arg tape 0 (+ p1 2)) 128 "twice the width long")
+      (assert-eq (dl-arg tape 0 (+ p1 5)) 64 "and the side's depth")
+      (assert-eq (dl-arg tape 0 (+ pn 2)) 6400 "and the last one ends at the far corner")
+      (assert-eq (dl-op tape u) (dl-clip-pop) "and the clip is closed"))))
+
+;; AND A RUN IS SILENCED BY THE SAME THREE THINGS A BAND IS: no width, no
+;; colour, or a style that is not a run -- each one cell from a run that paints.
+(deftest test-three-ways-a-side-runs-nothing
+  (let [^Cells borders (new-cells)]
+    (push-band borders (bd-dashed) 0 1 11)
+    (push-band borders (bd-dotted) 96 (bg-none) 22)
+    (push-band borders (bd-none) 128 1 33)
+    (push-band borders (bd-dashed) 160 1 44)
+    (assert-eq (bs-runs borders 0 (bd-top)) 0 "a run of no width runs not")
+    (assert-eq (bs-runs borders 0 (bd-right)) 0 "nor one with no colour")
+    (assert-eq (bs-runs borders 0 (bd-bottom)) 0 "nor a side that is not a run")
+    (assert-eq (bs-runs borders 0 (bd-left)) 1 "and the one that is, does")
+    (assert-eq (bs-paints borders 0 (bd-left)) 0 "and is not a band too")))
+
+;; AND A `dotted` SIDE IS ROUND DOTS, §3.2's `a series of round dots`: as wide as
+;; the side is deep, a ring of twenty-four points inscribed in the square, eleven
+;; of them down a 3200 side 160 wide.
+(deftest test-a-dotted-side-is-round-dots
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (band-box order placed frags)
+    (push-band borders (bd-none) 0 1 11)
+    (push-band borders (bd-none) 0 1 22)
+    (push-band borders (bd-none) 0 1 33)
+    (push-band borders (bd-dotted) 160 1 44)
+    (assert-eq (db-page order placed frags colours borders texts runs images
+                        lattice 0 (wm-horizontal-tb) path quad tape) 13
+               "a clip, eleven dots and the unclip")
+    (let [^I32 d1 (nth-at tape 1)
+          ^I32 p (dl-fill-path-at tape d1)]
+      (assert-eq (dl-arg tape 0 (- p 1)) 24 "a dot is a ring of twenty-four")
+      (assert-eq (dl-arg tape 0 p) 160 "its first point at the square's right")
+      (assert-eq (dl-arg tape 0 (+ p 1)) 80 "half way down it")
+      (assert-eq (dl-arg tape 0 (+ p 12)) 80 "and its sixth a quarter turn on")
+      (assert-eq (dl-arg tape 0 (+ p 13)) 160 "at the bottom"))))
 
 ;; AND A BORDER ARENA NOBODY FILLED PAINTS NOTHING, which is the rule every
 ;; box-indexed arena here follows -- and the reason the absent STYLE is `bd-none`

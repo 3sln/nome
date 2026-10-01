@@ -298,30 +298,6 @@ func TestThreeWaysASidePaintsNothing(t *testing.T) {
 	port.AssertEq(t, dlbuild.BsPaints(borders, 0, border.BdLeft()), 0, "nor `hidden`")
 }
 
-func TestAStyleNotAnsweredWritesNothing(t *testing.T) {
-	var order *port.Cells = port.NewCells()
-	var placed *port.Cells = port.NewCells()
-	var frags *port.Cells = port.NewCells()
-	var colours *port.Cells = port.NewCells()
-	var borders *port.Cells = port.NewCells()
-	var texts *port.Cells = port.NewCells()
-	var runs *port.Cells = port.NewCells()
-	var images *port.Cells = port.NewCells()
-	var lattice *port.Cells = port.NewCells()
-	var path *port.Cells = port.NewCells()
-	var quad *port.Cells = port.NewCells()
-	var tape *port.Cells = port.NewCells()
-	pushFrag(frags, 6400, 3200)
-	pushStep(order, 0, paint.PaBorder())
-	pushPlace(placed, 0, 0, 0, 0, 0)
-	pushBand(borders, border.BdDashed(), 64, 1, 11)
-	pushBand(borders, border.BdSolid(), 96, 1, 22)
-	pushBand(borders, border.BdDashed(), 128, 1, 33)
-	pushBand(borders, border.BdDashed(), 160, 1, 44)
-	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "only the solid side of four is a band yet")
-	port.AssertEq(t, displaylist.DlFillColour(tape, 0), 22, "and it is the one that is solid")
-}
-
 func nthAt(tape *port.Cells, n int32) int32 {
 	// Where the `n`th command begins.
 	var at int32 = 0
@@ -441,6 +417,81 @@ func TestAGrooveIsTwoHalvesInTwoShades(t *testing.T) {
 	port.AssertEq(t, displaylist.DlFillColour(tape, c3), -8372192, "and light inside")
 	port.AssertEq(t, displaylist.DlFillColour(tape, c4), -8372192, "an inset bottom is lit")
 	port.AssertEq(t, displaylist.DlFillColour(tape, c5), -8372192, "and an outset left, raised, is lit too")
+}
+
+func TestADashedSideIsARunInItsBand(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	bandBox(order, placed, frags)
+	pushBand(borders, border.BdDashed(), 64, 1, 11)
+	pushBand(borders, border.BdNone(), 0, 1, 22)
+	pushBand(borders, border.BdNone(), 0, 1, 33)
+	pushBand(borders, border.BdNone(), 0, 1, 44)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 36, "a clip, thirty-four dashes and the unclip")
+	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlClipPush(), "the band is the clip")
+	var d1 int32 = nthAt(tape, 1)
+	var p1 int32 = displaylist.DlFillPathAt(tape, d1)
+	var dn int32 = nthAt(tape, 34)
+	var pn int32 = displaylist.DlFillPathAt(tape, dn)
+	var u int32 = nthAt(tape, 35)
+	port.AssertEq(t, displaylist.DlFillColour(tape, d1), 11, "a dash in the side's colour")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p1-1), 4, "is a rectangle")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p1), 0, "from the corner")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p1+2), 128, "twice the width long")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p1+5), 64, "and the side's depth")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, pn+2), 6400, "and the last one ends at the far corner")
+	port.AssertEq(t, displaylist.DlOp(tape, u), displaylist.DlClipPop(), "and the clip is closed")
+}
+
+func TestThreeWaysASideRunsNothing(t *testing.T) {
+	var borders *port.Cells = port.NewCells()
+	pushBand(borders, border.BdDashed(), 0, 1, 11)
+	pushBand(borders, border.BdDotted(), 96, dlbuild.BgNone(), 22)
+	pushBand(borders, border.BdNone(), 128, 1, 33)
+	pushBand(borders, border.BdDashed(), 160, 1, 44)
+	port.AssertEq(t, dlbuild.BsRuns(borders, 0, border.BdTop()), 0, "a run of no width runs not")
+	port.AssertEq(t, dlbuild.BsRuns(borders, 0, border.BdRight()), 0, "nor one with no colour")
+	port.AssertEq(t, dlbuild.BsRuns(borders, 0, border.BdBottom()), 0, "nor a side that is not a run")
+	port.AssertEq(t, dlbuild.BsRuns(borders, 0, border.BdLeft()), 1, "and the one that is, does")
+	port.AssertEq(t, dlbuild.BsPaints(borders, 0, border.BdLeft()), 0, "and is not a band too")
+}
+
+func TestADottedSideIsRoundDots(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	bandBox(order, placed, frags)
+	pushBand(borders, border.BdNone(), 0, 1, 11)
+	pushBand(borders, border.BdNone(), 0, 1, 22)
+	pushBand(borders, border.BdNone(), 0, 1, 33)
+	pushBand(borders, border.BdDotted(), 160, 1, 44)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 13, "a clip, eleven dots and the unclip")
+	var d1 int32 = nthAt(tape, 1)
+	var p int32 = displaylist.DlFillPathAt(tape, d1)
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p-1), 24, "a dot is a ring of twenty-four")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p), 160, "its first point at the square's right")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p+1), 80, "half way down it")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p+12), 80, "and its sixth a quarter turn on")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p+13), 160, "at the bottom")
 }
 
 func TestABorderArenaNobodyFilledPaintsNothing(t *testing.T) {

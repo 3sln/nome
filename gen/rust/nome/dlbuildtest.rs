@@ -287,30 +287,6 @@ fn test_three_ways_a_side_paints_nothing() {
     crate::port::assert_eq(bs_paints(borders, 0, bd_bottom()), 0, "nor a side with no colour");
     crate::port::assert_eq(bs_paints(borders, 0, bd_left()), 0, "nor `hidden`");
 }
-#[test]
-fn test_a_style_not_answered_writes_nothing() {
-    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    push_frag(frags, 6400, 3200);
-    push_step(order, 0, pa_border());
-    push_place(placed, 0, 0, 0, 0, 0);
-    push_band(borders, bd_dashed(), 64, 1, 11);
-    push_band(borders, bd_solid(), 96, 1, 22);
-    push_band(borders, bd_dashed(), 128, 1, 33);
-    push_band(borders, bd_dashed(), 160, 1, 44);
-    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 1, "only the solid side of four is a band yet");
-    crate::port::assert_eq(dl_fill_colour(tape, 0), 22, "and it is the one that is solid");
-}
 pub(crate) fn nth_at(tape: &mut crate::port::Cells, n: i32) -> i32 {
     // Where the `n`th command begins.
     let mut at: i32 = 0;
@@ -429,6 +405,81 @@ fn test_a_groove_is_two_halves_in_two_shades() {
     crate::port::assert_eq(dl_fill_colour(tape, c3), -8372192, "and light inside");
     crate::port::assert_eq(dl_fill_colour(tape, c4), -8372192, "an inset bottom is lit");
     crate::port::assert_eq(dl_fill_colour(tape, c5), -8372192, "and an outset left, raised, is lit too");
+}
+#[test]
+fn test_a_dashed_side_is_a_run_in_its_band() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    band_box(order, placed, frags);
+    push_band(borders, bd_dashed(), 64, 1, 11);
+    push_band(borders, bd_none(), 0, 1, 22);
+    push_band(borders, bd_none(), 0, 1, 33);
+    push_band(borders, bd_none(), 0, 1, 44);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 36, "a clip, thirty-four dashes and the unclip");
+    crate::port::assert_eq(dl_op(tape, 0), dl_clip_push(), "the band is the clip");
+    let d1: i32 = nth_at(tape, 1);
+    let p1: i32 = dl_fill_path_at(tape, d1);
+    let dn: i32 = nth_at(tape, 34);
+    let pn: i32 = dl_fill_path_at(tape, dn);
+    let u: i32 = nth_at(tape, 35);
+    crate::port::assert_eq(dl_fill_colour(tape, d1), 11, "a dash in the side's colour");
+    crate::port::assert_eq(dl_arg(tape, 0, p1 - 1), 4, "is a rectangle");
+    crate::port::assert_eq(dl_arg(tape, 0, p1), 0, "from the corner");
+    crate::port::assert_eq(dl_arg(tape, 0, p1 + 2), 128, "twice the width long");
+    crate::port::assert_eq(dl_arg(tape, 0, p1 + 5), 64, "and the side's depth");
+    crate::port::assert_eq(dl_arg(tape, 0, pn + 2), 6400, "and the last one ends at the far corner");
+    crate::port::assert_eq(dl_op(tape, u), dl_clip_pop(), "and the clip is closed");
+}
+#[test]
+fn test_three_ways_a_side_runs_nothing() {
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_band(borders, bd_dashed(), 0, 1, 11);
+    push_band(borders, bd_dotted(), 96, bg_none(), 22);
+    push_band(borders, bd_none(), 128, 1, 33);
+    push_band(borders, bd_dashed(), 160, 1, 44);
+    crate::port::assert_eq(bs_runs(borders, 0, bd_top()), 0, "a run of no width runs not");
+    crate::port::assert_eq(bs_runs(borders, 0, bd_right()), 0, "nor one with no colour");
+    crate::port::assert_eq(bs_runs(borders, 0, bd_bottom()), 0, "nor a side that is not a run");
+    crate::port::assert_eq(bs_runs(borders, 0, bd_left()), 1, "and the one that is, does");
+    crate::port::assert_eq(bs_paints(borders, 0, bd_left()), 0, "and is not a band too");
+}
+#[test]
+fn test_a_dotted_side_is_round_dots() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    band_box(order, placed, frags);
+    push_band(borders, bd_none(), 0, 1, 11);
+    push_band(borders, bd_none(), 0, 1, 22);
+    push_band(borders, bd_none(), 0, 1, 33);
+    push_band(borders, bd_dotted(), 160, 1, 44);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 13, "a clip, eleven dots and the unclip");
+    let d1: i32 = nth_at(tape, 1);
+    let p: i32 = dl_fill_path_at(tape, d1);
+    crate::port::assert_eq(dl_arg(tape, 0, p - 1), 24, "a dot is a ring of twenty-four");
+    crate::port::assert_eq(dl_arg(tape, 0, p), 160, "its first point at the square's right");
+    crate::port::assert_eq(dl_arg(tape, 0, p + 1), 80, "half way down it");
+    crate::port::assert_eq(dl_arg(tape, 0, p + 12), 80, "and its sixth a quarter turn on");
+    crate::port::assert_eq(dl_arg(tape, 0, p + 13), 160, "at the bottom");
 }
 #[test]
 fn test_a_border_arena_nobody_filled_paints_nothing() {

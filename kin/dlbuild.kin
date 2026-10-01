@@ -25,7 +25,8 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.displaylist :refer [dl-put-fill dl-put-glyphs
                                       dl-put-image dl-put-tile dl-put-group
-                                      dl-put-ungroup]]
+                                      dl-put-ungroup dl-put-clip
+                                      dl-put-unclip]]
             [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color
                                pa-border pa-content pa-bg-image
                                pa-group-begin pa-group-end]]
@@ -39,7 +40,8 @@
                                  bd-bottom bd-left bd-none bd-hidden
                                  bd-solid bd-dashed bd-dotted bd-double
                                  bd-groove bd-ridge bd-inset bd-outset
-                                 bd-thirds bd-halves]]
+                                 bd-thirds bd-halves bd-run bd-mark]]
+            [nome.trig :refer [tg-sin tg-cos tg-turn tg-one]]
             [nome.raster :refer [ra-nonzero]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if comment do and
@@ -136,15 +138,25 @@
 (defn ^:pub ^I32 bs-colour [^Cells borders ^I32 box ^I32 side]
   (return (bs-cell borders box side 3 0)))
 
+(defn ^:pub ^I32 bs-runs [^Cells borders ^I32 box ^I32 side]
+  (comment "Does this side become a RUN of marks -- `dotted` or `dashed` with")
+  (comment "a width and a colour (D922)? The other half of `bs-paints`.")
+  (if (<= (bs-width borders box side) 0)
+    (return 0))
+  (if (== (bs-space borders box side) (bg-none))
+    (return 0))
+  (if (== (bs-style borders box side) (bd-dotted))
+    (return 1))
+  (if (== (bs-style borders box side) (bd-dashed))
+    (return 1))
+  (return 0))
+
 (defn ^:pub ^I32 bs-paints [^Cells borders ^I32 box ^I32 side]
   (comment "Does this side become a band? EVERY STYLE BUT `dotted` AND")
   (comment "`dashed` SINCE D921: `solid`, `inset` and `outset` are one band,")
   (comment "`double` two lines of a third (`bd-thirds`), and `groove` and")
   (comment "`ridge` two halves (`bd-halves`). `dotted` and `dashed` are runs")
-  (comment "of marks (`bd-run`), which is a walk this does not have yet.")
-  (comment "")
-  (comment "A law asserts a `dashed` side writes NOTHING, so landing the runs")
-  (comment "fails that law rather than needing this paragraph read.")
+  (comment "of marks, which `bs-runs` answers and `db-run` draws (D922).")
   (if (<= (bs-width borders box side) 0)
     (return 0))
   (if (== (bs-style borders box side) (bd-none))
@@ -708,6 +720,87 @@
     (return width))
   (return 0))
 
+(defn ^I32 db-mark [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h ^I32 dot]
+  (comment "One mark as a path: the rectangle for a dash, and for a dot the")
+  (comment "circle inscribed in it -- §3.2's `a series of ROUND dots` -- as")
+  (comment "a ring of twenty-four points, which the tape can carry where it")
+  (comment "cannot carry a curve. Twenty-four keeps a 20px dot's flats under")
+  (comment "a tenth of a pixel from the circle.")
+  (cells-drop path 0)
+  (cells-push path 1)
+  (if (== dot 0)
+    (do (cells-push path 4)
+        (cells-push path x) (cells-push path y)
+        (cells-push path (+ x w)) (cells-push path y)
+        (cells-push path (+ x w)) (cells-push path (+ y h))
+        (cells-push path x) (cells-push path (+ y h))
+        (return 0)))
+  (cells-push path 24)
+  (let [^I32 rx (quot w 2)
+        ^I32 ry (quot h 2)
+        ^I32 cx (+ x (quot w 2))
+        ^I32 cy (+ y (quot h 2))
+        ^:mut ^I32 k 0]
+    (while (< k 24)
+      (let [^I32 turn (quot (* k (tg-turn)) 24)]
+        (cells-push path (+ cx (lu-scale rx (tg-cos turn) (tg-one))))
+        (cells-push path (+ cy (lu-scale ry (tg-sin turn) (tg-one))))
+        (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 db-run [^Cells borders ^I32 box ^I32 side ^I32 x ^I32 y ^I32 w
+                   ^I32 h ^I32 top ^I32 right ^I32 bottom ^I32 left
+                   ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "A `dotted` or `dashed` side, as its band for a CLIP and its marks")
+  (comment "as fills inside it. Answers how many commands it wrote.")
+  (comment "")
+  (comment "THE CLIP IS THE BAND, so the marks at the ends are mitred against")
+  (comment "the neighbouring sides exactly as a solid band is -- §4.4's")
+  (comment "transition -- and each mark is drawn as a whole across the side's")
+  (comment "depth. `bd-run` places a mark at EACH END and spreads the rest,")
+  (comment "which is §3.2's `spacing that makes the corners symmetrical`, and")
+  (comment "`bd-mark` pins both ends so the gaps differ by a unit at most.")
+  (let [^I32 own (bs-width borders box side)
+        ^I32 style (bs-style borders box side)
+        ^:mut ^I32 dot 0
+        ^:mut ^I32 length w
+        ^:mut ^I32 wrote 0]
+    (if (== style (bd-dotted))
+      (set dot 1))
+    (if (== side (bd-left))
+      (set length h))
+    (if (== side (bd-right))
+      (set length h))
+    (bd-run quad length own style)
+    (if (< (cells-len quad) 2)
+      (return 0))
+    (let [^I32 n (cells-at quad 0)
+          ^I32 mark (cells-at quad 1)
+          ^I32 space (bs-space borders box side)
+          ^I32 colour (bs-colour borders box side)]
+      (bd-side quad x y w h top right bottom left side)
+      (db-ring path quad)
+      (dl-put-clip tape (ra-nonzero) path)
+      (set wrote 1)
+      (let [^:mut ^I32 i 0]
+        (while (< i n)
+          (let [^I32 at (bd-mark i n length mark)]
+            (comment "A MARK SPANS THE SIDE'S DEPTH from the border box's")
+            (comment "edge, along the side from its first corner.")
+            (if (== side (bd-top))
+              (db-mark path (+ x at) y mark own dot))
+            (if (== side (bd-bottom))
+              (db-mark path (+ x at) (- (+ y h) own) mark own dot))
+            (if (== side (bd-left))
+              (db-mark path x (+ y at) own mark dot))
+            (if (== side (bd-right))
+              (db-mark path (- (+ x w) own) (+ y at) own mark dot))
+            (dl-put-fill tape (ra-nonzero) space colour path)
+            (set wrote (+ wrote 1))
+            (set i (+ i 1)))))
+      (dl-put-unclip tape)
+      (return (+ wrote 1)))))
+
 (defn ^I32 db-bands [^Cells borders ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
                      ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
   (comment "One box's border, as up to four bands. Answers how many it wrote.")
@@ -767,6 +860,9 @@
                             (dl-put-fill tape (ra-nonzero) space colour path))
                           (set wrote (+ wrote 1)))))
                     (set ring (+ ring 1))))))
+          (if (== (bs-runs borders box side) 1)
+            (set wrote (+ wrote (db-run borders box side x y w h top right
+                                        bottom left path quad tape))))
           (set side (+ side 1))))
     (return wrote)))
 
@@ -932,10 +1028,10 @@
     (cells-push colours 2) (cells-push colours 65535) (cells-push colours 255)
     (comment "AND THE BORDERS: box 0 has four bands of unequal width, which is")
     (comment "what makes the mitre visible -- equal widths are the one case a")
-    (comment "forty-five degree split gets right. Box 1 has a `dashed` side")
-    (comment "this producer does not answer and a `bd-none` side, so its")
-    (comment "border step writes ONE band; box 2 is left off the end of the")
-    (comment "arena entirely and writes none.")
+    (comment "forty-five degree split gets right. Box 1 has a `dashed` side,")
+    (comment "which since D922 is a clipped run of dashes, and a `bd-none`")
+    (comment "side; box 2 is left off the end of the arena entirely and")
+    (comment "writes none.")
     (let [^:mut ^I32 side 0]
       (while (< side (bd-sides))
         (do (cells-push borders (+ 64 (* side 32)))

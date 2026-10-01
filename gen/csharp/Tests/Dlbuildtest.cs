@@ -284,30 +284,6 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Dlbuild.BsPaints(borders, 0, Border.BdBottom()), 0, "nor a side with no colour");
         nome.Port.AssertEq(Dlbuild.BsPaints(borders, 0, Border.BdLeft()), 0, "nor `hidden`");
     }
-    [Xunit.Fact]
-    public static void TestAStyleNotAnsweredWritesNothing() {
-        nome.Port.Cells order = nome.Port.NewCells();
-        nome.Port.Cells placed = nome.Port.NewCells();
-        nome.Port.Cells frags = nome.Port.NewCells();
-        nome.Port.Cells colours = nome.Port.NewCells();
-        nome.Port.Cells borders = nome.Port.NewCells();
-        nome.Port.Cells texts = nome.Port.NewCells();
-        nome.Port.Cells runs = nome.Port.NewCells();
-        nome.Port.Cells images = nome.Port.NewCells();
-        nome.Port.Cells lattice = nome.Port.NewCells();
-        nome.Port.Cells path = nome.Port.NewCells();
-        nome.Port.Cells quad = nome.Port.NewCells();
-        nome.Port.Cells tape = nome.Port.NewCells();
-        PushFrag(frags, 6400, 3200);
-        PushStep(order, 0, Paint.PaBorder());
-        PushPlace(placed, 0, 0, 0, 0, 0);
-        PushBand(borders, Border.BdDashed(), 64, 1, 11);
-        PushBand(borders, Border.BdSolid(), 96, 1, 22);
-        PushBand(borders, Border.BdDashed(), 128, 1, 33);
-        PushBand(borders, Border.BdDashed(), 160, 1, 44);
-        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "only the solid side of four is a band yet");
-        nome.Port.AssertEq(Displaylist.DlFillColour(tape, 0), 22, "and it is the one that is solid");
-    }
     internal static int NthAt(nome.Port.Cells tape, int n) {
         // Where the `n`th command begins.
         int at = 0;
@@ -426,6 +402,81 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Displaylist.DlFillColour(tape, c3), -8372192, "and light inside");
         nome.Port.AssertEq(Displaylist.DlFillColour(tape, c4), -8372192, "an inset bottom is lit");
         nome.Port.AssertEq(Displaylist.DlFillColour(tape, c5), -8372192, "and an outset left, raised, is lit too");
+    }
+    [Xunit.Fact]
+    public static void TestADashedSideIsARunInItsBand() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        BandBox(order, placed, frags);
+        PushBand(borders, Border.BdDashed(), 64, 1, 11);
+        PushBand(borders, Border.BdNone(), 0, 1, 22);
+        PushBand(borders, Border.BdNone(), 0, 1, 33);
+        PushBand(borders, Border.BdNone(), 0, 1, 44);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 36, "a clip, thirty-four dashes and the unclip");
+        nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlClipPush(), "the band is the clip");
+        int d1 = NthAt(tape, 1);
+        int p1 = Displaylist.DlFillPathAt(tape, d1);
+        int dn = NthAt(tape, 34);
+        int pn = Displaylist.DlFillPathAt(tape, dn);
+        int u = NthAt(tape, 35);
+        nome.Port.AssertEq(Displaylist.DlFillColour(tape, d1), 11, "a dash in the side's colour");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p1 - 1), 4, "is a rectangle");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p1), 0, "from the corner");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p1 + 2), 128, "twice the width long");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p1 + 5), 64, "and the side's depth");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, pn + 2), 6400, "and the last one ends at the far corner");
+        nome.Port.AssertEq(Displaylist.DlOp(tape, u), Displaylist.DlClipPop(), "and the clip is closed");
+    }
+    [Xunit.Fact]
+    public static void TestThreeWaysASideRunsNothing() {
+        nome.Port.Cells borders = nome.Port.NewCells();
+        PushBand(borders, Border.BdDashed(), 0, 1, 11);
+        PushBand(borders, Border.BdDotted(), 96, Dlbuild.BgNone(), 22);
+        PushBand(borders, Border.BdNone(), 128, 1, 33);
+        PushBand(borders, Border.BdDashed(), 160, 1, 44);
+        nome.Port.AssertEq(Dlbuild.BsRuns(borders, 0, Border.BdTop()), 0, "a run of no width runs not");
+        nome.Port.AssertEq(Dlbuild.BsRuns(borders, 0, Border.BdRight()), 0, "nor one with no colour");
+        nome.Port.AssertEq(Dlbuild.BsRuns(borders, 0, Border.BdBottom()), 0, "nor a side that is not a run");
+        nome.Port.AssertEq(Dlbuild.BsRuns(borders, 0, Border.BdLeft()), 1, "and the one that is, does");
+        nome.Port.AssertEq(Dlbuild.BsPaints(borders, 0, Border.BdLeft()), 0, "and is not a band too");
+    }
+    [Xunit.Fact]
+    public static void TestADottedSideIsRoundDots() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        BandBox(order, placed, frags);
+        PushBand(borders, Border.BdNone(), 0, 1, 11);
+        PushBand(borders, Border.BdNone(), 0, 1, 22);
+        PushBand(borders, Border.BdNone(), 0, 1, 33);
+        PushBand(borders, Border.BdDotted(), 160, 1, 44);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 13, "a clip, eleven dots and the unclip");
+        int d1 = NthAt(tape, 1);
+        int p = Displaylist.DlFillPathAt(tape, d1);
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p - 1), 24, "a dot is a ring of twenty-four");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p), 160, "its first point at the square's right");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p + 1), 80, "half way down it");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p + 12), 80, "and its sixth a quarter turn on");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p + 13), 160, "at the bottom");
     }
     [Xunit.Fact]
     public static void TestABorderArenaNobodyFilledPaintsNothing() {
