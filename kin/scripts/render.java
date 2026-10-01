@@ -1,0 +1,51 @@
+// `render-java`, the Java arm of `--stage=render` (D953): the document
+// expanded, resolved through a filesystem root, projected on one fixed medium
+// and emitted, printed as the PDF's length and bytes -- the question
+// `driver.go`, `driver.rs` and `driver.cs` answer, asked of the fourth host.
+// It answers nothing else, which is why it is not `driver-java`: `bb
+// driverrows` would ask a `driver-java` for `--stage=rows`.
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public class Render {
+    public static void main(String[] argv) throws Exception {
+        String base = "", root = "", file = "", stage = "";
+        for (String a : argv) {
+            if (a.startsWith("--stage=")) stage = a.substring(8);
+            else if (a.startsWith("--base=")) base = a.substring(7);
+            else if (a.startsWith("--root=")) root = a.substring(7);
+            else if (!a.startsWith("--")) file = a;
+            else { System.err.println("render: unknown argument " + a); System.exit(2); }
+        }
+        if (!stage.equals("render")) {
+            System.err.println("render: this arm has only --stage=render");
+            System.exit(2);
+        }
+        final String b = base, r = root;
+        nome.Engine.Config cfg = nome.Engine.newConfig();
+        cfg.baseURL = base;
+        int colon = base.indexOf(':');
+        cfg.resolver(colon < 0 ? "" : base.substring(0, colon), u -> {
+            if (!u.startsWith(b)) return nome.Resources.Outcome.absent();
+            String rel = u.substring(b.length());
+            if (rel.isEmpty() || rel.contains("..")) return nome.Resources.Outcome.absent();
+            Path p = Path.of(r, rel.split("/"));
+            if (!Files.isRegularFile(p)) return nome.Resources.Outcome.absent();
+            try {
+                return nome.Resources.Outcome.found(Files.readAllBytes(p));
+            } catch (java.io.IOException e) {
+                return nome.Resources.Outcome.absent();
+            }
+        });
+        nome.Engine eng = new nome.Engine(cfg);
+        byte[] pdf = eng.render(Files.readString(Path.of(file)),
+            new nome.Medium(40800, 52800, 52800, nome.Wm.wmHorizontalTb(), nome.Wm.wmLtr()));
+        StringBuilder sb = new StringBuilder();
+        sb.append(pdf.length);
+        for (byte c : pdf) {
+            sb.append(' ');
+            sb.append(c & 0xff);
+        }
+        System.out.print(sb);
+    }
+}

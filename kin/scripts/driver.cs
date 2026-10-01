@@ -1434,19 +1434,56 @@ static class Driver {
         foreach (var id in ids) PushText(outv, id);
     }
 
+    // THE WHOLE PIPELINE (D953): `--stage=render`, the same question the Go
+    // and Rust arms answer -- the document expanded, resolved through a
+    // filesystem root, projected on one fixed medium and emitted, printed as
+    // the PDF's length and bytes. The C# host has had its embedder API since
+    // P7; this is the stage that compares it end to end.
+    static int Render(string file, string baseUrl, string root) {
+        var cfg = nome.Engine.NewConfig();
+        cfg.BaseURL = baseUrl;
+        int colon = baseUrl.IndexOf(':');
+        string scheme = colon < 0 ? "" : baseUrl.Substring(0, colon);
+        cfg.Resolver(scheme, u => {
+            if (!u.StartsWith(baseUrl)) return nome.Resources.Outcome.Absent();
+            string rel = u.Substring(baseUrl.Length);
+            if (rel == "" || rel.Contains("..")) return nome.Resources.Outcome.Absent();
+            string path = System.IO.Path.Combine(root, rel.Replace('/', System.IO.Path.DirectorySeparatorChar));
+            if (!System.IO.File.Exists(path)) return nome.Resources.Outcome.Absent();
+            return nome.Resources.Outcome.Found(System.IO.File.ReadAllBytes(path));
+        });
+        var eng = new nome.Engine(cfg);
+        byte[] pdf = eng.Render(System.IO.File.ReadAllText(file),
+            new nome.Medium(40800, 52800, 52800, nome.Wm.WmHorizontalTb(), nome.Wm.WmLtr()));
+        var sb = new StringBuilder();
+        sb.Append(pdf.Length);
+        foreach (byte c in pdf) {
+            sb.Append(' ');
+            sb.Append((int)c);
+        }
+        Console.Out.Write(sb.ToString());
+        return 0;
+    }
+
     static int Main(string[] argv) {
-        string stage = "", kind = "";
+        string stage = "", kind = "", baseUrl = "", root = "", file = "";
         foreach (var a in argv) {
             if (a.StartsWith("--stage=")) stage = a.Substring(8);
             else if (a.StartsWith("--kind=")) kind = a.Substring(7);
+            else if (a.StartsWith("--base=")) baseUrl = a.Substring(7);
+            else if (a.StartsWith("--root=")) root = a.Substring(7);
+            else if (!a.StartsWith("--")) file = a;
             else Die("unknown argument " + a);
+        }
+        if (stage == "render") {
+            return Render(file, baseUrl, root);
         }
         if (stage != "rows") {
             // A STAGE THIS ARM CANNOT ANSWER IS REFUSED, not answered empty.
             // The document stages want the embedder API and this target has
             // none; saying so is how the gate keeps knowing which arms it
             // actually compared.
-            Die("this arm has only --stage=rows (no embedder API in C#)");
+            Die("this arm has only --stage=rows and --stage=render");
         }
         var inCells = CellsOf(Console.In.ReadToEnd());
         int rows = nome.Bundle.BnCount(inCells, nome.Bundle.ScCase());

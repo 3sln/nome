@@ -6,13 +6,13 @@
 #     kin/scripts/driver build <dir>      build only, into <dir>, and stop
 #     kin/scripts/driver go               only the Go arm (the fast loop)
 #
-# FOUR ARMS FOR ROWS AND TWO FOR DOCUMENTS, which is not a gap but the shape
-# of SPEC 8: a ROW corpus needs only the `Port`, which all four targets have,
-# and a DOCUMENT needs the embedder API, which is hand-written per host and
-# exists for Rust and Go alone (P7). So `driver.cs` and `driver.java` answer
-# `--stage=rows` and refuse everything else, and this script compares the
-# document stages on the two arms that have them. `bb driverrows` uses every
-# binary it finds.
+# FOUR ARMS FOR ROWS AND TWO FOR MOST DOCUMENT STAGES. A ROW corpus needs only
+# the `Port`, which all four targets have; the document stages below the
+# render were written for the Go and Rust arms. `--stage=render` is answered by
+# all four (D952, D953) -- `driver.cs` and a separate `render-java`, because
+# `bb driverrows` would ask a `driver-java` for rows -- since every host has
+# had an embedder API since P7 and the PDF is the one answer every hand-written
+# layer is in. `bb driverrows` uses every `driver-*` binary it finds.
 #
 # A gate: it exits non-zero on any difference.
 #
@@ -56,10 +56,10 @@ repo=$(pwd)
 mode=${1:-all}
 out=${2:-}
 case "$mode" in
-  build) arms="go rust csharp" ;;
+  build) arms="go rust csharp java" ;;
   go)    arms="go" ;;
   rust)  arms="rust" ;;
-  all)   arms="go rust csharp" ;;
+  all)   arms="go rust csharp java" ;;
   *) echo "driver: unknown mode $mode"; exit 2 ;;
 esac
 
@@ -71,16 +71,24 @@ esac
 case "$arms" in *csharp*)
   if ! command -v dotnet > /dev/null; then echo "  SKIP dotnet not on PATH"; drop csharp; fi ;;
 esac
+# AND THE JAVA ARM, which is `render-java` and answers `--stage=render` only
+# (D953). The JDK is found the way `bb embedders` finds it.
+JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
+[ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
+case "$arms" in *java*)
+  if [ ! -x "$JDK/bin/javac" ]; then echo "  SKIP no JDK"; drop java; fi ;;
+esac
 
 # --- the stamp. Committed files only, which is what `git ls-files` answers
 # and what `kin/scripts/drift` already uses: an untracked `.rs` in `host/` is
 # not part of the build, and hashing it would make the cache miss on a scratch
 # file. `shasum` over the LIST AND THE CONTENTS, so a deletion moves it too.
 srcs="gen/ host/ kin/scripts/driver.go kin/scripts/driver.rs kin/scripts/driver.cs
-      kin/scripts/driver"
+      kin/scripts/render.java kin/scripts/driver"
 vers=$(go version)
 case "$arms" in *rust*) vers="$vers $(rustc --version)" ;; esac
 case "$arms" in *csharp*) vers="$vers $(dotnet --version)" ;; esac
+case "$arms" in *java*) vers="$vers $("$JDK/bin/javac" -version 2>&1)" ;; esac
 stamp=$(git ls-files $srcs | sort | xargs shasum 2>/dev/null |
         { cat; echo "$vers"; echo "arms $arms"; } | shasum | cut -d' ' -f1)
 
@@ -99,7 +107,9 @@ work="$out/build"
 # `driver go` followed by `driver` pays for the Rust compile only.
 todo=""
 for a in $arms; do
-  if [ "$given" = 1 ] || [ ! -x "$out/driver-$a" ]; then todo="$todo $a"; fi
+  bin="$out/driver-$a"
+  [ "$a" = java ] && bin="$out/render-java"
+  if [ "$given" = 1 ] || [ ! -x "$bin" ]; then todo="$todo $a"; fi
 done
 if [ -z "$todo" ]; then
   [ "$mode" = build ] && { echo "  ok   cached $arms in $out"; exit 0; }
@@ -159,7 +169,9 @@ esac
 case "$todo" in *csharp*)
   rm -rf "$work/cs"; mkdir -p "$work/cs"
   cp gen/csharp/Nome/*.cs "$work/cs/"
-  cp host/csharp/Nome/Port.cs "$work/cs/"
+  # THE WHOLE HOST LAYER AND NOT ONLY THE PORT (D953), because `--stage=render`
+  # is the embedder API's.
+  cp host/csharp/Nome/*.cs "$work/cs/"
   cp kin/scripts/driver.cs "$work/cs/Program.cs"
   cat > "$work/cs/cs.csproj" <<'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
@@ -177,6 +189,19 @@ PROJ
 exec dotnet "%s/cs.dll" "$@"
 ' "$work/csbin" > "$out/driver-csharp"
   chmod +x "$out/driver-csharp"
+  ;;
+esac
+
+# --- Java, `render-java` (D953) -------------------------------------------
+case "$todo" in *java*)
+  rm -rf "$work/java" "$work/javabin"; mkdir -p "$work/java/nome" "$work/javabin"
+  cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
+  cp kin/scripts/render.java "$work/java/Render.java"
+  (cd "$work/java" && "$nome_cap" 900 "$JDK/bin/javac" -nowarn -d "$work/javabin" nome/*.java Render.java \
+     > "$work/java.log" 2>&1) \
+     || { echo "  FAIL javac refused render-java:"; sed 's/^/    /' "$work/java.log" | head -30; exit 1; }
+  printf '#!/bin/sh\nexec "%s/bin/java" -cp "%s" Render "$@"\n' "$JDK" "$work/javabin" > "$out/render-java"
+  chmod +x "$out/render-java"
   ;;
 esac
 
@@ -344,6 +369,30 @@ keepdoc=$doc keeproot=$root
 doc="$repo/test/driver/render/doc.html" root="$repo/test"
 run --stage=render
 compare "--stage=render" assert
+# AND THE C# ARM (D953), the third host through the same file. It is compared
+# with Go's answer directly, so a difference names which host it is.
+case "$arms" in *csharp*)
+  "$out/driver-csharp" --base="$base" --root="$root" --stage=render "$doc" > "$out/cs.txt"
+  if cmp -s "$out/go.txt" "$out/cs.txt"; then
+    echo "  ok   --stage=render: go and csharp agree on $(wc -w < "$out/cs.txt" | tr -d ' ') integers"
+  else
+    echo "  FAIL --stage=render: go and csharp differ"
+    cp "$out/cs.txt" "$out/rust.txt"
+    firstdiff | sed 's/rust/csharp/' | sed 's/^/  /'
+    fails=$((fails+1))
+  fi ;;
+esac
+case "$arms" in *java*)
+  "$out/render-java" --base="$base" --root="$root" --stage=render "$doc" > "$out/java.txt"
+  if cmp -s "$out/go.txt" "$out/java.txt"; then
+    echo "  ok   --stage=render: go and java agree on $(wc -w < "$out/java.txt" | tr -d ' ') integers"
+  else
+    echo "  FAIL --stage=render: go and java differ"
+    cp "$out/java.txt" "$out/rust.txt"
+    firstdiff | sed 's/rust/java/' | sed 's/^/  /'
+    fails=$((fails+1))
+  fi ;;
+esac
 doc=$keepdoc root=$keeproot
 
 # --- the corpus §9.1 actually names -----------------------------------------
