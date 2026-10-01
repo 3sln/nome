@@ -1647,7 +1647,7 @@
                         ^:mut ^Cells cands
                         ^Cells model ^Cells flts ^Cells brk ^Cells lines
                         ^Cells tokens ^Cells intr ^Cells heights
-                        ^I32 box ^I32 avail ^I32 mode ^I32 dir]
+                        ^I32 box ^I32 avail ^I32 mode ^I32 dir ^I32 reverse]
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
         ^I32 n (bx-at boxes box (bf-count))
@@ -1692,8 +1692,14 @@
         (do (let [^I32 fm (cells-at kidbuf (+ kmark (* j 3)))
                   ^I32 lead (bl-margin (bm-at model (fr-at frags fm (ff-box))
                                               (bm-margin-inline-start)))
-                  ^I32 at (+ eis (+ (mn-box cands line justify j)
-                                    (+ lead (* gap j))))]
+                  ^I32 rel (+ (mn-box cands line justify j) (+ lead (* gap j)))
+                  ^:mut ^I32 at (+ eis rel)]
+              (comment "`row-reverse` (D948) MIRRORS THE LINE: main-start is")
+              (comment "the right-hand edge, so the same offset is measured")
+              (comment "back from it -- `flex-start` packs to the right and the")
+              (comment "first item is rightmost.")
+              (if (== reverse 1)
+                (set at (+ eis (- inner (+ rel (fr-at frags fm (ff-inline-size)))))))
               (cells-set kidbuf (+ (+ kmark (* j 3)) 1) at))
             (set j (+ j 1)))))
     (comment "THE CROSS AXIS: `nome.flexcross`'s four cells -- the outer cross")
@@ -1750,6 +1756,121 @@
                   (bl-margin (bm-at model box (bm-margin-block-end))) 0)
           (return frag))))))
 
+;; ------------------------------------------------------- a flex column (D948)
+;;
+;; The same section with the axes the other way: the MAIN axis is the block
+;; axis, so the items' laid-out heights are their main sizes and
+;; `justify-content` has free space only where the container has a height of
+;; its own; the CROSS axis is the inline one, whose line is the container's
+;; content width -- definite, so §9.4 step 8 makes it the line -- and an item
+;; that is not stretched was given its `fit-content` width before the text pass
+;; (`rd-flex-widths`). A stretched one fills the line, which is what block
+;; layout does with an `auto` width already. THE ITEMS DO NOT FLEX YET: growing
+;; and shrinking along the block axis is `fx-resolve` over heights, which wants
+;; four scratch arenas here where `cands` is one.
+
+(defn ^I32 bl-flex-col [^:mut ^Cells frags ^:mut ^Cells links
+                        ^:mut ^Cells results ^:mut ^Cells struts
+                        ^:mut ^Cells kidbuf
+                        ^Cells boxes ^Cells kids ^Cells facts
+                        ^:mut ^Cells cands
+                        ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                        ^Cells tokens ^Cells intr ^Cells heights
+                        ^I32 box ^I32 avail ^I32 mode ^I32 dir ^I32 reverse]
+  (let [^I32 isize (bl-inline-size model box avail dir)
+        ^I32 inner (bl-content-avail model box isize)
+        ^I32 n (bx-at boxes box (bf-count))
+        ^I32 kmark (cells-len kidbuf)
+        ^I32 gap (bm-at model box (bm-col-gap))
+        ^I32 eis (lu-clamp (bm-at model box (bm-edges-inline-start)))
+        ^I32 ebs (lu-clamp (bm-at model box (bm-edges-block-start)))
+        ^I32 ebe (lu-clamp (bm-at model box (bm-edges-block-end)))
+        ^:mut ^I32 count 0
+        ^:mut ^I32 total 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (let [^I32 f (bl-layout frags links results struts kidbuf boxes
+                                      kids facts cands model flts brk lines
+                                      tokens intr heights kid inner (lu-none) -1
+                                      (bk-type-page) mode dir)]
+                (bl-buffer kidbuf f 0 0)
+                (set count (+ count 1)))))
+          (set k (+ k 1))))
+    (comment "THE MAIN AXIS, block-wise: outer heights, and the line is the")
+    (comment "container's own height where it has one or the items' sum.")
+    (cells-drop cands 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i count)
+        (do (let [^I32 f (cells-at kidbuf (+ kmark (* i 3)))
+                  ^I32 kb (fr-at frags f (ff-box))
+                  ^I32 ms (bm-at model kb (bm-margin-block-start))
+                  ^I32 me (bm-at model kb (bm-margin-block-end))
+                  ^I32 outer (+ (fr-at frags f (ff-block-size))
+                                (+ (bl-margin ms) (bl-margin me)))]
+              (cells-push cands outer)
+              (cells-push cands (sz-is-auto ms))
+              (cells-push cands (sz-is-auto me))
+              (set total (+ total outer)))
+            (set i (+ i 1)))))
+    (if (> count 1)
+      (set total (+ total (* gap (- count 1)))))
+    (let [^:mut ^I32 content total
+          ^I32 justify (bm-at model box (bm-justify))
+          ^:mut ^I32 j 0]
+      (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+        (if (== (af-at facts box (af-height-auto)) 0)
+          (set content (bm-at model box (bm-block-size)))))
+      (let [^:mut ^I32 line content]
+        (if (> count 1)
+          (set line (- content (* gap (- count 1)))))
+        (while (< j count)
+          (do (let [^I32 fm (cells-at kidbuf (+ kmark (* j 3)))
+                    ^I32 lead (bl-margin (bm-at model (fr-at frags fm (ff-box))
+                                                (bm-margin-block-start)))
+                    ^I32 rel (+ (mn-box cands line justify j) (+ lead (* gap j)))
+                    ^:mut ^I32 down (+ ebs rel)]
+                (comment "`column-reverse` mirrors the column the same way.")
+                (if (== reverse 1)
+                  (set down (+ ebs (- content (+ rel (fr-at frags fm (ff-block-size)))))))
+                (cells-set kidbuf (+ (+ kmark (* j 3)) 2) down))
+              (set j (+ j 1)))))
+      (comment "THE CROSS AXIS, inline-wise, against the content width.")
+      (cells-drop cands 0)
+      (let [^:mut ^I32 c 0]
+        (while (< c count)
+          (do (let [^I32 fc (cells-at kidbuf (+ kmark (* c 3)))
+                    ^I32 kc (fr-at frags fc (ff-box))
+                    ^I32 cs (bm-at model kc (bm-margin-inline-start))
+                    ^I32 ce (bm-at model kc (bm-margin-inline-end))
+                    ^:mut ^I32 auto (sz-is-auto cs)]
+                (if (== (sz-is-auto ce) 1)
+                  (set auto 1))
+                (cells-push cands (+ (fr-at frags fc (ff-inline-size))
+                                     (+ (bl-margin cs) (bl-margin ce))))
+                (cells-push cands (bm-at model kc (bm-align-self)))
+                (cells-push cands 0)
+                (cells-push cands auto))
+              (set c (+ c 1)))))
+      (let [^:mut ^I32 q 0]
+        (while (< q count)
+          (do (let [^I32 fq (cells-at kidbuf (+ kmark (* q 3)))
+                    ^I32 left (bl-margin (bm-at model (fr-at frags fq (ff-box))
+                                                (bm-margin-inline-start)))
+                    ^I32 used (ca-outer cands q)
+                    ^I32 across (+ eis (+ left (ca-offset cands q inner used 0)))]
+                (cells-set kidbuf (+ (+ kmark (* q 3)) 1) across))
+              (set q (+ q 1)))))
+      (let [^I32 span (bl-flush links kidbuf kmark)
+            ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode span
+                               count (fr-no-baseline) (fr-no-baseline)
+                               (fr-complete))]
+        (br-set results frag
+                (bl-margin (bm-at model box (bm-margin-block-start)))
+                (bl-margin (bm-at model box (bm-margin-block-end))) 0)
+        (return frag)))))
+
 (defn ^:pub ^I32 bl-layout [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
@@ -1761,10 +1882,14 @@
                             ^I32 upto ^I32 kind ^I32 mode ^I32 dir]
   (comment "A FLEX ROW IS ITS OWN ALGORITHM (D946).")
   (if (== (bx-at boxes box (bf-inner)) (it-flex))
-    (if (== (bm-at model box (bm-flex-dir)) 0)
-      (return (bl-flex-row frags links results struts kidbuf boxes kids facts
-                           cands model flts brk lines tokens intr heights box
-                           avail mode dir))))
+    (let [^I32 fdir (bm-at model box (bm-flex-dir))]
+      (if (< fdir 2)
+        (return (bl-flex-row frags links results struts kidbuf boxes kids facts
+                             cands model flts brk lines tokens intr heights box
+                             avail mode dir fdir))
+        (return (bl-flex-col frags links results struts kidbuf boxes kids facts
+                             cands model flts brk lines tokens intr heights box
+                             avail mode dir (- fdir 2))))))
   (comment "Lay `box` out against an available inline size, and answer its")
   (comment "fragment row. Its escaping margins land in `results` at the")
   (comment "same row.")

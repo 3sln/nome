@@ -9,6 +9,7 @@ import (
 	"nome/boxtree"
 	"nome/breaks"
 	"nome/display"
+	"nome/flexcross"
 	"nome/flexline"
 	"nome/fragment"
 	"nome/fragmentainer"
@@ -991,6 +992,39 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 	return wrote
 }
 
+func rdFlexColumnWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, b int32) int32 {
+	// A `column` container's items across its one line (D948): their
+	// widths are the CROSS size, so an item with `width: auto` that is
+	// not stretched is §9.4 step 7's `fit-content` -- shrink-to-fit
+	// against what it would have filled -- and a stretched one fills it,
+	// which block layout already does. Answers 1 if it wrote any.
+	var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var any int32 = 0
+	var k int32 = 0
+	for k < count {
+		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+			if sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid)) == 1 {
+				if blocklayout.BmAt(model, kid, blocklayout.BmAlignSelf()) != flexcross.CaStretch() {
+					var lo int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
+					var hi int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
+					var used int32 = port.CellsAt(widths, kid)
+					if used < lo {
+						used = lo
+					}
+					if used > hi {
+						used = hi
+					}
+					port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
+					any = 1
+				}
+			}
+		}
+		k += 1
+	}
+	return any
+}
+
 func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, root int32, inline int32, dir int32) int32 {
 	// Every `row` flex container's item widths, resolved and written
 	// into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
@@ -1020,7 +1054,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 	b = 0
 	for b < n {
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex() {
-			if blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) == 0 {
+			if blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) < 2 {
 				var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 				var got int32 = 0
 				var k int32 = 0
@@ -1087,6 +1121,11 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					}
 					wrote += 1
 				}
+			}
+		}
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex() {
+			if blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) >= 2 {
+				wrote += rdFlexColumnWidths(model, boxes, kids, facts, intr, widths, b)
 			}
 		}
 		b += 1

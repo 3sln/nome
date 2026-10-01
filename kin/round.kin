@@ -56,7 +56,9 @@
                                       bm-inline-size bl-content-inline
                                       bm-flex-grow bm-flex-shrink bm-flex-basis
                                       bm-flex-dir bm-col-gap bm-min-inline-size
-                                      bm-max-inline-size bl-margin]]
+                                      bm-max-inline-size bl-margin
+                                      bm-align-self]]
+            [nome.flexcross :refer [ca-stretch]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
                                      po-cb-block po-auto]]
@@ -1211,6 +1213,34 @@
           (set b (+ b 1))))
     (return wrote)))
 
+(defn ^I32 rd-flex-column-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
+                                  ^Cells facts ^Cells intr ^Cells widths
+                                  ^I32 b]
+  (comment "A `column` container's items across its one line (D948): their")
+  (comment "widths are the CROSS size, so an item with `width: auto` that is")
+  (comment "not stretched is §9.4 step 7's `fit-content` -- shrink-to-fit")
+  (comment "against what it would have filled -- and a stretched one fills it,")
+  (comment "which block layout already does. Answers 1 if it wrote any.")
+  (let [^I32 count (bx-at boxes b (bf-count))
+        ^:mut ^I32 any 0
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (let [^I32 kid (bx-kid boxes kids b k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (if (== (sz-is-auto (bm-inline-of model kid)) 1)
+                (if (!= (bm-at model kid (bm-align-self)) (ca-stretch))
+                  (let [^I32 lo (bl-in-at intr kid (bl-in-min))
+                        ^I32 hi (bl-in-at intr kid (bl-in-max))
+                        ^:mut ^I32 used (cells-at widths kid)]
+                    (if (< used lo)
+                      (set used lo))
+                    (if (> used hi)
+                      (set used hi))
+                    (cells-set model (+ (* kid (bm-stride)) (bm-inline-size)) used)
+                    (set any 1))))))
+          (set k (+ k 1))))
+    (return any)))
+
 (defn ^:pub ^I32 rd-flex-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
                                  ^Cells facts ^Cells intr ^:mut ^Cells widths
                                  ^:mut ^Cells items ^:mut ^Cells target
@@ -1242,7 +1272,7 @@
     (set b 0)
     (while (< b n)
       (do (if (== (bx-at boxes b (bf-inner)) (it-flex))
-            (if (== (bm-at model b (bm-flex-dir)) 0)
+            (if (< (bm-at model b (bm-flex-dir)) 2)
               (let [^I32 count (bx-at boxes b (bf-count))
                     ^:mut ^I32 got 0
                     ^:mut ^I32 k 0]
@@ -1302,6 +1332,10 @@
                                   (set w (+ w 1)))))
                           (set m (+ m 1))))
                     (set wrote (+ wrote 1)))))))
+          (if (== (bx-at boxes b (bf-inner)) (it-flex))
+            (if (>= (bm-at model b (bm-flex-dir)) 2)
+              (set wrote (+ wrote (rd-flex-column-widths model boxes kids facts
+                                                         intr widths b)))))
           (set b (+ b 1))))
     (return wrote)))
 

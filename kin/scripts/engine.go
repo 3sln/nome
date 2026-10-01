@@ -3064,6 +3064,24 @@ func main() {
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;height:30px", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;margin-top:10px", "ab")+item("line-height:60px", "cd")+`</div>`),
 			"45 / 15 / 22.5 / 37.5")
+		// AND THE OTHER THREE DIRECTIONS (D948): `row-reverse` puts the first
+		// item at the right-hand edge; a `column` stacks, `align-items:
+		// center` centres it across the 478.125pt line, `row-gap` goes
+		// between, `justify-content: flex-end` drops it to the foot of a
+		// 100px column, and `column-reverse` puts the first item last.
+		col := func(style string) string {
+			return `<div style="display:flex;` + style + `">` + item("", "ab") + item("", "cd") + `</div>`
+		}
+		check("row-reverse starts at the right",
+			at(col("flex-direction:row-reverse"), 0)+" / "+at(col("flex-direction:row-reverse"), 2),
+			"464.109375 607.08984375 / 450.09375 607.08984375")
+		check("a column stacks, and aligns across",
+			at(col("flex-direction:column"), 2)+" / "+at(col("flex-direction:column;align-items:center"), 2)+" / "+
+				at(col("flex-direction:column;row-gap:20px"), 2)+" / "+at(col("flex-direction:column-reverse"), 2),
+			"0 592.08984375 / 232.0546875 592.08984375 / 0 577.08984375 / 0 607.08984375")
+		check("and justify-content moves a column with a height",
+			at(`<div style="display:flex;flex-direction:column;height:100px;justify-content:flex-end">`+item("", "ab")+`</div>`, 0),
+			"0 547.08984375")
 		// AND A CONTAINER WITH A HEIGHT IS ITS LINE'S HEIGHT, §9.4 step 8: a
 		// `flex-end` item in a 100px container sits 80px down, 60pt.
 		check("and a container's own height is its line's",

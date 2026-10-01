@@ -6,6 +6,7 @@ use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::breaks::*;
 use crate::nome::display::*;
+use crate::nome::flexcross::*;
 use crate::nome::flexline::*;
 use crate::nome::fragment::*;
 use crate::nome::fragmentainer::*;
@@ -922,6 +923,38 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
     }
     return wrote;
 }
+pub(crate) fn rd_flex_column_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, widths: &mut crate::port::Cells, b: i32) -> i32 {
+    // A `column` container's items across its one line (D948): their
+    // widths are the CROSS size, so an item with `width: auto` that is
+    // not stretched is §9.4 step 7's `fit-content` -- shrink-to-fit
+    // against what it would have filled -- and a stretched one fills it,
+    // which block layout already does. Answers 1 if it wrote any.
+    let count: i32 = bx_at(boxes, b, bf_count());
+    let mut any: i32 = 0;
+    let mut k: i32 = 0;
+    while k < count {
+        let kid: i32 = bx_kid(boxes, kids, b, k);
+        if af_at(facts, kid, af_flow()) == 1 {
+            if sz_is_auto(bm_inline_of(model, kid)) == 1 {
+                if bm_at(model, kid, bm_align_self()) != ca_stretch() {
+                    let lo: i32 = bl_in_at(intr, kid, bl_in_min());
+                    let hi: i32 = bl_in_at(intr, kid, bl_in_max());
+                    let mut used: i32 = crate::port::cells_at(widths, kid);
+                    if used < lo {
+                        used = lo;
+                    }
+                    if used > hi {
+                        used = hi;
+                    }
+                    crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_size(), used);
+                    any = 1;
+                }
+            }
+        }
+        k += 1;
+    }
+    return any;
+}
 pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
     // Every `row` flex container's item widths, resolved and written
     // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
@@ -951,7 +984,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
     b = 0;
     while b < n {
         if bx_at(boxes, b, bf_inner()) == it_flex() {
-            if bm_at(model, b, bm_flex_dir()) == 0 {
+            if bm_at(model, b, bm_flex_dir()) < 2 {
                 let count: i32 = bx_at(boxes, b, bf_count());
                 let mut got: i32 = 0;
                 let mut k: i32 = 0;
@@ -1018,6 +1051,11 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     }
                     wrote += 1;
                 }
+            }
+        }
+        if bx_at(boxes, b, bf_inner()) == it_flex() {
+            if bm_at(model, b, bm_flex_dir()) >= 2 {
+                wrote += rd_flex_column_widths(model, boxes, kids, facts, intr, widths, b);
             }
         }
         b += 1;

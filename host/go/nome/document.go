@@ -3846,10 +3846,16 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 	case "space-around", "space-evenly":
 		justify = flexmain.MnSpaceAround()
 	}
+	// THE MAIN AXIS'S GAP: `column-gap` between a row's items, `row-gap`
+	// between a column's (D948).
+	gapProp := "column-gap"
+	if dir >= 2 {
+		gapProp = "row-gap"
+	}
 	gap := int32(0)
-	if v := strings.TrimSpace(d.Value(el, "column-gap")); v != "" && v != "normal" &&
+	if v := strings.TrimSpace(d.Value(el, gapProp)); v != "" && v != "normal" &&
 		!strings.Contains(v, "%") {
-		gap = d.lengthIn(el, "column-gap", v)
+		gap = d.lengthIn(el, gapProp, v)
 	}
 	blocklayout.BmSetFlexBox(model, row, dir, justify, gap)
 }

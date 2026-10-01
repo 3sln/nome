@@ -1355,7 +1355,7 @@ public final class Blocklayout {
         }
         return blOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached);
     }
-    public static int blFlexRow(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir) {
+    public static int blFlexRow(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir, int reverse) {
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
         int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
@@ -1399,7 +1399,15 @@ public final class Blocklayout {
         while (j < count) {
             int fm = nome.Port.cellsAt(kidbuf, kmark + (j * 3));
             int lead = blMargin(bmAt(model, Fragment.frAt(frags, fm, Fragment.ffBox()), bmMarginInlineStart()));
-            int at = eis + (Flexmain.mnBox(cands, line, justify, j) + (lead + (gap * j)));
+            int rel = Flexmain.mnBox(cands, line, justify, j) + (lead + (gap * j));
+            int at = eis + rel;
+            // `row-reverse` (D948) MIRRORS THE LINE: main-start is
+            // the right-hand edge, so the same offset is measured
+            // back from it -- `flex-start` packs to the right and the
+            // first item is rightmost.
+            if (reverse == 1) {
+                at = eis + (inner - (rel + Fragment.frAt(frags, fm, Fragment.ffInlineSize())));
+            }
             nome.Port.cellsSet(kidbuf, (kmark + (j * 3)) + 1, at);
             j += 1;
         }
@@ -1455,11 +1463,110 @@ public final class Blocklayout {
         brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
         return frag;
     }
+    public static int blFlexCol(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir, int reverse) {
+        int isize = blInlineSize(model, box, avail, dir);
+        int inner = blContentAvail(model, box, isize);
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int kmark = nome.Port.cellsLen(kidbuf);
+        int gap = bmAt(model, box, bmColGap());
+        int eis = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart()));
+        int ebs = Lu.luClamp(bmAt(model, box, bmEdgesBlockStart()));
+        int ebe = Lu.luClamp(bmAt(model, box, bmEdgesBlockEnd()));
+        int count = 0;
+        int total = 0;
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                int f = blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+                blBuffer(kidbuf, f, 0, 0);
+                count += 1;
+            }
+            k += 1;
+        }
+        // THE MAIN AXIS, block-wise: outer heights, and the line is the
+        // container's own height where it has one or the items' sum.
+        nome.Port.cellsDrop(cands, 0);
+        int i = 0;
+        while (i < count) {
+            int f = nome.Port.cellsAt(kidbuf, kmark + (i * 3));
+            int kb = Fragment.frAt(frags, f, Fragment.ffBox());
+            int ms = bmAt(model, kb, bmMarginBlockStart());
+            int me = bmAt(model, kb, bmMarginBlockEnd());
+            int outer = Fragment.frAt(frags, f, Fragment.ffBlockSize()) + (blMargin(ms) + blMargin(me));
+            nome.Port.cellsPush(cands, outer);
+            nome.Port.cellsPush(cands, Sizing.szIsAuto(ms));
+            nome.Port.cellsPush(cands, Sizing.szIsAuto(me));
+            total += outer;
+            i += 1;
+        }
+        if (count > 1) {
+            total += gap * (count - 1);
+        }
+        int content = total;
+        int justify = bmAt(model, box, bmJustify());
+        int j = 0;
+        if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+            if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
+                content = bmAt(model, box, bmBlockSize());
+            }
+        }
+        int line = content;
+        if (count > 1) {
+            line = content - (gap * (count - 1));
+        }
+        while (j < count) {
+            int fm = nome.Port.cellsAt(kidbuf, kmark + (j * 3));
+            int lead = blMargin(bmAt(model, Fragment.frAt(frags, fm, Fragment.ffBox()), bmMarginBlockStart()));
+            int rel = Flexmain.mnBox(cands, line, justify, j) + (lead + (gap * j));
+            int down = ebs + rel;
+            // `column-reverse` mirrors the column the same way.
+            if (reverse == 1) {
+                down = ebs + (content - (rel + Fragment.frAt(frags, fm, Fragment.ffBlockSize())));
+            }
+            nome.Port.cellsSet(kidbuf, (kmark + (j * 3)) + 2, down);
+            j += 1;
+        }
+        // THE CROSS AXIS, inline-wise, against the content width.
+        nome.Port.cellsDrop(cands, 0);
+        int c = 0;
+        while (c < count) {
+            int fc = nome.Port.cellsAt(kidbuf, kmark + (c * 3));
+            int kc = Fragment.frAt(frags, fc, Fragment.ffBox());
+            int cs = bmAt(model, kc, bmMarginInlineStart());
+            int ce = bmAt(model, kc, bmMarginInlineEnd());
+            int auto = Sizing.szIsAuto(cs);
+            if (Sizing.szIsAuto(ce) == 1) {
+                auto = 1;
+            }
+            nome.Port.cellsPush(cands, Fragment.frAt(frags, fc, Fragment.ffInlineSize()) + (blMargin(cs) + blMargin(ce)));
+            nome.Port.cellsPush(cands, bmAt(model, kc, bmAlignSelf()));
+            nome.Port.cellsPush(cands, 0);
+            nome.Port.cellsPush(cands, auto);
+            c += 1;
+        }
+        int q = 0;
+        while (q < count) {
+            int fq = nome.Port.cellsAt(kidbuf, kmark + (q * 3));
+            int left = blMargin(bmAt(model, Fragment.frAt(frags, fq, Fragment.ffBox()), bmMarginInlineStart()));
+            int used = Flexcross.caOuter(cands, q);
+            int across = eis + (left + Flexcross.caOffset(cands, q, inner, used, 0));
+            nome.Port.cellsSet(kidbuf, (kmark + (q * 3)) + 1, across);
+            q += 1;
+        }
+        int span = blFlush(links, kidbuf, kmark);
+        int frag = Fragment.frPush(frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frComplete());
+        brSet(results, frag, blMargin(bmAt(model, box, bmMarginBlockStart())), blMargin(bmAt(model, box, bmMarginBlockEnd())), 0);
+        return frag;
+    }
     public static int blLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int kind, int mode, int dir) {
         // A FLEX ROW IS ITS OWN ALGORITHM (D946).
         if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlex()) {
-            if (bmAt(model, box, bmFlexDir()) == 0) {
-                return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir);
+            int fdir = bmAt(model, box, bmFlexDir());
+            if (fdir < 2) {
+                return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir);
+            } else {
+                return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir - 2);
             }
         }
         // Lay `box` out against an available inline size, and answer its

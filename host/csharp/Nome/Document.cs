@@ -2458,10 +2458,12 @@ public sealed class Document {
         } else if (jc == "space-around" || jc == "space-evenly") {
             justify = nome.Flexmain.MnSpaceAround();
         }
+        // THE MAIN AXIS'S GAP (D948); the Go host's comment has the rest.
+        string gapProp = dir >= 2 ? "row-gap" : "column-gap";
         int gap = 0;
-        string g = Value(el, "column-gap").Trim();
+        string g = Value(el, gapProp).Trim();
         if (!(g == "") && !(g == "normal") && !(g.Contains("%"))) {
-            gap = LengthIn(el, "column-gap", g);
+            gap = LengthIn(el, gapProp, g);
         }
         nome.Blocklayout.BmSetFlexBox(model, row, dir, justify, gap);
     }

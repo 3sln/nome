@@ -1786,10 +1786,12 @@ public final class Document {
         } else if (jc.equals("space-around") || jc.equals("space-evenly")) {
             justify = nome.Flexmain.mnSpaceAround();
         }
+        // THE MAIN AXIS'S GAP (D948); the Go host's comment has the rest.
+        String gapProp = dir >= 2 ? "row-gap" : "column-gap";
         int gap = 0;
-        String g = value(el, "column-gap").trim();
+        String g = value(el, gapProp).trim();
         if (!(g.isEmpty()) && !(g.equals("normal")) && !(g.contains("%"))) {
-            gap = lengthIn(el, "column-gap", g);
+            gap = lengthIn(el, gapProp, g);
         }
         nome.Blocklayout.bmSetFlexBox(model, row, dir, justify, gap);
     }

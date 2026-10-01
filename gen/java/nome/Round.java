@@ -910,6 +910,38 @@ public final class Round {
         }
         return wrote;
     }
+    public static int rdFlexColumnWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, int b) {
+        // A `column` container's items across its one line (D948): their
+        // widths are the CROSS size, so an item with `width: auto` that is
+        // not stretched is §9.4 step 7's `fit-content` -- shrink-to-fit
+        // against what it would have filled -- and a stretched one fills it,
+        // which block layout already does. Answers 1 if it wrote any.
+        int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int any = 0;
+        int k = 0;
+        while (k < count) {
+            int kid = Boxtree.bxKid(boxes, kids, b, k);
+            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid)) == 1) {
+                    if (Blocklayout.bmAt(model, kid, Blocklayout.bmAlignSelf()) != Flexcross.caStretch()) {
+                        int lo = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
+                        int hi = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
+                        int used = nome.Port.cellsAt(widths, kid);
+                        if (used < lo) {
+                            used = lo;
+                        }
+                        if (used > hi) {
+                            used = hi;
+                        }
+                        nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
+                        any = 1;
+                    }
+                }
+            }
+            k += 1;
+        }
+        return any;
+    }
     public static int rdFlexWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, int root, int inline, int dir) {
         // Every `row` flex container's item widths, resolved and written
         // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
@@ -939,7 +971,7 @@ public final class Round {
         b = 0;
         while (b < n) {
             if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlex()) {
-                if (Blocklayout.bmAt(model, b, Blocklayout.bmFlexDir()) == 0) {
+                if (Blocklayout.bmAt(model, b, Blocklayout.bmFlexDir()) < 2) {
                     int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
                     int got = 0;
                     int k = 0;
@@ -1006,6 +1038,11 @@ public final class Round {
                         }
                         wrote += 1;
                     }
+                }
+            }
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itFlex()) {
+                if (Blocklayout.bmAt(model, b, Blocklayout.bmFlexDir()) >= 2) {
+                    wrote += rdFlexColumnWidths(model, boxes, kids, facts, intr, widths, b);
                 }
             }
             b += 1;

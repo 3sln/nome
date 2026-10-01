@@ -910,6 +910,38 @@ public static class Round {
         }
         return wrote;
     }
+    internal static int RdFlexColumnWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, int b) {
+        // A `column` container's items across its one line (D948): their
+        // widths are the CROSS size, so an item with `width: auto` that is
+        // not stretched is §9.4 step 7's `fit-content` -- shrink-to-fit
+        // against what it would have filled -- and a stretched one fills it,
+        // which block layout already does. Answers 1 if it wrote any.
+        int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+        int any = 0;
+        int k = 0;
+        while (k < count) {
+            int kid = Boxtree.BxKid(boxes, kids, b, k);
+            if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
+                if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, kid)) == 1) {
+                    if (Blocklayout.BmAt(model, kid, Blocklayout.BmAlignSelf()) != Flexcross.CaStretch()) {
+                        int lo = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
+                        int hi = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
+                        int used = nome.Port.CellsAt(widths, kid);
+                        if (used < lo) {
+                            used = lo;
+                        }
+                        if (used > hi) {
+                            used = hi;
+                        }
+                        nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
+                        any = 1;
+                    }
+                }
+            }
+            k += 1;
+        }
+        return any;
+    }
     public static int RdFlexWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, int root, int inline, int dir) {
         // Every `row` flex container's item widths, resolved and written
         // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
@@ -939,7 +971,7 @@ public static class Round {
         b = 0;
         while (b < n) {
             if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlex()) {
-                if (Blocklayout.BmAt(model, b, Blocklayout.BmFlexDir()) == 0) {
+                if (Blocklayout.BmAt(model, b, Blocklayout.BmFlexDir()) < 2) {
                     int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
                     int got = 0;
                     int k = 0;
@@ -1006,6 +1038,11 @@ public static class Round {
                         }
                         wrote += 1;
                     }
+                }
+            }
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlex()) {
+                if (Blocklayout.BmAt(model, b, Blocklayout.BmFlexDir()) >= 2) {
+                    wrote += RdFlexColumnWidths(model, boxes, kids, facts, intr, widths, b);
                 }
             }
             b += 1;

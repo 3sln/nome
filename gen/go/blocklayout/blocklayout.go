@@ -1492,7 +1492,7 @@ func blDefer(struts *port.Cells, inner int32, room int32, content int32, escapin
 	return blOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached)
 }
 
-func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32) int32 {
+func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32, reverse int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = blContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
@@ -1536,7 +1536,15 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	for j < count {
 		var fm int32 = port.CellsAt(kidbuf, kmark+(j*3))
 		var lead int32 = BlMargin(BmAt(model, fragment.FrAt(frags, fm, fragment.FfBox()), BmMarginInlineStart()))
-		var at int32 = eis + (flexmain.MnBox(cands, line, justify, j) + (lead + (gap * j)))
+		var rel int32 = flexmain.MnBox(cands, line, justify, j) + (lead + (gap * j))
+		var at int32 = eis + rel
+		// `row-reverse` (D948) MIRRORS THE LINE: main-start is
+		// the right-hand edge, so the same offset is measured
+		// back from it -- `flex-start` packs to the right and the
+		// first item is rightmost.
+		if reverse == 1 {
+			at = eis + (inner - (rel + fragment.FrAt(frags, fm, fragment.FfInlineSize())))
+		}
 		port.CellsSet(kidbuf, (kmark+(j*3))+1, at)
 		j += 1
 	}
@@ -1593,11 +1601,111 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return frag
 }
 
+func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32, reverse int32) int32 {
+	var isize int32 = BlInlineSize(model, box, avail, dir)
+	var inner int32 = blContentAvail(model, box, isize)
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var kmark int32 = port.CellsLen(kidbuf)
+	var gap int32 = BmAt(model, box, BmColGap())
+	var eis int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))
+	var ebs int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
+	var ebe int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
+	var count int32 = 0
+	var total int32 = 0
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+			var f int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+			blBuffer(kidbuf, f, 0, 0)
+			count += 1
+		}
+		k += 1
+	}
+	// THE MAIN AXIS, block-wise: outer heights, and the line is the
+	// container's own height where it has one or the items' sum.
+	port.CellsDrop(cands, 0)
+	var i int32 = 0
+	for i < count {
+		var f int32 = port.CellsAt(kidbuf, kmark+(i*3))
+		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var ms int32 = BmAt(model, kb, BmMarginBlockStart())
+		var me int32 = BmAt(model, kb, BmMarginBlockEnd())
+		var outer int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(ms) + BlMargin(me))
+		port.CellsPush(cands, outer)
+		port.CellsPush(cands, sizing.SzIsAuto(ms))
+		port.CellsPush(cands, sizing.SzIsAuto(me))
+		total += outer
+		i += 1
+	}
+	if count > 1 {
+		total += gap * (count - 1)
+	}
+	var content int32 = total
+	var justify int32 = BmAt(model, box, BmJustify())
+	var j int32 = 0
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+		if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+			content = BmAt(model, box, BmBlockSize())
+		}
+	}
+	var line int32 = content
+	if count > 1 {
+		line = content - (gap * (count - 1))
+	}
+	for j < count {
+		var fm int32 = port.CellsAt(kidbuf, kmark+(j*3))
+		var lead int32 = BlMargin(BmAt(model, fragment.FrAt(frags, fm, fragment.FfBox()), BmMarginBlockStart()))
+		var rel int32 = flexmain.MnBox(cands, line, justify, j) + (lead + (gap * j))
+		var down int32 = ebs + rel
+		// `column-reverse` mirrors the column the same way.
+		if reverse == 1 {
+			down = ebs + (content - (rel + fragment.FrAt(frags, fm, fragment.FfBlockSize())))
+		}
+		port.CellsSet(kidbuf, (kmark+(j*3))+2, down)
+		j += 1
+	}
+	// THE CROSS AXIS, inline-wise, against the content width.
+	port.CellsDrop(cands, 0)
+	var c int32 = 0
+	for c < count {
+		var fc int32 = port.CellsAt(kidbuf, kmark+(c*3))
+		var kc int32 = fragment.FrAt(frags, fc, fragment.FfBox())
+		var cs int32 = BmAt(model, kc, BmMarginInlineStart())
+		var ce int32 = BmAt(model, kc, BmMarginInlineEnd())
+		var auto int32 = sizing.SzIsAuto(cs)
+		if sizing.SzIsAuto(ce) == 1 {
+			auto = 1
+		}
+		port.CellsPush(cands, fragment.FrAt(frags, fc, fragment.FfInlineSize())+(BlMargin(cs)+BlMargin(ce)))
+		port.CellsPush(cands, BmAt(model, kc, BmAlignSelf()))
+		port.CellsPush(cands, 0)
+		port.CellsPush(cands, auto)
+		c += 1
+	}
+	var q int32 = 0
+	for q < count {
+		var fq int32 = port.CellsAt(kidbuf, kmark+(q*3))
+		var left int32 = BlMargin(BmAt(model, fragment.FrAt(frags, fq, fragment.FfBox()), BmMarginInlineStart()))
+		var used int32 = flexcross.CaOuter(cands, q)
+		var across int32 = eis + (left + flexcross.CaOffset(cands, q, inner, used, 0))
+		port.CellsSet(kidbuf, (kmark+(q*3))+1, across)
+		q += 1
+	}
+	var span int32 = blFlush(links, kidbuf, kmark)
+	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
+	return frag
+}
+
 func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32) int32 {
 	// A FLEX ROW IS ITS OWN ALGORITHM (D946).
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
-		if BmAt(model, box, BmFlexDir()) == 0 {
-			return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir)
+		var fdir int32 = BmAt(model, box, BmFlexDir())
+		if fdir < 2 {
+			return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir)
+		} else {
+			return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir-2)
 		}
 	}
 	// Lay `box` out against an available inline size, and answer its

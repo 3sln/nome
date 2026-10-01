@@ -6402,10 +6402,12 @@ impl Document {
             "space-around" | "space-evenly" => flexmain::mn_space_around(),
             _ => flexmain::mn_flex_start(),
         };
+        // THE MAIN AXIS'S GAP (D948); the Go host's comment has the rest.
+        let gap_prop = if dir >= 2 { "row-gap" } else { "column-gap" };
         let mut gap = 0;
-        let g = self.value(el, "column-gap").trim().to_string();
+        let g = self.value(el, gap_prop).trim().to_string();
         if !g.is_empty() && g != "normal" && !g.contains('%') {
-            gap = self.length_in(el, "column-gap", &g);
+            gap = self.length_in(el, gap_prop, &g);
         }
         blocklayout::bm_set_flex_box(model, row, dir, justify, gap);
     }
