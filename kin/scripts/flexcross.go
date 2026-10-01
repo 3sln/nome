@@ -46,6 +46,7 @@ func init() {
 	aligns["stretch"] = flexcross.CaStretch()
 	aligns["space-between"] = flexcross.CaSpaceBetween()
 	aligns["space-around"] = flexcross.CaSpaceAround()
+	aligns["space-evenly"] = flexcross.CaSpaceEvenly()
 }
 
 type item struct {

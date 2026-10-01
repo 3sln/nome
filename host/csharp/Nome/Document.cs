@@ -2666,6 +2666,18 @@ public sealed class Document {
             cgap = LengthIn(el, crossProp, cg);
         }
         nome.Blocklayout.BmSetFlexWrap(model, row, wrap, cgap);
+        // AND `align-content` (D960); the Go host's comment has the rest.
+        int ac;
+        switch (Value(el, "align-content").Trim()) {
+            case "flex-start": case "start": ac = nome.Flexcross.CaFlexStart(); break;
+            case "flex-end": case "end": ac = nome.Flexcross.CaFlexEnd(); break;
+            case "center": ac = nome.Flexcross.CaCenter(); break;
+            case "space-between": ac = nome.Flexcross.CaSpaceBetween(); break;
+            case "space-around": ac = nome.Flexcross.CaSpaceAround(); break;
+            case "space-evenly": ac = nome.Flexcross.CaSpaceEvenly(); break;
+            default: ac = nome.Flexcross.CaStretch(); break;
+        }
+        nome.Blocklayout.BmSetAlignContent(model, row, ac);
     }
 
     private static string SideName(int px) {

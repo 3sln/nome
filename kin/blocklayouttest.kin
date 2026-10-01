@@ -39,7 +39,8 @@
                                       bl-token-at bl-resume bl-resumed
                                       bm-inline-of bl-line-count bl-line-first
                                       bl-line-height-at bl-lines-span
-                                      bl-lines-fit bm-min-inline-size bm-max-of bm-push-bounded bm-max-inline-size bl-inline-size bl-inline-offset]]
+                                      bl-lines-fit bm-min-inline-size bm-max-of bm-push-bounded bm-max-inline-size bl-inline-size bl-inline-offset
+                                      bm-align-content]]
             [nome.boxtree :refer [bf-count]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
                                  bk-slice bk-clone bk-type-page]]
@@ -504,7 +505,14 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (bm-stride) 49 "the box model stride is forty-nine")
+  (assert-eq (bm-stride) 50 "the box model stride is fifty")
+  ;; A FRESH ROW'S `align-content` IS `stretch` (D960), `ca-stretch`'s 4:
+  ;; `normal` is `stretch` in a flex container (css-align-3 §5.3.3), so a
+  ;; caller that never sets the cell gets the initial value's behaviour.
+  (let [^Cells fresh (new-cells)
+        ^I32 row (bm-push fresh 0 0 0 0 0 0 0 0 0 0)]
+    (assert-eq (bm-at fresh row (bm-align-content)) 4
+               "a fresh row's align-content is stretch"))
   (assert-eq (br-stride) 3 "a result row is three")
   (assert-eq (bl-margin (sz-auto)) 0 "an auto block margin is zero")
   (assert-eq (bl-margin 1280) 1280 "and a real one is itself")

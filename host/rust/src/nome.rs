@@ -6804,6 +6804,17 @@ impl Document {
             cgap = self.length_in(el, cross_prop, &cg);
         }
         blocklayout::bm_set_flex_wrap(model, row, wrap, cgap);
+        // AND `align-content` (D960); the Go host's comment has the rest.
+        let ac = match self.value(el, "align-content").trim() {
+            "flex-start" | "start" => flexcross::ca_flex_start(),
+            "flex-end" | "end" => flexcross::ca_flex_end(),
+            "center" => flexcross::ca_center(),
+            "space-between" => flexcross::ca_space_between(),
+            "space-around" => flexcross::ca_space_around(),
+            "space-evenly" => flexcross::ca_space_evenly(),
+            _ => flexcross::ca_stretch(),
+        };
+        blocklayout::bm_set_align_content(model, row, ac);
     }
 
     fn edge_lu(&mut self, el: i32, which: &str, term: i32, mode: i32,

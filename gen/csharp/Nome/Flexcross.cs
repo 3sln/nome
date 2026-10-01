@@ -25,6 +25,9 @@ public static class Flexcross {
     public static int CaSpaceAround() {
         return 6;
     }
+    public static int CaSpaceEvenly() {
+        return 7;
+    }
     public static int CaNone() {
         // A size that is not definite -- a container with no cross size
         // of its own, or an item with no minimum or maximum.
@@ -308,6 +311,12 @@ public static class Flexcross {
         }
         if (align == CaSpaceAround()) {
             return (slack * ((which * 2) + 1)) / (count * 2);
+        }
+        // `space-evenly`'s fallback is `safe center` (css-align-3
+        // §5.3.4), which is the start once the lines overflow -- the
+        // negative slack already returned above.
+        if (align == CaSpaceEvenly()) {
+            return (slack * (which + 1)) / (count + 1);
         }
         return 0;
     }

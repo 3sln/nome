@@ -22,6 +22,9 @@ pub fn ca_space_between() -> i32 {
 pub fn ca_space_around() -> i32 {
     return 6;
 }
+pub fn ca_space_evenly() -> i32 {
+    return 7;
+}
 pub fn ca_none() -> i32 {
     // A size that is not definite -- a container with no cross size
     // of its own, or an item with no minimum or maximum.
@@ -305,6 +308,12 @@ pub fn ca_content_offset(count: i32, total: i32, container: i32, align: i32, whi
     }
     if align == ca_space_around() {
         return (slack * ((which * 2) + 1)) / (count * 2);
+    }
+    // `space-evenly`'s fallback is `safe center` (css-align-3
+    // §5.3.4), which is the start once the lines overflow -- the
+    // negative slack already returned above.
+    if align == ca_space_evenly() {
+        return (slack * (which + 1)) / (count + 1);
     }
     return 0;
 }

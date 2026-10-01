@@ -3206,6 +3206,37 @@ func main() {
 				at(box("flex-wrap:wrap;column-gap:10px", "45px", "45px"), 2)+" / "+
 				at(box("flex-wrap:wrap;column-gap:10px", "30px", "30px", "30px"), 4),
 			"0 577.08984375 / 0 592.08984375 / 41.25 607.08984375 / 0 592.08984375")
+		// AND `align-content` SHARES A HEIGHT AMONG THE LINES (D960): two 20px
+		// lines in 100px leave 60px. `stretch`, the initial value, makes each
+		// line 50px so the second starts 50px down; `flex-start` keeps it at
+		// 20px; `flex-end` at 80px; `center` at 50px (30px above both);
+		// `space-between` at 80px; `space-evenly` at 20 + 20 + 20 = 60px; and
+		// `space-around` at 15 + 20 + 30 = 65px.
+		second := func(ac string) string {
+			return at(box("flex-wrap:wrap;height:100px;align-content:"+ac, "60px", "60px"), 2)
+		}
+		check("align-content shares a container's height among its lines",
+			second("normal")+" / "+second("flex-start")+" / "+second("flex-end")+" / "+
+				second("center")+" / "+second("space-between")+" / "+second("space-evenly")+" / "+
+				second("space-around"),
+			"0 569.58984375 / 0 592.08984375 / 0 547.08984375 / 0 569.58984375 / "+
+				"0 547.08984375 / 0 562.08984375 / 0 558.33984375")
+		// AND THE GAP BETWEEN THE LINES IS NOT SLACK: two 20px lines and a
+		// 20px row-gap leave 40px of 100px, so `flex-end` puts the second
+		// line at 40 + 20 + 20 = 80px down.
+		check("and the row-gap is not shared out",
+			at(box("flex-wrap:wrap;row-gap:20px;height:100px;align-content:flex-end", "60px", "60px"), 2),
+			"0 547.08984375")
+		check("and the first line moves too",
+			at(box("flex-wrap:wrap;height:100px;align-content:flex-end", "60px", "60px"), 0)+" / "+
+				at(box("flex-wrap:wrap;height:100px;align-content:space-evenly", "60px", "60px"), 0),
+			"0 562.08984375 / 0 592.08984375")
+		// A STRETCHED LINE STRETCHES ITS ITEMS: a green item in the first of
+		// two 50px lines is 50px tall, 37.5pt.
+		check("and a stretched line stretches its items",
+			fillH(`<div style="display:flex;flex-wrap:wrap;width:100px;height:100px">`+
+				`<p style="width:60px;background-color:#00ff00">ab</p><p style="width:60px">cd</p></div>`),
+			"37.5")
 		// AND A CONTAINER WITH A HEIGHT IS ITS LINE'S HEIGHT, §9.4 step 8: a
 		// `flex-end` item in a 100px container sits 80px down, 60pt.
 		check("and a container's own height is its line's",

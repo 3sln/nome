@@ -134,6 +134,17 @@ content 2 20 30 space-around
 at 0 2
 at 1 7
 
+# `space-evenly` (css-align-3) makes N+1 equal gaps: 10 over three is 3, 6
+# and 10 cumulative before the second gap is cut -- the second line at 6
+content 2 20 30 space-evenly
+at 0 3
+at 1 6
+
+# and like `space-around` it overflows from the start, being SAFE
+content 2 40 30 space-evenly
+at 0 0
+at 1 0
+
 # a single line makes `space-between` start-aligned, because there is no gap
 # to put the space in
 content 1 20 30 space-between

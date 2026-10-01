@@ -453,7 +453,10 @@ public static class Blocklayouttest {
     }
     [Xunit.Fact]
     public static void TestTheArenas() {
-        nome.Port.AssertEq(Blocklayout.BmStride(), 49, "the box model stride is forty-nine");
+        nome.Port.AssertEq(Blocklayout.BmStride(), 50, "the box model stride is fifty");
+        nome.Port.Cells fresh = nome.Port.NewCells();
+        int row = Blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        nome.Port.AssertEq(Blocklayout.BmAt(fresh, row, Blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch");
         nome.Port.AssertEq(Blocklayout.BrStride(), 3, "a result row is three");
         nome.Port.AssertEq(Blocklayout.BlMargin(Sizing.SzAuto()), 0, "an auto block margin is zero");
         nome.Port.AssertEq(Blocklayout.BlMargin(1280), 1280, "and a real one is itself");

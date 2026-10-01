@@ -1915,6 +1915,18 @@ public final class Document {
             cgap = lengthIn(el, crossProp, cg);
         }
         nome.Blocklayout.bmSetFlexWrap(model, row, wrap, cgap);
+        // AND `align-content` (D960); the Go host's comment has the rest.
+        int ac;
+        switch (value(el, "align-content").trim()) {
+            case "flex-start": case "start": ac = nome.Flexcross.caFlexStart(); break;
+            case "flex-end": case "end": ac = nome.Flexcross.caFlexEnd(); break;
+            case "center": ac = nome.Flexcross.caCenter(); break;
+            case "space-between": ac = nome.Flexcross.caSpaceBetween(); break;
+            case "space-around": ac = nome.Flexcross.caSpaceAround(); break;
+            case "space-evenly": ac = nome.Flexcross.caSpaceEvenly(); break;
+            default: ac = nome.Flexcross.caStretch();
+        }
+        nome.Blocklayout.bmSetAlignContent(model, row, ac);
     }
 
     private static String sideName(int px) {

@@ -3889,6 +3889,30 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 		cgap = d.lengthIn(el, crossProp, v)
 	}
 	blocklayout.BmSetFlexWrap(model, row, wrap, cgap)
+	// AND `align-content` (D960): how the lines share a definite cross size.
+	blocklayout.BmSetAlignContent(model, row,
+		flexContent(strings.TrimSpace(d.Value(el, "align-content"))))
+}
+
+// flexContent is an `align-content` value as `nome.flexcross` spells it.
+// `normal` is `stretch` in a flex container (css-align-3 §5.3.3), and so is
+// anything this does not name.
+func flexContent(v string) int32 {
+	switch v {
+	case "flex-start", "start":
+		return flexcross.CaFlexStart()
+	case "flex-end", "end":
+		return flexcross.CaFlexEnd()
+	case "center":
+		return flexcross.CaCenter()
+	case "space-between":
+		return flexcross.CaSpaceBetween()
+	case "space-around":
+		return flexcross.CaSpaceAround()
+	case "space-evenly":
+		return flexcross.CaSpaceEvenly()
+	}
+	return flexcross.CaStretch()
 }
 
 // linkOf is the `<a href>` a text node is inside (D956), up to and including

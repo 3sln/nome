@@ -20,7 +20,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 49
+	return 50
 }
 
 func BmMarginBlockStart() int32 {
@@ -181,6 +181,10 @@ func BmGridRows() int32 {
 
 func BmGridW() int32 {
 	return 48
+}
+
+func BmAlignContent() int32 {
+	return 49
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -594,6 +598,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
+	port.CellsPush(model, flexcross.CaStretch())
 	return row
 }
 
@@ -631,6 +636,12 @@ func BmSetFlexWrap(model *port.Cells, box int32, wrap int32, crossGap int32) int
 	var at int32 = box * BmStride()
 	port.CellsSet(model, at+BmFlexWrap(), wrap)
 	port.CellsSet(model, at+BmCrossGap(), crossGap)
+	return box
+}
+
+func BmSetAlignContent(model *port.Cells, box int32, align int32) int32 {
+	// A container's `align-content` (D960).
+	port.CellsSet(model, (box*BmStride())+BmAlignContent(), align)
 	return box
 }
 
@@ -1570,6 +1581,34 @@ func blDefer(struts *port.Cells, inner int32, room int32, content int32, escapin
 	return blOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached)
 }
 
+func blFlexCrossCands(cands *port.Cells, frags *port.Cells, kidbuf *port.Cells, kmark int32, count int32, model *port.Cells, ln int32) int32 {
+	// Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
+	// emptied first: the outer cross size, the resolved `align-self`,
+	// no baseline yet, and whether a cross margin is `auto`. A function
+	// because two passes ask it (D960): one for every line's size
+	// before `align-content` can share the slack, one to place them.
+	port.CellsDrop(cands, 0)
+	var c int32 = 0
+	for c < count {
+		var fc int32 = port.CellsAt(kidbuf, kmark+(c*3))
+		var kc int32 = fragment.FrAt(frags, fc, fragment.FfBox())
+		var cs int32 = BmAt(model, kc, BmMarginBlockStart())
+		var ce int32 = BmAt(model, kc, BmMarginBlockEnd())
+		var auto int32 = sizing.SzIsAuto(cs)
+		if BmAt(model, kc, BmFlexLine()) == ln {
+			if sizing.SzIsAuto(ce) == 1 {
+				auto = 1
+			}
+			port.CellsPush(cands, fragment.FrAt(frags, fc, fragment.FfBlockSize())+(BlMargin(cs)+BlMargin(ce)))
+			port.CellsPush(cands, BmAt(model, kc, BmAlignSelf()))
+			port.CellsPush(cands, 0)
+			port.CellsPush(cands, auto)
+		}
+		c += 1
+	}
+	return 0
+}
+
 func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32, reverse int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = blContentAvail(model, box, isize)
@@ -1600,6 +1639,9 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var own int32 = BmAt(model, box, BmBlockSize())
 	var cgap int32 = BmAt(model, box, BmCrossGap())
 	var justify int32 = BmAt(model, box, BmJustify())
+	var acontent int32 = BmAt(model, box, BmAlignContent())
+	var single int32 = 0
+	var ltotal int32 = 0
 	var cursor int32 = 0
 	var ln int32 = 0
 	var i int32 = 0
@@ -1613,6 +1655,21 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		}
 		i += 1
 	}
+	if nlines == 1 {
+		single = 1
+	}
+	// `align-content` (D960), §9.4 step 15 and §9.6 step 4: the
+	// lines' sizes summed WITH the gaps between them first, because
+	// the slack is the container's inner cross size less both. A
+	// single line is already the container's size (step 8), so the
+	// slack is nought and the property does nothing, as §8.4 says.
+	var pl int32 = 0
+	for pl < nlines {
+		blFlexCrossCands(cands, frags, kidbuf, kmark, count, model, pl)
+		ltotal += flexcross.CaLineCross(cands, single, own)
+		pl += 1
+	}
+	ltotal += cgap * (nlines - 1)
 	for ln < nlines {
 		// THE MAIN AXIS: each item's outer size with its fixed
 		// margins and whether either is `auto`, `nome.flexmain`'s
@@ -1662,32 +1719,11 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		// yet, and whether a cross margin is `auto` -- and the line
 		// is a single line's container height where it has one,
 		// §9.4 step 8, or its tallest item's.
-		port.CellsDrop(cands, 0)
-		var c int32 = 0
-		for c < count {
-			var fc int32 = port.CellsAt(kidbuf, kmark+(c*3))
-			var kc int32 = fragment.FrAt(frags, fc, fragment.FfBox())
-			var cs int32 = BmAt(model, kc, BmMarginBlockStart())
-			var ce int32 = BmAt(model, kc, BmMarginBlockEnd())
-			var auto int32 = sizing.SzIsAuto(cs)
-			if BmAt(model, kc, BmFlexLine()) == ln {
-				if sizing.SzIsAuto(ce) == 1 {
-					auto = 1
-				}
-				port.CellsPush(cands, fragment.FrAt(frags, fc, fragment.FfBlockSize())+(BlMargin(cs)+BlMargin(ce)))
-				port.CellsPush(cands, BmAt(model, kc, BmAlignSelf()))
-				port.CellsPush(cands, 0)
-				port.CellsPush(cands, auto)
-			}
-			c += 1
-		}
-		var single int32 = 0
+		blFlexCrossCands(cands, frags, kidbuf, kmark, count, model, ln)
 		var cidx int32 = 0
 		var q int32 = 0
-		if nlines == 1 {
-			single = 1
-		}
-		var cross int32 = flexcross.CaLineCross(cands, single, own)
+		var cross int32 = flexcross.CaLineCross(cands, single, own) + flexcross.CaStretchLines(nlines, ltotal, own, acontent, ln)
+		var shift int32 = flexcross.CaContentOffset(nlines, ltotal, own, acontent, ln)
 		for q < count {
 			var fq int32 = port.CellsAt(kidbuf, kmark+(q*3))
 			var kq int32 = fragment.FrAt(frags, fq, fragment.FfBox())
@@ -1695,7 +1731,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 				var top int32 = BlMargin(BmAt(model, kq, BmMarginBlockStart()))
 				var bot int32 = BlMargin(BmAt(model, kq, BmMarginBlockEnd()))
 				var used int32 = flexcross.CaItemCross(cands, cidx, cross, flexcross.CaNone(), flexcross.CaNone(), adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()))
-				var down int32 = ebs + (cursor + (top + flexcross.CaOffset(cands, cidx, cross, used, 0)))
+				var down int32 = ebs + ((cursor + shift) + (top + flexcross.CaOffset(cands, cidx, cross, used, 0)))
 				// AND `stretch` MAKES THE ITEM AS TALL AS
 				// THE LINE (D947), §9.4 step 11 by
 				// `ca-item-cross`, whose `auto` is the

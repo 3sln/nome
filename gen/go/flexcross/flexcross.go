@@ -35,6 +35,10 @@ func CaSpaceAround() int32 {
 	return 6
 }
 
+func CaSpaceEvenly() int32 {
+	return 7
+}
+
 func CaNone() int32 {
 	// A size that is not definite -- a container with no cross size
 	// of its own, or an item with no minimum or maximum.
@@ -331,6 +335,12 @@ func CaContentOffset(count int32, total int32, container int32, align int32, whi
 	}
 	if align == CaSpaceAround() {
 		return (slack * ((which * 2) + 1)) / (count * 2)
+	}
+	// `space-evenly`'s fallback is `safe center` (css-align-3
+	// §5.3.4), which is the start once the lines overflow -- the
+	// negative slack already returned above.
+	if align == CaSpaceEvenly() {
+		return (slack * (which + 1)) / (count + 1)
 	}
 	return 0
 }

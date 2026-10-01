@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 49;
+        return 50;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -127,6 +127,9 @@ public final class Blocklayout {
     }
     public static int bmGridW() {
         return 48;
+    }
+    public static int bmAlignContent() {
+        return 49;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -518,6 +521,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, 0);
+        nome.Port.cellsPush(model, Flexcross.caStretch());
         return row;
     }
     public static int bmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -551,6 +555,11 @@ public final class Blocklayout {
         int at = box * bmStride();
         nome.Port.cellsSet(model, at + bmFlexWrap(), wrap);
         nome.Port.cellsSet(model, at + bmCrossGap(), crossGap);
+        return box;
+    }
+    public static int bmSetAlignContent(nome.Port.Cells model, int box, int align) {
+        // A container's `align-content` (D960).
+        nome.Port.cellsSet(model, (box * bmStride()) + bmAlignContent(), align);
         return box;
     }
     public static int bmPushBordered(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
@@ -1423,6 +1432,33 @@ public final class Blocklayout {
         }
         return blOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached);
     }
+    public static int blFlexCrossCands(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells kidbuf, int kmark, int count, nome.Port.Cells model, int ln) {
+        // Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
+        // emptied first: the outer cross size, the resolved `align-self`,
+        // no baseline yet, and whether a cross margin is `auto`. A function
+        // because two passes ask it (D960): one for every line's size
+        // before `align-content` can share the slack, one to place them.
+        nome.Port.cellsDrop(cands, 0);
+        int c = 0;
+        while (c < count) {
+            int fc = nome.Port.cellsAt(kidbuf, kmark + (c * 3));
+            int kc = Fragment.frAt(frags, fc, Fragment.ffBox());
+            int cs = bmAt(model, kc, bmMarginBlockStart());
+            int ce = bmAt(model, kc, bmMarginBlockEnd());
+            int auto = Sizing.szIsAuto(cs);
+            if (bmAt(model, kc, bmFlexLine()) == ln) {
+                if (Sizing.szIsAuto(ce) == 1) {
+                    auto = 1;
+                }
+                nome.Port.cellsPush(cands, Fragment.frAt(frags, fc, Fragment.ffBlockSize()) + (blMargin(cs) + blMargin(ce)));
+                nome.Port.cellsPush(cands, bmAt(model, kc, bmAlignSelf()));
+                nome.Port.cellsPush(cands, 0);
+                nome.Port.cellsPush(cands, auto);
+            }
+            c += 1;
+        }
+        return 0;
+    }
     public static int blFlexRow(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir, int reverse) {
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
@@ -1453,6 +1489,9 @@ public final class Blocklayout {
         int own = bmAt(model, box, bmBlockSize());
         int cgap = bmAt(model, box, bmCrossGap());
         int justify = bmAt(model, box, bmJustify());
+        int acontent = bmAt(model, box, bmAlignContent());
+        int single = 0;
+        int ltotal = 0;
         int cursor = 0;
         int ln = 0;
         int i = 0;
@@ -1466,6 +1505,21 @@ public final class Blocklayout {
             }
             i += 1;
         }
+        if (nlines == 1) {
+            single = 1;
+        }
+        // `align-content` (D960), §9.4 step 15 and §9.6 step 4: the
+        // lines' sizes summed WITH the gaps between them first, because
+        // the slack is the container's inner cross size less both. A
+        // single line is already the container's size (step 8), so the
+        // slack is nought and the property does nothing, as §8.4 says.
+        int pl = 0;
+        while (pl < nlines) {
+            blFlexCrossCands(cands, frags, kidbuf, kmark, count, model, pl);
+            ltotal += Flexcross.caLineCross(cands, single, own);
+            pl += 1;
+        }
+        ltotal += cgap * (nlines - 1);
         while (ln < nlines) {
             // THE MAIN AXIS: each item's outer size with its fixed
             // margins and whether either is `auto`, `nome.flexmain`'s
@@ -1515,32 +1569,11 @@ public final class Blocklayout {
             // yet, and whether a cross margin is `auto` -- and the line
             // is a single line's container height where it has one,
             // §9.4 step 8, or its tallest item's.
-            nome.Port.cellsDrop(cands, 0);
-            int c = 0;
-            while (c < count) {
-                int fc = nome.Port.cellsAt(kidbuf, kmark + (c * 3));
-                int kc = Fragment.frAt(frags, fc, Fragment.ffBox());
-                int cs = bmAt(model, kc, bmMarginBlockStart());
-                int ce = bmAt(model, kc, bmMarginBlockEnd());
-                int auto = Sizing.szIsAuto(cs);
-                if (bmAt(model, kc, bmFlexLine()) == ln) {
-                    if (Sizing.szIsAuto(ce) == 1) {
-                        auto = 1;
-                    }
-                    nome.Port.cellsPush(cands, Fragment.frAt(frags, fc, Fragment.ffBlockSize()) + (blMargin(cs) + blMargin(ce)));
-                    nome.Port.cellsPush(cands, bmAt(model, kc, bmAlignSelf()));
-                    nome.Port.cellsPush(cands, 0);
-                    nome.Port.cellsPush(cands, auto);
-                }
-                c += 1;
-            }
-            int single = 0;
+            blFlexCrossCands(cands, frags, kidbuf, kmark, count, model, ln);
             int cidx = 0;
             int q = 0;
-            if (nlines == 1) {
-                single = 1;
-            }
-            int cross = Flexcross.caLineCross(cands, single, own);
+            int cross = Flexcross.caLineCross(cands, single, own) + Flexcross.caStretchLines(nlines, ltotal, own, acontent, ln);
+            int shift = Flexcross.caContentOffset(nlines, ltotal, own, acontent, ln);
             while (q < count) {
                 int fq = nome.Port.cellsAt(kidbuf, kmark + (q * 3));
                 int kq = Fragment.frAt(frags, fq, Fragment.ffBox());
@@ -1548,7 +1581,7 @@ public final class Blocklayout {
                     int top = blMargin(bmAt(model, kq, bmMarginBlockStart()));
                     int bot = blMargin(bmAt(model, kq, bmMarginBlockEnd()));
                     int used = Flexcross.caItemCross(cands, cidx, cross, Flexcross.caNone(), Flexcross.caNone(), Adjoin.afAt(facts, kq, Adjoin.afHeightAuto()));
-                    int down = ebs + (cursor + (top + Flexcross.caOffset(cands, cidx, cross, used, 0)));
+                    int down = ebs + ((cursor + shift) + (top + Flexcross.caOffset(cands, cidx, cross, used, 0)));
                     // AND `stretch` MAKES THE ITEM AS TALL AS
                     // THE LINE (D947), §9.4 step 11 by
                     // `ca-item-cross`, whose `auto` is the
