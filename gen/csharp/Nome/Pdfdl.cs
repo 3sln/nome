@@ -1886,11 +1886,22 @@ public static class Pdfdl {
             }
             nome.Port.CellsDrop(ztmp, 0);
             c = 0;
+            if (nome.Port.CellsAt(annots, at + 1) == Link.LkGoto()) {
+                c = tlen;
+            }
             while (c < tlen) {
                 nome.Port.CellsPush(ztmp, nome.Port.CellsAt(abytes, tstart + c));
                 c += 1;
             }
-            Link.LkAnnot(@out, buf, nome.Port.CellsAt(annots, at + 1), ztmp);
+            // A PLACE IN THIS FILE (D957) carries the target's page
+            // index and its top in cells 6 and 7, and the page's object
+            // is `tree + 1 + page` -- the tree being the next object
+            // after these.
+            if (nome.Port.CellsAt(annots, at + 1) == Link.LkGoto()) {
+                Link.LkAnnotGoto(@out, buf, ((firstStream + n) + an) + (1 + tstart), tlen);
+            } else {
+                Link.LkAnnot(@out, buf, nome.Port.CellsAt(annots, at + 1), ztmp);
+            }
             Pdfwrite.PwClose(@out);
             r += 1;
         }

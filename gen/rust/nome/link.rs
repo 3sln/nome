@@ -10,6 +10,9 @@ pub fn lk_uri() -> i32 {
 pub fn lk_dest() -> i32 {
     return 1;
 }
+pub fn lk_goto() -> i32 {
+    return 2;
+}
 pub fn lk_flip(mut out: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, page: i32) -> i32 {
     // One fragment's rectangle, from nome's frame into the file's:
     // four numbers, `x0 y0 x1 y1`, with y measured UP from the
@@ -198,6 +201,53 @@ pub fn lk_annot(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells,
     lk_run(out, lk_run_uri(), lk_run_uri_len());
     pw_string(out, target);
     pw_dict_close(out);
+    pw_dict_close(out);
+    return 0;
+}
+pub(crate) fn lk_bytes(mut out: &mut crate::port::Cells, a: i32, b: i32, c: i32, d: i32, e: i32) -> i32 {
+    // Up to five literal bytes; a nought ends the run.
+    if a == 0 {
+        return 0;
+    }
+    crate::port::cells_push(out, a);
+    if b == 0 {
+        return 1;
+    }
+    crate::port::cells_push(out, b);
+    if c == 0 {
+        return 2;
+    }
+    crate::port::cells_push(out, c);
+    if d == 0 {
+        return 3;
+    }
+    crate::port::cells_push(out, d);
+    if e == 0 {
+        return 4;
+    }
+    crate::port::cells_push(out, e);
+    return 5;
+}
+pub fn lk_annot_goto(mut out: &mut crate::port::Cells, rect: &mut crate::port::Cells, page: i32, top: i32) -> i32 {
+    // A link to a place in THIS file (D957): the same dictionary with
+    // `/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's
+    // `[page /XYZ left top zoom]`, `null` keeping the reader's left and
+    // zoom -- rather than a name, which would want a `/Dests` tree in the
+    // catalog. `page` is the page object's number and `top` a length in
+    // the file's space, up from the page's foot.
+    pw_dict_open(out);
+    lk_run(out, lk_run_head(), lk_run_head_len());
+    lk_rect(out, rect);
+    lk_run(out, lk_run_border(), lk_run_border_len());
+    lk_run(out, lk_run_dest(), lk_run_dest_len());
+    pw_array_open(out);
+    pw_ref(out, page);
+    lk_bytes(out, 32, 47, 88, 89, 90);
+    lk_bytes(out, 32, 110, 117, 108, 108);
+    crate::port::cells_push(out, 32);
+    lk_number(out, top);
+    lk_bytes(out, 32, 110, 117, 108, 108);
+    pw_array_close(out);
     pw_dict_close(out);
     return 0;
 }

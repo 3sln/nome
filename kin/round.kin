@@ -1688,6 +1688,17 @@
         (set r (+ r 1))))
     (return got)))
 
+(defn ^:pub ^I32 rd-first-placement [^Cells placed ^I32 box]
+  (comment "The first placement of `box`, which is where a link to it lands")
+  (comment "(D957), or -1 for a box nothing placed.")
+  (let [^I32 n (rd-fp-count placed)
+        ^:mut ^I32 p 0]
+    (while (< p n)
+      (do (if (== (rd-fp-at placed p (rd-fp-box)) box)
+            (return p))
+          (set p (+ p 1))))
+    (return -1)))
+
 (defn ^:pub ^I32 rd-link-stride [] (return 6))
 
 (defn ^:pub ^I32 rd-place-links [^Cells placed ^Cells links ^:mut ^Cells out]

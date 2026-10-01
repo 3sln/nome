@@ -23,7 +23,7 @@ p { margin: 0 }
 <span class="ib">an inline block that wraps</span> and <span class="auto-ib">a shrunk one</span>
 in the middle of it, and <span style="overflow: hidden" class="auto-ib">a hidden one</span>.
 <a href="https://example.com/far">A link that <b>runs across</b> the end of a line</a>, a
-<a href="near/page.html">relative one</a> and <a href="#top">an internal one</a>.</p>
+<a href="near/page.html">relative one</a> and <a href="#two">an internal one</a>.</p>
 <div class="flex"><p style="flex: 1">grow one</p><p style="flex: 2">grow two</p>
 <p style="align-self: flex-end">end</p></div>
 <div class="wrap"><p>one</p><p>two</p><p>three</p></div>
@@ -32,5 +32,5 @@ in the middle of it, and <span style="overflow: hidden" class="auto-ib">a hidden
 <p style="grid-row: span 2; line-height: 50px">tall e</p><p>f</p></div>
 <div class="rel"><p>shifted</p><div class="abs"><p>absolute</p></div></div>
 <div class="fix"><p>fixed on every page</p></div>
-<p style="break-before: page">page two</p>
+<p id="two" style="break-before: page">page two</p>
 </body></html>

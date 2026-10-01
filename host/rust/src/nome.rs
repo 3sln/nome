@@ -2175,17 +2175,29 @@ impl Engine {
                 let pg = port::cells_at(&placed_links, at);
                 let a = port::cells_at(&placed_links, at + 1);
                 let href = d.attr(a, "href").trim().to_string();
-                if href.starts_with('#') {
+                let mut rect = port::Cells::new();
+                let (x, y) = (port::cells_at(&placed_links, at + 2), port::cells_at(&placed_links, at + 3));
+                let (w, h) = (port::cells_at(&placed_links, at + 4), port::cells_at(&placed_links, at + 5));
+                link::lk_flip(&mut rect, x, y, w, h, p.page_height(pg));
+                // A PLACE IN THIS DOCUMENT (D957); the Go host's comment has the rest.
+                if let Some(name) = href.strip_prefix('#') {
+                    let q = d.placement_of_id(&mut p.placed, name);
+                    if q >= 0 {
+                        let tp = round::rd_fp_at(&mut p.placed, q, round::rd_fp_page());
+                        let ty = round::rd_fp_at(&mut p.placed, q, round::rd_fp_block());
+                        let top = p.page_height(tp) - ty;
+                        for v in [pg, link::lk_goto(), port::cells_at(&rect, 0),
+                                  port::cells_at(&rect, 1), port::cells_at(&rect, 2),
+                                  port::cells_at(&rect, 3), tp, top] {
+                            port::cells_push(&mut annots, v);
+                        }
+                    }
                     continue;
                 }
                 let u = match res.resolve(&href) {
                     Some((u, _)) => u,
                     None => continue,
                 };
-                let mut rect = port::Cells::new();
-                let (x, y) = (port::cells_at(&placed_links, at + 2), port::cells_at(&placed_links, at + 3));
-                let (w, h) = (port::cells_at(&placed_links, at + 4), port::cells_at(&placed_links, at + 5));
-                link::lk_flip(&mut rect, x, y, w, h, p.page_height(pg));
                 for v in [pg, link::lk_uri(), port::cells_at(&rect, 0), port::cells_at(&rect, 1),
                           port::cells_at(&rect, 2), port::cells_at(&rect, 3),
                           port::cells_len(&abytes), u.len() as i32] {
@@ -6424,6 +6436,40 @@ impl Document {
                 port::cells_push(into, c);
             }
         }
+    }
+
+    /// Where a `#name` link lands (D957); the Go host's `placementOfID`.
+    fn placement_of_id(&mut self, placed: &mut port::Cells, name: &str) -> i32 {
+        if name.is_empty() {
+            return -1;
+        }
+        let (mut boxes, kids, root) = self.boxes.take().unwrap();
+        let n = boxtree::bx_count(&mut boxes);
+        let mut target = -1;
+        for b in 0..n {
+            let el = boxtree::bx_at(&mut boxes, b, boxtree::bf_el());
+            if el >= 0 && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_element()
+                && self.attr(el, "id") == name {
+                target = el;
+                break;
+            }
+        }
+        let mut answer = -1;
+        let mut el = target;
+        'up: while el >= 0 {
+            for b in 0..n {
+                if boxtree::bx_at(&mut boxes, b, boxtree::bf_el()) == el {
+                    let q = round::rd_first_placement(placed, b);
+                    if q >= 0 {
+                        answer = q;
+                        break 'up;
+                    }
+                }
+            }
+            el = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+        }
+        self.boxes = Some((boxes, kids, root));
+        answer
     }
 
     /// The `<a href>` a text node is inside (D956); the Go host's `linkOf`.

@@ -24,12 +24,14 @@
             [nome.lu :refer [lu-add lu-sub lu-min lu-max]]
             [nome.pdfwrite :refer [pw-lu pw-array-open pw-array-close
                                    pw-dict-open pw-dict-close pw-space
-                                   pw-name pw-string]]
+                                   pw-name pw-string pw-ref]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem defdata]]))
 
 (defn ^:pub ^I32 lk-uri [] (return 0))
 (defn ^:pub ^I32 lk-dest [] (return 1))
+;; AND A PLACE IN THIS FILE (D957), an explicit destination rather than a name.
+(defn ^:pub ^I32 lk-goto [] (return 2))
 
 (defn ^:pub ^I32 lk-flip [^:mut ^Cells out ^I32 x ^I32 y ^I32 w ^I32 h
                           ^I32 page]
@@ -233,6 +235,43 @@
   (lk-run out (lk-run-uri) (lk-run-uri-len))
   (pw-string out target)
   (pw-dict-close out)
+  (pw-dict-close out)
+  (return 0))
+
+(defn ^I32 lk-bytes [^:mut ^Cells out ^I32 a ^I32 b ^I32 c ^I32 d ^I32 e]
+  (comment "Up to five literal bytes; a nought ends the run.")
+  (if (== a 0) (return 0))
+  (cells-push out a)
+  (if (== b 0) (return 1))
+  (cells-push out b)
+  (if (== c 0) (return 2))
+  (cells-push out c)
+  (if (== d 0) (return 3))
+  (cells-push out d)
+  (if (== e 0) (return 4))
+  (cells-push out e)
+  (return 5))
+
+(defn ^:pub ^I32 lk-annot-goto [^:mut ^Cells out ^Cells rect ^I32 page ^I32 top]
+  (comment "A link to a place in THIS file (D957): the same dictionary with")
+  (comment "`/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's")
+  (comment "`[page /XYZ left top zoom]`, `null` keeping the reader's left and")
+  (comment "zoom -- rather than a name, which would want a `/Dests` tree in the")
+  (comment "catalog. `page` is the page object's number and `top` a length in")
+  (comment "the file's space, up from the page's foot.")
+  (pw-dict-open out)
+  (lk-run out (lk-run-head) (lk-run-head-len))
+  (lk-rect out rect)
+  (lk-run out (lk-run-border) (lk-run-border-len))
+  (lk-run out (lk-run-dest) (lk-run-dest-len))
+  (pw-array-open out)
+  (pw-ref out page)
+  (lk-bytes out 32 47 88 89 90)
+  (lk-bytes out 32 110 117 108 108)
+  (cells-push out 32)
+  (lk-number out top)
+  (lk-bytes out 32 110 117 108 108)
+  (pw-array-close out)
   (pw-dict-close out)
   (return 0))
 

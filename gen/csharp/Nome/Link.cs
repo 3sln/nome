@@ -11,6 +11,9 @@ public static class Link {
     public static int LkDest() {
         return 1;
     }
+    public static int LkGoto() {
+        return 2;
+    }
     public static int LkFlip(nome.Port.Cells @out, int x, int y, int w, int h, int page) {
         // One fragment's rectangle, from nome's frame into the file's:
         // four numbers, `x0 y0 x1 y1`, with y measured UP from the
@@ -199,6 +202,53 @@ public static class Link {
         LkRun(@out, LkRunUri(), LkRunUriLen());
         Pdfwrite.PwString(@out, target);
         Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwDictClose(@out);
+        return 0;
+    }
+    internal static int LkBytes(nome.Port.Cells @out, int a, int b, int c, int d, int e) {
+        // Up to five literal bytes; a nought ends the run.
+        if (a == 0) {
+            return 0;
+        }
+        nome.Port.CellsPush(@out, a);
+        if (b == 0) {
+            return 1;
+        }
+        nome.Port.CellsPush(@out, b);
+        if (c == 0) {
+            return 2;
+        }
+        nome.Port.CellsPush(@out, c);
+        if (d == 0) {
+            return 3;
+        }
+        nome.Port.CellsPush(@out, d);
+        if (e == 0) {
+            return 4;
+        }
+        nome.Port.CellsPush(@out, e);
+        return 5;
+    }
+    public static int LkAnnotGoto(nome.Port.Cells @out, nome.Port.Cells rect, int page, int top) {
+        // A link to a place in THIS file (D957): the same dictionary with
+        // `/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's
+        // `[page /XYZ left top zoom]`, `null` keeping the reader's left and
+        // zoom -- rather than a name, which would want a `/Dests` tree in the
+        // catalog. `page` is the page object's number and `top` a length in
+        // the file's space, up from the page's foot.
+        Pdfwrite.PwDictOpen(@out);
+        LkRun(@out, LkRunHead(), LkRunHeadLen());
+        LkRect(@out, rect);
+        LkRun(@out, LkRunBorder(), LkRunBorderLen());
+        LkRun(@out, LkRunDest(), LkRunDestLen());
+        Pdfwrite.PwArrayOpen(@out);
+        Pdfwrite.PwRef(@out, page);
+        LkBytes(@out, 32, 47, 88, 89, 90);
+        LkBytes(@out, 32, 110, 117, 108, 108);
+        nome.Port.CellsPush(@out, 32);
+        LkNumber(@out, top);
+        LkBytes(@out, 32, 110, 117, 108, 108);
+        Pdfwrite.PwArrayClose(@out);
         Pdfwrite.PwDictClose(@out);
         return 0;
     }

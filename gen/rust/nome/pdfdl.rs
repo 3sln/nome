@@ -1895,11 +1895,22 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
         }
         crate::port::cells_drop(ztmp, 0);
         c = 0;
+        if crate::port::cells_at(annots, at + 1) == lk_goto() {
+            c = tlen;
+        }
         while c < tlen {
             crate::port::cells_push(ztmp, crate::port::cells_at(abytes, tstart + c));
             c += 1;
         }
-        lk_annot(out, buf, crate::port::cells_at(annots, at + 1), ztmp);
+        // A PLACE IN THIS FILE (D957) carries the target's page
+        // index and its top in cells 6 and 7, and the page's object
+        // is `tree + 1 + page` -- the tree being the next object
+        // after these.
+        if crate::port::cells_at(annots, at + 1) == lk_goto() {
+            lk_annot_goto(out, buf, ((first_stream + n) + an) + (1 + tstart), tlen);
+        } else {
+            lk_annot(out, buf, crate::port::cells_at(annots, at + 1), ztmp);
+        }
         pw_close(out);
         r += 1;
     }

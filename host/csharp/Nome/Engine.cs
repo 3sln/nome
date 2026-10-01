@@ -882,7 +882,20 @@ public sealed class Engine {
             int at = r * nome.Round.RdLinkStride();
             int pg = nome.Port.CellsAt(placedLinks, at);
             string href = d.Attr(nome.Port.CellsAt(placedLinks, at + 1), "href").Trim();
+            // A PLACE IN THIS DOCUMENT (D957); the Go host's comment has the rest.
             if (href.StartsWith("#")) {
+                int q = d.PlacementOfId(p.PlacedArena(), href.Substring(1));
+                if (q >= 0) {
+                    nome.Port.Cells drect = nome.Port.NewCells();
+                    nome.Link.LkFlip(drect, nome.Port.CellsAt(placedLinks, at + 2), nome.Port.CellsAt(placedLinks, at + 3),
+                        nome.Port.CellsAt(placedLinks, at + 4), nome.Port.CellsAt(placedLinks, at + 5), p.PageHeight(pg));
+                    int tp = nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpPage());
+                    int top = p.PageHeight(tp) - nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpBlock());
+                    foreach (int v in new int[] {pg, nome.Link.LkGoto(), nome.Port.CellsAt(drect, 0), nome.Port.CellsAt(drect, 1),
+                            nome.Port.CellsAt(drect, 2), nome.Port.CellsAt(drect, 3), tp, top}) {
+                        nome.Port.CellsPush(annots, v);
+                    }
+                }
                 continue;
             }
             string[] got = res.Resolve(href);

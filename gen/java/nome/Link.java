@@ -11,6 +11,9 @@ public final class Link {
     public static int lkDest() {
         return 1;
     }
+    public static int lkGoto() {
+        return 2;
+    }
     public static int lkFlip(nome.Port.Cells out, int x, int y, int w, int h, int page) {
         // One fragment's rectangle, from nome's frame into the file's:
         // four numbers, `x0 y0 x1 y1`, with y measured UP from the
@@ -199,6 +202,53 @@ public final class Link {
         lkRun(out, lkRunUri(), lkRunUriLen());
         Pdfwrite.pwString(out, target);
         Pdfwrite.pwDictClose(out);
+        Pdfwrite.pwDictClose(out);
+        return 0;
+    }
+    public static int lkBytes(nome.Port.Cells out, int a, int b, int c, int d, int e) {
+        // Up to five literal bytes; a nought ends the run.
+        if (a == 0) {
+            return 0;
+        }
+        nome.Port.cellsPush(out, a);
+        if (b == 0) {
+            return 1;
+        }
+        nome.Port.cellsPush(out, b);
+        if (c == 0) {
+            return 2;
+        }
+        nome.Port.cellsPush(out, c);
+        if (d == 0) {
+            return 3;
+        }
+        nome.Port.cellsPush(out, d);
+        if (e == 0) {
+            return 4;
+        }
+        nome.Port.cellsPush(out, e);
+        return 5;
+    }
+    public static int lkAnnotGoto(nome.Port.Cells out, nome.Port.Cells rect, int page, int top) {
+        // A link to a place in THIS file (D957): the same dictionary with
+        // `/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's
+        // `[page /XYZ left top zoom]`, `null` keeping the reader's left and
+        // zoom -- rather than a name, which would want a `/Dests` tree in the
+        // catalog. `page` is the page object's number and `top` a length in
+        // the file's space, up from the page's foot.
+        Pdfwrite.pwDictOpen(out);
+        lkRun(out, lkRunHead(), lkRunHeadLen());
+        lkRect(out, rect);
+        lkRun(out, lkRunBorder(), lkRunBorderLen());
+        lkRun(out, lkRunDest(), lkRunDestLen());
+        Pdfwrite.pwArrayOpen(out);
+        Pdfwrite.pwRef(out, page);
+        lkBytes(out, 32, 47, 88, 89, 90);
+        lkBytes(out, 32, 110, 117, 108, 108);
+        nome.Port.cellsPush(out, 32);
+        lkNumber(out, top);
+        lkBytes(out, 32, 110, 117, 108, 108);
+        Pdfwrite.pwArrayClose(out);
         Pdfwrite.pwDictClose(out);
         return 0;
     }

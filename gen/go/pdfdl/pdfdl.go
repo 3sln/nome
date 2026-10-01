@@ -1986,11 +1986,22 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		}
 		port.CellsDrop(ztmp, 0)
 		c = 0
+		if port.CellsAt(annots, at+1) == link.LkGoto() {
+			c = tlen
+		}
 		for c < tlen {
 			port.CellsPush(ztmp, port.CellsAt(abytes, tstart+c))
 			c += 1
 		}
-		link.LkAnnot(out, buf, port.CellsAt(annots, at+1), ztmp)
+		// A PLACE IN THIS FILE (D957) carries the target's page
+		// index and its top in cells 6 and 7, and the page's object
+		// is `tree + 1 + page` -- the tree being the next object
+		// after these.
+		if port.CellsAt(annots, at+1) == link.LkGoto() {
+			link.LkAnnotGoto(out, buf, ((firstStream+n)+an)+(1+tstart), tlen)
+		} else {
+			link.LkAnnot(out, buf, port.CellsAt(annots, at+1), ztmp)
+		}
 		pdfwrite.PwClose(out)
 		r += 1
 	}

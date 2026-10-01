@@ -1743,6 +1743,33 @@ public final class Document {
         }
     }
 
+    // Where a `#name` link lands (D957); the Go host's `placementOfID`.
+    int placementOfId(nome.Port.Cells placed, String name) {
+        if (name.isEmpty()) {
+            return -1;
+        }
+        int n = nome.Boxtree.bxCount(boxes);
+        int target = -1;
+        for (int b = 0; b < n && target < 0; b++) {
+            int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
+            if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) == nome.Dom.nkElement()
+                    && attr(el, "id").equals(name)) {
+                target = el;
+            }
+        }
+        for (int el = target; el >= 0; el = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent())) {
+            for (int b = 0; b < n; b++) {
+                if (nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl()) == el) {
+                    int q = nome.Round.rdFirstPlacement(placed, b);
+                    if (q >= 0) {
+                        return q;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
     // The `<a href>` a text node is inside (D956); the Go host's `linkOf`.
     private int linkOf(int tel, int stop) {
         for (int el = nome.Dom.nodeAt(nodes, tel, nome.Dom.nfParent()); el >= 0;

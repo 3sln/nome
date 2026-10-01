@@ -2417,6 +2417,33 @@ public sealed class Document {
         }
     }
 
+    // Where a `#name` link lands (D957); the Go host's `placementOfID`.
+    internal int PlacementOfId(nome.Port.Cells placed, string name) {
+        if (name == "") {
+            return -1;
+        }
+        int n = nome.Boxtree.BxCount(boxes);
+        int target = -1;
+        for (int b = 0; b < n && target < 0; b++) {
+            int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
+            if (el >= 0 && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkElement()
+                    && Attr(el, "id") == name) {
+                target = el;
+            }
+        }
+        for (int el = target; el >= 0; el = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent())) {
+            for (int b = 0; b < n; b++) {
+                if (nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl()) == el) {
+                    int q = nome.Round.RdFirstPlacement(placed, b);
+                    if (q >= 0) {
+                        return q;
+                    }
+                }
+            }
+        }
+        return -1;
+    }
+
     // The `<a href>` a text node is inside (D956); the Go host's `linkOf`.
     private int LinkOf(int tel, int stop) {
         for (int el = nome.Dom.NodeAt(Nodes, tel, nome.Dom.NfParent()); el >= 0;

@@ -746,7 +746,20 @@ public final class Engine {
             int at = r * nome.Round.rdLinkStride();
             int pg = nome.Port.cellsAt(placedLinks, at);
             String href = d.attr(nome.Port.cellsAt(placedLinks, at + 1), "href").trim();
+            // A PLACE IN THIS DOCUMENT (D957); the Go host's comment has the rest.
             if (href.startsWith("#")) {
+                int q = d.placementOfId(p.placedArena(), href.substring(1));
+                if (q >= 0) {
+                    nome.Port.Cells drect = nome.Port.newCells();
+                    nome.Link.lkFlip(drect, nome.Port.cellsAt(placedLinks, at + 2), nome.Port.cellsAt(placedLinks, at + 3),
+                        nome.Port.cellsAt(placedLinks, at + 4), nome.Port.cellsAt(placedLinks, at + 5), p.pageHeight(pg));
+                    int tp = nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpPage());
+                    int top = p.pageHeight(tp) - nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpBlock());
+                    for (int v : new int[] {pg, nome.Link.lkGoto(), nome.Port.cellsAt(drect, 0), nome.Port.cellsAt(drect, 1),
+                            nome.Port.cellsAt(drect, 2), nome.Port.cellsAt(drect, 3), tp, top}) {
+                        nome.Port.cellsPush(annots, v);
+                    }
+                }
                 continue;
             }
             String[] got = res.resolve(href);

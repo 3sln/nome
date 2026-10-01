@@ -1382,6 +1382,19 @@ public static class Round {
         }
         return got;
     }
+    public static int RdFirstPlacement(nome.Port.Cells placed, int box) {
+        // The first placement of `box`, which is where a link to it lands
+        // (D957), or -1 for a box nothing placed.
+        int n = RdFpCount(placed);
+        int p = 0;
+        while (p < n) {
+            if (RdFpAt(placed, p, RdFpBox()) == box) {
+                return p;
+            }
+            p += 1;
+        }
+        return -1;
+    }
     public static int RdLinkStride() {
         return 6;
     }

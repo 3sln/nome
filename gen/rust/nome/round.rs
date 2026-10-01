@@ -1398,6 +1398,19 @@ pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut cra
     }
     return got;
 }
+pub fn rd_first_placement(placed: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // The first placement of `box`, which is where a link to it lands
+    // (D957), or -1 for a box nothing placed.
+    let n: i32 = rd_fp_count(placed);
+    let mut p: i32 = 0;
+    while p < n {
+        if rd_fp_at(placed, p, rd_fp_box()) == r#box {
+            return p;
+        }
+        p += 1;
+    }
+    return -1;
+}
 pub fn rd_link_stride() -> i32 {
     return 6;
 }

@@ -3906,6 +3906,34 @@ func (d *Document) linkOf(tel, stop int32) int32 {
 	return -1
 }
 
+// placementOfID is where a `#name` link lands (D957): the first placement of
+// the element whose `id` is `name`, or of its nearest ancestor that was placed
+// -- an inline element has a box and no fragment of its own. -1 for none.
+func (d *Document) placementOfID(placed *port.Cells, name string) int32 {
+	if name == "" {
+		return -1
+	}
+	n := boxtree.BxCount(d.boxes)
+	target := int32(-1)
+	for b := int32(0); b < n && target < 0; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkElement() &&
+			d.attr(el, "id") == name {
+			target = el
+		}
+	}
+	for el := target; el >= 0; el = dom.NodeAt(d.Nodes, el, dom.NfParent()) {
+		for b := int32(0); b < n; b++ {
+			if boxtree.BxAt(d.boxes, b, boxtree.BfEl()) == el {
+				if q := round.RdFirstPlacement(placed, b); q >= 0 {
+					return q
+				}
+			}
+		}
+	}
+	return -1
+}
+
 // gridLine is one `grid-*-start` or `-end` value as `tg-line` reads it (D951).
 func (d *Document) gridLine(el int32, prop string) int32 {
 	v := strings.TrimSpace(d.Value(el, prop))
@@ -7830,16 +7858,28 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 			at := r * round.RdLinkStride()
 			pg := port.CellsAt(placedLinks, at)
 			href := strings.TrimSpace(d.attr(port.CellsAt(placedLinks, at+1), "href"))
+			rect := port.NewCells()
+			link.LkFlip(rect, port.CellsAt(placedLinks, at+2), port.CellsAt(placedLinks, at+3),
+				port.CellsAt(placedLinks, at+4), port.CellsAt(placedLinks, at+5), p.PageHeight(pg))
+			// A PLACE IN THIS DOCUMENT (D957): the first placement of the
+			// element whose `id` is the fragment, or of its nearest ancestor
+			// that has one -- its page, and its top in the file's space. A name
+			// nothing carries is a link to nowhere and is not written.
 			if strings.HasPrefix(href, "#") {
+				if q := d.placementOfID(p.placed, href[1:]); q >= 0 {
+					tp := round.RdFpAt(p.placed, q, round.RdFpPage())
+					top := p.PageHeight(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
+					for _, v := range []int32{pg, link.LkGoto(), port.CellsAt(rect, 0), port.CellsAt(rect, 1),
+						port.CellsAt(rect, 2), port.CellsAt(rect, 3), tp, top} {
+						port.CellsPush(annots, v)
+					}
+				}
 				continue
 			}
 			u, _, ok := res.Resolve(href)
 			if !ok {
 				continue
 			}
-			rect := port.NewCells()
-			link.LkFlip(rect, port.CellsAt(placedLinks, at+2), port.CellsAt(placedLinks, at+3),
-				port.CellsAt(placedLinks, at+4), port.CellsAt(placedLinks, at+5), p.PageHeight(pg))
 			for _, v := range []int32{pg, link.LkUri(), port.CellsAt(rect, 0), port.CellsAt(rect, 1),
 				port.CellsAt(rect, 2), port.CellsAt(rect, 3), port.CellsLen(abytes), int32(len(u))} {
 				port.CellsPush(annots, v)

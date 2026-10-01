@@ -1478,6 +1478,20 @@ func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, 
 	return got
 }
 
+func RdFirstPlacement(placed *port.Cells, box int32) int32 {
+	// The first placement of `box`, which is where a link to it lands
+	// (D957), or -1 for a box nothing placed.
+	var n int32 = RdFpCount(placed)
+	var p int32 = 0
+	for p < n {
+		if RdFpAt(placed, p, RdFpBox()) == box {
+			return p
+		}
+		p += 1
+	}
+	return -1
+}
+
 func RdLinkStride() int32 {
 	return 6
 }

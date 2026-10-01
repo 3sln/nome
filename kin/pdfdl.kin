@@ -62,7 +62,7 @@
                                    pw-close pw-ref pw-dict-open pw-dict-close
                                    pw-array-open pw-array-close pw-space
                                    pw-line pw-stream pw-xref pw-trailer]]
-            [nome.link :refer [lk-annot]]
+            [nome.link :refer [lk-annot lk-annot-goto lk-goto]]
             [nome.raster :refer [ra-evenodd]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot rem]]))
@@ -1882,10 +1882,19 @@
                       (set c (+ c 1))))
                 (cells-drop ztmp 0)
                 (set c 0)
+                (if (== (cells-at annots (+ at 1)) (lk-goto))
+                  (set c tlen))
                 (while (< c tlen)
                   (do (cells-push ztmp (cells-at abytes (+ tstart c)))
                       (set c (+ c 1))))
-                (lk-annot out buf (cells-at annots (+ at 1)) ztmp))
+                (comment "A PLACE IN THIS FILE (D957) carries the target's page")
+                (comment "index and its top in cells 6 and 7, and the page's object")
+                (comment "is `tree + 1 + page` -- the tree being the next object")
+                (comment "after these.")
+                (if (== (cells-at annots (+ at 1)) (lk-goto))
+                  (lk-annot-goto out buf (+ (+ (+ first-stream n) an) (+ 1 tstart))
+                                 tlen)
+                  (lk-annot out buf (cells-at annots (+ at 1)) ztmp)))
               (pw-close out)
               (set r (+ r 1)))))
       (comment "n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only")

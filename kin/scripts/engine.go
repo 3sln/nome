@@ -3233,6 +3233,21 @@ func main() {
 		}
 		check("and its rectangle is where its text is, named by its page",
 			got, "true true true\n")
+		// AND A `#name` LINK GOES TO A PLACE IN THE FILE (D957): an explicit
+		// destination naming the PAGE OBJECT its target was placed on and the
+		// target's top -- page two's object, 15pt below its top, under the
+		// paragraph before it -- while a name nothing carries writes none.
+		jump := string(renderText(`<html><head><style>` + fontCSS +
+			`body{margin:0}p{font:16px A;line-height:20px;margin:0}</style></head><body>` +
+			`<p><a href="#far">jump</a> <a href="#nobody">nowhere</a></p>` +
+			`<p style="break-before:page">x</p><p id="far">target</p></body></html>`))
+		dest := regexp.MustCompile(`/Dest \[([0-9]+) 0 R /XYZ null ([0-9.]+) null\]`).FindAllStringSubmatch(jump, -1)
+		pagesObj := regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Page `).FindAllStringSubmatch(jump, -1)
+		got = fmt.Sprint(len(dest), " dests")
+		if len(dest) == 1 && len(pagesObj) == 2 {
+			got = fmt.Sprintln(strings.Count(jump, "/Subtype /Link"), dest[0][1] == pagesObj[1][1], dest[0][2])
+		}
+		check("a #name link goes to its target's page and top", got, "1 true 603.75\n")
 		// A LINK ACROSS TWO LINES IS TWO RECTANGLES, one a line.
 		wrapped := string(dtDoc(`<p style="width:60px"><a href="https://example.com/">one two three</a></p>`))
 		lows := map[string]bool{}

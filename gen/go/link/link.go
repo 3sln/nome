@@ -17,6 +17,10 @@ func LkDest() int32 {
 	return 1
 }
 
+func LkGoto() int32 {
+	return 2
+}
+
 func LkFlip(out *port.Cells, x int32, y int32, w int32, h int32, page int32) int32 {
 	// One fragment's rectangle, from nome's frame into the file's:
 	// four numbers, `x0 y0 x1 y1`, with y measured UP from the
@@ -222,6 +226,55 @@ func LkAnnot(out *port.Cells, rect *port.Cells, kind int32, target *port.Cells) 
 	lkRun(out, LkRunUri(), LkRunUriLen())
 	pdfwrite.PwString(out, target)
 	pdfwrite.PwDictClose(out)
+	pdfwrite.PwDictClose(out)
+	return 0
+}
+
+func lkBytes(out *port.Cells, a int32, b int32, c int32, d int32, e int32) int32 {
+	// Up to five literal bytes; a nought ends the run.
+	if a == 0 {
+		return 0
+	}
+	port.CellsPush(out, a)
+	if b == 0 {
+		return 1
+	}
+	port.CellsPush(out, b)
+	if c == 0 {
+		return 2
+	}
+	port.CellsPush(out, c)
+	if d == 0 {
+		return 3
+	}
+	port.CellsPush(out, d)
+	if e == 0 {
+		return 4
+	}
+	port.CellsPush(out, e)
+	return 5
+}
+
+func LkAnnotGoto(out *port.Cells, rect *port.Cells, page int32, top int32) int32 {
+	// A link to a place in THIS file (D957): the same dictionary with
+	// `/Dest` an explicit destination -- ISO 32000-1 §12.3.2.2's
+	// `[page /XYZ left top zoom]`, `null` keeping the reader's left and
+	// zoom -- rather than a name, which would want a `/Dests` tree in the
+	// catalog. `page` is the page object's number and `top` a length in
+	// the file's space, up from the page's foot.
+	pdfwrite.PwDictOpen(out)
+	lkRun(out, LkRunHead(), LkRunHeadLen())
+	LkRect(out, rect)
+	lkRun(out, LkRunBorder(), LkRunBorderLen())
+	lkRun(out, LkRunDest(), LkRunDestLen())
+	pdfwrite.PwArrayOpen(out)
+	pdfwrite.PwRef(out, page)
+	lkBytes(out, 32, 47, 88, 89, 90)
+	lkBytes(out, 32, 110, 117, 108, 108)
+	port.CellsPush(out, 32)
+	LkNumber(out, top)
+	lkBytes(out, 32, 110, 117, 108, 108)
+	pdfwrite.PwArrayClose(out)
 	pdfwrite.PwDictClose(out)
 	return 0
 }

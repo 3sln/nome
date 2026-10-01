@@ -1886,11 +1886,22 @@ public final class Pdfdl {
             }
             nome.Port.cellsDrop(ztmp, 0);
             c = 0;
+            if (nome.Port.cellsAt(annots, at + 1) == Link.lkGoto()) {
+                c = tlen;
+            }
             while (c < tlen) {
                 nome.Port.cellsPush(ztmp, nome.Port.cellsAt(abytes, tstart + c));
                 c += 1;
             }
-            Link.lkAnnot(out, buf, nome.Port.cellsAt(annots, at + 1), ztmp);
+            // A PLACE IN THIS FILE (D957) carries the target's page
+            // index and its top in cells 6 and 7, and the page's object
+            // is `tree + 1 + page` -- the tree being the next object
+            // after these.
+            if (nome.Port.cellsAt(annots, at + 1) == Link.lkGoto()) {
+                Link.lkAnnotGoto(out, buf, ((firstStream + n) + an) + (1 + tstart), tlen);
+            } else {
+                Link.lkAnnot(out, buf, nome.Port.cellsAt(annots, at + 1), ztmp);
+            }
             Pdfwrite.pwClose(out);
             r += 1;
         }
