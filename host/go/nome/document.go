@@ -4170,7 +4170,7 @@ func (d *Document) edgeLen(el int32, which string, term, mode, used int32) int32
 	side := sideName(wm.WmPhysical(term, mode, used))
 	prop := which + "-" + side
 	if which == "border" {
-		prop = "border-" + side + "-width"
+		return d.borderWidth(el, side)
 	}
 	// AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886): §10.3.3 solves for
 	// it, which is what centres `margin: 0 auto` -- and `lengthLu` answered 0,
@@ -4867,9 +4867,7 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 			space, word := dlbuild.BgNone(), int32(0)
 			if el >= 0 && !d.hidden(el) {
 				style = borderStyle(d.Value(el, "border-"+side+"-style"))
-				if style != border.BdNone() && style != border.BdHidden() {
-					width = d.lengthIn(el, "border-"+side+"-width", d.Value(el, "border-"+side+"-width"))
-				}
+				width = d.borderWidth(el, side)
 				if w, ok := d.colourOf(el, "border-"+side+"-color"); ok {
 					space, word = displaylist.DlSrgb(), w
 				}
@@ -4881,6 +4879,27 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 		}
 	}
 	return n
+}
+
+// borderWidth is the COMPUTED `border-<side>-width` in LayoutUnits (D920), which
+// layout and paint both read: css-backgrounds-3 §3.2's `thin`, `medium` and
+// `thick` are 1px, 3px and 5px, and §3.1 makes it nought when the side's style
+// is `none` or `hidden` -- `bd-computed-width`. Until D920 the keywords read as
+// nought, so `border: solid` in its initial `medium` painted nothing, and layout
+// kept the width of a side whose style was `none`.
+func (d *Document) borderWidth(el int32, side string) int32 {
+	prop := "border-" + side + "-width"
+	v := strings.TrimSpace(d.Value(el, prop))
+	switch v {
+	case "thin":
+		v = "1px"
+	case "medium":
+		v = "3px"
+	case "thick":
+		v = "5px"
+	}
+	return border.BdComputedWidth(borderStyle(d.Value(el, "border-"+side+"-style")),
+		d.lengthIn(el, prop, v))
 }
 
 // borderStyle is one `border-*-style` keyword as `nome.border`'s code. ANYTHING

@@ -2203,8 +2203,10 @@ public sealed class Document {
     /// the side.</summary>
     private int EdgeLu(int el, string which, int term, int mode, int used) {
         string side = SideName(nome.Wm.WmPhysical(term, mode, used));
-        string prop = which == "border"
-            ? "border-" + side + "-width" : which + "-" + side;
+        if (which == "border") {
+            return BorderWidth(el, side);
+        }
+        string prop = which + "-" + side;
         // AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886).
         if (which == "margin" && Value(el, prop).Trim() == "auto") {
             return nome.Sizing.SzAuto();
@@ -2829,11 +2831,7 @@ public sealed class Document {
                 int word = 0;
                 if (el >= 0 && !Hidden(el)) {
                     style = BorderStyle(Value(el, "border-" + side + "-style"));
-                    if (style != nome.Border.BdNone()
-                            && style != nome.Border.BdHidden()) {
-                        width = LengthIn(el, "border-" + side + "-width",
-                            Value(el, "border-" + side + "-width"));
-                    }
+                    width = BorderWidth(el, side);
                     long got = ColourOf(el, "border-" + side + "-color");
                     if (got != NoColour) {
                         space = nome.Displaylist.DlSrgb();
@@ -2852,6 +2850,19 @@ public sealed class Document {
     /// <summary>One `border-*-style` keyword as `nome.border`'s code. ANYTHING
     /// UNRECOGNISED IS `none`, which is the initial value and the safe
     /// direction: a keyword this does not know must not paint.</summary>
+    /// <summary>The computed `border-&lt;side&gt;-width` (D920); see the Go
+    /// host's `borderWidth`.</summary>
+    private int BorderWidth(int el, string side) {
+        string prop = "border-" + side + "-width";
+        string v = Value(el, prop).Trim();
+        if (v == "thin") v = "1px";
+        else if (v == "medium") v = "3px";
+        else if (v == "thick") v = "5px";
+        return nome.Border.BdComputedWidth(
+            BorderStyle(Value(el, "border-" + side + "-style")),
+            LengthIn(el, prop, v));
+    }
+
     private static int BorderStyle(string text) {
         switch (text.Trim()) {
             case "hidden": return nome.Border.BdHidden();

@@ -212,6 +212,22 @@ pub fn bd_outset() -> i32 {
 pub fn bd_styles() -> i32 {
     return 10;
 }
+pub fn bd_computed_width(style: i32, width: i32) -> i32 {
+    // §3.1's computed value of `border-*-width`: `absolute length,
+    // SNAPPED AS A BORDER WIDTH; ZERO IF THE BORDER STYLE IS NONE OR
+    // HIDDEN`. In the COMPUTED VALUE and not the painter, because layout
+    // reads the width too -- a `border-style: none` that kept its `10px`
+    // laid the box out ten pixels wider than it painted (D920).
+    // THE SNAPPING IS NOT HERE: it is to device pixels, and a PDF has
+    // none (D878).
+    if style == bd_none() {
+        return 0;
+    }
+    if style == bd_hidden() {
+        return 0;
+    }
+    return width;
+}
 pub fn bd_thirds(mut out: &mut crate::port::Cells, width: i32) -> i32 {
     // §3.2's `double`: `two parallel solid lines with some space
     // between them. THE THICKNESS OF THE LINES IS NOT SPECIFIED,

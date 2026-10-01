@@ -671,6 +671,21 @@ func main() {
 		}
 	}
 
+	// AND §3.1's COMPUTED WIDTH (D920): nought for a `none` or `hidden` side
+	// and the width for every other style -- all ten, at two widths, so a rule
+	// that zeroed one style too many, or let one through, is a named row.
+	for st := int32(0); st < border.BdStyles(); st++ {
+		for _, w := range []int32{0, 640} {
+			want := w
+			if st == border.BdNone() || st == border.BdHidden() {
+				want = 0
+			}
+			got := border.BdComputedWidth(st, w)
+			ok(got == want, fmt.Sprintf("style %d at width %d computed to %d, not %d",
+				st, w, got, want))
+		}
+	}
+
 	for _, sh := range shown {
 		fmt.Println(sh)
 	}

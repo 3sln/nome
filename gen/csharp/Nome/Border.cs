@@ -213,6 +213,22 @@ public static class Border {
     public static int BdStyles() {
         return 10;
     }
+    public static int BdComputedWidth(int style, int width) {
+        // §3.1's computed value of `border-*-width`: `absolute length,
+        // SNAPPED AS A BORDER WIDTH; ZERO IF THE BORDER STYLE IS NONE OR
+        // HIDDEN`. In the COMPUTED VALUE and not the painter, because layout
+        // reads the width too -- a `border-style: none` that kept its `10px`
+        // laid the box out ten pixels wider than it painted (D920).
+        // THE SNAPPING IS NOT HERE: it is to device pixels, and a PDF has
+        // none (D878).
+        if (style == BdNone()) {
+            return 0;
+        }
+        if (style == BdHidden()) {
+            return 0;
+        }
+        return width;
+    }
     public static int BdThirds(nome.Port.Cells @out, int width) {
         // §3.2's `double`: `two parallel solid lines with some space
         // between them. THE THICKNESS OF THE LINES IS NOT SPECIFIED,

@@ -5998,11 +5998,10 @@ impl Document {
             s if s == wm::px_bottom() => "bottom",
             _ => "left",
         };
-        let prop = if which == "border" {
-            format!("border-{}-width", side)
-        } else {
-            format!("{}-{}", which, side)
-        };
+        if which == "border" {
+            return self.border_width(el, side);
+        }
+        let prop = format!("{}-{}", which, side);
         let v = self.value(el, &prop);
         // AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886).
         if which == "margin" && v.trim() == "auto" {
@@ -6596,11 +6595,7 @@ impl Document {
                 if el >= 0 && !self.hidden(el) {
                     style = Document::border_style(
                         &self.value(el, &format!("border-{}-style", side)));
-                    if style != border::bd_none() && style != border::bd_hidden() {
-                        let wprop = format!("border-{}-width", side);
-                        let w = self.value(el, &wprop);
-                        width = self.length_in(el, &wprop, &w);
-                    }
+                    width = self.border_width(el, side);
                     if let Some(w) = self.colour_of(
                             el, &format!("border-{}-color", side)) {
                         space = displaylist::dl_srgb();
@@ -6619,6 +6614,22 @@ impl Document {
     /// One `border-*-style` keyword as `nome.border`'s code. ANYTHING
     /// UNRECOGNISED IS `none`, which is the initial value and the safe
     /// direction: a keyword this does not know must not paint.
+    /// The computed `border-<side>-width` (D920); see the Go host's
+    /// `borderWidth`.
+    fn border_width(&mut self, el: i32, side: &str) -> i32 {
+        let prop = format!("border-{}-width", side);
+        let v = self.value(el, &prop).trim().to_string();
+        let v = match v.as_str() {
+            "thin" => "1px".to_string(),
+            "medium" => "3px".to_string(),
+            "thick" => "5px".to_string(),
+            _ => v,
+        };
+        let style = Document::border_style(
+            &self.value(el, &format!("border-{}-style", side)));
+        border::bd_computed_width(style, self.length_in(el, &prop, &v))
+    }
+
     fn border_style(text: &str) -> i32 {
         match text.trim() {
             "hidden" => border::bd_hidden(),

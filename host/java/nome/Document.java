@@ -1546,8 +1546,10 @@ public final class Document {
      */
     private int edgeLu(int el, String which, int term, int mode, int used) {
         String side = sideName(nome.Wm.wmPhysical(term, mode, used));
-        String prop = which.equals("border")
-            ? "border-" + side + "-width" : which + "-" + side;
+        if (which.equals("border")) {
+            return borderWidth(el, side);
+        }
+        String prop = which + "-" + side;
         // AN `auto` MARGIN IS `sz-auto` AND NOT NOUGHT (D886).
         if (which.equals("margin") && value(el, prop).trim().equals("auto")) {
             return nome.Sizing.szAuto();
@@ -2182,11 +2184,7 @@ public final class Document {
                 int word = 0;
                 if (el >= 0 && !hidden(el)) {
                     style = borderStyle(value(el, "border-" + side + "-style"));
-                    if (style != nome.Border.bdNone()
-                            && style != nome.Border.bdHidden()) {
-                        width = lengthIn(el, "border-" + side + "-width",
-                            value(el, "border-" + side + "-width"));
-                    }
+                    width = borderWidth(el, side);
                     long got = colourOf(el, "border-" + side + "-color");
                     if (got != NO_COLOUR) {
                         space = nome.Displaylist.dlSrgb();
@@ -2207,6 +2205,18 @@ public final class Document {
      * UNRECOGNISED IS `none`, which is the initial value and the safe direction:
      * a keyword this does not know must not paint.
      */
+    /** The computed `border-<side>-width` (D920); see the Go host's `borderWidth`. */
+    private int borderWidth(int el, String side) {
+        String prop = "border-" + side + "-width";
+        String v = value(el, prop).trim();
+        if (v.equals("thin")) v = "1px";
+        else if (v.equals("medium")) v = "3px";
+        else if (v.equals("thick")) v = "5px";
+        return nome.Border.bdComputedWidth(
+            borderStyle(value(el, "border-" + side + "-style")),
+            lengthIn(el, prop, v));
+    }
+
     private static int borderStyle(String text) {
         switch (text.trim()) {
             case "hidden": return nome.Border.bdHidden();

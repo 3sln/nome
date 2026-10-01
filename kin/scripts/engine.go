@@ -577,6 +577,24 @@ func main() {
 		`<body><p>x</p></body></html>`)
 	check("an edge is the border and the padding together",
 		fmt.Sprint(bmAt(model3, n3, blocklayout.BmEdgesBlockStart())), "320")
+	// AND THE WIDTH IS THE COMPUTED ONE (D920): css-backgrounds-3 §3.1 makes it
+	// nought when the side's style is `none` or `hidden`, which layout ignored
+	// -- the painter refused such a side and the box was still laid out as wide
+	// as its width -- and §3.2's `thin`, `medium` and `thick` are 1px, 3px and
+	// 5px, which read as nought, so `border: solid` in its initial `medium`
+	// was no border at all.
+	edgeOf := func(css string) string {
+		_, m, k := lf(`<html><head><style>body{margin:0}p{height:10px;` + css +
+			`}</style></head><body><p>x</p></body></html>`)
+		return fmt.Sprint(bmAt(m, k, blocklayout.BmEdgesBlockStart()))
+	}
+	check("a border whose style is none lays out no width",
+		edgeOf(`border-top-width:10px;border-top-style:none;padding-top:3px`), "192")
+	check("and one whose style is hidden none either",
+		edgeOf(`border-top-width:10px;border-top-style:hidden`), "0")
+	check("and thin, medium and thick are 1px, 3px and 5px",
+		edgeOf(`border-top:thin solid`)+" "+edgeOf(`border-top:solid`)+" "+
+			edgeOf(`border-top:thick solid`), "64 192 320")
 	// AND `height: auto` IS `sz-auto` IN THE BLOCK SLOT, not a zero -- the two
 	// are different documents and `af-push` carries a flag for the difference.
 	_, model4, n4 := lf(`<html><head><style>body{margin:0}</style></head>` +
@@ -917,6 +935,15 @@ func main() {
 		`</style></head><body><p>a</p></body></html>`, 0)
 	check("and a border with no style paints nothing",
 		fmt.Sprint(displaylist.DlCount(tapeNoStyle)), "0")
+	// AND A STYLE WITH NO WIDTH IS `medium`, 3px (D920) -- the commonest
+	// border there is, and until then it painted nothing.
+	tapeMedium, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+		`p{height:100px;width:200px;margin:0;border:solid #ff0000}`+
+		`</style></head><body><p>a</p></body></html>`, 0)
+	check("and a border with no width is medium",
+		fmt.Sprint(displaylist.DlCount(tapeMedium))+" "+
+			fmt.Sprint(port.CellsAt(tapeMedium, displaylist.DlFillPathAt(tapeMedium, 0)+7)),
+		"4 192")
 	// AND A `none` SIDE DOES NOT CUT ITS NEIGHBOUR'S MITRE, which is the half the
 	// row above cannot see: `bs-paints` already refuses a `none` side, so the
 	// WIDTH of such a side only shows up in the shape of the sides that touch it.
