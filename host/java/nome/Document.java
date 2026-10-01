@@ -1794,6 +1794,16 @@ public final class Document {
             gap = lengthIn(el, gapProp, g);
         }
         nome.Blocklayout.bmSetFlexBox(model, row, dir, justify, gap);
+        // AND `flex-wrap` (D949); the Go host's comment has the rest.
+        String fw = value(el, "flex-wrap").trim();
+        int wrap = fw.equals("wrap") ? 1 : (fw.equals("wrap-reverse") ? 2 : 0);
+        String crossProp = dir >= 2 ? "column-gap" : "row-gap";
+        int cgap = 0;
+        String cg = value(el, crossProp).trim();
+        if (!(cg.isEmpty()) && !(cg.equals("normal")) && !(cg.contains("%"))) {
+            cgap = lengthIn(el, crossProp, cg);
+        }
+        nome.Blocklayout.bmSetFlexWrap(model, row, wrap, cgap);
     }
 
     private static String sideName(int px) {

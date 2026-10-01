@@ -2239,6 +2239,8 @@ impl Engine {
                                                &mut intr, &mut port::Cells::new(),
                                                &mut port::Cells::new(), &mut port::Cells::new(),
                                                &mut port::Cells::new(), &mut port::Cells::new(),
+                                               &mut port::Cells::new(), &mut port::Cells::new(),
+                                               &mut port::Cells::new(),
                                                root_box, m.inline, m.dir);
             if round::rd_shrink_inline_blocks(&mut model, &mut boxes, &mut kids, &mut intr,
                                               &mut port::Cells::new(), root_box, m.inline,
@@ -6410,6 +6412,19 @@ impl Document {
             gap = self.length_in(el, gap_prop, &g);
         }
         blocklayout::bm_set_flex_box(model, row, dir, justify, gap);
+        // AND `flex-wrap` (D949); the Go host's comment has the rest.
+        let wrap = match self.value(el, "flex-wrap").trim() {
+            "wrap" => 1,
+            "wrap-reverse" => 2,
+            _ => 0,
+        };
+        let cross_prop = if dir >= 2 { "column-gap" } else { "row-gap" };
+        let mut cgap = 0;
+        let cg = self.value(el, cross_prop).trim().to_string();
+        if !cg.is_empty() && cg != "normal" && !cg.contains('%') {
+            cgap = self.length_in(el, cross_prop, &cg);
+        }
+        blocklayout::bm_set_flex_wrap(model, row, wrap, cgap);
     }
 
     fn edge_lu(&mut self, el: i32, which: &str, term: i32, mode: i32,

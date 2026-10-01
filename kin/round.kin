@@ -40,7 +40,8 @@
                                   bf-outer bf-el bf-inner]]
             [nome.display :refer [ot-inline it-flow it-flex]]
             [nome.adjoin :refer [af-at af-flow]]
-            [nome.flexline :refer [fx-resolve]]
+            [nome.flexline :refer [fx-resolve fx-collect fx-count fx-hypothetical
+                                   fx-extra fx-single-line fx-multi-line]]
             [nome.blocklayout :refer [bl-layout bl-break-at bl-before
                                       bl-token-at
                                       bm-at bm-inline-of bm-block-size
@@ -57,7 +58,7 @@
                                       bm-flex-grow bm-flex-shrink bm-flex-basis
                                       bm-flex-dir bm-col-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
-                                      bm-align-self]]
+                                      bm-align-self bm-flex-line bm-flex-wrap]]
             [nome.flexcross :refer [ca-stretch]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
@@ -1213,6 +1214,70 @@
           (set b (+ b 1))))
     (return wrote)))
 
+(defn ^I32 rd-flex-kid [^Cells boxes ^Cells kids ^Cells facts ^I32 b ^I32 which]
+  (comment "Container `b`'s in-flow child number `which`, or -1.")
+  (let [^I32 count (bx-at boxes b (bf-count))
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (let [^I32 kid (bx-kid boxes kids b k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (do (if (== seen which)
+                    (return kid))
+                  (set seen (+ seen 1)))))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^I32 rd-flex-lines [^:mut ^Cells model ^Cells boxes ^Cells kids
+                          ^Cells facts ^Cells items ^:mut ^Cells target
+                          ^:mut ^Cells frozen ^:mut ^Cells viol
+                          ^:mut ^Cells fitems ^:mut ^Cells flines
+                          ^:mut ^Cells lineitems ^I32 b ^I32 width]
+  (comment "Container `b`'s items, `nome.flexline`'s seven-cell rows in")
+  (comment "`items`, collected into lines and resolved one line at a time")
+  (comment "(D949), §9.3 and then §9.7 per line: each item's width and the")
+  (comment "line it is on go into the model. THE GAP IS ADDED TO EVERY ITEM")
+  (comment "AND TO THE ROOM, which is how `fx-collect` -- which knows nothing")
+  (comment "of gaps -- fits n items and n - 1 gaps exactly.")
+  (let [^I32 n (fx-count items)
+        ^I32 gap (bm-at model b (bm-col-gap))
+        ^:mut ^I32 single (fx-single-line)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 ln 0]
+    (if (!= (bm-at model b (bm-flex-wrap)) 0)
+      (set single (fx-multi-line)))
+    (cells-drop fitems 0)
+    (while (< i n)
+      (do (cells-push fitems (+ (fx-hypothetical items i)
+                                (+ (fx-extra items i) gap)))
+          (cells-push fitems 0)
+          (set i (+ i 1))))
+    (let [^I32 lines (fx-collect fitems single (+ width gap) flines)]
+      (while (< ln lines)
+        (do (let [^I32 start (cells-at flines (* ln 3))
+                  ^I32 take (cells-at flines (+ (* ln 3) 1))
+                  ^:mut ^I32 m 0]
+              (cells-drop lineitems 0)
+              (while (< m take)
+                (do (let [^:mut ^I32 c 0]
+                      (while (< c 7)
+                        (do (cells-push lineitems
+                                        (cells-at items (+ (* (+ start m) 7) c)))
+                            (set c (+ c 1)))))
+                    (set m (+ m 1))))
+              (fx-resolve lineitems (- width (* gap (- take 1))) target frozen viol)
+              (set m 0)
+              (while (< m take)
+                (do (let [^I32 kid (rd-flex-kid boxes kids facts b (+ start m))]
+                      (if (>= kid 0)
+                        (do (cells-set model (+ (* kid (bm-stride)) (bm-inline-size))
+                                       (cells-at target m))
+                            (cells-set model (+ (* kid (bm-stride)) (bm-flex-line))
+                                       ln))))
+                    (set m (+ m 1)))))
+            (set ln (+ ln 1))))
+      (return lines))))
+
 (defn ^I32 rd-flex-column-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
                                   ^Cells facts ^Cells intr ^Cells widths
                                   ^I32 b]
@@ -1245,6 +1310,8 @@
                                  ^Cells facts ^Cells intr ^:mut ^Cells widths
                                  ^:mut ^Cells items ^:mut ^Cells target
                                  ^:mut ^Cells frozen ^:mut ^Cells viol
+                                 ^:mut ^Cells fitems ^:mut ^Cells flines
+                                 ^:mut ^Cells lineitems
                                  ^I32 root ^I32 inline ^I32 dir]
   (comment "Every `row` flex container's item widths, resolved and written")
   (comment "into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,")
@@ -1318,20 +1385,10 @@
                             (set got (+ got 1)))))
                       (set k (+ k 1))))
                 (if (> got 0)
-                  (let [^:mut ^I32 line (cells-at widths b)
-                        ^:mut ^I32 w 0
-                        ^:mut ^I32 m 0]
-                    (set line (- line (* (bm-at model b (bm-col-gap)) (- got 1))))
-                    (fx-resolve items line target frozen viol)
-                    (while (< m count)
-                      (do (let [^I32 kid (bx-kid boxes kids b m)]
-                            (if (== (af-at facts kid (af-flow)) 1)
-                              (do (cells-set model
-                                             (+ (* kid (bm-stride)) (bm-inline-size))
-                                             (cells-at target w))
-                                  (set w (+ w 1)))))
-                          (set m (+ m 1))))
-                    (set wrote (+ wrote 1)))))))
+                  (do (rd-flex-lines model boxes kids facts items target frozen
+                                     viol fitems flines lineitems b
+                                     (cells-at widths b))
+                      (set wrote (+ wrote 1)))))))
           (if (== (bx-at boxes b (bf-inner)) (it-flex))
             (if (>= (bm-at model b (bm-flex-dir)) 2)
               (set wrote (+ wrote (rd-flex-column-widths model boxes kids facts

@@ -910,6 +910,72 @@ public final class Round {
         }
         return wrote;
     }
+    public static int rdFlexKid(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int b, int which) {
+        // Container `b`'s in-flow child number `which`, or -1.
+        int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+        int seen = 0;
+        int k = 0;
+        while (k < count) {
+            int kid = Boxtree.bxKid(boxes, kids, b, k);
+            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                if (seen == which) {
+                    return kid;
+                }
+                seen += 1;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int rdFlexLines(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, nome.Port.Cells fitems, nome.Port.Cells flines, nome.Port.Cells lineitems, int b, int width) {
+        // Container `b`'s items, `nome.flexline`'s seven-cell rows in
+        // `items`, collected into lines and resolved one line at a time
+        // (D949), §9.3 and then §9.7 per line: each item's width and the
+        // line it is on go into the model. THE GAP IS ADDED TO EVERY ITEM
+        // AND TO THE ROOM, which is how `fx-collect` -- which knows nothing
+        // of gaps -- fits n items and n - 1 gaps exactly.
+        int n = Flexline.fxCount(items);
+        int gap = Blocklayout.bmAt(model, b, Blocklayout.bmColGap());
+        int single = Flexline.fxSingleLine();
+        int i = 0;
+        int ln = 0;
+        if (Blocklayout.bmAt(model, b, Blocklayout.bmFlexWrap()) != 0) {
+            single = Flexline.fxMultiLine();
+        }
+        nome.Port.cellsDrop(fitems, 0);
+        while (i < n) {
+            nome.Port.cellsPush(fitems, Flexline.fxHypothetical(items, i) + (Flexline.fxExtra(items, i) + gap));
+            nome.Port.cellsPush(fitems, 0);
+            i += 1;
+        }
+        int lines = Flexline.fxCollect(fitems, single, width + gap, flines);
+        while (ln < lines) {
+            int start = nome.Port.cellsAt(flines, ln * 3);
+            int take = nome.Port.cellsAt(flines, (ln * 3) + 1);
+            int m = 0;
+            nome.Port.cellsDrop(lineitems, 0);
+            while (m < take) {
+                int c = 0;
+                while (c < 7) {
+                    nome.Port.cellsPush(lineitems, nome.Port.cellsAt(items, ((start + m) * 7) + c));
+                    c += 1;
+                }
+                m += 1;
+            }
+            Flexline.fxResolve(lineitems, width - (gap * (take - 1)), target, frozen, viol);
+            m = 0;
+            while (m < take) {
+                int kid = rdFlexKid(boxes, kids, facts, b, start + m);
+                if (kid >= 0) {
+                    nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), nome.Port.cellsAt(target, m));
+                    nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmFlexLine(), ln);
+                }
+                m += 1;
+            }
+            ln += 1;
+        }
+        return lines;
+    }
     public static int rdFlexColumnWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, int b) {
         // A `column` container's items across its one line (D948): their
         // widths are the CROSS size, so an item with `width: auto` that is
@@ -942,7 +1008,7 @@ public final class Round {
         }
         return any;
     }
-    public static int rdFlexWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, int root, int inline, int dir) {
+    public static int rdFlexWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, nome.Port.Cells fitems, nome.Port.Cells flines, nome.Port.Cells lineitems, int root, int inline, int dir) {
         // Every `row` flex container's item widths, resolved and written
         // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
         // over rows of the flex base size (the `flex-basis` where it is a
@@ -1023,19 +1089,7 @@ public final class Round {
                         k += 1;
                     }
                     if (got > 0) {
-                        int line = nome.Port.cellsAt(widths, b);
-                        int w = 0;
-                        int m = 0;
-                        line -= Blocklayout.bmAt(model, b, Blocklayout.bmColGap()) * (got - 1);
-                        Flexline.fxResolve(items, line, target, frozen, viol);
-                        while (m < count) {
-                            int kid = Boxtree.bxKid(boxes, kids, b, m);
-                            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
-                                nome.Port.cellsSet(model, (kid * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), nome.Port.cellsAt(target, w));
-                                w += 1;
-                            }
-                            m += 1;
-                        }
+                        rdFlexLines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, nome.Port.cellsAt(widths, b));
                         wrote += 1;
                     }
                 }

@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 42;
+        return 45;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -106,6 +106,15 @@ public static class Blocklayout {
     }
     public static int BmColGap() {
         return 41;
+    }
+    public static int BmFlexLine() {
+        return 42;
+    }
+    public static int BmFlexWrap() {
+        return 43;
+    }
+    public static int BmCrossGap() {
+        return 44;
     }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
@@ -490,6 +499,9 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 0);
         return row;
     }
     public static int BmSetFlexItem(nome.Port.Cells model, int box, int grow, int shrink, int basis, int align) {
@@ -507,6 +519,13 @@ public static class Blocklayout {
         nome.Port.CellsSet(model, at + BmFlexDir(), dir);
         nome.Port.CellsSet(model, at + BmJustify(), justify);
         nome.Port.CellsSet(model, at + BmColGap(), gap);
+        return box;
+    }
+    public static int BmSetFlexWrap(nome.Port.Cells model, int box, int wrap, int crossGap) {
+        // A container's `flex-wrap` and the gap between its lines (D949).
+        int at = box * BmStride();
+        nome.Port.CellsSet(model, at + BmFlexWrap(), wrap);
+        nome.Port.CellsSet(model, at + BmCrossGap(), crossGap);
         return box;
     }
     public static int BmPushBordered(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
@@ -1375,91 +1394,152 @@ public static class Blocklayout {
             }
             k += 1;
         }
-        // THE MAIN AXIS: each item's outer size with its fixed margins, and
-        // whether either is `auto`, `nome.flexmain`'s three cells; the line
-        // is the content box less the gaps, which then go back between.
-        nome.Port.CellsDrop(cands, 0);
-        int i = 0;
-        while (i < count) {
-            int f = nome.Port.CellsAt(kidbuf, kmark + (i * 3));
-            int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
-            int ms = BmAt(model, kb, BmMarginInlineStart());
-            int me = BmAt(model, kb, BmMarginInlineEnd());
-            nome.Port.CellsPush(cands, Fragment.FrAt(frags, f, Fragment.FfInlineSize()) + (BlMargin(ms) + BlMargin(me)));
-            nome.Port.CellsPush(cands, Sizing.SzIsAuto(ms));
-            nome.Port.CellsPush(cands, Sizing.SzIsAuto(me));
-            i += 1;
-        }
-        int line = inner;
-        int justify = BmAt(model, box, BmJustify());
-        int j = 0;
-        if (count > 1) {
-            line = inner - (gap * (count - 1));
-        }
-        while (j < count) {
-            int fm = nome.Port.CellsAt(kidbuf, kmark + (j * 3));
-            int lead = BlMargin(BmAt(model, Fragment.FrAt(frags, fm, Fragment.FfBox()), BmMarginInlineStart()));
-            int rel = Flexmain.MnBox(cands, line, justify, j) + (lead + (gap * j));
-            int at = eis + rel;
-            // `row-reverse` (D948) MIRRORS THE LINE: main-start is
-            // the right-hand edge, so the same offset is measured
-            // back from it -- `flex-start` packs to the right and the
-            // first item is rightmost.
-            if (reverse == 1) {
-                at = eis + (inner - (rel + Fragment.FrAt(frags, fm, Fragment.FfInlineSize())));
-            }
-            nome.Port.CellsSet(kidbuf, (kmark + (j * 3)) + 1, at);
-            j += 1;
-        }
-        // THE CROSS AXIS: `nome.flexcross`'s four cells -- the outer cross
-        // size, the resolved `align-self`, no baseline yet, and whether a
-        // cross margin is `auto` -- and the line is the container's own
-        // height where it has one, §9.4 step 8, or the tallest item's.
-        nome.Port.CellsDrop(cands, 0);
-        int c = 0;
-        while (c < count) {
-            int fc = nome.Port.CellsAt(kidbuf, kmark + (c * 3));
-            int kc = Fragment.FrAt(frags, fc, Fragment.FfBox());
-            int cs = BmAt(model, kc, BmMarginBlockStart());
-            int ce = BmAt(model, kc, BmMarginBlockEnd());
-            int auto = Sizing.SzIsAuto(cs);
-            if (Sizing.SzIsAuto(ce) == 1) {
-                auto = 1;
-            }
-            nome.Port.CellsPush(cands, Fragment.FrAt(frags, fc, Fragment.FfBlockSize()) + (BlMargin(cs) + BlMargin(ce)));
-            nome.Port.CellsPush(cands, BmAt(model, kc, BmAlignSelf()));
-            nome.Port.CellsPush(cands, 0);
-            nome.Port.CellsPush(cands, auto);
-            c += 1;
-        }
+        // LINE BY LINE (D949): `rd-flex-widths` collected the items into
+        // lines and wrote each one's index into `bm-flex-line`, so a
+        // `nowrap` container is one line and a wrapping one several. Each
+        // line is placed on its own -- along it by `nome.flexmain`, across
+        // it by `nome.flexcross` -- and the lines are stacked with the
+        // cross gap between them.
+        int nlines = 1;
         int own = BmAt(model, box, BmBlockSize());
+        int cgap = BmAt(model, box, BmCrossGap());
+        int justify = BmAt(model, box, BmJustify());
+        int cursor = 0;
+        int ln = 0;
+        int i = 0;
         if (Sizing.SzIsAuto(own) == 1) {
             own = Flexcross.CaNone();
         }
-        int cross = Flexcross.CaLineCross(cands, 1, own);
-        int q = 0;
-        while (q < count) {
-            int fq = nome.Port.CellsAt(kidbuf, kmark + (q * 3));
-            int kq = Fragment.FrAt(frags, fq, Fragment.FfBox());
-            int top = BlMargin(BmAt(model, kq, BmMarginBlockStart()));
-            int bot = BlMargin(BmAt(model, kq, BmMarginBlockEnd()));
-            int used = Flexcross.CaItemCross(cands, q, cross, Flexcross.CaNone(), Flexcross.CaNone(), Adjoin.AfAt(facts, kq, Adjoin.AfHeightAuto()));
-            int down = ebs + (top + Flexcross.CaOffset(cands, q, cross, used, 0));
-            // AND `stretch` MAKES THE ITEM AS TALL AS THE LINE
-            // (D947), §9.4 step 11 by `ca-item-cross`, whose `auto`
-            // is the CASCADE's -- `af-height-auto` -- because the
-            // text pass writes a paragraph's measured height into
-            // `bm-block-size`. Its contents
-            // do not depend on its height, so the fragment's block
-            // size is set rather than the item laid out again.
-            if (used != Flexcross.CaOuter(cands, q)) {
-                nome.Port.CellsSet(frags, (fq * Fragment.FrStride()) + Fragment.FfBlockSize(), used - (top + bot));
+        while (i < count) {
+            int li = BmAt(model, Fragment.FrAt(frags, nome.Port.CellsAt(kidbuf, kmark + (i * 3)), Fragment.FfBox()), BmFlexLine());
+            if (li >= nlines) {
+                nlines = li + 1;
             }
-            nome.Port.CellsSet(kidbuf, (kmark + (q * 3)) + 2, down);
-            q += 1;
+            i += 1;
+        }
+        while (ln < nlines) {
+            // THE MAIN AXIS: each item's outer size with its fixed
+            // margins and whether either is `auto`, `nome.flexmain`'s
+            // three cells; the line is the content box less its gaps.
+            nome.Port.CellsDrop(cands, 0);
+            int on = 0;
+            int a = 0;
+            while (a < count) {
+                int f = nome.Port.CellsAt(kidbuf, kmark + (a * 3));
+                int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
+                int ms = BmAt(model, kb, BmMarginInlineStart());
+                int me = BmAt(model, kb, BmMarginInlineEnd());
+                if (BmAt(model, kb, BmFlexLine()) == ln) {
+                    nome.Port.CellsPush(cands, Fragment.FrAt(frags, f, Fragment.FfInlineSize()) + (BlMargin(ms) + BlMargin(me)));
+                    nome.Port.CellsPush(cands, Sizing.SzIsAuto(ms));
+                    nome.Port.CellsPush(cands, Sizing.SzIsAuto(me));
+                    on += 1;
+                }
+                a += 1;
+            }
+            int line = inner;
+            int idx = 0;
+            int j = 0;
+            if (on > 1) {
+                line = inner - (gap * (on - 1));
+            }
+            while (j < count) {
+                int fm = nome.Port.CellsAt(kidbuf, kmark + (j * 3));
+                int km = Fragment.FrAt(frags, fm, Fragment.FfBox());
+                if (BmAt(model, km, BmFlexLine()) == ln) {
+                    int lead = BlMargin(BmAt(model, km, BmMarginInlineStart()));
+                    int rel = Flexmain.MnBox(cands, line, justify, idx) + (lead + (gap * idx));
+                    int at = eis + rel;
+                    // `row-reverse` (D948) MIRRORS THE LINE:
+                    // main-start is the right-hand edge, so
+                    // the same offset is measured back from it.
+                    if (reverse == 1) {
+                        at = eis + (inner - (rel + Fragment.FrAt(frags, fm, Fragment.FfInlineSize())));
+                    }
+                    nome.Port.CellsSet(kidbuf, (kmark + (j * 3)) + 1, at);
+                    idx += 1;
+                }
+                j += 1;
+            }
+            // THE CROSS AXIS: `nome.flexcross`'s four cells -- the
+            // outer cross size, the resolved `align-self`, no baseline
+            // yet, and whether a cross margin is `auto` -- and the line
+            // is a single line's container height where it has one,
+            // §9.4 step 8, or its tallest item's.
+            nome.Port.CellsDrop(cands, 0);
+            int c = 0;
+            while (c < count) {
+                int fc = nome.Port.CellsAt(kidbuf, kmark + (c * 3));
+                int kc = Fragment.FrAt(frags, fc, Fragment.FfBox());
+                int cs = BmAt(model, kc, BmMarginBlockStart());
+                int ce = BmAt(model, kc, BmMarginBlockEnd());
+                int auto = Sizing.SzIsAuto(cs);
+                if (BmAt(model, kc, BmFlexLine()) == ln) {
+                    if (Sizing.SzIsAuto(ce) == 1) {
+                        auto = 1;
+                    }
+                    nome.Port.CellsPush(cands, Fragment.FrAt(frags, fc, Fragment.FfBlockSize()) + (BlMargin(cs) + BlMargin(ce)));
+                    nome.Port.CellsPush(cands, BmAt(model, kc, BmAlignSelf()));
+                    nome.Port.CellsPush(cands, 0);
+                    nome.Port.CellsPush(cands, auto);
+                }
+                c += 1;
+            }
+            int single = 0;
+            int cidx = 0;
+            int q = 0;
+            if (nlines == 1) {
+                single = 1;
+            }
+            int cross = Flexcross.CaLineCross(cands, single, own);
+            while (q < count) {
+                int fq = nome.Port.CellsAt(kidbuf, kmark + (q * 3));
+                int kq = Fragment.FrAt(frags, fq, Fragment.FfBox());
+                if (BmAt(model, kq, BmFlexLine()) == ln) {
+                    int top = BlMargin(BmAt(model, kq, BmMarginBlockStart()));
+                    int bot = BlMargin(BmAt(model, kq, BmMarginBlockEnd()));
+                    int used = Flexcross.CaItemCross(cands, cidx, cross, Flexcross.CaNone(), Flexcross.CaNone(), Adjoin.AfAt(facts, kq, Adjoin.AfHeightAuto()));
+                    int down = ebs + (cursor + (top + Flexcross.CaOffset(cands, cidx, cross, used, 0)));
+                    // AND `stretch` MAKES THE ITEM AS TALL AS
+                    // THE LINE (D947), §9.4 step 11 by
+                    // `ca-item-cross`, whose `auto` is the
+                    // CASCADE's -- `af-height-auto` -- because
+                    // the text pass writes a paragraph's
+                    // measured height into `bm-block-size`. Its
+                    // contents do not depend on its height, so
+                    // the fragment's block size is set rather
+                    // than the item laid out again.
+                    if (used != Flexcross.CaOuter(cands, cidx)) {
+                        nome.Port.CellsSet(frags, (fq * Fragment.FrStride()) + Fragment.FfBlockSize(), used - (top + bot));
+                    }
+                    nome.Port.CellsSet(kidbuf, (kmark + (q * 3)) + 2, down);
+                    cidx += 1;
+                }
+                q += 1;
+            }
+            cursor += cross;
+            if ((ln + 1) < nlines) {
+                cursor += cgap;
+            }
+            ln += 1;
+        }
+        int content = cursor;
+        if (own != Flexcross.CaNone()) {
+            content = own;
+        }
+        // `wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each
+        // item's border box mirrored across the content box.
+        if (BmAt(model, box, BmFlexWrap()) == 2) {
+            int r = 0;
+            while (r < count) {
+                int fr = nome.Port.CellsAt(kidbuf, kmark + (r * 3));
+                int rel = nome.Port.CellsAt(kidbuf, (kmark + (r * 3)) + 2) - ebs;
+                nome.Port.CellsSet(kidbuf, (kmark + (r * 3)) + 2, ebs + (content - (rel + Fragment.FrAt(frags, fr, Fragment.FfBlockSize()))));
+                r += 1;
+            }
         }
         int span = BlFlush(links, kidbuf, kmark);
-        int frag = Fragment.FrPush(frags, box, isize, ebs + (cross + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        int frag = Fragment.FrPush(frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
     }

@@ -910,6 +910,72 @@ public static class Round {
         }
         return wrote;
     }
+    internal static int RdFlexKid(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int b, int which) {
+        // Container `b`'s in-flow child number `which`, or -1.
+        int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+        int seen = 0;
+        int k = 0;
+        while (k < count) {
+            int kid = Boxtree.BxKid(boxes, kids, b, k);
+            if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
+                if (seen == which) {
+                    return kid;
+                }
+                seen += 1;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    internal static int RdFlexLines(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, nome.Port.Cells fitems, nome.Port.Cells flines, nome.Port.Cells lineitems, int b, int width) {
+        // Container `b`'s items, `nome.flexline`'s seven-cell rows in
+        // `items`, collected into lines and resolved one line at a time
+        // (D949), §9.3 and then §9.7 per line: each item's width and the
+        // line it is on go into the model. THE GAP IS ADDED TO EVERY ITEM
+        // AND TO THE ROOM, which is how `fx-collect` -- which knows nothing
+        // of gaps -- fits n items and n - 1 gaps exactly.
+        int n = Flexline.FxCount(items);
+        int gap = Blocklayout.BmAt(model, b, Blocklayout.BmColGap());
+        int single = Flexline.FxSingleLine();
+        int i = 0;
+        int ln = 0;
+        if (Blocklayout.BmAt(model, b, Blocklayout.BmFlexWrap()) != 0) {
+            single = Flexline.FxMultiLine();
+        }
+        nome.Port.CellsDrop(fitems, 0);
+        while (i < n) {
+            nome.Port.CellsPush(fitems, Flexline.FxHypothetical(items, i) + (Flexline.FxExtra(items, i) + gap));
+            nome.Port.CellsPush(fitems, 0);
+            i += 1;
+        }
+        int lines = Flexline.FxCollect(fitems, single, width + gap, flines);
+        while (ln < lines) {
+            int start = nome.Port.CellsAt(flines, ln * 3);
+            int take = nome.Port.CellsAt(flines, (ln * 3) + 1);
+            int m = 0;
+            nome.Port.CellsDrop(lineitems, 0);
+            while (m < take) {
+                int c = 0;
+                while (c < 7) {
+                    nome.Port.CellsPush(lineitems, nome.Port.CellsAt(items, ((start + m) * 7) + c));
+                    c += 1;
+                }
+                m += 1;
+            }
+            Flexline.FxResolve(lineitems, width - (gap * (take - 1)), target, frozen, viol);
+            m = 0;
+            while (m < take) {
+                int kid = RdFlexKid(boxes, kids, facts, b, start + m);
+                if (kid >= 0) {
+                    nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), nome.Port.CellsAt(target, m));
+                    nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmFlexLine(), ln);
+                }
+                m += 1;
+            }
+            ln += 1;
+        }
+        return lines;
+    }
     internal static int RdFlexColumnWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, int b) {
         // A `column` container's items across its one line (D948): their
         // widths are the CROSS size, so an item with `width: auto` that is
@@ -942,7 +1008,7 @@ public static class Round {
         }
         return any;
     }
-    public static int RdFlexWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, int root, int inline, int dir) {
+    public static int RdFlexWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, nome.Port.Cells fitems, nome.Port.Cells flines, nome.Port.Cells lineitems, int root, int inline, int dir) {
         // Every `row` flex container's item widths, resolved and written
         // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
         // over rows of the flex base size (the `flex-basis` where it is a
@@ -1023,19 +1089,7 @@ public static class Round {
                         k += 1;
                     }
                     if (got > 0) {
-                        int line = nome.Port.CellsAt(widths, b);
-                        int w = 0;
-                        int m = 0;
-                        line -= Blocklayout.BmAt(model, b, Blocklayout.BmColGap()) * (got - 1);
-                        Flexline.FxResolve(items, line, target, frozen, viol);
-                        while (m < count) {
-                            int kid = Boxtree.BxKid(boxes, kids, b, m);
-                            if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
-                                nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), nome.Port.CellsAt(target, w));
-                                w += 1;
-                            }
-                            m += 1;
-                        }
+                        RdFlexLines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, nome.Port.CellsAt(widths, b));
                         wrote += 1;
                     }
                 }

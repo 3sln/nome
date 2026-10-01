@@ -923,6 +923,72 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
     }
     return wrote;
 }
+pub(crate) fn rd_flex_kid(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, b: i32, which: i32) -> i32 {
+    // Container `b`'s in-flow child number `which`, or -1.
+    let count: i32 = bx_at(boxes, b, bf_count());
+    let mut seen: i32 = 0;
+    let mut k: i32 = 0;
+    while k < count {
+        let kid: i32 = bx_kid(boxes, kids, b, k);
+        if af_at(facts, kid, af_flow()) == 1 {
+            if seen == which {
+                return kid;
+            }
+            seen += 1;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub(crate) fn rd_flex_lines(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells, mut fitems: &mut crate::port::Cells, mut flines: &mut crate::port::Cells, mut lineitems: &mut crate::port::Cells, b: i32, width: i32) -> i32 {
+    // Container `b`'s items, `nome.flexline`'s seven-cell rows in
+    // `items`, collected into lines and resolved one line at a time
+    // (D949), §9.3 and then §9.7 per line: each item's width and the
+    // line it is on go into the model. THE GAP IS ADDED TO EVERY ITEM
+    // AND TO THE ROOM, which is how `fx-collect` -- which knows nothing
+    // of gaps -- fits n items and n - 1 gaps exactly.
+    let n: i32 = fx_count(items);
+    let gap: i32 = bm_at(model, b, bm_col_gap());
+    let mut single: i32 = fx_single_line();
+    let mut i: i32 = 0;
+    let mut ln: i32 = 0;
+    if bm_at(model, b, bm_flex_wrap()) != 0 {
+        single = fx_multi_line();
+    }
+    crate::port::cells_drop(fitems, 0);
+    while i < n {
+        crate::port::cells_push(fitems, fx_hypothetical(items, i) + (fx_extra(items, i) + gap));
+        crate::port::cells_push(fitems, 0);
+        i += 1;
+    }
+    let lines: i32 = fx_collect(fitems, single, width + gap, flines);
+    while ln < lines {
+        let start: i32 = crate::port::cells_at(flines, ln * 3);
+        let take: i32 = crate::port::cells_at(flines, (ln * 3) + 1);
+        let mut m: i32 = 0;
+        crate::port::cells_drop(lineitems, 0);
+        while m < take {
+            let mut c: i32 = 0;
+            while c < 7 {
+                crate::port::cells_push(lineitems, crate::port::cells_at(items, ((start + m) * 7) + c));
+                c += 1;
+            }
+            m += 1;
+        }
+        fx_resolve(lineitems, width - (gap * (take - 1)), target, frozen, viol);
+        m = 0;
+        while m < take {
+            let kid: i32 = rd_flex_kid(boxes, kids, facts, b, start + m);
+            if kid >= 0 {
+                crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_size(), crate::port::cells_at(target, m));
+                crate::port::cells_set(model, (kid * bm_stride()) + bm_flex_line(), ln);
+            }
+            m += 1;
+        }
+        ln += 1;
+    }
+    return lines;
+}
 pub(crate) fn rd_flex_column_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, widths: &mut crate::port::Cells, b: i32) -> i32 {
     // A `column` container's items across its one line (D948): their
     // widths are the CROSS size, so an item with `width: auto` that is
@@ -955,7 +1021,7 @@ pub(crate) fn rd_flex_column_widths(mut model: &mut crate::port::Cells, boxes: &
     }
     return any;
 }
-pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
+pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells, mut fitems: &mut crate::port::Cells, mut flines: &mut crate::port::Cells, mut lineitems: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
     // Every `row` flex container's item widths, resolved and written
     // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
     // over rows of the flex base size (the `flex-basis` where it is a
@@ -1036,19 +1102,7 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     k += 1;
                 }
                 if got > 0 {
-                    let mut line: i32 = crate::port::cells_at(widths, b);
-                    let mut w: i32 = 0;
-                    let mut m: i32 = 0;
-                    line -= bm_at(model, b, bm_col_gap()) * (got - 1);
-                    fx_resolve(items, line, target, frozen, viol);
-                    while m < count {
-                        let kid: i32 = bx_kid(boxes, kids, b, m);
-                        if af_at(facts, kid, af_flow()) == 1 {
-                            crate::port::cells_set(model, (kid * bm_stride()) + bm_inline_size(), crate::port::cells_at(target, w));
-                            w += 1;
-                        }
-                        m += 1;
-                    }
+                    rd_flex_lines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, crate::port::cells_at(widths, b));
                     wrote += 1;
                 }
             }

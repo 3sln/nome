@@ -992,6 +992,74 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 	return wrote
 }
 
+func rdFlexKid(boxes *port.Cells, kids *port.Cells, facts *port.Cells, b int32, which int32) int32 {
+	// Container `b`'s in-flow child number `which`, or -1.
+	var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+	var seen int32 = 0
+	var k int32 = 0
+	for k < count {
+		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+			if seen == which {
+				return kid
+			}
+			seen += 1
+		}
+		k += 1
+	}
+	return -1
+}
+
+func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, fitems *port.Cells, flines *port.Cells, lineitems *port.Cells, b int32, width int32) int32 {
+	// Container `b`'s items, `nome.flexline`'s seven-cell rows in
+	// `items`, collected into lines and resolved one line at a time
+	// (D949), §9.3 and then §9.7 per line: each item's width and the
+	// line it is on go into the model. THE GAP IS ADDED TO EVERY ITEM
+	// AND TO THE ROOM, which is how `fx-collect` -- which knows nothing
+	// of gaps -- fits n items and n - 1 gaps exactly.
+	var n int32 = flexline.FxCount(items)
+	var gap int32 = blocklayout.BmAt(model, b, blocklayout.BmColGap())
+	var single int32 = flexline.FxSingleLine()
+	var i int32 = 0
+	var ln int32 = 0
+	if blocklayout.BmAt(model, b, blocklayout.BmFlexWrap()) != 0 {
+		single = flexline.FxMultiLine()
+	}
+	port.CellsDrop(fitems, 0)
+	for i < n {
+		port.CellsPush(fitems, flexline.FxHypothetical(items, i)+(flexline.FxExtra(items, i)+gap))
+		port.CellsPush(fitems, 0)
+		i += 1
+	}
+	var lines int32 = flexline.FxCollect(fitems, single, width+gap, flines)
+	for ln < lines {
+		var start int32 = port.CellsAt(flines, ln*3)
+		var take int32 = port.CellsAt(flines, (ln*3)+1)
+		var m int32 = 0
+		port.CellsDrop(lineitems, 0)
+		for m < take {
+			var c int32 = 0
+			for c < 7 {
+				port.CellsPush(lineitems, port.CellsAt(items, ((start+m)*7)+c))
+				c += 1
+			}
+			m += 1
+		}
+		flexline.FxResolve(lineitems, width-(gap*(take-1)), target, frozen, viol)
+		m = 0
+		for m < take {
+			var kid int32 = rdFlexKid(boxes, kids, facts, b, start+m)
+			if kid >= 0 {
+				port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlineSize(), port.CellsAt(target, m))
+				port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmFlexLine(), ln)
+			}
+			m += 1
+		}
+		ln += 1
+	}
+	return lines
+}
+
 func rdFlexColumnWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, b int32) int32 {
 	// A `column` container's items across its one line (D948): their
 	// widths are the CROSS size, so an item with `width: auto` that is
@@ -1025,7 +1093,7 @@ func rdFlexColumnWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, 
 	return any
 }
 
-func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, root int32, inline int32, dir int32) int32 {
+func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, fitems *port.Cells, flines *port.Cells, lineitems *port.Cells, root int32, inline int32, dir int32) int32 {
 	// Every `row` flex container's item widths, resolved and written
 	// into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
 	// over rows of the flex base size (the `flex-basis` where it is a
@@ -1106,19 +1174,7 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					k += 1
 				}
 				if got > 0 {
-					var line int32 = port.CellsAt(widths, b)
-					var w int32 = 0
-					var m int32 = 0
-					line -= blocklayout.BmAt(model, b, blocklayout.BmColGap()) * (got - 1)
-					flexline.FxResolve(items, line, target, frozen, viol)
-					for m < count {
-						var kid int32 = boxtree.BxKid(boxes, kids, b, m)
-						if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-							port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlineSize(), port.CellsAt(target, w))
-							w += 1
-						}
-						m += 1
-					}
+					rdFlexLines(model, boxes, kids, facts, items, target, frozen, viol, fitems, flines, lineitems, b, port.CellsAt(widths, b))
 					wrote += 1
 				}
 			}

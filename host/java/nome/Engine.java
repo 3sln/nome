@@ -473,7 +473,7 @@ public final class Engine {
             // host's comment has the rest.
             // AND A FLEX ROW'S ITEMS ARE RESOLVED TO THEIR WIDTHS (D946).
             int flexed = nome.Round.rdFlexWidths(model, d.boxesArena(), d.boxKidsArena(), facts, intr, nome.Port.newCells(), nome.Port.newCells(),
-                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), rootBox, m.inline, m.dir);
+                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), rootBox, m.inline, m.dir);
             if (nome.Round.rdShrinkInlineBlocks(model, d.boxesArena(), d.boxKidsArena(), intr, nome.Port.newCells(), rootBox,
                     m.inline, m.dir) + flexed > 0) {
                 for (nome.Port.Cells a : new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {

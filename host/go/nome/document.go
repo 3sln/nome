@@ -3858,6 +3858,25 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 		gap = d.lengthIn(el, gapProp, v)
 	}
 	blocklayout.BmSetFlexBox(model, row, dir, justify, gap)
+	// AND `flex-wrap` WITH THE GAP BETWEEN LINES (D949): the cross axis's,
+	// `row-gap` for a row.
+	wrap := int32(0)
+	switch strings.TrimSpace(d.Value(el, "flex-wrap")) {
+	case "wrap":
+		wrap = 1
+	case "wrap-reverse":
+		wrap = 2
+	}
+	crossProp := "row-gap"
+	if dir >= 2 {
+		crossProp = "column-gap"
+	}
+	cgap := int32(0)
+	if v := strings.TrimSpace(d.Value(el, crossProp)); v != "" && v != "normal" &&
+		!strings.Contains(v, "%") {
+		cgap = d.lengthIn(el, crossProp, v)
+	}
+	blocklayout.BmSetFlexWrap(model, row, wrap, cgap)
 }
 
 // flexAlign is an `align-self` or `align-items` keyword as `nome.flexcross`
@@ -7799,7 +7818,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		// way and for the same reason.
 		flexed := round.RdFlexWidths(model, d.boxes, d.boxKids, facts, intr,
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			port.NewCells(), rootBox, m.Inline, m.Dir)
+			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+			rootBox, m.Inline, m.Dir)
 		if round.RdShrinkInlineBlocks(model, d.boxes, d.boxKids, intr,
 			port.NewCells(), rootBox, m.Inline, m.Dir)+flexed > 0 {
 			for _, a := range []*port.Cells{lines, heights, texts, runs, uni, atomics} {

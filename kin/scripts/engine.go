@@ -3082,6 +3082,26 @@ func main() {
 		check("and justify-content moves a column with a height",
 			at(`<div style="display:flex;flex-direction:column;height:100px;justify-content:flex-end">`+item("", "ab")+`</div>`, 0),
 			"0 547.08984375")
+		// AND `flex-wrap` BREAKS THE ITEMS INTO LINES (D949): in 100px, two
+		// 60px items and a 30px one are a line of one and a line of two;
+		// `row-gap` goes between the lines, `wrap-reverse` stacks them from
+		// the foot, and 45px + 10px of gap + 45px fits on ONE line exactly.
+		box := func(style string, widths ...string) string {
+			out := `<div style="display:flex;width:100px;` + style + `">`
+			for i, w := range widths {
+				out += `<p style="width:` + w + `">` + []string{"ab", "cd", "ef"}[i] + `</p>`
+			}
+			return out + `</div>`
+		}
+		check("flex-wrap breaks the items into lines",
+			at(box("flex-wrap:wrap", "60px", "60px", "30px"), 2)+" / "+at(box("flex-wrap:wrap", "60px", "60px", "30px"), 4),
+			"0 592.08984375 / 45 592.08984375")
+		check("and the lines take row-gap, wrap-reverse, and column-gap in the fit",
+			at(box("flex-wrap:wrap;row-gap:20px", "60px", "60px"), 2)+" / "+
+				at(box("flex-wrap:wrap-reverse", "60px", "60px"), 0)+" / "+
+				at(box("flex-wrap:wrap;column-gap:10px", "45px", "45px"), 2)+" / "+
+				at(box("flex-wrap:wrap;column-gap:10px", "30px", "30px", "30px"), 4),
+			"0 577.08984375 / 0 592.08984375 / 41.25 607.08984375 / 0 592.08984375")
 		// AND A CONTAINER WITH A HEIGHT IS ITS LINE'S HEIGHT, §9.4 step 8: a
 		// `flex-end` item in a 100px container sits 80px down, 60pt.
 		check("and a container's own height is its line's",

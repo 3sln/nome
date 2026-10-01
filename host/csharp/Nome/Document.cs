@@ -2466,6 +2466,16 @@ public sealed class Document {
             gap = LengthIn(el, gapProp, g);
         }
         nome.Blocklayout.BmSetFlexBox(model, row, dir, justify, gap);
+        // AND `flex-wrap` (D949); the Go host's comment has the rest.
+        string fw = Value(el, "flex-wrap").Trim();
+        int wrap = fw == "wrap" ? 1 : (fw == "wrap-reverse" ? 2 : 0);
+        string crossProp = dir >= 2 ? "column-gap" : "row-gap";
+        int cgap = 0;
+        string cg = Value(el, crossProp).Trim();
+        if (!(cg == "") && !(cg == "normal") && !(cg.Contains("%"))) {
+            cgap = LengthIn(el, crossProp, cg);
+        }
+        nome.Blocklayout.BmSetFlexWrap(model, row, wrap, cgap);
     }
 
     private static string SideName(int px) {
