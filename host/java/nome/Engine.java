@@ -531,8 +531,10 @@ public final class Engine {
         // only a JPEG passes through whole (SPEC 2.3).
         nome.Port.Cells imgbytes = nome.Port.newCells();
         nome.Port.Cells images = nome.Port.newCells();
+        // ONE FILE'S BYTES ONCE (D929); see the Go host's emit.
+        java.util.Map<String, int[]> seenRow = new java.util.HashMap<>();
         for (int el : d.imageElements(this)) {
-            for (int v : imageRow(d.pictureOf(el), imgbytes)) {
+            for (int v : rowOf(seenRow, d.pictureOf(el), imgbytes)) {
                 nome.Port.cellsPush(images, v);
             }
         }
@@ -540,7 +542,7 @@ public final class Engine {
         // numbered from nought by two walks, so the backgrounds start at `bgBase`.
         int bgBase = d.imageElements(this).size();
         for (int el : d.bgImageElements(this)) {
-            for (int v : imageRow(d.bgPictureOf(el), imgbytes)) {
+            for (int v : rowOf(seenRow, d.bgPictureOf(el), imgbytes)) {
                 nome.Port.cellsPush(images, v);
             }
         }
@@ -700,6 +702,20 @@ public final class Engine {
      * palette) to `imgbytes`. A picture the writer cannot draw exactly gets an
      * EMPTY row, which `pdOps` reads as `not drawable`.
      */
+    /** `imageRow`, with one file's bytes appended once (D929). */
+    static int[] rowOf(java.util.Map<String, int[]> seen, nome.Image im,
+                       nome.Port.Cells imgbytes) {
+        if (im == null) return imageRow(null, imgbytes);
+        String key = im.kind + "\u0000"
+            + new String(im.bytes, java.nio.charset.StandardCharsets.ISO_8859_1);
+        int[] r = seen.get(key);
+        if (r == null) {
+            r = imageRow(im, imgbytes);
+            seen.put(key, r);
+        }
+        return r;
+    }
+
     static int[] imageRow(nome.Image im, nome.Port.Cells imgbytes) {
         int[] row = new int[nome.Pdfdl.pdImageStride()];
         if (im == null) {

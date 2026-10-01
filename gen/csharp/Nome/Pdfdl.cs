@@ -1443,6 +1443,27 @@ public static class Pdfdl {
         Pdfwrite.PwClose(@out);
         return n;
     }
+    public static int PdSamePicture(nome.Port.Cells images, int id) {
+        // An EARLIER drawable picture whose bytes are the same span of
+        // `imgbytes` as `id`'s, or -1 (D929). A host appends one file's
+        // bytes once however many elements show it, so two ids sharing a
+        // span are one picture -- and the file embeds it once and names it
+        // twice, where until D929 two `<img>`s of one file were two copies.
+        int at = PdImageCell(images, id, 0);
+        int many = PdImageCell(images, id, 1);
+        int j = 0;
+        while (j < id) {
+            if (PdDrawable(images, j) == 1) {
+                if (PdImageCell(images, j, 0) == at) {
+                    if (PdImageCell(images, j, 1) == many) {
+                        return j;
+                    }
+                }
+            }
+            j += 1;
+        }
+        return -1;
+    }
     internal static int PdXobjectOf(nome.Port.Cells xobjects, int id) {
         // The object number written for picture `id`, or -1.
         int n = nome.Port.CellsLen(xobjects) / 2;
@@ -1917,25 +1938,33 @@ public static class Pdfdl {
         int id = 0;
         while (id < count) {
             if (PdDrawable(images, id) == 1) {
-                int at = PdImageCell(images, id, 0);
-                int many = PdImageCell(images, id, 1);
-                PdCopy(buf, imgbytes, at, many);
-                PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
-                // THE MASK'S BYTES IN `zout`, which is free until the
-                // content streams below compress into it; `ztmp` is
-                // the empty palette a mask has.
-                PdCopy(zout, imgbytes, PdImageCell(images, id, 10), PdImageCell(images, id, 11));
-                int obj = PdXobject(images, id, buf, pbuf, zout, ztmp, @out, xref);
-                // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
-                // is a component count with no colour space -- and
-                // `pd-ops` asked `pd-drawable`, which cannot see
-                // that, so a refused image would be a `Do` with no
-                // resource. So the file is refused too.
-                if (obj < 0) {
-                    return -1;
+                if (PdSamePicture(images, id) >= 0) {
+                    // ONE FILE, ONE OBJECT (D929): named again.
+                    int same = PdSamePicture(images, id);
+                    int sobj = PdXobjectOf(xobjects, same);
+                    nome.Port.CellsPush(xobjects, id);
+                    nome.Port.CellsPush(xobjects, sobj);
+                } else {
+                    int at = PdImageCell(images, id, 0);
+                    int many = PdImageCell(images, id, 1);
+                    PdCopy(buf, imgbytes, at, many);
+                    PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
+                    // THE MASK'S BYTES IN `zout`, which is free until the
+                    // content streams below compress into it; `ztmp` is
+                    // the empty palette a mask has.
+                    PdCopy(zout, imgbytes, PdImageCell(images, id, 10), PdImageCell(images, id, 11));
+                    int obj = PdXobject(images, id, buf, pbuf, zout, ztmp, @out, xref);
+                    // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
+                    // is a component count with no colour space -- and
+                    // `pd-ops` asked `pd-drawable`, which cannot see
+                    // that, so a refused image would be a `Do` with no
+                    // resource. So the file is refused too.
+                    if (obj < 0) {
+                        return -1;
+                    }
+                    nome.Port.CellsPush(xobjects, id);
+                    nome.Port.CellsPush(xobjects, obj);
                 }
-                nome.Port.CellsPush(xobjects, id);
-                nome.Port.CellsPush(xobjects, obj);
             }
             id += 1;
         }

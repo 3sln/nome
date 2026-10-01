@@ -1451,6 +1451,27 @@ pub(crate) fn pd_form_object(forms: &mut crate::port::Cells, k: i32, gbytes: &mu
     pw_close(out);
     return n;
 }
+pub fn pd_same_picture(images: &mut crate::port::Cells, id: i32) -> i32 {
+    // An EARLIER drawable picture whose bytes are the same span of
+    // `imgbytes` as `id`'s, or -1 (D929). A host appends one file's
+    // bytes once however many elements show it, so two ids sharing a
+    // span are one picture -- and the file embeds it once and names it
+    // twice, where until D929 two `<img>`s of one file were two copies.
+    let at: i32 = pd_image_cell(images, id, 0);
+    let many: i32 = pd_image_cell(images, id, 1);
+    let mut j: i32 = 0;
+    while j < id {
+        if pd_drawable(images, j) == 1 {
+            if pd_image_cell(images, j, 0) == at {
+                if pd_image_cell(images, j, 1) == many {
+                    return j;
+                }
+            }
+        }
+        j += 1;
+    }
+    return -1;
+}
 pub(crate) fn pd_xobject_of(xobjects: &mut crate::port::Cells, id: i32) -> i32 {
     // The object number written for picture `id`, or -1.
     let n: i32 = crate::port::cells_len(xobjects) / 2;
@@ -1925,25 +1946,33 @@ pub fn pd_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
     let mut id: i32 = 0;
     while id < count {
         if pd_drawable(images, id) == 1 {
-            let at: i32 = pd_image_cell(images, id, 0);
-            let many: i32 = pd_image_cell(images, id, 1);
-            pd_copy(buf, imgbytes, at, many);
-            pd_copy(pbuf, imgbytes, pd_image_cell(images, id, 8), pd_image_cell(images, id, 9));
-            // THE MASK'S BYTES IN `zout`, which is free until the
-            // content streams below compress into it; `ztmp` is
-            // the empty palette a mask has.
-            pd_copy(zout, imgbytes, pd_image_cell(images, id, 10), pd_image_cell(images, id, 11));
-            let obj: i32 = pd_xobject(images, id, buf, pbuf, zout, ztmp, out, xref);
-            // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
-            // is a component count with no colour space -- and
-            // `pd-ops` asked `pd-drawable`, which cannot see
-            // that, so a refused image would be a `Do` with no
-            // resource. So the file is refused too.
-            if obj < 0 {
-                return -1;
+            if pd_same_picture(images, id) >= 0 {
+                // ONE FILE, ONE OBJECT (D929): named again.
+                let same: i32 = pd_same_picture(images, id);
+                let sobj: i32 = pd_xobject_of(xobjects, same);
+                crate::port::cells_push(xobjects, id);
+                crate::port::cells_push(xobjects, sobj);
+            } else {
+                let at: i32 = pd_image_cell(images, id, 0);
+                let many: i32 = pd_image_cell(images, id, 1);
+                pd_copy(buf, imgbytes, at, many);
+                pd_copy(pbuf, imgbytes, pd_image_cell(images, id, 8), pd_image_cell(images, id, 9));
+                // THE MASK'S BYTES IN `zout`, which is free until the
+                // content streams below compress into it; `ztmp` is
+                // the empty palette a mask has.
+                pd_copy(zout, imgbytes, pd_image_cell(images, id, 10), pd_image_cell(images, id, 11));
+                let obj: i32 = pd_xobject(images, id, buf, pbuf, zout, ztmp, out, xref);
+                // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
+                // is a component count with no colour space -- and
+                // `pd-ops` asked `pd-drawable`, which cannot see
+                // that, so a refused image would be a `Do` with no
+                // resource. So the file is refused too.
+                if obj < 0 {
+                    return -1;
+                }
+                crate::port::cells_push(xobjects, id);
+                crate::port::cells_push(xobjects, obj);
             }
-            crate::port::cells_push(xobjects, id);
-            crate::port::cells_push(xobjects, obj);
         }
         id += 1;
     }

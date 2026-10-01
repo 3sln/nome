@@ -3198,8 +3198,30 @@ func main() {
 		`div{margin:0;width:8px;height:4px;background-image:url(t.png)}`+
 		`</style></head><body><img src=a.png><div></div></body></html>`,
 		tinyPNG(4, 2, 0))
-	check("and a picture and a background are two XObjects",
-		fmt.Sprint(bytes.Count(bothPDF, []byte("/Subtype /Image"))), "2")
+	// AND ONE FILE SHOWN TWICE IS ONE XOBJECT NAMED TWICE (D929): this fixture
+	// serves the same picture for both URLs, so the file embeds it once and
+	// the two names below both point at it.
+	check("and a picture and a background of one file are one XObject",
+		fmt.Sprint(bytes.Count(bothPDF, []byte("/Subtype /Image"))), "1")
+	{
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/p/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			if strings.HasSuffix(u, "t.png") {
+				return resources.Outcome{Kind: resources.Found, Bytes: tinyPNG(2, 4, 0)}
+			}
+			return resources.Outcome{Kind: resources.Found, Bytes: tinyPNG(4, 2, 0)}
+		})
+		g := nomeapi.New(cfg)
+		twoPDF := readable(g.Render(`<html><head><style>body{margin:0;display:contents}`+
+			`img{display:block;margin:0;width:8px;height:4px}`+
+			`div{margin:0;width:8px;height:4px;background-image:url(t.png)}`+
+			`</style></head><body><img src=a.png><img src=b.png><div></div></body></html>`,
+			nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+		check("and two different pictures are two, however many elements show them",
+			fmt.Sprint(bytes.Count(twoPDF, []byte("/Subtype /Image"))), "2")
+	}
 	check("named /Im0 and /Im1",
 		fmt.Sprint(bytes.Contains(bothPDF, []byte("/Im0 Do\n")) &&
 			bytes.Contains(bothPDF, []byte("/Im1 Do\n"))), "true")

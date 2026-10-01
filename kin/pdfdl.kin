@@ -1424,6 +1424,23 @@
       (pw-close out)
       (return n))))
 
+(defn ^:pub ^I32 pd-same-picture [^Cells images ^I32 id]
+  (comment "An EARLIER drawable picture whose bytes are the same span of")
+  (comment "`imgbytes` as `id`'s, or -1 (D929). A host appends one file's")
+  (comment "bytes once however many elements show it, so two ids sharing a")
+  (comment "span are one picture -- and the file embeds it once and names it")
+  (comment "twice, where until D929 two `<img>`s of one file were two copies.")
+  (let [^I32 at (pd-image-cell images id 0)
+        ^I32 many (pd-image-cell images id 1)
+        ^:mut ^I32 j 0]
+    (while (< j id)
+      (do (if (== (pd-drawable images j) 1)
+            (if (== (pd-image-cell images j 0) at)
+              (if (== (pd-image-cell images j 1) many)
+                (return j))))
+          (set j (+ j 1))))
+    (return -1)))
+
 (defn ^I32 pd-xobject-of [^Cells xobjects ^I32 id]
   (comment "The object number written for picture `id`, or -1.")
   (let [^I32 n (quot (cells-len xobjects) 2)
@@ -1928,6 +1945,12 @@
           ^:mut ^I32 id 0]
       (while (< id count)
         (do (if (== (pd-drawable images id) 1)
+              (if (>= (pd-same-picture images id) 0)
+                (do (comment "ONE FILE, ONE OBJECT (D929): named again.")
+                    (let [^I32 same (pd-same-picture images id)
+                          ^I32 sobj (pd-xobject-of xobjects same)]
+                      (cells-push xobjects id)
+                      (cells-push xobjects sobj)))
               (let [^I32 at (pd-image-cell images id 0)
                     ^I32 many (pd-image-cell images id 1)]
                 (pd-copy buf imgbytes at many)
@@ -1948,7 +1971,7 @@
                   (if (< obj 0)
                     (return -1))
                   (cells-push xobjects id)
-                  (cells-push xobjects obj))))
+                  (cells-push xobjects obj)))))
             (set id (+ id 1)))))
     (comment "THEN THE PATTERNS, which name the pictures and are named by the")
     (comment "pages -- so between the two. `pobjs` is each row's number.")

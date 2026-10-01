@@ -1816,3 +1816,25 @@ func TestAFormIsATransparencyGroup(t *testing.T) {
 	port.AssertThat(t, second > first, "and its page's")
 	port.AssertEq(t, findBytes(out, named, second+1), -1, "and not the other page's")
 }
+
+func TestOneSpanIsOnePicture(t *testing.T) {
+	var images *port.Cells = port.NewCells()
+	var r int32 = 0
+	for r < 4 {
+		var c int32 = 0
+		for c < pdfdl.PdImageStride() {
+			port.CellsPush(images, 0)
+			c += 1
+		}
+		r += 1
+	}
+	// Row 0 undrawable at 0; rows 1 and 2 the same 10 bytes at 0; row 3
+	// five bytes at 10.
+	port.CellsSet(images, pdfdl.PdImageStride()+1, 10)
+	port.CellsSet(images, (2*pdfdl.PdImageStride())+1, 10)
+	port.CellsSet(images, 3*pdfdl.PdImageStride(), 10)
+	port.CellsSet(images, (3*pdfdl.PdImageStride())+1, 5)
+	port.AssertEq(t, pdfdl.PdSamePicture(images, 2), 1, "the second showing answers the first")
+	port.AssertEq(t, pdfdl.PdSamePicture(images, 1), -1, "and the first answers nothing, the undrawable row not counting")
+	port.AssertEq(t, pdfdl.PdSamePicture(images, 3), -1, "and different bytes are a different picture")
+}

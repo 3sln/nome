@@ -1804,3 +1804,25 @@ fn test_a_form_is_a_transparency_group() {
     crate::port::assert_that(second > first, "and its page's");
     crate::port::assert_eq(find_bytes(out, named, second + 1), -1, "and not the other page's");
 }
+#[test]
+fn test_one_span_is_one_picture() {
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut r: i32 = 0;
+    while r < 4 {
+        let mut c: i32 = 0;
+        while c < pd_image_stride() {
+            crate::port::cells_push(images, 0);
+            c += 1;
+        }
+        r += 1;
+    }
+    // Row 0 undrawable at 0; rows 1 and 2 the same 10 bytes at 0; row 3
+    // five bytes at 10.
+    crate::port::cells_set(images, pd_image_stride() + 1, 10);
+    crate::port::cells_set(images, (2 * pd_image_stride()) + 1, 10);
+    crate::port::cells_set(images, 3 * pd_image_stride(), 10);
+    crate::port::cells_set(images, (3 * pd_image_stride()) + 1, 5);
+    crate::port::assert_eq(pd_same_picture(images, 2), 1, "the second showing answers the first");
+    crate::port::assert_eq(pd_same_picture(images, 1), -1, "and the first answers nothing, the undrawable row not counting");
+    crate::port::assert_eq(pd_same_picture(images, 3), -1, "and different bytes are a different picture");
+}

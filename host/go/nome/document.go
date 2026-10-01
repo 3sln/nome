@@ -7151,6 +7151,23 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	// told not to write a `Do` for it -- a `Do` naming a resource that was never
 	// written is a page a reader refuses.
 	imgbytes, images := port.NewCells(), port.NewCells()
+	// ONE FILE'S BYTES ONCE (D929): a picture already appended is given the row
+	// it had, so `pd-same-picture` sees one span and the file embeds it once.
+	// Keyed by the kind and the BYTES, which rule 7's one `Image` per URL
+	// implies and which also folds two URLs serving the same file.
+	seenRow := map[string][]int32{}
+	imageRow := func(im *Image, imgbytes *port.Cells) []int32 {
+		if im == nil {
+			return imageRow(nil, imgbytes)
+		}
+		key := im.Kind + "\x00" + string(im.Bytes)
+		if r, ok := seenRow[key]; ok {
+			return r
+		}
+		r := imageRow(im, imgbytes)
+		seenRow[key] = r
+		return r
+	}
 	for _, el := range d.imageElements(e) {
 		for _, v := range imageRow(d.images[el], imgbytes) {
 			port.CellsPush(images, v)

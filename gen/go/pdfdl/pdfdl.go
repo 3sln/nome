@@ -1530,6 +1530,28 @@ func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Ce
 	return n
 }
 
+func PdSamePicture(images *port.Cells, id int32) int32 {
+	// An EARLIER drawable picture whose bytes are the same span of
+	// `imgbytes` as `id`'s, or -1 (D929). A host appends one file's
+	// bytes once however many elements show it, so two ids sharing a
+	// span are one picture -- and the file embeds it once and names it
+	// twice, where until D929 two `<img>`s of one file were two copies.
+	var at int32 = pdImageCell(images, id, 0)
+	var many int32 = pdImageCell(images, id, 1)
+	var j int32 = 0
+	for j < id {
+		if PdDrawable(images, j) == 1 {
+			if pdImageCell(images, j, 0) == at {
+				if pdImageCell(images, j, 1) == many {
+					return j
+				}
+			}
+		}
+		j += 1
+	}
+	return -1
+}
+
 func pdXobjectOf(xobjects *port.Cells, id int32) int32 {
 	// The object number written for picture `id`, or -1.
 	var n int32 = port.CellsLen(xobjects) / 2
@@ -2013,25 +2035,33 @@ func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *po
 	var id int32 = 0
 	for id < count {
 		if PdDrawable(images, id) == 1 {
-			var at int32 = pdImageCell(images, id, 0)
-			var many int32 = pdImageCell(images, id, 1)
-			pdCopy(buf, imgbytes, at, many)
-			pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9))
-			// THE MASK'S BYTES IN `zout`, which is free until the
-			// content streams below compress into it; `ztmp` is
-			// the empty palette a mask has.
-			pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11))
-			var obj int32 = pdXobject(images, id, buf, pbuf, zout, ztmp, out, xref)
-			// A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
-			// is a component count with no colour space -- and
-			// `pd-ops` asked `pd-drawable`, which cannot see
-			// that, so a refused image would be a `Do` with no
-			// resource. So the file is refused too.
-			if obj < 0 {
-				return -1
+			if PdSamePicture(images, id) >= 0 {
+				// ONE FILE, ONE OBJECT (D929): named again.
+				var same int32 = PdSamePicture(images, id)
+				var sobj int32 = pdXobjectOf(xobjects, same)
+				port.CellsPush(xobjects, id)
+				port.CellsPush(xobjects, sobj)
+			} else {
+				var at int32 = pdImageCell(images, id, 0)
+				var many int32 = pdImageCell(images, id, 1)
+				pdCopy(buf, imgbytes, at, many)
+				pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9))
+				// THE MASK'S BYTES IN `zout`, which is free until the
+				// content streams below compress into it; `ztmp` is
+				// the empty palette a mask has.
+				pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11))
+				var obj int32 = pdXobject(images, id, buf, pbuf, zout, ztmp, out, xref)
+				// A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
+				// is a component count with no colour space -- and
+				// `pd-ops` asked `pd-drawable`, which cannot see
+				// that, so a refused image would be a `Do` with no
+				// resource. So the file is refused too.
+				if obj < 0 {
+					return -1
+				}
+				port.CellsPush(xobjects, id)
+				port.CellsPush(xobjects, obj)
 			}
-			port.CellsPush(xobjects, id)
-			port.CellsPush(xobjects, obj)
 		}
 		id += 1
 	}

@@ -10,9 +10,10 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-that new-cells
                               text-blob]]
-            [nome.port :refer [cells-push cells-len cells-at cells-drop]]
+            [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
             [nome.pdfdl :refer [pd-ops pd-byte-shift pd-file pd-pages pd-alpha
                                 pd-image-stride pd-drawable pd-kind-jpeg
+                                pd-same-picture
                                 pd-kind-samples pd-png-passes
                                 pd-index-stride pd-size-stride
                                 pd-keep-flags pd-pattern-stride
@@ -1424,3 +1425,25 @@
       (assert-that (> second first) "and its page's")
       (assert-eq (find-bytes out named (+ second 1)) -1
                  "and not the other page's"))))
+
+;; ONE FILE, ONE OBJECT (D929): a host appends one file's bytes once however many
+;; elements show it, so two rows naming the same span are one picture -- the
+;; second answers the first, a row of different bytes answers none, and an
+;; undrawable row is never the one answered.
+(deftest test-one-span-is-one-picture
+  (let [^Cells images (new-cells) ^:mut ^I32 r 0]
+    (while (< r 4)
+      (do (let [^:mut ^I32 c 0]
+            (while (< c (pd-image-stride))
+              (do (cells-push images 0)
+                  (set c (+ c 1)))))
+          (set r (+ r 1))))
+    (comment "Row 0 undrawable at 0; rows 1 and 2 the same 10 bytes at 0; row 3")
+    (comment "five bytes at 10.")
+    (cells-set images (+ (pd-image-stride) 1) 10)
+    (cells-set images (+ (* 2 (pd-image-stride)) 1) 10)
+    (cells-set images (* 3 (pd-image-stride)) 10)
+    (cells-set images (+ (* 3 (pd-image-stride)) 1) 5)
+    (assert-eq (pd-same-picture images 2) 1 "the second showing answers the first")
+    (assert-eq (pd-same-picture images 1) -1 "and the first answers nothing, the undrawable row not counting")
+    (assert-eq (pd-same-picture images 3) -1 "and different bytes are a different picture")))

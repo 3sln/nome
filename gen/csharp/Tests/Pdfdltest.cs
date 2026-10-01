@@ -1803,4 +1803,26 @@ public static class Pdfdltest {
         nome.Port.AssertThat(second > first, "and its page's");
         nome.Port.AssertEq(FindBytes(@out, named, second + 1), -1, "and not the other page's");
     }
+    [Xunit.Fact]
+    public static void TestOneSpanIsOnePicture() {
+        nome.Port.Cells images = nome.Port.NewCells();
+        int r = 0;
+        while (r < 4) {
+            int c = 0;
+            while (c < Pdfdl.PdImageStride()) {
+                nome.Port.CellsPush(images, 0);
+                c += 1;
+            }
+            r += 1;
+        }
+        // Row 0 undrawable at 0; rows 1 and 2 the same 10 bytes at 0; row 3
+        // five bytes at 10.
+        nome.Port.CellsSet(images, Pdfdl.PdImageStride() + 1, 10);
+        nome.Port.CellsSet(images, (2 * Pdfdl.PdImageStride()) + 1, 10);
+        nome.Port.CellsSet(images, 3 * Pdfdl.PdImageStride(), 10);
+        nome.Port.CellsSet(images, (3 * Pdfdl.PdImageStride()) + 1, 5);
+        nome.Port.AssertEq(Pdfdl.PdSamePicture(images, 2), 1, "the second showing answers the first");
+        nome.Port.AssertEq(Pdfdl.PdSamePicture(images, 1), -1, "and the first answers nothing, the undrawable row not counting");
+        nome.Port.AssertEq(Pdfdl.PdSamePicture(images, 3), -1, "and different bytes are a different picture");
+    }
 }

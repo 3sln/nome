@@ -1946,9 +1946,24 @@ impl Engine {
         // `pd_ops` is told not to write a `Do` for it.
         let mut imgbytes = port::Cells::new();
         let mut images = port::Cells::new();
+        // ONE FILE'S BYTES ONCE (D929); see the Go host's emit.
+        let mut seen_row: HashMap<(String, Vec<u8>), Vec<i32>> = HashMap::new();
+        let mut row_of = |pic: Option<(String, Vec<u8>)>, imgbytes: &mut port::Cells| -> Vec<i32> {
+            match pic {
+                None => image_row(None, imgbytes),
+                Some(p) => {
+                    if let Some(r) = seen_row.get(&p) {
+                        return r.clone();
+                    }
+                    let r = image_row(Some(p.clone()), imgbytes);
+                    seen_row.insert(p, r.clone());
+                    r
+                }
+            }
+        };
         for el in d.image_elements(self) {
             let pic = d.picture_of(el);
-            for v in image_row(pic, &mut imgbytes) {
+            for v in row_of(pic, &mut imgbytes) {
                 port::cells_push(&mut images, v);
             }
         }
@@ -1958,7 +1973,7 @@ impl Engine {
         let bg_base = d.image_elements(self).len() as i32;
         for el in d.bg_image_elements(self) {
             let pic = d.bg_picture_of(el);
-            for v in image_row(pic, &mut imgbytes) {
+            for v in row_of(pic, &mut imgbytes) {
                 port::cells_push(&mut images, v);
             }
         }

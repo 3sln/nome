@@ -666,8 +666,10 @@ public sealed class Engine {
         // only a JPEG passes through whole (SPEC 2.3).
         nome.Port.Cells imgbytes = nome.Port.NewCells();
         nome.Port.Cells images = nome.Port.NewCells();
+        // ONE FILE'S BYTES ONCE (D929); see the Go host's emit.
+        var seenRow = new System.Collections.Generic.Dictionary<string, int[]>();
         foreach (int el in d.ImageElements(this)) {
-            foreach (int v in ImageRow(d.PictureOf(el), imgbytes)) {
+            foreach (int v in RowOf(seenRow, d.PictureOf(el), imgbytes)) {
                 nome.Port.CellsPush(images, v);
             }
         }
@@ -675,7 +677,7 @@ public sealed class Engine {
         // numbered from nought by two walks, so the backgrounds start at `bgBase`.
         int bgBase = d.ImageElements(this).Count;
         foreach (int el in d.BgImageElements(this)) {
-            foreach (int v in ImageRow(d.BgPictureOf(el), imgbytes)) {
+            foreach (int v in RowOf(seenRow, d.BgPictureOf(el), imgbytes)) {
                 nome.Port.CellsPush(images, v);
             }
         }
@@ -832,6 +834,18 @@ public sealed class Engine {
     /// <summary>One picture's row in `nome.pdfdl`'s image table, appending its
     /// stream (and a palette) to `imgbytes`. A picture the writer cannot draw
     /// exactly gets an EMPTY row, which `PdOps` reads as `not drawable`.</summary>
+    /// <summary>`ImageRow`, with one file's bytes appended once (D929).</summary>
+    static int[] RowOf(System.Collections.Generic.Dictionary<string, int[]> seen,
+                       nome.Image im, nome.Port.Cells imgbytes) {
+        if (im == null) return ImageRow(null, imgbytes);
+        string key = im.Kind + "\u0000" + System.Convert.ToBase64String(im.Bytes);
+        if (!seen.TryGetValue(key, out int[] r)) {
+            r = ImageRow(im, imgbytes);
+            seen[key] = r;
+        }
+        return r;
+    }
+
     static int[] ImageRow(nome.Image im, nome.Port.Cells imgbytes) {
         int[] row = new int[nome.Pdfdl.PdImageStride()];
         if (im == null) {
