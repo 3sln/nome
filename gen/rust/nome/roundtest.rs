@@ -1248,13 +1248,15 @@ fn test_an_absolute_box_is_placed_against_the_padding_box() {
     fr_box_state(frags, pagefrags, bx_count(boxes), state);
     rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     // The root's border box is the page area, 12800; its padding
-    // box is that less two borders of 640, which is 11520. A 1600
-    // box at `right: 0` starts at 11520 - 1600 = 9920.
-    crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_inline()), 9920, "the box is at the padding box's far edge");
+    // box is that less two borders of 640, which is 11520 starting
+    // at 640. A 1600 box at `right: 0` starts 11520 - 1600 = 9920
+    // into it, which is 10560 on the page (D942: the first draft
+    // answered the 9920 as if it were a point on the page).
+    crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_inline()), 10560, "the box is at the padding box's far edge");
     // AND WITH NO POSITIONED ANCESTOR IT WOULD BE THE PAGE AREA,
     // which is the same document with an empty `posn`: 12800 less
     // 1600 is 11200, and the difference between the two answers is
-    // exactly the root's two borders.
+    // exactly the root's far border.
     let nothing: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_inline()), 11200, "against the page area it is 1280 further out");
@@ -1312,14 +1314,17 @@ fn test_an_absolute_box_takes_the_padding_box_on_the_block_axis() {
     rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, posn, state, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     // The root's first fragment is a page tall, 6400; its padding
     // box is that less the 3200 of block-start border, which is
-    // 3200. A 6400-tall box at `bottom: 0` starts at 3200 - 6400 =
-    // -3200 and overflows the containing block, which is what
-    // §10.6.4 does rather than shrink anything.
+    // 3200 starting at 3200. A 6400-tall box at `bottom: 0` starts
+    // 3200 - 6400 = -3200 into it and overflows it, which is what
+    // §10.6.4 does rather than shrink anything -- and that is the
+    // page's top edge, 0 (D942: the first draft answered the -3200
+    // as a point on the page). A room of the page area's instead of
+    // the padding box's would put it at 3200.
     let at: i32 = rd_fp_at(placed, 0, rd_fp_block());
-    crate::port::assert_eq(at, -3200, "the block offset is the padding box less the height");
-    // AND AGAINST THE PAGE AREA IT WOULD BE NOUGHT, the 6400 area
-    // less the 6400 box -- so the border moved it by exactly the
-    // 3200 the root declared.
+    crate::port::assert_eq(at, 0, "the block offset is the padding box less the height");
+    // AND AGAINST THE PAGE AREA IT IS NOUGHT TOO, the 6400 area
+    // less the 6400 box: the border is only at the start, so the
+    // two containing blocks end at the same line.
     let nothing: &mut crate::port::Cells = &mut crate::port::Cells::new();
     rd_absolute(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, parents, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, nothing, state, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_block()), 0, "against the page area the box ends where the area does");
@@ -1381,6 +1386,48 @@ fn test_a_fixed_box_is_placed_against_the_page_area() {
     // is 150px wide, so the 40px box starts at 110px there.
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_inline()), 7040, "150px less 40px on the first page");
     crate::port::assert_eq(rd_fp_at(placed, 1, rd_fp_inline()), 10240, "and 200px less 40px on the second");
+}
+#[test]
+fn test_an_auto_fixed_box_is_at_its_static_position() {
+    let nodes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let disp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let slotof: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fkids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fstack: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fixed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let fxtokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let poi: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pob: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let root: i32 = build_doc_fixed(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, po_auto(), po_auto(), po_auto(), po_auto());
+    let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
+    let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(rd_statics(frags, links, boxes, kids, model, &mut crate::port::Cells::new(), parents, fixed, 0), 1, "one row filled");
+    crate::port::assert_eq(crate::port::cells_at(fixed, rd_fx_block_hypo()), 3200, "past the 50px block before it");
+    crate::port::assert_eq(crate::port::cells_at(fixed, rd_fx_inline_hypo()), 0, "at the root's content edge");
+    rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_block()), 3200, "and the ladder puts it there");
 }
 #[test]
 fn test_no_fixed_boxes_is_no_placements() {

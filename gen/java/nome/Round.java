@@ -910,8 +910,143 @@ public final class Round {
         }
         return rdFpCount(placed);
     }
-    public static int rdFxOne(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, int page, int i, int avail, int room, int mode, int dir) {
+    public static int rdParentFrag(nome.Port.Cells frags, nome.Port.Cells links, int f) {
+        // The fragment whose child `f` is, or -1 for a root: a page
+        // fragment or an out-of-flow box's own.
+        int n = Fragment.frCount(frags);
+        int g = 0;
+        while (g < n) {
+            int count = Fragment.frAt(frags, g, Fragment.ffCount());
+            int k = 0;
+            while (k < count) {
+                if (Fragment.frChild(frags, links, g, k) == f) {
+                    return g;
+                }
+                k += 1;
+            }
+            g += 1;
+        }
+        return -1;
+    }
+    public static int rdSlotOf(nome.Port.Cells frags, nome.Port.Cells links, int g, int f) {
+        // Which child of `g` the fragment `f` is.
+        int count = Fragment.frAt(frags, g, Fragment.ffCount());
+        int k = 0;
+        while (k < count) {
+            if (Fragment.frChild(frags, links, g, k) == f) {
+                return k;
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int rdCarry(nome.Port.Cells frags, nome.Port.Cells links, int f, int top, int block) {
+        // An offset inside `f` carried up to the fragment `top`, one link
+        // at a time: the inline sum when `block` is 0, the block sum when 1.
+        // -1 for `top` is the root of whatever tree `f` is in. An `f` that
+        // never reaches `top` answers what it gathered on the way, which is
+        // the root's frame -- a containing block on another page.
+        int at = f;
+        int sum = 0;
+        while (at >= 0) {
+            if (at == top) {
+                return sum;
+            }
+            int g = rdParentFrag(frags, links, at);
+            if (g < 0) {
+                return sum;
+            }
+            int k = rdSlotOf(frags, links, g, at);
+            if (block == 1) {
+                sum += Fragment.frChildBlock(frags, links, g, k);
+            } else {
+                sum += Fragment.frChildInline(frags, links, g, k);
+            }
+            at = rdParentFrag(frags, links, at);
+        }
+        return sum;
+    }
+    public static int rdStaticIn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, int fp, int box, int block) {
+        // The static position inside the parent fragment `fp`, measured
+        // from its border box: the inline axis is the content edge, and the
+        // block axis is past the previous in-flow sibling's margin box or
+        // the content edge.
+        int pbox = Fragment.frAt(frags, fp, Fragment.ffBox());
+        if (block == 0) {
+            return Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesInlineStart());
+        }
+        int count = Fragment.frAt(frags, fp, Fragment.ffCount());
+        int best = -1;
+        int bestbox = -1;
+        int k = 0;
+        while (k < count) {
+            int kid = Fragment.frChild(frags, links, fp, k);
+            int kbox = Fragment.frAt(frags, kid, Fragment.ffBox());
+            if (kbox < box) {
+                if (kbox > bestbox) {
+                    best = k;
+                    bestbox = kbox;
+                }
+            }
+            k += 1;
+        }
+        if (best < 0) {
+            return Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesBlockStart());
+        }
+        int prev = Fragment.frChild(frags, links, fp, best);
+        return Fragment.frChildBlock(frags, links, fp, best) + (Fragment.frAt(frags, prev, Fragment.ffBlockSize()) + Blocklayout.bmAt(model, bestbox, Blocklayout.bmMarginBlockEnd()));
+    }
+    public static int rdStatics(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells posn, nome.Port.Cells parents, nome.Port.Cells rows, int contained) {
+        // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
+        // `rows`: against the nearest positioned ancestor's padding box when
+        // `contained` (an absolute box's rows), against the root of the
+        // fragment tree -- the page area -- when not (a fixed box's). A box
+        // whose parent has no fragment keeps what the row held. Answers how
+        // many rows were filled. `parents` is scratch, the D740 index.
+        Positioned.poParents(boxes, kids, parents);
+        int n = rdFxCount(rows);
+        int i = 0;
+        int filled = 0;
+        while (i < n) {
+            int box = rdFxAt(rows, i, rdFxBox());
+            int parent = -1;
+            if (box < nome.Port.cellsLen(parents)) {
+                parent = nome.Port.cellsAt(parents, box);
+            }
+            if (parent >= 0) {
+                int fp = Fragment.frFirstOf(frags, parent);
+                if (fp >= 0) {
+                    int cb = -1;
+                    int top = -1;
+                    int si = rdStaticIn(frags, links, model, fp, box, 0);
+                    int sb = rdStaticIn(frags, links, model, fp, box, 1);
+                    if (contained == 1) {
+                        cb = Positioned.poContainer(parents, posn, box);
+                    }
+                    if (cb >= 0) {
+                        top = Fragment.frFirstOf(frags, cb);
+                    }
+                    si += rdCarry(frags, links, fp, top, 0);
+                    sb += rdCarry(frags, links, fp, top, 1);
+                    if (top >= 0) {
+                        si -= Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart());
+                        sb -= Blocklayout.bmAt(model, cb, Blocklayout.bmBorderBlockStart());
+                    }
+                    int at = i * rdFxStride();
+                    nome.Port.cellsSet(rows, at + rdFxInlineHypo(), si);
+                    nome.Port.cellsSet(rows, at + rdFxBlockHypo(), sb);
+                    filled += 1;
+                }
+            }
+            i += 1;
+        }
+        return filled;
+    }
+    public static int rdFxOne(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, int page, int i, int avail, int room, int mode, int dir, int oi, int ob) {
         // One fixed box on one page, appended to the placements.
+        // `oi` and `ob` are where the containing block's padding box starts
+        // in the page area, logically: nought for the page area itself, and
+        // the containing block's own place for an absolute box (D942).
         int box = rdFxAt(fixed, i, rdFxBox());
         int rtl = 0;
         if (dir != Wm.wmLtr()) {
@@ -943,8 +1078,8 @@ public final class Round {
         int ph = Geom.gmHeight(avail, room, mode);
         int cw = Geom.gmWidth(Fragment.frAt(frags, frag, Fragment.ffInlineSize()), Fragment.frAt(frags, frag, Fragment.ffBlockSize()), mode);
         int ch = Geom.gmHeight(Fragment.frAt(frags, frag, Fragment.ffInlineSize()), Fragment.frAt(frags, frag, Fragment.ffBlockSize()), mode);
-        int li = Positioned.poStart(poi);
-        int lb = Positioned.poStart(pob);
+        int li = oi + Positioned.poStart(poi);
+        int lb = ob + Positioned.poStart(pob);
         nome.Port.cellsPush(placed, page);
         nome.Port.cellsPush(placed, box);
         nome.Port.cellsPush(placed, frag);
@@ -977,7 +1112,7 @@ public final class Round {
             int pavail = rdPageAvail(sizes, p, avail);
             int proom = rdPageRoom(sizes, p, room);
             while (i < n) {
-                rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir);
+                rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir, 0, 0);
                 i += 1;
             }
             p += 1;
@@ -1004,6 +1139,42 @@ public final class Round {
             i += 1;
         }
         return 0;
+    }
+    public static int rdCbOrigin(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells placed, int cb, int block) {
+        // Where a containing block's padding box starts in its page area,
+        // logically: its first fragment carried up the fragment tree, plus
+        // its border. A containing block that is itself out of flow is the
+        // root of a tree of its own, and an earlier turn of `rd-absolute`
+        // placed it -- so its placement is the answer, which is a physical
+        // point and the same as the logical one in `horizontal-tb`. Nought
+        // for the initial containing block.
+        if (cb < 0) {
+            return 0;
+        }
+        int f = Fragment.frFirstOf(frags, cb);
+        if (f < 0) {
+            return 0;
+        }
+        int at = rdCarry(frags, links, f, -1, block);
+        int edge = Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart());
+        if (block == 1) {
+            edge = Blocklayout.bmAt(model, cb, Blocklayout.bmBorderBlockStart());
+        }
+        if (rdParentFrag(frags, links, f) < 0) {
+            int n = rdFpCount(placed);
+            int i = 0;
+            while (i < n) {
+                if (rdFpAt(placed, i, rdFpBox()) == cb) {
+                    if (block == 1) {
+                        at = rdFpAt(placed, i, rdFpBlock());
+                    } else {
+                        at = rdFpAt(placed, i, rdFpInline());
+                    }
+                }
+                i += 1;
+            }
+        }
+        return at + edge;
     }
     public static int rdAbsolute(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells abstokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells parents, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells abs, nome.Port.Cells posn, nome.Port.Cells state, int avail, int room, int mode, int dir) {
         // Every absolutely positioned box, placed once. Answers how many
@@ -1034,8 +1205,15 @@ public final class Round {
             // to find the container's page and written to hold this
             // box's placement, and the two cannot be arguments of the
             // same expression. The same shape D716's `rd-fx-one` needed.
+            // AND FROM WHERE THE CONTAINING BLOCK IS (D942), which the
+            // first draft left out: the ladders answer an offset INSIDE
+            // the padding box and `rd-fx-one` drew it from the page
+            // area's corner, so every absolute box sat as if its
+            // containing block were at the top of the page.
             int page = rdAbsPage(placed, state, cb);
-            rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir);
+            int oi = rdCbOrigin(frags, links, model, placed, cb, 0);
+            int ob = rdCbOrigin(frags, links, model, placed, cb, 1);
+            rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob);
             i += 1;
         }
         return rdFpCount(placed);

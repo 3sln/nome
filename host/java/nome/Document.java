@@ -951,8 +951,13 @@ public final class Document {
             hv = rs[1];
             int bsize = nome.Geom.gmBlockSize(wv, hv, mode);
             int isize = nome.Geom.gmInlineSize(wv, hv, mode);
-            int row = nome.Blocklayout.bmPush(model, mbs, mbe, mis, mie, ebs, ebe,
-                eis, eie, bsize, isize);
+            // AND HOW MUCH OF EACH EDGE WAS BORDER (D942).
+            int row = nome.Blocklayout.bmPushBordered(model, mbs, mbe, mis, mie, ebs,
+                ebe, eis, eie, bsize, isize,
+                edgeLu(el, "border", nome.Wm.lgBlockStart(), mode, used),
+                edgeLu(el, "border", nome.Wm.lgBlockEnd(), mode, used),
+                edgeLu(el, "border", nome.Wm.lgInlineStart(), mode, used),
+                edgeLu(el, "border", nome.Wm.lgInlineEnd(), mode, used));
             // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
             String pctProp = nome.Wm.wmVertical(mode) == 1 ? "height" : "width";
             String pv = value(el, pctProp).trim();

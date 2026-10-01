@@ -3501,8 +3501,15 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		wv, hv = d.replacedSize(el, wv, hv)
 		bsize := geom.GmBlockSize(wv, hv, mode)
 		isize := geom.GmInlineSize(wv, hv, mode)
-		row := blocklayout.BmPush(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie,
-			bsize, isize)
+		// AND HOW MUCH OF EACH EDGE WAS BORDER (D942), which `bm-push` wrote
+		// as nought: a containing block's padding box (§10.1) is its edges
+		// less its border, so with no border it was the border box.
+		row := blocklayout.BmPushBordered(model, mbs, mbe, mis, mie, ebs, ebe, eis,
+			eie, bsize, isize,
+			d.edgeLen(el, "border", wm.LgBlockStart(), mode, used),
+			d.edgeLen(el, "border", wm.LgBlockEnd(), mode, used),
+			d.edgeLen(el, "border", wm.LgInlineStart(), mode, used),
+			d.edgeLen(el, "border", wm.LgInlineEnd(), mode, used))
 		// AND A PERCENTAGE INLINE SIZE, which `sizeLen` answers `auto` for
 		// because only layout knows the containing block's width (D877): the
 		// property that IS the inline size -- `width`, or `height` in a
@@ -3659,8 +3666,8 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 // find an absolute box's containing block. The four insets are the box's own
 // LOGICAL sides, `po-auto` where the cascade said `auto` -- and where it said a
 // percentage, which is the containing block's and not resolved here yet. The
-// static position is the containing block's start corner for now: layout skips
-// an out-of-flow box and records nothing about where it would have been.
+// static position is left nought: `rd-statics` reads it out of the finished
+// flow (D942).
 //
 // AND `rel`, `rd-rel-*`'s three cells a box (D940): a relatively positioned
 // box's §9.4.3 shift, physical because the properties are, and a fixed box's
@@ -7712,11 +7719,19 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	if port.CellsLen(fixed) > 0 || port.CellsLen(abs) > 0 {
 		oof, oftok, poi, pob := port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells()
+		// THE STATIC POSITIONS FIRST (D942), read out of the finished flow:
+		// a fixed box's against the page area, and -- after the fixed boxes
+		// are laid out, since one may contain an absolute box -- an absolute
+		// box's against its containing block's padding box.
+		round.RdStatics(frags, links, d.boxes, d.boxKids, model, posn,
+			port.NewCells(), fixed, 0)
 		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands,
 			poi, pob, d.boxes, d.boxKids, facts, model, flts, brk, lines, intr,
 			heights, fixed, sizes, port.CellsLen(pagefrags), m.Inline, m.NextRoom,
 			m.Mode, m.Dir)
 		round.RdPlaceOut(frags, links, oof, placed)
+		round.RdStatics(frags, links, d.boxes, d.boxKids, model, posn,
+			port.NewCells(), abs, 1)
 		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands,
 			poi, pob, port.NewCells(), d.boxes, d.boxKids, facts, model, flts, brk,
 			lines, intr, heights, abs, posn, out, m.Inline, m.FirstRoom, m.Mode,

@@ -49,7 +49,8 @@
                                       bm-margin-block-start
                                       bm-margin-block-end
                                       bl-in-at bl-in-min bl-in-max
-                                      bl-after]]
+                                      bl-after bm-border-block-start
+                                      bm-border-inline-start]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
                                      po-cb-block po-auto]]
@@ -1217,6 +1218,145 @@
     (return (rd-fp-count placed))))
 
 
+;; ------------------------------------------------ the static position (D942)
+;;
+;; CSS 2.1 §10.3.7 and §10.6.4 fall back to the STATIC POSITION when an inset is
+;; `auto`: where the box's margin edge `would have been` had it been in the flow.
+;; Block layout skips an out-of-flow child and records nothing, so the answer is
+;; read back out of the finished fragment tree: inside the parent's first
+;; fragment, after the margin box of the last in-flow sibling before it -- or at
+;; the parent's content edge when there is none -- and then carried up the
+;; fragment tree to the containing block's fragment, less its border, because
+;; the ladders measure from the PADDING box (D739).
+;;
+;; IN LOGICAL TERMS AND NOT PHYSICAL ONES, because the ladders are logical and a
+;; link's offsets are in its parent's mode -- which is the document's throughout,
+;; layout laying every fragment out in one mode. A previous sibling's margin is
+;; ADDED and not collapsed with the box's own, which is the hypothetical box's
+;; margin edge when the box itself has none and an approximation when it does.
+;;
+;; THE PREVIOUS SIBLING IS THE CHILD FRAGMENT WITH THE HIGHEST BOX NUMBER BELOW
+;; THE BOX'S OWN: `bt-build` numbers boxes in tree order, so an earlier sibling
+;; is numbered lower and a later one higher, and asking the fragment tree rather
+;; than the box tree is what makes it IN-FLOW -- an out-of-flow sibling has no
+;; fragment among the parent's children.
+
+(defn ^I32 rd-parent-frag [^Cells frags ^Cells links ^I32 f]
+  (comment "The fragment whose child `f` is, or -1 for a root: a page")
+  (comment "fragment or an out-of-flow box's own.")
+  (let [^I32 n (fr-count frags)
+        ^:mut ^I32 g 0]
+    (while (< g n)
+      (do (let [^I32 count (fr-at frags g (ff-count))
+                ^:mut ^I32 k 0]
+            (while (< k count)
+              (do (if (== (fr-child frags links g k) f)
+                    (return g))
+                  (set k (+ k 1)))))
+          (set g (+ g 1))))
+    (return -1)))
+
+(defn ^I32 rd-slot-of [^Cells frags ^Cells links ^I32 g ^I32 f]
+  (comment "Which child of `g` the fragment `f` is.")
+  (let [^I32 count (fr-at frags g (ff-count))
+        ^:mut ^I32 k 0]
+    (while (< k count)
+      (do (if (== (fr-child frags links g k) f)
+            (return k))
+          (set k (+ k 1))))
+    (return -1)))
+
+(defn ^I32 rd-carry [^Cells frags ^Cells links ^I32 f ^I32 top ^I32 block]
+  (comment "An offset inside `f` carried up to the fragment `top`, one link")
+  (comment "at a time: the inline sum when `block` is 0, the block sum when 1.")
+  (comment "-1 for `top` is the root of whatever tree `f` is in. An `f` that")
+  (comment "never reaches `top` answers what it gathered on the way, which is")
+  (comment "the root's frame -- a containing block on another page.")
+  (let [^:mut ^I32 at f
+        ^:mut ^I32 sum 0]
+    (while (>= at 0)
+      (do (if (== at top)
+            (return sum))
+          (let [^I32 g (rd-parent-frag frags links at)]
+            (if (< g 0)
+              (return sum))
+            (let [^I32 k (rd-slot-of frags links g at)]
+              (if (== block 1)
+                (set sum (+ sum (fr-child-block frags links g k)))
+                (set sum (+ sum (fr-child-inline frags links g k))))))
+          (set at (rd-parent-frag frags links at))))
+    (return sum)))
+
+(defn ^I32 rd-static-in [^Cells frags ^Cells links ^Cells model ^I32 fp
+                         ^I32 box ^I32 block]
+  (comment "The static position inside the parent fragment `fp`, measured")
+  (comment "from its border box: the inline axis is the content edge, and the")
+  (comment "block axis is past the previous in-flow sibling's margin box or")
+  (comment "the content edge.")
+  (let [^I32 pbox (fr-at frags fp (ff-box))]
+    (if (== block 0)
+      (return (bm-at model pbox (bm-edges-inline-start))))
+    (let [^I32 count (fr-at frags fp (ff-count))
+          ^:mut ^I32 best -1
+          ^:mut ^I32 bestbox -1
+          ^:mut ^I32 k 0]
+      (while (< k count)
+        (do (let [^I32 kid (fr-child frags links fp k)
+                  ^I32 kbox (fr-at frags kid (ff-box))]
+              (if (< kbox box)
+                (if (> kbox bestbox)
+                  (do (set best k)
+                      (set bestbox kbox)))))
+            (set k (+ k 1))))
+      (if (< best 0)
+        (return (bm-at model pbox (bm-edges-block-start))))
+      (let [^I32 prev (fr-child frags links fp best)]
+        (return (+ (fr-child-block frags links fp best)
+                   (+ (fr-at frags prev (ff-block-size))
+                      (bm-at model bestbox (bm-margin-block-end)))))))))
+
+(defn ^:pub ^I32 rd-statics [^Cells frags ^Cells links ^Cells boxes
+                             ^Cells kids ^Cells model ^Cells posn
+                             ^:mut ^Cells parents ^:mut ^Cells rows
+                             ^I32 contained]
+  (comment "Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of")
+  (comment "`rows`: against the nearest positioned ancestor's padding box when")
+  (comment "`contained` (an absolute box's rows), against the root of the")
+  (comment "fragment tree -- the page area -- when not (a fixed box's). A box")
+  (comment "whose parent has no fragment keeps what the row held. Answers how")
+  (comment "many rows were filled. `parents` is scratch, the D740 index.")
+  (po-parents boxes kids parents)
+  (let [^I32 n (rd-fx-count rows)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 filled 0]
+    (while (< i n)
+      (do (let [^I32 box (rd-fx-at rows i (rd-fx-box))
+                ^:mut ^I32 parent -1]
+            (if (< box (cells-len parents))
+              (set parent (cells-at parents box)))
+            (if (>= parent 0)
+              (let [^I32 fp (fr-first-of frags parent)]
+                (if (>= fp 0)
+                  (let [^:mut ^I32 cb -1
+                        ^:mut ^I32 top -1
+                        ^:mut ^I32 si (rd-static-in frags links model fp box 0)
+                        ^:mut ^I32 sb (rd-static-in frags links model fp box 1)]
+                    (if (== contained 1)
+                      (set cb (po-container parents posn box)))
+                    (if (>= cb 0)
+                      (set top (fr-first-of frags cb)))
+                    (set si (+ si (rd-carry frags links fp top 0)))
+                    (set sb (+ sb (rd-carry frags links fp top 1)))
+                    (if (>= top 0)
+                      (do (set si (- si (bm-at model cb (bm-border-inline-start))))
+                          (set sb (- sb (bm-at model cb (bm-border-block-start))))))
+                    (let [^I32 at (* i (rd-fx-stride))]
+                      (cells-set rows (+ at (rd-fx-inline-hypo)) si)
+                      (cells-set rows (+ at (rd-fx-block-hypo)) sb))
+                    (set filled (+ filled 1)))))))
+          (set i (+ i 1))))
+    (return filled)))
+
 (defn ^I32 rd-fx-one [^:mut ^Cells frags ^:mut ^Cells links
                       ^:mut ^Cells results ^:mut ^Cells struts
                       ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -1226,8 +1366,11 @@
                       ^Cells flts ^Cells brk ^Cells lines ^Cells intr
                       ^Cells heights ^Cells fixed
                       ^I32 page ^I32 i ^I32 avail ^I32 room ^I32 mode
-                      ^I32 dir]
+                      ^I32 dir ^I32 oi ^I32 ob]
   (comment "One fixed box on one page, appended to the placements.")
+  (comment "`oi` and `ob` are where the containing block's padding box starts")
+  (comment "in the page area, logically: nought for the page area itself, and")
+  (comment "the containing block's own place for an absolute box (D942).")
   (let [^I32 box (rd-fx-at fixed i (rd-fx-box))
         ^:mut ^I32 rtl 0]
     (if (!= dir (wm-ltr))
@@ -1284,8 +1427,8 @@
                               (fr-at frags frag (ff-block-size)) mode)
             ^I32 ch (gm-height (fr-at frags frag (ff-inline-size))
                                (fr-at frags frag (ff-block-size)) mode)
-            ^I32 li (po-start poi)
-            ^I32 lb (po-start pob)]
+            ^I32 li (+ oi (po-start poi))
+            ^I32 lb (+ ob (po-start pob))]
         (cells-push placed page)
         (cells-push placed box)
         (cells-push placed frag)
@@ -1329,7 +1472,8 @@
             (while (< i n)
               (do (rd-fx-one frags links results struts kidbuf placed fxtokens
                              cands poi pob boxes kids facts model flts brk
-                             lines intr heights fixed p i pavail proom mode dir)
+                             lines intr heights fixed p i pavail proom mode dir
+                             0 0)
                   (set i (+ i 1)))))
           (set p (+ p 1))))
     (return (rd-fp-count placed))))
@@ -1386,6 +1530,35 @@
             (set i (+ i 1))))
       (return 0))))
 
+(defn ^I32 rd-cb-origin [^Cells frags ^Cells links ^Cells model
+                         ^Cells placed ^I32 cb ^I32 block]
+  (comment "Where a containing block's padding box starts in its page area,")
+  (comment "logically: its first fragment carried up the fragment tree, plus")
+  (comment "its border. A containing block that is itself out of flow is the")
+  (comment "root of a tree of its own, and an earlier turn of `rd-absolute`")
+  (comment "placed it -- so its placement is the answer, which is a physical")
+  (comment "point and the same as the logical one in `horizontal-tb`. Nought")
+  (comment "for the initial containing block.")
+  (if (< cb 0)
+    (return 0))
+  (let [^I32 f (fr-first-of frags cb)]
+    (if (< f 0)
+      (return 0))
+    (let [^:mut ^I32 at (rd-carry frags links f -1 block)
+          ^:mut ^I32 edge (bm-at model cb (bm-border-inline-start))]
+      (if (== block 1)
+        (set edge (bm-at model cb (bm-border-block-start))))
+      (if (< (rd-parent-frag frags links f) 0)
+        (let [^I32 n (rd-fp-count placed)
+              ^:mut ^I32 i 0]
+          (while (< i n)
+            (do (if (== (rd-fp-at placed i (rd-fp-box)) cb)
+                  (if (== block 1)
+                    (set at (rd-fp-at placed i (rd-fp-block)))
+                    (set at (rd-fp-at placed i (rd-fp-inline)))))
+                (set i (+ i 1))))))
+      (return (+ at edge)))))
+
 (defn ^:pub ^I32 rd-absolute [^:mut ^Cells frags ^:mut ^Cells links
                               ^:mut ^Cells results ^:mut ^Cells struts
                               ^:mut ^Cells kidbuf ^:mut ^Cells placed
@@ -1423,10 +1596,17 @@
             (comment "to find the container's page and written to hold this")
             (comment "box's placement, and the two cannot be arguments of the")
             (comment "same expression. The same shape D716's `rd-fx-one` needed.")
-            (let [^I32 page (rd-abs-page placed state cb)]
+            (comment "AND FROM WHERE THE CONTAINING BLOCK IS (D942), which the")
+            (comment "first draft left out: the ladders answer an offset INSIDE")
+            (comment "the padding box and `rd-fx-one` drew it from the page")
+            (comment "area's corner, so every absolute box sat as if its")
+            (comment "containing block were at the top of the page.")
+            (let [^I32 page (rd-abs-page placed state cb)
+                  ^I32 oi (rd-cb-origin frags links model placed cb 0)
+                  ^I32 ob (rd-cb-origin frags links model placed cb 1)]
               (rd-fx-one frags links results struts kidbuf placed abstokens
                          cands poi pob boxes kids facts model flts brk lines
-                         intr heights abs page i wide tall mode dir)))
+                         intr heights abs page i wide tall mode dir oi ob)))
           (set i (+ i 1))))
     (return (rd-fp-count placed))))
 

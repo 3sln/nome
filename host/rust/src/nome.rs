@@ -2299,6 +2299,9 @@ impl Engine {
             let mut oftok = port::Cells::new();
             let mut poi = port::Cells::new();
             let mut pob = port::Cells::new();
+            // THE STATIC POSITIONS FIRST (D942); the Go host's comment has the rest.
+            round::rd_statics(&mut frags, &mut links, &mut boxes, &mut kids, &mut model,
+                              &mut posn, &mut port::Cells::new(), &mut fixed, 0);
             round::rd_fixed(&mut frags, &mut links, &mut results, &mut struts,
                             &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,
                             &mut pob, &mut boxes, &mut kids, &mut facts, &mut model,
@@ -2306,6 +2309,8 @@ impl Engine {
                             &mut fixed, &mut sizes, used, m.inline, m.next_room, m.mode,
                             m.dir);
             round::rd_place_out(&mut frags, &mut links, &mut oof, &mut placed);
+            round::rd_statics(&mut frags, &mut links, &mut boxes, &mut kids, &mut model,
+                              &mut posn, &mut port::Cells::new(), &mut abs, 1);
             round::rd_absolute(&mut frags, &mut links, &mut results, &mut struts,
                                &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,
                                &mut pob, &mut port::Cells::new(), &mut boxes, &mut kids,
@@ -5475,8 +5480,14 @@ impl Document {
             let (wv, hv) = self.replaced_size(el, wv, hv);
             let bsize = geom::gm_block_size(wv, hv, mode);
             let isize = geom::gm_inline_size(wv, hv, mode);
-            let row = blocklayout::bm_push(model, mbs, mbe, mis, mie, ebs, ebe, eis,
-                                           eie, bsize, isize);
+            // AND HOW MUCH OF EACH EDGE WAS BORDER (D942).
+            let bbs = self.edge_lu(el, "border", wm::lg_block_start(), mode, used);
+            let bbe = self.edge_lu(el, "border", wm::lg_block_end(), mode, used);
+            let bis = self.edge_lu(el, "border", wm::lg_inline_start(), mode, used);
+            let bie = self.edge_lu(el, "border", wm::lg_inline_end(), mode, used);
+            let row = blocklayout::bm_push_bordered(model, mbs, mbe, mis, mie, ebs, ebe,
+                                                    eis, eie, bsize, isize, bbs, bbe,
+                                                    bis, bie);
             // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
             let pct_prop = if wm::wm_vertical(mode) == 1 { "height" } else { "width" };
             let pvs = self.value(el, pct_prop).trim().to_string();

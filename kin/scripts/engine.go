@@ -2804,6 +2804,72 @@ func main() {
 			}
 			check("a fixed box at bottom: 0 is at each page's own foot", got, "true true")
 		}
+		// AND AN `auto` INSET IS THE STATIC POSITION (D942): an absolute box
+		// with only `left` set, after a paragraph, starts a line below the
+		// paragraph's -- not at the top of the page; and one with only `top`
+		// set inside a box 40px in starts 40px in, 30pt.
+		{
+			after := ys(`<p>x</p><div style="position:absolute;left:0"><p style="width:auto">y</p></div>`)
+			got := fmt.Sprint(after)
+			if len(after) == 2 {
+				got = fmt.Sprint(after[0] - after[1])
+			}
+			check("an absolute box with top: auto is where the flow would put it", got, "15")
+			// AND PAST THE PARAGRAPH'S MARGIN: 20px of bottom margin is 15pt more.
+			marg := ys(`<p style="margin-bottom:20px">x</p><div style="position:absolute;left:0"><p style="width:auto">y</p></div>`)
+			got = fmt.Sprint(marg)
+			if len(marg) == 2 {
+				got = fmt.Sprint(marg[0] - marg[1])
+			}
+			check("and past the margin of the paragraph before it", got, "30")
+			// AND CARRIED UP FROM A PARENT THAT IS ITSELF BELOW SOMETHING: the
+			// box's parent is a div after the paragraph, and it has no earlier
+			// sibling of its own.
+			nested := ys(`<p>x</p><div><div style="position:absolute;left:0"><p style="width:auto">y</p></div></div>`)
+			got = fmt.Sprint(nested)
+			if len(nested) == 2 {
+				got = fmt.Sprint(nested[0] - nested[1])
+			}
+			check("and carried up from a parent below the paragraph", got, "15")
+			// AND AGAINST A CONTAINING BLOCK'S PADDING BOX: inside a relative
+			// box with a 10px top border, after a paragraph of its own, the box
+			// is one line below that paragraph -- and 7.5pt lower if the border
+			// were counted twice.
+			inside := ys(`<p>x</p><div style="position:relative;border-top:10px solid #ff0000"><p>w</p>` +
+				`<div style="position:absolute;left:0"><p style="width:auto">y</p></div></div>`)
+			got = fmt.Sprint(inside)
+			if len(inside) == 3 {
+				got = fmt.Sprint(inside[1] - inside[2])
+			}
+			check("and measured from its containing block's padding box", got, "15")
+			// AND `top: 0` IS THE PADDING BOX'S TOP, below the containing
+			// block's border: a 20px border puts the box 15pt below the
+			// paragraph that starts the containing block's border box.
+			bord := ys(`<div style="position:relative;border-top:20px solid #ff0000"><div style="position:absolute;top:0;left:0"><p style="width:auto">y</p></div></div><p>x</p>`)
+			plain := ys(`<div style="position:relative"><div style="position:absolute;top:0;left:0"><p style="width:auto">y</p></div></div><p>x</p>`)
+			got = fmt.Sprint(bord, plain)
+			if len(bord) == 2 && len(plain) == 2 {
+				got = fmt.Sprint(plain[1] - bord[1])
+			}
+			check("and top: 0 is below its containing block's border", got, "15")
+			// AND AN ABSOLUTE BOX INSIDE ANOTHER IS PLACED FROM ITS CONTAINING
+			// BLOCK'S PLACE, which is out of flow and has no parent fragment:
+			// 10px inside a box 50px down is 60px down, as one box at 60px is.
+			inner := yAt(`<div style="position:absolute;top:50px;left:0"><div style="position:absolute;top:10px;left:0"><p style="width:auto">y</p></div></div>`, false)
+			flat := yAt(`<div style="position:absolute;top:60px;left:0"><p style="width:auto">y</p></div>`, false)
+			check("an absolute box inside an absolute one is placed from it",
+				fmt.Sprint(inner == flat, inner > 0), "true true")
+			// AND A FIXED BOX WITH `top: auto` IS AT ITS STATIC POSITION TOO.
+			fx := ys(`<p>x</p><div style="position:fixed;left:0"><p style="width:auto">y</p></div>`)
+			got = fmt.Sprint(fx)
+			if len(fx) == 2 {
+				got = fmt.Sprint(fx[0] - fx[1])
+			}
+			check("and a fixed box with top: auto is where the flow would put it", got, "15")
+			check("and one with left: auto is at its parent's content edge",
+				fmt.Sprint(firstX(`<div style="padding-left:40px"><div style="position:absolute;top:0"><p style="width:auto">y</p></div></div>`)),
+				"30")
+		}
 		// BUT A FIXED ONE DOES NOT: its containing block is the page area.
 		check("and a fixed box inside one does not",
 			fmt.Sprint(firstX(`<div style="position:relative;left:40px"><div style="position:fixed;top:0;left:30px"><p style="width:auto">y</p></div></div>`)),

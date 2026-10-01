@@ -919,8 +919,143 @@ pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Ce
     }
     return rd_fp_count(placed);
 }
-pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub(crate) fn rd_parent_frag(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32) -> i32 {
+    // The fragment whose child `f` is, or -1 for a root: a page
+    // fragment or an out-of-flow box's own.
+    let n: i32 = fr_count(frags);
+    let mut g: i32 = 0;
+    while g < n {
+        let count: i32 = fr_at(frags, g, ff_count());
+        let mut k: i32 = 0;
+        while k < count {
+            if fr_child(frags, links, g, k) == f {
+                return g;
+            }
+            k += 1;
+        }
+        g += 1;
+    }
+    return -1;
+}
+pub(crate) fn rd_slot_of(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, g: i32, f: i32) -> i32 {
+    // Which child of `g` the fragment `f` is.
+    let count: i32 = fr_at(frags, g, ff_count());
+    let mut k: i32 = 0;
+    while k < count {
+        if fr_child(frags, links, g, k) == f {
+            return k;
+        }
+        k += 1;
+    }
+    return -1;
+}
+pub(crate) fn rd_carry(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, top: i32, block: i32) -> i32 {
+    // An offset inside `f` carried up to the fragment `top`, one link
+    // at a time: the inline sum when `block` is 0, the block sum when 1.
+    // -1 for `top` is the root of whatever tree `f` is in. An `f` that
+    // never reaches `top` answers what it gathered on the way, which is
+    // the root's frame -- a containing block on another page.
+    let mut at: i32 = f;
+    let mut sum: i32 = 0;
+    while at >= 0 {
+        if at == top {
+            return sum;
+        }
+        let g: i32 = rd_parent_frag(frags, links, at);
+        if g < 0 {
+            return sum;
+        }
+        let k: i32 = rd_slot_of(frags, links, g, at);
+        if block == 1 {
+            sum += fr_child_block(frags, links, g, k);
+        } else {
+            sum += fr_child_inline(frags, links, g, k);
+        }
+        at = rd_parent_frag(frags, links, at);
+    }
+    return sum;
+}
+pub(crate) fn rd_static_in(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, fp: i32, r#box: i32, block: i32) -> i32 {
+    // The static position inside the parent fragment `fp`, measured
+    // from its border box: the inline axis is the content edge, and the
+    // block axis is past the previous in-flow sibling's margin box or
+    // the content edge.
+    let pbox: i32 = fr_at(frags, fp, ff_box());
+    if block == 0 {
+        return bm_at(model, pbox, bm_edges_inline_start());
+    }
+    let count: i32 = fr_at(frags, fp, ff_count());
+    let mut best: i32 = -1;
+    let mut bestbox: i32 = -1;
+    let mut k: i32 = 0;
+    while k < count {
+        let kid: i32 = fr_child(frags, links, fp, k);
+        let kbox: i32 = fr_at(frags, kid, ff_box());
+        if kbox < r#box {
+            if kbox > bestbox {
+                best = k;
+                bestbox = kbox;
+            }
+        }
+        k += 1;
+    }
+    if best < 0 {
+        return bm_at(model, pbox, bm_edges_block_start());
+    }
+    let prev: i32 = fr_child(frags, links, fp, best);
+    return fr_child_block(frags, links, fp, best) + (fr_at(frags, prev, ff_block_size()) + bm_at(model, bestbox, bm_margin_block_end()));
+}
+pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, posn: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, contained: i32) -> i32 {
+    // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
+    // `rows`: against the nearest positioned ancestor's padding box when
+    // `contained` (an absolute box's rows), against the root of the
+    // fragment tree -- the page area -- when not (a fixed box's). A box
+    // whose parent has no fragment keeps what the row held. Answers how
+    // many rows were filled. `parents` is scratch, the D740 index.
+    po_parents(boxes, kids, parents);
+    let n: i32 = rd_fx_count(rows);
+    let mut i: i32 = 0;
+    let mut filled: i32 = 0;
+    while i < n {
+        let r#box: i32 = rd_fx_at(rows, i, rd_fx_box());
+        let mut parent: i32 = -1;
+        if r#box < crate::port::cells_len(parents) {
+            parent = crate::port::cells_at(parents, r#box);
+        }
+        if parent >= 0 {
+            let fp: i32 = fr_first_of(frags, parent);
+            if fp >= 0 {
+                let mut cb: i32 = -1;
+                let mut top: i32 = -1;
+                let mut si: i32 = rd_static_in(frags, links, model, fp, r#box, 0);
+                let mut sb: i32 = rd_static_in(frags, links, model, fp, r#box, 1);
+                if contained == 1 {
+                    cb = po_container(parents, posn, r#box);
+                }
+                if cb >= 0 {
+                    top = fr_first_of(frags, cb);
+                }
+                si += rd_carry(frags, links, fp, top, 0);
+                sb += rd_carry(frags, links, fp, top, 1);
+                if top >= 0 {
+                    si -= bm_at(model, cb, bm_border_inline_start());
+                    sb -= bm_at(model, cb, bm_border_block_start());
+                }
+                let at: i32 = i * rd_fx_stride();
+                crate::port::cells_set(rows, at + rd_fx_inline_hypo(), si);
+                crate::port::cells_set(rows, at + rd_fx_block_hypo(), sb);
+                filled += 1;
+            }
+        }
+        i += 1;
+    }
+    return filled;
+}
+pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32, oi: i32, ob: i32) -> i32 {
     // One fixed box on one page, appended to the placements.
+    // `oi` and `ob` are where the containing block's padding box starts
+    // in the page area, logically: nought for the page area itself, and
+    // the containing block's own place for an absolute box (D942).
     let r#box: i32 = rd_fx_at(fixed, i, rd_fx_box());
     let mut rtl: i32 = 0;
     if dir != wm_ltr() {
@@ -952,8 +1087,8 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     let ph: i32 = gm_height(avail, room, mode);
     let cw: i32 = gm_width(fr_at(frags, frag, ff_inline_size()), fr_at(frags, frag, ff_block_size()), mode);
     let ch: i32 = gm_height(fr_at(frags, frag, ff_inline_size()), fr_at(frags, frag, ff_block_size()), mode);
-    let li: i32 = po_start(poi);
-    let lb: i32 = po_start(pob);
+    let li: i32 = oi + po_start(poi);
+    let lb: i32 = ob + po_start(pob);
     crate::port::cells_push(placed, page);
     crate::port::cells_push(placed, r#box);
     crate::port::cells_push(placed, frag);
@@ -986,7 +1121,7 @@ pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port:
         let pavail: i32 = rd_page_avail(sizes, p, avail);
         let proom: i32 = rd_page_room(sizes, p, room);
         while i < n {
-            rd_fx_one(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir);
+            rd_fx_one(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir, 0, 0);
             i += 1;
         }
         p += 1;
@@ -1013,6 +1148,42 @@ pub(crate) fn rd_abs_page(placed: &mut crate::port::Cells, state: &mut crate::po
         i += 1;
     }
     return 0;
+}
+pub(crate) fn rd_cb_origin(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, cb: i32, block: i32) -> i32 {
+    // Where a containing block's padding box starts in its page area,
+    // logically: its first fragment carried up the fragment tree, plus
+    // its border. A containing block that is itself out of flow is the
+    // root of a tree of its own, and an earlier turn of `rd-absolute`
+    // placed it -- so its placement is the answer, which is a physical
+    // point and the same as the logical one in `horizontal-tb`. Nought
+    // for the initial containing block.
+    if cb < 0 {
+        return 0;
+    }
+    let f: i32 = fr_first_of(frags, cb);
+    if f < 0 {
+        return 0;
+    }
+    let mut at: i32 = rd_carry(frags, links, f, -1, block);
+    let mut edge: i32 = bm_at(model, cb, bm_border_inline_start());
+    if block == 1 {
+        edge = bm_at(model, cb, bm_border_block_start());
+    }
+    if rd_parent_frag(frags, links, f) < 0 {
+        let n: i32 = rd_fp_count(placed);
+        let mut i: i32 = 0;
+        while i < n {
+            if rd_fp_at(placed, i, rd_fp_box()) == cb {
+                if block == 1 {
+                    at = rd_fp_at(placed, i, rd_fp_block());
+                } else {
+                    at = rd_fp_at(placed, i, rd_fp_inline());
+                }
+            }
+            i += 1;
+        }
+    }
+    return at + edge;
 }
 pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // Every absolutely positioned box, placed once. Answers how many
@@ -1043,8 +1214,15 @@ pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
         // to find the container's page and written to hold this
         // box's placement, and the two cannot be arguments of the
         // same expression. The same shape D716's `rd-fx-one` needed.
+        // AND FROM WHERE THE CONTAINING BLOCK IS (D942), which the
+        // first draft left out: the ladders answer an offset INSIDE
+        // the padding box and `rd-fx-one` drew it from the page
+        // area's corner, so every absolute box sat as if its
+        // containing block were at the top of the page.
         let page: i32 = rd_abs_page(placed, state, cb);
-        rd_fx_one(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir);
+        let oi: i32 = rd_cb_origin(frags, links, model, placed, cb, 0);
+        let ob: i32 = rd_cb_origin(frags, links, model, placed, cb, 1);
+        rd_fx_one(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob);
         i += 1;
     }
     return rd_fp_count(placed);

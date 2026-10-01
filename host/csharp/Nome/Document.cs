@@ -1638,8 +1638,13 @@ public sealed class Document {
             hv = rs[1];
             int bsize = nome.Geom.GmBlockSize(wv, hv, mode);
             int isize = nome.Geom.GmInlineSize(wv, hv, mode);
-            int row = nome.Blocklayout.BmPush(model, mbs, mbe, mis, mie, ebs, ebe,
-                eis, eie, bsize, isize);
+            // AND HOW MUCH OF EACH EDGE WAS BORDER (D942).
+            int row = nome.Blocklayout.BmPushBordered(model, mbs, mbe, mis, mie, ebs,
+                ebe, eis, eie, bsize, isize,
+                EdgeLu(el, "border", nome.Wm.LgBlockStart(), mode, used),
+                EdgeLu(el, "border", nome.Wm.LgBlockEnd(), mode, used),
+                EdgeLu(el, "border", nome.Wm.LgInlineStart(), mode, used),
+                EdgeLu(el, "border", nome.Wm.LgInlineEnd(), mode, used));
             // AND A PERCENTAGE INLINE SIZE (D877), resolved in layout.
             string pctProp = nome.Wm.WmVertical(mode) == 1 ? "height" : "width";
             string pv = Value(el, pctProp).Trim();

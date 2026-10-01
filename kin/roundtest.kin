@@ -49,7 +49,8 @@
                                 rd-placements rd-place-atomics rd-fp-count rd-fp-at
                                 rd-fp-page rd-fp-box rd-fp-block
                                 rd-fixed rd-absolute rd-place-out
-                                rd-rel-offset rd-place-shift
+                                rd-rel-offset rd-place-shift rd-statics
+                                rd-fx-inline-hypo rd-fx-block-hypo
                                 rd-fp-count rd-fp-at rd-fp-page
                                 rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-fx-stride rd-deepest rd-spans
@@ -1330,14 +1331,16 @@
                        intr heights abs posn state 12800 6400
                        (wm-horizontal-tb) (wm-ltr))
           (comment "The root's border box is the page area, 12800; its padding")
-          (comment "box is that less two borders of 640, which is 11520. A 1600")
-          (comment "box at `right: 0` starts at 11520 - 1600 = 9920.")
-          (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 9920
+          (comment "box is that less two borders of 640, which is 11520 starting")
+          (comment "at 640. A 1600 box at `right: 0` starts 11520 - 1600 = 9920")
+          (comment "into it, which is 10560 on the page (D942: the first draft")
+          (comment "answered the 9920 as if it were a point on the page).")
+          (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 10560
                      "the box is at the padding box's far edge")
           (comment "AND WITH NO POSITIONED ANCESTOR IT WOULD BE THE PAGE AREA,")
           (comment "which is the same document with an empty `posn`: 12800 less")
           (comment "1600 is 11200, and the difference between the two answers is")
-          (comment "exactly the root's two borders.")
+          (comment "exactly the root's far border.")
           (let [^Cells nothing (new-cells)]
             (rd-absolute frags links results struts kidbuf placed abstokens
                          cands poi pob parents boxes kids facts model flts brk
@@ -1395,15 +1398,18 @@
                      (wm-ltr))
         (comment "The root's first fragment is a page tall, 6400; its padding")
         (comment "box is that less the 3200 of block-start border, which is")
-        (comment "3200. A 6400-tall box at `bottom: 0` starts at 3200 - 6400 =")
-        (comment "-3200 and overflows the containing block, which is what")
-        (comment "§10.6.4 does rather than shrink anything.")
+        (comment "3200 starting at 3200. A 6400-tall box at `bottom: 0` starts")
+        (comment "3200 - 6400 = -3200 into it and overflows it, which is what")
+        (comment "§10.6.4 does rather than shrink anything -- and that is the")
+        (comment "page's top edge, 0 (D942: the first draft answered the -3200")
+        (comment "as a point on the page). A room of the page area's instead of")
+        (comment "the padding box's would put it at 3200.")
         (let [^I32 at (rd-fp-at placed 0 (rd-fp-block))]
-          (assert-eq at -3200
+          (assert-eq at 0
                      "the block offset is the padding box less the height"))
-        (comment "AND AGAINST THE PAGE AREA IT WOULD BE NOUGHT, the 6400 area")
-        (comment "less the 6400 box -- so the border moved it by exactly the")
-        (comment "3200 the root declared.")
+        (comment "AND AGAINST THE PAGE AREA IT IS NOUGHT TOO, the 6400 area")
+        (comment "less the 6400 box: the border is only at the start, so the")
+        (comment "two containing blocks end at the same line.")
         (let [^Cells nothing (new-cells)]
           (rd-absolute frags links results struts kidbuf placed abstokens cands
                        poi pob parents boxes kids facts model flts brk lines
@@ -1475,6 +1481,50 @@
                        "150px less 40px on the first page")
             (assert-eq (rd-fp-at placed 1 (rd-fp-inline)) 10240
                        "and 200px less 40px on the second")))))))
+
+;; AND A FIXED BOX WITH EVERY INSET `auto` IS AT ITS STATIC POSITION (D942): one
+;; 50px block before it in a 100px page, so the box starts 50px down -- where the
+;; rows' nought put it on top of the block.
+(deftest test-an-auto-fixed-box-is-at-its-static-position
+  (let [^Cells nodes (new-cells) ^Cells disp (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells brk (new-cells) ^Cells slotof (new-cells)
+        ^Cells text (new-cells) ^Cells flts (new-cells)
+        ^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells scratch (new-cells) ^Cells fkids (new-cells)
+        ^Cells fstack (new-cells) ^Cells frags (new-cells)
+        ^Cells links (new-cells) ^Cells results (new-cells)
+        ^Cells struts (new-cells) ^Cells pagefrags (new-cells)
+        ^Cells kidbuf (new-cells) ^Cells cands (new-cells)
+        ^Cells tokens (new-cells) ^Cells intr (new-cells)
+        ^Cells heights (new-cells) ^Cells lines (new-cells)
+        ^Cells sizes (new-cells)
+        ^Cells fixed (new-cells) ^Cells placed (new-cells)
+        ^Cells fxtokens (new-cells) ^Cells poi (new-cells)
+        ^Cells pob (new-cells) ^Cells parents (new-cells)]
+    (let [^I32 root (build-doc-fixed nodes disp facts model brk fixed 1 3200
+                                     2560 (po-auto) (po-auto) (po-auto)
+                                     (po-auto))]
+      (let [^I32 rootbox (rd-boxes boxes kids scratch fkids fstack nodes
+                                   slotof text disp (new-cells) root)]
+        (let [^I32 pages (rd-page-frags frags links results struts kidbuf
+                                        pagefrags cands tokens intr heights
+                                        boxes kids facts model flts brk lines
+                                        sizes rootbox 12800 6400 (wm-horizontal-tb)
+                                        (wm-ltr))]
+          (assert-eq (rd-statics frags links boxes kids model (new-cells)
+                                 parents fixed 0) 1
+                     "one row filled")
+          (assert-eq (cells-at fixed (rd-fx-block-hypo)) 3200
+                     "past the 50px block before it")
+          (assert-eq (cells-at fixed (rd-fx-inline-hypo)) 0
+                     "at the root's content edge")
+          (rd-fixed frags links results struts kidbuf placed fxtokens cands
+                    poi pob boxes kids facts model flts brk lines intr heights
+                    fixed (new-cells) pages 12800 6400 (wm-horizontal-tb)
+                    (wm-ltr))
+          (assert-eq (rd-fp-at placed 0 (rd-fp-block)) 3200
+                     "and the ladder puts it there"))))))
 
 ;; AND A DOCUMENT WITH NO FIXED BOXES HAS NO PLACEMENTS, which is most documents
 ;; -- and is the case that says the loop is over the arena and not over the
