@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 53;
+        return 55;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -139,6 +139,12 @@ public final class Blocklayout {
     }
     public static int bmShrunk() {
         return 52;
+    }
+    public static int bmBaseFirst() {
+        return 53;
+    }
+    public static int bmBaseLast() {
+        return 54;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -534,6 +540,8 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, Sizing.szAuto());
         nome.Port.cellsPush(model, Flexcross.caStretch());
         nome.Port.cellsPush(model, 0);
+        nome.Port.cellsPush(model, Fragment.frNoBaseline());
+        nome.Port.cellsPush(model, Fragment.frNoBaseline());
         return row;
     }
     public static int bmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -567,6 +575,12 @@ public final class Blocklayout {
         int at = box * bmStride();
         nome.Port.cellsSet(model, at + bmFlexWrap(), wrap);
         nome.Port.cellsSet(model, at + bmCrossGap(), crossGap);
+        return box;
+    }
+    public static int bmSetBaselines(nome.Port.Cells model, int box, int first, int last) {
+        // A paragraph's two baselines from its content top (D968).
+        nome.Port.cellsSet(model, (box * bmStride()) + bmBaseFirst(), first);
+        nome.Port.cellsSet(model, (box * bmStride()) + bmBaseLast(), last);
         return box;
     }
     public static int bmSetJustifySelf(nome.Port.Cells model, int box, int align) {
@@ -1454,6 +1468,63 @@ public final class Blocklayout {
         }
         return blOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached);
     }
+    public static int blWholePara(int parafrom, int stopped) {
+        // Is this fragment a whole paragraph: from its first line and
+        // finished? Only then are the text pass's baselines its own.
+        if (parafrom == 0) {
+            if (stopped == Fragment.frComplete()) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int blBaselines(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells lines, int frag, int box, int top, int whole) {
+        // A fragment's first and last baselines (D968), written into it:
+        // a paragraph's from the text pass's cells, `top` below the
+        // fragment's block-start, when the fragment is the WHOLE paragraph;
+        // a container's from its first and its last child that has one, at
+        // that child's offset. Answers whether it found a first.
+        int at = frag * Fragment.frStride();
+        int count = Fragment.frAt(frags, frag, Fragment.ffCount());
+        int first = Fragment.frNoBaseline();
+        int last = Fragment.frNoBaseline();
+        if (blLineCount(lines, box) > 0) {
+            if (whole == 1) {
+                if (Fragment.frHasBaseline(bmAt(model, box, bmBaseFirst())) == 1) {
+                    first = top + bmAt(model, box, bmBaseFirst());
+                }
+                if (Fragment.frHasBaseline(bmAt(model, box, bmBaseLast())) == 1) {
+                    last = top + bmAt(model, box, bmBaseLast());
+                }
+            }
+            nome.Port.cellsSet(frags, at + Fragment.ffBaselineFirst(), first);
+            nome.Port.cellsSet(frags, at + Fragment.ffBaselineLast(), last);
+            return Fragment.frHasBaseline(first);
+        }
+        int i = 0;
+        while (i < count) {
+            int c = Fragment.frChild(frags, links, frag, i);
+            int b = Fragment.frAt(frags, c, Fragment.ffBaselineFirst());
+            if (Fragment.frHasBaseline(b) == 1) {
+                first = Fragment.frChildBlock(frags, links, frag, i) + b;
+                i = count;
+            }
+            i += 1;
+        }
+        int j = count - 1;
+        while (j >= 0) {
+            int c = Fragment.frChild(frags, links, frag, j);
+            int b = Fragment.frAt(frags, c, Fragment.ffBaselineLast());
+            if (Fragment.frHasBaseline(b) == 1) {
+                last = Fragment.frChildBlock(frags, links, frag, j) + b;
+                j = -1;
+            }
+            j -= 1;
+        }
+        nome.Port.cellsSet(frags, at + Fragment.ffBaselineFirst(), first);
+        nome.Port.cellsSet(frags, at + Fragment.ffBaselineLast(), last);
+        return Fragment.frHasBaseline(first);
+    }
     public static int blFlexCrossCands(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells kidbuf, int kmark, int count, nome.Port.Cells model, int ln) {
         // Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
         // emptied first: the outer cross size, the resolved `align-self`,
@@ -1469,12 +1540,20 @@ public final class Blocklayout {
             int ce = bmAt(model, kc, bmMarginBlockEnd());
             int auto = Sizing.szIsAuto(cs);
             if (bmAt(model, kc, bmFlexLine()) == ln) {
+                int fb = Fragment.frAt(frags, fc, Fragment.ffBaselineFirst());
+                int asc = blMargin(cs) + Fragment.frAt(frags, fc, Fragment.ffBlockSize());
+                // ITS ASCENT IS ITS FIRST BASELINE below its outer
+                // top (D968), or with none its border box's foot --
+                // css-align-3's synthesized baseline.
+                if (Fragment.frHasBaseline(fb) == 1) {
+                    asc = blMargin(cs) + fb;
+                }
                 if (Sizing.szIsAuto(ce) == 1) {
                     auto = 1;
                 }
                 nome.Port.cellsPush(cands, Fragment.frAt(frags, fc, Fragment.ffBlockSize()) + (blMargin(cs) + blMargin(ce)));
                 nome.Port.cellsPush(cands, bmAt(model, kc, bmAlignSelf()));
-                nome.Port.cellsPush(cands, 0);
+                nome.Port.cellsPush(cands, asc);
                 nome.Port.cellsPush(cands, auto);
             }
             c += 1;
@@ -1603,7 +1682,8 @@ public final class Blocklayout {
                     int top = blMargin(bmAt(model, kq, bmMarginBlockStart()));
                     int bot = blMargin(bmAt(model, kq, bmMarginBlockEnd()));
                     int used = Flexcross.caItemCross(cands, cidx, cross, Flexcross.caNone(), Flexcross.caNone(), Adjoin.afAt(facts, kq, Adjoin.afHeightAuto()));
-                    int down = ebs + ((cursor + shift) + (top + Flexcross.caOffset(cands, cidx, cross, used, 0)));
+                    int lasc = Flexcross.caLineAscent(cands);
+                    int down = ebs + ((cursor + shift) + (top + Flexcross.caOffset(cands, cidx, cross, used, lasc)));
                     // AND `stretch` MAKES THE ITEM AS TALL AS
                     // THE LINE (D947), §9.4 step 11 by
                     // `ca-item-cross`, whose `auto` is the
@@ -2242,6 +2322,8 @@ public final class Blocklayout {
         int bsize = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
         int through = Adjoin.ajThrough(boxes, kids, facts, box);
         int frag = Fragment.frPush(frags, box, isize, bsize, mode, span, attached, Fragment.frNoBaseline(), Fragment.frNoBaseline(), stopped);
+        // AND ITS BASELINES (D968), which a flex line aligns on.
+        blBaselines(frags, links, model, lines, frag, box, topEdge, blWholePara(parafrom, stopped));
         int above = Strut.stValue(struts, ostart);
         int below = Strut.stValue(struts, oend);
         brSet(results, frag, above, below, through);

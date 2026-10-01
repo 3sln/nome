@@ -40,7 +40,8 @@
                                       bm-inline-of bl-line-count bl-line-first
                                       bl-line-height-at bl-lines-span
                                       bl-lines-fit bm-min-inline-size bm-max-of bm-push-bounded bm-max-inline-size bl-inline-size bl-inline-offset
-                                      bm-align-content]]
+                                      bm-align-content bl-baselines
+                                      bm-set-baselines]]
             [nome.boxtree :refer [bf-count]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
                                  bk-slice bk-clone bk-type-page]]
@@ -49,7 +50,9 @@
                                    fr-child-inline
                                    fr-stride ff-block-size ff-inline-size
                                    ff-count ff-break fr-complete
-                                   fr-is-complete fr-resume-at]]
+                                   fr-is-complete fr-resume-at fr-push
+                                   fr-attach fr-no-baseline ff-baseline-first
+                                   ff-baseline-last]]
             [nome.sizing :refer [sz-auto sz-no-max]]
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
@@ -505,7 +508,7 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (bm-stride) 53 "the box model stride is fifty-three")
+  (assert-eq (bm-stride) 55 "the box model stride is fifty-five")
   ;; A FRESH ROW'S `align-content` IS `stretch` (D960), `ca-stretch`'s 4:
   ;; `normal` is `stretch` in a flex container (css-align-3 §5.3.3), so a
   ;; caller that never sets the cell gets the initial value's behaviour.
@@ -2050,3 +2053,49 @@
     (bm-set-pct-add model 0 0)
     (assert-eq (bm-used-inline model 0 25600) 25600
                "and a bare percentage adds nothing")))
+
+;; ------------------------------------------------------------ baselines (D968)
+;;
+;; A PARAGRAPH'S BASELINES ARE THE TEXT PASS'S, `top` below its fragment's
+;; block-start and only when the fragment is the whole of it; A CONTAINER'S
+;; ARE ITS CHILDREN'S, the first child that has one for the first and the last
+;; for the last, each at the child's offset.
+(deftest test-a-fragment-takes-its-baselines
+  (let [^Cells model (new-cells) ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells lines (new-cells)]
+    (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+    (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+    (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+    (comment "Box 1 a paragraph of two lines, box 2 none, box 0 the root.")
+    (cells-push lines 0)
+    (cells-push lines 0)
+    (cells-push lines 2)
+    (cells-push lines 0)
+    (bm-set-baselines model 1 900 2180)
+    (let [^I32 p (fr-push frags 1 6400 2560 0 0 0 (fr-no-baseline)
+                          (fr-no-baseline) (fr-complete))]
+      (bl-baselines frags links model lines p 1 100 1)
+      (assert-eq (fr-at frags p (ff-baseline-first)) 1000
+                 "a whole paragraph's first baseline is below its top edge")
+      (assert-eq (fr-at frags p (ff-baseline-last)) 2280 "and its last")
+      (let [^I32 q (fr-push frags 1 6400 1280 0 0 0 (fr-no-baseline)
+                            (fr-no-baseline) 1)]
+        (bl-baselines frags links model lines q 1 100 0)
+        (assert-eq (fr-at frags q (ff-baseline-first)) (fr-no-baseline)
+                   "a paragraph cut by a break has none of its own"))
+      (comment "The links arena is empty, so the root's children are rows 0 and 1.")
+      (let [^I32 e (fr-push frags 2 6400 640 0 0 0 (fr-no-baseline)
+                            (fr-no-baseline) (fr-complete))]
+        (fr-attach links e 0 0)
+        (fr-attach links p 0 640)
+        (comment "and a second paragraph below it, so first and last differ")
+        (fr-attach links p 0 4000)
+        (let [^I32 root (fr-push frags 0 6400 7000 0 0 3
+                                 (fr-no-baseline) (fr-no-baseline)
+                                 (fr-complete))]
+          (bl-baselines frags links model lines root 0 0 1)
+          (assert-eq (fr-at frags root (ff-baseline-first)) 1640
+                     "a container's first is the first child's that has one, at its offset")
+          (assert-eq (fr-at frags root (ff-baseline-last)) 6280
+                     "and its last the last child's"))))))
+

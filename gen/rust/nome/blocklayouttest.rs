@@ -458,7 +458,7 @@ fn test_layout_is_a_pure_function() {
 }
 #[test]
 fn test_the_arenas() {
-    crate::port::assert_eq(bm_stride(), 53, "the box model stride is fifty-three");
+    crate::port::assert_eq(bm_stride(), 55, "the box model stride is fifty-five");
     let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: i32 = bm_push(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     crate::port::assert_eq(bm_at(fresh, row, bm_align_content()), 4, "a fresh row's align-content is stretch");
@@ -1698,4 +1698,37 @@ fn test_a_calc_width_is_a_percentage_plus_a_length() {
     crate::port::assert_eq(bm_used_inline(model, 0, 25600), 24320, "a 400px block less 20px");
     bm_set_pct_add(model, 0, 0);
     crate::port::assert_eq(bm_used_inline(model, 0, 25600), 25600, "and a bare percentage adds nothing");
+}
+#[test]
+fn test_a_fragment_takes_its_baselines() {
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    // Box 1 a paragraph of two lines, box 2 none, box 0 the root.
+    crate::port::cells_push(lines, 0);
+    crate::port::cells_push(lines, 0);
+    crate::port::cells_push(lines, 2);
+    crate::port::cells_push(lines, 0);
+    bm_set_baselines(model, 1, 900, 2180);
+    let p: i32 = fr_push(frags, 1, 6400, 2560, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    bl_baselines(frags, links, model, lines, p, 1, 100, 1);
+    crate::port::assert_eq(fr_at(frags, p, ff_baseline_first()), 1000, "a whole paragraph's first baseline is below its top edge");
+    crate::port::assert_eq(fr_at(frags, p, ff_baseline_last()), 2280, "and its last");
+    let q: i32 = fr_push(frags, 1, 6400, 1280, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), 1);
+    bl_baselines(frags, links, model, lines, q, 1, 100, 0);
+    crate::port::assert_eq(fr_at(frags, q, ff_baseline_first()), fr_no_baseline(), "a paragraph cut by a break has none of its own");
+    // The links arena is empty, so the root's children are rows 0 and 1.
+    let e: i32 = fr_push(frags, 2, 6400, 640, 0, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_attach(links, e, 0, 0);
+    fr_attach(links, p, 0, 640);
+    // and a second paragraph below it, so first and last differ
+    fr_attach(links, p, 0, 4000);
+    let root: i32 = fr_push(frags, 0, 6400, 7000, 0, 0, 3, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    bl_baselines(frags, links, model, lines, root, 0, 0, 1);
+    crate::port::assert_eq(fr_at(frags, root, ff_baseline_first()), 1640, "a container's first is the first child's that has one, at its offset");
+    crate::port::assert_eq(fr_at(frags, root, ff_baseline_last()), 6280, "and its last the last child's");
 }

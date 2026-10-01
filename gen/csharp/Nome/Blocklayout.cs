@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 53;
+        return 55;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -139,6 +139,12 @@ public static class Blocklayout {
     }
     public static int BmShrunk() {
         return 52;
+    }
+    public static int BmBaseFirst() {
+        return 53;
+    }
+    public static int BmBaseLast() {
+        return 54;
     }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
@@ -534,6 +540,8 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, Sizing.SzAuto());
         nome.Port.CellsPush(model, Flexcross.CaStretch());
         nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, Fragment.FrNoBaseline());
+        nome.Port.CellsPush(model, Fragment.FrNoBaseline());
         return row;
     }
     public static int BmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -567,6 +575,12 @@ public static class Blocklayout {
         int at = box * BmStride();
         nome.Port.CellsSet(model, at + BmFlexWrap(), wrap);
         nome.Port.CellsSet(model, at + BmCrossGap(), crossGap);
+        return box;
+    }
+    public static int BmSetBaselines(nome.Port.Cells model, int box, int first, int last) {
+        // A paragraph's two baselines from its content top (D968).
+        nome.Port.CellsSet(model, (box * BmStride()) + BmBaseFirst(), first);
+        nome.Port.CellsSet(model, (box * BmStride()) + BmBaseLast(), last);
         return box;
     }
     public static int BmSetJustifySelf(nome.Port.Cells model, int box, int align) {
@@ -1454,6 +1468,63 @@ public static class Blocklayout {
         }
         return BlOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached);
     }
+    internal static int BlWholePara(int parafrom, int stopped) {
+        // Is this fragment a whole paragraph: from its first line and
+        // finished? Only then are the text pass's baselines its own.
+        if (parafrom == 0) {
+            if (stopped == Fragment.FrComplete()) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    public static int BlBaselines(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells lines, int frag, int box, int top, int whole) {
+        // A fragment's first and last baselines (D968), written into it:
+        // a paragraph's from the text pass's cells, `top` below the
+        // fragment's block-start, when the fragment is the WHOLE paragraph;
+        // a container's from its first and its last child that has one, at
+        // that child's offset. Answers whether it found a first.
+        int at = frag * Fragment.FrStride();
+        int count = Fragment.FrAt(frags, frag, Fragment.FfCount());
+        int first = Fragment.FrNoBaseline();
+        int last = Fragment.FrNoBaseline();
+        if (BlLineCount(lines, box) > 0) {
+            if (whole == 1) {
+                if (Fragment.FrHasBaseline(BmAt(model, box, BmBaseFirst())) == 1) {
+                    first = top + BmAt(model, box, BmBaseFirst());
+                }
+                if (Fragment.FrHasBaseline(BmAt(model, box, BmBaseLast())) == 1) {
+                    last = top + BmAt(model, box, BmBaseLast());
+                }
+            }
+            nome.Port.CellsSet(frags, at + Fragment.FfBaselineFirst(), first);
+            nome.Port.CellsSet(frags, at + Fragment.FfBaselineLast(), last);
+            return Fragment.FrHasBaseline(first);
+        }
+        int i = 0;
+        while (i < count) {
+            int c = Fragment.FrChild(frags, links, frag, i);
+            int b = Fragment.FrAt(frags, c, Fragment.FfBaselineFirst());
+            if (Fragment.FrHasBaseline(b) == 1) {
+                first = Fragment.FrChildBlock(frags, links, frag, i) + b;
+                i = count;
+            }
+            i += 1;
+        }
+        int j = count - 1;
+        while (j >= 0) {
+            int c = Fragment.FrChild(frags, links, frag, j);
+            int b = Fragment.FrAt(frags, c, Fragment.FfBaselineLast());
+            if (Fragment.FrHasBaseline(b) == 1) {
+                last = Fragment.FrChildBlock(frags, links, frag, j) + b;
+                j = -1;
+            }
+            j -= 1;
+        }
+        nome.Port.CellsSet(frags, at + Fragment.FfBaselineFirst(), first);
+        nome.Port.CellsSet(frags, at + Fragment.FfBaselineLast(), last);
+        return Fragment.FrHasBaseline(first);
+    }
     internal static int BlFlexCrossCands(nome.Port.Cells cands, nome.Port.Cells frags, nome.Port.Cells kidbuf, int kmark, int count, nome.Port.Cells model, int ln) {
         // Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
         // emptied first: the outer cross size, the resolved `align-self`,
@@ -1469,12 +1540,20 @@ public static class Blocklayout {
             int ce = BmAt(model, kc, BmMarginBlockEnd());
             int auto = Sizing.SzIsAuto(cs);
             if (BmAt(model, kc, BmFlexLine()) == ln) {
+                int fb = Fragment.FrAt(frags, fc, Fragment.FfBaselineFirst());
+                int asc = BlMargin(cs) + Fragment.FrAt(frags, fc, Fragment.FfBlockSize());
+                // ITS ASCENT IS ITS FIRST BASELINE below its outer
+                // top (D968), or with none its border box's foot --
+                // css-align-3's synthesized baseline.
+                if (Fragment.FrHasBaseline(fb) == 1) {
+                    asc = BlMargin(cs) + fb;
+                }
                 if (Sizing.SzIsAuto(ce) == 1) {
                     auto = 1;
                 }
                 nome.Port.CellsPush(cands, Fragment.FrAt(frags, fc, Fragment.FfBlockSize()) + (BlMargin(cs) + BlMargin(ce)));
                 nome.Port.CellsPush(cands, BmAt(model, kc, BmAlignSelf()));
-                nome.Port.CellsPush(cands, 0);
+                nome.Port.CellsPush(cands, asc);
                 nome.Port.CellsPush(cands, auto);
             }
             c += 1;
@@ -1603,7 +1682,8 @@ public static class Blocklayout {
                     int top = BlMargin(BmAt(model, kq, BmMarginBlockStart()));
                     int bot = BlMargin(BmAt(model, kq, BmMarginBlockEnd()));
                     int used = Flexcross.CaItemCross(cands, cidx, cross, Flexcross.CaNone(), Flexcross.CaNone(), Adjoin.AfAt(facts, kq, Adjoin.AfHeightAuto()));
-                    int down = ebs + ((cursor + shift) + (top + Flexcross.CaOffset(cands, cidx, cross, used, 0)));
+                    int lasc = Flexcross.CaLineAscent(cands);
+                    int down = ebs + ((cursor + shift) + (top + Flexcross.CaOffset(cands, cidx, cross, used, lasc)));
                     // AND `stretch` MAKES THE ITEM AS TALL AS
                     // THE LINE (D947), §9.4 step 11 by
                     // `ca-item-cross`, whose `auto` is the
@@ -2242,6 +2322,8 @@ public static class Blocklayout {
         int bsize = BlParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines);
         int through = Adjoin.AjThrough(boxes, kids, facts, box);
         int frag = Fragment.FrPush(frags, box, isize, bsize, mode, span, attached, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), stopped);
+        // AND ITS BASELINES (D968), which a flex line aligns on.
+        BlBaselines(frags, links, model, lines, frag, box, topEdge, BlWholePara(parafrom, stopped));
         int above = Strut.StValue(struts, ostart);
         int below = Strut.StValue(struts, oend);
         BrSet(results, frag, above, below, through);

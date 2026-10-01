@@ -42,6 +42,7 @@
             [nome.flexline :refer [fx-resolve-at]]
             [nome.flexcross :refer [ca-line-cross ca-offset ca-none ca-outer
                                     ca-item-cross ca-stretch ca-flex-end
+                                    ca-line-ascent
                                     ca-center
                                     ca-stretch-lines ca-content-offset]]
             [nome.floats :refer [fl-clear fl-fit fl-band-width
@@ -62,7 +63,9 @@
             [nome.fragment :refer [fr-push fr-attach fr-complete
                                    fr-no-baseline fr-count fl-count fr-at
                                    fr-child fr-child-block ff-block-size
-                                   ff-inline-size ff-break ff-box fr-stride]]
+                                   ff-inline-size ff-break ff-box fr-stride
+                                   ff-count ff-baseline-first ff-baseline-last
+                                   fr-has-baseline]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot bit-and]]))
 
@@ -78,7 +81,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 53))
+(defn ^:pub ^I32 bm-stride [] (return 55))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -238,6 +241,13 @@
 ;; it decided is not the author's, so a later pass -- with an inner
 ;; inline-block's own width now known -- may decide it again.
 (defn ^:pub ^I32 bm-shrunk [] (return 52))
+;; AND A PARAGRAPH'S FIRST AND LAST BASELINES (D968), from its content box's
+;; top, which the text pass writes beside the height it measured -- or
+;; `fr-no-baseline` for a box with no lines. Block layout puts them on the
+;; paragraph's fragment and a block container takes its children's, so a
+;; flex item can be aligned on one (§8.5).
+(defn ^:pub ^I32 bm-base-first [] (return 53))
+(defn ^:pub ^I32 bm-base-last [] (return 54))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -606,6 +616,8 @@
     (cells-push model (sz-auto))
     (cells-push model (ca-stretch))
     (cells-push model 0)
+    (cells-push model (fr-no-baseline))
+    (cells-push model (fr-no-baseline))
     (return row)))
 
 (defn ^:pub ^I32 bm-set-grid-lines [^:mut ^Cells model ^I32 box ^I32 cs ^I32 ce
@@ -644,6 +656,13 @@
     (cells-set model (+ at (bm-flex-wrap)) wrap)
     (cells-set model (+ at (bm-cross-gap)) cross-gap)
     (return box)))
+
+(defn ^:pub ^I32 bm-set-baselines [^:mut ^Cells model ^I32 box ^I32 first
+                                   ^I32 last]
+  (comment "A paragraph's two baselines from its content top (D968).")
+  (cells-set model (+ (* box (bm-stride)) (bm-base-first)) first)
+  (cells-set model (+ (* box (bm-stride)) (bm-base-last)) last)
+  (return box))
 
 (defn ^:pub ^I32 bm-set-justify-self [^:mut ^Cells model ^I32 box ^I32 align]
   (comment "A grid item's `justify-self` (D963).")
@@ -1742,6 +1761,55 @@
 
 (declarefn bl-layout)
 
+(defn ^I32 bl-whole-para [^I32 parafrom ^I32 stopped]
+  (comment "Is this fragment a whole paragraph: from its first line and")
+  (comment "finished? Only then are the text pass's baselines its own.")
+  (if (== parafrom 0)
+    (if (== stopped (fr-complete))
+      (return 1)))
+  (return 0))
+
+(defn ^:pub ^I32 bl-baselines [^:mut ^Cells frags ^Cells links ^Cells model
+                               ^Cells lines ^I32 frag ^I32 box ^I32 top
+                               ^I32 whole]
+  (comment "A fragment's first and last baselines (D968), written into it:")
+  (comment "a paragraph's from the text pass's cells, `top` below the")
+  (comment "fragment's block-start, when the fragment is the WHOLE paragraph;")
+  (comment "a container's from its first and its last child that has one, at")
+  (comment "that child's offset. Answers whether it found a first.")
+  (let [^I32 at (* frag (fr-stride))
+        ^I32 count (fr-at frags frag (ff-count))
+        ^:mut ^I32 first (fr-no-baseline)
+        ^:mut ^I32 last (fr-no-baseline)]
+    (if (> (bl-line-count lines box) 0)
+      (do (if (== whole 1)
+            (do (if (== (fr-has-baseline (bm-at model box (bm-base-first))) 1)
+                  (set first (+ top (bm-at model box (bm-base-first)))))
+                (if (== (fr-has-baseline (bm-at model box (bm-base-last))) 1)
+                  (set last (+ top (bm-at model box (bm-base-last)))))))
+          (cells-set frags (+ at (ff-baseline-first)) first)
+          (cells-set frags (+ at (ff-baseline-last)) last)
+          (return (fr-has-baseline first))))
+    (let [^:mut ^I32 i 0]
+      (while (< i count)
+        (do (let [^I32 c (fr-child frags links frag i)
+                  ^I32 b (fr-at frags c (ff-baseline-first))]
+              (if (== (fr-has-baseline b) 1)
+                (do (set first (+ (fr-child-block frags links frag i) b))
+                    (set i count))))
+            (set i (+ i 1)))))
+    (let [^:mut ^I32 j (- count 1)]
+      (while (>= j 0)
+        (do (let [^I32 c (fr-child frags links frag j)
+                  ^I32 b (fr-at frags c (ff-baseline-last))]
+              (if (== (fr-has-baseline b) 1)
+                (do (set last (+ (fr-child-block frags links frag j) b))
+                    (set j -1))))
+            (set j (- j 1)))))
+    (cells-set frags (+ at (ff-baseline-first)) first)
+    (cells-set frags (+ at (ff-baseline-last)) last)
+    (return (fr-has-baseline first))))
+
 (defn ^I32 bl-flex-cross-cands [^:mut ^Cells cands ^Cells frags ^Cells kidbuf
                                 ^I32 kmark ^I32 count ^Cells model ^I32 ln]
   (comment "Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,")
@@ -1758,13 +1826,21 @@
                 ^I32 ce (bm-at model kc (bm-margin-block-end))
                 ^:mut ^I32 auto (sz-is-auto cs)]
             (if (== (bm-at model kc (bm-flex-line)) ln)
-              (do (if (== (sz-is-auto ce) 1)
-                    (set auto 1))
-                  (cells-push cands (+ (fr-at frags fc (ff-block-size))
-                                       (+ (bl-margin cs) (bl-margin ce))))
-                  (cells-push cands (bm-at model kc (bm-align-self)))
-                  (cells-push cands 0)
-                  (cells-push cands auto))))
+              (let [^I32 fb (fr-at frags fc (ff-baseline-first))
+                    ^:mut ^I32 asc (+ (bl-margin cs)
+                                      (fr-at frags fc (ff-block-size)))]
+                (comment "ITS ASCENT IS ITS FIRST BASELINE below its outer")
+                (comment "top (D968), or with none its border box's foot --")
+                (comment "css-align-3's synthesized baseline.")
+                (if (== (fr-has-baseline fb) 1)
+                  (set asc (+ (bl-margin cs) fb)))
+                (if (== (sz-is-auto ce) 1)
+                  (set auto 1))
+                (cells-push cands (+ (fr-at frags fc (ff-block-size))
+                                     (+ (bl-margin cs) (bl-margin ce))))
+                (cells-push cands (bm-at model kc (bm-align-self)))
+                (cells-push cands asc)
+                (cells-push cands auto))))
           (set c (+ c 1)))))
   (return 0))
 
@@ -1899,9 +1975,10 @@
                                                          (ca-none)
                                                          (af-at facts kq
                                                                 (af-height-auto)))
+                                ^I32 lasc (ca-line-ascent cands)
                                 ^I32 down (+ ebs (+ (+ cursor shift)
                                                     (+ top (ca-offset cands cidx cross
-                                                                      used 0))))]
+                                                                      used lasc))))]
                             (comment "AND `stretch` MAKES THE ITEM AS TALL AS")
                             (comment "THE LINE (D947), §9.4 step 11 by")
                             (comment "`ca-item-cross`, whose `auto` is the")
@@ -2902,6 +2979,9 @@
           ^I32 frag (fr-push frags box isize bsize mode span attached
                              (fr-no-baseline) (fr-no-baseline)
                              stopped)]
+      (comment "AND ITS BASELINES (D968), which a flex line aligns on.")
+      (bl-baselines frags links model lines frag box top-edge
+                    (bl-whole-para parafrom stopped))
       ;; A COLLAPSED-THROUGH BOX REPORTS ONE MARGIN, not two. Its own top and
       ;; bottom margins and every descendant's are adjoining, so `outer`
       ;; already holds their single collapsed value -- reporting it twice

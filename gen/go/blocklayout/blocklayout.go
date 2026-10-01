@@ -21,7 +21,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 53
+	return 55
 }
 
 func BmMarginBlockStart() int32 {
@@ -198,6 +198,14 @@ func BmJustifySelf() int32 {
 
 func BmShrunk() int32 {
 	return 52
+}
+
+func BmBaseFirst() int32 {
+	return 53
+}
+
+func BmBaseLast() int32 {
+	return 54
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -615,6 +623,8 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, sizing.SzAuto())
 	port.CellsPush(model, flexcross.CaStretch())
 	port.CellsPush(model, 0)
+	port.CellsPush(model, fragment.FrNoBaseline())
+	port.CellsPush(model, fragment.FrNoBaseline())
 	return row
 }
 
@@ -652,6 +662,13 @@ func BmSetFlexWrap(model *port.Cells, box int32, wrap int32, crossGap int32) int
 	var at int32 = box * BmStride()
 	port.CellsSet(model, at+BmFlexWrap(), wrap)
 	port.CellsSet(model, at+BmCrossGap(), crossGap)
+	return box
+}
+
+func BmSetBaselines(model *port.Cells, box int32, first int32, last int32) int32 {
+	// A paragraph's two baselines from its content top (D968).
+	port.CellsSet(model, (box*BmStride())+BmBaseFirst(), first)
+	port.CellsSet(model, (box*BmStride())+BmBaseLast(), last)
 	return box
 }
 
@@ -1609,6 +1626,65 @@ func blDefer(struts *port.Cells, inner int32, room int32, content int32, escapin
 	return blOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached)
 }
 
+func blWholePara(parafrom int32, stopped int32) int32 {
+	// Is this fragment a whole paragraph: from its first line and
+	// finished? Only then are the text pass's baselines its own.
+	if parafrom == 0 {
+		if stopped == fragment.FrComplete() {
+			return 1
+		}
+	}
+	return 0
+}
+
+func BlBaselines(frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, frag int32, box int32, top int32, whole int32) int32 {
+	// A fragment's first and last baselines (D968), written into it:
+	// a paragraph's from the text pass's cells, `top` below the
+	// fragment's block-start, when the fragment is the WHOLE paragraph;
+	// a container's from its first and its last child that has one, at
+	// that child's offset. Answers whether it found a first.
+	var at int32 = frag * fragment.FrStride()
+	var count int32 = fragment.FrAt(frags, frag, fragment.FfCount())
+	var first int32 = fragment.FrNoBaseline()
+	var last int32 = fragment.FrNoBaseline()
+	if BlLineCount(lines, box) > 0 {
+		if whole == 1 {
+			if fragment.FrHasBaseline(BmAt(model, box, BmBaseFirst())) == 1 {
+				first = top + BmAt(model, box, BmBaseFirst())
+			}
+			if fragment.FrHasBaseline(BmAt(model, box, BmBaseLast())) == 1 {
+				last = top + BmAt(model, box, BmBaseLast())
+			}
+		}
+		port.CellsSet(frags, at+fragment.FfBaselineFirst(), first)
+		port.CellsSet(frags, at+fragment.FfBaselineLast(), last)
+		return fragment.FrHasBaseline(first)
+	}
+	var i int32 = 0
+	for i < count {
+		var c int32 = fragment.FrChild(frags, links, frag, i)
+		var b int32 = fragment.FrAt(frags, c, fragment.FfBaselineFirst())
+		if fragment.FrHasBaseline(b) == 1 {
+			first = fragment.FrChildBlock(frags, links, frag, i) + b
+			i = count
+		}
+		i += 1
+	}
+	var j int32 = count - 1
+	for j >= 0 {
+		var c int32 = fragment.FrChild(frags, links, frag, j)
+		var b int32 = fragment.FrAt(frags, c, fragment.FfBaselineLast())
+		if fragment.FrHasBaseline(b) == 1 {
+			last = fragment.FrChildBlock(frags, links, frag, j) + b
+			j = -1
+		}
+		j -= 1
+	}
+	port.CellsSet(frags, at+fragment.FfBaselineFirst(), first)
+	port.CellsSet(frags, at+fragment.FfBaselineLast(), last)
+	return fragment.FrHasBaseline(first)
+}
+
 func blFlexCrossCands(cands *port.Cells, frags *port.Cells, kidbuf *port.Cells, kmark int32, count int32, model *port.Cells, ln int32) int32 {
 	// Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
 	// emptied first: the outer cross size, the resolved `align-self`,
@@ -1624,12 +1700,20 @@ func blFlexCrossCands(cands *port.Cells, frags *port.Cells, kidbuf *port.Cells, 
 		var ce int32 = BmAt(model, kc, BmMarginBlockEnd())
 		var auto int32 = sizing.SzIsAuto(cs)
 		if BmAt(model, kc, BmFlexLine()) == ln {
+			var fb int32 = fragment.FrAt(frags, fc, fragment.FfBaselineFirst())
+			var asc int32 = BlMargin(cs) + fragment.FrAt(frags, fc, fragment.FfBlockSize())
+			// ITS ASCENT IS ITS FIRST BASELINE below its outer
+			// top (D968), or with none its border box's foot --
+			// css-align-3's synthesized baseline.
+			if fragment.FrHasBaseline(fb) == 1 {
+				asc = BlMargin(cs) + fb
+			}
 			if sizing.SzIsAuto(ce) == 1 {
 				auto = 1
 			}
 			port.CellsPush(cands, fragment.FrAt(frags, fc, fragment.FfBlockSize())+(BlMargin(cs)+BlMargin(ce)))
 			port.CellsPush(cands, BmAt(model, kc, BmAlignSelf()))
-			port.CellsPush(cands, 0)
+			port.CellsPush(cands, asc)
 			port.CellsPush(cands, auto)
 		}
 		c += 1
@@ -1759,7 +1843,8 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 				var top int32 = BlMargin(BmAt(model, kq, BmMarginBlockStart()))
 				var bot int32 = BlMargin(BmAt(model, kq, BmMarginBlockEnd()))
 				var used int32 = flexcross.CaItemCross(cands, cidx, cross, flexcross.CaNone(), flexcross.CaNone(), adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()))
-				var down int32 = ebs + ((cursor + shift) + (top + flexcross.CaOffset(cands, cidx, cross, used, 0)))
+				var lasc int32 = flexcross.CaLineAscent(cands)
+				var down int32 = ebs + ((cursor + shift) + (top + flexcross.CaOffset(cands, cidx, cross, used, lasc)))
 				// AND `stretch` MAKES THE ITEM AS TALL AS
 				// THE LINE (D947), §9.4 step 11 by
 				// `ca-item-cross`, whose `auto` is the
@@ -2401,6 +2486,8 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var bsize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines)
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box)
 	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), stopped)
+	// AND ITS BASELINES (D968), which a flex line aligns on.
+	BlBaselines(frags, links, model, lines, frag, box, topEdge, blWholePara(parafrom, stopped))
 	var above int32 = strut.StValue(struts, ostart)
 	var below int32 = strut.StValue(struts, oend)
 	brSet(results, frag, above, below, through)

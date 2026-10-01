@@ -473,7 +473,7 @@ func TestLayoutIsAPureFunction(t *testing.T) {
 }
 
 func TestTheArenas(t *testing.T) {
-	port.AssertEq(t, blocklayout.BmStride(), 53, "the box model stride is fifty-three")
+	port.AssertEq(t, blocklayout.BmStride(), 55, "the box model stride is fifty-five")
 	var fresh *port.Cells = port.NewCells()
 	var row int32 = blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	port.AssertEq(t, blocklayout.BmAt(fresh, row, blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch")
@@ -1731,4 +1731,37 @@ func TestACalcWidthIsAPercentagePlusALength(t *testing.T) {
 	port.AssertEq(t, blocklayout.BmUsedInline(model, 0, 25600), 24320, "a 400px block less 20px")
 	blocklayout.BmSetPctAdd(model, 0, 0)
 	port.AssertEq(t, blocklayout.BmUsedInline(model, 0, 25600), 25600, "and a bare percentage adds nothing")
+}
+
+func TestAFragmentTakesItsBaselines(t *testing.T) {
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, sizing.SzAuto(), sizing.SzAuto())
+	// Box 1 a paragraph of two lines, box 2 none, box 0 the root.
+	port.CellsPush(lines, 0)
+	port.CellsPush(lines, 0)
+	port.CellsPush(lines, 2)
+	port.CellsPush(lines, 0)
+	blocklayout.BmSetBaselines(model, 1, 900, 2180)
+	var p int32 = fragment.FrPush(frags, 1, 6400, 2560, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	blocklayout.BlBaselines(frags, links, model, lines, p, 1, 100, 1)
+	port.AssertEq(t, fragment.FrAt(frags, p, fragment.FfBaselineFirst()), 1000, "a whole paragraph's first baseline is below its top edge")
+	port.AssertEq(t, fragment.FrAt(frags, p, fragment.FfBaselineLast()), 2280, "and its last")
+	var q int32 = fragment.FrPush(frags, 1, 6400, 1280, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), 1)
+	blocklayout.BlBaselines(frags, links, model, lines, q, 1, 100, 0)
+	port.AssertEq(t, fragment.FrAt(frags, q, fragment.FfBaselineFirst()), fragment.FrNoBaseline(), "a paragraph cut by a break has none of its own")
+	// The links arena is empty, so the root's children are rows 0 and 1.
+	var e int32 = fragment.FrPush(frags, 2, 6400, 640, 0, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	fragment.FrAttach(links, e, 0, 0)
+	fragment.FrAttach(links, p, 0, 640)
+	// and a second paragraph below it, so first and last differ
+	fragment.FrAttach(links, p, 0, 4000)
+	var root int32 = fragment.FrPush(frags, 0, 6400, 7000, 0, 0, 3, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	blocklayout.BlBaselines(frags, links, model, lines, root, 0, 0, 1)
+	port.AssertEq(t, fragment.FrAt(frags, root, fragment.FfBaselineFirst()), 1640, "a container's first is the first child's that has one, at its offset")
+	port.AssertEq(t, fragment.FrAt(frags, root, fragment.FfBaselineLast()), 6280, "and its last the last child's")
 }

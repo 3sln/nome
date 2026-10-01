@@ -1472,6 +1472,11 @@ public final class Document {
             if (count > 0) {
                 nome.Port.cellsSet(lastBase, b, nome.Para.paLineTopOf(out, owner, lmetrics, b, lbs, count - 1)
                     + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, count - 1, b, lbs));
+                // AND BOTH INTO THE MODEL (D968).
+                nome.Blocklayout.bmSetBaselines(model, b,
+                    nome.Para.paLineTopOf(out, owner, lmetrics, b, lbs, 0)
+                        + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, 0, b, lbs),
+                    nome.Port.cellsAt(lastBase, b));
             }
             // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
             // what `blParaSize` says the caller must do. WITHOUT IT A PARAGRAPH

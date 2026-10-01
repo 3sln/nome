@@ -2229,6 +2229,11 @@ public sealed class Document {
             if (count > 0) {
                 nome.Port.CellsSet(lastBase, b, nome.Para.PaLineTopOf(outp, owner, lmetrics, b, lbs, count - 1)
                     + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, count - 1, b, lbs));
+                // AND BOTH INTO THE MODEL (D968).
+                nome.Blocklayout.BmSetBaselines(model, b,
+                    nome.Para.PaLineTopOf(outp, owner, lmetrics, b, lbs, 0)
+                        + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, 0, b, lbs),
+                    nome.Port.CellsAt(lastBase, b));
             }
             // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
             // what `BlParaSize` says the caller must do. WITHOUT IT A PARAGRAPH

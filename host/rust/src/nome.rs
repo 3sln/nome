@@ -6390,6 +6390,12 @@ impl Document {
                 let above = para::pa_box_baseline_of(&mut out, &mut owner, &mut lmetrics,
                                                      b, count - 1, b, &mut lbs);
                 port::cells_set(&mut last_base, b, top + above);
+                // AND BOTH INTO THE MODEL (D968).
+                let ftop = para::pa_line_top_of(&mut out, &mut owner, &mut lmetrics, b,
+                                                &mut lbs, 0);
+                let fabove = para::pa_box_baseline_of(&mut out, &mut owner, &mut lmetrics,
+                                                      b, 0, b, &mut lbs);
+                blocklayout::bm_set_baselines(model, b, ftop + fabove, top + above);
             }
             // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
             // what `bl_para_size` says the caller must do in its own words.

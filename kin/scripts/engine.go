@@ -3199,6 +3199,28 @@ func main() {
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;height:30px", "ab")+item("line-height:60px", "cd")+`</div>`)+" / "+
 				fillH(`<div style="display:flex">`+item("background-color:#00ff00;margin-top:10px", "ab")+item("line-height:60px", "cd")+`</div>`),
 			"45 / 15 / 22.5 / 37.5")
+		// AND `baseline` ALIGNS THE ITEMS' FIRST BASELINES (D968): beside a
+		// 60px line, a 20px item's glyph sits on the tall one's baseline --
+		// where `flex-start` leaves it at the top.
+		bl := func(al string) string {
+			body := `<div style="display:flex;align-items:` + al + `">` + item("line-height:60px", "ab") + item("", "cd") + `</div>`
+			return string(dtDoc(body))
+		}
+		baseY := regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`)
+		ysOf := func(t string) []string {
+			var out []string
+			for _, m := range baseY.FindAllStringSubmatch(t, -1) {
+				out = append(out, m[1])
+			}
+			return out
+		}
+		got = "?"
+		if b, f := ysOf(bl("baseline")), ysOf(bl("flex-start")); len(b) == 4 && len(f) == 4 {
+			got = fmt.Sprint(b[0] == b[2], f[0] == f[2], b[0] == f[0])
+		}
+		// AND THE TALL ONE STAYS WHERE IT WAS: its ascent is the line's, so
+		// the shorter item moves down to it and not the other way round.
+		check("align-items: baseline puts the items on one baseline", got, "true false true")
 		// AND THE OTHER THREE DIRECTIONS (D948): `row-reverse` puts the first
 		// item at the right-hand edge; a `column` stacks, `align-items:
 		// center` centres it across the 478.125pt line, `row-gap` goes

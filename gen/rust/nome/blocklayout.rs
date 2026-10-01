@@ -16,7 +16,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 53;
+    return 55;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -149,6 +149,12 @@ pub fn bm_justify_self() -> i32 {
 }
 pub fn bm_shrunk() -> i32 {
     return 52;
+}
+pub fn bm_base_first() -> i32 {
+    return 53;
+}
+pub fn bm_base_last() -> i32 {
+    return 54;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -544,6 +550,8 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, sz_auto());
     crate::port::cells_push(model, ca_stretch());
     crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, fr_no_baseline());
+    crate::port::cells_push(model, fr_no_baseline());
     return row;
 }
 pub fn bm_set_grid_lines(mut model: &mut crate::port::Cells, r#box: i32, cs: i32, ce: i32, rs: i32, re: i32) -> i32 {
@@ -577,6 +585,12 @@ pub fn bm_set_flex_wrap(mut model: &mut crate::port::Cells, r#box: i32, wrap: i3
     let at: i32 = r#box * bm_stride();
     crate::port::cells_set(model, at + bm_flex_wrap(), wrap);
     crate::port::cells_set(model, at + bm_cross_gap(), cross_gap);
+    return r#box;
+}
+pub fn bm_set_baselines(mut model: &mut crate::port::Cells, r#box: i32, first: i32, last: i32) -> i32 {
+    // A paragraph's two baselines from its content top (D968).
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_base_first(), first);
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_base_last(), last);
     return r#box;
 }
 pub fn bm_set_justify_self(mut model: &mut crate::port::Cells, r#box: i32, align: i32) -> i32 {
@@ -1464,6 +1478,63 @@ pub(crate) fn bl_defer(struts: &mut crate::port::Cells, inner: i32, room: i32, c
     }
     return bl_over(struts, inner, room, content, escaping, cleared, kstart, ksize, attached);
 }
+pub(crate) fn bl_whole_para(parafrom: i32, stopped: i32) -> i32 {
+    // Is this fragment a whole paragraph: from its first line and
+    // finished? Only then are the text pass's baselines its own.
+    if parafrom == 0 {
+        if stopped == fr_complete() {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub fn bl_baselines(mut frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, frag: i32, r#box: i32, top: i32, whole: i32) -> i32 {
+    // A fragment's first and last baselines (D968), written into it:
+    // a paragraph's from the text pass's cells, `top` below the
+    // fragment's block-start, when the fragment is the WHOLE paragraph;
+    // a container's from its first and its last child that has one, at
+    // that child's offset. Answers whether it found a first.
+    let at: i32 = frag * fr_stride();
+    let count: i32 = fr_at(frags, frag, ff_count());
+    let mut first: i32 = fr_no_baseline();
+    let mut last: i32 = fr_no_baseline();
+    if bl_line_count(lines, r#box) > 0 {
+        if whole == 1 {
+            if fr_has_baseline(bm_at(model, r#box, bm_base_first())) == 1 {
+                first = top + bm_at(model, r#box, bm_base_first());
+            }
+            if fr_has_baseline(bm_at(model, r#box, bm_base_last())) == 1 {
+                last = top + bm_at(model, r#box, bm_base_last());
+            }
+        }
+        crate::port::cells_set(frags, at + ff_baseline_first(), first);
+        crate::port::cells_set(frags, at + ff_baseline_last(), last);
+        return fr_has_baseline(first);
+    }
+    let mut i: i32 = 0;
+    while i < count {
+        let c: i32 = fr_child(frags, links, frag, i);
+        let b: i32 = fr_at(frags, c, ff_baseline_first());
+        if fr_has_baseline(b) == 1 {
+            first = fr_child_block(frags, links, frag, i) + b;
+            i = count;
+        }
+        i += 1;
+    }
+    let mut j: i32 = count - 1;
+    while j >= 0 {
+        let c: i32 = fr_child(frags, links, frag, j);
+        let b: i32 = fr_at(frags, c, ff_baseline_last());
+        if fr_has_baseline(b) == 1 {
+            last = fr_child_block(frags, links, frag, j) + b;
+            j = -1;
+        }
+        j -= 1;
+    }
+    crate::port::cells_set(frags, at + ff_baseline_first(), first);
+    crate::port::cells_set(frags, at + ff_baseline_last(), last);
+    return fr_has_baseline(first);
+}
 pub(crate) fn bl_flex_cross_cands(mut cands: &mut crate::port::Cells, frags: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, model: &mut crate::port::Cells, ln: i32) -> i32 {
     // Line `ln`'s items as `nome.flexcross`'s four cells into `cands`,
     // emptied first: the outer cross size, the resolved `align-self`,
@@ -1479,12 +1550,20 @@ pub(crate) fn bl_flex_cross_cands(mut cands: &mut crate::port::Cells, frags: &mu
         let ce: i32 = bm_at(model, kc, bm_margin_block_end());
         let mut auto: i32 = sz_is_auto(cs);
         if bm_at(model, kc, bm_flex_line()) == ln {
+            let fb: i32 = fr_at(frags, fc, ff_baseline_first());
+            let mut asc: i32 = bl_margin(cs) + fr_at(frags, fc, ff_block_size());
+            // ITS ASCENT IS ITS FIRST BASELINE below its outer
+            // top (D968), or with none its border box's foot --
+            // css-align-3's synthesized baseline.
+            if fr_has_baseline(fb) == 1 {
+                asc = bl_margin(cs) + fb;
+            }
             if sz_is_auto(ce) == 1 {
                 auto = 1;
             }
             crate::port::cells_push(cands, fr_at(frags, fc, ff_block_size()) + (bl_margin(cs) + bl_margin(ce)));
             crate::port::cells_push(cands, bm_at(model, kc, bm_align_self()));
-            crate::port::cells_push(cands, 0);
+            crate::port::cells_push(cands, asc);
             crate::port::cells_push(cands, auto);
         }
         c += 1;
@@ -1613,7 +1692,8 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
                 let top: i32 = bl_margin(bm_at(model, kq, bm_margin_block_start()));
                 let bot: i32 = bl_margin(bm_at(model, kq, bm_margin_block_end()));
                 let used: i32 = ca_item_cross(cands, cidx, cross, ca_none(), ca_none(), af_at(facts, kq, af_height_auto()));
-                let down: i32 = ebs + ((cursor + shift) + (top + ca_offset(cands, cidx, cross, used, 0)));
+                let lasc: i32 = ca_line_ascent(cands);
+                let down: i32 = ebs + ((cursor + shift) + (top + ca_offset(cands, cidx, cross, used, lasc)));
                 // AND `stretch` MAKES THE ITEM AS TALL AS
                 // THE LINE (D947), §9.4 step 11 by
                 // `ca-item-cross`, whose `auto` is the
@@ -2252,6 +2332,8 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     let bsize: i32 = bl_para_size(boxes, kids, facts, model, lines, heights, r#box, content, lastborder, lastbottom, top_edge, end_edge, escaping, parafrom, paralines);
     let through: i32 = aj_through(boxes, kids, facts, r#box);
     let frag: i32 = fr_push(frags, r#box, isize, bsize, mode, span, attached, fr_no_baseline(), fr_no_baseline(), stopped);
+    // AND ITS BASELINES (D968), which a flex line aligns on.
+    bl_baselines(frags, links, model, lines, frag, r#box, top_edge, bl_whole_para(parafrom, stopped));
     let above: i32 = st_value(struts, ostart);
     let below: i32 = st_value(struts, oend);
     br_set(results, frag, above, below, through);

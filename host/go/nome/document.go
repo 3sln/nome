@@ -4477,6 +4477,12 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		if count > 0 {
 			port.CellsSet(lastBase, b, para.PaLineTopOf(out, owner, lmetrics, b, lbs, count-1)+
 				para.PaBoxBaselineOf(out, owner, lmetrics, b, count-1, b, lbs))
+			// AND BOTH INTO THE MODEL (D968), where block layout puts them on
+			// the paragraph's fragment.
+			blocklayout.BmSetBaselines(model, b,
+				para.PaLineTopOf(out, owner, lmetrics, b, lbs, 0)+
+					para.PaBoxBaselineOf(out, owner, lmetrics, b, 0, b, lbs),
+				port.CellsAt(lastBase, b))
 		}
 		// AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is what
 		// `bl-para-size` says the caller must do in its own words: `the caller

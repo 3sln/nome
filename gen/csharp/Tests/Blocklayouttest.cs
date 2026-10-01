@@ -453,7 +453,7 @@ public static class Blocklayouttest {
     }
     [Xunit.Fact]
     public static void TestTheArenas() {
-        nome.Port.AssertEq(Blocklayout.BmStride(), 53, "the box model stride is fifty-three");
+        nome.Port.AssertEq(Blocklayout.BmStride(), 55, "the box model stride is fifty-five");
         nome.Port.Cells fresh = nome.Port.NewCells();
         int row = Blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         nome.Port.AssertEq(Blocklayout.BmAt(fresh, row, Blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch");
@@ -1693,5 +1693,38 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(Blocklayout.BmUsedInline(model, 0, 25600), 24320, "a 400px block less 20px");
         Blocklayout.BmSetPctAdd(model, 0, 0);
         nome.Port.AssertEq(Blocklayout.BmUsedInline(model, 0, 25600), 25600, "and a bare percentage adds nothing");
+    }
+    [Xunit.Fact]
+    public static void TestAFragmentTakesItsBaselines() {
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        // Box 1 a paragraph of two lines, box 2 none, box 0 the root.
+        nome.Port.CellsPush(lines, 0);
+        nome.Port.CellsPush(lines, 0);
+        nome.Port.CellsPush(lines, 2);
+        nome.Port.CellsPush(lines, 0);
+        Blocklayout.BmSetBaselines(model, 1, 900, 2180);
+        int p = Fragment.FrPush(frags, 1, 6400, 2560, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Blocklayout.BlBaselines(frags, links, model, lines, p, 1, 100, 1);
+        nome.Port.AssertEq(Fragment.FrAt(frags, p, Fragment.FfBaselineFirst()), 1000, "a whole paragraph's first baseline is below its top edge");
+        nome.Port.AssertEq(Fragment.FrAt(frags, p, Fragment.FfBaselineLast()), 2280, "and its last");
+        int q = Fragment.FrPush(frags, 1, 6400, 1280, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), 1);
+        Blocklayout.BlBaselines(frags, links, model, lines, q, 1, 100, 0);
+        nome.Port.AssertEq(Fragment.FrAt(frags, q, Fragment.FfBaselineFirst()), Fragment.FrNoBaseline(), "a paragraph cut by a break has none of its own");
+        // The links arena is empty, so the root's children are rows 0 and 1.
+        int e = Fragment.FrPush(frags, 2, 6400, 640, 0, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Fragment.FrAttach(links, e, 0, 0);
+        Fragment.FrAttach(links, p, 0, 640);
+        // and a second paragraph below it, so first and last differ
+        Fragment.FrAttach(links, p, 0, 4000);
+        int root = Fragment.FrPush(frags, 0, 6400, 7000, 0, 0, 3, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Blocklayout.BlBaselines(frags, links, model, lines, root, 0, 0, 1);
+        nome.Port.AssertEq(Fragment.FrAt(frags, root, Fragment.FfBaselineFirst()), 1640, "a container's first is the first child's that has one, at its offset");
+        nome.Port.AssertEq(Fragment.FrAt(frags, root, Fragment.FfBaselineLast()), 6280, "and its last the last child's");
     }
 }
