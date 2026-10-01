@@ -44,7 +44,7 @@
                                pa-text-wrap pa-text-at pa-text-tailor
                                pa-text-overflow pa-lines-box
                                pa-unicode pa-unicode-faced pa-uni-face pa-box-baseline-of pa-line-baseline-of pa-run-extent pa-tabs pa-trim-spacing pa-spacing
-                               pa-line-boxes]]
+                               pa-line-boxes pa-retab]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
                                     lb-wb-break-all lb-wb-break-word]]
@@ -1559,3 +1559,21 @@
     (assert-eq (sh-advance-at buf 2) 4000 "to its box's width")
     (assert-eq (sh-advance-at buf 1) 10 "and the letters are as they were")
     (assert-eq (sh-advance-at buf 4) 10 "and a box with no width keeps the font's")))
+
+;; A TAB ON A WRAPPED LINE IS MEASURED AGAIN FROM THAT LINE'S START (D936): in
+;; `aaaa bb<tab>c`, every character ten wide and a stop every 80, `pa-tabs` finds
+;; the tab 70 along and gives it 10. Broken at 50, `bb<tab>c` is the second line,
+;; and from its own start the tab is 20 along and wants 60 -- one change.
+(deftest test-a-wrapped-tab-is-measured-from-its-line
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)]
+    (cells-push text 97) (cells-push text 97) (cells-push text 97)
+    (cells-push text 97) (cells-push text 32) (cells-push text 98)
+    (cells-push text 98) (cells-push text 9) (cells-push text 99)
+    (shape-evenly buf text 10)
+    (pa-tabs text buf 80 5 0)
+    (assert-eq (sh-advance-at buf 7) 10 "measured as one line, the tab is short")
+    (pa-lines text buf 50 out)
+    (assert-eq (ln-line-start out 1) 5 "the second line starts at bb")
+    (assert-eq (pa-retab text buf out 80 5 0) 1 "one advance changes")
+    (assert-eq (sh-advance-at buf 7) 60 "to reach the stop from its own line's start")
+    (assert-eq (pa-retab text buf out 80 5 0) 0 "and measuring again changes nothing")))

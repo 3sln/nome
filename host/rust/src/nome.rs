@@ -5830,9 +5830,11 @@ impl Document {
             // AND `tab-size` (D905); the Go host has the rest.
             let tface = self.face_bytes(pface as usize);
             let space = para::pa_space_advance(&tface, size, upem);
+            let (mut tabw, mut half) = (0, 0);
             if space > 0 {
-                let tabw = self.tab_width(el, space);
-                para::pa_tabs(&mut cps, &mut buf, tabw, space / 2, indent);
+                tabw = self.tab_width(el, space);
+                half = space / 2;
+                para::pa_tabs(&mut cps, &mut buf, tabw, half, indent);
             }
             let mut count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
             // AND `hyphens` (D894); the Go host's comment has the rest.
@@ -5854,6 +5856,12 @@ impl Document {
                 count = para::pa_lines_hyphenated(&mut cps, &mut buf, avail, &mut hyps, hyw,
                                                   hmode, &mut port::Cells::new(), &mut out,
                                                   &mut hflags, indent);
+            }
+            // AND A TAB ON A WRAPPED LINE (D936); see the Go host.
+            if tabw > 0 && para::pa_retab(&mut cps, &mut buf, &mut out, tabw, half, indent) > 0
+                && hmode == lines::ln_hy_manual() {
+                count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
+                para::pa_retab(&mut cps, &mut buf, &mut out, tabw, half, indent);
             }
             if count <= 0 {
                 continue;

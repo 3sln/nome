@@ -2823,6 +2823,14 @@ func main() {
 		fmt.Sprint(lastX(tabDoc("tab-size:40px", "\tb"))), "30")
 	check("and the tab draws nothing",
 		fmt.Sprint(tjs(dtDoc(tabDoc("", "\tb")))), "1")
+	// AND A TAB ON A WRAPPED LINE IS MEASURED FROM THAT LINE'S START (D936):
+	// its stop was measured from where the line would have started had only
+	// newlines ended lines, so a tab wrapping moved reached the wrong stop. The
+	// `c` after `bb` and a tab lands where it does on a line of its own.
+	wrapped := lastX(`<p style="white-space:pre-wrap;width:80px">aaaaaaaa bb` + "\t" + `c</p>`)
+	alone := lastX(`<p style="white-space:pre">bb` + "\t" + `c</p>`)
+	check("and a tab on a wrapped line reaches its stop from that line's start",
+		fmt.Sprint(math.Abs(wrapped-alone) < 0.01), "true")
 	raised := `<p>ab<span style="vertical-align:4px">cd</span></p>`
 	check("and a length raises a box by itself",
 		fmt.Sprintf("%.2f", yAt(raised, true)-yAt(raised, false)), "3.00")

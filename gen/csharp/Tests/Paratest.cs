@@ -1371,4 +1371,27 @@ public static class Paratest {
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 10, "and the letters are as they were");
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 4), 10, "and a box with no width keeps the font's");
     }
+    [Xunit.Fact]
+    public static void TestAWrappedTabIsMeasuredFromItsLine() {
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 97);
+        nome.Port.CellsPush(text, 32);
+        nome.Port.CellsPush(text, 98);
+        nome.Port.CellsPush(text, 98);
+        nome.Port.CellsPush(text, 9);
+        nome.Port.CellsPush(text, 99);
+        ShapeEvenly(buf, text, 10);
+        Para.PaTabs(text, buf, 80, 5, 0);
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 7), 10, "measured as one line, the tab is short");
+        Para.PaLines(text, buf, 50, @out);
+        nome.Port.AssertEq(Lines.LnLineStart(@out, 1), 5, "the second line starts at bb");
+        nome.Port.AssertEq(Para.PaRetab(text, buf, @out, 80, 5, 0), 1, "one advance changes");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 7), 60, "to reach the stop from its own line's start");
+        nome.Port.AssertEq(Para.PaRetab(text, buf, @out, 80, 5, 0), 0, "and measuring again changes nothing");
+    }
 }

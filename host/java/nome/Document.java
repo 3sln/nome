@@ -1280,8 +1280,11 @@ public final class Document {
                 ? nome.Lu.luScale(avail, tp, 6400) : lengthIn(el, "text-indent", tv);
             // AND `tab-size` (D905); the Go host has the rest.
             int space = nome.Para.paSpaceAdvance(faceBytes(pface), fsize, upem);
+            int tabw = 0, half = 0;
             if (space > 0) {
-                nome.Para.paTabs(cps, buf, tabWidth(el, space), space / 2, indent);
+                tabw = tabWidth(el, space);
+                half = space / 2;
+                nome.Para.paTabs(cps, buf, tabw, half, indent);
             }
             int count = nome.Para.paLinesIndent(cps, buf, avail, out, indent);
             // AND `hyphens` (D894); the Go host's comment has the rest.
@@ -1300,6 +1303,12 @@ public final class Document {
                 }
                 count = nome.Para.paLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
                     nome.Port.newCells(), out, hflags, indent);
+            }
+            // AND A TAB ON A WRAPPED LINE (D936); see the Go host.
+            if (tabw > 0 && nome.Para.paRetab(cps, buf, out, tabw, half, indent) > 0
+                    && hmode == nome.Lines.lnHyManual()) {
+                count = nome.Para.paLinesIndent(cps, buf, avail, out, indent);
+                nome.Para.paRetab(cps, buf, out, tabw, half, indent);
             }
             if (count <= 0) {
                 continue;

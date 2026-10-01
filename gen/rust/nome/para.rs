@@ -505,8 +505,8 @@ pub fn pa_tabs(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, 
     // AND IT RUNS BEFORE THE LINES ARE BROKEN, because the breaker
     // measures with the advances. That is exact wherever lines end at
     // newlines -- `pre`, which is where tabs live -- and approximate
-    // where a wrapped line moves a tab: its stop was measured from the
-    // line it would have been on. A leaf, stated.
+    // where a wrapped line moves a tab, which `pa-retab` puts right
+    // once the lines are known (D936).
     // 
     // THE TAB IS HIDDEN, because a font's glyph for U+0009 is its
     // `.notdef` or nothing, and a tab is space, not ink.
@@ -545,6 +545,61 @@ pub fn pa_tabs(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, 
         i += 1;
     }
     return tabs;
+}
+pub fn pa_retab(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, out: &mut crate::port::Cells, tabw: i32, half: i32, indent: i32) -> i32 {
+    // Every tab's advance measured again from the start of the line it
+    // LANDED on (D936): `pa-tabs` measured from where a line would
+    // start if only newlines ended them, and a wrapped line starts
+    // elsewhere. The first line starts at `indent`, every other at
+    // nought. Answers how many advances CHANGED -- nought for a
+    // paragraph whose lines all end at newlines -- so a caller knows
+    // whether to break again.
+    let n: i32 = sh_buffer_len(buf);
+    let chars: i32 = crate::port::cells_len(text);
+    let nlines: i32 = ln_line_count(out);
+    let mut changed: i32 = 0;
+    let mut line: i32 = 0;
+    if tabw <= 0 {
+        return 0;
+    }
+    while line < nlines {
+        let from: i32 = ln_line_start(out, line);
+        let to: i32 = ln_line_end(out, line);
+        let mut pen: i32 = 0;
+        let mut i: i32 = 0;
+        if line == 0 {
+            pen = indent;
+        }
+        while i < n {
+            let c: i32 = sh_cluster_at(buf, i);
+            if c >= from {
+                if c < to {
+                    let mut ch: i32 = 0;
+                    if c < chars {
+                        ch = crate::port::cells_at(text, c);
+                    }
+                    if ch == 9 {
+                        let mut m: i32 = pen % tabw;
+                        if m < 0 {
+                            m += tabw;
+                        }
+                        let mut adv: i32 = tabw - m;
+                        if adv < half {
+                            adv += tabw;
+                        }
+                        if adv != sh_advance_at(buf, i) {
+                            crate::port::cells_set(buf, (i * 12) + 3, adv);
+                            changed += 1;
+                        }
+                    }
+                    pen += sh_advance_at(buf, i);
+                }
+            }
+            i += 1;
+        }
+        line += 1;
+    }
+    return changed;
 }
 pub fn pa_lines_hyphenated(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, hyps: &mut crate::port::Cells, hyw: i32, mode: i32, mut raw: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, indent: i32) -> i32 {
     // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the

@@ -530,8 +530,8 @@ func PaTabs(text *port.Cells, buf *port.Cells, tabw int32, half int32, indent in
 	// AND IT RUNS BEFORE THE LINES ARE BROKEN, because the breaker
 	// measures with the advances. That is exact wherever lines end at
 	// newlines -- `pre`, which is where tabs live -- and approximate
-	// where a wrapped line moves a tab: its stop was measured from the
-	// line it would have been on. A leaf, stated.
+	// where a wrapped line moves a tab, which `pa-retab` puts right
+	// once the lines are known (D936).
 	//
 	// THE TAB IS HIDDEN, because a font's glyph for U+0009 is its
 	// `.notdef` or nothing, and a tab is space, not ink.
@@ -570,6 +570,62 @@ func PaTabs(text *port.Cells, buf *port.Cells, tabw int32, half int32, indent in
 		i += 1
 	}
 	return tabs
+}
+
+func PaRetab(text *port.Cells, buf *port.Cells, out *port.Cells, tabw int32, half int32, indent int32) int32 {
+	// Every tab's advance measured again from the start of the line it
+	// LANDED on (D936): `pa-tabs` measured from where a line would
+	// start if only newlines ended them, and a wrapped line starts
+	// elsewhere. The first line starts at `indent`, every other at
+	// nought. Answers how many advances CHANGED -- nought for a
+	// paragraph whose lines all end at newlines -- so a caller knows
+	// whether to break again.
+	var n int32 = shape.ShBufferLen(buf)
+	var chars int32 = port.CellsLen(text)
+	var nlines int32 = lines.LnLineCount(out)
+	var changed int32 = 0
+	var line int32 = 0
+	if tabw <= 0 {
+		return 0
+	}
+	for line < nlines {
+		var from int32 = lines.LnLineStart(out, line)
+		var to int32 = lines.LnLineEnd(out, line)
+		var pen int32 = 0
+		var i int32 = 0
+		if line == 0 {
+			pen = indent
+		}
+		for i < n {
+			var c int32 = shape.ShClusterAt(buf, i)
+			if c >= from {
+				if c < to {
+					var ch int32 = 0
+					if c < chars {
+						ch = port.CellsAt(text, c)
+					}
+					if ch == 9 {
+						var m int32 = pen % tabw
+						if m < 0 {
+							m += tabw
+						}
+						var adv int32 = tabw - m
+						if adv < half {
+							adv += tabw
+						}
+						if adv != shape.ShAdvanceAt(buf, i) {
+							port.CellsSet(buf, (i*12)+3, adv)
+							changed += 1
+						}
+					}
+					pen += shape.ShAdvanceAt(buf, i)
+				}
+			}
+			i += 1
+		}
+		line += 1
+	}
+	return changed
 }
 
 func PaLinesHyphenated(para *port.Cells, buf *port.Cells, avail int32, hyps *port.Cells, hyw int32, mode int32, raw *port.Cells, out *port.Cells, flags *port.Cells, indent int32) int32 {

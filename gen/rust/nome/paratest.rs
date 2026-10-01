@@ -1383,3 +1383,26 @@ fn test_an_object_is_as_wide_as_its_box() {
     crate::port::assert_eq(sh_advance_at(buf, 1), 10, "and the letters are as they were");
     crate::port::assert_eq(sh_advance_at(buf, 4), 10, "and a box with no width keeps the font's");
 }
+#[test]
+fn test_a_wrapped_tab_is_measured_from_its_line() {
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 97);
+    crate::port::cells_push(text, 32);
+    crate::port::cells_push(text, 98);
+    crate::port::cells_push(text, 98);
+    crate::port::cells_push(text, 9);
+    crate::port::cells_push(text, 99);
+    shape_evenly(buf, text, 10);
+    pa_tabs(text, buf, 80, 5, 0);
+    crate::port::assert_eq(sh_advance_at(buf, 7), 10, "measured as one line, the tab is short");
+    pa_lines(text, buf, 50, out);
+    crate::port::assert_eq(ln_line_start(out, 1), 5, "the second line starts at bb");
+    crate::port::assert_eq(pa_retab(text, buf, out, 80, 5, 0), 1, "one advance changes");
+    crate::port::assert_eq(sh_advance_at(buf, 7), 60, "to reach the stop from its own line's start");
+    crate::port::assert_eq(pa_retab(text, buf, out, 80, 5, 0), 0, "and measuring again changes nothing");
+}

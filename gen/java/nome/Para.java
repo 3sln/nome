@@ -493,8 +493,8 @@ public final class Para {
         // AND IT RUNS BEFORE THE LINES ARE BROKEN, because the breaker
         // measures with the advances. That is exact wherever lines end at
         // newlines -- `pre`, which is where tabs live -- and approximate
-        // where a wrapped line moves a tab: its stop was measured from the
-        // line it would have been on. A leaf, stated.
+        // where a wrapped line moves a tab, which `pa-retab` puts right
+        // once the lines are known (D936).
         // 
         // THE TAB IS HIDDEN, because a font's glyph for U+0009 is its
         // `.notdef` or nothing, and a tab is space, not ink.
@@ -533,6 +533,61 @@ public final class Para {
             i += 1;
         }
         return tabs;
+    }
+    public static int paRetab(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells out, int tabw, int half, int indent) {
+        // Every tab's advance measured again from the start of the line it
+        // LANDED on (D936): `pa-tabs` measured from where a line would
+        // start if only newlines ended them, and a wrapped line starts
+        // elsewhere. The first line starts at `indent`, every other at
+        // nought. Answers how many advances CHANGED -- nought for a
+        // paragraph whose lines all end at newlines -- so a caller knows
+        // whether to break again.
+        int n = Shape.shBufferLen(buf);
+        int chars = nome.Port.cellsLen(text);
+        int nlines = Lines.lnLineCount(out);
+        int changed = 0;
+        int line = 0;
+        if (tabw <= 0) {
+            return 0;
+        }
+        while (line < nlines) {
+            int from = Lines.lnLineStart(out, line);
+            int to = Lines.lnLineEnd(out, line);
+            int pen = 0;
+            int i = 0;
+            if (line == 0) {
+                pen = indent;
+            }
+            while (i < n) {
+                int c = Shape.shClusterAt(buf, i);
+                if (c >= from) {
+                    if (c < to) {
+                        int ch = 0;
+                        if (c < chars) {
+                            ch = nome.Port.cellsAt(text, c);
+                        }
+                        if (ch == 9) {
+                            int m = pen % tabw;
+                            if (m < 0) {
+                                m += tabw;
+                            }
+                            int adv = tabw - m;
+                            if (adv < half) {
+                                adv += tabw;
+                            }
+                            if (adv != Shape.shAdvanceAt(buf, i)) {
+                                nome.Port.cellsSet(buf, (i * 12) + 3, adv);
+                                changed += 1;
+                            }
+                        }
+                        pen += Shape.shAdvanceAt(buf, i);
+                    }
+                }
+                i += 1;
+            }
+            line += 1;
+        }
+        return changed;
     }
     public static int paLinesHyphenated(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells hyps, int hyw, int mode, nome.Port.Cells raw, nome.Port.Cells out, nome.Port.Cells flags, int indent) {
         // `ln-fit-hyphens`' lines (D894), which are FOUR cells -- the

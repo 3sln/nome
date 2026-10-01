@@ -538,8 +538,8 @@
   (comment "AND IT RUNS BEFORE THE LINES ARE BROKEN, because the breaker")
   (comment "measures with the advances. That is exact wherever lines end at")
   (comment "newlines -- `pre`, which is where tabs live -- and approximate")
-  (comment "where a wrapped line moves a tab: its stop was measured from the")
-  (comment "line it would have been on. A leaf, stated.")
+  (comment "where a wrapped line moves a tab, which `pa-retab` puts right")
+  (comment "once the lines are known (D936).")
   (comment "")
   (comment "THE TAB IS HIDDEN, because a font's glyph for U+0009 is its")
   (comment "`.notdef` or nothing, and a tab is space, not ink.")
@@ -570,6 +570,51 @@
               (set pen 0)))
           (set i (+ i 1))))
     (return tabs)))
+
+(defn ^:pub ^I32 pa-retab [^Cells text ^:mut ^Cells buf ^Cells out ^I32 tabw
+                          ^I32 half ^I32 indent]
+  (comment "Every tab's advance measured again from the start of the line it")
+  (comment "LANDED on (D936): `pa-tabs` measured from where a line would")
+  (comment "start if only newlines ended them, and a wrapped line starts")
+  (comment "elsewhere. The first line starts at `indent`, every other at")
+  (comment "nought. Answers how many advances CHANGED -- nought for a")
+  (comment "paragraph whose lines all end at newlines -- so a caller knows")
+  (comment "whether to break again.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^I32 chars (cells-len text)
+        ^I32 nlines (ln-line-count out)
+        ^:mut ^I32 changed 0
+        ^:mut ^I32 line 0]
+    (if (<= tabw 0)
+      (return 0))
+    (while (< line nlines)
+      (let [^I32 from (ln-line-start out line)
+            ^I32 to (ln-line-end out line)
+            ^:mut ^I32 pen 0
+            ^:mut ^I32 i 0]
+        (if (== line 0)
+          (set pen indent))
+        (while (< i n)
+          (do (let [^I32 c (sh-cluster-at buf i)]
+                (if (>= c from)
+                  (if (< c to)
+                    (let [^:mut ^I32 ch 0]
+                      (if (< c chars)
+                        (set ch (cells-at text c)))
+                      (if (== ch 9)
+                        (let [^:mut ^I32 m (rem pen tabw)]
+                          (if (< m 0)
+                            (set m (+ m tabw)))
+                          (let [^:mut ^I32 adv (- tabw m)]
+                            (if (< adv half)
+                              (set adv (+ adv tabw)))
+                            (if (!= adv (sh-advance-at buf i))
+                              (do (cells-set buf (+ (* i 12) 3) adv)
+                                  (set changed (+ changed 1)))))))
+                      (set pen (+ pen (sh-advance-at buf i)))))))
+              (set i (+ i 1))))
+        (set line (+ line 1))))
+    (return changed)))
 
 (defn ^:pub ^I32 pa-lines-hyphenated [^Cells para ^Cells buf ^I32 avail
                                       ^Cells hyps ^I32 hyw ^I32 mode

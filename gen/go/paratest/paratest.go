@@ -1403,3 +1403,26 @@ func TestAnObjectIsAsWideAsItsBox(t *testing.T) {
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 10, "and the letters are as they were")
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 4), 10, "and a box with no width keeps the font's")
 }
+
+func TestAWrappedTabIsMeasuredFromItsLine(t *testing.T) {
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 97)
+	port.CellsPush(text, 32)
+	port.CellsPush(text, 98)
+	port.CellsPush(text, 98)
+	port.CellsPush(text, 9)
+	port.CellsPush(text, 99)
+	shapeEvenly(buf, text, 10)
+	para.PaTabs(text, buf, 80, 5, 0)
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 7), 10, "measured as one line, the tab is short")
+	para.PaLines(text, buf, 50, out)
+	port.AssertEq(t, lines.LnLineStart(out, 1), 5, "the second line starts at bb")
+	port.AssertEq(t, para.PaRetab(text, buf, out, 80, 5, 0), 1, "one advance changes")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 7), 60, "to reach the stop from its own line's start")
+	port.AssertEq(t, para.PaRetab(text, buf, out, 80, 5, 0), 0, "and measuring again changes nothing")
+}

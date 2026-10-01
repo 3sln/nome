@@ -3908,8 +3908,10 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		}
 		// AND `tab-size` (D905), which no host read: a preserved tab went as far
 		// as the font's glyph for U+0009, and is set to reach the next stop now.
+		tabw, half := int32(0), int32(0)
 		if space := para.PaSpaceAdvance(d.FaceBytes(int(pface)), psize, upem); space > 0 {
-			para.PaTabs(cps, buf, d.tabWidth(el, space), space/2, indent)
+			tabw, half = d.tabWidth(el, space), space/2
+			para.PaTabs(cps, buf, tabw, half, indent)
 		}
 		count := para.PaLinesIndent(cps, buf, avail, out, indent)
 		// AND `hyphens` (D894), which no host read: `auto` adds P3.12's
@@ -3932,6 +3934,17 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			}
 			count = para.PaLinesHyphenated(cps, buf, avail, hyps, hyw, hmode,
 				port.NewCells(), out, hflags, indent)
+		}
+		// AND A TAB ON A WRAPPED LINE (D936): its stop was measured before the
+		// lines were known, so it is measured again from the start of the line
+		// it landed on, and where that changed an advance the lines are broken
+		// once more with the new widths and the tabs measured once more.
+		// A HYPHENATED paragraph keeps its lines and takes the new advances,
+		// since breaking it again is the hyphenation pass's and not this one's.
+		if tabw > 0 && para.PaRetab(cps, buf, out, tabw, half, indent) > 0 &&
+			d.hyphensMode(el) == lnk.LnHyManual() {
+			count = para.PaLinesIndent(cps, buf, avail, out, indent)
+			para.PaRetab(cps, buf, out, tabw, half, indent)
 		}
 		if count <= 0 {
 			continue
