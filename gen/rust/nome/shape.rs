@@ -965,6 +965,13 @@ pub fn sh_hidden_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
 pub fn sh_advance_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(buf, (i * 12) + 3);
 }
+pub fn sh_set_advance(mut buf: &mut crate::port::Cells, i: i32, advance: i32) -> i32 {
+    // Set glyph `i`'s advance -- which is how an atomic inline's U+FFFC
+    // is given its box's width (D927): the line breaker and every pen
+    // then measure the box exactly as they measure a glyph.
+    crate::port::cells_set(buf, (i * 12) + 3, advance);
+    return 0;
+}
 pub fn sh_x_offset_at(buf: &mut crate::port::Cells, i: i32) -> i32 {
     return crate::port::cells_at(buf, (i * 12) + 4);
 }

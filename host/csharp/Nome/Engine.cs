@@ -599,7 +599,8 @@ public sealed class Engine {
         nome.Port.Cells texts = nome.Port.NewCells();
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells uni = nome.Port.NewCells();
-        d.TextPass(this, facts, model, lines, heights, texts, runs, uni,
+        nome.Port.Cells atomics = nome.Port.NewCells();
+        d.TextPass(this, facts, model, lines, heights, texts, runs, uni, atomics,
             m.Inline, m.Dir);
         // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
         // (D883), after the text pass's percentage paddings (D885).
@@ -642,6 +643,8 @@ public sealed class Engine {
         // path (D832).
         nome.Port.Cells placed = nome.Port.NewCells();
         nome.Round.RdPlacements(frags, links, pagefrags, placed);
+        // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
+        nome.Round.RdPlaceAtomics(frags, placed, atomics);
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(outp, width, nome.Port.CellsLen(pagefrags),
             rounds, status == nome.Settle.SeSettled(), frags, placed, m.Mode,

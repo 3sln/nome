@@ -5,6 +5,7 @@ package para
 
 import (
 	"nome/adjoin"
+	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/cmap"
 	"nome/display"
@@ -16,6 +17,7 @@ import (
 	"nome/metrics"
 	"nome/port"
 	"nome/shape"
+	"nome/sizing"
 	"nome/tags"
 	"nome/wspace"
 )
@@ -60,6 +62,44 @@ func PaObject() int32 {
 	// not a line, and the opportunities either side of an object come
 	// out of the same table as every other opportunity.
 	return 65532
+}
+
+func PaObjectWidths(text *port.Cells, buf *port.Cells, owner *port.Cells, widths *port.Cells) int32 {
+	// Each atomic inline's U+FFFC as wide as its box (D927): `widths`
+	// is every box's MARGIN-BOX inline size, by box, and the object's
+	// first glyph takes its owner's; any further glyph of the same
+	// cluster takes nothing, so the box is counted once. D701 said `the
+	// shaper gives it the box's width` and no host did, so an image on a
+	// line was as wide as the font's `.notdef`. A box with no width here
+	// -- an inline-block, whose size is its own layout's -- is left as
+	// the font has it. Answers how many objects it widened.
+	var n int32 = shape.ShBufferLen(buf)
+	var i int32 = 0
+	var seen int32 = -1
+	var got int32 = 0
+	for i < n {
+		var c int32 = shape.ShClusterAt(buf, i)
+		if port.CellsAt(text, c) == PaObject() {
+			var box int32 = port.CellsAt(owner, c)
+			var w int32 = 0
+			if box >= 0 {
+				if box < port.CellsLen(widths) {
+					w = port.CellsAt(widths, box)
+				}
+			}
+			if w > 0 {
+				if c == seen {
+					shape.ShSetAdvance(buf, i, 0)
+				} else {
+					shape.ShSetAdvance(buf, i, w)
+					got += 1
+				}
+			}
+		}
+		seen = shape.ShClusterAt(buf, i)
+		i += 1
+	}
+	return got
 }
 
 func PaContext(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32) int32 {
@@ -1315,4 +1355,63 @@ func Probe(para *port.Cells, owner *port.Cells, buf *port.Cells, out *port.Cells
 		avail *= 2
 	}
 	return acc
+}
+
+func PaOuterInline(model *port.Cells, box int32) int32 {
+	// A box's MARGIN-BOX inline size out of the box model, or nought
+	// where its size is not definite yet -- an inline-block's, which
+	// is its own layout's, or a percentage's.
+	var size int32 = blocklayout.BmAt(model, box, blocklayout.BmInlineSize())
+	if sizing.SzIsAuto(size) == 1 {
+		return 0
+	}
+	return (size + blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())) + (blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()) + (blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()) + blocklayout.BmAt(model, box, 3)))
+}
+
+func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, x0 int32, y0 int32, align int32, rtl int32, avail int32, indent int32, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
+	// Where each atomic inline on paragraph `box`'s lines is, as
+	// `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
+	// and its BORDER box's offset and size inside the paragraph's border
+	// box. `x0` and `y0` are the content box's inset, as for the glyphs.
+	//
+	// ACROSS, its object character's extent on the line -- the walk
+	// `pa-run-of` draws with, so the box lands where the line put it --
+	// past its own start margin. DOWN, its own baseline on the line less
+	// the margin box below it: an image has no baseline, so §10.8.1's
+	// `the baseline is the bottom margin edge` and `lb-atomic-ascent`
+	// put the whole box above it. Answers how many rows it wrote.
+	var count int32 = lines.LnLineCount(out)
+	var i int32 = 0
+	var got int32 = 0
+	for i < count {
+		var lx int32 = x0 + PaLineOffset(text, out, i, align, rtl, avail, indent)
+		var stretch int32 = PaLineStretch(text, out, i, align, avail, indent)
+		var end int32 = lines.LnLineEnd(out, i)
+		var c int32 = lines.LnLineStart(out, i)
+		for c < end {
+			if port.CellsAt(text, c) == PaObject() {
+				var ab int32 = port.CellsAt(owner, c)
+				if PaAtomicBox(boxes, ab) == 1 {
+					if PaOuterInline(model, ab) > 0 {
+						if PaRunExtent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
+							var x int32 = port.CellsAt(ext, 0) + blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineStart())
+							var w int32 = blocklayout.BmAt(model, ab, blocklayout.BmInlineSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineEnd()))
+							var h int32 = blocklayout.BmAt(model, ab, blocklayout.BmBlockSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesBlockEnd()))
+							var base int32 = (y0 + PaLineTopOf(out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)
+							port.CellsPush(atomics, ab)
+							port.CellsPush(atomics, box)
+							port.CellsPush(atomics, x)
+							port.CellsPush(atomics, (base-blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockEnd()))-h)
+							port.CellsPush(atomics, w)
+							port.CellsPush(atomics, h)
+							got += 1
+						}
+					}
+				}
+			}
+			c += 1
+		}
+		i += 1
+	}
+	return got
 }

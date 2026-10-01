@@ -3624,7 +3624,7 @@ const (
 // end, so a paragraph nobody measured behaves as a paragraph of no height, which is
 // exactly what a document got before this existed.
 func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
-	texts, runs, uni *port.Cells, inline, dir int32) int32 {
+	texts, runs, uni, atomics *port.Cells, inline, dir int32) int32 {
 	d.BoxTree(e)
 	n := boxtree.BxCount(d.boxes)
 	// EVERY BOX'S USED CONTENT WIDTH, which is what a paragraph breaks to
@@ -3665,7 +3665,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	// -- so a line holding a larger span is as tall as §10.8 says rather than
 	// the paragraph's height.
 	fs := d.faceSet()
-	lmetrics := d.lineMetrics(n, fs)
+	lmetrics := d.lineMetrics(n, fs, model)
 	lbs := port.NewCells()
 	for b := int32(0); b < n; b++ {
 		// THE ARENA IS WIDENED FOR EVERY BOX, so `bl-line-count` reads a real
@@ -3815,6 +3815,13 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			start = end
 		}
 		_, upem, _ := d.FaceAt(int(pface))
+		// AND EACH ATOMIC INLINE'S OBJECT AS WIDE AS ITS MARGIN BOX (D927),
+		// which D701 said the shaper does and no host did.
+		owidths := port.NewCells()
+		for ob := int32(0); ob < n; ob++ {
+			port.CellsPush(owidths, para.PaOuterInline(model, ob))
+		}
+		para.PaObjectWidths(cps, buf, owner, owidths)
 		// AND `letter-spacing` AND `word-spacing` (D891), which no host read:
 		// each character's own inline's, added to the ADVANCES, so the line
 		// breaker below measures with them.
@@ -3879,6 +3886,16 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// AND NO LETTER SPACING AT A LINE'S END (D909), css-text-3 §9.2 --
 		// which only now, with the lines broken, has an end to take it off.
 		para.PaTrimSpacing(cps, buf, letters, out)
+		// AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927), which block
+		// layout never sees: `rd-place-atomics` gives each a placement inside
+		// this paragraph's once the paragraph has one.
+		{
+			align, rtl := d.textAlign(el)
+			para.PaPlaceAtomics(cps, buf, out, owner, lmetrics, d.boxes, model, b,
+				blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart()),
+				blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()),
+				align, rtl, avail, indent, lbs, port.NewCells(), atomics)
+		}
 		// ONE HEIGHT PER LINE, each line's own (D896): `pa-line-box-height`
 		// over the boxes on it, which is the paragraph's `line-height` for a
 		// line in one font and more for a line holding a larger span.
@@ -5776,7 +5793,7 @@ func (d *Document) resolver() func(el, row int32, depth int) Resolved {
 // better -- and `baseline` alignment hanging from the strut. A text box answers
 // for its parent element, and a box with no element gets nought throughout,
 // which contributes nothing to a line's maximum.
-func (d *Document) lineMetrics(n int32, fs *faceSet) *port.Cells {
+func (d *Document) lineMetrics(n int32, fs *faceSet, model *port.Cells) *port.Cells {
 	out := port.NewCells()
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
@@ -5810,6 +5827,24 @@ func (d *Document) lineMetrics(n int32, fs *faceSet) *port.Cells {
 				lh = asc + desc
 			}
 			align, shift = d.verticalAlign(el, size, lh)
+		}
+		// AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927): D700's
+		// conversion, `lb-atomic-*`, which no host ran. A replaced element has
+		// no baseline, so §10.8.1 puts its bottom margin edge on the line's and
+		// the whole box above it; its `line-height` row is its own height,
+		// which is what makes its leading nought.
+		if el >= 0 && para.PaAtomicBox(d.boxes, b) == 1 {
+			if _, _, ok := d.ImageOf(el); ok {
+				if bs := blocklayout.BmAt(model, b, blocklayout.BmBlockSize()); sizing.SzIsAuto(bs) == 0 {
+					hgt := bs + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()) +
+						blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockEnd()) +
+						blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart()) +
+						blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd())
+					asc = linebox.LbAtomicAscent(hgt, 0, 0, 1)
+					desc = linebox.LbAtomicDescent(hgt, 0, 0, 1)
+					lh = hgt
+				}
+			}
 		}
 		// THE PARENT IS THE STRUT, cell 5 nought: every box aligns against the
 		// paragraph, so a `super` inside a `super` is raised once -- the
@@ -7275,8 +7310,9 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// stops being true -- a running header whose text changes between rounds --
 	// this moves inside the loop, and the state vector is what will say so.
 	texts, runs, uni := port.NewCells(), port.NewCells(), port.NewCells()
-	d.TextPass(e, facts, model, lines, heights, texts, runs, uni, m.Inline,
-		m.Dir)
+	atomics := port.NewCells()
+	d.TextPass(e, facts, model, lines, heights, texts, runs, uni, atomics,
+		m.Inline, m.Dir)
 	// AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's (D883):
 	// the root's is the initial containing block's, the first page's area. AFTER
 	// the text pass, whose walk resolves the percentage paddings a
@@ -7356,6 +7392,8 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// offsets into a page and a point.
 	placed := port.NewCells()
 	round.RdPlacements(frags, links, pagefrags, placed)
+	// AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
+	round.RdPlaceAtomics(frags, placed, atomics)
 	return &Projection{
 		state:     out,
 		boxes:     width,

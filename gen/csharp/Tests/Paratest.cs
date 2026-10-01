@@ -1324,4 +1324,29 @@ public static class Paratest {
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 0, "and a line ending there gives it back");
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 100, "from its width too");
     }
+    [Xunit.Fact]
+    public static void TestAnObjectIsAsWideAsItsBox() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells widths = nome.Port.NewCells();
+        PushLetters(run, 2);
+        nome.Port.CellsPush(run, Para.PaObject());
+        PushLetters(run, 1);
+        nome.Port.CellsPush(run, Para.PaObject());
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 2);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 3);
+        nome.Port.CellsPush(widths, 0);
+        nome.Port.CellsPush(widths, 0);
+        nome.Port.CellsPush(widths, 4000);
+        nome.Port.CellsPush(widths, 0);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Para.PaObjectWidths(run, buf, owner, widths), 1, "one object widened");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 2), 4000, "to its box's width");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 10, "and the letters are as they were");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 4), 10, "and a box with no width keeps the font's");
+    }
 }

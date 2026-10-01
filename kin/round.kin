@@ -54,12 +54,13 @@
                                      po-parents po-container po-cb-inline
                                      po-cb-block]]
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
-                             wm-sideways-lr]]
+                             wm-sideways-lr wm-horizontal-tb]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
                                    fr-first-of fr-child-inline fr-child-block
                                    ff-box ff-block-size ff-count ff-break
                                    ff-inline-size
-                                   fr-complete fr-is-complete fr-resume-at]]
+                                   fr-complete fr-is-complete fr-resume-at
+                                   fr-push fr-no-baseline]]
             [nome.limits :refer [lk-pages]]
             [nome.lu :refer [lu-none lu-add]]
             [nome.breaks :refer [bk-type-page bk-forces bk-auto bk-combine
@@ -1112,6 +1113,52 @@
                               placed))
           (set k (+ k 1))))
     (return 1)))
+
+(defn ^:pub ^I32 rd-atomic-stride [] (return 6))
+
+(defn ^:pub ^I32 rd-place-atomics [^:mut ^Cells frags ^:mut ^Cells placed
+                                   ^Cells atomics]
+  (comment "An atomic inline's own fragment and placement (D927). Block")
+  (comment "layout never sees an inline box -- a paragraph is one fragment and")
+  (comment "its lines are the text stage's -- so an `<img>` on a line had no")
+  (comment "placement and every paint step for it was skipped. `atomics` is")
+  (comment "six cells a row: the box, the box whose lines hold it, and its")
+  (comment "BORDER box's offset and size inside that box's border box, which")
+  (comment "the text stage measured on the line. Each placement of the owner")
+  (comment "gets one of the box, at the owner's point plus the offset, with a")
+  (comment "fragment of the box's size. Answers how many it placed.")
+  (comment "")
+  (comment "THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so")
+  (comment "`gm-width` reads it back as written whatever the document's mode.")
+  (let [^I32 n0 (rd-fp-count placed)
+        ^I32 rows (quot (cells-len atomics) (rd-atomic-stride))
+        ^:mut ^I32 r 0
+        ^:mut ^I32 got 0]
+    (while (< r rows)
+      (let [^I32 at (* r (rd-atomic-stride))
+            ^I32 box (cells-at atomics at)
+            ^I32 owner (cells-at atomics (+ at 1))
+            ^:mut ^I32 p 0]
+        (while (< p n0)
+          (do (if (== (rd-fp-at placed p (rd-fp-box)) owner)
+                (let [^I32 f (fr-push frags box (cells-at atomics (+ at 4))
+                                      (cells-at atomics (+ at 5)) (wm-horizontal-tb)
+                                      0 0 (fr-no-baseline) (fr-no-baseline)
+                                      (fr-complete))
+                      ^I32 page (rd-fp-at placed p (rd-fp-page))
+                      ^I32 x (+ (rd-fp-at placed p (rd-fp-inline))
+                                (cells-at atomics (+ at 2)))
+                      ^I32 y (+ (rd-fp-at placed p (rd-fp-block))
+                                (cells-at atomics (+ at 3)))]
+                  (cells-push placed page)
+                  (cells-push placed box)
+                  (cells-push placed f)
+                  (cells-push placed x)
+                  (cells-push placed y)
+                  (set got (+ got 1))))
+              (set p (+ p 1))))
+        (set r (+ r 1))))
+    (return got)))
 
 (defn ^:pub ^I32 rd-placements [^Cells frags ^Cells links ^Cells pagefrags
                                 ^:mut ^Cells placed]

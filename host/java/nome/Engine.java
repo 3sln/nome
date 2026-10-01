@@ -461,8 +461,9 @@ public final class Engine {
         nome.Port.Cells texts = nome.Port.newCells();
         nome.Port.Cells runs = nome.Port.newCells();
         nome.Port.Cells uni = nome.Port.newCells();
+        nome.Port.Cells atomics = nome.Port.newCells();
         d.textPass(this, facts, model, lines, heights, texts, runs, uni,
-            m.inline, m.dir);
+            atomics, m.inline, m.dir);
         // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
         // (D883), after the text pass's percentage paddings (D885).
         nome.Blocklayout.bmResolveBlocks(model, facts, d.boxesArena(), d.boxKidsArena(),
@@ -506,6 +507,8 @@ public final class Engine {
         // path (D832).
         nome.Port.Cells placed = nome.Port.newCells();
         nome.Round.rdPlacements(frags, links, pagefrags, placed);
+        // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
+        nome.Round.rdPlaceAtomics(frags, placed, atomics);
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(out, width, nome.Port.cellsLen(pagefrags),
             rounds, status == nome.Settle.seSettled(), frags, placed, m.mode,

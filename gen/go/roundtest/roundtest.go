@@ -2519,3 +2519,42 @@ func TestAPlacementAddsTheParentsOffset(t *testing.T) {
 	}
 	port.AssertEq(t, deepest, 4800, "the deepest fragment is the root's edge plus a block")
 }
+
+func TestAnAtomicInlineIsPlacedInItsParagraph(t *testing.T) {
+	var frags *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var atomics *port.Cells = port.NewCells()
+	// Box 4 is a paragraph placed twice, on pages 0 and 1; box 9 is
+	// an image 640 by 320, 128 along and 64 down inside it.
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 4)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 1000)
+	port.CellsPush(placed, 2000)
+	port.CellsPush(placed, 1)
+	port.CellsPush(placed, 4)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 1000)
+	port.CellsPush(placed, 50)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 5)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(atomics, 9)
+	port.CellsPush(atomics, 4)
+	port.CellsPush(atomics, 128)
+	port.CellsPush(atomics, 64)
+	port.CellsPush(atomics, 640)
+	port.CellsPush(atomics, 320)
+	port.AssertEq(t, round.RdPlaceAtomics(frags, placed, atomics), 2, "once per placement of the owner")
+	port.AssertEq(t, round.RdFpCount(placed), 5, "two more placements")
+	port.AssertEq(t, round.RdFpAt(placed, 3, round.RdFpBox()), 9, "of the image")
+	port.AssertEq(t, round.RdFpAt(placed, 3, round.RdFpInline()), 1128, "at the owner plus the offset")
+	port.AssertEq(t, round.RdFpAt(placed, 3, round.RdFpBlock()), 2064, "down too")
+	port.AssertEq(t, round.RdFpAt(placed, 4, round.RdFpPage()), 1, "and again on the second page")
+	port.AssertEq(t, round.RdFpAt(placed, 4, round.RdFpBlock()), 114, "where the owner is there")
+	var f int32 = round.RdFpAt(placed, 3, round.RdFpFrag())
+	port.AssertEq(t, fragment.FrAt(frags, f, fragment.FfInlineSize()), 640, "its fragment is its own size")
+	port.AssertEq(t, fragment.FrAt(frags, f, fragment.FfBlockSize()), 320, "both ways")
+}

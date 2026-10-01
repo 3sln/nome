@@ -962,6 +962,13 @@ public final class Shape {
     public static int shAdvanceAt(nome.Port.Cells buf, int i) {
         return nome.Port.cellsAt(buf, (i * 12) + 3);
     }
+    public static int shSetAdvance(nome.Port.Cells buf, int i, int advance) {
+        // Set glyph `i`'s advance -- which is how an atomic inline's U+FFFC
+        // is given its box's width (D927): the line breaker and every pen
+        // then measure the box exactly as they measure a glyph.
+        nome.Port.cellsSet(buf, (i * 12) + 3, advance);
+        return 0;
+    }
     public static int shXOffsetAt(nome.Port.Cells buf, int i) {
         return nome.Port.cellsAt(buf, (i * 12) + 4);
     }

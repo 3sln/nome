@@ -820,6 +820,50 @@ public static class Round {
         }
         return 1;
     }
+    public static int RdAtomicStride() {
+        return 6;
+    }
+    public static int RdPlaceAtomics(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics) {
+        // An atomic inline's own fragment and placement (D927). Block
+        // layout never sees an inline box -- a paragraph is one fragment and
+        // its lines are the text stage's -- so an `<img>` on a line had no
+        // placement and every paint step for it was skipped. `atomics` is
+        // six cells a row: the box, the box whose lines hold it, and its
+        // BORDER box's offset and size inside that box's border box, which
+        // the text stage measured on the line. Each placement of the owner
+        // gets one of the box, at the owner's point plus the offset, with a
+        // fragment of the box's size. Answers how many it placed.
+        // 
+        // THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so
+        // `gm-width` reads it back as written whatever the document's mode.
+        int n0 = RdFpCount(placed);
+        int rows = nome.Port.CellsLen(atomics) / RdAtomicStride();
+        int r = 0;
+        int got = 0;
+        while (r < rows) {
+            int at = r * RdAtomicStride();
+            int box = nome.Port.CellsAt(atomics, at);
+            int owner = nome.Port.CellsAt(atomics, at + 1);
+            int p = 0;
+            while (p < n0) {
+                if (RdFpAt(placed, p, RdFpBox()) == owner) {
+                    int f = Fragment.FrPush(frags, box, nome.Port.CellsAt(atomics, at + 4), nome.Port.CellsAt(atomics, at + 5), Wm.WmHorizontalTb(), 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+                    int page = RdFpAt(placed, p, RdFpPage());
+                    int x = RdFpAt(placed, p, RdFpInline()) + nome.Port.CellsAt(atomics, at + 2);
+                    int y = RdFpAt(placed, p, RdFpBlock()) + nome.Port.CellsAt(atomics, at + 3);
+                    nome.Port.CellsPush(placed, page);
+                    nome.Port.CellsPush(placed, box);
+                    nome.Port.CellsPush(placed, f);
+                    nome.Port.CellsPush(placed, x);
+                    nome.Port.CellsPush(placed, y);
+                    got += 1;
+                }
+                p += 1;
+            }
+            r += 1;
+        }
+        return got;
+    }
     public static int RdPlacements(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells placed) {
         // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
         // record. Answers how many.

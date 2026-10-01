@@ -1013,6 +1013,14 @@ func ShAdvanceAt(buf *port.Cells, i int32) int32 {
 	return port.CellsAt(buf, (i*12)+3)
 }
 
+func ShSetAdvance(buf *port.Cells, i int32, advance int32) int32 {
+	// Set glyph `i`'s advance -- which is how an atomic inline's U+FFFC
+	// is given its box's width (D927): the line breaker and every pen
+	// then measure the box exactly as they measure a glyph.
+	port.CellsSet(buf, (i*12)+3, advance)
+	return 0
+}
+
 func ShXOffsetAt(buf *port.Cells, i int32) int32 {
 	return port.CellsAt(buf, (i*12)+4)
 }

@@ -2490,4 +2490,43 @@ public static class Roundtest {
         }
         nome.Port.AssertEq(deepest, 4800, "the deepest fragment is the root's edge plus a block");
     }
+    [Xunit.Fact]
+    public static void TestAnAtomicInlineIsPlacedInItsParagraph() {
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells atomics = nome.Port.NewCells();
+        // Box 4 is a paragraph placed twice, on pages 0 and 1; box 9 is
+        // an image 640 by 320, 128 along and 64 down inside it.
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 4);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 1000);
+        nome.Port.CellsPush(placed, 2000);
+        nome.Port.CellsPush(placed, 1);
+        nome.Port.CellsPush(placed, 4);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 1000);
+        nome.Port.CellsPush(placed, 50);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 5);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(atomics, 9);
+        nome.Port.CellsPush(atomics, 4);
+        nome.Port.CellsPush(atomics, 128);
+        nome.Port.CellsPush(atomics, 64);
+        nome.Port.CellsPush(atomics, 640);
+        nome.Port.CellsPush(atomics, 320);
+        nome.Port.AssertEq(Round.RdPlaceAtomics(frags, placed, atomics), 2, "once per placement of the owner");
+        nome.Port.AssertEq(Round.RdFpCount(placed), 5, "two more placements");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 3, Round.RdFpBox()), 9, "of the image");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 3, Round.RdFpInline()), 1128, "at the owner plus the offset");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 3, Round.RdFpBlock()), 2064, "down too");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 4, Round.RdFpPage()), 1, "and again on the second page");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 4, Round.RdFpBlock()), 114, "where the owner is there");
+        int f = Round.RdFpAt(placed, 3, Round.RdFpFrag());
+        nome.Port.AssertEq(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), 640, "its fragment is its own size");
+        nome.Port.AssertEq(Fragment.FrAt(frags, f, Fragment.FfBlockSize()), 320, "both ways");
+    }
 }

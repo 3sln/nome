@@ -1336,3 +1336,28 @@ fn test_a_cluster_is_spaced_once() {
     crate::port::assert_eq(sh_advance_at(buf, 1), 0, "and a line ending there gives it back");
     crate::port::assert_eq(crate::port::cells_at(out, 2), 100, "from its width too");
 }
+#[test]
+fn test_an_object_is_as_wide_as_its_box() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_letters(run, 2);
+    crate::port::cells_push(run, pa_object());
+    push_letters(run, 1);
+    crate::port::cells_push(run, pa_object());
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 2);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 3);
+    crate::port::cells_push(widths, 0);
+    crate::port::cells_push(widths, 0);
+    crate::port::cells_push(widths, 4000);
+    crate::port::cells_push(widths, 0);
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(pa_object_widths(run, buf, owner, widths), 1, "one object widened");
+    crate::port::assert_eq(sh_advance_at(buf, 2), 4000, "to its box's width");
+    crate::port::assert_eq(sh_advance_at(buf, 1), 10, "and the letters are as they were");
+    crate::port::assert_eq(sh_advance_at(buf, 4), 10, "and a box with no width keeps the font's");
+}

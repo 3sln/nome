@@ -2,6 +2,7 @@
 // source: nome.para
 
 use crate::nome::adjoin::*;
+use crate::nome::blocklayout::*;
 use crate::nome::boxtree::*;
 use crate::nome::cmap::*;
 use crate::nome::display::*;
@@ -12,6 +13,7 @@ use crate::nome::lines::*;
 use crate::nome::lu::*;
 use crate::nome::metrics::*;
 use crate::nome::shape::*;
+use crate::nome::sizing::*;
 use crate::nome::tags::*;
 use crate::nome::wspace::*;
 
@@ -53,6 +55,43 @@ pub fn pa_object() -> i32 {
     // not a line, and the opportunities either side of an object come
     // out of the same table as every other opportunity.
     return 65532;
+}
+pub fn pa_object_widths(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, widths: &mut crate::port::Cells) -> i32 {
+    // Each atomic inline's U+FFFC as wide as its box (D927): `widths`
+    // is every box's MARGIN-BOX inline size, by box, and the object's
+    // first glyph takes its owner's; any further glyph of the same
+    // cluster takes nothing, so the box is counted once. D701 said `the
+    // shaper gives it the box's width` and no host did, so an image on a
+    // line was as wide as the font's `.notdef`. A box with no width here
+    // -- an inline-block, whose size is its own layout's -- is left as
+    // the font has it. Answers how many objects it widened.
+    let n: i32 = sh_buffer_len(buf);
+    let mut i: i32 = 0;
+    let mut seen: i32 = -1;
+    let mut got: i32 = 0;
+    while i < n {
+        let c: i32 = sh_cluster_at(buf, i);
+        if crate::port::cells_at(text, c) == pa_object() {
+            let r#box: i32 = crate::port::cells_at(owner, c);
+            let mut w: i32 = 0;
+            if r#box >= 0 {
+                if r#box < crate::port::cells_len(widths) {
+                    w = crate::port::cells_at(widths, r#box);
+                }
+            }
+            if w > 0 {
+                if c == seen {
+                    sh_set_advance(buf, i, 0);
+                } else {
+                    sh_set_advance(buf, i, w);
+                    got += 1;
+                }
+            }
+        }
+        seen = sh_cluster_at(buf, i);
+        i += 1;
+    }
+    return got;
 }
 pub fn pa_context(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Whether this box establishes an inline formatting context: every
@@ -1254,4 +1293,61 @@ pub fn probe(mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cel
         avail *= 2;
     }
     return acc;
+}
+pub fn pa_outer_inline(model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // A box's MARGIN-BOX inline size out of the box model, or nought
+    // where its size is not definite yet -- an inline-block's, which
+    // is its own layout's, or a percentage's.
+    let size: i32 = bm_at(model, r#box, bm_inline_size());
+    if sz_is_auto(size) == 1 {
+        return 0;
+    }
+    return (size + bm_at(model, r#box, bm_edges_inline_start())) + (bm_at(model, r#box, bm_edges_inline_end()) + (bm_at(model, r#box, bm_margin_inline_start()) + bm_at(model, r#box, 3)));
+}
+pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, x0: i32, y0: i32, align: i32, rtl: i32, avail: i32, indent: i32, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
+    // Where each atomic inline on paragraph `box`'s lines is, as
+    // `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
+    // and its BORDER box's offset and size inside the paragraph's border
+    // box. `x0` and `y0` are the content box's inset, as for the glyphs.
+    // 
+    // ACROSS, its object character's extent on the line -- the walk
+    // `pa-run-of` draws with, so the box lands where the line put it --
+    // past its own start margin. DOWN, its own baseline on the line less
+    // the margin box below it: an image has no baseline, so §10.8.1's
+    // `the baseline is the bottom margin edge` and `lb-atomic-ascent`
+    // put the whole box above it. Answers how many rows it wrote.
+    let count: i32 = ln_line_count(out);
+    let mut i: i32 = 0;
+    let mut got: i32 = 0;
+    while i < count {
+        let lx: i32 = x0 + pa_line_offset(text, out, i, align, rtl, avail, indent);
+        let stretch: i32 = pa_line_stretch(text, out, i, align, avail, indent);
+        let end: i32 = ln_line_end(out, i);
+        let mut c: i32 = ln_line_start(out, i);
+        while c < end {
+            if crate::port::cells_at(text, c) == pa_object() {
+                let ab: i32 = crate::port::cells_at(owner, c);
+                if pa_atomic_box(boxes, ab) == 1 {
+                    if pa_outer_inline(model, ab) > 0 {
+                        if pa_run_extent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
+                            let x: i32 = crate::port::cells_at(ext, 0) + bm_at(model, ab, bm_margin_inline_start());
+                            let w: i32 = bm_at(model, ab, bm_inline_size()) + (bm_at(model, ab, bm_edges_inline_start()) + bm_at(model, ab, bm_edges_inline_end()));
+                            let h: i32 = bm_at(model, ab, bm_block_size()) + (bm_at(model, ab, bm_edges_block_start()) + bm_at(model, ab, bm_edges_block_end()));
+                            let base: i32 = (y0 + pa_line_top_of(out, owner, metrics, r#box, lbs, i)) + pa_box_baseline_of(out, owner, metrics, r#box, i, ab, lbs);
+                            crate::port::cells_push(atomics, ab);
+                            crate::port::cells_push(atomics, r#box);
+                            crate::port::cells_push(atomics, x);
+                            crate::port::cells_push(atomics, (base - bm_at(model, ab, bm_margin_block_end())) - h);
+                            crate::port::cells_push(atomics, w);
+                            crate::port::cells_push(atomics, h);
+                            got += 1;
+                        }
+                    }
+                }
+            }
+            c += 1;
+        }
+        i += 1;
+    }
+    return got;
 }

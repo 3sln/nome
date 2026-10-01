@@ -44,6 +44,43 @@ public static class Para {
         // out of the same table as every other opportunity.
         return 65532;
     }
+    public static int PaObjectWidths(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, nome.Port.Cells widths) {
+        // Each atomic inline's U+FFFC as wide as its box (D927): `widths`
+        // is every box's MARGIN-BOX inline size, by box, and the object's
+        // first glyph takes its owner's; any further glyph of the same
+        // cluster takes nothing, so the box is counted once. D701 said `the
+        // shaper gives it the box's width` and no host did, so an image on a
+        // line was as wide as the font's `.notdef`. A box with no width here
+        // -- an inline-block, whose size is its own layout's -- is left as
+        // the font has it. Answers how many objects it widened.
+        int n = Shape.ShBufferLen(buf);
+        int i = 0;
+        int seen = -1;
+        int got = 0;
+        while (i < n) {
+            int c = Shape.ShClusterAt(buf, i);
+            if (nome.Port.CellsAt(text, c) == PaObject()) {
+                int box = nome.Port.CellsAt(owner, c);
+                int w = 0;
+                if (box >= 0) {
+                    if (box < nome.Port.CellsLen(widths)) {
+                        w = nome.Port.CellsAt(widths, box);
+                    }
+                }
+                if (w > 0) {
+                    if (c == seen) {
+                        Shape.ShSetAdvance(buf, i, 0);
+                    } else {
+                        Shape.ShSetAdvance(buf, i, w);
+                        got += 1;
+                    }
+                }
+            }
+            seen = Shape.ShClusterAt(buf, i);
+            i += 1;
+        }
+        return got;
+    }
     public static int PaContext(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int box) {
         // Whether this box establishes an inline formatting context: every
         // in-flow child inline, and at least one of them.
@@ -1244,5 +1281,62 @@ public static class Para {
             avail *= 2;
         }
         return acc;
+    }
+    public static int PaOuterInline(nome.Port.Cells model, int box) {
+        // A box's MARGIN-BOX inline size out of the box model, or nought
+        // where its size is not definite yet -- an inline-block's, which
+        // is its own layout's, or a percentage's.
+        int size = Blocklayout.BmAt(model, box, Blocklayout.BmInlineSize());
+        if (Sizing.SzIsAuto(size) == 1) {
+            return 0;
+        }
+        return (size + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart())) + (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()) + (Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()) + Blocklayout.BmAt(model, box, 3)));
+    }
+    public static int PaPlaceAtomics(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells owner, nome.Port.Cells metrics, nome.Port.Cells boxes, nome.Port.Cells model, int box, int x0, int y0, int align, int rtl, int avail, int indent, nome.Port.Cells lbs, nome.Port.Cells ext, nome.Port.Cells atomics) {
+        // Where each atomic inline on paragraph `box`'s lines is, as
+        // `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
+        // and its BORDER box's offset and size inside the paragraph's border
+        // box. `x0` and `y0` are the content box's inset, as for the glyphs.
+        // 
+        // ACROSS, its object character's extent on the line -- the walk
+        // `pa-run-of` draws with, so the box lands where the line put it --
+        // past its own start margin. DOWN, its own baseline on the line less
+        // the margin box below it: an image has no baseline, so §10.8.1's
+        // `the baseline is the bottom margin edge` and `lb-atomic-ascent`
+        // put the whole box above it. Answers how many rows it wrote.
+        int count = Lines.LnLineCount(@out);
+        int i = 0;
+        int got = 0;
+        while (i < count) {
+            int lx = x0 + PaLineOffset(text, @out, i, align, rtl, avail, indent);
+            int stretch = PaLineStretch(text, @out, i, align, avail, indent);
+            int end = Lines.LnLineEnd(@out, i);
+            int c = Lines.LnLineStart(@out, i);
+            while (c < end) {
+                if (nome.Port.CellsAt(text, c) == PaObject()) {
+                    int ab = nome.Port.CellsAt(owner, c);
+                    if (PaAtomicBox(boxes, ab) == 1) {
+                        if (PaOuterInline(model, ab) > 0) {
+                            if (PaRunExtent(text, buf, @out, owner, ab, i, lx, stretch, ext) == 1) {
+                                int x = nome.Port.CellsAt(ext, 0) + Blocklayout.BmAt(model, ab, Blocklayout.BmMarginInlineStart());
+                                int w = Blocklayout.BmAt(model, ab, Blocklayout.BmInlineSize()) + (Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesInlineEnd()));
+                                int h = Blocklayout.BmAt(model, ab, Blocklayout.BmBlockSize()) + (Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesBlockEnd()));
+                                int @base = (y0 + PaLineTopOf(@out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(@out, owner, metrics, box, i, ab, lbs);
+                                nome.Port.CellsPush(atomics, ab);
+                                nome.Port.CellsPush(atomics, box);
+                                nome.Port.CellsPush(atomics, x);
+                                nome.Port.CellsPush(atomics, (@base - Blocklayout.BmAt(model, ab, Blocklayout.BmMarginBlockEnd())) - h);
+                                nome.Port.CellsPush(atomics, w);
+                                nome.Port.CellsPush(atomics, h);
+                                got += 1;
+                            }
+                        }
+                    }
+                }
+                c += 1;
+            }
+            i += 1;
+        }
+        return got;
     }
 }

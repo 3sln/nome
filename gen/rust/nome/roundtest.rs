@@ -2503,3 +2503,42 @@ fn test_a_placement_adds_the_parents_offset() {
     }
     crate::port::assert_eq(deepest, 4800, "the deepest fragment is the root's edge plus a block");
 }
+#[test]
+fn test_an_atomic_inline_is_placed_in_its_paragraph() {
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let atomics: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // Box 4 is a paragraph placed twice, on pages 0 and 1; box 9 is
+    // an image 640 by 320, 128 along and 64 down inside it.
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 4);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 1000);
+    crate::port::cells_push(placed, 2000);
+    crate::port::cells_push(placed, 1);
+    crate::port::cells_push(placed, 4);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 1000);
+    crate::port::cells_push(placed, 50);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 5);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(atomics, 9);
+    crate::port::cells_push(atomics, 4);
+    crate::port::cells_push(atomics, 128);
+    crate::port::cells_push(atomics, 64);
+    crate::port::cells_push(atomics, 640);
+    crate::port::cells_push(atomics, 320);
+    crate::port::assert_eq(rd_place_atomics(frags, placed, atomics), 2, "once per placement of the owner");
+    crate::port::assert_eq(rd_fp_count(placed), 5, "two more placements");
+    crate::port::assert_eq(rd_fp_at(placed, 3, rd_fp_box()), 9, "of the image");
+    crate::port::assert_eq(rd_fp_at(placed, 3, rd_fp_inline()), 1128, "at the owner plus the offset");
+    crate::port::assert_eq(rd_fp_at(placed, 3, rd_fp_block()), 2064, "down too");
+    crate::port::assert_eq(rd_fp_at(placed, 4, rd_fp_page()), 1, "and again on the second page");
+    crate::port::assert_eq(rd_fp_at(placed, 4, rd_fp_block()), 114, "where the owner is there");
+    let f: i32 = rd_fp_at(placed, 3, rd_fp_frag());
+    crate::port::assert_eq(fr_at(frags, f, ff_inline_size()), 640, "its fragment is its own size");
+    crate::port::assert_eq(fr_at(frags, f, ff_block_size()), 320, "both ways");
+}

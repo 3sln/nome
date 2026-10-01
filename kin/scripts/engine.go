@@ -1086,8 +1086,8 @@ func main() {
 		doc.LayoutFacts(g, facts, model)
 		lines, heights := port.NewCells(), port.NewCells()
 		doc.TextPass(g, facts, model, lines, heights,
-			port.NewCells(), port.NewCells(), port.NewCells(), 25600,
-			wm.WmLtr())
+			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+			25600, wm.WmLtr())
 		var out []int32
 		for b := int32(0); b < doc.BoxCount(g); b++ {
 			if n := blocklayout.BlLineCount(lines, b); n > 0 {
@@ -1563,6 +1563,61 @@ func main() {
 	plain := imgOnly(``)
 	check("and a block image with no size is its natural size, laid out as one",
 		fmt.Sprint(displaylist.DlImageW(plain, 0), displaylist.DlImageH(plain, 0)), "2560 1280")
+	// AND AN INLINE IMAGE IS DRAWN ON ITS LINE (D927): it wrote no command at
+	// all, because block layout never sees an inline box. Its object character
+	// is its own width now, its line metrics its margin box, and it is placed
+	// where the line put it -- here after two 40px... characters of text.
+	inlineDoc := func(body string) *port.Cells {
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/n/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			if strings.HasSuffix(u, ".ttf") {
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			}
+			return resources.Outcome{Kind: resources.Found, Bytes: onePNG(40, 20)}
+		})
+		g := nomeapi.New(cfg)
+		doc := g.Expand(`<html><head><style>@font-face{font-family:A;src:url(a.ttf)}` +
+			`body{margin:0;display:contents}p{margin:0;font:16px A;line-height:20px}` +
+			`</style></head><body>` + body + `</body></html>`)
+		doc.Resolve(g)
+		pr := g.Project(doc, nomeapi.Medium{Inline: 25600, FirstRoom: 25600,
+			NextRoom: 25600, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()})
+		tape := port.NewCells()
+		pr.DisplayList(g, doc, 0, tape)
+		return tape
+	}
+	inl := inlineDoc(`<p><img src="p.png"></p>`)
+	inlAt := int32(-1)
+	for at := int32(0); at < port.CellsLen(inl); at = displaylist.DlNext(inl, at) {
+		if displaylist.DlOp(inl, at) == displaylist.DlImage() {
+			inlAt = at
+		}
+	}
+	inlDesc := "none"
+	if inlAt >= 0 {
+		inlDesc = fmt.Sprint(displaylist.DlImageX(inl, inlAt), displaylist.DlImageY(inl, inlAt),
+			displaylist.DlImageW(inl, inlAt), displaylist.DlImageH(inl, inlAt))
+	}
+	check("an inline image is drawn on its line at its own size", inlDesc, "0 0 2560 1280")
+	// AND AFTER TEXT IT IS PAST THE TEXT'S ADVANCE, with the glyphs still drawn
+	// and their pen moved by the image's width, not by `.notdef`'s.
+	after := inlineDoc(`<p>ab<img src="p.png">c</p>`)
+	var imgX, glyphRuns int32 = -1, 0
+	var lastGlyphX int32 = -1
+	for at := int32(0); at < port.CellsLen(after); at = displaylist.DlNext(after, at) {
+		switch displaylist.DlOp(after, at) {
+		case displaylist.DlImage():
+			imgX = displaylist.DlImageX(after, at)
+		case displaylist.DlGlyphs():
+			glyphRuns++
+			if n := displaylist.DlGlyphCount(after, at); n > 0 {
+				lastGlyphX = displaylist.DlGlyphX(after, at, n-1)
+			}
+		}
+	}
+	check("and after text it is past the text, with the text after it past the image",
+		fmt.Sprint(imgX > 0, glyphRuns > 0, lastGlyphX >= imgX+2560), "true true true")
 	cover := imgOnly(`width:40px;height:40px;object-fit:cover`)
 	check("and cover in a square box is clipped to it",
 		fmt.Sprint(displaylist.DlOp(cover, 0) == displaylist.DlClipPush(), displaylist.DlCount(cover)),

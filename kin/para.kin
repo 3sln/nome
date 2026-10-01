@@ -51,6 +51,12 @@
                                 ln-expansion ln-word-separator
                                 ln-fit-hyphens ln-fit-hyphens-ti]]
             [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
+            [nome.blocklayout :refer [bm-at bm-inline-size bm-block-size
+                                      bm-edges-inline-start bm-edges-inline-end
+                                      bm-edges-block-start bm-edges-block-end
+                                      bm-margin-inline-start
+                                      bm-margin-block-end]]
+            [nome.sizing :refer [sz-is-auto]]
             [nome.linebox :refer [lb-stride lb-count lb-height
                                   lb-baseline-from-top
                                   lb-row-baseline-from-top]]
@@ -60,7 +66,7 @@
             [nome.shape :refer [sh-glyph-at sh-advance-at sh-hidden-at
                                 sh-x-offset-at sh-y-offset-at
                                 sh-slice-first sh-slice-last sh-cluster-at
-                                sh-buffer-len]]
+                                sh-buffer-len sh-set-advance]]
             [kin.lang :refer [defn return let set while if comment do
                               and or + - * < > <= >= == != quot rem]]))
 
@@ -111,6 +117,37 @@
   (comment "not a line, and the opportunities either side of an object come")
   (comment "out of the same table as every other opportunity.")
   (return 65532))
+
+(defn ^:pub ^I32 pa-object-widths [^Cells text ^:mut ^Cells buf ^Cells owner
+                                   ^Cells widths]
+  (comment "Each atomic inline's U+FFFC as wide as its box (D927): `widths`")
+  (comment "is every box's MARGIN-BOX inline size, by box, and the object's")
+  (comment "first glyph takes its owner's; any further glyph of the same")
+  (comment "cluster takes nothing, so the box is counted once. D701 said `the")
+  (comment "shaper gives it the box's width` and no host did, so an image on a")
+  (comment "line was as wide as the font's `.notdef`. A box with no width here")
+  (comment "-- an inline-block, whose size is its own layout's -- is left as")
+  (comment "the font has it. Answers how many objects it widened.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 seen -1
+        ^:mut ^I32 got 0]
+    (while (< i n)
+      (do (let [^I32 c (sh-cluster-at buf i)]
+            (if (== (cells-at text c) (pa-object))
+              (let [^I32 box (cells-at owner c)
+                    ^:mut ^I32 w 0]
+                (if (>= box 0)
+                  (if (< box (cells-len widths))
+                    (set w (cells-at widths box))))
+                (if (> w 0)
+                  (if (== c seen)
+                    (sh-set-advance buf i 0)
+                    (do (sh-set-advance buf i w)
+                        (set got (+ got 1))))))))
+            (set seen (sh-cluster-at buf i))
+            (set i (+ i 1))))
+    (return got)))
 
 (defn ^:pub ^I32 pa-context [^Cells boxes ^Cells kids ^Cells facts ^I32 box]
   (comment "Whether this box establishes an inline formatting context: every")
@@ -1305,3 +1342,74 @@
                     (set e (+ e 1)))))
             (set avail (* avail 2)))))
     (return acc)))
+
+;; ------------------------------------------------- an atomic inline's place
+
+(defn ^:pub ^I32 pa-outer-inline [^Cells model ^I32 box]
+  (comment "A box's MARGIN-BOX inline size out of the box model, or nought")
+  (comment "where its size is not definite yet -- an inline-block's, which")
+  (comment "is its own layout's, or a percentage's.")
+  (let [^I32 size (bm-at model box (bm-inline-size))]
+    (if (== (sz-is-auto size) 1)
+      (return 0))
+    (return (+ (+ size (bm-at model box (bm-edges-inline-start)))
+               (+ (bm-at model box (bm-edges-inline-end))
+                  (+ (bm-at model box (bm-margin-inline-start))
+                     (bm-at model box 3)))))))
+
+(defn ^:pub ^I32 pa-place-atomics [^Cells text ^Cells buf ^Cells out
+                                   ^Cells owner ^Cells metrics ^Cells boxes
+                                   ^Cells model ^I32 box ^I32 x0 ^I32 y0
+                                   ^I32 align ^I32 rtl ^I32 avail ^I32 indent
+                                   ^:mut ^Cells lbs ^:mut ^Cells ext
+                                   ^:mut ^Cells atomics]
+  (comment "Where each atomic inline on paragraph `box`'s lines is, as")
+  (comment "`rd-place-atomics`' six-cell rows (D927): the box, the paragraph,")
+  (comment "and its BORDER box's offset and size inside the paragraph's border")
+  (comment "box. `x0` and `y0` are the content box's inset, as for the glyphs.")
+  (comment "")
+  (comment "ACROSS, its object character's extent on the line -- the walk")
+  (comment "`pa-run-of` draws with, so the box lands where the line put it --")
+  (comment "past its own start margin. DOWN, its own baseline on the line less")
+  (comment "the margin box below it: an image has no baseline, so §10.8.1's")
+  (comment "`the baseline is the bottom margin edge` and `lb-atomic-ascent`")
+  (comment "put the whole box above it. Answers how many rows it wrote.")
+  (let [^I32 count (ln-line-count out)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 got 0]
+    (while (< i count)
+      (let [^I32 lx (+ x0 (pa-line-offset text out i align rtl avail indent))
+            ^I32 stretch (pa-line-stretch text out i align avail indent)
+            ^I32 end (ln-line-end out i)
+            ^:mut ^I32 c (ln-line-start out i)]
+        (while (< c end)
+          (do (if (== (cells-at text c) (pa-object))
+                (let [^I32 ab (cells-at owner c)]
+                  (if (== (pa-atomic-box boxes ab) 1)
+                    (if (> (pa-outer-inline model ab) 0)
+                      (if (== (pa-run-extent text buf out owner ab i lx stretch
+                                             ext) 1)
+                        (let [^I32 x (+ (cells-at ext 0)
+                                        (bm-at model ab (bm-margin-inline-start)))
+                              ^I32 w (+ (bm-at model ab (bm-inline-size))
+                                        (+ (bm-at model ab (bm-edges-inline-start))
+                                           (bm-at model ab (bm-edges-inline-end))))
+                              ^I32 h (+ (bm-at model ab (bm-block-size))
+                                        (+ (bm-at model ab (bm-edges-block-start))
+                                           (bm-at model ab (bm-edges-block-end))))
+                              ^I32 base (+ (+ y0 (pa-line-top-of out owner metrics
+                                                                 box lbs i))
+                                           (pa-box-baseline-of out owner metrics
+                                                               box i ab lbs))]
+                          (cells-push atomics ab)
+                          (cells-push atomics box)
+                          (cells-push atomics x)
+                          (cells-push atomics (- (- base (bm-at model ab
+                                                                (bm-margin-block-end)))
+                                                 h))
+                          (cells-push atomics w)
+                          (cells-push atomics h)
+                          (set got (+ got 1))))))))
+              (set c (+ c 1))))
+        (set i (+ i 1))))
+    (return got)))

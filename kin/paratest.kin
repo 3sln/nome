@@ -38,7 +38,7 @@
                                pa-first-line pa-lines-of pa-owner-of
                                pa-metric-at pa-line-boxes pa-line-box-height
                                pa-height-of pa-line-top-of pa-atomic-box
-                               pa-object pa-lines-t pa-lines-indent pa-run-of
+                               pa-object pa-object-widths pa-lines-t pa-lines-indent pa-run-of
                                pa-text-stride
                                pa-text-strictness pa-text-words pa-text-cjk
                                pa-text-wrap pa-text-at pa-text-tailor
@@ -1514,3 +1514,25 @@
     (pa-trim-spacing text buf letters out)
     (assert-eq (sh-advance-at buf 1) 0 "and a line ending there gives it back")
     (assert-eq (cells-at out 2) 100 "from its width too")))
+
+;; AND THE OBJECT IS AS WIDE AS ITS BOX (D927): D701 said the shaper gives U+FFFC
+;; its box's width and no host did, so an image on a line was as wide as the
+;; font's `.notdef`. Box 2 owns the object and is 4000 wide; the letters keep the
+;; ten they were shaped with; and an object whose box has no width -- an
+;; inline-block, sized by its own layout -- is left as the font had it.
+(deftest test-an-object-is-as-wide-as-its-box
+  (let [^Cells run (new-cells) ^Cells buf (new-cells) ^Cells owner (new-cells)
+        ^Cells widths (new-cells)]
+    (push-letters run 2)
+    (cells-push run (pa-object))
+    (push-letters run 1)
+    (cells-push run (pa-object))
+    (cells-push owner 1) (cells-push owner 1) (cells-push owner 2)
+    (cells-push owner 1) (cells-push owner 3)
+    (cells-push widths 0) (cells-push widths 0) (cells-push widths 4000)
+    (cells-push widths 0)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-object-widths run buf owner widths) 1 "one object widened")
+    (assert-eq (sh-advance-at buf 2) 4000 "to its box's width")
+    (assert-eq (sh-advance-at buf 1) 10 "and the letters are as they were")
+    (assert-eq (sh-advance-at buf 4) 10 "and a box with no width keeps the font's")))

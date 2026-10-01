@@ -1085,7 +1085,7 @@ public final class Document {
                         nome.Port.Cells model, nome.Port.Cells lines,
                         nome.Port.Cells heights, nome.Port.Cells texts,
                         nome.Port.Cells runs, nome.Port.Cells uni,
-                        int inline, int dir) {
+                        nome.Port.Cells atomics, int inline, int dir) {
         boxTree(e);
         int n = boxCount(e);
         // EVERY BOX'S USED CONTENT WIDTH (D865), which a paragraph breaks to:
@@ -1118,7 +1118,7 @@ public final class Document {
         // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
         // host's `lineMetrics` has the rest.
         FaceSet fset = faceSet();
-        nome.Port.Cells lmetrics = lineMetrics(e, n, fset);
+        nome.Port.Cells lmetrics = lineMetrics(e, n, fset, model);
         nome.Port.Cells lbs = nome.Port.newCells();
         for (int b = 0; b < n; b++) {
             nome.Port.cellsPush(lines, 0);
@@ -1249,6 +1249,12 @@ public final class Document {
                 start = end;
             }
             int upem = Integer.parseInt(faceAt(pface)[1]);
+            // AND EACH ATOMIC INLINE'S OBJECT AS WIDE AS ITS MARGIN BOX (D927).
+            nome.Port.Cells owidths = nome.Port.newCells();
+            for (int ob = 0; ob < n; ob++) {
+                nome.Port.cellsPush(owidths, nome.Para.paOuterInline(model, ob));
+            }
+            nome.Para.paObjectWidths(cps, buf, owner, owidths);
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             nome.Port.Cells letters = nome.Port.newCells();
             nome.Port.Cells words = nome.Port.newCells();
@@ -1300,6 +1306,14 @@ public final class Document {
             }
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             nome.Para.paTrimSpacing(cps, buf, letters, out);
+            // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927).
+            {
+                int[] ata = textAlign(el);
+                nome.Para.paPlaceAtomics(cps, buf, out, owner, lmetrics, boxes, model, b,
+                    nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmEdgesInlineStart()),
+                    nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmEdgesBlockStart()),
+                    ata[0], ata[1], avail, indent, lbs, nome.Port.newCells(), atomics);
+            }
             nome.Port.cellsSet(lines, b * nome.Blocklayout.blLinesStride(), count);
             nome.Port.cellsSet(lines, b * nome.Blocklayout.blLinesStride() + 1,
                 nome.Port.cellsLen(heights));
@@ -4239,7 +4253,8 @@ public final class Document {
     }
 
     /** `nome.linebox`'s arena, one row per box (D896); see the Go host. */
-    private nome.Port.Cells lineMetrics(nome.Engine e, int n, FaceSet fset) {
+    private nome.Port.Cells lineMetrics(nome.Engine e, int n, FaceSet fset,
+            nome.Port.Cells model) {
         nome.Port.Cells out = nome.Port.newCells();
         boolean have = faceCount() > 0;
         for (int b = 0; b < n; b++) {
@@ -4265,6 +4280,21 @@ public final class Document {
                 lh = lineHeightOf(el);
                 if (lh <= 0) lh = asc + desc;
                 va = verticalAlign(el, size, lh);
+            }
+            // AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927); see the Go
+            // host's `lineMetrics`.
+            if (el >= 0 && nome.Para.paAtomicBox(boxes, b) == 1 && imageOf(el)[2] != 0) {
+                int bs = nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmBlockSize());
+                if (nome.Sizing.szIsAuto(bs) == 0) {
+                    int hgt = bs
+                        + nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmEdgesBlockStart())
+                        + nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmEdgesBlockEnd())
+                        + nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmMarginBlockStart())
+                        + nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmMarginBlockEnd());
+                    asc = nome.Linebox.lbAtomicAscent(hgt, 0, 0, 1);
+                    desc = nome.Linebox.lbAtomicDescent(hgt, 0, 0, 1);
+                    lh = hgt;
+                }
             }
             // THE PARENT IS THE STRUT; the Go host's comment has the rest.
             for (int v : new int[] {asc, desc, lh, va[0], va[1], 0, xh}) {

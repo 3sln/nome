@@ -1356,3 +1356,28 @@ func TestAClusterIsSpacedOnce(t *testing.T) {
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 0, "and a line ending there gives it back")
 	port.AssertEq(t, port.CellsAt(out, 2), 100, "from its width too")
 }
+
+func TestAnObjectIsAsWideAsItsBox(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var widths *port.Cells = port.NewCells()
+	pushLetters(run, 2)
+	port.CellsPush(run, para.PaObject())
+	pushLetters(run, 1)
+	port.CellsPush(run, para.PaObject())
+	port.CellsPush(owner, 1)
+	port.CellsPush(owner, 1)
+	port.CellsPush(owner, 2)
+	port.CellsPush(owner, 1)
+	port.CellsPush(owner, 3)
+	port.CellsPush(widths, 0)
+	port.CellsPush(widths, 0)
+	port.CellsPush(widths, 4000)
+	port.CellsPush(widths, 0)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, para.PaObjectWidths(run, buf, owner, widths), 1, "one object widened")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 2), 4000, "to its box's width")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 10, "and the letters are as they were")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 4), 10, "and a box with no width keeps the font's")
+}

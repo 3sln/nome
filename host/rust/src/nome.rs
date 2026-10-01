@@ -2164,8 +2164,10 @@ impl Engine {
         let mut texts = port::Cells::new();
         let mut runs = port::Cells::new();
         let mut uni = port::Cells::new();
+        let mut atomics = port::Cells::new();
         d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
-                    &mut texts, &mut runs, &mut uni, m.inline, m.dir);
+                    &mut texts, &mut runs, &mut uni, &mut atomics, m.inline,
+                    m.dir);
         // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
         // (D883), after the text pass's percentage paddings (D885).
         blocklayout::bm_resolve_blocks(&mut model, &mut facts, &mut boxes, &mut kids, root_box,
@@ -2221,6 +2223,8 @@ impl Engine {
         // `rd-placements` accumulates each parent's offset down the path (D832).
         let mut placed = port::Cells::new();
         round::rd_placements(&mut frags, &mut links, &mut pagefrags, &mut placed);
+        // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
+        round::rd_place_atomics(&mut frags, &mut placed, &mut atomics);
         d.boxes = Some((boxes, kids, root_box));
         Projection {
             state: out,
@@ -5522,7 +5526,7 @@ impl Document {
                      model: &mut port::Cells, lines: &mut port::Cells,
                      heights: &mut port::Cells, texts: &mut port::Cells,
                      runs: &mut port::Cells, uni: &mut port::Cells,
-                     inline: i32, dir: i32) -> i32 {
+                     atomics: &mut port::Cells, inline: i32, dir: i32) -> i32 {
         self.box_tree(e);
         let n = self.box_count(e);
         // EVERY BOX'S USED CONTENT WIDTH (D865), which a paragraph breaks to:
@@ -5558,7 +5562,7 @@ impl Document {
         // THE LINE-BOX METRICS, one `nome.linebox` row per box (D896); the Go
         // host's `lineMetrics` has the rest.
         let mut fset = self.face_set();
-        let mut lmetrics = self.line_metrics(e, n, &mut fset);
+        let mut lmetrics = self.line_metrics(e, n, &mut fset, model);
         let mut lbs = port::Cells::new();
         let mut measured = 0;
         for b in 0..n {
@@ -5726,6 +5730,13 @@ impl Document {
                 start = end;
             }
             let (_, upem, _) = self.face_at(pface as usize);
+            // AND EACH ATOMIC INLINE'S OBJECT AS WIDE AS ITS MARGIN BOX (D927).
+            let mut owidths = port::Cells::new();
+            for ob in 0..n {
+                let w = para::pa_outer_inline(model, ob);
+                port::cells_push(&mut owidths, w);
+            }
+            para::pa_object_widths(&mut cps, &mut buf, &mut owner, &mut owidths);
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             let mut letters = port::Cells::new();
             let mut words = port::Cells::new();
@@ -5794,6 +5805,18 @@ impl Document {
             }
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             para::pa_trim_spacing(&mut cps, &mut buf, &mut letters, &mut out);
+            // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927).
+            {
+                let (aalign, artl) = self.text_align(el);
+                let ax0 = blocklayout::bm_at(model, b, blocklayout::bm_edges_inline_start());
+                let ay0 = blocklayout::bm_at(model, b, blocklayout::bm_edges_block_start());
+                let (mut boxes, kids, root) = self.boxes.take().unwrap();
+                para::pa_place_atomics(&mut cps, &mut buf, &mut out, &mut owner,
+                                       &mut lmetrics, &mut boxes, model, b, ax0, ay0,
+                                       aalign, artl, avail, indent, &mut lbs,
+                                       &mut port::Cells::new(), atomics);
+                self.boxes = Some((boxes, kids, root));
+            }
             // ONE HEIGHT PER LINE, all the same, which is the ONE-FONT boundary:
             // `pa_line_height` is "for a paragraph in ONE font".
             port::cells_set(lines, b * blocklayout::bl_lines_stride(), count);
@@ -6978,7 +7001,8 @@ impl Document {
     /// the cascade expands the shorthand into them (D869).
     /// `nome.linebox`'s arena, one seven-cell row per box (D896); see the Go
     /// host's `lineMetrics`.
-    fn line_metrics(&mut self, e: &Engine, n: i32, fs: &mut FaceSet) -> port::Cells {
+    fn line_metrics(&mut self, e: &Engine, n: i32, fs: &mut FaceSet,
+                    model: &mut port::Cells) -> port::Cells {
         let mut out = port::Cells::new();
         let have = self.face_count() > 0;
         for b in 0..n {
@@ -7016,6 +7040,26 @@ impl Document {
                 let (a, s) = self.vertical_align(el, size, lh);
                 align = a;
                 shift = s;
+            }
+            // AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927); see the Go
+            // host's `lineMetrics`.
+            if el >= 0 {
+                let (mut boxes, kids, root) = self.boxes.take().unwrap();
+                let atomic = para::pa_atomic_box(&mut boxes, b);
+                self.boxes = Some((boxes, kids, root));
+                if atomic == 1 && self.image_of(el).2 {
+                    let bs = blocklayout::bm_at(model, b, blocklayout::bm_block_size());
+                    if sizing::sz_is_auto(bs) == 0 {
+                        let hgt = bs
+                            + blocklayout::bm_at(model, b, blocklayout::bm_edges_block_start())
+                            + blocklayout::bm_at(model, b, blocklayout::bm_edges_block_end())
+                            + blocklayout::bm_at(model, b, blocklayout::bm_margin_block_start())
+                            + blocklayout::bm_at(model, b, blocklayout::bm_margin_block_end());
+                        asc = linebox::lb_atomic_ascent(hgt, 0, 0, 1);
+                        desc = linebox::lb_atomic_descent(hgt, 0, 0, 1);
+                        lh = hgt;
+                    }
+                }
             }
             // THE PARENT IS THE STRUT; the Go host's comment has the rest.
             for v in [asc, desc, lh, align, shift, 0, xh] {

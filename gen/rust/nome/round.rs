@@ -828,6 +828,50 @@ pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate
     }
     return 1;
 }
+pub fn rd_atomic_stride() -> i32 {
+    return 6;
+}
+pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells) -> i32 {
+    // An atomic inline's own fragment and placement (D927). Block
+    // layout never sees an inline box -- a paragraph is one fragment and
+    // its lines are the text stage's -- so an `<img>` on a line had no
+    // placement and every paint step for it was skipped. `atomics` is
+    // six cells a row: the box, the box whose lines hold it, and its
+    // BORDER box's offset and size inside that box's border box, which
+    // the text stage measured on the line. Each placement of the owner
+    // gets one of the box, at the owner's point plus the offset, with a
+    // fragment of the box's size. Answers how many it placed.
+    // 
+    // THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so
+    // `gm-width` reads it back as written whatever the document's mode.
+    let n0: i32 = rd_fp_count(placed);
+    let rows: i32 = crate::port::cells_len(atomics) / rd_atomic_stride();
+    let mut r: i32 = 0;
+    let mut got: i32 = 0;
+    while r < rows {
+        let at: i32 = r * rd_atomic_stride();
+        let r#box: i32 = crate::port::cells_at(atomics, at);
+        let owner: i32 = crate::port::cells_at(atomics, at + 1);
+        let mut p: i32 = 0;
+        while p < n0 {
+            if rd_fp_at(placed, p, rd_fp_box()) == owner {
+                let f: i32 = fr_push(frags, r#box, crate::port::cells_at(atomics, at + 4), crate::port::cells_at(atomics, at + 5), wm_horizontal_tb(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+                let page: i32 = rd_fp_at(placed, p, rd_fp_page());
+                let x: i32 = rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2);
+                let y: i32 = rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(atomics, at + 3);
+                crate::port::cells_push(placed, page);
+                crate::port::cells_push(placed, r#box);
+                crate::port::cells_push(placed, f);
+                crate::port::cells_push(placed, x);
+                crate::port::cells_push(placed, y);
+                got += 1;
+            }
+            p += 1;
+        }
+        r += 1;
+    }
+    return got;
+}
 pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells) -> i32 {
     // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
     // record. Answers how many.

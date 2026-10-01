@@ -890,6 +890,52 @@ func rdPlaceDescend(frags *port.Cells, links *port.Cells, f int32, page int32, i
 	return 1
 }
 
+func RdAtomicStride() int32 {
+	return 6
+}
+
+func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells) int32 {
+	// An atomic inline's own fragment and placement (D927). Block
+	// layout never sees an inline box -- a paragraph is one fragment and
+	// its lines are the text stage's -- so an `<img>` on a line had no
+	// placement and every paint step for it was skipped. `atomics` is
+	// six cells a row: the box, the box whose lines hold it, and its
+	// BORDER box's offset and size inside that box's border box, which
+	// the text stage measured on the line. Each placement of the owner
+	// gets one of the box, at the owner's point plus the offset, with a
+	// fragment of the box's size. Answers how many it placed.
+	//
+	// THE SIZE IS PHYSICAL and the fragment says `horizontal-tb`, so
+	// `gm-width` reads it back as written whatever the document's mode.
+	var n0 int32 = RdFpCount(placed)
+	var rows int32 = port.CellsLen(atomics) / RdAtomicStride()
+	var r int32 = 0
+	var got int32 = 0
+	for r < rows {
+		var at int32 = r * RdAtomicStride()
+		var box int32 = port.CellsAt(atomics, at)
+		var owner int32 = port.CellsAt(atomics, at+1)
+		var p int32 = 0
+		for p < n0 {
+			if RdFpAt(placed, p, RdFpBox()) == owner {
+				var f int32 = fragment.FrPush(frags, box, port.CellsAt(atomics, at+4), port.CellsAt(atomics, at+5), wm.WmHorizontalTb(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+				var page int32 = RdFpAt(placed, p, RdFpPage())
+				var x int32 = RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)
+				var y int32 = RdFpAt(placed, p, RdFpBlock()) + port.CellsAt(atomics, at+3)
+				port.CellsPush(placed, page)
+				port.CellsPush(placed, box)
+				port.CellsPush(placed, f)
+				port.CellsPush(placed, x)
+				port.CellsPush(placed, y)
+				got += 1
+			}
+			p += 1
+		}
+		r += 1
+	}
+	return got
+}
+
 func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, placed *port.Cells) int32 {
 	// Every fragment's placement on its page, in `rd-fp-*`'s five-cell
 	// record. Answers how many.

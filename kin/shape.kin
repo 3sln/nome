@@ -620,6 +620,13 @@
 (defn ^:pub ^I32 sh-advance-at [^Cells buf ^I32 i]
   (return (cells-at buf (+ (* i 12) 3))))
 
+(defn ^:pub ^I32 sh-set-advance [^:mut ^Cells buf ^I32 i ^I32 advance]
+  (comment "Set glyph `i`'s advance -- which is how an atomic inline's U+FFFC")
+  (comment "is given its box's width (D927): the line breaker and every pen")
+  (comment "then measure the box exactly as they measure a glyph.")
+  (cells-set buf (+ (* i 12) 3) advance)
+  (return 0))
+
 (defn ^:pub ^I32 sh-x-offset-at [^Cells buf ^I32 i]
   (return (cells-at buf (+ (* i 12) 4))))
 
