@@ -71,8 +71,7 @@
       (return 1))
     (return 0)))
 
-(defn ^I32 fx-free-space [^Cells items ^Cells target ^Cells frozen
-                          ^I32 inner]
+(defn ^I32 fx-free-space [^Cells items ^Cells w ^I32 at ^I32 inner]
   (comment "§9.7 steps 3 and 4's shared sum: the container less the outer")
   (comment "size of every item, TARGET for the frozen ones and BASE for the")
   (comment "rest. The two steps are one function because they are one")
@@ -82,8 +81,8 @@
         ^:mut ^I32 sum 0
         ^:mut ^I32 i 0]
     (while (< i n)
-      (do (if (== (cells-at frozen i) 1)
-            (set sum (+ sum (+ (cells-at target i) (fx-extra items i))))
+      (do (if (== (cells-at w (+ (+ at n) i)) 1)
+            (set sum (+ sum (+ (cells-at w (+ at i)) (fx-extra items i))))
             (set sum (+ sum (+ (fx-base items i) (fx-extra items i)))))
           (set i (+ i 1))))
     (return (- inner sum))))
@@ -98,7 +97,7 @@
     (return (fx-grow items i)))
   (return (fx-shrink items i)))
 
-(defn ^I32 fx-distribute [^Cells items ^:mut ^Cells target ^Cells frozen
+(defn ^I32 fx-distribute [^Cells items ^:mut ^Cells w ^I32 at
                           ^I32 growing ^I32 remaining ^I32 factors]
   (comment "§9.7 step 4c: the free space, shared among the unfrozen items.")
   (comment "")
@@ -118,9 +117,9 @@
         ^:mut ^I32 k 0]
     (if (== growing 1)
       (while (< k n)
-        (do (if (== (cells-at frozen k) 0)
+        (do (if (== (cells-at w (+ (+ at n) k)) 0)
               (if (> factors 0)
-                (cells-set target k
+                (cells-set w (+ at k)
                            (+ (fx-base items k)
                               (i32 (quot (* (i64 remaining)
                                             (i64 (fx-grow items k)))
@@ -132,16 +131,16 @@
         (comment "units is already past i32 for one 300px item, and the share")
         (comment "multiplies that by the space again.")
         (while (< k n)
-          (do (if (== (cells-at frozen k) 0)
+          (do (if (== (cells-at w (+ (+ at n) k)) 0)
                 (set scaled-total (+ scaled-total
                                      (* (i64 (fx-shrink items k))
                                         (i64 (fx-base items k))))))
               (set k (+ k 1))))
         (set k 0)
         (while (< k n)
-          (do (if (== (cells-at frozen k) 0)
+          (do (if (== (cells-at w (+ (+ at n) k)) 0)
                 (if (> scaled-total (i64 0))
-                  (cells-set target k
+                  (cells-set w (+ at k)
                              (- (fx-base items k)
                                 (i32 (quot (* (i64 (fx-abs remaining))
                                               (* (i64 (fx-shrink items k))
@@ -150,8 +149,7 @@
               (set k (+ k 1)))))))
   (return 0))
 
-(defn ^I32 fx-clamp [^Cells items ^:mut ^Cells target ^Cells frozen
-                     ^:mut ^Cells viol]
+(defn ^I32 fx-clamp [^Cells items ^:mut ^Cells w ^I32 at]
   (comment "§9.7 step 4d: clamp every unfrozen target by its used min and")
   (comment "max and floor it at zero, remembering by HOW MUCH -- a positive")
   (comment "adjustment is a min violation and a negative one a max")
@@ -160,15 +158,14 @@
   (let [^I32 n (fx-count items)
         ^:mut ^I32 total 0
         ^:mut ^I32 k 0]
-    (cells-drop viol 0)
     (while (< k n)
-      (do (cells-push viol 0)
+      (do (cells-set w (+ (+ at (* 2 n)) k) 0)
           (set k (+ k 1))))
     (set k 0)
     (while (< k n)
-      (do (if (== (cells-at frozen k) 0)
-            (let [^I32 was (cells-at target k)
-                  ^:mut ^I32 now (cells-at target k)]
+      (do (if (== (cells-at w (+ (+ at n) k)) 0)
+            (let [^I32 was (cells-at w (+ at k))
+                  ^:mut ^I32 now (cells-at w (+ at k))]
               (if (< now 0)
                 (set now 0))
               (if (>= (fx-min items k) 0)
@@ -177,27 +174,31 @@
               (if (>= (fx-max items k) 0)
                 (if (> now (fx-max items k))
                   (set now (fx-max items k))))
-              (cells-set target k now)
-              (cells-set viol k (- now was))
+              (cells-set w (+ at k) now)
+              (cells-set w (+ (+ at (* 2 n)) k) (- now was))
               (set total (+ total (- now was)))))
           (set k (+ k 1))))
     (return total)))
 
-(defn ^:pub ^I32 fx-resolve [^Cells items ^I32 inner ^:mut ^Cells target
-                             ^:mut ^Cells frozen ^:mut ^Cells viol]
+(defn ^:pub ^I32 fx-resolve-at [^Cells items ^I32 inner ^:mut ^Cells w
+                                ^I32 at]
   (comment "The used main size of every item on the line, written into")
   (comment "`target`. `frozen` and `viol` are scratch, and `frozen` comes")
   (comment "back saying which items the loop froze -- of no use to a caller")
   (comment "and of every use to a gate.")
   (let [^I32 n (fx-count items)
         ^I32 growing (fx-growing items inner)]
-    (cells-drop target 0)
-    (cells-drop frozen 0)
-    ;; step 2: every target starts at the flex base size, unfrozen
+    ;; step 2: every target starts at the flex base size, unfrozen -- in
+    ;; THREE RUNS OF `w` FROM `at` (D961): the targets, the frozen flags and
+    ;; the violations, n cells each, so one arena is the whole working set
+    (cells-drop w at)
     (let [^:mut ^I32 i 0]
+      (while (< i (* 3 n))
+        (do (cells-push w 0)
+            (set i (+ i 1))))
+      (set i 0)
       (while (< i n)
-        (do (cells-push target (fx-base items i))
-            (cells-push frozen 0)
+        (do (cells-set w (+ at i) (fx-base items i))
             (set i (+ i 1)))))
     ;; step 3: freeze the inflexible ones AT THEIR HYPOTHETICAL SIZE, which
     ;; is not their base size -- an item whose base is already past its
@@ -209,32 +210,31 @@
                   ^I32 base (fx-base items j)
                   ^I32 hyp (fx-hypothetical items j)]
               (if (== f 0)
-                (do (cells-set target j hyp)
-                    (cells-set frozen j 1))
+                (do (cells-set w (+ at j) hyp)
+                    (cells-set w (+ (+ at n) j) 1))
                 (if (== growing 1)
                   (if (> base hyp)
-                    (do (cells-set target j hyp)
-                        (cells-set frozen j 1)))
+                    (do (cells-set w (+ at j) hyp)
+                        (cells-set w (+ (+ at n) j) 1)))
                   (if (< base hyp)
-                    (do (cells-set target j hyp)
-                        (cells-set frozen j 1))))))
+                    (do (cells-set w (+ at j) hyp)
+                        (cells-set w (+ (+ at n) j) 1))))))
             (set j (+ j 1)))))
-    (let [^I32 initial (fx-free-space items target frozen inner)
+    (let [^I32 initial (fx-free-space items w at inner)
           ^:mut ^I32 going 1]
       (while (== going 1)
         (do (let [^:mut ^I32 unfrozen 0
                   ^:mut ^I32 factors 0
                   ^:mut ^I32 c 0]
               (while (< c n)
-                (do (if (== (cells-at frozen c) 0)
+                (do (if (== (cells-at w (+ (+ at n) c)) 0)
                       (do (set unfrozen (+ unfrozen 1))
                           (set factors (+ factors
                                           (fx-factor items c growing)))))
                     (set c (+ c 1))))
               (if (== unfrozen 0)
                 (set going 0)
-                (let [^:mut ^I32 remaining (fx-free-space items target frozen
-                                                          inner)]
+                (let [^:mut ^I32 remaining (fx-free-space items w at inner)]
                   ;; §9.7 step 4b: FACTORS UNDER ONE SHARE LESS THAN ALL OF
                   ;; THE FREE SPACE, which is what stops a single
                   ;; `flex-grow: 0.5` item from taking the lot
@@ -244,25 +244,43 @@
                       (if (< (fx-abs scaled) (fx-abs remaining))
                         (set remaining scaled))))
                   (if (!= remaining 0)
-                    (fx-distribute items target frozen growing remaining
+                    (fx-distribute items w at growing remaining
                                    factors))
-                  (let [^I32 total (fx-clamp items target frozen viol)
+                  (let [^I32 total (fx-clamp items w at)
                         ^:mut ^I32 k 0]
                     ;; §9.7 step 4e: zero freezes everything, and otherwise
                     ;; the items that violated the way the total did. THAT
                     ;; FREEZES AT LEAST ONE ITEM, which is why the loop ends.
                     (while (< k n)
-                      (do (if (== (cells-at frozen k) 0)
+                      (do (if (== (cells-at w (+ (+ at n) k)) 0)
                             (if (== total 0)
-                              (cells-set frozen k 1)
+                              (cells-set w (+ (+ at n) k) 1)
                               (if (> total 0)
-                                (if (> (cells-at viol k) 0)
-                                  (cells-set frozen k 1))
-                                (if (< (cells-at viol k) 0)
-                                  (cells-set frozen k 1)))))
+                                (if (> (cells-at w (+ (+ at (* 2 n)) k)) 0)
+                                  (cells-set w (+ (+ at n) k) 1))
+                                (if (< (cells-at w (+ (+ at (* 2 n)) k)) 0)
+                                  (cells-set w (+ (+ at n) k) 1)))))
                           (set k (+ k 1))))))))))))
   (return 0))
 
+
+(defn ^:pub ^I32 fx-resolve [^Cells items ^I32 inner ^:mut ^Cells target
+                             ^:mut ^Cells frozen ^:mut ^Cells viol]
+  (comment "`fx-resolve-at` into three arenas of their own, which is what a")
+  (comment "caller with arenas to spare reads most plainly: `target` is the")
+  (comment "working arena and keeps its first run, and the other two are")
+  (comment "copied out of it.")
+  (let [^I32 n (fx-count items)
+        ^:mut ^I32 k 0]
+    (fx-resolve-at items inner target 0)
+    (cells-drop frozen 0)
+    (cells-drop viol 0)
+    (while (< k n)
+      (do (cells-push frozen (cells-at target (+ n k)))
+          (cells-push viol (cells-at target (+ (* 2 n) k)))
+          (set k (+ k 1))))
+    (cells-drop target n))
+  (return 0))
 
 ;; ------------------------------------------------- collecting into lines
 ;;

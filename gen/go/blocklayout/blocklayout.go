@@ -10,6 +10,7 @@ import (
 	"nome/display"
 	"nome/earlybreak"
 	"nome/flexcross"
+	"nome/flexline"
 	"nome/flexmain"
 	"nome/floats"
 	"nome/fragment"
@@ -1797,6 +1798,81 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		}
 		k += 1
 	}
+	// §9.7 ALONG THE BLOCK AXIS (D961): each item's flex base size is
+	// its `flex-basis` where that is a length and its laid-out content
+	// height otherwise; its automatic minimum (§4.5) is that content
+	// height when its own height is `auto` -- the content-size
+	// suggestion -- and nought when a height was given, because the
+	// content under a definite height is not measured apart from it;
+	// and the line is the container's content height less its gaps,
+	// or, with no height of its own, the hypothetical sizes' sum, which
+	// leaves nothing to share. The resolved heights replace the
+	// fragments' block sizes: an item's contents do not move when it
+	// grows, so nothing is laid out again.
+	//
+	// THE WORKING SET IS ON TOP OF `kidbuf`, which is a stack scoped by
+	// `kmark`: everything above this container's own rows is free once
+	// its items are laid out, so `fx-resolve-at` takes its three runs
+	// there and the stack is cut back after. `cands` holds the items.
+	port.CellsDrop(cands, 0)
+	var room int32 = 0
+	var fi int32 = 0
+	for fi < count {
+		var f int32 = port.CellsAt(kidbuf, kmark+(fi*3))
+		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var edges int32 = BmAt(model, kb, BmEdgesBlockStart()) + BmAt(model, kb, BmEdgesBlockEnd())
+		var h int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) - edges
+		var basis int32 = BmAt(model, kb, BmFlexBasis())
+		var hi int32 = bmBlockMaxOf(model, kb)
+		var extra int32 = edges + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
+		var base int32 = h
+		var lo int32 = BmAt(model, kb, BmMinBlock())
+		var hyp int32 = 0
+		if sizing.SzIsAuto(basis) == 0 {
+			base = basis
+		}
+		if lo == 0 {
+			if adjoin.AfAt(facts, kb, adjoin.AfHeightAuto()) == 1 {
+				lo = h
+			}
+		}
+		hyp = base
+		if hi >= 0 {
+			if hyp > hi {
+				hyp = hi
+			}
+		}
+		if hyp < lo {
+			hyp = lo
+		}
+		port.CellsPush(cands, base)
+		port.CellsPush(cands, hyp)
+		port.CellsPush(cands, BmAt(model, kb, BmFlexGrow()))
+		port.CellsPush(cands, BmAt(model, kb, BmFlexShrink()))
+		port.CellsPush(cands, lo)
+		port.CellsPush(cands, hi)
+		port.CellsPush(cands, extra)
+		room += hyp + extra
+		fi += 1
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+		if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+			room = BmAt(model, box, BmBlockSize())
+			if count > 1 {
+				room -= gap * (count - 1)
+			}
+		}
+	}
+	var wat int32 = port.CellsLen(kidbuf)
+	var r int32 = 0
+	flexline.FxResolveAt(cands, room, kidbuf, wat)
+	for r < count {
+		var fr int32 = port.CellsAt(kidbuf, kmark+(r*3))
+		var kr int32 = fragment.FrAt(frags, fr, fragment.FfBox())
+		port.CellsSet(frags, (fr*fragment.FrStride())+fragment.FfBlockSize(), port.CellsAt(kidbuf, wat+r)+(BmAt(model, kr, BmEdgesBlockStart())+BmAt(model, kr, BmEdgesBlockEnd())))
+		r += 1
+	}
+	port.CellsDrop(kidbuf, wat)
 	// THE MAIN AXIS, block-wise: outer heights, and the line is the
 	// container's own height where it has one or the items' sum.
 	port.CellsDrop(cands, 0)

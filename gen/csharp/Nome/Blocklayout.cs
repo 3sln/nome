@@ -1646,6 +1646,81 @@ public static class Blocklayout {
             }
             k += 1;
         }
+        // §9.7 ALONG THE BLOCK AXIS (D961): each item's flex base size is
+        // its `flex-basis` where that is a length and its laid-out content
+        // height otherwise; its automatic minimum (§4.5) is that content
+        // height when its own height is `auto` -- the content-size
+        // suggestion -- and nought when a height was given, because the
+        // content under a definite height is not measured apart from it;
+        // and the line is the container's content height less its gaps,
+        // or, with no height of its own, the hypothetical sizes' sum, which
+        // leaves nothing to share. The resolved heights replace the
+        // fragments' block sizes: an item's contents do not move when it
+        // grows, so nothing is laid out again.
+        // 
+        // THE WORKING SET IS ON TOP OF `kidbuf`, which is a stack scoped by
+        // `kmark`: everything above this container's own rows is free once
+        // its items are laid out, so `fx-resolve-at` takes its three runs
+        // there and the stack is cut back after. `cands` holds the items.
+        nome.Port.CellsDrop(cands, 0);
+        int room = 0;
+        int fi = 0;
+        while (fi < count) {
+            int f = nome.Port.CellsAt(kidbuf, kmark + (fi * 3));
+            int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
+            int edges = BmAt(model, kb, BmEdgesBlockStart()) + BmAt(model, kb, BmEdgesBlockEnd());
+            int h = Fragment.FrAt(frags, f, Fragment.FfBlockSize()) - edges;
+            int basis = BmAt(model, kb, BmFlexBasis());
+            int hi = BmBlockMaxOf(model, kb);
+            int extra = edges + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())));
+            int @base = h;
+            int lo = BmAt(model, kb, BmMinBlock());
+            int hyp = 0;
+            if (Sizing.SzIsAuto(basis) == 0) {
+                @base = basis;
+            }
+            if (lo == 0) {
+                if (Adjoin.AfAt(facts, kb, Adjoin.AfHeightAuto()) == 1) {
+                    lo = h;
+                }
+            }
+            hyp = @base;
+            if (hi >= 0) {
+                if (hyp > hi) {
+                    hyp = hi;
+                }
+            }
+            if (hyp < lo) {
+                hyp = lo;
+            }
+            nome.Port.CellsPush(cands, @base);
+            nome.Port.CellsPush(cands, hyp);
+            nome.Port.CellsPush(cands, BmAt(model, kb, BmFlexGrow()));
+            nome.Port.CellsPush(cands, BmAt(model, kb, BmFlexShrink()));
+            nome.Port.CellsPush(cands, lo);
+            nome.Port.CellsPush(cands, hi);
+            nome.Port.CellsPush(cands, extra);
+            room += hyp + extra;
+            fi += 1;
+        }
+        if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
+            if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
+                room = BmAt(model, box, BmBlockSize());
+                if (count > 1) {
+                    room -= gap * (count - 1);
+                }
+            }
+        }
+        int wat = nome.Port.CellsLen(kidbuf);
+        int r = 0;
+        Flexline.FxResolveAt(cands, room, kidbuf, wat);
+        while (r < count) {
+            int fr = nome.Port.CellsAt(kidbuf, kmark + (r * 3));
+            int kr = Fragment.FrAt(frags, fr, Fragment.FfBox());
+            nome.Port.CellsSet(frags, (fr * Fragment.FrStride()) + Fragment.FfBlockSize(), nome.Port.CellsAt(kidbuf, wat + r) + (BmAt(model, kr, BmEdgesBlockStart()) + BmAt(model, kr, BmEdgesBlockEnd())));
+            r += 1;
+        }
+        nome.Port.CellsDrop(kidbuf, wat);
         // THE MAIN AXIS, block-wise: outer heights, and the line is the
         // container's own height where it has one or the items' sum.
         nome.Port.CellsDrop(cands, 0);

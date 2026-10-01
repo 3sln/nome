@@ -7,6 +7,7 @@ use crate::nome::breaks::*;
 use crate::nome::display::*;
 use crate::nome::earlybreak::*;
 use crate::nome::flexcross::*;
+use crate::nome::flexline::*;
 use crate::nome::flexmain::*;
 use crate::nome::floats::*;
 use crate::nome::fragment::*;
@@ -1655,6 +1656,81 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
         }
         k += 1;
     }
+    // §9.7 ALONG THE BLOCK AXIS (D961): each item's flex base size is
+    // its `flex-basis` where that is a length and its laid-out content
+    // height otherwise; its automatic minimum (§4.5) is that content
+    // height when its own height is `auto` -- the content-size
+    // suggestion -- and nought when a height was given, because the
+    // content under a definite height is not measured apart from it;
+    // and the line is the container's content height less its gaps,
+    // or, with no height of its own, the hypothetical sizes' sum, which
+    // leaves nothing to share. The resolved heights replace the
+    // fragments' block sizes: an item's contents do not move when it
+    // grows, so nothing is laid out again.
+    // 
+    // THE WORKING SET IS ON TOP OF `kidbuf`, which is a stack scoped by
+    // `kmark`: everything above this container's own rows is free once
+    // its items are laid out, so `fx-resolve-at` takes its three runs
+    // there and the stack is cut back after. `cands` holds the items.
+    crate::port::cells_drop(cands, 0);
+    let mut room: i32 = 0;
+    let mut fi: i32 = 0;
+    while fi < count {
+        let f: i32 = crate::port::cells_at(kidbuf, kmark + (fi * 3));
+        let kb: i32 = fr_at(frags, f, ff_box());
+        let edges: i32 = bm_at(model, kb, bm_edges_block_start()) + bm_at(model, kb, bm_edges_block_end());
+        let h: i32 = fr_at(frags, f, ff_block_size()) - edges;
+        let basis: i32 = bm_at(model, kb, bm_flex_basis());
+        let hi: i32 = bm_block_max_of(model, kb);
+        let extra: i32 = edges + (bl_margin(bm_at(model, kb, bm_margin_block_start())) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
+        let mut base: i32 = h;
+        let mut lo: i32 = bm_at(model, kb, bm_min_block());
+        let mut hyp: i32 = 0;
+        if sz_is_auto(basis) == 0 {
+            base = basis;
+        }
+        if lo == 0 {
+            if af_at(facts, kb, af_height_auto()) == 1 {
+                lo = h;
+            }
+        }
+        hyp = base;
+        if hi >= 0 {
+            if hyp > hi {
+                hyp = hi;
+            }
+        }
+        if hyp < lo {
+            hyp = lo;
+        }
+        crate::port::cells_push(cands, base);
+        crate::port::cells_push(cands, hyp);
+        crate::port::cells_push(cands, bm_at(model, kb, bm_flex_grow()));
+        crate::port::cells_push(cands, bm_at(model, kb, bm_flex_shrink()));
+        crate::port::cells_push(cands, lo);
+        crate::port::cells_push(cands, hi);
+        crate::port::cells_push(cands, extra);
+        room += hyp + extra;
+        fi += 1;
+    }
+    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+        if af_at(facts, r#box, af_height_auto()) == 0 {
+            room = bm_at(model, r#box, bm_block_size());
+            if count > 1 {
+                room -= gap * (count - 1);
+            }
+        }
+    }
+    let wat: i32 = crate::port::cells_len(kidbuf);
+    let mut r: i32 = 0;
+    fx_resolve_at(cands, room, kidbuf, wat);
+    while r < count {
+        let fr: i32 = crate::port::cells_at(kidbuf, kmark + (r * 3));
+        let kr: i32 = fr_at(frags, fr, ff_box());
+        crate::port::cells_set(frags, (fr * fr_stride()) + ff_block_size(), crate::port::cells_at(kidbuf, wat + r) + (bm_at(model, kr, bm_edges_block_start()) + bm_at(model, kr, bm_edges_block_end())));
+        r += 1;
+    }
+    crate::port::cells_drop(kidbuf, wat);
     // THE MAIN AXIS, block-wise: outer heights, and the line is the
     // container's own height where it has one or the items' sum.
     crate::port::cells_drop(cands, 0);

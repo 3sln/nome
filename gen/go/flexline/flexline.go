@@ -58,7 +58,7 @@ func FxGrowing(items *port.Cells, inner int32) int32 {
 	return 0
 }
 
-func fxFreeSpace(items *port.Cells, target *port.Cells, frozen *port.Cells, inner int32) int32 {
+func fxFreeSpace(items *port.Cells, w *port.Cells, at int32, inner int32) int32 {
 	// §9.7 steps 3 and 4's shared sum: the container less the outer
 	// size of every item, TARGET for the frozen ones and BASE for the
 	// rest. The two steps are one function because they are one
@@ -68,8 +68,8 @@ func fxFreeSpace(items *port.Cells, target *port.Cells, frozen *port.Cells, inne
 	var sum int32 = 0
 	var i int32 = 0
 	for i < n {
-		if port.CellsAt(frozen, i) == 1 {
-			sum += port.CellsAt(target, i) + FxExtra(items, i)
+		if port.CellsAt(w, (at+n)+i) == 1 {
+			sum += port.CellsAt(w, at+i) + FxExtra(items, i)
 		} else {
 			sum += FxBase(items, i) + FxExtra(items, i)
 		}
@@ -92,7 +92,7 @@ func fxFactor(items *port.Cells, i int32, growing int32) int32 {
 	return FxShrink(items, i)
 }
 
-func fxDistribute(items *port.Cells, target *port.Cells, frozen *port.Cells, growing int32, remaining int32, factors int32) int32 {
+func fxDistribute(items *port.Cells, w *port.Cells, at int32, growing int32, remaining int32, factors int32) int32 {
 	// §9.7 step 4c: the free space, shared among the unfrozen items.
 	//
 	// GROWING SHARES BY THE FACTOR AND SHRINKING BY THE FACTOR TIMES
@@ -111,9 +111,9 @@ func fxDistribute(items *port.Cells, target *port.Cells, frozen *port.Cells, gro
 	var k int32 = 0
 	if growing == 1 {
 		for k < n {
-			if port.CellsAt(frozen, k) == 0 {
+			if port.CellsAt(w, (at+n)+k) == 0 {
 				if factors > 0 {
-					port.CellsSet(target, k, FxBase(items, k)+int32((int64(remaining)*int64(FxGrow(items, k)))/int64(factors)))
+					port.CellsSet(w, at+k, FxBase(items, k)+int32((int64(remaining)*int64(FxGrow(items, k)))/int64(factors)))
 				}
 			}
 			k += 1
@@ -125,16 +125,16 @@ func fxDistribute(items *port.Cells, target *port.Cells, frozen *port.Cells, gro
 		// units is already past i32 for one 300px item, and the share
 		// multiplies that by the space again.
 		for k < n {
-			if port.CellsAt(frozen, k) == 0 {
+			if port.CellsAt(w, (at+n)+k) == 0 {
 				scaledTotal += int64(FxShrink(items, k)) * int64(FxBase(items, k))
 			}
 			k += 1
 		}
 		k = 0
 		for k < n {
-			if port.CellsAt(frozen, k) == 0 {
+			if port.CellsAt(w, (at+n)+k) == 0 {
 				if scaledTotal > int64(0) {
-					port.CellsSet(target, k, FxBase(items, k)-int32((int64(fxAbs(remaining))*(int64(FxShrink(items, k))*int64(FxBase(items, k))))/scaledTotal))
+					port.CellsSet(w, at+k, FxBase(items, k)-int32((int64(fxAbs(remaining))*(int64(FxShrink(items, k))*int64(FxBase(items, k))))/scaledTotal))
 				}
 			}
 			k += 1
@@ -143,7 +143,7 @@ func fxDistribute(items *port.Cells, target *port.Cells, frozen *port.Cells, gro
 	return 0
 }
 
-func fxClamp(items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells) int32 {
+func fxClamp(items *port.Cells, w *port.Cells, at int32) int32 {
 	// §9.7 step 4d: clamp every unfrozen target by its used min and
 	// max and floor it at zero, remembering by HOW MUCH -- a positive
 	// adjustment is a min violation and a negative one a max
@@ -152,16 +152,15 @@ func fxClamp(items *port.Cells, target *port.Cells, frozen *port.Cells, viol *po
 	var n int32 = FxCount(items)
 	var total int32 = 0
 	var k int32 = 0
-	port.CellsDrop(viol, 0)
 	for k < n {
-		port.CellsPush(viol, 0)
+		port.CellsSet(w, (at+(2*n))+k, 0)
 		k += 1
 	}
 	k = 0
 	for k < n {
-		if port.CellsAt(frozen, k) == 0 {
-			var was int32 = port.CellsAt(target, k)
-			var now int32 = port.CellsAt(target, k)
+		if port.CellsAt(w, (at+n)+k) == 0 {
+			var was int32 = port.CellsAt(w, at+k)
+			var now int32 = port.CellsAt(w, at+k)
 			if now < 0 {
 				now = 0
 			}
@@ -175,8 +174,8 @@ func fxClamp(items *port.Cells, target *port.Cells, frozen *port.Cells, viol *po
 					now = FxMax(items, k)
 				}
 			}
-			port.CellsSet(target, k, now)
-			port.CellsSet(viol, k, now-was)
+			port.CellsSet(w, at+k, now)
+			port.CellsSet(w, (at+(2*n))+k, now-was)
 			total += now - was
 		}
 		k += 1
@@ -184,19 +183,22 @@ func fxClamp(items *port.Cells, target *port.Cells, frozen *port.Cells, viol *po
 	return total
 }
 
-func FxResolve(items *port.Cells, inner int32, target *port.Cells, frozen *port.Cells, viol *port.Cells) int32 {
+func FxResolveAt(items *port.Cells, inner int32, w *port.Cells, at int32) int32 {
 	// The used main size of every item on the line, written into
 	// `target`. `frozen` and `viol` are scratch, and `frozen` comes
 	// back saying which items the loop froze -- of no use to a caller
 	// and of every use to a gate.
 	var n int32 = FxCount(items)
 	var growing int32 = FxGrowing(items, inner)
-	port.CellsDrop(target, 0)
-	port.CellsDrop(frozen, 0)
+	port.CellsDrop(w, at)
 	var i int32 = 0
+	for i < (3 * n) {
+		port.CellsPush(w, 0)
+		i += 1
+	}
+	i = 0
 	for i < n {
-		port.CellsPush(target, FxBase(items, i))
-		port.CellsPush(frozen, 0)
+		port.CellsSet(w, at+i, FxBase(items, i))
 		i += 1
 	}
 	var j int32 = 0
@@ -205,27 +207,27 @@ func FxResolve(items *port.Cells, inner int32, target *port.Cells, frozen *port.
 		var base int32 = FxBase(items, j)
 		var hyp int32 = FxHypothetical(items, j)
 		if f == 0 {
-			port.CellsSet(target, j, hyp)
-			port.CellsSet(frozen, j, 1)
+			port.CellsSet(w, at+j, hyp)
+			port.CellsSet(w, (at+n)+j, 1)
 		} else if growing == 1 {
 			if base > hyp {
-				port.CellsSet(target, j, hyp)
-				port.CellsSet(frozen, j, 1)
+				port.CellsSet(w, at+j, hyp)
+				port.CellsSet(w, (at+n)+j, 1)
 			}
 		} else if base < hyp {
-			port.CellsSet(target, j, hyp)
-			port.CellsSet(frozen, j, 1)
+			port.CellsSet(w, at+j, hyp)
+			port.CellsSet(w, (at+n)+j, 1)
 		}
 		j += 1
 	}
-	var initial int32 = fxFreeSpace(items, target, frozen, inner)
+	var initial int32 = fxFreeSpace(items, w, at, inner)
 	var going int32 = 1
 	for going == 1 {
 		var unfrozen int32 = 0
 		var factors int32 = 0
 		var c int32 = 0
 		for c < n {
-			if port.CellsAt(frozen, c) == 0 {
+			if port.CellsAt(w, (at+n)+c) == 0 {
 				unfrozen += 1
 				factors += fxFactor(items, c, growing)
 			}
@@ -234,7 +236,7 @@ func FxResolve(items *port.Cells, inner int32, target *port.Cells, frozen *port.
 		if unfrozen == 0 {
 			going = 0
 		} else {
-			var remaining int32 = fxFreeSpace(items, target, frozen, inner)
+			var remaining int32 = fxFreeSpace(items, w, at, inner)
 			if factors < 1000 {
 				var scaled int32 = int32((int64(initial) * int64(factors)) / int64(1000))
 				if fxAbs(scaled) < fxAbs(remaining) {
@@ -242,26 +244,45 @@ func FxResolve(items *port.Cells, inner int32, target *port.Cells, frozen *port.
 				}
 			}
 			if remaining != 0 {
-				fxDistribute(items, target, frozen, growing, remaining, factors)
+				fxDistribute(items, w, at, growing, remaining, factors)
 			}
-			var total int32 = fxClamp(items, target, frozen, viol)
+			var total int32 = fxClamp(items, w, at)
 			var k int32 = 0
 			for k < n {
-				if port.CellsAt(frozen, k) == 0 {
+				if port.CellsAt(w, (at+n)+k) == 0 {
 					if total == 0 {
-						port.CellsSet(frozen, k, 1)
+						port.CellsSet(w, (at+n)+k, 1)
 					} else if total > 0 {
-						if port.CellsAt(viol, k) > 0 {
-							port.CellsSet(frozen, k, 1)
+						if port.CellsAt(w, (at+(2*n))+k) > 0 {
+							port.CellsSet(w, (at+n)+k, 1)
 						}
-					} else if port.CellsAt(viol, k) < 0 {
-						port.CellsSet(frozen, k, 1)
+					} else if port.CellsAt(w, (at+(2*n))+k) < 0 {
+						port.CellsSet(w, (at+n)+k, 1)
 					}
 				}
 				k += 1
 			}
 		}
 	}
+	return 0
+}
+
+func FxResolve(items *port.Cells, inner int32, target *port.Cells, frozen *port.Cells, viol *port.Cells) int32 {
+	// `fx-resolve-at` into three arenas of their own, which is what a
+	// caller with arenas to spare reads most plainly: `target` is the
+	// working arena and keeps its first run, and the other two are
+	// copied out of it.
+	var n int32 = FxCount(items)
+	var k int32 = 0
+	FxResolveAt(items, inner, target, 0)
+	port.CellsDrop(frozen, 0)
+	port.CellsDrop(viol, 0)
+	for k < n {
+		port.CellsPush(frozen, port.CellsAt(target, n+k))
+		port.CellsPush(viol, port.CellsAt(target, (2*n)+k))
+		k += 1
+	}
+	port.CellsDrop(target, n)
 	return 0
 }
 

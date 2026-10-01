@@ -44,7 +44,7 @@ pub fn fx_growing(items: &mut crate::port::Cells, inner: i32) -> i32 {
     }
     return 0;
 }
-pub(crate) fn fx_free_space(items: &mut crate::port::Cells, target: &mut crate::port::Cells, frozen: &mut crate::port::Cells, inner: i32) -> i32 {
+pub(crate) fn fx_free_space(items: &mut crate::port::Cells, w: &mut crate::port::Cells, at: i32, inner: i32) -> i32 {
     // §9.7 steps 3 and 4's shared sum: the container less the outer
     // size of every item, TARGET for the frozen ones and BASE for the
     // rest. The two steps are one function because they are one
@@ -54,8 +54,8 @@ pub(crate) fn fx_free_space(items: &mut crate::port::Cells, target: &mut crate::
     let mut sum: i32 = 0;
     let mut i: i32 = 0;
     while i < n {
-        if crate::port::cells_at(frozen, i) == 1 {
-            sum += crate::port::cells_at(target, i) + fx_extra(items, i);
+        if crate::port::cells_at(w, (at + n) + i) == 1 {
+            sum += crate::port::cells_at(w, at + i) + fx_extra(items, i);
         } else {
             sum += fx_base(items, i) + fx_extra(items, i);
         }
@@ -75,7 +75,7 @@ pub(crate) fn fx_factor(items: &mut crate::port::Cells, i: i32, growing: i32) ->
     }
     return fx_shrink(items, i);
 }
-pub(crate) fn fx_distribute(items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, frozen: &mut crate::port::Cells, growing: i32, remaining: i32, factors: i32) -> i32 {
+pub(crate) fn fx_distribute(items: &mut crate::port::Cells, mut w: &mut crate::port::Cells, at: i32, growing: i32, remaining: i32, factors: i32) -> i32 {
     // §9.7 step 4c: the free space, shared among the unfrozen items.
     // 
     // GROWING SHARES BY THE FACTOR AND SHRINKING BY THE FACTOR TIMES
@@ -94,9 +94,9 @@ pub(crate) fn fx_distribute(items: &mut crate::port::Cells, mut target: &mut cra
     let mut k: i32 = 0;
     if growing == 1 {
         while k < n {
-            if crate::port::cells_at(frozen, k) == 0 {
+            if crate::port::cells_at(w, (at + n) + k) == 0 {
                 if factors > 0 {
-                    crate::port::cells_set(target, k, fx_base(items, k) + ((((remaining as i64) * (fx_grow(items, k) as i64)) / (factors as i64)) as i32));
+                    crate::port::cells_set(w, at + k, fx_base(items, k) + ((((remaining as i64) * (fx_grow(items, k) as i64)) / (factors as i64)) as i32));
                 }
             }
             k += 1;
@@ -108,16 +108,16 @@ pub(crate) fn fx_distribute(items: &mut crate::port::Cells, mut target: &mut cra
         // units is already past i32 for one 300px item, and the share
         // multiplies that by the space again.
         while k < n {
-            if crate::port::cells_at(frozen, k) == 0 {
+            if crate::port::cells_at(w, (at + n) + k) == 0 {
                 scaled_total += (fx_shrink(items, k) as i64) * (fx_base(items, k) as i64);
             }
             k += 1;
         }
         k = 0;
         while k < n {
-            if crate::port::cells_at(frozen, k) == 0 {
+            if crate::port::cells_at(w, (at + n) + k) == 0 {
                 if scaled_total > (0 as i64) {
-                    crate::port::cells_set(target, k, fx_base(items, k) - ((((fx_abs(remaining) as i64) * ((fx_shrink(items, k) as i64) * (fx_base(items, k) as i64))) / scaled_total) as i32));
+                    crate::port::cells_set(w, at + k, fx_base(items, k) - ((((fx_abs(remaining) as i64) * ((fx_shrink(items, k) as i64) * (fx_base(items, k) as i64))) / scaled_total) as i32));
                 }
             }
             k += 1;
@@ -125,7 +125,7 @@ pub(crate) fn fx_distribute(items: &mut crate::port::Cells, mut target: &mut cra
     }
     return 0;
 }
-pub(crate) fn fx_clamp(items: &mut crate::port::Cells, mut target: &mut crate::port::Cells, frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells) -> i32 {
+pub(crate) fn fx_clamp(items: &mut crate::port::Cells, mut w: &mut crate::port::Cells, at: i32) -> i32 {
     // §9.7 step 4d: clamp every unfrozen target by its used min and
     // max and floor it at zero, remembering by HOW MUCH -- a positive
     // adjustment is a min violation and a negative one a max
@@ -134,16 +134,15 @@ pub(crate) fn fx_clamp(items: &mut crate::port::Cells, mut target: &mut crate::p
     let n: i32 = fx_count(items);
     let mut total: i32 = 0;
     let mut k: i32 = 0;
-    crate::port::cells_drop(viol, 0);
     while k < n {
-        crate::port::cells_push(viol, 0);
+        crate::port::cells_set(w, (at + (2 * n)) + k, 0);
         k += 1;
     }
     k = 0;
     while k < n {
-        if crate::port::cells_at(frozen, k) == 0 {
-            let was: i32 = crate::port::cells_at(target, k);
-            let mut now: i32 = crate::port::cells_at(target, k);
+        if crate::port::cells_at(w, (at + n) + k) == 0 {
+            let was: i32 = crate::port::cells_at(w, at + k);
+            let mut now: i32 = crate::port::cells_at(w, at + k);
             if now < 0 {
                 now = 0;
             }
@@ -157,27 +156,30 @@ pub(crate) fn fx_clamp(items: &mut crate::port::Cells, mut target: &mut crate::p
                     now = fx_max(items, k);
                 }
             }
-            crate::port::cells_set(target, k, now);
-            crate::port::cells_set(viol, k, now - was);
+            crate::port::cells_set(w, at + k, now);
+            crate::port::cells_set(w, (at + (2 * n)) + k, now - was);
             total += now - was;
         }
         k += 1;
     }
     return total;
 }
-pub fn fx_resolve(items: &mut crate::port::Cells, inner: i32, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells) -> i32 {
+pub fn fx_resolve_at(items: &mut crate::port::Cells, inner: i32, mut w: &mut crate::port::Cells, at: i32) -> i32 {
     // The used main size of every item on the line, written into
     // `target`. `frozen` and `viol` are scratch, and `frozen` comes
     // back saying which items the loop froze -- of no use to a caller
     // and of every use to a gate.
     let n: i32 = fx_count(items);
     let growing: i32 = fx_growing(items, inner);
-    crate::port::cells_drop(target, 0);
-    crate::port::cells_drop(frozen, 0);
+    crate::port::cells_drop(w, at);
     let mut i: i32 = 0;
+    while i < (3 * n) {
+        crate::port::cells_push(w, 0);
+        i += 1;
+    }
+    i = 0;
     while i < n {
-        crate::port::cells_push(target, fx_base(items, i));
-        crate::port::cells_push(frozen, 0);
+        crate::port::cells_set(w, at + i, fx_base(items, i));
         i += 1;
     }
     let mut j: i32 = 0;
@@ -186,27 +188,27 @@ pub fn fx_resolve(items: &mut crate::port::Cells, inner: i32, mut target: &mut c
         let base: i32 = fx_base(items, j);
         let hyp: i32 = fx_hypothetical(items, j);
         if f == 0 {
-            crate::port::cells_set(target, j, hyp);
-            crate::port::cells_set(frozen, j, 1);
+            crate::port::cells_set(w, at + j, hyp);
+            crate::port::cells_set(w, (at + n) + j, 1);
         } else if growing == 1 {
             if base > hyp {
-                crate::port::cells_set(target, j, hyp);
-                crate::port::cells_set(frozen, j, 1);
+                crate::port::cells_set(w, at + j, hyp);
+                crate::port::cells_set(w, (at + n) + j, 1);
             }
         } else if base < hyp {
-            crate::port::cells_set(target, j, hyp);
-            crate::port::cells_set(frozen, j, 1);
+            crate::port::cells_set(w, at + j, hyp);
+            crate::port::cells_set(w, (at + n) + j, 1);
         }
         j += 1;
     }
-    let initial: i32 = fx_free_space(items, target, frozen, inner);
+    let initial: i32 = fx_free_space(items, w, at, inner);
     let mut going: i32 = 1;
     while going == 1 {
         let mut unfrozen: i32 = 0;
         let mut factors: i32 = 0;
         let mut c: i32 = 0;
         while c < n {
-            if crate::port::cells_at(frozen, c) == 0 {
+            if crate::port::cells_at(w, (at + n) + c) == 0 {
                 unfrozen += 1;
                 factors += fx_factor(items, c, growing);
             }
@@ -215,7 +217,7 @@ pub fn fx_resolve(items: &mut crate::port::Cells, inner: i32, mut target: &mut c
         if unfrozen == 0 {
             going = 0;
         } else {
-            let mut remaining: i32 = fx_free_space(items, target, frozen, inner);
+            let mut remaining: i32 = fx_free_space(items, w, at, inner);
             if factors < 1000 {
                 let scaled: i32 = (((initial as i64) * (factors as i64)) / (1000 as i64)) as i32;
                 if fx_abs(scaled) < fx_abs(remaining) {
@@ -223,26 +225,44 @@ pub fn fx_resolve(items: &mut crate::port::Cells, inner: i32, mut target: &mut c
                 }
             }
             if remaining != 0 {
-                fx_distribute(items, target, frozen, growing, remaining, factors);
+                fx_distribute(items, w, at, growing, remaining, factors);
             }
-            let total: i32 = fx_clamp(items, target, frozen, viol);
+            let total: i32 = fx_clamp(items, w, at);
             let mut k: i32 = 0;
             while k < n {
-                if crate::port::cells_at(frozen, k) == 0 {
+                if crate::port::cells_at(w, (at + n) + k) == 0 {
                     if total == 0 {
-                        crate::port::cells_set(frozen, k, 1);
+                        crate::port::cells_set(w, (at + n) + k, 1);
                     } else if total > 0 {
-                        if crate::port::cells_at(viol, k) > 0 {
-                            crate::port::cells_set(frozen, k, 1);
+                        if crate::port::cells_at(w, (at + (2 * n)) + k) > 0 {
+                            crate::port::cells_set(w, (at + n) + k, 1);
                         }
-                    } else if crate::port::cells_at(viol, k) < 0 {
-                        crate::port::cells_set(frozen, k, 1);
+                    } else if crate::port::cells_at(w, (at + (2 * n)) + k) < 0 {
+                        crate::port::cells_set(w, (at + n) + k, 1);
                     }
                 }
                 k += 1;
             }
         }
     }
+    return 0;
+}
+pub fn fx_resolve(items: &mut crate::port::Cells, inner: i32, mut target: &mut crate::port::Cells, mut frozen: &mut crate::port::Cells, mut viol: &mut crate::port::Cells) -> i32 {
+    // `fx-resolve-at` into three arenas of their own, which is what a
+    // caller with arenas to spare reads most plainly: `target` is the
+    // working arena and keeps its first run, and the other two are
+    // copied out of it.
+    let n: i32 = fx_count(items);
+    let mut k: i32 = 0;
+    fx_resolve_at(items, inner, target, 0);
+    crate::port::cells_drop(frozen, 0);
+    crate::port::cells_drop(viol, 0);
+    while k < n {
+        crate::port::cells_push(frozen, crate::port::cells_at(target, n + k));
+        crate::port::cells_push(viol, crate::port::cells_at(target, (2 * n) + k));
+        k += 1;
+    }
+    crate::port::cells_drop(target, n);
     return 0;
 }
 pub fn fx_single_line() -> i32 {

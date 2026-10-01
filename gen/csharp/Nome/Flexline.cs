@@ -46,7 +46,7 @@ public static class Flexline {
         }
         return 0;
     }
-    internal static int FxFreeSpace(nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, int inner) {
+    internal static int FxFreeSpace(nome.Port.Cells items, nome.Port.Cells w, int at, int inner) {
         // §9.7 steps 3 and 4's shared sum: the container less the outer
         // size of every item, TARGET for the frozen ones and BASE for the
         // rest. The two steps are one function because they are one
@@ -56,8 +56,8 @@ public static class Flexline {
         int sum = 0;
         int i = 0;
         while (i < n) {
-            if (nome.Port.CellsAt(frozen, i) == 1) {
-                sum += nome.Port.CellsAt(target, i) + FxExtra(items, i);
+            if (nome.Port.CellsAt(w, (at + n) + i) == 1) {
+                sum += nome.Port.CellsAt(w, at + i) + FxExtra(items, i);
             } else {
                 sum += FxBase(items, i) + FxExtra(items, i);
             }
@@ -77,7 +77,7 @@ public static class Flexline {
         }
         return FxShrink(items, i);
     }
-    internal static int FxDistribute(nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, int growing, int remaining, int factors) {
+    internal static int FxDistribute(nome.Port.Cells items, nome.Port.Cells w, int at, int growing, int remaining, int factors) {
         // §9.7 step 4c: the free space, shared among the unfrozen items.
         // 
         // GROWING SHARES BY THE FACTOR AND SHRINKING BY THE FACTOR TIMES
@@ -96,9 +96,9 @@ public static class Flexline {
         int k = 0;
         if (growing == 1) {
             while (k < n) {
-                if (nome.Port.CellsAt(frozen, k) == 0) {
+                if (nome.Port.CellsAt(w, (at + n) + k) == 0) {
                     if (factors > 0) {
-                        nome.Port.CellsSet(target, k, FxBase(items, k) + ((int) ((((long) remaining) * ((long) FxGrow(items, k))) / ((long) factors))));
+                        nome.Port.CellsSet(w, at + k, FxBase(items, k) + ((int) ((((long) remaining) * ((long) FxGrow(items, k))) / ((long) factors))));
                     }
                 }
                 k += 1;
@@ -110,16 +110,16 @@ public static class Flexline {
             // units is already past i32 for one 300px item, and the share
             // multiplies that by the space again.
             while (k < n) {
-                if (nome.Port.CellsAt(frozen, k) == 0) {
+                if (nome.Port.CellsAt(w, (at + n) + k) == 0) {
                     scaledTotal += ((long) FxShrink(items, k)) * ((long) FxBase(items, k));
                 }
                 k += 1;
             }
             k = 0;
             while (k < n) {
-                if (nome.Port.CellsAt(frozen, k) == 0) {
+                if (nome.Port.CellsAt(w, (at + n) + k) == 0) {
                     if (scaledTotal > ((long) 0)) {
-                        nome.Port.CellsSet(target, k, FxBase(items, k) - ((int) ((((long) FxAbs(remaining)) * (((long) FxShrink(items, k)) * ((long) FxBase(items, k)))) / scaledTotal)));
+                        nome.Port.CellsSet(w, at + k, FxBase(items, k) - ((int) ((((long) FxAbs(remaining)) * (((long) FxShrink(items, k)) * ((long) FxBase(items, k)))) / scaledTotal)));
                     }
                 }
                 k += 1;
@@ -127,7 +127,7 @@ public static class Flexline {
         }
         return 0;
     }
-    internal static int FxClamp(nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol) {
+    internal static int FxClamp(nome.Port.Cells items, nome.Port.Cells w, int at) {
         // §9.7 step 4d: clamp every unfrozen target by its used min and
         // max and floor it at zero, remembering by HOW MUCH -- a positive
         // adjustment is a min violation and a negative one a max
@@ -136,16 +136,15 @@ public static class Flexline {
         int n = FxCount(items);
         int total = 0;
         int k = 0;
-        nome.Port.CellsDrop(viol, 0);
         while (k < n) {
-            nome.Port.CellsPush(viol, 0);
+            nome.Port.CellsSet(w, (at + (2 * n)) + k, 0);
             k += 1;
         }
         k = 0;
         while (k < n) {
-            if (nome.Port.CellsAt(frozen, k) == 0) {
-                int was = nome.Port.CellsAt(target, k);
-                int now = nome.Port.CellsAt(target, k);
+            if (nome.Port.CellsAt(w, (at + n) + k) == 0) {
+                int was = nome.Port.CellsAt(w, at + k);
+                int now = nome.Port.CellsAt(w, at + k);
                 if (now < 0) {
                     now = 0;
                 }
@@ -159,27 +158,30 @@ public static class Flexline {
                         now = FxMax(items, k);
                     }
                 }
-                nome.Port.CellsSet(target, k, now);
-                nome.Port.CellsSet(viol, k, now - was);
+                nome.Port.CellsSet(w, at + k, now);
+                nome.Port.CellsSet(w, (at + (2 * n)) + k, now - was);
                 total += now - was;
             }
             k += 1;
         }
         return total;
     }
-    public static int FxResolve(nome.Port.Cells items, int inner, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol) {
+    public static int FxResolveAt(nome.Port.Cells items, int inner, nome.Port.Cells w, int at) {
         // The used main size of every item on the line, written into
         // `target`. `frozen` and `viol` are scratch, and `frozen` comes
         // back saying which items the loop froze -- of no use to a caller
         // and of every use to a gate.
         int n = FxCount(items);
         int growing = FxGrowing(items, inner);
-        nome.Port.CellsDrop(target, 0);
-        nome.Port.CellsDrop(frozen, 0);
+        nome.Port.CellsDrop(w, at);
         int i = 0;
+        while (i < (3 * n)) {
+            nome.Port.CellsPush(w, 0);
+            i += 1;
+        }
+        i = 0;
         while (i < n) {
-            nome.Port.CellsPush(target, FxBase(items, i));
-            nome.Port.CellsPush(frozen, 0);
+            nome.Port.CellsSet(w, at + i, FxBase(items, i));
             i += 1;
         }
         int j = 0;
@@ -188,27 +190,27 @@ public static class Flexline {
             int @base = FxBase(items, j);
             int hyp = FxHypothetical(items, j);
             if (f == 0) {
-                nome.Port.CellsSet(target, j, hyp);
-                nome.Port.CellsSet(frozen, j, 1);
+                nome.Port.CellsSet(w, at + j, hyp);
+                nome.Port.CellsSet(w, (at + n) + j, 1);
             } else if (growing == 1) {
                 if (@base > hyp) {
-                    nome.Port.CellsSet(target, j, hyp);
-                    nome.Port.CellsSet(frozen, j, 1);
+                    nome.Port.CellsSet(w, at + j, hyp);
+                    nome.Port.CellsSet(w, (at + n) + j, 1);
                 }
             } else if (@base < hyp) {
-                nome.Port.CellsSet(target, j, hyp);
-                nome.Port.CellsSet(frozen, j, 1);
+                nome.Port.CellsSet(w, at + j, hyp);
+                nome.Port.CellsSet(w, (at + n) + j, 1);
             }
             j += 1;
         }
-        int initial = FxFreeSpace(items, target, frozen, inner);
+        int initial = FxFreeSpace(items, w, at, inner);
         int going = 1;
         while (going == 1) {
             int unfrozen = 0;
             int factors = 0;
             int c = 0;
             while (c < n) {
-                if (nome.Port.CellsAt(frozen, c) == 0) {
+                if (nome.Port.CellsAt(w, (at + n) + c) == 0) {
                     unfrozen += 1;
                     factors += FxFactor(items, c, growing);
                 }
@@ -217,7 +219,7 @@ public static class Flexline {
             if (unfrozen == 0) {
                 going = 0;
             } else {
-                int remaining = FxFreeSpace(items, target, frozen, inner);
+                int remaining = FxFreeSpace(items, w, at, inner);
                 if (factors < 1000) {
                     int scaled = (int) ((((long) initial) * ((long) factors)) / ((long) 1000));
                     if (FxAbs(scaled) < FxAbs(remaining)) {
@@ -225,26 +227,44 @@ public static class Flexline {
                     }
                 }
                 if (remaining != 0) {
-                    FxDistribute(items, target, frozen, growing, remaining, factors);
+                    FxDistribute(items, w, at, growing, remaining, factors);
                 }
-                int total = FxClamp(items, target, frozen, viol);
+                int total = FxClamp(items, w, at);
                 int k = 0;
                 while (k < n) {
-                    if (nome.Port.CellsAt(frozen, k) == 0) {
+                    if (nome.Port.CellsAt(w, (at + n) + k) == 0) {
                         if (total == 0) {
-                            nome.Port.CellsSet(frozen, k, 1);
+                            nome.Port.CellsSet(w, (at + n) + k, 1);
                         } else if (total > 0) {
-                            if (nome.Port.CellsAt(viol, k) > 0) {
-                                nome.Port.CellsSet(frozen, k, 1);
+                            if (nome.Port.CellsAt(w, (at + (2 * n)) + k) > 0) {
+                                nome.Port.CellsSet(w, (at + n) + k, 1);
                             }
-                        } else if (nome.Port.CellsAt(viol, k) < 0) {
-                            nome.Port.CellsSet(frozen, k, 1);
+                        } else if (nome.Port.CellsAt(w, (at + (2 * n)) + k) < 0) {
+                            nome.Port.CellsSet(w, (at + n) + k, 1);
                         }
                     }
                     k += 1;
                 }
             }
         }
+        return 0;
+    }
+    public static int FxResolve(nome.Port.Cells items, int inner, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol) {
+        // `fx-resolve-at` into three arenas of their own, which is what a
+        // caller with arenas to spare reads most plainly: `target` is the
+        // working arena and keeps its first run, and the other two are
+        // copied out of it.
+        int n = FxCount(items);
+        int k = 0;
+        FxResolveAt(items, inner, target, 0);
+        nome.Port.CellsDrop(frozen, 0);
+        nome.Port.CellsDrop(viol, 0);
+        while (k < n) {
+            nome.Port.CellsPush(frozen, nome.Port.CellsAt(target, n + k));
+            nome.Port.CellsPush(viol, nome.Port.CellsAt(target, (2 * n) + k));
+            k += 1;
+        }
+        nome.Port.CellsDrop(target, n);
         return 0;
     }
     public static int FxSingleLine() {

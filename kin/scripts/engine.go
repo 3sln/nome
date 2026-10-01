@@ -3186,6 +3186,43 @@ func main() {
 		check("and justify-content moves a column with a height",
 			at(`<div style="display:flex;flex-direction:column;height:100px;justify-content:flex-end">`+item("", "ab")+`</div>`, 0),
 			"0 547.08984375")
+		// AND A COLUMN'S ITEMS FLEX (D961), §9.7 over heights: in a 100px
+		// column, `flex-grow: 1` takes the 80px the other 20px item leaves
+		// (60pt of green); `flex: 1` on both makes two 50px items, so the
+		// second starts 50px down; a 20px row-gap leaves 80px, two 40px items
+		// and the second at 60px; and a `max-height` stops the growth.
+		fcol := func(style string, items ...string) string {
+			out := `<div style="display:flex;flex-direction:column;` + style + `">`
+			for i, st := range items {
+				out += item(st, []string{"ab", "cd"}[i])
+			}
+			return out + `</div>`
+		}
+		check("a column's items grow into its height",
+			fillH(fcol("height:100px", "flex-grow:1;background-color:#00ff00", ""))+" / "+
+				at(fcol("height:100px", "flex:1", "flex:1"), 2)+" / "+
+				at(fcol("height:100px;row-gap:20px", "flex:1", "flex:1"), 2)+" / "+
+				fillH(fcol("height:100px", "flex-grow:1;max-height:40px;background-color:#00ff00", "")),
+			"60 / 0 569.58984375 / 0 562.08984375 / 30")
+		// AND EACH ITEM GETS ITS OWN ANSWER, borders and padding counted: a
+		// 20px item with 10px of padding is 40px of the 100px, so the second
+		// item grows to 60px (45pt of green) -- and with no padding, to 80px.
+		check("and each item's size is its own, padding counted",
+			fillH(fcol("height:100px", "padding:10px 0", "flex-grow:1;background-color:#00ff00"))+" / "+
+				fillH(fcol("height:100px", "", "flex-grow:1;background-color:#00ff00")),
+			"45 / 60")
+		// AND SHRINK BELOW IT: two 40px items in a 30px column each give up
+		// half of the 50px they overflow by, so the second starts 15px down;
+		// but an item of `auto` height cannot shrink below its content (§4.5's
+		// automatic minimum), so two 20px lines in 30px stay 20px each.
+		check("and shrink, but not below their content",
+			at(fcol("height:30px", "height:40px", "height:40px"), 2)+" / "+
+				at(fcol("height:30px", "", ""), 2),
+			"0 595.83984375 / 0 592.08984375")
+		// AND A `flex-basis` IS A HEIGHT in a column, even one with no height
+		// of its own: 50px of green, 37.5pt.
+		check("and a flex-basis is the item's height",
+			fillH(fcol("", "flex-basis:50px;background-color:#00ff00")), "37.5")
 		// AND `flex-wrap` BREAKS THE ITEMS INTO LINES (D949): in 100px, two
 		// 60px items and a 30px one are a line of one and a line of two;
 		// `row-gap` goes between the lines, `wrap-reverse` stacks them from

@@ -1646,6 +1646,81 @@ public final class Blocklayout {
             }
             k += 1;
         }
+        // §9.7 ALONG THE BLOCK AXIS (D961): each item's flex base size is
+        // its `flex-basis` where that is a length and its laid-out content
+        // height otherwise; its automatic minimum (§4.5) is that content
+        // height when its own height is `auto` -- the content-size
+        // suggestion -- and nought when a height was given, because the
+        // content under a definite height is not measured apart from it;
+        // and the line is the container's content height less its gaps,
+        // or, with no height of its own, the hypothetical sizes' sum, which
+        // leaves nothing to share. The resolved heights replace the
+        // fragments' block sizes: an item's contents do not move when it
+        // grows, so nothing is laid out again.
+        // 
+        // THE WORKING SET IS ON TOP OF `kidbuf`, which is a stack scoped by
+        // `kmark`: everything above this container's own rows is free once
+        // its items are laid out, so `fx-resolve-at` takes its three runs
+        // there and the stack is cut back after. `cands` holds the items.
+        nome.Port.cellsDrop(cands, 0);
+        int room = 0;
+        int fi = 0;
+        while (fi < count) {
+            int f = nome.Port.cellsAt(kidbuf, kmark + (fi * 3));
+            int kb = Fragment.frAt(frags, f, Fragment.ffBox());
+            int edges = bmAt(model, kb, bmEdgesBlockStart()) + bmAt(model, kb, bmEdgesBlockEnd());
+            int h = Fragment.frAt(frags, f, Fragment.ffBlockSize()) - edges;
+            int basis = bmAt(model, kb, bmFlexBasis());
+            int hi = bmBlockMaxOf(model, kb);
+            int extra = edges + (blMargin(bmAt(model, kb, bmMarginBlockStart())) + blMargin(bmAt(model, kb, bmMarginBlockEnd())));
+            int base = h;
+            int lo = bmAt(model, kb, bmMinBlock());
+            int hyp = 0;
+            if (Sizing.szIsAuto(basis) == 0) {
+                base = basis;
+            }
+            if (lo == 0) {
+                if (Adjoin.afAt(facts, kb, Adjoin.afHeightAuto()) == 1) {
+                    lo = h;
+                }
+            }
+            hyp = base;
+            if (hi >= 0) {
+                if (hyp > hi) {
+                    hyp = hi;
+                }
+            }
+            if (hyp < lo) {
+                hyp = lo;
+            }
+            nome.Port.cellsPush(cands, base);
+            nome.Port.cellsPush(cands, hyp);
+            nome.Port.cellsPush(cands, bmAt(model, kb, bmFlexGrow()));
+            nome.Port.cellsPush(cands, bmAt(model, kb, bmFlexShrink()));
+            nome.Port.cellsPush(cands, lo);
+            nome.Port.cellsPush(cands, hi);
+            nome.Port.cellsPush(cands, extra);
+            room += hyp + extra;
+            fi += 1;
+        }
+        if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+            if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
+                room = bmAt(model, box, bmBlockSize());
+                if (count > 1) {
+                    room -= gap * (count - 1);
+                }
+            }
+        }
+        int wat = nome.Port.cellsLen(kidbuf);
+        int r = 0;
+        Flexline.fxResolveAt(cands, room, kidbuf, wat);
+        while (r < count) {
+            int fr = nome.Port.cellsAt(kidbuf, kmark + (r * 3));
+            int kr = Fragment.frAt(frags, fr, Fragment.ffBox());
+            nome.Port.cellsSet(frags, (fr * Fragment.frStride()) + Fragment.ffBlockSize(), nome.Port.cellsAt(kidbuf, wat + r) + (bmAt(model, kr, bmEdgesBlockStart()) + bmAt(model, kr, bmEdgesBlockEnd())));
+            r += 1;
+        }
+        nome.Port.cellsDrop(kidbuf, wat);
         // THE MAIN AXIS, block-wise: outer heights, and the line is the
         // container's own height where it has one or the items' sum.
         nome.Port.cellsDrop(cands, 0);
