@@ -272,6 +272,51 @@ pub fn fl_clear(floats: &mut crate::port::Cells, which: i32, top: i32) -> i32 {
     }
     return answer;
 }
+pub fn fl_shift(mut floats: &mut crate::port::Cells, from: i32, dinline: i32, dblock: i32) -> i32 {
+    // Move every float from row `from` on into another box's frame:
+    // `dinline` off both inline edges and `dblock` off both block
+    // edges (D978, P3.13 S2). The frame `nome.blocklayout` keeps the
+    // arena in is the CURRENT box's -- block offsets from its border
+    // box, inline ones from its content box, the same two origins a
+    // child's `content` and `koff` already use -- so descending into a
+    // child that shares the formatting context is one shift by where
+    // the child sits, and coming back out is the same shift negated.
+    // 
+    // A TRANSLATION AND NOT A COPY, because the floats a child places
+    // belong to the parent's formatting context too: they are pushed
+    // onto the same arena in the child's frame and come back out with
+    // everything else. Integers, so the round trip is exact.
+    let n: i32 = fl_n(floats);
+    let mut i: i32 = from;
+    while i < n {
+        let base: i32 = i * 5;
+        let is: i32 = crate::port::cells_at(floats, base + 1);
+        let ie: i32 = crate::port::cells_at(floats, base + 2);
+        let bs: i32 = crate::port::cells_at(floats, base + 3);
+        let be: i32 = crate::port::cells_at(floats, base + 4);
+        crate::port::cells_set(floats, base + 1, is - dinline);
+        crate::port::cells_set(floats, base + 2, ie - dinline);
+        crate::port::cells_set(floats, base + 3, bs - dblock);
+        crate::port::cells_set(floats, base + 4, be - dblock);
+        i += 1;
+    }
+    return 0;
+}
+pub fn fl_lowest(floats: &mut crate::port::Cells, from: i32) -> i32 {
+    // The lowest block-end edge of any float from row `from` on, or
+    // -1 for none -- what CSS 2.1 §10.6.7 grows a formatting context's
+    // root to when its height is `auto`.
+    let n: i32 = fl_n(floats);
+    let mut best: i32 = -1;
+    let mut i: i32 = from;
+    while i < n {
+        if fl_block_end(floats, i) > best {
+            best = fl_block_end(floats, i);
+        }
+        i += 1;
+    }
+    return best;
+}
 pub fn probe(mut floats: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a container with floats on both
     // sides, one of them wider than the room left, and the bands and

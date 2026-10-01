@@ -22,7 +22,8 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.test :refer [deftest assert-eq assert-eq-at assert-that
                                assert-that-at new-cells]]
-            [nome.port :refer [cells-push cells-len cells-drop cells-set]]
+            [nome.port :refer [cells-push cells-len cells-drop cells-set
+                               cells-at]]
             [nome.adjoin :refer [af-push]]
             [nome.blocklayout :refer [bl-layout bl-margin bm-push bm-stride
                                       bm-set-pct bm-set-pct-add bm-used-inline
@@ -41,7 +42,7 @@
                                       bl-line-height-at bl-lines-span
                                       bl-lines-fit bm-min-inline-size bm-max-of bm-push-bounded bm-max-inline-size bl-inline-size bl-inline-offset
                                       bm-align-content bl-baselines
-                                      bm-set-baselines]]
+                                      bm-set-baselines bm-set-float bm-count]]
             [nome.boxtree :refer [bf-count]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
                                  bk-slice bk-clone bk-type-page]]
@@ -128,7 +129,7 @@
 
 (defn ^I32 lay [^:mut ^Cells frags ^:mut ^Cells links ^:mut ^Cells results
                 ^Cells boxes ^Cells kids ^Cells facts ^Cells model
-                ^Cells flts ^I32 avail]
+                ^:mut ^Cells flts ^I32 avail]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)]
     (return (bl-layout frags links results struts kidbuf boxes kids facts
@@ -692,7 +693,7 @@
 
 (defn ^I32 lay-room [^:mut ^Cells frags ^:mut ^Cells links
                      ^:mut ^Cells results ^Cells boxes ^Cells kids
-                     ^Cells facts ^Cells model ^Cells flts ^I32 avail
+                     ^Cells facts ^Cells model ^:mut ^Cells flts ^I32 avail
                      ^I32 room ^I32 token]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)
@@ -836,7 +837,7 @@
 
 (defn ^I32 lay-lines [^:mut ^Cells frags ^:mut ^Cells links
                      ^:mut ^Cells results ^Cells boxes ^Cells kids
-                     ^Cells facts ^Cells model ^Cells flts ^Cells brk
+                     ^Cells facts ^Cells model ^:mut ^Cells flts ^Cells brk
                      ^Cells lines ^Cells heights ^I32 room ^I32 token]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)
@@ -1046,7 +1047,7 @@
 
 (defn ^I32 lay-brk [^:mut ^Cells frags ^:mut ^Cells links
                     ^:mut ^Cells results ^Cells boxes ^Cells kids
-                    ^Cells facts ^Cells model ^Cells flts ^Cells brk
+                    ^Cells facts ^Cells model ^:mut ^Cells flts ^Cells brk
                     ^I32 room ^I32 token]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)
@@ -1327,7 +1328,7 @@
 
 (defn ^I32 lay-deep [^:mut ^Cells frags ^:mut ^Cells links
                      ^:mut ^Cells results ^Cells boxes ^Cells kids
-                     ^Cells facts ^Cells model ^Cells flts ^Cells brk
+                     ^Cells facts ^Cells model ^:mut ^Cells flts ^Cells brk
                      ^Cells lines ^Cells tokens ^Cells heights ^I32 room]
   (let [^Cells struts (new-cells)
         ^Cells kidbuf (new-cells)
@@ -2098,4 +2099,180 @@
                      "a container's first is the first child's that has one, at its offset")
           (assert-eq (fr-at frags root (ff-baseline-last)) 6280
                      "and its last the last child's"))))))
+
+;; ------------------------------------------------ floats placed (D978)
+;;
+;; P3.13 S2, reached here directly: a child with `af-flow` 0 and `bm-float`
+;; set, which no host builds yet. A FLOAT IS A BOX OF ITS OWN SIZE with no
+;; children, a formatting context of its own, and out of the flow.
+(defn ^I32 push-float [^:mut ^Cells boxes ^:mut ^Cells facts
+                       ^:mut ^Cells model ^I32 isize ^I32 bsize ^I32 side
+                       ^I32 clear]
+  (let [^I32 me (bm-count model)]
+    (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes -1)
+    (af-push facts 0 1 1 0 0 0 0 1 0 0 0 clear)
+    (bm-push model 0 0 0 0 0 0 0 0 bsize isize)
+    (bm-set-float model me side)
+    (return 0)))
+
+;; A FLOAT TAKES NO ROOM IN THE FLOW: the block after it starts at the top, and
+;; a parent that is no formatting context's root is as tall as its flow.
+(deftest test-a-float-takes-no-flow-space
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 2 (lu-none) 0 0 0 0 0 0 1 1 0 0)
+    (push-float boxes facts model 6400 3200 1 0)
+    (push-box boxes facts model 0 0 1280 0 0 0 0 0 0 0 1 0 0)
+    (push-kid kids 1) (push-kid kids 2)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (fr-at frags r (ff-count)) 2 "the float is a child like any other")
+      (assert-eq (fr-child-block frags links r 0) 0 "placed at the top")
+      (assert-eq (fr-child-inline frags links r 0) 0 "at the start")
+      (assert-eq (fr-child-block frags links r 1) 0
+                 "and the block after it starts there too")
+      (assert-eq (bsize frags r) 1280 "so the parent is as tall as its flow"))))
+
+;; TWO START FLOATS SIDE BY SIDE, AND AN END ONE AT THE FAR EDGE.
+(deftest test-floats-stack-along-the-line
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 3 (lu-none) 0 0 0 0 0 0 1 1 1 0)
+    (push-float boxes facts model 6400 640 1 0)
+    (push-float boxes facts model 3200 640 1 0)
+    (push-float boxes facts model 1920 640 2 0)
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (fr-child-inline frags links r 0) 0 "the first at the start")
+      (assert-eq (fr-child-inline frags links r 1) 6400 "the second beside it")
+      (assert-eq (fr-child-inline frags links r 2) 10880
+                 "the end one at the container less its width")
+      (assert-eq (fr-child-block frags links r 2) 0 "all on one shelf"))))
+
+;; A FLOAT INSIDE A CHILD THAT SHARES THE CONTEXT is placed in the child's
+;; frame and still clears the child's later sibling: B sits 10px down and
+;; holds a 30px float, so C with `clear: left` starts at 40px.
+(deftest test-a-nested-float-is-cleared-in-the-parents-frame
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 3 (lu-none) 0 0 0 0 0 0 1 1 1 0)
+    (push-box boxes facts model 0 0 640 0 0 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 3 1 (lu-none) 0 0 0 0 640 0 0 1 0 0)
+    (push-float boxes facts model 1920 1920 1 0)
+    (push-box boxes facts model 0 0 640 0 0 0 0 0 0 0 1 0 1)
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 4) (push-kid kids 3)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)
+          ^I32 b (fr-child frags links r 1)]
+      (assert-eq (fr-child-block frags links r 1) 640 "B below A")
+      (assert-eq (bsize frags b) 0 "B does not hold its float")
+      (assert-eq (fr-child-block frags links b 0) 0 "the float at B's top")
+      (assert-eq (fr-child-inline frags links b 0) 640
+                 "inside B's content box")
+      (assert-eq (fr-child-block frags links r 2) 2560
+                 "and C clears it in the root's frame")
+      (assert-eq (cells-len flts) 5 "the float is left in the arena")
+      (assert-eq (cells-at flts 3) 640 "in the root's own frame"))))
+
+;; THE GUESS CORRECTED: B's top margin is nought but its first child's 20px
+;; escapes through it, so B sits at 30px and not the 10px its floats were
+;; first shifted by. The float below G is at 40px in the root, and C clears
+;; it at 70px.
+(deftest test-a-wrong-offset-guess-is-laid-out-again
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 3 (lu-none) 0 0 0 0 0 0 1 1 1 0)
+    (push-box boxes facts model 0 0 640 0 0 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 3 2 (lu-none) 0 0 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 0 0 640 1280 0 0 0 0 0 0 1 0 0)
+    (push-float boxes facts model 1920 1920 1 0)
+    (push-box boxes facts model 0 0 640 0 0 0 0 0 0 0 1 0 1)
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 5)
+    (push-kid kids 3) (push-kid kids 4)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (fr-child-block frags links r 1) 1920
+                 "B sits below its child's escaped margin")
+      (assert-eq (fr-child-block frags links r 2) 4480
+                 "and C clears the float where it really is"))))
+
+;; §10.6.7: A FORMATTING CONTEXT'S ROOT HOLDS ITS FLOATS, even one a child
+;; that shares the context placed -- and that child does not.
+(deftest test-a-flow-root-contains-its-floats
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 1 (lu-none) 0 0 0 0 0 0 1 1 1 0)
+    (push-box boxes facts model 1 1 (lu-none) 0 0 0 0 0 0 0 1 0 0)
+    (push-float boxes facts model 1920 1920 1 0)
+    (push-kid kids 1) (push-kid kids 2)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)
+          ^I32 nb (fr-child frags links r 0)]
+      (assert-eq (bsize frags nb) 0
+                 "the child sharing the context is empty")
+      (assert-eq (bsize frags r) 1920 "and the root grows to the float"))))
+
+;; D697's NARROWING, FED BY A REAL FLOAT: an auto-width formatting context
+;; beside a 100px float takes the 100px band left.
+(deftest test-a-placed-float-narrows-a-flow-root
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 2 (lu-none) 0 0 0 0 0 0 1 1 1 0)
+    (push-float boxes facts model 6400 1920 1 0)
+    (push-box boxes facts model 0 0 640 0 0 0 0 0 0 0 1 1 0)
+    (push-kid kids 1) (push-kid kids 2)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)
+          ^I32 nx (fr-child frags links r 1)]
+      (assert-eq (isize frags nx) 6400
+                 "the box takes the band")
+      (assert-eq (fr-child-inline frags links r 1) 6400 "beside the float")
+      (assert-eq (fr-child-block frags links r 1) 0 "and not below it"))))
+
+;; MARGINS COLLAPSE ACROSS A FLOAT: 20px below A and 30px above B are one
+;; 30px gap, and the float between them sits below A's 20px.
+(deftest test-margins-collapse-across-a-float
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 3 (lu-none) 0 0 0 0 0 0 1 1 1 0)
+    (push-box boxes facts model 0 0 640 0 1280 0 0 0 0 0 1 0 0)
+    (push-float boxes facts model 1920 640 1 0)
+    (push-box boxes facts model 0 0 640 1920 0 0 0 0 0 0 1 0 0)
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (let [^I32 r (lay frags links results boxes kids facts model flts 12800)]
+      (assert-eq (fr-child-block frags links r 2) 2560
+                 "the two margins are one")
+      (assert-eq (fr-child-block frags links r 1) 1920
+                 "and the float is below the first"))))
+
+;; A CHILD LAID OUT AGAIN FORGETS THE FLOATS IT PLACED THE FIRST TIME: B does
+;; not fit the room, so it is laid out once more against what is left -- and a
+;; float kept from the measure pass would push its own second placing aside.
+(deftest test-a-retreat-drops-the-floats-it-placed
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)]
+    (push-box boxes facts model 0 1 (lu-none) 0 0 0 0 0 0 1 1 1 0)
+    (push-box boxes facts model 1 2 (lu-none) 0 0 0 0 0 0 0 1 0 0)
+    (push-float boxes facts model 6400 640 1 0)
+    (push-box boxes facts model 0 0 3200 0 0 0 0 0 0 0 1 0 0)
+    (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+    (let [^I32 r (lay-room frags links results boxes kids facts model flts
+                           12800 1920 (fr-complete))
+          ^I32 b (fr-child frags links r 0)]
+      (assert-eq (fr-child-inline frags links b 0) 0
+                 "the float is at the start, beside nothing")
+      (assert-eq (cells-len flts) 5 "and placed once"))))
 

@@ -235,6 +235,8 @@ func RdRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *po
 	// starts at its first child. An arena left over from a `rd-break`
 	// over the same memory would resume boxes this round never stopped.
 	port.CellsDrop(tokens, 0)
+	// AND THE FLOATS (D978), which `bl-layout` appends to as well.
+	port.CellsDrop(flts, 0)
 	if rootbox < 0 {
 		port.CellsDrop(state, 0)
 		return 0
@@ -743,6 +745,12 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		// `pagefrags` IS ABOUT TO GET A ROW FOR, so its index is
 		// the count so far -- which is the only place in this loop
 		// that needs to know which page it is on.
+		// AND NO FLOAT CARRIES OVER (D978): each page's fragment
+		// is the root's laid out afresh from its token, so a float
+		// the last page placed is not one this page has. A float
+		// too tall for its page overflows it whole -- floats are
+		// not split between pages yet.
+		port.CellsDrop(flts, 0)
 		var p int32 = port.CellsLen(pagefrags)
 		var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), -1, breaks.BkTypePage(), mode, dir)
 		port.CellsPush(pagefrags, frag)
@@ -1567,6 +1575,8 @@ func RdIbLayout(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		return -1
 	}
 	port.CellsDrop(tokens, 0)
+	// A formatting context of its own, so no float reaches it (D978).
+	port.CellsDrop(flts, 0)
 	var inner int32 = blocklayout.BmInlineOf(model, box) + (blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))
 	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
 }
@@ -1967,6 +1977,8 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// mutation removing it showed -- so it is here for the caller and
 	// not for the answer.
 	port.CellsDrop(fxtokens, 0)
+	// A formatting context of its own, so no float reaches it (D978).
+	port.CellsDrop(flts, 0)
 	var inner int32 = lu.LuAdd(positioned.PoSize(poi), blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))
 	var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
 	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), rdFxInset(fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room), rdFxInset(fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), fragment.FrAt(frags, frag, fragment.FfBlockSize()), pob)

@@ -20,7 +20,8 @@
 ;; writing mode the specification did not have.
 (ns nome.floats
   (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -269,6 +270,49 @@
                     (set answer bottom))))))
           (set i (+ i 1))))
     (return answer)))
+
+(defn ^:pub ^I32 fl-shift [^:mut ^Cells floats ^I32 from ^I32 dinline
+                           ^I32 dblock]
+  (comment "Move every float from row `from` on into another box's frame:")
+  (comment "`dinline` off both inline edges and `dblock` off both block")
+  (comment "edges (D978, P3.13 S2). The frame `nome.blocklayout` keeps the")
+  (comment "arena in is the CURRENT box's -- block offsets from its border")
+  (comment "box, inline ones from its content box, the same two origins a")
+  (comment "child's `content` and `koff` already use -- so descending into a")
+  (comment "child that shares the formatting context is one shift by where")
+  (comment "the child sits, and coming back out is the same shift negated.")
+  (comment "")
+  (comment "A TRANSLATION AND NOT A COPY, because the floats a child places")
+  (comment "belong to the parent's formatting context too: they are pushed")
+  (comment "onto the same arena in the child's frame and come back out with")
+  (comment "everything else. Integers, so the round trip is exact.")
+  (let [^I32 n (fl-n floats)
+        ^:mut ^I32 i from]
+    (while (< i n)
+      (do (let [^I32 base (* i 5)
+                ^I32 is (cells-at floats (+ base 1))
+                ^I32 ie (cells-at floats (+ base 2))
+                ^I32 bs (cells-at floats (+ base 3))
+                ^I32 be (cells-at floats (+ base 4))]
+            (cells-set floats (+ base 1) (- is dinline))
+            (cells-set floats (+ base 2) (- ie dinline))
+            (cells-set floats (+ base 3) (- bs dblock))
+            (cells-set floats (+ base 4) (- be dblock)))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^:pub ^I32 fl-lowest [^Cells floats ^I32 from]
+  (comment "The lowest block-end edge of any float from row `from` on, or")
+  (comment "-1 for none -- what CSS 2.1 §10.6.7 grows a formatting context's")
+  (comment "root to when its height is `auto`.")
+  (let [^I32 n (fl-n floats)
+        ^:mut ^I32 best -1
+        ^:mut ^I32 i from]
+    (while (< i n)
+      (do (if (> (fl-block-end floats i) best)
+            (set best (fl-block-end floats i)))
+          (set i (+ i 1))))
+    (return best)))
 
 ;; ------------------------------------------------------------- the probe
 

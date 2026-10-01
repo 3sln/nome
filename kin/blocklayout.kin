@@ -47,7 +47,9 @@
                                     ca-center
                                     ca-stretch-lines ca-content-offset]]
             [nome.floats :refer [fl-clear fl-fit fl-band-width
-                                 fl-band-start]]
+                                 fl-band-start fl-shift fl-add fl-n
+                                 fl-inline-start fl-block-start
+                                 fl-lowest]]
             [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-push aj-through
                                  af-set af-height-auto af-height-zero
                                  af-min-height-zero
@@ -1827,6 +1829,162 @@
 
 (declarefn bl-layout)
 
+;; ------------------------------------------------- floats placed (D978)
+;;
+;; P3.13 S2. `flts` IS ONE ARENA FOR THE WHOLE FORMATTING CONTEXT, kept in the
+;; frame of whichever box is being walked: block offsets from its border box,
+;; inline offsets from its content box -- the two origins `content` and `koff`
+;; already count from. A child that SHARES the context gets the arena shifted
+;; into its own frame and shifted back afterwards (`nome.floats`' `fl-shift`),
+;; so a float a grandchild places narrows its great-uncle's lines. A child that
+;; ESTABLISHES one sees no floats at all -- CSS 2.1 §9.5's floats belong to a
+;; context and not to the page -- so the arena is set aside in `kidbuf`,
+;; emptied, and put back.
+;;
+;; WHERE A CHILD SITS IS NOT KNOWN UNTIL IT HAS BEEN LAID OUT, because its
+;; top margin may collapse with its first descendants'. The shift is a GUESS --
+;; the child's own margin collapsed with the run -- and a guess the measure pass
+;; proves wrong is laid out once more at the right offset, LayoutNG's
+;; BFC-offset correction made of the pure function called twice. Only where
+;; there is a float to be wrong about: an empty arena shifts to itself.
+;;
+;; DORMANT UNTIL S4: a child is a float only when `af-flow` is 0 AND
+;; `bm-float` is not, and the hosts still say every float is in flow.
+
+(defn ^I32 bl-isolated [^:mut ^Cells frags ^:mut ^Cells links
+                        ^:mut ^Cells results ^:mut ^Cells struts
+                        ^:mut ^Cells kidbuf
+                        ^Cells boxes ^Cells kids ^Cells facts
+                        ^:mut ^Cells cands
+                        ^Cells model ^:mut ^Cells flts ^Cells brk
+                        ^Cells lines ^Cells tokens ^Cells intr
+                        ^Cells heights
+                        ^I32 kid ^I32 avail ^I32 room ^I32 upto ^I32 kind
+                        ^I32 mode ^I32 dir]
+  (comment "A box that establishes its own formatting context, laid out")
+  (comment "against an EMPTY float arena: the caller's rows are pushed onto")
+  (comment "`kidbuf` -- a stack the kid's own walk only ever grows above its")
+  (comment "entry mark -- and copied back after, whatever the kid placed")
+  (comment "thrown away. Its floats are its own, and §10.6.7 has already")
+  (comment "grown it around them.")
+  (let [^I32 saved (cells-len flts)
+        ^I32 smark (cells-len kidbuf)
+        ^:mut ^I32 i 0]
+    (while (< i saved)
+      (do (cells-push kidbuf (cells-at flts i))
+          (set i (+ i 1))))
+    (cells-drop flts 0)
+    (let [^I32 f (bl-layout frags links results struts kidbuf boxes kids facts
+                            cands model flts brk lines tokens intr heights kid
+                            avail room upto kind mode dir)]
+      (cells-drop flts 0)
+      (set i 0)
+      (while (< i saved)
+        (do (cells-push flts (cells-at kidbuf (+ smark i)))
+            (set i (+ i 1))))
+      (cells-drop kidbuf smark)
+      (return f))))
+
+(defn ^I32 bl-kid [^:mut ^Cells frags ^:mut ^Cells links
+                   ^:mut ^Cells results ^:mut ^Cells struts
+                   ^:mut ^Cells kidbuf
+                   ^Cells boxes ^Cells kids ^Cells facts
+                   ^:mut ^Cells cands
+                   ^Cells model ^:mut ^Cells flts ^Cells brk
+                   ^Cells lines ^Cells tokens ^Cells intr
+                   ^Cells heights
+                   ^I32 kid ^I32 avail ^I32 room ^I32 upto ^I32 kind
+                   ^I32 mode ^I32 dir ^I32 dinline ^I32 dblock]
+  (comment "A block child of the walk: isolated when it establishes a")
+  (comment "formatting context, and otherwise laid out with the floats moved")
+  (comment "into its frame -- `dinline` its content box's inline start and")
+  (comment "`dblock` its border box's block start, both in the parent's --")
+  (comment "and moved back after, its own new ones with them.")
+  (if (== (af-at facts kid (af-bfc)) 1)
+    (return (bl-isolated frags links results struts kidbuf boxes kids facts
+                         cands model flts brk lines tokens intr heights kid
+                         avail room upto kind mode dir)))
+  (fl-shift flts 0 dinline dblock)
+  (let [^I32 f (bl-layout frags links results struts kidbuf boxes kids facts
+                          cands model flts brk lines tokens intr heights kid
+                          avail room upto kind mode dir)]
+    (fl-shift flts 0 (- 0 dinline) (- 0 dblock))
+    (return f)))
+
+(defn ^I32 bl-kid-inline [^Cells model ^I32 kid ^I32 avail ^I32 dir]
+  (comment "Where a child's CONTENT box starts on the inline axis, from its")
+  (comment "parent's: the used margin-start and its own inline-start edges.")
+  (return (lu-add (bl-inline-offset model kid avail dir)
+                  (lu-clamp (bm-at model kid (bm-edges-inline-start))))))
+
+(defn ^I32 bl-float-kid [^:mut ^Cells frags ^:mut ^Cells links
+                         ^:mut ^Cells results ^:mut ^Cells struts
+                         ^:mut ^Cells kidbuf
+                         ^Cells boxes ^Cells kids ^Cells facts
+                         ^:mut ^Cells cands
+                         ^Cells model ^:mut ^Cells flts ^Cells brk
+                         ^Cells lines ^Cells tokens ^Cells intr
+                         ^Cells heights
+                         ^I32 box ^I32 kid ^I32 avail ^I32 top ^I32 kind
+                         ^I32 mode ^I32 dir]
+  (comment "A FLOAT, laid out on its own and kept in the arena (CSS 2.1")
+  (comment "§9.5): its margin box goes where `fl-add` says -- as high as")
+  (comment "it can at or below `top`, then as far to its side as it can --")
+  (comment "and its fragment is buffered at that spot plus its margins. It")
+  (comment "takes no room in the flow: `content` and the struts are the")
+  (comment "caller's and this touches neither. `clear` on a float moves its")
+  (comment "top first, the same rule a block's clearance is.")
+  (let [^I32 f (bl-isolated frags links results struts kidbuf boxes kids facts
+                            cands model flts brk lines tokens intr heights kid
+                            avail (lu-none) -1 kind mode dir)
+        ^I32 mis (bl-margin (bm-at model kid (bm-margin-inline-start)))
+        ^I32 mie (bl-margin (bm-at model kid (bm-margin-inline-end)))
+        ^I32 mbs (bl-margin (bm-at model kid (bm-margin-block-start)))
+        ^I32 mbe (bl-margin (bm-at model kid (bm-margin-block-end)))
+        ^I32 w (lu-add (lu-add mis (fr-at frags f (ff-inline-size))) mie)
+        ^I32 h (lu-add (lu-add mbs (fr-at frags f (ff-block-size))) mbe)
+        ^I32 side (- (bm-at model kid (bm-float)) 1)
+        ^I32 cw (af-at facts kid (af-clear))
+        ^:mut ^I32 at top]
+    (if (> cw 0)
+      (set at (fl-clear flts (- cw 1) top)))
+    (fl-add flts side w h at avail)
+    (let [^I32 row (- (fl-n flts) 1)
+          ^I32 fi (fl-inline-start flts row)
+          ^I32 fb (fl-block-start flts row)]
+      (bl-buffer kidbuf f
+                 (lu-add (lu-add (lu-clamp (bm-at model box
+                                                  (bm-edges-inline-start)))
+                                 fi)
+                         mis)
+                 (lu-add fb mbs)))
+    (return f)))
+
+(defn ^I32 bl-contain [^Cells facts ^Cells model ^Cells flts ^I32 box
+                       ^I32 bsize ^I32 top-edge ^I32 end-edge ^I32 from]
+  (comment "CSS 2.1 §10.6.7: the root of a block formatting context with an")
+  (comment "`auto` height grows until its content box holds the margin box")
+  (comment "of every float it placed -- `from` is the first of its own rows,")
+  (comment "so a float its caller placed before it does not count. Under its")
+  (comment "`max-height` like any other auto height.")
+  (if (!= (af-at facts box (af-bfc)) 1)
+    (return bsize))
+  (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+    (return bsize))
+  (let [^I32 low (fl-lowest flts from)
+        ^I32 hi (bm-block-max-of model box)
+        ^:mut ^I32 inside (lu-sub low top-edge)]
+    (if (<= (lu-add low end-edge) bsize)
+      (return bsize))
+    (if (== (sz-is-auto hi) 0)
+      (if (!= hi (sz-no-max))
+        (if (> inside hi)
+          (set inside hi))))
+    (let [^I32 grown (lu-add (lu-add inside top-edge) end-edge)]
+      (if (> grown bsize)
+        (return grown))
+      (return bsize))))
+
 (defn ^I32 bl-whole-para [^I32 parafrom ^I32 stopped]
   (comment "Is this fragment a whole paragraph: from its first line and")
   (comment "finished? Only then are the text pass's baselines its own.")
@@ -1915,7 +2073,7 @@
                         ^:mut ^Cells kidbuf
                         ^Cells boxes ^Cells kids ^Cells facts
                         ^:mut ^Cells cands
-                        ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                        ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                         ^Cells tokens ^Cells intr ^Cells heights
                         ^I32 box ^I32 avail ^I32 mode ^I32 dir ^I32 reverse]
   (let [^I32 isize (bl-inline-size model box avail dir)
@@ -1931,7 +2089,7 @@
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
             (if (== (af-at facts kid (af-flow)) 1)
-              (let [^I32 f (bl-layout frags links results struts kidbuf boxes
+              (let [^I32 f (bl-isolated frags links results struts kidbuf boxes
                                       kids facts cands model flts brk lines
                                       tokens intr heights kid inner (lu-none) -1
                                       (bk-type-page) mode dir)]
@@ -2309,7 +2467,7 @@
                         ^:mut ^Cells kidbuf
                         ^Cells boxes ^Cells kids ^Cells facts
                         ^:mut ^Cells cands
-                        ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                        ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                         ^Cells tokens ^Cells intr ^Cells heights
                         ^I32 box ^I32 avail ^I32 mode ^I32 dir ^I32 reverse]
   (let [^I32 isize (bl-inline-size model box avail dir)
@@ -2325,7 +2483,7 @@
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
             (if (== (af-at facts kid (af-flow)) 1)
-              (let [^I32 f (bl-layout frags links results struts kidbuf boxes
+              (let [^I32 f (bl-isolated frags links results struts kidbuf boxes
                                       kids facts cands model flts brk lines
                                       tokens intr heights kid inner (lu-none) -1
                                       (bk-type-page) mode dir)]
@@ -2424,7 +2582,7 @@
                     ^:mut ^Cells kidbuf
                     ^Cells boxes ^Cells kids ^Cells facts
                     ^:mut ^Cells cands
-                    ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                    ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                     ^Cells tokens ^Cells intr ^Cells heights
                     ^I32 box ^I32 avail ^I32 mode ^I32 dir]
   (let [^I32 isize (bl-inline-size model box avail dir)
@@ -2443,7 +2601,7 @@
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
             (if (== (af-at facts kid (af-flow)) 1)
-              (let [^I32 f (bl-layout frags links results struts kidbuf boxes
+              (let [^I32 f (bl-isolated frags links results struts kidbuf boxes
                                       kids facts cands model flts brk lines
                                       tokens intr heights kid inner (lu-none) -1
                                       (bk-type-page) mode dir)
@@ -2634,7 +2792,7 @@
                             ^:mut ^Cells kidbuf
                             ^Cells boxes ^Cells kids ^Cells facts
                             ^:mut ^Cells cands
-                            ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                            ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                             ^Cells tokens ^Cells intr ^Cells heights
                             ^I32 box ^I32 avail ^I32 room
                             ^I32 upto ^I32 kind ^I32 mode ^I32 dir]
@@ -2691,6 +2849,7 @@
         ^I32 n (bx-at boxes box (bf-count))
         ^:mut ^I32 content top-edge
         ^:mut ^I32 attached 0
+        ^:mut ^I32 floated 0
         ^:mut ^I32 escaping (aj-parent-first boxes kids facts box)
         ^:mut ^I32 lastborder -1
         ^:mut ^I32 lastbottom -1
@@ -2704,6 +2863,10 @@
         ^I32 emark-l (cells-len links)
         ^I32 emark-r (cells-len results)
         ^I32 emark-b (cells-len kidbuf)
+        ;; AND THE FLOATS' (D978): a float this walk placed is part of what
+        ;; it retreats from, and the first of its own rows is also where
+        ;; §10.6.7's containment starts counting.
+        ^I32 emark-q (cells-len flts)
         ^:mut ^I32 prev -1
         ^:mut ^I32 retreat -1
         ^:mut ^I32 paralines -1
@@ -2779,16 +2942,34 @@
                   ;; between the two passes: it is the child's own top margin
                   ;; collapsed with its FIRST descendants', and a child laid
                   ;; out to a smaller room still starts with the same ones.
+                  ;; AND THE FLOATS GO INTO ITS FRAME FIRST (D978), at a
+                  ;; GUESS of where it sits: its own top margin collapsed
+                  ;; with the run. `qtop` is the guess the fragment in hand
+                  ;; was laid out against, so a pass that corrects it says
+                  ;; so here.
                   (let [^I32 fmark (cells-len frags)
                         ^I32 rmark (cells-len results)
                         ^I32 lmark (cells-len links)
                         ^I32 bmark (cells-len kidbuf)
-                        ^:mut ^I32 kidfrag (bl-layout frags links results
+                        ^I32 qmark (cells-len flts)
+                        ^I32 qin (bl-kid-inline model kid inner-avail dir)
+                        ^:mut ^I32 qtop (bl-not-above
+                                          (bl-top-of struts inner content
+                                                     escaping 0
+                                                     (bl-after-break
+                                                       (bl-margin
+                                                         (bm-at model kid
+                                                                (bm-margin-block-start)))
+                                                       resumed attached
+                                                       (bl-forced brk box prev
+                                                                  kid kind)))
+                                          resumed)
+                        ^:mut ^I32 kidfrag (bl-kid frags links results
                                                 struts kidbuf boxes kids facts
                                                 cands model flts brk lines
                                                 tokens intr heights kid
                                                 inner-avail (lu-none) -1 kind
-                                                mode dir)]
+                                                mode dir qin qtop)]
                     (let [^:mut ^I32 kstart (bl-after-break
                                          (br-at results kidfrag
                                                 (br-margin-start))
@@ -2907,12 +3088,14 @@
                                   (cells-drop results rmark)
                                   (cells-drop links lmark)
                                   (cells-drop kidbuf bmark)
+                                  (cells-drop flts qmark)
                                   (set kidfrag
-                                       (bl-layout frags links results struts
-                                                  kidbuf boxes kids facts
-                                                  cands model flts brk lines
-                                                  tokens intr heights kid band
-                                                  (lu-none) -1 kind mode dir))
+                                       (bl-kid frags links results struts
+                                               kidbuf boxes kids facts
+                                               cands model flts brk lines
+                                               tokens intr heights kid band
+                                               (lu-none) -1 kind mode dir
+                                               qin qtop))
                                   (set kstart (bl-after-break
                                                 (br-at results kidfrag
                                                        (br-margin-start))
@@ -2981,6 +3164,46 @@
                       ;; the fragment is not complete -- or changes nothing.
                       ;; So the second pass replaces the first and the measure
                       ;; pass is never laid out a third time.
+                      ;; THE GUESS CORRECTED (D978). Clearance, a float in the
+                      ;; way, or a first child whose margin collapsed into this
+                      ;; one's may all put the child somewhere other than the
+                      ;; offset its floats were shifted by -- and a float is
+                      ;; the only thing that could notice, so only with one
+                      ;; in the arena is it laid out once more at the real
+                      ;; offset. A context of its own saw none, so never.
+                      (if (== (af-at facts kid (af-bfc)) 0)
+                        (if (> (cells-len flts) 0)
+                          (let [^I32 qreal (bl-not-above
+                                             (bl-top-of struts inner content
+                                                        escaping cleared
+                                                        kstart)
+                                             resumed)]
+                            (if (!= qreal qtop)
+                              (do (cells-drop frags fmark)
+                                  (cells-drop results rmark)
+                                  (cells-drop links lmark)
+                                  (cells-drop kidbuf bmark)
+                                  (cells-drop flts qmark)
+                                  (set qtop qreal)
+                                  (set kidfrag
+                                       (bl-kid frags links results struts
+                                               kidbuf boxes kids facts cands
+                                               model flts brk lines tokens
+                                               intr heights kid inner-avail
+                                               (lu-none) -1 kind mode dir qin
+                                               qtop))
+                                  (set kstart (bl-after-break
+                                                (br-at results kidfrag
+                                                       (br-margin-start))
+                                                resumed attached
+                                                (bl-forced brk box prev kid
+                                                           kind)))
+                                  (set kend (br-at results kidfrag
+                                                   (br-margin-end)))
+                                  (set kthrough (br-at results kidfrag
+                                                       (br-through)))
+                                  (set ksize (fr-at frags kidfrag
+                                                    (ff-block-size))))))))
                       (comment "AGAIN WITH THE ROOM where the child does not fit,")
                       (comment "or where a forced break inside it has to be met")
                       (comment "(D952).")
@@ -2999,12 +3222,13 @@
                                 (cells-drop results rmark)
                                 (cells-drop links lmark)
                                 (cells-drop kidbuf bmark)
+                                (cells-drop flts qmark)
                                 (set kidfrag
-                                     (bl-layout frags links results struts
-                                                kidbuf boxes kids facts cands
-                                                model flts brk lines tokens
-                                                intr heights kid inner-avail
-                                                left -1 kind mode dir))
+                                     (bl-kid frags links results struts
+                                             kidbuf boxes kids facts cands
+                                             model flts brk lines tokens
+                                             intr heights kid inner-avail
+                                             left -1 kind mode dir qin qtop))
                                 (set kstart (bl-after-break
                                               (br-at results kidfrag
                                                      (br-margin-start))
@@ -3026,6 +3250,7 @@
                             (cells-drop results rmark)
                             (cells-drop links lmark)
                             (cells-drop kidbuf bmark)
+                            (cells-drop flts qmark)
                             ;; AND WHETHER THE BREAK HERE IS ALLOWED, which is
                             ;; the whole of `break-inside: avoid`: where it is
                             ;; not, `retreat` names an earlier child and the
@@ -3151,7 +3376,23 @@
                   ;; break values are indexed by BOX and the walk
                   ;; counts CHILDREN, and `bx-kid` is the only thing
                   ;; that knows both.
-                  (set prev kid))))))
+                  (set prev kid))
+              ;; A FLOAT (D978): out of the flow, so the walk's `content` and
+              ;; struts are untouched, and placed at the run's current offset
+              ;; -- the margins above it collapsed, which is where the next
+              ;; line or block would start -- or at the box's own top while
+              ;; they are still escaping past it. Counted in `floated` and not
+              ;; `attached`: it is a link row like any other child, but not a
+              ;; sibling a class A break or a truncated margin is about.
+              (if (!= (bm-at model kid (bm-float)) 0)
+                (let [^I32 favail (bl-content-avail model box isize)
+                      ^:mut ^I32 ftop content]
+                  (if (== escaping 0)
+                    (set ftop (lu-add content (st-value struts inner))))
+                  (bl-float-kid frags links results struts kidbuf boxes kids
+                                facts cands model flts brk lines tokens intr
+                                heights box kid favail ftop kind mode dir)
+                  (set floated (+ floated 1))))))))
             (set k (+ k 1)))))
     ;; THE LAST CHILD'S BOTTOM MARGIN GOES ONE OF TWO WAYS. 8.3.1's pair
     ;; three: it reaches this box's own bottom margin when the box has an
@@ -3198,6 +3439,7 @@
             (cells-drop links emark-l)
             (cells-drop results emark-r)
             (cells-drop kidbuf emark-b)
+            (cells-drop flts emark-q)
             (st-drop-to struts mark)
             (return (bl-layout frags links results struts kidbuf boxes kids
                                facts cands model flts brk lines tokens intr
@@ -3221,11 +3463,16 @@
     ;; the size in one call, which is the same E0499 the strut has to dodge.
     (let [^I32 span (bl-flush links kidbuf kmark)
           ^I32 end-edge (bl-edge-end model brk box stopped)
-          ^I32 bsize (bl-para-size boxes kids facts model lines heights box
-                                   content lastborder lastbottom top-edge
-                                   end-edge escaping parafrom paralines)
+          ;; AND A FORMATTING CONTEXT'S ROOT HOLDS ITS FLOATS (D978, §10.6.7).
+          ^I32 raw-size (bl-para-size boxes kids facts model lines heights
+                                      box content lastborder lastbottom
+                                      top-edge end-edge escaping parafrom
+                                      paralines)
+          ^I32 bsize (bl-contain facts model flts box raw-size top-edge
+                                 end-edge (quot emark-q 5))
           ^I32 through (aj-through boxes kids facts box)
-          ^I32 frag (fr-push frags box isize bsize mode span attached
+          ^I32 frag (fr-push frags box isize bsize mode span
+                             (+ attached floated)
                              (fr-no-baseline) (fr-no-baseline)
                              stopped)]
       (comment "AND ITS BASELINES (D968), which a flex line aligns on.")

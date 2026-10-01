@@ -1681,6 +1681,114 @@ func blDefer(struts *port.Cells, inner int32, room int32, content int32, escapin
 	return blOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached)
 }
 
+func blIsolated(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, kid int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32) int32 {
+	// A box that establishes its own formatting context, laid out
+	// against an EMPTY float arena: the caller's rows are pushed onto
+	// `kidbuf` -- a stack the kid's own walk only ever grows above its
+	// entry mark -- and copied back after, whatever the kid placed
+	// thrown away. Its floats are its own, and §10.6.7 has already
+	// grown it around them.
+	var saved int32 = port.CellsLen(flts)
+	var smark int32 = port.CellsLen(kidbuf)
+	var i int32 = 0
+	for i < saved {
+		port.CellsPush(kidbuf, port.CellsAt(flts, i))
+		i += 1
+	}
+	port.CellsDrop(flts, 0)
+	var f int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, upto, kind, mode, dir)
+	port.CellsDrop(flts, 0)
+	i = 0
+	for i < saved {
+		port.CellsPush(flts, port.CellsAt(kidbuf, smark+i))
+		i += 1
+	}
+	port.CellsDrop(kidbuf, smark)
+	return f
+}
+
+func blKid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, kid int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32, dinline int32, dblock int32) int32 {
+	// A block child of the walk: isolated when it establishes a
+	// formatting context, and otherwise laid out with the floats moved
+	// into its frame -- `dinline` its content box's inline start and
+	// `dblock` its border box's block start, both in the parent's --
+	// and moved back after, its own new ones with them.
+	if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 1 {
+		return blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, upto, kind, mode, dir)
+	}
+	floats.FlShift(flts, 0, dinline, dblock)
+	var f int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, room, upto, kind, mode, dir)
+	floats.FlShift(flts, 0, 0-dinline, 0-dblock)
+	return f
+}
+
+func blKidInline(model *port.Cells, kid int32, avail int32, dir int32) int32 {
+	// Where a child's CONTENT box starts on the inline axis, from its
+	// parent's: the used margin-start and its own inline-start edges.
+	return lu.LuAdd(BlInlineOffset(model, kid, avail, dir), lu.LuClamp(BmAt(model, kid, BmEdgesInlineStart())))
+}
+
+func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, kid int32, avail int32, top int32, kind int32, mode int32, dir int32) int32 {
+	// A FLOAT, laid out on its own and kept in the arena (CSS 2.1
+	// §9.5): its margin box goes where `fl-add` says -- as high as
+	// it can at or below `top`, then as far to its side as it can --
+	// and its fragment is buffered at that spot plus its margins. It
+	// takes no room in the flow: `content` and the struts are the
+	// caller's and this touches neither. `clear` on a float moves its
+	// top first, the same rule a block's clearance is.
+	var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), -1, kind, mode, dir)
+	var mis int32 = BlMargin(BmAt(model, kid, BmMarginInlineStart()))
+	var mie int32 = BlMargin(BmAt(model, kid, BmMarginInlineEnd()))
+	var mbs int32 = BlMargin(BmAt(model, kid, BmMarginBlockStart()))
+	var mbe int32 = BlMargin(BmAt(model, kid, BmMarginBlockEnd()))
+	var w int32 = lu.LuAdd(lu.LuAdd(mis, fragment.FrAt(frags, f, fragment.FfInlineSize())), mie)
+	var h int32 = lu.LuAdd(lu.LuAdd(mbs, fragment.FrAt(frags, f, fragment.FfBlockSize())), mbe)
+	var side int32 = BmAt(model, kid, BmFloat()) - 1
+	var cw int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
+	var at int32 = top
+	if cw > 0 {
+		at = floats.FlClear(flts, cw-1, top)
+	}
+	floats.FlAdd(flts, side, w, h, at, avail)
+	var row int32 = floats.FlN(flts) - 1
+	var fi int32 = floats.FlInlineStart(flts, row)
+	var fb int32 = floats.FlBlockStart(flts, row)
+	blBuffer(kidbuf, f, lu.LuAdd(lu.LuAdd(lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())), fi), mis), lu.LuAdd(fb, mbs))
+	return f
+}
+
+func blContain(facts *port.Cells, model *port.Cells, flts *port.Cells, box int32, bsize int32, topEdge int32, endEdge int32, from int32) int32 {
+	// CSS 2.1 §10.6.7: the root of a block formatting context with an
+	// `auto` height grows until its content box holds the margin box
+	// of every float it placed -- `from` is the first of its own rows,
+	// so a float its caller placed before it does not count. Under its
+	// `max-height` like any other auto height.
+	if adjoin.AfAt(facts, box, adjoin.AfBfc()) != 1 {
+		return bsize
+	}
+	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+		return bsize
+	}
+	var low int32 = floats.FlLowest(flts, from)
+	var hi int32 = bmBlockMaxOf(model, box)
+	var inside int32 = lu.LuSub(low, topEdge)
+	if lu.LuAdd(low, endEdge) <= bsize {
+		return bsize
+	}
+	if sizing.SzIsAuto(hi) == 0 {
+		if hi != sizing.SzNoMax() {
+			if inside > hi {
+				inside = hi
+			}
+		}
+	}
+	var grown int32 = lu.LuAdd(lu.LuAdd(inside, topEdge), endEdge)
+	if grown > bsize {
+		return grown
+	}
+	return bsize
+}
+
 func blWholePara(parafrom int32, stopped int32) int32 {
 	// Is this fragment a whole paragraph: from its first line and
 	// finished? Only then are the text pass's baselines its own.
@@ -1790,7 +1898,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-			var f int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+			var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
 			blBuffer(kidbuf, f, 0, 0)
 			count += 1
 		}
@@ -2176,7 +2284,7 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-			var f int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+			var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
 			blBuffer(kidbuf, f, 0, 0)
 			count += 1
 		}
@@ -2278,7 +2386,7 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-			var f int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+			var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
 			var last int32 = BmAt(model, kid, BmGridRow()) + BmAt(model, kid, BmGridRows())
 			blBuffer(kidbuf, f, 0, 0)
 			if last > nrows {
@@ -2531,6 +2639,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var content int32 = topEdge
 	var attached int32 = 0
+	var floated int32 = 0
 	var escaping int32 = adjoin.AjParentFirst(boxes, kids, facts, box)
 	var lastborder int32 = -1
 	var lastbottom int32 = -1
@@ -2539,6 +2648,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	var emarkL int32 = port.CellsLen(links)
 	var emarkR int32 = port.CellsLen(results)
 	var emarkB int32 = port.CellsLen(kidbuf)
+	var emarkQ int32 = port.CellsLen(flts)
 	var prev int32 = -1
 	var retreat int32 = -1
 	var paralines int32 = -1
@@ -2564,7 +2674,10 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				var rmark int32 = port.CellsLen(results)
 				var lmark int32 = port.CellsLen(links)
 				var bmark int32 = port.CellsLen(kidbuf)
-				var kidfrag int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), -1, kind, mode, dir)
+				var qmark int32 = port.CellsLen(flts)
+				var qin int32 = blKidInline(model, kid, innerAvail, dir)
+				var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, BlForced(brk, box, prev, kid, kind))), resumed)
+				var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
 				var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
 				var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
 				var kthrough int32 = BrAt(results, kidfrag, BrThrough())
@@ -2598,7 +2711,8 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						port.CellsDrop(results, rmark)
 						port.CellsDrop(links, lmark)
 						port.CellsDrop(kidbuf, bmark)
-						kidfrag = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, lu.LuNone(), -1, kind, mode, dir)
+						port.CellsDrop(flts, qmark)
+						kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, band, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
 						kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
 						kend = BrAt(results, kidfrag, BrMarginEnd())
 						kthrough = BrAt(results, kidfrag, BrThrough())
@@ -2612,6 +2726,24 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 							escaping = 0
 							strut.StReset(struts, inner)
 							cleared = 1
+						}
+					}
+				}
+				if adjoin.AfAt(facts, kid, adjoin.AfBfc()) == 0 {
+					if port.CellsLen(flts) > 0 {
+						var qreal int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, cleared, kstart), resumed)
+						if qreal != qtop {
+							port.CellsDrop(frags, fmark)
+							port.CellsDrop(results, rmark)
+							port.CellsDrop(links, lmark)
+							port.CellsDrop(kidbuf, bmark)
+							port.CellsDrop(flts, qmark)
+							qtop = qreal
+							kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
+							kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
+							kend = BrAt(results, kidfrag, BrMarginEnd())
+							kthrough = BrAt(results, kidfrag, BrThrough())
+							ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
 						}
 					}
 				}
@@ -2631,7 +2763,8 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						port.CellsDrop(results, rmark)
 						port.CellsDrop(links, lmark)
 						port.CellsDrop(kidbuf, bmark)
-						kidfrag = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, left, -1, kind, mode, dir)
+						port.CellsDrop(flts, qmark)
+						kidfrag = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, left, -1, kind, mode, dir, qin, qtop)
 						kstart = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
 						kend = BrAt(results, kidfrag, BrMarginEnd())
 						kthrough = BrAt(results, kidfrag, BrThrough())
@@ -2646,6 +2779,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 					port.CellsDrop(results, rmark)
 					port.CellsDrop(links, lmark)
 					port.CellsDrop(kidbuf, bmark)
+					port.CellsDrop(flts, qmark)
 					retreat = blRetreatTo(boxes, kids, brk, box, cands, BlResume(tokens, box), k, kind)
 					strut.StReset(struts, oend)
 					lastbottom = lastborder
@@ -2713,6 +2847,14 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 					k = n
 				}
 				prev = kid
+			} else if BmAt(model, kid, BmFloat()) != 0 {
+				var favail int32 = blContentAvail(model, box, isize)
+				var ftop int32 = content
+				if escaping == 0 {
+					ftop = lu.LuAdd(content, strut.StValue(struts, inner))
+				}
+				blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, favail, ftop, kind, mode, dir)
+				floated += 1
 			}
 		}
 		k += 1
@@ -2735,6 +2877,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			port.CellsDrop(links, emarkL)
 			port.CellsDrop(results, emarkR)
 			port.CellsDrop(kidbuf, emarkB)
+			port.CellsDrop(flts, emarkQ)
 			strut.StDropTo(struts, mark)
 			return BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, retreat, kind, mode, dir)
 		}
@@ -2747,9 +2890,10 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	}
 	var span int32 = blFlush(links, kidbuf, kmark)
 	var endEdge int32 = blEdgeEnd(model, brk, box, stopped)
-	var bsize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines)
+	var rawSize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines)
+	var bsize int32 = blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ/5)
 	var through int32 = adjoin.AjThrough(boxes, kids, facts, box)
-	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached, fragment.FrNoBaseline(), fragment.FrNoBaseline(), stopped)
+	var frag int32 = fragment.FrPush(frags, box, isize, bsize, mode, span, attached+floated, fragment.FrNoBaseline(), fragment.FrNoBaseline(), stopped)
 	// AND ITS BASELINES (D968), which a flex line aligns on.
 	BlBaselines(frags, links, model, lines, frag, box, topEdge, blWholePara(parafrom, stopped))
 	var above int32 = strut.StValue(struts, ostart)

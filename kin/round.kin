@@ -307,7 +307,7 @@
                          ^:mut ^Cells tokens ^:mut ^Cells intr
                          ^:mut ^Cells heights
                          ^Cells boxes ^Cells kids
-                         ^Cells facts ^Cells model ^Cells flts ^Cells brk
+                         ^Cells facts ^Cells model ^:mut ^Cells flts ^Cells brk
                          ^Cells lines
                          ^I32 rootbox ^I32 avail ^I32 first-room
                          ^I32 next-room ^I32 mode ^I32 dir]
@@ -342,6 +342,8 @@
   (comment "starts at its first child. An arena left over from a `rd-break`")
   (comment "over the same memory would resume boxes this round never stopped.")
   (cells-drop tokens 0)
+  (comment "AND THE FLOATS (D978), which `bl-layout` appends to as well.")
+  (cells-drop flts 0)
   (if (< rootbox 0)
     (do (cells-drop state 0)
         (return 0)))
@@ -904,7 +906,7 @@
                                 ^:mut ^Cells cands ^:mut ^Cells tokens
                                 ^:mut ^Cells intr ^:mut ^Cells heights
                                 ^Cells boxes ^Cells kids ^Cells facts
-                                ^Cells model ^Cells flts ^Cells brk
+                                ^Cells model ^:mut ^Cells flts ^Cells brk
                                 ^Cells lines ^Cells sizes
                                 ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
                                 ^I32 dir]
@@ -944,6 +946,12 @@
             (comment "`pagefrags` IS ABOUT TO GET A ROW FOR, so its index is")
             (comment "the count so far -- which is the only place in this loop")
             (comment "that needs to know which page it is on.")
+            (comment "AND NO FLOAT CARRIES OVER (D978): each page's fragment")
+            (comment "is the root's laid out afresh from its token, so a float")
+            (comment "the last page placed is not one this page has. A float")
+            (comment "too tall for its page overflows it whole -- floats are")
+            (comment "not split between pages yet.")
+            (cells-drop flts 0)
             (let [^I32 p (cells-len pagefrags)
                   ^I32 frag (bl-layout frags links results struts kidbuf boxes
                                        kids facts cands model flts brk lines
@@ -998,7 +1006,7 @@
                            ^:mut ^Cells intr ^:mut ^Cells heights
                            ^:mut ^Cells pages ^:mut ^Cells state
                            ^Cells boxes ^Cells kids ^Cells facts
-                           ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                           ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                            ^Cells sizes
                            ^I32 rootbox ^I32 avail ^I32 room ^I32 mode
                            ^I32 dir]
@@ -1738,7 +1746,7 @@
                                ^:mut ^Cells kidbuf ^:mut ^Cells cands
                                ^:mut ^Cells tokens
                                ^Cells boxes ^Cells kids ^Cells facts ^Cells model
-                               ^Cells flts ^Cells brk ^Cells lines ^Cells intr
+                               ^:mut ^Cells flts ^Cells brk ^Cells lines ^Cells intr
                                ^Cells heights ^I32 box ^I32 mode ^I32 dir]
   (comment "An inline-block's own layout (D944): its contents in exactly its")
   (comment "width, unfragmented -- css-break-3 makes an inline-block")
@@ -1747,6 +1755,8 @@
   (if (== (rd-is-inline-block boxes model box) 0)
     (return -1))
   (cells-drop tokens 0)
+  (comment "A formatting context of its own, so no float reaches it (D978).")
+  (cells-drop flts 0)
   (let [^I32 inner (+ (bm-inline-of model box)
                       (+ (bm-at model box (bm-edges-inline-start))
                          (bm-at model box (bm-edges-inline-end))))]
@@ -1784,7 +1794,7 @@
                                    ^:mut ^Cells kidbuf ^:mut ^Cells cands
                                    ^:mut ^Cells tokens
                                    ^Cells boxes ^Cells kids ^Cells facts
-                                   ^Cells model ^Cells flts ^Cells brk
+                                   ^Cells model ^:mut ^Cells flts ^Cells brk
                                    ^Cells lines ^Cells intr ^Cells heights
                                    ^:mut ^Cells placed ^Cells atomics
                                    ^I32 mode ^I32 dir]
@@ -2124,7 +2134,7 @@
                       ^:mut ^Cells fxtokens ^:mut ^Cells cands
                       ^:mut ^Cells poi ^:mut ^Cells pob
                       ^Cells boxes ^Cells kids ^Cells facts ^Cells model
-                      ^Cells flts ^Cells brk ^Cells lines ^Cells intr
+                      ^:mut ^Cells flts ^Cells brk ^Cells lines ^Cells intr
                       ^Cells heights ^Cells fixed
                       ^I32 page ^I32 i ^I32 avail ^I32 room ^I32 mode
                       ^I32 dir ^I32 oi ^I32 ob]
@@ -2164,6 +2174,8 @@
     (comment "mutation removing it showed -- so it is here for the caller and")
     (comment "not for the answer.")
     (cells-drop fxtokens 0)
+    (comment "A formatting context of its own, so no float reaches it (D978).")
+    (cells-drop flts 0)
     (let [^I32 inner (lu-add (po-size poi)
                              (+ (bm-at model box (bm-edges-inline-start))
                                 (bm-at model box (bm-edges-inline-end))))
@@ -2207,7 +2219,7 @@
                            ^:mut ^Cells fxtokens ^:mut ^Cells cands
                            ^:mut ^Cells poi ^:mut ^Cells pob
                            ^Cells boxes ^Cells kids ^Cells facts ^Cells model
-                           ^Cells flts ^Cells brk ^Cells lines ^Cells intr
+                           ^:mut ^Cells flts ^Cells brk ^Cells lines ^Cells intr
                            ^Cells heights ^Cells fixed ^Cells sizes
                            ^I32 pages ^I32 avail ^I32 room ^I32 mode
                            ^I32 dir]
@@ -2331,7 +2343,7 @@
                               ^:mut ^Cells poi ^:mut ^Cells pob
                               ^:mut ^Cells parents
                               ^Cells boxes ^Cells kids ^Cells facts
-                              ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                              ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                               ^Cells intr ^Cells heights ^Cells abs
                               ^Cells posn ^Cells state
                               ^I32 avail ^I32 room ^I32 mode ^I32 dir]

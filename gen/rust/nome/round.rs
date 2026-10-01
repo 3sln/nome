@@ -191,7 +191,7 @@ pub fn rd_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::
     // a document with none.
     return bt_build(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, pgen, root);
 }
-pub fn rd_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut fill: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, rootbox: i32, avail: i32, first_room: i32, next_room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, mut fill: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, rootbox: i32, avail: i32, first_room: i32, next_room: i32, mode: i32, dir: i32) -> i32 {
     // One round, and the answer is the page of every box: SPEC §2.2.1's
     // state vector, in `state`, one cell per box in box order, -1 for a
     // box that produced no fragment. The count is the answer.
@@ -223,6 +223,8 @@ pub fn rd_run(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::C
     // starts at its first child. An arena left over from a `rd-break`
     // over the same memory would resume boxes this round never stopped.
     crate::port::cells_drop(tokens, 0);
+    // AND THE FLOATS (D978), which `bl-layout` appends to as well.
+    crate::port::cells_drop(flts, 0);
     if rootbox < 0 {
         crate::port::cells_drop(state, 0);
         return 0;
@@ -664,7 +666,7 @@ pub(crate) fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::
     }
     return 0;
 }
-pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // One fragment per page, in `pagefrags`. Answers how many pages.
     crate::port::cells_drop(frags, 0);
     crate::port::cells_drop(links, 0);
@@ -703,6 +705,12 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
         // `pagefrags` IS ABOUT TO GET A ROW FOR, so its index is
         // the count so far -- which is the only place in this loop
         // that needs to know which page it is on.
+        // AND NO FLOAT CARRIES OVER (D978): each page's fragment
+        // is the root's laid out afresh from its token, so a float
+        // the last page placed is not one this page has. A float
+        // too tall for its page overflows it whole -- floats are
+        // not split between pages yet.
+        crate::port::cells_drop(flts, 0);
         let p: i32 = crate::port::cells_len(pagefrags);
         let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), rd_page_room(sizes, p, room), -1, bk_type_page(), mode, dir);
         crate::port::cells_push(pagefrags, frag);
@@ -749,7 +757,7 @@ pub fn rd_token_pages(frags: &mut crate::port::Cells, links: &mut crate::port::C
     }
     return n;
 }
-pub fn rd_break(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_break(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, mut pages: &mut crate::port::Cells, mut state: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // A round paginated by the token rather than by the fill: the page
     // loop, the page of every fragment, and §2.2.1's state vector.
     // Answers the box count, as `rd-run` does.
@@ -1478,7 +1486,7 @@ pub fn rd_is_inline_block(boxes: &mut crate::port::Cells, model: &mut crate::por
     }
     return 1;
 }
-pub fn rd_ib_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_ib_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, mode: i32, dir: i32) -> i32 {
     // An inline-block's own layout (D944): its contents in exactly its
     // width, unfragmented -- css-break-3 makes an inline-block
     // monolithic in paged media -- as `rd-fx-one` lays a fixed box out.
@@ -1487,6 +1495,8 @@ pub fn rd_ib_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::p
         return -1;
     }
     crate::port::cells_drop(tokens, 0);
+    // A formatting context of its own, so no float reaches it (D978).
+    crate::port::cells_drop(flts, 0);
     let inner: i32 = bm_inline_of(model, r#box) + (bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end()));
     return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, inner, lu_none(), -1, bk_type_page(), mode, dir);
 }
@@ -1519,7 +1529,7 @@ pub fn rd_last_baseline(frags: &mut crate::port::Cells, links: &mut crate::port:
     }
     return -1;
 }
-pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, mode: i32, dir: i32) -> i32 {
+pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, mode: i32, dir: i32) -> i32 {
     // Every inline-block on a line, laid out and placed with everything
     // inside it (D944): its fragment goes where `pa-place-atomics` put
     // its border box inside its paragraph, and `rd-place-descend` walks
@@ -1847,7 +1857,7 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
     }
     return filled;
 }
-pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32, oi: i32, ob: i32) -> i32 {
+pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, page: i32, i: i32, avail: i32, room: i32, mode: i32, dir: i32, oi: i32, ob: i32) -> i32 {
     // One fixed box on one page, appended to the placements.
     // `oi` and `ob` are where the containing block's padding box starts
     // in the page area, logically: nought for the page area itself, and
@@ -1873,6 +1883,8 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // mutation removing it showed -- so it is here for the caller and
     // not for the answer.
     crate::port::cells_drop(fxtokens, 0);
+    // A formatting context of its own, so no float reaches it (D978).
+    crate::port::cells_drop(flts, 0);
     let inner: i32 = lu_add(po_size(poi), bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end()));
     let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, r#box, inner, lu_none(), -1, bk_type_page(), mode, dir);
     po_block(room, bm_at(model, r#box, bm_edges_block_start()), 0, 0, bm_at(model, r#box, bm_edges_block_end()), bm_at(model, r#box, bm_block_size()), rd_fx_inset(fixed, i, rd_fx_block_start(), rd_fx_block_start_pct(), room), rd_fx_inset(fixed, i, rd_fx_block_end(), rd_fx_block_end_pct(), room), bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_at(fixed, i, rd_fx_block_hypo()), fr_at(frags, frag, ff_block_size()), pob);
@@ -1892,7 +1904,7 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     crate::port::cells_push(placed, gm_y(li, lb, mode, wm_ltr(), pw, ph, cw, ch));
     return frag;
 }
-pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, sizes: &mut crate::port::Cells, pages: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, sizes: &mut crate::port::Cells, pages: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // Every fixed box on every page: `pages` placements per box, in page
     // order. Answers how many there are, which is the product -- and
     // nought for a document with no fixed boxes or no pages, which is
@@ -1981,7 +1993,7 @@ pub(crate) fn rd_cb_origin(frags: &mut crate::port::Cells, links: &mut crate::po
     }
     return at + edge;
 }
-pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut abstokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, abs: &mut crate::port::Cells, posn: &mut crate::port::Cells, state: &mut crate::port::Cells, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // Every absolutely positioned box, placed once. Answers how many
     // placements there are, which is one per box -- where `rd-fixed`
     // answers one per (page, box).

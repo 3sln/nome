@@ -1727,4 +1727,201 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(Fragment.FrAt(frags, root, Fragment.FfBaselineFirst()), 1640, "a container's first is the first child's that has one, at its offset");
         nome.Port.AssertEq(Fragment.FrAt(frags, root, Fragment.FfBaselineLast()), 6280, "and its last the last child's");
     }
+    internal static int PushFloat(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, int isize, int bsize, int side, int clear) {
+        int me = Blocklayout.BmCount(model);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, -1);
+        Adjoin.AfPush(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, clear);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize);
+        Blocklayout.BmSetFloat(model, me, side);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestAFloatTakesNoFlowSpace() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 2, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+        PushFloat(boxes, facts, model, 6400, 3200, 1, 0);
+        PushBox(boxes, facts, model, 0, 0, 1280, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 2, "the float is a child like any other");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 0, "placed at the top");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 0), 0, "at the start");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 0, "and the block after it starts there too");
+        nome.Port.AssertEq(Bsize(frags, r), 1280, "so the parent is as tall as its flow");
+    }
+    [Xunit.Fact]
+    public static void TestFloatsStackAlongTheLine() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 3, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+        PushFloat(boxes, facts, model, 6400, 640, 1, 0);
+        PushFloat(boxes, facts, model, 3200, 640, 1, 0);
+        PushFloat(boxes, facts, model, 1920, 640, 2, 0);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 3);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 0), 0, "the first at the start");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 1), 6400, "the second beside it");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 2), 10880, "the end one at the container less its width");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 2), 0, "all on one shelf");
+    }
+    [Xunit.Fact]
+    public static void TestANestedFloatIsClearedInTheParentsFrame() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 3, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+        PushBox(boxes, facts, model, 0, 0, 640, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 3, 1, Lu.LuNone(), 0, 0, 0, 0, 640, 0, 0, 1, 0, 0);
+        PushFloat(boxes, facts, model, 1920, 1920, 1, 0);
+        PushBox(boxes, facts, model, 0, 0, 640, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 4);
+        PushKid(kids, 3);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        int b = Fragment.FrChild(frags, links, r, 1);
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 640, "B below A");
+        nome.Port.AssertEq(Bsize(frags, b), 0, "B does not hold its float");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, b, 0), 0, "the float at B's top");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, b, 0), 640, "inside B's content box");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 2), 2560, "and C clears it in the root's frame");
+        nome.Port.AssertEq(nome.Port.CellsLen(flts), 5, "the float is left in the arena");
+        nome.Port.AssertEq(nome.Port.CellsAt(flts, 3), 640, "in the root's own frame");
+    }
+    [Xunit.Fact]
+    public static void TestAWrongOffsetGuessIsLaidOutAgain() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 3, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+        PushBox(boxes, facts, model, 0, 0, 640, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 3, 2, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 0, 0, 640, 1280, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushFloat(boxes, facts, model, 1920, 1920, 1, 0);
+        PushBox(boxes, facts, model, 0, 0, 640, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 5);
+        PushKid(kids, 3);
+        PushKid(kids, 4);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 1920, "B sits below its child's escaped margin");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 2), 4480, "and C clears the float where it really is");
+    }
+    [Xunit.Fact]
+    public static void TestAFlowRootContainsItsFloats() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 1, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+        PushBox(boxes, facts, model, 1, 1, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushFloat(boxes, facts, model, 1920, 1920, 1, 0);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        int nb = Fragment.FrChild(frags, links, r, 0);
+        nome.Port.AssertEq(Bsize(frags, nb), 0, "the child sharing the context is empty");
+        nome.Port.AssertEq(Bsize(frags, r), 1920, "and the root grows to the float");
+    }
+    [Xunit.Fact]
+    public static void TestAPlacedFloatNarrowsAFlowRoot() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 2, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+        PushFloat(boxes, facts, model, 6400, 1920, 1, 0);
+        PushBox(boxes, facts, model, 0, 0, 640, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        int nx = Fragment.FrChild(frags, links, r, 1);
+        nome.Port.AssertEq(Isize(frags, nx), 6400, "the box takes the band");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 1), 6400, "beside the float");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 0, "and not below it");
+    }
+    [Xunit.Fact]
+    public static void TestMarginsCollapseAcrossAFloat() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 3, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+        PushBox(boxes, facts, model, 0, 0, 640, 0, 1280, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushFloat(boxes, facts, model, 1920, 640, 1, 0);
+        PushBox(boxes, facts, model, 0, 0, 640, 1920, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 3);
+        int r = Lay(frags, links, results, boxes, kids, facts, model, flts, 12800);
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 2), 2560, "the two margins are one");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 1920, "and the float is below the first");
+    }
+    [Xunit.Fact]
+    public static void TestARetreatDropsTheFloatsItPlaced() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 1, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+        PushBox(boxes, facts, model, 1, 2, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushFloat(boxes, facts, model, 6400, 640, 1, 0);
+        PushBox(boxes, facts, model, 0, 0, 3200, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 3);
+        int r = LayRoom(frags, links, results, boxes, kids, facts, model, flts, 12800, 1920, Fragment.FrComplete());
+        int b = Fragment.FrChild(frags, links, r, 0);
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, b, 0), 0, "the float is at the start, beside nothing");
+        nome.Port.AssertEq(nome.Port.CellsLen(flts), 5, "and placed once");
+    }
 }

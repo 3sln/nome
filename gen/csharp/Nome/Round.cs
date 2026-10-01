@@ -206,6 +206,8 @@ public static class Round {
         // starts at its first child. An arena left over from a `rd-break`
         // over the same memory would resume boxes this round never stopped.
         nome.Port.CellsDrop(tokens, 0);
+        // AND THE FLOATS (D978), which `bl-layout` appends to as well.
+        nome.Port.CellsDrop(flts, 0);
         if (rootbox < 0) {
             nome.Port.CellsDrop(state, 0);
             return 0;
@@ -686,6 +688,12 @@ public static class Round {
             // `pagefrags` IS ABOUT TO GET A ROW FOR, so its index is
             // the count so far -- which is the only place in this loop
             // that needs to know which page it is on.
+            // AND NO FLOAT CARRIES OVER (D978): each page's fragment
+            // is the root's laid out afresh from its token, so a float
+            // the last page placed is not one this page has. A float
+            // too tall for its page overflows it whole -- floats are
+            // not split between pages yet.
+            nome.Port.CellsDrop(flts, 0);
             int p = nome.Port.CellsLen(pagefrags);
             int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), -1, Breaks.BkTypePage(), mode, dir);
             nome.Port.CellsPush(pagefrags, frag);
@@ -1470,6 +1478,8 @@ public static class Round {
             return -1;
         }
         nome.Port.CellsDrop(tokens, 0);
+        // A formatting context of its own, so no float reaches it (D978).
+        nome.Port.CellsDrop(flts, 0);
         int inner = Blocklayout.BmInlineOf(model, box) + (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()));
         return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
     }
@@ -1856,6 +1866,8 @@ public static class Round {
         // mutation removing it showed -- so it is here for the caller and
         // not for the answer.
         nome.Port.CellsDrop(fxtokens, 0);
+        // A formatting context of its own, so no float reaches it (D978).
+        nome.Port.CellsDrop(flts, 0);
         int inner = Lu.LuAdd(Positioned.PoSize(poi), Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()));
         int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
         Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize()), RdFxInset(@fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room), RdFxInset(@fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxAt(@fixed, i, RdFxBlockHypo()), Fragment.FrAt(frags, frag, Fragment.FfBlockSize()), pob);

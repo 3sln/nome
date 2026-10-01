@@ -275,6 +275,51 @@ public final class Floats {
         }
         return answer;
     }
+    public static int flShift(nome.Port.Cells floats, int from, int dinline, int dblock) {
+        // Move every float from row `from` on into another box's frame:
+        // `dinline` off both inline edges and `dblock` off both block
+        // edges (D978, P3.13 S2). The frame `nome.blocklayout` keeps the
+        // arena in is the CURRENT box's -- block offsets from its border
+        // box, inline ones from its content box, the same two origins a
+        // child's `content` and `koff` already use -- so descending into a
+        // child that shares the formatting context is one shift by where
+        // the child sits, and coming back out is the same shift negated.
+        // 
+        // A TRANSLATION AND NOT A COPY, because the floats a child places
+        // belong to the parent's formatting context too: they are pushed
+        // onto the same arena in the child's frame and come back out with
+        // everything else. Integers, so the round trip is exact.
+        int n = flN(floats);
+        int i = from;
+        while (i < n) {
+            int base = i * 5;
+            int is = nome.Port.cellsAt(floats, base + 1);
+            int ie = nome.Port.cellsAt(floats, base + 2);
+            int bs = nome.Port.cellsAt(floats, base + 3);
+            int be = nome.Port.cellsAt(floats, base + 4);
+            nome.Port.cellsSet(floats, base + 1, is - dinline);
+            nome.Port.cellsSet(floats, base + 2, ie - dinline);
+            nome.Port.cellsSet(floats, base + 3, bs - dblock);
+            nome.Port.cellsSet(floats, base + 4, be - dblock);
+            i += 1;
+        }
+        return 0;
+    }
+    public static int flLowest(nome.Port.Cells floats, int from) {
+        // The lowest block-end edge of any float from row `from` on, or
+        // -1 for none -- what CSS 2.1 §10.6.7 grows a formatting context's
+        // root to when its height is `auto`.
+        int n = flN(floats);
+        int best = -1;
+        int i = from;
+        while (i < n) {
+            if (flBlockEnd(floats, i) > best) {
+                best = flBlockEnd(floats, i);
+            }
+            i += 1;
+        }
+        return best;
+    }
     public static int probe(nome.Port.Cells floats) {
         // Through the identity gate: a container with floats on both
         // sides, one of them wider than the room left, and the bands and

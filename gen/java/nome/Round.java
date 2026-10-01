@@ -206,6 +206,8 @@ public final class Round {
         // starts at its first child. An arena left over from a `rd-break`
         // over the same memory would resume boxes this round never stopped.
         nome.Port.cellsDrop(tokens, 0);
+        // AND THE FLOATS (D978), which `bl-layout` appends to as well.
+        nome.Port.cellsDrop(flts, 0);
         if (rootbox < 0) {
             nome.Port.cellsDrop(state, 0);
             return 0;
@@ -686,6 +688,12 @@ public final class Round {
             // `pagefrags` IS ABOUT TO GET A ROW FOR, so its index is
             // the count so far -- which is the only place in this loop
             // that needs to know which page it is on.
+            // AND NO FLOAT CARRIES OVER (D978): each page's fragment
+            // is the root's laid out afresh from its token, so a float
+            // the last page placed is not one this page has. A float
+            // too tall for its page overflows it whole -- floats are
+            // not split between pages yet.
+            nome.Port.cellsDrop(flts, 0);
             int p = nome.Port.cellsLen(pagefrags);
             int frag = Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rdPageAvail(sizes, p, avail), rdPageRoom(sizes, p, room), -1, Breaks.bkTypePage(), mode, dir);
             nome.Port.cellsPush(pagefrags, frag);
@@ -1470,6 +1478,8 @@ public final class Round {
             return -1;
         }
         nome.Port.cellsDrop(tokens, 0);
+        // A formatting context of its own, so no float reaches it (D978).
+        nome.Port.cellsDrop(flts, 0);
         int inner = Blocklayout.bmInlineOf(model, box) + (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()));
         return Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
     }
@@ -1856,6 +1866,8 @@ public final class Round {
         // mutation removing it showed -- so it is here for the caller and
         // not for the answer.
         nome.Port.cellsDrop(fxtokens, 0);
+        // A formatting context of its own, so no float reaches it (D978).
+        nome.Port.cellsDrop(flts, 0);
         int inner = Lu.luAdd(Positioned.poSize(poi), Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()));
         int frag = Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
         Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), rdFxInset(fixed, i, rdFxBlockStart(), rdFxBlockStartPct(), room), rdFxInset(fixed, i, rdFxBlockEnd(), rdFxBlockEndPct(), room), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxAt(fixed, i, rdFxBlockHypo()), Fragment.frAt(frags, frag, Fragment.ffBlockSize()), pob);

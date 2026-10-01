@@ -297,6 +297,53 @@ func FlClear(floats *port.Cells, which int32, top int32) int32 {
 	return answer
 }
 
+func FlShift(floats *port.Cells, from int32, dinline int32, dblock int32) int32 {
+	// Move every float from row `from` on into another box's frame:
+	// `dinline` off both inline edges and `dblock` off both block
+	// edges (D978, P3.13 S2). The frame `nome.blocklayout` keeps the
+	// arena in is the CURRENT box's -- block offsets from its border
+	// box, inline ones from its content box, the same two origins a
+	// child's `content` and `koff` already use -- so descending into a
+	// child that shares the formatting context is one shift by where
+	// the child sits, and coming back out is the same shift negated.
+	//
+	// A TRANSLATION AND NOT A COPY, because the floats a child places
+	// belong to the parent's formatting context too: they are pushed
+	// onto the same arena in the child's frame and come back out with
+	// everything else. Integers, so the round trip is exact.
+	var n int32 = FlN(floats)
+	var i int32 = from
+	for i < n {
+		var base int32 = i * 5
+		var is int32 = port.CellsAt(floats, base+1)
+		var ie int32 = port.CellsAt(floats, base+2)
+		var bs int32 = port.CellsAt(floats, base+3)
+		var be int32 = port.CellsAt(floats, base+4)
+		port.CellsSet(floats, base+1, is-dinline)
+		port.CellsSet(floats, base+2, ie-dinline)
+		port.CellsSet(floats, base+3, bs-dblock)
+		port.CellsSet(floats, base+4, be-dblock)
+		i += 1
+	}
+	return 0
+}
+
+func FlLowest(floats *port.Cells, from int32) int32 {
+	// The lowest block-end edge of any float from row `from` on, or
+	// -1 for none -- what CSS 2.1 §10.6.7 grows a formatting context's
+	// root to when its height is `auto`.
+	var n int32 = FlN(floats)
+	var best int32 = -1
+	var i int32 = from
+	for i < n {
+		if FlBlockEnd(floats, i) > best {
+			best = FlBlockEnd(floats, i)
+		}
+		i += 1
+	}
+	return best
+}
+
 func Probe(floats *port.Cells) int32 {
 	// Through the identity gate: a container with floats on both
 	// sides, one of them wider than the room left, and the bands and
