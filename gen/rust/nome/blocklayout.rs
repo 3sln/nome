@@ -2039,6 +2039,28 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
 }
+pub(crate) fn bl_grid_track_at(model: &mut crate::port::Cells, gtab: i32, gexp: i32, row: i32) -> i32 {
+    // Where row `row`'s track starts in a grid's row table (D973):
+    // an explicit row's own, else the implicit row's (D975), which
+    // follows the explicit ones.
+    if row < gexp {
+        return (gtab + 1) + (row * 4);
+    }
+    return (gtab + 1) + (gexp * 4);
+}
+pub(crate) fn bl_grid_row_auto(model: &mut crate::port::Cells, gtab: i32, gexp: i32, row: i32) -> i32 {
+    // Is row `row` an `auto` track, which is the only kind §12.8
+    // stretches? Every row is, where the grid has no row table.
+    if gtab < 0 {
+        return 1;
+    }
+    // BOUND FIRST: Rust refuses `f(model, g(model))`.
+    let at: i32 = bl_grid_track_at(model, gtab, gexp, row);
+    if crate::port::cells_at(model, at + 2) == gt_auto() {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, mode: i32, dir: i32) -> i32 {
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
@@ -2122,28 +2144,31 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     // shares what a DEFINITE height leaves after every other row, by
     // factor, never shrinking a row below its content (§12.7's
     // `hypothetical fr size` with the content as its floor).
-    if gexp > 0 {
+    if gtab >= 0 {
         let mut gi: i32 = 0;
         let mut fsum: i32 = 0;
         let mut rigid: i32 = rgap * (nrows - 1);
         while gi < nrows {
-            if gi < gexp {
-                let gat: i32 = (gtab + 1) + (gi * 4);
-                let mink: i32 = crate::port::cells_at(model, gat);
-                let minv: i32 = crate::port::cells_at(model, gat + 1);
-                let maxk: i32 = crate::port::cells_at(model, gat + 2);
-                let maxv: i32 = crate::port::cells_at(model, gat + 3);
-                if maxk == gt_length() {
-                    if crate::port::cells_at(cands, gi) > maxv {
-                        crate::port::cells_set(cands, gi, maxv);
-                    }
+            let gat: i32 = bl_grid_track_at(model, gtab, gexp, gi);
+            let mink: i32 = crate::port::cells_at(model, gat);
+            let minv: i32 = crate::port::cells_at(model, gat + 1);
+            let maxk: i32 = crate::port::cells_at(model, gat + 2);
+            let maxv: i32 = crate::port::cells_at(model, gat + 3);
+            if maxk == gt_length() {
+                if crate::port::cells_at(cands, gi) > maxv {
+                    crate::port::cells_set(cands, gi, maxv);
                 }
-                if mink == gt_length() {
-                    if crate::port::cells_at(cands, gi) < minv {
-                        crate::port::cells_set(cands, gi, minv);
-                    }
+            }
+            if mink == gt_length() {
+                if crate::port::cells_at(cands, gi) < minv {
+                    crate::port::cells_set(cands, gi, minv);
                 }
-                if maxk == gt_flex() {
+            }
+            // AN IMPLICIT ROW DOES NOT FLEX: `grid-auto-rows:
+            // 1fr` is a share only §12.7 over every row would
+            // decide, so it is sized by its content here.
+            if maxk == gt_flex() {
+                if gi < gexp {
                     fsum += maxv;
                 } else {
                     rigid += crate::port::cells_at(cands, gi);
@@ -2194,7 +2219,7 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     while ar < nrows {
         // EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
         // the author's, and only `auto` tracks stretch (§12.8).
-        if gexp == 0 {
+        if bl_grid_row_auto(model, gtab, gexp, ar) == 1 {
             crate::port::cells_set(cands, ar, crate::port::cells_at(cands, ar) + ca_stretch_lines(nrows, rsum, own, ac, ar));
         }
         ar += 1;

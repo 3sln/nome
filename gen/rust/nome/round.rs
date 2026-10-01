@@ -1295,11 +1295,22 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 let mut extra: i32 = explicit;
                 let mut line: i32 = crate::port::cells_at(widths, b);
                 let mut i: i32 = 0;
+                // AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the
+                // host's under `-2000000 - b`, or `auto` with none.
+                let ac: i32 = rd_grid_tracks(gridcols, -2000000 - b, gitems);
                 while extra < cols {
-                    crate::port::cells_push(tracks, gt_auto());
-                    crate::port::cells_push(tracks, 0);
-                    crate::port::cells_push(tracks, gt_auto());
-                    crate::port::cells_push(tracks, 0);
+                    if ac > 0 {
+                        let mut ak: i32 = 0;
+                        while ak < 4 {
+                            crate::port::cells_push(tracks, crate::port::cells_at(gitems, ak));
+                            ak += 1;
+                        }
+                    } else {
+                        crate::port::cells_push(tracks, gt_auto());
+                        crate::port::cells_push(tracks, 0);
+                        crate::port::cells_push(tracks, gt_auto());
+                        crate::port::cells_push(tracks, 0);
+                    }
                     extra += 1;
                 }
                 if cols > 1 {
@@ -1394,7 +1405,12 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 // definite height, `auto` against none -- and
                 // appended past the last box's row for `bl-grid`.
                 let nr: i32 = rd_grid_tracks(gridcols, -1 - b, tracks);
-                if nr > 0 {
+                let ar: i32 = rd_grid_tracks(gridcols, -1000000 - b, gitems);
+                // AND THE IMPLICIT ROW'S TRACK AFTER THEM (D975),
+                // `grid-auto-rows`, the host's under `-1000000 - b`
+                // -- four cells, `auto` with none -- so a table
+                // exists for a grid with either.
+                if (nr + ar) > 0 {
                     let mut hgt: i32 = 0;
                     let mut how: i32 = gt_under_max();
                     let mut rc: i32 = 0;
@@ -1410,6 +1426,19 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     while rc < (nr * 4) {
                         crate::port::cells_push(model, crate::port::cells_at(rtracks, rc));
                         rc += 1;
+                    }
+                    if ar > 0 {
+                        gt_resolve(gitems, hgt, how, rtracks);
+                        rc = 0;
+                        while rc < 4 {
+                            crate::port::cells_push(model, crate::port::cells_at(rtracks, rc));
+                            rc += 1;
+                        }
+                    } else {
+                        crate::port::cells_push(model, gt_auto());
+                        crate::port::cells_push(model, 0);
+                        crate::port::cells_push(model, gt_auto());
+                        crate::port::cells_push(model, 0);
                     }
                 }
                 wrote += 1;

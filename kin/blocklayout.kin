@@ -40,7 +40,7 @@
             [nome.display :refer [ot-inline it-flow it-flex it-grid]]
             [nome.flexmain :refer [mn-box]]
             [nome.flexline :refer [fx-resolve-at]]
-            [nome.gridtrack :refer [gt-length gt-flex]]
+            [nome.gridtrack :refer [gt-length gt-flex gt-auto]]
             [nome.flexcross :refer [ca-line-cross ca-offset ca-none ca-outer
                                     ca-item-cross ca-stretch ca-flex-end
                                     ca-line-ascent
@@ -2353,6 +2353,25 @@
 ;; `stretch`, grid's `normal`, is made as tall as the area. `cands` holds the
 ;; row heights. MONOLITHIC, as a flex container is.
 
+(defn ^I32 bl-grid-track-at [^Cells model ^I32 gtab ^I32 gexp ^I32 row]
+  (comment "Where row `row`'s track starts in a grid's row table (D973):")
+  (comment "an explicit row's own, else the implicit row's (D975), which")
+  (comment "follows the explicit ones.")
+  (if (< row gexp)
+    (return (+ (+ gtab 1) (* row 4))))
+  (return (+ gtab 1)))
+
+(defn ^I32 bl-grid-row-auto [^Cells model ^I32 gtab ^I32 gexp ^I32 row]
+  (comment "Is row `row` an `auto` track, which is the only kind §12.8")
+  (comment "stretches? Every row is, where the grid has no row table.")
+  (if (< gtab 0)
+    (return 1))
+  (comment "BOUND FIRST: Rust refuses `f(model, g(model))`.")
+  (let [^I32 at (bl-grid-track-at model gtab gexp row)]
+    (if (== (cells-at model (+ at 2)) (gt-auto))
+      (return 1)))
+  (return 0))
+
 (defn ^I32 bl-grid [^:mut ^Cells frags ^:mut ^Cells links
                     ^:mut ^Cells results ^:mut ^Cells struts
                     ^:mut ^Cells kidbuf
@@ -2436,27 +2455,30 @@
     (comment "shares what a DEFINITE height leaves after every other row, by")
     (comment "factor, never shrinking a row below its content (§12.7's")
     (comment "`hypothetical fr size` with the content as its floor).")
-    (if (> gexp 0)
+    (if (>= gtab 0)
       (let [^:mut ^I32 gi 0
             ^:mut ^I32 fsum 0
             ^:mut ^I32 rigid (* rgap (- nrows 1))]
         (while (< gi nrows)
-          (do (if (< gi gexp)
-                (let [^I32 gat (+ (+ gtab 1) (* gi 4))
-                      ^I32 mink (cells-at model gat)
-                      ^I32 minv (cells-at model (+ gat 1))
-                      ^I32 maxk (cells-at model (+ gat 2))
-                      ^I32 maxv (cells-at model (+ gat 3))]
-                  (if (== maxk (gt-length))
-                    (if (> (cells-at cands gi) maxv)
-                      (cells-set cands gi maxv)))
-                  (if (== mink (gt-length))
-                    (if (< (cells-at cands gi) minv)
-                      (cells-set cands gi minv)))
-                  (if (== maxk (gt-flex))
+          (do (let [^I32 gat (bl-grid-track-at model gtab gexp gi)
+                    ^I32 mink (cells-at model gat)
+                    ^I32 minv (cells-at model (+ gat 1))
+                    ^I32 maxk (cells-at model (+ gat 2))
+                    ^I32 maxv (cells-at model (+ gat 3))]
+                (if (== maxk (gt-length))
+                  (if (> (cells-at cands gi) maxv)
+                    (cells-set cands gi maxv)))
+                (if (== mink (gt-length))
+                  (if (< (cells-at cands gi) minv)
+                    (cells-set cands gi minv)))
+                (comment "AN IMPLICIT ROW DOES NOT FLEX: `grid-auto-rows:")
+                (comment "1fr` is a share only §12.7 over every row would")
+                (comment "decide, so it is sized by its content here.")
+                (if (== maxk (gt-flex))
+                  (if (< gi gexp)
                     (set fsum (+ fsum maxv))
-                    (set rigid (+ rigid (cells-at cands gi)))))
-                (set rigid (+ rigid (cells-at cands gi))))
+                    (set rigid (+ rigid (cells-at cands gi))))
+                  (set rigid (+ rigid (cells-at cands gi)))))
               (set gi (+ gi 1))))
         (if (> fsum 0)
           (if (== (af-at facts box (af-height-auto)) 0)
@@ -2490,7 +2512,7 @@
       (while (< ar nrows)
         (do (comment "EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are")
             (comment "the author's, and only `auto` tracks stretch (§12.8).")
-            (if (== gexp 0)
+            (if (== (bl-grid-row-auto model gtab gexp ar) 1)
               (cells-set cands ar (+ (cells-at cands ar)
                                      (ca-stretch-lines nrows rsum own ac ar))))
             (set ar (+ ar 1))))

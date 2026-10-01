@@ -1897,9 +1897,10 @@ public final class Document {
             }
             // THE ROWS TOO (D973), under the key `-1 - b`; the Go host's
             // comment has the rest.
-            for (int which = 0; which < 2; which++) {
-            String prop = which == 0 ? "grid-template-columns" : "grid-template-rows";
-            int key = which == 0 ? b : -1 - b;
+            for (int which = 0; which < 4; which++) {
+            String prop = which == 0 ? "grid-template-columns" : which == 1 ? "grid-template-rows"
+                : which == 2 ? "grid-auto-rows" : "grid-auto-columns";
+            int key = which == 0 ? b : which == 1 ? -1 - b : which == 2 ? -1000000 - b : -2000000 - b;
             String v = value(el, prop).trim();
             if (v.isEmpty() || v.equals("none")) {
                 continue;

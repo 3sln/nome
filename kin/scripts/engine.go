@@ -3452,6 +3452,20 @@ func main() {
 		check("and places by grid-column",
 			gat(placed, 0)+" / "+gat(placed, 2),
 			"37.5 607.08984375 / 0 592.08984375")
+		// AND AN IMPLICIT TRACK IS `grid-auto-rows` / `grid-auto-columns`
+		// (D975): with no template rows, each row is 40px, so the second item
+		// is 40px down; and two implicit 50px columns put the second item
+		// 37.5pt along, where two `auto` ones would share the whole width.
+		check("grid-auto-rows and grid-auto-columns size the implicit tracks",
+			gat(g("grid-template-columns:100px;grid-auto-rows:40px", p("", "ab"), p("", "cd")), 2)+" / "+
+				gat(g("grid-auto-columns:50px", p("grid-column:1", "ab"), p("grid-column:2", "cd")), 2),
+			"0 577.08984375 / 37.5 607.08984375")
+		// AND IT FOLLOWS THE EXPLICIT ROWS: a 10px first row, then 40px
+		// implicit ones, puts the third item 10 + 40 = 50px down.
+		check("and an implicit row follows the explicit ones",
+			gat(g("grid-template-columns:100px;grid-template-rows:10px;grid-auto-rows:40px",
+				p("", "ab"), p("", "cd"), p("", "ef")), 4),
+			"0 569.58984375")
 		// AND `grid-auto-flow: column` FILLS COLUMNS FIRST (D974): with two
 		// 20px rows, the first two items go down the first column and the third
 		// starts the second, at the top. The two auto columns keep their

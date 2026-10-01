@@ -1278,11 +1278,22 @@ public static class Round {
                     int extra = @explicit;
                     int line = nome.Port.CellsAt(widths, b);
                     int i = 0;
+                    // AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the
+                    // host's under `-2000000 - b`, or `auto` with none.
+                    int ac = RdGridTracks(gridcols, -2000000 - b, gitems);
                     while (extra < cols) {
-                        nome.Port.CellsPush(tracks, Gridtrack.GtAuto());
-                        nome.Port.CellsPush(tracks, 0);
-                        nome.Port.CellsPush(tracks, Gridtrack.GtAuto());
-                        nome.Port.CellsPush(tracks, 0);
+                        if (ac > 0) {
+                            int ak = 0;
+                            while (ak < 4) {
+                                nome.Port.CellsPush(tracks, nome.Port.CellsAt(gitems, ak));
+                                ak += 1;
+                            }
+                        } else {
+                            nome.Port.CellsPush(tracks, Gridtrack.GtAuto());
+                            nome.Port.CellsPush(tracks, 0);
+                            nome.Port.CellsPush(tracks, Gridtrack.GtAuto());
+                            nome.Port.CellsPush(tracks, 0);
+                        }
                         extra += 1;
                     }
                     if (cols > 1) {
@@ -1377,7 +1388,12 @@ public static class Round {
                     // definite height, `auto` against none -- and
                     // appended past the last box's row for `bl-grid`.
                     int nr = RdGridTracks(gridcols, -1 - b, tracks);
-                    if (nr > 0) {
+                    int ar = RdGridTracks(gridcols, -1000000 - b, gitems);
+                    // AND THE IMPLICIT ROW'S TRACK AFTER THEM (D975),
+                    // `grid-auto-rows`, the host's under `-1000000 - b`
+                    // -- four cells, `auto` with none -- so a table
+                    // exists for a grid with either.
+                    if ((nr + ar) > 0) {
                         int hgt = 0;
                         int how = Gridtrack.GtUnderMax();
                         int rc = 0;
@@ -1393,6 +1409,19 @@ public static class Round {
                         while (rc < (nr * 4)) {
                             nome.Port.CellsPush(model, nome.Port.CellsAt(rtracks, rc));
                             rc += 1;
+                        }
+                        if (ar > 0) {
+                            Gridtrack.GtResolve(gitems, hgt, how, rtracks);
+                            rc = 0;
+                            while (rc < 4) {
+                                nome.Port.CellsPush(model, nome.Port.CellsAt(rtracks, rc));
+                                rc += 1;
+                            }
+                        } else {
+                            nome.Port.CellsPush(model, Gridtrack.GtAuto());
+                            nome.Port.CellsPush(model, 0);
+                            nome.Port.CellsPush(model, Gridtrack.GtAuto());
+                            nome.Port.CellsPush(model, 0);
                         }
                     }
                     wrote += 1;

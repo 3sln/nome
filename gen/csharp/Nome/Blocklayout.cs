@@ -2028,6 +2028,28 @@ public static class Blocklayout {
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
     }
+    internal static int BlGridTrackAt(nome.Port.Cells model, int gtab, int gexp, int row) {
+        // Where row `row`'s track starts in a grid's row table (D973):
+        // an explicit row's own, else the implicit row's (D975), which
+        // follows the explicit ones.
+        if (row < gexp) {
+            return (gtab + 1) + (row * 4);
+        }
+        return (gtab + 1) + (gexp * 4);
+    }
+    internal static int BlGridRowAuto(nome.Port.Cells model, int gtab, int gexp, int row) {
+        // Is row `row` an `auto` track, which is the only kind §12.8
+        // stretches? Every row is, where the grid has no row table.
+        if (gtab < 0) {
+            return 1;
+        }
+        // BOUND FIRST: Rust refuses `f(model, g(model))`.
+        int at = BlGridTrackAt(model, gtab, gexp, row);
+        if (nome.Port.CellsAt(model, at + 2) == Gridtrack.GtAuto()) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int BlGrid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir) {
         int isize = BlInlineSize(model, box, avail, dir);
         int inner = BlContentAvail(model, box, isize);
@@ -2111,28 +2133,31 @@ public static class Blocklayout {
         // shares what a DEFINITE height leaves after every other row, by
         // factor, never shrinking a row below its content (§12.7's
         // `hypothetical fr size` with the content as its floor).
-        if (gexp > 0) {
+        if (gtab >= 0) {
             int gi = 0;
             int fsum = 0;
             int rigid = rgap * (nrows - 1);
             while (gi < nrows) {
-                if (gi < gexp) {
-                    int gat = (gtab + 1) + (gi * 4);
-                    int mink = nome.Port.CellsAt(model, gat);
-                    int minv = nome.Port.CellsAt(model, gat + 1);
-                    int maxk = nome.Port.CellsAt(model, gat + 2);
-                    int maxv = nome.Port.CellsAt(model, gat + 3);
-                    if (maxk == Gridtrack.GtLength()) {
-                        if (nome.Port.CellsAt(cands, gi) > maxv) {
-                            nome.Port.CellsSet(cands, gi, maxv);
-                        }
+                int gat = BlGridTrackAt(model, gtab, gexp, gi);
+                int mink = nome.Port.CellsAt(model, gat);
+                int minv = nome.Port.CellsAt(model, gat + 1);
+                int maxk = nome.Port.CellsAt(model, gat + 2);
+                int maxv = nome.Port.CellsAt(model, gat + 3);
+                if (maxk == Gridtrack.GtLength()) {
+                    if (nome.Port.CellsAt(cands, gi) > maxv) {
+                        nome.Port.CellsSet(cands, gi, maxv);
                     }
-                    if (mink == Gridtrack.GtLength()) {
-                        if (nome.Port.CellsAt(cands, gi) < minv) {
-                            nome.Port.CellsSet(cands, gi, minv);
-                        }
+                }
+                if (mink == Gridtrack.GtLength()) {
+                    if (nome.Port.CellsAt(cands, gi) < minv) {
+                        nome.Port.CellsSet(cands, gi, minv);
                     }
-                    if (maxk == Gridtrack.GtFlex()) {
+                }
+                // AN IMPLICIT ROW DOES NOT FLEX: `grid-auto-rows:
+                // 1fr` is a share only §12.7 over every row would
+                // decide, so it is sized by its content here.
+                if (maxk == Gridtrack.GtFlex()) {
+                    if (gi < gexp) {
                         fsum += maxv;
                     } else {
                         rigid += nome.Port.CellsAt(cands, gi);
@@ -2183,7 +2208,7 @@ public static class Blocklayout {
         while (ar < nrows) {
             // EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
             // the author's, and only `auto` tracks stretch (§12.8).
-            if (gexp == 0) {
+            if (BlGridRowAuto(model, gtab, gexp, ar) == 1) {
                 nome.Port.CellsSet(cands, ar, nome.Port.CellsAt(cands, ar) + Flexcross.CaStretchLines(nrows, rsum, own, ac, ar));
             }
             ar += 1;

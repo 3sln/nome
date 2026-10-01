@@ -2199,6 +2199,30 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return frag
 }
 
+func blGridTrackAt(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
+	// Where row `row`'s track starts in a grid's row table (D973):
+	// an explicit row's own, else the implicit row's (D975), which
+	// follows the explicit ones.
+	if row < gexp {
+		return (gtab + 1) + (row * 4)
+	}
+	return (gtab + 1) + (gexp * 4)
+}
+
+func blGridRowAuto(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
+	// Is row `row` an `auto` track, which is the only kind §12.8
+	// stretches? Every row is, where the grid has no row table.
+	if gtab < 0 {
+		return 1
+	}
+	// BOUND FIRST: Rust refuses `f(model, g(model))`.
+	var at int32 = blGridTrackAt(model, gtab, gexp, row)
+	if port.CellsAt(model, at+2) == gridtrack.GtAuto() {
+		return 1
+	}
+	return 0
+}
+
 func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = blContentAvail(model, box, isize)
@@ -2282,28 +2306,31 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	// shares what a DEFINITE height leaves after every other row, by
 	// factor, never shrinking a row below its content (§12.7's
 	// `hypothetical fr size` with the content as its floor).
-	if gexp > 0 {
+	if gtab >= 0 {
 		var gi int32 = 0
 		var fsum int32 = 0
 		var rigid int32 = rgap * (nrows - 1)
 		for gi < nrows {
-			if gi < gexp {
-				var gat int32 = (gtab + 1) + (gi * 4)
-				var mink int32 = port.CellsAt(model, gat)
-				var minv int32 = port.CellsAt(model, gat+1)
-				var maxk int32 = port.CellsAt(model, gat+2)
-				var maxv int32 = port.CellsAt(model, gat+3)
-				if maxk == gridtrack.GtLength() {
-					if port.CellsAt(cands, gi) > maxv {
-						port.CellsSet(cands, gi, maxv)
-					}
+			var gat int32 = blGridTrackAt(model, gtab, gexp, gi)
+			var mink int32 = port.CellsAt(model, gat)
+			var minv int32 = port.CellsAt(model, gat+1)
+			var maxk int32 = port.CellsAt(model, gat+2)
+			var maxv int32 = port.CellsAt(model, gat+3)
+			if maxk == gridtrack.GtLength() {
+				if port.CellsAt(cands, gi) > maxv {
+					port.CellsSet(cands, gi, maxv)
 				}
-				if mink == gridtrack.GtLength() {
-					if port.CellsAt(cands, gi) < minv {
-						port.CellsSet(cands, gi, minv)
-					}
+			}
+			if mink == gridtrack.GtLength() {
+				if port.CellsAt(cands, gi) < minv {
+					port.CellsSet(cands, gi, minv)
 				}
-				if maxk == gridtrack.GtFlex() {
+			}
+			// AN IMPLICIT ROW DOES NOT FLEX: `grid-auto-rows:
+			// 1fr` is a share only §12.7 over every row would
+			// decide, so it is sized by its content here.
+			if maxk == gridtrack.GtFlex() {
+				if gi < gexp {
 					fsum += maxv
 				} else {
 					rigid += port.CellsAt(cands, gi)
@@ -2354,7 +2381,7 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	for ar < nrows {
 		// EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
 		// the author's, and only `auto` tracks stretch (§12.8).
-		if gexp == 0 {
+		if blGridRowAuto(model, gtab, gexp, ar) == 1 {
 			port.CellsSet(cands, ar, port.CellsAt(cands, ar)+flexcross.CaStretchLines(nrows, rsum, own, ac, ar))
 		}
 		ar += 1

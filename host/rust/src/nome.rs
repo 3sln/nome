@@ -6808,7 +6808,9 @@ impl Document {
             }
             // THE ROWS TOO (D973), under the key `-1 - b`; the Go host's
             // comment has the rest.
-            for (prop, key) in [("grid-template-columns", b), ("grid-template-rows", -1 - b)] {
+            for (prop, key) in [("grid-template-columns", b), ("grid-template-rows", -1 - b),
+                                ("grid-auto-rows", -1000000 - b),
+                                ("grid-auto-columns", -2000000 - b)] {
             let v = self.value(el, prop).trim().to_string();
             if v.is_empty() || v == "none" {
                 continue;

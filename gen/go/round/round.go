@@ -1373,11 +1373,22 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				var extra int32 = explicit
 				var line int32 = port.CellsAt(widths, b)
 				var i int32 = 0
+				// AN IMPLICIT COLUMN IS `grid-auto-columns` (D975), the
+				// host's under `-2000000 - b`, or `auto` with none.
+				var ac int32 = rdGridTracks(gridcols, -2000000-b, gitems)
 				for extra < cols {
-					port.CellsPush(tracks, gridtrack.GtAuto())
-					port.CellsPush(tracks, 0)
-					port.CellsPush(tracks, gridtrack.GtAuto())
-					port.CellsPush(tracks, 0)
+					if ac > 0 {
+						var ak int32 = 0
+						for ak < 4 {
+							port.CellsPush(tracks, port.CellsAt(gitems, ak))
+							ak += 1
+						}
+					} else {
+						port.CellsPush(tracks, gridtrack.GtAuto())
+						port.CellsPush(tracks, 0)
+						port.CellsPush(tracks, gridtrack.GtAuto())
+						port.CellsPush(tracks, 0)
+					}
 					extra += 1
 				}
 				if cols > 1 {
@@ -1472,7 +1483,12 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				// definite height, `auto` against none -- and
 				// appended past the last box's row for `bl-grid`.
 				var nr int32 = rdGridTracks(gridcols, -1-b, tracks)
-				if nr > 0 {
+				var ar int32 = rdGridTracks(gridcols, -1000000-b, gitems)
+				// AND THE IMPLICIT ROW'S TRACK AFTER THEM (D975),
+				// `grid-auto-rows`, the host's under `-1000000 - b`
+				// -- four cells, `auto` with none -- so a table
+				// exists for a grid with either.
+				if (nr + ar) > 0 {
 					var hgt int32 = 0
 					var how int32 = gridtrack.GtUnderMax()
 					var rc int32 = 0
@@ -1488,6 +1504,19 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					for rc < (nr * 4) {
 						port.CellsPush(model, port.CellsAt(rtracks, rc))
 						rc += 1
+					}
+					if ar > 0 {
+						gridtrack.GtResolve(gitems, hgt, how, rtracks)
+						rc = 0
+						for rc < 4 {
+							port.CellsPush(model, port.CellsAt(rtracks, rc))
+							rc += 1
+						}
+					} else {
+						port.CellsPush(model, gridtrack.GtAuto())
+						port.CellsPush(model, 0)
+						port.CellsPush(model, gridtrack.GtAuto())
+						port.CellsPush(model, 0)
 					}
 				}
 				wrote += 1

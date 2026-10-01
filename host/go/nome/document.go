@@ -4087,7 +4087,9 @@ func (d *Document) gridColumns() *port.Cells {
 		for _, which := range []struct {
 			prop string
 			key  int32
-		}{{"grid-template-columns", b}, {"grid-template-rows", -1 - b}} {
+		}{{"grid-template-columns", b}, {"grid-template-rows", -1 - b},
+			// AND THE IMPLICIT TRACKS (D975).
+			{"grid-auto-rows", -1000000 - b}, {"grid-auto-columns", -2000000 - b}} {
 			v := strings.TrimSpace(d.Value(el, which.prop))
 			if v == "" || v == "none" {
 				continue
