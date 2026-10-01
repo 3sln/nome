@@ -16,6 +16,9 @@ pub fn mn_space_between() -> i32 {
 pub fn mn_space_around() -> i32 {
     return 4;
 }
+pub fn mn_space_evenly() -> i32 {
+    return 5;
+}
 pub fn mn_count(items: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(items) / 3;
 }
@@ -115,7 +118,7 @@ pub fn mn_left(items: &mut crate::port::Cells, container: i32) -> i32 {
     }
     return free;
 }
-pub fn mn_justify(items: &mut crate::port::Cells, container: i32, align: i32) -> i32 {
+pub fn mn_way(free: i32, n: i32, align: i32) -> i32 {
     // Step 13's value after §8.2's fallbacks, which are not
     // decoration: two of the five change meaning when the line is
     // short of space or holds one item.
@@ -134,8 +137,9 @@ pub fn mn_justify(items: &mut crate::port::Cells, container: i32, align: i32) ->
     // `the flex items will overflow EQUALLY IN BOTH DIRECTIONS`. The
     // two look like near neighbours and behave oppositely, and the
     // difference is one word in a fallback clause.
-    let free: i32 = mn_left(items, container);
-    let n: i32 = mn_count(items);
+    // `mn-justify` over two numbers (D964): the free space and how many
+    // there are, which is all it asks of the items -- so a grid's tracks
+    // can be justified without an items arena.
     if align == mn_space_between() {
         if free < 0 {
             return mn_flex_start();
@@ -154,9 +158,20 @@ pub fn mn_justify(items: &mut crate::port::Cells, container: i32, align: i32) ->
         }
         return mn_space_around();
     }
+    // `space-evenly` falls back as `space-around` does: safe, so the
+    // start once the line overflows, and a lone item centred.
+    if align == mn_space_evenly() {
+        if free < 0 {
+            return mn_flex_start();
+        }
+        if n <= 1 {
+            return mn_center();
+        }
+        return mn_space_evenly();
+    }
     return align;
 }
-pub fn mn_space_before(items: &mut crate::port::Cells, container: i32, align: i32, which: i32) -> i32 {
+pub fn mn_spread(free: i32, n: i32, align: i32, which: i32) -> i32 {
     // How much SPACE HAS BEEN INSERTED BEFORE item `which` --
     // cumulative, so a caller adds it to the sizes of the items
     // ahead of it and has the item's position. Per-gap amounts do
@@ -166,9 +181,8 @@ pub fn mn_space_before(items: &mut crate::port::Cells, container: i32, align: i3
     // between the gaps; `space-around` gives every item an equal
     // share and puts HALF of one at each end, so the outer gaps are
     // half the inner ones.
-    let free: i32 = mn_left(items, container);
-    let n: i32 = mn_count(items);
-    let way: i32 = mn_justify(items, container, align);
+    // `mn-space-before` over two numbers (D964), for the same reason.
+    let way: i32 = mn_way(free, n, align);
     if n < 1 {
         return 0;
     }
@@ -187,7 +201,16 @@ pub fn mn_space_before(items: &mut crate::port::Cells, container: i32, align: i3
     if way == mn_space_around() {
         return (free * ((which * 2) + 1)) / (n * 2);
     }
+    if way == mn_space_evenly() {
+        return (free * (which + 1)) / (n + 1);
+    }
     return 0;
+}
+pub fn mn_justify(items: &mut crate::port::Cells, container: i32, align: i32) -> i32 {
+    return mn_way(mn_left(items, container), mn_count(items), align);
+}
+pub fn mn_space_before(items: &mut crate::port::Cells, container: i32, align: i32, which: i32) -> i32 {
+    return mn_spread(mn_left(items, container), mn_count(items), align, which);
 }
 pub fn mn_outer(items: &mut crate::port::Cells, container: i32, i: i32) -> i32 {
     // The item's outer main size once step 12 has settled its auto

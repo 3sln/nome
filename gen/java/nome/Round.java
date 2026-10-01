@@ -1180,6 +1180,7 @@ public final class Round {
                 Gridplace.gpPlace(gpitems, explicit, 0, gpout, gpgrid);
                 if (got > 0) {
                     int cols = Gridplace.gpColumns(gpitems, gpout, explicit);
+                    int free = 0;
                     int extra = explicit;
                     int line = nome.Port.cellsAt(widths, b);
                     int i = 0;
@@ -1212,12 +1213,22 @@ public final class Round {
                         i += 1;
                     }
                     Gridtrack.gtSize(rtracks, gitems, sizes, gscratch, line, 1, Gridtrack.gtDefinite());
+                    // `justify-content` (D964): the space the tracks
+                    // leave in the content width, before each column by
+                    // `nome.flexmain`'s arithmetic over the column count.
+                    int tsum = 0;
+                    int tc = 0;
+                    while (tc < cols) {
+                        tsum += Gridtrack.gtBase(sizes, tc);
+                        tc += 1;
+                    }
+                    free = line - tsum;
                     i = 0;
                     while (i < got) {
                         int kid = rdFlexKid(boxes, kids, facts, b, i);
                         int col = Gridplace.gpPlacedCol(gpout, i) - 1;
                         int span = Gridplace.gpColSpan(gpitems, i);
-                        int x = 0;
+                        int x = Flexmain.mnSpread(free, cols, Blocklayout.bmAt(model, b, Blocklayout.bmJustify()), col);
                         int w = gap * (span - 1);
                         int c = 0;
                         int at = kid * Blocklayout.bmStride();

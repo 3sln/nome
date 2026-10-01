@@ -3866,8 +3866,10 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 		justify = flexmain.MnCenter()
 	case "space-between":
 		justify = flexmain.MnSpaceBetween()
-	case "space-around", "space-evenly":
+	case "space-around":
 		justify = flexmain.MnSpaceAround()
+	case "space-evenly":
+		justify = flexmain.MnSpaceEvenly()
 	}
 	// THE MAIN AXIS'S GAP: `column-gap` between a row's items, `row-gap`
 	// between a column's (D948).

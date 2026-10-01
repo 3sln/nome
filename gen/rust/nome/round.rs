@@ -8,6 +8,7 @@ use crate::nome::breaks::*;
 use crate::nome::display::*;
 use crate::nome::flexcross::*;
 use crate::nome::flexline::*;
+use crate::nome::flexmain::*;
 use crate::nome::fragment::*;
 use crate::nome::fragmentainer::*;
 use crate::nome::geom::*;
@@ -1196,6 +1197,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             gp_place(gpitems, explicit, 0, gpout, gpgrid);
             if got > 0 {
                 let cols: i32 = gp_columns(gpitems, gpout, explicit);
+                let mut free: i32 = 0;
                 let mut extra: i32 = explicit;
                 let mut line: i32 = crate::port::cells_at(widths, b);
                 let mut i: i32 = 0;
@@ -1228,12 +1230,22 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     i += 1;
                 }
                 gt_size(rtracks, gitems, sizes, gscratch, line, 1, gt_definite());
+                // `justify-content` (D964): the space the tracks
+                // leave in the content width, before each column by
+                // `nome.flexmain`'s arithmetic over the column count.
+                let mut tsum: i32 = 0;
+                let mut tc: i32 = 0;
+                while tc < cols {
+                    tsum += gt_base(sizes, tc);
+                    tc += 1;
+                }
+                free = line - tsum;
                 i = 0;
                 while i < got {
                     let kid: i32 = rd_flex_kid(boxes, kids, facts, b, i);
                     let col: i32 = gp_placed_col(gpout, i) - 1;
                     let span: i32 = gp_col_span(gpitems, i);
-                    let mut x: i32 = 0;
+                    let mut x: i32 = mn_spread(free, cols, bm_at(model, b, bm_justify()), col);
                     let mut w: i32 = gap * (span - 1);
                     let mut c: i32 = 0;
                     let at: i32 = kid * bm_stride();

@@ -83,6 +83,17 @@ at 0 5
 at 1 25
 at 2 49
 
+# `space-evenly` (css-align-3): the same space at the ends as between, so
+# 30 of slack over three items is four gaps of 7 and 8 -- 30 * k / 4 cut
+# toward nought, cumulative, before each item: 7, 15 and 22
+case 60 space-evenly
+item 10
+item 14
+item 6
+at 0 7
+at 1 25
+at 2 46
+
 # A SINGLE ITEM CHANGES WHAT TWO OF THE FIVE MEAN. `space-between` has no
 # gap to put anything in, so it falls back to flex-start
 case 40 space-between

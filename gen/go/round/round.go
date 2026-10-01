@@ -11,6 +11,7 @@ import (
 	"nome/display"
 	"nome/flexcross"
 	"nome/flexline"
+	"nome/flexmain"
 	"nome/fragment"
 	"nome/fragmentainer"
 	"nome/geom"
@@ -1270,6 +1271,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			gridplace.GpPlace(gpitems, explicit, 0, gpout, gpgrid)
 			if got > 0 {
 				var cols int32 = gridplace.GpColumns(gpitems, gpout, explicit)
+				var free int32 = 0
 				var extra int32 = explicit
 				var line int32 = port.CellsAt(widths, b)
 				var i int32 = 0
@@ -1302,12 +1304,22 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					i += 1
 				}
 				gridtrack.GtSize(rtracks, gitems, sizes, gscratch, line, 1, gridtrack.GtDefinite())
+				// `justify-content` (D964): the space the tracks
+				// leave in the content width, before each column by
+				// `nome.flexmain`'s arithmetic over the column count.
+				var tsum int32 = 0
+				var tc int32 = 0
+				for tc < cols {
+					tsum += gridtrack.GtBase(sizes, tc)
+					tc += 1
+				}
+				free = line - tsum
 				i = 0
 				for i < got {
 					var kid int32 = rdFlexKid(boxes, kids, facts, b, i)
 					var col int32 = gridplace.GpPlacedCol(gpout, i) - 1
 					var span int32 = gridplace.GpColSpan(gpitems, i)
-					var x int32 = 0
+					var x int32 = flexmain.MnSpread(free, cols, blocklayout.BmAt(model, b, blocklayout.BmJustify()), col)
 					var w int32 = gap * (span - 1)
 					var c int32 = 0
 					var at int32 = kid * blocklayout.BmStride()

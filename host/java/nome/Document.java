@@ -1912,8 +1912,10 @@ public final class Document {
             justify = nome.Flexmain.mnCenter();
         } else if (jc.equals("space-between")) {
             justify = nome.Flexmain.mnSpaceBetween();
-        } else if (jc.equals("space-around") || jc.equals("space-evenly")) {
+        } else if (jc.equals("space-around")) {
             justify = nome.Flexmain.mnSpaceAround();
+        } else if (jc.equals("space-evenly")) {
+            justify = nome.Flexmain.mnSpaceEvenly();
         }
         // THE MAIN AXIS'S GAP (D948); the Go host's comment has the rest.
         String gapProp = dir >= 2 ? "row-gap" : "column-gap";

@@ -2663,8 +2663,10 @@ public sealed class Document {
             justify = nome.Flexmain.MnCenter();
         } else if (jc == "space-between") {
             justify = nome.Flexmain.MnSpaceBetween();
-        } else if (jc == "space-around" || jc == "space-evenly") {
+        } else if (jc == "space-around") {
             justify = nome.Flexmain.MnSpaceAround();
+        } else if (jc == "space-evenly") {
+            justify = nome.Flexmain.MnSpaceEvenly();
         }
         // THE MAIN AXIS'S GAP (D948); the Go host's comment has the rest.
         string gapProp = dir >= 2 ? "row-gap" : "column-gap";

@@ -1890,6 +1890,36 @@ public final class Blocklayout {
             }
             pass += 1;
         }
+        // `align-content` (D964), the rows' share of a definite height:
+        // `normal` stretches, which every row being `auto` lets it do --
+        // `ca-stretch-lines` grows each by an equal part of the slack --
+        // and the others move the rows by `ca-content-offset`, the same
+        // two functions a flex container's lines use.
+        int own = Flexcross.caNone();
+        int rsum = rgap * (nrows - 1);
+        int ac = bmAt(model, box, bmAlignContent());
+        int ar = 0;
+        if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
+            if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+                own = bmAt(model, box, bmBlockSize());
+            }
+        }
+        while (ar < nrows) {
+            rsum += nome.Port.cellsAt(cands, ar);
+            ar += 1;
+        }
+        ar = 0;
+        while (ar < nrows) {
+            nome.Port.cellsSet(cands, ar, nome.Port.cellsAt(cands, ar) + Flexcross.caStretchLines(nrows, rsum, own, ac, ar));
+            ar += 1;
+        }
+        // AND THE OFFSETS, after the stretch -- which leaves none -- so
+        // each row's shift is in the cells past the heights.
+        ar = 0;
+        while (ar < nrows) {
+            nome.Port.cellsPush(cands, Flexcross.caContentOffset(nrows, rsum, own, ac, ar));
+            ar += 1;
+        }
         // THE ITEMS, each to its area's corner, stretched where it may be.
         int q = 0;
         while (q < count) {
@@ -1905,6 +1935,9 @@ public final class Blocklayout {
             while (j < row) {
                 y += nome.Port.cellsAt(cands, j) + rgap;
                 j += 1;
+            }
+            if (row < nrows) {
+                y += nome.Port.cellsAt(cands, nrows + row);
             }
             j = 0;
             while (j < rows) {

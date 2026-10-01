@@ -1900,6 +1900,36 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
         }
         pass += 1;
     }
+    // `align-content` (D964), the rows' share of a definite height:
+    // `normal` stretches, which every row being `auto` lets it do --
+    // `ca-stretch-lines` grows each by an equal part of the slack --
+    // and the others move the rows by `ca-content-offset`, the same
+    // two functions a flex container's lines use.
+    let mut own: i32 = ca_none();
+    let mut rsum: i32 = rgap * (nrows - 1);
+    let ac: i32 = bm_at(model, r#box, bm_align_content());
+    let mut ar: i32 = 0;
+    if af_at(facts, r#box, af_height_auto()) == 0 {
+        if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+            own = bm_at(model, r#box, bm_block_size());
+        }
+    }
+    while ar < nrows {
+        rsum += crate::port::cells_at(cands, ar);
+        ar += 1;
+    }
+    ar = 0;
+    while ar < nrows {
+        crate::port::cells_set(cands, ar, crate::port::cells_at(cands, ar) + ca_stretch_lines(nrows, rsum, own, ac, ar));
+        ar += 1;
+    }
+    // AND THE OFFSETS, after the stretch -- which leaves none -- so
+    // each row's shift is in the cells past the heights.
+    ar = 0;
+    while ar < nrows {
+        crate::port::cells_push(cands, ca_content_offset(nrows, rsum, own, ac, ar));
+        ar += 1;
+    }
     // THE ITEMS, each to its area's corner, stretched where it may be.
     let mut q: i32 = 0;
     while q < count {
@@ -1915,6 +1945,9 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
         while j < row {
             y += crate::port::cells_at(cands, j) + rgap;
             j += 1;
+        }
+        if row < nrows {
+            y += crate::port::cells_at(cands, nrows + row);
         }
         j = 0;
         while j < rows {

@@ -3298,6 +3298,11 @@ func main() {
 		check("and justify-content packs the line",
 			at(`<div style="display:flex;justify-content:flex-end;width:400px">`+item("", "ab")+`</div>`, 0),
 			"285.984375 607.08984375")
+		// AND `space-evenly` IS ITS OWN (D964), not `space-around`: two 14pt
+		// items in 300pt leave 271.96875pt, a third of it before the first.
+		check("and space-evenly spaces the ends like the gaps",
+			at(`<div style="display:flex;justify-content:space-evenly;width:400px">`+item("", "ab")+item("", "cd")+`</div>`, 0),
+			"90.65625 607.08984375")
 		// `column-gap` GOES BETWEEN: a 100px item, 20px, then the next.
 		check("and column-gap goes between items",
 			at(`<div style="display:flex;column-gap:20px"><p style="width:100px">ab</p>`+item("", "cd")+`</div>`, 2),
@@ -3366,6 +3371,38 @@ func main() {
 			fmt.Sprint(strings.HasPrefix(string(regexp.MustCompile(`1 0 0 1 (-?[0-9.]+) [0-9.]+ Tm`).FindSubmatch(
 				dtDoc(g("grid-template-columns:20px", p("justify-self:end", "abcdefgh"))))[1]), "-")),
 			"true")
+		// AND THE TRACKS THEMSELVES MOVE (D964): two 100px columns leave
+		// 437.5px of a 637.5px grid, so `center` starts the first at 218.75px
+		// (164.0625pt) and the second 75pt on; `space-between` puts the second
+		// at the far edge; `end` starts the first at 437.5px. In a 100px-tall
+		// grid one auto row of 20px stretches to fill it -- 75pt of green --
+		// or sits 40px down for `center` and 80px for `end`.
+		jc := func(v string, i int) string {
+			return gat(g("grid-template-columns:100px 100px;justify-content:"+v, p("", "ab"), p("", "cd")), i)
+		}
+		check("justify-content moves a grid's tracks",
+			jc("center", 0)+" / "+jc("center", 2)+" / "+jc("space-between", 2)+" / "+jc("end", 0),
+			"164.0625 607.08984375 / 239.0625 607.08984375 / 403.125 607.08984375 / 328.125 607.08984375")
+		ac := func(v string) string {
+			return gat(g("height:100px;align-content:"+v, p("", "ab")), 0)
+		}
+		// AND A ROW GAP IS NOT SLACK: two 20px rows and a 20px gap leave
+		// 40px of 100px, so `end` puts the second row 80px down.
+		check("and the row-gap is not shared out",
+			gat(g("height:100px;row-gap:20px;align-content:end", p("", "ab"), p("", "cd")), 2),
+			"0 547.08984375")
+		check("and align-content its rows",
+			func() string {
+				m := regexp.MustCompile(`[0-9.]+ ([0-9.]+) m\n[0-9.]+ [0-9.]+ l\n[0-9.]+ ([0-9.]+) l`).FindStringSubmatch(
+					string(dtDoc(g("height:100px", p("background-color:#00ff00", "ab")))))
+				if m == nil {
+					return "no fill"
+				}
+				a, _ := strconv.ParseFloat(m[1], 64)
+				b, _ := strconv.ParseFloat(m[2], 64)
+				return fmt.Sprint(a - b)
+			}()+" / "+ac("center")+" / "+ac("end"),
+			"75 / 0 577.08984375 / 0 547.08984375")
 		check("and align-self down it",
 			gat(g("grid-template-columns:auto auto", p("line-height:60px", "ab"), p("align-self:end", "cd")), 2)+" / "+
 				gat(g("grid-template-columns:auto auto", p("line-height:60px", "ab"), p("align-self:center", "cd")), 2),

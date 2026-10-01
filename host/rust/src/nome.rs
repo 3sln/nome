@@ -6796,7 +6796,8 @@ impl Document {
             "flex-end" | "end" | "right" => flexmain::mn_flex_end(),
             "center" => flexmain::mn_center(),
             "space-between" => flexmain::mn_space_between(),
-            "space-around" | "space-evenly" => flexmain::mn_space_around(),
+            "space-around" => flexmain::mn_space_around(),
+            "space-evenly" => flexmain::mn_space_evenly(),
             _ => flexmain::mn_flex_start(),
         };
         // THE MAIN AXIS'S GAP (D948); the Go host's comment has the rest.

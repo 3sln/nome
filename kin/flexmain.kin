@@ -38,6 +38,9 @@
 (defn ^:pub ^I32 mn-center [] (return 2))
 (defn ^:pub ^I32 mn-space-between [] (return 3))
 (defn ^:pub ^I32 mn-space-around [] (return 4))
+;; AND css-align-3's `space-evenly` (D964), which every host had been reading
+;; as `space-around`: the same space at both ends as between the items.
+(defn ^:pub ^I32 mn-space-evenly [] (return 5))
 
 ;; An item is THREE CELLS: its outer main size with every margin that is not
 ;; `auto` already in it, then whether its main-start margin is `auto` and
@@ -132,7 +135,7 @@
         (return 0)))
     (return free)))
 
-(defn ^:pub ^I32 mn-justify [^Cells items ^I32 container ^I32 align]
+(defn ^:pub ^I32 mn-way [^I32 free ^I32 n ^I32 align]
   (comment "Step 13's value after §8.2's fallbacks, which are not")
   (comment "decoration: two of the five change meaning when the line is")
   (comment "short of space or holds one item.")
@@ -151,8 +154,10 @@
   (comment "`the flex items will overflow EQUALLY IN BOTH DIRECTIONS`. The")
   (comment "two look like near neighbours and behave oppositely, and the")
   (comment "difference is one word in a fallback clause.")
-  (let [^I32 free (mn-left items container)
-        ^I32 n (mn-count items)]
+  (comment "`mn-justify` over two numbers (D964): the free space and how many")
+  (comment "there are, which is all it asks of the items -- so a grid's tracks")
+  (comment "can be justified without an items arena.")
+  (do
     (if (== align (mn-space-between))
       (do (if (< free 0)
             (return (mn-flex-start)))
@@ -165,10 +170,17 @@
           (if (<= n 1)
             (return (mn-center)))
           (return (mn-space-around))))
+    (comment "`space-evenly` falls back as `space-around` does: safe, so the")
+    (comment "start once the line overflows, and a lone item centred.")
+    (if (== align (mn-space-evenly))
+      (do (if (< free 0)
+            (return (mn-flex-start)))
+          (if (<= n 1)
+            (return (mn-center)))
+          (return (mn-space-evenly))))
     (return align)))
 
-(defn ^:pub ^I32 mn-space-before [^Cells items ^I32 container ^I32 align
-                                  ^I32 which]
+(defn ^:pub ^I32 mn-spread [^I32 free ^I32 n ^I32 align ^I32 which]
   (comment "How much SPACE HAS BEEN INSERTED BEFORE item `which` --")
   (comment "cumulative, so a caller adds it to the sizes of the items")
   (comment "ahead of it and has the item's position. Per-gap amounts do")
@@ -178,9 +190,8 @@
   (comment "between the gaps; `space-around` gives every item an equal")
   (comment "share and puts HALF of one at each end, so the outer gaps are")
   (comment "half the inner ones.")
-  (let [^I32 free (mn-left items container)
-        ^I32 n (mn-count items)
-        ^I32 way (mn-justify items container align)]
+  (comment "`mn-space-before` over two numbers (D964), for the same reason.")
+  (let [^I32 way (mn-way free n align)]
     (if (< n 1)
       (return 0))
     (if (== way (mn-flex-end))
@@ -194,7 +205,16 @@
       (return (quot (* free which) (- n 1))))
     (if (== way (mn-space-around))
       (return (quot (* free (+ (* which 2) 1)) (* n 2))))
+    (if (== way (mn-space-evenly))
+      (return (quot (* free (+ which 1)) (+ n 1))))
     (return 0)))
+
+(defn ^:pub ^I32 mn-justify [^Cells items ^I32 container ^I32 align]
+  (return (mn-way (mn-left items container) (mn-count items) align)))
+
+(defn ^:pub ^I32 mn-space-before [^Cells items ^I32 container ^I32 align
+                                  ^I32 which]
+  (return (mn-spread (mn-left items container) (mn-count items) align which)))
 
 (defn ^:pub ^I32 mn-outer [^Cells items ^I32 container ^I32 i]
   (comment "The item's outer main size once step 12 has settled its auto")

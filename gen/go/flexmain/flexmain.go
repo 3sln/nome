@@ -27,6 +27,10 @@ func MnSpaceAround() int32 {
 	return 4
 }
 
+func MnSpaceEvenly() int32 {
+	return 5
+}
+
 func MnCount(items *port.Cells) int32 {
 	return port.CellsLen(items) / 3
 }
@@ -135,7 +139,7 @@ func MnLeft(items *port.Cells, container int32) int32 {
 	return free
 }
 
-func MnJustify(items *port.Cells, container int32, align int32) int32 {
+func MnWay(free int32, n int32, align int32) int32 {
 	// Step 13's value after §8.2's fallbacks, which are not
 	// decoration: two of the five change meaning when the line is
 	// short of space or holds one item.
@@ -154,8 +158,9 @@ func MnJustify(items *port.Cells, container int32, align int32) int32 {
 	// `the flex items will overflow EQUALLY IN BOTH DIRECTIONS`. The
 	// two look like near neighbours and behave oppositely, and the
 	// difference is one word in a fallback clause.
-	var free int32 = MnLeft(items, container)
-	var n int32 = MnCount(items)
+	// `mn-justify` over two numbers (D964): the free space and how many
+	// there are, which is all it asks of the items -- so a grid's tracks
+	// can be justified without an items arena.
 	if align == MnSpaceBetween() {
 		if free < 0 {
 			return MnFlexStart()
@@ -174,10 +179,21 @@ func MnJustify(items *port.Cells, container int32, align int32) int32 {
 		}
 		return MnSpaceAround()
 	}
+	// `space-evenly` falls back as `space-around` does: safe, so the
+	// start once the line overflows, and a lone item centred.
+	if align == MnSpaceEvenly() {
+		if free < 0 {
+			return MnFlexStart()
+		}
+		if n <= 1 {
+			return MnCenter()
+		}
+		return MnSpaceEvenly()
+	}
 	return align
 }
 
-func MnSpaceBefore(items *port.Cells, container int32, align int32, which int32) int32 {
+func MnSpread(free int32, n int32, align int32, which int32) int32 {
 	// How much SPACE HAS BEEN INSERTED BEFORE item `which` --
 	// cumulative, so a caller adds it to the sizes of the items
 	// ahead of it and has the item's position. Per-gap amounts do
@@ -187,9 +203,8 @@ func MnSpaceBefore(items *port.Cells, container int32, align int32, which int32)
 	// between the gaps; `space-around` gives every item an equal
 	// share and puts HALF of one at each end, so the outer gaps are
 	// half the inner ones.
-	var free int32 = MnLeft(items, container)
-	var n int32 = MnCount(items)
-	var way int32 = MnJustify(items, container, align)
+	// `mn-space-before` over two numbers (D964), for the same reason.
+	var way int32 = MnWay(free, n, align)
 	if n < 1 {
 		return 0
 	}
@@ -208,7 +223,18 @@ func MnSpaceBefore(items *port.Cells, container int32, align int32, which int32)
 	if way == MnSpaceAround() {
 		return (free * ((which * 2) + 1)) / (n * 2)
 	}
+	if way == MnSpaceEvenly() {
+		return (free * (which + 1)) / (n + 1)
+	}
 	return 0
+}
+
+func MnJustify(items *port.Cells, container int32, align int32) int32 {
+	return MnWay(MnLeft(items, container), MnCount(items), align)
+}
+
+func MnSpaceBefore(items *port.Cells, container int32, align int32, which int32) int32 {
+	return MnSpread(MnLeft(items, container), MnCount(items), align, which)
 }
 
 func MnOuter(items *port.Cells, container int32, i int32) int32 {

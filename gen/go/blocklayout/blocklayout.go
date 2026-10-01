@@ -2047,6 +2047,36 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		}
 		pass += 1
 	}
+	// `align-content` (D964), the rows' share of a definite height:
+	// `normal` stretches, which every row being `auto` lets it do --
+	// `ca-stretch-lines` grows each by an equal part of the slack --
+	// and the others move the rows by `ca-content-offset`, the same
+	// two functions a flex container's lines use.
+	var own int32 = flexcross.CaNone()
+	var rsum int32 = rgap * (nrows - 1)
+	var ac int32 = BmAt(model, box, BmAlignContent())
+	var ar int32 = 0
+	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+		if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+			own = BmAt(model, box, BmBlockSize())
+		}
+	}
+	for ar < nrows {
+		rsum += port.CellsAt(cands, ar)
+		ar += 1
+	}
+	ar = 0
+	for ar < nrows {
+		port.CellsSet(cands, ar, port.CellsAt(cands, ar)+flexcross.CaStretchLines(nrows, rsum, own, ac, ar))
+		ar += 1
+	}
+	// AND THE OFFSETS, after the stretch -- which leaves none -- so
+	// each row's shift is in the cells past the heights.
+	ar = 0
+	for ar < nrows {
+		port.CellsPush(cands, flexcross.CaContentOffset(nrows, rsum, own, ac, ar))
+		ar += 1
+	}
 	// THE ITEMS, each to its area's corner, stretched where it may be.
 	var q int32 = 0
 	for q < count {
@@ -2062,6 +2092,9 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		for j < row {
 			y += port.CellsAt(cands, j) + rgap
 			j += 1
+		}
+		if row < nrows {
+			y += port.CellsAt(cands, nrows+row)
 		}
 		j = 0
 		for j < rows {

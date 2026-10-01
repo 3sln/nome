@@ -19,6 +19,9 @@ public static class Flexmain {
     public static int MnSpaceAround() {
         return 4;
     }
+    public static int MnSpaceEvenly() {
+        return 5;
+    }
     public static int MnCount(nome.Port.Cells items) {
         return nome.Port.CellsLen(items) / 3;
     }
@@ -118,7 +121,7 @@ public static class Flexmain {
         }
         return free;
     }
-    public static int MnJustify(nome.Port.Cells items, int container, int align) {
+    public static int MnWay(int free, int n, int align) {
         // Step 13's value after §8.2's fallbacks, which are not
         // decoration: two of the five change meaning when the line is
         // short of space or holds one item.
@@ -137,8 +140,9 @@ public static class Flexmain {
         // `the flex items will overflow EQUALLY IN BOTH DIRECTIONS`. The
         // two look like near neighbours and behave oppositely, and the
         // difference is one word in a fallback clause.
-        int free = MnLeft(items, container);
-        int n = MnCount(items);
+        // `mn-justify` over two numbers (D964): the free space and how many
+        // there are, which is all it asks of the items -- so a grid's tracks
+        // can be justified without an items arena.
         if (align == MnSpaceBetween()) {
             if (free < 0) {
                 return MnFlexStart();
@@ -157,9 +161,20 @@ public static class Flexmain {
             }
             return MnSpaceAround();
         }
+        // `space-evenly` falls back as `space-around` does: safe, so the
+        // start once the line overflows, and a lone item centred.
+        if (align == MnSpaceEvenly()) {
+            if (free < 0) {
+                return MnFlexStart();
+            }
+            if (n <= 1) {
+                return MnCenter();
+            }
+            return MnSpaceEvenly();
+        }
         return align;
     }
-    public static int MnSpaceBefore(nome.Port.Cells items, int container, int align, int which) {
+    public static int MnSpread(int free, int n, int align, int which) {
         // How much SPACE HAS BEEN INSERTED BEFORE item `which` --
         // cumulative, so a caller adds it to the sizes of the items
         // ahead of it and has the item's position. Per-gap amounts do
@@ -169,9 +184,8 @@ public static class Flexmain {
         // between the gaps; `space-around` gives every item an equal
         // share and puts HALF of one at each end, so the outer gaps are
         // half the inner ones.
-        int free = MnLeft(items, container);
-        int n = MnCount(items);
-        int way = MnJustify(items, container, align);
+        // `mn-space-before` over two numbers (D964), for the same reason.
+        int way = MnWay(free, n, align);
         if (n < 1) {
             return 0;
         }
@@ -190,7 +204,16 @@ public static class Flexmain {
         if (way == MnSpaceAround()) {
             return (free * ((which * 2) + 1)) / (n * 2);
         }
+        if (way == MnSpaceEvenly()) {
+            return (free * (which + 1)) / (n + 1);
+        }
         return 0;
+    }
+    public static int MnJustify(nome.Port.Cells items, int container, int align) {
+        return MnWay(MnLeft(items, container), MnCount(items), align);
+    }
+    public static int MnSpaceBefore(nome.Port.Cells items, int container, int align, int which) {
+        return MnSpread(MnLeft(items, container), MnCount(items), align, which);
     }
     public static int MnOuter(nome.Port.Cells items, int container, int i) {
         // The item's outer main size once step 12 has settled its auto

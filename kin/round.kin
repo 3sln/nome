@@ -63,9 +63,10 @@
                                       bm-flex-dir bm-col-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
-                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self
+                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify
                                       bm-grid-w]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
+            [nome.flexmain :refer [mn-spread]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
                                      po-cb-block po-auto]]
@@ -1480,6 +1481,7 @@
               (gp-place gpitems explicit 0 gpout gpgrid)
               (if (> got 0)
                 (let [^I32 cols (gp-columns gpitems gpout explicit)
+                      ^:mut ^I32 free 0
                       ^:mut ^I32 extra explicit
                       ^:mut ^I32 line (cells-at widths b)
                       ^:mut ^I32 i 0]
@@ -1511,12 +1513,23 @@
                           (cells-push gitems (+ hi edge)))
                         (set i (+ i 1))))
                   (gt-size rtracks gitems sizes gscratch line 1 (gt-definite))
+                  (comment "`justify-content` (D964): the space the tracks")
+                  (comment "leave in the content width, before each column by")
+                  (comment "`nome.flexmain`'s arithmetic over the column count.")
+                  (let [^:mut ^I32 tsum 0
+                        ^:mut ^I32 tc 0]
+                    (while (< tc cols)
+                      (do (set tsum (+ tsum (gt-base sizes tc)))
+                          (set tc (+ tc 1))))
+                    (set free (- line tsum)))
                   (set i 0)
                   (while (< i got)
                     (do (let [^I32 kid (rd-flex-kid boxes kids facts b i)
                               ^I32 col (- (gp-placed-col gpout i) 1)
                               ^I32 span (gp-col-span gpitems i)
-                              ^:mut ^I32 x 0
+                              ^:mut ^I32 x (mn-spread free cols
+                                                     (bm-at model b (bm-justify))
+                                                     col)
                               ^:mut ^I32 w (* gap (- span 1))
                               ^:mut ^I32 c 0
                               ^I32 at (* kid (bm-stride))]

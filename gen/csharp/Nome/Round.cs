@@ -1180,6 +1180,7 @@ public static class Round {
                 Gridplace.GpPlace(gpitems, @explicit, 0, gpout, gpgrid);
                 if (got > 0) {
                     int cols = Gridplace.GpColumns(gpitems, gpout, @explicit);
+                    int free = 0;
                     int extra = @explicit;
                     int line = nome.Port.CellsAt(widths, b);
                     int i = 0;
@@ -1212,12 +1213,22 @@ public static class Round {
                         i += 1;
                     }
                     Gridtrack.GtSize(rtracks, gitems, sizes, gscratch, line, 1, Gridtrack.GtDefinite());
+                    // `justify-content` (D964): the space the tracks
+                    // leave in the content width, before each column by
+                    // `nome.flexmain`'s arithmetic over the column count.
+                    int tsum = 0;
+                    int tc = 0;
+                    while (tc < cols) {
+                        tsum += Gridtrack.GtBase(sizes, tc);
+                        tc += 1;
+                    }
+                    free = line - tsum;
                     i = 0;
                     while (i < got) {
                         int kid = RdFlexKid(boxes, kids, facts, b, i);
                         int col = Gridplace.GpPlacedCol(gpout, i) - 1;
                         int span = Gridplace.GpColSpan(gpitems, i);
-                        int x = 0;
+                        int x = Flexmain.MnSpread(free, cols, Blocklayout.BmAt(model, b, Blocklayout.BmJustify()), col);
                         int w = gap * (span - 1);
                         int c = 0;
                         int at = kid * Blocklayout.BmStride();

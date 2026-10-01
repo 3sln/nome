@@ -62,6 +62,7 @@ func init() {
 	names["center"] = flexmain.MnCenter()
 	names["space-between"] = flexmain.MnSpaceBetween()
 	names["space-around"] = flexmain.MnSpaceAround()
+	names["space-evenly"] = flexmain.MnSpaceEvenly()
 }
 
 func num(t string) (int32, error) {
@@ -321,6 +322,15 @@ func properties(items []item, container, align int32) string {
 					leading, g)
 			}
 		}
+	case flexmain.MnSpaceEvenly():
+		// css-align-3: `the spacing between ... and the space before the
+		// first and after the last ... are all the same`
+		for _, g := range append(gaps, leading, trailing) {
+			if abs(g-leading) > 1 {
+				return fmt.Sprintf("space-evenly leaves %d beside a gap of %d",
+					leading, g)
+			}
+		}
 	}
 	return ""
 }
@@ -402,7 +412,8 @@ func main() {
 	for _, shape := range shapes {
 		for _, al := range []int32{flexmain.MnFlexStart(),
 			flexmain.MnFlexEnd(), flexmain.MnCenter(),
-			flexmain.MnSpaceBetween(), flexmain.MnSpaceAround()} {
+			flexmain.MnSpaceBetween(), flexmain.MnSpaceAround(),
+			flexmain.MnSpaceEvenly()} {
 			for room := int32(-5); room <= 70 && bad == ""; room++ {
 				swept++
 				if why := properties(shape, room, al); why != "" {
