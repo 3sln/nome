@@ -630,7 +630,89 @@ public static class Pdfdl {
         PdOp1(@out, 81);
         return 1;
     }
-    public static int PdOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out) {
+    public static int PdFormStride() {
+        return 4;
+    }
+    public static int PdFormPage(nome.Port.Cells forms, int k) {
+        return nome.Port.CellsAt(forms, k * PdFormStride());
+    }
+    public static int PdFormAlpha(nome.Port.Cells forms, int k) {
+        return nome.Port.CellsAt(forms, (k * PdFormStride()) + 1);
+    }
+    public static int PdFormAt(nome.Port.Cells forms, int k) {
+        return nome.Port.CellsAt(forms, (k * PdFormStride()) + 2);
+    }
+    public static int PdFormLen(nome.Port.Cells forms, int k) {
+        return nome.Port.CellsAt(forms, (k * PdFormStride()) + 3);
+    }
+    internal static int PdFormName(nome.Port.Cells @out, int k) {
+        // `/Fm3` -- the form's row in the document's form table.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 70);
+        nome.Port.CellsPush(@out, 109);
+        Pdfwrite.PwInt(@out, k);
+        return 0;
+    }
+    internal static int PdGroupOpen(nome.Port.Cells forms, nome.Port.Cells @out, int page, int alpha) {
+        nome.Port.CellsPush(forms, page);
+        nome.Port.CellsPush(forms, alpha);
+        nome.Port.CellsPush(forms, nome.Port.CellsLen(@out));
+        nome.Port.CellsPush(forms, -1);
+        return 1;
+    }
+    internal static int PdGroupClose(nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells @out) {
+        // Cuts the innermost open group's bytes into `gbytes` and leaves
+        // the `Do` that paints them. Answers 1, or nought when no group is
+        // open -- an ungroup with no group is walked past like any command
+        // this cannot use.
+        int k = (nome.Port.CellsLen(forms) / PdFormStride()) - 1;
+        while (k >= 0) {
+            if (PdFormLen(forms, k) < 0) {
+                int from = PdFormAt(forms, k);
+                int start = nome.Port.CellsLen(gbytes);
+                int a = PdFormAlpha(forms, k);
+                int i = from;
+                while (i < nome.Port.CellsLen(@out)) {
+                    nome.Port.CellsPush(gbytes, nome.Port.CellsAt(@out, i));
+                    i += 1;
+                }
+                nome.Port.CellsDrop(@out, from);
+                nome.Port.CellsSet(forms, (k * PdFormStride()) + 2, start);
+                nome.Port.CellsSet(forms, (k * PdFormStride()) + 3, nome.Port.CellsLen(gbytes) - start);
+                // `q /A128 gs /Fm3 Do Q`: §11.6.4.4's `ca` applies to the
+                // group XObject AS A WHOLE when it is painted, which is the
+                // point; an opaque group has no state to set.
+                PdOp1(@out, 113);
+                if (a < 255) {
+                    PdStateName(@out, a);
+                    PdSp(@out);
+                    PdOp2(@out, 103, 115);
+                }
+                PdFormName(@out, k);
+                PdSp(@out);
+                PdOp2(@out, 68, 111);
+                PdOp1(@out, 81);
+                return 1;
+            } else {
+                k -= 1;
+            }
+        }
+        return 0;
+    }
+    internal static int PdPageForms(nome.Port.Cells forms, int page) {
+        // How many of the document's forms this page uses.
+        int n = nome.Port.CellsLen(forms) / PdFormStride();
+        int k = 0;
+        int c = 0;
+        while (k < n) {
+            if (PdFormPage(forms, k) == page) {
+                c += 1;
+            }
+            k += 1;
+        }
+        return c;
+    }
+    public static int PdOps(nome.Port.Cells tape, int height, nome.Port.Cells images, int tbase, int page, nome.Port.Cells patterns, nome.Port.Cells @out, nome.Port.Cells forms, nome.Port.Cells gbytes) {
         // One page's display list as a content stream's operators. Answers
         // how many commands it turned into operators -- which is not how
         // many the tape holds, because the ones needing a resource are
@@ -700,11 +782,24 @@ public static class Pdfdl {
                 PdOp1(@out, 81);
                 wrote += 1;
             }
+            if (Displaylist.DlOp(tape, at) == Displaylist.DlGroup()) {
+                wrote += PdGroupOpen(forms, @out, page, Displaylist.DlGroupAlpha(tape, at));
+            }
+            if (Displaylist.DlOp(tape, at) == Displaylist.DlUngroup()) {
+                wrote += PdGroupClose(forms, gbytes, @out);
+            }
             at = Displaylist.DlNext(tape, at);
+        }
+        // A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so
+        // a cut-short tape still has every form row finished: an open row
+        // is one `pd-body` cannot write and a later page would close.
+        // The close it supplies counts, being operators it wrote.
+        while (PdGroupClose(forms, gbytes, @out) == 1) {
+            wrote += 1;
         }
         return wrote;
     }
-    public static int Probe(nome.Port.Cells tape, nome.Port.Cells images, nome.Port.Cells @out, nome.Port.Cells patterns) {
+    public static int Probe(nome.Port.Cells tape, nome.Port.Cells images, nome.Port.Cells @out, nome.Port.Cells patterns, nome.Port.Cells forms, nome.Port.Cells gbytes) {
         int acc = 5417;
         nome.Port.CellsDrop(tape, 0);
         nome.Port.CellsDrop(images, 0);
@@ -803,6 +898,9 @@ public static class Pdfdl {
         // AND A CLIP AROUND NOTHING -- a push and a pop -- so the probe
         // takes the clip branch in four languages: `q`, the ring, `W n`,
         // `Q`. Built by hand like the fills above.
+        // AND A GROUP AROUND THE CLIP (D919), so the cut into a form and
+        // the `Do` left behind are hashed too -- the form's bytes below.
+        Displaylist.DlPutGroup(tape, 128);
         nome.Port.CellsPush(tape, 4);
         nome.Port.CellsPush(tape, 11);
         nome.Port.CellsPush(tape, 0);
@@ -818,11 +916,12 @@ public static class Pdfdl {
         nome.Port.CellsPush(tape, 320);
         nome.Port.CellsPush(tape, 5);
         nome.Port.CellsPush(tape, 0);
+        Displaylist.DlPutUngroup(tape);
         nome.Port.CellsPush(tape, 99);
         nome.Port.CellsPush(tape, 2);
         nome.Port.CellsPush(tape, 1);
         nome.Port.CellsPush(tape, 2);
-        acc = (acc * 31) + (PdOps(tape, 50000, images, 0, 0, patterns, @out) + 1);
+        acc = (acc * 31) + (PdOps(tape, 50000, images, 0, 0, patterns, @out, forms, gbytes) + 1);
         int m = nome.Port.CellsLen(@out);
         int i = 0;
         while (i < m) {
@@ -832,12 +931,19 @@ public static class Pdfdl {
         // AND A SECOND PAGE HEIGHT, because the flip is the one thing here
         // that the height reaches and a probe at one height could not tell
         // a subtraction from a copy.
-        acc = (acc * 31) + (PdOps(tape, 12345, images, 0, 0, patterns, @out) + 1);
+        acc = (acc * 31) + (PdOps(tape, 12345, images, 0, 0, patterns, @out, forms, gbytes) + 1);
         int m2 = nome.Port.CellsLen(@out);
         int j = 0;
         while (j < m2) {
             acc = (acc * 31) + (nome.Port.CellsAt(@out, j) + 1);
             j += 1;
+        }
+        int m3 = nome.Port.CellsLen(gbytes);
+        int b = 0;
+        acc = (acc * 31) + nome.Port.CellsLen(forms);
+        while (b < m3) {
+            acc = (acc * 31) + (nome.Port.CellsAt(gbytes, b) + 1);
+            b += 1;
         }
         return acc;
     }
@@ -1075,7 +1181,7 @@ public static class Pdfdl {
         }
         return c;
     }
-    internal static int PdResources(nome.Port.Cells @out, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int page) {
+    internal static int PdResources(nome.Port.Cells @out, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int page, nome.Port.Cells forms, int ffirst) {
         // A page's `/Resources`, §7.8.3's `a dictionary containing any
         // resources required by the page`. AN INLINE DICTIONARY AND NOT AN
         // INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -1096,11 +1202,14 @@ public static class Pdfdl {
         int faces = nome.Port.CellsLen(fonts);
         int pictures = nome.Port.CellsLen(xobjects) / 2;
         int tiles = PdPagePatterns(patterns, page);
+        int groups = PdPageForms(forms, page);
         if (faces == 0) {
             if (states == 0) {
                 if (pictures == 0) {
                     if (tiles == 0) {
-                        return 0;
+                        if (groups == 0) {
+                            return 0;
+                        }
                     }
                 }
             }
@@ -1161,7 +1270,9 @@ public static class Pdfdl {
         }
         // `/XObject << /Im3 12 0 R >>` -- `xobjects` is pairs of an image
         // id and the object number `pi-jpeg` answered for it.
-        if (pictures > 0) {
+        // AND `/Fm2 9 0 R` FOR THIS PAGE'S GROUPS (D919), form `k` being
+        // object `ffirst + k` because `pd-body` writes them in a row.
+        if ((pictures + groups) > 0) {
             PdNXobject(@out);
             Pdfwrite.PwSpace(@out);
             Pdfwrite.PwDictOpen(@out);
@@ -1173,6 +1284,17 @@ public static class Pdfdl {
                 Pdfwrite.PwRef(@out, nome.Port.CellsAt(xobjects, (k * 2) + 1));
                 Pdfwrite.PwSpace(@out);
                 k += 1;
+            }
+            int rows = nome.Port.CellsLen(forms) / PdFormStride();
+            int fk = 0;
+            while (fk < rows) {
+                if (PdFormPage(forms, fk) == page) {
+                    PdFormName(@out, fk);
+                    Pdfwrite.PwSpace(@out);
+                    Pdfwrite.PwRef(@out, ffirst + fk);
+                    Pdfwrite.PwSpace(@out);
+                }
+                fk += 1;
             }
             Pdfwrite.PwDictClose(@out);
             Pdfwrite.PwSpace(@out);
@@ -1202,6 +1324,134 @@ public static class Pdfdl {
         Pdfwrite.PwDictClose(@out);
         Pdfwrite.PwSpace(@out);
         return 1;
+    }
+    internal static int PdNForm(nome.Port.Cells @out) {
+        // `/Type /XObject /Subtype /Form /BBox`: §8.10.2's form XObject.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 121);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 88);
+        nome.Port.CellsPush(@out, 79);
+        nome.Port.CellsPush(@out, 98);
+        nome.Port.CellsPush(@out, 106);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 99);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 83);
+        nome.Port.CellsPush(@out, 117);
+        nome.Port.CellsPush(@out, 98);
+        nome.Port.CellsPush(@out, 116);
+        nome.Port.CellsPush(@out, 121);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 70);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 109);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 66);
+        nome.Port.CellsPush(@out, 66);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 120);
+        return 0;
+    }
+    internal static int PdNGroup(nome.Port.Cells @out) {
+        // `/Group << /S /Transparency >>`: §11.6.6's group attributes,
+        // which is what makes the form a GROUP -- composited on its own
+        // and then painted, rather than its commands painted one by one.
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 71);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 111);
+        nome.Port.CellsPush(@out, 117);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 60);
+        nome.Port.CellsPush(@out, 60);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 83);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 47);
+        nome.Port.CellsPush(@out, 84);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 115);
+        nome.Port.CellsPush(@out, 112);
+        nome.Port.CellsPush(@out, 97);
+        nome.Port.CellsPush(@out, 114);
+        nome.Port.CellsPush(@out, 101);
+        nome.Port.CellsPush(@out, 110);
+        nome.Port.CellsPush(@out, 99);
+        nome.Port.CellsPush(@out, 121);
+        nome.Port.CellsPush(@out, 32);
+        nome.Port.CellsPush(@out, 62);
+        nome.Port.CellsPush(@out, 62);
+        return 0;
+    }
+    internal static int PdFormObject(nome.Port.Cells forms, int k, nome.Port.Cells gbytes, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells patterns, nome.Port.Cells pobjs, int ffirst, int flate, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks) {
+        // Form row `k` as a transparency group XObject. Answers its object
+        // number. ITS BOX IS ITS PAGE'S and its space is the page's, because
+        // `pd-ops` wrote its operators for the page and the identity
+        // `/Matrix` a form defaults to leaves them there. ITS RESOURCES ARE
+        // THE PAGE'S, because a form does not see the page's and its bytes
+        // name whatever the page's would have.
+        int page = PdFormPage(forms, k);
+        PdCopy(buf, gbytes, PdFormAt(forms, k), PdFormLen(forms, k));
+        if (flate == 1) {
+            Deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+        }
+        int n = Pdfwrite.PwOpen(@out, xref);
+        int first = ffirst;
+        if (first < 0) {
+            first = n;
+        }
+        Pdfwrite.PwDictOpen(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNForm(@out);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwArrayOpen(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwInt(@out, 0);
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, page * PdSizeStride()));
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (page * PdSizeStride()) + 1));
+        Pdfwrite.PwArrayClose(@out);
+        Pdfwrite.PwSpace(@out);
+        PdNGroup(@out);
+        Pdfwrite.PwSpace(@out);
+        PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first);
+        PdNLength(@out);
+        Pdfwrite.PwSpace(@out);
+        if (flate == 1) {
+            Pdfwrite.PwInt(@out, nome.Port.CellsLen(zout));
+            Pdfwrite.PwSpace(@out);
+            PdNFilterFlate(@out);
+        } else {
+            Pdfwrite.PwInt(@out, nome.Port.CellsLen(buf));
+        }
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwLine(@out);
+        if (flate == 1) {
+            Pdfwrite.PwStream(@out, zout);
+        } else {
+            Pdfwrite.PwStream(@out, buf);
+        }
+        Pdfwrite.PwClose(@out);
+        return n;
     }
     internal static int PdXobjectOf(nome.Port.Cells xobjects, int id) {
         // The object number written for picture `id`, or -1.
@@ -1487,7 +1737,7 @@ public static class Pdfdl {
         }
         return font;
     }
-    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs) {
+    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -1530,65 +1780,12 @@ public static class Pdfdl {
         } else {
             nome.Port.CellsDrop(flags, 0);
         }
-        return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs);
+        return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes);
     }
-    public static int PdBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs) {
-        // Everything after the fonts: images, patterns, content streams,
-        // the page tree and the catalog. Answers the catalog's number, or
-        // -1. `fonts` is the object number of each face `pd-font` wrote,
-        // the `n`th being `/Fn`; empty is a document with no text.
-        // 
-        // A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since
-        // a document of no pages refused here has already written them.
+    internal static int PdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst) {
+        // The content streams, the page tree and the catalog: what
+        // `pd-body` writes once everything a page names is written.
         int n = PdPages(index);
-        if (n <= 0) {
-            return -1;
-        }
-        // THEN THE IMAGES, one XObject each for every drawable one, and
-        // for the same reason as the font: a page names them, so they come
-        // first and nothing refers forward. `xobjects` collects each id
-        // with the number `pi-jpeg` answered, for the pages' `/Resources`.
-        nome.Port.CellsDrop(xobjects, 0);
-        int count = nome.Port.CellsLen(images) / PdImageStride();
-        int id = 0;
-        while (id < count) {
-            if (PdDrawable(images, id) == 1) {
-                int at = PdImageCell(images, id, 0);
-                int many = PdImageCell(images, id, 1);
-                PdCopy(buf, imgbytes, at, many);
-                PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
-                // THE MASK'S BYTES IN `zout`, which is free until the
-                // content streams below compress into it; `ztmp` is
-                // the empty palette a mask has.
-                PdCopy(zout, imgbytes, PdImageCell(images, id, 10), PdImageCell(images, id, 11));
-                int obj = PdXobject(images, id, buf, pbuf, zout, ztmp, @out, xref);
-                // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
-                // is a component count with no colour space -- and
-                // `pd-ops` asked `pd-drawable`, which cannot see
-                // that, so a refused image would be a `Do` with no
-                // resource. So the file is refused too.
-                if (obj < 0) {
-                    return -1;
-                }
-                nome.Port.CellsPush(xobjects, id);
-                nome.Port.CellsPush(xobjects, obj);
-            }
-            id += 1;
-        }
-        // THEN THE PATTERNS, which name the pictures and are named by the
-        // pages -- so between the two. `pobjs` is each row's number.
-        nome.Port.CellsDrop(pobjs, 0);
-        // `pk` and `rows`: Go gives `pd-file`'s sibling scopes one block.
-        int rows = nome.Port.CellsLen(patterns) / PdPatternStride();
-        int pk = 0;
-        while (pk < rows) {
-            int pobj = PdPatternObject(patterns, pk, xobjects, buf, @out, xref);
-            if (pobj < 0) {
-                return -1;
-            }
-            nome.Port.CellsPush(pobjs, pobj);
-            pk += 1;
-        }
         // THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
         // rather than assumed to be 1: the font's five objects come before
         // them when there is a font, so a `/Contents` that counted from one
@@ -1675,7 +1872,7 @@ public static class Pdfdl {
             Pdfwrite.PwLu(@out, nome.Port.CellsAt(sizes, (q * PdSizeStride()) + 1));
             Pdfwrite.PwArrayClose(@out);
             Pdfwrite.PwSpace(@out);
-            PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, q);
+            PdResources(@out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst);
             PdNContents(@out);
             Pdfwrite.PwSpace(@out);
             // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from
@@ -1708,5 +1905,78 @@ public static class Pdfdl {
         int tableAt = Pdfwrite.PwXref(@out, xref);
         Pdfwrite.PwTrailer(@out, xref, root, tableAt);
         return root;
+    }
+    public static int PdBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes) {
+        // Everything after the fonts: images, patterns, content streams,
+        // the page tree and the catalog. Answers the catalog's number, or
+        // -1. `fonts` is the object number of each face `pd-font` wrote,
+        // the `n`th being `/Fn`; empty is a document with no text.
+        // 
+        // A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since
+        // a document of no pages refused here has already written them.
+        int n = PdPages(index);
+        if (n <= 0) {
+            return -1;
+        }
+        // THEN THE IMAGES, one XObject each for every drawable one, and
+        // for the same reason as the font: a page names them, so they come
+        // first and nothing refers forward. `xobjects` collects each id
+        // with the number `pi-jpeg` answered, for the pages' `/Resources`.
+        nome.Port.CellsDrop(xobjects, 0);
+        int count = nome.Port.CellsLen(images) / PdImageStride();
+        int id = 0;
+        while (id < count) {
+            if (PdDrawable(images, id) == 1) {
+                int at = PdImageCell(images, id, 0);
+                int many = PdImageCell(images, id, 1);
+                PdCopy(buf, imgbytes, at, many);
+                PdCopy(pbuf, imgbytes, PdImageCell(images, id, 8), PdImageCell(images, id, 9));
+                // THE MASK'S BYTES IN `zout`, which is free until the
+                // content streams below compress into it; `ztmp` is
+                // the empty palette a mask has.
+                PdCopy(zout, imgbytes, PdImageCell(images, id, 10), PdImageCell(images, id, 11));
+                int obj = PdXobject(images, id, buf, pbuf, zout, ztmp, @out, xref);
+                // A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
+                // is a component count with no colour space -- and
+                // `pd-ops` asked `pd-drawable`, which cannot see
+                // that, so a refused image would be a `Do` with no
+                // resource. So the file is refused too.
+                if (obj < 0) {
+                    return -1;
+                }
+                nome.Port.CellsPush(xobjects, id);
+                nome.Port.CellsPush(xobjects, obj);
+            }
+            id += 1;
+        }
+        // THEN THE PATTERNS, which name the pictures and are named by the
+        // pages -- so between the two. `pobjs` is each row's number.
+        nome.Port.CellsDrop(pobjs, 0);
+        // `pk` and `rows`: Go gives `pd-file`'s sibling scopes one block.
+        int rows = nome.Port.CellsLen(patterns) / PdPatternStride();
+        int pk = 0;
+        while (pk < rows) {
+            int pobj = PdPatternObject(patterns, pk, xobjects, buf, @out, xref);
+            if (pobj < 0) {
+                return -1;
+            }
+            nome.Port.CellsPush(pobjs, pobj);
+            pk += 1;
+        }
+        // THEN THE GROUPS' FORMS (D919), which name the pictures and the
+        // patterns and each other and are named by the pages. Written in a
+        // row, so form `k` is the first one's number plus `k` -- which an
+        // outer group's resources need before its inner one is written.
+        int groups = nome.Port.CellsLen(forms) / PdFormStride();
+        int ffirst = -1;
+        int gk = 0;
+        while (gk < groups) {
+            int fobj = PdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, @out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks);
+            if (ffirst < 0) {
+                ffirst = fobj;
+            }
+            gk += 1;
+        }
+        return PdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst);
     }
 }

@@ -1493,6 +1493,21 @@ func main() {
 	check("and the media box is the medium's page",
 		fmt.Sprint(bytes.Contains(pdf,
 			[]byte("/MediaBox [0 0 478.125 618.75]"))), "true")
+	// AND AN OPACITY GROUP IS A TRANSPARENCY GROUP FORM (D919): the page paints
+	// the form at the group's alpha, and the form holds the group's commands
+	// composited on their own -- css-color-4 §3.2's offscreen image, which an
+	// alpha on each command is not wherever two of them overlap.
+	groupPDF := render(`<html><head><style>body{margin:0;display:contents}` +
+		`</style></head><body><div style="opacity:0.5;background-color:#ff0000;` +
+		`width:10px;height:10px"></div></body></html>`)
+	for _, want := range []string{"/Subtype /Form", "/Group << /S /Transparency >>",
+		"/A128 gs\n/Fm0 Do\nQ\n", "/A128 << /ca 0.5 >>", "/XObject << /Fm0 ",
+		"0.99609375 0 0 rg"} {
+		check("and an opacity group's PDF carries "+want,
+			fmt.Sprint(bytes.Contains(groupPDF, []byte(want))), "true")
+	}
+	check("and a document without one has no form",
+		fmt.Sprint(bytes.Contains(pdf, []byte("/Fm0"))), "false")
 	// AND A DOCUMENT OF THREE PAGES IS THREE PAGES IN THE FILE, which is the row
 	// that says the loop over pages is a loop.
 	manyPages := render(`<html><head><style>body{margin:0;display:contents}` +
@@ -5137,12 +5152,38 @@ func oneJPEG(w, h int32) []byte {
 // left as it was, so this is a thing to READ and not a file to open. A stream
 // that does not inflate is left compressed, so the row that wanted its
 // operators fails rather than this.
+//
+// A STREAM'S DICTIONARY MAY HOLD DICTIONARIES -- a form's `/Group` and
+// `/Resources` (D919) -- so it is found by walking back from `>>\nstream\n` to
+// the `<<` that balances it, which a regular expression cannot do.
 func readable(pdf []byte) []byte {
-	dict := regexp.MustCompile(`<<([^<>]*)>>\nstream\n`)
 	length := regexp.MustCompile(`/Length (\d+)`)
 	var out bytes.Buffer
 	at := 0
-	for _, m := range dict.FindAllSubmatchIndex(pdf, -1) {
+	var dicts [][]int
+	tail := []byte(">>\nstream\n")
+	for from := 0; ; {
+		k := bytes.Index(pdf[from:], tail)
+		if k < 0 {
+			break
+		}
+		end := from + k
+		depth, i := 1, end-1
+		for ; i > 0 && depth > 0; i-- {
+			if pdf[i-1] == '>' && pdf[i] == '>' {
+				depth++
+				i--
+			} else if pdf[i-1] == '<' && pdf[i] == '<' {
+				depth--
+				i--
+			}
+		}
+		if depth == 0 {
+			dicts = append(dicts, []int{i + 1, end + len(tail), i + 3, end})
+		}
+		from = end + len(tail)
+	}
+	for _, m := range dicts {
 		if m[0] < at {
 			continue
 		}

@@ -1960,12 +1960,17 @@ impl Engine {
         // A TILE IS A TILING PATTERN (D856), which `pd_ops` records in
         // `patterns` -- one row a tile, across every page -- and `pd_file` writes.
         let mut patterns = port::Cells::new();
+        // AN OPACITY GROUP IS A FORM (D919), which `pd_ops` cuts out of the
+        // page into `gforms` -- one row a group, across every page -- and its
+        // bytes into `gbytes`, and `pd_body` writes as a transparency group.
+        let mut gforms = port::Cells::new();
+        let mut gbytes = port::Cells::new();
         for pg in 0..pages {
             let mut tape = port::Cells::new();
             p.display_list(self, d, pg, &mut tape);
             let h = p.page_height(pg);
             pdfdl::pd_ops(&mut tape, h, &mut images, bg_base, pg, &mut patterns,
-                          &mut ops);
+                          &mut ops, &mut gforms, &mut gbytes);
             let at = port::cells_len(&mut streams);
             let many = port::cells_len(&mut ops);
             port::cells_push(&mut index, at);
@@ -2002,6 +2007,10 @@ impl Engine {
                     Some(displaylist::dl_fill_colour(&mut tape, at))
                 } else if op == displaylist::dl_glyphs() {
                     Some(displaylist::dl_glyph_colour(&mut tape, at))
+                } else if op == displaylist::dl_group() {
+                    // A GROUP'S ALPHA IS A BYTE AND NOT A WORD, so it is put
+                    // where `pd_alpha` finds it.
+                    Some(displaylist::dl_group_alpha(&mut tape, at) << 24)
                 } else {
                     None
                 };
@@ -2089,7 +2098,8 @@ impl Engine {
                           &mut out, &mut xref, 1, &mut zout, &mut ztmp,
                           &mut zst, &mut zhead, &mut zprev, &mut zbest,
                           &mut ztoks, &mut patterns,
-                          &mut port::Cells::new()) < 0 {
+                          &mut port::Cells::new(), &mut gforms,
+                          &mut gbytes) < 0 {
             return Vec::new();
         }
         let n = port::cells_len(&mut out);

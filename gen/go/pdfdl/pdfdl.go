@@ -680,7 +680,98 @@ func pdTile(tape *port.Cells, at int32, height int32, images *port.Cells, tbase 
 	return 1
 }
 
-func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells) int32 {
+func PdFormStride() int32 {
+	return 4
+}
+
+func PdFormPage(forms *port.Cells, k int32) int32 {
+	return port.CellsAt(forms, k*PdFormStride())
+}
+
+func PdFormAlpha(forms *port.Cells, k int32) int32 {
+	return port.CellsAt(forms, (k*PdFormStride())+1)
+}
+
+func PdFormAt(forms *port.Cells, k int32) int32 {
+	return port.CellsAt(forms, (k*PdFormStride())+2)
+}
+
+func PdFormLen(forms *port.Cells, k int32) int32 {
+	return port.CellsAt(forms, (k*PdFormStride())+3)
+}
+
+func pdFormName(out *port.Cells, k int32) int32 {
+	// `/Fm3` -- the form's row in the document's form table.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 70)
+	port.CellsPush(out, 109)
+	pdfwrite.PwInt(out, k)
+	return 0
+}
+
+func pdGroupOpen(forms *port.Cells, out *port.Cells, page int32, alpha int32) int32 {
+	port.CellsPush(forms, page)
+	port.CellsPush(forms, alpha)
+	port.CellsPush(forms, port.CellsLen(out))
+	port.CellsPush(forms, -1)
+	return 1
+}
+
+func pdGroupClose(forms *port.Cells, gbytes *port.Cells, out *port.Cells) int32 {
+	// Cuts the innermost open group's bytes into `gbytes` and leaves
+	// the `Do` that paints them. Answers 1, or nought when no group is
+	// open -- an ungroup with no group is walked past like any command
+	// this cannot use.
+	var k int32 = (port.CellsLen(forms) / PdFormStride()) - 1
+	for k >= 0 {
+		if PdFormLen(forms, k) < 0 {
+			var from int32 = PdFormAt(forms, k)
+			var start int32 = port.CellsLen(gbytes)
+			var a int32 = PdFormAlpha(forms, k)
+			var i int32 = from
+			for i < port.CellsLen(out) {
+				port.CellsPush(gbytes, port.CellsAt(out, i))
+				i += 1
+			}
+			port.CellsDrop(out, from)
+			port.CellsSet(forms, (k*PdFormStride())+2, start)
+			port.CellsSet(forms, (k*PdFormStride())+3, port.CellsLen(gbytes)-start)
+			// `q /A128 gs /Fm3 Do Q`: §11.6.4.4's `ca` applies to the
+			// group XObject AS A WHOLE when it is painted, which is the
+			// point; an opaque group has no state to set.
+			pdOp1(out, 113)
+			if a < 255 {
+				pdStateName(out, a)
+				pdSp(out)
+				pdOp2(out, 103, 115)
+			}
+			pdFormName(out, k)
+			pdSp(out)
+			pdOp2(out, 68, 111)
+			pdOp1(out, 81)
+			return 1
+		} else {
+			k -= 1
+		}
+	}
+	return 0
+}
+
+func pdPageForms(forms *port.Cells, page int32) int32 {
+	// How many of the document's forms this page uses.
+	var n int32 = port.CellsLen(forms) / PdFormStride()
+	var k int32 = 0
+	var c int32 = 0
+	for k < n {
+		if PdFormPage(forms, k) == page {
+			c += 1
+		}
+		k += 1
+	}
+	return c
+}
+
+func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page int32, patterns *port.Cells, out *port.Cells, forms *port.Cells, gbytes *port.Cells) int32 {
 	// One page's display list as a content stream's operators. Answers
 	// how many commands it turned into operators -- which is not how
 	// many the tape holds, because the ones needing a resource are
@@ -750,12 +841,25 @@ func PdOps(tape *port.Cells, height int32, images *port.Cells, tbase int32, page
 			pdOp1(out, 81)
 			wrote += 1
 		}
+		if displaylist.DlOp(tape, at) == displaylist.DlGroup() {
+			wrote += pdGroupOpen(forms, out, page, displaylist.DlGroupAlpha(tape, at))
+		}
+		if displaylist.DlOp(tape, at) == displaylist.DlUngroup() {
+			wrote += pdGroupClose(forms, gbytes, out)
+		}
 		at = displaylist.DlNext(tape, at)
+	}
+	// A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so
+	// a cut-short tape still has every form row finished: an open row
+	// is one `pd-body` cannot write and a later page would close.
+	// The close it supplies counts, being operators it wrote.
+	for pdGroupClose(forms, gbytes, out) == 1 {
+		wrote += 1
 	}
 	return wrote
 }
 
-func Probe(tape *port.Cells, images *port.Cells, out *port.Cells, patterns *port.Cells) int32 {
+func Probe(tape *port.Cells, images *port.Cells, out *port.Cells, patterns *port.Cells, forms *port.Cells, gbytes *port.Cells) int32 {
 	var acc int32 = 5417
 	port.CellsDrop(tape, 0)
 	port.CellsDrop(images, 0)
@@ -854,6 +958,9 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells, patterns *port
 	// AND A CLIP AROUND NOTHING -- a push and a pop -- so the probe
 	// takes the clip branch in four languages: `q`, the ring, `W n`,
 	// `Q`. Built by hand like the fills above.
+	// AND A GROUP AROUND THE CLIP (D919), so the cut into a form and
+	// the `Do` left behind are hashed too -- the form's bytes below.
+	displaylist.DlPutGroup(tape, 128)
 	port.CellsPush(tape, 4)
 	port.CellsPush(tape, 11)
 	port.CellsPush(tape, 0)
@@ -869,11 +976,12 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells, patterns *port
 	port.CellsPush(tape, 320)
 	port.CellsPush(tape, 5)
 	port.CellsPush(tape, 0)
+	displaylist.DlPutUngroup(tape)
 	port.CellsPush(tape, 99)
 	port.CellsPush(tape, 2)
 	port.CellsPush(tape, 1)
 	port.CellsPush(tape, 2)
-	acc = (acc * 31) + (PdOps(tape, 50000, images, 0, 0, patterns, out) + 1)
+	acc = (acc * 31) + (PdOps(tape, 50000, images, 0, 0, patterns, out, forms, gbytes) + 1)
 	var m int32 = port.CellsLen(out)
 	var i int32 = 0
 	for i < m {
@@ -883,12 +991,19 @@ func Probe(tape *port.Cells, images *port.Cells, out *port.Cells, patterns *port
 	// AND A SECOND PAGE HEIGHT, because the flip is the one thing here
 	// that the height reaches and a probe at one height could not tell
 	// a subtraction from a copy.
-	acc = (acc * 31) + (PdOps(tape, 12345, images, 0, 0, patterns, out) + 1)
+	acc = (acc * 31) + (PdOps(tape, 12345, images, 0, 0, patterns, out, forms, gbytes) + 1)
 	var m2 int32 = port.CellsLen(out)
 	var j int32 = 0
 	for j < m2 {
 		acc = (acc * 31) + (port.CellsAt(out, j) + 1)
 		j += 1
+	}
+	var m3 int32 = port.CellsLen(gbytes)
+	var b int32 = 0
+	acc = (acc * 31) + port.CellsLen(forms)
+	for b < m3 {
+		acc = (acc * 31) + (port.CellsAt(gbytes, b) + 1)
+		b += 1
 	}
 	return acc
 }
@@ -1149,7 +1264,7 @@ func pdPagePatterns(patterns *port.Cells, page int32) int32 {
 	return c
 }
 
-func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32) int32 {
+func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, page int32, forms *port.Cells, ffirst int32) int32 {
 	// A page's `/Resources`, §7.8.3's `a dictionary containing any
 	// resources required by the page`. AN INLINE DICTIONARY AND NOT AN
 	// INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
@@ -1170,11 +1285,14 @@ func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobject
 	var faces int32 = port.CellsLen(fonts)
 	var pictures int32 = port.CellsLen(xobjects) / 2
 	var tiles int32 = pdPagePatterns(patterns, page)
+	var groups int32 = pdPageForms(forms, page)
 	if faces == 0 {
 		if states == 0 {
 			if pictures == 0 {
 				if tiles == 0 {
-					return 0
+					if groups == 0 {
+						return 0
+					}
 				}
 			}
 		}
@@ -1235,7 +1353,9 @@ func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobject
 	}
 	// `/XObject << /Im3 12 0 R >>` -- `xobjects` is pairs of an image
 	// id and the object number `pi-jpeg` answered for it.
-	if pictures > 0 {
+	// AND `/Fm2 9 0 R` FOR THIS PAGE'S GROUPS (D919), form `k` being
+	// object `ffirst + k` because `pd-body` writes them in a row.
+	if (pictures + groups) > 0 {
 		pdNXobject(out)
 		pdfwrite.PwSpace(out)
 		pdfwrite.PwDictOpen(out)
@@ -1247,6 +1367,17 @@ func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobject
 			pdfwrite.PwRef(out, port.CellsAt(xobjects, (k*2)+1))
 			pdfwrite.PwSpace(out)
 			k += 1
+		}
+		var rows int32 = port.CellsLen(forms) / PdFormStride()
+		var fk int32 = 0
+		for fk < rows {
+			if PdFormPage(forms, fk) == page {
+				pdFormName(out, fk)
+				pdfwrite.PwSpace(out)
+				pdfwrite.PwRef(out, ffirst+fk)
+				pdfwrite.PwSpace(out)
+			}
+			fk += 1
 		}
 		pdfwrite.PwDictClose(out)
 		pdfwrite.PwSpace(out)
@@ -1276,6 +1407,137 @@ func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobject
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwSpace(out)
 	return 1
+}
+
+func pdNForm(out *port.Cells) int32 {
+	// `/Type /XObject /Subtype /Form /BBox`: §8.10.2's form XObject.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 121)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 88)
+	port.CellsPush(out, 79)
+	port.CellsPush(out, 98)
+	port.CellsPush(out, 106)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 99)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 83)
+	port.CellsPush(out, 117)
+	port.CellsPush(out, 98)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 121)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 70)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 109)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 66)
+	port.CellsPush(out, 66)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 120)
+	return 0
+}
+
+func pdNGroup(out *port.Cells) int32 {
+	// `/Group << /S /Transparency >>`: §11.6.6's group attributes,
+	// which is what makes the form a GROUP -- composited on its own
+	// and then painted, rather than its commands painted one by one.
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 71)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 117)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 60)
+	port.CellsPush(out, 60)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 83)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 84)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 115)
+	port.CellsPush(out, 112)
+	port.CellsPush(out, 97)
+	port.CellsPush(out, 114)
+	port.CellsPush(out, 101)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 99)
+	port.CellsPush(out, 121)
+	port.CellsPush(out, 32)
+	port.CellsPush(out, 62)
+	port.CellsPush(out, 62)
+	return 0
+}
+
+func pdFormObject(forms *port.Cells, k int32, gbytes *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, patterns *port.Cells, pobjs *port.Cells, ffirst int32, flate int32, buf *port.Cells, out *port.Cells, xref *port.Cells, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells) int32 {
+	// Form row `k` as a transparency group XObject. Answers its object
+	// number. ITS BOX IS ITS PAGE'S and its space is the page's, because
+	// `pd-ops` wrote its operators for the page and the identity
+	// `/Matrix` a form defaults to leaves them there. ITS RESOURCES ARE
+	// THE PAGE'S, because a form does not see the page's and its bytes
+	// name whatever the page's would have.
+	var page int32 = PdFormPage(forms, k)
+	pdCopy(buf, gbytes, PdFormAt(forms, k), PdFormLen(forms, k))
+	if flate == 1 {
+		deflate.DzZlib(buf, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+	}
+	var n int32 = pdfwrite.PwOpen(out, xref)
+	var first int32 = ffirst
+	if first < 0 {
+		first = n
+	}
+	pdfwrite.PwDictOpen(out)
+	pdfwrite.PwSpace(out)
+	pdNForm(out)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwArrayOpen(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwInt(out, 0)
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, port.CellsAt(sizes, page*PdSizeStride()))
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwLu(out, port.CellsAt(sizes, (page*PdSizeStride())+1))
+	pdfwrite.PwArrayClose(out)
+	pdfwrite.PwSpace(out)
+	pdNGroup(out)
+	pdfwrite.PwSpace(out)
+	pdResources(out, fonts, alphas, xobjects, patterns, pobjs, page, forms, first)
+	pdNLength(out)
+	pdfwrite.PwSpace(out)
+	if flate == 1 {
+		pdfwrite.PwInt(out, port.CellsLen(zout))
+		pdfwrite.PwSpace(out)
+		pdNFilterFlate(out)
+	} else {
+		pdfwrite.PwInt(out, port.CellsLen(buf))
+	}
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwLine(out)
+	if flate == 1 {
+		pdfwrite.PwStream(out, zout)
+	} else {
+		pdfwrite.PwStream(out, buf)
+	}
+	pdfwrite.PwClose(out)
+	return n
 }
 
 func pdXobjectOf(xobjects *port.Cells, id int32) int32 {
@@ -1569,7 +1831,7 @@ func PdFont(face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, u
 	return font
 }
 
-func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells) int32 {
+func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells) int32 {
 	// A whole PDF from one content stream a page. Answers the CATALOG's
 	// object number, which is what `/Root` in the trailer points at and
 	// what a law can check the numbering against.
@@ -1612,66 +1874,13 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 	} else {
 		port.CellsDrop(flags, 0)
 	}
-	return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs)
+	return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes)
 }
 
-func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells) int32 {
-	// Everything after the fonts: images, patterns, content streams,
-	// the page tree and the catalog. Answers the catalog's number, or
-	// -1. `fonts` is the object number of each face `pd-font` wrote,
-	// the `n`th being `/Fn`; empty is a document with no text.
-	//
-	// A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since
-	// a document of no pages refused here has already written them.
+func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32) int32 {
+	// The content streams, the page tree and the catalog: what
+	// `pd-body` writes once everything a page names is written.
 	var n int32 = PdPages(index)
-	if n <= 0 {
-		return -1
-	}
-	// THEN THE IMAGES, one XObject each for every drawable one, and
-	// for the same reason as the font: a page names them, so they come
-	// first and nothing refers forward. `xobjects` collects each id
-	// with the number `pi-jpeg` answered, for the pages' `/Resources`.
-	port.CellsDrop(xobjects, 0)
-	var count int32 = port.CellsLen(images) / PdImageStride()
-	var id int32 = 0
-	for id < count {
-		if PdDrawable(images, id) == 1 {
-			var at int32 = pdImageCell(images, id, 0)
-			var many int32 = pdImageCell(images, id, 1)
-			pdCopy(buf, imgbytes, at, many)
-			pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9))
-			// THE MASK'S BYTES IN `zout`, which is free until the
-			// content streams below compress into it; `ztmp` is
-			// the empty palette a mask has.
-			pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11))
-			var obj int32 = pdXobject(images, id, buf, pbuf, zout, ztmp, out, xref)
-			// A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
-			// is a component count with no colour space -- and
-			// `pd-ops` asked `pd-drawable`, which cannot see
-			// that, so a refused image would be a `Do` with no
-			// resource. So the file is refused too.
-			if obj < 0 {
-				return -1
-			}
-			port.CellsPush(xobjects, id)
-			port.CellsPush(xobjects, obj)
-		}
-		id += 1
-	}
-	// THEN THE PATTERNS, which name the pictures and are named by the
-	// pages -- so between the two. `pobjs` is each row's number.
-	port.CellsDrop(pobjs, 0)
-	// `pk` and `rows`: Go gives `pd-file`'s sibling scopes one block.
-	var rows int32 = port.CellsLen(patterns) / PdPatternStride()
-	var pk int32 = 0
-	for pk < rows {
-		var pobj int32 = pdPatternObject(patterns, pk, xobjects, buf, out, xref)
-		if pobj < 0 {
-			return -1
-		}
-		port.CellsPush(pobjs, pobj)
-		pk += 1
-	}
 	// THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT
 	// rather than assumed to be 1: the font's five objects come before
 	// them when there is a font, so a `/Contents` that counted from one
@@ -1758,7 +1967,7 @@ func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *po
 		pdfwrite.PwLu(out, port.CellsAt(sizes, (q*PdSizeStride())+1))
 		pdfwrite.PwArrayClose(out)
 		pdfwrite.PwSpace(out)
-		pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q)
+		pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst)
 		pdNContents(out)
 		pdfwrite.PwSpace(out)
 		// A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from
@@ -1791,4 +2000,78 @@ func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *po
 	var tableAt int32 = pdfwrite.PwXref(out, xref)
 	pdfwrite.PwTrailer(out, xref, root, tableAt)
 	return root
+}
+
+func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells) int32 {
+	// Everything after the fonts: images, patterns, content streams,
+	// the page tree and the catalog. Answers the catalog's number, or
+	// -1. `fonts` is the object number of each face `pd-font` wrote,
+	// the `n`th being `/Fn`; empty is a document with no text.
+	//
+	// A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since
+	// a document of no pages refused here has already written them.
+	var n int32 = PdPages(index)
+	if n <= 0 {
+		return -1
+	}
+	// THEN THE IMAGES, one XObject each for every drawable one, and
+	// for the same reason as the font: a page names them, so they come
+	// first and nothing refers forward. `xobjects` collects each id
+	// with the number `pi-jpeg` answered, for the pages' `/Resources`.
+	port.CellsDrop(xobjects, 0)
+	var count int32 = port.CellsLen(images) / PdImageStride()
+	var id int32 = 0
+	for id < count {
+		if PdDrawable(images, id) == 1 {
+			var at int32 = pdImageCell(images, id, 0)
+			var many int32 = pdImageCell(images, id, 1)
+			pdCopy(buf, imgbytes, at, many)
+			pdCopy(pbuf, imgbytes, pdImageCell(images, id, 8), pdImageCell(images, id, 9))
+			// THE MASK'S BYTES IN `zout`, which is free until the
+			// content streams below compress into it; `ztmp` is
+			// the empty palette a mask has.
+			pdCopy(zout, imgbytes, pdImageCell(images, id, 10), pdImageCell(images, id, 11))
+			var obj int32 = pdXobject(images, id, buf, pbuf, zout, ztmp, out, xref)
+			// A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which
+			// is a component count with no colour space -- and
+			// `pd-ops` asked `pd-drawable`, which cannot see
+			// that, so a refused image would be a `Do` with no
+			// resource. So the file is refused too.
+			if obj < 0 {
+				return -1
+			}
+			port.CellsPush(xobjects, id)
+			port.CellsPush(xobjects, obj)
+		}
+		id += 1
+	}
+	// THEN THE PATTERNS, which name the pictures and are named by the
+	// pages -- so between the two. `pobjs` is each row's number.
+	port.CellsDrop(pobjs, 0)
+	// `pk` and `rows`: Go gives `pd-file`'s sibling scopes one block.
+	var rows int32 = port.CellsLen(patterns) / PdPatternStride()
+	var pk int32 = 0
+	for pk < rows {
+		var pobj int32 = pdPatternObject(patterns, pk, xobjects, buf, out, xref)
+		if pobj < 0 {
+			return -1
+		}
+		port.CellsPush(pobjs, pobj)
+		pk += 1
+	}
+	// THEN THE GROUPS' FORMS (D919), which name the pictures and the
+	// patterns and each other and are named by the pages. Written in a
+	// row, so form `k` is the first one's number plus `k` -- which an
+	// outer group's resources need before its inner one is written.
+	var groups int32 = port.CellsLen(forms) / PdFormStride()
+	var ffirst int32 = -1
+	var gk int32 = 0
+	for gk < groups {
+		var fobj int32 = pdFormObject(forms, gk, gbytes, sizes, fonts, alphas, xobjects, patterns, pobjs, ffirst, flate, buf, out, xref, zout, ztmp, zst, zhead, zprev, zbest, ztoks)
+		if ffirst < 0 {
+			ffirst = fobj
+		}
+		gk += 1
+	}
+	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst)
 }

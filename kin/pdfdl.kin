@@ -29,7 +29,7 @@
 (ns nome.pdfdl
   (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               blob-u8]]
+                               cells-set blob-u8]]
             [nome.displaylist :refer [dl-op dl-len dl-next dl-fill dl-glyphs
                                       dl-image dl-tile dl-clip-push
                                       dl-clip-pop dl-fill-rule dl-fill-colour
@@ -42,7 +42,9 @@
                                       dl-tile-id dl-tile-x dl-tile-y
                                       dl-tile-w dl-tile-h dl-tile-tw
                                       dl-tile-th dl-tile-sx dl-tile-sy
-                                      dl-tile-ox dl-tile-oy]]
+                                      dl-tile-ox dl-tile-oy dl-group dl-ungroup
+                                      dl-group-alpha dl-put-group
+                                      dl-put-ungroup]]
             [nome.pdffont :refer [pf-embed pf-compact pf-cmap]]
             [nome.fontsubset :refer [sb-keep-none sb-ask sb-close sb-ready
                                      sb-subset sb-ok sb-table-len]]
@@ -730,9 +732,108 @@
       (pd-op1 out 81)
       (return 1))))
 
+;; ------------------------------------------------------------- the groups
+;;
+;; A GROUP IS §11.6.6's TRANSPARENCY GROUP XOBJECT, which is the only way PDF
+;; has of making `opacity` mean what CSS means by it: the element and its
+;; descendants composited TOGETHER and the result painted at the alpha (CSS
+;; Color 4 §11.2). `/ca` on each of their commands would let a child show
+;; through its parent where the two overlap, which is not opacity but every
+;; command's own (D919).
+;;
+;; So `pd-ops` CUTS a group's operators out of the page stream at its ungroup
+;; and keeps them as a FORM row -- the page, the alpha, and where its bytes
+;; went in `gbytes` -- leaving `q /A128 gs /Fm3 Do Q` behind. A group inside a
+;; group closes first, so its `Do` is among the outer group's bytes when that
+;; one is cut. `pd-body` writes each row as a Form XObject with
+;; `/Group << /S /Transparency >>` and the page names its own.
+;;
+;; WHILE A GROUP IS OPEN ITS ROW'S LENGTH IS -1 and its `at` is where its bytes
+;; begin in the page stream, so the open groups are a stack the form table
+;; holds and no second arena is needed: the innermost open group is the last
+;; row whose length is -1.
+
+(defn ^:pub ^I32 pd-form-stride [] (return 4))
+
+(defn ^:pub ^I32 pd-form-page [^Cells forms ^I32 k]
+  (return (cells-at forms (* k (pd-form-stride)))))
+
+(defn ^:pub ^I32 pd-form-alpha [^Cells forms ^I32 k]
+  (return (cells-at forms (+ (* k (pd-form-stride)) 1))))
+
+(defn ^:pub ^I32 pd-form-at [^Cells forms ^I32 k]
+  (return (cells-at forms (+ (* k (pd-form-stride)) 2))))
+
+(defn ^:pub ^I32 pd-form-len [^Cells forms ^I32 k]
+  (return (cells-at forms (+ (* k (pd-form-stride)) 3))))
+
+(defn ^I32 pd-form-name [^:mut ^Cells out ^I32 k]
+  (comment "`/Fm3` -- the form's row in the document's form table.")
+  (cells-push out 47)
+  (cells-push out 70)
+  (cells-push out 109)
+  (pw-int out k)
+  (return 0))
+
+(defn ^I32 pd-group-open [^:mut ^Cells forms ^:mut ^Cells out ^I32 page
+                          ^I32 alpha]
+  (cells-push forms page)
+  (cells-push forms alpha)
+  (cells-push forms (cells-len out))
+  (cells-push forms -1)
+  (return 1))
+
+(defn ^I32 pd-group-close [^:mut ^Cells forms ^:mut ^Cells gbytes
+                           ^:mut ^Cells out]
+  (comment "Cuts the innermost open group's bytes into `gbytes` and leaves")
+  (comment "the `Do` that paints them. Answers 1, or nought when no group is")
+  (comment "open -- an ungroup with no group is walked past like any command")
+  (comment "this cannot use.")
+  (let [^:mut ^I32 k (- (quot (cells-len forms) (pd-form-stride)) 1)]
+    (while (>= k 0)
+      (if (< (pd-form-len forms k) 0)
+        (let [^I32 from (pd-form-at forms k)
+              ^I32 start (cells-len gbytes)
+              ^I32 a (pd-form-alpha forms k)
+              ^:mut ^I32 i from]
+          (while (< i (cells-len out))
+            (do (cells-push gbytes (cells-at out i))
+                (set i (+ i 1))))
+          (cells-drop out from)
+          (cells-set forms (+ (* k (pd-form-stride)) 2) start)
+          (cells-set forms (+ (* k (pd-form-stride)) 3)
+                     (- (cells-len gbytes) start))
+          (comment "`q /A128 gs /Fm3 Do Q`: §11.6.4.4's `ca` applies to the")
+          (comment "group XObject AS A WHOLE when it is painted, which is the")
+          (comment "point; an opaque group has no state to set.")
+          (pd-op1 out 113)
+          (if (< a 255)
+            (do (pd-state-name out a)
+                (pd-sp out)
+                (pd-op2 out 103 115)))
+          (pd-form-name out k)
+          (pd-sp out)
+          (pd-op2 out 68 111)
+          (pd-op1 out 81)
+          (return 1))
+        (set k (- k 1))))
+    (return 0)))
+
+(defn ^I32 pd-page-forms [^Cells forms ^I32 page]
+  (comment "How many of the document's forms this page uses.")
+  (let [^I32 n (quot (cells-len forms) (pd-form-stride))
+        ^:mut ^I32 k 0
+        ^:mut ^I32 c 0]
+    (while (< k n)
+      (do (if (== (pd-form-page forms k) page)
+            (set c (+ c 1)))
+          (set k (+ k 1))))
+    (return c)))
+
 (defn ^:pub ^I32 pd-ops [^Cells tape ^I32 height ^Cells images
                          ^I32 tbase ^I32 page ^:mut ^Cells patterns
-                         ^:mut ^Cells out]
+                         ^:mut ^Cells out ^:mut ^Cells forms
+                         ^:mut ^Cells gbytes]
   (comment "One page's display list as a content stream's operators. Answers")
   (comment "how many commands it turned into operators -- which is not how")
   (comment "many the tape holds, because the ones needing a resource are")
@@ -794,7 +895,18 @@
           (if (== (dl-op tape at) (dl-clip-pop))
             (do (pd-op1 out 81)
                 (set wrote (+ wrote 1))))
+          (if (== (dl-op tape at) (dl-group))
+            (set wrote (+ wrote (pd-group-open forms out page
+                                               (dl-group-alpha tape at)))))
+          (if (== (dl-op tape at) (dl-ungroup))
+            (set wrote (+ wrote (pd-group-close forms gbytes out))))
           (set at (dl-next tape at))))
+    (comment "A GROUP THE TAPE NEVER CLOSED IS CLOSED AT THE PAGE'S END, so")
+    (comment "a cut-short tape still has every form row finished: an open row")
+    (comment "is one `pd-body` cannot write and a later page would close.")
+    (comment "The close it supplies counts, being operators it wrote.")
+    (while (== (pd-group-close forms gbytes out) 1)
+      (set wrote (+ wrote 1)))
     (return wrote)))
 
 ;; ------------------------------------------------------------- the probe
@@ -804,7 +916,8 @@
 ;; tile and a command from the future, none of which this answers. The BYTES are
 ;; hashed, because bytes are what this module makes.
 (defn ^:pub ^I32 probe [^:mut ^Cells tape ^:mut ^Cells images
-                        ^:mut ^Cells out ^:mut ^Cells patterns]
+                        ^:mut ^Cells out ^:mut ^Cells patterns
+                        ^:mut ^Cells forms ^:mut ^Cells gbytes]
   (let [^:mut ^I32 acc 5417]
     (cells-drop tape 0)
     (cells-drop images 0)
@@ -870,6 +983,9 @@
     (comment "AND A CLIP AROUND NOTHING -- a push and a pop -- so the probe")
     (comment "takes the clip branch in four languages: `q`, the ring, `W n`,")
     (comment "`Q`. Built by hand like the fills above.")
+    (comment "AND A GROUP AROUND THE CLIP (D919), so the cut into a form and")
+    (comment "the `Do` left behind are hashed too -- the form's bytes below.")
+    (dl-put-group tape 128)
     (cells-push tape 4)
     (cells-push tape 11)
     (cells-push tape 0)
@@ -880,10 +996,11 @@
     (cells-push tape 0) (cells-push tape 320)
     (cells-push tape 5)
     (cells-push tape 0)
+    (dl-put-ungroup tape)
     (cells-push tape 99)
     (cells-push tape 2)
     (cells-push tape 1) (cells-push tape 2)
-    (set acc (+ (* acc 31) (+ (pd-ops tape 50000 images 0 0 patterns out) 1)))
+    (set acc (+ (* acc 31) (+ (pd-ops tape 50000 images 0 0 patterns out forms gbytes) 1)))
     (let [^I32 m (cells-len out)
           ^:mut ^I32 i 0]
       (while (< i m)
@@ -892,12 +1009,18 @@
     (comment "AND A SECOND PAGE HEIGHT, because the flip is the one thing here")
     (comment "that the height reaches and a probe at one height could not tell")
     (comment "a subtraction from a copy.")
-    (set acc (+ (* acc 31) (+ (pd-ops tape 12345 images 0 0 patterns out) 1)))
+    (set acc (+ (* acc 31) (+ (pd-ops tape 12345 images 0 0 patterns out forms gbytes) 1)))
     (let [^I32 m2 (cells-len out)
           ^:mut ^I32 j 0]
       (while (< j m2)
         (do (set acc (+ (* acc 31) (+ (cells-at out j) 1)))
             (set j (+ j 1)))))
+    (let [^I32 m3 (cells-len gbytes)
+          ^:mut ^I32 b 0]
+      (set acc (+ (* acc 31) (cells-len forms)))
+      (while (< b m3)
+        (do (set acc (+ (* acc 31) (+ (cells-at gbytes b) 1)))
+            (set b (+ b 1)))))
     (return acc)))
 
 ;; ================================================== the objects around it
@@ -1092,7 +1215,7 @@
 
 (defn ^I32 pd-resources [^:mut ^Cells out ^Cells fonts ^Cells alphas
                          ^Cells xobjects ^Cells patterns ^Cells pobjs
-                         ^I32 page]
+                         ^I32 page ^Cells forms ^I32 ffirst]
   (comment "A page's `/Resources`, §7.8.3's `a dictionary containing any")
   (comment "resources required by the page`. AN INLINE DICTIONARY AND NOT AN")
   (comment "INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`")
@@ -1112,12 +1235,14 @@
   (let [^I32 states (cells-len alphas)
         ^I32 faces (cells-len fonts)
         ^I32 pictures (quot (cells-len xobjects) 2)
-        ^I32 tiles (pd-page-patterns patterns page)]
+        ^I32 tiles (pd-page-patterns patterns page)
+        ^I32 groups (pd-page-forms forms page)]
     (if (== faces 0)
       (if (== states 0)
         (if (== pictures 0)
           (if (== tiles 0)
-            (return 0)))))
+            (if (== groups 0)
+              (return 0))))))
     (pd-n-resources out)
     (pw-space out)
     (pw-dict-open out)
@@ -1169,7 +1294,9 @@
           (pw-space out)))
     (comment "`/XObject << /Im3 12 0 R >>` -- `xobjects` is pairs of an image")
     (comment "id and the object number `pi-jpeg` answered for it.")
-    (if (> pictures 0)
+    (comment "AND `/Fm2 9 0 R` FOR THIS PAGE'S GROUPS (D919), form `k` being")
+    (comment "object `ffirst + k` because `pd-body` writes them in a row.")
+    (if (> (+ pictures groups) 0)
       (do (pd-n-xobject out)
           (pw-space out)
           (pw-dict-open out)
@@ -1181,6 +1308,15 @@
                   (pw-ref out (cells-at xobjects (+ (* k 2) 1)))
                   (pw-space out)
                   (set k (+ k 1)))))
+          (let [^I32 rows (quot (cells-len forms) (pd-form-stride))
+                ^:mut ^I32 fk 0]
+            (while (< fk rows)
+              (do (if (== (pd-form-page forms fk) page)
+                    (do (pd-form-name out fk)
+                        (pw-space out)
+                        (pw-ref out (+ ffirst fk))
+                        (pw-space out)))
+                  (set fk (+ fk 1)))))
           (pw-dict-close out)
           (pw-space out)))
     (comment "`/Pattern << /P0 14 0 R >>` -- THIS PAGE'S patterns only, because")
@@ -1205,6 +1341,93 @@
     (pw-dict-close out)
     (pw-space out)
     (return 1)))
+
+(defn ^I32 pd-n-form [^:mut ^Cells out]
+  (comment "`/Type /XObject /Subtype /Form /BBox`: §8.10.2's form XObject.")
+  (cells-push out 47) (cells-push out 84) (cells-push out 121)
+  (cells-push out 112) (cells-push out 101) (cells-push out 32)
+  (cells-push out 47) (cells-push out 88) (cells-push out 79)
+  (cells-push out 98) (cells-push out 106) (cells-push out 101)
+  (cells-push out 99) (cells-push out 116) (cells-push out 32)
+  (cells-push out 47) (cells-push out 83) (cells-push out 117)
+  (cells-push out 98) (cells-push out 116) (cells-push out 121)
+  (cells-push out 112) (cells-push out 101) (cells-push out 32)
+  (cells-push out 47) (cells-push out 70) (cells-push out 111)
+  (cells-push out 114) (cells-push out 109) (cells-push out 32)
+  (cells-push out 47) (cells-push out 66) (cells-push out 66)
+  (cells-push out 111) (cells-push out 120)
+  (return 0))
+
+(defn ^I32 pd-n-group [^:mut ^Cells out]
+  (comment "`/Group << /S /Transparency >>`: §11.6.6's group attributes,")
+  (comment "which is what makes the form a GROUP -- composited on its own")
+  (comment "and then painted, rather than its commands painted one by one.")
+  (cells-push out 47) (cells-push out 71) (cells-push out 114)
+  (cells-push out 111) (cells-push out 117) (cells-push out 112)
+  (cells-push out 32) (cells-push out 60) (cells-push out 60)
+  (cells-push out 32) (cells-push out 47) (cells-push out 83)
+  (cells-push out 32) (cells-push out 47) (cells-push out 84)
+  (cells-push out 114) (cells-push out 97) (cells-push out 110)
+  (cells-push out 115) (cells-push out 112) (cells-push out 97)
+  (cells-push out 114) (cells-push out 101) (cells-push out 110)
+  (cells-push out 99) (cells-push out 121) (cells-push out 32)
+  (cells-push out 62) (cells-push out 62)
+  (return 0))
+
+(defn ^I32 pd-form-object [^Cells forms ^I32 k ^Cells gbytes ^Cells sizes
+                           ^Cells fonts ^Cells alphas ^Cells xobjects
+                           ^Cells patterns ^Cells pobjs ^I32 ffirst
+                           ^I32 flate ^:mut ^Cells buf ^:mut ^Cells out
+                           ^:mut ^Cells xref ^:mut ^Cells zout
+                           ^:mut ^Cells ztmp ^:mut ^Cells zst
+                           ^:mut ^Cells zhead ^:mut ^Cells zprev
+                           ^:mut ^Cells zbest ^:mut ^Cells ztoks]
+  (comment "Form row `k` as a transparency group XObject. Answers its object")
+  (comment "number. ITS BOX IS ITS PAGE'S and its space is the page's, because")
+  (comment "`pd-ops` wrote its operators for the page and the identity")
+  (comment "`/Matrix` a form defaults to leaves them there. ITS RESOURCES ARE")
+  (comment "THE PAGE'S, because a form does not see the page's and its bytes")
+  (comment "name whatever the page's would have.")
+  (let [^I32 page (pd-form-page forms k)]
+    (pd-copy buf gbytes (pd-form-at forms k) (pd-form-len forms k))
+    (if (== flate 1)
+      (dz-zlib buf zout ztmp zst zhead zprev zbest ztoks))
+    (let [^I32 n (pw-open out xref)
+          ^:mut ^I32 first ffirst]
+      (if (< first 0)
+        (set first n))
+      (pw-dict-open out)
+      (pw-space out)
+      (pd-n-form out)
+      (pw-space out)
+      (pw-array-open out)
+      (pw-int out 0)
+      (pw-space out)
+      (pw-int out 0)
+      (pw-space out)
+      (pw-lu out (cells-at sizes (* page (pd-size-stride))))
+      (pw-space out)
+      (pw-lu out (cells-at sizes (+ (* page (pd-size-stride)) 1)))
+      (pw-array-close out)
+      (pw-space out)
+      (pd-n-group out)
+      (pw-space out)
+      (pd-resources out fonts alphas xobjects patterns pobjs page forms first)
+      (pd-n-length out)
+      (pw-space out)
+      (if (== flate 1)
+        (do (pw-int out (cells-len zout))
+            (pw-space out)
+            (pd-n-filter-flate out))
+        (pw-int out (cells-len buf)))
+      (pw-space out)
+      (pw-dict-close out)
+      (pw-line out)
+      (if (== flate 1)
+        (pw-stream out zout)
+        (pw-stream out buf))
+      (pw-close out)
+      (return n))))
 
 (defn ^I32 pd-xobject-of [^Cells xobjects ^I32 id]
   (comment "The object number written for picture `id`, or -1.")
@@ -1509,7 +1732,8 @@
                           ^:mut ^Cells ztmp ^:mut ^Cells zst
                           ^:mut ^Cells zhead ^:mut ^Cells zprev
                           ^:mut ^Cells zbest ^:mut ^Cells ztoks
-                          ^Cells patterns ^:mut ^Cells pobjs]
+                          ^Cells patterns ^:mut ^Cells pobjs
+                          ^Cells forms ^Cells gbytes]
   (comment "A whole PDF from one content stream a page. Answers the CATALOG's")
   (comment "object number, which is what `/Root` in the trailer points at and")
   (comment "what a law can check the numbering against.")
@@ -1552,71 +1776,19 @@
       (cells-drop flags 0))
     (return (pd-body streams index sizes flags alphas imgbytes images
                      xobjects buf pbuf out xref flate zout ztmp zst zhead
-                     zprev zbest ztoks patterns pobjs))))
+                     zprev zbest ztoks patterns pobjs forms gbytes))))
 
-(defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
-                          ^Cells fonts ^Cells alphas ^Cells imgbytes
-                          ^Cells images ^:mut ^Cells xobjects
-                          ^:mut ^Cells buf ^:mut ^Cells pbuf ^:mut ^Cells out
-                          ^:mut ^Cells xref ^I32 flate ^:mut ^Cells zout
-                          ^:mut ^Cells ztmp ^:mut ^Cells zst
-                          ^:mut ^Cells zhead ^:mut ^Cells zprev
-                          ^:mut ^Cells zbest ^:mut ^Cells ztoks
-                          ^Cells patterns ^:mut ^Cells pobjs]
-  (comment "Everything after the fonts: images, patterns, content streams,")
-  (comment "the page tree and the catalog. Answers the catalog's number, or")
-  (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
-  (comment "the `n`th being `/Fn`; empty is a document with no text.")
-  (comment "")
-  (comment "A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since")
-  (comment "a document of no pages refused here has already written them.")
+(defn ^I32 pd-pages-of [^Cells streams ^Cells index ^Cells sizes
+                        ^Cells fonts ^Cells alphas ^Cells xobjects
+                        ^:mut ^Cells buf ^:mut ^Cells out ^:mut ^Cells xref
+                        ^I32 flate ^:mut ^Cells zout ^:mut ^Cells ztmp
+                        ^:mut ^Cells zst ^:mut ^Cells zhead
+                        ^:mut ^Cells zprev ^:mut ^Cells zbest
+                        ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
+                        ^Cells forms ^I32 ffirst]
+  (comment "The content streams, the page tree and the catalog: what")
+  (comment "`pd-body` writes once everything a page names is written.")
   (let [^I32 n (pd-pages index)]
-    (if (<= n 0)
-      (return -1))
-    (comment "THEN THE IMAGES, one XObject each for every drawable one, and")
-    (comment "for the same reason as the font: a page names them, so they come")
-    (comment "first and nothing refers forward. `xobjects` collects each id")
-    (comment "with the number `pi-jpeg` answered, for the pages' `/Resources`.")
-    (cells-drop xobjects 0)
-    (let [^I32 count (quot (cells-len images) (pd-image-stride))
-          ^:mut ^I32 id 0]
-      (while (< id count)
-        (do (if (== (pd-drawable images id) 1)
-              (let [^I32 at (pd-image-cell images id 0)
-                    ^I32 many (pd-image-cell images id 1)]
-                (pd-copy buf imgbytes at many)
-                (pd-copy pbuf imgbytes (pd-image-cell images id 8)
-                         (pd-image-cell images id 9))
-                (comment "THE MASK'S BYTES IN `zout`, which is free until the")
-                (comment "content streams below compress into it; `ztmp` is")
-                (comment "the empty palette a mask has.")
-                (pd-copy zout imgbytes (pd-image-cell images id 10)
-                         (pd-image-cell images id 11))
-                (let [^I32 obj (pd-xobject images id buf pbuf zout ztmp out
-                                           xref)]
-                  (comment "A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which")
-                  (comment "is a component count with no colour space -- and")
-                  (comment "`pd-ops` asked `pd-drawable`, which cannot see")
-                  (comment "that, so a refused image would be a `Do` with no")
-                  (comment "resource. So the file is refused too.")
-                  (if (< obj 0)
-                    (return -1))
-                  (cells-push xobjects id)
-                  (cells-push xobjects obj))))
-            (set id (+ id 1)))))
-    (comment "THEN THE PATTERNS, which name the pictures and are named by the")
-    (comment "pages -- so between the two. `pobjs` is each row's number.")
-    (cells-drop pobjs 0)
-    (comment "`pk` and `rows`: Go gives `pd-file`'s sibling scopes one block.")
-    (let [^I32 rows (quot (cells-len patterns) (pd-pattern-stride))
-          ^:mut ^I32 pk 0]
-      (while (< pk rows)
-        (do (let [^I32 pobj (pd-pattern-object patterns pk xobjects buf out
-                                               xref)]
-              (if (< pobj 0)
-                (return -1))
-              (cells-push pobjs pobj))
-            (set pk (+ pk 1)))))
     (comment "THEN THE CONTENT STREAMS, and the FIRST ONE'S NUMBER IS KEPT")
     (comment "rather than assumed to be 1: the font's five objects come before")
     (comment "them when there is a font, so a `/Contents` that counted from one")
@@ -1698,7 +1870,8 @@
               (pw-lu out (cells-at sizes (+ (* q (pd-size-stride)) 1)))
               (pw-array-close out)
               (pw-space out)
-              (pd-resources out fonts alphas xobjects patterns pobjs q)
+              (pd-resources out fonts alphas xobjects patterns pobjs q forms
+                            ffirst)
               (pd-n-contents out)
               (pw-space out)
               (comment "A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from")
@@ -1730,3 +1903,87 @@
         (let [^I32 table-at (pw-xref out xref)]
           (pw-trailer out xref root table-at))
         (return root)))))
+
+(defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
+                          ^Cells fonts ^Cells alphas ^Cells imgbytes
+                          ^Cells images ^:mut ^Cells xobjects
+                          ^:mut ^Cells buf ^:mut ^Cells pbuf ^:mut ^Cells out
+                          ^:mut ^Cells xref ^I32 flate ^:mut ^Cells zout
+                          ^:mut ^Cells ztmp ^:mut ^Cells zst
+                          ^:mut ^Cells zhead ^:mut ^Cells zprev
+                          ^:mut ^Cells zbest ^:mut ^Cells ztoks
+                          ^Cells patterns ^:mut ^Cells pobjs
+                          ^Cells forms ^Cells gbytes]
+  (comment "Everything after the fonts: images, patterns, content streams,")
+  (comment "the page tree and the catalog. Answers the catalog's number, or")
+  (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
+  (comment "the `n`th being `/Fn`; empty is a document with no text.")
+  (comment "")
+  (comment "A CALLER THAT WRITES FONTS FIRST MUST HAVE ASKED `pd-pages`, since")
+  (comment "a document of no pages refused here has already written them.")
+  (let [^I32 n (pd-pages index)]
+    (if (<= n 0)
+      (return -1))
+    (comment "THEN THE IMAGES, one XObject each for every drawable one, and")
+    (comment "for the same reason as the font: a page names them, so they come")
+    (comment "first and nothing refers forward. `xobjects` collects each id")
+    (comment "with the number `pi-jpeg` answered, for the pages' `/Resources`.")
+    (cells-drop xobjects 0)
+    (let [^I32 count (quot (cells-len images) (pd-image-stride))
+          ^:mut ^I32 id 0]
+      (while (< id count)
+        (do (if (== (pd-drawable images id) 1)
+              (let [^I32 at (pd-image-cell images id 0)
+                    ^I32 many (pd-image-cell images id 1)]
+                (pd-copy buf imgbytes at many)
+                (pd-copy pbuf imgbytes (pd-image-cell images id 8)
+                         (pd-image-cell images id 9))
+                (comment "THE MASK'S BYTES IN `zout`, which is free until the")
+                (comment "content streams below compress into it; `ztmp` is")
+                (comment "the empty palette a mask has.")
+                (pd-copy zout imgbytes (pd-image-cell images id 10)
+                         (pd-image-cell images id 11))
+                (let [^I32 obj (pd-xobject images id buf pbuf zout ztmp out
+                                           xref)]
+                  (comment "A PICTURE `pi-jpeg` REFUSES IS NOT NAMED, which")
+                  (comment "is a component count with no colour space -- and")
+                  (comment "`pd-ops` asked `pd-drawable`, which cannot see")
+                  (comment "that, so a refused image would be a `Do` with no")
+                  (comment "resource. So the file is refused too.")
+                  (if (< obj 0)
+                    (return -1))
+                  (cells-push xobjects id)
+                  (cells-push xobjects obj))))
+            (set id (+ id 1)))))
+    (comment "THEN THE PATTERNS, which name the pictures and are named by the")
+    (comment "pages -- so between the two. `pobjs` is each row's number.")
+    (cells-drop pobjs 0)
+    (comment "`pk` and `rows`: Go gives `pd-file`'s sibling scopes one block.")
+    (let [^I32 rows (quot (cells-len patterns) (pd-pattern-stride))
+          ^:mut ^I32 pk 0]
+      (while (< pk rows)
+        (do (let [^I32 pobj (pd-pattern-object patterns pk xobjects buf out
+                                               xref)]
+              (if (< pobj 0)
+                (return -1))
+              (cells-push pobjs pobj))
+            (set pk (+ pk 1)))))
+    (comment "THEN THE GROUPS' FORMS (D919), which name the pictures and the")
+    (comment "patterns and each other and are named by the pages. Written in a")
+    (comment "row, so form `k` is the first one's number plus `k` -- which an")
+    (comment "outer group's resources need before its inner one is written.")
+    (let [^I32 groups (quot (cells-len forms) (pd-form-stride))
+          ^:mut ^I32 ffirst -1
+          ^:mut ^I32 gk 0]
+      (while (< gk groups)
+        (do (let [^I32 fobj (pd-form-object forms gk gbytes sizes fonts alphas
+                                            xobjects patterns pobjs ffirst
+                                            flate buf out xref zout ztmp zst
+                                            zhead zprev zbest ztoks)]
+              (if (< ffirst 0)
+                (set ffirst fobj)))
+            (set gk (+ gk 1))))
+      (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
+                           xref flate zout ztmp zst zhead zprev zbest ztoks
+                           patterns pobjs forms ffirst)))))
+

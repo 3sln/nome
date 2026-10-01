@@ -6961,10 +6961,15 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	// A TILE IS A TILING PATTERN (D856), which `pd-ops` records in `patterns`
 	// -- one row a tile, across every page -- and `pd-file` writes.
 	patterns := port.NewCells()
+	// AN OPACITY GROUP IS A FORM (D919), which `pd-ops` cuts out of the page
+	// into `gforms` -- one row a group, across every page -- and its bytes
+	// into `gbytes`, and `pd-body` writes as a transparency group XObject.
+	gforms, gbytes := port.NewCells(), port.NewCells()
 	for pg := int32(0); pg < p.Pages(); pg++ {
 		tape := port.NewCells()
 		p.DisplayList(e, d, pg, tape)
-		pdfdl.PdOps(tape, p.PageHeight(pg), images, bgBase, pg, patterns, ops)
+		pdfdl.PdOps(tape, p.PageHeight(pg), images, bgBase, pg, patterns, ops,
+			gforms, gbytes)
 		port.CellsPush(index, port.CellsLen(streams))
 		port.CellsPush(index, port.CellsLen(ops))
 		for i := int32(0); i < port.CellsLen(ops); i++ {
@@ -7007,6 +7012,11 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 			displaylist.DlNext(tape, at) {
 			if displaylist.DlOp(tape, at) == displaylist.DlFill() {
 				noteAlpha(displaylist.DlFillColour(tape, at))
+			}
+			// A GROUP'S ALPHA IS A BYTE AND NOT A WORD, so it is put where
+			// `pd-alpha` finds it: the `/A128 gs` that paints its form.
+			if displaylist.DlOp(tape, at) == displaylist.DlGroup() {
+				noteAlpha(displaylist.DlGroupAlpha(tape, at) << 24)
 			}
 			if displaylist.DlOp(tape, at) != displaylist.DlGlyphs() {
 				continue
@@ -7080,7 +7090,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	}
 	if pdfdl.PdBody(streams, index, sizes, fonts, alphas, imgbytes, images,
 		xobjects, buf, port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead,
-		zprev, zbest, ztoks, patterns, port.NewCells()) < 0 {
+		zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes) < 0 {
 		return nil
 	}
 	file := make([]byte, port.CellsLen(out))

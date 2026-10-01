@@ -544,11 +544,17 @@ public final class Engine {
         // A TILE IS A TILING PATTERN (D856), which `pd-ops` records in
         // `patterns` -- one row a tile, across every page -- and `pd-file` writes.
         nome.Port.Cells patterns = nome.Port.newCells();
+        // AN OPACITY GROUP IS A FORM (D919), which `pd-ops` cuts out of the
+        // page into `gforms` -- one row a group, across every page -- and its
+        // bytes into `gbytes`, and `pd-body` writes as a transparency group.
+        nome.Port.Cells gforms = nome.Port.newCells();
+        nome.Port.Cells gbytes = nome.Port.newCells();
         for (int pg = 0; pg < p.pages(); pg++) {
             nome.Port.Cells tape = nome.Port.newCells();
             p.displayList(this, d, pg, tape);
             int h = p.pageHeight(pg);
-            nome.Pdfdl.pdOps(tape, h, images, bgBase, pg, patterns, ops);
+            nome.Pdfdl.pdOps(tape, h, images, bgBase, pg, patterns, ops, gforms,
+                gbytes);
             nome.Port.cellsPush(index, nome.Port.cellsLen(streams));
             nome.Port.cellsPush(index, nome.Port.cellsLen(ops));
             for (int i = 0; i < nome.Port.cellsLen(ops); i++) {
@@ -585,6 +591,14 @@ public final class Engine {
                     int a = nome.Pdfdl.pdAlpha(word);
                     if (a < 255 && seenAlpha.add(a)) {
                         nome.Port.cellsPush(alphas, a);
+                    }
+                }
+                // A GROUP'S ALPHA IS A BYTE AND NOT A WORD, so it is put where
+                // `pd-alpha` finds it.
+                if (op == nome.Displaylist.dlGroup()) {
+                    int ga = nome.Pdfdl.pdAlpha(nome.Displaylist.dlGroupAlpha(tape, at) << 24);
+                    if (ga < 255 && seenAlpha.add(ga)) {
+                        nome.Port.cellsPush(alphas, ga);
                     }
                 }
                 if (nome.Displaylist.dlOp(tape, at) ==
@@ -658,7 +672,7 @@ public final class Engine {
         if (nome.Pdfdl.pdBody(streams, index, sizes, fonts, alphas, imgbytes,
                 images, xobjects, buf, nome.Port.newCells(), out, xref, 1, zout,
                 ztmp, zst, zhead, zprev, zbest, ztoks, patterns,
-                nome.Port.newCells()) < 0) {
+                nome.Port.newCells(), gforms, gbytes) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.cellsLen(out)];
