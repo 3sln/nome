@@ -1032,6 +1032,10 @@ public final class Document {
             nome.Blocklayout.bmSetBlockBounds(model, row, blo, bhi);
             // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
             flexCells(el, row, model);
+            // AND ITS GRID LINES (D951); the Go host's comment has the rest.
+            nome.Blocklayout.bmSetGridLines(model, row, gridLine(el, "grid-column-start"),
+                gridLine(el, "grid-column-end"), gridLine(el, "grid-row-start"),
+                gridLine(el, "grid-row-end"));
             // AND `box-sizing` (D885).
             if (value(el, "box-sizing").trim().equals("border-box")) {
                 nome.Blocklayout.bmSetBorderBox(model, row);
@@ -1724,6 +1728,55 @@ public final class Document {
                     value(el, prop).trim().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
             }
         }
+    }
+
+    // One `grid-*-start`/`-end` value as `tgLine` reads it (D951).
+    private int gridLine(int el, String prop) {
+        String v = value(el, prop).trim();
+        if (v.isEmpty()) {
+            return 0;
+        }
+        byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, b);
+        return nome.Gridtemplate.tgLine(b, toks, 0, nome.Port.cellsLen(toks) / 3);
+    }
+
+    // Every grid container's column tracks (D951); the Go host's `gridColumns`.
+    nome.Port.Cells gridColumns() {
+        nome.Port.Cells outc = nome.Port.newCells();
+        int n = nome.Boxtree.bxCount(boxes);
+        for (int b = 0; b < n; b++) {
+            if (nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfInner()) != nome.Display.itGrid()) {
+                continue;
+            }
+            int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
+            if (el < 0) {
+                continue;
+            }
+            String v = value(el, "grid-template-columns").trim();
+            if (v.isEmpty() || v.equals("none")) {
+                continue;
+            }
+            byte[] bs = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            nome.Port.Cells toks = nome.Port.newCells();
+            nome.Csstokens.cssTokenize(toks, bs);
+            nome.Port.Cells ctx = nome.Port.newCells();
+            nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, "grid-template-columns")),
+                cfg.rootFontSize, 0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
+            nome.Port.Cells tracks = nome.Port.newCells();
+            int got = nome.Gridtemplate.tgTracks(bs, toks, 0, nome.Port.cellsLen(toks) / 3, ctx,
+                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), tracks);
+            if (got <= 0) {
+                continue;
+            }
+            nome.Port.cellsPush(outc, b);
+            nome.Port.cellsPush(outc, got);
+            for (int i = 0; i < nome.Port.cellsLen(tracks); i++) {
+                nome.Port.cellsPush(outc, nome.Port.cellsAt(tracks, i));
+            }
+        }
+        return outc;
     }
 
     // One box's flex cells (D946); the Go host's `flexCells` has the rest.

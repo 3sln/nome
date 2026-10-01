@@ -40,6 +40,7 @@ import (
 	"nome/fontpick"
 	"nome/fragment"
 	"nome/geom"
+	"nome/gridtemplate"
 	"nome/intrinsic"
 	"nome/imageset"
 	"nome/jpeg"
@@ -3608,6 +3609,10 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		// AND THE FLEX CELLS (D946), which no host wrote: every `display: flex`
 		// box was laid out as a block and its items stacked.
 		d.flexCells(el, row, model)
+		// AND ITS GRID LINES (D951), as `tg-line` reads them.
+		blocklayout.BmSetGridLines(model, row, d.gridLine(el, "grid-column-start"),
+			d.gridLine(el, "grid-column-end"), d.gridLine(el, "grid-row-start"),
+			d.gridLine(el, "grid-row-end"))
 		// AND `box-sizing` (D885), which no host read: `border-box` makes the
 		// sizes above measure the border box, corrected by the two walks.
 		if strings.TrimSpace(d.Value(el, "box-sizing")) == "border-box" {
@@ -3877,6 +3882,57 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 		cgap = d.lengthIn(el, crossProp, v)
 	}
 	blocklayout.BmSetFlexWrap(model, row, wrap, cgap)
+}
+
+// gridLine is one `grid-*-start` or `-end` value as `tg-line` reads it (D951).
+func (d *Document) gridLine(el int32, prop string) int32 {
+	v := strings.TrimSpace(d.Value(el, prop))
+	if v == "" {
+		return 0
+	}
+	b := []byte(v)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	return gridtemplate.TgLine(b, toks, 0, port.CellsLen(toks)/3)
+}
+
+// gridColumns is every grid container's `grid-template-columns` read by
+// `tg-tracks` (D951), in the arena `rd-grid-widths` takes: the box, how many
+// tracks, and their cells. A list it cannot read is no explicit tracks.
+func (d *Document) gridColumns() *port.Cells {
+	out := port.NewCells()
+	n := boxtree.BxCount(d.boxes)
+	for b := int32(0); b < n; b++ {
+		if boxtree.BxAt(d.boxes, b, boxtree.BfInner()) != display.ItGrid() {
+			continue
+		}
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el < 0 {
+			continue
+		}
+		v := strings.TrimSpace(d.Value(el, "grid-template-columns"))
+		if v == "" || v == "none" {
+			continue
+		}
+		bs := []byte(v)
+		toks := port.NewCells()
+		csstokens.CssTokenize(toks, bs)
+		ctx := port.NewCells()
+		cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, "grid-template-columns")),
+			d.cfg.RootFontSize, 0, 0, 0, 0, d.cfg.ViewportWidth, d.cfg.ViewportHeight, 0)
+		tracks := port.NewCells()
+		got := gridtemplate.TgTracks(bs, toks, 0, port.CellsLen(toks)/3, ctx,
+			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), tracks)
+		if got <= 0 {
+			continue
+		}
+		port.CellsPush(out, b)
+		port.CellsPush(out, got)
+		for i := int32(0); i < port.CellsLen(tracks); i++ {
+			port.CellsPush(out, port.CellsAt(tracks, i))
+		}
+	}
+	return out
 }
 
 // flexAlign is an `align-self` or `align-items` keyword as `nome.flexcross`
@@ -7820,8 +7876,13 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 			rootBox, m.Inline, m.Dir)
+		// AND A GRID'S ITEMS ARE PLACED AND ITS COLUMNS SIZED (D951).
+		gridded := round.RdGridWidths(model, d.boxes, d.boxKids, facts, intr,
+			d.gridColumns(), port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), rootBox, m.Inline, m.Dir)
 		if round.RdShrinkInlineBlocks(model, d.boxes, d.boxKids, intr,
-			port.NewCells(), rootBox, m.Inline, m.Dir)+flexed > 0 {
+			port.NewCells(), rootBox, m.Inline, m.Dir)+flexed+gridded > 0 {
 			for _, a := range []*port.Cells{lines, heights, texts, runs, uni, atomics} {
 				port.CellsDrop(a, 0)
 			}

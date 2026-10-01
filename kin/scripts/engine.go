@@ -3131,6 +3131,65 @@ func main() {
 				at(`<div style="display:flex;align-items:center">`+tall+item("", "cd")+`</div>`, 2),
 			"14.015625 577.08984375 / 14.015625 607.08984375 / 14.015625 592.08984375")
 	}
+	// AND A GRID IS LAID OUT AS ONE (D951): `display: grid` stacked its
+	// items like a block. Its items are placed into columns sized by §12 and
+	// rows as tall as what is in them.
+	{
+		gat := func(body string, i int) string {
+			m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) ([0-9.]+) Tm`).FindAllSubmatch(dtDoc(body), -1)
+			if i >= len(m) {
+				return fmt.Sprint(len(m), " glyphs")
+			}
+			return string(m[i][1]) + " " + string(m[i][2])
+		}
+		p := func(style, text string) string {
+			return `<p style="width:auto;` + style + `">` + text + `</p>`
+		}
+		g := func(style string, items ...string) string {
+			return `<div style="display:grid;` + style + `">` + strings.Join(items, "") + `</div>`
+		}
+		two := g("grid-template-columns:100px 1fr", p("", "ab"), p("", "cd"), p("", "ef")) + `<p>z</p>`
+		check("a grid puts its items in columns and rows",
+			gat(two, 2)+" / "+gat(two, 4)+" / "+gat(two, 6),
+			"75 607.08984375 / 0 592.08984375 / 0 577.08984375")
+		three := g("grid-template-columns:1fr 1fr 1fr;column-gap:20px;row-gap:10px",
+			p("", "ab"), p("", "cd"), p("", "ef"), p("", "gh"))
+		check("and shares 1fr columns after the gaps, with row-gap between rows",
+			gat(three, 2)+" / "+gat(three, 6),
+			"164.3671875 607.08984375 / 0 584.58984375")
+		placed := g("grid-template-columns:repeat(2, 50px)", p("grid-column:2", "ab"), p("grid-column:1 / span 2", "cd"))
+		check("and places by grid-column",
+			gat(placed, 0)+" / "+gat(placed, 2),
+			"37.5 607.08984375 / 0 592.08984375")
+		// AN ITEM IS AS TALL AS ITS ROW, `align-self: normal` stretching it:
+		// beside a 60px item a 20px one's background is 45pt tall.
+		bg := string(dtDoc(g("grid-template-columns:auto auto", p("line-height:60px", "ab"), p("background-color:#00ff00", "cd"))))
+		fill := regexp.MustCompile(`[0-9.]+ ([0-9.]+) m\n[0-9.]+ [0-9.]+ l\n[0-9.]+ ([0-9.]+) l`).FindStringSubmatch(bg)
+		got := "no fill"
+		if fill != nil {
+			a, _ := strconv.ParseFloat(fill[1], 64)
+			b, _ := strconv.ParseFloat(fill[2], 64)
+			got = fmt.Sprint(a - b)
+		}
+		check("and an item is stretched to its row", got, "45")
+		// AND A SPAN IS HONOURED IN BOTH AXES: a 60px item spanning two rows
+		// of 20px items makes the grid 60px tall, so the paragraph after it
+		// starts 45pt down, not 30pt; and a background spanning two 100px
+		// columns is 150pt wide.
+		rowspan := g("grid-template-columns:auto auto", p("grid-row:span 2;line-height:60px", "ab"),
+			p("", "cd"), p("", "ef")) + `<p>z</p>`
+		check("and a row span grows its last row to fit",
+			gat(rowspan, 6), "0 562.08984375")
+		wide := string(dtDoc(g("grid-template-columns:100px 100px", p("grid-column:span 2;background-color:#00ff00", "ab"))))
+		span := regexp.MustCompile(`([0-9.]+) [0-9.]+ m\n([0-9.]+) [0-9.]+ l`).FindStringSubmatch(wide)
+		got = "no fill"
+		if span != nil {
+			a, _ := strconv.ParseFloat(span[1], 64)
+			b, _ := strconv.ParseFloat(span[2], 64)
+			got = fmt.Sprint(b - a)
+		}
+		check("and a column span is as wide as its columns", got, "150")
+	}
 	tall := `<p>ab<span style="font-size:32px;line-height:40px">cd</span></p><p>x</p>`
 	flat := `<p>abcd</p><p>x</p>`
 	check("a line holding a taller span is taller",

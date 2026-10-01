@@ -38,7 +38,11 @@
                                cells-set limit-of limit-breach]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bf-inner]]
-            [nome.display :refer [ot-inline it-flow it-flex]]
+            [nome.display :refer [ot-inline it-flow it-flex it-grid]]
+            [nome.gridtemplate :refer [tg-placement]]
+            [nome.gridplace :refer [gp-place gp-columns gp-placed-col gp-placed-row
+                                    gp-col-span gp-row-span]]
+            [nome.gridtrack :refer [gt-auto gt-resolve gt-definite gt-size gt-base]]
             [nome.adjoin :refer [af-at af-flow]]
             [nome.flexline :refer [fx-resolve fx-collect fx-count fx-hypothetical
                                    fx-extra fx-single-line fx-multi-line]]
@@ -58,7 +62,9 @@
                                       bm-flex-grow bm-flex-shrink bm-flex-basis
                                       bm-flex-dir bm-col-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
-                                      bm-align-self bm-flex-line bm-flex-wrap]]
+                                      bm-align-self bm-flex-line bm-flex-wrap
+                                      bm-grid-x bm-grid-row bm-grid-rows
+                                      bm-grid-w]]
             [nome.flexcross :refer [ca-stretch]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
@@ -1393,6 +1399,141 @@
             (if (>= (bm-at model b (bm-flex-dir)) 2)
               (set wrote (+ wrote (rd-flex-column-widths model boxes kids facts
                                                          intr widths b)))))
+          (set b (+ b 1))))
+    (return wrote)))
+
+(defn ^I32 rd-grid-tracks [^Cells gridcols ^I32 b ^:mut ^Cells tracks]
+  (comment "Container `b`'s explicit column tracks out of the host's arena --")
+  (comment "rows of the box, how many tracks, and their cells -- into")
+  (comment "`tracks`. Answers how many; none is nought.")
+  (cells-drop tracks 0)
+  (let [^I32 total (cells-len gridcols)
+        ^:mut ^I32 at 0]
+    (while (< at total)
+      (let [^I32 who (cells-at gridcols at)
+            ^I32 count (cells-at gridcols (+ at 1))]
+        (if (== who b)
+          (let [^:mut ^I32 c 0]
+            (while (< c (* count 4))
+              (do (cells-push tracks (cells-at gridcols (+ (+ at 2) c)))
+                  (set c (+ c 1))))
+            (return count)))
+        (set at (+ at (+ 2 (* count 4))))))
+    (return 0)))
+
+(defn ^:pub ^I32 rd-grid-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
+                                 ^Cells facts ^Cells intr ^Cells gridcols
+                                 ^:mut ^Cells widths ^:mut ^Cells gpitems
+                                 ^:mut ^Cells gpout ^:mut ^Cells gpgrid
+                                 ^:mut ^Cells tracks ^:mut ^Cells rtracks
+                                 ^:mut ^Cells gitems ^:mut ^Cells sizes
+                                 ^:mut ^Cells gscratch
+                                 ^I32 root ^I32 inline ^I32 dir]
+  (comment "Every grid container's items placed and its columns sized")
+  (comment "(D951): css-grid-2 §8.5's auto-placement by `gp-place`, the")
+  (comment "implicit columns past the explicit ones `auto` (the initial")
+  (comment "`grid-auto-columns`), and §12's sizing by `gt-size` against the")
+  (comment "content width less the gaps, each item contributing its")
+  (comment "min-content and max-content widths with its own edges and")
+  (comment "margins. Each item's area goes into its model row -- its")
+  (comment "offset, row, row span and width -- and an `auto`-width item is")
+  (comment "stretched to the area, `justify-self: normal`. The text pass runs")
+  (comment "again after, as for flex. Answers how many containers it laid")
+  (comment "out; the arenas after `gridcols` are scratch.")
+  (cells-drop widths 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0
+        ^:mut ^I32 wrote 0]
+    (while (< b n)
+      (do (cells-push widths 0)
+          (set b (+ b 1))))
+    (if (< root 0)
+      (return 0))
+    (bl-content-inline model boxes kids root inline dir widths)
+    (set b 0)
+    (while (< b n)
+      (do (if (== (bx-at boxes b (bf-inner)) (it-grid))
+            (let [^I32 explicit (rd-grid-tracks gridcols b tracks)
+                  ^I32 count (bx-at boxes b (bf-count))
+                  ^I32 gap (bm-at model b (bm-col-gap))
+                  ^:mut ^I32 got 0
+                  ^:mut ^I32 k 0]
+              (cells-drop gpitems 0)
+              (while (< k count)
+                (do (let [^I32 kid (bx-kid boxes kids b k)]
+                      (if (== (af-at facts kid (af-flow)) 1)
+                        (let [^I32 rs (bm-at model kid (bm-grid-rows))
+                              ^I32 re (bm-at model kid (bm-grid-w))
+                              ^I32 cs (bm-at model kid (bm-grid-x))
+                              ^I32 ce (bm-at model kid (bm-grid-row))]
+                            (tg-placement rs re gpitems)
+                            (tg-placement cs ce gpitems)
+                            (set got (+ got 1)))))
+                    (set k (+ k 1))))
+              (gp-place gpitems explicit 0 gpout gpgrid)
+              (if (> got 0)
+                (let [^I32 cols (gp-columns gpitems gpout explicit)
+                      ^:mut ^I32 extra explicit
+                      ^:mut ^I32 line (cells-at widths b)
+                      ^:mut ^I32 i 0]
+                  (while (< extra cols)
+                    (do (cells-push tracks (gt-auto))
+                        (cells-push tracks 0)
+                        (cells-push tracks (gt-auto))
+                        (cells-push tracks 0)
+                        (set extra (+ extra 1))))
+                  (if (> cols 1)
+                    (set line (- line (* gap (- cols 1)))))
+                  (gt-resolve tracks line (gt-definite) rtracks)
+                  (cells-drop gitems 0)
+                  (while (< i got)
+                    (do (let [^I32 kid (rd-flex-kid boxes kids facts b i)
+                              ^I32 edge (+ (+ (bm-at model kid (bm-edges-inline-start))
+                                              (bm-at model kid (bm-edges-inline-end)))
+                                           (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
+                                              (bl-margin (bm-at model kid (bm-margin-inline-end)))))
+                              ^:mut ^I32 lo (bl-in-at intr kid (bl-in-min))
+                              ^:mut ^I32 hi (bl-in-at intr kid (bl-in-max))]
+                          (if (== (sz-is-auto (bm-inline-of model kid)) 0)
+                            (do (set lo (bm-inline-of model kid))
+                                (set hi lo)))
+                          (cells-push gitems (- (gp-placed-col gpout i) 1))
+                          (cells-push gitems (gp-col-span gpitems i))
+                          (cells-push gitems (+ lo edge))
+                          (cells-push gitems (+ lo edge))
+                          (cells-push gitems (+ hi edge)))
+                        (set i (+ i 1))))
+                  (gt-size rtracks gitems sizes gscratch line 1 (gt-definite))
+                  (set i 0)
+                  (while (< i got)
+                    (do (let [^I32 kid (rd-flex-kid boxes kids facts b i)
+                              ^I32 col (- (gp-placed-col gpout i) 1)
+                              ^I32 span (gp-col-span gpitems i)
+                              ^:mut ^I32 x 0
+                              ^:mut ^I32 w (* gap (- span 1))
+                              ^:mut ^I32 c 0
+                              ^I32 at (* kid (bm-stride))]
+                          (while (< c col)
+                            (do (set x (+ x (+ (gt-base sizes c) gap)))
+                                (set c (+ c 1))))
+                          (set c 0)
+                          (while (< c span)
+                            (do (set w (+ w (gt-base sizes (+ col c))))
+                                (set c (+ c 1))))
+                          (let [^I32 fill (- w (+ (+ (bm-at model kid (bm-edges-inline-start))
+                                                     (bm-at model kid (bm-edges-inline-end)))
+                                                  (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
+                                                     (bl-margin (bm-at model kid (bm-margin-inline-end))))))
+                                ^I32 auto (sz-is-auto (bm-inline-of model kid))]
+                            (if (== auto 1)
+                              (cells-set model (+ at (bm-inline-size)) fill)))
+                          (cells-set model (+ at (bm-grid-x)) x)
+                          (cells-set model (+ at (bm-grid-row))
+                                     (- (gp-placed-row gpout i) 1))
+                          (cells-set model (+ at (bm-grid-rows)) (gp-row-span gpitems i))
+                          (cells-set model (+ at (bm-grid-w)) w))
+                        (set i (+ i 1))))
+                  (set wrote (+ wrote 1))))))
           (set b (+ b 1))))
     (return wrote)))
 

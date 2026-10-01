@@ -37,10 +37,10 @@
                                cells-set]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner]]
-            [nome.display :refer [ot-inline it-flow it-flex]]
+            [nome.display :refer [ot-inline it-flow it-flex it-grid]]
             [nome.flexmain :refer [mn-box]]
             [nome.flexcross :refer [ca-line-cross ca-offset ca-none ca-outer
-                                    ca-item-cross]]
+                                    ca-item-cross ca-stretch]]
             [nome.floats :refer [fl-clear fl-fit fl-band-width
                                  fl-band-start]]
             [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-push aj-through
@@ -75,7 +75,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 45))
+(defn ^:pub ^I32 bm-stride [] (return 49))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -208,6 +208,16 @@
 (defn ^:pub ^I32 bm-flex-line [] (return 42))
 (defn ^:pub ^I32 bm-flex-wrap [] (return 43))
 (defn ^:pub ^I32 bm-cross-gap [] (return 44))
+;; AND A GRID ITEM'S AREA (D951). The host writes the four `grid-*-start` and
+;; `-end` values as `tg-line` reads them -- column start, column end, row
+;; start, row end -- and `rd-grid-widths` replaces them with what placement
+;; and column sizing decided: the area's inline offset in its container's
+;; content box, its first row (from nought), how many rows it spans, and the
+;; area's width.
+(defn ^:pub ^I32 bm-grid-x [] (return 45))
+(defn ^:pub ^I32 bm-grid-row [] (return 46))
+(defn ^:pub ^I32 bm-grid-rows [] (return 47))
+(defn ^:pub ^I32 bm-grid-w [] (return 48))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -568,7 +578,21 @@
     (cells-push model 0)
     (cells-push model 0)
     (cells-push model 0)
+    (cells-push model 0)
+    (cells-push model 0)
+    (cells-push model 0)
+    (cells-push model 0)
     (return row)))
+
+(defn ^:pub ^I32 bm-set-grid-lines [^:mut ^Cells model ^I32 box ^I32 cs ^I32 ce
+                                    ^I32 rs ^I32 re]
+  (comment "An item's four grid lines as `tg-line` reads them (D951).")
+  (let [^I32 at (* box (bm-stride))]
+    (cells-set model (+ at (bm-grid-x)) cs)
+    (cells-set model (+ at (bm-grid-row)) ce)
+    (cells-set model (+ at (bm-grid-rows)) rs)
+    (cells-set model (+ at (bm-grid-w)) re)
+    (return box)))
 
 (defn ^:pub ^I32 bm-set-flex-item [^:mut ^Cells model ^I32 box ^I32 grow
                                    ^I32 shrink ^I32 basis ^I32 align]
@@ -1949,6 +1973,135 @@
                 (bl-margin (bm-at model box (bm-margin-block-end))) 0)
         (return frag)))))
 
+;; ----------------------------------------------------------- a grid (D951)
+;;
+;; css-grid-1 §11 for the auto rows of a grid whose columns `rd-grid-widths`
+;; placed and sized before the text pass -- each item's area is in its model
+;; row by then, and its width in `bm-inline-size`. Lay each item out at that
+;; width; a row is as tall as the tallest item that sits in it alone, and an
+;; item that spans rows adds what it still needs to the last of them -- §12.5's
+;; spanning step in its simplest case; then each item goes to its area's
+;; corner, and one whose height is `auto` and whose `align-self` is
+;; `stretch`, grid's `normal`, is made as tall as the area. `cands` holds the
+;; row heights. MONOLITHIC, as a flex container is.
+
+(defn ^I32 bl-grid [^:mut ^Cells frags ^:mut ^Cells links
+                    ^:mut ^Cells results ^:mut ^Cells struts
+                    ^:mut ^Cells kidbuf
+                    ^Cells boxes ^Cells kids ^Cells facts
+                    ^:mut ^Cells cands
+                    ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                    ^Cells tokens ^Cells intr ^Cells heights
+                    ^I32 box ^I32 avail ^I32 mode ^I32 dir]
+  (let [^I32 isize (bl-inline-size model box avail dir)
+        ^I32 inner (bl-content-avail model box isize)
+        ^I32 n (bx-at boxes box (bf-count))
+        ^I32 kmark (cells-len kidbuf)
+        ^I32 rgap (bm-at model box (bm-cross-gap))
+        ^I32 eis (lu-clamp (bm-at model box (bm-edges-inline-start)))
+        ^I32 ebs (lu-clamp (bm-at model box (bm-edges-block-start)))
+        ^I32 ebe (lu-clamp (bm-at model box (bm-edges-block-end)))
+        ^:mut ^I32 count 0
+        ^:mut ^I32 nrows 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (let [^I32 f (bl-layout frags links results struts kidbuf boxes
+                                      kids facts cands model flts brk lines
+                                      tokens intr heights kid inner (lu-none) -1
+                                      (bk-type-page) mode dir)
+                    ^I32 last (+ (bm-at model kid (bm-grid-row))
+                                 (bm-at model kid (bm-grid-rows)))]
+                (bl-buffer kidbuf f 0 0)
+                (if (> last nrows)
+                  (set nrows last))
+                (set count (+ count 1)))))
+          (set k (+ k 1))))
+    (comment "THE ROWS: the items in one row alone first, then what a")
+    (comment "spanning item still needs on its last row.")
+    (cells-drop cands 0)
+    (let [^:mut ^I32 r 0]
+      (while (< r nrows)
+        (do (cells-push cands 0)
+            (set r (+ r 1)))))
+    (let [^:mut ^I32 pass 0]
+      (while (< pass 2)
+        (do (let [^:mut ^I32 i 0]
+              (while (< i count)
+                (do (let [^I32 f (cells-at kidbuf (+ kmark (* i 3)))
+                          ^I32 kb (fr-at frags f (ff-box))
+                          ^I32 row (bm-at model kb (bm-grid-row))
+                          ^I32 rows (bm-at model kb (bm-grid-rows))
+                          ^I32 outer (+ (fr-at frags f (ff-block-size))
+                                        (+ (bl-margin (bm-at model kb (bm-margin-block-start)))
+                                           (bl-margin (bm-at model kb (bm-margin-block-end)))))]
+                      (if (== pass 0)
+                        (if (== rows 1)
+                          (if (> outer (cells-at cands row))
+                            (cells-set cands row outer))))
+                      (if (== pass 1)
+                        (if (> rows 1)
+                          (let [^:mut ^I32 have (* rgap (- rows 1))
+                                ^:mut ^I32 j 0]
+                            (while (< j rows)
+                              (do (set have (+ have (cells-at cands (+ row j))))
+                                  (set j (+ j 1))))
+                            (if (> outer have)
+                              (let [^I32 lastrow (- (+ row rows) 1)]
+                                (cells-set cands lastrow
+                                           (+ (cells-at cands lastrow)
+                                              (- outer have)))))))))
+                    (set i (+ i 1)))))
+            (set pass (+ pass 1)))))
+    (comment "THE ITEMS, each to its area's corner, stretched where it may be.")
+    (let [^:mut ^I32 q 0]
+      (while (< q count)
+        (do (let [^I32 fq (cells-at kidbuf (+ kmark (* q 3)))
+                  ^I32 kq (fr-at frags fq (ff-box))
+                  ^I32 row (bm-at model kq (bm-grid-row))
+                  ^I32 rows (bm-at model kq (bm-grid-rows))
+                  ^I32 top (bl-margin (bm-at model kq (bm-margin-block-start)))
+                  ^I32 bot (bl-margin (bm-at model kq (bm-margin-block-end)))
+                  ^:mut ^I32 y 0
+                  ^:mut ^I32 area (* rgap (- rows 1))
+                  ^:mut ^I32 j 0]
+              (while (< j row)
+                (do (set y (+ y (+ (cells-at cands j) rgap)))
+                    (set j (+ j 1))))
+              (set j 0)
+              (while (< j rows)
+                (do (set area (+ area (cells-at cands (+ row j))))
+                    (set j (+ j 1))))
+              (if (== (bm-at model kq (bm-align-self)) (ca-stretch))
+                (if (== (af-at facts kq (af-height-auto)) 1)
+                  (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
+                             (- area (+ top bot)))))
+              (cells-set kidbuf (+ (+ kmark (* q 3)) 1)
+                         (+ eis (+ (bm-at model kq (bm-grid-x))
+                                   (bl-margin (bm-at model kq
+                                                     (bm-margin-inline-start))))))
+              (cells-set kidbuf (+ (+ kmark (* q 3)) 2) (+ ebs (+ y top))))
+            (set q (+ q 1)))))
+    (let [^:mut ^I32 content 0
+          ^:mut ^I32 rr 0]
+      (while (< rr nrows)
+        (do (set content (+ content (cells-at cands rr)))
+            (if (> rr 0)
+              (set content (+ content rgap)))
+            (set rr (+ rr 1))))
+      (if (== (af-at facts box (af-height-auto)) 0)
+        (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+          (set content (bm-at model box (bm-block-size)))))
+      (let [^I32 span (bl-flush links kidbuf kmark)
+            ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode span
+                               count (fr-no-baseline) (fr-no-baseline)
+                               (fr-complete))]
+        (br-set results frag
+                (bl-margin (bm-at model box (bm-margin-block-start)))
+                (bl-margin (bm-at model box (bm-margin-block-end))) 0)
+        (return frag)))))
+
 (defn ^:pub ^I32 bl-layout [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
@@ -1959,6 +2112,11 @@
                             ^I32 box ^I32 avail ^I32 room
                             ^I32 upto ^I32 kind ^I32 mode ^I32 dir]
   (comment "A FLEX ROW IS ITS OWN ALGORITHM (D946).")
+  (comment "AND A GRID IS ITS OWN ALGORITHM TOO (D951).")
+  (if (== (bx-at boxes box (bf-inner)) (it-grid))
+    (return (bl-grid frags links results struts kidbuf boxes kids facts cands
+                     model flts brk lines tokens intr heights box avail mode
+                     dir)))
   (if (== (bx-at boxes box (bf-inner)) (it-flex))
     (let [^I32 fdir (bm-at model box (bm-flex-dir))]
       (if (< fdir 2)

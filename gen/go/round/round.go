@@ -14,6 +14,9 @@ import (
 	"nome/fragment"
 	"nome/fragmentainer"
 	"nome/geom"
+	"nome/gridplace"
+	"nome/gridtemplate"
+	"nome/gridtrack"
 	"nome/impose"
 	"nome/limits"
 	"nome/lu"
@@ -1182,6 +1185,147 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex() {
 			if blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) >= 2 {
 				wrote += rdFlexColumnWidths(model, boxes, kids, facts, intr, widths, b)
+			}
+		}
+		b += 1
+	}
+	return wrote
+}
+
+func rdGridTracks(gridcols *port.Cells, b int32, tracks *port.Cells) int32 {
+	// Container `b`'s explicit column tracks out of the host's arena --
+	// rows of the box, how many tracks, and their cells -- into
+	// `tracks`. Answers how many; none is nought.
+	port.CellsDrop(tracks, 0)
+	var total int32 = port.CellsLen(gridcols)
+	var at int32 = 0
+	for at < total {
+		var who int32 = port.CellsAt(gridcols, at)
+		var count int32 = port.CellsAt(gridcols, at+1)
+		if who == b {
+			var c int32 = 0
+			for c < (count * 4) {
+				port.CellsPush(tracks, port.CellsAt(gridcols, (at+2)+c))
+				c += 1
+			}
+			return count
+		}
+		at += 2 + (count * 4)
+	}
+	return 0
+}
+
+func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, widths *port.Cells, gpitems *port.Cells, gpout *port.Cells, gpgrid *port.Cells, tracks *port.Cells, rtracks *port.Cells, gitems *port.Cells, sizes *port.Cells, gscratch *port.Cells, root int32, inline int32, dir int32) int32 {
+	// Every grid container's items placed and its columns sized
+	// (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
+	// implicit columns past the explicit ones `auto` (the initial
+	// `grid-auto-columns`), and §12's sizing by `gt-size` against the
+	// content width less the gaps, each item contributing its
+	// min-content and max-content widths with its own edges and
+	// margins. Each item's area goes into its model row -- its
+	// offset, row, row span and width -- and an `auto`-width item is
+	// stretched to the area, `justify-self: normal`. The text pass runs
+	// again after, as for flex. Answers how many containers it laid
+	// out; the arenas after `gridcols` are scratch.
+	port.CellsDrop(widths, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	var wrote int32 = 0
+	for b < n {
+		port.CellsPush(widths, 0)
+		b += 1
+	}
+	if root < 0 {
+		return 0
+	}
+	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
+	b = 0
+	for b < n {
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItGrid() {
+			var explicit int32 = rdGridTracks(gridcols, b, tracks)
+			var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+			var gap int32 = blocklayout.BmAt(model, b, blocklayout.BmColGap())
+			var got int32 = 0
+			var k int32 = 0
+			port.CellsDrop(gpitems, 0)
+			for k < count {
+				var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+				if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+					var rs int32 = blocklayout.BmAt(model, kid, blocklayout.BmGridRows())
+					var re int32 = blocklayout.BmAt(model, kid, blocklayout.BmGridW())
+					var cs int32 = blocklayout.BmAt(model, kid, blocklayout.BmGridX())
+					var ce int32 = blocklayout.BmAt(model, kid, blocklayout.BmGridRow())
+					gridtemplate.TgPlacement(rs, re, gpitems)
+					gridtemplate.TgPlacement(cs, ce, gpitems)
+					got += 1
+				}
+				k += 1
+			}
+			gridplace.GpPlace(gpitems, explicit, 0, gpout, gpgrid)
+			if got > 0 {
+				var cols int32 = gridplace.GpColumns(gpitems, gpout, explicit)
+				var extra int32 = explicit
+				var line int32 = port.CellsAt(widths, b)
+				var i int32 = 0
+				for extra < cols {
+					port.CellsPush(tracks, gridtrack.GtAuto())
+					port.CellsPush(tracks, 0)
+					port.CellsPush(tracks, gridtrack.GtAuto())
+					port.CellsPush(tracks, 0)
+					extra += 1
+				}
+				if cols > 1 {
+					line -= gap * (cols - 1)
+				}
+				gridtrack.GtResolve(tracks, line, gridtrack.GtDefinite(), rtracks)
+				port.CellsDrop(gitems, 0)
+				for i < got {
+					var kid int32 = rdFlexKid(boxes, kids, facts, b, i)
+					var edge int32 = (blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd())))
+					var lo int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
+					var hi int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
+					if sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid)) == 0 {
+						lo = blocklayout.BmInlineOf(model, kid)
+						hi = lo
+					}
+					port.CellsPush(gitems, gridplace.GpPlacedCol(gpout, i)-1)
+					port.CellsPush(gitems, gridplace.GpColSpan(gpitems, i))
+					port.CellsPush(gitems, lo+edge)
+					port.CellsPush(gitems, lo+edge)
+					port.CellsPush(gitems, hi+edge)
+					i += 1
+				}
+				gridtrack.GtSize(rtracks, gitems, sizes, gscratch, line, 1, gridtrack.GtDefinite())
+				i = 0
+				for i < got {
+					var kid int32 = rdFlexKid(boxes, kids, facts, b, i)
+					var col int32 = gridplace.GpPlacedCol(gpout, i) - 1
+					var span int32 = gridplace.GpColSpan(gpitems, i)
+					var x int32 = 0
+					var w int32 = gap * (span - 1)
+					var c int32 = 0
+					var at int32 = kid * blocklayout.BmStride()
+					for c < col {
+						x += gridtrack.GtBase(sizes, c) + gap
+						c += 1
+					}
+					c = 0
+					for c < span {
+						w += gridtrack.GtBase(sizes, col+c)
+						c += 1
+					}
+					var fill int32 = w - ((blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))))
+					var auto int32 = sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid))
+					if auto == 1 {
+						port.CellsSet(model, at+blocklayout.BmInlineSize(), fill)
+					}
+					port.CellsSet(model, at+blocklayout.BmGridX(), x)
+					port.CellsSet(model, at+blocklayout.BmGridRow(), gridplace.GpPlacedRow(gpout, i)-1)
+					port.CellsSet(model, at+blocklayout.BmGridRows(), gridplace.GpRowSpan(gpitems, i))
+					port.CellsSet(model, at+blocklayout.BmGridW(), w)
+					i += 1
+				}
+				wrote += 1
 			}
 		}
 		b += 1

@@ -1719,6 +1719,10 @@ public sealed class Document {
             nome.Blocklayout.BmSetBlockBounds(model, row, blo, bhi);
             // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
             FlexCells(el, row, model);
+            // AND ITS GRID LINES (D951); the Go host's comment has the rest.
+            nome.Blocklayout.BmSetGridLines(model, row, GridLine(el, "grid-column-start"),
+                GridLine(el, "grid-column-end"), GridLine(el, "grid-row-start"),
+                GridLine(el, "grid-row-end"));
             // AND `box-sizing` (D885).
             if (Value(el, "box-sizing").Trim() == "border-box") {
                 nome.Blocklayout.BmSetBorderBox(model, row);
@@ -2396,6 +2400,55 @@ public sealed class Document {
                     System.Text.Encoding.UTF8.GetBytes(Value(el, prop).Trim())));
             }
         }
+    }
+
+    // One `grid-*-start`/`-end` value as `tgLine` reads it (D951).
+    private int GridLine(int el, string prop) {
+        string v = Value(el, prop).Trim();
+        if (v == "") {
+            return 0;
+        }
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Csstokens.CssTokenize(toks, b);
+        return nome.Gridtemplate.TgLine(b, toks, 0, nome.Port.CellsLen(toks) / 3);
+    }
+
+    // Every grid container's column tracks (D951); the Go host's `gridColumns`.
+    internal nome.Port.Cells GridColumns() {
+        nome.Port.Cells outc = nome.Port.NewCells();
+        int n = nome.Boxtree.BxCount(boxes);
+        for (int b = 0; b < n; b++) {
+            if (nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfInner()) != nome.Display.ItGrid()) {
+                continue;
+            }
+            int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
+            if (el < 0) {
+                continue;
+            }
+            string v = Value(el, "grid-template-columns").Trim();
+            if (v == "" || v == "none") {
+                continue;
+            }
+            byte[] bs = System.Text.Encoding.UTF8.GetBytes(v);
+            nome.Port.Cells toks = nome.Port.NewCells();
+            nome.Csstokens.CssTokenize(toks, bs);
+            nome.Port.Cells ctx = nome.Port.NewCells();
+            nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, "grid-template-columns")),
+                Cfg.RootFontSize, 0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
+            nome.Port.Cells tracks = nome.Port.NewCells();
+            int got = nome.Gridtemplate.TgTracks(bs, toks, 0, nome.Port.CellsLen(toks) / 3, ctx,
+                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), tracks);
+            if (got <= 0) {
+                continue;
+            }
+            nome.Port.CellsPush(outc, b);
+            nome.Port.CellsPush(outc, got);
+            for (int i = 0; i < nome.Port.CellsLen(tracks); i++) {
+                nome.Port.CellsPush(outc, nome.Port.CellsAt(tracks, i));
+            }
+        }
+        return outc;
     }
 
     // One box's flex cells (D946); the Go host's `flexCells` has the rest.

@@ -11,6 +11,9 @@ use crate::nome::flexline::*;
 use crate::nome::fragment::*;
 use crate::nome::fragmentainer::*;
 use crate::nome::geom::*;
+use crate::nome::gridplace::*;
+use crate::nome::gridtemplate::*;
+use crate::nome::gridtrack::*;
 use crate::nome::impose::*;
 use crate::nome::limits::*;
 use crate::nome::lu::*;
@@ -1110,6 +1113,145 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
         if bx_at(boxes, b, bf_inner()) == it_flex() {
             if bm_at(model, b, bm_flex_dir()) >= 2 {
                 wrote += rd_flex_column_widths(model, boxes, kids, facts, intr, widths, b);
+            }
+        }
+        b += 1;
+    }
+    return wrote;
+}
+pub(crate) fn rd_grid_tracks(gridcols: &mut crate::port::Cells, b: i32, mut tracks: &mut crate::port::Cells) -> i32 {
+    // Container `b`'s explicit column tracks out of the host's arena --
+    // rows of the box, how many tracks, and their cells -- into
+    // `tracks`. Answers how many; none is nought.
+    crate::port::cells_drop(tracks, 0);
+    let total: i32 = crate::port::cells_len(gridcols);
+    let mut at: i32 = 0;
+    while at < total {
+        let who: i32 = crate::port::cells_at(gridcols, at);
+        let count: i32 = crate::port::cells_at(gridcols, at + 1);
+        if who == b {
+            let mut c: i32 = 0;
+            while c < (count * 4) {
+                crate::port::cells_push(tracks, crate::port::cells_at(gridcols, (at + 2) + c));
+                c += 1;
+            }
+            return count;
+        }
+        at += 2 + (count * 4);
+    }
+    return 0;
+}
+pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut gpitems: &mut crate::port::Cells, mut gpout: &mut crate::port::Cells, mut gpgrid: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut rtracks: &mut crate::port::Cells, mut gitems: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut gscratch: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
+    // Every grid container's items placed and its columns sized
+    // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
+    // implicit columns past the explicit ones `auto` (the initial
+    // `grid-auto-columns`), and §12's sizing by `gt-size` against the
+    // content width less the gaps, each item contributing its
+    // min-content and max-content widths with its own edges and
+    // margins. Each item's area goes into its model row -- its
+    // offset, row, row span and width -- and an `auto`-width item is
+    // stretched to the area, `justify-self: normal`. The text pass runs
+    // again after, as for flex. Answers how many containers it laid
+    // out; the arenas after `gridcols` are scratch.
+    crate::port::cells_drop(widths, 0);
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    let mut wrote: i32 = 0;
+    while b < n {
+        crate::port::cells_push(widths, 0);
+        b += 1;
+    }
+    if root < 0 {
+        return 0;
+    }
+    bl_content_inline(model, boxes, kids, root, inline, dir, widths);
+    b = 0;
+    while b < n {
+        if bx_at(boxes, b, bf_inner()) == it_grid() {
+            let explicit: i32 = rd_grid_tracks(gridcols, b, tracks);
+            let count: i32 = bx_at(boxes, b, bf_count());
+            let gap: i32 = bm_at(model, b, bm_col_gap());
+            let mut got: i32 = 0;
+            let mut k: i32 = 0;
+            crate::port::cells_drop(gpitems, 0);
+            while k < count {
+                let kid: i32 = bx_kid(boxes, kids, b, k);
+                if af_at(facts, kid, af_flow()) == 1 {
+                    let rs: i32 = bm_at(model, kid, bm_grid_rows());
+                    let re: i32 = bm_at(model, kid, bm_grid_w());
+                    let cs: i32 = bm_at(model, kid, bm_grid_x());
+                    let ce: i32 = bm_at(model, kid, bm_grid_row());
+                    tg_placement(rs, re, gpitems);
+                    tg_placement(cs, ce, gpitems);
+                    got += 1;
+                }
+                k += 1;
+            }
+            gp_place(gpitems, explicit, 0, gpout, gpgrid);
+            if got > 0 {
+                let cols: i32 = gp_columns(gpitems, gpout, explicit);
+                let mut extra: i32 = explicit;
+                let mut line: i32 = crate::port::cells_at(widths, b);
+                let mut i: i32 = 0;
+                while extra < cols {
+                    crate::port::cells_push(tracks, gt_auto());
+                    crate::port::cells_push(tracks, 0);
+                    crate::port::cells_push(tracks, gt_auto());
+                    crate::port::cells_push(tracks, 0);
+                    extra += 1;
+                }
+                if cols > 1 {
+                    line -= gap * (cols - 1);
+                }
+                gt_resolve(tracks, line, gt_definite(), rtracks);
+                crate::port::cells_drop(gitems, 0);
+                while i < got {
+                    let kid: i32 = rd_flex_kid(boxes, kids, facts, b, i);
+                    let edge: i32 = (bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end())));
+                    let mut lo: i32 = bl_in_at(intr, kid, bl_in_min());
+                    let mut hi: i32 = bl_in_at(intr, kid, bl_in_max());
+                    if sz_is_auto(bm_inline_of(model, kid)) == 0 {
+                        lo = bm_inline_of(model, kid);
+                        hi = lo;
+                    }
+                    crate::port::cells_push(gitems, gp_placed_col(gpout, i) - 1);
+                    crate::port::cells_push(gitems, gp_col_span(gpitems, i));
+                    crate::port::cells_push(gitems, lo + edge);
+                    crate::port::cells_push(gitems, lo + edge);
+                    crate::port::cells_push(gitems, hi + edge);
+                    i += 1;
+                }
+                gt_size(rtracks, gitems, sizes, gscratch, line, 1, gt_definite());
+                i = 0;
+                while i < got {
+                    let kid: i32 = rd_flex_kid(boxes, kids, facts, b, i);
+                    let col: i32 = gp_placed_col(gpout, i) - 1;
+                    let span: i32 = gp_col_span(gpitems, i);
+                    let mut x: i32 = 0;
+                    let mut w: i32 = gap * (span - 1);
+                    let mut c: i32 = 0;
+                    let at: i32 = kid * bm_stride();
+                    while c < col {
+                        x += gt_base(sizes, c) + gap;
+                        c += 1;
+                    }
+                    c = 0;
+                    while c < span {
+                        w += gt_base(sizes, col + c);
+                        c += 1;
+                    }
+                    let fill: i32 = w - ((bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end()))));
+                    let auto: i32 = sz_is_auto(bm_inline_of(model, kid));
+                    if auto == 1 {
+                        crate::port::cells_set(model, at + bm_inline_size(), fill);
+                    }
+                    crate::port::cells_set(model, at + bm_grid_x(), x);
+                    crate::port::cells_set(model, at + bm_grid_row(), gp_placed_row(gpout, i) - 1);
+                    crate::port::cells_set(model, at + bm_grid_rows(), gp_row_span(gpitems, i));
+                    crate::port::cells_set(model, at + bm_grid_w(), w);
+                    i += 1;
+                }
+                wrote += 1;
             }
         }
         b += 1;

@@ -20,7 +20,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 45
+	return 49
 }
 
 func BmMarginBlockStart() int32 {
@@ -165,6 +165,22 @@ func BmFlexWrap() int32 {
 
 func BmCrossGap() int32 {
 	return 44
+}
+
+func BmGridX() int32 {
+	return 45
+}
+
+func BmGridRow() int32 {
+	return 46
+}
+
+func BmGridRows() int32 {
+	return 47
+}
+
+func BmGridW() int32 {
+	return 48
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -574,7 +590,21 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
 	return row
+}
+
+func BmSetGridLines(model *port.Cells, box int32, cs int32, ce int32, rs int32, re int32) int32 {
+	// An item's four grid lines as `tg-line` reads them (D951).
+	var at int32 = box * BmStride()
+	port.CellsSet(model, at+BmGridX(), cs)
+	port.CellsSet(model, at+BmGridRow(), ce)
+	port.CellsSet(model, at+BmGridRows(), rs)
+	port.CellsSet(model, at+BmGridW(), re)
+	return box
 }
 
 func BmSetFlexItem(model *port.Cells, box int32, grow int32, shrink int32, basis int32, align int32) int32 {
@@ -1782,8 +1812,129 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return frag
 }
 
+func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32) int32 {
+	var isize int32 = BlInlineSize(model, box, avail, dir)
+	var inner int32 = blContentAvail(model, box, isize)
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var kmark int32 = port.CellsLen(kidbuf)
+	var rgap int32 = BmAt(model, box, BmCrossGap())
+	var eis int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))
+	var ebs int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
+	var ebe int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
+	var count int32 = 0
+	var nrows int32 = 0
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+			var f int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+			var last int32 = BmAt(model, kid, BmGridRow()) + BmAt(model, kid, BmGridRows())
+			blBuffer(kidbuf, f, 0, 0)
+			if last > nrows {
+				nrows = last
+			}
+			count += 1
+		}
+		k += 1
+	}
+	// THE ROWS: the items in one row alone first, then what a
+	// spanning item still needs on its last row.
+	port.CellsDrop(cands, 0)
+	var r int32 = 0
+	for r < nrows {
+		port.CellsPush(cands, 0)
+		r += 1
+	}
+	var pass int32 = 0
+	for pass < 2 {
+		var i int32 = 0
+		for i < count {
+			var f int32 = port.CellsAt(kidbuf, kmark+(i*3))
+			var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+			var row int32 = BmAt(model, kb, BmGridRow())
+			var rows int32 = BmAt(model, kb, BmGridRows())
+			var outer int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
+			if pass == 0 {
+				if rows == 1 {
+					if outer > port.CellsAt(cands, row) {
+						port.CellsSet(cands, row, outer)
+					}
+				}
+			}
+			if pass == 1 {
+				if rows > 1 {
+					var have int32 = rgap * (rows - 1)
+					var j int32 = 0
+					for j < rows {
+						have += port.CellsAt(cands, row+j)
+						j += 1
+					}
+					if outer > have {
+						var lastrow int32 = (row + rows) - 1
+						port.CellsSet(cands, lastrow, port.CellsAt(cands, lastrow)+(outer-have))
+					}
+				}
+			}
+			i += 1
+		}
+		pass += 1
+	}
+	// THE ITEMS, each to its area's corner, stretched where it may be.
+	var q int32 = 0
+	for q < count {
+		var fq int32 = port.CellsAt(kidbuf, kmark+(q*3))
+		var kq int32 = fragment.FrAt(frags, fq, fragment.FfBox())
+		var row int32 = BmAt(model, kq, BmGridRow())
+		var rows int32 = BmAt(model, kq, BmGridRows())
+		var top int32 = BlMargin(BmAt(model, kq, BmMarginBlockStart()))
+		var bot int32 = BlMargin(BmAt(model, kq, BmMarginBlockEnd()))
+		var y int32 = 0
+		var area int32 = rgap * (rows - 1)
+		var j int32 = 0
+		for j < row {
+			y += port.CellsAt(cands, j) + rgap
+			j += 1
+		}
+		j = 0
+		for j < rows {
+			area += port.CellsAt(cands, row+j)
+			j += 1
+		}
+		if BmAt(model, kq, BmAlignSelf()) == flexcross.CaStretch() {
+			if adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()) == 1 {
+				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), area-(top+bot))
+			}
+		}
+		port.CellsSet(kidbuf, (kmark+(q*3))+1, eis+(BmAt(model, kq, BmGridX())+BlMargin(BmAt(model, kq, BmMarginInlineStart()))))
+		port.CellsSet(kidbuf, (kmark+(q*3))+2, ebs+(y+top))
+		q += 1
+	}
+	var content int32 = 0
+	var rr int32 = 0
+	for rr < nrows {
+		content += port.CellsAt(cands, rr)
+		if rr > 0 {
+			content += rgap
+		}
+		rr += 1
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+		if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+			content = BmAt(model, box, BmBlockSize())
+		}
+	}
+	var span int32 = blFlush(links, kidbuf, kmark)
+	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
+	return frag
+}
+
 func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32) int32 {
 	// A FLEX ROW IS ITS OWN ALGORITHM (D946).
+	// AND A GRID IS ITS OWN ALGORITHM TOO (D951).
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItGrid() {
+		return blGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir)
+	}
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
 		var fdir int32 = BmAt(model, box, BmFlexDir())
 		if fdir < 2 {

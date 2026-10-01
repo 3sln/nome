@@ -32,6 +32,7 @@ use crate::nome::linebox;
 use crate::nome::fragment;
 use crate::nome::lu;
 use crate::nome::round;
+use crate::nome::gridtemplate;
 use crate::nome::flexmain;
 use crate::nome::flexcross;
 use crate::nome::positioned;
@@ -2242,9 +2243,19 @@ impl Engine {
                                                &mut port::Cells::new(), &mut port::Cells::new(),
                                                &mut port::Cells::new(),
                                                root_box, m.inline, m.dir);
+            // AND A GRID'S ITEMS ARE PLACED AND ITS COLUMNS SIZED (D951).
+            let mut gridcols = d.grid_columns(&mut boxes);
+            let gridded = round::rd_grid_widths(&mut model, &mut boxes, &mut kids, &mut facts,
+                                                &mut intr, &mut gridcols,
+                                                &mut port::Cells::new(), &mut port::Cells::new(),
+                                                &mut port::Cells::new(), &mut port::Cells::new(),
+                                                &mut port::Cells::new(), &mut port::Cells::new(),
+                                                &mut port::Cells::new(), &mut port::Cells::new(),
+                                                &mut port::Cells::new(), root_box, m.inline,
+                                                m.dir);
             if round::rd_shrink_inline_blocks(&mut model, &mut boxes, &mut kids, &mut intr,
                                               &mut port::Cells::new(), root_box, m.inline,
-                                              m.dir) + flexed > 0 {
+                                              m.dir) + flexed + gridded > 0 {
                 for a in [&mut lines, &mut heights, &mut texts, &mut runs, &mut uni,
                           &mut atomics] {
                     port::cells_drop(a, 0);
@@ -5606,6 +5617,12 @@ impl Document {
             blocklayout::bm_set_block_bounds(model, row, blo, bhi);
             // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
             self.flex_cells(el, row, model);
+            // AND ITS GRID LINES (D951); the Go host's comment has the rest.
+            let cs = self.grid_line(el, "grid-column-start");
+            let ce = self.grid_line(el, "grid-column-end");
+            let rs = self.grid_line(el, "grid-row-start");
+            let re = self.grid_line(el, "grid-row-end");
+            blocklayout::bm_set_grid_lines(model, row, cs, ce, rs, re);
             // AND `box-sizing` (D885).
             if self.value(el, "box-sizing").trim() == "border-box" {
                 blocklayout::bm_set_border_box(model, row);
@@ -6353,6 +6370,64 @@ impl Document {
                 port::cells_push(into, c);
             }
         }
+    }
+
+    /// One `grid-*-start`/`-end` value as `tg_line` reads it (D951).
+    fn grid_line(&mut self, el: i32, prop: &str) -> i32 {
+        let v = self.value(el, prop).trim().to_string();
+        if v.is_empty() {
+            return 0;
+        }
+        let b = v.as_bytes().to_vec();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, &b);
+        let n = port::cells_len(&mut toks) / 3;
+        gridtemplate::tg_line(&b, &mut toks, 0, n)
+    }
+
+    /// Every grid container's column tracks (D951); the Go host's
+    /// `gridColumns` has the rest. `boxes` because `project` holds the tree.
+    fn grid_columns(&mut self, boxes: &mut port::Cells) -> port::Cells {
+        let mut out = port::Cells::new();
+        let n = boxtree::bx_count(boxes);
+        for b in 0..n {
+            if boxtree::bx_at(boxes, b, boxtree::bf_inner()) != display::it_grid() {
+                continue;
+            }
+            let el = boxtree::bx_at(boxes, b, boxtree::bf_el());
+            if el < 0 {
+                continue;
+            }
+            let v = self.value(el, "grid-template-columns").trim().to_string();
+            if v.is_empty() || v == "none" {
+                continue;
+            }
+            let bs = v.as_bytes().to_vec();
+            let mut toks = port::Cells::new();
+            csstokens::css_tokenize(&mut toks, &bs);
+            let at = self.writer_of(el, "grid-template-columns");
+            let em = self.font_size_of(at);
+            let mut ctx = port::Cells::new();
+            cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
+                                self.cfg.viewport_width, self.cfg.viewport_height, 0);
+            let mut tracks = port::Cells::new();
+            let ntok = port::cells_len(&mut toks) / 3;
+            let got = gridtemplate::tg_tracks(&bs, &mut toks, 0, ntok, &mut ctx,
+                                              &mut port::Cells::new(),
+                                              &mut port::Cells::new(),
+                                              &mut port::Cells::new(),
+                                              &mut port::Cells::new(), &mut tracks);
+            if got <= 0 {
+                continue;
+            }
+            port::cells_push(&mut out, b);
+            port::cells_push(&mut out, got);
+            for i in 0..port::cells_len(&mut tracks) {
+                let c = port::cells_at(&mut tracks, i);
+                port::cells_push(&mut out, c);
+            }
+        }
+        out
     }
 
     /// One box's flex cells (D946); the Go host's `flexCells` has the rest.

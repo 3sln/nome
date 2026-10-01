@@ -15,7 +15,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 45;
+    return 49;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -124,6 +124,18 @@ pub fn bm_flex_wrap() -> i32 {
 }
 pub fn bm_cross_gap() -> i32 {
     return 44;
+}
+pub fn bm_grid_x() -> i32 {
+    return 45;
+}
+pub fn bm_grid_row() -> i32 {
+    return 46;
+}
+pub fn bm_grid_rows() -> i32 {
+    return 47;
+}
+pub fn bm_grid_w() -> i32 {
+    return 48;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -511,7 +523,20 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, 0);
     return row;
+}
+pub fn bm_set_grid_lines(mut model: &mut crate::port::Cells, r#box: i32, cs: i32, ce: i32, rs: i32, re: i32) -> i32 {
+    // An item's four grid lines as `tg-line` reads them (D951).
+    let at: i32 = r#box * bm_stride();
+    crate::port::cells_set(model, at + bm_grid_x(), cs);
+    crate::port::cells_set(model, at + bm_grid_row(), ce);
+    crate::port::cells_set(model, at + bm_grid_rows(), rs);
+    crate::port::cells_set(model, at + bm_grid_w(), re);
+    return r#box;
 }
 pub fn bm_set_flex_item(mut model: &mut crate::port::Cells, r#box: i32, grow: i32, shrink: i32, basis: i32, align: i32) -> i32 {
     // An item's flex cells (D946).
@@ -1648,8 +1673,128 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
 }
+pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, mode: i32, dir: i32) -> i32 {
+    let isize: i32 = bl_inline_size(model, r#box, avail, dir);
+    let inner: i32 = bl_content_avail(model, r#box, isize);
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let kmark: i32 = crate::port::cells_len(kidbuf);
+    let rgap: i32 = bm_at(model, r#box, bm_cross_gap());
+    let eis: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start()));
+    let ebs: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
+    let ebe: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_end()));
+    let mut count: i32 = 0;
+    let mut nrows: i32 = 0;
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if af_at(facts, kid, af_flow()) == 1 {
+            let f: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu_none(), -1, bk_type_page(), mode, dir);
+            let last: i32 = bm_at(model, kid, bm_grid_row()) + bm_at(model, kid, bm_grid_rows());
+            bl_buffer(kidbuf, f, 0, 0);
+            if last > nrows {
+                nrows = last;
+            }
+            count += 1;
+        }
+        k += 1;
+    }
+    // THE ROWS: the items in one row alone first, then what a
+    // spanning item still needs on its last row.
+    crate::port::cells_drop(cands, 0);
+    let mut r: i32 = 0;
+    while r < nrows {
+        crate::port::cells_push(cands, 0);
+        r += 1;
+    }
+    let mut pass: i32 = 0;
+    while pass < 2 {
+        let mut i: i32 = 0;
+        while i < count {
+            let f: i32 = crate::port::cells_at(kidbuf, kmark + (i * 3));
+            let kb: i32 = fr_at(frags, f, ff_box());
+            let row: i32 = bm_at(model, kb, bm_grid_row());
+            let rows: i32 = bm_at(model, kb, bm_grid_rows());
+            let outer: i32 = fr_at(frags, f, ff_block_size()) + (bl_margin(bm_at(model, kb, bm_margin_block_start())) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
+            if pass == 0 {
+                if rows == 1 {
+                    if outer > crate::port::cells_at(cands, row) {
+                        crate::port::cells_set(cands, row, outer);
+                    }
+                }
+            }
+            if pass == 1 {
+                if rows > 1 {
+                    let mut have: i32 = rgap * (rows - 1);
+                    let mut j: i32 = 0;
+                    while j < rows {
+                        have += crate::port::cells_at(cands, row + j);
+                        j += 1;
+                    }
+                    if outer > have {
+                        let lastrow: i32 = (row + rows) - 1;
+                        crate::port::cells_set(cands, lastrow, crate::port::cells_at(cands, lastrow) + (outer - have));
+                    }
+                }
+            }
+            i += 1;
+        }
+        pass += 1;
+    }
+    // THE ITEMS, each to its area's corner, stretched where it may be.
+    let mut q: i32 = 0;
+    while q < count {
+        let fq: i32 = crate::port::cells_at(kidbuf, kmark + (q * 3));
+        let kq: i32 = fr_at(frags, fq, ff_box());
+        let row: i32 = bm_at(model, kq, bm_grid_row());
+        let rows: i32 = bm_at(model, kq, bm_grid_rows());
+        let top: i32 = bl_margin(bm_at(model, kq, bm_margin_block_start()));
+        let bot: i32 = bl_margin(bm_at(model, kq, bm_margin_block_end()));
+        let mut y: i32 = 0;
+        let mut area: i32 = rgap * (rows - 1);
+        let mut j: i32 = 0;
+        while j < row {
+            y += crate::port::cells_at(cands, j) + rgap;
+            j += 1;
+        }
+        j = 0;
+        while j < rows {
+            area += crate::port::cells_at(cands, row + j);
+            j += 1;
+        }
+        if bm_at(model, kq, bm_align_self()) == ca_stretch() {
+            if af_at(facts, kq, af_height_auto()) == 1 {
+                crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), area - (top + bot));
+            }
+        }
+        crate::port::cells_set(kidbuf, (kmark + (q * 3)) + 1, eis + (bm_at(model, kq, bm_grid_x()) + bl_margin(bm_at(model, kq, bm_margin_inline_start()))));
+        crate::port::cells_set(kidbuf, (kmark + (q * 3)) + 2, ebs + (y + top));
+        q += 1;
+    }
+    let mut content: i32 = 0;
+    let mut rr: i32 = 0;
+    while rr < nrows {
+        content += crate::port::cells_at(cands, rr);
+        if rr > 0 {
+            content += rgap;
+        }
+        rr += 1;
+    }
+    if af_at(facts, r#box, af_height_auto()) == 0 {
+        if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+            content = bm_at(model, r#box, bm_block_size());
+        }
+    }
+    let span: i32 = bl_flush(links, kidbuf, kmark);
+    let frag: i32 = fr_push(frags, r#box, isize, ebs + (content + ebe), mode, span, count, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
+    return frag;
+}
 pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, upto: i32, kind: i32, mode: i32, dir: i32) -> i32 {
     // A FLEX ROW IS ITS OWN ALGORITHM (D946).
+    // AND A GRID IS ITS OWN ALGORITHM TOO (D951).
+    if bx_at(boxes, r#box, bf_inner()) == it_grid() {
+        return bl_grid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mode, dir);
+    }
     if bx_at(boxes, r#box, bf_inner()) == it_flex() {
         let fdir: i32 = bm_at(model, r#box, bm_flex_dir());
         if fdir < 2 {

@@ -1103,6 +1103,145 @@ public final class Round {
         }
         return wrote;
     }
+    public static int rdGridTracks(nome.Port.Cells gridcols, int b, nome.Port.Cells tracks) {
+        // Container `b`'s explicit column tracks out of the host's arena --
+        // rows of the box, how many tracks, and their cells -- into
+        // `tracks`. Answers how many; none is nought.
+        nome.Port.cellsDrop(tracks, 0);
+        int total = nome.Port.cellsLen(gridcols);
+        int at = 0;
+        while (at < total) {
+            int who = nome.Port.cellsAt(gridcols, at);
+            int count = nome.Port.cellsAt(gridcols, at + 1);
+            if (who == b) {
+                int c = 0;
+                while (c < (count * 4)) {
+                    nome.Port.cellsPush(tracks, nome.Port.cellsAt(gridcols, (at + 2) + c));
+                    c += 1;
+                }
+                return count;
+            }
+            at += 2 + (count * 4);
+        }
+        return 0;
+    }
+    public static int rdGridWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells gridcols, nome.Port.Cells widths, nome.Port.Cells gpitems, nome.Port.Cells gpout, nome.Port.Cells gpgrid, nome.Port.Cells tracks, nome.Port.Cells rtracks, nome.Port.Cells gitems, nome.Port.Cells sizes, nome.Port.Cells gscratch, int root, int inline, int dir) {
+        // Every grid container's items placed and its columns sized
+        // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
+        // implicit columns past the explicit ones `auto` (the initial
+        // `grid-auto-columns`), and §12's sizing by `gt-size` against the
+        // content width less the gaps, each item contributing its
+        // min-content and max-content widths with its own edges and
+        // margins. Each item's area goes into its model row -- its
+        // offset, row, row span and width -- and an `auto`-width item is
+        // stretched to the area, `justify-self: normal`. The text pass runs
+        // again after, as for flex. Answers how many containers it laid
+        // out; the arenas after `gridcols` are scratch.
+        nome.Port.cellsDrop(widths, 0);
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        int wrote = 0;
+        while (b < n) {
+            nome.Port.cellsPush(widths, 0);
+            b += 1;
+        }
+        if (root < 0) {
+            return 0;
+        }
+        Blocklayout.blContentInline(model, boxes, kids, root, inline, dir, widths);
+        b = 0;
+        while (b < n) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itGrid()) {
+                int explicit = rdGridTracks(gridcols, b, tracks);
+                int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+                int gap = Blocklayout.bmAt(model, b, Blocklayout.bmColGap());
+                int got = 0;
+                int k = 0;
+                nome.Port.cellsDrop(gpitems, 0);
+                while (k < count) {
+                    int kid = Boxtree.bxKid(boxes, kids, b, k);
+                    if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                        int rs = Blocklayout.bmAt(model, kid, Blocklayout.bmGridRows());
+                        int re = Blocklayout.bmAt(model, kid, Blocklayout.bmGridW());
+                        int cs = Blocklayout.bmAt(model, kid, Blocklayout.bmGridX());
+                        int ce = Blocklayout.bmAt(model, kid, Blocklayout.bmGridRow());
+                        Gridtemplate.tgPlacement(rs, re, gpitems);
+                        Gridtemplate.tgPlacement(cs, ce, gpitems);
+                        got += 1;
+                    }
+                    k += 1;
+                }
+                Gridplace.gpPlace(gpitems, explicit, 0, gpout, gpgrid);
+                if (got > 0) {
+                    int cols = Gridplace.gpColumns(gpitems, gpout, explicit);
+                    int extra = explicit;
+                    int line = nome.Port.cellsAt(widths, b);
+                    int i = 0;
+                    while (extra < cols) {
+                        nome.Port.cellsPush(tracks, Gridtrack.gtAuto());
+                        nome.Port.cellsPush(tracks, 0);
+                        nome.Port.cellsPush(tracks, Gridtrack.gtAuto());
+                        nome.Port.cellsPush(tracks, 0);
+                        extra += 1;
+                    }
+                    if (cols > 1) {
+                        line -= gap * (cols - 1);
+                    }
+                    Gridtrack.gtResolve(tracks, line, Gridtrack.gtDefinite(), rtracks);
+                    nome.Port.cellsDrop(gitems, 0);
+                    while (i < got) {
+                        int kid = rdFlexKid(boxes, kids, facts, b, i);
+                        int edge = (Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd())));
+                        int lo = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
+                        int hi = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
+                        if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid)) == 0) {
+                            lo = Blocklayout.bmInlineOf(model, kid);
+                            hi = lo;
+                        }
+                        nome.Port.cellsPush(gitems, Gridplace.gpPlacedCol(gpout, i) - 1);
+                        nome.Port.cellsPush(gitems, Gridplace.gpColSpan(gpitems, i));
+                        nome.Port.cellsPush(gitems, lo + edge);
+                        nome.Port.cellsPush(gitems, lo + edge);
+                        nome.Port.cellsPush(gitems, hi + edge);
+                        i += 1;
+                    }
+                    Gridtrack.gtSize(rtracks, gitems, sizes, gscratch, line, 1, Gridtrack.gtDefinite());
+                    i = 0;
+                    while (i < got) {
+                        int kid = rdFlexKid(boxes, kids, facts, b, i);
+                        int col = Gridplace.gpPlacedCol(gpout, i) - 1;
+                        int span = Gridplace.gpColSpan(gpitems, i);
+                        int x = 0;
+                        int w = gap * (span - 1);
+                        int c = 0;
+                        int at = kid * Blocklayout.bmStride();
+                        while (c < col) {
+                            x += Gridtrack.gtBase(sizes, c) + gap;
+                            c += 1;
+                        }
+                        c = 0;
+                        while (c < span) {
+                            w += Gridtrack.gtBase(sizes, col + c);
+                            c += 1;
+                        }
+                        int fill = w - ((Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()))));
+                        int auto = Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid));
+                        if (auto == 1) {
+                            nome.Port.cellsSet(model, at + Blocklayout.bmInlineSize(), fill);
+                        }
+                        nome.Port.cellsSet(model, at + Blocklayout.bmGridX(), x);
+                        nome.Port.cellsSet(model, at + Blocklayout.bmGridRow(), Gridplace.gpPlacedRow(gpout, i) - 1);
+                        nome.Port.cellsSet(model, at + Blocklayout.bmGridRows(), Gridplace.gpRowSpan(gpitems, i));
+                        nome.Port.cellsSet(model, at + Blocklayout.bmGridW(), w);
+                        i += 1;
+                    }
+                    wrote += 1;
+                }
+            }
+            b += 1;
+        }
+        return wrote;
+    }
     public static int rdIsInlineBlock(nome.Port.Cells boxes, nome.Port.Cells model, int box) {
         // Is this atomic inline one whose CONTENTS are laid out (D944) --
         // a box with children and a definite width -- rather than a replaced

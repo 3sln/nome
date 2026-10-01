@@ -474,8 +474,11 @@ public final class Engine {
             // AND A FLEX ROW'S ITEMS ARE RESOLVED TO THEIR WIDTHS (D946).
             int flexed = nome.Round.rdFlexWidths(model, d.boxesArena(), d.boxKidsArena(), facts, intr, nome.Port.newCells(), nome.Port.newCells(),
                 nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), rootBox, m.inline, m.dir);
+            // AND A GRID'S ITEMS ARE PLACED AND ITS COLUMNS SIZED (D951).
+            int gridded = nome.Round.rdGridWidths(model, d.boxesArena(), d.boxKidsArena(), facts, intr, d.gridColumns(),
+                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), rootBox, m.inline, m.dir);
             if (nome.Round.rdShrinkInlineBlocks(model, d.boxesArena(), d.boxKidsArena(), intr, nome.Port.newCells(), rootBox,
-                    m.inline, m.dir) + flexed > 0) {
+                    m.inline, m.dir) + flexed + gridded > 0) {
                 for (nome.Port.Cells a : new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {
                     nome.Port.cellsDrop(a, 0);
                 }
