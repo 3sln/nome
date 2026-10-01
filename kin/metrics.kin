@@ -163,6 +163,21 @@
     (if (< (blob-u16 b o) 2) (return 0))
     (return (blob-i16 b (+ o 86)))))
 
+(defn ^:pub ^I32 subscript-y-offset [^Blob b]
+  (comment "`ySubscriptYOffset`, offset 16 of `OS/2`: how far BELOW the")
+  (comment "baseline a subscript's baseline sits, positive down, in font")
+  (comment "units -- the font's own `proper position for subscripts` (D934).")
+  (let [^I32 o (os2-off b)]
+    (if (< o 0) (return 0))
+    (return (blob-i16 b (+ o 16)))))
+
+(defn ^:pub ^I32 superscript-y-offset [^Blob b]
+  (comment "`ySuperscriptYOffset`, offset 24: how far ABOVE it a superscript's")
+  (comment "sits, positive up.")
+  (let [^I32 o (os2-off b)]
+    (if (< o 0) (return 0))
+    (return (blob-i16 b (+ o 24)))))
+
 (defn ^:pub ^I32 strikeout-size [^Blob b]
   (comment "`yStrikeoutSize`, offset 26 in every `OS/2` version: the font's")
   (comment "own line-through thickness in font units, and 0 without the table")

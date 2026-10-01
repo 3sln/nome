@@ -4409,6 +4409,14 @@ public final class Document {
                 lh = lineHeightOf(el);
                 if (lh <= 0) lh = asc + desc;
                 va = verticalAlign(el, size, lh);
+                // AND THE FONT'S OWN SCRIPT OFFSETS (D934).
+                if (va[0] == nome.Linebox.lbSub()) {
+                    va[1] = nome.Linebox.lbScriptShiftFont(va[0], size,
+                        nome.Metrics.subscriptYOffset(face), upem);
+                } else if (va[0] == nome.Linebox.lbSuper()) {
+                    va[1] = nome.Linebox.lbScriptShiftFont(va[0], size,
+                        nome.Metrics.superscriptYOffset(face), upem);
+                }
             }
             // AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927); see the Go
             // host's `lineMetrics`.

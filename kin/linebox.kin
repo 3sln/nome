@@ -20,7 +20,7 @@
 (ns nome.linebox
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
-            [kin.lang :refer [defn return let set while if comment do
+            [kin.lang :refer [defn return let set while if comment do or
                               + - * < > <= >= == != quot bit-and]]))
 
 ;; ------------------------------------------------------------- the values
@@ -409,13 +409,27 @@
   (comment "leaves to the user agent -- `the proper position for subscripts`")
   (comment "-- and so is a CHOICE, stated: a fifth of the box's own font size")
   (comment "down and a third of it up, which is Blink's arithmetic less its")
-  (comment "extra pixel. A font's own `OS/2` offsets would be the finer answer")
-  (comment "and are the leaf left open.")
+  (comment "extra pixel. A font's own `OS/2` offsets are the finer answer and")
+  (comment "`lb-script-shift-font` takes them where the font has them (D934).")
   (if (== align (lb-sub))
     (return (quot size 5)))
   (if (== align (lb-super))
     (return (quot size 3)))
   (return 0))
+
+(defn ^:pub ^I32 lb-script-shift-font [^I32 align ^I32 size ^I32 offset
+                                      ^I32 upem]
+  (comment "And the FONT's answer where it gives one (D934): `offset` is")
+  (comment "`OS/2`'s `ySubscriptYOffset` for `sub` or `ySuperscriptYOffset` for")
+  (comment "`super`, in font units, scaled to the box's size -- which is what")
+  (comment "§10.8.1's `the proper position for subscripts of the parent's box`")
+  (comment "most nearly names, since the font designer placed them. A font")
+  (comment "without the table, or with a nought there, keeps the fractions.")
+  (if (> offset 0)
+    (if (> upem 0)
+      (if (or (== align (lb-sub)) (== align (lb-super)))
+        (return (quot (* offset size) upem)))))
+  (return (lb-script-shift align size)))
 
 ;; -------------------------------------------- an atomic inline (D700)
 ;;

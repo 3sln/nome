@@ -344,8 +344,8 @@ pub fn lb_script_shift(align: i32, size: i32) -> i32 {
     // leaves to the user agent -- `the proper position for subscripts`
     // -- and so is a CHOICE, stated: a fifth of the box's own font size
     // down and a third of it up, which is Blink's arithmetic less its
-    // extra pixel. A font's own `OS/2` offsets would be the finer answer
-    // and are the leaf left open.
+    // extra pixel. A font's own `OS/2` offsets are the finer answer and
+    // `lb-script-shift-font` takes them where the font has them (D934).
     if align == lb_sub() {
         return size / 5;
     }
@@ -353,6 +353,22 @@ pub fn lb_script_shift(align: i32, size: i32) -> i32 {
         return size / 3;
     }
     return 0;
+}
+pub fn lb_script_shift_font(align: i32, size: i32, offset: i32, upem: i32) -> i32 {
+    // And the FONT's answer where it gives one (D934): `offset` is
+    // `OS/2`'s `ySubscriptYOffset` for `sub` or `ySuperscriptYOffset` for
+    // `super`, in font units, scaled to the box's size -- which is what
+    // §10.8.1's `the proper position for subscripts of the parent's box`
+    // most nearly names, since the font designer placed them. A font
+    // without the table, or with a nought there, keeps the fractions.
+    if offset > 0 {
+        if upem > 0 {
+            if (align == lb_sub()) || (align == lb_super()) {
+                return (offset * size) / upem;
+            }
+        }
+    }
+    return lb_script_shift(align, size);
 }
 pub fn lb_atomic_ascent(height: i32, baseline: i32, has: i32, visible: i32) -> i32 {
     // How far an atomic inline reaches above its baseline: the baseline

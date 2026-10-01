@@ -5998,6 +5998,12 @@ func (d *Document) lineMetrics(n int32, fs *faceSet, model *port.Cells) *port.Ce
 				lh = asc + desc
 			}
 			align, shift = d.verticalAlign(el, size, lh)
+			// AND THE FONT'S OWN SCRIPT OFFSETS (D934), where it has them.
+			if align == linebox.LbSub() {
+				shift = linebox.LbScriptShiftFont(align, size, metrics.SubscriptYOffset(face), upem)
+			} else if align == linebox.LbSuper() {
+				shift = linebox.LbScriptShiftFont(align, size, metrics.SuperscriptYOffset(face), upem)
+			}
 		}
 		// AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927): D700's
 		// conversion, `lb-atomic-*`, which no host ran. A replaced element has

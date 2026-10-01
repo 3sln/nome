@@ -176,6 +176,25 @@ pub fn x_height(b: &[u8]) -> i32 {
     }
     return crate::port::blob_i16(b, o + 86);
 }
+pub fn subscript_y_offset(b: &[u8]) -> i32 {
+    // `ySubscriptYOffset`, offset 16 of `OS/2`: how far BELOW the
+    // baseline a subscript's baseline sits, positive down, in font
+    // units -- the font's own `proper position for subscripts` (D934).
+    let o: i32 = os2_off(b);
+    if o < 0 {
+        return 0;
+    }
+    return crate::port::blob_i16(b, o + 16);
+}
+pub fn superscript_y_offset(b: &[u8]) -> i32 {
+    // `ySuperscriptYOffset`, offset 24: how far ABOVE it a superscript's
+    // sits, positive up.
+    let o: i32 = os2_off(b);
+    if o < 0 {
+        return 0;
+    }
+    return crate::port::blob_i16(b, o + 24);
+}
 pub fn strikeout_size(b: &[u8]) -> i32 {
     // `yStrikeoutSize`, offset 26 in every `OS/2` version: the font's
     // own line-through thickness in font units, and 0 without the table

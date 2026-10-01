@@ -347,8 +347,8 @@ public final class Linebox {
         // leaves to the user agent -- `the proper position for subscripts`
         // -- and so is a CHOICE, stated: a fifth of the box's own font size
         // down and a third of it up, which is Blink's arithmetic less its
-        // extra pixel. A font's own `OS/2` offsets would be the finer answer
-        // and are the leaf left open.
+        // extra pixel. A font's own `OS/2` offsets are the finer answer and
+        // `lb-script-shift-font` takes them where the font has them (D934).
         if (align == lbSub()) {
             return size / 5;
         }
@@ -356,6 +356,22 @@ public final class Linebox {
             return size / 3;
         }
         return 0;
+    }
+    public static int lbScriptShiftFont(int align, int size, int offset, int upem) {
+        // And the FONT's answer where it gives one (D934): `offset` is
+        // `OS/2`'s `ySubscriptYOffset` for `sub` or `ySuperscriptYOffset` for
+        // `super`, in font units, scaled to the box's size -- which is what
+        // §10.8.1's `the proper position for subscripts of the parent's box`
+        // most nearly names, since the font designer placed them. A font
+        // without the table, or with a nought there, keeps the fractions.
+        if (offset > 0) {
+            if (upem > 0) {
+                if ((align == lbSub()) || (align == lbSuper())) {
+                    return (offset * size) / upem;
+                }
+            }
+        }
+        return lbScriptShift(align, size);
     }
     public static int lbAtomicAscent(int height, int baseline, int has, int visible) {
         // How far an atomic inline reaches above its baseline: the baseline

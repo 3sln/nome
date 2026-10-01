@@ -2663,6 +2663,18 @@ func main() {
 		fmt.Sprint(yAt(sup, true) > yAt(sup, false)), "true")
 	check("and sub below it",
 		fmt.Sprint(yAt(sub, true) < yAt(sub, false)), "true")
+	// AND BY THE FONT'S OWN `OS/2` OFFSETS (D934), where it has them: a 12px
+	// superscript is raised `ySuperscriptYOffset` at 12px and a subscript
+	// lowered `ySubscriptYOffset`, in points 9 over the em square.
+	{
+		up := float64(metrics.UnitsPerEm(realFont))
+		raise := yAt(sup, true) - yAt(sup, false)
+		lower := yAt(sub, false) - yAt(sub, true)
+		check("and by the font's own superscript and subscript offsets",
+			fmt.Sprint(math.Abs(raise-float64(metrics.SuperscriptYOffset(realFont))*9/up) < 0.05,
+				math.Abs(lower-float64(metrics.SubscriptYOffset(realFont))*9/up) < 0.05),
+			"true true")
+	}
 	// AND A COMPUTED `font-size` PER ELEMENT (D901): every host resolved a
 	// font size against the ROOT's, so `smaller` was nought and `2em` twice the
 	// root's. A `<sup>` -- the user agent's `smaller` and `super` -- is raised

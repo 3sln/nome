@@ -178,6 +178,25 @@ public final class Metrics {
         }
         return nome.Port.blobI16(b, o + 86);
     }
+    public static int subscriptYOffset(byte[] b) {
+        // `ySubscriptYOffset`, offset 16 of `OS/2`: how far BELOW the
+        // baseline a subscript's baseline sits, positive down, in font
+        // units -- the font's own `proper position for subscripts` (D934).
+        int o = os2Off(b);
+        if (o < 0) {
+            return 0;
+        }
+        return nome.Port.blobI16(b, o + 16);
+    }
+    public static int superscriptYOffset(byte[] b) {
+        // `ySuperscriptYOffset`, offset 24: how far ABOVE it a superscript's
+        // sits, positive up.
+        int o = os2Off(b);
+        if (o < 0) {
+            return 0;
+        }
+        return nome.Port.blobI16(b, o + 24);
+    }
     public static int strikeoutSize(byte[] b) {
         // `yStrikeoutSize`, offset 26 in every `OS/2` version: the font's
         // own line-through thickness in font units, and 0 without the table

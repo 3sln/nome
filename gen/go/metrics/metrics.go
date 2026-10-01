@@ -210,6 +210,27 @@ func XHeight(b []byte) int32 {
 	return port.BlobI16(b, o+86)
 }
 
+func SubscriptYOffset(b []byte) int32 {
+	// `ySubscriptYOffset`, offset 16 of `OS/2`: how far BELOW the
+	// baseline a subscript's baseline sits, positive down, in font
+	// units -- the font's own `proper position for subscripts` (D934).
+	var o int32 = os2Off(b)
+	if o < 0 {
+		return 0
+	}
+	return port.BlobI16(b, o+16)
+}
+
+func SuperscriptYOffset(b []byte) int32 {
+	// `ySuperscriptYOffset`, offset 24: how far ABOVE it a superscript's
+	// sits, positive up.
+	var o int32 = os2Off(b)
+	if o < 0 {
+		return 0
+	}
+	return port.BlobI16(b, o+24)
+}
+
 func StrikeoutSize(b []byte) int32 {
 	// `yStrikeoutSize`, offset 26 in every `OS/2` version: the font's
 	// own line-through thickness in font units, and 0 without the table

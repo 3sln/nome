@@ -5251,6 +5251,14 @@ public sealed class Document {
                 lh = LineHeightOf(el);
                 if (lh <= 0) lh = asc + desc;
                 (vaAlign, vaShift) = VerticalAlign(el, size, lh);
+                // AND THE FONT'S OWN SCRIPT OFFSETS (D934).
+                if (vaAlign == nome.Linebox.LbSub()) {
+                    vaShift = nome.Linebox.LbScriptShiftFont(vaAlign, size,
+                        nome.Metrics.SubscriptYOffset(face), upem);
+                } else if (vaAlign == nome.Linebox.LbSuper()) {
+                    vaShift = nome.Linebox.LbScriptShiftFont(vaAlign, size,
+                        nome.Metrics.SuperscriptYOffset(face), upem);
+                }
             }
             // AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927); see the Go
             // host's `lineMetrics`.

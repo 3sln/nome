@@ -7208,6 +7208,14 @@ impl Document {
                 let (a, s) = self.vertical_align(el, size, lh);
                 align = a;
                 shift = s;
+                // AND THE FONT'S OWN SCRIPT OFFSETS (D934).
+                if align == linebox::lb_sub() {
+                    shift = linebox::lb_script_shift_font(align, size,
+                        metrics::subscript_y_offset(&face), upem);
+                } else if align == linebox::lb_super() {
+                    shift = linebox::lb_script_shift_font(align, size,
+                        metrics::superscript_y_offset(&face), upem);
+                }
             }
             // AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927); see the Go
             // host's `lineMetrics`.
