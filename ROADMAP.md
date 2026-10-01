@@ -7504,6 +7504,29 @@ is worth looking at.
       paragraph as layout reaches it (a callback in P7's loop), or block layout
       grows a shaping dependency the seam exists to avoid. P7 owns it, next to
       the host-side reader for an atomic inline's metrics.
+  - [ ] **Floats laid out at all** -- D880: `Project` hands `bl-layout` an
+    empty `flts` and nothing calls `fl-add`, so every floated box is laid
+    out in flow. Written down as its own step because "P7 owns it" had left
+    it with no item anywhere. Four pieces, which have to land together or
+    text is drawn over floats -- worse than today's fallback:
+    - **Which boxes float**: a model cell (the side, start or end) the hosts
+      set from `float`, and a pre-pass beside `rd-shrink-inline-blocks` that
+      gives an `auto`-width float its `fit-content` width before the text
+      pass, because its own lines are broken at that width.
+    - **Placing them**: `fl-add` at the current content position as layout
+      reaches a float child, the child taken out of the flow. `flts` is read
+      in the coordinate space of the box being laid out, which is right only
+      at a BFC root -- so a non-BFC child needs the floats translated by its
+      offset on the way down and back, and the offset is not final until its
+      margins collapse (LayoutNG's BFC-offset resolution, P3.5's open leaf);
+      a BFC child starts an empty list, the parent's saved on `kidbuf`.
+    - **Lines beside them**: each paragraph's top and the bands at it,
+      recorded by layout; a second text pass breaks those paragraphs with a
+      per-line width and offset (`ln-fit-band`'s model, the expected line
+      height as input) and bakes the offset into the runs, so paint needs
+      nothing.
+    - **The loop**: re-run layout when a paragraph's lines changed, capped,
+      in the rounds `Project` already counts.
   - [x] **`clear` in block layout.** `bl-layout` asks `fl-clear`, and
     `nome.adjoin` gained `af-clear` — the PROPERTY, where `af-clearance` is
     whether clearance was introduced. `bb blocklayout` — **118 of 118**,
