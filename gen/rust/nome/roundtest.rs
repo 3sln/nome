@@ -2715,3 +2715,135 @@ fn test_a_placement_is_a_physical_point() {
     crate::port::assert_eq(rd_fp_at(placed, 1, rd_fp_block()), 0, "at the top");
     crate::port::assert_eq(rd_fp_at(placed, 2, rd_fp_inline()), 3200, "and the second to its left");
 }
+pub(crate) fn rpb_box(mut boxes: &mut crate::port::Cells, first: i32, count: i32) -> i32 {
+    // One box row -- `bf-el`, `bf-outer`, `bf-inner` and `bf-marker`
+    // unused by anything this file asks, so a plain block with no
+    // marker.
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, ot_block());
+    crate::port::cells_push(boxes, it_flow());
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, first);
+    crate::port::cells_push(boxes, count);
+    crate::port::cells_push(boxes, -1);
+    return 0;
+}
+#[test]
+fn test_rd_para_bands_filters_by_order_page_bfc_and_overlap() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(kids, 1);
+    crate::port::cells_push(kids, 2);
+    crate::port::cells_push(kids, 3);
+    crate::port::cells_push(kids, 4);
+    crate::port::cells_push(kids, 6);
+    crate::port::cells_push(kids, 7);
+    crate::port::cells_push(kids, 8);
+    crate::port::cells_push(kids, 5);
+    rpb_box(boxes, 0, 2);
+    rpb_box(boxes, 2, 5);
+    rpb_box(boxes, 7, 1);
+    rpb_box(boxes, -1, 0);
+    rpb_box(boxes, -1, 0);
+    rpb_box(boxes, -1, 0);
+    rpb_box(boxes, -1, 0);
+    rpb_box(boxes, -1, 0);
+    rpb_box(boxes, -1, 0);
+    af_push(facts, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0);
+    af_push(facts, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    bm_push(model, 5, 0, 10, 0, 0, 0, 0, 0, 30, 50);
+    bm_set_float(model, 3, 1);
+    bm_push(model, 5, 0, 10, 0, 0, 0, 0, 0, 30, 50);
+    bm_set_float(model, 4, 1);
+    bm_push(model, 5, 0, 10, 0, 0, 0, 0, 0, 30, 50);
+    bm_set_float(model, 5, 1);
+    bm_push(model, 5, 0, 10, 0, 0, 0, 0, 0, 30, 50);
+    bm_set_float(model, 6, 1);
+    bm_push(model, 0, 0, 0, 0, 3, 3, 5, 5, 100, 300);
+    bm_push(model, 5, 0, 10, 0, 0, 0, 0, 0, 30, 50);
+    bm_set_float(model, 8, 2);
+    let nb: i32 = wm_horizontal_tb();
+    fr_push(frags, 0, 0, 0, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 1, 0, 0, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 2, 0, 0, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 3, 50, 30, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 4, 50, 30, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 5, 50, 30, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 6, 50, 30, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 7, 300, 100, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 8, 50, 30, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 3);
+    crate::port::cells_push(placed, 3);
+    crate::port::cells_push(placed, 100);
+    crate::port::cells_push(placed, 200);
+    crate::port::cells_push(placed, 1);
+    crate::port::cells_push(placed, 4);
+    crate::port::cells_push(placed, 4);
+    crate::port::cells_push(placed, 100);
+    crate::port::cells_push(placed, 200);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 5);
+    crate::port::cells_push(placed, 5);
+    crate::port::cells_push(placed, 100);
+    crate::port::cells_push(placed, 200);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 6);
+    crate::port::cells_push(placed, 6);
+    crate::port::cells_push(placed, 100);
+    crate::port::cells_push(placed, 900);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 7);
+    crate::port::cells_push(placed, 7);
+    crate::port::cells_push(placed, 20);
+    crate::port::cells_push(placed, 150);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 8);
+    crate::port::cells_push(placed, 8);
+    crate::port::cells_push(placed, 100);
+    crate::port::cells_push(placed, 200);
+    let mut b: i32 = 0;
+    while b < 9 {
+        if b == 7 {
+            crate::port::cells_push(lines, 3);
+            crate::port::cells_push(lines, 0);
+        } else {
+            crate::port::cells_push(lines, 0);
+            crate::port::cells_push(lines, 0);
+        }
+        b += 1;
+    }
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, out), 1, "only the float beside the paragraph survives every filter");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_para()), 7, "tagged with the paragraph");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_side()), 0, "the start side");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_start()), 65, "the float's margin, not its border, edge");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_end()), 125, "");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_block_start()), 42, "");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_block_end()), 77, "");
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, out), 1, "and asking twice answers the same count");
+    crate::port::assert_eq(rd_para_flts(out, 7, scratch), 1, "one float for the paragraph");
+    crate::port::assert_eq(crate::port::cells_at(scratch, 0), 0, "the side");
+    crate::port::assert_eq(crate::port::cells_at(scratch, 1), 65, "inline-start");
+    crate::port::assert_eq(crate::port::cells_at(scratch, 2), 125, "inline-end");
+    crate::port::assert_eq(crate::port::cells_at(scratch, 3), 42, "block-start");
+    crate::port::assert_eq(crate::port::cells_at(scratch, 4), 77, "block-end");
+    crate::port::assert_eq(rd_para_flts(out, 3, scratch), 0, "a float itself has no bands of its own");
+    crate::port::assert_eq(crate::port::cells_len(scratch), 0, "and its scratch arena comes back empty");
+}

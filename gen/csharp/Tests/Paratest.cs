@@ -701,6 +701,46 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaLinesIndent(run, buf, 30, @out, -10), 1, "and a hanging indent of ten fits all four on the first");
     }
     [Xunit.Fact]
+    public static void TestPaLinesBandIsPaLinesIndentWithNoFloats() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells spots = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        FourIdeographs(run);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.AssertEq(Para.PaLinesBand(run, buf, 40, @out, 15, flts, spots, 0, 10), 2, "an empty arena narrows nothing: the same two lines");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 0), 20, "the first, indent and all");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 1), 20, "and the second");
+    }
+    [Xunit.Fact]
+    public static void TestPaLinesBandNarrowsTheBandBesideAFloat() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells spots = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        FourIdeographs(run);
+        ShapeEvenly(buf, run, 10);
+        nome.Port.CellsPush(flts, 0);
+        nome.Port.CellsPush(flts, 0);
+        nome.Port.CellsPush(flts, 15);
+        nome.Port.CellsPush(flts, 0);
+        nome.Port.CellsPush(flts, 10);
+        nome.Port.AssertEq(Para.PaLinesBand(run, buf, 40, @out, 0, flts, spots, 0, 10), 2, "two ideographs beside the float, two below it");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 0), 20, "the first line's own two");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 1), 20, "and the rest, past the float");
+        nome.Port.AssertEq(Lines.LnSpotInline(spots, 0), 15, "the first line starts past it");
+        nome.Port.AssertEq(Lines.LnSpotTop(spots, 0), 0, "");
+        nome.Port.AssertEq(Lines.LnSpotInline(spots, 1), 0, "the second starts at the edge");
+        nome.Port.AssertEq(Lines.LnSpotTop(spots, 1), 10, "one line height down");
+        nome.Port.AssertEq(Para.PaBandAvail(flts, spots, 0, 10, 40), 25, "the first line's own room, not the column's");
+        nome.Port.AssertEq(Para.PaBandAvail(flts, spots, 1, 10, 40), 40, "the second line's room is the whole column");
+        nome.Port.AssertEq(Para.PaLinesBand(run, buf, 40, @out, 15, flts, spots, 0, 10), 2, "one ideograph first, the other three after");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 0), 10, "the indent leaves room for one");
+        nome.Port.AssertEq(Lines.LnLineWidth(@out, 1), 30, "and the rest follow, unindented");
+    }
+    [Xunit.Fact]
     public static void TestKeepAllIsRelaxedRatherThanOverflowing() {
         nome.Port.Cells run = nome.Port.NewCells();
         nome.Port.Cells buf = nome.Port.NewCells();

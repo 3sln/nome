@@ -32,13 +32,14 @@
                                 sh-cluster-at sh-buffer-len sh-append
                                 sh-attached-to sh-hidden-at]]
             [nome.lines :refer [ln-line-count ln-line-start ln-line-end
-                                ln-line-width]]
+                                ln-line-width ln-spot-inline ln-spot-top]]
             [nome.para :refer [pa-context pa-inline-box pa-gather pa-lines
                                pa-height pa-line-height pa-line-top
                                pa-first-line pa-lines-of pa-owner-of
                                pa-metric-at pa-line-boxes pa-line-box-height
                                pa-height-of pa-line-top-of pa-atomic-box
                                pa-object pa-object-widths pa-lines-t pa-lines-indent pa-run-of
+                               pa-lines-band pa-band-avail
                                pa-text-stride
                                pa-text-strictness pa-text-words pa-text-cjk
                                pa-text-wrap pa-text-at pa-text-tailor
@@ -842,6 +843,51 @@
     (assert-eq (pa-lines-indent run buf 30 out 0) 2 "thirty takes three and one")
     (assert-eq (pa-lines-indent run buf 30 out -10) 1
                "and a hanging indent of ten fits all four on the first")))
+
+;; `pa-lines-band` (P3.13 S3) IS THE SAME LOOP BESIDE A FLOAT, dormant until
+;; S4 feeds it a real `flts` -- an empty one is `pa-lines-indent` over
+;; again, and that is the first thing this proves.
+(deftest test-pa-lines-band-is-pa-lines-indent-with-no-floats
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells spots (new-cells)
+        ^Cells flts (new-cells)]
+    (four-ideographs run)
+    (shape-evenly buf run 10)
+    (assert-eq (pa-lines-band run buf 40 out 15 flts spots 0 10) 2
+               "an empty arena narrows nothing: the same two lines")
+    (assert-eq (ln-line-width out 0) 20 "the first, indent and all")
+    (assert-eq (ln-line-width out 1) 20 "and the second")))
+
+;; A START-SIDE FLOAT NARROWS ONLY THE LINES BESIDE IT, the same column of
+;; forty -- fifteen wide and one line (0 to 10) deep, so the band is
+;; twenty-five while the first line is on it and the full forty once the
+;; second line has passed it.
+(deftest test-pa-lines-band-narrows-the-band-beside-a-float
+  (let [^Cells run (new-cells) ^Cells buf (new-cells)
+        ^Cells out (new-cells) ^Cells spots (new-cells)
+        ^Cells flts (new-cells)]
+    (four-ideographs run)
+    (shape-evenly buf run 10)
+    (cells-push flts 0) (cells-push flts 0) (cells-push flts 15)
+    (cells-push flts 0) (cells-push flts 10)
+    (assert-eq (pa-lines-band run buf 40 out 0 flts spots 0 10) 2
+               "two ideographs beside the float, two below it")
+    (assert-eq (ln-line-width out 0) 20 "the first line's own two")
+    (assert-eq (ln-line-width out 1) 20 "and the rest, past the float")
+    (assert-eq (ln-spot-inline spots 0) 15 "the first line starts past it")
+    (assert-eq (ln-spot-top spots 0) 0 "")
+    (assert-eq (ln-spot-inline spots 1) 0 "the second starts at the edge")
+    (assert-eq (ln-spot-top spots 1) 10 "one line height down")
+    (assert-eq (pa-band-avail flts spots 0 10 40) 25
+               "the first line's own room, not the column's")
+    (assert-eq (pa-band-avail flts spots 1 10 40) 40
+               "the second line's room is the whole column")
+    ;; AND THE INDENT NARROWS WHAT THE FLOAT LEFT, not the column: fifteen
+    ;; off twenty-five is ten, which holds one ideograph rather than two.
+    (assert-eq (pa-lines-band run buf 40 out 15 flts spots 0 10) 2
+               "one ideograph first, the other three after")
+    (assert-eq (ln-line-width out 0) 10 "the indent leaves room for one")
+    (assert-eq (ln-line-width out 1) 30 "and the rest follow, unindented")))
 
 (deftest test-keep-all-is-relaxed-rather-than-overflowing
   (let [^Cells run (new-cells) ^Cells buf (new-cells)

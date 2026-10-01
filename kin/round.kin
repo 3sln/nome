@@ -44,7 +44,7 @@
                                     gp-col-span gp-row-span]]
             [nome.gridtrack :refer [gt-auto gt-resolve gt-definite gt-size gt-base
                                     gt-under-max]]
-            [nome.adjoin :refer [af-at af-flow af-height-auto]]
+            [nome.adjoin :refer [af-at af-flow af-height-auto af-bfc af-root]]
             [nome.flexline :refer [fx-resolve fx-collect fx-count fx-hypothetical
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.blocklayout :refer [bl-layout bl-break-at bl-before
@@ -65,7 +65,7 @@
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab
-                                      bm-grid-w bm-float]]
+                                      bm-grid-w bm-float bl-line-count]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
             [nome.flexmain :refer [mn-spread]]
             [nome.positioned :refer [po-inline po-block po-start po-size
@@ -1897,6 +1897,196 @@
             (return p))
           (set p (+ p 1))))
     (return -1)))
+
+;; ---------------------------------------- a paragraph's float bands (S3)
+;;
+;; DESIGN NOTE, for S4's hosts: `rd-para-bands` walks every paragraph box
+;; (every box `bl-line-count` says has lines) in BOX ORDER and, for each,
+;; every float box that PRECEDES it (a smaller box id -- `kin/boxtree.kin`
+;; assigns ids in document order, so a smaller id is an earlier box), shares
+;; its nearest BFC-root ancestor, landed on the same page, and whose margin
+;; box overlaps the paragraph's own block range. `out` is one row of SIX
+;; CELLS per (paragraph, float) pair it keeps -- `rd-bands-stride`, in the
+;; order `rd-bands-*` names: the PARAGRAPH's own box id, then the float's
+;; `nome.floats` row verbatim (side, inline-start, inline-end, block-start,
+;; block-end) TRANSLATED INTO THE PARAGRAPH'S CONTENT BOX -- the same frame
+;; `pa-lines-band` (kin/para.kin) and every `nome.floats` reader already
+;; assumes, so a caller hands the slice straight to `fl-band-*` with no
+;; conversion of its own. Rows are not grouped or sorted by paragraph --
+;; `rd-para-flts` is the filter, a linear scan by box id into a caller's
+;; scratch arena, exactly `rd-place-links`' own pattern for `placed` -- and
+;; EMPTY IS THE WHOLE POINT: nothing calls this from the page path yet (S4),
+;; so every paragraph's scratch arena comes back with nothing in it and the
+;; old, un-banded path runs byte for byte.
+;;
+;; THE FRAME IS PHYSICAL AND ASSUMED HORIZONTAL, which is the one
+;; simplification S4 inherits: `placed`'s coordinates are already physical
+;; (D931) and this reads them as inline-is-x, block-is-y -- right for
+;; `horizontal-tb` and the gap a vertical writing mode would have to close.
+;; `rd-first-placement` is asked for both the paragraph and the float, so a
+;; box fragmented across pages is read at its FIRST placement only -- the
+;; same known gap S2 left floats with (an unfitting float overflows whole,
+;; not fragments), and not a new one.
+;;
+;; NO PARENT POINTER EXISTS ON A BOX (`kin/boxtree.kin`'s rows are
+;; child-lists, walked top-down only), so `rd-bfc-of` finds one by SCANNING
+;; every box's children for the box asked about -- once per ancestor level,
+;; which is cheap here because nothing calls this from a path `bb engine`
+;; reaches.
+
+(defn ^I32 rd-box-parent [^Cells boxes ^Cells kids ^I32 box]
+  (comment "The one box that lists `box` among its children, or -1 for the")
+  (comment "box nothing does -- the tree's own root, or a box a caller")
+  (comment "passed that is not in it at all.")
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 p 0]
+    (while (< p n)
+      (do (let [^I32 count (bx-at boxes p (bf-count))
+                ^:mut ^I32 k 0]
+            (while (< k count)
+              (do (if (== (bx-kid boxes kids p k) box)
+                    (return p))
+                  (set k (+ k 1)))))
+          (set p (+ p 1))))
+    (return -1)))
+
+(defn ^I32 rd-bfc-of [^Cells boxes ^Cells kids ^Cells facts ^I32 box]
+  (comment "The nearest ancestor whose floats `box` would join or be read")
+  (comment "against -- `af-bfc`, walked up from `box`'s PARENT, which is")
+  (comment "where `bl-isolated` resets the arena for a box that establishes")
+  (comment "one: its descendants' floats are its own, and belong to no box")
+  (comment "above or below it. The walk also stops at `af-root` (a fragment")
+  (comment "parse's own root has no parent to ask), and a box with neither")
+  (comment "above it -- the document root -- is its own answer.")
+  (let [^:mut ^I32 p (rd-box-parent boxes kids box)]
+    (while (>= p 0)
+      (do (if (== (af-at facts p (af-bfc)) 1)
+            (return p))
+          (if (== (af-at facts p (af-root)) 1)
+            (return p))
+          (set p (rd-box-parent boxes kids p))))
+    (return box)))
+
+(defn ^I32 rd-is-float [^Cells facts ^Cells model ^I32 box]
+  (comment "The same test `bl-layout` itself makes (D978): a child is a")
+  (comment "float only once `af-flow` is 0 AND `bm-float` is not -- today")
+  (comment "every host keeps `af-flow` 1, so this is never true from a real")
+  (comment "document and `rd-para-bands` finds nothing to band.")
+  (if (!= (af-at facts box (af-flow)) 0)
+    (return 0))
+  (if (== (bm-at model box (bm-float)) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 rd-bands-stride [] (return 6))
+(defn ^:pub ^I32 rd-bands-para [] (return 0))
+(defn ^:pub ^I32 rd-bands-side [] (return 1))
+(defn ^:pub ^I32 rd-bands-inline-start [] (return 2))
+(defn ^:pub ^I32 rd-bands-inline-end [] (return 3))
+(defn ^:pub ^I32 rd-bands-block-start [] (return 4))
+(defn ^:pub ^I32 rd-bands-block-end [] (return 5))
+
+(defn ^:pub ^I32 rd-bands-count [^Cells bands]
+  (return (quot (cells-len bands) (rd-bands-stride))))
+
+(defn ^:pub ^I32 rd-bands-at [^Cells bands ^I32 i ^I32 field]
+  (return (cells-at bands (+ (* i (rd-bands-stride)) field))))
+
+(defn ^I32 rd-para-bands-one [^Cells frags ^Cells placed ^Cells boxes
+                             ^Cells kids ^Cells facts ^Cells model
+                             ^I32 para ^:mut ^Cells out]
+  (comment "One paragraph's rows, appended to `out` -- see `rd-para-bands`")
+  (comment "for the arena `out` ends up holding.")
+  (let [^I32 pp (rd-first-placement placed para)]
+    (if (< pp 0)
+      (return 0))
+    (let [^I32 ppage (rd-fp-at placed pp (rd-fp-page))
+          ^I32 pfrag (rd-fp-at placed pp (rd-fp-frag))
+          ^I32 pbx (rd-fp-at placed pp (rd-fp-inline))
+          ^I32 pby (rd-fp-at placed pp (rd-fp-block))
+          ^I32 pcx (+ pbx (bm-at model para (bm-edges-inline-start)))
+          ^I32 pcy (+ pby (bm-at model para (bm-edges-block-start)))
+          ^I32 pbfc (rd-bfc-of boxes kids facts para)
+          ^I32 pheight (- (fr-at frags pfrag (ff-block-size))
+                          (+ (bm-at model para (bm-edges-block-start))
+                             (bm-at model para (bm-edges-block-end))))
+          ^:mut ^I32 f 0]
+      (while (< f para)
+        (do (if (== (rd-is-float facts model f) 1)
+              (if (== (rd-bfc-of boxes kids facts f) pbfc)
+                (let [^I32 fp (rd-first-placement placed f)]
+                  (if (>= fp 0)
+                    (if (== (rd-fp-at placed fp (rd-fp-page)) ppage)
+                      (let [^I32 fbx (rd-fp-at placed fp (rd-fp-inline))
+                            ^I32 fby (rd-fp-at placed fp (rd-fp-block))
+                            ^I32 ffrag (rd-fp-at placed fp (rd-fp-frag))
+                            ^I32 side (- (bm-at model f (bm-float)) 1)
+                            ^I32 mis (bl-margin (bm-at model f
+                                                       (bm-margin-inline-start)))
+                            ^I32 mie (bl-margin (bm-at model f
+                                                       (bm-margin-inline-end)))
+                            ^I32 mbs (bl-margin (bm-at model f
+                                                       (bm-margin-block-start)))
+                            ^I32 mbe (bl-margin (bm-at model f
+                                                       (bm-margin-block-end)))
+                            ^I32 fw (fr-at frags ffrag (ff-inline-size))
+                            ^I32 fh (fr-at frags ffrag (ff-block-size))
+                            ^I32 is (- (- fbx mis) pcx)
+                            ^I32 ie (- (+ (+ fbx fw) mie) pcx)
+                            ^I32 bs (- (- fby mbs) pcy)
+                            ^I32 be (- (+ (+ fby fh) mbe) pcy)]
+                        (if (!= bs be)
+                          (if (> be 0)
+                            (if (< bs pheight)
+                              (do (cells-push out para)
+                                  (cells-push out side)
+                                  (cells-push out is)
+                                  (cells-push out ie)
+                                  (cells-push out bs)
+                                  (cells-push out be)))))))))))
+            (set f (+ f 1)))))
+    (return 0)))
+
+(defn ^:pub ^I32 rd-para-bands [^Cells frags ^Cells placed ^Cells boxes
+                                ^Cells kids ^Cells facts ^Cells model
+                                ^Cells lines ^:mut ^Cells out]
+  (comment "Every paragraph's float bands, post-layout and dormant (P3.13")
+  (comment "S3) -- see the design note above `rd-box-parent` for the arena")
+  (comment "`out` holds. Answers the row count.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 p 0]
+    (while (< p n)
+      (do (if (> (bl-line-count lines p) 0)
+            (rd-para-bands-one frags placed boxes kids facts model p out))
+          (set p (+ p 1))))
+    (return (rd-bands-count out))))
+
+(defn ^:pub ^I32 rd-para-flts [^Cells bands ^I32 box ^:mut ^Cells scratch]
+  (comment "One paragraph's float arena, filtered out of `rd-para-bands`'")
+  (comment "rows by box id -- `nome.floats`' own five cells per row, ready")
+  (comment "for `pa-lines-band` or any other `nome.floats` reader. EMPTY")
+  (comment "WHEN NOTHING MATCHES, which is every paragraph today: `bands`")
+  (comment "has no rows until something calls `rd-para-bands` from the page")
+  (comment "path, and S4 is what does that. Answers how many it copied.")
+  (cells-drop scratch 0)
+  (let [^I32 n (rd-bands-count bands)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 got 0]
+    (while (< i n)
+      (do (if (== (rd-bands-at bands i (rd-bands-para)) box)
+            (do (cells-push scratch (rd-bands-at bands i (rd-bands-side)))
+                (cells-push scratch
+                            (rd-bands-at bands i (rd-bands-inline-start)))
+                (cells-push scratch
+                            (rd-bands-at bands i (rd-bands-inline-end)))
+                (cells-push scratch
+                            (rd-bands-at bands i (rd-bands-block-start)))
+                (cells-push scratch
+                            (rd-bands-at bands i (rd-bands-block-end)))
+                (set got (+ got 1))))
+          (set i (+ i 1))))
+    (return got)))
 
 (defn ^:pub ^I32 rd-link-stride [] (return 6))
 

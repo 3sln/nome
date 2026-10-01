@@ -713,6 +713,46 @@ fn test_text_indent_shortens_the_first_line() {
     crate::port::assert_eq(pa_lines_indent(run, buf, 30, out, -10), 1, "and a hanging indent of ten fits all four on the first");
 }
 #[test]
+fn test_pa_lines_band_is_pa_lines_indent_with_no_floats() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    four_ideographs(run);
+    shape_evenly(buf, run, 10);
+    crate::port::assert_eq(pa_lines_band(run, buf, 40, out, 15, flts, spots, 0, 10), 2, "an empty arena narrows nothing: the same two lines");
+    crate::port::assert_eq(ln_line_width(out, 0), 20, "the first, indent and all");
+    crate::port::assert_eq(ln_line_width(out, 1), 20, "and the second");
+}
+#[test]
+fn test_pa_lines_band_narrows_the_band_beside_a_float() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    four_ideographs(run);
+    shape_evenly(buf, run, 10);
+    crate::port::cells_push(flts, 0);
+    crate::port::cells_push(flts, 0);
+    crate::port::cells_push(flts, 15);
+    crate::port::cells_push(flts, 0);
+    crate::port::cells_push(flts, 10);
+    crate::port::assert_eq(pa_lines_band(run, buf, 40, out, 0, flts, spots, 0, 10), 2, "two ideographs beside the float, two below it");
+    crate::port::assert_eq(ln_line_width(out, 0), 20, "the first line's own two");
+    crate::port::assert_eq(ln_line_width(out, 1), 20, "and the rest, past the float");
+    crate::port::assert_eq(ln_spot_inline(spots, 0), 15, "the first line starts past it");
+    crate::port::assert_eq(ln_spot_top(spots, 0), 0, "");
+    crate::port::assert_eq(ln_spot_inline(spots, 1), 0, "the second starts at the edge");
+    crate::port::assert_eq(ln_spot_top(spots, 1), 10, "one line height down");
+    crate::port::assert_eq(pa_band_avail(flts, spots, 0, 10, 40), 25, "the first line's own room, not the column's");
+    crate::port::assert_eq(pa_band_avail(flts, spots, 1, 10, 40), 40, "the second line's room is the whole column");
+    crate::port::assert_eq(pa_lines_band(run, buf, 40, out, 15, flts, spots, 0, 10), 2, "one ideograph first, the other three after");
+    crate::port::assert_eq(ln_line_width(out, 0), 10, "the indent leaves room for one");
+    crate::port::assert_eq(ln_line_width(out, 1), 30, "and the rest follow, unindented");
+}
+#[test]
 fn test_keep_all_is_relaxed_rather_than_overflowing() {
     let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();

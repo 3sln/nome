@@ -137,7 +137,7 @@ pub(crate) fn ln_cluster_fit(text: &mut crate::port::Cells, buf: &mut crate::por
     }
     return best;
 }
-pub(crate) fn ln_line_break_at(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, start: i32, tailor: i32, overflow: i32) -> i32 {
+pub fn ln_line_break_at(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, start: i32, tailor: i32, overflow: i32) -> i32 {
     // Where ONE line ends, with both fallbacks applied: the greedy
     // scan, and then what to do when what it found does not fit.
     // 
@@ -219,7 +219,7 @@ pub fn ln_spot_top(spots: &mut crate::port::Cells, i: i32) -> i32 {
     // under it down as well.
     return crate::port::cells_at(spots, (i * ln_spot_stride()) + 1);
 }
-pub(crate) fn ln_band_to(top: i32, height: i32) -> i32 {
+pub fn ln_band_to(top: i32, height: i32) -> i32 {
     // The end of the block range a line occupies, which is the range
     // the band is asked about.
     // 

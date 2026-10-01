@@ -10,6 +10,7 @@ import (
 	"nome/cmap"
 	"nome/display"
 	"nome/dom"
+	"nome/floats"
 	"nome/linebox"
 	"nome/linebreak"
 	"nome/lines"
@@ -663,6 +664,52 @@ func PaLinesIndent(para *port.Cells, buf *port.Cells, avail int32, out *port.Cel
 	// `text-indent`, already a length (D888).
 	lines.LnFitTi(para, buf, avail, out, 0, lines.LnOwNormal(), indent)
 	return lines.LnLineCount(out)
+}
+
+func PaLinesBand(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells, indent int32, flts *port.Cells, spots *port.Cells, top int32, height int32) int32 {
+	// `ln-fit-band` with the first line `indent` narrower (D888),
+	// dormant until S4 feeds it a real `flts`: an empty one leaves
+	// every band the whole column, the same column `pa-lines-indent`
+	// narrows for the first line alone.
+	var n int32 = port.CellsLen(para)
+	var start int32 = 0
+	var at int32 = top
+	port.CellsDrop(out, 0)
+	port.CellsDrop(spots, 0)
+	if n == 0 {
+		return 0
+	}
+	for start < n {
+		at = lines.LnLineShift(para, buf, avail, flts, at, height, start)
+		var band int32 = floats.FlBandWidth(flts, at, lines.LnBandTo(at, height), avail)
+		var room int32 = band
+		if start == 0 {
+			room = band - indent
+		}
+		if room < 0 {
+			room = 0
+		}
+		var best int32 = lines.LnLineBreakAt(para, buf, room, start, 0, lines.LnOwNormal())
+		port.CellsPush(out, start)
+		port.CellsPush(out, best)
+		port.CellsPush(out, lines.LnWidth(para, buf, start, best))
+		port.CellsPush(spots, floats.FlBandStart(flts, at, lines.LnBandTo(at, height)))
+		port.CellsPush(spots, at)
+		start = best
+		at += height
+	}
+	return lines.LnLineCount(out)
+}
+
+func PaBandAvail(flts *port.Cells, spots *port.Cells, line int32, height int32, avail int32) int32 {
+	// The room a banded line's own alignment has, which is not
+	// `avail` any more once a float has narrowed it: `text-align`'s
+	// `right`/`center`/`justify` measure against what the LINE could
+	// hold, and `ln-spot-top` says where that line sits -- the same
+	// block offset `pa-lines-band` asked the band about when it broke
+	// the line.
+	var top int32 = lines.LnSpotTop(spots, line)
+	return floats.FlBandWidth(flts, top, lines.LnBandTo(top, height), avail)
 }
 
 func PaLines(para *port.Cells, buf *port.Cells, avail int32, out *port.Cells) int32 {

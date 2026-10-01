@@ -623,6 +623,50 @@ public static class Para {
         Lines.LnFitTi(para, buf, avail, @out, 0, Lines.LnOwNormal(), indent);
         return Lines.LnLineCount(@out);
     }
+    public static int PaLinesBand(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells @out, int indent, nome.Port.Cells flts, nome.Port.Cells spots, int top, int height) {
+        // `ln-fit-band` with the first line `indent` narrower (D888),
+        // dormant until S4 feeds it a real `flts`: an empty one leaves
+        // every band the whole column, the same column `pa-lines-indent`
+        // narrows for the first line alone.
+        int n = nome.Port.CellsLen(para);
+        int start = 0;
+        int at = top;
+        nome.Port.CellsDrop(@out, 0);
+        nome.Port.CellsDrop(spots, 0);
+        if (n == 0) {
+            return 0;
+        }
+        while (start < n) {
+            at = Lines.LnLineShift(para, buf, avail, flts, at, height, start);
+            int band = Floats.FlBandWidth(flts, at, Lines.LnBandTo(at, height), avail);
+            int room = band;
+            if (start == 0) {
+                room = band - indent;
+            }
+            if (room < 0) {
+                room = 0;
+            }
+            int best = Lines.LnLineBreakAt(para, buf, room, start, 0, Lines.LnOwNormal());
+            nome.Port.CellsPush(@out, start);
+            nome.Port.CellsPush(@out, best);
+            nome.Port.CellsPush(@out, Lines.LnWidth(para, buf, start, best));
+            nome.Port.CellsPush(spots, Floats.FlBandStart(flts, at, Lines.LnBandTo(at, height)));
+            nome.Port.CellsPush(spots, at);
+            start = best;
+            at += height;
+        }
+        return Lines.LnLineCount(@out);
+    }
+    public static int PaBandAvail(nome.Port.Cells flts, nome.Port.Cells spots, int line, int height, int avail) {
+        // The room a banded line's own alignment has, which is not
+        // `avail` any more once a float has narrowed it: `text-align`'s
+        // `right`/`center`/`justify` measure against what the LINE could
+        // hold, and `ln-spot-top` says where that line sits -- the same
+        // block offset `pa-lines-band` asked the band about when it broke
+        // the line.
+        int top = Lines.LnSpotTop(spots, line);
+        return Floats.FlBandWidth(flts, top, Lines.LnBandTo(top, height), avail);
+    }
     public static int PaLines(nome.Port.Cells para, nome.Port.Cells buf, int avail, nome.Port.Cells @out) {
         // The paragraph into lines, which is `nome.lines`' answer under a
         // name that says which stage it is. `buf` is the SHAPED paragraph,

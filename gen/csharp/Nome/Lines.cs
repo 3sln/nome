@@ -135,7 +135,7 @@ public static class Lines {
         }
         return best;
     }
-    internal static int LnLineBreakAt(nome.Port.Cells text, nome.Port.Cells buf, int avail, int start, int tailor, int overflow) {
+    public static int LnLineBreakAt(nome.Port.Cells text, nome.Port.Cells buf, int avail, int start, int tailor, int overflow) {
         // Where ONE line ends, with both fallbacks applied: the greedy
         // scan, and then what to do when what it found does not fit.
         // 
@@ -217,7 +217,7 @@ public static class Lines {
         // under it down as well.
         return nome.Port.CellsAt(spots, (i * LnSpotStride()) + 1);
     }
-    internal static int LnBandTo(int top, int height) {
+    public static int LnBandTo(int top, int height) {
         // The end of the block range a line occupies, which is the range
         // the band is asked about.
         // 

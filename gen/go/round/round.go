@@ -1715,6 +1715,195 @@ func RdFirstPlacement(placed *port.Cells, box int32) int32 {
 	return -1
 }
 
+func rdBoxParent(boxes *port.Cells, kids *port.Cells, box int32) int32 {
+	// The one box that lists `box` among its children, or -1 for the
+	// box nothing does -- the tree's own root, or a box a caller
+	// passed that is not in it at all.
+	var n int32 = boxtree.BxCount(boxes)
+	var p int32 = 0
+	for p < n {
+		var count int32 = boxtree.BxAt(boxes, p, boxtree.BfCount())
+		var k int32 = 0
+		for k < count {
+			if boxtree.BxKid(boxes, kids, p, k) == box {
+				return p
+			}
+			k += 1
+		}
+		p += 1
+	}
+	return -1
+}
+
+func rdBfcOf(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32) int32 {
+	// The nearest ancestor whose floats `box` would join or be read
+	// against -- `af-bfc`, walked up from `box`'s PARENT, which is
+	// where `bl-isolated` resets the arena for a box that establishes
+	// one: its descendants' floats are its own, and belong to no box
+	// above or below it. The walk also stops at `af-root` (a fragment
+	// parse's own root has no parent to ask), and a box with neither
+	// above it -- the document root -- is its own answer.
+	var p int32 = rdBoxParent(boxes, kids, box)
+	for p >= 0 {
+		if adjoin.AfAt(facts, p, adjoin.AfBfc()) == 1 {
+			return p
+		}
+		if adjoin.AfAt(facts, p, adjoin.AfRoot()) == 1 {
+			return p
+		}
+		p = rdBoxParent(boxes, kids, p)
+	}
+	return box
+}
+
+func rdIsFloat(facts *port.Cells, model *port.Cells, box int32) int32 {
+	// The same test `bl-layout` itself makes (D978): a child is a
+	// float only once `af-flow` is 0 AND `bm-float` is not -- today
+	// every host keeps `af-flow` 1, so this is never true from a real
+	// document and `rd-para-bands` finds nothing to band.
+	if adjoin.AfAt(facts, box, adjoin.AfFlow()) != 0 {
+		return 0
+	}
+	if blocklayout.BmAt(model, box, blocklayout.BmFloat()) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func RdBandsStride() int32 {
+	return 6
+}
+
+func RdBandsPara() int32 {
+	return 0
+}
+
+func RdBandsSide() int32 {
+	return 1
+}
+
+func RdBandsInlineStart() int32 {
+	return 2
+}
+
+func RdBandsInlineEnd() int32 {
+	return 3
+}
+
+func RdBandsBlockStart() int32 {
+	return 4
+}
+
+func RdBandsBlockEnd() int32 {
+	return 5
+}
+
+func RdBandsCount(bands *port.Cells) int32 {
+	return port.CellsLen(bands) / RdBandsStride()
+}
+
+func RdBandsAt(bands *port.Cells, i int32, field int32) int32 {
+	return port.CellsAt(bands, (i*RdBandsStride())+field)
+}
+
+func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, para int32, out *port.Cells) int32 {
+	// One paragraph's rows, appended to `out` -- see `rd-para-bands`
+	// for the arena `out` ends up holding.
+	var pp int32 = RdFirstPlacement(placed, para)
+	if pp < 0 {
+		return 0
+	}
+	var ppage int32 = RdFpAt(placed, pp, RdFpPage())
+	var pfrag int32 = RdFpAt(placed, pp, RdFpFrag())
+	var pbx int32 = RdFpAt(placed, pp, RdFpInline())
+	var pby int32 = RdFpAt(placed, pp, RdFpBlock())
+	var pcx int32 = pbx + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())
+	var pcy int32 = pby + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())
+	var pbfc int32 = rdBfcOf(boxes, kids, facts, para)
+	var pheight int32 = fragment.FrAt(frags, pfrag, fragment.FfBlockSize()) - (blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockEnd()))
+	var f int32 = 0
+	for f < para {
+		if rdIsFloat(facts, model, f) == 1 {
+			if rdBfcOf(boxes, kids, facts, f) == pbfc {
+				var fp int32 = RdFirstPlacement(placed, f)
+				if fp >= 0 {
+					if RdFpAt(placed, fp, RdFpPage()) == ppage {
+						var fbx int32 = RdFpAt(placed, fp, RdFpInline())
+						var fby int32 = RdFpAt(placed, fp, RdFpBlock())
+						var ffrag int32 = RdFpAt(placed, fp, RdFpFrag())
+						var side int32 = blocklayout.BmAt(model, f, blocklayout.BmFloat()) - 1
+						var mis int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineStart()))
+						var mie int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineEnd()))
+						var mbs int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockStart()))
+						var mbe int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockEnd()))
+						var fw int32 = fragment.FrAt(frags, ffrag, fragment.FfInlineSize())
+						var fh int32 = fragment.FrAt(frags, ffrag, fragment.FfBlockSize())
+						var is int32 = (fbx - mis) - pcx
+						var ie int32 = ((fbx + fw) + mie) - pcx
+						var bs int32 = (fby - mbs) - pcy
+						var be int32 = ((fby + fh) + mbe) - pcy
+						if bs != be {
+							if be > 0 {
+								if bs < pheight {
+									port.CellsPush(out, para)
+									port.CellsPush(out, side)
+									port.CellsPush(out, is)
+									port.CellsPush(out, ie)
+									port.CellsPush(out, bs)
+									port.CellsPush(out, be)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		f += 1
+	}
+	return 0
+}
+
+func RdParaBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, out *port.Cells) int32 {
+	// Every paragraph's float bands, post-layout and dormant (P3.13
+	// S3) -- see the design note above `rd-box-parent` for the arena
+	// `out` holds. Answers the row count.
+	port.CellsDrop(out, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var p int32 = 0
+	for p < n {
+		if blocklayout.BlLineCount(lines, p) > 0 {
+			rdParaBandsOne(frags, placed, boxes, kids, facts, model, p, out)
+		}
+		p += 1
+	}
+	return RdBandsCount(out)
+}
+
+func RdParaFlts(bands *port.Cells, box int32, scratch *port.Cells) int32 {
+	// One paragraph's float arena, filtered out of `rd-para-bands`'
+	// rows by box id -- `nome.floats`' own five cells per row, ready
+	// for `pa-lines-band` or any other `nome.floats` reader. EMPTY
+	// WHEN NOTHING MATCHES, which is every paragraph today: `bands`
+	// has no rows until something calls `rd-para-bands` from the page
+	// path, and S4 is what does that. Answers how many it copied.
+	port.CellsDrop(scratch, 0)
+	var n int32 = RdBandsCount(bands)
+	var i int32 = 0
+	var got int32 = 0
+	for i < n {
+		if RdBandsAt(bands, i, RdBandsPara()) == box {
+			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsSide()))
+			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineStart()))
+			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineEnd()))
+			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsBlockStart()))
+			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsBlockEnd()))
+			got += 1
+		}
+		i += 1
+	}
+	return got
+}
+
 func RdLinkStride() int32 {
 	return 6
 }

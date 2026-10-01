@@ -31,7 +31,8 @@
                                       bm-border-inline-end
                                       bm-edges-block-start
                                       bm-border-block-start
-                                      bm-margin-block-start]]
+                                      bm-margin-block-start
+                                      bm-set-float]]
             [nome.boxtree :refer [bx-count]]
             [nome.display :refer [ot-block it-flow lp-outside]]
             [nome.tags :refer [un-none]]
@@ -60,7 +61,11 @@
                                 rd-page-first rd-page-left rd-page-right
                                 rd-page-start rd-page-blank rd-wants-side
                                 rd-break-value rd-blank-before rd-suppressed
-                                rd-printed rd-page-printed rd-lead-blanks]]
+                                rd-printed rd-page-printed rd-lead-blanks
+                                rd-para-bands rd-para-flts rd-bands-count
+                                rd-bands-at rd-bands-para rd-bands-side
+                                rd-bands-inline-start rd-bands-inline-end
+                                rd-bands-block-start rd-bands-block-end]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-page bk-left bk-right
                                  bk-recto bk-verso]]
@@ -2903,3 +2908,153 @@
         (assert-eq (rd-fp-at placed 1 (rd-fp-block)) 0 "at the top")
         (assert-eq (rd-fp-at placed 2 (rd-fp-inline)) 3200
                    "and the second to its left")))))
+
+;; ------------------------------------------ a paragraph's float bands (S3)
+;;
+;; `rd-para-bands` IS POST-LAYOUT AND HAND-BUILT, deliberately: every host
+;; still keeps `af-flow` at 1 (D976, D978), so no document any gate runs
+;; today ever lays a real float out as one -- `bl-layout`'s own float branch
+;; never fires and `placed` never holds one. These fixtures are `placed`,
+;; `boxes`, `kids`, `facts`, `model`, `frags` and `lines` written as if S4
+;; had already flipped that switch, which is the only way to exercise the
+;; five filters at all before it does.
+
+(defn ^I32 rpb-box [^:mut ^Cells boxes ^I32 first ^I32 count]
+  (comment "One box row -- `bf-el`, `bf-outer`, `bf-inner` and `bf-marker`")
+  (comment "unused by anything this file asks, so a plain block with no")
+  (comment "marker.")
+  (cells-push boxes 0)
+  (cells-push boxes (ot-block))
+  (cells-push boxes (it-flow))
+  (cells-push boxes 0)
+  (cells-push boxes first)
+  (cells-push boxes count)
+  (cells-push boxes -1)
+  (return 0))
+
+;; THE TREE: a root (box 0) over two siblings that each establish their own
+;; block formatting context -- `containerA` (box 1) and `containerB` (box
+;; 2). `containerA` holds, in box order, a float that lands beside the
+;; paragraph (box 3), a float on a different PAGE (box 4), a float with no
+;; block overlap (box 6), the paragraph itself (box 7), and a float AFTER
+;; it (box 8). `containerB` holds one float (box 5) that is otherwise
+;; identical to box 3's, to isolate the BFC-root test from everything else.
+;; Only box 3 should survive every filter.
+(deftest test-rd-para-bands-filters-by-order-page-bfc-and-overlap
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells placed (new-cells)
+        ^Cells lines (new-cells) ^Cells out (new-cells)
+        ^Cells scratch (new-cells)]
+    ;; kids: root's [1,2] at 0, containerA's [3,4,6,7,8] at 2, containerB's
+    ;; [5] at 7.
+    (cells-push kids 1) (cells-push kids 2)
+    (cells-push kids 3) (cells-push kids 4) (cells-push kids 6)
+    (cells-push kids 7) (cells-push kids 8)
+    (cells-push kids 5)
+    (rpb-box boxes 0 2)    ;; 0 root
+    (rpb-box boxes 2 5)    ;; 1 containerA
+    (rpb-box boxes 7 1)    ;; 2 containerB
+    (rpb-box boxes -1 0)   ;; 3 float, beside the paragraph
+    (rpb-box boxes -1 0)   ;; 4 float, a different page
+    (rpb-box boxes -1 0)   ;; 5 float, a different BFC root
+    (rpb-box boxes -1 0)   ;; 6 float, no block overlap
+    (rpb-box boxes -1 0)   ;; 7 the paragraph
+    (rpb-box boxes -1 0)   ;; 8 float, after the paragraph in box order
+    (af-push facts 1 1 0 0 0 0 0 0 0 0 1 0)  ;; 0 root
+    (af-push facts 1 1 1 0 0 0 0 0 0 0 0 0)  ;; 1 containerA, af-bfc
+    (af-push facts 1 1 1 0 0 0 0 0 0 0 0 0)  ;; 2 containerB, af-bfc
+    (af-push facts 0 1 0 0 0 0 0 0 0 0 0 0)  ;; 3 float
+    (af-push facts 0 1 0 0 0 0 0 0 0 0 0 0)  ;; 4 float
+    (af-push facts 0 1 0 0 0 0 0 0 0 0 0 0)  ;; 5 float
+    (af-push facts 0 1 0 0 0 0 0 0 0 0 0 0)  ;; 6 float
+    (af-push facts 1 1 0 0 0 0 0 0 0 0 0 0)  ;; 7 paragraph
+    (af-push facts 0 1 0 0 0 0 0 0 0 0 0 0)  ;; 8 float
+    (bm-push model 0 0 0 0 0 0 0 0 0 0)      ;; 0 root
+    (bm-push model 0 0 0 0 0 0 0 0 0 0)      ;; 1 containerA
+    (bm-push model 0 0 0 0 0 0 0 0 0 0)      ;; 2 containerB
+    ;; A MARGIN BOX NOT EQUAL TO ITS BORDER BOX on every float -- 5 deep and
+    ;; 10 across on the start side only -- so a mutation that dropped a
+    ;; margin from the translation would show.
+    (bm-push model 5 0 10 0 0 0 0 0 30 50)   ;; 3 float
+    (bm-set-float model 3 1)
+    (bm-push model 5 0 10 0 0 0 0 0 30 50)   ;; 4 float
+    (bm-set-float model 4 1)
+    (bm-push model 5 0 10 0 0 0 0 0 30 50)   ;; 5 float
+    (bm-set-float model 5 1)
+    (bm-push model 5 0 10 0 0 0 0 0 30 50)   ;; 6 float
+    (bm-set-float model 6 1)
+    (bm-push model 0 0 0 0 3 3 5 5 100 300)  ;; 7 paragraph, edges 5/3
+    (bm-push model 5 0 10 0 0 0 0 0 30 50)   ;; 8 float
+    (bm-set-float model 8 2)
+    (let [^I32 nb (wm-horizontal-tb)]
+      (fr-push frags 0 0 0 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))                           ;; 0 root
+      (fr-push frags 1 0 0 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))                           ;; 1 containerA
+      (fr-push frags 2 0 0 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))                           ;; 2 containerB
+      (fr-push frags 3 50 30 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))                           ;; 3 float frag
+      (fr-push frags 4 50 30 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))                           ;; 4 float frag
+      (fr-push frags 5 50 30 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))                           ;; 5 float frag
+      (fr-push frags 6 50 30 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))                           ;; 6 float frag
+      (fr-push frags 7 300 100 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))                           ;; 7 paragraph frag
+      (fr-push frags 8 50 30 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete)))                          ;; 8 float frag
+    ;; `placed`: page, box, frag, inline (x), block (y) -- the fragment's
+    ;; BORDER box, physical, as every ordinary fragment's is (`rd-place-descend`).
+    (cells-push placed 0) (cells-push placed 3) (cells-push placed 3)
+    (cells-push placed 100) (cells-push placed 200)
+    (cells-push placed 1) (cells-push placed 4) (cells-push placed 4)
+    (cells-push placed 100) (cells-push placed 200)
+    (cells-push placed 0) (cells-push placed 5) (cells-push placed 5)
+    (cells-push placed 100) (cells-push placed 200)
+    (cells-push placed 0) (cells-push placed 6) (cells-push placed 6)
+    (cells-push placed 100) (cells-push placed 900)
+    (cells-push placed 0) (cells-push placed 7) (cells-push placed 7)
+    (cells-push placed 20) (cells-push placed 150)
+    (cells-push placed 0) (cells-push placed 8) (cells-push placed 8)
+    (cells-push placed 100) (cells-push placed 200)
+    ;; `lines`: stride 2, one row per box -- only box 7 (the paragraph) has
+    ;; any.
+    (let [^:mut ^I32 b 0]
+      (while (< b 9)
+        (do (if (== b 7)
+              (do (cells-push lines 3) (cells-push lines 0))
+              (do (cells-push lines 0) (cells-push lines 0)))
+            (set b (+ b 1)))))
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines out)
+               1 "only the float beside the paragraph survives every filter")
+    (assert-eq (rd-bands-at out 0 (rd-bands-para)) 7 "tagged with the paragraph")
+    (assert-eq (rd-bands-at out 0 (rd-bands-side)) 0 "the start side")
+    ;; TRANSLATED INTO THE PARAGRAPH'S CONTENT BOX: the float's margin box is
+    ;; (90,195)-(150,230) physical, the paragraph's content box starts at
+    ;; (25,153) -- (20+5, 150+3) -- so the float lands at (65,125)-(42,77).
+    (assert-eq (rd-bands-at out 0 (rd-bands-inline-start)) 65
+               "the float's margin, not its border, edge")
+    (assert-eq (rd-bands-at out 0 (rd-bands-inline-end)) 125 "")
+    (assert-eq (rd-bands-at out 0 (rd-bands-block-start)) 42 "")
+    (assert-eq (rd-bands-at out 0 (rd-bands-block-end)) 77 "")
+    ;; AND ASKING TWICE ANSWERS THE SAME, the same law `rd-placements` keeps:
+    ;; the arena is cleared first and not appended to.
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines out)
+               1 "and asking twice answers the same count")
+    ;; `rd-para-flts` FILTERS BY BOX, into `nome.floats`' own five cells a
+    ;; row -- ready for `pa-lines-band` with no conversion of its own.
+    (assert-eq (rd-para-flts out 7 scratch) 1 "one float for the paragraph")
+    (assert-eq (cells-at scratch 0) 0 "the side")
+    (assert-eq (cells-at scratch 1) 65 "inline-start")
+    (assert-eq (cells-at scratch 2) 125 "inline-end")
+    (assert-eq (cells-at scratch 3) 42 "block-start")
+    (assert-eq (cells-at scratch 4) 77 "block-end")
+    ;; AND EMPTY FOR A BOX THAT IS NOT A PARAGRAPH `rd-para-bands` BANDED --
+    ;; which is EVERY BOX TODAY, since nothing calls it from the page path
+    ;; yet: the old, un-banded text pass runs byte for byte.
+    (assert-eq (rd-para-flts out 3 scratch) 0
+               "a float itself has no bands of its own")
+    (assert-eq (cells-len scratch) 0 "and its scratch arena comes back empty")))

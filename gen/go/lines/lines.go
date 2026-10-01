@@ -150,7 +150,7 @@ func lnClusterFit(text *port.Cells, buf *port.Cells, avail int32, start int32, l
 	return best
 }
 
-func lnLineBreakAt(text *port.Cells, buf *port.Cells, avail int32, start int32, tailor int32, overflow int32) int32 {
+func LnLineBreakAt(text *port.Cells, buf *port.Cells, avail int32, start int32, tailor int32, overflow int32) int32 {
 	// Where ONE line ends, with both fallbacks applied: the greedy
 	// scan, and then what to do when what it found does not fit.
 	//
@@ -200,7 +200,7 @@ func LnFitTi(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, ta
 		if start == 0 {
 			room = avail - indent
 		}
-		var best int32 = lnLineBreakAt(text, buf, room, start, tailor, overflow)
+		var best int32 = LnLineBreakAt(text, buf, room, start, tailor, overflow)
 		port.CellsPush(out, start)
 		port.CellsPush(out, best)
 		port.CellsPush(out, LnWidth(text, buf, start, best))
@@ -239,7 +239,7 @@ func LnSpotTop(spots *port.Cells, i int32) int32 {
 	return port.CellsAt(spots, (i*LnSpotStride())+1)
 }
 
-func lnBandTo(top int32, height int32) int32 {
+func LnBandTo(top int32, height int32) int32 {
 	// The end of the block range a line occupies, which is the range
 	// the band is asked about.
 	//
@@ -288,7 +288,7 @@ func LnLineShift(text *port.Cells, buf *port.Cells, avail int32, flts *port.Cell
 	var at int32 = top
 	var going int32 = 1
 	for going == 1 {
-		if LnWidth(text, buf, start, unit) <= floats.FlBandWidth(flts, at, lnBandTo(at, height), avail) {
+		if LnWidth(text, buf, start, unit) <= floats.FlBandWidth(flts, at, LnBandTo(at, height), avail) {
 			going = 0
 		} else {
 			var nxt int32 = floats.FlNextBottom(flts, at)
@@ -326,12 +326,12 @@ func LnFitBand(text *port.Cells, buf *port.Cells, avail int32, out *port.Cells, 
 	}
 	for start < n {
 		at = LnLineShift(text, buf, avail, flts, at, height, start)
-		var band int32 = floats.FlBandWidth(flts, at, lnBandTo(at, height), avail)
-		var best int32 = lnLineBreakAt(text, buf, band, start, tailor, overflow)
+		var band int32 = floats.FlBandWidth(flts, at, LnBandTo(at, height), avail)
+		var best int32 = LnLineBreakAt(text, buf, band, start, tailor, overflow)
 		port.CellsPush(out, start)
 		port.CellsPush(out, best)
 		port.CellsPush(out, LnWidth(text, buf, start, best))
-		port.CellsPush(spots, floats.FlBandStart(flts, at, lnBandTo(at, height)))
+		port.CellsPush(spots, floats.FlBandStart(flts, at, LnBandTo(at, height)))
 		port.CellsPush(spots, at)
 		start = best
 		at += height

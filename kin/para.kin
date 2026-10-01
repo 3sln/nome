@@ -49,7 +49,10 @@
                                 ln-offset ln-justify ln-start ln-fit-ti
                                 ln-align-of ln-align-auto ln-opportunities
                                 ln-expansion ln-word-separator
-                                ln-fit-hyphens ln-fit-hyphens-ti]]
+                                ln-fit-hyphens ln-fit-hyphens-ti
+                                ln-line-shift ln-line-break-at ln-band-to
+                                ln-width ln-spot-top]]
+            [nome.floats :refer [fl-band-width fl-band-start]]
             [nome.linebreak :refer [lb-tailor lb-wb-break-word]]
             [nome.blocklayout :refer [bm-at bm-inline-size bm-block-size
                                       bm-edges-inline-start bm-edges-inline-end
@@ -655,6 +658,63 @@
   (comment "`text-indent`, already a length (D888).")
   (ln-fit-ti para buf avail out 0 (ln-ow-normal) indent)
   (return (ln-line-count out)))
+
+;; ---------------------------------------- beside the floats (P3.13 S3)
+;;
+;; `ln-fit-band` (kin/lines.kin) IS THE LOOP, and it has no `indent` of its
+;; own to narrow the first line with -- nothing asked it to before a
+;; paragraph could sit beside a float at all. This is that loop again, built
+;; from the same public pieces (`ln-line-shift`, `fl-band-width`,
+;; `ln-line-break-at`, `fl-band-start`), with `indent` subtracted from the
+;; room ONLY where `start` is nought -- the same test `pa-lines-indent`'s
+;; `ln-fit-ti` makes, since the first line is always the one that begins at
+;; text position 0. A line's PLACE never moves for it -- `indent` narrows
+;; what fits, not where the band starts -- which is why `spots` still comes
+;; straight from `ln-line-shift` and `fl-band-start`.
+(defn ^:pub ^I32 pa-lines-band [^Cells para ^Cells buf ^I32 avail
+                                ^:mut ^Cells out ^I32 indent
+                                ^Cells flts ^:mut ^Cells spots
+                                ^I32 top ^I32 height]
+  (comment "`ln-fit-band` with the first line `indent` narrower (D888),")
+  (comment "dormant until S4 feeds it a real `flts`: an empty one leaves")
+  (comment "every band the whole column, the same column `pa-lines-indent`")
+  (comment "narrows for the first line alone.")
+  (let [^I32 n (cells-len para)
+        ^:mut ^I32 start 0
+        ^:mut ^I32 at top]
+    (cells-drop out 0)
+    (cells-drop spots 0)
+    (if (== n 0)
+      (return 0))
+    (while (< start n)
+      (do (set at (ln-line-shift para buf avail flts at height start))
+          (let [^I32 band (fl-band-width flts at (ln-band-to at height) avail)
+                ^:mut ^I32 room band]
+            (if (== start 0)
+              (set room (- band indent)))
+            (if (< room 0)
+              (set room 0))
+            (let [^I32 best (ln-line-break-at para buf room start 0
+                                              (ln-ow-normal))]
+              (cells-push out start)
+              (cells-push out best)
+              (cells-push out (ln-width para buf start best))
+              (cells-push spots (fl-band-start flts at (ln-band-to at height)))
+              (cells-push spots at)
+              (set start best)
+              (set at (+ at height))))))
+    (return (ln-line-count out))))
+
+(defn ^:pub ^I32 pa-band-avail [^Cells flts ^Cells spots ^I32 line ^I32 height
+                                ^I32 avail]
+  (comment "The room a banded line's own alignment has, which is not")
+  (comment "`avail` any more once a float has narrowed it: `text-align`'s")
+  (comment "`right`/`center`/`justify` measure against what the LINE could")
+  (comment "hold, and `ln-spot-top` says where that line sits -- the same")
+  (comment "block offset `pa-lines-band` asked the band about when it broke")
+  (comment "the line.")
+  (let [^I32 top (ln-spot-top spots line)]
+    (return (fl-band-width flts top (ln-band-to top height) avail))))
 
 (defn ^:pub ^I32 pa-lines [^Cells para ^Cells buf ^I32 avail
                            ^:mut ^Cells out]

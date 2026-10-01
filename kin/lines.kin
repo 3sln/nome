@@ -169,8 +169,8 @@
           (set i (+ i 1))))
     (return best)))
 
-(defn ^I32 ln-line-break-at [^Cells text ^Cells buf ^I32 avail ^I32 start
-                             ^I32 tailor ^I32 overflow]
+(defn ^:pub ^I32 ln-line-break-at [^Cells text ^Cells buf ^I32 avail ^I32 start
+                                   ^I32 tailor ^I32 overflow]
   (comment "Where ONE line ends, with both fallbacks applied: the greedy")
   (comment "scan, and then what to do when what it found does not fit.")
   (comment "")
@@ -320,7 +320,7 @@
   (comment "under it down as well.")
   (return (cells-at spots (+ (* i (ln-spot-stride)) 1))))
 
-(defn ^I32 ln-band-to [^I32 top ^I32 height]
+(defn ^:pub ^I32 ln-band-to [^I32 top ^I32 height]
   (comment "The end of the block range a line occupies, which is the range")
   (comment "the band is asked about.")
   (comment "")

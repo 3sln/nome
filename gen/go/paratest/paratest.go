@@ -728,6 +728,46 @@ func TestTextIndentShortensTheFirstLine(t *testing.T) {
 	port.AssertEq(t, para.PaLinesIndent(run, buf, 30, out, -10), 1, "and a hanging indent of ten fits all four on the first")
 }
 
+func TestPaLinesBandIsPaLinesIndentWithNoFloats(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var spots *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	fourIdeographs(run)
+	shapeEvenly(buf, run, 10)
+	port.AssertEq(t, para.PaLinesBand(run, buf, 40, out, 15, flts, spots, 0, 10), 2, "an empty arena narrows nothing: the same two lines")
+	port.AssertEq(t, lines.LnLineWidth(out, 0), 20, "the first, indent and all")
+	port.AssertEq(t, lines.LnLineWidth(out, 1), 20, "and the second")
+}
+
+func TestPaLinesBandNarrowsTheBandBesideAFloat(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var spots *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	fourIdeographs(run)
+	shapeEvenly(buf, run, 10)
+	port.CellsPush(flts, 0)
+	port.CellsPush(flts, 0)
+	port.CellsPush(flts, 15)
+	port.CellsPush(flts, 0)
+	port.CellsPush(flts, 10)
+	port.AssertEq(t, para.PaLinesBand(run, buf, 40, out, 0, flts, spots, 0, 10), 2, "two ideographs beside the float, two below it")
+	port.AssertEq(t, lines.LnLineWidth(out, 0), 20, "the first line's own two")
+	port.AssertEq(t, lines.LnLineWidth(out, 1), 20, "and the rest, past the float")
+	port.AssertEq(t, lines.LnSpotInline(spots, 0), 15, "the first line starts past it")
+	port.AssertEq(t, lines.LnSpotTop(spots, 0), 0, "")
+	port.AssertEq(t, lines.LnSpotInline(spots, 1), 0, "the second starts at the edge")
+	port.AssertEq(t, lines.LnSpotTop(spots, 1), 10, "one line height down")
+	port.AssertEq(t, para.PaBandAvail(flts, spots, 0, 10, 40), 25, "the first line's own room, not the column's")
+	port.AssertEq(t, para.PaBandAvail(flts, spots, 1, 10, 40), 40, "the second line's room is the whole column")
+	port.AssertEq(t, para.PaLinesBand(run, buf, 40, out, 15, flts, spots, 0, 10), 2, "one ideograph first, the other three after")
+	port.AssertEq(t, lines.LnLineWidth(out, 0), 10, "the indent leaves room for one")
+	port.AssertEq(t, lines.LnLineWidth(out, 1), 30, "and the rest follow, unindented")
+}
+
 func TestKeepAllIsRelaxedRatherThanOverflowing(t *testing.T) {
 	var run *port.Cells = port.NewCells()
 	var buf *port.Cells = port.NewCells()

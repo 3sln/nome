@@ -7,6 +7,7 @@ use crate::nome::boxtree::*;
 use crate::nome::cmap::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::floats::*;
 use crate::nome::linebox::*;
 use crate::nome::linebreak::*;
 use crate::nome::lines::*;
@@ -634,6 +635,50 @@ pub fn pa_lines_indent(para: &mut crate::port::Cells, buf: &mut crate::port::Cel
     // `text-indent`, already a length (D888).
     ln_fit_ti(para, buf, avail, out, 0, ln_ow_normal(), indent);
     return ln_line_count(out);
+}
+pub fn pa_lines_band(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells, indent: i32, flts: &mut crate::port::Cells, mut spots: &mut crate::port::Cells, top: i32, height: i32) -> i32 {
+    // `ln-fit-band` with the first line `indent` narrower (D888),
+    // dormant until S4 feeds it a real `flts`: an empty one leaves
+    // every band the whole column, the same column `pa-lines-indent`
+    // narrows for the first line alone.
+    let n: i32 = crate::port::cells_len(para);
+    let mut start: i32 = 0;
+    let mut at: i32 = top;
+    crate::port::cells_drop(out, 0);
+    crate::port::cells_drop(spots, 0);
+    if n == 0 {
+        return 0;
+    }
+    while start < n {
+        at = ln_line_shift(para, buf, avail, flts, at, height, start);
+        let band: i32 = fl_band_width(flts, at, ln_band_to(at, height), avail);
+        let mut room: i32 = band;
+        if start == 0 {
+            room = band - indent;
+        }
+        if room < 0 {
+            room = 0;
+        }
+        let best: i32 = ln_line_break_at(para, buf, room, start, 0, ln_ow_normal());
+        crate::port::cells_push(out, start);
+        crate::port::cells_push(out, best);
+        crate::port::cells_push(out, ln_width(para, buf, start, best));
+        crate::port::cells_push(spots, fl_band_start(flts, at, ln_band_to(at, height)));
+        crate::port::cells_push(spots, at);
+        start = best;
+        at += height;
+    }
+    return ln_line_count(out);
+}
+pub fn pa_band_avail(flts: &mut crate::port::Cells, spots: &mut crate::port::Cells, line: i32, height: i32, avail: i32) -> i32 {
+    // The room a banded line's own alignment has, which is not
+    // `avail` any more once a float has narrowed it: `text-align`'s
+    // `right`/`center`/`justify` measure against what the LINE could
+    // hold, and `ln-spot-top` says where that line sits -- the same
+    // block offset `pa-lines-band` asked the band about when it broke
+    // the line.
+    let top: i32 = ln_spot_top(spots, line);
+    return fl_band_width(flts, top, ln_band_to(top, height), avail);
 }
 pub fn pa_lines(para: &mut crate::port::Cells, buf: &mut crate::port::Cells, avail: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The paragraph into lines, which is `nome.lines`' answer under a
