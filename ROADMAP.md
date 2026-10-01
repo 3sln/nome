@@ -5008,7 +5008,9 @@ live with it.
     - **`bb check`'s pinned answer did not move**, which is the whole
       proof: the same 140 integers, so the kin step reproduces the four
       host copies it replaced exactly.
-  - [!] **`project` and `emit`**, which are phases 3–6.
+  - [x] **`project` and `emit`**, which were phases 3–6 and are in every
+    host now: `bb driver`'s `--stage=render` runs both in all four and
+    compares the PDF (D952, D953). This line was stale.
   - [x] **`<link rel=stylesheet>`**, which names a resource — and an engine
     that fetched in `Expand` would make stage 1 do I/O, which SPEC §2.1 says
     it must not. The resolve phase's, and it has been since P2.20: this line
@@ -5244,12 +5246,11 @@ live with it.
         go + rust + csharp BYTE-IDENTICAL on all of them.** Three targets
         had never been compared on anything but `bb check`'s hash probes
         before this. D585.
-      - [!] **Java**, which is written the same way and is not written:
-        there is **no JDK on this machine** — `/usr/bin/javac` is macOS's
-        stub and `/usr/libexec/java_home` finds nothing, which is why
-        `bb check` SKIPs its java arm here too. Adding it is one file and
-        one block in `kin/scripts/driver`, on the C# pattern. Shipping it
-        unverified is the shape D567 punished; it waits for a toolchain.
+      - [ ] **Java**, which is written the same way and is not written. The
+        block was the toolchain, and there is one now: `bb driver` builds
+        `render-java` with the Homebrew JDK (D953). What is left is the
+        work -- `driver.cs`'s `--stage=rows` ported to Java, as a
+        `driver-java` that `bb driverrows` will find.
   - [x] **Stage 3 — the kin unit vocabulary.** `nome.test` per §4.3, applied
     to the gates that construct their inputs in code — laws over integers,
     needing no oracle. **`bb unit`, 210 laws on three arms** — `lu`, `wm`, `cspace`,
