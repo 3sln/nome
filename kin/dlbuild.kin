@@ -44,6 +44,8 @@
                                  bd-thirds bd-halves bd-run bd-mark]]
             [nome.trig :refer [tg-sin tg-cos tg-turn tg-one tg-quarter]]
             [nome.radius :refer [rd-used]]
+            [nome.clip :refer [cp-content cp-padding cp-border]]
+            [nome.background :refer [bg-layer]]
             [nome.raster :refer [ra-nonzero]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if comment do and
@@ -51,17 +53,21 @@
 
 ;; ----------------------------------------------------------- the colours
 ;;
-;; THREE CELLS PER BOX: the colour space, the colour word, and since D918 the
-;; box's `opacity` as an alpha from 0 to 255 -- which is not the background's at
-;; all but rides here because this is the one arena every box has a row in.
-;; A row that stops at two is opaque.
+;; EIGHT CELLS PER BOX: the colour space, the colour word, since D918 the box's
+;; `opacity` as an alpha from 0 to 255, and since D925 its `background-clip`
+;; (`nome.clip`'s `cp-border`, `cp-padding` or `cp-content`) and its four USED
+;; paddings, top, right, bottom, left -- the two things besides the border widths
+;; that the painting and positioning areas are made of, and which every box has
+;; whether or not it has an image. The opacity rides here because this is the
+;; one arena every box has a row in. A row that stops early is opaque, clipped
+;; at the border box and unpadded.
 ;;
 ;; (Formerly TWO CELLS PER BOX: the colour space and the colour word.) A box with no
 ;; background is `bg-none`, which is NOT a colour -- `transparent` is a colour and
 ;; paints nothing, and a box that declared none is a box the producer skips. The
 ;; two are different documents and a single sentinel would conflate them.
 
-(defn ^:pub ^I32 bg-stride [] (return 3))
+(defn ^:pub ^I32 bg-stride [] (return 8))
 (defn ^:pub ^I32 bg-none [] (return -1))
 
 (defn ^:pub ^I32 bg-space [^Cells colours ^I32 box]
@@ -81,6 +87,22 @@
     (if (>= at (cells-len colours))
       (return 255))
     (return (cells-at colours at))))
+
+(defn ^I32 bg-cell [^Cells colours ^I32 box ^I32 field ^I32 absent]
+  (if (< box 0)
+    (return absent))
+  (let [^I32 at (+ (* box (bg-stride)) field)]
+    (if (>= at (cells-len colours))
+      (return absent))
+    (return (cells-at colours at))))
+
+(defn ^:pub ^I32 bg-clip-of [^Cells colours ^I32 box]
+  (comment "`background-clip`, `cp-border` -- its initial value -- if unsaid.")
+  (return (bg-cell colours box 3 (cp-border))))
+
+(defn ^:pub ^I32 bg-pad [^Cells colours ^I32 box ^I32 side]
+  (comment "One used padding, by `bd-top` to `bd-left`; nought if unsaid.")
+  (return (bg-cell colours box (+ 4 side) 0)))
 
 (defn ^:pub ^I32 bg-colour [^Cells colours ^I32 box]
   (comment "And the colour word. A box past the end of the arena has no")
@@ -318,27 +340,27 @@
 ;; ELEVEN CELLS PER BOX: the resource id, the LATTICE `bg-layer` answered, and
 ;; where the painting area sits inside the border box.
 ;;
-;;     0    the resource id, or -1 for a box with no background image
-;;     1-2  the tile's width and height
-;;     3-4  the step in each axis -- NOUGHT means one tile
-;;     5-6  the first tile's corner, relative to the POSITIONING area
-;;     7-8  where the PAINTING area starts inside the border box
-;;     9-10 and how big it is
+;;     0       the resource id, or -1 for a box with no background image
+;;     1-4     its natural width and height and its ratio's two terms, in LU
+;;     5-8     `background-size` as `bg-layer`'s two kinds and values
+;;     9-10    `background-repeat`, one code an axis
+;;     11-16   `background-position`, a triple an axis
+;;     17      `background-origin`, as `nome.clip`'s box codes
 ;;
-;; THE LATTICE IS THE HOST'S CALL AND THE ARITHMETIC IS STILL kin's, which is the
-;; same division `pa-run` uses: `bg-layer` takes eighteen numbers out of the
-;; cascade -- two sizing kinds and their values, two repetitions, two position
-;; triples -- and a producer that took all of them would be asking the cascade
-;; through an arena. So the HOST calls `bg-layer` once per box and this places the
-;; six numbers it answered.
+;; THE SPECIFIED VALUES AND NOT THE LATTICE (D925). Until D925 the HOST called
+;; `bg-layer` with the specified `width` and `height` -- which are `auto` for most
+;; boxes, so a background image on an auto-width block was positioned in an area
+;; of nothing and painted in one too. The used size is the FRAGMENT's, and only
+;; this producer has it; so the host hands over what the cascade said and
+;; `db-lattice` asks `bg-layer` with the areas the fragment and the border and
+;; padding widths make.
 ;;
 ;; AND THE ORIGIN IS RELATIVE TO THE POSITIONING AREA WHILE THE CLIP IS THE
 ;; PAINTING AREA, because css-backgrounds-3 has both and they are different
 ;; rectangles: `background-origin` defaults to the PADDING box and
-;; `background-clip` to the BORDER box. A producer that assumed one rectangle would
-;; be right for every document that changed neither.
+;; `background-clip` to the BORDER box.
 
-(defn ^:pub ^I32 bi-stride [] (return 11))
+(defn ^:pub ^I32 bi-stride [] (return 18))
 
 (defn ^I32 bi-cell [^Cells lattice ^I32 box ^I32 field ^I32 absent]
   (if (< box 0)
@@ -480,41 +502,6 @@
           (cells-push out (lu-add (cells-at runs (+ (+ from (* i 3)) 2)) dy))
           (set i (+ i 1)))))
   (return count))
-
-(defn ^I32 db-lattice [^Cells lattice ^I32 box ^I32 x ^I32 y
-                      ^:mut ^Cells tape]
-  (comment "One box's background image, as one TILE command. Answers how many")
-  (comment "it wrote -- nought or one.")
-  (comment "")
-  (comment "ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own")
-  (comment "decision read forward: `what consumes this is a PDF tiling pattern,")
-  (comment "an SVG <pattern> or a blitting loop, and every one of them wants")
-  (comment "the lattice`. A backend that cannot tile FLATTENS it, which is SPEC")
-  (comment "2.3's display-list-to-display-list pass -- and that direction works")
-  (comment "where the other does not: a reader given a thousand image commands")
-  (comment "cannot recover the lattice they came from.")
-  (comment "")
-  (comment "AND A TILE OF NOTHING IS NOT A COMMAND. `bg-size` answers nought")
-  (comment "for an image with no natural size and no ratio, and a lattice whose")
-  (comment "cell has no area would ask a backend to divide by it.")
-  (let [^I32 id (bi-id lattice box)]
-    (if (< id 0)
-      (return 0))
-    (let [^I32 tw (bi-at lattice box 1)
-          ^I32 th (bi-at lattice box 2)]
-      (if (<= tw 0)
-        (return 0))
-      (if (<= th 0)
-        (return 0))
-      (dl-put-tile tape id
-                   (lu-add x (bi-at lattice box 7))
-                   (lu-add y (bi-at lattice box 8))
-                   (bi-at lattice box 9) (bi-at lattice box 10)
-                   tw th
-                   (bi-at lattice box 3) (bi-at lattice box 4)
-                   (lu-add x (bi-at lattice box 5))
-                   (lu-add y (bi-at lattice box 6)))
-      (return 1))))
 
 (defn ^I32 db-picture [^Cells images ^I32 box ^I32 x ^I32 y
                       ^:mut ^Cells quad ^:mut ^Cells tape]
@@ -888,6 +875,110 @@
     (cells-set path 1 n))
   (return 0))
 
+(defn ^I32 db-inset [^Cells colours ^Cells borders ^I32 box ^I32 side
+                     ^I32 which]
+  (comment "How far in from the border box one side of `which` box is:")
+  (comment "nothing for `cp-border`, the border's width for `cp-padding`,")
+  (comment "and the padding's on top of that for `cp-content`.")
+  (if (== which (cp-border))
+    (return 0))
+  (if (== which (cp-padding))
+    (return (bs-width borders box side)))
+  (return (lu-add (bs-width borders box side) (bg-pad colours box side))))
+
+(defn ^I32 db-outline [^Cells radii ^Cells colours ^Cells borders ^I32 box
+                       ^I32 which ^I32 x ^I32 y ^I32 w ^I32 h
+                       ^:mut ^Cells path ^:mut ^Cells quad]
+  (comment "`which` box -- `cp-border`, `cp-padding` or `cp-content` -- as a")
+  (comment "path, its corners rounded by the box's used radii (D924) stepped")
+  (comment "in by the same insets, as §4.2 steps the padding edge's. The")
+  (comment "painting area of `background-clip`. Answers 1 when a corner is")
+  (comment "round, so a caller that needs a clip only for a round one can ask.")
+  (let [^I32 round (db-used-radii radii box w h quad path)
+        ^:mut ^I32 r0 0 ^:mut ^I32 r1 0 ^:mut ^I32 r2 0 ^:mut ^I32 r3 0
+        ^:mut ^I32 r4 0 ^:mut ^I32 r5 0 ^:mut ^I32 r6 0 ^:mut ^I32 r7 0]
+    (if (>= (cells-len path) 8)
+      (do (set r0 (cells-at path 0)) (set r1 (cells-at path 1))
+          (set r2 (cells-at path 2)) (set r3 (cells-at path 3))
+          (set r4 (cells-at path 4)) (set r5 (cells-at path 5))
+          (set r6 (cells-at path 6)) (set r7 (cells-at path 7))))
+    (let [^I32 it (db-inset colours borders box (bd-top) which)
+          ^I32 ir (db-inset colours borders box (bd-right) which)
+          ^I32 ib (db-inset colours borders box (bd-bottom) which)
+          ^I32 il (db-inset colours borders box (bd-left) which)]
+      (db-round-rect path (lu-add x il) (lu-add y it)
+                     (lu-sub (lu-sub w il) ir) (lu-sub (lu-sub h it) ib)
+                     (db-stepped r0 r1 il it) (db-stepped r1 r0 it il)
+                     (db-stepped r2 r3 ir it) (db-stepped r3 r2 it ir)
+                     (db-stepped r4 r5 ir ib) (db-stepped r5 r4 ib ir)
+                     (db-stepped r6 r7 il ib) (db-stepped r7 r6 ib il)))
+    (return round)))
+
+(defn ^I32 db-lattice [^Cells lattice ^Cells colours ^Cells borders
+                       ^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
+                       ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "One box's background image, as one TILE command -- in a clip of")
+  (comment "the painting area when that area has round corners. Answers how")
+  (comment "many commands it wrote.")
+  (comment "")
+  (comment "ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own")
+  (comment "decision read forward: `what consumes this is a PDF tiling pattern,")
+  (comment "an SVG <pattern> or a blitting loop, and every one of them wants")
+  (comment "the lattice`. A backend that cannot tile FLATTENS it, which is SPEC")
+  (comment "2.3's display-list-to-display-list pass.")
+  (comment "")
+  (comment "THE TWO AREAS ARE THE FRAGMENT'S (D925): the positioning area is")
+  (comment "the border box stepped in by `background-origin`'s box, and the")
+  (comment "painting area by `background-clip`'s. AND A TILE OF NOTHING IS NOT")
+  (comment "A COMMAND: `bg-size` answers nought for an image with no natural")
+  (comment "size and no ratio, and a cell with no area would ask a backend to")
+  (comment "divide by it.")
+  (let [^I32 id (bi-id lattice box)]
+    (if (< id 0)
+      (return 0))
+    (let [^I32 origin (bi-at lattice box 17)
+          ^I32 clip (bg-clip-of colours box)
+          ^I32 ot (db-inset colours borders box (bd-top) origin)
+          ^I32 orr (db-inset colours borders box (bd-right) origin)
+          ^I32 ob (db-inset colours borders box (bd-bottom) origin)
+          ^I32 ol (db-inset colours borders box (bd-left) origin)
+          ^I32 ct (db-inset colours borders box (bd-top) clip)
+          ^I32 cr (db-inset colours borders box (bd-right) clip)
+          ^I32 cb (db-inset colours borders box (bd-bottom) clip)
+          ^I32 cl (db-inset colours borders box (bd-left) clip)
+          ^I32 pw (lu-sub (lu-sub w ol) orr)
+          ^I32 ph (lu-sub (lu-sub h ot) ob)]
+      (bg-layer quad pw ph (bi-at lattice box 1) (bi-at lattice box 2)
+                (bi-at lattice box 3) (bi-at lattice box 4)
+                (bi-at lattice box 5) (bi-at lattice box 6)
+                (bi-at lattice box 7) (bi-at lattice box 8)
+                (bi-at lattice box 9) (bi-at lattice box 10)
+                (bi-at lattice box 11) (bi-at lattice box 12)
+                (bi-at lattice box 13) (bi-at lattice box 14)
+                (bi-at lattice box 15) (bi-at lattice box 16))
+      (let [^I32 tw (cells-at quad 0)
+            ^I32 th (cells-at quad 1)
+            ^I32 sx (cells-at quad 2)
+            ^I32 sy (cells-at quad 3)
+            ^I32 ox (cells-at quad 4)
+            ^I32 oy (cells-at quad 5)]
+        (if (<= tw 0)
+          (return 0))
+        (if (<= th 0)
+          (return 0))
+        (let [^I32 round (db-outline radii colours borders box clip x y w h
+                                     path quad)]
+          (if (== round 1)
+            (dl-put-clip tape (ra-nonzero) path))
+          (dl-put-tile tape id (lu-add x cl) (lu-add y ct)
+                       (lu-sub (lu-sub w cl) cr) (lu-sub (lu-sub h ct) cb)
+                       tw th sx sy
+                       (lu-add (lu-add x ol) ox) (lu-add (lu-add y ot) oy))
+          (if (== round 1)
+            (do (dl-put-unclip tape)
+                (return 3)))
+          (return 1))))))
+
 (defn ^I32 db-mark [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h ^I32 dot]
   (comment "One mark as a path: the rectangle for a dash, and for a dot the")
   (comment "circle inscribed in it -- §3.2's `a series of ROUND dots` -- as")
@@ -1058,23 +1149,6 @@
           (set side (+ side 1)))))
     (return wrote)))
 
-(defn ^I32 db-outline [^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
-                       ^:mut ^Cells path ^:mut ^Cells quad]
-  (comment "The border box as a path, its corners rounded by the box's used")
-  (comment "radii (D924) -- the painting area of `background-clip`'s initial")
-  (comment "`border-box`. Answers 1 when a corner is round, so a caller that")
-  (comment "needs a clip only for a round one can ask.")
-  (let [^I32 round (db-used-radii radii box w h quad path)
-        ^:mut ^I32 r0 0 ^:mut ^I32 r1 0 ^:mut ^I32 r2 0 ^:mut ^I32 r3 0
-        ^:mut ^I32 r4 0 ^:mut ^I32 r5 0 ^:mut ^I32 r6 0 ^:mut ^I32 r7 0]
-    (if (>= (cells-len path) 8)
-      (do (set r0 (cells-at path 0)) (set r1 (cells-at path 1))
-          (set r2 (cells-at path 2)) (set r3 (cells-at path 3))
-          (set r4 (cells-at path 4)) (set r5 (cells-at path 5))
-          (set r6 (cells-at path 6)) (set r7 (cells-at path 7))))
-    (db-round-rect path x y w h r0 r1 r2 r3 r4 r5 r6 r7)
-    (return round)))
-
 (defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells frags
                           ^Cells colours ^Cells borders ^Cells radii
                           ^Cells texts
@@ -1125,7 +1199,9 @@
                     (if (== phase (pa-bg-color))
                       (let [^I32 space (bg-space colours box)]
                         (if (!= space (bg-none))
-                          (do (db-outline radii box x y w h path quad)
+                          (do (let [^I32 clip (bg-clip-of colours box)]
+                                (db-outline radii colours borders box clip x y
+                                            w h path quad))
                               (let [^I32 colour (bg-colour colours box)]
                                 (dl-put-fill tape (ra-nonzero) space colour
                                              path))
@@ -1134,22 +1210,10 @@
                       (let [^I32 n (db-bands borders radii box x y w h path
                                              quad tape)]
                         (set wrote (+ wrote n))))
-                    (comment "A ROUND BOX'S IMAGE IS CLIPPED TO ITS CORNERS")
-                    (comment "(D924), and the clip taken back off the tape")
-                    (comment "when the box had no image to draw in it.")
                     (if (== phase (pa-bg-image))
-                      (let [^I32 before (cells-len tape)
-                            ^I32 round (db-outline radii box x y w h path quad)]
-                        (if (== round 1)
-                          (dl-put-clip tape (ra-nonzero) path))
-                        (let [^I32 t (db-lattice lattice box x y tape)]
-                          (if (== t 0)
-                            (cells-drop tape before))
-                          (if (> t 0)
-                            (if (== round 1)
-                              (do (dl-put-unclip tape)
-                                  (set wrote (+ wrote 2)))))
-                          (set wrote (+ wrote t)))))
+                      (let [^I32 t (db-lattice lattice colours borders radii
+                                               box x y w h path quad tape)]
+                        (set wrote (+ wrote t))))
                     (comment "A GROUP'S TWO ENDS (D918), at the box's opacity.")
                     (comment "Both ask the SAME box's placement, so on a page")
                     (comment "the group lands on they pair, and on one it")
@@ -1256,9 +1320,18 @@
     (comment "AND THE COLOUR WORD FITS IN AN I32, which C# said and the other")
     (comment "three did not: a word is an OPAQUE 32-bit value to this module and")
     (comment "`4278190335` is only opaque until a language types it.")
+    (comment "BOX 0 IS CLIPPED TO ITS PADDING BOX AND PADDED UNEVENLY (D925),")
+    (comment "so the areas the lattice and the colour are drawn in are stepped")
+    (comment "in by both the border and the padding in four languages.")
     (cells-push colours 1) (cells-push colours 16711935) (cells-push colours 255)
+    (cells-push colours (cp-padding)) (cells-push colours 32)
+    (cells-push colours 48) (cells-push colours 64) (cells-push colours 80)
     (cells-push colours (bg-none)) (cells-push colours 0) (cells-push colours 255)
+    (cells-push colours (cp-border)) (cells-push colours 0)
+    (cells-push colours 0) (cells-push colours 0) (cells-push colours 0)
     (cells-push colours 2) (cells-push colours 65535) (cells-push colours 255)
+    (cells-push colours (cp-content)) (cells-push colours 16)
+    (cells-push colours 16) (cells-push colours 16) (cells-push colours 16)
     (comment "AND THE BORDERS: box 0 has four bands of unequal width, which is")
     (comment "what makes the mitre visible -- equal widths are the one case a")
     (comment "forty-five degree split gets right. Box 1 has a `dashed` side,")
@@ -1334,12 +1407,18 @@
     (comment "AND THE BACKGROUND LATTICE: box 0 has one, box 1 has none, and")
     (comment "box 2 is off the end. Box 0's step is NOUGHT down the block axis,")
     (comment "which is `no-repeat` in that axis and one row of tiles.")
+    (comment "A 640 by 320 picture, `auto` sized, repeated along and not")
+    (comment "down, 64 in from the left and half way down, in the CONTENT box")
+    (comment "(D925): the specified values `db-lattice` asks `bg-layer` with.")
     (cells-push lattice 9)
     (cells-push lattice 640) (cells-push lattice 320)
-    (cells-push lattice 700) (cells-push lattice 0)
-    (cells-push lattice 32) (cells-push lattice 48)
-    (cells-push lattice 16) (cells-push lattice 24)
-    (cells-push lattice 6400) (cells-push lattice 3200)
+    (cells-push lattice 640) (cells-push lattice 320)
+    (cells-push lattice 0) (cells-push lattice 0)
+    (cells-push lattice 0) (cells-push lattice 0)
+    (cells-push lattice 0) (cells-push lattice 3)
+    (cells-push lattice 0) (cells-push lattice 64) (cells-push lattice 0)
+    (cells-push lattice 0) (cells-push lattice 0) (cells-push lattice 5000)
+    (cells-push lattice (cp-content))
     (cells-push lattice -1)
     (let [^:mut ^I32 lc 1]
       (while (< lc (bi-stride))

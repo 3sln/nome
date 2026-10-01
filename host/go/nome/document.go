@@ -11,6 +11,7 @@ import (
 	"nome/background"
 	"nome/blocklayout"
 	"nome/border"
+	"nome/clip"
 	"nome/radius"
 	"nome/boxtree"
 	"nome/breaks"
@@ -4409,8 +4410,56 @@ func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 			alpha = d.opacityOf(el)
 		}
 		port.CellsPush(out, alpha)
+		// AND `background-clip` AND THE FOUR PADDINGS (D925), which with the
+		// border widths are what the painting and positioning areas are made
+		// of: `db-page` steps the fragment in by them.
+		clipBox, pads := clip.CpBorder(), [4]int32{}
+		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 && !d.hidden(el) &&
+			dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkElement() {
+			clipBox = boxCode(d.Value(el, "background-clip"), clip.CpBorder())
+			for i, side := range []string{"top", "right", "bottom", "left"} {
+				pads[i] = d.paddingOf(el, side)
+			}
+		}
+		port.CellsPush(out, clipBox)
+		for _, p := range pads {
+			port.CellsPush(out, p)
+		}
 	}
 	return n
+}
+
+// boxCode is one `<visual-box>` keyword -- `background-clip`'s or
+// `background-origin`'s -- as `nome.clip`'s box code, or `absent` when the value
+// names none. A comma list is §2.1's layers and the LAST is the bottom one,
+// which is the one the background colour is painted with.
+func boxCode(text string, absent int32) int32 {
+	parts := strings.Split(text, ",")
+	switch strings.TrimSpace(parts[len(parts)-1]) {
+	case "border-box":
+		return clip.CpBorder()
+	case "padding-box":
+		return clip.CpPadding()
+	case "content-box":
+		return clip.CpContent()
+	}
+	return absent
+}
+
+// paddingOf is one side's padding in LayoutUnits. A PERCENTAGE IS LAYOUT'S
+// (D907) and this answers only the length a `calc()` adds to it, which is a
+// stated gap for the background areas: a `padding: 10%` box positions its
+// image as though unpadded on that side.
+func (d *Document) paddingOf(el int32, side string) int32 {
+	prop := "padding-" + side
+	v := d.Value(el, prop)
+	if strings.Contains(v, "%") {
+		if _, add, ok := d.lengthSplit(el, prop, v); ok {
+			return add
+		}
+		return 0
+	}
+	return d.lengthIn(el, prop, v)
 }
 
 // opacityOf is an element's `opacity` as an alpha from 0 to 255 (D918): a number
@@ -4685,26 +4734,25 @@ func (d *Document) positionHalf(el int32, property string, axis int) (int32, int
 // Lattices fills `nome.dlbuild`'s background-image arena -- eleven cells a box --
 // by calling `bg-layer` once per box. Answers how many boxes it wrote.
 //
-// THE ARITHMETIC IS `bg-layer`'s AND THE CALL IS THIS ONE'S, which is the same
-// division `pa-run` uses: `bg-layer` takes eighteen numbers out of the cascade --
-// two sizing kinds and their values, two repetitions, two position triples -- so a
-// producer that took all of them would be asking the cascade through an arena.
+// THE ARITHMETIC IS `bg-layer`'s AND SINCE D925 THE CALL IS `db-lattice`'s: this
+// hands over what the cascade said -- the natural size, two sizing kinds and their
+// values, two repetitions, two position triples and `background-origin` -- and
+// the producer asks `bg-layer` with the areas the FRAGMENT makes. Until D925 this
+// made the call itself with the specified `width` and `height`, which are `auto`
+// for most boxes, so a background image on an auto-width block painted nothing.
 //
 // ONE LAYER AND NOT §2.1's LIST. `background-image: url(a), url(b)` is two layers
 // painted back to front, and the arena holds one row a box. A comma list wants the
 // arena to be a run per box with an index, which is `tx-*`'s shape, and the
 // producer would walk it -- a stated leaf rather than a guess.
 //
-// AND THE POSITIONING AREA IS THE PADDING BOX WHILE THE PAINTING AREA IS THE
-// BORDER BOX, which are `background-origin`'s and `background-clip`'s initial
-// values. Both are resolved here because both are box-model questions.
+// AND THE POSITIONING AREA IS `background-origin`'s BOX AND THE PAINTING AREA
+// `background-clip`'s: the first rides in this arena, the second in the colours
+// arena because the colour is clipped by it too.
 func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
 	n := boxtree.BxCount(d.boxes)
-	facts, model := port.NewCells(), port.NewCells()
-	d.LayoutFacts(e, facts, model)
 	next := int32(0)
-	layer := port.NewCells()
 	port.CellsDrop(out, 0)
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
@@ -4721,19 +4769,9 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 		}
 		id := next
 		next++
-		// THE PAINTING AREA IS THE BORDER BOX, which is the fragment itself, and
-		// the POSITIONING AREA is the padding box -- one edge in. `background-clip`
-		// and `background-origin` would move each of them and neither is read yet.
-		insetX := blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
-		insetY := blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
-		boxW := d.sizeLen(el, "width")
-		boxH := d.sizeLen(el, "height")
-		if boxW == sizing.SzAuto() {
-			boxW = 0
-		}
-		if boxH == sizing.SzAuto() {
-			boxH = 0
-		}
+		// THE SPECIFIED VALUES AND NOT THE LATTICE (D925): `db-lattice` asks
+		// `bg-layer` with the fragment's areas, which are the used size this
+		// cannot know -- `width` and `height` are `auto` for most boxes.
 		nwLu, nhLu := lu.LuFromPx(nw), lu.LuFromPx(nh)
 		kx, vx := d.bgSizeHalf(el, 0)
 		ky, vy := d.bgSizeHalf(el, 1)
@@ -4741,19 +4779,11 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 		ry := bgRepeatHalf(d.Value(el, "background-repeat"), 1)
 		fx, lx, px := d.positionHalf(el, "background-position", 0)
 		fy, ly, py := d.positionHalf(el, "background-position", 1)
-		background.BgLayer(layer, boxW, boxH, nwLu, nhLu, nwLu, nhLu,
-			kx, vx, ky, vy, rx, ry, fx, lx, px, fy, ly, py)
-		port.CellsPush(out, id)
-		for c := int32(0); c < 6; c++ {
-			port.CellsPush(out, port.CellsAt(layer, c))
+		for _, v := range []int32{id, nwLu, nhLu, nwLu, nhLu, kx, vx, ky, vy,
+			rx, ry, fx, lx, px, fy, ly, py,
+			boxCode(d.Value(el, "background-origin"), clip.CpPadding())} {
+			port.CellsPush(out, v)
 		}
-		port.CellsPush(out, insetX)
-		port.CellsPush(out, insetY)
-		// THE PAINTED AREA IS THE WHOLE BORDER BOX, so its size is the box plus
-		// both insets -- `background-clip: border-box` is the initial value and
-		// the fragment IS that box.
-		port.CellsPush(out, boxW+insetX*2)
-		port.CellsPush(out, boxH+insetY*2)
 	}
 	return n
 }

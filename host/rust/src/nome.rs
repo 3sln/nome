@@ -23,6 +23,7 @@ use crate::nome::casemap;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
 use crate::nome::background;
+use crate::nome::clip;
 use crate::nome::radius;
 use crate::nome::border;
 use crate::nome::objectfit;
@@ -6209,8 +6210,49 @@ impl Document {
             // AND THE BOX'S `opacity` AS AN ALPHA (D918).
             let alpha = if el >= 0 { self.opacity_of(el) } else { 255 };
             port::cells_push(out, alpha);
+            // AND `background-clip` AND THE FOUR PADDINGS (D925); see the Go
+            // host's `Backgrounds`.
+            let mut clip_box = clip::cp_border();
+            let mut pads = [0i32; 4];
+            if el >= 0 && !self.hidden(el)
+                && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_element() {
+                let v = self.value(el, "background-clip");
+                clip_box = Document::box_code(&v, clip::cp_border());
+                for (i, side) in ["top", "right", "bottom", "left"].iter().enumerate() {
+                    pads[i] = self.padding_of(el, side);
+                }
+            }
+            port::cells_push(out, clip_box);
+            for p in pads {
+                port::cells_push(out, p);
+            }
         }
         n
+    }
+
+    /// One `<visual-box>` keyword as `nome.clip`'s code (D925); see the Go
+    /// host's `boxCode`.
+    fn box_code(text: &str, absent: i32) -> i32 {
+        match text.split(',').last().unwrap_or("").trim() {
+            "border-box" => clip::cp_border(),
+            "padding-box" => clip::cp_padding(),
+            "content-box" => clip::cp_content(),
+            _ => absent,
+        }
+    }
+
+    /// One side's padding in LayoutUnits, a percentage's length part only
+    /// (D925); see the Go host's `paddingOf`.
+    fn padding_of(&mut self, el: i32, side: &str) -> i32 {
+        let prop = format!("padding-{}", side);
+        let v = self.value(el, &prop);
+        if v.contains('%') {
+            return match self.length_split(el, &prop, &v) {
+                Some((_, add)) => add,
+                None => 0,
+            };
+        }
+        self.length_in(el, &prop, &v)
     }
 
     /// An element's `opacity` as an alpha from 0 to 255 (D918); see the Go
@@ -6440,11 +6482,7 @@ impl Document {
     /// run per box with an index, which is `tx_*`'s shape.
     pub fn lattices(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         let n = self.box_count(e);
-        let mut facts = port::Cells::new();
-        let mut model = port::Cells::new();
-        self.layout_facts(e, &mut facts, &mut model);
         let mut next = 0;
-        let mut layer = port::Cells::new();
         port::cells_drop(out, 0);
         for b in 0..n {
             let el = self.box_at(e, b, boxtree::bf_el());
@@ -6462,18 +6500,8 @@ impl Document {
             }
             let id = next;
             next += 1;
-            let inset_x = blocklayout::bm_at(&mut model, b,
-                                             blocklayout::bm_edges_inline_start());
-            let inset_y = blocklayout::bm_at(&mut model, b,
-                                             blocklayout::bm_edges_block_start());
-            let mut box_w = self.size_lu(el, "width");
-            let mut box_h = self.size_lu(el, "height");
-            if box_w == sizing::sz_auto() {
-                box_w = 0;
-            }
-            if box_h == sizing::sz_auto() {
-                box_h = 0;
-            }
+            // THE SPECIFIED VALUES AND NOT THE LATTICE (D925); see the Go
+            // host's `Lattices`.
             let nw_lu = lu::lu_from_px(nw);
             let nh_lu = lu::lu_from_px(nh);
             let (kx, vx) = self.bg_size_half(el, 0);
@@ -6483,18 +6511,12 @@ impl Document {
             let ry = Document::bg_repeat_half(&repeat, 1);
             let (fx, lx, px) = self.position_half(el, "background-position", 0);
             let (fy, ly, py) = self.position_half(el, "background-position", 1);
-            background::bg_layer(&mut layer, box_w, box_h, nw_lu, nh_lu, nw_lu,
-                                 nh_lu, kx, vx, ky, vy, rx, ry, fx, lx, px, fy,
-                                 ly, py);
-            port::cells_push(out, id);
-            for c in 0..6 {
-                let v = port::cells_at(&mut layer, c);
+            let origin = Document::box_code(&self.value(el, "background-origin"),
+                                            clip::cp_padding());
+            for v in [id, nw_lu, nh_lu, nw_lu, nh_lu, kx, vx, ky, vy, rx, ry,
+                      fx, lx, px, fy, ly, py, origin] {
                 port::cells_push(out, v);
             }
-            port::cells_push(out, inset_x);
-            port::cells_push(out, inset_y);
-            port::cells_push(out, box_w + inset_x * 2);
-            port::cells_push(out, box_h + inset_y * 2);
         }
         n
     }

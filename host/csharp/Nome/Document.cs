@@ -2440,8 +2440,48 @@ public sealed class Document {
             nome.Port.CellsPush(outp, word);
             // AND THE BOX'S `opacity` AS AN ALPHA (D918).
             nome.Port.CellsPush(outp, el >= 0 ? OpacityOf(el) : 255);
+            // AND `background-clip` AND THE FOUR PADDINGS (D925); see the Go
+            // host's `Backgrounds`.
+            int clipBox = nome.Clip.CpBorder();
+            int[] pads = new int[4];
+            if (el >= 0 && !Hidden(el)
+                    && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+                clipBox = BoxCode(Value(el, "background-clip"), nome.Clip.CpBorder());
+                string[] sides = {"top", "right", "bottom", "left"};
+                for (int i = 0; i < 4; i++) {
+                    pads[i] = PaddingOf(el, sides[i]);
+                }
+            }
+            nome.Port.CellsPush(outp, clipBox);
+            foreach (int p in pads) {
+                nome.Port.CellsPush(outp, p);
+            }
         }
         return n;
+    }
+
+    /// <summary>One `&lt;visual-box&gt;` keyword as `nome.clip`'s code (D925);
+    /// see the Go host's `boxCode`.</summary>
+    internal static int BoxCode(string text, int absent) {
+        string[] parts = text.Split(',');
+        switch (parts[parts.Length - 1].Trim()) {
+            case "border-box": return nome.Clip.CpBorder();
+            case "padding-box": return nome.Clip.CpPadding();
+            case "content-box": return nome.Clip.CpContent();
+            default: return absent;
+        }
+    }
+
+    /// <summary>One side's padding, a percentage's length part only (D925);
+    /// see the Go host's `paddingOf`.</summary>
+    private int PaddingOf(int el, string side) {
+        string prop = "padding-" + side;
+        string v = Value(el, prop);
+        if (v.Contains("%")) {
+            int[] split = LengthSplit(el, prop, v);
+            return split == null ? 0 : split[1];
+        }
+        return LengthIn(el, prop, v);
     }
 
     /// <summary>An element's `opacity` as an alpha from 0 to 255 (D918); see
@@ -2677,11 +2717,7 @@ public sealed class Document {
     /// ONE LAYER AND NOT §2.1's LIST, which is a stated leaf.
     public int Lattices(nome.Engine e, nome.Port.Cells outp) {
         int n = BoxCount(e);
-        nome.Port.Cells facts = nome.Port.NewCells();
-        nome.Port.Cells model = nome.Port.NewCells();
-        LayoutFacts(e, facts, model);
         int next = 0;
-        nome.Port.Cells layer = nome.Port.NewCells();
         nome.Port.CellsDrop(outp, 0);
         for (int b = 0; b < n; b++) {
             int el = BoxAt(e, b, nome.Boxtree.BfEl());
@@ -2696,18 +2732,8 @@ public sealed class Document {
             }
             int id = next;
             next++;
-            int insetX = nome.Blocklayout.BmAt(model, b,
-                nome.Blocklayout.BmEdgesInlineStart());
-            int insetY = nome.Blocklayout.BmAt(model, b,
-                nome.Blocklayout.BmEdgesBlockStart());
-            int boxW = SizeLu(el, "width");
-            int boxH = SizeLu(el, "height");
-            if (boxW == nome.Sizing.SzAuto()) {
-                boxW = 0;
-            }
-            if (boxH == nome.Sizing.SzAuto()) {
-                boxH = 0;
-            }
+            // THE SPECIFIED VALUES AND NOT THE LATTICE (D925); see the Go
+            // host's `Lattices`.
             int nwLu = nome.Lu.LuFromPx(nat[0]);
             int nhLu = nome.Lu.LuFromPx(nat[1]);
             int[] sz0 = BgSizeHalf(el, 0);
@@ -2717,17 +2743,12 @@ public sealed class Document {
             int ry = BgRepeatHalf(repeat, 1);
             int[] hx = PositionHalf(el, "background-position", 0);
             int[] hy = PositionHalf(el, "background-position", 1);
-            nome.Background.BgLayer(layer, boxW, boxH, nwLu, nhLu, nwLu, nhLu,
-                sz0[0], sz0[1], sz1[0], sz1[1], rx, ry,
-                hx[0], hx[1], hx[2], hy[0], hy[1], hy[2]);
-            nome.Port.CellsPush(outp, id);
-            for (int c = 0; c < 6; c++) {
-                nome.Port.CellsPush(outp, nome.Port.CellsAt(layer, c));
+            int origin = BoxCode(Value(el, "background-origin"), nome.Clip.CpPadding());
+            int[] row = {id, nwLu, nhLu, nwLu, nhLu, sz0[0], sz0[1], sz1[0],
+                sz1[1], rx, ry, hx[0], hx[1], hx[2], hy[0], hy[1], hy[2], origin};
+            foreach (int v in row) {
+                nome.Port.CellsPush(outp, v);
             }
-            nome.Port.CellsPush(outp, insetX);
-            nome.Port.CellsPush(outp, insetY);
-            nome.Port.CellsPush(outp, boxW + insetX * 2);
-            nome.Port.CellsPush(outp, boxH + insetY * 2);
         }
         return n;
     }

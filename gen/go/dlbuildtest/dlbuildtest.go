@@ -4,7 +4,9 @@
 package dlbuildtest
 
 import (
+	"nome/background"
 	"nome/border"
+	"nome/clip"
 	"nome/displaylist"
 	"nome/dlbuild"
 	"nome/objectfit"
@@ -48,8 +50,13 @@ func pushFrag(frags *port.Cells, isize int32, bsize int32) int32 {
 func pushBg(colours *port.Cells, space int32, colour int32) int32 {
 	port.CellsPush(colours, space)
 	port.CellsPush(colours, colour)
-	// AND OPAQUE (D918).
+	// AND OPAQUE (D918), CLIPPED AT THE BORDER BOX AND UNPADDED (D925).
 	port.CellsPush(colours, 255)
+	port.CellsPush(colours, clip.CpBorder())
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 0)
 	return 0
 }
 
@@ -1036,19 +1043,34 @@ func TestAnImageArenaNobodyFilledPaintsNothing(t *testing.T) {
 	port.AssertEq(t, dlbuild.ImAt(images, 0, 5), objectfit.OfFill(), "and every other field is nought, which is `of-fill`")
 }
 
-func pushLattice(lattice *port.Cells, id int32, tw int32, th int32, sx int32, sy int32, ox int32, oy int32, clipx int32, clipy int32, clipw int32, cliph int32) int32 {
+func pushLatticeFull(lattice *port.Cells, id int32, nw int32, nh int32, kx int32, vx int32, ky int32, vy int32, rx int32, ry int32, fx int32, lx int32, px int32, fy int32, ly int32, py int32, origin int32) int32 {
+	// One box's background image as the host gives it (D925): the
+	// picture's natural size -- its ratio the same -- and the specified
+	// size, repeat, position and origin `db-lattice` asks `bg-layer` with.
 	port.CellsPush(lattice, id)
-	port.CellsPush(lattice, tw)
-	port.CellsPush(lattice, th)
-	port.CellsPush(lattice, sx)
-	port.CellsPush(lattice, sy)
-	port.CellsPush(lattice, ox)
-	port.CellsPush(lattice, oy)
-	port.CellsPush(lattice, clipx)
-	port.CellsPush(lattice, clipy)
-	port.CellsPush(lattice, clipw)
-	port.CellsPush(lattice, cliph)
+	port.CellsPush(lattice, nw)
+	port.CellsPush(lattice, nh)
+	port.CellsPush(lattice, nw)
+	port.CellsPush(lattice, nh)
+	port.CellsPush(lattice, kx)
+	port.CellsPush(lattice, vx)
+	port.CellsPush(lattice, ky)
+	port.CellsPush(lattice, vy)
+	port.CellsPush(lattice, rx)
+	port.CellsPush(lattice, ry)
+	port.CellsPush(lattice, fx)
+	port.CellsPush(lattice, lx)
+	port.CellsPush(lattice, px)
+	port.CellsPush(lattice, fy)
+	port.CellsPush(lattice, ly)
+	port.CellsPush(lattice, py)
+	port.CellsPush(lattice, origin)
 	return 0
+}
+
+func pushLayer(lattice *port.Cells, id int32, nw int32, nh int32, rx int32, ry int32, origin int32) int32 {
+	// And the common case: `auto` sized, at `0% 0%`.
+	return pushLatticeFull(lattice, id, nw, nh, background.BgAuto(), 0, background.BgAuto(), 0, rx, ry, 0, 0, 0, 0, 0, 0, origin)
 }
 
 func pushNoLattice(lattice *port.Cells) int32 {
@@ -1077,17 +1099,17 @@ func TestABackgroundImageBecomesOneTileCommand(t *testing.T) {
 	pushFrag(frags, 6400, 3200)
 	pushStep(order, 0, paint.PaBgImage())
 	pushPlace(placed, 0, 0, 0, 128, 256)
-	pushLattice(lattice, 9, 640, 320, 700, 400, 32, 48, 16, 24, 6300, 3100)
+	pushLayer(lattice, 9, 640, 320, background.BgRepeat(), background.BgRepeat(), clip.CpPadding())
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "one background image is one command")
 	port.AssertEq(t, displaylist.DlWalkable(tape), 1, "and the tape walks")
 	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlTile(), "which is a tile")
 	port.AssertEq(t, displaylist.DlTileId(tape, 0), 9, "carrying the resource id")
 	port.AssertEq(t, displaylist.DlTileTw(tape, 0), 640, "the tile's width")
 	port.AssertEq(t, displaylist.DlTileTh(tape, 0), 320, "and its height")
-	port.AssertEq(t, displaylist.DlTileSx(tape, 0), 700, "the step along")
-	port.AssertEq(t, displaylist.DlTileSy(tape, 0), 400, "and down")
-	port.AssertEq(t, displaylist.DlTileW(tape, 0), 6300, "and the painted area's size")
-	port.AssertEq(t, displaylist.DlTileH(tape, 0), 3100, "in both axes")
+	port.AssertEq(t, displaylist.DlTileSx(tape, 0), 640, "a repeat steps a tile along")
+	port.AssertEq(t, displaylist.DlTileSy(tape, 0), 320, "and down")
+	port.AssertEq(t, displaylist.DlTileW(tape, 0), 6400, "and the painted area is the border box")
+	port.AssertEq(t, displaylist.DlTileH(tape, 0), 3200, "in both axes")
 }
 
 func TestTheAreaAndTheFirstTileBothMove(t *testing.T) {
@@ -1106,12 +1128,67 @@ func TestTheAreaAndTheFirstTileBothMove(t *testing.T) {
 	pushFrag(frags, 6400, 3200)
 	pushStep(order, 0, paint.PaBgImage())
 	pushPlace(placed, 0, 0, 0, 128, 256)
-	pushLattice(lattice, 9, 640, 320, 640, 320, 32, 48, 16, 24, 6300, 3100)
+	// Borders of 24 down and 16 across, padding of 48 and 32.
+	pushBand(borders, border.BdNone(), 24, 1, 0)
+	pushBand(borders, border.BdNone(), 16, 1, 0)
+	pushBand(borders, border.BdNone(), 24, 1, 0)
+	pushBand(borders, border.BdNone(), 16, 1, 0)
+	port.CellsPush(colours, dlbuild.BgNone())
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 255)
+	port.CellsPush(colours, clip.CpBorder())
+	port.CellsPush(colours, 48)
+	port.CellsPush(colours, 32)
+	port.CellsPush(colours, 48)
+	port.CellsPush(colours, 32)
+	pushLayer(lattice, 9, 640, 320, background.BgRepeat(), background.BgRepeat(), clip.CpPadding())
 	dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape)
-	port.AssertEq(t, displaylist.DlTileX(tape, 0), 144, "the area is the fragment plus the clip's own inset")
-	port.AssertEq(t, displaylist.DlTileY(tape, 0), 280, "on both axes")
-	port.AssertEq(t, displaylist.DlTileOx(tape, 0), 160, "and the first tile is the fragment plus the ORIGIN's offset")
-	port.AssertEq(t, displaylist.DlTileOy(tape, 0), 304, "which is a different number")
+	port.AssertEq(t, displaylist.DlTileX(tape, 0), 128, "the painting area is the border box")
+	port.AssertEq(t, displaylist.DlTileW(tape, 0), 6400, "the whole of it")
+	port.AssertEq(t, displaylist.DlTileOx(tape, 0), 144, "and the first tile is at the PADDING box, a border in")
+	port.AssertEq(t, displaylist.DlTileOy(tape, 0), 280, "which is a different number down too")
+	// AND `background-origin: content-box` MOVES THE TILE A PADDING ON,
+	// AND `background-clip: content-box` THE AREA TWO EDGES IN.
+	var l2 *port.Cells = port.NewCells()
+	var c2 *port.Cells = port.NewCells()
+	var t2 *port.Cells = port.NewCells()
+	pushLayer(l2, 9, 640, 320, background.BgRepeat(), background.BgRepeat(), clip.CpContent())
+	port.CellsPush(c2, dlbuild.BgNone())
+	port.CellsPush(c2, 0)
+	port.CellsPush(c2, 255)
+	port.CellsPush(c2, clip.CpContent())
+	port.CellsPush(c2, 48)
+	port.CellsPush(c2, 32)
+	port.CellsPush(c2, 48)
+	port.CellsPush(c2, 32)
+	dlbuild.DbPage(order, placed, frags, c2, borders, port.NewCells(), texts, runs, images, l2, 0, wm.WmHorizontalTb(), path, quad, t2)
+	port.AssertEq(t, displaylist.DlTileOx(t2, 0), 176, "the tile a border and a padding in")
+	port.AssertEq(t, displaylist.DlTileOy(t2, 0), 328, "down too")
+	port.AssertEq(t, displaylist.DlTileX(t2, 0), 176, "and the area as far")
+	port.AssertEq(t, displaylist.DlTileW(t2, 0), 6304, "and narrower by both on both sides")
+	port.AssertEq(t, displaylist.DlTileH(t2, 0), 3056, "and shorter")
+}
+
+func TestThePositioningAreaIsTheFragment(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaBgImage())
+	pushPlace(placed, 0, 0, 0, 0, 0)
+	pushLatticeFull(lattice, 9, 640, 320, background.BgAuto(), 0, background.BgAuto(), 0, background.BgNoRepeat(), background.BgNoRepeat(), 0, 0, 10000, 0, 0, 10000, clip.CpPadding())
+	dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape)
+	port.AssertEq(t, displaylist.DlTileOx(tape, 0), 5760, "100% along is the far edge less the tile")
+	port.AssertEq(t, displaylist.DlTileOy(tape, 0), 2880, "and down")
 }
 
 func TestNoRepeatIsATileWithNoStep(t *testing.T) {
@@ -1130,7 +1207,7 @@ func TestNoRepeatIsATileWithNoStep(t *testing.T) {
 	pushFrag(frags, 6400, 3200)
 	pushStep(order, 0, paint.PaBgImage())
 	pushPlace(placed, 0, 0, 0, 0, 0)
-	pushLattice(lattice, 9, 640, 320, 0, 0, 0, 0, 0, 0, 6400, 3200)
+	pushLayer(lattice, 9, 640, 320, background.BgNoRepeat(), background.BgNoRepeat(), clip.CpPadding())
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "`no-repeat` is still one command")
 	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlTile(), "and still a tile")
 	port.AssertEq(t, displaylist.DlTileSx(tape, 0), 0, "with no step along")
@@ -1153,10 +1230,10 @@ func TestATileOfNothingIsNotACommand(t *testing.T) {
 	pushFrag(frags, 6400, 3200)
 	pushStep(order, 0, paint.PaBgImage())
 	pushPlace(placed, 0, 0, 0, 0, 0)
-	pushLattice(lattice, 9, 0, 320, 0, 0, 0, 0, 0, 0, 6400, 3200)
+	pushLatticeFull(lattice, 9, 640, 320, background.BgLength(), 0, background.BgLength(), 320, background.BgRepeat(), background.BgRepeat(), 0, 0, 0, 0, 0, 0, clip.CpPadding())
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "a tile with no width writes nothing")
 	port.CellsDrop(lattice, 0)
-	pushLattice(lattice, 9, 640, 0, 0, 0, 0, 0, 0, 0, 6400, 3200)
+	pushLatticeFull(lattice, 9, 640, 320, background.BgLength(), 640, background.BgLength(), 0, background.BgRepeat(), background.BgRepeat(), 0, 0, 0, 0, 0, 0, clip.CpPadding())
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "nor one with no height")
 }
 
@@ -1199,7 +1276,7 @@ func TestABackgroundImageAndAPictureAreTwoSteps(t *testing.T) {
 	pushStep(order, 0, paint.PaBgImage())
 	pushStep(order, 0, paint.PaContent())
 	pushPlace(placed, 0, 0, 0, 0, 0)
-	pushLattice(lattice, 9, 640, 320, 640, 320, 0, 0, 0, 0, 6400, 3200)
+	pushLayer(lattice, 9, 640, 320, background.BgRepeat(), background.BgRepeat(), clip.CpPadding())
 	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200)
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 2, "a box with both is two commands")
 	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlTile(), "the background first")
@@ -1356,7 +1433,7 @@ func TestARoundBoxClipsItsImage(t *testing.T) {
 	pushFrag(frags, 6400, 3200)
 	pushStep(order, 0, paint.PaBgImage())
 	pushPlace(placed, 0, 0, 0, 0, 0)
-	pushLattice(lattice, 9, 640, 320, 700, 400, 32, 48, 0, 0, 6400, 3200)
+	pushLayer(lattice, 9, 640, 320, background.BgRepeat(), background.BgRepeat(), clip.CpPadding())
 	pushRadii(radii, radius.RdLength(), 640)
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 3, "a clip, the tile and the unclip")
 	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlClipPush(), "the clip first")
@@ -1367,4 +1444,47 @@ func TestARoundBoxClipsItsImage(t *testing.T) {
 	pushNoLattice(none)
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, none, 0, wm.WmHorizontalTb(), path, quad, t2), 0, "and no image is nothing")
 	port.AssertEq(t, port.CellsLen(t2), 0, "not even a clip")
+}
+
+func TestBackgroundClipStepsTheColourIn(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaBgColor())
+	pushPlace(placed, 0, 0, 0, 0, 0)
+	pushBand(borders, border.BdSolid(), 64, 1, 0)
+	pushBand(borders, border.BdSolid(), 64, 1, 0)
+	pushBand(borders, border.BdSolid(), 64, 1, 0)
+	pushBand(borders, border.BdSolid(), 64, 1, 0)
+	port.CellsPush(colours, 1)
+	port.CellsPush(colours, 99)
+	port.CellsPush(colours, 255)
+	port.CellsPush(colours, clip.CpPadding())
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 0)
+	dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape)
+	var p int32 = displaylist.DlFillPathAt(tape, 0)
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p-1), 4, "a rectangle")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p), 64, "a border in")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, p+2), 6336, "to a border short of the far side")
+	var radii *port.Cells = port.NewCells()
+	var t2 *port.Cells = port.NewCells()
+	pushRadii(radii, radius.RdLength(), 640)
+	dlbuild.DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, t2)
+	var q int32 = displaylist.DlFillPathAt(t2, 0)
+	port.AssertEq(t, displaylist.DlArg(t2, 0, q), 64, "and round, from the padding edge")
+	port.AssertEq(t, displaylist.DlArg(t2, 0, q+1), 640, "on its curve of 576 about the same centre")
+	port.AssertEq(t, displaylist.DlArg(t2, 0, q+32), 640, "which meets the top edge 576 along it")
 }

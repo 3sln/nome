@@ -42,6 +42,8 @@
                                  bd-double bd-groove bd-ridge bd-inset
                                  bd-outset bd-dotted bd-turn]]
             [nome.radius :refer [rd-length rd-percent]]
+            [nome.clip :refer [cp-border cp-padding cp-content]]
+            [nome.background :refer [bg-auto bg-length bg-repeat bg-no-repeat]]
             [nome.round :refer [rd-fp-stride]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if comment do
@@ -83,8 +85,11 @@
 (defn ^I32 push-bg [^:mut ^Cells colours ^I32 space ^I32 colour]
   (cells-push colours space)
   (cells-push colours colour)
-  (comment "AND OPAQUE (D918).")
+  (comment "AND OPAQUE (D918), CLIPPED AT THE BORDER BOX AND UNPADDED (D925).")
   (cells-push colours 255)
+  (cells-push colours (cp-border))
+  (cells-push colours 0) (cells-push colours 0)
+  (cells-push colours 0) (cells-push colours 0)
   (return 0))
 
 (defn ^I32 push-band [^:mut ^Cells borders ^I32 style ^I32 width ^I32 space
@@ -1048,16 +1053,29 @@
 
 ;; ------------------------------------------------------ the background images
 
-(defn ^I32 push-lattice [^:mut ^Cells lattice ^I32 id ^I32 tw ^I32 th
-                         ^I32 sx ^I32 sy ^I32 ox ^I32 oy
-                         ^I32 clipx ^I32 clipy ^I32 clipw ^I32 cliph]
+(defn ^I32 push-lattice-full [^:mut ^Cells lattice ^I32 id ^I32 nw ^I32 nh
+                              ^I32 kx ^I32 vx ^I32 ky ^I32 vy ^I32 rx ^I32 ry
+                              ^I32 fx ^I32 lx ^I32 px ^I32 fy ^I32 ly ^I32 py
+                              ^I32 origin]
+  (comment "One box's background image as the host gives it (D925): the")
+  (comment "picture's natural size -- its ratio the same -- and the specified")
+  (comment "size, repeat, position and origin `db-lattice` asks `bg-layer` with.")
   (cells-push lattice id)
-  (cells-push lattice tw) (cells-push lattice th)
-  (cells-push lattice sx) (cells-push lattice sy)
-  (cells-push lattice ox) (cells-push lattice oy)
-  (cells-push lattice clipx) (cells-push lattice clipy)
-  (cells-push lattice clipw) (cells-push lattice cliph)
+  (cells-push lattice nw) (cells-push lattice nh)
+  (cells-push lattice nw) (cells-push lattice nh)
+  (cells-push lattice kx) (cells-push lattice vx)
+  (cells-push lattice ky) (cells-push lattice vy)
+  (cells-push lattice rx) (cells-push lattice ry)
+  (cells-push lattice fx) (cells-push lattice lx) (cells-push lattice px)
+  (cells-push lattice fy) (cells-push lattice ly) (cells-push lattice py)
+  (cells-push lattice origin)
   (return 0))
+
+(defn ^I32 push-layer [^:mut ^Cells lattice ^I32 id ^I32 nw ^I32 nh ^I32 rx
+                       ^I32 ry ^I32 origin]
+  (comment "And the common case: `auto` sized, at `0% 0%`.")
+  (return (push-lattice-full lattice id nw nh (bg-auto) 0 (bg-auto) 0 rx ry
+                             0 0 0 0 0 0 origin)))
 
 (defn ^I32 push-no-lattice [^:mut ^Cells lattice]
   (cells-push lattice -1)
@@ -1082,7 +1100,7 @@
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-image))
     (push-place placed 0 0 0 128 256)
-    (push-lattice lattice 9 640 320 700 400 32 48 16 24 6300 3100)
+    (push-layer lattice 9 640 320 (bg-repeat) (bg-repeat) (cp-padding))
     (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 1
                "one background image is one command")
@@ -1091,10 +1109,10 @@
     (assert-eq (dl-tile-id tape 0) 9 "carrying the resource id")
     (assert-eq (dl-tile-tw tape 0) 640 "the tile's width")
     (assert-eq (dl-tile-th tape 0) 320 "and its height")
-    (assert-eq (dl-tile-sx tape 0) 700 "the step along")
-    (assert-eq (dl-tile-sy tape 0) 400 "and down")
-    (assert-eq (dl-tile-w tape 0) 6300 "and the painted area's size")
-    (assert-eq (dl-tile-h tape 0) 3100 "in both axes")))
+    (assert-eq (dl-tile-sx tape 0) 640 "a repeat steps a tile along")
+    (assert-eq (dl-tile-sy tape 0) 320 "and down")
+    (assert-eq (dl-tile-w tape 0) 6400 "and the painted area is the border box")
+    (assert-eq (dl-tile-h tape 0) 3200 "in both axes")))
 
 ;; AND BOTH THE PAINTING AREA AND THE FIRST TILE ARE MOVED ONTO THE PAGE, which is
 ;; two additions and not one: css-backgrounds-3 has a POSITIONING area and a
@@ -1112,15 +1130,58 @@
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-image))
     (push-place placed 0 0 0 128 256)
-    (push-lattice lattice 9 640 320 640 320 32 48 16 24 6300 3100)
+    (comment "Borders of 24 down and 16 across, padding of 48 and 32.")
+    (push-band borders (bd-none) 24 1 0)
+    (push-band borders (bd-none) 16 1 0)
+    (push-band borders (bd-none) 24 1 0)
+    (push-band borders (bd-none) 16 1 0)
+    (cells-push colours (bg-none)) (cells-push colours 0) (cells-push colours 255)
+    (cells-push colours (cp-border))
+    (cells-push colours 48) (cells-push colours 32)
+    (cells-push colours 48) (cells-push colours 32)
+    (push-layer lattice 9 640 320 (bg-repeat) (bg-repeat) (cp-padding))
     (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
              (wm-horizontal-tb) path quad tape)
-    (assert-eq (dl-tile-x tape 0) 144
-               "the area is the fragment plus the clip's own inset")
-    (assert-eq (dl-tile-y tape 0) 280 "on both axes")
-    (assert-eq (dl-tile-ox tape 0) 160
-               "and the first tile is the fragment plus the ORIGIN's offset")
-    (assert-eq (dl-tile-oy tape 0) 304 "which is a different number")))
+    (assert-eq (dl-tile-x tape 0) 128 "the painting area is the border box")
+    (assert-eq (dl-tile-w tape 0) 6400 "the whole of it")
+    (assert-eq (dl-tile-ox tape 0) 144
+               "and the first tile is at the PADDING box, a border in")
+    (assert-eq (dl-tile-oy tape 0) 280 "which is a different number down too")
+    (comment "AND `background-origin: content-box` MOVES THE TILE A PADDING ON,")
+    (comment "AND `background-clip: content-box` THE AREA TWO EDGES IN.")
+    (let [^Cells l2 (new-cells) ^Cells c2 (new-cells) ^Cells t2 (new-cells)]
+      (push-layer l2 9 640 320 (bg-repeat) (bg-repeat) (cp-content))
+      (cells-push c2 (bg-none)) (cells-push c2 0) (cells-push c2 255)
+      (cells-push c2 (cp-content))
+      (cells-push c2 48) (cells-push c2 32) (cells-push c2 48) (cells-push c2 32)
+      (db-page order placed frags c2 borders (new-cells) texts runs images l2 0
+               (wm-horizontal-tb) path quad t2)
+      (assert-eq (dl-tile-ox t2 0) 176 "the tile a border and a padding in")
+      (assert-eq (dl-tile-oy t2 0) 328 "down too")
+      (assert-eq (dl-tile-x t2 0) 176 "and the area as far")
+      (assert-eq (dl-tile-w t2 0) 6304 "and narrower by both on both sides")
+      (assert-eq (dl-tile-h t2 0) 3056 "and shorter"))))
+
+;; AND THE AREA IS THE FRAGMENT'S AND NOT THE SPECIFIED SIZE (D925): a tile
+;; positioned at 100% is its own width back from the far edge of THIS box --
+;; a host that sized the area from `width: auto` positioned it in nothing.
+(deftest test-the-positioning-area-is-the-fragment
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-bg-image))
+    (push-place placed 0 0 0 0 0)
+    (push-lattice-full lattice 9 640 320 (bg-auto) 0 (bg-auto) 0
+                       (bg-no-repeat) (bg-no-repeat) 0 0 10000 0 0 10000
+                       (cp-padding))
+    (db-page order placed frags colours borders (new-cells) texts runs images
+             lattice 0 (wm-horizontal-tb) path quad tape)
+    (assert-eq (dl-tile-ox tape 0) 5760 "100% along is the far edge less the tile")
+    (assert-eq (dl-tile-oy tape 0) 2880 "and down")))
 
 ;; AND A STEP OF NOUGHT IS ONE TILE AND STILL A TILE COMMAND, which is `bg-step`'s
 ;; answer for `no-repeat` -- so a consumer has ONE shape to read rather than a tile
@@ -1135,7 +1196,7 @@
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-image))
     (push-place placed 0 0 0 0 0)
-    (push-lattice lattice 9 640 320 0 0 0 0 0 0 6400 3200)
+    (push-layer lattice 9 640 320 (bg-no-repeat) (bg-no-repeat) (cp-padding))
     (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 1
                "`no-repeat` is still one command")
@@ -1156,12 +1217,14 @@
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-image))
     (push-place placed 0 0 0 0 0)
-    (push-lattice lattice 9 0 320 0 0 0 0 0 0 6400 3200)
+    (push-lattice-full lattice 9 640 320 (bg-length) 0 (bg-length) 320
+                       (bg-repeat) (bg-repeat) 0 0 0 0 0 0 (cp-padding))
     (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 0
                "a tile with no width writes nothing")
     (cells-drop lattice 0)
-    (push-lattice lattice 9 640 0 0 0 0 0 0 0 6400 3200)
+    (push-lattice-full lattice 9 640 320 (bg-length) 640 (bg-length) 0
+                       (bg-repeat) (bg-repeat) 0 0 0 0 0 0 (cp-padding))
     (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 0
                "nor one with no height")))
@@ -1203,7 +1266,7 @@
     (push-step order 0 (pa-bg-image))
     (push-step order 0 (pa-content))
     (push-place placed 0 0 0 0 0)
-    (push-lattice lattice 9 640 320 640 320 0 0 0 0 6400 3200)
+    (push-layer lattice 9 640 320 (bg-repeat) (bg-repeat) (cp-padding))
     (push-image images 7 1600 800 (of-fill) 0 0 0 0 6400 3200)
     (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 2
@@ -1347,7 +1410,7 @@
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-image))
     (push-place placed 0 0 0 0 0)
-    (push-lattice lattice 9 640 320 700 400 32 48 0 0 6400 3200)
+    (push-layer lattice 9 640 320 (bg-repeat) (bg-repeat) (cp-padding))
     (push-radii radii (rd-length) 640)
     (assert-eq (db-page order placed frags colours borders radii texts runs
                         images lattice 0 (wm-horizontal-tb) path quad tape) 3
@@ -1361,3 +1424,38 @@
                           images none 0 (wm-horizontal-tb) path quad t2) 0
                  "and no image is nothing")
       (assert-eq (cells-len t2) 0 "not even a clip"))))
+
+;; AND `background-clip` CLIPS THE COLOUR TOO (D925): a `padding-box` background
+;; inside 64 borders starts 64 in, and a round one takes the padding edge's radii.
+(deftest test-background-clip-steps-the-colour-in
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-bg-color))
+    (push-place placed 0 0 0 0 0)
+    (push-band borders (bd-solid) 64 1 0)
+    (push-band borders (bd-solid) 64 1 0)
+    (push-band borders (bd-solid) 64 1 0)
+    (push-band borders (bd-solid) 64 1 0)
+    (cells-push colours 1) (cells-push colours 99) (cells-push colours 255)
+    (cells-push colours (cp-padding))
+    (cells-push colours 0) (cells-push colours 0) (cells-push colours 0)
+    (cells-push colours 0)
+    (db-page order placed frags colours borders (new-cells) texts runs images
+             lattice 0 (wm-horizontal-tb) path quad tape)
+    (let [^I32 p (dl-fill-path-at tape 0)]
+      (assert-eq (dl-arg tape 0 (- p 1)) 4 "a rectangle")
+      (assert-eq (dl-arg tape 0 p) 64 "a border in")
+      (assert-eq (dl-arg tape 0 (+ p 2)) 6336 "to a border short of the far side"))
+    (let [^Cells radii (new-cells) ^Cells t2 (new-cells)]
+      (push-radii radii (rd-length) 640)
+      (db-page order placed frags colours borders radii texts runs images
+               lattice 0 (wm-horizontal-tb) path quad t2)
+      (let [^I32 q (dl-fill-path-at t2 0)]
+        (assert-eq (dl-arg t2 0 q) 64 "and round, from the padding edge")
+        (assert-eq (dl-arg t2 0 (+ q 1)) 640 "on its curve of 576 about the same centre")
+        (assert-eq (dl-arg t2 0 (+ q 32)) 640 "which meets the top edge 576 along it")))))

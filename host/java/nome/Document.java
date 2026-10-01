@@ -1787,8 +1787,46 @@ public final class Document {
             nome.Port.cellsPush(out, word);
             // AND THE BOX'S `opacity` AS AN ALPHA (D918).
             nome.Port.cellsPush(out, el >= 0 ? opacityOf(el) : 255);
+            // AND `background-clip` AND THE FOUR PADDINGS (D925); see the Go
+            // host's `Backgrounds`.
+            int clipBox = nome.Clip.cpBorder();
+            int[] pads = new int[4];
+            if (el >= 0 && !hidden(el)
+                    && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
+                clipBox = boxCode(value(el, "background-clip"), nome.Clip.cpBorder());
+                String[] sides = {"top", "right", "bottom", "left"};
+                for (int i = 0; i < 4; i++) {
+                    pads[i] = paddingOf(el, sides[i]);
+                }
+            }
+            nome.Port.cellsPush(out, clipBox);
+            for (int p : pads) {
+                nome.Port.cellsPush(out, p);
+            }
         }
         return n;
+    }
+
+    /** One `<visual-box>` keyword as `nome.clip`'s code (D925); see the Go host's `boxCode`. */
+    static int boxCode(String text, int absent) {
+        String[] parts = text.split(",", -1);
+        switch (parts[parts.length - 1].trim()) {
+            case "border-box": return nome.Clip.cpBorder();
+            case "padding-box": return nome.Clip.cpPadding();
+            case "content-box": return nome.Clip.cpContent();
+            default: return absent;
+        }
+    }
+
+    /** One side's padding, a percentage's length part only (D925); see the Go host's `paddingOf`. */
+    private int paddingOf(int el, String side) {
+        String prop = "padding-" + side;
+        String v = value(el, prop);
+        if (v.contains("%")) {
+            int[] split = lengthSplit(el, prop, v);
+            return split == null ? 0 : split[1];
+        }
+        return lengthIn(el, prop, v);
     }
 
     /** An element's `opacity` as an alpha from 0 to 255 (D918); see the Go host's `opacityOf`. */
@@ -2029,11 +2067,7 @@ public final class Document {
      */
     public int lattices(nome.Engine e, nome.Port.Cells out) {
         int n = boxCount(e);
-        nome.Port.Cells facts = nome.Port.newCells();
-        nome.Port.Cells model = nome.Port.newCells();
-        layoutFacts(e, facts, model);
         int next = 0;
-        nome.Port.Cells layer = nome.Port.newCells();
         nome.Port.cellsDrop(out, 0);
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
@@ -2048,18 +2082,8 @@ public final class Document {
             }
             int id = next;
             next++;
-            int insetX = nome.Blocklayout.bmAt(model, b,
-                nome.Blocklayout.bmEdgesInlineStart());
-            int insetY = nome.Blocklayout.bmAt(model, b,
-                nome.Blocklayout.bmEdgesBlockStart());
-            int boxW = sizeLu(el, "width");
-            int boxH = sizeLu(el, "height");
-            if (boxW == nome.Sizing.szAuto()) {
-                boxW = 0;
-            }
-            if (boxH == nome.Sizing.szAuto()) {
-                boxH = 0;
-            }
+            // THE SPECIFIED VALUES AND NOT THE LATTICE (D925); see the Go
+            // host's `Lattices`.
             int nwLu = nome.Lu.luFromPx(nat[0]);
             int nhLu = nome.Lu.luFromPx(nat[1]);
             int[] sx2 = bgSizeHalf(el, 0);
@@ -2069,17 +2093,12 @@ public final class Document {
             int ry = bgRepeatHalf(repeat, 1);
             int[] hx = positionHalf(el, "background-position", 0);
             int[] hy = positionHalf(el, "background-position", 1);
-            nome.Background.bgLayer(layer, boxW, boxH, nwLu, nhLu, nwLu, nhLu,
-                sx2[0], sx2[1], sy2[0], sy2[1], rx, ry,
-                hx[0], hx[1], hx[2], hy[0], hy[1], hy[2]);
-            nome.Port.cellsPush(out, id);
-            for (int c = 0; c < 6; c++) {
-                nome.Port.cellsPush(out, nome.Port.cellsAt(layer, c));
+            int origin = boxCode(value(el, "background-origin"), nome.Clip.cpPadding());
+            int[] row = {id, nwLu, nhLu, nwLu, nhLu, sx2[0], sx2[1], sy2[0],
+                sy2[1], rx, ry, hx[0], hx[1], hx[2], hy[0], hy[1], hy[2], origin};
+            for (int v : row) {
+                nome.Port.cellsPush(out, v);
             }
-            nome.Port.cellsPush(out, insetX);
-            nome.Port.cellsPush(out, insetY);
-            nome.Port.cellsPush(out, boxW + insetX * 2);
-            nome.Port.cellsPush(out, boxH + insetY * 2);
         }
         return n;
     }

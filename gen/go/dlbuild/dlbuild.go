@@ -4,7 +4,9 @@
 package dlbuild
 
 import (
+	"nome/background"
 	"nome/border"
+	"nome/clip"
 	"nome/displaylist"
 	"nome/fragment"
 	"nome/geom"
@@ -20,7 +22,7 @@ import (
 )
 
 func BgStride() int32 {
-	return 3
+	return 8
 }
 
 func BgNone() int32 {
@@ -49,6 +51,27 @@ func BgOpacity(colours *port.Cells, box int32) int32 {
 		return 255
 	}
 	return port.CellsAt(colours, at)
+}
+
+func bgCell(colours *port.Cells, box int32, field int32, absent int32) int32 {
+	if box < 0 {
+		return absent
+	}
+	var at int32 = (box * BgStride()) + field
+	if at >= port.CellsLen(colours) {
+		return absent
+	}
+	return port.CellsAt(colours, at)
+}
+
+func BgClipOf(colours *port.Cells, box int32) int32 {
+	// `background-clip`, `cp-border` -- its initial value -- if unsaid.
+	return bgCell(colours, box, 3, clip.CpBorder())
+}
+
+func BgPad(colours *port.Cells, box int32, side int32) int32 {
+	// One used padding, by `bd-top` to `bd-left`; nought if unsaid.
+	return bgCell(colours, box, 4+side, 0)
 }
 
 func BgColour(colours *port.Cells, box int32) int32 {
@@ -276,7 +299,7 @@ func ImAt(images *port.Cells, box int32, field int32) int32 {
 }
 
 func BiStride() int32 {
-	return 11
+	return 18
 }
 
 func biCell(lattice *port.Cells, box int32, field int32, absent int32) int32 {
@@ -437,37 +460,6 @@ func dbShift(runs *port.Cells, from int32, count int32, dx int32, dy int32, out 
 		i += 1
 	}
 	return count
-}
-
-func dbLattice(lattice *port.Cells, box int32, x int32, y int32, tape *port.Cells) int32 {
-	// One box's background image, as one TILE command. Answers how many
-	// it wrote -- nought or one.
-	//
-	// ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own
-	// decision read forward: `what consumes this is a PDF tiling pattern,
-	// an SVG <pattern> or a blitting loop, and every one of them wants
-	// the lattice`. A backend that cannot tile FLATTENS it, which is SPEC
-	// 2.3's display-list-to-display-list pass -- and that direction works
-	// where the other does not: a reader given a thousand image commands
-	// cannot recover the lattice they came from.
-	//
-	// AND A TILE OF NOTHING IS NOT A COMMAND. `bg-size` answers nought
-	// for an image with no natural size and no ratio, and a lattice whose
-	// cell has no area would ask a backend to divide by it.
-	var id int32 = BiId(lattice, box)
-	if id < 0 {
-		return 0
-	}
-	var tw int32 = BiAt(lattice, box, 1)
-	var th int32 = BiAt(lattice, box, 2)
-	if tw <= 0 {
-		return 0
-	}
-	if th <= 0 {
-		return 0
-	}
-	displaylist.DlPutTile(tape, id, lu.LuAdd(x, BiAt(lattice, box, 7)), lu.LuAdd(y, BiAt(lattice, box, 8)), BiAt(lattice, box, 9), BiAt(lattice, box, 10), tw, th, BiAt(lattice, box, 3), BiAt(lattice, box, 4), lu.LuAdd(x, BiAt(lattice, box, 5)), lu.LuAdd(y, BiAt(lattice, box, 6)))
-	return 1
 }
 
 func dbPicture(images *port.Cells, box int32, x int32, y int32, quad *port.Cells, tape *port.Cells) int32 {
@@ -868,6 +860,110 @@ func dbRoundBand(path *port.Cells, x int32, y int32, w int32, h int32, r0 int32,
 	return 0
 }
 
+func dbInset(colours *port.Cells, borders *port.Cells, box int32, side int32, which int32) int32 {
+	// How far in from the border box one side of `which` box is:
+	// nothing for `cp-border`, the border's width for `cp-padding`,
+	// and the padding's on top of that for `cp-content`.
+	if which == clip.CpBorder() {
+		return 0
+	}
+	if which == clip.CpPadding() {
+		return BsWidth(borders, box, side)
+	}
+	return lu.LuAdd(BsWidth(borders, box, side), BgPad(colours, box, side))
+}
+
+func dbOutline(radii *port.Cells, colours *port.Cells, borders *port.Cells, box int32, which int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells) int32 {
+	// `which` box -- `cp-border`, `cp-padding` or `cp-content` -- as a
+	// path, its corners rounded by the box's used radii (D924) stepped
+	// in by the same insets, as §4.2 steps the padding edge's. The
+	// painting area of `background-clip`. Answers 1 when a corner is
+	// round, so a caller that needs a clip only for a round one can ask.
+	var round int32 = dbUsedRadii(radii, box, w, h, quad, path)
+	var r0 int32 = 0
+	var r1 int32 = 0
+	var r2 int32 = 0
+	var r3 int32 = 0
+	var r4 int32 = 0
+	var r5 int32 = 0
+	var r6 int32 = 0
+	var r7 int32 = 0
+	if port.CellsLen(path) >= 8 {
+		r0 = port.CellsAt(path, 0)
+		r1 = port.CellsAt(path, 1)
+		r2 = port.CellsAt(path, 2)
+		r3 = port.CellsAt(path, 3)
+		r4 = port.CellsAt(path, 4)
+		r5 = port.CellsAt(path, 5)
+		r6 = port.CellsAt(path, 6)
+		r7 = port.CellsAt(path, 7)
+	}
+	var it int32 = dbInset(colours, borders, box, border.BdTop(), which)
+	var ir int32 = dbInset(colours, borders, box, border.BdRight(), which)
+	var ib int32 = dbInset(colours, borders, box, border.BdBottom(), which)
+	var il int32 = dbInset(colours, borders, box, border.BdLeft(), which)
+	dbRoundRect(path, lu.LuAdd(x, il), lu.LuAdd(y, it), lu.LuSub(lu.LuSub(w, il), ir), lu.LuSub(lu.LuSub(h, it), ib), dbStepped(r0, r1, il, it), dbStepped(r1, r0, it, il), dbStepped(r2, r3, ir, it), dbStepped(r3, r2, it, ir), dbStepped(r4, r5, ir, ib), dbStepped(r5, r4, ib, ir), dbStepped(r6, r7, il, ib), dbStepped(r7, r6, ib, il))
+	return round
+}
+
+func dbLattice(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	// One box's background image, as one TILE command -- in a clip of
+	// the painting area when that area has round corners. Answers how
+	// many commands it wrote.
+	//
+	// ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own
+	// decision read forward: `what consumes this is a PDF tiling pattern,
+	// an SVG <pattern> or a blitting loop, and every one of them wants
+	// the lattice`. A backend that cannot tile FLATTENS it, which is SPEC
+	// 2.3's display-list-to-display-list pass.
+	//
+	// THE TWO AREAS ARE THE FRAGMENT'S (D925): the positioning area is
+	// the border box stepped in by `background-origin`'s box, and the
+	// painting area by `background-clip`'s. AND A TILE OF NOTHING IS NOT
+	// A COMMAND: `bg-size` answers nought for an image with no natural
+	// size and no ratio, and a cell with no area would ask a backend to
+	// divide by it.
+	var id int32 = BiId(lattice, box)
+	if id < 0 {
+		return 0
+	}
+	var origin int32 = BiAt(lattice, box, 17)
+	var clip int32 = BgClipOf(colours, box)
+	var ot int32 = dbInset(colours, borders, box, border.BdTop(), origin)
+	var orr int32 = dbInset(colours, borders, box, border.BdRight(), origin)
+	var ob int32 = dbInset(colours, borders, box, border.BdBottom(), origin)
+	var ol int32 = dbInset(colours, borders, box, border.BdLeft(), origin)
+	var ct int32 = dbInset(colours, borders, box, border.BdTop(), clip)
+	var cr int32 = dbInset(colours, borders, box, border.BdRight(), clip)
+	var cb int32 = dbInset(colours, borders, box, border.BdBottom(), clip)
+	var cl int32 = dbInset(colours, borders, box, border.BdLeft(), clip)
+	var pw int32 = lu.LuSub(lu.LuSub(w, ol), orr)
+	var ph int32 = lu.LuSub(lu.LuSub(h, ot), ob)
+	background.BgLayer(quad, pw, ph, BiAt(lattice, box, 1), BiAt(lattice, box, 2), BiAt(lattice, box, 3), BiAt(lattice, box, 4), BiAt(lattice, box, 5), BiAt(lattice, box, 6), BiAt(lattice, box, 7), BiAt(lattice, box, 8), BiAt(lattice, box, 9), BiAt(lattice, box, 10), BiAt(lattice, box, 11), BiAt(lattice, box, 12), BiAt(lattice, box, 13), BiAt(lattice, box, 14), BiAt(lattice, box, 15), BiAt(lattice, box, 16))
+	var tw int32 = port.CellsAt(quad, 0)
+	var th int32 = port.CellsAt(quad, 1)
+	var sx int32 = port.CellsAt(quad, 2)
+	var sy int32 = port.CellsAt(quad, 3)
+	var ox int32 = port.CellsAt(quad, 4)
+	var oy int32 = port.CellsAt(quad, 5)
+	if tw <= 0 {
+		return 0
+	}
+	if th <= 0 {
+		return 0
+	}
+	var round int32 = dbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad)
+	if round == 1 {
+		displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+	}
+	displaylist.DlPutTile(tape, id, lu.LuAdd(x, cl), lu.LuAdd(y, ct), lu.LuSub(lu.LuSub(w, cl), cr), lu.LuSub(lu.LuSub(h, ct), cb), tw, th, sx, sy, lu.LuAdd(lu.LuAdd(x, ol), ox), lu.LuAdd(lu.LuAdd(y, ot), oy))
+	if round == 1 {
+		displaylist.DlPutUnclip(tape)
+		return 3
+	}
+	return 1
+}
+
 func dbMark(path *port.Cells, x int32, y int32, w int32, h int32, dot int32) int32 {
 	// One mark as a path: the rectangle for a dash, and for a dot the
 	// circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
@@ -1054,34 +1150,6 @@ func dbBands(borders *port.Cells, radii *port.Cells, box int32, x int32, y int32
 	return wrote
 }
 
-func dbOutline(radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells) int32 {
-	// The border box as a path, its corners rounded by the box's used
-	// radii (D924) -- the painting area of `background-clip`'s initial
-	// `border-box`. Answers 1 when a corner is round, so a caller that
-	// needs a clip only for a round one can ask.
-	var round int32 = dbUsedRadii(radii, box, w, h, quad, path)
-	var r0 int32 = 0
-	var r1 int32 = 0
-	var r2 int32 = 0
-	var r3 int32 = 0
-	var r4 int32 = 0
-	var r5 int32 = 0
-	var r6 int32 = 0
-	var r7 int32 = 0
-	if port.CellsLen(path) >= 8 {
-		r0 = port.CellsAt(path, 0)
-		r1 = port.CellsAt(path, 1)
-		r2 = port.CellsAt(path, 2)
-		r3 = port.CellsAt(path, 3)
-		r4 = port.CellsAt(path, 4)
-		r5 = port.CellsAt(path, 5)
-		r6 = port.CellsAt(path, 6)
-		r7 = port.CellsAt(path, 7)
-	}
-	dbRoundRect(path, x, y, w, h, r0, r1, r2, r3, r4, r5, r6, r7)
-	return round
-}
-
 func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
@@ -1125,7 +1193,8 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 				if phase == paint.PaBgColor() {
 					var space int32 = BgSpace(colours, box)
 					if space != BgNone() {
-						dbOutline(radii, box, x, y, w, h, path, quad)
+						var clip int32 = BgClipOf(colours, box)
+						dbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad)
 						var colour int32 = BgColour(colours, box)
 						displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, path)
 						wrote += 1
@@ -1135,25 +1204,8 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 					var n int32 = dbBands(borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += n
 				}
-				// A ROUND BOX'S IMAGE IS CLIPPED TO ITS CORNERS
-				// (D924), and the clip taken back off the tape
-				// when the box had no image to draw in it.
 				if phase == paint.PaBgImage() {
-					var before int32 = port.CellsLen(tape)
-					var round int32 = dbOutline(radii, box, x, y, w, h, path, quad)
-					if round == 1 {
-						displaylist.DlPutClip(tape, raster.RaNonzero(), path)
-					}
-					var t int32 = dbLattice(lattice, box, x, y, tape)
-					if t == 0 {
-						port.CellsDrop(tape, before)
-					}
-					if t > 0 {
-						if round == 1 {
-							displaylist.DlPutUnclip(tape)
-							wrote += 2
-						}
-					}
+					var t int32 = dbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += t
 				}
 				// A GROUP'S TWO ENDS (D918), at the box's opacity.
@@ -1274,15 +1326,33 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	// AND THE COLOUR WORD FITS IN AN I32, which C# said and the other
 	// three did not: a word is an OPAQUE 32-bit value to this module and
 	// `4278190335` is only opaque until a language types it.
+	// BOX 0 IS CLIPPED TO ITS PADDING BOX AND PADDED UNEVENLY (D925),
+	// so the areas the lattice and the colour are drawn in are stepped
+	// in by both the border and the padding in four languages.
 	port.CellsPush(colours, 1)
 	port.CellsPush(colours, 16711935)
 	port.CellsPush(colours, 255)
+	port.CellsPush(colours, clip.CpPadding())
+	port.CellsPush(colours, 32)
+	port.CellsPush(colours, 48)
+	port.CellsPush(colours, 64)
+	port.CellsPush(colours, 80)
 	port.CellsPush(colours, BgNone())
 	port.CellsPush(colours, 0)
 	port.CellsPush(colours, 255)
+	port.CellsPush(colours, clip.CpBorder())
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 0)
 	port.CellsPush(colours, 2)
 	port.CellsPush(colours, 65535)
 	port.CellsPush(colours, 255)
+	port.CellsPush(colours, clip.CpContent())
+	port.CellsPush(colours, 16)
+	port.CellsPush(colours, 16)
+	port.CellsPush(colours, 16)
+	port.CellsPush(colours, 16)
 	// AND THE BORDERS: box 0 has four bands of unequal width, which is
 	// what makes the mitre visible -- equal widths are the one case a
 	// forty-five degree split gets right. Box 1 has a `dashed` side,
@@ -1400,17 +1470,27 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	// AND THE BACKGROUND LATTICE: box 0 has one, box 1 has none, and
 	// box 2 is off the end. Box 0's step is NOUGHT down the block axis,
 	// which is `no-repeat` in that axis and one row of tiles.
+	// A 640 by 320 picture, `auto` sized, repeated along and not
+	// down, 64 in from the left and half way down, in the CONTENT box
+	// (D925): the specified values `db-lattice` asks `bg-layer` with.
 	port.CellsPush(lattice, 9)
 	port.CellsPush(lattice, 640)
 	port.CellsPush(lattice, 320)
-	port.CellsPush(lattice, 700)
+	port.CellsPush(lattice, 640)
+	port.CellsPush(lattice, 320)
 	port.CellsPush(lattice, 0)
-	port.CellsPush(lattice, 32)
-	port.CellsPush(lattice, 48)
-	port.CellsPush(lattice, 16)
-	port.CellsPush(lattice, 24)
-	port.CellsPush(lattice, 6400)
-	port.CellsPush(lattice, 3200)
+	port.CellsPush(lattice, 0)
+	port.CellsPush(lattice, 0)
+	port.CellsPush(lattice, 0)
+	port.CellsPush(lattice, 0)
+	port.CellsPush(lattice, 3)
+	port.CellsPush(lattice, 0)
+	port.CellsPush(lattice, 64)
+	port.CellsPush(lattice, 0)
+	port.CellsPush(lattice, 0)
+	port.CellsPush(lattice, 0)
+	port.CellsPush(lattice, 5000)
+	port.CellsPush(lattice, clip.CpContent())
 	port.CellsPush(lattice, -1)
 	var lc int32 = 1
 	for lc < BiStride() {

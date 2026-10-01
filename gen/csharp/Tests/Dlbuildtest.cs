@@ -35,8 +35,13 @@ public static class Dlbuildtest {
     internal static int PushBg(nome.Port.Cells colours, int space, int colour) {
         nome.Port.CellsPush(colours, space);
         nome.Port.CellsPush(colours, colour);
-        // AND OPAQUE (D918).
+        // AND OPAQUE (D918), CLIPPED AT THE BORDER BOX AND UNPADDED (D925).
         nome.Port.CellsPush(colours, 255);
+        nome.Port.CellsPush(colours, Clip.CpBorder());
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 0);
         return 0;
     }
     internal static int PushBand(nome.Port.Cells borders, int style, int width, int space, int colour) {
@@ -1014,19 +1019,33 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Dlbuild.ImId(images, 0), -1, "because the id a box past the end reads is -1");
         nome.Port.AssertEq(Dlbuild.ImAt(images, 0, 5), Objectfit.OfFill(), "and every other field is nought, which is `of-fill`");
     }
-    internal static int PushLattice(nome.Port.Cells lattice, int id, int tw, int th, int sx, int sy, int ox, int oy, int clipx, int clipy, int clipw, int cliph) {
+    internal static int PushLatticeFull(nome.Port.Cells lattice, int id, int nw, int nh, int kx, int vx, int ky, int vy, int rx, int ry, int fx, int lx, int px, int fy, int ly, int py, int origin) {
+        // One box's background image as the host gives it (D925): the
+        // picture's natural size -- its ratio the same -- and the specified
+        // size, repeat, position and origin `db-lattice` asks `bg-layer` with.
         nome.Port.CellsPush(lattice, id);
-        nome.Port.CellsPush(lattice, tw);
-        nome.Port.CellsPush(lattice, th);
-        nome.Port.CellsPush(lattice, sx);
-        nome.Port.CellsPush(lattice, sy);
-        nome.Port.CellsPush(lattice, ox);
-        nome.Port.CellsPush(lattice, oy);
-        nome.Port.CellsPush(lattice, clipx);
-        nome.Port.CellsPush(lattice, clipy);
-        nome.Port.CellsPush(lattice, clipw);
-        nome.Port.CellsPush(lattice, cliph);
+        nome.Port.CellsPush(lattice, nw);
+        nome.Port.CellsPush(lattice, nh);
+        nome.Port.CellsPush(lattice, nw);
+        nome.Port.CellsPush(lattice, nh);
+        nome.Port.CellsPush(lattice, kx);
+        nome.Port.CellsPush(lattice, vx);
+        nome.Port.CellsPush(lattice, ky);
+        nome.Port.CellsPush(lattice, vy);
+        nome.Port.CellsPush(lattice, rx);
+        nome.Port.CellsPush(lattice, ry);
+        nome.Port.CellsPush(lattice, fx);
+        nome.Port.CellsPush(lattice, lx);
+        nome.Port.CellsPush(lattice, px);
+        nome.Port.CellsPush(lattice, fy);
+        nome.Port.CellsPush(lattice, ly);
+        nome.Port.CellsPush(lattice, py);
+        nome.Port.CellsPush(lattice, origin);
         return 0;
+    }
+    internal static int PushLayer(nome.Port.Cells lattice, int id, int nw, int nh, int rx, int ry, int origin) {
+        // And the common case: `auto` sized, at `0% 0%`.
+        return PushLatticeFull(lattice, id, nw, nh, Background.BgAuto(), 0, Background.BgAuto(), 0, rx, ry, 0, 0, 0, 0, 0, 0, origin);
     }
     internal static int PushNoLattice(nome.Port.Cells lattice) {
         nome.Port.CellsPush(lattice, -1);
@@ -1054,17 +1073,17 @@ public static class Dlbuildtest {
         PushFrag(frags, 6400, 3200);
         PushStep(order, 0, Paint.PaBgImage());
         PushPlace(placed, 0, 0, 0, 128, 256);
-        PushLattice(lattice, 9, 640, 320, 700, 400, 32, 48, 16, 24, 6300, 3100);
+        PushLayer(lattice, 9, 640, 320, Background.BgRepeat(), Background.BgRepeat(), Clip.CpPadding());
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "one background image is one command");
         nome.Port.AssertEq(Displaylist.DlWalkable(tape), 1, "and the tape walks");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlTile(), "which is a tile");
         nome.Port.AssertEq(Displaylist.DlTileId(tape, 0), 9, "carrying the resource id");
         nome.Port.AssertEq(Displaylist.DlTileTw(tape, 0), 640, "the tile's width");
         nome.Port.AssertEq(Displaylist.DlTileTh(tape, 0), 320, "and its height");
-        nome.Port.AssertEq(Displaylist.DlTileSx(tape, 0), 700, "the step along");
-        nome.Port.AssertEq(Displaylist.DlTileSy(tape, 0), 400, "and down");
-        nome.Port.AssertEq(Displaylist.DlTileW(tape, 0), 6300, "and the painted area's size");
-        nome.Port.AssertEq(Displaylist.DlTileH(tape, 0), 3100, "in both axes");
+        nome.Port.AssertEq(Displaylist.DlTileSx(tape, 0), 640, "a repeat steps a tile along");
+        nome.Port.AssertEq(Displaylist.DlTileSy(tape, 0), 320, "and down");
+        nome.Port.AssertEq(Displaylist.DlTileW(tape, 0), 6400, "and the painted area is the border box");
+        nome.Port.AssertEq(Displaylist.DlTileH(tape, 0), 3200, "in both axes");
     }
     [Xunit.Fact]
     public static void TestTheAreaAndTheFirstTileBothMove() {
@@ -1083,12 +1102,67 @@ public static class Dlbuildtest {
         PushFrag(frags, 6400, 3200);
         PushStep(order, 0, Paint.PaBgImage());
         PushPlace(placed, 0, 0, 0, 128, 256);
-        PushLattice(lattice, 9, 640, 320, 640, 320, 32, 48, 16, 24, 6300, 3100);
+        // Borders of 24 down and 16 across, padding of 48 and 32.
+        PushBand(borders, Border.BdNone(), 24, 1, 0);
+        PushBand(borders, Border.BdNone(), 16, 1, 0);
+        PushBand(borders, Border.BdNone(), 24, 1, 0);
+        PushBand(borders, Border.BdNone(), 16, 1, 0);
+        nome.Port.CellsPush(colours, Dlbuild.BgNone());
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 255);
+        nome.Port.CellsPush(colours, Clip.CpBorder());
+        nome.Port.CellsPush(colours, 48);
+        nome.Port.CellsPush(colours, 32);
+        nome.Port.CellsPush(colours, 48);
+        nome.Port.CellsPush(colours, 32);
+        PushLayer(lattice, 9, 640, 320, Background.BgRepeat(), Background.BgRepeat(), Clip.CpPadding());
         Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
-        nome.Port.AssertEq(Displaylist.DlTileX(tape, 0), 144, "the area is the fragment plus the clip's own inset");
-        nome.Port.AssertEq(Displaylist.DlTileY(tape, 0), 280, "on both axes");
-        nome.Port.AssertEq(Displaylist.DlTileOx(tape, 0), 160, "and the first tile is the fragment plus the ORIGIN's offset");
-        nome.Port.AssertEq(Displaylist.DlTileOy(tape, 0), 304, "which is a different number");
+        nome.Port.AssertEq(Displaylist.DlTileX(tape, 0), 128, "the painting area is the border box");
+        nome.Port.AssertEq(Displaylist.DlTileW(tape, 0), 6400, "the whole of it");
+        nome.Port.AssertEq(Displaylist.DlTileOx(tape, 0), 144, "and the first tile is at the PADDING box, a border in");
+        nome.Port.AssertEq(Displaylist.DlTileOy(tape, 0), 280, "which is a different number down too");
+        // AND `background-origin: content-box` MOVES THE TILE A PADDING ON,
+        // AND `background-clip: content-box` THE AREA TWO EDGES IN.
+        nome.Port.Cells l2 = nome.Port.NewCells();
+        nome.Port.Cells c2 = nome.Port.NewCells();
+        nome.Port.Cells t2 = nome.Port.NewCells();
+        PushLayer(l2, 9, 640, 320, Background.BgRepeat(), Background.BgRepeat(), Clip.CpContent());
+        nome.Port.CellsPush(c2, Dlbuild.BgNone());
+        nome.Port.CellsPush(c2, 0);
+        nome.Port.CellsPush(c2, 255);
+        nome.Port.CellsPush(c2, Clip.CpContent());
+        nome.Port.CellsPush(c2, 48);
+        nome.Port.CellsPush(c2, 32);
+        nome.Port.CellsPush(c2, 48);
+        nome.Port.CellsPush(c2, 32);
+        Dlbuild.DbPage(order, placed, frags, c2, borders, nome.Port.NewCells(), texts, runs, images, l2, 0, Wm.WmHorizontalTb(), path, quad, t2);
+        nome.Port.AssertEq(Displaylist.DlTileOx(t2, 0), 176, "the tile a border and a padding in");
+        nome.Port.AssertEq(Displaylist.DlTileOy(t2, 0), 328, "down too");
+        nome.Port.AssertEq(Displaylist.DlTileX(t2, 0), 176, "and the area as far");
+        nome.Port.AssertEq(Displaylist.DlTileW(t2, 0), 6304, "and narrower by both on both sides");
+        nome.Port.AssertEq(Displaylist.DlTileH(t2, 0), 3056, "and shorter");
+    }
+    [Xunit.Fact]
+    public static void TestThePositioningAreaIsTheFragment() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaBgImage());
+        PushPlace(placed, 0, 0, 0, 0, 0);
+        PushLatticeFull(lattice, 9, 640, 320, Background.BgAuto(), 0, Background.BgAuto(), 0, Background.BgNoRepeat(), Background.BgNoRepeat(), 0, 0, 10000, 0, 0, 10000, Clip.CpPadding());
+        Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
+        nome.Port.AssertEq(Displaylist.DlTileOx(tape, 0), 5760, "100% along is the far edge less the tile");
+        nome.Port.AssertEq(Displaylist.DlTileOy(tape, 0), 2880, "and down");
     }
     [Xunit.Fact]
     public static void TestNoRepeatIsATileWithNoStep() {
@@ -1107,7 +1181,7 @@ public static class Dlbuildtest {
         PushFrag(frags, 6400, 3200);
         PushStep(order, 0, Paint.PaBgImage());
         PushPlace(placed, 0, 0, 0, 0, 0);
-        PushLattice(lattice, 9, 640, 320, 0, 0, 0, 0, 0, 0, 6400, 3200);
+        PushLayer(lattice, 9, 640, 320, Background.BgNoRepeat(), Background.BgNoRepeat(), Clip.CpPadding());
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "`no-repeat` is still one command");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlTile(), "and still a tile");
         nome.Port.AssertEq(Displaylist.DlTileSx(tape, 0), 0, "with no step along");
@@ -1130,10 +1204,10 @@ public static class Dlbuildtest {
         PushFrag(frags, 6400, 3200);
         PushStep(order, 0, Paint.PaBgImage());
         PushPlace(placed, 0, 0, 0, 0, 0);
-        PushLattice(lattice, 9, 0, 320, 0, 0, 0, 0, 0, 0, 6400, 3200);
+        PushLatticeFull(lattice, 9, 640, 320, Background.BgLength(), 0, Background.BgLength(), 320, Background.BgRepeat(), Background.BgRepeat(), 0, 0, 0, 0, 0, 0, Clip.CpPadding());
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "a tile with no width writes nothing");
         nome.Port.CellsDrop(lattice, 0);
-        PushLattice(lattice, 9, 640, 0, 0, 0, 0, 0, 0, 0, 6400, 3200);
+        PushLatticeFull(lattice, 9, 640, 320, Background.BgLength(), 640, Background.BgLength(), 0, Background.BgRepeat(), Background.BgRepeat(), 0, 0, 0, 0, 0, 0, Clip.CpPadding());
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "nor one with no height");
     }
     [Xunit.Fact]
@@ -1176,7 +1250,7 @@ public static class Dlbuildtest {
         PushStep(order, 0, Paint.PaBgImage());
         PushStep(order, 0, Paint.PaContent());
         PushPlace(placed, 0, 0, 0, 0, 0);
-        PushLattice(lattice, 9, 640, 320, 640, 320, 0, 0, 0, 0, 6400, 3200);
+        PushLayer(lattice, 9, 640, 320, Background.BgRepeat(), Background.BgRepeat(), Clip.CpPadding());
         PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200);
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 2, "a box with both is two commands");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlTile(), "the background first");
@@ -1332,7 +1406,7 @@ public static class Dlbuildtest {
         PushFrag(frags, 6400, 3200);
         PushStep(order, 0, Paint.PaBgImage());
         PushPlace(placed, 0, 0, 0, 0, 0);
-        PushLattice(lattice, 9, 640, 320, 700, 400, 32, 48, 0, 0, 6400, 3200);
+        PushLayer(lattice, 9, 640, 320, Background.BgRepeat(), Background.BgRepeat(), Clip.CpPadding());
         PushRadii(radii, Radius.RdLength(), 640);
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 3, "a clip, the tile and the unclip");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlClipPush(), "the clip first");
@@ -1343,5 +1417,48 @@ public static class Dlbuildtest {
         PushNoLattice(none);
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, none, 0, Wm.WmHorizontalTb(), path, quad, t2), 0, "and no image is nothing");
         nome.Port.AssertEq(nome.Port.CellsLen(t2), 0, "not even a clip");
+    }
+    [Xunit.Fact]
+    public static void TestBackgroundClipStepsTheColourIn() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaBgColor());
+        PushPlace(placed, 0, 0, 0, 0, 0);
+        PushBand(borders, Border.BdSolid(), 64, 1, 0);
+        PushBand(borders, Border.BdSolid(), 64, 1, 0);
+        PushBand(borders, Border.BdSolid(), 64, 1, 0);
+        PushBand(borders, Border.BdSolid(), 64, 1, 0);
+        nome.Port.CellsPush(colours, 1);
+        nome.Port.CellsPush(colours, 99);
+        nome.Port.CellsPush(colours, 255);
+        nome.Port.CellsPush(colours, Clip.CpPadding());
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 0);
+        Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
+        int p = Displaylist.DlFillPathAt(tape, 0);
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p - 1), 4, "a rectangle");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p), 64, "a border in");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, p + 2), 6336, "to a border short of the far side");
+        nome.Port.Cells radii = nome.Port.NewCells();
+        nome.Port.Cells t2 = nome.Port.NewCells();
+        PushRadii(radii, Radius.RdLength(), 640);
+        Dlbuild.DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, t2);
+        int q = Displaylist.DlFillPathAt(t2, 0);
+        nome.Port.AssertEq(Displaylist.DlArg(t2, 0, q), 64, "and round, from the padding edge");
+        nome.Port.AssertEq(Displaylist.DlArg(t2, 0, q + 1), 640, "on its curve of 576 about the same centre");
+        nome.Port.AssertEq(Displaylist.DlArg(t2, 0, q + 32), 640, "which meets the top edge 576 along it");
     }
 }

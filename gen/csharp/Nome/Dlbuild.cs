@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Dlbuild {
     public static int BgStride() {
-        return 3;
+        return 8;
     }
     public static int BgNone() {
         return -1;
@@ -32,6 +32,24 @@ public static class Dlbuild {
             return 255;
         }
         return nome.Port.CellsAt(colours, at);
+    }
+    internal static int BgCell(nome.Port.Cells colours, int box, int field, int absent) {
+        if (box < 0) {
+            return absent;
+        }
+        int at = (box * BgStride()) + field;
+        if (at >= nome.Port.CellsLen(colours)) {
+            return absent;
+        }
+        return nome.Port.CellsAt(colours, at);
+    }
+    public static int BgClipOf(nome.Port.Cells colours, int box) {
+        // `background-clip`, `cp-border` -- its initial value -- if unsaid.
+        return BgCell(colours, box, 3, Clip.CpBorder());
+    }
+    public static int BgPad(nome.Port.Cells colours, int box, int side) {
+        // One used padding, by `bd-top` to `bd-left`; nought if unsaid.
+        return BgCell(colours, box, 4 + side, 0);
     }
     public static int BgColour(nome.Port.Cells colours, int box) {
         // And the colour word. A box past the end of the arena has no
@@ -229,7 +247,7 @@ public static class Dlbuild {
         return ImCell(images, box, field, 0);
     }
     public static int BiStride() {
-        return 11;
+        return 18;
     }
     internal static int BiCell(nome.Port.Cells lattice, int box, int field, int absent) {
         if (box < 0) {
@@ -381,36 +399,6 @@ public static class Dlbuild {
             i += 1;
         }
         return count;
-    }
-    internal static int DbLattice(nome.Port.Cells lattice, int box, int x, int y, nome.Port.Cells tape) {
-        // One box's background image, as one TILE command. Answers how many
-        // it wrote -- nought or one.
-        // 
-        // ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own
-        // decision read forward: `what consumes this is a PDF tiling pattern,
-        // an SVG <pattern> or a blitting loop, and every one of them wants
-        // the lattice`. A backend that cannot tile FLATTENS it, which is SPEC
-        // 2.3's display-list-to-display-list pass -- and that direction works
-        // where the other does not: a reader given a thousand image commands
-        // cannot recover the lattice they came from.
-        // 
-        // AND A TILE OF NOTHING IS NOT A COMMAND. `bg-size` answers nought
-        // for an image with no natural size and no ratio, and a lattice whose
-        // cell has no area would ask a backend to divide by it.
-        int id = BiId(lattice, box);
-        if (id < 0) {
-            return 0;
-        }
-        int tw = BiAt(lattice, box, 1);
-        int th = BiAt(lattice, box, 2);
-        if (tw <= 0) {
-            return 0;
-        }
-        if (th <= 0) {
-            return 0;
-        }
-        Displaylist.DlPutTile(tape, id, Lu.LuAdd(x, BiAt(lattice, box, 7)), Lu.LuAdd(y, BiAt(lattice, box, 8)), BiAt(lattice, box, 9), BiAt(lattice, box, 10), tw, th, BiAt(lattice, box, 3), BiAt(lattice, box, 4), Lu.LuAdd(x, BiAt(lattice, box, 5)), Lu.LuAdd(y, BiAt(lattice, box, 6)));
-        return 1;
     }
     internal static int DbPicture(nome.Port.Cells images, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's replaced content, as one image command. Answers how many
@@ -795,6 +783,107 @@ public static class Dlbuild {
         nome.Port.CellsSet(path, 1, n);
         return 0;
     }
+    internal static int DbInset(nome.Port.Cells colours, nome.Port.Cells borders, int box, int side, int which) {
+        // How far in from the border box one side of `which` box is:
+        // nothing for `cp-border`, the border's width for `cp-padding`,
+        // and the padding's on top of that for `cp-content`.
+        if (which == Clip.CpBorder()) {
+            return 0;
+        }
+        if (which == Clip.CpPadding()) {
+            return BsWidth(borders, box, side);
+        }
+        return Lu.LuAdd(BsWidth(borders, box, side), BgPad(colours, box, side));
+    }
+    internal static int DbOutline(nome.Port.Cells radii, nome.Port.Cells colours, nome.Port.Cells borders, int box, int which, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad) {
+        // `which` box -- `cp-border`, `cp-padding` or `cp-content` -- as a
+        // path, its corners rounded by the box's used radii (D924) stepped
+        // in by the same insets, as §4.2 steps the padding edge's. The
+        // painting area of `background-clip`. Answers 1 when a corner is
+        // round, so a caller that needs a clip only for a round one can ask.
+        int round = DbUsedRadii(radii, box, w, h, quad, path);
+        int r0 = 0;
+        int r1 = 0;
+        int r2 = 0;
+        int r3 = 0;
+        int r4 = 0;
+        int r5 = 0;
+        int r6 = 0;
+        int r7 = 0;
+        if (nome.Port.CellsLen(path) >= 8) {
+            r0 = nome.Port.CellsAt(path, 0);
+            r1 = nome.Port.CellsAt(path, 1);
+            r2 = nome.Port.CellsAt(path, 2);
+            r3 = nome.Port.CellsAt(path, 3);
+            r4 = nome.Port.CellsAt(path, 4);
+            r5 = nome.Port.CellsAt(path, 5);
+            r6 = nome.Port.CellsAt(path, 6);
+            r7 = nome.Port.CellsAt(path, 7);
+        }
+        int it = DbInset(colours, borders, box, Border.BdTop(), which);
+        int ir = DbInset(colours, borders, box, Border.BdRight(), which);
+        int ib = DbInset(colours, borders, box, Border.BdBottom(), which);
+        int il = DbInset(colours, borders, box, Border.BdLeft(), which);
+        DbRoundRect(path, Lu.LuAdd(x, il), Lu.LuAdd(y, it), Lu.LuSub(Lu.LuSub(w, il), ir), Lu.LuSub(Lu.LuSub(h, it), ib), DbStepped(r0, r1, il, it), DbStepped(r1, r0, it, il), DbStepped(r2, r3, ir, it), DbStepped(r3, r2, it, ir), DbStepped(r4, r5, ir, ib), DbStepped(r5, r4, ib, ir), DbStepped(r6, r7, il, ib), DbStepped(r7, r6, ib, il));
+        return round;
+    }
+    internal static int DbLattice(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // One box's background image, as one TILE command -- in a clip of
+        // the painting area when that area has round corners. Answers how
+        // many commands it wrote.
+        // 
+        // ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own
+        // decision read forward: `what consumes this is a PDF tiling pattern,
+        // an SVG <pattern> or a blitting loop, and every one of them wants
+        // the lattice`. A backend that cannot tile FLATTENS it, which is SPEC
+        // 2.3's display-list-to-display-list pass.
+        // 
+        // THE TWO AREAS ARE THE FRAGMENT'S (D925): the positioning area is
+        // the border box stepped in by `background-origin`'s box, and the
+        // painting area by `background-clip`'s. AND A TILE OF NOTHING IS NOT
+        // A COMMAND: `bg-size` answers nought for an image with no natural
+        // size and no ratio, and a cell with no area would ask a backend to
+        // divide by it.
+        int id = BiId(lattice, box);
+        if (id < 0) {
+            return 0;
+        }
+        int origin = BiAt(lattice, box, 17);
+        int clip = BgClipOf(colours, box);
+        int ot = DbInset(colours, borders, box, Border.BdTop(), origin);
+        int orr = DbInset(colours, borders, box, Border.BdRight(), origin);
+        int ob = DbInset(colours, borders, box, Border.BdBottom(), origin);
+        int ol = DbInset(colours, borders, box, Border.BdLeft(), origin);
+        int ct = DbInset(colours, borders, box, Border.BdTop(), clip);
+        int cr = DbInset(colours, borders, box, Border.BdRight(), clip);
+        int cb = DbInset(colours, borders, box, Border.BdBottom(), clip);
+        int cl = DbInset(colours, borders, box, Border.BdLeft(), clip);
+        int pw = Lu.LuSub(Lu.LuSub(w, ol), orr);
+        int ph = Lu.LuSub(Lu.LuSub(h, ot), ob);
+        Background.BgLayer(quad, pw, ph, BiAt(lattice, box, 1), BiAt(lattice, box, 2), BiAt(lattice, box, 3), BiAt(lattice, box, 4), BiAt(lattice, box, 5), BiAt(lattice, box, 6), BiAt(lattice, box, 7), BiAt(lattice, box, 8), BiAt(lattice, box, 9), BiAt(lattice, box, 10), BiAt(lattice, box, 11), BiAt(lattice, box, 12), BiAt(lattice, box, 13), BiAt(lattice, box, 14), BiAt(lattice, box, 15), BiAt(lattice, box, 16));
+        int tw = nome.Port.CellsAt(quad, 0);
+        int th = nome.Port.CellsAt(quad, 1);
+        int sx = nome.Port.CellsAt(quad, 2);
+        int sy = nome.Port.CellsAt(quad, 3);
+        int ox = nome.Port.CellsAt(quad, 4);
+        int oy = nome.Port.CellsAt(quad, 5);
+        if (tw <= 0) {
+            return 0;
+        }
+        if (th <= 0) {
+            return 0;
+        }
+        int round = DbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad);
+        if (round == 1) {
+            Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
+        }
+        Displaylist.DlPutTile(tape, id, Lu.LuAdd(x, cl), Lu.LuAdd(y, ct), Lu.LuSub(Lu.LuSub(w, cl), cr), Lu.LuSub(Lu.LuSub(h, ct), cb), tw, th, sx, sy, Lu.LuAdd(Lu.LuAdd(x, ol), ox), Lu.LuAdd(Lu.LuAdd(y, ot), oy));
+        if (round == 1) {
+            Displaylist.DlPutUnclip(tape);
+            return 3;
+        }
+        return 1;
+    }
     internal static int DbMark(nome.Port.Cells path, int x, int y, int w, int h, int dot) {
         // One mark as a path: the rectangle for a dash, and for a dot the
         // circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
@@ -978,33 +1067,6 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    internal static int DbOutline(nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad) {
-        // The border box as a path, its corners rounded by the box's used
-        // radii (D924) -- the painting area of `background-clip`'s initial
-        // `border-box`. Answers 1 when a corner is round, so a caller that
-        // needs a clip only for a round one can ask.
-        int round = DbUsedRadii(radii, box, w, h, quad, path);
-        int r0 = 0;
-        int r1 = 0;
-        int r2 = 0;
-        int r3 = 0;
-        int r4 = 0;
-        int r5 = 0;
-        int r6 = 0;
-        int r7 = 0;
-        if (nome.Port.CellsLen(path) >= 8) {
-            r0 = nome.Port.CellsAt(path, 0);
-            r1 = nome.Port.CellsAt(path, 1);
-            r2 = nome.Port.CellsAt(path, 2);
-            r3 = nome.Port.CellsAt(path, 3);
-            r4 = nome.Port.CellsAt(path, 4);
-            r5 = nome.Port.CellsAt(path, 5);
-            r6 = nome.Port.CellsAt(path, 6);
-            r7 = nome.Port.CellsAt(path, 7);
-        }
-        DbRoundRect(path, x, y, w, h, r0, r1, r2, r3, r4, r5, r6, r7);
-        return round;
-    }
     public static int DbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
@@ -1048,7 +1110,8 @@ public static class Dlbuild {
                     if (phase == Paint.PaBgColor()) {
                         int space = BgSpace(colours, box);
                         if (space != BgNone()) {
-                            DbOutline(radii, box, x, y, w, h, path, quad);
+                            int clip = BgClipOf(colours, box);
+                            DbOutline(radii, colours, borders, box, clip, x, y, w, h, path, quad);
                             int colour = BgColour(colours, box);
                             Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, path);
                             wrote += 1;
@@ -1058,25 +1121,8 @@ public static class Dlbuild {
                         int n = DbBands(borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += n;
                     }
-                    // A ROUND BOX'S IMAGE IS CLIPPED TO ITS CORNERS
-                    // (D924), and the clip taken back off the tape
-                    // when the box had no image to draw in it.
                     if (phase == Paint.PaBgImage()) {
-                        int before = nome.Port.CellsLen(tape);
-                        int round = DbOutline(radii, box, x, y, w, h, path, quad);
-                        if (round == 1) {
-                            Displaylist.DlPutClip(tape, Raster.RaNonzero(), path);
-                        }
-                        int t = DbLattice(lattice, box, x, y, tape);
-                        if (t == 0) {
-                            nome.Port.CellsDrop(tape, before);
-                        }
-                        if (t > 0) {
-                            if (round == 1) {
-                                Displaylist.DlPutUnclip(tape);
-                                wrote += 2;
-                            }
-                        }
+                        int t = DbLattice(lattice, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += t;
                     }
                     // A GROUP'S TWO ENDS (D918), at the box's opacity.
@@ -1196,15 +1242,33 @@ public static class Dlbuild {
         // AND THE COLOUR WORD FITS IN AN I32, which C# said and the other
         // three did not: a word is an OPAQUE 32-bit value to this module and
         // `4278190335` is only opaque until a language types it.
+        // BOX 0 IS CLIPPED TO ITS PADDING BOX AND PADDED UNEVENLY (D925),
+        // so the areas the lattice and the colour are drawn in are stepped
+        // in by both the border and the padding in four languages.
         nome.Port.CellsPush(colours, 1);
         nome.Port.CellsPush(colours, 16711935);
         nome.Port.CellsPush(colours, 255);
+        nome.Port.CellsPush(colours, Clip.CpPadding());
+        nome.Port.CellsPush(colours, 32);
+        nome.Port.CellsPush(colours, 48);
+        nome.Port.CellsPush(colours, 64);
+        nome.Port.CellsPush(colours, 80);
         nome.Port.CellsPush(colours, BgNone());
         nome.Port.CellsPush(colours, 0);
         nome.Port.CellsPush(colours, 255);
+        nome.Port.CellsPush(colours, Clip.CpBorder());
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 0);
         nome.Port.CellsPush(colours, 2);
         nome.Port.CellsPush(colours, 65535);
         nome.Port.CellsPush(colours, 255);
+        nome.Port.CellsPush(colours, Clip.CpContent());
+        nome.Port.CellsPush(colours, 16);
+        nome.Port.CellsPush(colours, 16);
+        nome.Port.CellsPush(colours, 16);
+        nome.Port.CellsPush(colours, 16);
         // AND THE BORDERS: box 0 has four bands of unequal width, which is
         // what makes the mitre visible -- equal widths are the one case a
         // forty-five degree split gets right. Box 1 has a `dashed` side,
@@ -1322,17 +1386,27 @@ public static class Dlbuild {
         // AND THE BACKGROUND LATTICE: box 0 has one, box 1 has none, and
         // box 2 is off the end. Box 0's step is NOUGHT down the block axis,
         // which is `no-repeat` in that axis and one row of tiles.
+        // A 640 by 320 picture, `auto` sized, repeated along and not
+        // down, 64 in from the left and half way down, in the CONTENT box
+        // (D925): the specified values `db-lattice` asks `bg-layer` with.
         nome.Port.CellsPush(lattice, 9);
         nome.Port.CellsPush(lattice, 640);
         nome.Port.CellsPush(lattice, 320);
-        nome.Port.CellsPush(lattice, 700);
+        nome.Port.CellsPush(lattice, 640);
+        nome.Port.CellsPush(lattice, 320);
         nome.Port.CellsPush(lattice, 0);
-        nome.Port.CellsPush(lattice, 32);
-        nome.Port.CellsPush(lattice, 48);
-        nome.Port.CellsPush(lattice, 16);
-        nome.Port.CellsPush(lattice, 24);
-        nome.Port.CellsPush(lattice, 6400);
-        nome.Port.CellsPush(lattice, 3200);
+        nome.Port.CellsPush(lattice, 0);
+        nome.Port.CellsPush(lattice, 0);
+        nome.Port.CellsPush(lattice, 0);
+        nome.Port.CellsPush(lattice, 0);
+        nome.Port.CellsPush(lattice, 3);
+        nome.Port.CellsPush(lattice, 0);
+        nome.Port.CellsPush(lattice, 64);
+        nome.Port.CellsPush(lattice, 0);
+        nome.Port.CellsPush(lattice, 0);
+        nome.Port.CellsPush(lattice, 0);
+        nome.Port.CellsPush(lattice, 5000);
+        nome.Port.CellsPush(lattice, Clip.CpContent());
         nome.Port.CellsPush(lattice, -1);
         int lc = 1;
         while (lc < BiStride()) {

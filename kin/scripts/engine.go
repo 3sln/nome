@@ -1525,6 +1525,30 @@ func main() {
 		"7@128 1 1 8")
 	// AND A BACKGROUND COLOUR AND A BACKGROUND IMAGE ARE TWO COMMANDS, the colour
 	// UNDER the image -- Appendix E's step 2 before its step 3.
+	// AND THE AREAS ARE THE FRAGMENT'S (D925): until then the host sized them
+	// from the SPECIFIED `width`, so an auto-width block's background image
+	// was painted in an area of nothing. A 40px picture at `100%` lands its own
+	// width back from the far edge of the box the page made, and
+	// `background-clip` and `background-origin` step both areas in.
+	areaDoc := func(css string) *port.Cells {
+		return dlImg(`<html><head><style>body{margin:0;display:contents}`+
+			`div{height:40px;background-image:url(p.png);background-repeat:no-repeat;`+
+			css+`}</style></head><body><div></div></body></html>`, 0)
+	}
+	autoTape := areaDoc(`background-position:100% 0`)
+	check("an auto-width box's image is painted across the box",
+		fmt.Sprint(displaylist.DlTileW(autoTape, 0), displaylist.DlTileOx(autoTape, 0)),
+		"25600 23040")
+	clipTape := areaDoc(`border:5px solid #000;padding:10px;background-clip:content-box;` +
+		`background-origin:content-box`)
+	check("and background-clip and -origin step both areas in by the border and the padding",
+		fmt.Sprint(displaylist.DlTileX(clipTape, 0), displaylist.DlTileOx(clipTape, 0),
+			displaylist.DlTileW(clipTape, 0)), "960 960 23680")
+	colourClip, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+		`div{height:40px;border:5px solid #000;padding:10px;background:#00f;`+
+		`background-clip:padding-box}</style></head><body><div></div></body></html>`, 0)
+	check("and background-clip clips the colour too",
+		fmt.Sprint(port.CellsAt(colourClip, displaylist.DlFillPathAt(colourClip, 0)+2)), "320")
 	tapeBoth3 := dlImg(`<html><head><style>body{margin:0;display:contents}`+
 		`div{margin:0;width:80px;height:40px;background-color:#ff0000;`+
 		`background-image:url(p.png)}`+
