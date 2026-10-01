@@ -5860,6 +5860,22 @@ impl Document {
             let rs = self.grid_line(el, "grid-row-start");
             let re = self.grid_line(el, "grid-row-end");
             blocklayout::bm_set_grid_lines(model, row, cs, ce, rs, re);
+            // AND `justify-self` (D963); the Go host's comment has the rest.
+            let mut js = self.value(el, "justify-self").trim().to_string();
+            if js.is_empty() || js == "auto" {
+                js = String::new();
+                let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+                if p >= 0 && dom::node_at(&mut self.nodes, p, dom::nf_kind()) == dom::nk_element() {
+                    js = self.value(p, "justify-items").trim().to_string();
+                }
+            }
+            let ja = match js.as_str() {
+                "start" | "flex-start" | "self-start" | "left" => flexcross::ca_flex_start(),
+                "end" | "flex-end" | "self-end" | "right" => flexcross::ca_flex_end(),
+                "center" => flexcross::ca_center(),
+                _ => flexcross::ca_stretch(),
+            };
+            blocklayout::bm_set_justify_self(model, row, ja);
             // AND `box-sizing` (D885).
             if self.value(el, "box-sizing").trim() == "border-box" {
                 blocklayout::bm_set_border_box(model, row);

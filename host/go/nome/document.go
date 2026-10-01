@@ -3620,6 +3620,16 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		blocklayout.BmSetGridLines(model, row, d.gridLine(el, "grid-column-start"),
 			d.gridLine(el, "grid-column-end"), d.gridLine(el, "grid-row-start"),
 			d.gridLine(el, "grid-row-end"))
+		// AND `justify-self` (D963), `auto` being the parent's `justify-items`.
+		js := strings.TrimSpace(d.Value(el, "justify-self"))
+		if js == "" || js == "auto" {
+			js = ""
+			if p := dom.NodeAt(d.Nodes, el, dom.NfParent()); p >= 0 &&
+				dom.NodeAt(d.Nodes, p, dom.NfKind()) == dom.NkElement() {
+				js = strings.TrimSpace(d.Value(p, "justify-items"))
+			}
+		}
+		blocklayout.BmSetJustifySelf(model, row, gridJustify(js))
 		// AND `box-sizing` (D885), which no host read: `border-box` makes the
 		// sizes above measure the border box, corrected by the two walks.
 		if strings.TrimSpace(d.Value(el, "box-sizing")) == "border-box" {
@@ -3893,6 +3903,21 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 	// AND `align-content` (D960): how the lines share a definite cross size.
 	blocklayout.BmSetAlignContent(model, row,
 		flexContent(strings.TrimSpace(d.Value(el, "align-content"))))
+}
+
+// gridJustify is a `justify-self` value as `nome.flexcross` spells it (D963).
+// `normal`, `stretch` and anything this does not name stretch; `left` and
+// `right` are read as a left-to-right `start` and `end`.
+func gridJustify(v string) int32 {
+	switch v {
+	case "start", "flex-start", "self-start", "left":
+		return flexcross.CaFlexStart()
+	case "end", "flex-end", "self-end", "right":
+		return flexcross.CaFlexEnd()
+	case "center":
+		return flexcross.CaCenter()
+	}
+	return flexcross.CaStretch()
 }
 
 // flexContent is an `align-content` value as `nome.flexcross` spells it.

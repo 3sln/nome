@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 51;
+        return 52;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -133,6 +133,9 @@ public static class Blocklayout {
     }
     public static int BmBasisPct() {
         return 50;
+    }
+    public static int BmJustifySelf() {
+        return 51;
     }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
@@ -526,6 +529,7 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, Flexcross.CaStretch());
         nome.Port.CellsPush(model, Sizing.SzAuto());
+        nome.Port.CellsPush(model, Flexcross.CaStretch());
         return row;
     }
     public static int BmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -559,6 +563,11 @@ public static class Blocklayout {
         int at = box * BmStride();
         nome.Port.CellsSet(model, at + BmFlexWrap(), wrap);
         nome.Port.CellsSet(model, at + BmCrossGap(), crossGap);
+        return box;
+    }
+    public static int BmSetJustifySelf(nome.Port.Cells model, int box, int align) {
+        // A grid item's `justify-self` (D963).
+        nome.Port.CellsSet(model, (box * BmStride()) + BmJustifySelf(), align);
         return box;
     }
     public static int BmSetBasisPct(nome.Port.Cells model, int box, int pct) {
@@ -1906,6 +1915,17 @@ public static class Blocklayout {
                 if (Adjoin.AfAt(facts, kq, Adjoin.AfHeightAuto()) == 1) {
                     nome.Port.CellsSet(frags, (fq * Fragment.FrStride()) + Fragment.FfBlockSize(), area - (top + bot));
                 }
+            }
+            // AND ANY OTHER `align-self` (D963) moves the item in
+            // its area -- the space its margin box leaves, all of
+            // it for `end` and half for `center`.
+            int spare = area - (Fragment.FrAt(frags, fq, Fragment.FfBlockSize()) + (top + bot));
+            int al = BmAt(model, kq, BmAlignSelf());
+            if (al == Flexcross.CaFlexEnd()) {
+                y += spare;
+            }
+            if (al == Flexcross.CaCenter()) {
+                y += spare / 2;
             }
             nome.Port.CellsSet(kidbuf, (kmark + (q * 3)) + 1, eis + (BmAt(model, kq, BmGridX()) + BlMargin(BmAt(model, kq, BmMarginInlineStart()))));
             nome.Port.CellsSet(kidbuf, (kmark + (q * 3)) + 2, ebs + (y + top));

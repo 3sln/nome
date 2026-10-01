@@ -3342,6 +3342,34 @@ func main() {
 		check("and places by grid-column",
 			gat(placed, 0)+" / "+gat(placed, 2),
 			"37.5 607.08984375 / 0 592.08984375")
+		// AND AN ITEM THAT DOES NOT STRETCH IS ITS OWN SIZE, MOVED IN ITS AREA
+		// (D963): `ab` is 14.015625pt wide, so `justify-self: end` in a 100px
+		// (75pt) column starts it at 60.984375pt and `center` at 30.4921875,
+		// and `justify-items` on the grid says the same for every item; beside
+		// a 60px item, `align-self: end` puts a 20px one 40px down and `center`
+		// 20px down.
+		js := func(item, grid string) string {
+			return gat(g("grid-template-columns:100px;"+grid, p(item, "ab")), 0)
+		}
+		check("justify-self moves a grid item across its area",
+			js("justify-self:end", "")+" / "+js("justify-self:center", "")+" / "+js("", "justify-items:center")+" / "+js("", ""),
+			"60.984375 607.08984375 / 30.4921875 607.08984375 / 30.4921875 607.08984375 / 0 607.08984375")
+		// AND `fit-content` IS CAPPED BY THE AREA: text wider than 100px wraps
+		// to it, so a centred item has no space to move into.
+		check("and an item wider than its area fills it",
+			gat(g("grid-template-columns:100px", p("justify-self:center", "ab cd ef gh ij kl mn op qr st")), 0),
+			"0 607.08984375")
+		// AND NO NARROWER THAN ITS LONGEST WORD: in a 20px column an
+		// end-aligned item a word wide is wider than the area, so its end is
+		// the area's and its start is before the column's -- a negative x.
+		check("and an item is never narrower than its min-content",
+			fmt.Sprint(strings.HasPrefix(string(regexp.MustCompile(`1 0 0 1 (-?[0-9.]+) [0-9.]+ Tm`).FindSubmatch(
+				dtDoc(g("grid-template-columns:20px", p("justify-self:end", "abcdefgh"))))[1]), "-")),
+			"true")
+		check("and align-self down it",
+			gat(g("grid-template-columns:auto auto", p("line-height:60px", "ab"), p("align-self:end", "cd")), 2)+" / "+
+				gat(g("grid-template-columns:auto auto", p("line-height:60px", "ab"), p("align-self:center", "cd")), 2),
+			"239.0625 577.08984375 / 239.0625 592.08984375")
 		// AN ITEM IS AS TALL AS ITS ROW, `align-self: normal` stretching it:
 		// beside a 60px item a 20px one's background is 45pt tall.
 		bg := string(dtDoc(g("grid-template-columns:auto auto", p("line-height:60px", "ab"), p("background-color:#00ff00", "cd"))))

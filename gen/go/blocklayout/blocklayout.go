@@ -21,7 +21,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 51
+	return 52
 }
 
 func BmMarginBlockStart() int32 {
@@ -190,6 +190,10 @@ func BmAlignContent() int32 {
 
 func BmBasisPct() int32 {
 	return 50
+}
+
+func BmJustifySelf() int32 {
+	return 51
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -605,6 +609,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, 0)
 	port.CellsPush(model, flexcross.CaStretch())
 	port.CellsPush(model, sizing.SzAuto())
+	port.CellsPush(model, flexcross.CaStretch())
 	return row
 }
 
@@ -642,6 +647,12 @@ func BmSetFlexWrap(model *port.Cells, box int32, wrap int32, crossGap int32) int
 	var at int32 = box * BmStride()
 	port.CellsSet(model, at+BmFlexWrap(), wrap)
 	port.CellsSet(model, at+BmCrossGap(), crossGap)
+	return box
+}
+
+func BmSetJustifySelf(model *port.Cells, box int32, align int32) int32 {
+	// A grid item's `justify-self` (D963).
+	port.CellsSet(model, (box*BmStride())+BmJustifySelf(), align)
 	return box
 }
 
@@ -2061,6 +2072,17 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 			if adjoin.AfAt(facts, kq, adjoin.AfHeightAuto()) == 1 {
 				port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfBlockSize(), area-(top+bot))
 			}
+		}
+		// AND ANY OTHER `align-self` (D963) moves the item in
+		// its area -- the space its margin box leaves, all of
+		// it for `end` and half for `center`.
+		var spare int32 = area - (fragment.FrAt(frags, fq, fragment.FfBlockSize()) + (top + bot))
+		var al int32 = BmAt(model, kq, BmAlignSelf())
+		if al == flexcross.CaFlexEnd() {
+			y += spare
+		}
+		if al == flexcross.CaCenter() {
+			y += spare / 2
 		}
 		port.CellsSet(kidbuf, (kmark+(q*3))+1, eis+(BmAt(model, kq, BmGridX())+BlMargin(BmAt(model, kq, BmMarginInlineStart()))))
 		port.CellsSet(kidbuf, (kmark+(q*3))+2, ebs+(y+top))

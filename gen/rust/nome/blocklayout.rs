@@ -16,7 +16,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 51;
+    return 52;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -143,6 +143,9 @@ pub fn bm_align_content() -> i32 {
 }
 pub fn bm_basis_pct() -> i32 {
     return 50;
+}
+pub fn bm_justify_self() -> i32 {
+    return 51;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -536,6 +539,7 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, ca_stretch());
     crate::port::cells_push(model, sz_auto());
+    crate::port::cells_push(model, ca_stretch());
     return row;
 }
 pub fn bm_set_grid_lines(mut model: &mut crate::port::Cells, r#box: i32, cs: i32, ce: i32, rs: i32, re: i32) -> i32 {
@@ -569,6 +573,11 @@ pub fn bm_set_flex_wrap(mut model: &mut crate::port::Cells, r#box: i32, wrap: i3
     let at: i32 = r#box * bm_stride();
     crate::port::cells_set(model, at + bm_flex_wrap(), wrap);
     crate::port::cells_set(model, at + bm_cross_gap(), cross_gap);
+    return r#box;
+}
+pub fn bm_set_justify_self(mut model: &mut crate::port::Cells, r#box: i32, align: i32) -> i32 {
+    // A grid item's `justify-self` (D963).
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_justify_self(), align);
     return r#box;
 }
 pub fn bm_set_basis_pct(mut model: &mut crate::port::Cells, r#box: i32, pct: i32) -> i32 {
@@ -1916,6 +1925,17 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
             if af_at(facts, kq, af_height_auto()) == 1 {
                 crate::port::cells_set(frags, (fq * fr_stride()) + ff_block_size(), area - (top + bot));
             }
+        }
+        // AND ANY OTHER `align-self` (D963) moves the item in
+        // its area -- the space its margin box leaves, all of
+        // it for `end` and half for `center`.
+        let spare: i32 = area - (fr_at(frags, fq, ff_block_size()) + (top + bot));
+        let al: i32 = bm_at(model, kq, bm_align_self());
+        if al == ca_flex_end() {
+            y += spare;
+        }
+        if al == ca_center() {
+            y += spare / 2;
         }
         crate::port::cells_set(kidbuf, (kmark + (q * 3)) + 1, eis + (bm_at(model, kq, bm_grid_x()) + bl_margin(bm_at(model, kq, bm_margin_inline_start()))));
         crate::port::cells_set(kidbuf, (kmark + (q * 3)) + 2, ebs + (y + top));

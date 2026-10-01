@@ -1232,8 +1232,34 @@ public static class Round {
                         }
                         int fill = w - ((Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd()))));
                         int auto = Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, kid));
+                        int js = Blocklayout.BmAt(model, kid, Blocklayout.BmJustifySelf());
+                        int used = fill;
+                        // `stretch` FILLS THE AREA and anything else
+                        // is `fit-content` (css-grid-1 §6.2, D963):
+                        // the max-content width, no less than the
+                        // min-content one, no more than the area --
+                        // and the space left moves it for `end` and
+                        // `center`. A definite width is its own.
+                        if (js != Flexcross.CaStretch()) {
+                            used = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
+                            if (used > fill) {
+                                used = fill;
+                            }
+                            if (used < Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin())) {
+                                used = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
+                            }
+                        }
+                        if (auto == 0) {
+                            used = Blocklayout.BmInlineOf(model, kid);
+                        }
                         if (auto == 1) {
-                            nome.Port.CellsSet(model, at + Blocklayout.BmInlineSize(), fill);
+                            nome.Port.CellsSet(model, at + Blocklayout.BmInlineSize(), used);
+                        }
+                        if (js == Flexcross.CaFlexEnd()) {
+                            x += fill - used;
+                        }
+                        if (js == Flexcross.CaCenter()) {
+                            x += (fill - used) / 2;
                         }
                         nome.Port.CellsSet(model, at + Blocklayout.BmGridX(), x);
                         nome.Port.CellsSet(model, at + Blocklayout.BmGridRow(), Gridplace.GpPlacedRow(gpout, i) - 1);

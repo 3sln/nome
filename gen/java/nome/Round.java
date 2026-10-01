@@ -1232,8 +1232,34 @@ public final class Round {
                         }
                         int fill = w - ((Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, kid, Blocklayout.bmEdgesInlineEnd())) + (Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineStart())) + Blocklayout.blMargin(Blocklayout.bmAt(model, kid, Blocklayout.bmMarginInlineEnd()))));
                         int auto = Sizing.szIsAuto(Blocklayout.bmInlineOf(model, kid));
+                        int js = Blocklayout.bmAt(model, kid, Blocklayout.bmJustifySelf());
+                        int used = fill;
+                        // `stretch` FILLS THE AREA and anything else
+                        // is `fit-content` (css-grid-1 §6.2, D963):
+                        // the max-content width, no less than the
+                        // min-content one, no more than the area --
+                        // and the space left moves it for `end` and
+                        // `center`. A definite width is its own.
+                        if (js != Flexcross.caStretch()) {
+                            used = Blocklayout.blInAt(intr, kid, Blocklayout.blInMax());
+                            if (used > fill) {
+                                used = fill;
+                            }
+                            if (used < Blocklayout.blInAt(intr, kid, Blocklayout.blInMin())) {
+                                used = Blocklayout.blInAt(intr, kid, Blocklayout.blInMin());
+                            }
+                        }
+                        if (auto == 0) {
+                            used = Blocklayout.bmInlineOf(model, kid);
+                        }
                         if (auto == 1) {
-                            nome.Port.cellsSet(model, at + Blocklayout.bmInlineSize(), fill);
+                            nome.Port.cellsSet(model, at + Blocklayout.bmInlineSize(), used);
+                        }
+                        if (js == Flexcross.caFlexEnd()) {
+                            x += fill - used;
+                        }
+                        if (js == Flexcross.caCenter()) {
+                            x += (fill - used) / 2;
                         }
                         nome.Port.cellsSet(model, at + Blocklayout.bmGridX(), x);
                         nome.Port.cellsSet(model, at + Blocklayout.bmGridRow(), Gridplace.gpPlacedRow(gpout, i) - 1);

@@ -1036,6 +1036,23 @@ public final class Document {
             nome.Blocklayout.bmSetGridLines(model, row, gridLine(el, "grid-column-start"),
                 gridLine(el, "grid-column-end"), gridLine(el, "grid-row-start"),
                 gridLine(el, "grid-row-end"));
+            // AND `justify-self` (D963); the Go host's comment has the rest.
+            String js = value(el, "justify-self").trim();
+            if (js.isEmpty() || js.equals("auto")) {
+                js = "";
+                int jp = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
+                if (jp >= 0 && nome.Dom.nodeAt(nodes, jp, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
+                    js = value(jp, "justify-items").trim();
+                }
+            }
+            int ja;
+            switch (js) {
+                case "start": case "flex-start": case "self-start": case "left": ja = nome.Flexcross.caFlexStart(); break;
+                case "end": case "flex-end": case "self-end": case "right": ja = nome.Flexcross.caFlexEnd(); break;
+                case "center": ja = nome.Flexcross.caCenter(); break;
+                default: ja = nome.Flexcross.caStretch();
+            }
+            nome.Blocklayout.bmSetJustifySelf(model, row, ja);
             // AND `box-sizing` (D885).
             if (value(el, "box-sizing").trim().equals("border-box")) {
                 nome.Blocklayout.bmSetBorderBox(model, row);

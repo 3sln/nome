@@ -63,9 +63,9 @@
                                       bm-flex-dir bm-col-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
-                                      bm-grid-x bm-grid-row bm-grid-rows
+                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self
                                       bm-grid-w]]
-            [nome.flexcross :refer [ca-stretch]]
+            [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
                                      po-cb-block po-auto]]
@@ -1531,9 +1531,29 @@
                                                      (bm-at model kid (bm-edges-inline-end)))
                                                   (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
                                                      (bl-margin (bm-at model kid (bm-margin-inline-end))))))
-                                ^I32 auto (sz-is-auto (bm-inline-of model kid))]
+                                ^I32 auto (sz-is-auto (bm-inline-of model kid))
+                                ^I32 js (bm-at model kid (bm-justify-self))
+                                ^:mut ^I32 used fill]
+                            (comment "`stretch` FILLS THE AREA and anything else")
+                            (comment "is `fit-content` (css-grid-1 §6.2, D963):")
+                            (comment "the max-content width, no less than the")
+                            (comment "min-content one, no more than the area --")
+                            (comment "and the space left moves it for `end` and")
+                            (comment "`center`. A definite width is its own.")
+                            (if (!= js (ca-stretch))
+                              (do (set used (bl-in-at intr kid (bl-in-max)))
+                                  (if (> used fill)
+                                    (set used fill))
+                                  (if (< used (bl-in-at intr kid (bl-in-min)))
+                                    (set used (bl-in-at intr kid (bl-in-min))))))
+                            (if (== auto 0)
+                              (set used (bm-inline-of model kid)))
                             (if (== auto 1)
-                              (cells-set model (+ at (bm-inline-size)) fill)))
+                              (cells-set model (+ at (bm-inline-size)) used))
+                            (if (== js (ca-flex-end))
+                              (set x (+ x (- fill used))))
+                            (if (== js (ca-center))
+                              (set x (+ x (quot (- fill used) 2)))))
                           (cells-set model (+ at (bm-grid-x)) x)
                           (cells-set model (+ at (bm-grid-row))
                                      (- (gp-placed-row gpout i) 1))

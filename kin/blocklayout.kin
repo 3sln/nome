@@ -41,7 +41,8 @@
             [nome.flexmain :refer [mn-box]]
             [nome.flexline :refer [fx-resolve-at]]
             [nome.flexcross :refer [ca-line-cross ca-offset ca-none ca-outer
-                                    ca-item-cross ca-stretch
+                                    ca-item-cross ca-stretch ca-flex-end
+                                    ca-center
                                     ca-stretch-lines ca-content-offset]]
             [nome.floats :refer [fl-clear fl-fit fl-band-width
                                  fl-band-start]]
@@ -77,7 +78,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 51))
+(defn ^:pub ^I32 bm-stride [] (return 52))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -229,6 +230,10 @@
 ;; `rd-flex-widths`, and the content height for a column where it is definite,
 ;; resolved in `bl-flex-col`. An indefinite one is `content` (§9.2 step 3).
 (defn ^:pub ^I32 bm-basis-pct [] (return 50))
+;; AND A GRID ITEM'S `justify-self` (D963), as `nome.flexcross` spells an
+;; alignment: `normal` is `stretch` for a grid item that is not replaced
+;; (css-align-3 §6.1.4), so that is the default.
+(defn ^:pub ^I32 bm-justify-self [] (return 51))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -595,6 +600,7 @@
     (cells-push model 0)
     (cells-push model (ca-stretch))
     (cells-push model (sz-auto))
+    (cells-push model (ca-stretch))
     (return row)))
 
 (defn ^:pub ^I32 bm-set-grid-lines [^:mut ^Cells model ^I32 box ^I32 cs ^I32 ce
@@ -633,6 +639,11 @@
     (cells-set model (+ at (bm-flex-wrap)) wrap)
     (cells-set model (+ at (bm-cross-gap)) cross-gap)
     (return box)))
+
+(defn ^:pub ^I32 bm-set-justify-self [^:mut ^Cells model ^I32 box ^I32 align]
+  (comment "A grid item's `justify-self` (D963).")
+  (cells-set model (+ (* box (bm-stride)) (bm-justify-self)) align)
+  (return box))
 
 (defn ^:pub ^I32 bm-set-basis-pct [^:mut ^Cells model ^I32 box ^I32 pct]
   (comment "An item's percentage `flex-basis` (D962).")
@@ -2224,6 +2235,16 @@
                 (if (== (af-at facts kq (af-height-auto)) 1)
                   (cells-set frags (+ (* fq (fr-stride)) (ff-block-size))
                              (- area (+ top bot)))))
+              (comment "AND ANY OTHER `align-self` (D963) moves the item in")
+              (comment "its area -- the space its margin box leaves, all of")
+              (comment "it for `end` and half for `center`.")
+              (let [^I32 spare (- area (+ (fr-at frags fq (ff-block-size))
+                                          (+ top bot)))
+                    ^I32 al (bm-at model kq (bm-align-self))]
+                (if (== al (ca-flex-end))
+                  (set y (+ y spare)))
+                (if (== al (ca-center))
+                  (set y (+ y (quot spare 2)))))
               (cells-set kidbuf (+ (+ kmark (* q 3)) 1)
                          (+ eis (+ (bm-at model kq (bm-grid-x))
                                    (bl-margin (bm-at model kq

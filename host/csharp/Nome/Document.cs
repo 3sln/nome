@@ -1802,6 +1802,23 @@ public sealed class Document {
             nome.Blocklayout.BmSetGridLines(model, row, GridLine(el, "grid-column-start"),
                 GridLine(el, "grid-column-end"), GridLine(el, "grid-row-start"),
                 GridLine(el, "grid-row-end"));
+            // AND `justify-self` (D963); the Go host's comment has the rest.
+            string js = Value(el, "justify-self").Trim();
+            if (js == "" || js == "auto") {
+                js = "";
+                int jp = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
+                if (jp >= 0 && nome.Dom.NodeAt(Nodes, jp, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+                    js = Value(jp, "justify-items").Trim();
+                }
+            }
+            int ja;
+            switch (js) {
+                case "start": case "flex-start": case "self-start": case "left": ja = nome.Flexcross.CaFlexStart(); break;
+                case "end": case "flex-end": case "self-end": case "right": ja = nome.Flexcross.CaFlexEnd(); break;
+                case "center": ja = nome.Flexcross.CaCenter(); break;
+                default: ja = nome.Flexcross.CaStretch(); break;
+            }
+            nome.Blocklayout.BmSetJustifySelf(model, row, ja);
             // AND `box-sizing` (D885).
             if (Value(el, "box-sizing").Trim() == "border-box") {
                 nome.Blocklayout.BmSetBorderBox(model, row);

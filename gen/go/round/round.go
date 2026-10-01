@@ -1322,8 +1322,34 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					}
 					var fill int32 = w - ((blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd())) + (blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart())) + blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))))
 					var auto int32 = sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid))
+					var js int32 = blocklayout.BmAt(model, kid, blocklayout.BmJustifySelf())
+					var used int32 = fill
+					// `stretch` FILLS THE AREA and anything else
+					// is `fit-content` (css-grid-1 §6.2, D963):
+					// the max-content width, no less than the
+					// min-content one, no more than the area --
+					// and the space left moves it for `end` and
+					// `center`. A definite width is its own.
+					if js != flexcross.CaStretch() {
+						used = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
+						if used > fill {
+							used = fill
+						}
+						if used < blocklayout.BlInAt(intr, kid, blocklayout.BlInMin()) {
+							used = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
+						}
+					}
+					if auto == 0 {
+						used = blocklayout.BmInlineOf(model, kid)
+					}
 					if auto == 1 {
-						port.CellsSet(model, at+blocklayout.BmInlineSize(), fill)
+						port.CellsSet(model, at+blocklayout.BmInlineSize(), used)
+					}
+					if js == flexcross.CaFlexEnd() {
+						x += fill - used
+					}
+					if js == flexcross.CaCenter() {
+						x += (fill - used) / 2
 					}
 					port.CellsSet(model, at+blocklayout.BmGridX(), x)
 					port.CellsSet(model, at+blocklayout.BmGridRow(), gridplace.GpPlacedRow(gpout, i)-1)

@@ -1248,8 +1248,34 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     }
                     let fill: i32 = w - ((bm_at(model, kid, bm_edges_inline_start()) + bm_at(model, kid, bm_edges_inline_end())) + (bl_margin(bm_at(model, kid, bm_margin_inline_start())) + bl_margin(bm_at(model, kid, bm_margin_inline_end()))));
                     let auto: i32 = sz_is_auto(bm_inline_of(model, kid));
+                    let js: i32 = bm_at(model, kid, bm_justify_self());
+                    let mut used: i32 = fill;
+                    // `stretch` FILLS THE AREA and anything else
+                    // is `fit-content` (css-grid-1 §6.2, D963):
+                    // the max-content width, no less than the
+                    // min-content one, no more than the area --
+                    // and the space left moves it for `end` and
+                    // `center`. A definite width is its own.
+                    if js != ca_stretch() {
+                        used = bl_in_at(intr, kid, bl_in_max());
+                        if used > fill {
+                            used = fill;
+                        }
+                        if used < bl_in_at(intr, kid, bl_in_min()) {
+                            used = bl_in_at(intr, kid, bl_in_min());
+                        }
+                    }
+                    if auto == 0 {
+                        used = bm_inline_of(model, kid);
+                    }
                     if auto == 1 {
-                        crate::port::cells_set(model, at + bm_inline_size(), fill);
+                        crate::port::cells_set(model, at + bm_inline_size(), used);
+                    }
+                    if js == ca_flex_end() {
+                        x += fill - used;
+                    }
+                    if js == ca_center() {
+                        x += (fill - used) / 2;
                     }
                     crate::port::cells_set(model, at + bm_grid_x(), x);
                     crate::port::cells_set(model, at + bm_grid_row(), gp_placed_row(gpout, i) - 1);

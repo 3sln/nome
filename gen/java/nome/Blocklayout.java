@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 51;
+        return 52;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -133,6 +133,9 @@ public final class Blocklayout {
     }
     public static int bmBasisPct() {
         return 50;
+    }
+    public static int bmJustifySelf() {
+        return 51;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -526,6 +529,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, Flexcross.caStretch());
         nome.Port.cellsPush(model, Sizing.szAuto());
+        nome.Port.cellsPush(model, Flexcross.caStretch());
         return row;
     }
     public static int bmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -559,6 +563,11 @@ public final class Blocklayout {
         int at = box * bmStride();
         nome.Port.cellsSet(model, at + bmFlexWrap(), wrap);
         nome.Port.cellsSet(model, at + bmCrossGap(), crossGap);
+        return box;
+    }
+    public static int bmSetJustifySelf(nome.Port.Cells model, int box, int align) {
+        // A grid item's `justify-self` (D963).
+        nome.Port.cellsSet(model, (box * bmStride()) + bmJustifySelf(), align);
         return box;
     }
     public static int bmSetBasisPct(nome.Port.Cells model, int box, int pct) {
@@ -1906,6 +1915,17 @@ public final class Blocklayout {
                 if (Adjoin.afAt(facts, kq, Adjoin.afHeightAuto()) == 1) {
                     nome.Port.cellsSet(frags, (fq * Fragment.frStride()) + Fragment.ffBlockSize(), area - (top + bot));
                 }
+            }
+            // AND ANY OTHER `align-self` (D963) moves the item in
+            // its area -- the space its margin box leaves, all of
+            // it for `end` and half for `center`.
+            int spare = area - (Fragment.frAt(frags, fq, Fragment.ffBlockSize()) + (top + bot));
+            int al = bmAt(model, kq, bmAlignSelf());
+            if (al == Flexcross.caFlexEnd()) {
+                y += spare;
+            }
+            if (al == Flexcross.caCenter()) {
+                y += spare / 2;
             }
             nome.Port.cellsSet(kidbuf, (kmark + (q * 3)) + 1, eis + (bmAt(model, kq, bmGridX()) + blMargin(bmAt(model, kq, bmMarginInlineStart()))));
             nome.Port.cellsSet(kidbuf, (kmark + (q * 3)) + 2, ebs + (y + top));
