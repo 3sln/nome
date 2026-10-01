@@ -656,7 +656,8 @@ public sealed class Engine {
         nome.Port.Cells fixedRows = nome.Port.NewCells();
         nome.Port.Cells absRows = nome.Port.NewCells();
         nome.Port.Cells posn = nome.Port.NewCells();
-        d.PositionedRows(fixedRows, absRows, posn);
+        nome.Port.Cells rel = nome.Port.NewCells();
+        d.PositionedRows(fixedRows, absRows, posn, rel);
         if (nome.Port.CellsLen(fixedRows) > 0 || nome.Port.CellsLen(absRows) > 0) {
             nome.Port.Cells oof = nome.Port.NewCells();
             nome.Port.Cells oftok = nome.Port.NewCells();
@@ -673,6 +674,9 @@ public sealed class Engine {
                 absRows, posn, outp, m.Inline, m.FirstRoom, m.Mode, m.Dir);
             nome.Round.RdPlaceOut(frags, links, oof, placed);
         }
+        // AND LAST, §9.4.3's SHIFT (D940).
+        nome.Round.RdPlaceShift(d.BoxesArena(), d.BoxKidsArena(), rel,
+            nome.Port.NewCells(), placed);
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(outp, width, nome.Port.CellsLen(pagefrags),
             rounds, status == nome.Settle.SeSettled(), frags, placed, m.Mode,

@@ -52,7 +52,7 @@
                                       bl-after]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
-                                     po-cb-block]]
+                                     po-cb-block po-auto]]
             [nome.wm :refer [wm-ltr wm-rtl wm-vertical wm-vertical-lr
                              wm-sideways-lr wm-horizontal-tb]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-box-state
@@ -1445,6 +1445,91 @@
                             (rd-fp-at out i (rd-fp-block)) -1 -1 placed)
           (set i (+ i 1))))
     (return (rd-fp-count placed))))
+
+;; ------------------------------------------- `position: relative` (D940)
+;;
+;; CSS 2.1 §9.4.3: `once a box has been laid out according to the normal flow
+;; ... one may shift the position of the box relative to its normal position`,
+;; and `the box's descendants move with it`. So it is a SHIFT AFTER LAYOUT and
+;; not a layout rule: nothing else moves and no line breaks differently, which
+;; is why this runs over the finished placements rather than inside `bl-layout`.
+;;
+;; THE OFFSETS ARE PHYSICAL because §9.4.3 is written in `left`, `right`, `top`
+;; and `bottom`, and a placement has been a physical point since D931 -- so
+;; nothing here needs a writing mode. A row of three cells a box: the x shift,
+;; the y shift, and whether the walk STOPS at this box, which is a fixed box's
+;; answer: its containing block is the page area, so an ancestor that moved does
+;; not move it. An absolute box does not stop, because its containing block IS
+;; its nearest positioned ancestor and that ancestor moved with everything above
+;; it.
+
+(defn ^:pub ^I32 rd-rel-stride [] (return 3))
+(defn ^:pub ^I32 rd-rel-x [] (return 0))
+(defn ^:pub ^I32 rd-rel-y [] (return 1))
+(defn ^:pub ^I32 rd-rel-stops [] (return 2))
+
+(defn ^:pub ^I32 rd-rel-offset [^I32 start ^I32 end ^I32 flip]
+  (comment "One axis of §9.4.3: `start` is `left` (or `top`), `end` is `right`")
+  (comment "(or `bottom`), `po-auto` for `auto`. Both auto is no shift; one")
+  (comment "auto is the other, negated where it is the end; neither is")
+  (comment "over-constrained and START WINS -- unless `flip`, which is a")
+  (comment "right-to-left containing block's horizontal axis, where `right`")
+  (comment "does. `top` always wins, so the block axis never flips.")
+  (if (== start (po-auto))
+    (if (== end (po-auto))
+      (return 0)
+      (return (- 0 end))))
+  (if (== end (po-auto))
+    (return start))
+  (if (== flip 1)
+    (return (- 0 end)))
+  (return start))
+
+(defn ^I32 rd-rel-at [^Cells rel ^I32 box ^I32 field]
+  (comment "A cell of a box's row, nought past the end: an empty arena is a")
+  (comment "document where nothing is relatively positioned.")
+  (let [^I32 at (+ (* box (rd-rel-stride)) field)]
+    (if (>= at (cells-len rel))
+      (return 0))
+    (return (cells-at rel at))))
+
+(defn ^:pub ^I32 rd-place-shift [^Cells boxes ^Cells kids ^Cells rel
+                                 ^:mut ^Cells parents ^:mut ^Cells placed]
+  (comment "Every placement moved by its box's shift and every ancestor's, up")
+  (comment "to and including a box whose row says stop. Answers how many")
+  (comment "placements moved. `parents` is scratch, the D740 index.")
+  (po-parents boxes kids parents)
+  (let [^I32 n (rd-fp-count placed)
+        ^I32 np (cells-len parents)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 moved 0]
+    (while (< i n)
+      (do (let [^:mut ^I32 b (rd-fp-at placed i (rd-fp-box))
+                ^:mut ^I32 dx 0
+                ^:mut ^I32 dy 0]
+            (while (>= b 0)
+              (do (set dx (+ dx (rd-rel-at rel b (rd-rel-x))))
+                  (set dy (+ dy (rd-rel-at rel b (rd-rel-y))))
+                  (if (== (rd-rel-at rel b (rd-rel-stops)) 1)
+                    (set b -1)
+                    (if (< b np)
+                      (set b (cells-at parents b))
+                      (set b -1)))))
+            (comment "NOT `dx*dx + dy*dy`, which overflows past 724px.")
+            (let [^:mut ^I32 shifted 0]
+              (if (!= dx 0)
+                (set shifted 1))
+              (if (!= dy 0)
+                (set shifted 1))
+              (if (== shifted 1)
+               (let [^I32 at (* i (rd-fp-stride))
+                    ^I32 x (cells-at placed (+ at (rd-fp-inline)))
+                    ^I32 y (cells-at placed (+ at (rd-fp-block)))]
+                (cells-set placed (+ at (rd-fp-inline)) (+ x dx))
+                (cells-set placed (+ at (rd-fp-block)) (+ y dy))
+                (set moved (+ moved 1))))))
+          (set i (+ i 1))))
+    (return moved)))
 
 ;; --------------------------------------------------------------- the probe
 

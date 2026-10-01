@@ -2292,7 +2292,8 @@ impl Engine {
         let mut fixed = port::Cells::new();
         let mut abs = port::Cells::new();
         let mut posn = port::Cells::new();
-        d.positioned_rows(&mut boxes, &mut fixed, &mut abs, &mut posn);
+        let mut rel = port::Cells::new();
+        d.positioned_rows(&mut boxes, &mut fixed, &mut abs, &mut posn, &mut rel);
         if port::cells_len(&mut fixed) > 0 || port::cells_len(&mut abs) > 0 {
             let mut oof = port::Cells::new();
             let mut oftok = port::Cells::new();
@@ -2312,6 +2313,9 @@ impl Engine {
                                m.inline, m.first_room, m.mode, m.dir);
             round::rd_place_out(&mut frags, &mut links, &mut oof, &mut placed);
         }
+        // AND LAST, §9.4.3's SHIFT (D940).
+        round::rd_place_shift(&mut boxes, &mut kids, &mut rel, &mut port::Cells::new(),
+                              &mut placed);
         d.boxes = Some((boxes, kids, root_box));
         Projection {
             state: out,
@@ -6156,17 +6160,46 @@ impl Document {
     /// `round`'s out-of-flow rows (P3.16), one per fixed and per absolute box,
     /// and `posn`; the Go host's `positionedRows` has the rest. `boxes` is
     /// passed because `project` holds the box tree out of `self` while it runs.
+    /// One inset as `round` wants it: `po_auto` for `auto` and for a
+    /// percentage, which is the containing block's and not resolved here.
+    fn inset(&mut self, el: i32, prop: &str) -> i32 {
+        let v = self.value(el, prop).trim().to_string();
+        if v.is_empty() || v == "auto" || v.contains('%') {
+            return positioned::po_auto();
+        }
+        self.length_in(el, prop, &v)
+    }
+
     fn positioned_rows(&mut self, boxes: &mut port::Cells, fixed: &mut port::Cells,
-                       abs: &mut port::Cells, posn: &mut port::Cells) {
+                       abs: &mut port::Cells, posn: &mut port::Cells,
+                       rel: &mut port::Cells) {
         let n = boxtree::bx_count(boxes);
         port::cells_drop(fixed, 0);
         port::cells_drop(abs, 0);
         port::cells_drop(posn, 0);
+        port::cells_drop(rel, 0);
         for b in 0..n {
             let el = boxtree::bx_at(boxes, b, boxtree::bf_el());
             let pos = if el >= 0 { self.value(el, "position").trim().to_string() } else { String::new() };
             let positioned = matches!(pos.as_str(), "relative" | "absolute" | "fixed" | "sticky");
             port::cells_push(posn, if positioned { 1 } else { 0 });
+            // AND THE §9.4.3 SHIFT (D940); the Go host's comment has the rest.
+            let (mut dx, mut dy, mut stops) = (0, 0, 0);
+            if pos == "relative" {
+                let flip = if *self.dir_of.get(&el).unwrap_or(&0) == wm::wm_rtl() { 1 } else { 0 };
+                let l = self.inset(el, "left");
+                let r = self.inset(el, "right");
+                let t = self.inset(el, "top");
+                let bo = self.inset(el, "bottom");
+                dx = round::rd_rel_offset(l, r, flip);
+                dy = round::rd_rel_offset(t, bo, 0);
+            }
+            if pos == "fixed" {
+                stops = 1;
+            }
+            port::cells_push(rel, dx);
+            port::cells_push(rel, dy);
+            port::cells_push(rel, stops);
             if pos != "absolute" && pos != "fixed" {
                 continue;
             }
@@ -6182,12 +6215,7 @@ impl Document {
                     s if s == wm::px_bottom() => "bottom",
                     _ => "left",
                 };
-                let v = self.value(el, prop).trim().to_string();
-                if v.is_empty() || v == "auto" || v.contains('%') {
-                    row.push(positioned::po_auto());
-                } else {
-                    row.push(self.length_in(el, prop, &v));
-                }
+                row.push(self.inset(el, prop));
             }
             row.push(0);
             row.push(0);

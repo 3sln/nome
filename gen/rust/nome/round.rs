@@ -1054,6 +1054,93 @@ pub fn rd_place_out(frags: &mut crate::port::Cells, links: &mut crate::port::Cel
     }
     return rd_fp_count(placed);
 }
+pub fn rd_rel_stride() -> i32 {
+    return 3;
+}
+pub fn rd_rel_x() -> i32 {
+    return 0;
+}
+pub fn rd_rel_y() -> i32 {
+    return 1;
+}
+pub fn rd_rel_stops() -> i32 {
+    return 2;
+}
+pub fn rd_rel_offset(start: i32, end: i32, flip: i32) -> i32 {
+    // One axis of §9.4.3: `start` is `left` (or `top`), `end` is `right`
+    // (or `bottom`), `po-auto` for `auto`. Both auto is no shift; one
+    // auto is the other, negated where it is the end; neither is
+    // over-constrained and START WINS -- unless `flip`, which is a
+    // right-to-left containing block's horizontal axis, where `right`
+    // does. `top` always wins, so the block axis never flips.
+    if start == po_auto() {
+        if end == po_auto() {
+            return 0;
+        } else {
+            return 0 - end;
+        }
+    }
+    if end == po_auto() {
+        return start;
+    }
+    if flip == 1 {
+        return 0 - end;
+    }
+    return start;
+}
+pub(crate) fn rd_rel_at(rel: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // A cell of a box's row, nought past the end: an empty arena is a
+    // document where nothing is relatively positioned.
+    let at: i32 = (r#box * rd_rel_stride()) + field;
+    if at >= crate::port::cells_len(rel) {
+        return 0;
+    }
+    return crate::port::cells_at(rel, at);
+}
+pub fn rd_place_shift(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, rel: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut placed: &mut crate::port::Cells) -> i32 {
+    // Every placement moved by its box's shift and every ancestor's, up
+    // to and including a box whose row says stop. Answers how many
+    // placements moved. `parents` is scratch, the D740 index.
+    po_parents(boxes, kids, parents);
+    let n: i32 = rd_fp_count(placed);
+    let np: i32 = crate::port::cells_len(parents);
+    let mut i: i32 = 0;
+    let mut moved: i32 = 0;
+    while i < n {
+        let mut b: i32 = rd_fp_at(placed, i, rd_fp_box());
+        let mut dx: i32 = 0;
+        let mut dy: i32 = 0;
+        while b >= 0 {
+            dx += rd_rel_at(rel, b, rd_rel_x());
+            dy += rd_rel_at(rel, b, rd_rel_y());
+            if rd_rel_at(rel, b, rd_rel_stops()) == 1 {
+                b = -1;
+            } else if b < np {
+                b = crate::port::cells_at(parents, b);
+            } else {
+                b = -1;
+            }
+        }
+        // NOT `dx*dx + dy*dy`, which overflows past 724px.
+        let mut shifted: i32 = 0;
+        if dx != 0 {
+            shifted = 1;
+        }
+        if dy != 0 {
+            shifted = 1;
+        }
+        if shifted == 1 {
+            let at: i32 = i * rd_fp_stride();
+            let x: i32 = crate::port::cells_at(placed, at + rd_fp_inline());
+            let y: i32 = crate::port::cells_at(placed, at + rd_fp_block());
+            crate::port::cells_set(placed, at + rd_fp_inline(), x + dx);
+            crate::port::cells_set(placed, at + rd_fp_block(), y + dy);
+            moved += 1;
+        }
+        i += 1;
+    }
+    return moved;
+}
 pub fn probe(mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, mut f: &mut crate::port::Cells, mut g: &mut crate::port::Cells, mut h: &mut crate::port::Cells, mut i: &mut crate::port::Cells, mut j: &mut crate::port::Cells, mut k: &mut crate::port::Cells, mut l: &mut crate::port::Cells, mut m: &mut crate::port::Cells, mut n: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a document of three blocks, paginated
     // at every room from one block to all three. The document is built

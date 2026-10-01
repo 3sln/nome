@@ -1083,6 +1083,49 @@ fn test_a_fixed_box_is_placed_on_every_page() {
     rd_place_out(frags, links, moved, there);
     crate::port::assert_eq(rd_fp_at(there, 2, rd_fp_inline()), 100, "the child keeps the box's inline point");
     crate::port::assert_eq(rd_fp_at(there, 2, rd_fp_block()), 4200, "and is 50px below the box's block point");
+    // AND §9.4.3's SHIFT MOVES A BOX AND ITS DESCENDANTS (D940):
+    // the root by (7, 9) moves every flow placement, and the
+    // fixed box by (100, 200) moves it and its two children --
+    // WITHOUT the root's, because a fixed box's containing block
+    // is the page and its row says stop.
+    let rel: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let parents: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flow: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut b: i32 = 0;
+    while b < 7 {
+        crate::port::cells_push(rel, 0);
+        crate::port::cells_push(rel, 0);
+        crate::port::cells_push(rel, 0);
+        b += 1;
+    }
+    crate::port::cells_set(rel, 0, 7);
+    crate::port::cells_set(rel, 1, 9);
+    crate::port::cells_set(rel, 12, 100);
+    crate::port::cells_set(rel, 13, 200);
+    crate::port::cells_set(rel, 14, 1);
+    rd_place_out(frags, links, placed, out);
+    rd_placements(frags, links, pagefrags, sizes, 12800, 6400, flow);
+    let bx: i32 = rd_fp_at(flow, 1, rd_fp_box());
+    let x0: i32 = rd_fp_at(flow, 1, rd_fp_inline());
+    let y0: i32 = rd_fp_at(flow, 1, rd_fp_block());
+    let nmoved: i32 = rd_place_shift(boxes, kids, rel, parents, flow);
+    crate::port::assert_eq(nmoved, rd_fp_count(flow), "every flow placement moves");
+    crate::port::assert_eq(rd_fp_at(flow, 1, rd_fp_box()), bx, "in place");
+    crate::port::assert_eq(rd_fp_at(flow, 1, rd_fp_inline()), x0 + 7, "by the root's x");
+    crate::port::assert_eq(rd_fp_at(flow, 1, rd_fp_block()), y0 + 9, "and its y");
+    rd_place_shift(boxes, kids, rel, parents, out);
+    crate::port::assert_eq(rd_fp_at(out, 2, rd_fp_inline()), 100, "the fixed box's child moves by the box's x and not the root's");
+    crate::port::assert_eq(rd_fp_at(out, 2, rd_fp_block()), 3400, "and by its y");
+}
+#[test]
+fn test_a_relative_offset_is_resolved_per_axis() {
+    crate::port::assert_eq(rd_rel_offset(po_auto(), po_auto(), 0), 0, "both auto is no shift");
+    crate::port::assert_eq(rd_rel_offset(640, po_auto(), 0), 640, "left alone moves right");
+    crate::port::assert_eq(rd_rel_offset(po_auto(), 640, 0), -640, "right alone moves left");
+    crate::port::assert_eq(rd_rel_offset(640, 1280, 0), 640, "both set: left wins");
+    crate::port::assert_eq(rd_rel_offset(640, 1280, 1), -1280, "unless the containing block is rtl");
+    crate::port::assert_eq(rd_rel_offset(po_auto(), 640, 1), -640, "and a lone right is the same either way");
 }
 #[test]
 fn test_an_absolute_box_is_placed_once_in_its_containing_block() {

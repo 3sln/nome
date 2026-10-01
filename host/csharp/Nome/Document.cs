@@ -2265,18 +2265,41 @@ public sealed class Document {
 
     // `Round`'s out-of-flow rows (P3.16), one per fixed and per absolute box, and
     // `posn`; the Go host's `positionedRows` has the rest.
+    // One inset as `Round` wants it: `PoAuto` for `auto` and for a percentage.
+    private int Inset(int el, string prop) {
+        string v = Value(el, prop).Trim();
+        if (v == "" || v == "auto" || v.Contains("%")) {
+            return nome.Positioned.PoAuto();
+        }
+        return LengthIn(el, prop, v);
+    }
+
     internal void PositionedRows(nome.Port.Cells fixedRows, nome.Port.Cells absRows,
-                                 nome.Port.Cells posn) {
+                                 nome.Port.Cells posn, nome.Port.Cells rel) {
         int n = nome.Boxtree.BxCount(boxes);
         nome.Port.CellsDrop(fixedRows, 0);
         nome.Port.CellsDrop(absRows, 0);
         nome.Port.CellsDrop(posn, 0);
+        nome.Port.CellsDrop(rel, 0);
         for (int b = 0; b < n; b++) {
             int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
             string pos = el >= 0 ? Value(el, "position").Trim() : "";
             bool positioned = pos == "relative" || pos == "absolute" || pos == "fixed"
                 || pos == "sticky";
             nome.Port.CellsPush(posn, positioned ? 1 : 0);
+            // AND THE §9.4.3 SHIFT (D940); the Go host's comment has the rest.
+            int dx = 0, dy = 0, stops = 0;
+            if (pos == "relative") {
+                int flip = (dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0) == nome.Wm.WmRtl() ? 1 : 0;
+                dx = nome.Round.RdRelOffset(Inset(el, "left"), Inset(el, "right"), flip);
+                dy = nome.Round.RdRelOffset(Inset(el, "top"), Inset(el, "bottom"), 0);
+            }
+            if (pos == "fixed") {
+                stops = 1;
+            }
+            nome.Port.CellsPush(rel, dx);
+            nome.Port.CellsPush(rel, dy);
+            nome.Port.CellsPush(rel, stops);
             if (pos != "absolute" && pos != "fixed") {
                 continue;
             }
@@ -2287,13 +2310,7 @@ public sealed class Document {
             nome.Port.CellsPush(into, b);
             foreach (int term in new int[] {nome.Wm.LgInlineStart(), nome.Wm.LgInlineEnd(),
                     nome.Wm.LgBlockStart(), nome.Wm.LgBlockEnd()}) {
-                string prop = SideName(nome.Wm.WmPhysical(term, mode, used));
-                string v = Value(el, prop).Trim();
-                if (v == "" || v == "auto" || v.Contains("%")) {
-                    nome.Port.CellsPush(into, nome.Positioned.PoAuto());
-                } else {
-                    nome.Port.CellsPush(into, LengthIn(el, prop, v));
-                }
+                nome.Port.CellsPush(into, Inset(el, SideName(nome.Wm.WmPhysical(term, mode, used))));
             }
             nome.Port.CellsPush(into, 0);
             nome.Port.CellsPush(into, 0);

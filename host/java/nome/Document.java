@@ -1593,18 +1593,41 @@ public final class Document {
 
     // `Round`'s out-of-flow rows (P3.16), one per fixed and per absolute box, and
     // `posn`; the Go host's `positionedRows` has the rest.
+    // One inset as `Round` wants it: `poAuto` for `auto` and for a percentage.
+    private int inset(int el, String prop) {
+        String v = value(el, prop).trim();
+        if (v.isEmpty() || v.equals("auto") || v.contains("%")) {
+            return nome.Positioned.poAuto();
+        }
+        return lengthIn(el, prop, v);
+    }
+
     void positionedRows(nome.Port.Cells fixed, nome.Port.Cells abs,
-                        nome.Port.Cells posn) {
+                        nome.Port.Cells posn, nome.Port.Cells rel) {
         int n = nome.Boxtree.bxCount(boxes);
         nome.Port.cellsDrop(fixed, 0);
         nome.Port.cellsDrop(abs, 0);
         nome.Port.cellsDrop(posn, 0);
+        nome.Port.cellsDrop(rel, 0);
         for (int b = 0; b < n; b++) {
             int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
             String pos = el >= 0 ? value(el, "position").trim() : "";
             boolean positioned = pos.equals("relative") || pos.equals("absolute")
                 || pos.equals("fixed") || pos.equals("sticky");
             nome.Port.cellsPush(posn, positioned ? 1 : 0);
+            // AND THE §9.4.3 SHIFT (D940); the Go host's comment has the rest.
+            int dx = 0, dy = 0, stops = 0;
+            if (pos.equals("relative")) {
+                int flip = (dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0) == nome.Wm.wmRtl() ? 1 : 0;
+                dx = nome.Round.rdRelOffset(inset(el, "left"), inset(el, "right"), flip);
+                dy = nome.Round.rdRelOffset(inset(el, "top"), inset(el, "bottom"), 0);
+            }
+            if (pos.equals("fixed")) {
+                stops = 1;
+            }
+            nome.Port.cellsPush(rel, dx);
+            nome.Port.cellsPush(rel, dy);
+            nome.Port.cellsPush(rel, stops);
             if (!pos.equals("absolute") && !pos.equals("fixed")) {
                 continue;
             }
@@ -1615,13 +1638,7 @@ public final class Document {
             nome.Port.cellsPush(into, b);
             for (int term : new int[] {nome.Wm.lgInlineStart(), nome.Wm.lgInlineEnd(),
                     nome.Wm.lgBlockStart(), nome.Wm.lgBlockEnd()}) {
-                String prop = sideName(nome.Wm.wmPhysical(term, mode, used));
-                String v = value(el, prop).trim();
-                if (v.isEmpty() || v.equals("auto") || v.contains("%")) {
-                    nome.Port.cellsPush(into, nome.Positioned.poAuto());
-                } else {
-                    nome.Port.cellsPush(into, lengthIn(el, prop, v));
-                }
+                nome.Port.cellsPush(into, inset(el, sideName(nome.Wm.wmPhysical(term, mode, used))));
             }
             nome.Port.cellsPush(into, 0);
             nome.Port.cellsPush(into, 0);

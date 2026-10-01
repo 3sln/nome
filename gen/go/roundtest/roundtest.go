@@ -1096,6 +1096,49 @@ func TestAFixedBoxIsPlacedOnEveryPage(t *testing.T) {
 	round.RdPlaceOut(frags, links, moved, there)
 	port.AssertEq(t, round.RdFpAt(there, 2, round.RdFpInline()), 100, "the child keeps the box's inline point")
 	port.AssertEq(t, round.RdFpAt(there, 2, round.RdFpBlock()), 4200, "and is 50px below the box's block point")
+	// AND §9.4.3's SHIFT MOVES A BOX AND ITS DESCENDANTS (D940):
+	// the root by (7, 9) moves every flow placement, and the
+	// fixed box by (100, 200) moves it and its two children --
+	// WITHOUT the root's, because a fixed box's containing block
+	// is the page and its row says stop.
+	var rel *port.Cells = port.NewCells()
+	var parents *port.Cells = port.NewCells()
+	var flow *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var b int32 = 0
+	for b < 7 {
+		port.CellsPush(rel, 0)
+		port.CellsPush(rel, 0)
+		port.CellsPush(rel, 0)
+		b += 1
+	}
+	port.CellsSet(rel, 0, 7)
+	port.CellsSet(rel, 1, 9)
+	port.CellsSet(rel, 12, 100)
+	port.CellsSet(rel, 13, 200)
+	port.CellsSet(rel, 14, 1)
+	round.RdPlaceOut(frags, links, placed, out)
+	round.RdPlacements(frags, links, pagefrags, sizes, 12800, 6400, flow)
+	var bx int32 = round.RdFpAt(flow, 1, round.RdFpBox())
+	var x0 int32 = round.RdFpAt(flow, 1, round.RdFpInline())
+	var y0 int32 = round.RdFpAt(flow, 1, round.RdFpBlock())
+	var nmoved int32 = round.RdPlaceShift(boxes, kids, rel, parents, flow)
+	port.AssertEq(t, nmoved, round.RdFpCount(flow), "every flow placement moves")
+	port.AssertEq(t, round.RdFpAt(flow, 1, round.RdFpBox()), bx, "in place")
+	port.AssertEq(t, round.RdFpAt(flow, 1, round.RdFpInline()), x0+7, "by the root's x")
+	port.AssertEq(t, round.RdFpAt(flow, 1, round.RdFpBlock()), y0+9, "and its y")
+	round.RdPlaceShift(boxes, kids, rel, parents, out)
+	port.AssertEq(t, round.RdFpAt(out, 2, round.RdFpInline()), 100, "the fixed box's child moves by the box's x and not the root's")
+	port.AssertEq(t, round.RdFpAt(out, 2, round.RdFpBlock()), 3400, "and by its y")
+}
+
+func TestARelativeOffsetIsResolvedPerAxis(t *testing.T) {
+	port.AssertEq(t, round.RdRelOffset(positioned.PoAuto(), positioned.PoAuto(), 0), 0, "both auto is no shift")
+	port.AssertEq(t, round.RdRelOffset(640, positioned.PoAuto(), 0), 640, "left alone moves right")
+	port.AssertEq(t, round.RdRelOffset(positioned.PoAuto(), 640, 0), -640, "right alone moves left")
+	port.AssertEq(t, round.RdRelOffset(640, 1280, 0), 640, "both set: left wins")
+	port.AssertEq(t, round.RdRelOffset(640, 1280, 1), -1280, "unless the containing block is rtl")
+	port.AssertEq(t, round.RdRelOffset(positioned.PoAuto(), 640, 1), -640, "and a lone right is the same either way")
 }
 
 func TestAnAbsoluteBoxIsPlacedOnceInItsContainingBlock(t *testing.T) {

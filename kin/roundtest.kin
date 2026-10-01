@@ -49,6 +49,7 @@
                                 rd-placements rd-place-atomics rd-fp-count rd-fp-at
                                 rd-fp-page rd-fp-box rd-fp-block
                                 rd-fixed rd-absolute rd-place-out
+                                rd-rel-offset rd-place-shift
                                 rd-fp-count rd-fp-at rd-fp-page
                                 rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-fx-stride rd-deepest rd-spans
@@ -1162,7 +1163,52 @@
                 (assert-eq (rd-fp-at there 2 (rd-fp-inline)) 100
                            "the child keeps the box's inline point")
                 (assert-eq (rd-fp-at there 2 (rd-fp-block)) 4200
-                           "and is 50px below the box's block point")))))))))
+                           "and is 50px below the box's block point")))
+            (comment "AND §9.4.3's SHIFT MOVES A BOX AND ITS DESCENDANTS (D940):")
+            (comment "the root by (7, 9) moves every flow placement, and the")
+            (comment "fixed box by (100, 200) moves it and its two children --")
+            (comment "WITHOUT the root's, because a fixed box's containing block")
+            (comment "is the page and its row says stop.")
+            (let [^Cells rel (new-cells) ^Cells parents (new-cells)
+                  ^Cells flow (new-cells) ^Cells out (new-cells)]
+              (let [^:mut ^I32 b 0]
+                (while (< b 7)
+                  (do (cells-push rel 0)
+                      (cells-push rel 0)
+                      (cells-push rel 0)
+                      (set b (+ b 1)))))
+              (cells-set rel 0 7)
+              (cells-set rel 1 9)
+              (cells-set rel 12 100)
+              (cells-set rel 13 200)
+              (cells-set rel 14 1)
+              (rd-place-out frags links placed out)
+              (rd-placements frags links pagefrags sizes 12800 6400 flow)
+              (let [^I32 bx (rd-fp-at flow 1 (rd-fp-box))
+                    ^I32 x0 (rd-fp-at flow 1 (rd-fp-inline))
+                    ^I32 y0 (rd-fp-at flow 1 (rd-fp-block))
+                    ^I32 nmoved (rd-place-shift boxes kids rel parents flow)]
+                (assert-eq nmoved (rd-fp-count flow) "every flow placement moves")
+                (assert-eq (rd-fp-at flow 1 (rd-fp-box)) bx "in place")
+                (assert-eq (rd-fp-at flow 1 (rd-fp-inline)) (+ x0 7)
+                           "by the root's x")
+                (assert-eq (rd-fp-at flow 1 (rd-fp-block)) (+ y0 9)
+                           "and its y"))
+              (rd-place-shift boxes kids rel parents out)
+              (assert-eq (rd-fp-at out 2 (rd-fp-inline)) 100
+                         "the fixed box's child moves by the box's x and not the root's")
+              (assert-eq (rd-fp-at out 2 (rd-fp-block)) 3400
+                         "and by its y"))))))))
+
+;; AND ONE AXIS OF §9.4.3 IS FOUR CASES: both auto, either auto, neither -- where
+;; the start side wins unless a right-to-left containing block flips it.
+(deftest test-a-relative-offset-is-resolved-per-axis
+  (assert-eq (rd-rel-offset (po-auto) (po-auto) 0) 0 "both auto is no shift")
+  (assert-eq (rd-rel-offset 640 (po-auto) 0) 640 "left alone moves right")
+  (assert-eq (rd-rel-offset (po-auto) 640 0) -640 "right alone moves left")
+  (assert-eq (rd-rel-offset 640 1280 0) 640 "both set: left wins")
+  (assert-eq (rd-rel-offset 640 1280 1) -1280 "unless the containing block is rtl")
+  (assert-eq (rd-rel-offset (po-auto) 640 1) -640 "and a lone right is the same either way"))
 
 ;; AND AN ABSOLUTELY POSITIONED BOX IS PLACED ONCE (D741), which is the whole
 ;; difference from a fixed one: §9.6.1 repeats a fixed box on every page and

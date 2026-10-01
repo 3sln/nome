@@ -1045,6 +1045,93 @@ public final class Round {
         }
         return rdFpCount(placed);
     }
+    public static int rdRelStride() {
+        return 3;
+    }
+    public static int rdRelX() {
+        return 0;
+    }
+    public static int rdRelY() {
+        return 1;
+    }
+    public static int rdRelStops() {
+        return 2;
+    }
+    public static int rdRelOffset(int start, int end, int flip) {
+        // One axis of §9.4.3: `start` is `left` (or `top`), `end` is `right`
+        // (or `bottom`), `po-auto` for `auto`. Both auto is no shift; one
+        // auto is the other, negated where it is the end; neither is
+        // over-constrained and START WINS -- unless `flip`, which is a
+        // right-to-left containing block's horizontal axis, where `right`
+        // does. `top` always wins, so the block axis never flips.
+        if (start == Positioned.poAuto()) {
+            if (end == Positioned.poAuto()) {
+                return 0;
+            } else {
+                return 0 - end;
+            }
+        }
+        if (end == Positioned.poAuto()) {
+            return start;
+        }
+        if (flip == 1) {
+            return 0 - end;
+        }
+        return start;
+    }
+    public static int rdRelAt(nome.Port.Cells rel, int box, int field) {
+        // A cell of a box's row, nought past the end: an empty arena is a
+        // document where nothing is relatively positioned.
+        int at = (box * rdRelStride()) + field;
+        if (at >= nome.Port.cellsLen(rel)) {
+            return 0;
+        }
+        return nome.Port.cellsAt(rel, at);
+    }
+    public static int rdPlaceShift(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells rel, nome.Port.Cells parents, nome.Port.Cells placed) {
+        // Every placement moved by its box's shift and every ancestor's, up
+        // to and including a box whose row says stop. Answers how many
+        // placements moved. `parents` is scratch, the D740 index.
+        Positioned.poParents(boxes, kids, parents);
+        int n = rdFpCount(placed);
+        int np = nome.Port.cellsLen(parents);
+        int i = 0;
+        int moved = 0;
+        while (i < n) {
+            int b = rdFpAt(placed, i, rdFpBox());
+            int dx = 0;
+            int dy = 0;
+            while (b >= 0) {
+                dx += rdRelAt(rel, b, rdRelX());
+                dy += rdRelAt(rel, b, rdRelY());
+                if (rdRelAt(rel, b, rdRelStops()) == 1) {
+                    b = -1;
+                } else if (b < np) {
+                    b = nome.Port.cellsAt(parents, b);
+                } else {
+                    b = -1;
+                }
+            }
+            // NOT `dx*dx + dy*dy`, which overflows past 724px.
+            int shifted = 0;
+            if (dx != 0) {
+                shifted = 1;
+            }
+            if (dy != 0) {
+                shifted = 1;
+            }
+            if (shifted == 1) {
+                int at = i * rdFpStride();
+                int x = nome.Port.cellsAt(placed, at + rdFpInline());
+                int y = nome.Port.cellsAt(placed, at + rdFpBlock());
+                nome.Port.cellsSet(placed, at + rdFpInline(), x + dx);
+                nome.Port.cellsSet(placed, at + rdFpBlock(), y + dy);
+                moved += 1;
+            }
+            i += 1;
+        }
+        return moved;
+    }
     public static int probe(nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, nome.Port.Cells f, nome.Port.Cells g, nome.Port.Cells h, nome.Port.Cells i, nome.Port.Cells j, nome.Port.Cells k, nome.Port.Cells l, nome.Port.Cells m, nome.Port.Cells n) {
         // Through the identity gate: a document of three blocks, paginated
         // at every room from one block to all three. The document is built

@@ -3661,11 +3661,24 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 // percentage, which is the containing block's and not resolved here yet. The
 // static position is the containing block's start corner for now: layout skips
 // an out-of-flow box and records nothing about where it would have been.
-func (d *Document) positionedRows(fixed, abs, posn *port.Cells) {
+//
+// AND `rel`, `rd-rel-*`'s three cells a box (D940): a relatively positioned
+// box's §9.4.3 shift, physical because the properties are, and a fixed box's
+// STOP, since an ancestor's shift does not move a box whose containing block
+// is the page.
+func (d *Document) positionedRows(fixed, abs, posn, rel *port.Cells) {
 	n := boxtree.BxCount(d.boxes)
 	port.CellsDrop(fixed, 0)
 	port.CellsDrop(abs, 0)
 	port.CellsDrop(posn, 0)
+	port.CellsDrop(rel, 0)
+	inset := func(el int32, prop string) int32 {
+		v := strings.TrimSpace(d.Value(el, prop))
+		if v == "" || v == "auto" || strings.Contains(v, "%") {
+			return positioned.PoAuto()
+		}
+		return d.lengthIn(el, prop, v)
+	}
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
 		pos := ""
@@ -3678,6 +3691,24 @@ func (d *Document) positionedRows(fixed, abs, posn *port.Cells) {
 		default:
 			port.CellsPush(posn, 0)
 		}
+		dx, dy, stops := int32(0), int32(0), int32(0)
+		if pos == "relative" {
+			// THE OVER-CONSTRAINED CASE IS THE CONTAINING BLOCK'S DIRECTION,
+			// taken here as the box's own: it inherits, so the two differ only
+			// where an author set `direction` on the box itself.
+			flip := int32(0)
+			if d.dirOf[el] == wm.WmRtl() {
+				flip = 1
+			}
+			dx = round.RdRelOffset(inset(el, "left"), inset(el, "right"), flip)
+			dy = round.RdRelOffset(inset(el, "top"), inset(el, "bottom"), 0)
+		}
+		if pos == "fixed" {
+			stops = 1
+		}
+		port.CellsPush(rel, dx)
+		port.CellsPush(rel, dy)
+		port.CellsPush(rel, stops)
 		into := fixed
 		if pos == "absolute" {
 			into = abs
@@ -3689,13 +3720,7 @@ func (d *Document) positionedRows(fixed, abs, posn *port.Cells) {
 		port.CellsPush(into, b)
 		for _, term := range []int32{wm.LgInlineStart(), wm.LgInlineEnd(),
 			wm.LgBlockStart(), wm.LgBlockEnd()} {
-			prop := sideName(wm.WmPhysical(term, mode, used))
-			v := strings.TrimSpace(d.Value(el, prop))
-			if v == "" || v == "auto" || strings.Contains(v, "%") {
-				port.CellsPush(into, positioned.PoAuto())
-			} else {
-				port.CellsPush(into, d.lengthIn(el, prop, v))
-			}
+			port.CellsPush(into, inset(el, sideName(wm.WmPhysical(term, mode, used))))
 		}
 		port.CellsPush(into, 0)
 		port.CellsPush(into, 0)
@@ -7681,8 +7706,9 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// box goes on every page against the page area and an absolute one once, in
 	// its containing block; each pushes only its own placement, and
 	// `rd-place-out` adds everything under it.
-	fixed, abs, posn := port.NewCells(), port.NewCells(), port.NewCells()
-	d.positionedRows(fixed, abs, posn)
+	fixed, abs, posn, rel := port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells()
+	d.positionedRows(fixed, abs, posn, rel)
 	if port.CellsLen(fixed) > 0 || port.CellsLen(abs) > 0 {
 		oof, oftok, poi, pob := port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells()
@@ -7697,6 +7723,9 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 			m.Dir)
 		round.RdPlaceOut(frags, links, oof, placed)
 	}
+	// AND LAST, §9.4.3's SHIFT (D940): a relatively positioned box and
+	// everything placed under it, after layout, which is what makes it a shift.
+	round.RdPlaceShift(d.boxes, d.boxKids, rel, port.NewCells(), placed)
 	return &Projection{
 		state:     out,
 		boxes:     width,

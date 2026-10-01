@@ -2738,6 +2738,56 @@ func main() {
 		check("an absolute box is placed by its offsets",
 			fmt.Sprint(firstX(`<div style="position:absolute;top:10px;left:30px"><p style="width:auto">y</p></div>`),
 				flowTop-yAt(ab, true)), "22.5 7.5")
+		// AND `position: relative` SHIFTS A BOX AFTER LAYOUT (D940), CSS 2.1
+		// §9.4.3: it offset nothing, so `left: 30px; top: 10px` drew the box
+		// where the flow put it. Now it moves by 22.5pt and 7.5pt, its
+		// descendants with it -- and the paragraph AFTER it does not move,
+		// which is what makes it a shift and not a margin.
+		rel := `<p>x</p><div style="position:relative;left:30px;top:10px"><p>y</p></div><p>z</p>`
+		static := `<p>x</p><div><p>y</p></div><p>z</p>`
+		ys := func(body string) []float64 {
+			var out []float64
+			for _, m := range regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(dtDoc(body), -1) {
+				v, _ := strconv.ParseFloat(string(m[1]), 64)
+				out = append(out, v)
+			}
+			return out
+		}
+		xs := func(body string) []float64 {
+			var out []float64
+			for _, m := range regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindAllSubmatch(dtDoc(body), -1) {
+				v, _ := strconv.ParseFloat(string(m[1]), 64)
+				out = append(out, v)
+			}
+			return out
+		}
+		// A POSITIONED BOX PAINTS AFTER THE FLOW (CSS 2.1 Appendix E), so the
+		// shifted paragraph's glyph is the LAST one drawn: x, z, y.
+		ry, sy, rx := ys(rel), ys(static), xs(rel)
+		check("a relatively positioned box and its contents move by its offsets",
+			fmt.Sprint(len(ry) == 3 && len(sy) == 3, rx[2], sy[1]-ry[2]), "true 22.5 7.5")
+		check("and the box after it does not",
+			fmt.Sprint(rx[0], rx[1], ry[0] == sy[0], ry[1] == sy[2]), "0 0 true true")
+		// AND `right` ALONE MOVES IT LEFT, against a box already 40px in:
+		// §9.4.3's `left = -right`.
+		check("right: 10px alone moves it left",
+			fmt.Sprint(firstX(`<div style="margin-left:40px"><p style="position:relative;right:10px">y</p></div>`)),
+			"22.5")
+		// AND AN ABSOLUTE BOX INSIDE A RELATIVE ONE MOVES WITH ITS CONTAINING
+		// BLOCK: 30px inside a box shifted 40px is 70px, 52.5pt.
+		check("an absolute box inside a shifted relative one moves with it",
+			fmt.Sprint(firstX(`<div style="position:relative;left:40px"><div style="position:absolute;top:0;left:30px"><p style="width:auto">y</p></div></div>`)),
+			"52.5")
+		// BUT A FIXED ONE DOES NOT: its containing block is the page area.
+		check("and a fixed box inside one does not",
+			fmt.Sprint(firstX(`<div style="position:relative;left:40px"><div style="position:fixed;top:0;left:30px"><p style="width:auto">y</p></div></div>`)),
+			"22.5")
+		// AND OVER-CONSTRAINED IN RIGHT-TO-LEFT, `right` WINS: 10px left and
+		// 20px right in a box 40px in is 20px, 15pt -- where left-to-right is
+		// 50px.
+		check("an over-constrained right-to-left box takes its right offset",
+			fmt.Sprint(firstX(`<div style="margin-left:40px"><p style="position:relative;left:10px;right:20px;direction:rtl;width:auto;text-align:left">y</p></div>`)),
+			"15")
 	}
 	tall := `<p>ab<span style="font-size:32px;line-height:40px">cd</span></p><p>x</p>`
 	flat := `<p>abcd</p><p>x</p>`

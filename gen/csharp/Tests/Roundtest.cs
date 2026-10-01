@@ -1070,6 +1070,49 @@ public static class Roundtest {
         Round.RdPlaceOut(frags, links, moved, there);
         nome.Port.AssertEq(Round.RdFpAt(there, 2, Round.RdFpInline()), 100, "the child keeps the box's inline point");
         nome.Port.AssertEq(Round.RdFpAt(there, 2, Round.RdFpBlock()), 4200, "and is 50px below the box's block point");
+        // AND §9.4.3's SHIFT MOVES A BOX AND ITS DESCENDANTS (D940):
+        // the root by (7, 9) moves every flow placement, and the
+        // fixed box by (100, 200) moves it and its two children --
+        // WITHOUT the root's, because a fixed box's containing block
+        // is the page and its row says stop.
+        nome.Port.Cells rel = nome.Port.NewCells();
+        nome.Port.Cells parents = nome.Port.NewCells();
+        nome.Port.Cells flow = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        int b = 0;
+        while (b < 7) {
+            nome.Port.CellsPush(rel, 0);
+            nome.Port.CellsPush(rel, 0);
+            nome.Port.CellsPush(rel, 0);
+            b += 1;
+        }
+        nome.Port.CellsSet(rel, 0, 7);
+        nome.Port.CellsSet(rel, 1, 9);
+        nome.Port.CellsSet(rel, 12, 100);
+        nome.Port.CellsSet(rel, 13, 200);
+        nome.Port.CellsSet(rel, 14, 1);
+        Round.RdPlaceOut(frags, links, placed, @out);
+        Round.RdPlacements(frags, links, pagefrags, sizes, 12800, 6400, flow);
+        int bx = Round.RdFpAt(flow, 1, Round.RdFpBox());
+        int x0 = Round.RdFpAt(flow, 1, Round.RdFpInline());
+        int y0 = Round.RdFpAt(flow, 1, Round.RdFpBlock());
+        int nmoved = Round.RdPlaceShift(boxes, kids, rel, parents, flow);
+        nome.Port.AssertEq(nmoved, Round.RdFpCount(flow), "every flow placement moves");
+        nome.Port.AssertEq(Round.RdFpAt(flow, 1, Round.RdFpBox()), bx, "in place");
+        nome.Port.AssertEq(Round.RdFpAt(flow, 1, Round.RdFpInline()), x0 + 7, "by the root's x");
+        nome.Port.AssertEq(Round.RdFpAt(flow, 1, Round.RdFpBlock()), y0 + 9, "and its y");
+        Round.RdPlaceShift(boxes, kids, rel, parents, @out);
+        nome.Port.AssertEq(Round.RdFpAt(@out, 2, Round.RdFpInline()), 100, "the fixed box's child moves by the box's x and not the root's");
+        nome.Port.AssertEq(Round.RdFpAt(@out, 2, Round.RdFpBlock()), 3400, "and by its y");
+    }
+    [Xunit.Fact]
+    public static void TestARelativeOffsetIsResolvedPerAxis() {
+        nome.Port.AssertEq(Round.RdRelOffset(Positioned.PoAuto(), Positioned.PoAuto(), 0), 0, "both auto is no shift");
+        nome.Port.AssertEq(Round.RdRelOffset(640, Positioned.PoAuto(), 0), 640, "left alone moves right");
+        nome.Port.AssertEq(Round.RdRelOffset(Positioned.PoAuto(), 640, 0), -640, "right alone moves left");
+        nome.Port.AssertEq(Round.RdRelOffset(640, 1280, 0), 640, "both set: left wins");
+        nome.Port.AssertEq(Round.RdRelOffset(640, 1280, 1), -1280, "unless the containing block is rtl");
+        nome.Port.AssertEq(Round.RdRelOffset(Positioned.PoAuto(), 640, 1), -640, "and a lone right is the same either way");
     }
     [Xunit.Fact]
     public static void TestAnAbsoluteBoxIsPlacedOnceInItsContainingBlock() {

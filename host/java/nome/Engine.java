@@ -520,7 +520,8 @@ public final class Engine {
         nome.Port.Cells fixed = nome.Port.newCells();
         nome.Port.Cells abs = nome.Port.newCells();
         nome.Port.Cells posn = nome.Port.newCells();
-        d.positionedRows(fixed, abs, posn);
+        nome.Port.Cells rel = nome.Port.newCells();
+        d.positionedRows(fixed, abs, posn, rel);
         if (nome.Port.cellsLen(fixed) > 0 || nome.Port.cellsLen(abs) > 0) {
             nome.Port.Cells oof = nome.Port.newCells();
             nome.Port.Cells oftok = nome.Port.newCells();
@@ -537,6 +538,9 @@ public final class Engine {
                 posn, out, m.inline, m.firstRoom, m.mode, m.dir);
             nome.Round.rdPlaceOut(frags, links, oof, placed);
         }
+        // AND LAST, §9.4.3's SHIFT (D940).
+        nome.Round.rdPlaceShift(d.boxesArena(), d.boxKidsArena(), rel,
+            nome.Port.newCells(), placed);
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(out, width, nome.Port.cellsLen(pagefrags),
             rounds, status == nome.Settle.seSettled(), frags, placed, m.mode,

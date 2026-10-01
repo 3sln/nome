@@ -1124,6 +1124,100 @@ func RdPlaceOut(frags *port.Cells, links *port.Cells, out *port.Cells, placed *p
 	return RdFpCount(placed)
 }
 
+func RdRelStride() int32 {
+	return 3
+}
+
+func RdRelX() int32 {
+	return 0
+}
+
+func RdRelY() int32 {
+	return 1
+}
+
+func RdRelStops() int32 {
+	return 2
+}
+
+func RdRelOffset(start int32, end int32, flip int32) int32 {
+	// One axis of §9.4.3: `start` is `left` (or `top`), `end` is `right`
+	// (or `bottom`), `po-auto` for `auto`. Both auto is no shift; one
+	// auto is the other, negated where it is the end; neither is
+	// over-constrained and START WINS -- unless `flip`, which is a
+	// right-to-left containing block's horizontal axis, where `right`
+	// does. `top` always wins, so the block axis never flips.
+	if start == positioned.PoAuto() {
+		if end == positioned.PoAuto() {
+			return 0
+		} else {
+			return 0 - end
+		}
+	}
+	if end == positioned.PoAuto() {
+		return start
+	}
+	if flip == 1 {
+		return 0 - end
+	}
+	return start
+}
+
+func rdRelAt(rel *port.Cells, box int32, field int32) int32 {
+	// A cell of a box's row, nought past the end: an empty arena is a
+	// document where nothing is relatively positioned.
+	var at int32 = (box * RdRelStride()) + field
+	if at >= port.CellsLen(rel) {
+		return 0
+	}
+	return port.CellsAt(rel, at)
+}
+
+func RdPlaceShift(boxes *port.Cells, kids *port.Cells, rel *port.Cells, parents *port.Cells, placed *port.Cells) int32 {
+	// Every placement moved by its box's shift and every ancestor's, up
+	// to and including a box whose row says stop. Answers how many
+	// placements moved. `parents` is scratch, the D740 index.
+	positioned.PoParents(boxes, kids, parents)
+	var n int32 = RdFpCount(placed)
+	var np int32 = port.CellsLen(parents)
+	var i int32 = 0
+	var moved int32 = 0
+	for i < n {
+		var b int32 = RdFpAt(placed, i, RdFpBox())
+		var dx int32 = 0
+		var dy int32 = 0
+		for b >= 0 {
+			dx += rdRelAt(rel, b, RdRelX())
+			dy += rdRelAt(rel, b, RdRelY())
+			if rdRelAt(rel, b, RdRelStops()) == 1 {
+				b = -1
+			} else if b < np {
+				b = port.CellsAt(parents, b)
+			} else {
+				b = -1
+			}
+		}
+		// NOT `dx*dx + dy*dy`, which overflows past 724px.
+		var shifted int32 = 0
+		if dx != 0 {
+			shifted = 1
+		}
+		if dy != 0 {
+			shifted = 1
+		}
+		if shifted == 1 {
+			var at int32 = i * RdFpStride()
+			var x int32 = port.CellsAt(placed, at+RdFpInline())
+			var y int32 = port.CellsAt(placed, at+RdFpBlock())
+			port.CellsSet(placed, at+RdFpInline(), x+dx)
+			port.CellsSet(placed, at+RdFpBlock(), y+dy)
+			moved += 1
+		}
+		i += 1
+	}
+	return moved
+}
+
 func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, f *port.Cells, g *port.Cells, h *port.Cells, i *port.Cells, j *port.Cells, k *port.Cells, l *port.Cells, m *port.Cells, n *port.Cells) int32 {
 	// Through the identity gate: a document of three blocks, paginated
 	// at every room from one block to all three. The document is built
