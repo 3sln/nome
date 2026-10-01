@@ -983,6 +983,21 @@ type Image struct {
 // ImageOf is an element's intrinsic image size, and false when the element
 // is not an `<img>`, or its `src` did not resolve, or what came back was not
 // an image this build reads.
+// replacedSize is an element's used width and height when it is a replaced
+// element with a picture -- `sz-replaced` and `sz-replaced-height` over its
+// natural size, whose ratio is the same two numbers (D926) -- and the computed
+// ones otherwise, or where either property is a percentage.
+func (d *Document) replacedSize(el, wv, hv int32) (int32, int32) {
+	nw, nh, ok := d.ImageOf(el)
+	if !ok || strings.Contains(d.Value(el, "width"), "%") ||
+		strings.Contains(d.Value(el, "height"), "%") {
+		return wv, hv
+	}
+	nwLu, nhLu := lu.LuFromPx(nw), lu.LuFromPx(nh)
+	w := sizing.SzReplaced(wv, hv, nwLu, nhLu, nwLu, nhLu, 1)
+	return w, sizing.SzReplacedHeight(hv, wv, w, nhLu, nwLu, nhLu)
+}
+
 func (d *Document) ImageOf(el int32) (int32, int32, bool) {
 	im := d.images[el]
 	if im == nil || im.Kind == "" {
@@ -3423,6 +3438,12 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		// other value, so `auto` needs no case of its own here.
 		wv := d.sizeLen(el, "width")
 		hv := d.sizeLen(el, "height")
+		// AND A REPLACED ELEMENT IS SIZED BY §10.3.2 AND §10.6.2 (D926), which
+		// `nome.sizing` has answered since D754 and nothing asked: an `<img>`
+		// with `width: auto` was laid out like an empty block, as wide as its
+		// containing block and nothing tall. A percentage is layout's and is
+		// left to it.
+		wv, hv = d.replacedSize(el, wv, hv)
 		bsize := geom.GmBlockSize(wv, hv, mode)
 		isize := geom.GmInlineSize(wv, hv, mode)
 		row := blocklayout.BmPush(model, mbs, mbe, mis, mie, ebs, ebe, eis, eie,
@@ -4508,8 +4529,6 @@ func (d *Document) opacityOf(el int32) int32 {
 func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 	d.BoxTree(e)
 	n := boxtree.BxCount(d.boxes)
-	facts, model := port.NewCells(), port.NewCells()
-	d.LayoutFacts(e, facts, model)
 	next := int32(0)
 	port.CellsDrop(out, 0)
 	for b := int32(0); b < n; b++ {
@@ -4550,19 +4569,8 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 		fit := objectFit(d.Value(el, "object-fit"))
 		fx, lx, px := d.positionHalf(el, "object-position", 0)
 		fy, ly, py := d.positionHalf(el, "object-position", 1)
-		// THE CONTENT BOX, out of the model the facts pass wrote: the fragment is
-		// the BORDER box and the inset is border plus padding, which `bm-edges-*`
-		// is exactly.
-		insetX := blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart())
-		insetY := blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart())
-		boxW := d.sizeLen(el, "width")
-		boxH := d.sizeLen(el, "height")
-		if boxW == sizing.SzAuto() {
-			boxW = nwLu
-		}
-		if boxH == sizing.SzAuto() {
-			boxH = nhLu
-		}
+		// AND NO CONTENT BOX (D926): `db-picture` makes it from the fragment,
+		// which is the used size this cannot know.
 		port.CellsPush(out, id)
 		port.CellsPush(out, nwLu)
 		port.CellsPush(out, nhLu)
@@ -4575,10 +4583,6 @@ func (d *Document) Images(e *Engine, out *port.Cells) int32 {
 		port.CellsPush(out, fy)
 		port.CellsPush(out, ly)
 		port.CellsPush(out, py)
-		port.CellsPush(out, insetX)
-		port.CellsPush(out, insetY)
-		port.CellsPush(out, boxW)
-		port.CellsPush(out, boxH)
 	}
 	return n
 }

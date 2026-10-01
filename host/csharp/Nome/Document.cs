@@ -1211,6 +1211,20 @@ public sealed class Document {
     // two-hundred pixel picture offered at `2x` is a hundred CSS pixels across,
     // and a caller that sized a box from the header alone would draw every
     // high-density image at twice the size the page asked for.
+    /// <summary>A replaced element's used width and height (D926); see the Go
+    /// host's `replacedSize`.</summary>
+    internal int[] ReplacedSize(int el, int wv, int hv) {
+        int[] nat = ImageOf(el);
+        if (nat[2] == 0 || Value(el, "width").Contains("%")
+                || Value(el, "height").Contains("%")) {
+            return new int[] {wv, hv};
+        }
+        int nwLu = nome.Lu.LuFromPx(nat[0]);
+        int nhLu = nome.Lu.LuFromPx(nat[1]);
+        int w = nome.Sizing.SzReplaced(wv, hv, nwLu, nhLu, nwLu, nhLu, 1);
+        return new int[] {w, nome.Sizing.SzReplacedHeight(hv, wv, w, nhLu, nwLu, nhLu)};
+    }
+
     public int[] ImageOf(int el) {
         if (!images.ContainsKey(el)) {
             return new int[] {0, 0, 0};
@@ -1618,6 +1632,10 @@ public sealed class Document {
                 + EdgeLu(el, "padding", nome.Wm.LgInlineEnd(), mode, used);
             int wv = SizeLu(el, "width");
             int hv = SizeLu(el, "height");
+            // AND A REPLACED ELEMENT BY §10.3.2 AND §10.6.2 (D926).
+            int[] rs = ReplacedSize(el, wv, hv);
+            wv = rs[0];
+            hv = rs[1];
             int bsize = nome.Geom.GmBlockSize(wv, hv, mode);
             int isize = nome.Geom.GmInlineSize(wv, hv, mode);
             int row = nome.Blocklayout.BmPush(model, mbs, mbe, mis, mie, ebs, ebe,
@@ -2519,9 +2537,6 @@ public sealed class Document {
     /// ask; the fold belongs with the writer, which has the stream table.
     public int Images(nome.Engine e, nome.Port.Cells outp) {
         int n = BoxCount(e);
-        nome.Port.Cells facts = nome.Port.NewCells();
-        nome.Port.Cells model = nome.Port.NewCells();
-        LayoutFacts(e, facts, model);
         int next = 0;
         nome.Port.CellsDrop(outp, 0);
         for (int b = 0; b < n; b++) {
@@ -2547,20 +2562,6 @@ public sealed class Document {
             int fit = ObjectFit(Value(el, "object-fit"));
             int[] hx = PositionHalf(el, "object-position", 0);
             int[] hy = PositionHalf(el, "object-position", 1);
-            // THE CONTENT BOX: the fragment is the BORDER box and the inset is
-            // border plus padding, which `BmEdges*` is exactly.
-            int insetX = nome.Blocklayout.BmAt(model, b,
-                nome.Blocklayout.BmEdgesInlineStart());
-            int insetY = nome.Blocklayout.BmAt(model, b,
-                nome.Blocklayout.BmEdgesBlockStart());
-            int boxW = SizeLu(el, "width");
-            int boxH = SizeLu(el, "height");
-            if (boxW == nome.Sizing.SzAuto()) {
-                boxW = nwLu;
-            }
-            if (boxH == nome.Sizing.SzAuto()) {
-                boxH = nhLu;
-            }
             nome.Port.CellsPush(outp, id);
             nome.Port.CellsPush(outp, nwLu);
             nome.Port.CellsPush(outp, nhLu);
@@ -2573,10 +2574,6 @@ public sealed class Document {
             nome.Port.CellsPush(outp, hy[0]);
             nome.Port.CellsPush(outp, hy[1]);
             nome.Port.CellsPush(outp, hy[2]);
-            nome.Port.CellsPush(outp, insetX);
-            nome.Port.CellsPush(outp, insetY);
-            nome.Port.CellsPush(outp, boxW);
-            nome.Port.CellsPush(outp, boxH);
         }
         return n;
     }

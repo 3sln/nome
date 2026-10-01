@@ -852,7 +852,7 @@ public static class Dlbuildtest {
         PushRun(runs, 40, 0, 800);
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 0, "a box with glyphs and no colour writes nothing");
     }
-    internal static int PushImage(nome.Port.Cells images, int id, int nw, int nh, int fit, int pctx, int pcty, int insetx, int insety, int bw, int bh) {
+    internal static int PushImage(nome.Port.Cells images, int id, int nw, int nh, int fit, int pctx, int pcty) {
         // One box's image, with the RATIO taken from the natural size --
         // which is what a raster picture has and what an SVG may not.
         nome.Port.CellsPush(images, id);
@@ -867,10 +867,6 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, 0);
         nome.Port.CellsPush(images, pcty);
-        nome.Port.CellsPush(images, insetx);
-        nome.Port.CellsPush(images, insety);
-        nome.Port.CellsPush(images, bw);
-        nome.Port.CellsPush(images, bh);
         return 0;
     }
     internal static int PushNoImage(nome.Port.Cells images) {
@@ -902,7 +898,7 @@ public static class Dlbuildtest {
         // `of-fill` STRETCHES TO THE CONTENT BOX, which is the initial
         // value and the case with no arithmetic in it -- so the rectangle
         // the command carries is the content box exactly.
-        PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200);
+        PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0);
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "one image is one command");
         nome.Port.AssertEq(Displaylist.DlWalkable(tape), 1, "and the tape walks");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlImage(), "which is an image");
@@ -931,12 +927,12 @@ public static class Dlbuildtest {
         PushPlace(placed, 0, 0, 0, 0, 0);
         // A TWO-TO-ONE PICTURE IN A SQUARE BOX under `contain` is as wide as
         // the box and half as tall, and under `fill` it is the whole square.
-        PushImage(images, 7, 1600, 800, Objectfit.OfContain(), 0, 0, 0, 0, 3200, 3200);
+        PushImage(images, 7, 1600, 800, Objectfit.OfContain(), 0, 0);
         Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
         nome.Port.AssertEq(Displaylist.DlImageW(tape, 0), 3200, "`contain` fills the inline axis");
         nome.Port.AssertEq(Displaylist.DlImageH(tape, 0), 1600, "and keeps the ratio");
         nome.Port.CellsDrop(images, 0);
-        PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0, 0, 0, 3200, 3200);
+        PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0);
         Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
         nome.Port.AssertEq(Displaylist.DlImageH(tape, 0), 3200, "where `fill` stretches it");
     }
@@ -961,7 +957,18 @@ public static class Dlbuildtest {
         // box of 3200 by 1600 that starts 64 and 128 inside a fragment
         // placed at 1000 and 2000. The room is 1600 by 800, so half of it
         // is 800 by 400.
-        PushImage(images, 7, 1600, 800, Objectfit.OfNone(), 5000, 5000, 64, 128, 3200, 1600);
+        // THE CONTENT BOX IS THE FRAGMENT STEPPED IN BY ITS PADDINGS
+        // (D926): 128 down, 3136 right, 1472 below and 64 left of 6400 by
+        // 3200 is 3200 by 1600 starting 64 and 128 in.
+        nome.Port.CellsPush(colours, Dlbuild.BgNone());
+        nome.Port.CellsPush(colours, 0);
+        nome.Port.CellsPush(colours, 255);
+        nome.Port.CellsPush(colours, Clip.CpBorder());
+        nome.Port.CellsPush(colours, 128);
+        nome.Port.CellsPush(colours, 3136);
+        nome.Port.CellsPush(colours, 1472);
+        nome.Port.CellsPush(colours, 64);
+        PushImage(images, 7, 1600, 800, Objectfit.OfNone(), 5000, 5000);
         Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
         nome.Port.AssertEq(Displaylist.DlImageW(tape, 0), 1600, "`none` is the natural size");
         nome.Port.AssertEq(Displaylist.DlImageX(tape, 0), 1864, "the fragment, plus the inset, plus half the room");
@@ -994,7 +1001,7 @@ public static class Dlbuildtest {
         // which is the half that says the two are exclusive rather than
         // merely both present.
         nome.Port.CellsDrop(images, 0);
-        PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200);
+        PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0);
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "and one with an image draws one command, not two");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlImage(), "which is the image");
     }
@@ -1251,7 +1258,7 @@ public static class Dlbuildtest {
         PushStep(order, 0, Paint.PaContent());
         PushPlace(placed, 0, 0, 0, 0, 0);
         PushLayer(lattice, 9, 640, 320, Background.BgRepeat(), Background.BgRepeat(), Clip.CpPadding());
-        PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200);
+        PushImage(images, 7, 1600, 800, Objectfit.OfFill(), 0, 0);
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 2, "a box with both is two commands");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlTile(), "the background first");
         // BOUND BEFORE THE CALL, because kin emits `&mut` for a read and
@@ -1460,5 +1467,49 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Displaylist.DlArg(t2, 0, q), 64, "and round, from the padding edge");
         nome.Port.AssertEq(Displaylist.DlArg(t2, 0, q + 1), 640, "on its curve of 576 about the same centre");
         nome.Port.AssertEq(Displaylist.DlArg(t2, 0, q + 32), 640, "which meets the top edge 576 along it");
+    }
+    [Xunit.Fact]
+    public static void TestAReplacedElementClipsToItsContentBox() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 3200, 3200);
+        PushStep(order, 0, Paint.PaContent());
+        PushPlace(placed, 0, 0, 0, 0, 0);
+        PushImage(images, 7, 1600, 800, Objectfit.OfCover(), 5000, 5000);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 3, "a clip, the picture and the unclip");
+        nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlClipPush(), "the content box first");
+        int i1 = NthAt(tape, 1);
+        nome.Port.AssertEq(Displaylist.DlImageW(tape, i1), 6400, "the picture is wider than the box");
+        nome.Port.AssertEq(Displaylist.DlImageX(tape, i1), -1600, "and hangs over its left edge");
+        // AND ONE THAT OVERHANGS ONLY THE FAR EDGES: `none` at `0 0` in a
+        // box smaller than it starts at the corner and runs past the end.
+        nome.Port.Cells far = nome.Port.NewCells();
+        nome.Port.Cells ff = nome.Port.NewCells();
+        nome.Port.Cells t4 = nome.Port.NewCells();
+        PushFrag(ff, 1000, 1000);
+        PushImage(far, 7, 1600, 800, Objectfit.OfNone(), 0, 0);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, ff, colours, borders, nome.Port.NewCells(), texts, runs, far, lattice, 0, Wm.WmHorizontalTb(), path, quad, t4), 3, "a picture past the far edge is clipped too");
+        nome.Port.Cells fit = nome.Port.NewCells();
+        nome.Port.Cells t2 = nome.Port.NewCells();
+        PushImage(fit, 7, 1600, 800, Objectfit.OfContain(), 5000, 5000);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, fit, lattice, 0, Wm.WmHorizontalTb(), path, quad, t2), 1, "and one that fits is not clipped");
+        nome.Port.Cells fits = nome.Port.NewCells();
+        nome.Port.Cells radii = nome.Port.NewCells();
+        nome.Port.Cells t3 = nome.Port.NewCells();
+        PushImage(fits, 7, 1600, 800, Objectfit.OfContain(), 5000, 5000);
+        PushRadii(radii, Radius.RdLength(), 640);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, radii, texts, runs, fits, lattice, 0, Wm.WmHorizontalTb(), path, quad, t3), 3, "but a round box clips even that");
+        int p = Displaylist.DlClipPathAt(t3, 0);
+        nome.Port.AssertEq(Displaylist.DlArg(t3, 0, p - 1), 68, "to its curve");
     }
 }

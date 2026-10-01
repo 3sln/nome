@@ -21,6 +21,7 @@
             [nome.displaylist :refer [dl-walkable dl-count dl-op dl-fill
                                       dl-group dl-ungroup dl-group-alpha
                                       dl-clip-push dl-clip-pop
+                                      dl-clip-path-at
                                       dl-fill-colour dl-fill-space
                                       dl-fill-path-at dl-fill-path-len
                                       dl-arg dl-next dl-glyphs
@@ -886,8 +887,7 @@
 ;; ------------------------------------------------------------- the images
 
 (defn ^I32 push-image [^:mut ^Cells images ^I32 id ^I32 nw ^I32 nh
-                       ^I32 fit ^I32 pctx ^I32 pcty ^I32 insetx ^I32 insety
-                       ^I32 bw ^I32 bh]
+                       ^I32 fit ^I32 pctx ^I32 pcty]
   (comment "One box's image, with the RATIO taken from the natural size --")
   (comment "which is what a raster picture has and what an SVG may not.")
   (cells-push images id)
@@ -898,10 +898,6 @@
   (cells-push images fit)
   (cells-push images 0) (cells-push images 0) (cells-push images pctx)
   (cells-push images 0) (cells-push images 0) (cells-push images pcty)
-  (cells-push images insetx)
-  (cells-push images insety)
-  (cells-push images bw)
-  (cells-push images bh)
   (return 0))
 
 (defn ^I32 push-no-image [^:mut ^Cells images]
@@ -928,7 +924,7 @@
     (comment "`of-fill` STRETCHES TO THE CONTENT BOX, which is the initial")
     (comment "value and the case with no arithmetic in it -- so the rectangle")
     (comment "the command carries is the content box exactly.")
-    (push-image images 7 1600 800 (of-fill) 0 0 0 0 6400 3200)
+    (push-image images 7 1600 800 (of-fill) 0 0)
     (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 1
                "one image is one command")
@@ -958,13 +954,13 @@
     (push-place placed 0 0 0 0 0)
     (comment "A TWO-TO-ONE PICTURE IN A SQUARE BOX under `contain` is as wide as")
     (comment "the box and half as tall, and under `fill` it is the whole square.")
-    (push-image images 7 1600 800 (of-contain) 0 0 0 0 3200 3200)
+    (push-image images 7 1600 800 (of-contain) 0 0)
     (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
              (wm-horizontal-tb) path quad tape)
     (assert-eq (dl-image-w tape 0) 3200 "`contain` fills the inline axis")
     (assert-eq (dl-image-h tape 0) 1600 "and keeps the ratio")
     (cells-drop images 0)
-    (push-image images 7 1600 800 (of-fill) 0 0 0 0 3200 3200)
+    (push-image images 7 1600 800 (of-fill) 0 0)
     (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
              (wm-horizontal-tb) path quad tape)
     (assert-eq (dl-image-h tape 0) 3200 "where `fill` stretches it")))
@@ -988,7 +984,14 @@
     (comment "box of 3200 by 1600 that starts 64 and 128 inside a fragment")
     (comment "placed at 1000 and 2000. The room is 1600 by 800, so half of it")
     (comment "is 800 by 400.")
-    (push-image images 7 1600 800 (of-none) 5000 5000 64 128 3200 1600)
+    (comment "THE CONTENT BOX IS THE FRAGMENT STEPPED IN BY ITS PADDINGS")
+    (comment "(D926): 128 down, 3136 right, 1472 below and 64 left of 6400 by")
+    (comment "3200 is 3200 by 1600 starting 64 and 128 in.")
+    (cells-push colours (bg-none)) (cells-push colours 0) (cells-push colours 255)
+    (cells-push colours (cp-border))
+    (cells-push colours 128) (cells-push colours 3136)
+    (cells-push colours 1472) (cells-push colours 64)
+    (push-image images 7 1600 800 (of-none) 5000 5000)
     (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
              (wm-horizontal-tb) path quad tape)
     (assert-eq (dl-image-w tape 0) 1600 "`none` is the natural size")
@@ -1023,7 +1026,7 @@
     (comment "which is the half that says the two are exclusive rather than")
     (comment "merely both present.")
     (cells-drop images 0)
-    (push-image images 7 1600 800 (of-fill) 0 0 0 0 6400 3200)
+    (push-image images 7 1600 800 (of-fill) 0 0)
     (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 1
                "and one with an image draws one command, not two")
@@ -1267,7 +1270,7 @@
     (push-step order 0 (pa-content))
     (push-place placed 0 0 0 0 0)
     (push-layer lattice 9 640 320 (bg-repeat) (bg-repeat) (cp-padding))
-    (push-image images 7 1600 800 (of-fill) 0 0 0 0 6400 3200)
+    (push-image images 7 1600 800 (of-fill) 0 0)
     (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 2
                "a box with both is two commands")
@@ -1459,3 +1462,47 @@
         (assert-eq (dl-arg t2 0 q) 64 "and round, from the padding edge")
         (assert-eq (dl-arg t2 0 (+ q 1)) 640 "on its curve of 576 about the same centre")
         (assert-eq (dl-arg t2 0 (+ q 32)) 640 "which meets the top edge 576 along it")))))
+
+;; A REPLACED ELEMENT CLIPS TO ITS CONTENT BOX (D926): a two-to-one picture under
+;; `cover` in a square box hangs over two edges, so it is drawn inside a clip of
+;; the box; under `contain` it fits and writes no clip; and a ROUND box clips even
+;; a picture that fits, to the content edge's curve.
+(deftest test-a-replaced-element-clips-to-its-content-box
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 3200 3200)
+    (push-step order 0 (pa-content))
+    (push-place placed 0 0 0 0 0)
+    (push-image images 7 1600 800 (of-cover) 5000 5000)
+    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs
+                        images lattice 0 (wm-horizontal-tb) path quad tape) 3
+               "a clip, the picture and the unclip")
+    (assert-eq (dl-op tape 0) (dl-clip-push) "the content box first")
+    (let [^I32 i1 (nth-at tape 1)]
+      (assert-eq (dl-image-w tape i1) 6400 "the picture is wider than the box")
+      (assert-eq (dl-image-x tape i1) -1600 "and hangs over its left edge"))
+    (comment "AND ONE THAT OVERHANGS ONLY THE FAR EDGES: `none` at `0 0` in a")
+    (comment "box smaller than it starts at the corner and runs past the end.")
+    (let [^Cells far (new-cells) ^Cells ff (new-cells) ^Cells t4 (new-cells)]
+      (push-frag ff 1000 1000)
+      (push-image far 7 1600 800 (of-none) 0 0)
+      (assert-eq (db-page order placed ff colours borders (new-cells) texts runs
+                          far lattice 0 (wm-horizontal-tb) path quad t4) 3
+                 "a picture past the far edge is clipped too"))
+    (let [^Cells fit (new-cells) ^Cells t2 (new-cells)]
+      (push-image fit 7 1600 800 (of-contain) 5000 5000)
+      (assert-eq (db-page order placed frags colours borders (new-cells) texts
+                          runs fit lattice 0 (wm-horizontal-tb) path quad t2) 1
+                 "and one that fits is not clipped"))
+    (let [^Cells fits (new-cells) ^Cells radii (new-cells) ^Cells t3 (new-cells)]
+      (push-image fits 7 1600 800 (of-contain) 5000 5000)
+      (push-radii radii (rd-length) 640)
+      (assert-eq (db-page order placed frags colours borders radii texts runs
+                          fits lattice 0 (wm-horizontal-tb) path quad t3) 3
+                 "but a round box clips even that")
+      (let [^I32 p (dl-clip-path-at t3 0)]
+        (assert-eq (dl-arg t3 0 (- p 1)) 68 "to its curve")))))

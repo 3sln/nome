@@ -874,7 +874,7 @@ func TestATextArenaNobodyFilledPaintsNothing(t *testing.T) {
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 0, "a box with glyphs and no colour writes nothing")
 }
 
-func pushImage(images *port.Cells, id int32, nw int32, nh int32, fit int32, pctx int32, pcty int32, insetx int32, insety int32, bw int32, bh int32) int32 {
+func pushImage(images *port.Cells, id int32, nw int32, nh int32, fit int32, pctx int32, pcty int32) int32 {
 	// One box's image, with the RATIO taken from the natural size --
 	// which is what a raster picture has and what an SVG may not.
 	port.CellsPush(images, id)
@@ -889,10 +889,6 @@ func pushImage(images *port.Cells, id int32, nw int32, nh int32, fit int32, pctx
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, pcty)
-	port.CellsPush(images, insetx)
-	port.CellsPush(images, insety)
-	port.CellsPush(images, bw)
-	port.CellsPush(images, bh)
 	return 0
 }
 
@@ -925,7 +921,7 @@ func TestAReplacedElementsImageBecomesOneCommand(t *testing.T) {
 	// `of-fill` STRETCHES TO THE CONTENT BOX, which is the initial
 	// value and the case with no arithmetic in it -- so the rectangle
 	// the command carries is the content box exactly.
-	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200)
+	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0)
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "one image is one command")
 	port.AssertEq(t, displaylist.DlWalkable(tape), 1, "and the tape walks")
 	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlImage(), "which is an image")
@@ -954,12 +950,12 @@ func TestObjectFitIsHonoured(t *testing.T) {
 	pushPlace(placed, 0, 0, 0, 0, 0)
 	// A TWO-TO-ONE PICTURE IN A SQUARE BOX under `contain` is as wide as
 	// the box and half as tall, and under `fill` it is the whole square.
-	pushImage(images, 7, 1600, 800, objectfit.OfContain(), 0, 0, 0, 0, 3200, 3200)
+	pushImage(images, 7, 1600, 800, objectfit.OfContain(), 0, 0)
 	dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape)
 	port.AssertEq(t, displaylist.DlImageW(tape, 0), 3200, "`contain` fills the inline axis")
 	port.AssertEq(t, displaylist.DlImageH(tape, 0), 1600, "and keeps the ratio")
 	port.CellsDrop(images, 0)
-	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0, 0, 0, 3200, 3200)
+	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0)
 	dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape)
 	port.AssertEq(t, displaylist.DlImageH(tape, 0), 3200, "where `fill` stretches it")
 }
@@ -984,7 +980,18 @@ func TestThreeOffsetsPlaceThePicture(t *testing.T) {
 	// box of 3200 by 1600 that starts 64 and 128 inside a fragment
 	// placed at 1000 and 2000. The room is 1600 by 800, so half of it
 	// is 800 by 400.
-	pushImage(images, 7, 1600, 800, objectfit.OfNone(), 5000, 5000, 64, 128, 3200, 1600)
+	// THE CONTENT BOX IS THE FRAGMENT STEPPED IN BY ITS PADDINGS
+	// (D926): 128 down, 3136 right, 1472 below and 64 left of 6400 by
+	// 3200 is 3200 by 1600 starting 64 and 128 in.
+	port.CellsPush(colours, dlbuild.BgNone())
+	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 255)
+	port.CellsPush(colours, clip.CpBorder())
+	port.CellsPush(colours, 128)
+	port.CellsPush(colours, 3136)
+	port.CellsPush(colours, 1472)
+	port.CellsPush(colours, 64)
+	pushImage(images, 7, 1600, 800, objectfit.OfNone(), 5000, 5000)
 	dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape)
 	port.AssertEq(t, displaylist.DlImageW(tape, 0), 1600, "`none` is the natural size")
 	port.AssertEq(t, displaylist.DlImageX(tape, 0), 1864, "the fragment, plus the inset, plus half the room")
@@ -1017,7 +1024,7 @@ func TestAContentStepIsAPictureOrARunAndNeverBoth(t *testing.T) {
 	// which is the half that says the two are exclusive rather than
 	// merely both present.
 	port.CellsDrop(images, 0)
-	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200)
+	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0)
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 1, "and one with an image draws one command, not two")
 	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlImage(), "which is the image")
 }
@@ -1277,7 +1284,7 @@ func TestABackgroundImageAndAPictureAreTwoSteps(t *testing.T) {
 	pushStep(order, 0, paint.PaContent())
 	pushPlace(placed, 0, 0, 0, 0, 0)
 	pushLayer(lattice, 9, 640, 320, background.BgRepeat(), background.BgRepeat(), clip.CpPadding())
-	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0, 0, 0, 6400, 3200)
+	pushImage(images, 7, 1600, 800, objectfit.OfFill(), 0, 0)
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 2, "a box with both is two commands")
 	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlTile(), "the background first")
 	// BOUND BEFORE THE CALL, because kin emits `&mut` for a read and
@@ -1487,4 +1494,48 @@ func TestBackgroundClipStepsTheColourIn(t *testing.T) {
 	port.AssertEq(t, displaylist.DlArg(t2, 0, q), 64, "and round, from the padding edge")
 	port.AssertEq(t, displaylist.DlArg(t2, 0, q+1), 640, "on its curve of 576 about the same centre")
 	port.AssertEq(t, displaylist.DlArg(t2, 0, q+32), 640, "which meets the top edge 576 along it")
+}
+
+func TestAReplacedElementClipsToItsContentBox(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 3200, 3200)
+	pushStep(order, 0, paint.PaContent())
+	pushPlace(placed, 0, 0, 0, 0, 0)
+	pushImage(images, 7, 1600, 800, objectfit.OfCover(), 5000, 5000)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 3, "a clip, the picture and the unclip")
+	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlClipPush(), "the content box first")
+	var i1 int32 = nthAt(tape, 1)
+	port.AssertEq(t, displaylist.DlImageW(tape, i1), 6400, "the picture is wider than the box")
+	port.AssertEq(t, displaylist.DlImageX(tape, i1), -1600, "and hangs over its left edge")
+	// AND ONE THAT OVERHANGS ONLY THE FAR EDGES: `none` at `0 0` in a
+	// box smaller than it starts at the corner and runs past the end.
+	var far *port.Cells = port.NewCells()
+	var ff *port.Cells = port.NewCells()
+	var t4 *port.Cells = port.NewCells()
+	pushFrag(ff, 1000, 1000)
+	pushImage(far, 7, 1600, 800, objectfit.OfNone(), 0, 0)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, ff, colours, borders, port.NewCells(), texts, runs, far, lattice, 0, wm.WmHorizontalTb(), path, quad, t4), 3, "a picture past the far edge is clipped too")
+	var fit *port.Cells = port.NewCells()
+	var t2 *port.Cells = port.NewCells()
+	pushImage(fit, 7, 1600, 800, objectfit.OfContain(), 5000, 5000)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, fit, lattice, 0, wm.WmHorizontalTb(), path, quad, t2), 1, "and one that fits is not clipped")
+	var fits *port.Cells = port.NewCells()
+	var radii *port.Cells = port.NewCells()
+	var t3 *port.Cells = port.NewCells()
+	pushImage(fits, 7, 1600, 800, objectfit.OfContain(), 5000, 5000)
+	pushRadii(radii, radius.RdLength(), 640)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, radii, texts, runs, fits, lattice, 0, wm.WmHorizontalTb(), path, quad, t3), 3, "but a round box clips even that")
+	var p int32 = displaylist.DlClipPathAt(t3, 0)
+	port.AssertEq(t, displaylist.DlArg(t3, 0, p-1), 68, "to its curve")
 }

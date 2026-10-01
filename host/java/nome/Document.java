@@ -945,6 +945,10 @@ public final class Document {
                 + edgeLu(el, "padding", nome.Wm.lgInlineEnd(), mode, used);
             int wv = sizeLu(el, "width");
             int hv = sizeLu(el, "height");
+            // AND A REPLACED ELEMENT BY §10.3.2 AND §10.6.2 (D926).
+            int[] rs = replacedSize(el, wv, hv);
+            wv = rs[0];
+            hv = rs[1];
             int bsize = nome.Geom.gmBlockSize(wv, hv, mode);
             int isize = nome.Geom.gmInlineSize(wv, hv, mode);
             int row = nome.Blocklayout.bmPush(model, mbs, mbe, mis, mie, ebs, ebe,
@@ -1870,9 +1874,6 @@ public final class Document {
      */
     public int images(nome.Engine e, nome.Port.Cells out) {
         int n = boxCount(e);
-        nome.Port.Cells facts = nome.Port.newCells();
-        nome.Port.Cells model = nome.Port.newCells();
-        layoutFacts(e, facts, model);
         int next = 0;
         nome.Port.cellsDrop(out, 0);
         for (int b = 0; b < n; b++) {
@@ -1898,20 +1899,6 @@ public final class Document {
             int fit = objectFit(value(el, "object-fit"));
             int[] hx = positionHalf(el, "object-position", 0);
             int[] hy = positionHalf(el, "object-position", 1);
-            // THE CONTENT BOX: the fragment is the BORDER box and the inset is
-            // border plus padding, which `bmEdges*` is exactly.
-            int insetX = nome.Blocklayout.bmAt(model, b,
-                nome.Blocklayout.bmEdgesInlineStart());
-            int insetY = nome.Blocklayout.bmAt(model, b,
-                nome.Blocklayout.bmEdgesBlockStart());
-            int boxW = sizeLu(el, "width");
-            int boxH = sizeLu(el, "height");
-            if (boxW == nome.Sizing.szAuto()) {
-                boxW = nwLu;
-            }
-            if (boxH == nome.Sizing.szAuto()) {
-                boxH = nhLu;
-            }
             nome.Port.cellsPush(out, id);
             nome.Port.cellsPush(out, nwLu);
             nome.Port.cellsPush(out, nhLu);
@@ -1924,10 +1911,6 @@ public final class Document {
             nome.Port.cellsPush(out, hy[0]);
             nome.Port.cellsPush(out, hy[1]);
             nome.Port.cellsPush(out, hy[2]);
-            nome.Port.cellsPush(out, insetX);
-            nome.Port.cellsPush(out, insetY);
-            nome.Port.cellsPush(out, boxW);
-            nome.Port.cellsPush(out, boxH);
         }
         return n;
     }
@@ -3083,6 +3066,19 @@ public final class Document {
     /// two-hundred pixel picture offered at `2x` is a hundred CSS pixels across,
     /// and a caller that sized a box from the header alone would draw every
     /// high-density image at twice the size the page asked for.
+    /** A replaced element's used width and height (D926); see the Go host's `replacedSize`. */
+    int[] replacedSize(int el, int wv, int hv) {
+        int[] nat = imageOf(el);
+        if (nat[2] == 0 || value(el, "width").contains("%")
+                || value(el, "height").contains("%")) {
+            return new int[] {wv, hv};
+        }
+        int nwLu = nome.Lu.luFromPx(nat[0]);
+        int nhLu = nome.Lu.luFromPx(nat[1]);
+        int w = nome.Sizing.szReplaced(wv, hv, nwLu, nhLu, nwLu, nhLu, 1);
+        return new int[] {w, nome.Sizing.szReplacedHeight(hv, wv, w, nhLu, nwLu, nhLu)};
+    }
+
     public int[] imageOf(int el) {
         nome.Image im = images.get(el);
         if (im == null || im.kind.isEmpty()) {

@@ -21,7 +21,7 @@
                                assert-that-at text-blob]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-size sz-margin-start
                                  sz-margin-end sz-inline sz-outer sz-no-max
-                                 sz-inline-mm sz-outer-mm sz-used-margin sz-fit-avail sz-shrink-to-fit sz-float sz-replaced sz-block-replaced
+                                 sz-inline-mm sz-outer-mm sz-used-margin sz-fit-avail sz-shrink-to-fit sz-float sz-replaced sz-block-replaced sz-replaced-height
                                  sz-pct-of]]
             [nome.lu :refer [lu-limit]]
             [nome.wm :refer [wm-ltr wm-rtl]]
@@ -637,3 +637,20 @@
   (assert-eq (sz-pct-of (text-blob "50% 1")) (sz-auto) "nor one with more after it")
   (assert-eq (sz-pct-of (text-blob "calc(50% - 1px)")) (sz-auto)
              "and a calc() is a leaf"))
+
+;; §10.6.2's FOUR CLAUSES IN ORDER (D926). A 1280 by 640 picture: both `auto` is
+;; its natural height; a given width of 2560 is half that by its ratio -- the
+;; ratio clause comes before the natural-height one, which a reader who took the
+;; natural height wherever there was one would get wrong; a given height is
+;; itself; and with nothing at all, 150px.
+(deftest test-a-replaced-element-s-height-is-four-clauses
+  (assert-eq (sz-replaced-height (sz-auto) (sz-auto) 1280 640 1280 640) 640
+             "both auto is the natural height")
+  (assert-eq (sz-replaced-height (sz-auto) 2560 2560 640 1280 640) 1280
+             "a given width is divided by the ratio, before the natural height")
+  (assert-eq (sz-replaced-height 3200 (sz-auto) 1280 640 1280 640) 3200
+             "a given height is itself")
+  (assert-eq (sz-replaced-height (sz-auto) 2560 2560 640 0 0) 640
+             "no ratio falls to the natural height")
+  (assert-eq (sz-replaced-height (sz-auto) (sz-auto) (sz-auto) -1 1 1) 9600
+             "and with no natural height and an auto width, 150px"))

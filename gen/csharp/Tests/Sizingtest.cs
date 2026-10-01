@@ -380,4 +380,12 @@ public static class Sizingtest {
         nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob("50% 1")), Sizing.SzAuto(), "nor one with more after it");
         nome.Port.AssertEq(Sizing.SzPctOf(nome.Port.TextBlob("calc(50% - 1px)")), Sizing.SzAuto(), "and a calc() is a leaf");
     }
+    [Xunit.Fact]
+    public static void TestAReplacedElementSHeightIsFourClauses() {
+        nome.Port.AssertEq(Sizing.SzReplacedHeight(Sizing.SzAuto(), Sizing.SzAuto(), 1280, 640, 1280, 640), 640, "both auto is the natural height");
+        nome.Port.AssertEq(Sizing.SzReplacedHeight(Sizing.SzAuto(), 2560, 2560, 640, 1280, 640), 1280, "a given width is divided by the ratio, before the natural height");
+        nome.Port.AssertEq(Sizing.SzReplacedHeight(3200, Sizing.SzAuto(), 1280, 640, 1280, 640), 3200, "a given height is itself");
+        nome.Port.AssertEq(Sizing.SzReplacedHeight(Sizing.SzAuto(), 2560, 2560, 640, 0, 0), 640, "no ratio falls to the natural height");
+        nome.Port.AssertEq(Sizing.SzReplacedHeight(Sizing.SzAuto(), Sizing.SzAuto(), Sizing.SzAuto(), -1, 1, 1), 9600, "and with no natural height and an auto width, 150px");
+    }
 }

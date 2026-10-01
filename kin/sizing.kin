@@ -448,6 +448,39 @@
   (comment "rather than being resized. Named rather than silently dropped.")
   (return (* 300 (lu-one))))
 
+(defn ^:pub ^I32 sz-replaced-height [^I32 height ^I32 size ^I32 used-width
+                                     ^I32 nh ^I32 rw ^I32 rh]
+  (comment "§10.6.2's used `height` for a replaced element, the block-axis")
+  (comment "partner of `sz-replaced` -- FOUR CLAUSES IN ONE ORDER (D926):")
+  (comment "")
+  (comment "`If 'height' and 'width' both have computed values of 'auto' and")
+  (comment "the element also has an intrinsic height, then that intrinsic")
+  (comment "height is the used value of 'height'. Otherwise, if 'height' has")
+  (comment "a computed value of 'auto', and the element has an intrinsic")
+  (comment "ratio then the used value of 'height' is: (used width) /")
+  (comment "(intrinsic ratio). Otherwise, if 'height' has a computed value")
+  (comment "of 'auto', and the element has an intrinsic height, then that")
+  (comment "intrinsic height is the used value of 'height'. Otherwise ... the")
+  (comment "height of the largest rectangle that has a 2:1 ratio, has a")
+  (comment "height not greater than 150px, and has a width not greater than")
+  (comment "the device width.`")
+  (comment "")
+  (comment "`size` IS THE COMPUTED WIDTH and `used-width` what `sz-replaced`")
+  (comment "answered for it; a ratio with an `auto` used width -- the")
+  (comment "constraint-equation case -- cannot divide, and falls through.")
+  (comment "THE DEVICE IS NOT AN ARGUMENT, as in `sz-replaced`: 150px stands.")
+  (if (== (sz-is-auto height) 0)
+    (return height))
+  (if (== (sz-is-auto size) 1)
+    (if (>= nh 0)
+      (return nh)))
+  (if (> rw 0)
+    (if (== (sz-is-auto used-width) 0)
+      (return (quot (* used-width rh) rw))))
+  (if (>= nh 0)
+    (return nh))
+  (return (* 150 (lu-one))))
+
 (defn ^:pub ^I32 sz-block-replaced [^I32 avail ^I32 margin-start
                                     ^I32 margin-end ^I32 edges-start
                                     ^I32 edges-end ^I32 size ^I32 height

@@ -380,3 +380,11 @@ fn test_a_percentage_is_read_in_64ths() {
     crate::port::assert_eq(sz_pct_of(&crate::port::text_blob("50% 1")[..]), sz_auto(), "nor one with more after it");
     crate::port::assert_eq(sz_pct_of(&crate::port::text_blob("calc(50% - 1px)")[..]), sz_auto(), "and a calc() is a leaf");
 }
+#[test]
+fn test_a_replaced_element_s_height_is_four_clauses() {
+    crate::port::assert_eq(sz_replaced_height(sz_auto(), sz_auto(), 1280, 640, 1280, 640), 640, "both auto is the natural height");
+    crate::port::assert_eq(sz_replaced_height(sz_auto(), 2560, 2560, 640, 1280, 640), 1280, "a given width is divided by the ratio, before the natural height");
+    crate::port::assert_eq(sz_replaced_height(3200, sz_auto(), 1280, 640, 1280, 640), 3200, "a given height is itself");
+    crate::port::assert_eq(sz_replaced_height(sz_auto(), 2560, 2560, 640, 0, 0), 640, "no ratio falls to the natural height");
+    crate::port::assert_eq(sz_replaced_height(sz_auto(), sz_auto(), sz_auto(), -1, 1, 1), 9600, "and with no natural height and an auto width, 150px");
+}

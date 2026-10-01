@@ -3909,6 +3909,20 @@ impl Document {
         self.deferred
     }
 
+    /// A replaced element's used width and height (D926); see the Go host's
+    /// `replacedSize`.
+    fn replaced_size(&mut self, el: i32, wv: i32, hv: i32) -> (i32, i32) {
+        let (nw, nh, ok) = self.image_of(el);
+        if !ok || self.value(el, "width").contains('%')
+            || self.value(el, "height").contains('%') {
+            return (wv, hv);
+        }
+        let nw_lu = lu::lu_from_px(nw);
+        let nh_lu = lu::lu_from_px(nh);
+        let w = sizing::sz_replaced(wv, hv, nw_lu, nh_lu, nw_lu, nh_lu, 1);
+        (w, sizing::sz_replaced_height(hv, wv, w, nh_lu, nw_lu, nh_lu))
+    }
+
     pub fn image_of(&mut self, el: i32) -> (i32, i32, bool) {
         // AND DIVIDED BY ITS DENSITY, which is what a `2x` descriptor MEANS:
         // a two-hundred pixel picture offered at `2x` is a hundred CSS
@@ -5361,6 +5375,8 @@ impl Document {
             // AND THE TWO SIZES GO THROUGH `nome.geom`, §6.4's other half.
             let wv = self.size_lu(el, "width");
             let hv = self.size_lu(el, "height");
+            // AND A REPLACED ELEMENT BY §10.3.2 AND §10.6.2 (D926).
+            let (wv, hv) = self.replaced_size(el, wv, hv);
             let bsize = geom::gm_block_size(wv, hv, mode);
             let isize = geom::gm_inline_size(wv, hv, mode);
             let row = blocklayout::bm_push(model, mbs, mbe, mis, mie, ebs, ebe, eis,
@@ -6286,9 +6302,6 @@ impl Document {
     /// ask; the fold belongs with the writer, which has the stream table.
     pub fn images(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
         let n = self.box_count(e);
-        let mut facts = port::Cells::new();
-        let mut model = port::Cells::new();
-        self.layout_facts(e, &mut facts, &mut model);
         let mut next = 0;
         port::cells_drop(out, 0);
         for b in 0..n {
@@ -6318,20 +6331,6 @@ impl Document {
             let fit = Document::object_fit(&self.value(el, "object-fit"));
             let (fx, lx, px) = self.position_half(el, "object-position", 0);
             let (fy, ly, py) = self.position_half(el, "object-position", 1);
-            // THE CONTENT BOX: the fragment is the BORDER box and the inset is
-            // border plus padding, which `bm_edges_*` is exactly.
-            let inset_x = blocklayout::bm_at(&mut model, b,
-                                             blocklayout::bm_edges_inline_start());
-            let inset_y = blocklayout::bm_at(&mut model, b,
-                                             blocklayout::bm_edges_block_start());
-            let mut box_w = self.size_lu(el, "width");
-            let mut box_h = self.size_lu(el, "height");
-            if box_w == sizing::sz_auto() {
-                box_w = nw_lu;
-            }
-            if box_h == sizing::sz_auto() {
-                box_h = nh_lu;
-            }
             port::cells_push(out, id);
             port::cells_push(out, nw_lu);
             port::cells_push(out, nh_lu);
@@ -6344,10 +6343,6 @@ impl Document {
             port::cells_push(out, fy);
             port::cells_push(out, ly);
             port::cells_push(out, py);
-            port::cells_push(out, inset_x);
-            port::cells_push(out, inset_y);
-            port::cells_push(out, box_w);
-            port::cells_push(out, box_h);
         }
         n
     }

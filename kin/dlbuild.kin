@@ -290,7 +290,7 @@
 
 ;; ------------------------------------------------------------- the images
 ;;
-;; SIXTEEN CELLS PER BOX, and every one of them is something `of-place`
+;; TWELVE CELLS PER BOX, and every one of them is something `of-place`
 ;; needs or something only the host knows:
 ;;
 ;;     0   the resource id, or -1 for a box with no image
@@ -300,19 +300,19 @@
 ;;     6-8 `object-position`'s horizontal half: from the far edge, a length,
 ;;         a percentage -- which is `bg-offset`'s triple exactly
 ;;     9-11 and its vertical half
-;;     12-13 where the CONTENT BOX starts inside the border box
-;;     14-15 and how big it is
 ;;
 ;; A NATURAL SIZE AND A RATIO ARE DIFFERENT QUESTIONS, which css-images-3
 ;; §4.3.1 is entirely about: an SVG with a `viewBox` and no `width` has a ratio
 ;; and no size, and one with a `width` alone has one dimension and no ratio.
 ;; `of-size` takes both because the answer depends on which it was given.
 ;;
-;; AND THE CONTENT BOX IS PASSED IN RATHER THAN DERIVED, because the fragment
-;; is the BORDER box and the inset is border plus padding -- which lives in the
-;; box model, an arena this module is not given and has no reason to be.
+;; AND THE CONTENT BOX IS THE FRAGMENT'S (D926), stepped in by the border widths
+;; and the paddings `db-inset` already reads for a background's areas. Until D926
+;; the host passed it, sized from the SPECIFIED `width` and `height` -- the
+;; natural size where those were `auto`, which is the wrong box for an image
+;; given one dimension, and the same bug D925 found in the backgrounds.
 
-(defn ^:pub ^I32 im-stride [] (return 16))
+(defn ^:pub ^I32 im-stride [] (return 12))
 
 (defn ^I32 im-cell [^Cells images ^I32 box ^I32 field ^I32 absent]
   (if (< box 0)
@@ -502,45 +502,6 @@
           (cells-push out (lu-add (cells-at runs (+ (+ from (* i 3)) 2)) dy))
           (set i (+ i 1)))))
   (return count))
-
-(defn ^I32 db-picture [^Cells images ^I32 box ^I32 x ^I32 y
-                      ^:mut ^Cells quad ^:mut ^Cells tape]
-  (comment "One box's replaced content, as one image command. Answers how many")
-  (comment "it wrote -- nought or one.")
-  (comment "")
-  (comment "css-images-3 §4.5's ARITHMETIC IS `of-place`'s AND NOT THIS ONE'S,")
-  (comment "which is the whole reason this function is short: `object-fit` and")
-  (comment "`object-position` are gated against Chrome by `bb objectfit`, and")
-  (comment "what was missing was a caller.")
-  (comment "")
-  (comment "AND THE RECTANGLE MAY LEAVE THE CONTENT BOX, which is not an error:")
-  (comment "`cover` reaches every edge, so unless the box has the picture's own")
-  (comment "shape it hangs over two of them. §4.5 says a replaced element")
-  (comment "always clips to its content box, and a CLIP is a pair of commands")
-  (comment "this does not write yet -- stated as a law rather than hidden.")
-  (let [^I32 id (im-id images box)]
-    (if (< id 0)
-      (return 0))
-    (of-place quad
-              (im-at images box 5)
-              (im-at images box 1) (im-at images box 2)
-              (im-at images box 3) (im-at images box 4)
-              (im-at images box 14) (im-at images box 15)
-              (im-at images box 6) (im-at images box 7) (im-at images box 8)
-              (im-at images box 9) (im-at images box 10) (im-at images box 11))
-    (comment "`of-place` answers width, height, and the corner RELATIVE TO THE")
-    (comment "CONTENT BOX -- so the page position is the fragment's origin,")
-    (comment "plus the content box's inset, plus that corner. Three additions")
-    (comment "and not one, because each is measured from a different thing.")
-    (let [^I32 w (cells-at quad 0)
-          ^I32 h (cells-at quad 1)
-          ^I32 ox (cells-at quad 2)
-          ^I32 oy (cells-at quad 3)]
-      (dl-put-image tape id
-                    (lu-add (lu-add x (im-at images box 12)) ox)
-                    (lu-add (lu-add y (im-at images box 13)) oy)
-                    w h))
-    (return 1)))
 
 (defn ^I32 db-strokes [^Cells texts ^Cells runs ^I32 box ^I32 x ^I32 y
                        ^I32 kind ^:mut ^Cells quad ^:mut ^Cells tape]
@@ -979,6 +940,73 @@
                 (return 3)))
           (return 1))))))
 
+(defn ^I32 db-picture [^Cells images ^Cells colours ^Cells borders
+                      ^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
+                      ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "One box's replaced content, as one image command -- in a clip of")
+  (comment "the content box when it would leave it or the box is round.")
+  (comment "Answers how many commands it wrote.")
+  (comment "")
+  (comment "css-images-3 §4.5's ARITHMETIC IS `of-place`'s AND NOT THIS ONE'S,")
+  (comment "which is the whole reason this function is short: `object-fit` and")
+  (comment "`object-position` are gated against Chrome by `bb objectfit`, and")
+  (comment "what was missing was a caller.")
+  (comment "")
+  (comment "AND A REPLACED ELEMENT CLIPS TO ITS CONTENT BOX (D926): §4.5's")
+  (comment "`cover` reaches every edge, so unless the box has the picture's own")
+  (comment "shape it hangs over two of them, and `none` may overhang all four.")
+  (comment "css-backgrounds-3 §4.3 rounds that clip by the content edge's")
+  (comment "radii. A picture inside a square box writes no clip at all.")
+  (let [^I32 id (im-id images box)]
+    (if (< id 0)
+      (return 0))
+    (let [^I32 it (db-inset colours borders box (bd-top) (cp-content))
+          ^I32 ir (db-inset colours borders box (bd-right) (cp-content))
+          ^I32 ib (db-inset colours borders box (bd-bottom) (cp-content))
+          ^I32 il (db-inset colours borders box (bd-left) (cp-content))
+          ^I32 cw (lu-sub (lu-sub w il) ir)
+          ^I32 ch (lu-sub (lu-sub h it) ib)]
+      (of-place quad
+                (im-at images box 5)
+                (im-at images box 1) (im-at images box 2)
+                (im-at images box 3) (im-at images box 4)
+                cw ch
+                (im-at images box 6) (im-at images box 7) (im-at images box 8)
+                (im-at images box 9) (im-at images box 10) (im-at images box 11))
+      (comment "`of-place` answers width, height, and the corner RELATIVE TO")
+      (comment "THE CONTENT BOX -- so the page position is the fragment's")
+      (comment "origin, plus the content box's inset, plus that corner.")
+      (let [^I32 iw (cells-at quad 0)
+            ^I32 ih (cells-at quad 1)
+            ^I32 ox (cells-at quad 2)
+            ^I32 oy (cells-at quad 3)
+            ^:mut ^I32 over 0]
+        (if (< ox 0)
+          (set over 1))
+        (if (< oy 0)
+          (set over 1))
+        (if (> (lu-add ox iw) cw)
+          (set over 1))
+        (if (> (lu-add oy ih) ch)
+          (set over 1))
+        (let [^I32 round (db-outline radii colours borders box (cp-content) x y
+                                     w h path quad)
+              ^:mut ^I32 clipped 0]
+          (if (== round 1)
+            (set clipped 1))
+          (if (== over 1)
+            (set clipped 1))
+          (if (== clipped 1)
+            (dl-put-clip tape (ra-nonzero) path))
+          (dl-put-image tape id
+                        (lu-add (lu-add x il) ox)
+                        (lu-add (lu-add y it) oy)
+                        iw ih)
+          (if (== clipped 1)
+            (do (dl-put-unclip tape)
+                (return 3)))
+          (return 1))))))
+
 (defn ^I32 db-mark [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h ^I32 dot]
   (comment "One mark as a path: the rectangle for a dash, and for a dot the")
   (comment "circle inscribed in it -- §3.2's `a series of ROUND dots` -- as")
@@ -1233,8 +1261,9 @@
                           (comment "nothing to interleave -- and otherwise")
                           (comment "walks the line boxes. A box with an image")
                           (comment "has no text of its own.")
-                          (let [^I32 pic (db-picture images box x y quad
-                                                     tape)]
+                          (let [^I32 pic (db-picture images colours borders
+                                                     radii box x y w h path
+                                                     quad tape)]
                             (set wrote (+ wrote pic))
                             (if (== pic 0)
                               (let [^I32 g (db-glyphs texts runs box x y quad
@@ -1402,8 +1431,6 @@
     (cells-push images 1)
     (cells-push images 0) (cells-push images 0) (cells-push images 5000)
     (cells-push images 0) (cells-push images 0) (cells-push images 5000)
-    (cells-push images 64) (cells-push images 128)
-    (cells-push images 3200) (cells-push images 1600)
     (comment "AND THE BACKGROUND LATTICE: box 0 has one, box 1 has none, and")
     (comment "box 2 is off the end. Box 0's step is NOUGHT down the block axis,")
     (comment "which is `no-repeat` in that axis and one row of tiles.")

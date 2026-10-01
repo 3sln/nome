@@ -395,3 +395,11 @@ func TestAPercentageIsReadIn64ths(t *testing.T) {
 	port.AssertEq(t, sizing.SzPctOf(port.TextBlob("50% 1")), sizing.SzAuto(), "nor one with more after it")
 	port.AssertEq(t, sizing.SzPctOf(port.TextBlob("calc(50% - 1px)")), sizing.SzAuto(), "and a calc() is a leaf")
 }
+
+func TestAReplacedElementSHeightIsFourClauses(t *testing.T) {
+	port.AssertEq(t, sizing.SzReplacedHeight(sizing.SzAuto(), sizing.SzAuto(), 1280, 640, 1280, 640), 640, "both auto is the natural height")
+	port.AssertEq(t, sizing.SzReplacedHeight(sizing.SzAuto(), 2560, 2560, 640, 1280, 640), 1280, "a given width is divided by the ratio, before the natural height")
+	port.AssertEq(t, sizing.SzReplacedHeight(3200, sizing.SzAuto(), 1280, 640, 1280, 640), 3200, "a given height is itself")
+	port.AssertEq(t, sizing.SzReplacedHeight(sizing.SzAuto(), 2560, 2560, 640, 0, 0), 640, "no ratio falls to the natural height")
+	port.AssertEq(t, sizing.SzReplacedHeight(sizing.SzAuto(), sizing.SzAuto(), sizing.SzAuto(), -1, 1, 1), 9600, "and with no natural height and an auto width, 150px")
+}

@@ -323,6 +323,45 @@ func SzReplaced(size int32, height int32, nw int32, nh int32, rw int32, rh int32
 	return 300 * lu.LuOne()
 }
 
+func SzReplacedHeight(height int32, size int32, usedWidth int32, nh int32, rw int32, rh int32) int32 {
+	// §10.6.2's used `height` for a replaced element, the block-axis
+	// partner of `sz-replaced` -- FOUR CLAUSES IN ONE ORDER (D926):
+	//
+	// `If 'height' and 'width' both have computed values of 'auto' and
+	// the element also has an intrinsic height, then that intrinsic
+	// height is the used value of 'height'. Otherwise, if 'height' has
+	// a computed value of 'auto', and the element has an intrinsic
+	// ratio then the used value of 'height' is: (used width) /
+	// (intrinsic ratio). Otherwise, if 'height' has a computed value
+	// of 'auto', and the element has an intrinsic height, then that
+	// intrinsic height is the used value of 'height'. Otherwise ... the
+	// height of the largest rectangle that has a 2:1 ratio, has a
+	// height not greater than 150px, and has a width not greater than
+	// the device width.`
+	//
+	// `size` IS THE COMPUTED WIDTH and `used-width` what `sz-replaced`
+	// answered for it; a ratio with an `auto` used width -- the
+	// constraint-equation case -- cannot divide, and falls through.
+	// THE DEVICE IS NOT AN ARGUMENT, as in `sz-replaced`: 150px stands.
+	if SzIsAuto(height) == 0 {
+		return height
+	}
+	if SzIsAuto(size) == 1 {
+		if nh >= 0 {
+			return nh
+		}
+	}
+	if rw > 0 {
+		if SzIsAuto(usedWidth) == 0 {
+			return (usedWidth * rh) / rw
+		}
+	}
+	if nh >= 0 {
+		return nh
+	}
+	return 150 * lu.LuOne()
+}
+
 func SzBlockReplaced(avail int32, marginStart int32, marginEnd int32, edgesStart int32, edgesEnd int32, size int32, height int32, nw int32, nh int32, rw int32, rh int32, cbIndependent int32, dir int32, which int32) int32 {
 	// §10.3.4, which is two sentences and both of them matter: `The
 	// used value of 'width' is determined AS FOR INLINE REPLACED

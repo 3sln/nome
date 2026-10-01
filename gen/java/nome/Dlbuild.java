@@ -221,7 +221,7 @@ public final class Dlbuild {
         return txCell(texts, box, 6, -1);
     }
     public static int imStride() {
-        return 16;
+        return 12;
     }
     public static int imCell(nome.Port.Cells images, int box, int field, int absent) {
         if (box < 0) {
@@ -399,36 +399,6 @@ public final class Dlbuild {
             i += 1;
         }
         return count;
-    }
-    public static int dbPicture(nome.Port.Cells images, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
-        // One box's replaced content, as one image command. Answers how many
-        // it wrote -- nought or one.
-        // 
-        // css-images-3 §4.5's ARITHMETIC IS `of-place`'s AND NOT THIS ONE'S,
-        // which is the whole reason this function is short: `object-fit` and
-        // `object-position` are gated against Chrome by `bb objectfit`, and
-        // what was missing was a caller.
-        // 
-        // AND THE RECTANGLE MAY LEAVE THE CONTENT BOX, which is not an error:
-        // `cover` reaches every edge, so unless the box has the picture's own
-        // shape it hangs over two of them. §4.5 says a replaced element
-        // always clips to its content box, and a CLIP is a pair of commands
-        // this does not write yet -- stated as a law rather than hidden.
-        int id = imId(images, box);
-        if (id < 0) {
-            return 0;
-        }
-        Objectfit.ofPlace(quad, imAt(images, box, 5), imAt(images, box, 1), imAt(images, box, 2), imAt(images, box, 3), imAt(images, box, 4), imAt(images, box, 14), imAt(images, box, 15), imAt(images, box, 6), imAt(images, box, 7), imAt(images, box, 8), imAt(images, box, 9), imAt(images, box, 10), imAt(images, box, 11));
-        // `of-place` answers width, height, and the corner RELATIVE TO THE
-        // CONTENT BOX -- so the page position is the fragment's origin,
-        // plus the content box's inset, plus that corner. Three additions
-        // and not one, because each is measured from a different thing.
-        int w = nome.Port.cellsAt(quad, 0);
-        int h = nome.Port.cellsAt(quad, 1);
-        int ox = nome.Port.cellsAt(quad, 2);
-        int oy = nome.Port.cellsAt(quad, 3);
-        Displaylist.dlPutImage(tape, id, Lu.luAdd(Lu.luAdd(x, imAt(images, box, 12)), ox), Lu.luAdd(Lu.luAdd(y, imAt(images, box, 13)), oy), w, h);
-        return 1;
     }
     public static int dbStrokes(nome.Port.Cells texts, nome.Port.Cells runs, int box, int x, int y, int kind, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's decoration strokes of one KIND, each a filled rectangle
@@ -884,6 +854,70 @@ public final class Dlbuild {
         }
         return 1;
     }
+    public static int dbPicture(nome.Port.Cells images, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // One box's replaced content, as one image command -- in a clip of
+        // the content box when it would leave it or the box is round.
+        // Answers how many commands it wrote.
+        // 
+        // css-images-3 §4.5's ARITHMETIC IS `of-place`'s AND NOT THIS ONE'S,
+        // which is the whole reason this function is short: `object-fit` and
+        // `object-position` are gated against Chrome by `bb objectfit`, and
+        // what was missing was a caller.
+        // 
+        // AND A REPLACED ELEMENT CLIPS TO ITS CONTENT BOX (D926): §4.5's
+        // `cover` reaches every edge, so unless the box has the picture's own
+        // shape it hangs over two of them, and `none` may overhang all four.
+        // css-backgrounds-3 §4.3 rounds that clip by the content edge's
+        // radii. A picture inside a square box writes no clip at all.
+        int id = imId(images, box);
+        if (id < 0) {
+            return 0;
+        }
+        int it = dbInset(colours, borders, box, Border.bdTop(), Clip.cpContent());
+        int ir = dbInset(colours, borders, box, Border.bdRight(), Clip.cpContent());
+        int ib = dbInset(colours, borders, box, Border.bdBottom(), Clip.cpContent());
+        int il = dbInset(colours, borders, box, Border.bdLeft(), Clip.cpContent());
+        int cw = Lu.luSub(Lu.luSub(w, il), ir);
+        int ch = Lu.luSub(Lu.luSub(h, it), ib);
+        Objectfit.ofPlace(quad, imAt(images, box, 5), imAt(images, box, 1), imAt(images, box, 2), imAt(images, box, 3), imAt(images, box, 4), cw, ch, imAt(images, box, 6), imAt(images, box, 7), imAt(images, box, 8), imAt(images, box, 9), imAt(images, box, 10), imAt(images, box, 11));
+        // `of-place` answers width, height, and the corner RELATIVE TO
+        // THE CONTENT BOX -- so the page position is the fragment's
+        // origin, plus the content box's inset, plus that corner.
+        int iw = nome.Port.cellsAt(quad, 0);
+        int ih = nome.Port.cellsAt(quad, 1);
+        int ox = nome.Port.cellsAt(quad, 2);
+        int oy = nome.Port.cellsAt(quad, 3);
+        int over = 0;
+        if (ox < 0) {
+            over = 1;
+        }
+        if (oy < 0) {
+            over = 1;
+        }
+        if (Lu.luAdd(ox, iw) > cw) {
+            over = 1;
+        }
+        if (Lu.luAdd(oy, ih) > ch) {
+            over = 1;
+        }
+        int round = dbOutline(radii, colours, borders, box, Clip.cpContent(), x, y, w, h, path, quad);
+        int clipped = 0;
+        if (round == 1) {
+            clipped = 1;
+        }
+        if (over == 1) {
+            clipped = 1;
+        }
+        if (clipped == 1) {
+            Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+        }
+        Displaylist.dlPutImage(tape, id, Lu.luAdd(Lu.luAdd(x, il), ox), Lu.luAdd(Lu.luAdd(y, it), oy), iw, ih);
+        if (clipped == 1) {
+            Displaylist.dlPutUnclip(tape);
+            return 3;
+        }
+        return 1;
+    }
     public static int dbMark(nome.Port.Cells path, int x, int y, int w, int h, int dot) {
         // One mark as a path: the rectangle for a dash, and for a dot the
         // circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
@@ -1146,7 +1180,7 @@ public final class Dlbuild {
                         // nothing to interleave -- and otherwise
                         // walks the line boxes. A box with an image
                         // has no text of its own.
-                        int pic = dbPicture(images, box, x, y, quad, tape);
+                        int pic = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
                             int g = dbGlyphs(texts, runs, box, x, y, quad, tape);
@@ -1379,10 +1413,6 @@ public final class Dlbuild {
         nome.Port.cellsPush(images, 0);
         nome.Port.cellsPush(images, 0);
         nome.Port.cellsPush(images, 5000);
-        nome.Port.cellsPush(images, 64);
-        nome.Port.cellsPush(images, 128);
-        nome.Port.cellsPush(images, 3200);
-        nome.Port.cellsPush(images, 1600);
         // AND THE BACKGROUND LATTICE: box 0 has one, box 1 has none, and
         // box 2 is off the end. Box 0's step is NOUGHT down the block axis,
         // which is `no-repeat` in that axis and one row of tiles.

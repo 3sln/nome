@@ -858,7 +858,7 @@ fn test_a_text_arena_nobody_filled_paints_nothing() {
     push_run(runs, 40, 0, 800);
     crate::port::assert_eq(db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 0, "a box with glyphs and no colour writes nothing");
 }
-pub(crate) fn push_image(mut images: &mut crate::port::Cells, id: i32, nw: i32, nh: i32, fit: i32, pctx: i32, pcty: i32, insetx: i32, insety: i32, bw: i32, bh: i32) -> i32 {
+pub(crate) fn push_image(mut images: &mut crate::port::Cells, id: i32, nw: i32, nh: i32, fit: i32, pctx: i32, pcty: i32) -> i32 {
     // One box's image, with the RATIO taken from the natural size --
     // which is what a raster picture has and what an SVG may not.
     crate::port::cells_push(images, id);
@@ -873,10 +873,6 @@ pub(crate) fn push_image(mut images: &mut crate::port::Cells, id: i32, nw: i32, 
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, pcty);
-    crate::port::cells_push(images, insetx);
-    crate::port::cells_push(images, insety);
-    crate::port::cells_push(images, bw);
-    crate::port::cells_push(images, bh);
     return 0;
 }
 pub(crate) fn push_no_image(mut images: &mut crate::port::Cells) -> i32 {
@@ -908,7 +904,7 @@ fn test_a_replaced_elements_image_becomes_one_command() {
     // `of-fill` STRETCHES TO THE CONTENT BOX, which is the initial
     // value and the case with no arithmetic in it -- so the rectangle
     // the command carries is the content box exactly.
-    push_image(images, 7, 1600, 800, of_fill(), 0, 0, 0, 0, 6400, 3200);
+    push_image(images, 7, 1600, 800, of_fill(), 0, 0);
     crate::port::assert_eq(db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 1, "one image is one command");
     crate::port::assert_eq(dl_walkable(tape), 1, "and the tape walks");
     crate::port::assert_eq(dl_op(tape, 0), dl_image(), "which is an image");
@@ -937,12 +933,12 @@ fn test_object_fit_is_honoured() {
     push_place(placed, 0, 0, 0, 0, 0);
     // A TWO-TO-ONE PICTURE IN A SQUARE BOX under `contain` is as wide as
     // the box and half as tall, and under `fill` it is the whole square.
-    push_image(images, 7, 1600, 800, of_contain(), 0, 0, 0, 0, 3200, 3200);
+    push_image(images, 7, 1600, 800, of_contain(), 0, 0);
     db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape);
     crate::port::assert_eq(dl_image_w(tape, 0), 3200, "`contain` fills the inline axis");
     crate::port::assert_eq(dl_image_h(tape, 0), 1600, "and keeps the ratio");
     crate::port::cells_drop(images, 0);
-    push_image(images, 7, 1600, 800, of_fill(), 0, 0, 0, 0, 3200, 3200);
+    push_image(images, 7, 1600, 800, of_fill(), 0, 0);
     db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape);
     crate::port::assert_eq(dl_image_h(tape, 0), 3200, "where `fill` stretches it");
 }
@@ -967,7 +963,18 @@ fn test_three_offsets_place_the_picture() {
     // box of 3200 by 1600 that starts 64 and 128 inside a fragment
     // placed at 1000 and 2000. The room is 1600 by 800, so half of it
     // is 800 by 400.
-    push_image(images, 7, 1600, 800, of_none(), 5000, 5000, 64, 128, 3200, 1600);
+    // THE CONTENT BOX IS THE FRAGMENT STEPPED IN BY ITS PADDINGS
+    // (D926): 128 down, 3136 right, 1472 below and 64 left of 6400 by
+    // 3200 is 3200 by 1600 starting 64 and 128 in.
+    crate::port::cells_push(colours, bg_none());
+    crate::port::cells_push(colours, 0);
+    crate::port::cells_push(colours, 255);
+    crate::port::cells_push(colours, cp_border());
+    crate::port::cells_push(colours, 128);
+    crate::port::cells_push(colours, 3136);
+    crate::port::cells_push(colours, 1472);
+    crate::port::cells_push(colours, 64);
+    push_image(images, 7, 1600, 800, of_none(), 5000, 5000);
     db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape);
     crate::port::assert_eq(dl_image_w(tape, 0), 1600, "`none` is the natural size");
     crate::port::assert_eq(dl_image_x(tape, 0), 1864, "the fragment, plus the inset, plus half the room");
@@ -1000,7 +1007,7 @@ fn test_a_content_step_is_a_picture_or_a_run_and_never_both() {
     // which is the half that says the two are exclusive rather than
     // merely both present.
     crate::port::cells_drop(images, 0);
-    push_image(images, 7, 1600, 800, of_fill(), 0, 0, 0, 0, 6400, 3200);
+    push_image(images, 7, 1600, 800, of_fill(), 0, 0);
     crate::port::assert_eq(db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 1, "and one with an image draws one command, not two");
     crate::port::assert_eq(dl_op(tape, 0), dl_image(), "which is the image");
 }
@@ -1257,7 +1264,7 @@ fn test_a_background_image_and_a_picture_are_two_steps() {
     push_step(order, 0, pa_content());
     push_place(placed, 0, 0, 0, 0, 0);
     push_layer(lattice, 9, 640, 320, bg_repeat(), bg_repeat(), cp_padding());
-    push_image(images, 7, 1600, 800, of_fill(), 0, 0, 0, 0, 6400, 3200);
+    push_image(images, 7, 1600, 800, of_fill(), 0, 0);
     crate::port::assert_eq(db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 2, "a box with both is two commands");
     crate::port::assert_eq(dl_op(tape, 0), dl_tile(), "the background first");
     // BOUND BEFORE THE CALL, because kin emits `&mut` for a read and
@@ -1466,4 +1473,48 @@ fn test_background_clip_steps_the_colour_in() {
     crate::port::assert_eq(dl_arg(t2, 0, q), 64, "and round, from the padding edge");
     crate::port::assert_eq(dl_arg(t2, 0, q + 1), 640, "on its curve of 576 about the same centre");
     crate::port::assert_eq(dl_arg(t2, 0, q + 32), 640, "which meets the top edge 576 along it");
+}
+#[test]
+fn test_a_replaced_element_clips_to_its_content_box() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 3200, 3200);
+    push_step(order, 0, pa_content());
+    push_place(placed, 0, 0, 0, 0, 0);
+    push_image(images, 7, 1600, 800, of_cover(), 5000, 5000);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 3, "a clip, the picture and the unclip");
+    crate::port::assert_eq(dl_op(tape, 0), dl_clip_push(), "the content box first");
+    let i1: i32 = nth_at(tape, 1);
+    crate::port::assert_eq(dl_image_w(tape, i1), 6400, "the picture is wider than the box");
+    crate::port::assert_eq(dl_image_x(tape, i1), -1600, "and hangs over its left edge");
+    // AND ONE THAT OVERHANGS ONLY THE FAR EDGES: `none` at `0 0` in a
+    // box smaller than it starts at the corner and runs past the end.
+    let far: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ff: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t4: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(ff, 1000, 1000);
+    push_image(far, 7, 1600, 800, of_none(), 0, 0);
+    crate::port::assert_eq(db_page(order, placed, ff, colours, borders, &mut crate::port::Cells::new(), texts, runs, far, lattice, 0, wm_horizontal_tb(), path, quad, t4), 3, "a picture past the far edge is clipped too");
+    let fit: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t2: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_image(fit, 7, 1600, 800, of_contain(), 5000, 5000);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, fit, lattice, 0, wm_horizontal_tb(), path, quad, t2), 1, "and one that fits is not clipped");
+    let fits: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let radii: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let t3: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_image(fits, 7, 1600, 800, of_contain(), 5000, 5000);
+    push_radii(radii, rd_length(), 640);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, radii, texts, runs, fits, lattice, 0, wm_horizontal_tb(), path, quad, t3), 3, "but a round box clips even that");
+    let p: i32 = dl_clip_path_at(t3, 0);
+    crate::port::assert_eq(dl_arg(t3, 0, p - 1), 68, "to its curve");
 }

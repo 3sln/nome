@@ -1549,6 +1549,24 @@ func main() {
 		`background-clip:padding-box}</style></head><body><div></div></body></html>`, 0)
 	check("and background-clip clips the colour too",
 		fmt.Sprint(port.CellsAt(colourClip, displaylist.DlFillPathAt(colourClip, 0)+2)), "320")
+	// AND A REPLACED ELEMENT'S CONTENT BOX IS ITS FRAGMENT'S (D926): a 40 by 20
+	// picture given `height: 40px` is 80px wide by its ratio, which the host had
+	// answered from the specified `width: auto` as the natural 40. And `cover`
+	// in a square box hangs over two edges, so it is clipped to the box.
+	imgOnly := func(css string) *port.Cells {
+		return dlImg(`<html><head><style>body{margin:0;display:contents}`+
+			`img{display:block;`+css+`}</style></head><body><img src="p.png"></body></html>`, 0)
+	}
+	tallImg := imgOnly(`height:40px`)
+	check("an image given a height is its used width",
+		fmt.Sprint(displaylist.DlImageW(tallImg, 0), displaylist.DlImageH(tallImg, 0)), "5120 2560")
+	plain := imgOnly(``)
+	check("and a block image with no size is its natural size, laid out as one",
+		fmt.Sprint(displaylist.DlImageW(plain, 0), displaylist.DlImageH(plain, 0)), "2560 1280")
+	cover := imgOnly(`width:40px;height:40px;object-fit:cover`)
+	check("and cover in a square box is clipped to it",
+		fmt.Sprint(displaylist.DlOp(cover, 0) == displaylist.DlClipPush(), displaylist.DlCount(cover)),
+		"true 3")
 	tapeBoth3 := dlImg(`<html><head><style>body{margin:0;display:contents}`+
 		`div{margin:0;width:80px;height:40px;background-color:#ff0000;`+
 		`background-image:url(p.png)}`+

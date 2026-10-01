@@ -269,7 +269,7 @@ func TxOwner(texts *port.Cells, box int32) int32 {
 }
 
 func ImStride() int32 {
-	return 16
+	return 12
 }
 
 func imCell(images *port.Cells, box int32, field int32, absent int32) int32 {
@@ -460,37 +460,6 @@ func dbShift(runs *port.Cells, from int32, count int32, dx int32, dy int32, out 
 		i += 1
 	}
 	return count
-}
-
-func dbPicture(images *port.Cells, box int32, x int32, y int32, quad *port.Cells, tape *port.Cells) int32 {
-	// One box's replaced content, as one image command. Answers how many
-	// it wrote -- nought or one.
-	//
-	// css-images-3 §4.5's ARITHMETIC IS `of-place`'s AND NOT THIS ONE'S,
-	// which is the whole reason this function is short: `object-fit` and
-	// `object-position` are gated against Chrome by `bb objectfit`, and
-	// what was missing was a caller.
-	//
-	// AND THE RECTANGLE MAY LEAVE THE CONTENT BOX, which is not an error:
-	// `cover` reaches every edge, so unless the box has the picture's own
-	// shape it hangs over two of them. §4.5 says a replaced element
-	// always clips to its content box, and a CLIP is a pair of commands
-	// this does not write yet -- stated as a law rather than hidden.
-	var id int32 = ImId(images, box)
-	if id < 0 {
-		return 0
-	}
-	objectfit.OfPlace(quad, ImAt(images, box, 5), ImAt(images, box, 1), ImAt(images, box, 2), ImAt(images, box, 3), ImAt(images, box, 4), ImAt(images, box, 14), ImAt(images, box, 15), ImAt(images, box, 6), ImAt(images, box, 7), ImAt(images, box, 8), ImAt(images, box, 9), ImAt(images, box, 10), ImAt(images, box, 11))
-	// `of-place` answers width, height, and the corner RELATIVE TO THE
-	// CONTENT BOX -- so the page position is the fragment's origin,
-	// plus the content box's inset, plus that corner. Three additions
-	// and not one, because each is measured from a different thing.
-	var w int32 = port.CellsAt(quad, 0)
-	var h int32 = port.CellsAt(quad, 1)
-	var ox int32 = port.CellsAt(quad, 2)
-	var oy int32 = port.CellsAt(quad, 3)
-	displaylist.DlPutImage(tape, id, lu.LuAdd(lu.LuAdd(x, ImAt(images, box, 12)), ox), lu.LuAdd(lu.LuAdd(y, ImAt(images, box, 13)), oy), w, h)
-	return 1
 }
 
 func dbStrokes(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, kind int32, quad *port.Cells, tape *port.Cells) int32 {
@@ -964,6 +933,71 @@ func dbLattice(lattice *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	return 1
 }
 
+func dbPicture(images *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	// One box's replaced content, as one image command -- in a clip of
+	// the content box when it would leave it or the box is round.
+	// Answers how many commands it wrote.
+	//
+	// css-images-3 §4.5's ARITHMETIC IS `of-place`'s AND NOT THIS ONE'S,
+	// which is the whole reason this function is short: `object-fit` and
+	// `object-position` are gated against Chrome by `bb objectfit`, and
+	// what was missing was a caller.
+	//
+	// AND A REPLACED ELEMENT CLIPS TO ITS CONTENT BOX (D926): §4.5's
+	// `cover` reaches every edge, so unless the box has the picture's own
+	// shape it hangs over two of them, and `none` may overhang all four.
+	// css-backgrounds-3 §4.3 rounds that clip by the content edge's
+	// radii. A picture inside a square box writes no clip at all.
+	var id int32 = ImId(images, box)
+	if id < 0 {
+		return 0
+	}
+	var it int32 = dbInset(colours, borders, box, border.BdTop(), clip.CpContent())
+	var ir int32 = dbInset(colours, borders, box, border.BdRight(), clip.CpContent())
+	var ib int32 = dbInset(colours, borders, box, border.BdBottom(), clip.CpContent())
+	var il int32 = dbInset(colours, borders, box, border.BdLeft(), clip.CpContent())
+	var cw int32 = lu.LuSub(lu.LuSub(w, il), ir)
+	var ch int32 = lu.LuSub(lu.LuSub(h, it), ib)
+	objectfit.OfPlace(quad, ImAt(images, box, 5), ImAt(images, box, 1), ImAt(images, box, 2), ImAt(images, box, 3), ImAt(images, box, 4), cw, ch, ImAt(images, box, 6), ImAt(images, box, 7), ImAt(images, box, 8), ImAt(images, box, 9), ImAt(images, box, 10), ImAt(images, box, 11))
+	// `of-place` answers width, height, and the corner RELATIVE TO
+	// THE CONTENT BOX -- so the page position is the fragment's
+	// origin, plus the content box's inset, plus that corner.
+	var iw int32 = port.CellsAt(quad, 0)
+	var ih int32 = port.CellsAt(quad, 1)
+	var ox int32 = port.CellsAt(quad, 2)
+	var oy int32 = port.CellsAt(quad, 3)
+	var over int32 = 0
+	if ox < 0 {
+		over = 1
+	}
+	if oy < 0 {
+		over = 1
+	}
+	if lu.LuAdd(ox, iw) > cw {
+		over = 1
+	}
+	if lu.LuAdd(oy, ih) > ch {
+		over = 1
+	}
+	var round int32 = dbOutline(radii, colours, borders, box, clip.CpContent(), x, y, w, h, path, quad)
+	var clipped int32 = 0
+	if round == 1 {
+		clipped = 1
+	}
+	if over == 1 {
+		clipped = 1
+	}
+	if clipped == 1 {
+		displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+	}
+	displaylist.DlPutImage(tape, id, lu.LuAdd(lu.LuAdd(x, il), ox), lu.LuAdd(lu.LuAdd(y, it), oy), iw, ih)
+	if clipped == 1 {
+		displaylist.DlPutUnclip(tape)
+		return 3
+	}
+	return 1
+}
+
 func dbMark(path *port.Cells, x int32, y int32, w int32, h int32, dot int32) int32 {
 	// One mark as a path: the rectangle for a dash, and for a dot the
 	// circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
@@ -1229,7 +1263,7 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 					// nothing to interleave -- and otherwise
 					// walks the line boxes. A box with an image
 					// has no text of its own.
-					var pic int32 = dbPicture(images, box, x, y, quad, tape)
+					var pic int32 = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += pic
 					if pic == 0 {
 						var g int32 = dbGlyphs(texts, runs, box, x, y, quad, tape)
@@ -1463,10 +1497,6 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 5000)
-	port.CellsPush(images, 64)
-	port.CellsPush(images, 128)
-	port.CellsPush(images, 3200)
-	port.CellsPush(images, 1600)
 	// AND THE BACKGROUND LATTICE: box 0 has one, box 1 has none, and
 	// box 2 is off the end. Box 0's step is NOUGHT down the block axis,
 	// which is `no-repeat` in that axis and one row of tiles.

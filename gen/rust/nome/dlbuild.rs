@@ -232,7 +232,7 @@ pub fn tx_owner(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
     return tx_cell(texts, r#box, 6, -1);
 }
 pub fn im_stride() -> i32 {
-    return 16;
+    return 12;
 }
 pub(crate) fn im_cell(images: &mut crate::port::Cells, r#box: i32, field: i32, absent: i32) -> i32 {
     if r#box < 0 {
@@ -410,36 +410,6 @@ pub(crate) fn db_shift(runs: &mut crate::port::Cells, from: i32, count: i32, dx:
         i += 1;
     }
     return count;
-}
-pub(crate) fn db_picture(images: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
-    // One box's replaced content, as one image command. Answers how many
-    // it wrote -- nought or one.
-    // 
-    // css-images-3 §4.5's ARITHMETIC IS `of-place`'s AND NOT THIS ONE'S,
-    // which is the whole reason this function is short: `object-fit` and
-    // `object-position` are gated against Chrome by `bb objectfit`, and
-    // what was missing was a caller.
-    // 
-    // AND THE RECTANGLE MAY LEAVE THE CONTENT BOX, which is not an error:
-    // `cover` reaches every edge, so unless the box has the picture's own
-    // shape it hangs over two of them. §4.5 says a replaced element
-    // always clips to its content box, and a CLIP is a pair of commands
-    // this does not write yet -- stated as a law rather than hidden.
-    let id: i32 = im_id(images, r#box);
-    if id < 0 {
-        return 0;
-    }
-    of_place(quad, im_at(images, r#box, 5), im_at(images, r#box, 1), im_at(images, r#box, 2), im_at(images, r#box, 3), im_at(images, r#box, 4), im_at(images, r#box, 14), im_at(images, r#box, 15), im_at(images, r#box, 6), im_at(images, r#box, 7), im_at(images, r#box, 8), im_at(images, r#box, 9), im_at(images, r#box, 10), im_at(images, r#box, 11));
-    // `of-place` answers width, height, and the corner RELATIVE TO THE
-    // CONTENT BOX -- so the page position is the fragment's origin,
-    // plus the content box's inset, plus that corner. Three additions
-    // and not one, because each is measured from a different thing.
-    let w: i32 = crate::port::cells_at(quad, 0);
-    let h: i32 = crate::port::cells_at(quad, 1);
-    let ox: i32 = crate::port::cells_at(quad, 2);
-    let oy: i32 = crate::port::cells_at(quad, 3);
-    dl_put_image(tape, id, lu_add(lu_add(x, im_at(images, r#box, 12)), ox), lu_add(lu_add(y, im_at(images, r#box, 13)), oy), w, h);
-    return 1;
 }
 pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, kind: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's decoration strokes of one KIND, each a filled rectangle
@@ -895,6 +865,70 @@ pub(crate) fn db_lattice(lattice: &mut crate::port::Cells, colours: &mut crate::
     }
     return 1;
 }
+pub(crate) fn db_picture(images: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // One box's replaced content, as one image command -- in a clip of
+    // the content box when it would leave it or the box is round.
+    // Answers how many commands it wrote.
+    // 
+    // css-images-3 §4.5's ARITHMETIC IS `of-place`'s AND NOT THIS ONE'S,
+    // which is the whole reason this function is short: `object-fit` and
+    // `object-position` are gated against Chrome by `bb objectfit`, and
+    // what was missing was a caller.
+    // 
+    // AND A REPLACED ELEMENT CLIPS TO ITS CONTENT BOX (D926): §4.5's
+    // `cover` reaches every edge, so unless the box has the picture's own
+    // shape it hangs over two of them, and `none` may overhang all four.
+    // css-backgrounds-3 §4.3 rounds that clip by the content edge's
+    // radii. A picture inside a square box writes no clip at all.
+    let id: i32 = im_id(images, r#box);
+    if id < 0 {
+        return 0;
+    }
+    let it: i32 = db_inset(colours, borders, r#box, bd_top(), cp_content());
+    let ir: i32 = db_inset(colours, borders, r#box, bd_right(), cp_content());
+    let ib: i32 = db_inset(colours, borders, r#box, bd_bottom(), cp_content());
+    let il: i32 = db_inset(colours, borders, r#box, bd_left(), cp_content());
+    let cw: i32 = lu_sub(lu_sub(w, il), ir);
+    let ch: i32 = lu_sub(lu_sub(h, it), ib);
+    of_place(quad, im_at(images, r#box, 5), im_at(images, r#box, 1), im_at(images, r#box, 2), im_at(images, r#box, 3), im_at(images, r#box, 4), cw, ch, im_at(images, r#box, 6), im_at(images, r#box, 7), im_at(images, r#box, 8), im_at(images, r#box, 9), im_at(images, r#box, 10), im_at(images, r#box, 11));
+    // `of-place` answers width, height, and the corner RELATIVE TO
+    // THE CONTENT BOX -- so the page position is the fragment's
+    // origin, plus the content box's inset, plus that corner.
+    let iw: i32 = crate::port::cells_at(quad, 0);
+    let ih: i32 = crate::port::cells_at(quad, 1);
+    let ox: i32 = crate::port::cells_at(quad, 2);
+    let oy: i32 = crate::port::cells_at(quad, 3);
+    let mut over: i32 = 0;
+    if ox < 0 {
+        over = 1;
+    }
+    if oy < 0 {
+        over = 1;
+    }
+    if lu_add(ox, iw) > cw {
+        over = 1;
+    }
+    if lu_add(oy, ih) > ch {
+        over = 1;
+    }
+    let round: i32 = db_outline(radii, colours, borders, r#box, cp_content(), x, y, w, h, path, quad);
+    let mut clipped: i32 = 0;
+    if round == 1 {
+        clipped = 1;
+    }
+    if over == 1 {
+        clipped = 1;
+    }
+    if clipped == 1 {
+        dl_put_clip(tape, ra_nonzero(), path);
+    }
+    dl_put_image(tape, id, lu_add(lu_add(x, il), ox), lu_add(lu_add(y, it), oy), iw, ih);
+    if clipped == 1 {
+        dl_put_unclip(tape);
+        return 3;
+    }
+    return 1;
+}
 pub(crate) fn db_mark(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, dot: i32) -> i32 {
     // One mark as a path: the rectangle for a dash, and for a dot the
     // circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
@@ -1157,7 +1191,7 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
                     // nothing to interleave -- and otherwise
                     // walks the line boxes. A box with an image
                     // has no text of its own.
-                    let pic: i32 = db_picture(images, r#box, x, y, quad, tape);
+                    let pic: i32 = db_picture(images, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
                     wrote += pic;
                     if pic == 0 {
                         let g: i32 = db_glyphs(texts, runs, r#box, x, y, quad, tape);
@@ -1390,10 +1424,6 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 0);
     crate::port::cells_push(images, 5000);
-    crate::port::cells_push(images, 64);
-    crate::port::cells_push(images, 128);
-    crate::port::cells_push(images, 3200);
-    crate::port::cells_push(images, 1600);
     // AND THE BACKGROUND LATTICE: box 0 has one, box 1 has none, and
     // box 2 is off the end. Box 0's step is NOUGHT down the block axis,
     // which is `no-repeat` in that axis and one row of tiles.
