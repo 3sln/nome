@@ -8916,6 +8916,15 @@ is worth looking at.
     the slack went negative, which is right for four of them and wrong for
     `flex-end` and `center`. Fixed, and the sweep no longer skips the
     overflow side. See D343.
+  - [ ] **A flex container laid out on the page** — found at D937's survey:
+    every module above is gated as an ALGORITHM and nothing calls one, so a
+    `display: flex` box is laid out as a block and its items stack. It wants
+    a per-box arena of the flex properties from the hosts (direction, wrap,
+    the three alignments, grow, shrink, basis, gaps, order) and a branch in
+    `bl-layout` that collects the items, resolves their main sizes with
+    `fx-resolve`, lays each out at its used main size -- which needs a way to
+    give `bl-layout` an inline size the item's own `width` does not say --
+    and places them by `nome.flexmain` and `nome.flexcross`.
   - [ ] **`visibility: collapse`** (§9.4 step 10) — a second layout round
     with strut sizes rather than arithmetic: `note the cross size of the
     line they're in as the item's strut size, and RESTART LAYOUT FROM THE
@@ -9033,6 +9042,11 @@ is worth looking at.
     MAXIMUM rather than a share. §12.8's stretch does not run under either
     constraint, because it wants `remaining positive, DEFINITE free
     space`. See D382.
+  - [ ] **A grid container laid out on the page** — the same gap as
+    flexbox's (D937's survey): placement and track sizing are gated as
+    algorithms and no layout calls them, so `display: grid` is laid out as a
+    block. It wants the hosts' grid properties in an arena and a `bl-layout`
+    branch that places, sizes the tracks and lays each item out in its area.
 - [~] **P4.4 — Subgrid.** `kin/subgrid.kin`, `bb subgrid` — **31 of 31**
   over 10 parents, eight mutations, none surviving. css-grid-2 §9: a
   subgridded axis has no track sizing functions of its own, so the module is
