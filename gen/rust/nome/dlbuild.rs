@@ -13,7 +13,7 @@ use crate::nome::round::*;
 use crate::nome::wm::*;
 
 pub fn bg_stride() -> i32 {
-    return 2;
+    return 3;
 }
 pub fn bg_none() -> i32 {
     return -1;
@@ -26,6 +26,17 @@ pub fn bg_space(colours: &mut crate::port::Cells, r#box: i32) -> i32 {
     let at: i32 = r#box * bg_stride();
     if (at + 1) >= crate::port::cells_len(colours) {
         return bg_none();
+    }
+    return crate::port::cells_at(colours, at);
+}
+pub fn bg_opacity(colours: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // A box's `opacity` as an alpha, 255 where the arena says none.
+    if r#box < 0 {
+        return 255;
+    }
+    let at: i32 = (r#box * bg_stride()) + 2;
+    if at >= crate::port::cells_len(colours) {
+        return 255;
     }
     return crate::port::cells_at(colours, at);
 }
@@ -300,6 +311,12 @@ pub(crate) fn db_answers(phase: i32) -> i32 {
         return 1;
     }
     if phase == pa_bg_image() {
+        return 1;
+    }
+    if phase == pa_group_begin() {
+        return 1;
+    }
+    if phase == pa_group_end() {
         return 1;
     }
     return 0;
@@ -580,6 +597,18 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
                     let t: i32 = db_lattice(lattice, r#box, x, y, tape);
                     wrote += t;
                 }
+                // A GROUP'S TWO ENDS (D918), at the box's opacity.
+                // Both ask the SAME box's placement, so on a page
+                // the group lands on they pair, and on one it
+                // does not neither is written.
+                if phase == pa_group_begin() {
+                    dl_put_group(tape, bg_opacity(colours, r#box));
+                    wrote += 1;
+                }
+                if phase == pa_group_end() {
+                    dl_put_ungroup(tape);
+                    wrote += 1;
+                }
                 if phase == pa_content() {
                     // A REPLACED ELEMENT'S CONTENT OR A TEXT
                     // BOX'S, and never both: Appendix E's step
@@ -677,10 +706,13 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     // `4278190335` is only opaque until a language types it.
     crate::port::cells_push(colours, 1);
     crate::port::cells_push(colours, 16711935);
+    crate::port::cells_push(colours, 255);
     crate::port::cells_push(colours, bg_none());
     crate::port::cells_push(colours, 0);
+    crate::port::cells_push(colours, 255);
     crate::port::cells_push(colours, 2);
     crate::port::cells_push(colours, 65535);
+    crate::port::cells_push(colours, 255);
     // AND THE BORDERS: box 0 has four bands of unequal width, which is
     // what makes the mitre visible -- equal widths are the one case a
     // forty-five degree split gets right. Box 1 has a `dashed` side

@@ -19,6 +19,7 @@
                                   bi-stride bi-id bi-at dk-beneath
                                   dk-through]]
             [nome.displaylist :refer [dl-walkable dl-count dl-op dl-fill
+                                      dl-group dl-ungroup dl-group-alpha
                                       dl-fill-colour dl-fill-space
                                       dl-fill-path-at dl-fill-path-len
                                       dl-arg dl-next dl-glyphs
@@ -32,7 +33,8 @@
                                       dl-tile-tw dl-tile-th dl-tile-sx
                                       dl-tile-sy dl-tile-ox dl-tile-oy]]
             [nome.paint :refer [pa-bg-color pa-border pa-bg-image
-                                pa-content]]
+                                pa-content pa-group-begin pa-group-end
+                                pa-group-marks]]
             [nome.objectfit :refer [of-fill of-contain of-cover of-none]]
             [nome.border :refer [bd-top bd-right bd-bottom bd-left bd-sides
                                  bd-none bd-hidden bd-solid bd-dashed]]
@@ -77,6 +79,8 @@
 (defn ^I32 push-bg [^:mut ^Cells colours ^I32 space ^I32 colour]
   (cells-push colours space)
   (cells-push colours colour)
+  (comment "AND OPAQUE (D918).")
+  (cells-push colours 255)
   (return 0))
 
 (defn ^I32 push-band [^:mut ^Cells borders ^I32 style ^I32 width ^I32 space
@@ -426,6 +430,60 @@
     (assert-eq (dl-glyph-count tape 0) 2 "with two glyphs on it")
     (assert-eq (dl-glyph-id tape 0 0) 40 "the first is the first")
     (assert-eq (dl-glyph-id tape 0 1) 41 "and the second the second")))
+
+(defn ^I32 push-pbox [^:mut ^Cells boxes ^I32 parent]
+  (comment "One in-flow block in `nome.paint`'s six cells, under `parent`.")
+  (cells-push boxes parent) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes 1) (cells-push boxes 0) (cells-push boxes 0)
+  (return 0))
+
+;; A GROUP BRACKETS ITS SUBTREE'S STEPS (D918): boxes 0, 1 (in 0), 2 (in 1)
+;; and 3 (in 0), and a group on box 1 opens before box 1's first step and closes
+;; after box 2's last -- and box 3, a sibling, stays outside.
+(deftest test-a-group-brackets-its-subtree
+  (let [^:mut ^Cells boxes (new-cells) ^:mut ^Cells steps (new-cells)
+        ^:mut ^Cells out (new-cells)]
+    (comment "Six cells a box: parent, kind, positioned, z-auto, z, floats.")
+    (push-pbox boxes -1)
+    (push-pbox boxes 0)
+    (push-pbox boxes 1)
+    (push-pbox boxes 0)
+    (cells-push steps 0) (cells-push steps (pa-bg-color))
+    (cells-push steps 1) (cells-push steps (pa-bg-color))
+    (cells-push steps 2) (cells-push steps (pa-content))
+    (cells-push steps 3) (cells-push steps (pa-bg-color))
+    (assert-eq (pa-group-marks boxes steps 1 out) 1 "box 1 has steps")
+    (assert-eq (cells-len out) 12 "two more steps")
+    (assert-eq (cells-at out 3) (pa-group-begin) "opening after box 0's")
+    (assert-eq (cells-at out 2) 1 "on box 1")
+    (assert-eq (cells-at out 8) 1 "and closing after box 2's")
+    (assert-eq (cells-at out 9) (pa-group-end) "with box 1's end")
+    (assert-eq (cells-at out 10) 3 "before box 3")))
+
+;; AND A GROUP IS A GROUP ON THE TAPE (D918): its two ends around the box's own
+;; steps, the opening one carrying the box's opacity out of the colour arena.
+(deftest test-a-group-is-written-at-its-alpha
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^:mut ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-group-begin))
+    (push-step order 0 (pa-bg-color))
+    (push-step order 0 (pa-group-end))
+    (push-place placed 0 0 0 128 256)
+    (cells-push colours 1) (cells-push colours 99) (cells-push colours 128)
+    (assert-eq (db-page order placed frags colours borders texts runs images lattice 0
+                        (wm-horizontal-tb) path quad tape) 3
+               "a group, a fill and the end of the group")
+    (assert-eq (dl-op tape 0) (dl-group) "the group opens first")
+    (assert-eq (dl-group-alpha tape 0) 128 "at the box's opacity")
+    (let [^I32 second (dl-next tape 0)]
+      (assert-eq (dl-op tape second) (dl-fill) "then the background")
+      (let [^I32 third (dl-next tape second)]
+        (assert-eq (dl-op tape third) (dl-ungroup) "and the group closes")))))
 
 ;; A LINE IN TWO FACES IS TWO GLYPH RUNS (D914): a glyph whose id carries
 ;; `face + 1` above it is drawn in that face, one with nothing above it in the

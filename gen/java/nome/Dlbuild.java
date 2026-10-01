@@ -6,7 +6,7 @@ package nome;
 
 public final class Dlbuild {
     public static int bgStride() {
-        return 2;
+        return 3;
     }
     public static int bgNone() {
         return -1;
@@ -19,6 +19,17 @@ public final class Dlbuild {
         int at = box * bgStride();
         if ((at + 1) >= nome.Port.cellsLen(colours)) {
             return bgNone();
+        }
+        return nome.Port.cellsAt(colours, at);
+    }
+    public static int bgOpacity(nome.Port.Cells colours, int box) {
+        // A box's `opacity` as an alpha, 255 where the arena says none.
+        if (box < 0) {
+            return 255;
+        }
+        int at = (box * bgStride()) + 2;
+        if (at >= nome.Port.cellsLen(colours)) {
+            return 255;
         }
         return nome.Port.cellsAt(colours, at);
     }
@@ -293,6 +304,12 @@ public final class Dlbuild {
             return 1;
         }
         if (phase == Paint.paBgImage()) {
+            return 1;
+        }
+        if (phase == Paint.paGroupBegin()) {
+            return 1;
+        }
+        if (phase == Paint.paGroupEnd()) {
             return 1;
         }
         return 0;
@@ -573,6 +590,18 @@ public final class Dlbuild {
                         int t = dbLattice(lattice, box, x, y, tape);
                         wrote += t;
                     }
+                    // A GROUP'S TWO ENDS (D918), at the box's opacity.
+                    // Both ask the SAME box's placement, so on a page
+                    // the group lands on they pair, and on one it
+                    // does not neither is written.
+                    if (phase == Paint.paGroupBegin()) {
+                        Displaylist.dlPutGroup(tape, bgOpacity(colours, box));
+                        wrote += 1;
+                    }
+                    if (phase == Paint.paGroupEnd()) {
+                        Displaylist.dlPutUngroup(tape);
+                        wrote += 1;
+                    }
                     if (phase == Paint.paContent()) {
                         // A REPLACED ELEMENT'S CONTENT OR A TEXT
                         // BOX'S, and never both: Appendix E's step
@@ -670,10 +699,13 @@ public final class Dlbuild {
         // `4278190335` is only opaque until a language types it.
         nome.Port.cellsPush(colours, 1);
         nome.Port.cellsPush(colours, 16711935);
+        nome.Port.cellsPush(colours, 255);
         nome.Port.cellsPush(colours, bgNone());
         nome.Port.cellsPush(colours, 0);
+        nome.Port.cellsPush(colours, 255);
         nome.Port.cellsPush(colours, 2);
         nome.Port.cellsPush(colours, 65535);
+        nome.Port.cellsPush(colours, 255);
         // AND THE BORDERS: box 0 has four bands of unequal width, which is
         // what makes the mitre visible -- equal widths are the one case a
         // forty-five degree split gets right. Box 1 has a `dashed` side

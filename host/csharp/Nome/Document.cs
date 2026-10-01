@@ -2374,6 +2374,13 @@ public sealed class Document {
                     z = parsed;
                     zauto = 0;
                 }
+                // AND `opacity` BELOW ONE MAKES A STACKING CONTEXT (D918).
+                if (OpacityOf(el) < 255) {
+                    int bits = nome.Paint.PaTrOpacity();
+                    posed = nome.Paint.PaAsPositioned(posed, bits);
+                    z = nome.Paint.PaAsZ(z, zauto, bits);
+                    zauto = nome.Paint.PaAsZAuto(zauto, bits);
+                }
             }
             nome.Port.CellsPush(outp, parent[b]);
             nome.Port.CellsPush(outp, kind);
@@ -2429,8 +2436,28 @@ public sealed class Document {
             }
             nome.Port.CellsPush(outp, space);
             nome.Port.CellsPush(outp, word);
+            // AND THE BOX'S `opacity` AS AN ALPHA (D918).
+            nome.Port.CellsPush(outp, el >= 0 ? OpacityOf(el) : 255);
         }
         return n;
+    }
+
+    /// <summary>An element's `opacity` as an alpha from 0 to 255 (D918); see
+    /// the Go host's `opacityOf`.</summary>
+    internal int OpacityOf(int el) {
+        if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) return 255;
+        string v = Value(el, "opacity").Trim();
+        double scale = 1.0;
+        if (v.EndsWith("%")) {
+            v = v.Substring(0, v.Length - 1).Trim();
+            scale = 0.01;
+        }
+        if (!double.TryParse(v, System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out double f)) {
+            return 255;
+        }
+        f = System.Math.Max(0.0, System.Math.Min(1.0, f * scale));
+        return (int) System.Math.Floor(f * 255 + 0.5);
     }
 
     /// <summary>`NoColour` is outside the range of a 32-bit word, which is how

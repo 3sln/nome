@@ -4331,6 +4331,15 @@ func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 					zauto, z = 0, int32(v)
 				}
 			}
+			// AND `opacity` BELOW ONE MAKES A STACKING CONTEXT (D918), which is
+			// the trigger `nome.paint` already knew and no host reported: the
+			// box paints at the order a positioned `z-index: 0` box would, and
+			// as a unit, which is what lets its steps be bracketed as a group.
+			if d.opacityOf(el) < 255 {
+				bits := paint.PaTrOpacity()
+				posed, z, zauto = paint.PaAsPositioned(posed, bits),
+					paint.PaAsZ(z, zauto, bits), paint.PaAsZAuto(zauto, bits)
+			}
 		}
 		port.CellsPush(out, parent[b])
 		port.CellsPush(out, kind)
@@ -4393,8 +4402,41 @@ func (d *Document) Backgrounds(e *Engine, out *port.Cells) int32 {
 		}
 		port.CellsPush(out, space)
 		port.CellsPush(out, word)
+		// AND THE BOX'S `opacity` AS AN ALPHA (D918), the arena's third cell.
+		alpha := int32(255)
+		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 {
+			alpha = d.opacityOf(el)
+		}
+		port.CellsPush(out, alpha)
 	}
 	return n
+}
+
+// opacityOf is an element's `opacity` as an alpha from 0 to 255 (D918): a number
+// or a percentage, clamped to [0, 1] as css-color-4 §3.2 says, rounded half up.
+// A text node has none of its own and answers opaque, since its element's group
+// already holds it.
+func (d *Document) opacityOf(el int32) int32 {
+	if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 255
+	}
+	v := strings.TrimSpace(d.Value(el, "opacity"))
+	scale := 1.0
+	if strings.HasSuffix(v, "%") {
+		v, scale = strings.TrimSuffix(v, "%"), 0.01
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return 255
+	}
+	f *= scale
+	if f < 0 {
+		f = 0
+	}
+	if f > 1 {
+		f = 1
+	}
+	return int32(math.Floor(f*255 + 0.5))
 }
 
 // Images fills `nome.dlbuild`'s image arena -- sixteen cells a box -- from the
@@ -6846,6 +6888,15 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	steps := port.NewCells()
 	paint.PaOrder(order, steps)
 	d.Backgrounds(e, colours)
+	// AND A GROUP AROUND EVERY BOX WHOSE `opacity` IS BELOW ONE (D918), each
+	// bracketing its own subtree's steps; nested ones nest.
+	for b := int32(0); b < paint.PaCount(order); b++ {
+		if dlbuild.BgOpacity(colours, b) < 255 {
+			marked := port.NewCells()
+			paint.PaGroupMarks(order, steps, b, marked)
+			steps = marked
+		}
+	}
 	d.Borders(e, borders)
 	d.Images(e, images)
 	d.Lattices(e, lattice)

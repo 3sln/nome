@@ -1721,6 +1721,13 @@ public final class Document {
                         // `auto`, which is what it already is.
                     }
                 }
+                // AND `opacity` BELOW ONE MAKES A STACKING CONTEXT (D918).
+                if (opacityOf(el) < 255) {
+                    int bits = nome.Paint.paTrOpacity();
+                    posed = nome.Paint.paAsPositioned(posed, bits);
+                    z = nome.Paint.paAsZ(z, zauto, bits);
+                    zauto = nome.Paint.paAsZAuto(zauto, bits);
+                }
             }
             nome.Port.cellsPush(out, parent[b]);
             nome.Port.cellsPush(out, kind);
@@ -1776,8 +1783,29 @@ public final class Document {
             }
             nome.Port.cellsPush(out, space);
             nome.Port.cellsPush(out, word);
+            // AND THE BOX'S `opacity` AS AN ALPHA (D918).
+            nome.Port.cellsPush(out, el >= 0 ? opacityOf(el) : 255);
         }
         return n;
+    }
+
+    /** An element's `opacity` as an alpha from 0 to 255 (D918); see the Go host's `opacityOf`. */
+    int opacityOf(int el) {
+        if (el < 0 || nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) return 255;
+        String v = value(el, "opacity").trim();
+        double scale = 1.0;
+        if (v.endsWith("%")) {
+            v = v.substring(0, v.length() - 1).trim();
+            scale = 0.01;
+        }
+        double f;
+        try {
+            f = Double.parseDouble(v) * scale;
+        } catch (NumberFormatException ex) {
+            return 255;
+        }
+        f = Math.max(0.0, Math.min(1.0, f));
+        return (int) Math.floor(f * 255 + 0.5);
     }
 
     /**

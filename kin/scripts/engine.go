@@ -1395,6 +1395,47 @@ func main() {
 	check("an em in background-size and background-position is the element's",
 		fmt.Sprint(displaylist.DlTileTw(emSize, 0) == displaylist.DlTileTw(pxSize, 0),
 			displaylist.DlTileOx(emPos, 0) == displaylist.DlTileOx(pxPos, 0)), "true true")
+	// AND `opacity` IS A GROUP (D918): no host read it, so a half-transparent
+	// box painted opaque. Its steps are bracketed by a group at its alpha now --
+	// ONE group around everything it holds, not an alpha on each command, which
+	// is css-color-4 §3.2's `rendered into an offscreen image` and the
+	// difference wherever two of its parts overlap.
+	opsOf := func(tape *port.Cells) string {
+		var b strings.Builder
+		for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+			op := displaylist.DlOp(tape, at)
+			fmt.Fprint(&b, op)
+			if op == displaylist.DlGroup() {
+				fmt.Fprintf(&b, "@%d", displaylist.DlGroupAlpha(tape, at))
+			}
+			b.WriteString(" ")
+		}
+		return strings.TrimSpace(b.String())
+	}
+	opDoc := func(body string) *port.Cells {
+		return dlImg(`<html><head><style>body{margin:0;display:contents}</style></head><body>`+
+			body+`</body></html>`, 0)
+	}
+	check("a box with opacity is a group at its alpha",
+		opsOf(opDoc(`<div style="opacity:0.5;background-color:#ff0000;width:10px;height:10px"></div>`)),
+		"7@128 1 8")
+	check("and one at opacity 1 is none",
+		opsOf(opDoc(`<div style="opacity:1;background-color:#ff0000;width:10px;height:10px"></div>`)),
+		"1")
+	// AND OPACITY MAKES A STACKING CONTEXT, which is what keeps the group whole:
+	// A holds a `z-index: 1` child and is followed by an in-flow B. A is painted
+	// as a unit after B, the child inside it -- where without the trigger the
+	// child would belong to the root's context and B's fill would land inside
+	// A's group.
+	check("a translucent box is a stacking context its group holds whole",
+		opsOf(opDoc(`<div style="opacity:0.5;background-color:#ff0000;height:10px">`+
+			`<div style="position:relative;z-index:1;background-color:#0000ff;height:5px"></div></div>`+
+			`<div style="background-color:#00ff00;height:10px"></div>`)),
+		"1 7@128 1 1 8")
+	check("and what it holds is inside the one group",
+		opsOf(opDoc(`<div style="opacity:50%"><div style="background-color:#ff0000;height:10px"></div>`+
+			`<div style="background-color:#0000ff;height:10px;margin-top:-5px"></div></div>`)),
+		"7@128 1 1 8")
 	// AND A BACKGROUND COLOUR AND A BACKGROUND IMAGE ARE TWO COMMANDS, the colour
 	// UNDER the image -- Appendix E's step 2 before its step 3.
 	tapeBoth3 := dlImg(`<html><head><style>body{margin:0;display:contents}`+

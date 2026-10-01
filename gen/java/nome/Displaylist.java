@@ -30,6 +30,19 @@ public final class Displaylist {
     public static int dlClipPop() {
         return 5;
     }
+    public static int dlGroup() {
+        // A GROUP, composited as one (D918): everything until its
+        // `dl-ungroup` is drawn first and the result painted at the
+        // group's alpha, 0 to 255. NOT a per-command alpha, which is the
+        // whole point: CSS 2.1's `opacity` is applied to the RENDERED
+        // element, and halving each part of it and halving the whole
+        // differ wherever the parts overlap (D396). A pair and not a
+        // container, like a clip, so a tape stays flat.
+        return 7;
+    }
+    public static int dlUngroup() {
+        return 8;
+    }
     public static int dlTile() {
         // An image repeated on a LATTICE, clipped to a rectangle: a
         // background. A lattice and not a list of rectangles, which is what
@@ -223,6 +236,20 @@ public final class Displaylist {
         nome.Port.cellsPush(tape, rule);
         dlCopy(path, tape);
         return 0;
+    }
+    public static int dlPutGroup(nome.Port.Cells tape, int alpha) {
+        nome.Port.cellsPush(tape, dlGroup());
+        nome.Port.cellsPush(tape, 1);
+        nome.Port.cellsPush(tape, alpha);
+        return 0;
+    }
+    public static int dlPutUngroup(nome.Port.Cells tape) {
+        nome.Port.cellsPush(tape, dlUngroup());
+        nome.Port.cellsPush(tape, 0);
+        return 0;
+    }
+    public static int dlGroupAlpha(nome.Port.Cells tape, int at) {
+        return dlArg(tape, at, 0);
     }
     public static int dlPutUnclip(nome.Port.Cells tape) {
         nome.Port.cellsPush(tape, dlClipPop());

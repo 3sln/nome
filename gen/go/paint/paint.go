@@ -93,6 +93,14 @@ func PaOutline() int32 {
 	return 7
 }
 
+func PaGroupBegin() int32 {
+	return 100
+}
+
+func PaGroupEnd() int32 {
+	return 101
+}
+
 func PaTableLayer(i int32) int32 {
 	// Appendix E's table order, which is the same list in step 2 and
 	// step 4: `table backgrounds (color then image) ... column group
@@ -486,6 +494,62 @@ func paLeast(boxes *port.Cells, g int32, sign int32, after int32) int32 {
 		i += 1
 	}
 	return best
+}
+
+func paWithin(boxes *port.Cells, b int32, g int32) int32 {
+	// Is box `b` box `g` or inside it?
+	var q int32 = b
+	for q >= 0 {
+		if q == g {
+			return 1
+		}
+		q = PaParent(boxes, q)
+	}
+	return 0
+}
+
+func PaGroupMarks(boxes *port.Cells, steps *port.Cells, g int32, out *port.Cells) int32 {
+	// `steps` with box `g`'s range bracketed by `pa-group-begin` and
+	// `pa-group-end` (D918), into `out`. Answers 1, or nought where no
+	// step is in `g`'s subtree and `out` is `steps` unchanged.
+	//
+	// THE RANGE IS FROM THE FIRST STEP IN THE SUBTREE TO THE LAST, and
+	// that is the unit: `g` makes a stacking context (the host reports
+	// `opacity` as a trigger through `pa-as-positioned`), a stacking
+	// context is painted atomically, and every descendant of one belongs
+	// to it. A caller brackets each group in turn, feeding one answer
+	// to the next; nested groups nest because each range is its own
+	// subtree's.
+	port.CellsDrop(out, 0)
+	var n int32 = port.CellsLen(steps) / 2
+	var first int32 = -1
+	var last int32 = -1
+	var i int32 = 0
+	for i < n {
+		if paWithin(boxes, port.CellsAt(steps, i*2), g) == 1 {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+		i += 1
+	}
+	var k int32 = 0
+	for k < n {
+		if k == first {
+			paEmit(out, g, PaGroupBegin())
+		}
+		port.CellsPush(out, port.CellsAt(steps, k*2))
+		port.CellsPush(out, port.CellsAt(steps, (k*2)+1))
+		if k == last {
+			paEmit(out, g, PaGroupEnd())
+		}
+		k += 1
+	}
+	if first < 0 {
+		return 0
+	}
+	return 1
 }
 
 func PaUnit(boxes *port.Cells, g int32, mode int32, out *port.Cells) int32 {

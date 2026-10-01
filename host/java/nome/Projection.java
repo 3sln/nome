@@ -101,6 +101,14 @@ public final class Projection {
         nome.Paint.paOrder(order, steps);
         nome.Port.Cells colours = nome.Port.newCells();
         d.backgrounds(e, colours);
+        // AND A GROUP AROUND EVERY BOX WHOSE `opacity` IS BELOW ONE (D918).
+        for (int b = 0; b < nome.Paint.paCount(order); b++) {
+            if (nome.Dlbuild.bgOpacity(colours, b) < 255) {
+                nome.Port.Cells marked = nome.Port.newCells();
+                nome.Paint.paGroupMarks(order, steps, b, marked);
+                steps = marked;
+            }
+        }
         nome.Port.Cells borders = nome.Port.newCells();
         d.borders(e, borders);
         nome.Port.Cells images = nome.Port.newCells();

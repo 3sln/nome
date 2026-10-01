@@ -27,6 +27,19 @@ pub fn dl_clip_push() -> i32 {
 pub fn dl_clip_pop() -> i32 {
     return 5;
 }
+pub fn dl_group() -> i32 {
+    // A GROUP, composited as one (D918): everything until its
+    // `dl-ungroup` is drawn first and the result painted at the
+    // group's alpha, 0 to 255. NOT a per-command alpha, which is the
+    // whole point: CSS 2.1's `opacity` is applied to the RENDERED
+    // element, and halving each part of it and halving the whole
+    // differ wherever the parts overlap (D396). A pair and not a
+    // container, like a clip, so a tape stays flat.
+    return 7;
+}
+pub fn dl_ungroup() -> i32 {
+    return 8;
+}
 pub fn dl_tile() -> i32 {
     // An image repeated on a LATTICE, clipped to a rectangle: a
     // background. A lattice and not a list of rectangles, which is what
@@ -220,6 +233,20 @@ pub fn dl_put_clip(mut tape: &mut crate::port::Cells, rule: i32, path: &mut crat
     crate::port::cells_push(tape, rule);
     dl_copy(path, tape);
     return 0;
+}
+pub fn dl_put_group(mut tape: &mut crate::port::Cells, alpha: i32) -> i32 {
+    crate::port::cells_push(tape, dl_group());
+    crate::port::cells_push(tape, 1);
+    crate::port::cells_push(tape, alpha);
+    return 0;
+}
+pub fn dl_put_ungroup(mut tape: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(tape, dl_ungroup());
+    crate::port::cells_push(tape, 0);
+    return 0;
+}
+pub fn dl_group_alpha(tape: &mut crate::port::Cells, at: i32) -> i32 {
+    return dl_arg(tape, at, 0);
 }
 pub fn dl_put_unclip(mut tape: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(tape, dl_clip_pop());

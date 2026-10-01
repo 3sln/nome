@@ -38,6 +38,21 @@ func DlClipPop() int32 {
 	return 5
 }
 
+func DlGroup() int32 {
+	// A GROUP, composited as one (D918): everything until its
+	// `dl-ungroup` is drawn first and the result painted at the
+	// group's alpha, 0 to 255. NOT a per-command alpha, which is the
+	// whole point: CSS 2.1's `opacity` is applied to the RENDERED
+	// element, and halving each part of it and halving the whole
+	// differ wherever the parts overlap (D396). A pair and not a
+	// container, like a clip, so a tape stays flat.
+	return 7
+}
+
+func DlUngroup() int32 {
+	return 8
+}
+
 func DlTile() int32 {
 	// An image repeated on a LATTICE, clipped to a rectangle: a
 	// background. A lattice and not a list of rectangles, which is what
@@ -244,6 +259,23 @@ func DlPutClip(tape *port.Cells, rule int32, path *port.Cells) int32 {
 	port.CellsPush(tape, rule)
 	dlCopy(path, tape)
 	return 0
+}
+
+func DlPutGroup(tape *port.Cells, alpha int32) int32 {
+	port.CellsPush(tape, DlGroup())
+	port.CellsPush(tape, 1)
+	port.CellsPush(tape, alpha)
+	return 0
+}
+
+func DlPutUngroup(tape *port.Cells) int32 {
+	port.CellsPush(tape, DlUngroup())
+	port.CellsPush(tape, 0)
+	return 0
+}
+
+func DlGroupAlpha(tape *port.Cells, at int32) int32 {
+	return DlArg(tape, at, 0)
 }
 
 func DlPutUnclip(tape *port.Cells) int32 {

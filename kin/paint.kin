@@ -92,6 +92,15 @@
   (comment "in the steps above.)` -- a recommendation, so it is taken.")
   (return 7))
 
+;; AND A GROUP'S TWO ENDS (D918), which are not Appendix E's -- it has no
+;; `opacity` -- but css-color-4 §3.2's: an element with `opacity` below one is a
+;; stacking context whose contents are rendered into an offscreen image and
+;; composited at that alpha. Its steps are CONTIGUOUS, because a stacking
+;; context is painted as a unit, so the two ends bracket a range of the order.
+;; Numbered far from the rest so no table or text layer can meet them.
+(defn ^:pub ^I32 pa-group-begin [] (return 100))
+(defn ^:pub ^I32 pa-group-end [] (return 101))
+
 (defn ^:pub ^I32 pa-table-layer [^I32 i]
   (comment "Appendix E's table order, which is the same list in step 2 and")
   (comment "step 4: `table backgrounds (color then image) ... column group")
@@ -437,6 +446,52 @@
                                         (set best i)))))))))))))
           (set i (+ i 1))))
     (return best)))
+
+(defn ^I32 pa-within [^Cells boxes ^I32 b ^I32 g]
+  (comment "Is box `b` box `g` or inside it?")
+  (let [^:mut ^I32 q b]
+    (while (>= q 0)
+      (do (if (== q g)
+            (return 1))
+          (set q (pa-parent boxes q))))
+    (return 0)))
+
+(defn ^:pub ^I32 pa-group-marks [^Cells boxes ^Cells steps ^I32 g
+                                 ^:mut ^Cells out]
+  (comment "`steps` with box `g`'s range bracketed by `pa-group-begin` and")
+  (comment "`pa-group-end` (D918), into `out`. Answers 1, or nought where no")
+  (comment "step is in `g`'s subtree and `out` is `steps` unchanged.")
+  (comment "")
+  (comment "THE RANGE IS FROM THE FIRST STEP IN THE SUBTREE TO THE LAST, and")
+  (comment "that is the unit: `g` makes a stacking context (the host reports")
+  (comment "`opacity` as a trigger through `pa-as-positioned`), a stacking")
+  (comment "context is painted atomically, and every descendant of one belongs")
+  (comment "to it. A caller brackets each group in turn, feeding one answer")
+  (comment "to the next; nested groups nest because each range is its own")
+  (comment "subtree's.")
+  (cells-drop out 0)
+  (let [^I32 n (quot (cells-len steps) 2)
+        ^:mut ^I32 first -1
+        ^:mut ^I32 last -1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (pa-within boxes (cells-at steps (* i 2)) g) 1)
+            (do (if (< first 0)
+                  (set first i))
+                (set last i)))
+          (set i (+ i 1))))
+    (let [^:mut ^I32 k 0]
+      (while (< k n)
+        (do (if (== k first)
+              (pa-emit out g (pa-group-begin)))
+            (cells-push out (cells-at steps (* k 2)))
+            (cells-push out (cells-at steps (+ (* k 2) 1)))
+            (if (== k last)
+              (pa-emit out g (pa-group-end)))
+            (set k (+ k 1)))))
+    (if (< first 0)
+      (return 0))
+    (return 1)))
 
 (defn ^:pub ^I32 pa-unit [^Cells boxes ^I32 g ^I32 mode ^:mut ^Cells out]
   (comment "One painting unit: `mode` 0 is a real stacking context and")

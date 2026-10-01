@@ -75,6 +75,12 @@ public final class Paint {
         // in the steps above.)` -- a recommendation, so it is taken.
         return 7;
     }
+    public static int paGroupBegin() {
+        return 100;
+    }
+    public static int paGroupEnd() {
+        return 101;
+    }
     public static int paTableLayer(int i) {
         // Appendix E's table order, which is the same list in step 2 and
         // step 4: `table backgrounds (color then image) ... column group
@@ -438,6 +444,60 @@ public final class Paint {
             i += 1;
         }
         return best;
+    }
+    public static int paWithin(nome.Port.Cells boxes, int b, int g) {
+        // Is box `b` box `g` or inside it?
+        int q = b;
+        while (q >= 0) {
+            if (q == g) {
+                return 1;
+            }
+            q = paParent(boxes, q);
+        }
+        return 0;
+    }
+    public static int paGroupMarks(nome.Port.Cells boxes, nome.Port.Cells steps, int g, nome.Port.Cells out) {
+        // `steps` with box `g`'s range bracketed by `pa-group-begin` and
+        // `pa-group-end` (D918), into `out`. Answers 1, or nought where no
+        // step is in `g`'s subtree and `out` is `steps` unchanged.
+        // 
+        // THE RANGE IS FROM THE FIRST STEP IN THE SUBTREE TO THE LAST, and
+        // that is the unit: `g` makes a stacking context (the host reports
+        // `opacity` as a trigger through `pa-as-positioned`), a stacking
+        // context is painted atomically, and every descendant of one belongs
+        // to it. A caller brackets each group in turn, feeding one answer
+        // to the next; nested groups nest because each range is its own
+        // subtree's.
+        nome.Port.cellsDrop(out, 0);
+        int n = nome.Port.cellsLen(steps) / 2;
+        int first = -1;
+        int last = -1;
+        int i = 0;
+        while (i < n) {
+            if (paWithin(boxes, nome.Port.cellsAt(steps, i * 2), g) == 1) {
+                if (first < 0) {
+                    first = i;
+                }
+                last = i;
+            }
+            i += 1;
+        }
+        int k = 0;
+        while (k < n) {
+            if (k == first) {
+                paEmit(out, g, paGroupBegin());
+            }
+            nome.Port.cellsPush(out, nome.Port.cellsAt(steps, k * 2));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(steps, (k * 2) + 1));
+            if (k == last) {
+                paEmit(out, g, paGroupEnd());
+            }
+            k += 1;
+        }
+        if (first < 0) {
+            return 0;
+        }
+        return 1;
     }
     public static int paUnit(nome.Port.Cells boxes, int g, int mode, nome.Port.Cells out) {
         // One painting unit: `mode` 0 is a real stacking context and

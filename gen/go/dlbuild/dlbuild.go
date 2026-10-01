@@ -18,7 +18,7 @@ import (
 )
 
 func BgStride() int32 {
-	return 2
+	return 3
 }
 
 func BgNone() int32 {
@@ -33,6 +33,18 @@ func BgSpace(colours *port.Cells, box int32) int32 {
 	var at int32 = box * BgStride()
 	if (at + 1) >= port.CellsLen(colours) {
 		return BgNone()
+	}
+	return port.CellsAt(colours, at)
+}
+
+func BgOpacity(colours *port.Cells, box int32) int32 {
+	// A box's `opacity` as an alpha, 255 where the arena says none.
+	if box < 0 {
+		return 255
+	}
+	var at int32 = (box * BgStride()) + 2
+	if at >= port.CellsLen(colours) {
+		return 255
 	}
 	return port.CellsAt(colours, at)
 }
@@ -345,6 +357,12 @@ func dbAnswers(phase int32) int32 {
 	if phase == paint.PaBgImage() {
 		return 1
 	}
+	if phase == paint.PaGroupBegin() {
+		return 1
+	}
+	if phase == paint.PaGroupEnd() {
+		return 1
+	}
 	return 0
 }
 
@@ -631,6 +649,18 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 					var t int32 = dbLattice(lattice, box, x, y, tape)
 					wrote += t
 				}
+				// A GROUP'S TWO ENDS (D918), at the box's opacity.
+				// Both ask the SAME box's placement, so on a page
+				// the group lands on they pair, and on one it
+				// does not neither is written.
+				if phase == paint.PaGroupBegin() {
+					displaylist.DlPutGroup(tape, BgOpacity(colours, box))
+					wrote += 1
+				}
+				if phase == paint.PaGroupEnd() {
+					displaylist.DlPutUngroup(tape)
+					wrote += 1
+				}
 				if phase == paint.PaContent() {
 					// A REPLACED ELEMENT'S CONTENT OR A TEXT
 					// BOX'S, and never both: Appendix E's step
@@ -729,10 +759,13 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	// `4278190335` is only opaque until a language types it.
 	port.CellsPush(colours, 1)
 	port.CellsPush(colours, 16711935)
+	port.CellsPush(colours, 255)
 	port.CellsPush(colours, BgNone())
 	port.CellsPush(colours, 0)
+	port.CellsPush(colours, 255)
 	port.CellsPush(colours, 2)
 	port.CellsPush(colours, 65535)
+	port.CellsPush(colours, 255)
 	// AND THE BORDERS: box 0 has four bands of unequal width, which is
 	// what makes the mitre visible -- equal widths are the one case a
 	// forty-five degree split gets right. Box 1 has a `dashed` side

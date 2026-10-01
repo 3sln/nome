@@ -1016,6 +1016,15 @@ impl Projection {
         paint::pa_order(&mut order, &mut steps);
         let mut colours = port::Cells::new();
         d.backgrounds(e, &mut colours);
+        // AND A GROUP AROUND EVERY BOX WHOSE `opacity` IS BELOW ONE (D918).
+        let nboxes = paint::pa_count(&mut order);
+        for b in 0..nboxes {
+            if dlbuild::bg_opacity(&mut colours, b) < 255 {
+                let mut marked = port::Cells::new();
+                paint::pa_group_marks(&mut order, &mut steps, b, &mut marked);
+                steps = marked;
+            }
+        }
         let mut borders = port::Cells::new();
         d.borders(e, &mut borders);
         let mut images = port::Cells::new();
@@ -6118,6 +6127,13 @@ impl Document {
                         z = v;
                     }
                 }
+                // AND `opacity` BELOW ONE MAKES A STACKING CONTEXT (D918).
+                if self.opacity_of(el) < 255 {
+                    let bits = paint::pa_tr_opacity();
+                    posed = paint::pa_as_positioned(posed, bits);
+                    z = paint::pa_as_z(z, zauto, bits);
+                    zauto = paint::pa_as_z_auto(zauto, bits);
+                }
             }
             port::cells_push(out, parent[b as usize]);
             port::cells_push(out, kind);
@@ -6175,8 +6191,29 @@ impl Document {
             }
             port::cells_push(out, space);
             port::cells_push(out, word);
+            // AND THE BOX'S `opacity` AS AN ALPHA (D918).
+            let alpha = if el >= 0 { self.opacity_of(el) } else { 255 };
+            port::cells_push(out, alpha);
         }
         n
+    }
+
+    /// An element's `opacity` as an alpha from 0 to 255 (D918); see the Go
+    /// host's `opacityOf`.
+    fn opacity_of(&mut self, el: i32) -> i32 {
+        if el < 0 || dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
+            return 255;
+        }
+        let v = self.value(el, "opacity").trim().to_string();
+        let (text, scale) = match v.strip_suffix('%') {
+            Some(p) => (p.to_string(), 0.01),
+            None => (v.clone(), 1.0),
+        };
+        let f = match text.trim().parse::<f64>() {
+            Ok(f) => (f * scale).max(0.0).min(1.0),
+            Err(_) => return 255,
+        };
+        (f * 255.0 + 0.5).floor() as i32
     }
 
     /// `nome.dlbuild`'s image arena -- sixteen cells a box -- from the resolved

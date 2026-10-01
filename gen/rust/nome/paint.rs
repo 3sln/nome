@@ -72,6 +72,12 @@ pub fn pa_outline() -> i32 {
     // in the steps above.)` -- a recommendation, so it is taken.
     return 7;
 }
+pub fn pa_group_begin() -> i32 {
+    return 100;
+}
+pub fn pa_group_end() -> i32 {
+    return 101;
+}
 pub fn pa_table_layer(i: i32) -> i32 {
     // Appendix E's table order, which is the same list in step 2 and
     // step 4: `table backgrounds (color then image) ... column group
@@ -435,6 +441,60 @@ pub(crate) fn pa_least(boxes: &mut crate::port::Cells, g: i32, sign: i32, after:
         i += 1;
     }
     return best;
+}
+pub(crate) fn pa_within(boxes: &mut crate::port::Cells, b: i32, g: i32) -> i32 {
+    // Is box `b` box `g` or inside it?
+    let mut q: i32 = b;
+    while q >= 0 {
+        if q == g {
+            return 1;
+        }
+        q = pa_parent(boxes, q);
+    }
+    return 0;
+}
+pub fn pa_group_marks(boxes: &mut crate::port::Cells, steps: &mut crate::port::Cells, g: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // `steps` with box `g`'s range bracketed by `pa-group-begin` and
+    // `pa-group-end` (D918), into `out`. Answers 1, or nought where no
+    // step is in `g`'s subtree and `out` is `steps` unchanged.
+    // 
+    // THE RANGE IS FROM THE FIRST STEP IN THE SUBTREE TO THE LAST, and
+    // that is the unit: `g` makes a stacking context (the host reports
+    // `opacity` as a trigger through `pa-as-positioned`), a stacking
+    // context is painted atomically, and every descendant of one belongs
+    // to it. A caller brackets each group in turn, feeding one answer
+    // to the next; nested groups nest because each range is its own
+    // subtree's.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = crate::port::cells_len(steps) / 2;
+    let mut first: i32 = -1;
+    let mut last: i32 = -1;
+    let mut i: i32 = 0;
+    while i < n {
+        if pa_within(boxes, crate::port::cells_at(steps, i * 2), g) == 1 {
+            if first < 0 {
+                first = i;
+            }
+            last = i;
+        }
+        i += 1;
+    }
+    let mut k: i32 = 0;
+    while k < n {
+        if k == first {
+            pa_emit(out, g, pa_group_begin());
+        }
+        crate::port::cells_push(out, crate::port::cells_at(steps, k * 2));
+        crate::port::cells_push(out, crate::port::cells_at(steps, (k * 2) + 1));
+        if k == last {
+            pa_emit(out, g, pa_group_end());
+        }
+        k += 1;
+    }
+    if first < 0 {
+        return 0;
+    }
+    return 1;
 }
 pub fn pa_unit(boxes: &mut crate::port::Cells, g: i32, mode: i32, mut out: &mut crate::port::Cells) -> i32 {
     // One painting unit: `mode` 0 is a real stacking context and

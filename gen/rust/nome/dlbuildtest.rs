@@ -38,6 +38,8 @@ pub(crate) fn push_frag(mut frags: &mut crate::port::Cells, isize: i32, bsize: i
 pub(crate) fn push_bg(mut colours: &mut crate::port::Cells, space: i32, colour: i32) -> i32 {
     crate::port::cells_push(colours, space);
     crate::port::cells_push(colours, colour);
+    // AND OPAQUE (D918).
+    crate::port::cells_push(colours, 255);
     return 0;
 }
 pub(crate) fn push_band(mut borders: &mut crate::port::Cells, style: i32, width: i32, space: i32, colour: i32) -> i32 {
@@ -383,6 +385,72 @@ fn test_a_line_becomes_a_glyph_run() {
     crate::port::assert_eq(dl_glyph_count(tape, 0), 2, "with two glyphs on it");
     crate::port::assert_eq(dl_glyph_id(tape, 0, 0), 40, "the first is the first");
     crate::port::assert_eq(dl_glyph_id(tape, 0, 1), 41, "and the second the second");
+}
+pub(crate) fn push_pbox(mut boxes: &mut crate::port::Cells, parent: i32) -> i32 {
+    // One in-flow block in `nome.paint`'s six cells, under `parent`.
+    crate::port::cells_push(boxes, parent);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    return 0;
+}
+#[test]
+fn test_a_group_brackets_its_subtree() {
+    let mut boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut steps: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // Six cells a box: parent, kind, positioned, z-auto, z, floats.
+    push_pbox(boxes, -1);
+    push_pbox(boxes, 0);
+    push_pbox(boxes, 1);
+    push_pbox(boxes, 0);
+    crate::port::cells_push(steps, 0);
+    crate::port::cells_push(steps, pa_bg_color());
+    crate::port::cells_push(steps, 1);
+    crate::port::cells_push(steps, pa_bg_color());
+    crate::port::cells_push(steps, 2);
+    crate::port::cells_push(steps, pa_content());
+    crate::port::cells_push(steps, 3);
+    crate::port::cells_push(steps, pa_bg_color());
+    crate::port::assert_eq(pa_group_marks(boxes, steps, 1, out), 1, "box 1 has steps");
+    crate::port::assert_eq(crate::port::cells_len(out), 12, "two more steps");
+    crate::port::assert_eq(crate::port::cells_at(out, 3), pa_group_begin(), "opening after box 0's");
+    crate::port::assert_eq(crate::port::cells_at(out, 2), 1, "on box 1");
+    crate::port::assert_eq(crate::port::cells_at(out, 8), 1, "and closing after box 2's");
+    crate::port::assert_eq(crate::port::cells_at(out, 9), pa_group_end(), "with box 1's end");
+    crate::port::assert_eq(crate::port::cells_at(out, 10), 3, "before box 3");
+}
+#[test]
+fn test_a_group_is_written_at_its_alpha() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_step(order, 0, pa_group_begin());
+    push_step(order, 0, pa_bg_color());
+    push_step(order, 0, pa_group_end());
+    push_place(placed, 0, 0, 0, 128, 256);
+    crate::port::cells_push(colours, 1);
+    crate::port::cells_push(colours, 99);
+    crate::port::cells_push(colours, 128);
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 3, "a group, a fill and the end of the group");
+    crate::port::assert_eq(dl_op(tape, 0), dl_group(), "the group opens first");
+    crate::port::assert_eq(dl_group_alpha(tape, 0), 128, "at the box's opacity");
+    let second: i32 = dl_next(tape, 0);
+    crate::port::assert_eq(dl_op(tape, second), dl_fill(), "then the background");
+    let third: i32 = dl_next(tape, second);
+    crate::port::assert_eq(dl_op(tape, third), dl_ungroup(), "and the group closes");
 }
 #[test]
 fn test_a_line_in_two_faces_is_two_runs() {

@@ -47,6 +47,8 @@ func pushFrag(frags *port.Cells, isize int32, bsize int32) int32 {
 func pushBg(colours *port.Cells, space int32, colour int32) int32 {
 	port.CellsPush(colours, space)
 	port.CellsPush(colours, colour)
+	// AND OPAQUE (D918).
+	port.CellsPush(colours, 255)
 	return 0
 }
 
@@ -395,6 +397,73 @@ func TestALineBecomesAGlyphRun(t *testing.T) {
 	port.AssertEq(t, displaylist.DlGlyphCount(tape, 0), 2, "with two glyphs on it")
 	port.AssertEq(t, displaylist.DlGlyphId(tape, 0, 0), 40, "the first is the first")
 	port.AssertEq(t, displaylist.DlGlyphId(tape, 0, 1), 41, "and the second the second")
+}
+
+func pushPbox(boxes *port.Cells, parent int32) int32 {
+	// One in-flow block in `nome.paint`'s six cells, under `parent`.
+	port.CellsPush(boxes, parent)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 1)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	return 0
+}
+
+func TestAGroupBracketsItsSubtree(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var steps *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	// Six cells a box: parent, kind, positioned, z-auto, z, floats.
+	pushPbox(boxes, -1)
+	pushPbox(boxes, 0)
+	pushPbox(boxes, 1)
+	pushPbox(boxes, 0)
+	port.CellsPush(steps, 0)
+	port.CellsPush(steps, paint.PaBgColor())
+	port.CellsPush(steps, 1)
+	port.CellsPush(steps, paint.PaBgColor())
+	port.CellsPush(steps, 2)
+	port.CellsPush(steps, paint.PaContent())
+	port.CellsPush(steps, 3)
+	port.CellsPush(steps, paint.PaBgColor())
+	port.AssertEq(t, paint.PaGroupMarks(boxes, steps, 1, out), 1, "box 1 has steps")
+	port.AssertEq(t, port.CellsLen(out), 12, "two more steps")
+	port.AssertEq(t, port.CellsAt(out, 3), paint.PaGroupBegin(), "opening after box 0's")
+	port.AssertEq(t, port.CellsAt(out, 2), 1, "on box 1")
+	port.AssertEq(t, port.CellsAt(out, 8), 1, "and closing after box 2's")
+	port.AssertEq(t, port.CellsAt(out, 9), paint.PaGroupEnd(), "with box 1's end")
+	port.AssertEq(t, port.CellsAt(out, 10), 3, "before box 3")
+}
+
+func TestAGroupIsWrittenAtItsAlpha(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaGroupBegin())
+	pushStep(order, 0, paint.PaBgColor())
+	pushStep(order, 0, paint.PaGroupEnd())
+	pushPlace(placed, 0, 0, 0, 128, 256)
+	port.CellsPush(colours, 1)
+	port.CellsPush(colours, 99)
+	port.CellsPush(colours, 128)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 3, "a group, a fill and the end of the group")
+	port.AssertEq(t, displaylist.DlOp(tape, 0), displaylist.DlGroup(), "the group opens first")
+	port.AssertEq(t, displaylist.DlGroupAlpha(tape, 0), 128, "at the box's opacity")
+	var second int32 = displaylist.DlNext(tape, 0)
+	port.AssertEq(t, displaylist.DlOp(tape, second), displaylist.DlFill(), "then the background")
+	var third int32 = displaylist.DlNext(tape, second)
+	port.AssertEq(t, displaylist.DlOp(tape, third), displaylist.DlUngroup(), "and the group closes")
 }
 
 func TestALineInTwoFacesIsTwoRuns(t *testing.T) {

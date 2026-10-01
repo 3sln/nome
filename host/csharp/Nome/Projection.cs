@@ -98,6 +98,14 @@ public sealed class Projection {
         nome.Paint.PaOrder(order, steps);
         nome.Port.Cells colours = nome.Port.NewCells();
         d.Backgrounds(e, colours);
+        // AND A GROUP AROUND EVERY BOX WHOSE `opacity` IS BELOW ONE (D918).
+        for (int b = 0; b < nome.Paint.PaCount(order); b++) {
+            if (nome.Dlbuild.BgOpacity(colours, b) < 255) {
+                var marked = nome.Port.NewCells();
+                nome.Paint.PaGroupMarks(order, steps, b, marked);
+                steps = marked;
+            }
+        }
         nome.Port.Cells borders = nome.Port.NewCells();
         d.Borders(e, borders);
         nome.Port.Cells images = nome.Port.NewCells();

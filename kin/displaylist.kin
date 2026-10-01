@@ -67,6 +67,18 @@
 
 (defn ^:pub ^I32 dl-clip-pop [] (return 5))
 
+(defn ^:pub ^I32 dl-group []
+  (comment "A GROUP, composited as one (D918): everything until its")
+  (comment "`dl-ungroup` is drawn first and the result painted at the")
+  (comment "group's alpha, 0 to 255. NOT a per-command alpha, which is the")
+  (comment "whole point: CSS 2.1's `opacity` is applied to the RENDERED")
+  (comment "element, and halving each part of it and halving the whole")
+  (comment "differ wherever the parts overlap (D396). A pair and not a")
+  (comment "container, like a clip, so a tape stays flat.")
+  (return 7))
+
+(defn ^:pub ^I32 dl-ungroup [] (return 8))
+
 (defn ^:pub ^I32 dl-tile []
   (comment "An image repeated on a LATTICE, clipped to a rectangle: a")
   (comment "background. A lattice and not a list of rectangles, which is what")
@@ -274,6 +286,20 @@
   (cells-push tape rule)
   (dl-copy path tape)
   (return 0))
+
+(defn ^:pub ^I32 dl-put-group [^:mut ^Cells tape ^I32 alpha]
+  (cells-push tape (dl-group))
+  (cells-push tape 1)
+  (cells-push tape alpha)
+  (return 0))
+
+(defn ^:pub ^I32 dl-put-ungroup [^:mut ^Cells tape]
+  (cells-push tape (dl-ungroup))
+  (cells-push tape 0)
+  (return 0))
+
+(defn ^:pub ^I32 dl-group-alpha [^Cells tape ^I32 at]
+  (return (dl-arg tape at 0)))
 
 (defn ^:pub ^I32 dl-put-unclip [^:mut ^Cells tape]
   (cells-push tape (dl-clip-pop))

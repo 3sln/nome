@@ -24,9 +24,11 @@
   (:require [nome.lang :refer [I32 Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.displaylist :refer [dl-put-fill dl-put-glyphs
-                                      dl-put-image dl-put-tile]]
+                                      dl-put-image dl-put-tile dl-put-group
+                                      dl-put-ungroup]]
             [nome.paint :refer [pa-steps pa-box-at pa-phase-at pa-bg-color
-                               pa-border pa-content pa-bg-image]]
+                               pa-border pa-content pa-bg-image
+                               pa-group-begin pa-group-end]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size]]
@@ -43,12 +45,17 @@
 
 ;; ----------------------------------------------------------- the colours
 ;;
-;; TWO CELLS PER BOX: the colour space and the colour word. A box with no
+;; THREE CELLS PER BOX: the colour space, the colour word, and since D918 the
+;; box's `opacity` as an alpha from 0 to 255 -- which is not the background's at
+;; all but rides here because this is the one arena every box has a row in.
+;; A row that stops at two is opaque.
+;;
+;; (Formerly TWO CELLS PER BOX: the colour space and the colour word.) A box with no
 ;; background is `bg-none`, which is NOT a colour -- `transparent` is a colour and
 ;; paints nothing, and a box that declared none is a box the producer skips. The
 ;; two are different documents and a single sentinel would conflate them.
 
-(defn ^:pub ^I32 bg-stride [] (return 2))
+(defn ^:pub ^I32 bg-stride [] (return 3))
 (defn ^:pub ^I32 bg-none [] (return -1))
 
 (defn ^:pub ^I32 bg-space [^Cells colours ^I32 box]
@@ -58,6 +65,15 @@
   (let [^I32 at (* box (bg-stride))]
     (if (>= (+ at 1) (cells-len colours))
       (return (bg-none)))
+    (return (cells-at colours at))))
+
+(defn ^:pub ^I32 bg-opacity [^Cells colours ^I32 box]
+  (comment "A box's `opacity` as an alpha, 255 where the arena says none.")
+  (if (< box 0)
+    (return 255))
+  (let [^I32 at (+ (* box (bg-stride)) 2)]
+    (if (>= at (cells-len colours))
+      (return 255))
     (return (cells-at colours at))))
 
 (defn ^:pub ^I32 bg-colour [^Cells colours ^I32 box]
@@ -394,6 +410,10 @@
     (return 1))
   (if (== phase (pa-bg-image))
     (return 1))
+  (if (== phase (pa-group-begin))
+    (return 1))
+  (if (== phase (pa-group-end))
+    (return 1))
   (return 0))
 
 (defn ^I32 db-target [^Cells texts ^I32 box ^I32 phase]
@@ -688,6 +708,16 @@
                     (if (== phase (pa-bg-image))
                       (let [^I32 t (db-lattice lattice box x y tape)]
                         (set wrote (+ wrote t))))
+                    (comment "A GROUP'S TWO ENDS (D918), at the box's opacity.")
+                    (comment "Both ask the SAME box's placement, so on a page")
+                    (comment "the group lands on they pair, and on one it")
+                    (comment "does not neither is written.")
+                    (if (== phase (pa-group-begin))
+                      (do (dl-put-group tape (bg-opacity colours box))
+                          (set wrote (+ wrote 1))))
+                    (if (== phase (pa-group-end))
+                      (do (dl-put-ungroup tape)
+                          (set wrote (+ wrote 1))))
                     (if (== phase (pa-content))
                       (do (comment "A REPLACED ELEMENT'S CONTENT OR A TEXT")
                           (comment "BOX'S, and never both: Appendix E's step")
@@ -774,9 +804,9 @@
     (comment "AND THE COLOUR WORD FITS IN AN I32, which C# said and the other")
     (comment "three did not: a word is an OPAQUE 32-bit value to this module and")
     (comment "`4278190335` is only opaque until a language types it.")
-    (cells-push colours 1) (cells-push colours 16711935)
-    (cells-push colours (bg-none)) (cells-push colours 0)
-    (cells-push colours 2) (cells-push colours 65535)
+    (cells-push colours 1) (cells-push colours 16711935) (cells-push colours 255)
+    (cells-push colours (bg-none)) (cells-push colours 0) (cells-push colours 255)
+    (cells-push colours 2) (cells-push colours 65535) (cells-push colours 255)
     (comment "AND THE BORDERS: box 0 has four bands of unequal width, which is")
     (comment "what makes the mitre visible -- equal widths are the one case a")
     (comment "forty-five degree split gets right. Box 1 has a `dashed` side")

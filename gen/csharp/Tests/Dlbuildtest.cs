@@ -35,6 +35,8 @@ public static class Dlbuildtest {
     internal static int PushBg(nome.Port.Cells colours, int space, int colour) {
         nome.Port.CellsPush(colours, space);
         nome.Port.CellsPush(colours, colour);
+        // AND OPAQUE (D918).
+        nome.Port.CellsPush(colours, 255);
         return 0;
     }
     internal static int PushBand(nome.Port.Cells borders, int style, int width, int space, int colour) {
@@ -380,6 +382,72 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Displaylist.DlGlyphCount(tape, 0), 2, "with two glyphs on it");
         nome.Port.AssertEq(Displaylist.DlGlyphId(tape, 0, 0), 40, "the first is the first");
         nome.Port.AssertEq(Displaylist.DlGlyphId(tape, 0, 1), 41, "and the second the second");
+    }
+    internal static int PushPbox(nome.Port.Cells boxes, int parent) {
+        // One in-flow block in `nome.paint`'s six cells, under `parent`.
+        nome.Port.CellsPush(boxes, parent);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 1);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestAGroupBracketsItsSubtree() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells steps = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        // Six cells a box: parent, kind, positioned, z-auto, z, floats.
+        PushPbox(boxes, -1);
+        PushPbox(boxes, 0);
+        PushPbox(boxes, 1);
+        PushPbox(boxes, 0);
+        nome.Port.CellsPush(steps, 0);
+        nome.Port.CellsPush(steps, Paint.PaBgColor());
+        nome.Port.CellsPush(steps, 1);
+        nome.Port.CellsPush(steps, Paint.PaBgColor());
+        nome.Port.CellsPush(steps, 2);
+        nome.Port.CellsPush(steps, Paint.PaContent());
+        nome.Port.CellsPush(steps, 3);
+        nome.Port.CellsPush(steps, Paint.PaBgColor());
+        nome.Port.AssertEq(Paint.PaGroupMarks(boxes, steps, 1, @out), 1, "box 1 has steps");
+        nome.Port.AssertEq(nome.Port.CellsLen(@out), 12, "two more steps");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 3), Paint.PaGroupBegin(), "opening after box 0's");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 2), 1, "on box 1");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 8), 1, "and closing after box 2's");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 9), Paint.PaGroupEnd(), "with box 1's end");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 10), 3, "before box 3");
+    }
+    [Xunit.Fact]
+    public static void TestAGroupIsWrittenAtItsAlpha() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaGroupBegin());
+        PushStep(order, 0, Paint.PaBgColor());
+        PushStep(order, 0, Paint.PaGroupEnd());
+        PushPlace(placed, 0, 0, 0, 128, 256);
+        nome.Port.CellsPush(colours, 1);
+        nome.Port.CellsPush(colours, 99);
+        nome.Port.CellsPush(colours, 128);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 3, "a group, a fill and the end of the group");
+        nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlGroup(), "the group opens first");
+        nome.Port.AssertEq(Displaylist.DlGroupAlpha(tape, 0), 128, "at the box's opacity");
+        int second = Displaylist.DlNext(tape, 0);
+        nome.Port.AssertEq(Displaylist.DlOp(tape, second), Displaylist.DlFill(), "then the background");
+        int third = Displaylist.DlNext(tape, second);
+        nome.Port.AssertEq(Displaylist.DlOp(tape, third), Displaylist.DlUngroup(), "and the group closes");
     }
     [Xunit.Fact]
     public static void TestALineInTwoFacesIsTwoRuns() {
