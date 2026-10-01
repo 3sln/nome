@@ -1304,6 +1304,19 @@
             (set ln (+ ln 1))))
       (return lines))))
 
+(defn ^I32 rd-is-stretch [^Cells model ^I32 kid]
+  (if (== (bm-at model kid (bm-align-self)) (ca-stretch))
+    (return 1))
+  (return 0))
+
+(defn ^I32 rd-wraps [^Cells model ^I32 b]
+  (comment "Does flex container `b` wrap? IN A WRAPPING COLUMN EVERY ITEM IS")
+  (comment "ITS OWN WIDTH first (D972): a line is as wide as its widest item,")
+  (comment "and a stretched one is widened to it in layout.")
+  (if (!= (bm-at model b (bm-flex-wrap)) 0)
+    (return 1))
+  (return 0))
+
 (defn ^I32 rd-flex-column-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
                                   ^Cells facts ^Cells intr ^Cells widths
                                   ^I32 b]
@@ -1319,7 +1332,8 @@
       (do (let [^I32 kid (bx-kid boxes kids b k)]
             (if (== (af-at facts kid (af-flow)) 1)
               (if (== (sz-is-auto (bm-inline-of model kid)) 1)
-                (if (!= (bm-at model kid (bm-align-self)) (ca-stretch))
+                (if (> (+ (- 1 (rd-is-stretch model kid))
+                          (rd-wraps model b)) 0)
                   (let [^I32 lo (bl-in-at intr kid (bl-in-min))
                         ^I32 hi (bl-in-at intr kid (bl-in-max))
                         ^:mut ^I32 used (cells-at widths kid)]

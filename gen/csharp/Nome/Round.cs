@@ -997,6 +997,21 @@ public static class Round {
         }
         return lines;
     }
+    internal static int RdIsStretch(nome.Port.Cells model, int kid) {
+        if (Blocklayout.BmAt(model, kid, Blocklayout.BmAlignSelf()) == Flexcross.CaStretch()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int RdWraps(nome.Port.Cells model, int b) {
+        // Does flex container `b` wrap? IN A WRAPPING COLUMN EVERY ITEM IS
+        // ITS OWN WIDTH first (D972): a line is as wide as its widest item,
+        // and a stretched one is widened to it in layout.
+        if (Blocklayout.BmAt(model, b, Blocklayout.BmFlexWrap()) != 0) {
+            return 1;
+        }
+        return 0;
+    }
     internal static int RdFlexColumnWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, int b) {
         // A `column` container's items across its one line (D948): their
         // widths are the CROSS size, so an item with `width: auto` that is
@@ -1010,7 +1025,7 @@ public static class Round {
             int kid = Boxtree.BxKid(boxes, kids, b, k);
             if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
                 if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, kid)) == 1) {
-                    if (Blocklayout.BmAt(model, kid, Blocklayout.BmAlignSelf()) != Flexcross.CaStretch()) {
+                    if (((1 - RdIsStretch(model, kid)) + RdWraps(model, b)) > 0) {
                         int lo = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
                         int hi = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
                         int used = nome.Port.CellsAt(widths, kid);

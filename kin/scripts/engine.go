@@ -3285,6 +3285,37 @@ func main() {
 				fillH(fcol("height:100px", "flex:0 0 40%;background-color:#00ff00"))+" / "+
 				fillH(fcol("", "flex:0 0 40%;background-color:#00ff00")),
 			"22.5 607.08984375 / 30 / 15")
+		// AND A COLUMN WITH `flex-wrap` WRAPS (D972): two 20px items fill a
+		// 50px column, so the third starts a second line at the top, as far
+		// across as the first line is wide -- 14.015625pt, its widest item --
+		// and a 10px column gap more with one; without `wrap` it stays below.
+		wcol := func(style string) string {
+			out := `<div style="display:flex;flex-direction:column;height:50px;` + style + `">`
+			for _, t := range []string{"ab", "cd", "ef"} {
+				out += item("", t)
+			}
+			return at(out+`</div>`, 4)
+		}
+		check("a wrapping column starts a new line across",
+			wcol("flex-wrap:wrap")+" / "+wcol("flex-wrap:wrap;column-gap:10px")+" / "+wcol(""),
+			"14.015625 607.08984375 / 21.515625 607.08984375 / 0 577.08984375")
+		// AND A STRETCHED ITEM IS AS WIDE AS ITS LINE, not the container: a
+		// one-letter item beside a six-letter one is drawn as wide as it.
+		{
+			pdf := string(dtDoc(`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:50px">` +
+				item("background-color:#00ff00", "a") + item("background-color:#0000ff", "abcdef") + item("", "x") + `</div>`))
+			var ws []float64
+			for _, m := range regexp.MustCompile(`([0-9.]+) [0-9.]+ m\n([0-9.]+) [0-9.]+ l`).FindAllStringSubmatch(pdf, -1) {
+				a, _ := strconv.ParseFloat(m[1], 64)
+				b, _ := strconv.ParseFloat(m[2], 64)
+				ws = append(ws, b-a)
+			}
+			got := fmt.Sprint(ws)
+			if len(ws) == 2 {
+				got = fmt.Sprint(ws[0] == ws[1], ws[0] < 100)
+			}
+			check("and a stretched item in it is its line's width", got, "true true")
+		}
 		// AND SHRINK BELOW IT: two 40px items in a 30px column each give up
 		// half of the 50px they overflow by, so the second starts 15px down;
 		// but an item of `auto` height cannot shrink below its content (§4.5's

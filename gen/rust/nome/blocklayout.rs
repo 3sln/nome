@@ -1746,6 +1746,220 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
 }
+pub(crate) fn bl_col_item(mut cands: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, f: i32, push: i32) -> i32 {
+    // One column item as `nome.flexline`'s seven cells, pushed onto
+    // `cands` when `push` is 1 (D961): the flex base size -- `flex-basis`
+    // where it is a length, a percentage of a definite height, else the
+    // laid-out content height -- the hypothetical size, the two factors,
+    // the clamps and the edges and margins. Answers the hypothetical
+    // OUTER size, which is what a line is collected by (D972).
+    let kb: i32 = fr_at(frags, f, ff_box());
+    let edges: i32 = bm_at(model, kb, bm_edges_block_start()) + bm_at(model, kb, bm_edges_block_end());
+    let h: i32 = fr_at(frags, f, ff_block_size()) - edges;
+    let basis: i32 = bm_at(model, kb, bm_flex_basis());
+    let hi: i32 = bm_block_max_of(model, kb);
+    let extra: i32 = edges + (bl_margin(bm_at(model, kb, bm_margin_block_start())) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
+    let mut base: i32 = h;
+    let mut lo: i32 = bm_at(model, kb, bm_min_block());
+    let mut hyp: i32 = 0;
+    if sz_is_auto(basis) == 0 {
+        base = basis;
+    }
+    // A PERCENTAGE BASIS (D962) against a DEFINITE height;
+    // against none it is `content`, which `h` already is.
+    if sz_is_auto(bm_at(model, kb, bm_basis_pct())) == 0 {
+        if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+            if af_at(facts, r#box, af_height_auto()) == 0 {
+                base = lu_scale(bm_at(model, r#box, bm_block_size()), bm_at(model, kb, bm_basis_pct()), 6400);
+            }
+        }
+    }
+    if lo == 0 {
+        if af_at(facts, kb, af_height_auto()) == 1 {
+            lo = h;
+        }
+    }
+    hyp = base;
+    if hi >= 0 {
+        if hyp > hi {
+            hyp = hi;
+        }
+    }
+    if hyp < lo {
+        hyp = lo;
+    }
+    if push == 1 {
+        crate::port::cells_push(cands, base);
+        crate::port::cells_push(cands, hyp);
+        crate::port::cells_push(cands, bm_at(model, kb, bm_flex_grow()));
+        crate::port::cells_push(cands, bm_at(model, kb, bm_flex_shrink()));
+        crate::port::cells_push(cands, lo);
+        crate::port::cells_push(cands, hi);
+        crate::port::cells_push(cands, extra);
+    }
+    return hyp + extra;
+}
+pub(crate) fn bl_col_line_end(mut cands: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32, kidbuf: &mut crate::port::Cells, kmark: i32, count: i32, ls: i32, gap: i32, wrap: i32, definite: i32, content: i32) -> i32 {
+    // Where the line starting at item `ls` ends (D972): every item when
+    // the column does not wrap or has no height to wrap in, and
+    // otherwise the first item whose hypothetical outer height, with
+    // the gap before it, would not fit -- never fewer than one.
+    let mut at: i32 = ls;
+    let mut acc: i32 = 0;
+    while at < count {
+        let o: i32 = bl_col_item(cands, frags, model, facts, r#box, crate::port::cells_at(kidbuf, kmark + (at * 3)), 0);
+        let mut add: i32 = o;
+        if at > ls {
+            add = o + gap;
+        }
+        if wrap != 0 {
+            if definite == 1 {
+                if at > ls {
+                    if (acc + add) > content {
+                        return at;
+                    }
+                }
+            }
+        }
+        acc += add;
+        at += 1;
+    }
+    return count;
+}
+pub(crate) fn bl_col_line_height(frags: &mut crate::port::Cells, model: &mut crate::port::Cells, kidbuf: &mut crate::port::Cells, kmark: i32, ls: i32, le: i32, gap: i32) -> i32 {
+    // A line's outer height after resolution, its gaps included.
+    let mut sum: i32 = 0;
+    let mut at: i32 = ls;
+    while at < le {
+        let f: i32 = crate::port::cells_at(kidbuf, kmark + (at * 3));
+        let kb: i32 = fr_at(frags, f, ff_box());
+        sum += fr_at(frags, f, ff_block_size()) + (bl_margin(bm_at(model, kb, bm_margin_block_start())) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
+        if at > ls {
+            sum += gap;
+        }
+        at += 1;
+    }
+    return sum;
+}
+pub(crate) fn bl_col_line(mut frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, r#box: i32, kmark: i32, ls: i32, le: i32, gap: i32, justify: i32, definite: i32, content: i32, inner: i32, eis: i32, ebs: i32, reverse: i32, wrap: i32, xoff: i32) -> i32 {
+    // One line of a column, items `ls` to `le`: §9.7 along the block
+    // axis (D961), placed down it by `justify-content`, and across it
+    // at `xoff`. Answers the line's cross size: the content width for
+    // a column that does not wrap, and its widest item's outer width
+    // for one that does -- which a stretched item is then made as wide
+    // as (D972).
+    let m: i32 = le - ls;
+    let mut room: i32 = 0;
+    let mut fi: i32 = ls;
+    // §9.7 ALONG THE BLOCK AXIS, the working set on top of `kidbuf`.
+    crate::port::cells_drop(cands, 0);
+    while fi < le {
+        room += bl_col_item(cands, frags, model, facts, r#box, crate::port::cells_at(kidbuf, kmark + (fi * 3)), 1);
+        fi += 1;
+    }
+    if definite == 1 {
+        room = content;
+        if m > 1 {
+            room -= gap * (m - 1);
+        }
+    }
+    let wat: i32 = crate::port::cells_len(kidbuf);
+    let mut r: i32 = 0;
+    fx_resolve_at(cands, room, kidbuf, wat);
+    while r < m {
+        let fr: i32 = crate::port::cells_at(kidbuf, kmark + ((ls + r) * 3));
+        let kr: i32 = fr_at(frags, fr, ff_box());
+        crate::port::cells_set(frags, (fr * fr_stride()) + ff_block_size(), crate::port::cells_at(kidbuf, wat + r) + (bm_at(model, kr, bm_edges_block_start()) + bm_at(model, kr, bm_edges_block_end())));
+        r += 1;
+    }
+    crate::port::cells_drop(kidbuf, wat);
+    // THE MAIN AXIS, block-wise: outer heights, and the line is the
+    // container's own height where it has one or the items' sum.
+    crate::port::cells_drop(cands, 0);
+    let mut total: i32 = 0;
+    let mut i: i32 = ls;
+    while i < le {
+        let f: i32 = crate::port::cells_at(kidbuf, kmark + (i * 3));
+        let kb: i32 = fr_at(frags, f, ff_box());
+        let ms: i32 = bm_at(model, kb, bm_margin_block_start());
+        let me: i32 = bm_at(model, kb, bm_margin_block_end());
+        let outer: i32 = fr_at(frags, f, ff_block_size()) + (bl_margin(ms) + bl_margin(me));
+        crate::port::cells_push(cands, outer);
+        crate::port::cells_push(cands, sz_is_auto(ms));
+        crate::port::cells_push(cands, sz_is_auto(me));
+        total += outer;
+        i += 1;
+    }
+    if m > 1 {
+        total += gap * (m - 1);
+    }
+    let mut extent: i32 = total;
+    let mut j: i32 = 0;
+    if definite == 1 {
+        extent = content;
+    }
+    let mut line: i32 = extent;
+    if m > 1 {
+        line = extent - (gap * (m - 1));
+    }
+    while j < m {
+        let fm: i32 = crate::port::cells_at(kidbuf, kmark + ((ls + j) * 3));
+        let lead: i32 = bl_margin(bm_at(model, fr_at(frags, fm, ff_box()), bm_margin_block_start()));
+        let rel: i32 = mn_box(cands, line, justify, j) + (lead + (gap * j));
+        let mut down: i32 = ebs + rel;
+        // `column-reverse` mirrors the column the same way.
+        if reverse == 1 {
+            down = ebs + (extent - (rel + fr_at(frags, fm, ff_block_size())));
+        }
+        crate::port::cells_set(kidbuf, (kmark + ((ls + j) * 3)) + 2, down);
+        j += 1;
+    }
+    // THE CROSS AXIS, inline-wise.
+    crate::port::cells_drop(cands, 0);
+    let mut c: i32 = ls;
+    while c < le {
+        let fc: i32 = crate::port::cells_at(kidbuf, kmark + (c * 3));
+        let kc: i32 = fr_at(frags, fc, ff_box());
+        let cs: i32 = bm_at(model, kc, bm_margin_inline_start());
+        let ce: i32 = bm_at(model, kc, bm_margin_inline_end());
+        let mut auto: i32 = sz_is_auto(cs);
+        if sz_is_auto(ce) == 1 {
+            auto = 1;
+        }
+        crate::port::cells_push(cands, fr_at(frags, fc, ff_inline_size()) + (bl_margin(cs) + bl_margin(ce)));
+        crate::port::cells_push(cands, bm_at(model, kc, bm_align_self()));
+        crate::port::cells_push(cands, 0);
+        crate::port::cells_push(cands, auto);
+        c += 1;
+    }
+    let mut lw: i32 = inner;
+    let mut q: i32 = ls;
+    if wrap != 0 {
+        lw = ca_line_cross(cands, 0, ca_none());
+    }
+    while q < le {
+        let fq: i32 = crate::port::cells_at(kidbuf, kmark + (q * 3));
+        let kq: i32 = fr_at(frags, fq, ff_box());
+        let left: i32 = bl_margin(bm_at(model, kq, bm_margin_inline_start()));
+        let right: i32 = bl_margin(bm_at(model, kq, bm_margin_inline_end()));
+        let used: i32 = ca_outer(cands, q - ls);
+        let across: i32 = eis + (xoff + (left + ca_offset(cands, q - ls, lw, used, 0)));
+        // A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S
+        // WIDTH, having been laid out at its own (D972).
+        if wrap != 0 {
+            if bm_at(model, kq, bm_align_self()) == ca_stretch() {
+                if sz_is_auto(bm_at(model, kq, bm_margin_inline_start())) == 0 {
+                    if sz_is_auto(bm_at(model, kq, bm_margin_inline_end())) == 0 {
+                        crate::port::cells_set(frags, (fq * fr_stride()) + ff_inline_size(), lw - (left + right));
+                    }
+                }
+            }
+        }
+        crate::port::cells_set(kidbuf, (kmark + (q * 3)) + 1, across);
+        q += 1;
+    }
+    return lw;
+}
 pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, mode: i32, dir: i32, reverse: i32) -> i32 {
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
@@ -1756,7 +1970,6 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
     let ebs: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
     let ebe: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_end()));
     let mut count: i32 = 0;
-    let mut total: i32 = 0;
     let mut k: i32 = 0;
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
@@ -1783,143 +1996,38 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
     // `kmark`: everything above this container's own rows is free once
     // its items are laid out, so `fx-resolve-at` takes its three runs
     // there and the stack is cut back after. `cands` holds the items.
-    crate::port::cells_drop(cands, 0);
-    let mut room: i32 = 0;
-    let mut fi: i32 = 0;
-    while fi < count {
-        let f: i32 = crate::port::cells_at(kidbuf, kmark + (fi * 3));
-        let kb: i32 = fr_at(frags, f, ff_box());
-        let edges: i32 = bm_at(model, kb, bm_edges_block_start()) + bm_at(model, kb, bm_edges_block_end());
-        let h: i32 = fr_at(frags, f, ff_block_size()) - edges;
-        let basis: i32 = bm_at(model, kb, bm_flex_basis());
-        let hi: i32 = bm_block_max_of(model, kb);
-        let extra: i32 = edges + (bl_margin(bm_at(model, kb, bm_margin_block_start())) + bl_margin(bm_at(model, kb, bm_margin_block_end())));
-        let mut base: i32 = h;
-        let mut lo: i32 = bm_at(model, kb, bm_min_block());
-        let mut hyp: i32 = 0;
-        if sz_is_auto(basis) == 0 {
-            base = basis;
-        }
-        // A PERCENTAGE BASIS (D962) against a DEFINITE height;
-        // against none it is `content`, which `h` already is.
-        if sz_is_auto(bm_at(model, kb, bm_basis_pct())) == 0 {
-            if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
-                if af_at(facts, r#box, af_height_auto()) == 0 {
-                    base = lu_scale(bm_at(model, r#box, bm_block_size()), bm_at(model, kb, bm_basis_pct()), 6400);
-                }
-            }
-        }
-        if lo == 0 {
-            if af_at(facts, kb, af_height_auto()) == 1 {
-                lo = h;
-            }
-        }
-        hyp = base;
-        if hi >= 0 {
-            if hyp > hi {
-                hyp = hi;
-            }
-        }
-        if hyp < lo {
-            hyp = lo;
-        }
-        crate::port::cells_push(cands, base);
-        crate::port::cells_push(cands, hyp);
-        crate::port::cells_push(cands, bm_at(model, kb, bm_flex_grow()));
-        crate::port::cells_push(cands, bm_at(model, kb, bm_flex_shrink()));
-        crate::port::cells_push(cands, lo);
-        crate::port::cells_push(cands, hi);
-        crate::port::cells_push(cands, extra);
-        room += hyp + extra;
-        fi += 1;
-    }
-    if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
-        if af_at(facts, r#box, af_height_auto()) == 0 {
-            room = bm_at(model, r#box, bm_block_size());
-            if count > 1 {
-                room -= gap * (count - 1);
-            }
-        }
-    }
-    let wat: i32 = crate::port::cells_len(kidbuf);
-    let mut r: i32 = 0;
-    fx_resolve_at(cands, room, kidbuf, wat);
-    while r < count {
-        let fr: i32 = crate::port::cells_at(kidbuf, kmark + (r * 3));
-        let kr: i32 = fr_at(frags, fr, ff_box());
-        crate::port::cells_set(frags, (fr * fr_stride()) + ff_block_size(), crate::port::cells_at(kidbuf, wat + r) + (bm_at(model, kr, bm_edges_block_start()) + bm_at(model, kr, bm_edges_block_end())));
-        r += 1;
-    }
-    crate::port::cells_drop(kidbuf, wat);
-    // THE MAIN AXIS, block-wise: outer heights, and the line is the
-    // container's own height where it has one or the items' sum.
-    crate::port::cells_drop(cands, 0);
-    let mut i: i32 = 0;
-    while i < count {
-        let f: i32 = crate::port::cells_at(kidbuf, kmark + (i * 3));
-        let kb: i32 = fr_at(frags, f, ff_box());
-        let ms: i32 = bm_at(model, kb, bm_margin_block_start());
-        let me: i32 = bm_at(model, kb, bm_margin_block_end());
-        let outer: i32 = fr_at(frags, f, ff_block_size()) + (bl_margin(ms) + bl_margin(me));
-        crate::port::cells_push(cands, outer);
-        crate::port::cells_push(cands, sz_is_auto(ms));
-        crate::port::cells_push(cands, sz_is_auto(me));
-        total += outer;
-        i += 1;
-    }
-    if count > 1 {
-        total += gap * (count - 1);
-    }
-    let mut content: i32 = total;
+    // THE LINES (D972): a column with `flex-wrap` and a definite
+    // height collects its items greedily by their hypothetical outer
+    // heights, one at least a line, and each line is resolved and
+    // placed as a single line always was, the next one across at the
+    // cross gap. A column that does not wrap is one line as wide as the
+    // content box.
+    let wrap: i32 = bm_at(model, r#box, bm_flex_wrap());
+    let cgap: i32 = bm_at(model, r#box, bm_cross_gap());
     let justify: i32 = bm_at(model, r#box, bm_justify());
-    let mut j: i32 = 0;
+    let mut definite: i32 = 0;
+    let mut content: i32 = 0;
+    let mut tallest: i32 = 0;
+    let mut xoff: i32 = 0;
+    let mut ls: i32 = 0;
     if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
         if af_at(facts, r#box, af_height_auto()) == 0 {
+            definite = 1;
             content = bm_at(model, r#box, bm_block_size());
         }
     }
-    let mut line: i32 = content;
-    if count > 1 {
-        line = content - (gap * (count - 1));
-    }
-    while j < count {
-        let fm: i32 = crate::port::cells_at(kidbuf, kmark + (j * 3));
-        let lead: i32 = bl_margin(bm_at(model, fr_at(frags, fm, ff_box()), bm_margin_block_start()));
-        let rel: i32 = mn_box(cands, line, justify, j) + (lead + (gap * j));
-        let mut down: i32 = ebs + rel;
-        // `column-reverse` mirrors the column the same way.
-        if reverse == 1 {
-            down = ebs + (content - (rel + fr_at(frags, fm, ff_block_size())));
+    while ls < count {
+        let le: i32 = bl_col_line_end(cands, frags, model, facts, r#box, kidbuf, kmark, count, ls, gap, wrap, definite, content);
+        let lw: i32 = bl_col_line(frags, kidbuf, model, facts, cands, r#box, kmark, ls, le, gap, justify, definite, content, inner, eis, ebs, reverse, wrap, xoff);
+        let lh: i32 = bl_col_line_height(frags, model, kidbuf, kmark, ls, le, gap);
+        if lh > tallest {
+            tallest = lh;
         }
-        crate::port::cells_set(kidbuf, (kmark + (j * 3)) + 2, down);
-        j += 1;
+        xoff += lw + cgap;
+        ls = le;
     }
-    // THE CROSS AXIS, inline-wise, against the content width.
-    crate::port::cells_drop(cands, 0);
-    let mut c: i32 = 0;
-    while c < count {
-        let fc: i32 = crate::port::cells_at(kidbuf, kmark + (c * 3));
-        let kc: i32 = fr_at(frags, fc, ff_box());
-        let cs: i32 = bm_at(model, kc, bm_margin_inline_start());
-        let ce: i32 = bm_at(model, kc, bm_margin_inline_end());
-        let mut auto: i32 = sz_is_auto(cs);
-        if sz_is_auto(ce) == 1 {
-            auto = 1;
-        }
-        crate::port::cells_push(cands, fr_at(frags, fc, ff_inline_size()) + (bl_margin(cs) + bl_margin(ce)));
-        crate::port::cells_push(cands, bm_at(model, kc, bm_align_self()));
-        crate::port::cells_push(cands, 0);
-        crate::port::cells_push(cands, auto);
-        c += 1;
-    }
-    let mut q: i32 = 0;
-    while q < count {
-        let fq: i32 = crate::port::cells_at(kidbuf, kmark + (q * 3));
-        let left: i32 = bl_margin(bm_at(model, fr_at(frags, fq, ff_box()), bm_margin_inline_start()));
-        let used: i32 = ca_outer(cands, q);
-        let across: i32 = eis + (left + ca_offset(cands, q, inner, used, 0));
-        crate::port::cells_set(kidbuf, (kmark + (q * 3)) + 1, across);
-        q += 1;
+    if definite == 0 {
+        content = tallest;
     }
     let span: i32 = bl_flush(links, kidbuf, kmark);
     let frag: i32 = fr_push(frags, r#box, isize, ebs + (content + ebe), mode, span, count, fr_no_baseline(), fr_no_baseline(), fr_complete());

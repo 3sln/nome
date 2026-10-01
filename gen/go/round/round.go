@@ -1085,6 +1085,23 @@ func rdFlexLines(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *
 	return lines
 }
 
+func rdIsStretch(model *port.Cells, kid int32) int32 {
+	if blocklayout.BmAt(model, kid, blocklayout.BmAlignSelf()) == flexcross.CaStretch() {
+		return 1
+	}
+	return 0
+}
+
+func rdWraps(model *port.Cells, b int32) int32 {
+	// Does flex container `b` wrap? IN A WRAPPING COLUMN EVERY ITEM IS
+	// ITS OWN WIDTH first (D972): a line is as wide as its widest item,
+	// and a stretched one is widened to it in layout.
+	if blocklayout.BmAt(model, b, blocklayout.BmFlexWrap()) != 0 {
+		return 1
+	}
+	return 0
+}
+
 func rdFlexColumnWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, b int32) int32 {
 	// A `column` container's items across its one line (D948): their
 	// widths are the CROSS size, so an item with `width: auto` that is
@@ -1098,7 +1115,7 @@ func rdFlexColumnWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, 
 		var kid int32 = boxtree.BxKid(boxes, kids, b, k)
 		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
 			if sizing.SzIsAuto(blocklayout.BmInlineOf(model, kid)) == 1 {
-				if blocklayout.BmAt(model, kid, blocklayout.BmAlignSelf()) != flexcross.CaStretch() {
+				if ((1 - rdIsStretch(model, kid)) + rdWraps(model, b)) > 0 {
 					var lo int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
 					var hi int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
 					var used int32 = port.CellsAt(widths, kid)

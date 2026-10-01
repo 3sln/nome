@@ -1900,6 +1900,224 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return frag
 }
 
+func blColItem(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *port.Cells, box int32, f int32, push int32) int32 {
+	// One column item as `nome.flexline`'s seven cells, pushed onto
+	// `cands` when `push` is 1 (D961): the flex base size -- `flex-basis`
+	// where it is a length, a percentage of a definite height, else the
+	// laid-out content height -- the hypothetical size, the two factors,
+	// the clamps and the edges and margins. Answers the hypothetical
+	// OUTER size, which is what a line is collected by (D972).
+	var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+	var edges int32 = BmAt(model, kb, BmEdgesBlockStart()) + BmAt(model, kb, BmEdgesBlockEnd())
+	var h int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) - edges
+	var basis int32 = BmAt(model, kb, BmFlexBasis())
+	var hi int32 = bmBlockMaxOf(model, kb)
+	var extra int32 = edges + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
+	var base int32 = h
+	var lo int32 = BmAt(model, kb, BmMinBlock())
+	var hyp int32 = 0
+	if sizing.SzIsAuto(basis) == 0 {
+		base = basis
+	}
+	// A PERCENTAGE BASIS (D962) against a DEFINITE height;
+	// against none it is `content`, which `h` already is.
+	if sizing.SzIsAuto(BmAt(model, kb, BmBasisPct())) == 0 {
+		if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+			if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+				base = lu.LuScale(BmAt(model, box, BmBlockSize()), BmAt(model, kb, BmBasisPct()), 6400)
+			}
+		}
+	}
+	if lo == 0 {
+		if adjoin.AfAt(facts, kb, adjoin.AfHeightAuto()) == 1 {
+			lo = h
+		}
+	}
+	hyp = base
+	if hi >= 0 {
+		if hyp > hi {
+			hyp = hi
+		}
+	}
+	if hyp < lo {
+		hyp = lo
+	}
+	if push == 1 {
+		port.CellsPush(cands, base)
+		port.CellsPush(cands, hyp)
+		port.CellsPush(cands, BmAt(model, kb, BmFlexGrow()))
+		port.CellsPush(cands, BmAt(model, kb, BmFlexShrink()))
+		port.CellsPush(cands, lo)
+		port.CellsPush(cands, hi)
+		port.CellsPush(cands, extra)
+	}
+	return hyp + extra
+}
+
+func blColLineEnd(cands *port.Cells, frags *port.Cells, model *port.Cells, facts *port.Cells, box int32, kidbuf *port.Cells, kmark int32, count int32, ls int32, gap int32, wrap int32, definite int32, content int32) int32 {
+	// Where the line starting at item `ls` ends (D972): every item when
+	// the column does not wrap or has no height to wrap in, and
+	// otherwise the first item whose hypothetical outer height, with
+	// the gap before it, would not fit -- never fewer than one.
+	var at int32 = ls
+	var acc int32 = 0
+	for at < count {
+		var o int32 = blColItem(cands, frags, model, facts, box, port.CellsAt(kidbuf, kmark+(at*3)), 0)
+		var add int32 = o
+		if at > ls {
+			add = o + gap
+		}
+		if wrap != 0 {
+			if definite == 1 {
+				if at > ls {
+					if (acc + add) > content {
+						return at
+					}
+				}
+			}
+		}
+		acc += add
+		at += 1
+	}
+	return count
+}
+
+func blColLineHeight(frags *port.Cells, model *port.Cells, kidbuf *port.Cells, kmark int32, ls int32, le int32, gap int32) int32 {
+	// A line's outer height after resolution, its gaps included.
+	var sum int32 = 0
+	var at int32 = ls
+	for at < le {
+		var f int32 = port.CellsAt(kidbuf, kmark+(at*3))
+		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		sum += fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
+		if at > ls {
+			sum += gap
+		}
+		at += 1
+	}
+	return sum
+}
+
+func blColLine(frags *port.Cells, kidbuf *port.Cells, model *port.Cells, facts *port.Cells, cands *port.Cells, box int32, kmark int32, ls int32, le int32, gap int32, justify int32, definite int32, content int32, inner int32, eis int32, ebs int32, reverse int32, wrap int32, xoff int32) int32 {
+	// One line of a column, items `ls` to `le`: §9.7 along the block
+	// axis (D961), placed down it by `justify-content`, and across it
+	// at `xoff`. Answers the line's cross size: the content width for
+	// a column that does not wrap, and its widest item's outer width
+	// for one that does -- which a stretched item is then made as wide
+	// as (D972).
+	var m int32 = le - ls
+	var room int32 = 0
+	var fi int32 = ls
+	// §9.7 ALONG THE BLOCK AXIS, the working set on top of `kidbuf`.
+	port.CellsDrop(cands, 0)
+	for fi < le {
+		room += blColItem(cands, frags, model, facts, box, port.CellsAt(kidbuf, kmark+(fi*3)), 1)
+		fi += 1
+	}
+	if definite == 1 {
+		room = content
+		if m > 1 {
+			room -= gap * (m - 1)
+		}
+	}
+	var wat int32 = port.CellsLen(kidbuf)
+	var r int32 = 0
+	flexline.FxResolveAt(cands, room, kidbuf, wat)
+	for r < m {
+		var fr int32 = port.CellsAt(kidbuf, kmark+((ls+r)*3))
+		var kr int32 = fragment.FrAt(frags, fr, fragment.FfBox())
+		port.CellsSet(frags, (fr*fragment.FrStride())+fragment.FfBlockSize(), port.CellsAt(kidbuf, wat+r)+(BmAt(model, kr, BmEdgesBlockStart())+BmAt(model, kr, BmEdgesBlockEnd())))
+		r += 1
+	}
+	port.CellsDrop(kidbuf, wat)
+	// THE MAIN AXIS, block-wise: outer heights, and the line is the
+	// container's own height where it has one or the items' sum.
+	port.CellsDrop(cands, 0)
+	var total int32 = 0
+	var i int32 = ls
+	for i < le {
+		var f int32 = port.CellsAt(kidbuf, kmark+(i*3))
+		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var ms int32 = BmAt(model, kb, BmMarginBlockStart())
+		var me int32 = BmAt(model, kb, BmMarginBlockEnd())
+		var outer int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(ms) + BlMargin(me))
+		port.CellsPush(cands, outer)
+		port.CellsPush(cands, sizing.SzIsAuto(ms))
+		port.CellsPush(cands, sizing.SzIsAuto(me))
+		total += outer
+		i += 1
+	}
+	if m > 1 {
+		total += gap * (m - 1)
+	}
+	var extent int32 = total
+	var j int32 = 0
+	if definite == 1 {
+		extent = content
+	}
+	var line int32 = extent
+	if m > 1 {
+		line = extent - (gap * (m - 1))
+	}
+	for j < m {
+		var fm int32 = port.CellsAt(kidbuf, kmark+((ls+j)*3))
+		var lead int32 = BlMargin(BmAt(model, fragment.FrAt(frags, fm, fragment.FfBox()), BmMarginBlockStart()))
+		var rel int32 = flexmain.MnBox(cands, line, justify, j) + (lead + (gap * j))
+		var down int32 = ebs + rel
+		// `column-reverse` mirrors the column the same way.
+		if reverse == 1 {
+			down = ebs + (extent - (rel + fragment.FrAt(frags, fm, fragment.FfBlockSize())))
+		}
+		port.CellsSet(kidbuf, (kmark+((ls+j)*3))+2, down)
+		j += 1
+	}
+	// THE CROSS AXIS, inline-wise.
+	port.CellsDrop(cands, 0)
+	var c int32 = ls
+	for c < le {
+		var fc int32 = port.CellsAt(kidbuf, kmark+(c*3))
+		var kc int32 = fragment.FrAt(frags, fc, fragment.FfBox())
+		var cs int32 = BmAt(model, kc, BmMarginInlineStart())
+		var ce int32 = BmAt(model, kc, BmMarginInlineEnd())
+		var auto int32 = sizing.SzIsAuto(cs)
+		if sizing.SzIsAuto(ce) == 1 {
+			auto = 1
+		}
+		port.CellsPush(cands, fragment.FrAt(frags, fc, fragment.FfInlineSize())+(BlMargin(cs)+BlMargin(ce)))
+		port.CellsPush(cands, BmAt(model, kc, BmAlignSelf()))
+		port.CellsPush(cands, 0)
+		port.CellsPush(cands, auto)
+		c += 1
+	}
+	var lw int32 = inner
+	var q int32 = ls
+	if wrap != 0 {
+		lw = flexcross.CaLineCross(cands, 0, flexcross.CaNone())
+	}
+	for q < le {
+		var fq int32 = port.CellsAt(kidbuf, kmark+(q*3))
+		var kq int32 = fragment.FrAt(frags, fq, fragment.FfBox())
+		var left int32 = BlMargin(BmAt(model, kq, BmMarginInlineStart()))
+		var right int32 = BlMargin(BmAt(model, kq, BmMarginInlineEnd()))
+		var used int32 = flexcross.CaOuter(cands, q-ls)
+		var across int32 = eis + (xoff + (left + flexcross.CaOffset(cands, q-ls, lw, used, 0)))
+		// A STRETCHED ITEM IN A WRAPPING COLUMN IS ITS LINE'S
+		// WIDTH, having been laid out at its own (D972).
+		if wrap != 0 {
+			if BmAt(model, kq, BmAlignSelf()) == flexcross.CaStretch() {
+				if sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineStart())) == 0 {
+					if sizing.SzIsAuto(BmAt(model, kq, BmMarginInlineEnd())) == 0 {
+						port.CellsSet(frags, (fq*fragment.FrStride())+fragment.FfInlineSize(), lw-(left+right))
+					}
+				}
+			}
+		}
+		port.CellsSet(kidbuf, (kmark+(q*3))+1, across)
+		q += 1
+	}
+	return lw
+}
+
 func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32, reverse int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = blContentAvail(model, box, isize)
@@ -1910,7 +2128,6 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	var ebs int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
 	var ebe int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
 	var count int32 = 0
-	var total int32 = 0
 	var k int32 = 0
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
@@ -1937,143 +2154,38 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	// `kmark`: everything above this container's own rows is free once
 	// its items are laid out, so `fx-resolve-at` takes its three runs
 	// there and the stack is cut back after. `cands` holds the items.
-	port.CellsDrop(cands, 0)
-	var room int32 = 0
-	var fi int32 = 0
-	for fi < count {
-		var f int32 = port.CellsAt(kidbuf, kmark+(fi*3))
-		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
-		var edges int32 = BmAt(model, kb, BmEdgesBlockStart()) + BmAt(model, kb, BmEdgesBlockEnd())
-		var h int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) - edges
-		var basis int32 = BmAt(model, kb, BmFlexBasis())
-		var hi int32 = bmBlockMaxOf(model, kb)
-		var extra int32 = edges + (BlMargin(BmAt(model, kb, BmMarginBlockStart())) + BlMargin(BmAt(model, kb, BmMarginBlockEnd())))
-		var base int32 = h
-		var lo int32 = BmAt(model, kb, BmMinBlock())
-		var hyp int32 = 0
-		if sizing.SzIsAuto(basis) == 0 {
-			base = basis
-		}
-		// A PERCENTAGE BASIS (D962) against a DEFINITE height;
-		// against none it is `content`, which `h` already is.
-		if sizing.SzIsAuto(BmAt(model, kb, BmBasisPct())) == 0 {
-			if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
-				if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
-					base = lu.LuScale(BmAt(model, box, BmBlockSize()), BmAt(model, kb, BmBasisPct()), 6400)
-				}
-			}
-		}
-		if lo == 0 {
-			if adjoin.AfAt(facts, kb, adjoin.AfHeightAuto()) == 1 {
-				lo = h
-			}
-		}
-		hyp = base
-		if hi >= 0 {
-			if hyp > hi {
-				hyp = hi
-			}
-		}
-		if hyp < lo {
-			hyp = lo
-		}
-		port.CellsPush(cands, base)
-		port.CellsPush(cands, hyp)
-		port.CellsPush(cands, BmAt(model, kb, BmFlexGrow()))
-		port.CellsPush(cands, BmAt(model, kb, BmFlexShrink()))
-		port.CellsPush(cands, lo)
-		port.CellsPush(cands, hi)
-		port.CellsPush(cands, extra)
-		room += hyp + extra
-		fi += 1
-	}
-	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
-		if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
-			room = BmAt(model, box, BmBlockSize())
-			if count > 1 {
-				room -= gap * (count - 1)
-			}
-		}
-	}
-	var wat int32 = port.CellsLen(kidbuf)
-	var r int32 = 0
-	flexline.FxResolveAt(cands, room, kidbuf, wat)
-	for r < count {
-		var fr int32 = port.CellsAt(kidbuf, kmark+(r*3))
-		var kr int32 = fragment.FrAt(frags, fr, fragment.FfBox())
-		port.CellsSet(frags, (fr*fragment.FrStride())+fragment.FfBlockSize(), port.CellsAt(kidbuf, wat+r)+(BmAt(model, kr, BmEdgesBlockStart())+BmAt(model, kr, BmEdgesBlockEnd())))
-		r += 1
-	}
-	port.CellsDrop(kidbuf, wat)
-	// THE MAIN AXIS, block-wise: outer heights, and the line is the
-	// container's own height where it has one or the items' sum.
-	port.CellsDrop(cands, 0)
-	var i int32 = 0
-	for i < count {
-		var f int32 = port.CellsAt(kidbuf, kmark+(i*3))
-		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
-		var ms int32 = BmAt(model, kb, BmMarginBlockStart())
-		var me int32 = BmAt(model, kb, BmMarginBlockEnd())
-		var outer int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) + (BlMargin(ms) + BlMargin(me))
-		port.CellsPush(cands, outer)
-		port.CellsPush(cands, sizing.SzIsAuto(ms))
-		port.CellsPush(cands, sizing.SzIsAuto(me))
-		total += outer
-		i += 1
-	}
-	if count > 1 {
-		total += gap * (count - 1)
-	}
-	var content int32 = total
+	// THE LINES (D972): a column with `flex-wrap` and a definite
+	// height collects its items greedily by their hypothetical outer
+	// heights, one at least a line, and each line is resolved and
+	// placed as a single line always was, the next one across at the
+	// cross gap. A column that does not wrap is one line as wide as the
+	// content box.
+	var wrap int32 = BmAt(model, box, BmFlexWrap())
+	var cgap int32 = BmAt(model, box, BmCrossGap())
 	var justify int32 = BmAt(model, box, BmJustify())
-	var j int32 = 0
+	var definite int32 = 0
+	var content int32 = 0
+	var tallest int32 = 0
+	var xoff int32 = 0
+	var ls int32 = 0
 	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
 		if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+			definite = 1
 			content = BmAt(model, box, BmBlockSize())
 		}
 	}
-	var line int32 = content
-	if count > 1 {
-		line = content - (gap * (count - 1))
-	}
-	for j < count {
-		var fm int32 = port.CellsAt(kidbuf, kmark+(j*3))
-		var lead int32 = BlMargin(BmAt(model, fragment.FrAt(frags, fm, fragment.FfBox()), BmMarginBlockStart()))
-		var rel int32 = flexmain.MnBox(cands, line, justify, j) + (lead + (gap * j))
-		var down int32 = ebs + rel
-		// `column-reverse` mirrors the column the same way.
-		if reverse == 1 {
-			down = ebs + (content - (rel + fragment.FrAt(frags, fm, fragment.FfBlockSize())))
+	for ls < count {
+		var le int32 = blColLineEnd(cands, frags, model, facts, box, kidbuf, kmark, count, ls, gap, wrap, definite, content)
+		var lw int32 = blColLine(frags, kidbuf, model, facts, cands, box, kmark, ls, le, gap, justify, definite, content, inner, eis, ebs, reverse, wrap, xoff)
+		var lh int32 = blColLineHeight(frags, model, kidbuf, kmark, ls, le, gap)
+		if lh > tallest {
+			tallest = lh
 		}
-		port.CellsSet(kidbuf, (kmark+(j*3))+2, down)
-		j += 1
+		xoff += lw + cgap
+		ls = le
 	}
-	// THE CROSS AXIS, inline-wise, against the content width.
-	port.CellsDrop(cands, 0)
-	var c int32 = 0
-	for c < count {
-		var fc int32 = port.CellsAt(kidbuf, kmark+(c*3))
-		var kc int32 = fragment.FrAt(frags, fc, fragment.FfBox())
-		var cs int32 = BmAt(model, kc, BmMarginInlineStart())
-		var ce int32 = BmAt(model, kc, BmMarginInlineEnd())
-		var auto int32 = sizing.SzIsAuto(cs)
-		if sizing.SzIsAuto(ce) == 1 {
-			auto = 1
-		}
-		port.CellsPush(cands, fragment.FrAt(frags, fc, fragment.FfInlineSize())+(BlMargin(cs)+BlMargin(ce)))
-		port.CellsPush(cands, BmAt(model, kc, BmAlignSelf()))
-		port.CellsPush(cands, 0)
-		port.CellsPush(cands, auto)
-		c += 1
-	}
-	var q int32 = 0
-	for q < count {
-		var fq int32 = port.CellsAt(kidbuf, kmark+(q*3))
-		var left int32 = BlMargin(BmAt(model, fragment.FrAt(frags, fq, fragment.FfBox()), BmMarginInlineStart()))
-		var used int32 = flexcross.CaOuter(cands, q)
-		var across int32 = eis + (left + flexcross.CaOffset(cands, q, inner, used, 0))
-		port.CellsSet(kidbuf, (kmark+(q*3))+1, across)
-		q += 1
+	if definite == 0 {
+		content = tallest
 	}
 	var span int32 = blFlush(links, kidbuf, kmark)
 	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())

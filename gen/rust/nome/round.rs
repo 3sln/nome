@@ -1014,6 +1014,21 @@ pub(crate) fn rd_flex_lines(mut model: &mut crate::port::Cells, boxes: &mut crat
     }
     return lines;
 }
+pub(crate) fn rd_is_stretch(model: &mut crate::port::Cells, kid: i32) -> i32 {
+    if bm_at(model, kid, bm_align_self()) == ca_stretch() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_wraps(model: &mut crate::port::Cells, b: i32) -> i32 {
+    // Does flex container `b` wrap? IN A WRAPPING COLUMN EVERY ITEM IS
+    // ITS OWN WIDTH first (D972): a line is as wide as its widest item,
+    // and a stretched one is widened to it in layout.
+    if bm_at(model, b, bm_flex_wrap()) != 0 {
+        return 1;
+    }
+    return 0;
+}
 pub(crate) fn rd_flex_column_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, widths: &mut crate::port::Cells, b: i32) -> i32 {
     // A `column` container's items across its one line (D948): their
     // widths are the CROSS size, so an item with `width: auto` that is
@@ -1027,7 +1042,7 @@ pub(crate) fn rd_flex_column_widths(mut model: &mut crate::port::Cells, boxes: &
         let kid: i32 = bx_kid(boxes, kids, b, k);
         if af_at(facts, kid, af_flow()) == 1 {
             if sz_is_auto(bm_inline_of(model, kid)) == 1 {
-                if bm_at(model, kid, bm_align_self()) != ca_stretch() {
+                if ((1 - rd_is_stretch(model, kid)) + rd_wraps(model, b)) > 0 {
                     let lo: i32 = bl_in_at(intr, kid, bl_in_min());
                     let hi: i32 = bl_in_at(intr, kid, bl_in_max());
                     let mut used: i32 = crate::port::cells_at(widths, kid);
