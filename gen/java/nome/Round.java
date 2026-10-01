@@ -1607,6 +1607,28 @@ public final class Round {
         }
         return sum;
     }
+    public static int rdCollapse(int a, int b) {
+        // Two adjoining margins as one (CSS 2.1 §8.3.1): the larger of two
+        // positive ones, the more negative of two negative ones, and the
+        // sum when their signs differ.
+        if (a >= 0) {
+            if (b >= 0) {
+                if (a > b) {
+                    return a;
+                }
+                return b;
+            }
+        }
+        if (a < 0) {
+            if (b < 0) {
+                if (a < b) {
+                    return a;
+                }
+                return b;
+            }
+        }
+        return a + b;
+    }
     public static int rdStaticIn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, int fp, int box, int block) {
         // The static position inside the parent fragment `fp`, measured
         // from its border box: the inline axis is the content edge, and the
@@ -1632,10 +1654,18 @@ public final class Round {
             k += 1;
         }
         if (best < 0) {
-            return Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesBlockStart());
+            return Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesBlockStart()) + Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()));
         }
+        // AND THE TWO MARGINS COLLAPSE (D971), as they would in flow.
+        // This answers the box's BORDER edge -- the placement takes it as
+        // that and adds no margin of the box's own -- so it is the
+        // previous sibling's border bottom plus the COLLAPSED pair. It
+        // added the sibling's margin alone, so a box's own top margin
+        // moved it nowhere.
         int prev = Fragment.frChild(frags, links, fp, best);
-        return Fragment.frChildBlock(frags, links, fp, best) + (Fragment.frAt(frags, prev, Fragment.ffBlockSize()) + Blocklayout.bmAt(model, bestbox, Blocklayout.bmMarginBlockEnd()));
+        int mb = Blocklayout.blMargin(Blocklayout.bmAt(model, bestbox, Blocklayout.bmMarginBlockEnd()));
+        int mt = Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()));
+        return Fragment.frChildBlock(frags, links, fp, best) + (Fragment.frAt(frags, prev, Fragment.ffBlockSize()) + rdCollapse(mb, mt));
     }
     public static int rdStatics(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells posn, nome.Port.Cells parents, nome.Port.Cells rows, int contained) {
         // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of

@@ -2910,6 +2910,18 @@ func main() {
 				fmt.Sprint(firstX(`<div style="border-left:20px solid"><p>y</p></div>`))+" / "+
 				fmt.Sprint(firstX(`<div style="margin-left:20px"><p>y</p></div>`)),
 			"15 / 15 / 15")
+		// AND AN ABSOLUTE BOX'S STATIC POSITION COLLAPSES ITS TOP MARGIN WITH
+		// THE SIBLING BEFORE IT (D971): 20px and 30px are 30px, so after a
+		// 20px line its text is 50px down; its own 30px alone is 50px too --
+		// where it moved it nowhere -- and the sibling's 20px alone is 40px.
+		check("an absolute box's static position collapses the margins above it",
+			fmt.Sprint(ys(`<p style="margin-bottom:20px">x</p><div style="position:absolute;margin-top:30px"><p>y</p></div>`)[1])+" "+
+				fmt.Sprint(ys(`<p>x</p><div style="position:absolute;margin-top:30px"><p>y</p></div>`)[1])+" "+
+				fmt.Sprint(ys(`<p style="margin-bottom:20px">x</p><div style="position:absolute"><p>y</p></div>`)[1]),
+			"569.58984375 569.58984375 577.08984375")
+		check("and with no sibling before it its own top margin still counts",
+			fmt.Sprint(ys(`<div style="position:absolute;margin-top:30px"><p>y</p></div><p>x</p>`)[1]),
+			"584.58984375")
 		// AND AN ABSOLUTE BOX INSIDE A RELATIVE ONE MOVES WITH ITS CONTAINING
 		// BLOCK: 30px inside a box shifted 40px is 70px, 52.5pt.
 		check("an absolute box inside a shifted relative one moves with it",

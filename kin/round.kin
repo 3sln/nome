@@ -1922,6 +1922,22 @@
           (set at (rd-parent-frag frags links at))))
     (return sum)))
 
+(defn ^I32 rd-collapse [^I32 a ^I32 b]
+  (comment "Two adjoining margins as one (CSS 2.1 §8.3.1): the larger of two")
+  (comment "positive ones, the more negative of two negative ones, and the")
+  (comment "sum when their signs differ.")
+  (if (>= a 0)
+    (if (>= b 0)
+      (do (if (> a b)
+            (return a))
+          (return b))))
+  (if (< a 0)
+    (if (< b 0)
+      (do (if (< a b)
+            (return a))
+          (return b))))
+  (return (+ a b)))
+
 (defn ^I32 rd-static-in [^Cells frags ^Cells links ^Cells model ^I32 fp
                          ^I32 box ^I32 block]
   (comment "The static position inside the parent fragment `fp`, measured")
@@ -1944,11 +1960,20 @@
                       (set bestbox kbox)))))
             (set k (+ k 1))))
       (if (< best 0)
-        (return (bm-at model pbox (bm-edges-block-start))))
-      (let [^I32 prev (fr-child frags links fp best)]
+        (return (+ (bm-at model pbox (bm-edges-block-start))
+                   (bl-margin (bm-at model box (bm-margin-block-start))))))
+      (comment "AND THE TWO MARGINS COLLAPSE (D971), as they would in flow.")
+      (comment "This answers the box's BORDER edge -- the placement takes it as")
+      (comment "that and adds no margin of the box's own -- so it is the")
+      (comment "previous sibling's border bottom plus the COLLAPSED pair. It")
+      (comment "added the sibling's margin alone, so a box's own top margin")
+      (comment "moved it nowhere.")
+      (let [^I32 prev (fr-child frags links fp best)
+            ^I32 mb (bl-margin (bm-at model bestbox (bm-margin-block-end)))
+            ^I32 mt (bl-margin (bm-at model box (bm-margin-block-start)))]
         (return (+ (fr-child-block frags links fp best)
                    (+ (fr-at frags prev (ff-block-size))
-                      (bm-at model bestbox (bm-margin-block-end)))))))))
+                      (rd-collapse mb mt))))))))
 
 (defn ^:pub ^I32 rd-statics [^Cells frags ^Cells links ^Cells boxes
                              ^Cells kids ^Cells model ^Cells posn

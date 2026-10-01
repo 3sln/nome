@@ -1624,6 +1624,28 @@ pub(crate) fn rd_carry(frags: &mut crate::port::Cells, links: &mut crate::port::
     }
     return sum;
 }
+pub(crate) fn rd_collapse(a: i32, b: i32) -> i32 {
+    // Two adjoining margins as one (CSS 2.1 §8.3.1): the larger of two
+    // positive ones, the more negative of two negative ones, and the
+    // sum when their signs differ.
+    if a >= 0 {
+        if b >= 0 {
+            if a > b {
+                return a;
+            }
+            return b;
+        }
+    }
+    if a < 0 {
+        if b < 0 {
+            if a < b {
+                return a;
+            }
+            return b;
+        }
+    }
+    return a + b;
+}
 pub(crate) fn rd_static_in(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, fp: i32, r#box: i32, block: i32) -> i32 {
     // The static position inside the parent fragment `fp`, measured
     // from its border box: the inline axis is the content edge, and the
@@ -1649,10 +1671,18 @@ pub(crate) fn rd_static_in(frags: &mut crate::port::Cells, links: &mut crate::po
         k += 1;
     }
     if best < 0 {
-        return bm_at(model, pbox, bm_edges_block_start());
+        return bm_at(model, pbox, bm_edges_block_start()) + bl_margin(bm_at(model, r#box, bm_margin_block_start()));
     }
+    // AND THE TWO MARGINS COLLAPSE (D971), as they would in flow.
+    // This answers the box's BORDER edge -- the placement takes it as
+    // that and adds no margin of the box's own -- so it is the
+    // previous sibling's border bottom plus the COLLAPSED pair. It
+    // added the sibling's margin alone, so a box's own top margin
+    // moved it nowhere.
     let prev: i32 = fr_child(frags, links, fp, best);
-    return fr_child_block(frags, links, fp, best) + (fr_at(frags, prev, ff_block_size()) + bm_at(model, bestbox, bm_margin_block_end()));
+    let mb: i32 = bl_margin(bm_at(model, bestbox, bm_margin_block_end()));
+    let mt: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_start()));
+    return fr_child_block(frags, links, fp, best) + (fr_at(frags, prev, ff_block_size()) + rd_collapse(mb, mt));
 }
 pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, posn: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, contained: i32) -> i32 {
     // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of

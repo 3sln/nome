@@ -1607,6 +1607,28 @@ public static class Round {
         }
         return sum;
     }
+    internal static int RdCollapse(int a, int b) {
+        // Two adjoining margins as one (CSS 2.1 §8.3.1): the larger of two
+        // positive ones, the more negative of two negative ones, and the
+        // sum when their signs differ.
+        if (a >= 0) {
+            if (b >= 0) {
+                if (a > b) {
+                    return a;
+                }
+                return b;
+            }
+        }
+        if (a < 0) {
+            if (b < 0) {
+                if (a < b) {
+                    return a;
+                }
+                return b;
+            }
+        }
+        return a + b;
+    }
     internal static int RdStaticIn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, int fp, int box, int block) {
         // The static position inside the parent fragment `fp`, measured
         // from its border box: the inline axis is the content edge, and the
@@ -1632,10 +1654,18 @@ public static class Round {
             k += 1;
         }
         if (best < 0) {
-            return Blocklayout.BmAt(model, pbox, Blocklayout.BmEdgesBlockStart());
+            return Blocklayout.BmAt(model, pbox, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()));
         }
+        // AND THE TWO MARGINS COLLAPSE (D971), as they would in flow.
+        // This answers the box's BORDER edge -- the placement takes it as
+        // that and adds no margin of the box's own -- so it is the
+        // previous sibling's border bottom plus the COLLAPSED pair. It
+        // added the sibling's margin alone, so a box's own top margin
+        // moved it nowhere.
         int prev = Fragment.FrChild(frags, links, fp, best);
-        return Fragment.FrChildBlock(frags, links, fp, best) + (Fragment.FrAt(frags, prev, Fragment.FfBlockSize()) + Blocklayout.BmAt(model, bestbox, Blocklayout.BmMarginBlockEnd()));
+        int mb = Blocklayout.BlMargin(Blocklayout.BmAt(model, bestbox, Blocklayout.BmMarginBlockEnd()));
+        int mt = Blocklayout.BlMargin(Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()));
+        return Fragment.FrChildBlock(frags, links, fp, best) + (Fragment.FrAt(frags, prev, Fragment.FfBlockSize()) + RdCollapse(mb, mt));
     }
     public static int RdStatics(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells posn, nome.Port.Cells parents, nome.Port.Cells rows, int contained) {
         // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of

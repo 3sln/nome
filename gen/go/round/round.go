@@ -1712,6 +1712,29 @@ func rdCarry(frags *port.Cells, links *port.Cells, f int32, top int32, block int
 	return sum
 }
 
+func rdCollapse(a int32, b int32) int32 {
+	// Two adjoining margins as one (CSS 2.1 §8.3.1): the larger of two
+	// positive ones, the more negative of two negative ones, and the
+	// sum when their signs differ.
+	if a >= 0 {
+		if b >= 0 {
+			if a > b {
+				return a
+			}
+			return b
+		}
+	}
+	if a < 0 {
+		if b < 0 {
+			if a < b {
+				return a
+			}
+			return b
+		}
+	}
+	return a + b
+}
+
 func rdStaticIn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int32, box int32, block int32) int32 {
 	// The static position inside the parent fragment `fp`, measured
 	// from its border box: the inline axis is the content edge, and the
@@ -1737,10 +1760,18 @@ func rdStaticIn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int3
 		k += 1
 	}
 	if best < 0 {
-		return blocklayout.BmAt(model, pbox, blocklayout.BmEdgesBlockStart())
+		return blocklayout.BmAt(model, pbox, blocklayout.BmEdgesBlockStart()) + blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()))
 	}
+	// AND THE TWO MARGINS COLLAPSE (D971), as they would in flow.
+	// This answers the box's BORDER edge -- the placement takes it as
+	// that and adds no margin of the box's own -- so it is the
+	// previous sibling's border bottom plus the COLLAPSED pair. It
+	// added the sibling's margin alone, so a box's own top margin
+	// moved it nowhere.
 	var prev int32 = fragment.FrChild(frags, links, fp, best)
-	return fragment.FrChildBlock(frags, links, fp, best) + (fragment.FrAt(frags, prev, fragment.FfBlockSize()) + blocklayout.BmAt(model, bestbox, blocklayout.BmMarginBlockEnd()))
+	var mb int32 = blocklayout.BlMargin(blocklayout.BmAt(model, bestbox, blocklayout.BmMarginBlockEnd()))
+	var mt int32 = blocklayout.BlMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()))
+	return fragment.FrChildBlock(frags, links, fp, best) + (fragment.FrAt(frags, prev, fragment.FfBlockSize()) + rdCollapse(mb, mt))
 }
 
 func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, posn *port.Cells, parents *port.Cells, rows *port.Cells, contained int32) int32 {
