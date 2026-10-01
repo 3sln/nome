@@ -741,7 +741,7 @@ public static class Round {
         return Fragment.FrBoxState(frags, pages, Boxtree.BxCount(boxes), state);
     }
     public static int RdFxStride() {
-        return 7;
+        return 11;
     }
     public static int RdFxBox() {
         return 0;
@@ -764,11 +764,34 @@ public static class Round {
     public static int RdFxBlockHypo() {
         return 6;
     }
+    public static int RdFxInlineStartPct() {
+        return 7;
+    }
+    public static int RdFxInlineEndPct() {
+        return 8;
+    }
+    public static int RdFxBlockStartPct() {
+        return 9;
+    }
+    public static int RdFxBlockEndPct() {
+        return 10;
+    }
     public static int RdFxCount(nome.Port.Cells @fixed) {
         return nome.Port.CellsLen(@fixed) / RdFxStride();
     }
     public static int RdFxAt(nome.Port.Cells @fixed, int i, int field) {
         return nome.Port.CellsAt(@fixed, (i * RdFxStride()) + field);
+    }
+    internal static int RdFxInset(nome.Port.Cells @fixed, int i, int field, int pfield, int size) {
+        // One inset, its percentage of `size` where it has one. Both
+        // callers' sizes are definite -- a page area, or a containing
+        // block's padding box out of a laid-out fragment -- so §10.6.4's
+        // percentage of an indefinite height does not arise here.
+        int pct = RdFxAt(@fixed, i, pfield);
+        if (Sizing.SzIsAuto(pct) == 1) {
+            return RdFxAt(@fixed, i, field);
+        }
+        return Lu.LuScale(size, pct, 6400);
     }
     public static int RdFpStride() {
         return 5;
@@ -1055,7 +1078,7 @@ public static class Round {
         // §10.3.7 against the PAGE AREA, which is what `avail` is here:
         // the same number `rd-page-frags` lays the root out in, because
         // §9.6.1 says the page area is the containing block.
-        Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), Blocklayout.BmInlineOf(model, box), RdFxAt(@fixed, i, RdFxInlineStart()), RdFxAt(@fixed, i, RdFxInlineEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
+        Positioned.PoInline(avail, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()), Blocklayout.BmInlineOf(model, box), RdFxInset(@fixed, i, RdFxInlineStart(), RdFxInlineStartPct(), avail), RdFxInset(@fixed, i, RdFxInlineEnd(), RdFxInlineEndPct(), avail), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineEnd()), RdFxAt(@fixed, i, RdFxInlineHypo()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMin()), Blocklayout.BlInAt(intr, box, Blocklayout.BlInMax()), rtl, poi);
         // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
         // box's own inline size against the space it is given, so the
         // space to give it is the width the ladder chose plus the box's
@@ -1070,7 +1093,7 @@ public static class Round {
         nome.Port.CellsDrop(fxtokens, 0);
         int inner = Lu.LuAdd(Positioned.PoSize(poi), Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()));
         int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
-        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize()), RdFxAt(@fixed, i, RdFxBlockStart()), RdFxAt(@fixed, i, RdFxBlockEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxAt(@fixed, i, RdFxBlockHypo()), Fragment.FrAt(frags, frag, Fragment.FfBlockSize()), pob);
+        Positioned.PoBlock(room, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()), 0, 0, Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockEnd()), Blocklayout.BmAt(model, box, Blocklayout.BmBlockSize()), RdFxInset(@fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room), RdFxInset(@fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockStart()), Blocklayout.BmAt(model, box, Blocklayout.BmMarginBlockEnd()), RdFxAt(@fixed, i, RdFxBlockHypo()), Fragment.FrAt(frags, frag, Fragment.FfBlockSize()), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.

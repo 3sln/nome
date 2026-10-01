@@ -16,6 +16,7 @@ import (
 	"nome/lu"
 	"nome/port"
 	"nome/positioned"
+	"nome/sizing"
 	"nome/wm"
 )
 
@@ -793,7 +794,7 @@ func RdBreak(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 }
 
 func RdFxStride() int32 {
-	return 7
+	return 11
 }
 
 func RdFxBox() int32 {
@@ -824,12 +825,40 @@ func RdFxBlockHypo() int32 {
 	return 6
 }
 
+func RdFxInlineStartPct() int32 {
+	return 7
+}
+
+func RdFxInlineEndPct() int32 {
+	return 8
+}
+
+func RdFxBlockStartPct() int32 {
+	return 9
+}
+
+func RdFxBlockEndPct() int32 {
+	return 10
+}
+
 func RdFxCount(fixed *port.Cells) int32 {
 	return port.CellsLen(fixed) / RdFxStride()
 }
 
 func RdFxAt(fixed *port.Cells, i int32, field int32) int32 {
 	return port.CellsAt(fixed, (i*RdFxStride())+field)
+}
+
+func rdFxInset(fixed *port.Cells, i int32, field int32, pfield int32, size int32) int32 {
+	// One inset, its percentage of `size` where it has one. Both
+	// callers' sizes are definite -- a page area, or a containing
+	// block's padding box out of a laid-out fragment -- so §10.6.4's
+	// percentage of an indefinite height does not arise here.
+	var pct int32 = RdFxAt(fixed, i, pfield)
+	if sizing.SzIsAuto(pct) == 1 {
+		return RdFxAt(fixed, i, field)
+	}
+	return lu.LuScale(size, pct, 6400)
 }
 
 func RdFpStride() int32 {
@@ -1134,7 +1163,7 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// §10.3.7 against the PAGE AREA, which is what `avail` is here:
 	// the same number `rd-page-frags` lays the root out in, because
 	// §9.6.1 says the page area is the containing block.
-	positioned.PoInline(avail, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), blocklayout.BmInlineOf(model, box), RdFxAt(fixed, i, RdFxInlineStart()), RdFxAt(fixed, i, RdFxInlineEnd()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), rtl, poi)
+	positioned.PoInline(avail, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()), blocklayout.BmInlineOf(model, box), rdFxInset(fixed, i, RdFxInlineStart(), RdFxInlineStartPct(), avail), rdFxInset(fixed, i, RdFxInlineEnd(), RdFxInlineEndPct(), avail), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()), RdFxAt(fixed, i, RdFxInlineHypo()), blocklayout.BlInAt(intr, box, blocklayout.BlInMin()), blocklayout.BlInAt(intr, box, blocklayout.BlInMax()), rtl, poi)
 	// AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
 	// box's own inline size against the space it is given, so the
 	// space to give it is the width the ladder chose plus the box's
@@ -1149,7 +1178,7 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	port.CellsDrop(fxtokens, 0)
 	var inner int32 = lu.LuAdd(positioned.PoSize(poi), blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))
 	var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
-	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), RdFxAt(fixed, i, RdFxBlockStart()), RdFxAt(fixed, i, RdFxBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), fragment.FrAt(frags, frag, fragment.FfBlockSize()), pob)
+	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), rdFxInset(fixed, i, RdFxBlockStart(), RdFxBlockStartPct(), room), rdFxInset(fixed, i, RdFxBlockEnd(), RdFxBlockEndPct(), room), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), fragment.FrAt(frags, frag, fragment.FfBlockSize()), pob)
 	// AND THE POINT IS PHYSICAL (D931), as every other placement is:
 	// the page area's corner in its mode, measured from whichever
 	// edges the mode says, with the box's own size taken off a far one.

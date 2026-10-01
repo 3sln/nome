@@ -51,6 +51,7 @@
                                 rd-fixed rd-absolute rd-place-out
                                 rd-rel-offset rd-place-shift rd-statics
                                 rd-fx-inline-hypo rd-fx-block-hypo
+                                rd-fx-block-start-pct rd-fx-inline-start-pct
                                 rd-fp-count rd-fp-at rd-fp-page
                                 rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-fx-stride rd-deepest rd-spans
@@ -1008,6 +1009,10 @@
     (cells-push fixed bend)
     (cells-push fixed 0)
     (cells-push fixed 0)
+    (cells-push fixed (sz-auto))
+    (cells-push fixed (sz-auto))
+    (cells-push fixed (sz-auto))
+    (cells-push fixed (sz-auto))
     (return root)))
 
 ;; The same document with a fixed box of THREE children, which is taller than
@@ -1060,6 +1065,10 @@
     (cells-push fixed (po-auto))
     (cells-push fixed 0)
     (cells-push fixed 0)
+    (cells-push fixed (sz-auto))
+    (cells-push fixed (sz-auto))
+    (cells-push fixed (sz-auto))
+    (cells-push fixed (sz-auto))
     (return root)))
 
 ;; THREE 50px BLOCKS ON 100px PAGES AND A FIXED BOX: two pages, and the box is
@@ -1524,7 +1533,21 @@
                     fixed (new-cells) pages 12800 6400 (wm-horizontal-tb)
                     (wm-ltr))
           (assert-eq (rd-fp-at placed 0 (rd-fp-block)) 3200
-                     "and the ladder puts it there"))))))
+                     "and the ladder puts it there")
+          (comment "AND A PERCENTAGE INSET IS THE CONTAINING BLOCK'S (D943):")
+          (comment "`top: 25%` of a 100px page area is 25px and `left: 25%` of")
+          (comment "a 200px one is 50px -- the length cells beside them still")
+          (comment "say `auto`, and the percentage wins.")
+          (cells-set fixed (rd-fx-block-start-pct) 1600)
+          (cells-set fixed (rd-fx-inline-start-pct) 1600)
+          (rd-fixed frags links results struts kidbuf placed fxtokens cands
+                    poi pob boxes kids facts model flts brk lines intr heights
+                    fixed (new-cells) pages 12800 6400 (wm-horizontal-tb)
+                    (wm-ltr))
+          (assert-eq (rd-fp-at placed 0 (rd-fp-block)) 1600
+                     "a quarter of the page area's height")
+          (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 3200
+                     "and a quarter of its width"))))))
 
 ;; AND A DOCUMENT WITH NO FIXED BOXES HAS NO PLACEMENTS, which is most documents
 ;; -- and is the case that says the loop is over the arena and not over the
@@ -1561,7 +1584,7 @@
                                6400 (wm-horizontal-tb) (wm-ltr)) 0
                      "and nothing to place on either")
           (assert-eq (rd-fp-count placed) 0 "so the arena is empty")
-          (assert-eq (rd-fx-stride) 7 "a fixed row is seven cells"))))))
+          (assert-eq (rd-fx-stride) 11 "a fixed row is eleven cells"))))))
 
 
 ;; The same document again, with EDGES on the fixed box: `edge` units of border
@@ -1610,6 +1633,10 @@
     (cells-push fixed (po-auto))
     (cells-push fixed 0)
     (cells-push fixed 0)
+    (cells-push fixed (sz-auto))
+    (cells-push fixed (sz-auto))
+    (cells-push fixed (sz-auto))
+    (cells-push fixed (sz-auto))
     (return root)))
 
 ;; A FIXED BOX TALLER THAN THE PAGE AREA IS NOT FRAGMENTED, which is §9.6.1's

@@ -64,7 +64,8 @@
                                    fr-push fr-no-baseline ff-mode]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [nome.limits :refer [lk-pages]]
-            [nome.lu :refer [lu-none lu-add]]
+            [nome.lu :refer [lu-none lu-add lu-scale]]
+            [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.breaks :refer [bk-type-page bk-forces bk-auto bk-combine
                                  bk-left bk-right bk-recto bk-verso]]
             [nome.fragmentainer :refer [fg-fill fg-count fg-page-of fg-state
@@ -1037,7 +1038,7 @@
 ;; auto one alike; and the block ladder runs last, with the fragment's height as
 ;; the `content` it asks for.
 
-(defn ^:pub ^I32 rd-fx-stride [] (return 7))
+(defn ^:pub ^I32 rd-fx-stride [] (return 11))
 (defn ^:pub ^I32 rd-fx-box [] (return 0))
 (defn ^:pub ^I32 rd-fx-inline-start [] (return 1))
 (defn ^:pub ^I32 rd-fx-inline-end [] (return 2))
@@ -1046,11 +1047,32 @@
 (defn ^:pub ^I32 rd-fx-inline-hypo [] (return 5))
 (defn ^:pub ^I32 rd-fx-block-hypo [] (return 6))
 
+;; AND A PERCENTAGE PER INSET (D943), in 64ths of a percent, `sz-auto` where the
+;; inset is not one: `top: 50%` is the containing block's, which the host does
+;; not know and `rd-fx-one` does -- the page area for a fixed box and the
+;; padding box for an absolute one. Where one is given it wins over the length
+;; cell beside it.
+(defn ^:pub ^I32 rd-fx-inline-start-pct [] (return 7))
+(defn ^:pub ^I32 rd-fx-inline-end-pct [] (return 8))
+(defn ^:pub ^I32 rd-fx-block-start-pct [] (return 9))
+(defn ^:pub ^I32 rd-fx-block-end-pct [] (return 10))
+
+
 (defn ^:pub ^I32 rd-fx-count [^Cells fixed]
   (return (quot (cells-len fixed) (rd-fx-stride))))
 
 (defn ^:pub ^I32 rd-fx-at [^Cells fixed ^I32 i ^I32 field]
   (return (cells-at fixed (+ (* i (rd-fx-stride)) field))))
+
+(defn ^I32 rd-fx-inset [^Cells fixed ^I32 i ^I32 field ^I32 pfield ^I32 size]
+  (comment "One inset, its percentage of `size` where it has one. Both")
+  (comment "callers' sizes are definite -- a page area, or a containing")
+  (comment "block's padding box out of a laid-out fragment -- so §10.6.4's")
+  (comment "percentage of an indefinite height does not arise here.")
+  (let [^I32 pct (rd-fx-at fixed i pfield)]
+    (if (== (sz-is-auto pct) 1)
+      (return (rd-fx-at fixed i field)))
+    (return (lu-scale size pct 6400))))
 
 ;; And a placement is FIVE CELLS: the page, the box, its fragment, and where on
 ;; the page area the fragment's margin box begins.
@@ -1382,8 +1404,10 @@
                (bm-at model box (bm-edges-inline-start)) 0 0
                (bm-at model box (bm-edges-inline-end))
                (bm-inline-of model box)
-               (rd-fx-at fixed i (rd-fx-inline-start))
-               (rd-fx-at fixed i (rd-fx-inline-end))
+               (rd-fx-inset fixed i (rd-fx-inline-start)
+                            (rd-fx-inline-start-pct) avail)
+               (rd-fx-inset fixed i (rd-fx-inline-end)
+                            (rd-fx-inline-end-pct) avail)
                (bm-at model box (bm-margin-inline-start))
                (bm-at model box (bm-margin-inline-end))
                (rd-fx-at fixed i (rd-fx-inline-hypo))
@@ -1412,8 +1436,10 @@
                 (bm-at model box (bm-edges-block-start)) 0 0
                 (bm-at model box (bm-edges-block-end))
                 (bm-at model box (bm-block-size))
-                (rd-fx-at fixed i (rd-fx-block-start))
-                (rd-fx-at fixed i (rd-fx-block-end))
+                (rd-fx-inset fixed i (rd-fx-block-start)
+                             (rd-fx-block-start-pct) room)
+                (rd-fx-inset fixed i (rd-fx-block-end)
+                             (rd-fx-block-end-pct) room)
                 (bm-at model box (bm-margin-block-start))
                 (bm-at model box (bm-margin-block-end))
                 (rd-fx-at fixed i (rd-fx-block-hypo))

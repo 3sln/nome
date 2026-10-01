@@ -2870,6 +2870,12 @@ func main() {
 				fmt.Sprint(firstX(`<div style="padding-left:40px"><div style="position:absolute;top:0"><p style="width:auto">y</p></div></div>`)),
 				"30")
 		}
+		// AND A PERCENTAGE INSET IS THE CONTAINING BLOCK'S (D943): `left: 50%`
+		// on an absolute box in a 400px relative box 40px in is 240px, 180pt;
+		// it read as `auto` and put the box at its static position, 30pt.
+		check("a percentage inset is of the containing block",
+			fmt.Sprint(firstX(`<div style="position:relative;margin-left:40px;width:400px;height:100px"><div style="position:absolute;top:0;left:50%"><p style="width:auto">y</p></div></div>`)),
+			"180")
 		// BUT A FIXED ONE DOES NOT: its containing block is the page area.
 		check("and a fixed box inside one does not",
 			fmt.Sprint(firstX(`<div style="position:relative;left:40px"><div style="position:fixed;top:0;left:30px"><p style="width:auto">y</p></div></div>`)),

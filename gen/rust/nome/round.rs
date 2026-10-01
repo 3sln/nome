@@ -12,6 +12,7 @@ use crate::nome::impose::*;
 use crate::nome::limits::*;
 use crate::nome::lu::*;
 use crate::nome::positioned::*;
+use crate::nome::sizing::*;
 use crate::nome::wm::*;
 
 pub fn rd_blocks(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, rootfrag: i32, brk: &mut crate::port::Cells, mut blocks: &mut crate::port::Cells, mut rows: &mut crate::port::Cells) -> i32 {
@@ -750,7 +751,7 @@ pub fn rd_break(mut frags: &mut crate::port::Cells, mut links: &mut crate::port:
     return fr_box_state(frags, pages, bx_count(boxes), state);
 }
 pub fn rd_fx_stride() -> i32 {
-    return 7;
+    return 11;
 }
 pub fn rd_fx_box() -> i32 {
     return 0;
@@ -773,11 +774,34 @@ pub fn rd_fx_inline_hypo() -> i32 {
 pub fn rd_fx_block_hypo() -> i32 {
     return 6;
 }
+pub fn rd_fx_inline_start_pct() -> i32 {
+    return 7;
+}
+pub fn rd_fx_inline_end_pct() -> i32 {
+    return 8;
+}
+pub fn rd_fx_block_start_pct() -> i32 {
+    return 9;
+}
+pub fn rd_fx_block_end_pct() -> i32 {
+    return 10;
+}
 pub fn rd_fx_count(fixed: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(fixed) / rd_fx_stride();
 }
 pub fn rd_fx_at(fixed: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
     return crate::port::cells_at(fixed, (i * rd_fx_stride()) + field);
+}
+pub(crate) fn rd_fx_inset(fixed: &mut crate::port::Cells, i: i32, field: i32, pfield: i32, size: i32) -> i32 {
+    // One inset, its percentage of `size` where it has one. Both
+    // callers' sizes are definite -- a page area, or a containing
+    // block's padding box out of a laid-out fragment -- so §10.6.4's
+    // percentage of an indefinite height does not arise here.
+    let pct: i32 = rd_fx_at(fixed, i, pfield);
+    if sz_is_auto(pct) == 1 {
+        return rd_fx_at(fixed, i, field);
+    }
+    return lu_scale(size, pct, 6400);
 }
 pub fn rd_fp_stride() -> i32 {
     return 5;
@@ -1064,7 +1088,7 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // §10.3.7 against the PAGE AREA, which is what `avail` is here:
     // the same number `rd-page-frags` lays the root out in, because
     // §9.6.1 says the page area is the containing block.
-    po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), rd_fx_at(fixed, i, rd_fx_inline_start()), rd_fx_at(fixed, i, rd_fx_inline_end()), bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
+    po_inline(avail, bm_at(model, r#box, bm_edges_inline_start()), 0, 0, bm_at(model, r#box, bm_edges_inline_end()), bm_inline_of(model, r#box), rd_fx_inset(fixed, i, rd_fx_inline_start(), rd_fx_inline_start_pct(), avail), rd_fx_inset(fixed, i, rd_fx_inline_end(), rd_fx_inline_end_pct(), avail), bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), rd_fx_at(fixed, i, rd_fx_inline_hypo()), bl_in_at(intr, r#box, bl_in_min()), bl_in_at(intr, r#box, bl_in_max()), rtl, poi);
     // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
     // box's own inline size against the space it is given, so the
     // space to give it is the width the ladder chose plus the box's
@@ -1079,7 +1103,7 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     crate::port::cells_drop(fxtokens, 0);
     let inner: i32 = lu_add(po_size(poi), bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end()));
     let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, r#box, inner, lu_none(), -1, bk_type_page(), mode, dir);
-    po_block(room, bm_at(model, r#box, bm_edges_block_start()), 0, 0, bm_at(model, r#box, bm_edges_block_end()), bm_at(model, r#box, bm_block_size()), rd_fx_at(fixed, i, rd_fx_block_start()), rd_fx_at(fixed, i, rd_fx_block_end()), bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_at(fixed, i, rd_fx_block_hypo()), fr_at(frags, frag, ff_block_size()), pob);
+    po_block(room, bm_at(model, r#box, bm_edges_block_start()), 0, 0, bm_at(model, r#box, bm_edges_block_end()), bm_at(model, r#box, bm_block_size()), rd_fx_inset(fixed, i, rd_fx_block_start(), rd_fx_block_start_pct(), room), rd_fx_inset(fixed, i, rd_fx_block_end(), rd_fx_block_end_pct(), room), bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_at(fixed, i, rd_fx_block_hypo()), fr_at(frags, frag, ff_block_size()), pob);
     // AND THE POINT IS PHYSICAL (D931), as every other placement is:
     // the page area's corner in its mode, measured from whichever
     // edges the mode says, with the box's own size taken off a far one.

@@ -3725,12 +3725,20 @@ func (d *Document) positionedRows(fixed, abs, posn, rel *port.Cells) {
 		mode := d.wmOf[el]
 		used := wm.WmUsedDir(mode, d.dirOf[el], wm.WmMixed())
 		port.CellsPush(into, b)
+		var props []string
 		for _, term := range []int32{wm.LgInlineStart(), wm.LgInlineEnd(),
 			wm.LgBlockStart(), wm.LgBlockEnd()} {
-			port.CellsPush(into, inset(el, sideName(wm.WmPhysical(term, mode, used))))
+			prop := sideName(wm.WmPhysical(term, mode, used))
+			props = append(props, prop)
+			port.CellsPush(into, inset(el, prop))
 		}
 		port.CellsPush(into, 0)
 		port.CellsPush(into, 0)
+		// AND EACH INSET'S PERCENTAGE (D943), which `round` resolves against
+		// the containing block: `sz-pct-of` is `sz-auto` for anything else.
+		for _, prop := range props {
+			port.CellsPush(into, sizing.SzPctOf([]byte(strings.TrimSpace(d.Value(el, prop)))))
+		}
 	}
 }
 

@@ -6219,6 +6219,7 @@ impl Document {
             let dir = *self.dir_of.get(&el).unwrap_or(&0);
             let used = wm::wm_used_dir(mode, dir, wm::wm_mixed());
             let mut row = vec![b];
+            let mut props: Vec<&str> = Vec::new();
             for term in [wm::lg_inline_start(), wm::lg_inline_end(),
                          wm::lg_block_start(), wm::lg_block_end()] {
                 let prop = match wm::wm_physical(term, mode, used) {
@@ -6228,9 +6229,15 @@ impl Document {
                     _ => "left",
                 };
                 row.push(self.inset(el, prop));
+                props.push(prop);
             }
             row.push(0);
             row.push(0);
+            // AND EACH INSET'S PERCENTAGE (D943).
+            for prop in props {
+                let v = self.value(el, prop).trim().to_string();
+                row.push(sizing::sz_pct_of(v.as_bytes()));
+            }
             let into = if pos == "absolute" { &mut *abs } else { &mut *fixed };
             for c in row {
                 port::cells_push(into, c);

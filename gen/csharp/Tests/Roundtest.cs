@@ -927,6 +927,10 @@ public static class Roundtest {
         nome.Port.CellsPush(@fixed, bend);
         nome.Port.CellsPush(@fixed, 0);
         nome.Port.CellsPush(@fixed, 0);
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
         return root;
     }
     internal static int BuildDocTall(nome.Port.Cells nodes, nome.Port.Cells disp, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells @fixed, int n, int height, int width) {
@@ -978,6 +982,10 @@ public static class Roundtest {
         nome.Port.CellsPush(@fixed, Positioned.PoAuto());
         nome.Port.CellsPush(@fixed, 0);
         nome.Port.CellsPush(@fixed, 0);
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
         return root;
     }
     [Xunit.Fact]
@@ -1415,6 +1423,15 @@ public static class Roundtest {
         nome.Port.AssertEq(nome.Port.CellsAt(@fixed, Round.RdFxInlineHypo()), 0, "at the root's content edge");
         Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, nome.Port.NewCells(), pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpBlock()), 3200, "and the ladder puts it there");
+        // AND A PERCENTAGE INSET IS THE CONTAINING BLOCK'S (D943):
+        // `top: 25%` of a 100px page area is 25px and `left: 25%` of
+        // a 200px one is 50px -- the length cells beside them still
+        // say `auto`, and the percentage wins.
+        nome.Port.CellsSet(@fixed, Round.RdFxBlockStartPct(), 1600);
+        nome.Port.CellsSet(@fixed, Round.RdFxInlineStartPct(), 1600);
+        Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, nome.Port.NewCells(), pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpBlock()), 1600, "a quarter of the page area's height");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpInline()), 3200, "and a quarter of its width");
     }
     [Xunit.Fact]
     public static void TestNoFixedBoxesIsNoPlacements() {
@@ -1454,7 +1471,7 @@ public static class Roundtest {
         nome.Port.AssertEq(pages, 2, "two pages");
         nome.Port.AssertEq(Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, nome.Port.NewCells(), pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr()), 0, "and nothing to place on either");
         nome.Port.AssertEq(Round.RdFpCount(placed), 0, "so the arena is empty");
-        nome.Port.AssertEq(Round.RdFxStride(), 7, "a fixed row is seven cells");
+        nome.Port.AssertEq(Round.RdFxStride(), 11, "a fixed row is eleven cells");
     }
     internal static int BuildDocEdged(nome.Port.Cells nodes, nome.Port.Cells disp, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells @fixed, int n, int height, int width, int edge, int istart, int iend) {
         nome.Port.CellsDrop(nodes, 0);
@@ -1497,6 +1514,10 @@ public static class Roundtest {
         nome.Port.CellsPush(@fixed, Positioned.PoAuto());
         nome.Port.CellsPush(@fixed, 0);
         nome.Port.CellsPush(@fixed, 0);
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
+        nome.Port.CellsPush(@fixed, Sizing.SzAuto());
         return root;
     }
     [Xunit.Fact]

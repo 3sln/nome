@@ -940,6 +940,10 @@ pub(crate) fn build_doc_fixed(mut nodes: &mut crate::port::Cells, mut disp: &mut
     crate::port::cells_push(fixed, bend);
     crate::port::cells_push(fixed, 0);
     crate::port::cells_push(fixed, 0);
+    crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, sz_auto());
     return root;
 }
 pub(crate) fn build_doc_tall(mut nodes: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, n: i32, height: i32, width: i32) -> i32 {
@@ -991,6 +995,10 @@ pub(crate) fn build_doc_tall(mut nodes: &mut crate::port::Cells, mut disp: &mut 
     crate::port::cells_push(fixed, po_auto());
     crate::port::cells_push(fixed, 0);
     crate::port::cells_push(fixed, 0);
+    crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, sz_auto());
     return root;
 }
 #[test]
@@ -1428,6 +1436,15 @@ fn test_an_auto_fixed_box_is_at_its_static_position() {
     crate::port::assert_eq(crate::port::cells_at(fixed, rd_fx_inline_hypo()), 0, "at the root's content edge");
     rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_block()), 3200, "and the ladder puts it there");
+    // AND A PERCENTAGE INSET IS THE CONTAINING BLOCK'S (D943):
+    // `top: 25%` of a 100px page area is 25px and `left: 25%` of
+    // a 200px one is 50px -- the length cells beside them still
+    // say `auto`, and the percentage wins.
+    crate::port::cells_set(fixed, rd_fx_block_start_pct(), 1600);
+    crate::port::cells_set(fixed, rd_fx_inline_start_pct(), 1600);
+    rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_ltr());
+    crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_block()), 1600, "a quarter of the page area's height");
+    crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_inline()), 3200, "and a quarter of its width");
 }
 #[test]
 fn test_no_fixed_boxes_is_no_placements() {
@@ -1467,7 +1484,7 @@ fn test_no_fixed_boxes_is_no_placements() {
     crate::port::assert_eq(pages, 2, "two pages");
     crate::port::assert_eq(rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_ltr()), 0, "and nothing to place on either");
     crate::port::assert_eq(rd_fp_count(placed), 0, "so the arena is empty");
-    crate::port::assert_eq(rd_fx_stride(), 7, "a fixed row is seven cells");
+    crate::port::assert_eq(rd_fx_stride(), 11, "a fixed row is eleven cells");
 }
 pub(crate) fn build_doc_edged(mut nodes: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, n: i32, height: i32, width: i32, edge: i32, istart: i32, iend: i32) -> i32 {
     crate::port::cells_drop(nodes, 0);
@@ -1510,6 +1527,10 @@ pub(crate) fn build_doc_edged(mut nodes: &mut crate::port::Cells, mut disp: &mut
     crate::port::cells_push(fixed, po_auto());
     crate::port::cells_push(fixed, 0);
     crate::port::cells_push(fixed, 0);
+    crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, sz_auto());
     return root;
 }
 #[test]

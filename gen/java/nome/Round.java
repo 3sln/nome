@@ -741,7 +741,7 @@ public final class Round {
         return Fragment.frBoxState(frags, pages, Boxtree.bxCount(boxes), state);
     }
     public static int rdFxStride() {
-        return 7;
+        return 11;
     }
     public static int rdFxBox() {
         return 0;
@@ -764,11 +764,34 @@ public final class Round {
     public static int rdFxBlockHypo() {
         return 6;
     }
+    public static int rdFxInlineStartPct() {
+        return 7;
+    }
+    public static int rdFxInlineEndPct() {
+        return 8;
+    }
+    public static int rdFxBlockStartPct() {
+        return 9;
+    }
+    public static int rdFxBlockEndPct() {
+        return 10;
+    }
     public static int rdFxCount(nome.Port.Cells fixed) {
         return nome.Port.cellsLen(fixed) / rdFxStride();
     }
     public static int rdFxAt(nome.Port.Cells fixed, int i, int field) {
         return nome.Port.cellsAt(fixed, (i * rdFxStride()) + field);
+    }
+    public static int rdFxInset(nome.Port.Cells fixed, int i, int field, int pfield, int size) {
+        // One inset, its percentage of `size` where it has one. Both
+        // callers' sizes are definite -- a page area, or a containing
+        // block's padding box out of a laid-out fragment -- so §10.6.4's
+        // percentage of an indefinite height does not arise here.
+        int pct = rdFxAt(fixed, i, pfield);
+        if (Sizing.szIsAuto(pct) == 1) {
+            return rdFxAt(fixed, i, field);
+        }
+        return Lu.luScale(size, pct, 6400);
     }
     public static int rdFpStride() {
         return 5;
@@ -1055,7 +1078,7 @@ public final class Round {
         // §10.3.7 against the PAGE AREA, which is what `avail` is here:
         // the same number `rd-page-frags` lays the root out in, because
         // §9.6.1 says the page area is the containing block.
-        Positioned.poInline(avail, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), Blocklayout.bmInlineOf(model, box), rdFxAt(fixed, i, rdFxInlineStart()), rdFxAt(fixed, i, rdFxInlineEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), rtl, poi);
+        Positioned.poInline(avail, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()), Blocklayout.bmInlineOf(model, box), rdFxInset(fixed, i, rdFxInlineStart(), rdFxInlineStartPct(), avail), rdFxInset(fixed, i, rdFxInlineEnd(), rdFxInlineEndPct(), avail), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()), rdFxAt(fixed, i, rdFxInlineHypo()), Blocklayout.blInAt(intr, box, Blocklayout.blInMin()), Blocklayout.blInAt(intr, box, Blocklayout.blInMax()), rtl, poi);
         // AND THE CONTENTS IN EXACTLY THAT WIDTH. `bl-layout` resolves a
         // box's own inline size against the space it is given, so the
         // space to give it is the width the ladder chose plus the box's
@@ -1070,7 +1093,7 @@ public final class Round {
         nome.Port.cellsDrop(fxtokens, 0);
         int inner = Lu.luAdd(Positioned.poSize(poi), Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()));
         int frag = Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
-        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), rdFxAt(fixed, i, rdFxBlockStart()), rdFxAt(fixed, i, rdFxBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxAt(fixed, i, rdFxBlockHypo()), Fragment.frAt(frags, frag, Fragment.ffBlockSize()), pob);
+        Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), rdFxInset(fixed, i, rdFxBlockStart(), rdFxBlockStartPct(), room), rdFxInset(fixed, i, rdFxBlockEnd(), rdFxBlockEndPct(), room), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxAt(fixed, i, rdFxBlockHypo()), Fragment.frAt(frags, frag, Fragment.ffBlockSize()), pob);
         // AND THE POINT IS PHYSICAL (D931), as every other placement is:
         // the page area's corner in its mode, measured from whichever
         // edges the mode says, with the box's own size taken off a far one.

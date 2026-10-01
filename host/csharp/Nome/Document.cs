@@ -2313,12 +2313,20 @@ public sealed class Document {
             int dir = dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0;
             int used = nome.Wm.WmUsedDir(mode, dir, nome.Wm.WmMixed());
             nome.Port.CellsPush(into, b);
+            var props = new System.Collections.Generic.List<string>();
             foreach (int term in new int[] {nome.Wm.LgInlineStart(), nome.Wm.LgInlineEnd(),
                     nome.Wm.LgBlockStart(), nome.Wm.LgBlockEnd()}) {
-                nome.Port.CellsPush(into, Inset(el, SideName(nome.Wm.WmPhysical(term, mode, used))));
+                string prop = SideName(nome.Wm.WmPhysical(term, mode, used));
+                props.Add(prop);
+                nome.Port.CellsPush(into, Inset(el, prop));
             }
             nome.Port.CellsPush(into, 0);
             nome.Port.CellsPush(into, 0);
+            // AND EACH INSET'S PERCENTAGE (D943).
+            foreach (string prop in props) {
+                nome.Port.CellsPush(into, nome.Sizing.SzPctOf(
+                    System.Text.Encoding.UTF8.GetBytes(Value(el, prop).Trim())));
+            }
         }
     }
 

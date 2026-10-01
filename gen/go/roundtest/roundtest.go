@@ -952,6 +952,10 @@ func buildDocFixed(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model
 	port.CellsPush(fixed, bend)
 	port.CellsPush(fixed, 0)
 	port.CellsPush(fixed, 0)
+	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, sizing.SzAuto())
 	return root
 }
 
@@ -1004,6 +1008,10 @@ func buildDocTall(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model 
 	port.CellsPush(fixed, positioned.PoAuto())
 	port.CellsPush(fixed, 0)
 	port.CellsPush(fixed, 0)
+	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, sizing.SzAuto())
 	return root
 }
 
@@ -1441,6 +1449,15 @@ func TestAnAutoFixedBoxIsAtItsStaticPosition(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(fixed, round.RdFxInlineHypo()), 0, "at the root's content edge")
 	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 3200, "and the ladder puts it there")
+	// AND A PERCENTAGE INSET IS THE CONTAINING BLOCK'S (D943):
+	// `top: 25%` of a 100px page area is 25px and `left: 25%` of
+	// a 200px one is 50px -- the length cells beside them still
+	// say `auto`, and the percentage wins.
+	port.CellsSet(fixed, round.RdFxBlockStartPct(), 1600)
+	port.CellsSet(fixed, round.RdFxInlineStartPct(), 1600)
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 1600, "a quarter of the page area's height")
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 3200, "and a quarter of its width")
 }
 
 func TestNoFixedBoxesIsNoPlacements(t *testing.T) {
@@ -1480,7 +1497,7 @@ func TestNoFixedBoxesIsNoPlacements(t *testing.T) {
 	port.AssertEq(t, pages, 2, "two pages")
 	port.AssertEq(t, round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr()), 0, "and nothing to place on either")
 	port.AssertEq(t, round.RdFpCount(placed), 0, "so the arena is empty")
-	port.AssertEq(t, round.RdFxStride(), 7, "a fixed row is seven cells")
+	port.AssertEq(t, round.RdFxStride(), 11, "a fixed row is eleven cells")
 }
 
 func buildDocEdged(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, fixed *port.Cells, n int32, height int32, width int32, edge int32, istart int32, iend int32) int32 {
@@ -1524,6 +1541,10 @@ func buildDocEdged(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model
 	port.CellsPush(fixed, positioned.PoAuto())
 	port.CellsPush(fixed, 0)
 	port.CellsPush(fixed, 0)
+	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, sizing.SzAuto())
 	return root
 }
 

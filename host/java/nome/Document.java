@@ -1641,12 +1641,20 @@ public final class Document {
             int dir = dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0;
             int used = nome.Wm.wmUsedDir(mode, dir, nome.Wm.wmMixed());
             nome.Port.cellsPush(into, b);
+            java.util.List<String> props = new java.util.ArrayList<>();
             for (int term : new int[] {nome.Wm.lgInlineStart(), nome.Wm.lgInlineEnd(),
                     nome.Wm.lgBlockStart(), nome.Wm.lgBlockEnd()}) {
-                nome.Port.cellsPush(into, inset(el, sideName(nome.Wm.wmPhysical(term, mode, used))));
+                String prop = sideName(nome.Wm.wmPhysical(term, mode, used));
+                props.add(prop);
+                nome.Port.cellsPush(into, inset(el, prop));
             }
             nome.Port.cellsPush(into, 0);
             nome.Port.cellsPush(into, 0);
+            // AND EACH INSET'S PERCENTAGE (D943).
+            for (String prop : props) {
+                nome.Port.cellsPush(into, nome.Sizing.szPctOf(
+                    value(el, prop).trim().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+            }
         }
     }
 
