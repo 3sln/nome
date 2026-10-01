@@ -1083,6 +1083,16 @@ public final class Document {
                 default: ja = nome.Flexcross.caStretch();
             }
             nome.Blocklayout.bmSetJustifySelf(model, row, ja);
+            // AND `grid-auto-flow` (D969); the Go host's comment has the rest.
+            int gflow = 0;
+            for (String w : value(el, "grid-auto-flow").trim().split("\\s+")) {
+                if (w.equals("dense")) {
+                    gflow |= 1;
+                } else if (w.equals("column")) {
+                    gflow |= 2;
+                }
+            }
+            nome.Blocklayout.bmSetGridFlow(model, row, gflow);
             // AND `box-sizing` (D885).
             if (value(el, "box-sizing").trim().equals("border-box")) {
                 nome.Blocklayout.bmSetBorderBox(model, row);

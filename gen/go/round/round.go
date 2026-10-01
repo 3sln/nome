@@ -1289,7 +1289,8 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				}
 				k += 1
 			}
-			gridplace.GpPlace(gpitems, explicit, 0, gpout, gpgrid)
+			// `dense` (D969) back-fills the holes earlier items left.
+			gridplace.GpPlace(gpitems, explicit, blocklayout.BmAt(model, b, blocklayout.BmGridFlow())&1, gpout, gpgrid)
 			if got > 0 {
 				var cols int32 = gridplace.GpColumns(gpitems, gpout, explicit)
 				var free int32 = 0

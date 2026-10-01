@@ -5930,6 +5930,16 @@ impl Document {
                 _ => flexcross::ca_stretch(),
             };
             blocklayout::bm_set_justify_self(model, row, ja);
+            // AND `grid-auto-flow` (D969); the Go host's comment has the rest.
+            let mut gflow = 0;
+            for w in self.value(el, "grid-auto-flow").split_whitespace() {
+                match w {
+                    "dense" => gflow |= 1,
+                    "column" => gflow |= 2,
+                    _ => {}
+                }
+            }
+            blocklayout::bm_set_grid_flow(model, row, gflow);
             // AND `box-sizing` (D885).
             if self.value(el, "box-sizing").trim() == "border-box" {
                 blocklayout::bm_set_border_box(model, row);

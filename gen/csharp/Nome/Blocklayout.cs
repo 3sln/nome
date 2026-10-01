@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 55;
+        return 56;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -145,6 +145,9 @@ public static class Blocklayout {
     }
     public static int BmBaseLast() {
         return 54;
+    }
+    public static int BmGridFlow() {
+        return 55;
     }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
@@ -542,6 +545,7 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, Fragment.FrNoBaseline());
         nome.Port.CellsPush(model, Fragment.FrNoBaseline());
+        nome.Port.CellsPush(model, 0);
         return row;
     }
     public static int BmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -575,6 +579,11 @@ public static class Blocklayout {
         int at = box * BmStride();
         nome.Port.CellsSet(model, at + BmFlexWrap(), wrap);
         nome.Port.CellsSet(model, at + BmCrossGap(), crossGap);
+        return box;
+    }
+    public static int BmSetGridFlow(nome.Port.Cells model, int box, int flow) {
+        // A grid container's `grid-auto-flow` bits (D969).
+        nome.Port.CellsSet(model, (box * BmStride()) + BmGridFlow(), flow);
         return box;
     }
     public static int BmSetBaselines(nome.Port.Cells model, int box, int first, int last) {

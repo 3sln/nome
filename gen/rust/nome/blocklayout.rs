@@ -16,7 +16,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 55;
+    return 56;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -155,6 +155,9 @@ pub fn bm_base_first() -> i32 {
 }
 pub fn bm_base_last() -> i32 {
     return 54;
+}
+pub fn bm_grid_flow() -> i32 {
+    return 55;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -552,6 +555,7 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, fr_no_baseline());
     crate::port::cells_push(model, fr_no_baseline());
+    crate::port::cells_push(model, 0);
     return row;
 }
 pub fn bm_set_grid_lines(mut model: &mut crate::port::Cells, r#box: i32, cs: i32, ce: i32, rs: i32, re: i32) -> i32 {
@@ -585,6 +589,11 @@ pub fn bm_set_flex_wrap(mut model: &mut crate::port::Cells, r#box: i32, wrap: i3
     let at: i32 = r#box * bm_stride();
     crate::port::cells_set(model, at + bm_flex_wrap(), wrap);
     crate::port::cells_set(model, at + bm_cross_gap(), cross_gap);
+    return r#box;
+}
+pub fn bm_set_grid_flow(mut model: &mut crate::port::Cells, r#box: i32, flow: i32) -> i32 {
+    // A grid container's `grid-auto-flow` bits (D969).
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_grid_flow(), flow);
     return r#box;
 }
 pub fn bm_set_baselines(mut model: &mut crate::port::Cells, r#box: i32, first: i32, last: i32) -> i32 {

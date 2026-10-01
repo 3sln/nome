@@ -63,7 +63,7 @@
                                       bm-flex-dir bm-col-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
-                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk
+                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow
                                       bm-grid-w]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
             [nome.flexmain :refer [mn-spread]]
@@ -89,7 +89,7 @@
                                         fg-start fg-blocks]]
             [nome.impose :refer [im-sheets im-sides im-slots im-order]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+                              + - * < > <= >= == != quot bit-and]]))
 
 ;; ---------------------------------------------------- the blocks to paginate
 ;;
@@ -1497,7 +1497,9 @@
                             (tg-placement cs ce gpitems)
                             (set got (+ got 1)))))
                     (set k (+ k 1))))
-              (gp-place gpitems explicit 0 gpout gpgrid)
+              (comment "`dense` (D969) back-fills the holes earlier items left.")
+              (gp-place gpitems explicit (bit-and (bm-at model b (bm-grid-flow)) 1)
+                        gpout gpgrid)
               (if (> got 0)
                 (let [^I32 cols (gp-columns gpitems gpout explicit)
                       ^:mut ^I32 free 0

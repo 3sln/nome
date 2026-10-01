@@ -1850,6 +1850,16 @@ public sealed class Document {
                 default: ja = nome.Flexcross.CaStretch(); break;
             }
             nome.Blocklayout.BmSetJustifySelf(model, row, ja);
+            // AND `grid-auto-flow` (D969); the Go host's comment has the rest.
+            int gflow = 0;
+            foreach (string w in Value(el, "grid-auto-flow").Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries)) {
+                if (w == "dense") {
+                    gflow |= 1;
+                } else if (w == "column") {
+                    gflow |= 2;
+                }
+            }
+            nome.Blocklayout.BmSetGridFlow(model, row, gflow);
             // AND `box-sizing` (D885).
             if (Value(el, "box-sizing").Trim() == "border-box") {
                 nome.Blocklayout.BmSetBorderBox(model, row);

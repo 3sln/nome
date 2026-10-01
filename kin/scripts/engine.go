@@ -3400,6 +3400,17 @@ func main() {
 		check("and places by grid-column",
 			gat(placed, 0)+" / "+gat(placed, 2),
 			"37.5 607.08984375 / 0 592.08984375")
+		// AND `dense` BACK-FILLS (D969): in two 100px columns, an item that
+		// spans both cannot follow the first item on its row and goes to the
+		// next, leaving a hole; sparse placement puts the third item after
+		// it, on row three, and `dense` puts it in the hole at row one.
+		flow := func(v string) string {
+			return gat(g("grid-template-columns:100px 100px;grid-auto-flow:"+v,
+				p("", "ab"), p("grid-column:span 2", "cd"), p("", "ef")), 4)
+		}
+		check("grid-auto-flow: dense fills the holes",
+			flow("row")+" / "+flow("dense")+" / "+flow("row dense"),
+			"0 577.08984375 / 75 607.08984375 / 75 607.08984375")
 		// AND AN ITEM THAT DOES NOT STRETCH IS ITS OWN SIZE, MOVED IN ITS AREA
 		// (D963): `ab` is 14.015625pt wide, so `justify-self: end` in a 100px
 		// (75pt) column starts it at 60.984375pt and `center` at 30.4921875,

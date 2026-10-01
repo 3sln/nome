@@ -3631,6 +3631,17 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 			}
 		}
 		blocklayout.BmSetJustifySelf(model, row, gridJustify(js))
+		// AND `grid-auto-flow` (D969): `dense` and `column` as two bits.
+		gflow := int32(0)
+		for _, w := range strings.Fields(d.Value(el, "grid-auto-flow")) {
+			switch w {
+			case "dense":
+				gflow |= 1
+			case "column":
+				gflow |= 2
+			}
+		}
+		blocklayout.BmSetGridFlow(model, row, gflow)
 		// AND `box-sizing` (D885), which no host read: `border-box` makes the
 		// sizes above measure the border box, corrected by the two walks.
 		if strings.TrimSpace(d.Value(el, "box-sizing")) == "border-box" {

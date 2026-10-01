@@ -81,7 +81,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 55))
+(defn ^:pub ^I32 bm-stride [] (return 56))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -248,6 +248,10 @@
 ;; flex item can be aligned on one (§8.5).
 (defn ^:pub ^I32 bm-base-first [] (return 53))
 (defn ^:pub ^I32 bm-base-last [] (return 54))
+;; AND A GRID CONTAINER'S `grid-auto-flow` (D969): bit 0 is `dense`, which
+;; `gp-place` has taken since D370 and no caller passed; bit 1 is `column`,
+;; read and not yet acted on.
+(defn ^:pub ^I32 bm-grid-flow [] (return 55))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -618,6 +622,7 @@
     (cells-push model 0)
     (cells-push model (fr-no-baseline))
     (cells-push model (fr-no-baseline))
+    (cells-push model 0)
     (return row)))
 
 (defn ^:pub ^I32 bm-set-grid-lines [^:mut ^Cells model ^I32 box ^I32 cs ^I32 ce
@@ -656,6 +661,11 @@
     (cells-set model (+ at (bm-flex-wrap)) wrap)
     (cells-set model (+ at (bm-cross-gap)) cross-gap)
     (return box)))
+
+(defn ^:pub ^I32 bm-set-grid-flow [^:mut ^Cells model ^I32 box ^I32 flow]
+  (comment "A grid container's `grid-auto-flow` bits (D969).")
+  (cells-set model (+ (* box (bm-stride)) (bm-grid-flow)) flow)
+  (return box))
 
 (defn ^:pub ^I32 bm-set-baselines [^:mut ^Cells model ^I32 box ^I32 first
                                    ^I32 last]

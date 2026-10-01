@@ -1215,7 +1215,8 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 }
                 k += 1;
             }
-            gp_place(gpitems, explicit, 0, gpout, gpgrid);
+            // `dense` (D969) back-fills the holes earlier items left.
+            gp_place(gpitems, explicit, bm_at(model, b, bm_grid_flow()) & 1, gpout, gpgrid);
             if got > 0 {
                 let cols: i32 = gp_columns(gpitems, gpout, explicit);
                 let mut free: i32 = 0;

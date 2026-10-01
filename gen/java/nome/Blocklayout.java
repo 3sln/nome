@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 55;
+        return 56;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -145,6 +145,9 @@ public final class Blocklayout {
     }
     public static int bmBaseLast() {
         return 54;
+    }
+    public static int bmGridFlow() {
+        return 55;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -542,6 +545,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, Fragment.frNoBaseline());
         nome.Port.cellsPush(model, Fragment.frNoBaseline());
+        nome.Port.cellsPush(model, 0);
         return row;
     }
     public static int bmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -575,6 +579,11 @@ public final class Blocklayout {
         int at = box * bmStride();
         nome.Port.cellsSet(model, at + bmFlexWrap(), wrap);
         nome.Port.cellsSet(model, at + bmCrossGap(), crossGap);
+        return box;
+    }
+    public static int bmSetGridFlow(nome.Port.Cells model, int box, int flow) {
+        // A grid container's `grid-auto-flow` bits (D969).
+        nome.Port.cellsSet(model, (box * bmStride()) + bmGridFlow(), flow);
         return box;
     }
     public static int bmSetBaselines(nome.Port.Cells model, int box, int first, int last) {

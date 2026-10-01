@@ -1198,7 +1198,8 @@ public final class Round {
                     }
                     k += 1;
                 }
-                Gridplace.gpPlace(gpitems, explicit, 0, gpout, gpgrid);
+                // `dense` (D969) back-fills the holes earlier items left.
+                Gridplace.gpPlace(gpitems, explicit, Blocklayout.bmAt(model, b, Blocklayout.bmGridFlow()) & 1, gpout, gpgrid);
                 if (got > 0) {
                     int cols = Gridplace.gpColumns(gpitems, gpout, explicit);
                     int free = 0;

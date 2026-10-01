@@ -1198,7 +1198,8 @@ public static class Round {
                     }
                     k += 1;
                 }
-                Gridplace.GpPlace(gpitems, @explicit, 0, gpout, gpgrid);
+                // `dense` (D969) back-fills the holes earlier items left.
+                Gridplace.GpPlace(gpitems, @explicit, Blocklayout.BmAt(model, b, Blocklayout.BmGridFlow()) & 1, gpout, gpgrid);
                 if (got > 0) {
                     int cols = Gridplace.GpColumns(gpitems, gpout, @explicit);
                     int free = 0;

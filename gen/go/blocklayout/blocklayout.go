@@ -21,7 +21,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 55
+	return 56
 }
 
 func BmMarginBlockStart() int32 {
@@ -206,6 +206,10 @@ func BmBaseFirst() int32 {
 
 func BmBaseLast() int32 {
 	return 54
+}
+
+func BmGridFlow() int32 {
+	return 55
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -625,6 +629,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, 0)
 	port.CellsPush(model, fragment.FrNoBaseline())
 	port.CellsPush(model, fragment.FrNoBaseline())
+	port.CellsPush(model, 0)
 	return row
 }
 
@@ -662,6 +667,12 @@ func BmSetFlexWrap(model *port.Cells, box int32, wrap int32, crossGap int32) int
 	var at int32 = box * BmStride()
 	port.CellsSet(model, at+BmFlexWrap(), wrap)
 	port.CellsSet(model, at+BmCrossGap(), crossGap)
+	return box
+}
+
+func BmSetGridFlow(model *port.Cells, box int32, flow int32) int32 {
+	// A grid container's `grid-auto-flow` bits (D969).
+	port.CellsSet(model, (box*BmStride())+BmGridFlow(), flow)
 	return box
 }
 
