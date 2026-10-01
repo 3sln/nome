@@ -18,6 +18,7 @@ use std::rc::Rc;
 use crate::nome::annot;
 use crate::nome::bundle;
 use crate::nome::boxtree;
+use crate::nome::intrinsic;
 use crate::nome::breaks;
 use crate::nome::casemap;
 use crate::nome::adjoin;
@@ -2220,8 +2221,14 @@ impl Engine {
         let mut uni = port::Cells::new();
         let mut atomics = port::Cells::new();
         d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
-                    &mut texts, &mut runs, &mut uni, &mut atomics, m.inline,
-                    m.dir);
+                    &mut texts, &mut runs, &mut uni, &mut atomics, &mut intr,
+                    m.inline, m.dir);
+        // AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938); the Go host's
+        // comment has the rest.
+        if root_box >= 0 {
+            intrinsic::in_fill(&mut boxes, &mut kids, &mut facts, &mut model, &mut intr,
+                               root_box);
+        }
         // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
         // (D883), after the text pass's percentage paddings (D885).
         blocklayout::bm_resolve_blocks(&mut model, &mut facts, &mut boxes, &mut kids, root_box,
@@ -5581,9 +5588,16 @@ impl Document {
                      model: &mut port::Cells, lines: &mut port::Cells,
                      heights: &mut port::Cells, texts: &mut port::Cells,
                      runs: &mut port::Cells, uni: &mut port::Cells,
-                     atomics: &mut port::Cells, inline: i32, dir: i32) -> i32 {
+                     atomics: &mut port::Cells, intr: &mut port::Cells,
+                     inline: i32, dir: i32) -> i32 {
         self.box_tree(e);
         let n = self.box_count(e);
+        // AND EVERY BOX'S INTRINSIC SIZES (D938); the Go host's comment has the rest.
+        port::cells_drop(intr, 0);
+        for _ in 0..n {
+            port::cells_push(intr, 0);
+            port::cells_push(intr, 0);
+        }
         // EVERY BOX'S USED CONTENT WIDTH (D865), which a paragraph breaks to:
         // the box model holds the COMPUTED width, `auto` for most paragraphs.
         let mut widths = port::Cells::new();
@@ -5835,6 +5849,14 @@ impl Document {
                 tabw = self.tab_width(el, space);
                 half = space / 2;
                 para::pa_tabs(&mut cps, &mut buf, tabw, half, indent);
+            }
+            // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938).
+            {
+                let mut imeas = port::Cells::new();
+                let lo = intrinsic::in_para_min(&mut cps, &mut buf, &mut imeas);
+                port::cells_set(intr, b * intrinsic::in_stride() + intrinsic::in_min(), lo);
+                let hi = intrinsic::in_para_max(&mut cps, &mut buf, &mut imeas);
+                port::cells_set(intr, b * intrinsic::in_stride() + intrinsic::in_max(), hi);
             }
             let mut count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
             // AND `hyphens` (D894); the Go host's comment has the rest.

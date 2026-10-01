@@ -37,6 +37,7 @@ import (
 	"nome/fontmatch"
 	"nome/fontpick"
 	"nome/geom"
+	"nome/intrinsic"
 	"nome/imageset"
 	"nome/jpeg"
 	"nome/layers"
@@ -3677,9 +3678,17 @@ const (
 // end, so a paragraph nobody measured behaves as a paragraph of no height, which is
 // exactly what a document got before this existed.
 func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
-	texts, runs, uni, atomics *port.Cells, inline, dir int32) int32 {
+	texts, runs, uni, atomics, intr *port.Cells, inline, dir int32) int32 {
 	d.BoxTree(e)
 	n := boxtree.BxCount(d.boxes)
+	// AND EVERY BOX'S INTRINSIC SIZES (D938), a row a box -- the paragraphs'
+	// measured here, the only place with a shaped buffer, and the rest folded
+	// by `in-fill` once the pass is done.
+	port.CellsDrop(intr, 0)
+	for b := int32(0); b < n; b++ {
+		port.CellsPush(intr, 0)
+		port.CellsPush(intr, 0)
+	}
 	// EVERY BOX'S USED CONTENT WIDTH, which is what a paragraph breaks to
 	// (D865) -- the box model holds the COMPUTED width, and a `width: auto`
 	// paragraph's is the `auto` sentinel and not a width.
@@ -3912,6 +3921,15 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		if space := para.PaSpaceAdvance(d.FaceBytes(int(pface)), psize, upem); space > 0 {
 			tabw, half = d.tabWidth(el, space), space/2
 			para.PaTabs(cps, buf, tabw, half, indent)
+		}
+		// THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938), the breaker
+		// with no room and with no limit, in a scratch arena of their own.
+		{
+			imeas := port.NewCells()
+			port.CellsSet(intr, b*intrinsic.InStride()+intrinsic.InMin(),
+				intrinsic.InParaMin(cps, buf, imeas))
+			port.CellsSet(intr, b*intrinsic.InStride()+intrinsic.InMax(),
+				intrinsic.InParaMax(cps, buf, imeas))
 		}
 		count := para.PaLinesIndent(cps, buf, avail, out, indent)
 		// AND `hyphens` (D894), which no host read: `auto` adds P3.12's
@@ -7520,7 +7538,12 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	texts, runs, uni := port.NewCells(), port.NewCells(), port.NewCells()
 	atomics := port.NewCells()
 	d.TextPass(e, facts, model, lines, heights, texts, runs, uni, atomics,
-		m.Inline, m.Dir)
+		intr, m.Inline, m.Dir)
+	// AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938): until then `intr`
+	// went into layout empty, so every min- and max-content size was nought.
+	if rootBox >= 0 {
+		intrinsic.InFill(d.boxes, d.boxKids, facts, model, intr, rootBox)
+	}
 	// AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's (D883):
 	// the root's is the initial containing block's, the first page's area. AFTER
 	// the text pass, whose walk resolves the percentage paddings a

@@ -601,7 +601,13 @@ public sealed class Engine {
         nome.Port.Cells uni = nome.Port.NewCells();
         nome.Port.Cells atomics = nome.Port.NewCells();
         d.TextPass(this, facts, model, lines, heights, texts, runs, uni, atomics,
-            m.Inline, m.Dir);
+            intr, m.Inline, m.Dir);
+        // AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938); the Go host's
+        // comment has the rest.
+        if (rootBox >= 0) {
+            nome.Intrinsic.InFill(d.BoxesArena(), d.BoxKidsArena(), facts, model,
+                intr, rootBox);
+        }
         // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
         // (D883), after the text pass's percentage paddings (D885).
         nome.Blocklayout.BmResolveBlocks(model, facts, d.BoxesArena(), d.BoxKidsArena(),

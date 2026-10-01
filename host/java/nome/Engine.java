@@ -463,7 +463,13 @@ public final class Engine {
         nome.Port.Cells uni = nome.Port.newCells();
         nome.Port.Cells atomics = nome.Port.newCells();
         d.textPass(this, facts, model, lines, heights, texts, runs, uni,
-            atomics, m.inline, m.dir);
+            atomics, intr, m.inline, m.dir);
+        // AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938); the Go host's
+        // comment has the rest.
+        if (rootBox >= 0) {
+            nome.Intrinsic.inFill(d.boxesArena(), d.boxKidsArena(), facts, model,
+                intr, rootBox);
+        }
         // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
         // (D883), after the text pass's percentage paddings (D885).
         nome.Blocklayout.bmResolveBlocks(model, facts, d.boxesArena(), d.boxKidsArena(),

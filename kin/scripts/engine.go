@@ -1117,7 +1117,7 @@ func main() {
 		lines, heights := port.NewCells(), port.NewCells()
 		doc.TextPass(g, facts, model, lines, heights,
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-			25600, wm.WmLtr())
+			port.NewCells(), 25600, wm.WmLtr())
 		var out []int32
 		for b := int32(0); b < doc.BoxCount(g); b++ {
 			if n := blocklayout.BlLineCount(lines, b); n > 0 {
@@ -1127,6 +1127,36 @@ func main() {
 		return out
 	}
 	const fontCSS = `@font-face{font-family:A;src:url(a.ttf)}`
+	// AND THE TEXT PASS MEASURES EVERY PARAGRAPH'S INTRINSIC SIZES (D938):
+	// `intr` went into layout empty, so every min- and max-content size was
+	// nought. `hello world` is as wide as `hello` at its minimum and as both
+	// words and the space at its maximum.
+	{
+		cfg := nomeapi.NewConfig()
+		cfg.BaseURL = "https://example.org/f/"
+		cfg.Resolver("https", func(u string) resources.Outcome {
+			return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+		})
+		g := nomeapi.New(cfg)
+		doc := g.Expand(`<html><head><style>` + fontCSS +
+			`p{font:16px A;line-height:20px;width:400px}</style></head><body><p>hello world</p></body></html>`)
+		doc.Resolve(g)
+		facts, model := port.NewCells(), port.NewCells()
+		doc.LayoutFacts(g, facts, model)
+		lines, heights, intr := port.NewCells(), port.NewCells(), port.NewCells()
+		doc.TextPass(g, facts, model, lines, heights, port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), intr, 25600, wm.WmLtr())
+		best := ""
+		for b := int32(0); b < doc.BoxCount(g); b++ {
+			if blocklayout.BlLineCount(lines, b) > 0 {
+				mn := blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
+				mx := blocklayout.BlInAt(intr, b, blocklayout.BlInMax())
+				best = fmt.Sprint(mn > 0, mx > mn)
+			}
+		}
+		check("a paragraph's min-content is a word and its max-content the line",
+			best, "true true")
+	}
 	// ONE SHORT PARAGRAPH IS ONE LINE.
 	check("a paragraph is broken into lines",
 		fmt.Sprint(lc(`<html><head><style>`+fontCSS+

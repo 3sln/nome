@@ -1763,9 +1763,15 @@ public sealed class Document {
                         nome.Port.Cells model, nome.Port.Cells lines,
                         nome.Port.Cells heights, nome.Port.Cells texts,
                         nome.Port.Cells runs, nome.Port.Cells uni, nome.Port.Cells atomics,
-                        int inline, int dir) {
+                        nome.Port.Cells intr, int inline, int dir) {
         BoxTree(e);
         int n = BoxCount(e);
+        // AND EVERY BOX'S INTRINSIC SIZES (D938); the Go host's comment has the rest.
+        nome.Port.CellsDrop(intr, 0);
+        for (int b = 0; b < n; b++) {
+            nome.Port.CellsPush(intr, 0);
+            nome.Port.CellsPush(intr, 0);
+        }
         // EVERY BOX'S USED CONTENT WIDTH (D865), which a paragraph breaks to:
         // the box model holds the COMPUTED width, `auto` for most paragraphs.
         nome.Port.Cells widths = nome.Port.NewCells();
@@ -1963,6 +1969,14 @@ public sealed class Document {
                 tabw = TabWidth(el, tspace);
                 half = tspace / 2;
                 nome.Para.PaTabs(cps, buf, tabw, half, indent);
+            }
+            // THE PARAGRAPH'S MIN- AND MAX-CONTENT WIDTHS (D938).
+            {
+                nome.Port.Cells imeas = nome.Port.NewCells();
+                nome.Port.CellsSet(intr, b * nome.Intrinsic.InStride() + nome.Intrinsic.InMin(),
+                    nome.Intrinsic.InParaMin(cps, buf, imeas));
+                nome.Port.CellsSet(intr, b * nome.Intrinsic.InStride() + nome.Intrinsic.InMax(),
+                    nome.Intrinsic.InParaMax(cps, buf, imeas));
             }
             int count = nome.Para.PaLinesIndent(cps, buf, avail, outp, indent);
             // AND `hyphens` (D894); the Go host's comment has the rest.
