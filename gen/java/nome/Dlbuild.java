@@ -87,19 +87,27 @@ public final class Dlbuild {
         return bsCell(borders, box, side, 3, 0);
     }
     public static int bsPaints(nome.Port.Cells borders, int box, int side) {
-        // Does this side become a band? THE STYLES THIS PRODUCER ANSWERS
-        // ARE `solid` AND NOTHING ELSE, which is a boundary and not a
-        // refusal: `double` is three bands (`bd-thirds`), `groove` and its
-        // three relatives are two halves (`bd-halves`), and `dotted` and
-        // `dashed` are runs of marks (`bd-run`) -- each is geometry
-        // `nome.border` already answers and a walk this does not have.
+        // Does this side become a band? EVERY STYLE BUT `dotted` AND
+        // `dashed` SINCE D921: `solid`, `inset` and `outset` are one band,
+        // `double` two lines of a third (`bd-thirds`), and `groove` and
+        // `ridge` two halves (`bd-halves`). `dotted` and `dashed` are runs
+        // of marks (`bd-run`), which is a walk this does not have yet.
         // 
         // A law asserts a `dashed` side writes NOTHING, so landing the runs
         // fails that law rather than needing this paragraph read.
         if (bsWidth(borders, box, side) <= 0) {
             return 0;
         }
-        if (bsStyle(borders, box, side) != Border.bdSolid()) {
+        if (bsStyle(borders, box, side) == Border.bdNone()) {
+            return 0;
+        }
+        if (bsStyle(borders, box, side) == Border.bdHidden()) {
+            return 0;
+        }
+        if (bsStyle(borders, box, side) == Border.bdDotted()) {
+            return 0;
+        }
+        if (bsStyle(borders, box, side) == Border.bdDashed()) {
             return 0;
         }
         if (bsSpace(borders, box, side) == bgNone()) {
@@ -503,6 +511,105 @@ public final class Dlbuild {
         wrote += dbStrokes(texts, runs, box, x, y, dkThrough(), quad, tape);
         return wrote;
     }
+    public static int dbByte(int v) {
+        // The low byte of a colour word, nought to 255 -- `rem` of a
+        // negative word is negative, and every opaque word is negative.
+        int b = v % 256;
+        if (b < 0) {
+            return b + 256;
+        }
+        return b;
+    }
+    public static int dbDown(int v) {
+        // The word without its low byte: exact, because the byte goes first.
+        return (v - dbByte(v)) / 256;
+    }
+    public static int dbDark(int word) {
+        // The DARK SHADE of a `0xAARRGGBB` word: each colour channel halved,
+        // the alpha kept. §3.2 says `groove`, `ridge`, `inset` and `outset`
+        // are `typically achieved by creating a shadow from two colors that
+        // are slightly lighter and darker than the border-color` and SAYS NO
+        // MORE, so the shade is a decision: the declared colour is the light
+        // one, which keeps it on the page as written, and half of it the dark
+        // one. Black has no darker half, so a black groove is flat -- which
+        // is the price of not inventing a grey the author never named (D921).
+        int b = dbByte(word);
+        int w1 = dbDown(word);
+        int g = dbByte(w1);
+        int w2 = dbDown(w1);
+        int r = dbByte(w2);
+        int a = dbByte(dbDown(w2));
+        // THE ALPHA GOES BACK SIGNED, so the product stays inside 32 bits
+        // in every language -- Rust's debug build traps an overflow.
+        if (a >= 128) {
+            a -= 256;
+        }
+        return ((a * 16777216) + ((r / 2) * 65536)) + (((g / 2) * 256) + (b / 2));
+    }
+    public static int dbIsDark(int style, int side, int inner) {
+        // Is this side's part painted in the dark shade? `inner` is 1 for
+        // the inner half of a `groove` or `ridge` and nought otherwise.
+        // THE LIGHT COMES FROM THE TOP LEFT, which is the convention every
+        // browser follows: an `inset` box is lit from above, so its top and
+        // left are the walls in shadow; `outset` is the reverse; a `groove`
+        // is an inset outer half on an outset inner half, and `ridge` the
+        // reverse of that.
+        int lit = 0;
+        if (side == Border.bdBottom()) {
+            lit = 1;
+        }
+        if (side == Border.bdRight()) {
+            lit = 1;
+        }
+        // `lit` is 1 on the sides an INSET paints light.
+        if (style == Border.bdInset()) {
+            return 1 - lit;
+        }
+        if (style == Border.bdOutset()) {
+            return lit;
+        }
+        if (style == Border.bdGroove()) {
+            if (inner == 0) {
+                return 1 - lit;
+            } else {
+                return lit;
+            }
+        }
+        if (style == Border.bdRidge()) {
+            if (inner == 0) {
+                return lit;
+            } else {
+                return 1 - lit;
+            }
+        }
+        return 0;
+    }
+    public static int dbPart(nome.Port.Cells quad, int width, int style, int which) {
+        // Part `which` of a side of `width` in `style`, as a depth: for
+        // `double` part 0 is the outer line and part 1 the inner line
+        // (`bd-thirds`' first and third), for `groove` and `ridge` the two
+        // halves (`bd-halves`), and for any other style the whole width as
+        // part 0 and nothing as part 1.
+        if (style == Border.bdDouble()) {
+            Border.bdThirds(quad, width);
+            if (which == 0) {
+                return nome.Port.cellsAt(quad, 0);
+            }
+            return nome.Port.cellsAt(quad, 2);
+        }
+        if (style == Border.bdGroove()) {
+            Border.bdHalves(quad, width);
+            return nome.Port.cellsAt(quad, which);
+        }
+        if (style == Border.bdRidge()) {
+            Border.bdHalves(quad, width);
+            return nome.Port.cellsAt(quad, which);
+        }
+        if (which == 0) {
+            return width;
+        }
+        return 0;
+    }
     public static int dbBands(nome.Port.Cells borders, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's border, as up to four bands. Answers how many it wrote.
         // 
@@ -520,14 +627,48 @@ public final class Dlbuild {
         int left = bsWidth(borders, box, Border.bdLeft());
         int side = 0;
         int wrote = 0;
+        // A SIDE IS ONE OR TWO BANDS (D921). Part 0 is on the border box;
+        // part 1 is on the border box INSET by the side's width less the
+        // part, so `double`'s inner line and `groove`'s inner half sit
+        // against the padding box. EACH BAND TAKES ITS NEIGHBOURS IN THE
+        // SAME PROPORTION -- their widths scaled by this part over this
+        // width -- so its mitres run along §4.4's transition line whatever
+        // style the neighbour has. A one-part side scales by one, which is
+        // `solid` exactly as it was.
         while (side < Border.bdSides()) {
             if (bsPaints(borders, box, side) == 1) {
-                Border.bdSide(quad, x, y, w, h, top, right, bottom, left, side);
-                dbRing(path, quad);
-                int space = bsSpace(borders, box, side);
-                int colour = bsColour(borders, box, side);
-                Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, path);
-                wrote += 1;
+                int style = bsStyle(borders, box, side);
+                int own = bsWidth(borders, box, side);
+                int ring = 0;
+                while (ring < 2) {
+                    int part = dbPart(quad, own, style, ring);
+                    if (part > 0) {
+                        int pt = Lu.luScale(top, part, own);
+                        int pr = Lu.luScale(right, part, own);
+                        int pb = Lu.luScale(bottom, part, own);
+                        int pl = Lu.luScale(left, part, own);
+                        int ot = 0;
+                        int orr = 0;
+                        int ob = 0;
+                        int ol = 0;
+                        if (ring == 1) {
+                            ot = Lu.luSub(top, pt);
+                            orr = Lu.luSub(right, pr);
+                            ob = Lu.luSub(bottom, pb);
+                            ol = Lu.luSub(left, pl);
+                        }
+                        Border.bdSide(quad, Lu.luAdd(x, ol), Lu.luAdd(y, ot), Lu.luSub(Lu.luSub(w, ol), orr), Lu.luSub(Lu.luSub(h, ot), ob), pt, pr, pb, pl, side);
+                        dbRing(path, quad);
+                        int space = bsSpace(borders, box, side);
+                        int colour = bsColour(borders, box, side);
+                        if (dbIsDark(style, side, ring) == 1) {
+                            colour = dbDark(colour);
+                        }
+                        Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, path);
+                        wrote += 1;
+                    }
+                    ring += 1;
+                }
             }
             side += 1;
         }

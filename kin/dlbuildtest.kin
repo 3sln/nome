@@ -10,7 +10,7 @@
             [nome.test :refer [deftest assert-eq assert-that new-cells]]
             [nome.port :refer [cells-push cells-len cells-at cells-drop
                                cells-set]]
-            [nome.dlbuild :refer [db-page bg-stride bg-none bg-space
+            [nome.dlbuild :refer [db-page db-dark bg-stride bg-none bg-space
                                   bg-colour bs-stride bs-side-stride
                                   bs-width bs-style bs-space bs-colour
                                   bs-paints tx-stride tx-runs-at tx-lines
@@ -37,7 +37,9 @@
                                 pa-group-marks]]
             [nome.objectfit :refer [of-fill of-contain of-cover of-none]]
             [nome.border :refer [bd-top bd-right bd-bottom bd-left bd-sides
-                                 bd-none bd-hidden bd-solid bd-dashed]]
+                                 bd-none bd-hidden bd-solid bd-dashed
+                                 bd-double bd-groove bd-ridge bd-inset
+                                 bd-outset]]
             [nome.round :refer [rd-fp-stride]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if comment do
@@ -351,6 +353,117 @@
                         path quad tape) 1
                "only the solid side of four is a band yet")
     (assert-eq (dl-fill-colour tape 0) 22 "and it is the one that is solid")))
+
+;; ------------------------------------------------- the styles with parts (D921)
+
+(defn ^I32 nth-at [^Cells tape ^I32 n]
+  (comment "Where the `n`th command begins.")
+  (let [^:mut ^I32 at 0 ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (set at (dl-next tape at))
+          (set k (+ k 1))))
+    (return at)))
+
+(defn ^I32 band-box [^:mut ^Cells order ^:mut ^Cells placed ^:mut ^Cells frags]
+  (push-frag frags 6400 3200)
+  (push-step order 0 (pa-border))
+  (push-place placed 0 0 0 0 0)
+  (return 0))
+
+;; `double` IS TWO LINES OF A THIRD, the outer on the border box and the inner
+;; against the padding box: four sides at 200 are eight commands -- lines of 67
+;; and a space of 66, so a walk that drew the SPACE would be a different number
+;; -- and the top's inner line is the band from 133 to 200.
+(deftest test-a-double-side-is-two-lines
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (band-box order placed frags)
+    (push-band borders (bd-double) 200 1 11)
+    (push-band borders (bd-double) 200 1 22)
+    (push-band borders (bd-double) 200 1 33)
+    (push-band borders (bd-double) 200 1 44)
+    (assert-eq (db-page order placed frags colours borders texts runs images
+                        lattice 0 (wm-horizontal-tb) path quad tape) 8
+               "four double sides are eight lines")
+    (let [^I32 o (dl-fill-path-at tape 0)
+          ^I32 i1 (nth-at tape 1)
+          ^I32 i (dl-fill-path-at tape i1)]
+      (assert-eq (dl-arg tape 0 (+ o 5)) 67 "the outer line is a third deep")
+      (assert-eq (dl-arg tape 0 (+ o 6)) 67 "and mitred at a third in")
+      (assert-eq (dl-arg tape 0 i) 133 "the inner line starts a line short of the padding box")
+      (assert-eq (dl-arg tape 0 (+ i 1)) 133 "and as far down")
+      (assert-eq (dl-arg tape 0 (+ i 2)) 6267 "and runs as far from the far side")
+      (assert-eq (dl-arg tape 0 (+ i 5)) 200 "and reaches the padding box")
+      (assert-eq (dl-fill-colour tape i1) 11 "in the side's own colour"))))
+
+;; AND A LINE TAKES ITS NEIGHBOURS IN ITS OWN PROPORTION, so its mitres stay on
+;; §4.4's transition line whatever style the neighbour has: a double top of 192
+;; beside a solid left of 96 cuts its outer line at 32 -- a third of 96 -- and its
+;; inner line from 64 at 128 down to 96 at the padding box, both on the line from
+;; (0,0) to (96,192). And the solid left is one band cut by the WHOLE top.
+(deftest test-a-line-takes-its-neighbours-in-proportion
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (band-box order placed frags)
+    (push-band borders (bd-double) 192 1 11)
+    (push-band borders (bd-none) 0 1 22)
+    (push-band borders (bd-none) 0 1 33)
+    (push-band borders (bd-solid) 96 1 44)
+    (assert-eq (db-page order placed frags colours borders texts runs images
+                        lattice 0 (wm-horizontal-tb) path quad tape) 3
+               "two lines and a band")
+    (let [^I32 o (dl-fill-path-at tape 0)
+          ^I32 i1 (nth-at tape 1)
+          ^I32 i (dl-fill-path-at tape i1)
+          ^I32 l2 (nth-at tape 2)
+          ^I32 l (dl-fill-path-at tape l2)]
+      (assert-eq (dl-arg tape 0 (+ o 6)) 32 "the outer line is cut at a third of the left")
+      (assert-eq (dl-arg tape 0 i) 64 "the inner line starts on the transition")
+      (assert-eq (dl-arg tape 0 (+ i 6)) 96 "and ends on it at the padding box")
+      (assert-eq (dl-fill-colour tape l2) 44 "the left is its own colour")
+      (assert-eq (dl-arg tape 0 (+ l 5)) 192 "and is cut by the whole top"))))
+
+;; `groove`, `ridge`, `inset` AND `outset` ARE TWO SHADES, lit from the top left:
+;; the declared colour is the light one and each channel halved the dark one.
+(deftest test-the-dark-shade-halves-each-channel
+  (assert-eq (db-dark -8372192) -12574704 "#804020 opaque is #402010 opaque")
+  (assert-eq (db-dark 1090453504) 1082064896 "and a quarter-alpha red keeps its alpha")
+  (assert-eq (db-dark -2139078624) -2143281136 "and so does a half-alpha one"))
+
+(deftest test-a-groove-is-two-halves-in-two-shades
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (band-box order placed frags)
+    (push-band borders (bd-groove) 128 1 -8372192)
+    (push-band borders (bd-ridge) 128 1 -8372192)
+    (push-band borders (bd-inset) 128 1 -8372192)
+    (push-band borders (bd-outset) 128 1 -8372192)
+    (assert-eq (db-page order placed frags colours borders texts runs images
+                        lattice 0 (wm-horizontal-tb) path quad tape) 6
+               "two halves, two halves, a band and a band")
+    (let [^I32 g1 (nth-at tape 1)
+          ^I32 i (dl-fill-path-at tape g1)]
+      (assert-eq (dl-arg tape 0 (+ i 1)) 64 "the groove's inner half is half way down"))
+    (assert-eq (dl-fill-colour tape 0) -12574704 "a groove's top is dark outside")
+    (let [^I32 c1 (nth-at tape 1) ^I32 c2 (nth-at tape 2) ^I32 c3 (nth-at tape 3)
+          ^I32 c4 (nth-at tape 4) ^I32 c5 (nth-at tape 5)]
+      (assert-eq (dl-fill-colour tape c1) -8372192 "and light inside")
+      (assert-eq (dl-fill-colour tape c2) -12574704 "a ridge's right is dark outside")
+      (assert-eq (dl-fill-colour tape c3) -8372192 "and light inside")
+      (assert-eq (dl-fill-colour tape c4) -8372192 "an inset bottom is lit")
+      (assert-eq (dl-fill-colour tape c5) -8372192 "and an outset left, raised, is lit too"))))
 
 ;; AND A BORDER ARENA NOBODY FILLED PAINTS NOTHING, which is the rule every
 ;; box-indexed arena here follows -- and the reason the absent STYLE is `bd-none`

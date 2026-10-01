@@ -111,19 +111,27 @@ func BsColour(borders *port.Cells, box int32, side int32) int32 {
 }
 
 func BsPaints(borders *port.Cells, box int32, side int32) int32 {
-	// Does this side become a band? THE STYLES THIS PRODUCER ANSWERS
-	// ARE `solid` AND NOTHING ELSE, which is a boundary and not a
-	// refusal: `double` is three bands (`bd-thirds`), `groove` and its
-	// three relatives are two halves (`bd-halves`), and `dotted` and
-	// `dashed` are runs of marks (`bd-run`) -- each is geometry
-	// `nome.border` already answers and a walk this does not have.
+	// Does this side become a band? EVERY STYLE BUT `dotted` AND
+	// `dashed` SINCE D921: `solid`, `inset` and `outset` are one band,
+	// `double` two lines of a third (`bd-thirds`), and `groove` and
+	// `ridge` two halves (`bd-halves`). `dotted` and `dashed` are runs
+	// of marks (`bd-run`), which is a walk this does not have yet.
 	//
 	// A law asserts a `dashed` side writes NOTHING, so landing the runs
 	// fails that law rather than needing this paragraph read.
 	if BsWidth(borders, box, side) <= 0 {
 		return 0
 	}
-	if BsStyle(borders, box, side) != border.BdSolid() {
+	if BsStyle(borders, box, side) == border.BdNone() {
+		return 0
+	}
+	if BsStyle(borders, box, side) == border.BdHidden() {
+		return 0
+	}
+	if BsStyle(borders, box, side) == border.BdDotted() {
+		return 0
+	}
+	if BsStyle(borders, box, side) == border.BdDashed() {
 		return 0
 	}
 	if BsSpace(borders, box, side) == BgNone() {
@@ -561,6 +569,110 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, 
 	return wrote
 }
 
+func dbByte(v int32) int32 {
+	// The low byte of a colour word, nought to 255 -- `rem` of a
+	// negative word is negative, and every opaque word is negative.
+	var b int32 = v % 256
+	if b < 0 {
+		return b + 256
+	}
+	return b
+}
+
+func dbDown(v int32) int32 {
+	// The word without its low byte: exact, because the byte goes first.
+	return (v - dbByte(v)) / 256
+}
+
+func DbDark(word int32) int32 {
+	// The DARK SHADE of a `0xAARRGGBB` word: each colour channel halved,
+	// the alpha kept. §3.2 says `groove`, `ridge`, `inset` and `outset`
+	// are `typically achieved by creating a shadow from two colors that
+	// are slightly lighter and darker than the border-color` and SAYS NO
+	// MORE, so the shade is a decision: the declared colour is the light
+	// one, which keeps it on the page as written, and half of it the dark
+	// one. Black has no darker half, so a black groove is flat -- which
+	// is the price of not inventing a grey the author never named (D921).
+	var b int32 = dbByte(word)
+	var w1 int32 = dbDown(word)
+	var g int32 = dbByte(w1)
+	var w2 int32 = dbDown(w1)
+	var r int32 = dbByte(w2)
+	var a int32 = dbByte(dbDown(w2))
+	// THE ALPHA GOES BACK SIGNED, so the product stays inside 32 bits
+	// in every language -- Rust's debug build traps an overflow.
+	if a >= 128 {
+		a -= 256
+	}
+	return ((a * 16777216) + ((r / 2) * 65536)) + (((g / 2) * 256) + (b / 2))
+}
+
+func dbIsDark(style int32, side int32, inner int32) int32 {
+	// Is this side's part painted in the dark shade? `inner` is 1 for
+	// the inner half of a `groove` or `ridge` and nought otherwise.
+	// THE LIGHT COMES FROM THE TOP LEFT, which is the convention every
+	// browser follows: an `inset` box is lit from above, so its top and
+	// left are the walls in shadow; `outset` is the reverse; a `groove`
+	// is an inset outer half on an outset inner half, and `ridge` the
+	// reverse of that.
+	var lit int32 = 0
+	if side == border.BdBottom() {
+		lit = 1
+	}
+	if side == border.BdRight() {
+		lit = 1
+	}
+	// `lit` is 1 on the sides an INSET paints light.
+	if style == border.BdInset() {
+		return 1 - lit
+	}
+	if style == border.BdOutset() {
+		return lit
+	}
+	if style == border.BdGroove() {
+		if inner == 0 {
+			return 1 - lit
+		} else {
+			return lit
+		}
+	}
+	if style == border.BdRidge() {
+		if inner == 0 {
+			return lit
+		} else {
+			return 1 - lit
+		}
+	}
+	return 0
+}
+
+func dbPart(quad *port.Cells, width int32, style int32, which int32) int32 {
+	// Part `which` of a side of `width` in `style`, as a depth: for
+	// `double` part 0 is the outer line and part 1 the inner line
+	// (`bd-thirds`' first and third), for `groove` and `ridge` the two
+	// halves (`bd-halves`), and for any other style the whole width as
+	// part 0 and nothing as part 1.
+	if style == border.BdDouble() {
+		border.BdThirds(quad, width)
+		if which == 0 {
+			return port.CellsAt(quad, 0)
+		}
+		return port.CellsAt(quad, 2)
+	}
+	if style == border.BdGroove() {
+		border.BdHalves(quad, width)
+		return port.CellsAt(quad, which)
+	}
+	if style == border.BdRidge() {
+		border.BdHalves(quad, width)
+		return port.CellsAt(quad, which)
+	}
+	if which == 0 {
+		return width
+	}
+	return 0
+}
+
 func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One box's border, as up to four bands. Answers how many it wrote.
 	//
@@ -578,14 +690,48 @@ func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32,
 	var left int32 = BsWidth(borders, box, border.BdLeft())
 	var side int32 = 0
 	var wrote int32 = 0
+	// A SIDE IS ONE OR TWO BANDS (D921). Part 0 is on the border box;
+	// part 1 is on the border box INSET by the side's width less the
+	// part, so `double`'s inner line and `groove`'s inner half sit
+	// against the padding box. EACH BAND TAKES ITS NEIGHBOURS IN THE
+	// SAME PROPORTION -- their widths scaled by this part over this
+	// width -- so its mitres run along §4.4's transition line whatever
+	// style the neighbour has. A one-part side scales by one, which is
+	// `solid` exactly as it was.
 	for side < border.BdSides() {
 		if BsPaints(borders, box, side) == 1 {
-			border.BdSide(quad, x, y, w, h, top, right, bottom, left, side)
-			dbRing(path, quad)
-			var space int32 = BsSpace(borders, box, side)
-			var colour int32 = BsColour(borders, box, side)
-			displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, path)
-			wrote += 1
+			var style int32 = BsStyle(borders, box, side)
+			var own int32 = BsWidth(borders, box, side)
+			var ring int32 = 0
+			for ring < 2 {
+				var part int32 = dbPart(quad, own, style, ring)
+				if part > 0 {
+					var pt int32 = lu.LuScale(top, part, own)
+					var pr int32 = lu.LuScale(right, part, own)
+					var pb int32 = lu.LuScale(bottom, part, own)
+					var pl int32 = lu.LuScale(left, part, own)
+					var ot int32 = 0
+					var orr int32 = 0
+					var ob int32 = 0
+					var ol int32 = 0
+					if ring == 1 {
+						ot = lu.LuSub(top, pt)
+						orr = lu.LuSub(right, pr)
+						ob = lu.LuSub(bottom, pb)
+						ol = lu.LuSub(left, pl)
+					}
+					border.BdSide(quad, lu.LuAdd(x, ol), lu.LuAdd(y, ot), lu.LuSub(lu.LuSub(w, ol), orr), lu.LuSub(lu.LuSub(h, ot), ob), pt, pr, pb, pl, side)
+					dbRing(path, quad)
+					var space int32 = BsSpace(borders, box, side)
+					var colour int32 = BsColour(borders, box, side)
+					if dbIsDark(style, side, ring) == 1 {
+						colour = DbDark(colour)
+					}
+					displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, path)
+					wrote += 1
+				}
+				ring += 1
+			}
 		}
 		side += 1
 	}

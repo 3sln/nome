@@ -308,6 +308,125 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 1, "only the solid side of four is a band yet");
         nome.Port.AssertEq(Displaylist.DlFillColour(tape, 0), 22, "and it is the one that is solid");
     }
+    internal static int NthAt(nome.Port.Cells tape, int n) {
+        // Where the `n`th command begins.
+        int at = 0;
+        int k = 0;
+        while (k < n) {
+            at = Displaylist.DlNext(tape, at);
+            k += 1;
+        }
+        return at;
+    }
+    internal static int BandBox(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags) {
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaBorder());
+        PushPlace(placed, 0, 0, 0, 0, 0);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestADoubleSideIsTwoLines() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        BandBox(order, placed, frags);
+        PushBand(borders, Border.BdDouble(), 200, 1, 11);
+        PushBand(borders, Border.BdDouble(), 200, 1, 22);
+        PushBand(borders, Border.BdDouble(), 200, 1, 33);
+        PushBand(borders, Border.BdDouble(), 200, 1, 44);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 8, "four double sides are eight lines");
+        int o = Displaylist.DlFillPathAt(tape, 0);
+        int i1 = NthAt(tape, 1);
+        int i = Displaylist.DlFillPathAt(tape, i1);
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, o + 5), 67, "the outer line is a third deep");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, o + 6), 67, "and mitred at a third in");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, i), 133, "the inner line starts a line short of the padding box");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, i + 1), 133, "and as far down");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, i + 2), 6267, "and runs as far from the far side");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, i + 5), 200, "and reaches the padding box");
+        nome.Port.AssertEq(Displaylist.DlFillColour(tape, i1), 11, "in the side's own colour");
+    }
+    [Xunit.Fact]
+    public static void TestALineTakesItsNeighboursInProportion() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        BandBox(order, placed, frags);
+        PushBand(borders, Border.BdDouble(), 192, 1, 11);
+        PushBand(borders, Border.BdNone(), 0, 1, 22);
+        PushBand(borders, Border.BdNone(), 0, 1, 33);
+        PushBand(borders, Border.BdSolid(), 96, 1, 44);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 3, "two lines and a band");
+        int o = Displaylist.DlFillPathAt(tape, 0);
+        int i1 = NthAt(tape, 1);
+        int i = Displaylist.DlFillPathAt(tape, i1);
+        int l2 = NthAt(tape, 2);
+        int l = Displaylist.DlFillPathAt(tape, l2);
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, o + 6), 32, "the outer line is cut at a third of the left");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, i), 64, "the inner line starts on the transition");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, i + 6), 96, "and ends on it at the padding box");
+        nome.Port.AssertEq(Displaylist.DlFillColour(tape, l2), 44, "the left is its own colour");
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, l + 5), 192, "and is cut by the whole top");
+    }
+    [Xunit.Fact]
+    public static void TestTheDarkShadeHalvesEachChannel() {
+        nome.Port.AssertEq(Dlbuild.DbDark(-8372192), -12574704, "#804020 opaque is #402010 opaque");
+        nome.Port.AssertEq(Dlbuild.DbDark(1090453504), 1082064896, "and a quarter-alpha red keeps its alpha");
+        nome.Port.AssertEq(Dlbuild.DbDark(-2139078624), -2143281136, "and so does a half-alpha one");
+    }
+    [Xunit.Fact]
+    public static void TestAGrooveIsTwoHalvesInTwoShades() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        BandBox(order, placed, frags);
+        PushBand(borders, Border.BdGroove(), 128, 1, -8372192);
+        PushBand(borders, Border.BdRidge(), 128, 1, -8372192);
+        PushBand(borders, Border.BdInset(), 128, 1, -8372192);
+        PushBand(borders, Border.BdOutset(), 128, 1, -8372192);
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 6, "two halves, two halves, a band and a band");
+        int g1 = NthAt(tape, 1);
+        int i = Displaylist.DlFillPathAt(tape, g1);
+        nome.Port.AssertEq(Displaylist.DlArg(tape, 0, i + 1), 64, "the groove's inner half is half way down");
+        nome.Port.AssertEq(Displaylist.DlFillColour(tape, 0), -12574704, "a groove's top is dark outside");
+        int c1 = NthAt(tape, 1);
+        int c2 = NthAt(tape, 2);
+        int c3 = NthAt(tape, 3);
+        int c4 = NthAt(tape, 4);
+        int c5 = NthAt(tape, 5);
+        nome.Port.AssertEq(Displaylist.DlFillColour(tape, c1), -8372192, "and light inside");
+        nome.Port.AssertEq(Displaylist.DlFillColour(tape, c2), -12574704, "a ridge's right is dark outside");
+        nome.Port.AssertEq(Displaylist.DlFillColour(tape, c3), -8372192, "and light inside");
+        nome.Port.AssertEq(Displaylist.DlFillColour(tape, c4), -8372192, "an inset bottom is lit");
+        nome.Port.AssertEq(Displaylist.DlFillColour(tape, c5), -8372192, "and an outset left, raised, is lit too");
+    }
     [Xunit.Fact]
     public static void TestABorderArenaNobodyFilledPaintsNothing() {
         nome.Port.Cells order = nome.Port.NewCells();

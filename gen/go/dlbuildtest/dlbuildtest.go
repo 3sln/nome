@@ -322,6 +322,127 @@ func TestAStyleNotAnsweredWritesNothing(t *testing.T) {
 	port.AssertEq(t, displaylist.DlFillColour(tape, 0), 22, "and it is the one that is solid")
 }
 
+func nthAt(tape *port.Cells, n int32) int32 {
+	// Where the `n`th command begins.
+	var at int32 = 0
+	var k int32 = 0
+	for k < n {
+		at = displaylist.DlNext(tape, at)
+		k += 1
+	}
+	return at
+}
+
+func bandBox(order *port.Cells, placed *port.Cells, frags *port.Cells) int32 {
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaBorder())
+	pushPlace(placed, 0, 0, 0, 0, 0)
+	return 0
+}
+
+func TestADoubleSideIsTwoLines(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	bandBox(order, placed, frags)
+	pushBand(borders, border.BdDouble(), 200, 1, 11)
+	pushBand(borders, border.BdDouble(), 200, 1, 22)
+	pushBand(borders, border.BdDouble(), 200, 1, 33)
+	pushBand(borders, border.BdDouble(), 200, 1, 44)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 8, "four double sides are eight lines")
+	var o int32 = displaylist.DlFillPathAt(tape, 0)
+	var i1 int32 = nthAt(tape, 1)
+	var i int32 = displaylist.DlFillPathAt(tape, i1)
+	port.AssertEq(t, displaylist.DlArg(tape, 0, o+5), 67, "the outer line is a third deep")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, o+6), 67, "and mitred at a third in")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, i), 133, "the inner line starts a line short of the padding box")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, i+1), 133, "and as far down")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, i+2), 6267, "and runs as far from the far side")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, i+5), 200, "and reaches the padding box")
+	port.AssertEq(t, displaylist.DlFillColour(tape, i1), 11, "in the side's own colour")
+}
+
+func TestALineTakesItsNeighboursInProportion(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	bandBox(order, placed, frags)
+	pushBand(borders, border.BdDouble(), 192, 1, 11)
+	pushBand(borders, border.BdNone(), 0, 1, 22)
+	pushBand(borders, border.BdNone(), 0, 1, 33)
+	pushBand(borders, border.BdSolid(), 96, 1, 44)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 3, "two lines and a band")
+	var o int32 = displaylist.DlFillPathAt(tape, 0)
+	var i1 int32 = nthAt(tape, 1)
+	var i int32 = displaylist.DlFillPathAt(tape, i1)
+	var l2 int32 = nthAt(tape, 2)
+	var l int32 = displaylist.DlFillPathAt(tape, l2)
+	port.AssertEq(t, displaylist.DlArg(tape, 0, o+6), 32, "the outer line is cut at a third of the left")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, i), 64, "the inner line starts on the transition")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, i+6), 96, "and ends on it at the padding box")
+	port.AssertEq(t, displaylist.DlFillColour(tape, l2), 44, "the left is its own colour")
+	port.AssertEq(t, displaylist.DlArg(tape, 0, l+5), 192, "and is cut by the whole top")
+}
+
+func TestTheDarkShadeHalvesEachChannel(t *testing.T) {
+	port.AssertEq(t, dlbuild.DbDark(-8372192), -12574704, "#804020 opaque is #402010 opaque")
+	port.AssertEq(t, dlbuild.DbDark(1090453504), 1082064896, "and a quarter-alpha red keeps its alpha")
+	port.AssertEq(t, dlbuild.DbDark(-2139078624), -2143281136, "and so does a half-alpha one")
+}
+
+func TestAGrooveIsTwoHalvesInTwoShades(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	bandBox(order, placed, frags)
+	pushBand(borders, border.BdGroove(), 128, 1, -8372192)
+	pushBand(borders, border.BdRidge(), 128, 1, -8372192)
+	pushBand(borders, border.BdInset(), 128, 1, -8372192)
+	pushBand(borders, border.BdOutset(), 128, 1, -8372192)
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 6, "two halves, two halves, a band and a band")
+	var g1 int32 = nthAt(tape, 1)
+	var i int32 = displaylist.DlFillPathAt(tape, g1)
+	port.AssertEq(t, displaylist.DlArg(tape, 0, i+1), 64, "the groove's inner half is half way down")
+	port.AssertEq(t, displaylist.DlFillColour(tape, 0), -12574704, "a groove's top is dark outside")
+	var c1 int32 = nthAt(tape, 1)
+	var c2 int32 = nthAt(tape, 2)
+	var c3 int32 = nthAt(tape, 3)
+	var c4 int32 = nthAt(tape, 4)
+	var c5 int32 = nthAt(tape, 5)
+	port.AssertEq(t, displaylist.DlFillColour(tape, c1), -8372192, "and light inside")
+	port.AssertEq(t, displaylist.DlFillColour(tape, c2), -12574704, "a ridge's right is dark outside")
+	port.AssertEq(t, displaylist.DlFillColour(tape, c3), -8372192, "and light inside")
+	port.AssertEq(t, displaylist.DlFillColour(tape, c4), -8372192, "an inset bottom is lit")
+	port.AssertEq(t, displaylist.DlFillColour(tape, c5), -8372192, "and an outset left, raised, is lit too")
+}
+
 func TestABorderArenaNobodyFilledPaintsNothing(t *testing.T) {
 	var order *port.Cells = port.NewCells()
 	var placed *port.Cells = port.NewCells()

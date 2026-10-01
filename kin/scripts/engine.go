@@ -940,6 +940,22 @@ func main() {
 	tapeMedium, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
 		`p{height:100px;width:200px;margin:0;border:solid #ff0000}`+
 		`</style></head><body><p>a</p></body></html>`, 0)
+	// AND THE STYLES WITH PARTS (D921): a `double` side is two lines, a
+	// `groove` two halves in two shades, an `inset` one band in the dark shade
+	// on top. Only `dotted` and `dashed` are still not walked.
+	bordered := func(style string) *port.Cells {
+		t, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+			`p{height:100px;width:200px;margin:0;border:6px `+style+` #804020}`+
+			`</style></head><body><p>a</p></body></html>`, 0)
+		return t
+	}
+	dbl, grv, ins := bordered("double"), bordered("groove"), bordered("inset")
+	check("a double border is eight lines and a groove eight halves",
+		fmt.Sprint(displaylist.DlCount(dbl), displaylist.DlCount(grv)), "8 8")
+	check("and an inset border is four bands, dark on top and lit below",
+		fmt.Sprint(displaylist.DlCount(ins), displaylist.DlFillColour(ins, 0),
+			displaylist.DlFillColour(ins, displaylist.DlNext(ins, displaylist.DlNext(ins, 0)))),
+		"4 -12574704 -8372192")
 	check("and a border with no width is medium",
 		fmt.Sprint(displaylist.DlCount(tapeMedium))+" "+
 			fmt.Sprint(port.CellsAt(tapeMedium, displaylist.DlFillPathAt(tapeMedium, 0)+7)),

@@ -33,11 +33,13 @@
                                 rd-fp-frag rd-fp-inline rd-fp-block]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size]]
             [nome.geom :refer [gm-width gm-height]]
-            [nome.lu :refer [lu-add lu-sub]]
+            [nome.lu :refer [lu-add lu-sub lu-scale]]
             [nome.objectfit :refer [of-place]]
             [nome.border :refer [bd-side bd-sides bd-top bd-right
                                  bd-bottom bd-left bd-none bd-hidden
-                                 bd-solid bd-dashed]]
+                                 bd-solid bd-dashed bd-dotted bd-double
+                                 bd-groove bd-ridge bd-inset bd-outset
+                                 bd-thirds bd-halves]]
             [nome.raster :refer [ra-nonzero]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if comment do and
@@ -135,18 +137,23 @@
   (return (bs-cell borders box side 3 0)))
 
 (defn ^:pub ^I32 bs-paints [^Cells borders ^I32 box ^I32 side]
-  (comment "Does this side become a band? THE STYLES THIS PRODUCER ANSWERS")
-  (comment "ARE `solid` AND NOTHING ELSE, which is a boundary and not a")
-  (comment "refusal: `double` is three bands (`bd-thirds`), `groove` and its")
-  (comment "three relatives are two halves (`bd-halves`), and `dotted` and")
-  (comment "`dashed` are runs of marks (`bd-run`) -- each is geometry")
-  (comment "`nome.border` already answers and a walk this does not have.")
+  (comment "Does this side become a band? EVERY STYLE BUT `dotted` AND")
+  (comment "`dashed` SINCE D921: `solid`, `inset` and `outset` are one band,")
+  (comment "`double` two lines of a third (`bd-thirds`), and `groove` and")
+  (comment "`ridge` two halves (`bd-halves`). `dotted` and `dashed` are runs")
+  (comment "of marks (`bd-run`), which is a walk this does not have yet.")
   (comment "")
   (comment "A law asserts a `dashed` side writes NOTHING, so landing the runs")
   (comment "fails that law rather than needing this paragraph read.")
   (if (<= (bs-width borders box side) 0)
     (return 0))
-  (if (!= (bs-style borders box side) (bd-solid))
+  (if (== (bs-style borders box side) (bd-none))
+    (return 0))
+  (if (== (bs-style borders box side) (bd-hidden))
+    (return 0))
+  (if (== (bs-style borders box side) (bd-dotted))
+    (return 0))
+  (if (== (bs-style borders box side) (bd-dashed))
     (return 0))
   (if (== (bs-space borders box side) (bg-none))
     (return 0))
@@ -618,6 +625,89 @@
                                       tape)))
       (return wrote))))
 
+(defn ^I32 db-byte [^I32 v]
+  (comment "The low byte of a colour word, nought to 255 -- `rem` of a")
+  (comment "negative word is negative, and every opaque word is negative.")
+  (let [^I32 b (rem v 256)]
+    (if (< b 0)
+      (return (+ b 256)))
+    (return b)))
+
+(defn ^I32 db-down [^I32 v]
+  (comment "The word without its low byte: exact, because the byte goes first.")
+  (return (quot (- v (db-byte v)) 256)))
+
+(defn ^:pub ^I32 db-dark [^I32 word]
+  (comment "The DARK SHADE of a `0xAARRGGBB` word: each colour channel halved,")
+  (comment "the alpha kept. §3.2 says `groove`, `ridge`, `inset` and `outset`")
+  (comment "are `typically achieved by creating a shadow from two colors that")
+  (comment "are slightly lighter and darker than the border-color` and SAYS NO")
+  (comment "MORE, so the shade is a decision: the declared colour is the light")
+  (comment "one, which keeps it on the page as written, and half of it the dark")
+  (comment "one. Black has no darker half, so a black groove is flat -- which")
+  (comment "is the price of not inventing a grey the author never named (D921).")
+  (let [^I32 b (db-byte word)
+        ^I32 w1 (db-down word)
+        ^I32 g (db-byte w1)
+        ^I32 w2 (db-down w1)
+        ^I32 r (db-byte w2)
+        ^:mut ^I32 a (db-byte (db-down w2))]
+    (comment "THE ALPHA GOES BACK SIGNED, so the product stays inside 32 bits")
+    (comment "in every language -- Rust's debug build traps an overflow.")
+    (if (>= a 128)
+      (set a (- a 256)))
+    (return (+ (+ (* a 16777216) (* (quot r 2) 65536))
+               (+ (* (quot g 2) 256) (quot b 2))))))
+
+(defn ^I32 db-is-dark [^I32 style ^I32 side ^I32 inner]
+  (comment "Is this side's part painted in the dark shade? `inner` is 1 for")
+  (comment "the inner half of a `groove` or `ridge` and nought otherwise.")
+  (comment "THE LIGHT COMES FROM THE TOP LEFT, which is the convention every")
+  (comment "browser follows: an `inset` box is lit from above, so its top and")
+  (comment "left are the walls in shadow; `outset` is the reverse; a `groove`")
+  (comment "is an inset outer half on an outset inner half, and `ridge` the")
+  (comment "reverse of that.")
+  (let [^:mut ^I32 lit 0]
+    (if (== side (bd-bottom))
+      (set lit 1))
+    (if (== side (bd-right))
+      (set lit 1))
+    (comment "`lit` is 1 on the sides an INSET paints light.")
+    (if (== style (bd-inset))
+      (return (- 1 lit)))
+    (if (== style (bd-outset))
+      (return lit))
+    (if (== style (bd-groove))
+      (if (== inner 0)
+        (return (- 1 lit))
+        (return lit)))
+    (if (== style (bd-ridge))
+      (if (== inner 0)
+        (return lit)
+        (return (- 1 lit))))
+    (return 0)))
+
+(defn ^I32 db-part [^:mut ^Cells quad ^I32 width ^I32 style ^I32 which]
+  (comment "Part `which` of a side of `width` in `style`, as a depth: for")
+  (comment "`double` part 0 is the outer line and part 1 the inner line")
+  (comment "(`bd-thirds`' first and third), for `groove` and `ridge` the two")
+  (comment "halves (`bd-halves`), and for any other style the whole width as")
+  (comment "part 0 and nothing as part 1.")
+  (if (== style (bd-double))
+    (do (bd-thirds quad width)
+        (if (== which 0)
+          (return (cells-at quad 0)))
+        (return (cells-at quad 2))))
+  (if (== style (bd-groove))
+    (do (bd-halves quad width)
+        (return (cells-at quad which))))
+  (if (== style (bd-ridge))
+    (do (bd-halves quad width)
+        (return (cells-at quad which))))
+  (if (== which 0)
+    (return width))
+  (return 0))
+
 (defn ^I32 db-bands [^Cells borders ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
                      ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
   (comment "One box's border, as up to four bands. Answers how many it wrote.")
@@ -636,14 +726,47 @@
         ^I32 left (bs-width borders box (bd-left))
         ^:mut ^I32 side 0
         ^:mut ^I32 wrote 0]
+    (comment "A SIDE IS ONE OR TWO BANDS (D921). Part 0 is on the border box;")
+    (comment "part 1 is on the border box INSET by the side's width less the")
+    (comment "part, so `double`'s inner line and `groove`'s inner half sit")
+    (comment "against the padding box. EACH BAND TAKES ITS NEIGHBOURS IN THE")
+    (comment "SAME PROPORTION -- their widths scaled by this part over this")
+    (comment "width -- so its mitres run along §4.4's transition line whatever")
+    (comment "style the neighbour has. A one-part side scales by one, which is")
+    (comment "`solid` exactly as it was.")
     (while (< side (bd-sides))
       (do (if (== (bs-paints borders box side) 1)
-            (do (bd-side quad x y w h top right bottom left side)
-                (db-ring path quad)
-                (let [^I32 space (bs-space borders box side)
-                      ^I32 colour (bs-colour borders box side)]
-                  (dl-put-fill tape (ra-nonzero) space colour path))
-                (set wrote (+ wrote 1))))
+            (let [^I32 style (bs-style borders box side)
+                  ^I32 own (bs-width borders box side)
+                  ^:mut ^I32 ring 0]
+              (while (< ring 2)
+                (do (let [^I32 part (db-part quad own style ring)]
+                      (if (> part 0)
+                        (let [^I32 pt (lu-scale top part own)
+                              ^I32 pr (lu-scale right part own)
+                              ^I32 pb (lu-scale bottom part own)
+                              ^I32 pl (lu-scale left part own)
+                              ^:mut ^I32 ot 0
+                              ^:mut ^I32 orr 0
+                              ^:mut ^I32 ob 0
+                              ^:mut ^I32 ol 0]
+                          (if (== ring 1)
+                            (do (set ot (lu-sub top pt))
+                                (set orr (lu-sub right pr))
+                                (set ob (lu-sub bottom pb))
+                                (set ol (lu-sub left pl))))
+                          (bd-side quad (lu-add x ol) (lu-add y ot)
+                                   (lu-sub (lu-sub w ol) orr)
+                                   (lu-sub (lu-sub h ot) ob)
+                                   pt pr pb pl side)
+                          (db-ring path quad)
+                          (let [^I32 space (bs-space borders box side)
+                                ^:mut ^I32 colour (bs-colour borders box side)]
+                            (if (== (db-is-dark style side ring) 1)
+                              (set colour (db-dark colour)))
+                            (dl-put-fill tape (ra-nonzero) space colour path))
+                          (set wrote (+ wrote 1)))))
+                    (set ring (+ ring 1))))))
           (set side (+ side 1))))
     (return wrote)))
 

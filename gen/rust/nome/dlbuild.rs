@@ -94,19 +94,27 @@ pub fn bs_colour(borders: &mut crate::port::Cells, r#box: i32, side: i32) -> i32
     return bs_cell(borders, r#box, side, 3, 0);
 }
 pub fn bs_paints(borders: &mut crate::port::Cells, r#box: i32, side: i32) -> i32 {
-    // Does this side become a band? THE STYLES THIS PRODUCER ANSWERS
-    // ARE `solid` AND NOTHING ELSE, which is a boundary and not a
-    // refusal: `double` is three bands (`bd-thirds`), `groove` and its
-    // three relatives are two halves (`bd-halves`), and `dotted` and
-    // `dashed` are runs of marks (`bd-run`) -- each is geometry
-    // `nome.border` already answers and a walk this does not have.
+    // Does this side become a band? EVERY STYLE BUT `dotted` AND
+    // `dashed` SINCE D921: `solid`, `inset` and `outset` are one band,
+    // `double` two lines of a third (`bd-thirds`), and `groove` and
+    // `ridge` two halves (`bd-halves`). `dotted` and `dashed` are runs
+    // of marks (`bd-run`), which is a walk this does not have yet.
     // 
     // A law asserts a `dashed` side writes NOTHING, so landing the runs
     // fails that law rather than needing this paragraph read.
     if bs_width(borders, r#box, side) <= 0 {
         return 0;
     }
-    if bs_style(borders, r#box, side) != bd_solid() {
+    if bs_style(borders, r#box, side) == bd_none() {
+        return 0;
+    }
+    if bs_style(borders, r#box, side) == bd_hidden() {
+        return 0;
+    }
+    if bs_style(borders, r#box, side) == bd_dotted() {
+        return 0;
+    }
+    if bs_style(borders, r#box, side) == bd_dashed() {
         return 0;
     }
     if bs_space(borders, r#box, side) == bg_none() {
@@ -510,6 +518,105 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     wrote += db_strokes(texts, runs, r#box, x, y, dk_through(), quad, tape);
     return wrote;
 }
+pub(crate) fn db_byte(v: i32) -> i32 {
+    // The low byte of a colour word, nought to 255 -- `rem` of a
+    // negative word is negative, and every opaque word is negative.
+    let b: i32 = v % 256;
+    if b < 0 {
+        return b + 256;
+    }
+    return b;
+}
+pub(crate) fn db_down(v: i32) -> i32 {
+    // The word without its low byte: exact, because the byte goes first.
+    return (v - db_byte(v)) / 256;
+}
+pub fn db_dark(word: i32) -> i32 {
+    // The DARK SHADE of a `0xAARRGGBB` word: each colour channel halved,
+    // the alpha kept. §3.2 says `groove`, `ridge`, `inset` and `outset`
+    // are `typically achieved by creating a shadow from two colors that
+    // are slightly lighter and darker than the border-color` and SAYS NO
+    // MORE, so the shade is a decision: the declared colour is the light
+    // one, which keeps it on the page as written, and half of it the dark
+    // one. Black has no darker half, so a black groove is flat -- which
+    // is the price of not inventing a grey the author never named (D921).
+    let b: i32 = db_byte(word);
+    let w1: i32 = db_down(word);
+    let g: i32 = db_byte(w1);
+    let w2: i32 = db_down(w1);
+    let r: i32 = db_byte(w2);
+    let mut a: i32 = db_byte(db_down(w2));
+    // THE ALPHA GOES BACK SIGNED, so the product stays inside 32 bits
+    // in every language -- Rust's debug build traps an overflow.
+    if a >= 128 {
+        a -= 256;
+    }
+    return ((a * 16777216) + ((r / 2) * 65536)) + (((g / 2) * 256) + (b / 2));
+}
+pub(crate) fn db_is_dark(style: i32, side: i32, inner: i32) -> i32 {
+    // Is this side's part painted in the dark shade? `inner` is 1 for
+    // the inner half of a `groove` or `ridge` and nought otherwise.
+    // THE LIGHT COMES FROM THE TOP LEFT, which is the convention every
+    // browser follows: an `inset` box is lit from above, so its top and
+    // left are the walls in shadow; `outset` is the reverse; a `groove`
+    // is an inset outer half on an outset inner half, and `ridge` the
+    // reverse of that.
+    let mut lit: i32 = 0;
+    if side == bd_bottom() {
+        lit = 1;
+    }
+    if side == bd_right() {
+        lit = 1;
+    }
+    // `lit` is 1 on the sides an INSET paints light.
+    if style == bd_inset() {
+        return 1 - lit;
+    }
+    if style == bd_outset() {
+        return lit;
+    }
+    if style == bd_groove() {
+        if inner == 0 {
+            return 1 - lit;
+        } else {
+            return lit;
+        }
+    }
+    if style == bd_ridge() {
+        if inner == 0 {
+            return lit;
+        } else {
+            return 1 - lit;
+        }
+    }
+    return 0;
+}
+pub(crate) fn db_part(mut quad: &mut crate::port::Cells, width: i32, style: i32, which: i32) -> i32 {
+    // Part `which` of a side of `width` in `style`, as a depth: for
+    // `double` part 0 is the outer line and part 1 the inner line
+    // (`bd-thirds`' first and third), for `groove` and `ridge` the two
+    // halves (`bd-halves`), and for any other style the whole width as
+    // part 0 and nothing as part 1.
+    if style == bd_double() {
+        bd_thirds(quad, width);
+        if which == 0 {
+            return crate::port::cells_at(quad, 0);
+        }
+        return crate::port::cells_at(quad, 2);
+    }
+    if style == bd_groove() {
+        bd_halves(quad, width);
+        return crate::port::cells_at(quad, which);
+    }
+    if style == bd_ridge() {
+        bd_halves(quad, width);
+        return crate::port::cells_at(quad, which);
+    }
+    if which == 0 {
+        return width;
+    }
+    return 0;
+}
 pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's border, as up to four bands. Answers how many it wrote.
     // 
@@ -527,14 +634,48 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: 
     let left: i32 = bs_width(borders, r#box, bd_left());
     let mut side: i32 = 0;
     let mut wrote: i32 = 0;
+    // A SIDE IS ONE OR TWO BANDS (D921). Part 0 is on the border box;
+    // part 1 is on the border box INSET by the side's width less the
+    // part, so `double`'s inner line and `groove`'s inner half sit
+    // against the padding box. EACH BAND TAKES ITS NEIGHBOURS IN THE
+    // SAME PROPORTION -- their widths scaled by this part over this
+    // width -- so its mitres run along §4.4's transition line whatever
+    // style the neighbour has. A one-part side scales by one, which is
+    // `solid` exactly as it was.
     while side < bd_sides() {
         if bs_paints(borders, r#box, side) == 1 {
-            bd_side(quad, x, y, w, h, top, right, bottom, left, side);
-            db_ring(path, quad);
-            let space: i32 = bs_space(borders, r#box, side);
-            let colour: i32 = bs_colour(borders, r#box, side);
-            dl_put_fill(tape, ra_nonzero(), space, colour, path);
-            wrote += 1;
+            let style: i32 = bs_style(borders, r#box, side);
+            let own: i32 = bs_width(borders, r#box, side);
+            let mut ring: i32 = 0;
+            while ring < 2 {
+                let part: i32 = db_part(quad, own, style, ring);
+                if part > 0 {
+                    let pt: i32 = lu_scale(top, part, own);
+                    let pr: i32 = lu_scale(right, part, own);
+                    let pb: i32 = lu_scale(bottom, part, own);
+                    let pl: i32 = lu_scale(left, part, own);
+                    let mut ot: i32 = 0;
+                    let mut orr: i32 = 0;
+                    let mut ob: i32 = 0;
+                    let mut ol: i32 = 0;
+                    if ring == 1 {
+                        ot = lu_sub(top, pt);
+                        orr = lu_sub(right, pr);
+                        ob = lu_sub(bottom, pb);
+                        ol = lu_sub(left, pl);
+                    }
+                    bd_side(quad, lu_add(x, ol), lu_add(y, ot), lu_sub(lu_sub(w, ol), orr), lu_sub(lu_sub(h, ot), ob), pt, pr, pb, pl, side);
+                    db_ring(path, quad);
+                    let space: i32 = bs_space(borders, r#box, side);
+                    let mut colour: i32 = bs_colour(borders, r#box, side);
+                    if db_is_dark(style, side, ring) == 1 {
+                        colour = db_dark(colour);
+                    }
+                    dl_put_fill(tape, ra_nonzero(), space, colour, path);
+                    wrote += 1;
+                }
+                ring += 1;
+            }
         }
         side += 1;
     }
