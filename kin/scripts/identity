@@ -64,7 +64,7 @@ HTML
 # does not, four bands of UNEQUAL width -- which is what makes the mitre visible,
 # since equal widths are the one case a forty-five degree split gets right -- a
 # `currentcolor` border that has to be resolved against the element's own `color`,
-# and a `dashed` side this producer does not answer yet.
+# a `dashed` side, and since D932 a letter per paragraph in a real face.
 #
 # A SECOND FILE AND NOT A WIDENING OF THE FIRST, because the two ask different
 # questions and the first one's answer is 118,422 cells long: adding a
@@ -73,7 +73,8 @@ HTML
 cat > "$work/paint.html" <<'HTML'
 <!doctype html><html><head><style>
 body { margin: 0; display: contents }
-p { height: 80px; width: 200px; margin: 0 }
+@font-face { font-family: F; src: url(face.ttf) }
+p { height: 80px; width: 200px; margin: 0; font: 16px F; line-height: 20px }
 p:nth-child(1) { background-color: #ff0000 }
 p:nth-child(2) { background-color: rgba(0, 255, 0, 0.5);
                  border-top: 3px solid #0000ff;
@@ -142,8 +143,24 @@ func main() {
 	// The fixture this mode is given is three page-tall paragraphs with a
 	// background each, and it needs no resolvers.
 	if len(os.Args) > 2 && os.Args[2] == "paint" {
-		g2 := nomeapi.New(nomeapi.NewConfig())
+		// AND A REAL FONT, the vendored one named on the command line, so the
+		// tape carries GLYPH RUNS in four languages and not only fills: the
+		// face stub below has no `cmap` and no `hmtx` and shapes nothing.
+		cfg2 := nomeapi.NewConfig()
+		cfg2.BaseURL = "https://example.org/p/"
+		var font []byte
+		if len(os.Args) > 3 {
+			font, _ = os.ReadFile(os.Args[3])
+		}
+		cfg2.Resolver("https", func(u string) resources.Outcome {
+			if u == "https://example.org/p/face.ttf" && len(font) > 0 {
+				return resources.Outcome{Kind: resources.Found, Bytes: font}
+			}
+			return resources.Outcome{Kind: resources.Absent}
+		})
+		g2 := nomeapi.New(cfg2)
 		d2 := g2.Expand(string(src))
+		d2.Resolve(g2)
 		pr := g2.Project(d2, nomeapi.Medium{
 			Inline: 12800, FirstRoom: 6400, NextRoom: 6400,
 			Mode: 0, Dir: 0,
@@ -343,9 +360,21 @@ fn main() {
     // contract, and the first thing four arms are compared on that is not a
     // DOCUMENT. It needs no resolvers.
     if std::env::args().nth(2).as_deref() == Some("paint") {
-        let cfg2 = nome_api::Config::new();
+        // AND A REAL FONT, the vendored one named on the command line; see
+        // the Go arm.
+        let font: Vec<u8> = std::env::args().nth(3)
+            .map(|p| std::fs::read(p).unwrap_or_default()).unwrap_or_default();
+        let mut cfg2 = nome_api::Config::new();
+        cfg2.base_url = "https://example.org/p/".to_string();
+        cfg2.resolver("https", move |u: &str| {
+            if u == "https://example.org/p/face.ttf" && !font.is_empty() {
+                return resources::Outcome::Found(font.clone());
+            }
+            resources::Outcome::Absent
+        });
         let eng2 = nome_api::Engine::new(&cfg2);
         let mut d2 = eng2.expand(&src);
+        d2.resolve(&eng2);
         let mut pr = eng2.project(&mut d2, nome_api::Medium {
             inline: 12800, first_room: 6400, next_room: 6400, mode: 0, dir: 0,
         });
@@ -484,8 +513,20 @@ public class Main {
         // contract, and the first thing four arms are compared on that is not
         // a DOCUMENT. It needs no resolvers.
         if (args.length > 1 && args[1].equals("paint")) {
-            nome.Engine g2 = new nome.Engine(nome.Engine.newConfig());
+            // AND A REAL FONT, the vendored one named on the command line; see
+            // the Go arm.
+            final byte[] font = args.length > 2
+                ? java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args[2]))
+                : new byte[0];
+            nome.Engine.Config cfg2 = nome.Engine.newConfig();
+            cfg2.baseURL = "https://example.org/p/";
+            cfg2 = cfg2.resolver("https", (String u) ->
+                u.equals("https://example.org/p/face.ttf") && font.length > 0
+                    ? nome.Resources.Outcome.found(font)
+                    : nome.Resources.Outcome.absent());
+            nome.Engine g2 = new nome.Engine(cfg2);
             nome.Document d2 = g2.expand(src);
+            d2.resolve(g2);
             nome.Projection pr = g2.project(d2,
                 new nome.Medium(12800, 6400, 6400, 0, 0));
             System.out.printf("projection %d %d %s%n", pr.pages(), pr.rounds(),
@@ -783,8 +824,18 @@ static class Main_ {
         // contract, and the first thing four arms are compared on that is not a
         // DOCUMENT. It needs no resolvers.
         if (args.Length > 1 && args[1] == "paint") {
-            nome.Engine g2 = new nome.Engine(nome.Engine.NewConfig());
+            // AND A REAL FONT, the vendored one named on the command line; see
+            // the Go arm.
+            byte[] font = args.Length > 2 ? System.IO.File.ReadAllBytes(args[2]) : new byte[0];
+            var cfg2 = nome.Engine.NewConfig();
+            cfg2.BaseURL = "https://example.org/p/";
+            cfg2 = cfg2.Resolver("https", (string u) =>
+                u == "https://example.org/p/face.ttf" && font.Length > 0
+                    ? nome.Resources.Outcome.Found(font)
+                    : nome.Resources.Outcome.Absent());
+            nome.Engine g2 = new nome.Engine(cfg2);
             nome.Document d2 = g2.Expand(src);
+            d2.Resolve(g2);
             nome.Projection pr = g2.Project(d2,
                 new nome.Medium(12800, 6400, 6400, 0, 0));
             System.Console.Write("projection " + pr.Pages() + " "
@@ -1001,15 +1052,16 @@ fi
 # cell: `48 ints apart` is where D573 sat for an hour, and this gate's own
 # comment says so twenty lines up.
 armpaint=0
-(cd "$work/go" && go run . "$work/paint.html" paint > "$work/go.paint")
-"$work/rust/ident" "$work/paint.html" paint > "$work/rust.paint"
+paintfont="$PWD/test/fonts/LiberationSansBold.ttf"
+(cd "$work/go" && go run . "$work/paint.html" paint "$paintfont" > "$work/go.paint")
+"$work/rust/ident" "$work/paint.html" paint "$paintfont" > "$work/rust.paint"
 if [ -f "$work/java/Main.class" ]; then
-  (cd "$work/java" && "$JDK/bin/java" Main "$work/paint.html" paint \
+  (cd "$work/java" && "$JDK/bin/java" Main "$work/paint.html" paint "$paintfont" \
      > "$work/java.paint")
 fi
 if [ -f "$work/cs/out/csid.dll" ]; then
   (cd "$work/cs" && DOTNET_NOLOGO=1 "$nome_cap" 900 dotnet out/csid.dll "$work/paint.html" \
-     paint > "$work/cs.paint")
+     paint "$paintfont" > "$work/cs.paint")
 fi
 # AND THE SHAPE IS ASSERTED AND NOT ONLY MATCHED, which is the half a comparison
 # cannot see: four arms that all painted NOTHING agree with each other, and so do
@@ -1024,12 +1076,16 @@ fi
 #           is a clip of the band, seven dashes and
 #           the unclip
 #
-# which is `1 5 10`: fourteen fills of fifteen cells (210), the clip's thirteen
-# -- a fill's row without the space and the colour -- and the unclip's two: 225.
-# EVERY ONE OF THOSE NUMBERS IS A
-# CLAIM -- that `transparent` paints nothing, that `currentcolor` paints
-# something, that a `dashed` side is a run, and that four unequal widths are four
-# bands and not one frame.
+# AND ON EACH PAGE ITS PARAGRAPH'S ONE LETTER, as one glyph run in the vendored
+# face (D932) -- which is what took this gate past the borders: until then the
+# paint mode resolved nothing and its text shaped in no font at all.
+#
+# which is `2 6 11`: fourteen fills of fifteen cells (210), the clip's thirteen
+# -- a fill's row without the space and the colour -- the unclip's two, and three
+# runs of nine -- six header cells and one glyph's three: 252. EVERY ONE OF THOSE
+# NUMBERS IS A CLAIM -- that `transparent` paints nothing, that `currentcolor`
+# paints something, that a `dashed` side is a run, that four unequal widths are
+# four bands and not one frame, and that a letter is a glyph.
 #
 # FIFTEEN IS `dl-put-fill`'s ROW: the opcode, the length, the fill rule, the
 # colour space, the colour, and a path of one ring of four points -- 1 + 1 + 1 +
@@ -1039,10 +1095,10 @@ paintcells=$(grep -c '^tape ' "$work/go.paint" || true)
 paintpages=$(grep -c '^page ' "$work/go.paint" || true)
 paintcmds=$(sed -n 's/^page [0-9]* commands \([0-9]*\) .*/\1/p' \
   "$work/go.paint" | tr '\n' ' ')
-if [ "$paintcells" != 225 ] || [ "$paintpages" != 3 ] \
-   || [ "$paintcmds" != "1 5 10 " ]; then
+if [ "$paintcells" != 252 ] || [ "$paintpages" != 3 ] \
+   || [ "$paintcmds" != "2 6 11 " ]; then
   echo "  FAIL the display list is $paintcells cells and \"$paintcmds\"" \
-       "commands over $paintpages pages -- the fixture says 225, \"1 5 10 \", 3"
+       "commands over $paintpages pages -- the fixture says 252, \"2 6 11 \", 3"
   sed 's/^/    /' "$work/go.paint" | head -8
   exit 1
 fi
