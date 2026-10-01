@@ -96,24 +96,28 @@ pub(crate) fn fx_distribute(items: &mut crate::port::Cells, mut target: &mut cra
         while k < n {
             if crate::port::cells_at(frozen, k) == 0 {
                 if factors > 0 {
-                    crate::port::cells_set(target, k, fx_base(items, k) + ((remaining * fx_grow(items, k)) / factors));
+                    crate::port::cells_set(target, k, fx_base(items, k) + ((((remaining as i64) * (fx_grow(items, k) as i64)) / (factors as i64)) as i32));
                 }
             }
             k += 1;
         }
     } else {
-        let mut scaled_total: i32 = 0;
+        let mut scaled_total: i64 = 0 as i64;
+        // IN SIXTY-FOUR BITS (D946), which the laws' small numbers
+        // never needed: a factor in thousandths times a base in layout
+        // units is already past i32 for one 300px item, and the share
+        // multiplies that by the space again.
         while k < n {
             if crate::port::cells_at(frozen, k) == 0 {
-                scaled_total += fx_shrink(items, k) * fx_base(items, k);
+                scaled_total += (fx_shrink(items, k) as i64) * (fx_base(items, k) as i64);
             }
             k += 1;
         }
         k = 0;
         while k < n {
             if crate::port::cells_at(frozen, k) == 0 {
-                if scaled_total > 0 {
-                    crate::port::cells_set(target, k, fx_base(items, k) - ((fx_abs(remaining) * (fx_shrink(items, k) * fx_base(items, k))) / scaled_total));
+                if scaled_total > (0 as i64) {
+                    crate::port::cells_set(target, k, fx_base(items, k) - ((((fx_abs(remaining) as i64) * ((fx_shrink(items, k) as i64) * (fx_base(items, k) as i64))) / scaled_total) as i32));
                 }
             }
             k += 1;
@@ -213,7 +217,7 @@ pub fn fx_resolve(items: &mut crate::port::Cells, inner: i32, mut target: &mut c
         } else {
             let mut remaining: i32 = fx_free_space(items, target, frozen, inner);
             if factors < 1000 {
-                let scaled: i32 = (initial * factors) / 1000;
+                let scaled: i32 = (((initial as i64) * (factors as i64)) / (1000 as i64)) as i32;
                 if fx_abs(scaled) < fx_abs(remaining) {
                     remaining = scaled;
                 }

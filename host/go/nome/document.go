@@ -33,6 +33,8 @@ import (
 	"nome/docurl"
 	"nome/dom"
 	"nome/expand"
+	"nome/flexcross"
+	"nome/flexmain"
 	"nome/fontface"
 	"nome/fontmatch"
 	"nome/fontpick"
@@ -3603,6 +3605,9 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 			bhi = d.lengthIn(el, "max-"+blockProp, bmaxv)
 		}
 		blocklayout.BmSetBlockBounds(model, row, blo, bhi)
+		// AND THE FLEX CELLS (D946), which no host wrote: every `display: flex`
+		// box was laid out as a block and its items stacked.
+		d.flexCells(el, row, model)
 		// AND `box-sizing` (D885), which no host read: `border-box` makes the
 		// sizes above measure the border box, corrected by the two walks.
 		if strings.TrimSpace(d.Value(el, "box-sizing")) == "border-box" {
@@ -3786,6 +3791,83 @@ func (d *Document) inlineBlockMetrics(b int32, facts, model, lines, heights,
 	port.CellsSet(lmetrics, at, linebox.LbAtomicAscent(hgt, base, has, visible))
 	port.CellsSet(lmetrics, at+1, linebox.LbAtomicDescent(hgt, base, has, visible))
 	port.CellsSet(lmetrics, at+2, hgt)
+}
+
+// flexCells writes one box's flex cells (D946): as an item, its two factors in
+// thousandths (`number-value` reads at a million), its `flex-basis` -- a length,
+// `auto`, or nought for a zero percentage, which is what `flex: 1` sets; any
+// other percentage is the container's and is read as `auto` for now -- and its
+// `align-self`, `auto` resolved against the parent's `align-items`; as a
+// container, its direction, `justify-content` and `column-gap`.
+func (d *Document) flexCells(el, row int32, model *port.Cells) {
+	num := func(prop string, def int32) int32 {
+		v := strings.TrimSpace(d.Value(el, prop))
+		if v == "" {
+			return def
+		}
+		return cssvalues.NumberValue([]byte(v), 0, int32(len(v))) / 1000
+	}
+	basis := sizing.SzAuto()
+	switch v := strings.TrimSpace(d.Value(el, "flex-basis")); {
+	case v == "" || v == "auto" || v == "content":
+	case strings.TrimRight(v, "0.%") == "" && strings.HasSuffix(v, "%"):
+		basis = 0
+	case strings.Contains(v, "%"):
+	default:
+		basis = d.lengthIn(el, "flex-basis", v)
+	}
+	align := strings.TrimSpace(d.Value(el, "align-self"))
+	if align == "" || align == "auto" {
+		align = "stretch"
+		if p := dom.NodeAt(d.Nodes, el, dom.NfParent()); p >= 0 &&
+			dom.NodeAt(d.Nodes, p, dom.NfKind()) == dom.NkElement() {
+			align = strings.TrimSpace(d.Value(p, "align-items"))
+		}
+	}
+	blocklayout.BmSetFlexItem(model, row, num("flex-grow", 0), num("flex-shrink", 1000),
+		basis, flexAlign(align))
+	dir := int32(0)
+	switch strings.TrimSpace(d.Value(el, "flex-direction")) {
+	case "row-reverse":
+		dir = 1
+	case "column":
+		dir = 2
+	case "column-reverse":
+		dir = 3
+	}
+	justify := flexmain.MnFlexStart()
+	switch strings.TrimSpace(d.Value(el, "justify-content")) {
+	case "flex-end", "end", "right":
+		justify = flexmain.MnFlexEnd()
+	case "center":
+		justify = flexmain.MnCenter()
+	case "space-between":
+		justify = flexmain.MnSpaceBetween()
+	case "space-around", "space-evenly":
+		justify = flexmain.MnSpaceAround()
+	}
+	gap := int32(0)
+	if v := strings.TrimSpace(d.Value(el, "column-gap")); v != "" && v != "normal" &&
+		!strings.Contains(v, "%") {
+		gap = d.lengthIn(el, "column-gap", v)
+	}
+	blocklayout.BmSetFlexBox(model, row, dir, justify, gap)
+}
+
+// flexAlign is an `align-self` or `align-items` keyword as `nome.flexcross`
+// counts them; `normal` is `stretch` for a flex item, css-align-3 §6.1.
+func flexAlign(v string) int32 {
+	switch v {
+	case "flex-start", "start", "self-start":
+		return flexcross.CaFlexStart()
+	case "flex-end", "end", "self-end":
+		return flexcross.CaFlexEnd()
+	case "center":
+		return flexcross.CaCenter()
+	case "baseline", "first baseline", "last baseline":
+		return flexcross.CaBaseline()
+	}
+	return flexcross.CaStretch()
 }
 
 // The two OpenType tags the one-font boundary uses. `latn` and `dflt` are what
@@ -7707,8 +7789,13 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		// AND A `width: auto` INLINE-BLOCK SHRINKS TO FIT (D944), which needs
 		// the sizes just folded -- so where there is one, its width goes into
 		// the model and the pass runs again, its paragraphs breaking to it.
+		// AND A FLEX ROW'S ITEMS ARE RESOLVED TO THEIR WIDTHS (D946), the same
+		// way and for the same reason.
+		flexed := round.RdFlexWidths(model, d.boxes, d.boxKids, facts, intr,
+			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), rootBox, m.Inline, m.Dir)
 		if round.RdShrinkInlineBlocks(model, d.boxes, d.boxKids, intr,
-			port.NewCells(), rootBox, m.Inline, m.Dir) > 0 {
+			port.NewCells(), rootBox, m.Inline, m.Dir)+flexed > 0 {
 			for _, a := range []*port.Cells{lines, heights, texts, runs, uni, atomics} {
 				port.CellsDrop(a, 0)
 			}

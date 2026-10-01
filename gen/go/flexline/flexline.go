@@ -113,24 +113,28 @@ func fxDistribute(items *port.Cells, target *port.Cells, frozen *port.Cells, gro
 		for k < n {
 			if port.CellsAt(frozen, k) == 0 {
 				if factors > 0 {
-					port.CellsSet(target, k, FxBase(items, k)+((remaining*FxGrow(items, k))/factors))
+					port.CellsSet(target, k, FxBase(items, k)+int32((int64(remaining)*int64(FxGrow(items, k)))/int64(factors)))
 				}
 			}
 			k += 1
 		}
 	} else {
-		var scaledTotal int32 = 0
+		var scaledTotal int64 = int64(0)
+		// IN SIXTY-FOUR BITS (D946), which the laws' small numbers
+		// never needed: a factor in thousandths times a base in layout
+		// units is already past i32 for one 300px item, and the share
+		// multiplies that by the space again.
 		for k < n {
 			if port.CellsAt(frozen, k) == 0 {
-				scaledTotal += FxShrink(items, k) * FxBase(items, k)
+				scaledTotal += int64(FxShrink(items, k)) * int64(FxBase(items, k))
 			}
 			k += 1
 		}
 		k = 0
 		for k < n {
 			if port.CellsAt(frozen, k) == 0 {
-				if scaledTotal > 0 {
-					port.CellsSet(target, k, FxBase(items, k)-((fxAbs(remaining)*(FxShrink(items, k)*FxBase(items, k)))/scaledTotal))
+				if scaledTotal > int64(0) {
+					port.CellsSet(target, k, FxBase(items, k)-int32((int64(fxAbs(remaining))*(int64(FxShrink(items, k))*int64(FxBase(items, k))))/scaledTotal))
 				}
 			}
 			k += 1
@@ -232,7 +236,7 @@ func FxResolve(items *port.Cells, inner int32, target *port.Cells, frozen *port.
 		} else {
 			var remaining int32 = fxFreeSpace(items, target, frozen, inner)
 			if factors < 1000 {
-				var scaled int32 = (initial * factors) / 1000
+				var scaled int32 = int32((int64(initial) * int64(factors)) / int64(1000))
 				if fxAbs(scaled) < fxAbs(remaining) {
 					remaining = scaled
 				}

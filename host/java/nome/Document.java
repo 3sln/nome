@@ -1030,6 +1030,8 @@ public final class Document {
                 bhi = lengthIn(el, vert ? "max-width" : "max-height", bmaxv);
             }
             nome.Blocklayout.bmSetBlockBounds(model, row, blo, bhi);
+            // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
+            flexCells(el, row, model);
             // AND `box-sizing` (D885).
             if (value(el, "box-sizing").trim().equals("border-box")) {
                 nome.Blocklayout.bmSetBorderBox(model, row);
@@ -1722,6 +1724,74 @@ public final class Document {
                     value(el, prop).trim().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
             }
         }
+    }
+
+    // One box's flex cells (D946); the Go host's `flexCells` has the rest.
+    private int flexNum(int el, String prop, int def) {
+        String v = value(el, prop).trim();
+        if (v.isEmpty()) {
+            return def;
+        }
+        byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return nome.Cssvalues.numberValue(b, 0, b.length) / 1000;
+    }
+
+    private void flexCells(int el, int row, nome.Port.Cells model) {
+        int basis = nome.Sizing.szAuto();
+        String v = value(el, "flex-basis").trim();
+        if (v.isEmpty() || v.equals("auto") || v.equals("content")) {
+        } else if (v.endsWith("%") && v.replaceAll("[0.%]", "").isEmpty()) {
+            basis = 0;
+        } else if (v.contains("%")) {
+        } else {
+            basis = lengthIn(el, "flex-basis", v);
+        }
+        String align = value(el, "align-self").trim();
+        if (align.isEmpty() || align.equals("auto")) {
+            align = "stretch";
+            int p = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
+            if (p >= 0 && nome.Dom.nodeAt(nodes, p, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
+                align = value(p, "align-items").trim();
+            }
+        }
+        int a = nome.Flexcross.caStretch();
+        if (align.equals("flex-start") || align.equals("start") || align.equals("self-start")) {
+            a = nome.Flexcross.caFlexStart();
+        } else if (align.equals("flex-end") || align.equals("end") || align.equals("self-end")) {
+            a = nome.Flexcross.caFlexEnd();
+        } else if (align.equals("center")) {
+            a = nome.Flexcross.caCenter();
+        } else if (align.equals("baseline") || align.equals("first baseline") || align.equals("last baseline")) {
+            a = nome.Flexcross.caBaseline();
+        }
+        nome.Blocklayout.bmSetFlexItem(model, row, flexNum(el, "flex-grow", 0),
+            flexNum(el, "flex-shrink", 1000), basis, a);
+        String fd = value(el, "flex-direction").trim();
+        int dir = 0;
+        if (fd.equals("row-reverse")) {
+            dir = 1;
+        } else if (fd.equals("column")) {
+            dir = 2;
+        } else if (fd.equals("column-reverse")) {
+            dir = 3;
+        }
+        String jc = value(el, "justify-content").trim();
+        int justify = nome.Flexmain.mnFlexStart();
+        if (jc.equals("flex-end") || jc.equals("end") || jc.equals("right")) {
+            justify = nome.Flexmain.mnFlexEnd();
+        } else if (jc.equals("center")) {
+            justify = nome.Flexmain.mnCenter();
+        } else if (jc.equals("space-between")) {
+            justify = nome.Flexmain.mnSpaceBetween();
+        } else if (jc.equals("space-around") || jc.equals("space-evenly")) {
+            justify = nome.Flexmain.mnSpaceAround();
+        }
+        int gap = 0;
+        String g = value(el, "column-gap").trim();
+        if (!(g.isEmpty()) && !(g.equals("normal")) && !(g.contains("%"))) {
+            gap = lengthIn(el, "column-gap", g);
+        }
+        nome.Blocklayout.bmSetFlexBox(model, row, dir, justify, gap);
     }
 
     private static String sideName(int px) {

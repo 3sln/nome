@@ -4,10 +4,12 @@
 package round
 
 import (
+	"nome/adjoin"
 	"nome/blocklayout"
 	"nome/boxtree"
 	"nome/breaks"
 	"nome/display"
+	"nome/flexline"
 	"nome/fragment"
 	"nome/fragmentainer"
 	"nome/geom"
@@ -981,6 +983,109 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 						port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
 						wrote += 1
 					}
+				}
+			}
+		}
+		b += 1
+	}
+	return wrote
+}
+
+func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, widths *port.Cells, items *port.Cells, target *port.Cells, frozen *port.Cells, viol *port.Cells, root int32, inline int32, dir int32) int32 {
+	// Every `row` flex container's item widths, resolved and written
+	// into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
+	// over rows of the flex base size (the `flex-basis` where it is a
+	// length, else the item's `width`, else its max-content width), the
+	// hypothetical size clamped by its min and max (an unset minimum is
+	// §4.5's automatic one, the min-content width), the two factors, and
+	// the margins, borders and padding the sums count. The container's
+	// content width less its gaps is the line. Like
+	// `rd-shrink-inline-blocks` this needs the intrinsic sizes the text
+	// pass measures, so the pass runs again after it. Answers how many
+	// containers it resolved. `widths` and the four item arenas are
+	// scratch; a container inside an item reads the width its parent
+	// had before this ran, which is the nested case's stated gap.
+	port.CellsDrop(widths, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	var wrote int32 = 0
+	for b < n {
+		port.CellsPush(widths, 0)
+		b += 1
+	}
+	if root < 0 {
+		return 0
+	}
+	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
+	b = 0
+	for b < n {
+		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItFlex() {
+			if blocklayout.BmAt(model, b, blocklayout.BmFlexDir()) == 0 {
+				var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+				var got int32 = 0
+				var k int32 = 0
+				port.CellsDrop(items, 0)
+				for k < count {
+					var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+					if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+						var basis int32 = blocklayout.BmAt(model, kid, blocklayout.BmFlexBasis())
+						var width int32 = blocklayout.BmInlineOf(model, kid)
+						var imin int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMin())
+						var base int32 = blocklayout.BlInAt(intr, kid, blocklayout.BlInMax())
+						var lo int32 = blocklayout.BmAt(model, kid, blocklayout.BmMinInlineSize())
+						var hi int32 = blocklayout.BmAt(model, kid, blocklayout.BmMaxInlineSize())
+						var hyp int32 = 0
+						if sizing.SzIsAuto(width) == 0 {
+							base = width
+						}
+						if sizing.SzIsAuto(basis) == 0 {
+							base = basis
+						}
+						if lo == 0 {
+							lo = imin
+							if sizing.SzIsAuto(width) == 0 {
+								if width < lo {
+									lo = width
+								}
+							}
+						}
+						hyp = base
+						// A NEGATIVE MAXIMUM IS NONE, which is
+						// `sz-no-max` and what `fx-resolve` reads.
+						if hi >= 0 {
+							if hyp > hi {
+								hyp = hi
+							}
+						}
+						if hyp < lo {
+							hyp = lo
+						}
+						port.CellsPush(items, base)
+						port.CellsPush(items, hyp)
+						port.CellsPush(items, blocklayout.BmAt(model, kid, blocklayout.BmFlexGrow()))
+						port.CellsPush(items, blocklayout.BmAt(model, kid, blocklayout.BmFlexShrink()))
+						port.CellsPush(items, lo)
+						port.CellsPush(items, hi)
+						port.CellsPush(items, (blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, kid, blocklayout.BmEdgesInlineEnd()))+(blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineStart()))+blocklayout.BlMargin(blocklayout.BmAt(model, kid, blocklayout.BmMarginInlineEnd()))))
+						got += 1
+					}
+					k += 1
+				}
+				if got > 0 {
+					var line int32 = port.CellsAt(widths, b)
+					var w int32 = 0
+					var m int32 = 0
+					line -= blocklayout.BmAt(model, b, blocklayout.BmColGap()) * (got - 1)
+					flexline.FxResolve(items, line, target, frozen, viol)
+					for m < count {
+						var kid int32 = boxtree.BxKid(boxes, kids, b, m)
+						if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+							port.CellsSet(model, (kid*blocklayout.BmStride())+blocklayout.BmInlineSize(), port.CellsAt(target, w))
+							w += 1
+						}
+						m += 1
+					}
+					wrote += 1
 				}
 			}
 		}

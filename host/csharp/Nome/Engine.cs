@@ -609,8 +609,11 @@ public sealed class Engine {
                 intr, rootBox);
             // AND A `width: auto` INLINE-BLOCK SHRINKS TO FIT (D944); the Go
             // host's comment has the rest.
+            // AND A FLEX ROW'S ITEMS ARE RESOLVED TO THEIR WIDTHS (D946).
+            int flexed = nome.Round.RdFlexWidths(model, d.BoxesArena(), d.BoxKidsArena(), facts, intr, nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), rootBox, m.Inline, m.Dir);
             if (nome.Round.RdShrinkInlineBlocks(model, d.BoxesArena(), d.BoxKidsArena(), intr, nome.Port.NewCells(), rootBox,
-                    m.Inline, m.Dir) > 0) {
+                    m.Inline, m.Dir) + flexed > 0) {
                 foreach (nome.Port.Cells a in new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {
                     nome.Port.CellsDrop(a, 0);
                 }

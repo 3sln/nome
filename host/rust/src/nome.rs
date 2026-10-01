@@ -32,6 +32,8 @@ use crate::nome::linebox;
 use crate::nome::fragment;
 use crate::nome::lu;
 use crate::nome::round;
+use crate::nome::flexmain;
+use crate::nome::flexcross;
 use crate::nome::positioned;
 use crate::nome::settle;
 use crate::nome::para;
@@ -2232,9 +2234,15 @@ impl Engine {
                                root_box);
             // AND A `width: auto` INLINE-BLOCK SHRINKS TO FIT (D944); the Go
             // host's comment has the rest.
+            // AND A FLEX ROW'S ITEMS ARE RESOLVED TO THEIR WIDTHS (D946).
+            let flexed = round::rd_flex_widths(&mut model, &mut boxes, &mut kids, &mut facts,
+                                               &mut intr, &mut port::Cells::new(),
+                                               &mut port::Cells::new(), &mut port::Cells::new(),
+                                               &mut port::Cells::new(), &mut port::Cells::new(),
+                                               root_box, m.inline, m.dir);
             if round::rd_shrink_inline_blocks(&mut model, &mut boxes, &mut kids, &mut intr,
                                               &mut port::Cells::new(), root_box, m.inline,
-                                              m.dir) > 0 {
+                                              m.dir) + flexed > 0 {
                 for a in [&mut lines, &mut heights, &mut texts, &mut runs, &mut uni,
                           &mut atomics] {
                     port::cells_drop(a, 0);
@@ -5594,6 +5602,8 @@ impl Document {
                 bhi = self.length_in(el, &format!("max-{}", block_prop), &bmaxv);
             }
             blocklayout::bm_set_block_bounds(model, row, blo, bhi);
+            // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
+            self.flex_cells(el, row, model);
             // AND `box-sizing` (D885).
             if self.value(el, "box-sizing").trim() == "border-box" {
                 blocklayout::bm_set_border_box(model, row);
@@ -6341,6 +6351,63 @@ impl Document {
                 port::cells_push(into, c);
             }
         }
+    }
+
+    /// One box's flex cells (D946); the Go host's `flexCells` has the rest.
+    fn flex_cells(&mut self, el: i32, row: i32, model: &mut port::Cells) {
+        let mut num = |d: &mut Document, prop: &str, def: i32| -> i32 {
+            let v = d.value(el, prop).trim().to_string();
+            if v.is_empty() {
+                return def;
+            }
+            cssvalues::number_value(v.as_bytes(), 0, v.len() as i32) / 1000
+        };
+        let grow = num(self, "flex-grow", 0);
+        let shrink = num(self, "flex-shrink", 1000);
+        let mut basis = sizing::sz_auto();
+        let v = self.value(el, "flex-basis").trim().to_string();
+        if v.is_empty() || v == "auto" || v == "content" {
+        } else if v.ends_with('%') && v.trim_end_matches(|c| c == '0' || c == '.' || c == '%').is_empty() {
+            basis = 0;
+        } else if v.contains('%') {
+        } else {
+            basis = self.length_in(el, "flex-basis", &v);
+        }
+        let mut align = self.value(el, "align-self").trim().to_string();
+        if align.is_empty() || align == "auto" {
+            align = "stretch".to_string();
+            let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+            if p >= 0 && dom::node_at(&mut self.nodes, p, dom::nf_kind()) == dom::nk_element() {
+                align = self.value(p, "align-items").trim().to_string();
+            }
+        }
+        let a = match align.as_str() {
+            "flex-start" | "start" | "self-start" => flexcross::ca_flex_start(),
+            "flex-end" | "end" | "self-end" => flexcross::ca_flex_end(),
+            "center" => flexcross::ca_center(),
+            "baseline" | "first baseline" | "last baseline" => flexcross::ca_baseline(),
+            _ => flexcross::ca_stretch(),
+        };
+        blocklayout::bm_set_flex_item(model, row, grow, shrink, basis, a);
+        let dir = match self.value(el, "flex-direction").trim() {
+            "row-reverse" => 1,
+            "column" => 2,
+            "column-reverse" => 3,
+            _ => 0,
+        };
+        let justify = match self.value(el, "justify-content").trim() {
+            "flex-end" | "end" | "right" => flexmain::mn_flex_end(),
+            "center" => flexmain::mn_center(),
+            "space-between" => flexmain::mn_space_between(),
+            "space-around" | "space-evenly" => flexmain::mn_space_around(),
+            _ => flexmain::mn_flex_start(),
+        };
+        let mut gap = 0;
+        let g = self.value(el, "column-gap").trim().to_string();
+        if !g.is_empty() && g != "normal" && !g.contains('%') {
+            gap = self.length_in(el, "column-gap", &g);
+        }
+        blocklayout::bm_set_flex_box(model, row, dir, justify, gap);
     }
 
     fn edge_lu(&mut self, el: i32, which: &str, term: i32, mode: i32,

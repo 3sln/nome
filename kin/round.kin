@@ -38,7 +38,9 @@
                                cells-set limit-of limit-breach]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bf-inner]]
-            [nome.display :refer [ot-inline it-flow]]
+            [nome.display :refer [ot-inline it-flow it-flex]]
+            [nome.adjoin :refer [af-at af-flow]]
+            [nome.flexline :refer [fx-resolve]]
             [nome.blocklayout :refer [bl-layout bl-break-at bl-before
                                       bl-token-at
                                       bm-at bm-inline-of bm-block-size
@@ -51,7 +53,10 @@
                                       bl-in-at bl-in-min bl-in-max
                                       bl-after bm-border-block-start
                                       bm-border-inline-start bm-stride
-                                      bm-inline-size bl-content-inline]]
+                                      bm-inline-size bl-content-inline
+                                      bm-flex-grow bm-flex-shrink bm-flex-basis
+                                      bm-flex-dir bm-col-gap bm-min-inline-size
+                                      bm-max-inline-size bl-margin]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
                                      po-cb-block po-auto]]
@@ -1202,6 +1207,100 @@
                     (if (> used hi)
                       (set used hi))
                     (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
+                    (set wrote (+ wrote 1)))))))
+          (set b (+ b 1))))
+    (return wrote)))
+
+(defn ^:pub ^I32 rd-flex-widths [^:mut ^Cells model ^Cells boxes ^Cells kids
+                                 ^Cells facts ^Cells intr ^:mut ^Cells widths
+                                 ^:mut ^Cells items ^:mut ^Cells target
+                                 ^:mut ^Cells frozen ^:mut ^Cells viol
+                                 ^I32 root ^I32 inline ^I32 dir]
+  (comment "Every `row` flex container's item widths, resolved and written")
+  (comment "into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,")
+  (comment "over rows of the flex base size (the `flex-basis` where it is a")
+  (comment "length, else the item's `width`, else its max-content width), the")
+  (comment "hypothetical size clamped by its min and max (an unset minimum is")
+  (comment "§4.5's automatic one, the min-content width), the two factors, and")
+  (comment "the margins, borders and padding the sums count. The container's")
+  (comment "content width less its gaps is the line. Like")
+  (comment "`rd-shrink-inline-blocks` this needs the intrinsic sizes the text")
+  (comment "pass measures, so the pass runs again after it. Answers how many")
+  (comment "containers it resolved. `widths` and the four item arenas are")
+  (comment "scratch; a container inside an item reads the width its parent")
+  (comment "had before this ran, which is the nested case's stated gap.")
+  (cells-drop widths 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0
+        ^:mut ^I32 wrote 0]
+    (while (< b n)
+      (do (cells-push widths 0)
+          (set b (+ b 1))))
+    (if (< root 0)
+      (return 0))
+    (bl-content-inline model boxes kids root inline dir widths)
+    (set b 0)
+    (while (< b n)
+      (do (if (== (bx-at boxes b (bf-inner)) (it-flex))
+            (if (== (bm-at model b (bm-flex-dir)) 0)
+              (let [^I32 count (bx-at boxes b (bf-count))
+                    ^:mut ^I32 got 0
+                    ^:mut ^I32 k 0]
+                (cells-drop items 0)
+                (while (< k count)
+                  (do (let [^I32 kid (bx-kid boxes kids b k)]
+                        (if (== (af-at facts kid (af-flow)) 1)
+                          (let [^I32 basis (bm-at model kid (bm-flex-basis))
+                                ^I32 width (bm-inline-of model kid)
+                                ^I32 imin (bl-in-at intr kid (bl-in-min))
+                                ^:mut ^I32 base (bl-in-at intr kid (bl-in-max))
+                                ^:mut ^I32 lo (bm-at model kid (bm-min-inline-size))
+                                ^I32 hi (bm-at model kid (bm-max-inline-size))
+                                ^:mut ^I32 hyp 0]
+                            (if (== (sz-is-auto width) 0)
+                              (set base width))
+                            (if (== (sz-is-auto basis) 0)
+                              (set base basis))
+                            (if (== lo 0)
+                              (do (set lo imin)
+                                  (if (== (sz-is-auto width) 0)
+                                    (if (< width lo)
+                                      (set lo width)))))
+                            (set hyp base)
+                            (comment "A NEGATIVE MAXIMUM IS NONE, which is")
+                            (comment "`sz-no-max` and what `fx-resolve` reads.")
+                            (if (>= hi 0)
+                              (if (> hyp hi)
+                                (set hyp hi)))
+                            (if (< hyp lo)
+                              (set hyp lo))
+                            (cells-push items base)
+                            (cells-push items hyp)
+                            (cells-push items (bm-at model kid (bm-flex-grow)))
+                            (cells-push items (bm-at model kid (bm-flex-shrink)))
+                            (cells-push items lo)
+                            (cells-push items hi)
+                            (cells-push items
+                                        (+ (+ (bm-at model kid (bm-edges-inline-start))
+                                              (bm-at model kid (bm-edges-inline-end)))
+                                           (+ (bl-margin (bm-at model kid (bm-margin-inline-start)))
+                                              (bl-margin (bm-at model kid (bm-margin-inline-end))))))
+                            (set got (+ got 1)))))
+                      (set k (+ k 1))))
+                (if (> got 0)
+                  (let [^:mut ^I32 line (cells-at widths b)
+                        ^:mut ^I32 w 0
+                        ^:mut ^I32 m 0]
+                    (set line (- line (* (bm-at model b (bm-col-gap)) (- got 1))))
+                    (fx-resolve items line target frozen viol)
+                    (while (< m count)
+                      (do (let [^I32 kid (bx-kid boxes kids b m)]
+                            (if (== (af-at facts kid (af-flow)) 1)
+                              (do (cells-set model
+                                             (+ (* kid (bm-stride)) (bm-inline-size))
+                                             (cells-at target w))
+                                  (set w (+ w 1)))))
+                          (set m (+ m 1))))
                     (set wrote (+ wrote 1)))))))
           (set b (+ b 1))))
     (return wrote)))

@@ -1717,6 +1717,8 @@ public sealed class Document {
                 bhi = LengthIn(el, vert ? "max-width" : "max-height", bmaxv);
             }
             nome.Blocklayout.BmSetBlockBounds(model, row, blo, bhi);
+            // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
+            FlexCells(el, row, model);
             // AND `box-sizing` (D885).
             if (Value(el, "box-sizing").Trim() == "border-box") {
                 nome.Blocklayout.BmSetBorderBox(model, row);
@@ -2394,6 +2396,74 @@ public sealed class Document {
                     System.Text.Encoding.UTF8.GetBytes(Value(el, prop).Trim())));
             }
         }
+    }
+
+    // One box's flex cells (D946); the Go host's `flexCells` has the rest.
+    private int flexNum(int el, string prop, int def) {
+        string v = Value(el, prop).Trim();
+        if (v == "") {
+            return def;
+        }
+        byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
+        return nome.Cssvalues.NumberValue(b, 0, b.Length) / 1000;
+    }
+
+    private void FlexCells(int el, int row, nome.Port.Cells model) {
+        int basis = nome.Sizing.SzAuto();
+        string v = Value(el, "flex-basis").Trim();
+        if (v == "" || v == "auto" || v == "content") {
+        } else if (v.EndsWith("%") && v.TrimEnd('0', '.', '%') == "") {
+            basis = 0;
+        } else if (v.Contains("%")) {
+        } else {
+            basis = LengthIn(el, "flex-basis", v);
+        }
+        string align = Value(el, "align-self").Trim();
+        if (align == "" || align == "auto") {
+            align = "stretch";
+            int p = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
+            if (p >= 0 && nome.Dom.NodeAt(Nodes, p, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+                align = Value(p, "align-items").Trim();
+            }
+        }
+        int a = nome.Flexcross.CaStretch();
+        if (align == "flex-start" || align == "start" || align == "self-start") {
+            a = nome.Flexcross.CaFlexStart();
+        } else if (align == "flex-end" || align == "end" || align == "self-end") {
+            a = nome.Flexcross.CaFlexEnd();
+        } else if (align == "center") {
+            a = nome.Flexcross.CaCenter();
+        } else if (align == "baseline" || align == "first baseline" || align == "last baseline") {
+            a = nome.Flexcross.CaBaseline();
+        }
+        nome.Blocklayout.BmSetFlexItem(model, row, flexNum(el, "flex-grow", 0),
+            flexNum(el, "flex-shrink", 1000), basis, a);
+        string fd = Value(el, "flex-direction").Trim();
+        int dir = 0;
+        if (fd == "row-reverse") {
+            dir = 1;
+        } else if (fd == "column") {
+            dir = 2;
+        } else if (fd == "column-reverse") {
+            dir = 3;
+        }
+        string jc = Value(el, "justify-content").Trim();
+        int justify = nome.Flexmain.MnFlexStart();
+        if (jc == "flex-end" || jc == "end" || jc == "right") {
+            justify = nome.Flexmain.MnFlexEnd();
+        } else if (jc == "center") {
+            justify = nome.Flexmain.MnCenter();
+        } else if (jc == "space-between") {
+            justify = nome.Flexmain.MnSpaceBetween();
+        } else if (jc == "space-around" || jc == "space-evenly") {
+            justify = nome.Flexmain.MnSpaceAround();
+        }
+        int gap = 0;
+        string g = Value(el, "column-gap").Trim();
+        if (!(g == "") && !(g == "normal") && !(g.Contains("%"))) {
+            gap = LengthIn(el, "column-gap", g);
+        }
+        nome.Blocklayout.BmSetFlexBox(model, row, dir, justify, gap);
     }
 
     private static string SideName(int px) {

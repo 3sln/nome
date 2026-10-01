@@ -2989,6 +2989,92 @@ func main() {
 		}
 		check("and never narrower than its longest word", got, "true")
 	}
+	// AND A FLEX ROW IS LAID OUT AS ONE (D946): every `display: flex` box was
+	// laid out as a block, its items stacked. Two items now sit side by side,
+	// each its max-content wide, and the paragraph after the container is one
+	// line down.
+	{
+		tm := func(body string) [][2]float64 {
+			var out [][2]float64
+			for _, m := range regexp.MustCompile(`1 0 0 1 ([0-9.]+) ([0-9.]+) Tm`).FindAllSubmatch(dtDoc(body), -1) {
+				x, _ := strconv.ParseFloat(string(m[1]), 64)
+				y, _ := strconv.ParseFloat(string(m[2]), 64)
+				out = append(out, [2]float64{x, y})
+			}
+			return out
+		}
+		at := func(body string, i int) string {
+			got := tm(body)
+			if i >= len(got) {
+				return fmt.Sprint(got)
+			}
+			return fmt.Sprint(got[i][0], got[i][1])
+		}
+		item := func(style, text string) string {
+			return `<p style="width:auto;` + style + `">` + text + `</p>`
+		}
+		row := `<div style="display:flex">` + item("", "ab") + item("", "cd") + `</div><p>z</p>`
+		check("a flex row puts its items side by side",
+			at(row, 2)+" / "+at(row, 4), "14.015625 607.08984375 / 0 592.08984375")
+		// `flex: 1` ON BOTH SPLITS THE LINE: the second starts halfway across
+		// the 478.125pt page.
+		check("and flex: 1 shares the line",
+			at(`<div style="display:flex">`+item("flex:1", "ab")+item("flex:1", "cdcdcd")+`</div>`, 2),
+			"239.0625 607.08984375")
+		// AND A LINE TOO LONG SHRINKS by the factors: two 300px items in a
+		// 400px container are 200px each, so the second starts at 150pt --
+		// and with `flex-shrink: 0` on the second the first takes all 200px
+		// of the deficit and the second starts at 75pt.
+		check("and an overfull line shrinks its items",
+			at(`<div style="display:flex;width:400px"><p style="width:300px">ab</p><p style="width:300px">cd</p></div>`, 2)+" / "+
+				at(`<div style="display:flex;width:400px"><p style="width:300px">ab</p><p style="width:300px;flex-shrink:0">cd</p></div>`, 2),
+			"150 607.08984375 / 75 607.08984375")
+		// AND THE GAP COMES OFF THE LINE BEFORE IT IS SHARED: two `flex: 1`
+		// items and 20px between them are each (W - 15pt) / 2 wide.
+		check("and the gap comes off the line before flexing",
+			at(`<div style="display:flex;column-gap:20px">`+item("flex:1", "ab")+item("flex:1", "cd")+`</div>`, 2),
+			fmt.Sprint((478.125-15)/2+15, " 607.08984375"))
+		// AND A MARGIN COMES OFF THE FREE SPACE BEFORE IT IS SHARED: two
+		// `flex: 1` items, the first with 40px (30pt) before it, are each
+		// (W - 30pt) / 2 wide, not W / 2.
+		check("and margins come off the free space before flexing",
+			at(`<div style="display:flex">`+item("flex:1;margin-left:40px", "ab")+item("flex:1", "ab")+`</div>`, 2),
+			fmt.Sprint(30+(478.125-30)/2, " 607.08984375"))
+		// AND AN ITEM'S OWN MARGIN IS PART OF ITS OUTER SIZE: 20px before
+		// the first puts its text 15pt in and the second 15pt further on.
+		check("and an item's margin is kept",
+			at(`<div style="display:flex">`+item("margin-left:20px", "ab")+item("", "cd")+`</div>`, 0)+" / "+
+				at(`<div style="display:flex">`+item("margin-left:20px", "ab")+item("", "cd")+`</div>`, 2),
+			"15 607.08984375 / 29.015625 607.08984375")
+		// AND A CONTAINER WITH A HEIGHT IS ITS LINE'S HEIGHT, §9.4 step 8: a
+		// `flex-end` item in a 100px container sits 80px down, 60pt.
+		check("and a container's own height is its line's",
+			at(`<div style="display:flex;height:100px">`+item("align-self:flex-end", "ab")+`</div>`, 0),
+			"0 547.08984375")
+		// AND `flex-grow` IS A FACTOR: 1 and 3 split the free space a quarter
+		// to three quarters, so of two items of the same text the second
+		// starts a quarter of the free space past the first's own width.
+		check("and flex-grow divides the free space by its factors",
+			at(`<div style="display:flex">`+item("flex-grow:1", "ab")+item("flex-grow:3", "ab")+`</div>`, 2),
+			fmt.Sprint(14.015625+(478.125-2*14.015625)/4, " 607.08984375"))
+		// `justify-content: flex-end` PACKS TO THE END of a 400px container.
+		check("and justify-content packs the line",
+			at(`<div style="display:flex;justify-content:flex-end;width:400px">`+item("", "ab")+`</div>`, 0),
+			"285.984375 607.08984375")
+		// `column-gap` GOES BETWEEN: a 100px item, 20px, then the next.
+		check("and column-gap goes between items",
+			at(`<div style="display:flex;column-gap:20px"><p style="width:100px">ab</p>`+item("", "cd")+`</div>`, 2),
+			"90 607.08984375")
+		// AND `align-self: flex-end` SITS AT THE LINE'S FOOT: beside a 60px
+		// item, a 20px one is 40px further down -- 30pt -- where `flex-start`
+		// would put it level with the top, and `align-items: center` halfway.
+		tall := item("line-height:60px", "ab")
+		check("and align-self places an item across the line",
+			at(`<div style="display:flex">`+tall+item("align-self:flex-end", "cd")+`</div>`, 2)+" / "+
+				at(`<div style="display:flex">`+tall+item("align-self:flex-start", "cd")+`</div>`, 2)+" / "+
+				at(`<div style="display:flex;align-items:center">`+tall+item("", "cd")+`</div>`, 2),
+			"14.015625 577.08984375 / 14.015625 607.08984375 / 14.015625 592.08984375")
+	}
 	tall := `<p>ab<span style="font-size:32px;line-height:40px">cd</span></p><p>x</p>`
 	flat := `<p>abcd</p><p>x</p>`
 	check("a line holding a taller span is taller",

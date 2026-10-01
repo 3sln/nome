@@ -37,7 +37,9 @@
                                cells-set]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale]]
             [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner]]
-            [nome.display :refer [ot-inline it-flow]]
+            [nome.display :refer [ot-inline it-flow it-flex]]
+            [nome.flexmain :refer [mn-box]]
+            [nome.flexcross :refer [ca-line-cross ca-offset ca-none ca-outer]]
             [nome.floats :refer [fl-clear fl-fit fl-band-width
                                  fl-band-start]]
             [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-push aj-through
@@ -56,7 +58,7 @@
             [nome.fragment :refer [fr-push fr-attach fr-complete
                                    fr-no-baseline fr-count fl-count fr-at
                                    fr-child fr-child-block ff-block-size
-                                   ff-inline-size ff-break]]
+                                   ff-inline-size ff-break ff-box]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot bit-and]]))
 
@@ -72,7 +74,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 35))
+(defn ^:pub ^I32 bm-stride [] (return 42))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -183,6 +185,22 @@
 ;; resolves it against a definite height -- and, like the inline one, not the
 ;; size cell, which reads as a definite height when it is not `auto`.
 (defn ^:pub ^I32 bm-block-pct-add [] (return 34))
+;; AND THE FLEX CELLS (D946): an item's two factors in thousandths (a CSS
+;; <number> is real and this engine has no floats; `nome.flexline` counts in
+;; the same unit), its `flex-basis` as a length or `sz-auto`, and its
+;; `align-self` already resolved against its parent's `align-items` -- a
+;; `nome.flexcross` value -- then a container's direction (0 `row`, the only
+;; one laid out yet), its `justify-content` as a `nome.flexmain` value and its
+;; `column-gap`. A row nobody set is an item that does not grow, shrinks at 1,
+;; has an auto basis and stretches, in a row container that packs to the start
+;; with no gap: every initial value.
+(defn ^:pub ^I32 bm-flex-grow [] (return 35))
+(defn ^:pub ^I32 bm-flex-shrink [] (return 36))
+(defn ^:pub ^I32 bm-flex-basis [] (return 37))
+(defn ^:pub ^I32 bm-align-self [] (return 38))
+(defn ^:pub ^I32 bm-flex-dir [] (return 39))
+(defn ^:pub ^I32 bm-justify [] (return 40))
+(defn ^:pub ^I32 bm-col-gap [] (return 41))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -533,7 +551,33 @@
     (cells-push model 0)
     (cells-push model 0)
     (cells-push model 0)
+    (cells-push model 0)
+    (cells-push model 1000)
+    (cells-push model (sz-auto))
+    (cells-push model 4)
+    (cells-push model 0)
+    (cells-push model 0)
+    (cells-push model 0)
     (return row)))
+
+(defn ^:pub ^I32 bm-set-flex-item [^:mut ^Cells model ^I32 box ^I32 grow
+                                   ^I32 shrink ^I32 basis ^I32 align]
+  (comment "An item's flex cells (D946).")
+  (let [^I32 at (* box (bm-stride))]
+    (cells-set model (+ at (bm-flex-grow)) grow)
+    (cells-set model (+ at (bm-flex-shrink)) shrink)
+    (cells-set model (+ at (bm-flex-basis)) basis)
+    (cells-set model (+ at (bm-align-self)) align)
+    (return box)))
+
+(defn ^:pub ^I32 bm-set-flex-box [^:mut ^Cells model ^I32 box ^I32 dir
+                                  ^I32 justify ^I32 gap]
+  (comment "A container's flex cells (D946).")
+  (let [^I32 at (* box (bm-stride))]
+    (cells-set model (+ at (bm-flex-dir)) dir)
+    (cells-set model (+ at (bm-justify)) justify)
+    (cells-set model (+ at (bm-col-gap)) gap)
+    (return box)))
 
 (defn ^:pub ^I32 bm-push-bordered [^:mut ^Cells model ^I32 mbs ^I32 mbe
                                    ^I32 mis ^I32 mie ^I32 ebs ^I32 ebe
@@ -1574,6 +1618,127 @@
   (return (bl-over struts inner room content escaping cleared kstart ksize
                    attached)))
 
+;; ---------------------------------------------------------- a flex row (D946)
+;;
+;; css-flexbox-1 §9 for a single-line container in the `row` direction. The
+;; MAIN SIZES ARE ALREADY DECIDED when this runs: §9.7 needs every item's
+;; max-content size, which the text pass measures, so `rd-flex-widths` resolves
+;; them with `fx-resolve` before layout and writes each into the item's
+;; `bm-inline-size` -- and the paragraphs inside were broken to it. What is left
+;; is §9.4's cross size and §9.5/§9.6's placement: lay each in-flow item out at
+;; its own width, then move it along the line by `nome.flexmain` and across it
+;; by `nome.flexcross`, and make the container as tall as the line.
+;;
+;; `cands` IS THE SCRATCH. Both modules take an arena of item rows, and
+;; `bl-candidates` drops `cands` and rebuilds it before every use, so nothing
+;; reads it across a call -- and the items are all laid out before it is
+;; touched, so a flex container inside an item has finished with it first.
+;;
+;; MONOLITHIC, and stated: a flex container is laid out whole, like an
+;; inline-block, rather than broken between pages. `align-self: stretch`, the
+;; initial value, does not stretch yet -- that is a second layout of the item at
+;; the line's cross size -- so it places at the start like `flex-start`.
+
+(declarefn bl-layout)
+
+(defn ^I32 bl-flex-row [^:mut ^Cells frags ^:mut ^Cells links
+                        ^:mut ^Cells results ^:mut ^Cells struts
+                        ^:mut ^Cells kidbuf
+                        ^Cells boxes ^Cells kids ^Cells facts
+                        ^:mut ^Cells cands
+                        ^Cells model ^Cells flts ^Cells brk ^Cells lines
+                        ^Cells tokens ^Cells intr ^Cells heights
+                        ^I32 box ^I32 avail ^I32 mode ^I32 dir]
+  (let [^I32 isize (bl-inline-size model box avail dir)
+        ^I32 inner (bl-content-avail model box isize)
+        ^I32 n (bx-at boxes box (bf-count))
+        ^I32 kmark (cells-len kidbuf)
+        ^I32 gap (bm-at model box (bm-col-gap))
+        ^I32 eis (lu-clamp (bm-at model box (bm-edges-inline-start)))
+        ^I32 ebs (lu-clamp (bm-at model box (bm-edges-block-start)))
+        ^I32 ebe (lu-clamp (bm-at model box (bm-edges-block-end)))
+        ^:mut ^I32 count 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (let [^I32 f (bl-layout frags links results struts kidbuf boxes
+                                      kids facts cands model flts brk lines
+                                      tokens intr heights kid inner (lu-none) -1
+                                      (bk-type-page) mode dir)]
+                (bl-buffer kidbuf f 0 0)
+                (set count (+ count 1)))))
+          (set k (+ k 1))))
+    (comment "THE MAIN AXIS: each item's outer size with its fixed margins, and")
+    (comment "whether either is `auto`, `nome.flexmain`'s three cells; the line")
+    (comment "is the content box less the gaps, which then go back between.")
+    (cells-drop cands 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i count)
+        (do (let [^I32 f (cells-at kidbuf (+ kmark (* i 3)))
+                  ^I32 kb (fr-at frags f (ff-box))
+                  ^I32 ms (bm-at model kb (bm-margin-inline-start))
+                  ^I32 me (bm-at model kb (bm-margin-inline-end))]
+              (cells-push cands (+ (fr-at frags f (ff-inline-size))
+                                   (+ (bl-margin ms) (bl-margin me))))
+              (cells-push cands (sz-is-auto ms))
+              (cells-push cands (sz-is-auto me)))
+            (set i (+ i 1)))))
+    (let [^:mut ^I32 line inner
+          ^I32 justify (bm-at model box (bm-justify))
+          ^:mut ^I32 j 0]
+      (if (> count 1)
+        (set line (- inner (* gap (- count 1)))))
+      (while (< j count)
+        (do (let [^I32 fm (cells-at kidbuf (+ kmark (* j 3)))
+                  ^I32 lead (bl-margin (bm-at model (fr-at frags fm (ff-box))
+                                              (bm-margin-inline-start)))
+                  ^I32 at (+ eis (+ (mn-box cands line justify j)
+                                    (+ lead (* gap j))))]
+              (cells-set kidbuf (+ (+ kmark (* j 3)) 1) at))
+            (set j (+ j 1)))))
+    (comment "THE CROSS AXIS: `nome.flexcross`'s four cells -- the outer cross")
+    (comment "size, the resolved `align-self`, no baseline yet, and whether a")
+    (comment "cross margin is `auto` -- and the line is the container's own")
+    (comment "height where it has one, §9.4 step 8, or the tallest item's.")
+    (cells-drop cands 0)
+    (let [^:mut ^I32 c 0]
+      (while (< c count)
+        (do (let [^I32 fc (cells-at kidbuf (+ kmark (* c 3)))
+                  ^I32 kc (fr-at frags fc (ff-box))
+                  ^I32 cs (bm-at model kc (bm-margin-block-start))
+                  ^I32 ce (bm-at model kc (bm-margin-block-end))
+                  ^:mut ^I32 auto (sz-is-auto cs)]
+              (if (== (sz-is-auto ce) 1)
+                (set auto 1))
+              (cells-push cands (+ (fr-at frags fc (ff-block-size))
+                                   (+ (bl-margin cs) (bl-margin ce))))
+              (cells-push cands (bm-at model kc (bm-align-self)))
+              (cells-push cands 0)
+              (cells-push cands auto))
+            (set c (+ c 1)))))
+    (let [^:mut ^I32 own (bm-at model box (bm-block-size))]
+      (if (== (sz-is-auto own) 1)
+        (set own (ca-none)))
+      (let [^I32 cross (ca-line-cross cands 1 own)
+            ^:mut ^I32 q 0]
+        (while (< q count)
+          (do (let [^I32 fq (cells-at kidbuf (+ kmark (* q 3)))
+                    ^I32 top (bl-margin (bm-at model (fr-at frags fq (ff-box))
+                                               (bm-margin-block-start)))
+                    ^I32 used (ca-outer cands q)
+                    ^I32 down (+ ebs (+ top (ca-offset cands q cross used 0)))]
+                (cells-set kidbuf (+ (+ kmark (* q 3)) 2) down))
+              (set q (+ q 1))))
+        (let [^I32 span (bl-flush links kidbuf kmark)
+              ^I32 frag (fr-push frags box isize (+ ebs (+ cross ebe)) mode span
+                                 count (fr-no-baseline) (fr-no-baseline)
+                                 (fr-complete))]
+          (br-set results frag
+                  (bl-margin (bm-at model box (bm-margin-block-start)))
+                  (bl-margin (bm-at model box (bm-margin-block-end))) 0)
+          (return frag))))))
+
 (defn ^:pub ^I32 bl-layout [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
@@ -1583,6 +1748,12 @@
                             ^Cells tokens ^Cells intr ^Cells heights
                             ^I32 box ^I32 avail ^I32 room
                             ^I32 upto ^I32 kind ^I32 mode ^I32 dir]
+  (comment "A FLEX ROW IS ITS OWN ALGORITHM (D946).")
+  (if (== (bx-at boxes box (bf-inner)) (it-flex))
+    (if (== (bm-at model box (bm-flex-dir)) 0)
+      (return (bl-flex-row frags links results struts kidbuf boxes kids facts
+                           cands model flts brk lines tokens intr heights box
+                           avail mode dir))))
   (comment "Lay `box` out against an available inline size, and answer its")
   (comment "fragment row. Its escaping margins land in `results` at the")
   (comment "same row.")

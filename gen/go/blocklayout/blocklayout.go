@@ -9,6 +9,8 @@ import (
 	"nome/breaks"
 	"nome/display"
 	"nome/earlybreak"
+	"nome/flexcross"
+	"nome/flexmain"
 	"nome/floats"
 	"nome/fragment"
 	"nome/lu"
@@ -18,7 +20,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 35
+	return 42
 }
 
 func BmMarginBlockStart() int32 {
@@ -123,6 +125,34 @@ func BmInlinePctAdd() int32 {
 
 func BmBlockPctAdd() int32 {
 	return 34
+}
+
+func BmFlexGrow() int32 {
+	return 35
+}
+
+func BmFlexShrink() int32 {
+	return 36
+}
+
+func BmFlexBasis() int32 {
+	return 37
+}
+
+func BmAlignSelf() int32 {
+	return 38
+}
+
+func BmFlexDir() int32 {
+	return 39
+}
+
+func BmJustify() int32 {
+	return 40
+}
+
+func BmColGap() int32 {
+	return 41
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -522,7 +552,33 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
+	port.CellsPush(model, 1000)
+	port.CellsPush(model, sizing.SzAuto())
+	port.CellsPush(model, 4)
+	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
 	return row
+}
+
+func BmSetFlexItem(model *port.Cells, box int32, grow int32, shrink int32, basis int32, align int32) int32 {
+	// An item's flex cells (D946).
+	var at int32 = box * BmStride()
+	port.CellsSet(model, at+BmFlexGrow(), grow)
+	port.CellsSet(model, at+BmFlexShrink(), shrink)
+	port.CellsSet(model, at+BmFlexBasis(), basis)
+	port.CellsSet(model, at+BmAlignSelf(), align)
+	return box
+}
+
+func BmSetFlexBox(model *port.Cells, box int32, dir int32, justify int32, gap int32) int32 {
+	// A container's flex cells (D946).
+	var at int32 = box * BmStride()
+	port.CellsSet(model, at+BmFlexDir(), dir)
+	port.CellsSet(model, at+BmJustify(), justify)
+	port.CellsSet(model, at+BmColGap(), gap)
+	return box
 }
 
 func BmPushBordered(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32, ebs int32, ebe int32, eis int32, eie int32, bsize int32, isize int32, bbs int32, bbe int32, bis int32, bie int32) int32 {
@@ -1436,7 +1492,102 @@ func blDefer(struts *port.Cells, inner int32, room int32, content int32, escapin
 	return blOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached)
 }
 
+func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32) int32 {
+	var isize int32 = BlInlineSize(model, box, avail, dir)
+	var inner int32 = blContentAvail(model, box, isize)
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var kmark int32 = port.CellsLen(kidbuf)
+	var gap int32 = BmAt(model, box, BmColGap())
+	var eis int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))
+	var ebs int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
+	var ebe int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
+	var count int32 = 0
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+			var f int32 = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+			blBuffer(kidbuf, f, 0, 0)
+			count += 1
+		}
+		k += 1
+	}
+	// THE MAIN AXIS: each item's outer size with its fixed margins, and
+	// whether either is `auto`, `nome.flexmain`'s three cells; the line
+	// is the content box less the gaps, which then go back between.
+	port.CellsDrop(cands, 0)
+	var i int32 = 0
+	for i < count {
+		var f int32 = port.CellsAt(kidbuf, kmark+(i*3))
+		var kb int32 = fragment.FrAt(frags, f, fragment.FfBox())
+		var ms int32 = BmAt(model, kb, BmMarginInlineStart())
+		var me int32 = BmAt(model, kb, BmMarginInlineEnd())
+		port.CellsPush(cands, fragment.FrAt(frags, f, fragment.FfInlineSize())+(BlMargin(ms)+BlMargin(me)))
+		port.CellsPush(cands, sizing.SzIsAuto(ms))
+		port.CellsPush(cands, sizing.SzIsAuto(me))
+		i += 1
+	}
+	var line int32 = inner
+	var justify int32 = BmAt(model, box, BmJustify())
+	var j int32 = 0
+	if count > 1 {
+		line = inner - (gap * (count - 1))
+	}
+	for j < count {
+		var fm int32 = port.CellsAt(kidbuf, kmark+(j*3))
+		var lead int32 = BlMargin(BmAt(model, fragment.FrAt(frags, fm, fragment.FfBox()), BmMarginInlineStart()))
+		var at int32 = eis + (flexmain.MnBox(cands, line, justify, j) + (lead + (gap * j)))
+		port.CellsSet(kidbuf, (kmark+(j*3))+1, at)
+		j += 1
+	}
+	// THE CROSS AXIS: `nome.flexcross`'s four cells -- the outer cross
+	// size, the resolved `align-self`, no baseline yet, and whether a
+	// cross margin is `auto` -- and the line is the container's own
+	// height where it has one, §9.4 step 8, or the tallest item's.
+	port.CellsDrop(cands, 0)
+	var c int32 = 0
+	for c < count {
+		var fc int32 = port.CellsAt(kidbuf, kmark+(c*3))
+		var kc int32 = fragment.FrAt(frags, fc, fragment.FfBox())
+		var cs int32 = BmAt(model, kc, BmMarginBlockStart())
+		var ce int32 = BmAt(model, kc, BmMarginBlockEnd())
+		var auto int32 = sizing.SzIsAuto(cs)
+		if sizing.SzIsAuto(ce) == 1 {
+			auto = 1
+		}
+		port.CellsPush(cands, fragment.FrAt(frags, fc, fragment.FfBlockSize())+(BlMargin(cs)+BlMargin(ce)))
+		port.CellsPush(cands, BmAt(model, kc, BmAlignSelf()))
+		port.CellsPush(cands, 0)
+		port.CellsPush(cands, auto)
+		c += 1
+	}
+	var own int32 = BmAt(model, box, BmBlockSize())
+	if sizing.SzIsAuto(own) == 1 {
+		own = flexcross.CaNone()
+	}
+	var cross int32 = flexcross.CaLineCross(cands, 1, own)
+	var q int32 = 0
+	for q < count {
+		var fq int32 = port.CellsAt(kidbuf, kmark+(q*3))
+		var top int32 = BlMargin(BmAt(model, fragment.FrAt(frags, fq, fragment.FfBox()), BmMarginBlockStart()))
+		var used int32 = flexcross.CaOuter(cands, q)
+		var down int32 = ebs + (top + flexcross.CaOffset(cands, q, cross, used, 0))
+		port.CellsSet(kidbuf, (kmark+(q*3))+2, down)
+		q += 1
+	}
+	var span int32 = blFlush(links, kidbuf, kmark)
+	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(cross+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
+	return frag
+}
+
 func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32) int32 {
+	// A FLEX ROW IS ITS OWN ALGORITHM (D946).
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
+		if BmAt(model, box, BmFlexDir()) == 0 {
+			return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir)
+		}
+	}
 	// Lay `box` out against an available inline size, and answer its
 	// fragment row. Its escaping margins land in `results` at the
 	// same row.

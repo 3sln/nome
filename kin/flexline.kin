@@ -20,7 +20,7 @@
 ;; unfrozen flex items' flex factors is less than one`, is a comparison
 ;; against 1000 here and reads the same.
 (ns nome.flexline
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.fragmentainer :refer [fg-fill fg-span fg-block-count]]
@@ -122,26 +122,31 @@
               (if (> factors 0)
                 (cells-set target k
                            (+ (fx-base items k)
-                              (quot (* remaining (fx-grow items k))
-                                    factors)))))
+                              (i32 (quot (* (i64 remaining)
+                                            (i64 (fx-grow items k)))
+                                         (i64 factors)))))))
             (set k (+ k 1))))
-      (let [^:mut ^I32 scaled-total 0]
+      (let [^:mut ^I64 scaled-total (i64 0)]
+        (comment "IN SIXTY-FOUR BITS (D946), which the laws' small numbers")
+        (comment "never needed: a factor in thousandths times a base in layout")
+        (comment "units is already past i32 for one 300px item, and the share")
+        (comment "multiplies that by the space again.")
         (while (< k n)
           (do (if (== (cells-at frozen k) 0)
                 (set scaled-total (+ scaled-total
-                                     (* (fx-shrink items k)
-                                        (fx-base items k)))))
+                                     (* (i64 (fx-shrink items k))
+                                        (i64 (fx-base items k))))))
               (set k (+ k 1))))
         (set k 0)
         (while (< k n)
           (do (if (== (cells-at frozen k) 0)
-                (if (> scaled-total 0)
+                (if (> scaled-total (i64 0))
                   (cells-set target k
                              (- (fx-base items k)
-                                (quot (* (fx-abs remaining)
-                                         (* (fx-shrink items k)
-                                            (fx-base items k)))
-                                      scaled-total)))))
+                                (i32 (quot (* (i64 (fx-abs remaining))
+                                              (* (i64 (fx-shrink items k))
+                                                 (i64 (fx-base items k))))
+                                           scaled-total))))))
               (set k (+ k 1)))))))
   (return 0))
 
@@ -234,7 +239,8 @@
                   ;; THE FREE SPACE, which is what stops a single
                   ;; `flex-grow: 0.5` item from taking the lot
                   (if (< factors 1000)
-                    (let [^I32 scaled (quot (* initial factors) 1000)]
+                    (let [^I32 scaled (i32 (quot (* (i64 initial) (i64 factors))
+                                                 (i64 1000)))]
                       (if (< (fx-abs scaled) (fx-abs remaining))
                         (set remaining scaled))))
                   (if (!= remaining 0)

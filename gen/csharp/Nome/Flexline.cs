@@ -98,24 +98,28 @@ public static class Flexline {
             while (k < n) {
                 if (nome.Port.CellsAt(frozen, k) == 0) {
                     if (factors > 0) {
-                        nome.Port.CellsSet(target, k, FxBase(items, k) + ((remaining * FxGrow(items, k)) / factors));
+                        nome.Port.CellsSet(target, k, FxBase(items, k) + ((int) ((((long) remaining) * ((long) FxGrow(items, k))) / ((long) factors))));
                     }
                 }
                 k += 1;
             }
         } else {
-            int scaledTotal = 0;
+            long scaledTotal = (long) 0;
+            // IN SIXTY-FOUR BITS (D946), which the laws' small numbers
+            // never needed: a factor in thousandths times a base in layout
+            // units is already past i32 for one 300px item, and the share
+            // multiplies that by the space again.
             while (k < n) {
                 if (nome.Port.CellsAt(frozen, k) == 0) {
-                    scaledTotal += FxShrink(items, k) * FxBase(items, k);
+                    scaledTotal += ((long) FxShrink(items, k)) * ((long) FxBase(items, k));
                 }
                 k += 1;
             }
             k = 0;
             while (k < n) {
                 if (nome.Port.CellsAt(frozen, k) == 0) {
-                    if (scaledTotal > 0) {
-                        nome.Port.CellsSet(target, k, FxBase(items, k) - ((FxAbs(remaining) * (FxShrink(items, k) * FxBase(items, k))) / scaledTotal));
+                    if (scaledTotal > ((long) 0)) {
+                        nome.Port.CellsSet(target, k, FxBase(items, k) - ((int) ((((long) FxAbs(remaining)) * (((long) FxShrink(items, k)) * ((long) FxBase(items, k)))) / scaledTotal)));
                     }
                 }
                 k += 1;
@@ -215,7 +219,7 @@ public static class Flexline {
             } else {
                 int remaining = FxFreeSpace(items, target, frozen, inner);
                 if (factors < 1000) {
-                    int scaled = (initial * factors) / 1000;
+                    int scaled = (int) ((((long) initial) * ((long) factors)) / ((long) 1000));
                     if (FxAbs(scaled) < FxAbs(remaining)) {
                         remaining = scaled;
                     }

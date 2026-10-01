@@ -910,6 +910,108 @@ public static class Round {
         }
         return wrote;
     }
+    public static int RdFlexWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells widths, nome.Port.Cells items, nome.Port.Cells target, nome.Port.Cells frozen, nome.Port.Cells viol, int root, int inline, int dir) {
+        // Every `row` flex container's item widths, resolved and written
+        // into the box model (D946) -- css-flexbox-1 §9.7 by `fx-resolve`,
+        // over rows of the flex base size (the `flex-basis` where it is a
+        // length, else the item's `width`, else its max-content width), the
+        // hypothetical size clamped by its min and max (an unset minimum is
+        // §4.5's automatic one, the min-content width), the two factors, and
+        // the margins, borders and padding the sums count. The container's
+        // content width less its gaps is the line. Like
+        // `rd-shrink-inline-blocks` this needs the intrinsic sizes the text
+        // pass measures, so the pass runs again after it. Answers how many
+        // containers it resolved. `widths` and the four item arenas are
+        // scratch; a container inside an item reads the width its parent
+        // had before this ran, which is the nested case's stated gap.
+        nome.Port.CellsDrop(widths, 0);
+        int n = Boxtree.BxCount(boxes);
+        int b = 0;
+        int wrote = 0;
+        while (b < n) {
+            nome.Port.CellsPush(widths, 0);
+            b += 1;
+        }
+        if (root < 0) {
+            return 0;
+        }
+        Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
+        b = 0;
+        while (b < n) {
+            if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItFlex()) {
+                if (Blocklayout.BmAt(model, b, Blocklayout.BmFlexDir()) == 0) {
+                    int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
+                    int got = 0;
+                    int k = 0;
+                    nome.Port.CellsDrop(items, 0);
+                    while (k < count) {
+                        int kid = Boxtree.BxKid(boxes, kids, b, k);
+                        if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
+                            int basis = Blocklayout.BmAt(model, kid, Blocklayout.BmFlexBasis());
+                            int width = Blocklayout.BmInlineOf(model, kid);
+                            int imin = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMin());
+                            int @base = Blocklayout.BlInAt(intr, kid, Blocklayout.BlInMax());
+                            int lo = Blocklayout.BmAt(model, kid, Blocklayout.BmMinInlineSize());
+                            int hi = Blocklayout.BmAt(model, kid, Blocklayout.BmMaxInlineSize());
+                            int hyp = 0;
+                            if (Sizing.SzIsAuto(width) == 0) {
+                                @base = width;
+                            }
+                            if (Sizing.SzIsAuto(basis) == 0) {
+                                @base = basis;
+                            }
+                            if (lo == 0) {
+                                lo = imin;
+                                if (Sizing.SzIsAuto(width) == 0) {
+                                    if (width < lo) {
+                                        lo = width;
+                                    }
+                                }
+                            }
+                            hyp = @base;
+                            // A NEGATIVE MAXIMUM IS NONE, which is
+                            // `sz-no-max` and what `fx-resolve` reads.
+                            if (hi >= 0) {
+                                if (hyp > hi) {
+                                    hyp = hi;
+                                }
+                            }
+                            if (hyp < lo) {
+                                hyp = lo;
+                            }
+                            nome.Port.CellsPush(items, @base);
+                            nome.Port.CellsPush(items, hyp);
+                            nome.Port.CellsPush(items, Blocklayout.BmAt(model, kid, Blocklayout.BmFlexGrow()));
+                            nome.Port.CellsPush(items, Blocklayout.BmAt(model, kid, Blocklayout.BmFlexShrink()));
+                            nome.Port.CellsPush(items, lo);
+                            nome.Port.CellsPush(items, hi);
+                            nome.Port.CellsPush(items, (Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, kid, Blocklayout.BmEdgesInlineEnd())) + (Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineStart())) + Blocklayout.BlMargin(Blocklayout.BmAt(model, kid, Blocklayout.BmMarginInlineEnd()))));
+                            got += 1;
+                        }
+                        k += 1;
+                    }
+                    if (got > 0) {
+                        int line = nome.Port.CellsAt(widths, b);
+                        int w = 0;
+                        int m = 0;
+                        line -= Blocklayout.BmAt(model, b, Blocklayout.BmColGap()) * (got - 1);
+                        Flexline.FxResolve(items, line, target, frozen, viol);
+                        while (m < count) {
+                            int kid = Boxtree.BxKid(boxes, kids, b, m);
+                            if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
+                                nome.Port.CellsSet(model, (kid * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), nome.Port.CellsAt(target, w));
+                                w += 1;
+                            }
+                            m += 1;
+                        }
+                        wrote += 1;
+                    }
+                }
+            }
+            b += 1;
+        }
+        return wrote;
+    }
     public static int RdIsInlineBlock(nome.Port.Cells boxes, nome.Port.Cells model, int box) {
         // Is this atomic inline one whose CONTENTS are laid out (D944) --
         // a box with children and a definite width -- rather than a replaced

@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 35;
+        return 42;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -85,6 +85,27 @@ public static class Blocklayout {
     }
     public static int BmBlockPctAdd() {
         return 34;
+    }
+    public static int BmFlexGrow() {
+        return 35;
+    }
+    public static int BmFlexShrink() {
+        return 36;
+    }
+    public static int BmFlexBasis() {
+        return 37;
+    }
+    public static int BmAlignSelf() {
+        return 38;
+    }
+    public static int BmFlexDir() {
+        return 39;
+    }
+    public static int BmJustify() {
+        return 40;
+    }
+    public static int BmColGap() {
+        return 41;
     }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
@@ -462,7 +483,31 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 1000);
+        nome.Port.CellsPush(model, Sizing.SzAuto());
+        nome.Port.CellsPush(model, 4);
+        nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 0);
         return row;
+    }
+    public static int BmSetFlexItem(nome.Port.Cells model, int box, int grow, int shrink, int basis, int align) {
+        // An item's flex cells (D946).
+        int at = box * BmStride();
+        nome.Port.CellsSet(model, at + BmFlexGrow(), grow);
+        nome.Port.CellsSet(model, at + BmFlexShrink(), shrink);
+        nome.Port.CellsSet(model, at + BmFlexBasis(), basis);
+        nome.Port.CellsSet(model, at + BmAlignSelf(), align);
+        return box;
+    }
+    public static int BmSetFlexBox(nome.Port.Cells model, int box, int dir, int justify, int gap) {
+        // A container's flex cells (D946).
+        int at = box * BmStride();
+        nome.Port.CellsSet(model, at + BmFlexDir(), dir);
+        nome.Port.CellsSet(model, at + BmJustify(), justify);
+        nome.Port.CellsSet(model, at + BmColGap(), gap);
+        return box;
     }
     public static int BmPushBordered(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
         // One box's model row, with the BORDER per edge said separately
@@ -1310,7 +1355,101 @@ public static class Blocklayout {
         }
         return BlOver(struts, inner, room, content, escaping, cleared, kstart, ksize, attached);
     }
+    internal static int BlFlexRow(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir) {
+        int isize = BlInlineSize(model, box, avail, dir);
+        int inner = BlContentAvail(model, box, isize);
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int kmark = nome.Port.CellsLen(kidbuf);
+        int gap = BmAt(model, box, BmColGap());
+        int eis = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()));
+        int ebs = Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()));
+        int ebe = Lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()));
+        int count = 0;
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
+                int f = BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+                BlBuffer(kidbuf, f, 0, 0);
+                count += 1;
+            }
+            k += 1;
+        }
+        // THE MAIN AXIS: each item's outer size with its fixed margins, and
+        // whether either is `auto`, `nome.flexmain`'s three cells; the line
+        // is the content box less the gaps, which then go back between.
+        nome.Port.CellsDrop(cands, 0);
+        int i = 0;
+        while (i < count) {
+            int f = nome.Port.CellsAt(kidbuf, kmark + (i * 3));
+            int kb = Fragment.FrAt(frags, f, Fragment.FfBox());
+            int ms = BmAt(model, kb, BmMarginInlineStart());
+            int me = BmAt(model, kb, BmMarginInlineEnd());
+            nome.Port.CellsPush(cands, Fragment.FrAt(frags, f, Fragment.FfInlineSize()) + (BlMargin(ms) + BlMargin(me)));
+            nome.Port.CellsPush(cands, Sizing.SzIsAuto(ms));
+            nome.Port.CellsPush(cands, Sizing.SzIsAuto(me));
+            i += 1;
+        }
+        int line = inner;
+        int justify = BmAt(model, box, BmJustify());
+        int j = 0;
+        if (count > 1) {
+            line = inner - (gap * (count - 1));
+        }
+        while (j < count) {
+            int fm = nome.Port.CellsAt(kidbuf, kmark + (j * 3));
+            int lead = BlMargin(BmAt(model, Fragment.FrAt(frags, fm, Fragment.FfBox()), BmMarginInlineStart()));
+            int at = eis + (Flexmain.MnBox(cands, line, justify, j) + (lead + (gap * j)));
+            nome.Port.CellsSet(kidbuf, (kmark + (j * 3)) + 1, at);
+            j += 1;
+        }
+        // THE CROSS AXIS: `nome.flexcross`'s four cells -- the outer cross
+        // size, the resolved `align-self`, no baseline yet, and whether a
+        // cross margin is `auto` -- and the line is the container's own
+        // height where it has one, §9.4 step 8, or the tallest item's.
+        nome.Port.CellsDrop(cands, 0);
+        int c = 0;
+        while (c < count) {
+            int fc = nome.Port.CellsAt(kidbuf, kmark + (c * 3));
+            int kc = Fragment.FrAt(frags, fc, Fragment.FfBox());
+            int cs = BmAt(model, kc, BmMarginBlockStart());
+            int ce = BmAt(model, kc, BmMarginBlockEnd());
+            int auto = Sizing.SzIsAuto(cs);
+            if (Sizing.SzIsAuto(ce) == 1) {
+                auto = 1;
+            }
+            nome.Port.CellsPush(cands, Fragment.FrAt(frags, fc, Fragment.FfBlockSize()) + (BlMargin(cs) + BlMargin(ce)));
+            nome.Port.CellsPush(cands, BmAt(model, kc, BmAlignSelf()));
+            nome.Port.CellsPush(cands, 0);
+            nome.Port.CellsPush(cands, auto);
+            c += 1;
+        }
+        int own = BmAt(model, box, BmBlockSize());
+        if (Sizing.SzIsAuto(own) == 1) {
+            own = Flexcross.CaNone();
+        }
+        int cross = Flexcross.CaLineCross(cands, 1, own);
+        int q = 0;
+        while (q < count) {
+            int fq = nome.Port.CellsAt(kidbuf, kmark + (q * 3));
+            int top = BlMargin(BmAt(model, Fragment.FrAt(frags, fq, Fragment.FfBox()), BmMarginBlockStart()));
+            int used = Flexcross.CaOuter(cands, q);
+            int down = ebs + (top + Flexcross.CaOffset(cands, q, cross, used, 0));
+            nome.Port.CellsSet(kidbuf, (kmark + (q * 3)) + 2, down);
+            q += 1;
+        }
+        int span = BlFlush(links, kidbuf, kmark);
+        int frag = Fragment.FrPush(frags, box, isize, ebs + (cross + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
+        return frag;
+    }
     public static int BlLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int upto, int kind, int mode, int dir) {
+        // A FLEX ROW IS ITS OWN ALGORITHM (D946).
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlex()) {
+            if (BmAt(model, box, BmFlexDir()) == 0) {
+                return BlFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir);
+            }
+        }
         // Lay `box` out against an available inline size, and answer its
         // fragment row. Its escaping margins land in `results` at the
         // same row.
