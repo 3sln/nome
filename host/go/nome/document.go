@@ -5966,6 +5966,9 @@ func (d *Document) resolver() func(el, row int32, depth int) Resolved {
 // which contributes nothing to a line's maximum.
 func (d *Document) lineMetrics(n int32, fs *faceSet, model *port.Cells) *port.Cells {
 	out := port.NewCells()
+	// EACH BOX'S CHAIN PARENT (D935), which the line join hangs its row from.
+	parents := port.NewCells()
+	para.PaMetricParents(d.boxes, d.boxKids, d.Nodes, parents)
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
 		if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
@@ -6023,10 +6026,9 @@ func (d *Document) lineMetrics(n int32, fs *faceSet, model *port.Cells) *port.Ce
 				}
 			}
 		}
-		// THE PARENT IS THE STRUT, cell 5 nought: every box aligns against the
-		// paragraph, so a `super` inside a `super` is raised once -- the
-		// nesting is P3.11c's own leaf, and `pa-line-boxes` writes row 0 anyway.
-		for _, v := range []int32{asc, desc, lh, align, shift, 0, xh} {
+		// AND CELL 5 IS THE BOX'S CHAIN PARENT (D935), the inline box it is
+		// aligned against -- so a `super` inside a `super` is raised twice.
+		for _, v := range []int32{asc, desc, lh, align, shift, para.PaMetricParent(parents, b), xh} {
 			port.CellsPush(out, v)
 		}
 	}

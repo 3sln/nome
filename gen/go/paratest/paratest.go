@@ -1257,6 +1257,28 @@ func TestARaisedBoxHasItsOwnBaseline(t *testing.T) {
 	port.AssertEq(t, para.PaBoxBaselineOf(out, owner, m, 0, 0, 7, lbs), base, "and a box not on the line answers the line's")
 }
 
+func TestARaisedBoxInARaisedBoxIsRaisedTwice(t *testing.T) {
+	var m *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var lbs *port.Cells = port.NewCells()
+	pushShifted(m, 12, 4, 20, 0, 0)
+	pushShifted(m, 12, 4, 20, 2, 4)
+	pushShifted(m, 12, 4, 20, 2, 4)
+	port.CellsSet(m, (2*7)+5, 2)
+	port.CellsPush(owner, 0)
+	port.CellsPush(owner, 2)
+	port.CellsPush(owner, 2)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 3)
+	port.CellsPush(out, 30)
+	port.AssertEq(t, para.PaLineBoxes(out, owner, m, 0, 0, lbs), 4, "the strut, the paragraph's own run, box 1 brought along and box 2")
+	port.AssertEq(t, port.CellsAt(lbs, (3*7)+5), 2, "box 2 hangs from box 1's row")
+	port.AssertEq(t, port.CellsAt(lbs, (2*7)+5), 0, "and box 1 from the strut")
+	var base int32 = para.PaLineBaselineOf(out, owner, m, 0, 0, lbs)
+	port.AssertEq(t, para.PaBoxBaselineOf(out, owner, m, 0, 0, 2, lbs), base-8, "so box 2 is raised by both")
+}
+
 func TestABoxHasItsOwnExtentOnALine(t *testing.T) {
 	var buf *port.Cells = port.NewCells()
 	var text *port.Cells = port.NewCells()

@@ -1079,21 +1079,104 @@
       (return 0))
     (return (cells-at metrics at))))
 
-(defn ^I32 pa-copy-metrics [^Cells metrics ^I32 box ^:mut ^Cells lbs]
-  (comment "One box's row, appended to a line's arena.")
+(defn ^I32 pa-copy-metrics [^Cells metrics ^I32 box ^I32 parent
+                           ^:mut ^Cells lbs]
+  (comment "One box's row, appended to a line's arena, hanging from ROW")
+  (comment "`parent`.")
   (comment "")
-  (comment "THE PARENT CELL IS WRITTEN AND NOT COPIED: the input is indexed by")
-  (comment "BOX and `nome.linebox`'s parent is a ROW, and the two are the same")
-  (comment "number only by accident. Every box gets ROW 0 -- the strut, the")
-  (comment "block container -- which is the flat line this join has always")
-  (comment "produced, and carrying the nesting instead is P3.11c's own leaf.")
+  (comment "THE PARENT CELL IS WRITTEN AND NOT COPIED: the input carries a")
+  (comment "BOX there (plus one, `pa-metric-parents`') and `nome.linebox`'s")
+  (comment "parent is a ROW, and the two are the same number only by accident.")
   (let [^:mut ^I32 f 0]
     (while (< f (lb-stride))
       (do (if (== f 5)
-            (cells-push lbs 0)
+            (cells-push lbs parent)
             (cells-push lbs (pa-metric-at metrics box f)))
           (set f (+ f 1)))))
   (return 0))
+
+;; ------------------------------------------------- the nesting (D935)
+;;
+;; A `super` INSIDE A `super` IS RAISED TWICE, because CSS 2.1 §10.8.1 aligns a
+;; box against its PARENT inline box, and `nome.linebox` has carried a parent
+;; column since D708 that every row filled with the strut. The nesting is the
+;; box tree's, which the line join does not read -- so the host writes each
+;; box's chain parent into its metrics row's sixth cell, from
+;; `pa-metric-parents`, and a run on a line brings its ancestors with it.
+;;
+;; A TEXT BOX HANGS FROM ITS ELEMENT'S PARENT and not its element: a text box's
+;; metrics ARE its element's -- the host answers for the element -- so its row
+;; already is the element's row, and the element's own parent is where it hangs.
+
+(defn ^:pub ^I32 pa-metric-parents [^Cells boxes ^Cells kids ^Cells nodes
+                                    ^:mut ^Cells out]
+  (comment "Every box's chain parent, as the box plus one or nought for the")
+  (comment "strut, by box -- after the raw parents, which are the first half")
+  (comment "of `out`. Answers the box count.")
+  (cells-drop out 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (cells-push out 0)
+          (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do (let [^I32 count (bx-at boxes b (bf-count))
+                ^:mut ^I32 k 0]
+            (while (< k count)
+              (do (let [^I32 kid (bx-kid boxes kids b k)]
+                    (if (>= kid 0)
+                      (if (< kid n)
+                        (cells-set out kid (+ b 1)))))
+                  (set k (+ k 1)))))
+          (set b (+ b 1))))
+    (set b 0)
+    (while (< b n)
+      (do (let [^I32 rp (- (cells-at out b) 1)
+                ^I32 el (bx-at boxes b (bf-el))
+                ^:mut ^I32 hang -1]
+            (if (>= rp 0)
+              (if (== (bx-at boxes rp (bf-outer)) (ot-inline))
+                (if (and (>= el 0) (== (node-at nodes el (nf-kind)) (nk-text)))
+                  (let [^I32 gp (- (cells-at out rp) 1)]
+                    (if (>= gp 0)
+                      (if (== (bx-at boxes gp (bf-outer)) (ot-inline))
+                        (set hang gp))))
+                  (set hang rp))))
+            (cells-push out (+ hang 1)))
+          (set b (+ b 1))))
+    (return n)))
+
+(defn ^:pub ^I32 pa-metric-parent [^Cells parents ^I32 box]
+  (comment "One box's chain parent from `pa-metric-parents`, plus one.")
+  (let [^I32 n (quot (cells-len parents) 2)]
+    (if (< box 0)
+      (return 0))
+    (if (>= box n)
+      (return 0))
+    (return (cells-at parents (+ n box)))))
+
+(defn ^I32 pa-chain-len [^Cells metrics ^I32 box ^I32 depth]
+  (comment "How many rows `pa-push-chain` pushes for `box`: its own and its")
+  (comment "ancestors', capped where it caps.")
+  (let [^I32 up (- (pa-metric-at metrics box 5) 1)]
+    (if (>= up 0)
+      (if (< depth 32)
+        (return (+ 1 (pa-chain-len metrics up (+ depth 1))))))
+    (return 1)))
+
+(defn ^I32 pa-push-chain [^Cells metrics ^:mut ^Cells lbs ^I32 box
+                          ^I32 depth]
+  (comment "Box `box`'s row and, first, its ancestors' -- outermost first,")
+  (comment "each hanging from the one before. Answers `box`'s row. A chain")
+  (comment "past thirty-two boxes, or one a host looped, stops at the strut.")
+  (let [^I32 up (- (pa-metric-at metrics box 5) 1)
+        ^:mut ^I32 prow 0]
+    (if (>= up 0)
+      (if (< depth 32)
+        (set prow (pa-push-chain metrics lbs up (+ depth 1)))))
+    (pa-copy-metrics metrics box prow lbs)
+    (return (- (lb-count lbs) 1))))
 
 (defn ^:pub ^I32 pa-line-boxes [^Cells out ^Cells owner ^Cells metrics
                                 ^I32 box ^I32 line ^:mut ^Cells lbs]
@@ -1103,7 +1186,7 @@
   (comment "-- and then a row per run of text with the same owner. Answers")
   (comment "how many rows, the strut included.")
   (cells-drop lbs 0)
-  (pa-copy-metrics metrics box lbs)
+  (pa-copy-metrics metrics box 0 lbs)
   (if (< line 0)
     (return (lb-count lbs)))
   (if (>= line (ln-line-count out))
@@ -1114,7 +1197,9 @@
     (while (< at end)
       (do (let [^I32 who (pa-owner-of owner at)]
             (if (!= who was)
-              (do (pa-copy-metrics metrics who lbs)
+              (do (comment "WITH ITS ANCESTORS (D935), each run bringing the")
+                  (comment "chain of inline boxes it sits in.")
+                  (pa-push-chain metrics lbs who 0)
                   (set was who))))
           (set at (+ at 1)))))
   (return (lb-count lbs)))
@@ -1146,7 +1231,8 @@
   (comment "not on the line answers the line's own baseline.")
   (comment "")
   (comment "ITS ROW IS ITS FIRST RUN'S, walked the way `pa-line-boxes` wrote")
-  (comment "them: the strut is row 0 and each change of owner is a row.")
+  (comment "them: the strut is row 0, and each change of owner is its chain of")
+  (comment "ancestors and then its own row (D935).")
   (pa-line-boxes out owner metrics box line lbs)
   (if (< line 0)
     (return (lb-baseline-from-top lbs)))
@@ -1159,12 +1245,13 @@
     (while (< at end)
       (do (let [^I32 whose (pa-owner-of owner at)]
             (if (!= whose was)
-              (do (set row (+ row 1))
+              (do (set row (+ row (pa-chain-len metrics whose 0)))
                   (set was whose)
                   (if (== whose who)
                     (return (lb-row-baseline-from-top lbs row))))))
           (set at (+ at 1))))
     (return (lb-baseline-from-top lbs))))
+
 
 (defn ^:pub ^I32 pa-height-of [^Cells out ^Cells owner ^Cells metrics
                                ^I32 box ^:mut ^Cells lbs]

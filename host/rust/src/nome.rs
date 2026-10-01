@@ -7173,6 +7173,13 @@ impl Document {
                     model: &mut port::Cells) -> port::Cells {
         let mut out = port::Cells::new();
         let have = self.face_count() > 0;
+        // EACH BOX'S CHAIN PARENT (D935); see the Go host.
+        let mut parents = port::Cells::new();
+        {
+            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+            para::pa_metric_parents(&mut boxes, &mut kids, &mut self.nodes, &mut parents);
+            self.boxes = Some((boxes, kids, root));
+        }
         for b in 0..n {
             let mut el = self.box_at(e, b, boxtree::bf_el());
             if el >= 0 && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_text() {
@@ -7238,7 +7245,8 @@ impl Document {
                 }
             }
             // THE PARENT IS THE STRUT; the Go host's comment has the rest.
-            for v in [asc, desc, lh, align, shift, 0, xh] {
+            let mp = para::pa_metric_parent(&mut parents, b);
+            for v in [asc, desc, lh, align, shift, mp, xh] {
                 port::cells_push(&mut out, v);
             }
         }

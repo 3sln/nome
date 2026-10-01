@@ -1237,6 +1237,28 @@ fn test_a_raised_box_has_its_own_baseline() {
     crate::port::assert_eq(pa_box_baseline_of(out, owner, m, 0, 0, 7, lbs), base, "and a box not on the line answers the line's");
 }
 #[test]
+fn test_a_raised_box_in_a_raised_box_is_raised_twice() {
+    let mut m: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut lbs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_shifted(m, 12, 4, 20, 0, 0);
+    push_shifted(m, 12, 4, 20, 2, 4);
+    push_shifted(m, 12, 4, 20, 2, 4);
+    crate::port::cells_set(m, (2 * 7) + 5, 2);
+    crate::port::cells_push(owner, 0);
+    crate::port::cells_push(owner, 2);
+    crate::port::cells_push(owner, 2);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 3);
+    crate::port::cells_push(out, 30);
+    crate::port::assert_eq(pa_line_boxes(out, owner, m, 0, 0, lbs), 4, "the strut, the paragraph's own run, box 1 brought along and box 2");
+    crate::port::assert_eq(crate::port::cells_at(lbs, (3 * 7) + 5), 2, "box 2 hangs from box 1's row");
+    crate::port::assert_eq(crate::port::cells_at(lbs, (2 * 7) + 5), 0, "and box 1 from the strut");
+    let base: i32 = pa_line_baseline_of(out, owner, m, 0, 0, lbs);
+    crate::port::assert_eq(pa_box_baseline_of(out, owner, m, 0, 0, 2, lbs), base - 8, "so box 2 is raised by both");
+}
+#[test]
 fn test_a_box_has_its_own_extent_on_a_line() {
     let mut buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();

@@ -1085,24 +1085,113 @@ func PaMetricAt(metrics *port.Cells, box int32, field int32) int32 {
 	return port.CellsAt(metrics, at)
 }
 
-func paCopyMetrics(metrics *port.Cells, box int32, lbs *port.Cells) int32 {
-	// One box's row, appended to a line's arena.
+func paCopyMetrics(metrics *port.Cells, box int32, parent int32, lbs *port.Cells) int32 {
+	// One box's row, appended to a line's arena, hanging from ROW
+	// `parent`.
 	//
-	// THE PARENT CELL IS WRITTEN AND NOT COPIED: the input is indexed by
-	// BOX and `nome.linebox`'s parent is a ROW, and the two are the same
-	// number only by accident. Every box gets ROW 0 -- the strut, the
-	// block container -- which is the flat line this join has always
-	// produced, and carrying the nesting instead is P3.11c's own leaf.
+	// THE PARENT CELL IS WRITTEN AND NOT COPIED: the input carries a
+	// BOX there (plus one, `pa-metric-parents`') and `nome.linebox`'s
+	// parent is a ROW, and the two are the same number only by accident.
 	var f int32 = 0
 	for f < linebox.LbStride() {
 		if f == 5 {
-			port.CellsPush(lbs, 0)
+			port.CellsPush(lbs, parent)
 		} else {
 			port.CellsPush(lbs, PaMetricAt(metrics, box, f))
 		}
 		f += 1
 	}
 	return 0
+}
+
+func PaMetricParents(boxes *port.Cells, kids *port.Cells, nodes *port.Cells, out *port.Cells) int32 {
+	// Every box's chain parent, as the box plus one or nought for the
+	// strut, by box -- after the raw parents, which are the first half
+	// of `out`. Answers the box count.
+	port.CellsDrop(out, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	for b < n {
+		port.CellsPush(out, 0)
+		b += 1
+	}
+	b = 0
+	for b < n {
+		var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
+		var k int32 = 0
+		for k < count {
+			var kid int32 = boxtree.BxKid(boxes, kids, b, k)
+			if kid >= 0 {
+				if kid < n {
+					port.CellsSet(out, kid, b+1)
+				}
+			}
+			k += 1
+		}
+		b += 1
+	}
+	b = 0
+	for b < n {
+		var rp int32 = port.CellsAt(out, b) - 1
+		var el int32 = boxtree.BxAt(boxes, b, boxtree.BfEl())
+		var hang int32 = -1
+		if rp >= 0 {
+			if boxtree.BxAt(boxes, rp, boxtree.BfOuter()) == display.OtInline() {
+				if (el >= 0) && (dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText()) {
+					var gp int32 = port.CellsAt(out, rp) - 1
+					if gp >= 0 {
+						if boxtree.BxAt(boxes, gp, boxtree.BfOuter()) == display.OtInline() {
+							hang = gp
+						}
+					}
+				} else {
+					hang = rp
+				}
+			}
+		}
+		port.CellsPush(out, hang+1)
+		b += 1
+	}
+	return n
+}
+
+func PaMetricParent(parents *port.Cells, box int32) int32 {
+	// One box's chain parent from `pa-metric-parents`, plus one.
+	var n int32 = port.CellsLen(parents) / 2
+	if box < 0 {
+		return 0
+	}
+	if box >= n {
+		return 0
+	}
+	return port.CellsAt(parents, n+box)
+}
+
+func paChainLen(metrics *port.Cells, box int32, depth int32) int32 {
+	// How many rows `pa-push-chain` pushes for `box`: its own and its
+	// ancestors', capped where it caps.
+	var up int32 = PaMetricAt(metrics, box, 5) - 1
+	if up >= 0 {
+		if depth < 32 {
+			return 1 + paChainLen(metrics, up, depth+1)
+		}
+	}
+	return 1
+}
+
+func paPushChain(metrics *port.Cells, lbs *port.Cells, box int32, depth int32) int32 {
+	// Box `box`'s row and, first, its ancestors' -- outermost first,
+	// each hanging from the one before. Answers `box`'s row. A chain
+	// past thirty-two boxes, or one a host looped, stops at the strut.
+	var up int32 = PaMetricAt(metrics, box, 5) - 1
+	var prow int32 = 0
+	if up >= 0 {
+		if depth < 32 {
+			prow = paPushChain(metrics, lbs, up, depth+1)
+		}
+	}
+	paCopyMetrics(metrics, box, prow, lbs)
+	return linebox.LbCount(lbs) - 1
 }
 
 func PaLineBoxes(out *port.Cells, owner *port.Cells, metrics *port.Cells, box int32, line int32, lbs *port.Cells) int32 {
@@ -1112,7 +1201,7 @@ func PaLineBoxes(out *port.Cells, owner *port.Cells, metrics *port.Cells, box in
 	// -- and then a row per run of text with the same owner. Answers
 	// how many rows, the strut included.
 	port.CellsDrop(lbs, 0)
-	paCopyMetrics(metrics, box, lbs)
+	paCopyMetrics(metrics, box, 0, lbs)
 	if line < 0 {
 		return linebox.LbCount(lbs)
 	}
@@ -1125,7 +1214,9 @@ func PaLineBoxes(out *port.Cells, owner *port.Cells, metrics *port.Cells, box in
 	for at < end {
 		var who int32 = PaOwnerOf(owner, at)
 		if who != was {
-			paCopyMetrics(metrics, who, lbs)
+			// WITH ITS ANCESTORS (D935), each run bringing the
+			// chain of inline boxes it sits in.
+			paPushChain(metrics, lbs, who, 0)
 			was = who
 		}
 		at += 1
@@ -1158,7 +1249,8 @@ func PaBoxBaselineOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, bo
 	// not on the line answers the line's own baseline.
 	//
 	// ITS ROW IS ITS FIRST RUN'S, walked the way `pa-line-boxes` wrote
-	// them: the strut is row 0 and each change of owner is a row.
+	// them: the strut is row 0, and each change of owner is its chain of
+	// ancestors and then its own row (D935).
 	PaLineBoxes(out, owner, metrics, box, line, lbs)
 	if line < 0 {
 		return linebox.LbBaselineFromTop(lbs)
@@ -1173,7 +1265,7 @@ func PaBoxBaselineOf(out *port.Cells, owner *port.Cells, metrics *port.Cells, bo
 	for at < end {
 		var whose int32 = PaOwnerOf(owner, at)
 		if whose != was {
-			row += 1
+			row += paChainLen(metrics, whose, 0)
 			was = whose
 			if whose == who {
 				return linebox.LbRowBaselineFromTop(lbs, row)

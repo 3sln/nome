@@ -1027,24 +1027,109 @@ public final class Para {
         }
         return nome.Port.cellsAt(metrics, at);
     }
-    public static int paCopyMetrics(nome.Port.Cells metrics, int box, nome.Port.Cells lbs) {
-        // One box's row, appended to a line's arena.
+    public static int paCopyMetrics(nome.Port.Cells metrics, int box, int parent, nome.Port.Cells lbs) {
+        // One box's row, appended to a line's arena, hanging from ROW
+        // `parent`.
         // 
-        // THE PARENT CELL IS WRITTEN AND NOT COPIED: the input is indexed by
-        // BOX and `nome.linebox`'s parent is a ROW, and the two are the same
-        // number only by accident. Every box gets ROW 0 -- the strut, the
-        // block container -- which is the flat line this join has always
-        // produced, and carrying the nesting instead is P3.11c's own leaf.
+        // THE PARENT CELL IS WRITTEN AND NOT COPIED: the input carries a
+        // BOX there (plus one, `pa-metric-parents`') and `nome.linebox`'s
+        // parent is a ROW, and the two are the same number only by accident.
         int f = 0;
         while (f < Linebox.lbStride()) {
             if (f == 5) {
-                nome.Port.cellsPush(lbs, 0);
+                nome.Port.cellsPush(lbs, parent);
             } else {
                 nome.Port.cellsPush(lbs, paMetricAt(metrics, box, f));
             }
             f += 1;
         }
         return 0;
+    }
+    public static int paMetricParents(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells nodes, nome.Port.Cells out) {
+        // Every box's chain parent, as the box plus one or nought for the
+        // strut, by box -- after the raw parents, which are the first half
+        // of `out`. Answers the box count.
+        nome.Port.cellsDrop(out, 0);
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        while (b < n) {
+            nome.Port.cellsPush(out, 0);
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
+            int k = 0;
+            while (k < count) {
+                int kid = Boxtree.bxKid(boxes, kids, b, k);
+                if (kid >= 0) {
+                    if (kid < n) {
+                        nome.Port.cellsSet(out, kid, b + 1);
+                    }
+                }
+                k += 1;
+            }
+            b += 1;
+        }
+        b = 0;
+        while (b < n) {
+            int rp = nome.Port.cellsAt(out, b) - 1;
+            int el = Boxtree.bxAt(boxes, b, Boxtree.bfEl());
+            int hang = -1;
+            if (rp >= 0) {
+                if (Boxtree.bxAt(boxes, rp, Boxtree.bfOuter()) == Display.otInline()) {
+                    if ((el >= 0) && (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText())) {
+                        int gp = nome.Port.cellsAt(out, rp) - 1;
+                        if (gp >= 0) {
+                            if (Boxtree.bxAt(boxes, gp, Boxtree.bfOuter()) == Display.otInline()) {
+                                hang = gp;
+                            }
+                        }
+                    } else {
+                        hang = rp;
+                    }
+                }
+            }
+            nome.Port.cellsPush(out, hang + 1);
+            b += 1;
+        }
+        return n;
+    }
+    public static int paMetricParent(nome.Port.Cells parents, int box) {
+        // One box's chain parent from `pa-metric-parents`, plus one.
+        int n = nome.Port.cellsLen(parents) / 2;
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= n) {
+            return 0;
+        }
+        return nome.Port.cellsAt(parents, n + box);
+    }
+    public static int paChainLen(nome.Port.Cells metrics, int box, int depth) {
+        // How many rows `pa-push-chain` pushes for `box`: its own and its
+        // ancestors', capped where it caps.
+        int up = paMetricAt(metrics, box, 5) - 1;
+        if (up >= 0) {
+            if (depth < 32) {
+                return 1 + paChainLen(metrics, up, depth + 1);
+            }
+        }
+        return 1;
+    }
+    public static int paPushChain(nome.Port.Cells metrics, nome.Port.Cells lbs, int box, int depth) {
+        // Box `box`'s row and, first, its ancestors' -- outermost first,
+        // each hanging from the one before. Answers `box`'s row. A chain
+        // past thirty-two boxes, or one a host looped, stops at the strut.
+        int up = paMetricAt(metrics, box, 5) - 1;
+        int prow = 0;
+        if (up >= 0) {
+            if (depth < 32) {
+                prow = paPushChain(metrics, lbs, up, depth + 1);
+            }
+        }
+        paCopyMetrics(metrics, box, prow, lbs);
+        return Linebox.lbCount(lbs) - 1;
     }
     public static int paLineBoxes(nome.Port.Cells out, nome.Port.Cells owner, nome.Port.Cells metrics, int box, int line, nome.Port.Cells lbs) {
         // The inline boxes on one line, in `nome.linebox`'s row shape: the
@@ -1053,7 +1138,7 @@ public final class Para {
         // -- and then a row per run of text with the same owner. Answers
         // how many rows, the strut included.
         nome.Port.cellsDrop(lbs, 0);
-        paCopyMetrics(metrics, box, lbs);
+        paCopyMetrics(metrics, box, 0, lbs);
         if (line < 0) {
             return Linebox.lbCount(lbs);
         }
@@ -1066,7 +1151,9 @@ public final class Para {
         while (at < end) {
             int who = paOwnerOf(owner, at);
             if (who != was) {
-                paCopyMetrics(metrics, who, lbs);
+                // WITH ITS ANCESTORS (D935), each run bringing the
+                // chain of inline boxes it sits in.
+                paPushChain(metrics, lbs, who, 0);
                 was = who;
             }
             at += 1;
@@ -1096,7 +1183,8 @@ public final class Para {
         // not on the line answers the line's own baseline.
         // 
         // ITS ROW IS ITS FIRST RUN'S, walked the way `pa-line-boxes` wrote
-        // them: the strut is row 0 and each change of owner is a row.
+        // them: the strut is row 0, and each change of owner is its chain of
+        // ancestors and then its own row (D935).
         paLineBoxes(out, owner, metrics, box, line, lbs);
         if (line < 0) {
             return Linebox.lbBaselineFromTop(lbs);
@@ -1111,7 +1199,7 @@ public final class Para {
         while (at < end) {
             int whose = paOwnerOf(owner, at);
             if (whose != was) {
-                row += 1;
+                row += paChainLen(metrics, whose, 0);
                 was = whose;
                 if (whose == who) {
                     return Linebox.lbRowBaselineFromTop(lbs, row);

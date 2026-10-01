@@ -5228,6 +5228,9 @@ public sealed class Document {
             nome.Port.Cells model) {
         var outm = nome.Port.NewCells();
         bool have = FaceCount() > 0;
+        // EACH BOX'S CHAIN PARENT (D935); see the Go host.
+        var parents = nome.Port.NewCells();
+        nome.Para.PaMetricParents(boxes, boxKids, Nodes, parents);
         for (int b = 0; b < n; b++) {
             int el = BoxAt(e, b, nome.Boxtree.BfEl());
             if (el >= 0 && nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) == nome.Dom.NkText()) {
@@ -5276,7 +5279,8 @@ public sealed class Document {
                 }
             }
             // THE PARENT IS THE STRUT; the Go host's comment has the rest.
-            foreach (int v in new int[] {asc, desc, lh, vaAlign, vaShift, 0, xh}) {
+            foreach (int v in new int[] {asc, desc, lh, vaAlign, vaShift,
+                    nome.Para.PaMetricParent(parents, b), xh}) {
                 nome.Port.CellsPush(outm, v);
             }
         }

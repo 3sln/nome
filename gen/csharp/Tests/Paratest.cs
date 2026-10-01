@@ -1225,6 +1225,28 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaBoxBaselineOf(@out, owner, m, 0, 0, 7, lbs), @base, "and a box not on the line answers the line's");
     }
     [Xunit.Fact]
+    public static void TestARaisedBoxInARaisedBoxIsRaisedTwice() {
+        nome.Port.Cells m = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells lbs = nome.Port.NewCells();
+        PushShifted(m, 12, 4, 20, 0, 0);
+        PushShifted(m, 12, 4, 20, 2, 4);
+        PushShifted(m, 12, 4, 20, 2, 4);
+        nome.Port.CellsSet(m, (2 * 7) + 5, 2);
+        nome.Port.CellsPush(owner, 0);
+        nome.Port.CellsPush(owner, 2);
+        nome.Port.CellsPush(owner, 2);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 3);
+        nome.Port.CellsPush(@out, 30);
+        nome.Port.AssertEq(Para.PaLineBoxes(@out, owner, m, 0, 0, lbs), 4, "the strut, the paragraph's own run, box 1 brought along and box 2");
+        nome.Port.AssertEq(nome.Port.CellsAt(lbs, (3 * 7) + 5), 2, "box 2 hangs from box 1's row");
+        nome.Port.AssertEq(nome.Port.CellsAt(lbs, (2 * 7) + 5), 0, "and box 1 from the strut");
+        int @base = Para.PaLineBaselineOf(@out, owner, m, 0, 0, lbs);
+        nome.Port.AssertEq(Para.PaBoxBaselineOf(@out, owner, m, 0, 0, 2, lbs), @base - 8, "so box 2 is raised by both");
+    }
+    [Xunit.Fact]
     public static void TestABoxHasItsOwnExtentOnALine() {
         nome.Port.Cells buf = nome.Port.NewCells();
         nome.Port.Cells text = nome.Port.NewCells();

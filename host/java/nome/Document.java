@@ -4385,6 +4385,9 @@ public final class Document {
     private nome.Port.Cells lineMetrics(nome.Engine e, int n, FaceSet fset,
             nome.Port.Cells model) {
         nome.Port.Cells out = nome.Port.newCells();
+        // EACH BOX'S CHAIN PARENT (D935); see the Go host.
+        nome.Port.Cells parents = nome.Port.newCells();
+        nome.Para.paMetricParents(boxes, boxKids, nodes, parents);
         boolean have = faceCount() > 0;
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
@@ -4434,7 +4437,8 @@ public final class Document {
                 }
             }
             // THE PARENT IS THE STRUT; the Go host's comment has the rest.
-            for (int v : new int[] {asc, desc, lh, va[0], va[1], 0, xh}) {
+            for (int v : new int[] {asc, desc, lh, va[0], va[1],
+                    nome.Para.paMetricParent(parents, b), xh}) {
                 nome.Port.cellsPush(out, v);
             }
         }

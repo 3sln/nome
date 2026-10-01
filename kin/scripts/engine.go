@@ -2663,6 +2663,29 @@ func main() {
 		fmt.Sprint(yAt(sup, true) > yAt(sup, false)), "true")
 	check("and sub below it",
 		fmt.Sprint(yAt(sub, true) < yAt(sub, false)), "true")
+	// AND A `super` INSIDE A `super` IS RAISED TWICE (D935): every inline box
+	// hung from the strut, so the inner one was raised once, level with the
+	// outer. It hangs from its parent inline box now -- even one with no text
+	// of its own, which comes onto the line with it.
+	tmYs := func(body string) []float64 {
+		var ys []float64
+		// EACH RUN ONCE: a run's `Tm` can appear twice in a row, so equal
+		// neighbours are one baseline.
+		for _, m := range regexp.MustCompile(`1 0 0 1 [0-9.]+ ([0-9.]+) Tm`).FindAllSubmatch(dtDoc(body), -1) {
+			v, _ := strconv.ParseFloat(string(m[1]), 64)
+			if len(ys) == 0 || ys[len(ys)-1] != v {
+				ys = append(ys, v)
+			}
+		}
+		return ys
+	}
+	nest := tmYs(`<p>ab<span style="vertical-align:super">cd<span style="vertical-align:super">ef</span></span></p>`)
+	check("a super inside a super is raised above it",
+		fmt.Sprint(len(nest) == 3 && nest[2] > nest[1] && nest[1] > nest[0]), "true")
+	bare := tmYs(`<p>ab<span style="vertical-align:super"><span style="vertical-align:super">ef</span></span></p>`)
+	once := tmYs(`<p>ab<span style="vertical-align:super">ef</span></p>`)
+	check("and an outer span with no text still raises what it holds",
+		fmt.Sprint(len(bare) == 2 && len(once) == 2 && bare[1]-bare[0] > once[1]-once[0]), "true")
 	// AND BY THE FONT'S OWN `OS/2` OFFSETS (D934), where it has them: a 12px
 	// superscript is raised `ySuperscriptYOffset` at 12px and a subscript
 	// lowered `ySubscriptYOffset`, in points 9 over the em square.

@@ -1039,24 +1039,109 @@ pub fn pa_metric_at(metrics: &mut crate::port::Cells, r#box: i32, field: i32) ->
     }
     return crate::port::cells_at(metrics, at);
 }
-pub(crate) fn pa_copy_metrics(metrics: &mut crate::port::Cells, r#box: i32, mut lbs: &mut crate::port::Cells) -> i32 {
-    // One box's row, appended to a line's arena.
+pub(crate) fn pa_copy_metrics(metrics: &mut crate::port::Cells, r#box: i32, parent: i32, mut lbs: &mut crate::port::Cells) -> i32 {
+    // One box's row, appended to a line's arena, hanging from ROW
+    // `parent`.
     // 
-    // THE PARENT CELL IS WRITTEN AND NOT COPIED: the input is indexed by
-    // BOX and `nome.linebox`'s parent is a ROW, and the two are the same
-    // number only by accident. Every box gets ROW 0 -- the strut, the
-    // block container -- which is the flat line this join has always
-    // produced, and carrying the nesting instead is P3.11c's own leaf.
+    // THE PARENT CELL IS WRITTEN AND NOT COPIED: the input carries a
+    // BOX there (plus one, `pa-metric-parents`') and `nome.linebox`'s
+    // parent is a ROW, and the two are the same number only by accident.
     let mut f: i32 = 0;
     while f < lb_stride() {
         if f == 5 {
-            crate::port::cells_push(lbs, 0);
+            crate::port::cells_push(lbs, parent);
         } else {
             crate::port::cells_push(lbs, pa_metric_at(metrics, r#box, f));
         }
         f += 1;
     }
     return 0;
+}
+pub fn pa_metric_parents(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, nodes: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Every box's chain parent, as the box plus one or nought for the
+    // strut, by box -- after the raw parents, which are the first half
+    // of `out`. Answers the box count.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    while b < n {
+        crate::port::cells_push(out, 0);
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        let count: i32 = bx_at(boxes, b, bf_count());
+        let mut k: i32 = 0;
+        while k < count {
+            let kid: i32 = bx_kid(boxes, kids, b, k);
+            if kid >= 0 {
+                if kid < n {
+                    crate::port::cells_set(out, kid, b + 1);
+                }
+            }
+            k += 1;
+        }
+        b += 1;
+    }
+    b = 0;
+    while b < n {
+        let rp: i32 = crate::port::cells_at(out, b) - 1;
+        let el: i32 = bx_at(boxes, b, bf_el());
+        let mut hang: i32 = -1;
+        if rp >= 0 {
+            if bx_at(boxes, rp, bf_outer()) == ot_inline() {
+                if (el >= 0) && (node_at(nodes, el, nf_kind()) == nk_text()) {
+                    let gp: i32 = crate::port::cells_at(out, rp) - 1;
+                    if gp >= 0 {
+                        if bx_at(boxes, gp, bf_outer()) == ot_inline() {
+                            hang = gp;
+                        }
+                    }
+                } else {
+                    hang = rp;
+                }
+            }
+        }
+        crate::port::cells_push(out, hang + 1);
+        b += 1;
+    }
+    return n;
+}
+pub fn pa_metric_parent(parents: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // One box's chain parent from `pa-metric-parents`, plus one.
+    let n: i32 = crate::port::cells_len(parents) / 2;
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= n {
+        return 0;
+    }
+    return crate::port::cells_at(parents, n + r#box);
+}
+pub(crate) fn pa_chain_len(metrics: &mut crate::port::Cells, r#box: i32, depth: i32) -> i32 {
+    // How many rows `pa-push-chain` pushes for `box`: its own and its
+    // ancestors', capped where it caps.
+    let up: i32 = pa_metric_at(metrics, r#box, 5) - 1;
+    if up >= 0 {
+        if depth < 32 {
+            return 1 + pa_chain_len(metrics, up, depth + 1);
+        }
+    }
+    return 1;
+}
+pub(crate) fn pa_push_chain(metrics: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, r#box: i32, depth: i32) -> i32 {
+    // Box `box`'s row and, first, its ancestors' -- outermost first,
+    // each hanging from the one before. Answers `box`'s row. A chain
+    // past thirty-two boxes, or one a host looped, stops at the strut.
+    let up: i32 = pa_metric_at(metrics, r#box, 5) - 1;
+    let mut prow: i32 = 0;
+    if up >= 0 {
+        if depth < 32 {
+            prow = pa_push_chain(metrics, lbs, up, depth + 1);
+        }
+    }
+    pa_copy_metrics(metrics, r#box, prow, lbs);
+    return lb_count(lbs) - 1;
 }
 pub fn pa_line_boxes(out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, r#box: i32, line: i32, mut lbs: &mut crate::port::Cells) -> i32 {
     // The inline boxes on one line, in `nome.linebox`'s row shape: the
@@ -1065,7 +1150,7 @@ pub fn pa_line_boxes(out: &mut crate::port::Cells, owner: &mut crate::port::Cell
     // -- and then a row per run of text with the same owner. Answers
     // how many rows, the strut included.
     crate::port::cells_drop(lbs, 0);
-    pa_copy_metrics(metrics, r#box, lbs);
+    pa_copy_metrics(metrics, r#box, 0, lbs);
     if line < 0 {
         return lb_count(lbs);
     }
@@ -1078,7 +1163,9 @@ pub fn pa_line_boxes(out: &mut crate::port::Cells, owner: &mut crate::port::Cell
     while at < end {
         let who: i32 = pa_owner_of(owner, at);
         if who != was {
-            pa_copy_metrics(metrics, who, lbs);
+            // WITH ITS ANCESTORS (D935), each run bringing the
+            // chain of inline boxes it sits in.
+            pa_push_chain(metrics, lbs, who, 0);
             was = who;
         }
         at += 1;
@@ -1108,7 +1195,8 @@ pub fn pa_box_baseline_of(out: &mut crate::port::Cells, owner: &mut crate::port:
     // not on the line answers the line's own baseline.
     // 
     // ITS ROW IS ITS FIRST RUN'S, walked the way `pa-line-boxes` wrote
-    // them: the strut is row 0 and each change of owner is a row.
+    // them: the strut is row 0, and each change of owner is its chain of
+    // ancestors and then its own row (D935).
     pa_line_boxes(out, owner, metrics, r#box, line, lbs);
     if line < 0 {
         return lb_baseline_from_top(lbs);
@@ -1123,7 +1211,7 @@ pub fn pa_box_baseline_of(out: &mut crate::port::Cells, owner: &mut crate::port:
     while at < end {
         let whose: i32 = pa_owner_of(owner, at);
         if whose != was {
-            row += 1;
+            row += pa_chain_len(metrics, whose, 0);
             was = whose;
             if whose == who {
                 return lb_row_baseline_from_top(lbs, row);
