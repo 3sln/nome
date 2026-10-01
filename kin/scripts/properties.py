@@ -107,6 +107,11 @@ def longhands(name):
     """
     v = raw[name]["initial"]
     mdn = v if isinstance(v, list) else []
+    # THE LEGACY `page-break-*` ARE SHORTHANDS of the matching `break-*`, which
+    # css-break-3 §3.4 says in as many words and mdn's array does not (D937):
+    # each is one longhand whose value is a keyword map, `always` to `page`.
+    if name in LEGACY_BREAK:
+        return [LEGACY_BREAK[name]]
     if not mdn:
         # `white-space` IS A SHORTHAND THAT mdn's ARRAY DOES NOT SAY IS ONE:
         # its `initial` is the string `normal`, so the cascade kept it as a
@@ -174,7 +179,11 @@ def longhands(name):
 (SH_NONE, SH_BOX, SH_PAIR, SH_ANY, SH_SLASH, SH_SREFS,
  SH_GRID, SH_ALL, SH_REPS, SH_CLIST,
  SH_CLANY, SH_FLEX, SH_GTMPL,
- SH_GRIDSH, SH_WS) = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14
+ SH_GRIDSH, SH_WS, SH_LEGACY) = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15
+# css-break-3 §3.4's three legacy shorthands and the longhand each maps to.
+LEGACY_BREAK = {"page-break-before": "break-before",
+                "page-break-after": "break-after",
+                "page-break-inside": "break-inside"}
 SIDES = ["top", "right", "bottom", "left"]
 # CLOCKWISE FROM TOP-LEFT, which is the order CSS states for a corner list and
 # is the same walk `SIDES` is for an edge list. `border-radius`'s longhands
@@ -1242,6 +1251,8 @@ def shape_of(name):
     kids = longhands(name)
     if not kids:
         return SH_NONE, kids
+    if name in LEGACY_BREAK:
+        return SH_LEGACY, kids
     o = ws_order(name)
     if o:
         return SH_WS, o
@@ -1358,7 +1369,7 @@ blob, initials, rows, lh = [], [], [], []
 shapes = {SH_NONE: 0, SH_BOX: 0, SH_PAIR: 0, SH_ANY: 0, SH_SLASH: 0,
           SH_SREFS: 0, SH_GRID: 0, SH_ALL: 0, SH_REPS: 0, SH_CLIST: 0,
           SH_CLANY: 0, SH_FLEX: 0, SH_GTMPL: 0, SH_GRIDSH: 0,
-          SH_WS: 0}
+          SH_WS: 0, SH_LEGACY: 0}
 for n in order:
     v = raw[n]
     shape, kids = shape_of(n)
@@ -1532,7 +1543,7 @@ print(f''';; The CSS properties -- all {len(order)} of them, {shorthands} of whi
 ;;      initial value. WHICH run is which is decided by the longhands' own
 ;;      grammars, so the order here is only what a tie is broken by.
 ;;
-;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition {shapes[SH_CLIST]} are comma lists of pairs {shapes[SH_CLANY]} are comma lists of `||` {shapes[SH_FLEX]} is `flex`, whose omitted longhands take a default that is not their initial value, {shapes[SH_GTMPL]} is `grid-template`, three grammars in one, {shapes[SH_GRIDSH]} is `grid`, whose longhands are derived because mdn's list for it is a level out of date, and {shapes[SH_WS]} is `white-space`, whose four keywords are prose. mdn's own array
+;; {shapes[SH_BOX]} properties are box shorthands, {shapes[SH_PAIR]} are pairs, {shapes[SH_ANY]} are `||`, {shapes[SH_SLASH]} is a slash-box, {shapes[SH_SREFS]} are a head with a slashed tail and {shapes[SH_GRID]} are grid-line slots, {shapes[SH_ALL]} is one value to every longhand {shapes[SH_REPS]} is a grammar-found repetition {shapes[SH_CLIST]} are comma lists of pairs {shapes[SH_CLANY]} are comma lists of `||` {shapes[SH_FLEX]} is `flex`, whose omitted longhands take a default that is not their initial value, {shapes[SH_GTMPL]} is `grid-template`, three grammars in one, {shapes[SH_GRIDSH]} is `grid`, whose longhands are derived because mdn's list for it is a level out of date, {shapes[SH_WS]} is `white-space`, whose four keywords are prose, and {shapes[SH_LEGACY]} are the legacy `page-break-*`, each one longhand by a keyword map. mdn's own array
 ;; is NOT the value order -- `margin` comes back alphabetical and `inset`
 ;; comes back neither -- so the order is derived by a rule the generator
 ;; states and asserts. See `kin/scripts/properties.py`.

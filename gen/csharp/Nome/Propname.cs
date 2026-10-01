@@ -213,6 +213,9 @@ public static class Propname {
     public static int ShWhiteSpace() {
         return 14;
     }
+    public static int ShLegacyBreak() {
+        return 15;
+    }
     public static int ShAll() {
         return 7;
     }

@@ -719,14 +719,15 @@ pub(crate) fn copy_tokens(mut toks: &mut crate::port::Cells, from: i32, to: i32)
     }
     return 0;
 }
-pub static SYN_TEXT: [i32; 79] = [
+pub static SYN_TEXT: [i32; 84] = [
     110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
     32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
     101, 32, 99, 111, 108, 108, 97, 112, 115, 101, 32, 112, 114, 101, 115, 101,
     114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
-    97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112
+    97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112, 32,
+    112, 97, 103, 101
 ];
-pub static SYN_SLOTS: [i32; 39] = [
+pub static SYN_SLOTS: [i32; 42] = [
     0, 0, 4,
     0, 5, 4,
     10, 10, 2,
@@ -739,7 +740,8 @@ pub static SYN_SLOTS: [i32; 39] = [
     0, 43, 8,
     0, 52, 15,
     0, 68, 4,
-    0, 73, 6
+    0, 73, 6,
+    0, 80, 4
 ];
 pub fn syn_none() -> i32 {
     return 0;
@@ -780,6 +782,9 @@ pub fn syn_wrap() -> i32 {
 pub fn syn_nowrap() -> i32 {
     return 12;
 }
+pub fn syn_page() -> i32 {
+    return 13;
+}
 pub fn syn_base(b: &[u8]) -> i32 {
     // Where the lexicon starts in this blob, or -1 when the blob does
     // not end with it.
@@ -792,7 +797,7 @@ pub fn syn_base(b: &[u8]) -> i32 {
     // lexicon only to a blob that does not already end with it, so a
     // sheet rebuilt from a bundle -- whose bytes came back WITH the
     // lexicon -- does not grow a second copy each time it is read.
-    let n: i32 = 79;
+    let n: i32 = 84;
     let at: i32 = crate::port::blob_len(b) - n;
     let mut i: i32 = 0;
     if at < 0 {
@@ -1494,6 +1499,9 @@ pub(crate) fn one_decl(mut rules: &mut crate::port::Cells, mut decls: &mut crate
     if shape == sh_flex() {
         return expand_flex(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
     }
+    if shape == sh_legacy_break() {
+        return expand_legacy_break(rules, decls, vals, toks, b, d, prop, count);
+    }
     if shape == sh_white_space() {
         return expand_white_space(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
     }
@@ -1795,6 +1803,45 @@ pub(crate) fn expand_white_space(mut rules: &mut crate::port::Cells, mut decls: 
         head = insert_decl(rules, decls, d, name, vs, ve, imp, lh);
         k -= 1;
     }
+    drop_decl(rules, decls, d);
+    return head;
+}
+pub(crate) fn expand_legacy_break(mut rules: &mut crate::port::Cells, mut decls: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut toks: &mut crate::port::Cells, b: &[u8], d: i32, prop: i32, count: i32) -> i32 {
+    // One `page-break-*` as its `break-*`. Answers the declaration
+    // spliced in, or -1 when the value is not one keyword and the
+    // declaration is left alone.
+    if count != 1 {
+        return -1;
+    }
+    let at: i32 = value_start(vals, 0);
+    let end: i32 = value_end(vals, 0);
+    if end != (at + 3) {
+        return -1;
+    }
+    if crate::port::cells_at(toks, at) != ct_ident() {
+        return -1;
+    }
+    let mut vs: i32 = at;
+    let mut ve: i32 = end;
+    // `always`, ASCII-folded and told by its length and first two
+    // bytes -- no other value of the three grammars is six long and
+    // begins `al` -- becomes the lexicon's `page`.
+    if crate::port::cells_at(toks, at + 2) == 6 {
+        if ws_byte(b, toks, at, 0) == 97 {
+            if ws_byte(b, toks, at, 1) == 108 {
+                let base: i32 = syn_base(b);
+                if base < 0 {
+                    return -1;
+                }
+                vs = crate::port::cells_len(toks);
+                syn_push(toks, base, syn_page());
+                ve = crate::port::cells_len(toks);
+            }
+        }
+    }
+    let name: i32 = decl_at(decls, d, df_name());
+    let imp: i32 = decl_at(decls, d, df_important());
+    let head: i32 = insert_decl(rules, decls, d, name, vs, ve, imp, longhand_at(prop, 0));
     drop_decl(rules, decls, d);
     return head;
 }

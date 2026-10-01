@@ -40,7 +40,7 @@
                                    sh-pair sh-any sh-slash-box sh-slash-refs
                                    sh-grid-lines sh-all sh-reps sh-clist
                                    sh-clany sh-flex sh-grid-template
-                                   sh-white-space
+                                   sh-white-space sh-legacy-break
                                    sh-grid row-grid-template
                                    slash-slot-of must-mask-of
                                    row-list-style row-list-style-image
@@ -82,6 +82,7 @@
 (declarefn expand-reps)
 (declarefn expand-flex)
 (declarefn expand-white-space)
+(declarefn expand-legacy-break)
 (declarefn expand-grid-template)
 (declarefn expand-grid)
 (declarefn is-word)
@@ -845,7 +846,7 @@
 ;; a rule enforced; the enforcement is a function at the boundary (D602).
 
 ;; `none auto 0% 0 1 row column dense collapse preserve preserve-breaks wrap
-;; nowrap`, one space between entries. The
+;; nowrap page`, one space between entries. The
 ;; separators are not decoration: they keep each entry's span from running
 ;; into the next if an offset is ever wrong, so a mistake reads as `0%` and
 ;; not as `0% 0 1`.
@@ -859,14 +860,15 @@
 ;;
 ;; AND `collapse` TO `nowrap` ARRIVED WITH `white-space` (D869), whose four
 ;; keywords each set BOTH longhands -- `pre` is `preserve nowrap` -- and a
-;; sheet that wrote `pre` need contain neither word.
+;; sheet that wrote `pre` need contain neither word. AND `page` WITH THE LEGACY
+;; `page-break-*` (D937), whose `always` is `break-*: page`.
 (defdata ^:pub syn-text
   :emitter kin.lang/flat-array
   :data [110 111 110 101 32 97 117 116 111 32 48 37 32 48 32 49 32 114 111
          119 32 99 111 108 117 109 110 32 100 101 110 115 101 32 99 111 108
          108 97 112 115 101 32 112 114 101 115 101 114 118 101 32 112 114 101
          115 101 114 118 101 45 98 114 101 97 107 115 32 119 114 97 112 32
-         110 111 119 114 97 112]
+         110 111 119 114 97 112 32 112 97 103 101]
   :accessors {^I32 syn-text-len [^I32 ignored]
               ^I32 syn-byte-at [^I32 ignored ^I32 i]})
 
@@ -889,7 +891,8 @@
          0 43 8
          0 52 15
          0 68 4
-         0 73 6]
+         0 73 6
+         0 80 4]
   :accessors {^I32 syn-count [^I32 ignored]
               ^I32 syn-slot-at [^I32 ignored ^I32 k ^I32 field]})
 
@@ -906,6 +909,7 @@
 (defn ^:pub ^I32 syn-preserve-breaks [] (return 10))
 (defn ^:pub ^I32 syn-wrap [] (return 11))
 (defn ^:pub ^I32 syn-nowrap [] (return 12))
+(defn ^:pub ^I32 syn-page [] (return 13))
 
 (defn ^:pub ^I32 syn-base [^Blob b]
   (comment "Where the lexicon starts in this blob, or -1 when the blob does")
@@ -1586,6 +1590,9 @@
           (if (== shape (sh-flex))
             (return (expand-flex rules decls vals toks b work accs flags
                                  mprog mops mstack mctx got d prop n count)))
+          (if (== shape (sh-legacy-break))
+            (return (expand-legacy-break rules decls vals toks b d prop
+                                         count)))
           (if (== shape (sh-white-space))
             (return (expand-white-space rules decls vals toks b work accs
                                         flags mprog mops mstack mctx got d
@@ -1938,6 +1945,51 @@
             (set k (- k 1))))
       (drop-decl rules decls d)
       (return head))))
+
+;; ------------------------------------------------------- the legacy breaks
+;;
+;; css-break-3 §3.4: `page-break-before`, `-after` and `-inside` are LEGACY
+;; SHORTHANDS of the matching `break-*`, by one keyword map -- `always` is
+;; `page`, and every other value means what it says. Until D937 they were
+;; properties of their own that every host fell back to when `break-*` said
+;; `auto`, which was wrong for a sheet that set both and relied on the later
+;; one: the cascade, not a host, decides between two declarations of one
+;; longhand.
+
+(defn ^I32 expand-legacy-break [^:mut ^Cells rules ^:mut ^Cells decls
+                                ^:mut ^Cells vals ^:mut ^Cells toks ^Blob b
+                                ^I32 d ^I32 prop ^I32 count]
+  (comment "One `page-break-*` as its `break-*`. Answers the declaration")
+  (comment "spliced in, or -1 when the value is not one keyword and the")
+  (comment "declaration is left alone.")
+  (if (!= count 1)
+    (return -1))
+  (let [^I32 at (value-start vals 0)
+        ^I32 end (value-end vals 0)]
+    (if (!= end (+ at 3))
+      (return -1))
+    (if (!= (cells-at toks at) (ct-ident))
+      (return -1))
+    (let [^:mut ^I32 vs at
+          ^:mut ^I32 ve end]
+      (comment "`always`, ASCII-folded and told by its length and first two")
+      (comment "bytes -- no other value of the three grammars is six long and")
+      (comment "begins `al` -- becomes the lexicon's `page`.")
+      (if (== (cells-at toks (+ at 2)) 6)
+        (if (== (ws-byte b toks at 0) 97)
+          (if (== (ws-byte b toks at 1) 108)
+            (let [^I32 base (syn-base b)]
+              (if (< base 0)
+                (return -1))
+              (set vs (cells-len toks))
+              (syn-push toks base (syn-page))
+              (set ve (cells-len toks))))))
+      (let [^I32 name (decl-at decls d (df-name))
+            ^I32 imp (decl-at decls d (df-important))
+            ^I32 head (insert-decl rules decls d name vs ve imp
+                                   (longhand-at prop 0))]
+        (drop-decl rules decls d)
+        (return head)))))
 
 ;; ------------------------------------------------------------ grid-template
 ;;

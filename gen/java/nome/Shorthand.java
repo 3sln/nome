@@ -722,7 +722,8 @@ public final class Shorthand {
         32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
         101, 32, 99, 111, 108, 108, 97, 112, 115, 101, 32, 112, 114, 101, 115, 101,
         114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
-        97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112
+        97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112, 32,
+        112, 97, 103, 101
     };
     public static final int[] SYN_SLOTS = {
         0, 0, 4,
@@ -737,7 +738,8 @@ public final class Shorthand {
         0, 43, 8,
         0, 52, 15,
         0, 68, 4,
-        0, 73, 6
+        0, 73, 6,
+        0, 80, 4
     };
     public static int synNone() {
         return 0;
@@ -778,6 +780,9 @@ public final class Shorthand {
     public static int synNowrap() {
         return 12;
     }
+    public static int synPage() {
+        return 13;
+    }
     public static int synBase(byte[] b) {
         // Where the lexicon starts in this blob, or -1 when the blob does
         // not end with it.
@@ -790,7 +795,7 @@ public final class Shorthand {
         // lexicon only to a blob that does not already end with it, so a
         // sheet rebuilt from a bundle -- whose bytes came back WITH the
         // lexicon -- does not grow a second copy each time it is read.
-        int n = 79;
+        int n = 84;
         int at = nome.Port.blobLen(b) - n;
         int i = 0;
         if (at < 0) {
@@ -1492,6 +1497,9 @@ public final class Shorthand {
         if (shape == Propname.shFlex()) {
             return expandFlex(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
         }
+        if (shape == Propname.shLegacyBreak()) {
+            return expandLegacyBreak(rules, decls, vals, toks, b, d, prop, count);
+        }
         if (shape == Propname.shWhiteSpace()) {
             return expandWhiteSpace(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count);
         }
@@ -1793,6 +1801,45 @@ public final class Shorthand {
             head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, lh);
             k -= 1;
         }
+        Sheet.dropDecl(rules, decls, d);
+        return head;
+    }
+    public static int expandLegacyBreak(nome.Port.Cells rules, nome.Port.Cells decls, nome.Port.Cells vals, nome.Port.Cells toks, byte[] b, int d, int prop, int count) {
+        // One `page-break-*` as its `break-*`. Answers the declaration
+        // spliced in, or -1 when the value is not one keyword and the
+        // declaration is left alone.
+        if (count != 1) {
+            return -1;
+        }
+        int at = Values.valueStart(vals, 0);
+        int end = Values.valueEnd(vals, 0);
+        if (end != (at + 3)) {
+            return -1;
+        }
+        if (nome.Port.cellsAt(toks, at) != Csstokens.ctIdent()) {
+            return -1;
+        }
+        int vs = at;
+        int ve = end;
+        // `always`, ASCII-folded and told by its length and first two
+        // bytes -- no other value of the three grammars is six long and
+        // begins `al` -- becomes the lexicon's `page`.
+        if (nome.Port.cellsAt(toks, at + 2) == 6) {
+            if (wsByte(b, toks, at, 0) == 97) {
+                if (wsByte(b, toks, at, 1) == 108) {
+                    int base = synBase(b);
+                    if (base < 0) {
+                        return -1;
+                    }
+                    vs = nome.Port.cellsLen(toks);
+                    synPush(toks, base, synPage());
+                    ve = nome.Port.cellsLen(toks);
+                }
+            }
+        }
+        int name = Sheet.declAt(decls, d, Sheet.dfName());
+        int imp = Sheet.declAt(decls, d, Sheet.dfImportant());
+        int head = Sheet.insertDecl(rules, decls, d, name, vs, ve, imp, Propname.longhandAt(prop, 0));
         Sheet.dropDecl(rules, decls, d);
         return head;
     }

@@ -2332,8 +2332,8 @@ public sealed class Document {
     internal void BreakValues(nome.Port.Cells outc) {
         nome.Port.CellsDrop(outc, 0);
         int n = nome.Boxtree.BxCount(boxes);
-        string[][] pairs = {new[] {"break-before", "page-break-before"},
-            new[] {"break-after", "page-break-after"}, new[] {"break-inside", "page-break-inside"}};
+        // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
+        string[] props = {"break-before", "break-after", "break-inside"};
         for (int b = 0; b < n; b++) {
             int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
             if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
@@ -2342,11 +2342,8 @@ public sealed class Document {
                 foreach (int v in row) nome.Port.CellsPush(outc, v);
                 continue;
             }
-            foreach (string[] p in pairs) {
-                int v = nome.Breaks.BkValueOf(System.Text.Encoding.UTF8.GetBytes(Value(el, p[0])));
-                if (v == nome.Breaks.BkAuto()) {
-                    v = nome.Breaks.BkValueOf(System.Text.Encoding.UTF8.GetBytes(Value(el, p[1])));
-                }
+            foreach (string p in props) {
+                int v = nome.Breaks.BkValueOf(System.Text.Encoding.UTF8.GetBytes(Value(el, p)));
                 nome.Port.CellsPush(outc, v);
             }
             foreach (string prop in new[] {"orphans", "widows"}) {

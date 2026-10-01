@@ -6408,18 +6408,13 @@ func (d *Document) langOf(el int32) string {
 
 // breakValues fills `nome.blocklayout`'s `brk` arena, six cells a box in box order
 // (D887): `break-before`, `break-after` and `break-inside` as `bk-value-of` codes,
-// each falling back to its LEGACY `page-break-*` property when it says `auto` --
-// css-break-3 §3.4 makes those legacy shorthands, which the cascade does not yet
-// expand, so a document that sets both and relies on the later one is the stated
-// gap -- then `orphans`, `widows` and `box-decoration-break`.
+// the LEGACY `page-break-*` reaching them as the shorthands css-break-3 §3.4 makes
+// them, expanded by the cascade so that the later of the two wins (D937) -- then
+// `orphans`, `widows` and `box-decoration-break`.
 func (d *Document) breakValues(out *port.Cells) {
 	port.CellsDrop(out, 0)
-	value := func(el int32, modern, legacy string) int32 {
-		v := breaks.BkValueOf([]byte(d.Value(el, modern)))
-		if v == breaks.BkAuto() && legacy != "" {
-			v = breaks.BkValueOf([]byte(d.Value(el, legacy)))
-		}
-		return v
+	value := func(el int32, prop string) int32 {
+		return breaks.BkValueOf([]byte(d.Value(el, prop)))
 	}
 	count := func(el int32, prop string) int32 {
 		n, err := strconv.Atoi(strings.TrimSpace(d.Value(el, prop)))
@@ -6440,9 +6435,9 @@ func (d *Document) breakValues(out *port.Cells) {
 			port.CellsPush(out, breaks.BkSlice())
 			continue
 		}
-		port.CellsPush(out, value(el, "break-before", "page-break-before"))
-		port.CellsPush(out, value(el, "break-after", "page-break-after"))
-		port.CellsPush(out, value(el, "break-inside", "page-break-inside"))
+		port.CellsPush(out, value(el, "break-before"))
+		port.CellsPush(out, value(el, "break-after"))
+		port.CellsPush(out, value(el, "break-inside"))
 		port.CellsPush(out, count(el, "orphans"))
 		port.CellsPush(out, count(el, "widows"))
 		dec := breaks.BkSlice()

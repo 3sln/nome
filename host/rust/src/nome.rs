@@ -7975,15 +7975,10 @@ impl Document {
                 }
                 continue;
             }
-            for (modern, legacy) in [("break-before", "page-break-before"),
-                                     ("break-after", "page-break-after"),
-                                     ("break-inside", "page-break-inside")] {
-                let mv = self.value(el, modern).into_bytes();
-                let mut v = breaks::bk_value_of(&mv);
-                if v == breaks::bk_auto() {
-                    let lv = self.value(el, legacy).into_bytes();
-                    v = breaks::bk_value_of(&lv);
-                }
+            // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
+            for prop in ["break-before", "break-after", "break-inside"] {
+                let mv = self.value(el, prop).into_bytes();
+                let v = breaks::bk_value_of(&mv);
                 port::cells_push(out, v);
             }
             for prop in ["orphans", "widows"] {

@@ -263,6 +263,10 @@ func ShWhiteSpace() int32 {
 	return 14
 }
 
+func ShLegacyBreak() int32 {
+	return 15
+}
+
 func ShAll() int32 {
 	return 7
 }

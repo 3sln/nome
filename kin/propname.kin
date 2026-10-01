@@ -260,6 +260,13 @@
 ;; four keywords are css-text-4 prose, written in `nome.shorthand` (D869).
 (defn ^:pub ^I32 sh-white-space [] (return 14))
 
+;; `auto | always | avoid | left | right | recto | verso` -- the legacy
+;; `page-break-before` and `-after`, and `auto | avoid` for `-inside`:
+;; css-break-3 §3.4 makes each a shorthand of the matching `break-*`, by a
+;; keyword map whose one change is `always` to `page`. mdn's array does not
+;; say so, so the generator names them (D937).
+(defn ^:pub ^I32 sh-legacy-break [] (return 15))
+
 ;; ONE VALUE TO EVERY LONGHAND, which is `marker`'s whole sentence in
 ;; css-markers: it sets `marker-start`, `marker-mid` and `marker-end` to
 ;; the same value. THE GENERATOR DOES NOT TAKE THAT ON TRUST -- it claims

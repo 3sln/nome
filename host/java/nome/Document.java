@@ -1661,8 +1661,8 @@ public final class Document {
     void breakValues(nome.Port.Cells out) {
         nome.Port.cellsDrop(out, 0);
         int n = nome.Boxtree.bxCount(boxes);
-        String[][] pairs = {{"break-before", "page-break-before"},
-            {"break-after", "page-break-after"}, {"break-inside", "page-break-inside"}};
+        // THE LEGACY `page-break-*` ARE EXPANDED INTO THESE (D937).
+        String[] props = {"break-before", "break-after", "break-inside"};
         for (int b = 0; b < n; b++) {
             int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
             if (el < 0 || nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
@@ -1671,13 +1671,9 @@ public final class Document {
                 for (int v : row) nome.Port.cellsPush(out, v);
                 continue;
             }
-            for (String[] p : pairs) {
-                int v = nome.Breaks.bkValueOf(value(el, p[0]).getBytes(
+            for (String p : props) {
+                int v = nome.Breaks.bkValueOf(value(el, p).getBytes(
                     java.nio.charset.StandardCharsets.UTF_8));
-                if (v == nome.Breaks.bkAuto()) {
-                    v = nome.Breaks.bkValueOf(value(el, p[1]).getBytes(
-                        java.nio.charset.StandardCharsets.UTF_8));
-                }
                 nome.Port.cellsPush(out, v);
             }
             for (String prop : new String[] {"orphans", "widows"}) {

@@ -744,15 +744,16 @@ func copyTokens(toks *port.Cells, from int32, to int32) int32 {
 	return 0
 }
 
-var SynText [79]int32 = [79]int32{
+var SynText [84]int32 = [84]int32{
 	110, 111, 110, 101, 32, 97, 117, 116, 111, 32, 48, 37, 32, 48, 32, 49,
 	32, 114, 111, 119, 32, 99, 111, 108, 117, 109, 110, 32, 100, 101, 110, 115,
 	101, 32, 99, 111, 108, 108, 97, 112, 115, 101, 32, 112, 114, 101, 115, 101,
 	114, 118, 101, 32, 112, 114, 101, 115, 101, 114, 118, 101, 45, 98, 114, 101,
-	97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112,
+	97, 107, 115, 32, 119, 114, 97, 112, 32, 110, 111, 119, 114, 97, 112, 32,
+	112, 97, 103, 101,
 }
 
-var SynSlots [39]int32 = [39]int32{
+var SynSlots [42]int32 = [42]int32{
 	0, 0, 4,
 	0, 5, 4,
 	10, 10, 2,
@@ -766,6 +767,7 @@ var SynSlots [39]int32 = [39]int32{
 	0, 52, 15,
 	0, 68, 4,
 	0, 73, 6,
+	0, 80, 4,
 }
 
 func SynNone() int32 {
@@ -820,6 +822,10 @@ func SynNowrap() int32 {
 	return 12
 }
 
+func SynPage() int32 {
+	return 13
+}
+
 func SynBase(b []byte) int32 {
 	// Where the lexicon starts in this blob, or -1 when the blob does
 	// not end with it.
@@ -832,7 +838,7 @@ func SynBase(b []byte) int32 {
 	// lexicon only to a blob that does not already end with it, so a
 	// sheet rebuilt from a bundle -- whose bytes came back WITH the
 	// lexicon -- does not grow a second copy each time it is read.
-	var n int32 = 79
+	var n int32 = 84
 	var at int32 = port.BlobLen(b) - n
 	var i int32 = 0
 	if at < 0 {
@@ -1550,6 +1556,9 @@ func oneDecl(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.
 	if shape == propname.ShFlex() {
 		return expandFlex(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
 	}
+	if shape == propname.ShLegacyBreak() {
+		return expandLegacyBreak(rules, decls, vals, toks, b, d, prop, count)
+	}
 	if shape == propname.ShWhiteSpace() {
 		return expandWhiteSpace(rules, decls, vals, toks, b, work, accs, flags, mprog, mops, mstack, mctx, got, d, prop, n, count)
 	}
@@ -1855,6 +1864,46 @@ func expandWhiteSpace(rules *port.Cells, decls *port.Cells, vals *port.Cells, to
 		head = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, lh)
 		k -= 1
 	}
+	sheet.DropDecl(rules, decls, d)
+	return head
+}
+
+func expandLegacyBreak(rules *port.Cells, decls *port.Cells, vals *port.Cells, toks *port.Cells, b []byte, d int32, prop int32, count int32) int32 {
+	// One `page-break-*` as its `break-*`. Answers the declaration
+	// spliced in, or -1 when the value is not one keyword and the
+	// declaration is left alone.
+	if count != 1 {
+		return -1
+	}
+	var at int32 = values.ValueStart(vals, 0)
+	var end int32 = values.ValueEnd(vals, 0)
+	if end != (at + 3) {
+		return -1
+	}
+	if port.CellsAt(toks, at) != csstokens.CtIdent() {
+		return -1
+	}
+	var vs int32 = at
+	var ve int32 = end
+	// `always`, ASCII-folded and told by its length and first two
+	// bytes -- no other value of the three grammars is six long and
+	// begins `al` -- becomes the lexicon's `page`.
+	if port.CellsAt(toks, at+2) == 6 {
+		if wsByte(b, toks, at, 0) == 97 {
+			if wsByte(b, toks, at, 1) == 108 {
+				var base int32 = SynBase(b)
+				if base < 0 {
+					return -1
+				}
+				vs = port.CellsLen(toks)
+				synPush(toks, base, SynPage())
+				ve = port.CellsLen(toks)
+			}
+		}
+	}
+	var name int32 = sheet.DeclAt(decls, d, sheet.DfName())
+	var imp int32 = sheet.DeclAt(decls, d, sheet.DfImportant())
+	var head int32 = sheet.InsertDecl(rules, decls, d, name, vs, ve, imp, propname.LonghandAt(prop, 0))
 	sheet.DropDecl(rules, decls, d)
 	return head
 }

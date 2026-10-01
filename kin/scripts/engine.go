@@ -71,6 +71,13 @@ func main() {
 	// not mention on a `p`, so the row asks what it meant to ask.
 	check("and answers the initial value for what nothing declared",
 		d.Value(el, "visibility"), "visible")
+	// AND A LEGACY `page-break-*` IS ITS `break-*` (D937), css-break-3 §3.4's
+	// map: `always` is `page`, and the rest are themselves.
+	d = eng.Expand(`<html><head><style>p{page-break-before:always;page-break-inside:avoid}</style></head>` +
+		`<body><p id=t>hi</p></body></html>`)
+	check("a legacy page-break-before: always computes break-before: page",
+		d.Value(byID(d, "t"), "break-before")+" "+d.Value(byID(d, "t"), "break-inside"),
+		"page avoid")
 
 	// --- inheritance across the tree
 	d = eng.Expand(`<html><head><style>body{color:blue}</style></head>` +
@@ -1786,6 +1793,14 @@ func main() {
 		pagesOf("break-before:page"), "2")
 	check("and so does the legacy page-break-before: always",
 		pagesOf("page-break-before:always"), "2")
+	// AND THE LEGACY ONE IS A SHORTHAND OF THE MODERN (D937), css-break-3 §3.4,
+	// so the later of the two declarations wins: the hosts read the legacy
+	// property when `break-*` said `auto`, so a later `break-before: auto`
+	// could not undo an earlier `page-break-before: always`.
+	check("and a later break-before undoes an earlier page-break-before",
+		pagesOf("page-break-before:always;break-before:auto"), "1")
+	check("and a later page-break-before undoes an earlier break-before",
+		pagesOf("break-before:page;page-break-before:auto"), "1")
 	check("and break-after on the first does too",
 		fmt.Sprint(bytes.Count(render(`<html><head><style>body{margin:0;display:contents}`+
 			`p{height:100px;width:200px;margin:0;background-color:#00ff00}`+
