@@ -1927,6 +1927,67 @@ pub fn rd_place_shift(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     }
     return moved;
 }
+pub fn rd_relpct_stride() -> i32 {
+    return 9;
+}
+pub fn rd_rel_percent(mut rel: &mut crate::port::Cells, relpct: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, frags: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, mut parents: &mut crate::port::Cells) -> i32 {
+    // Resolve each row with a percentage into `rel`. Answers how many.
+    po_parents(boxes, kids, parents);
+    let n: i32 = crate::port::cells_len(relpct) / rd_relpct_stride();
+    let np: i32 = crate::port::cells_len(parents);
+    let mut done: i32 = 0;
+    let mut b: i32 = 0;
+    while b < n {
+        let at: i32 = b * rd_relpct_stride();
+        let mut any: i32 = 0;
+        let mut k: i32 = 5;
+        while k < 9 {
+            if sz_is_auto(crate::port::cells_at(relpct, at + k)) == 0 {
+                any = 1;
+            }
+            k += 1;
+        }
+        if any == 1 {
+            if b < np {
+                let parent: i32 = crate::port::cells_at(parents, b);
+                if parent >= 0 {
+                    let q: i32 = rd_first_placement(placed, parent);
+                    if q >= 0 {
+                        let f: i32 = rd_fp_at(placed, q, rd_fp_frag());
+                        let cw: i32 = fr_at(frags, f, ff_inline_size()) - (bm_at(model, parent, bm_edges_inline_start()) + bm_at(model, parent, bm_edges_inline_end()));
+                        let ch: i32 = fr_at(frags, f, ff_block_size()) - (bm_at(model, parent, bm_edges_block_start()) + bm_at(model, parent, bm_edges_block_end()));
+                        let hdef: i32 = 1 - sz_is_auto(bm_at(model, parent, bm_block_size()));
+                        let mut l: i32 = crate::port::cells_at(relpct, at + 1);
+                        let mut r: i32 = crate::port::cells_at(relpct, at + 2);
+                        let mut t: i32 = crate::port::cells_at(relpct, at + 3);
+                        let mut bt: i32 = crate::port::cells_at(relpct, at + 4);
+                        if sz_is_auto(crate::port::cells_at(relpct, at + 5)) == 0 {
+                            l = lu_scale(cw, crate::port::cells_at(relpct, at + 5), 6400);
+                        }
+                        if sz_is_auto(crate::port::cells_at(relpct, at + 6)) == 0 {
+                            r = lu_scale(cw, crate::port::cells_at(relpct, at + 6), 6400);
+                        }
+                        if sz_is_auto(crate::port::cells_at(relpct, at + 7)) == 0 {
+                            if hdef == 1 {
+                                t = lu_scale(ch, crate::port::cells_at(relpct, at + 7), 6400);
+                            }
+                        }
+                        if sz_is_auto(crate::port::cells_at(relpct, at + 8)) == 0 {
+                            if hdef == 1 {
+                                bt = lu_scale(ch, crate::port::cells_at(relpct, at + 8), 6400);
+                            }
+                        }
+                        crate::port::cells_set(rel, (b * rd_rel_stride()) + rd_rel_x(), rd_rel_offset(l, r, crate::port::cells_at(relpct, at)));
+                        crate::port::cells_set(rel, (b * rd_rel_stride()) + rd_rel_y(), rd_rel_offset(t, bt, 0));
+                        done += 1;
+                    }
+                }
+            }
+        }
+        b += 1;
+    }
+    return done;
+}
 pub fn probe(mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, mut f: &mut crate::port::Cells, mut g: &mut crate::port::Cells, mut h: &mut crate::port::Cells, mut i: &mut crate::port::Cells, mut j: &mut crate::port::Cells, mut k: &mut crate::port::Cells, mut l: &mut crate::port::Cells, mut m: &mut crate::port::Cells, mut n: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a document of three blocks, paginated
     // at every room from one block to all three. The document is built

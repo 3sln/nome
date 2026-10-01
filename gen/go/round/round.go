@@ -2029,6 +2029,69 @@ func RdPlaceShift(boxes *port.Cells, kids *port.Cells, rel *port.Cells, parents 
 	return moved
 }
 
+func RdRelpctStride() int32 {
+	return 9
+}
+
+func RdRelPercent(rel *port.Cells, relpct *port.Cells, boxes *port.Cells, kids *port.Cells, frags *port.Cells, model *port.Cells, placed *port.Cells, parents *port.Cells) int32 {
+	// Resolve each row with a percentage into `rel`. Answers how many.
+	positioned.PoParents(boxes, kids, parents)
+	var n int32 = port.CellsLen(relpct) / RdRelpctStride()
+	var np int32 = port.CellsLen(parents)
+	var done int32 = 0
+	var b int32 = 0
+	for b < n {
+		var at int32 = b * RdRelpctStride()
+		var any int32 = 0
+		var k int32 = 5
+		for k < 9 {
+			if sizing.SzIsAuto(port.CellsAt(relpct, at+k)) == 0 {
+				any = 1
+			}
+			k += 1
+		}
+		if any == 1 {
+			if b < np {
+				var parent int32 = port.CellsAt(parents, b)
+				if parent >= 0 {
+					var q int32 = RdFirstPlacement(placed, parent)
+					if q >= 0 {
+						var f int32 = RdFpAt(placed, q, RdFpFrag())
+						var cw int32 = fragment.FrAt(frags, f, fragment.FfInlineSize()) - (blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, parent, blocklayout.BmEdgesInlineEnd()))
+						var ch int32 = fragment.FrAt(frags, f, fragment.FfBlockSize()) - (blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, parent, blocklayout.BmEdgesBlockEnd()))
+						var hdef int32 = 1 - sizing.SzIsAuto(blocklayout.BmAt(model, parent, blocklayout.BmBlockSize()))
+						var l int32 = port.CellsAt(relpct, at+1)
+						var r int32 = port.CellsAt(relpct, at+2)
+						var t int32 = port.CellsAt(relpct, at+3)
+						var bt int32 = port.CellsAt(relpct, at+4)
+						if sizing.SzIsAuto(port.CellsAt(relpct, at+5)) == 0 {
+							l = lu.LuScale(cw, port.CellsAt(relpct, at+5), 6400)
+						}
+						if sizing.SzIsAuto(port.CellsAt(relpct, at+6)) == 0 {
+							r = lu.LuScale(cw, port.CellsAt(relpct, at+6), 6400)
+						}
+						if sizing.SzIsAuto(port.CellsAt(relpct, at+7)) == 0 {
+							if hdef == 1 {
+								t = lu.LuScale(ch, port.CellsAt(relpct, at+7), 6400)
+							}
+						}
+						if sizing.SzIsAuto(port.CellsAt(relpct, at+8)) == 0 {
+							if hdef == 1 {
+								bt = lu.LuScale(ch, port.CellsAt(relpct, at+8), 6400)
+							}
+						}
+						port.CellsSet(rel, (b*RdRelStride())+RdRelX(), RdRelOffset(l, r, port.CellsAt(relpct, at)))
+						port.CellsSet(rel, (b*RdRelStride())+RdRelY(), RdRelOffset(t, bt, 0))
+						done += 1
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	return done
+}
+
 func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, f *port.Cells, g *port.Cells, h *port.Cells, i *port.Cells, j *port.Cells, k *port.Cells, l *port.Cells, m *port.Cells, n *port.Cells) int32 {
 	// Through the identity gate: a document of three blocks, paginated
 	// at every room from one block to all three. The document is built

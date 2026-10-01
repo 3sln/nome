@@ -2215,7 +2215,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
 				var kthrough int32 = BrAt(results, kidfrag, BrThrough())
 				var ksize int32 = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
-				var koff int32 = BlInlineOffset(model, kid, innerAvail, dir)
+				var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, kid, innerAvail, dir)
 				var cw int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
 				var cleared int32 = 0
 				if cw > 0 {
@@ -2249,7 +2249,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						kend = BrAt(results, kidfrag, BrMarginEnd())
 						kthrough = BrAt(results, kidfrag, BrThrough())
 						ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
-						koff = floats.FlBandStart(flts, want, want+1) + BlInlineOffset(model, kid, band, dir)
+						koff = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + (floats.FlBandStart(flts, want, want+1) + BlInlineOffset(model, kid, band, dir))
 					} else {
 						var wide int32 = fragment.FrAt(frags, kidfrag, fragment.FfInlineSize())
 						var under int32 = floats.FlFit(flts, want, wide, innerAvail)

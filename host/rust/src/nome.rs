@@ -2613,7 +2613,8 @@ impl Engine {
         let mut abs = port::Cells::new();
         let mut posn = port::Cells::new();
         let mut rel = port::Cells::new();
-        d.positioned_rows(&mut boxes, &mut fixed, &mut abs, &mut posn, &mut rel);
+        let mut relpct = port::Cells::new();
+        d.positioned_rows(&mut boxes, &mut fixed, &mut abs, &mut posn, &mut rel, &mut relpct);
         if port::cells_len(&mut fixed) > 0 || port::cells_len(&mut abs) > 0 {
             let mut oof = port::Cells::new();
             let mut oftok = port::Cells::new();
@@ -2639,6 +2640,9 @@ impl Engine {
                                m.inline, m.first_room, m.mode, m.dir);
             round::rd_place_out(&mut frags, &mut links, &mut oof, &mut placed);
         }
+        // A PERCENTAGE OFFSET (D966) needs the containing block's laid-out size.
+        round::rd_rel_percent(&mut rel, &mut relpct, &mut boxes, &mut kids, &mut frags,
+                              &mut model, &mut placed, &mut port::Cells::new());
         // AND LAST, §9.4.3's SHIFT (D940).
         round::rd_place_shift(&mut boxes, &mut kids, &mut rel, &mut port::Cells::new(),
                               &mut placed);
@@ -6620,12 +6624,13 @@ impl Document {
 
     fn positioned_rows(&mut self, boxes: &mut port::Cells, fixed: &mut port::Cells,
                        abs: &mut port::Cells, posn: &mut port::Cells,
-                       rel: &mut port::Cells) {
+                       rel: &mut port::Cells, relpct: &mut port::Cells) {
         let n = boxtree::bx_count(boxes);
         port::cells_drop(fixed, 0);
         port::cells_drop(abs, 0);
         port::cells_drop(posn, 0);
         port::cells_drop(rel, 0);
+        port::cells_drop(relpct, 0);
         for b in 0..n {
             let el = boxtree::bx_at(boxes, b, boxtree::bf_el());
             let pos = if el >= 0 { self.value(el, "position").trim().to_string() } else { String::new() };
@@ -6641,6 +6646,23 @@ impl Document {
                 let bo = self.inset(el, "bottom");
                 dx = round::rd_rel_offset(l, r, flip);
                 dy = round::rd_rel_offset(t, bo, 0);
+                // AND THE PERCENTAGES (D966); the Go host's comment has the rest.
+                for v in [flip, l, r, t, bo] {
+                    port::cells_push(relpct, v);
+                }
+                for side in ["left", "right", "top", "bottom"] {
+                    let v = self.value(el, side).trim().to_string();
+                    let pct = if v.contains('%') { sizing::sz_pct_of(v.as_bytes()) } else { sizing::sz_auto() };
+                    port::cells_push(relpct, pct);
+                }
+            } else {
+                port::cells_push(relpct, 0);
+                for _ in 0..4 {
+                    port::cells_push(relpct, positioned::po_auto());
+                }
+                for _ in 0..4 {
+                    port::cells_push(relpct, sizing::sz_auto());
+                }
             }
             if pos == "fixed" {
                 stops = 1;

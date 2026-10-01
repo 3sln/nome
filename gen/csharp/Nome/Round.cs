@@ -1910,6 +1910,67 @@ public static class Round {
         }
         return moved;
     }
+    public static int RdRelpctStride() {
+        return 9;
+    }
+    public static int RdRelPercent(nome.Port.Cells rel, nome.Port.Cells relpct, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells placed, nome.Port.Cells parents) {
+        // Resolve each row with a percentage into `rel`. Answers how many.
+        Positioned.PoParents(boxes, kids, parents);
+        int n = nome.Port.CellsLen(relpct) / RdRelpctStride();
+        int np = nome.Port.CellsLen(parents);
+        int done = 0;
+        int b = 0;
+        while (b < n) {
+            int at = b * RdRelpctStride();
+            int any = 0;
+            int k = 5;
+            while (k < 9) {
+                if (Sizing.SzIsAuto(nome.Port.CellsAt(relpct, at + k)) == 0) {
+                    any = 1;
+                }
+                k += 1;
+            }
+            if (any == 1) {
+                if (b < np) {
+                    int parent = nome.Port.CellsAt(parents, b);
+                    if (parent >= 0) {
+                        int q = RdFirstPlacement(placed, parent);
+                        if (q >= 0) {
+                            int f = RdFpAt(placed, q, RdFpFrag());
+                            int cw = Fragment.FrAt(frags, f, Fragment.FfInlineSize()) - (Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesInlineEnd()));
+                            int ch = Fragment.FrAt(frags, f, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, parent, Blocklayout.BmEdgesBlockEnd()));
+                            int hdef = 1 - Sizing.SzIsAuto(Blocklayout.BmAt(model, parent, Blocklayout.BmBlockSize()));
+                            int l = nome.Port.CellsAt(relpct, at + 1);
+                            int r = nome.Port.CellsAt(relpct, at + 2);
+                            int t = nome.Port.CellsAt(relpct, at + 3);
+                            int bt = nome.Port.CellsAt(relpct, at + 4);
+                            if (Sizing.SzIsAuto(nome.Port.CellsAt(relpct, at + 5)) == 0) {
+                                l = Lu.LuScale(cw, nome.Port.CellsAt(relpct, at + 5), 6400);
+                            }
+                            if (Sizing.SzIsAuto(nome.Port.CellsAt(relpct, at + 6)) == 0) {
+                                r = Lu.LuScale(cw, nome.Port.CellsAt(relpct, at + 6), 6400);
+                            }
+                            if (Sizing.SzIsAuto(nome.Port.CellsAt(relpct, at + 7)) == 0) {
+                                if (hdef == 1) {
+                                    t = Lu.LuScale(ch, nome.Port.CellsAt(relpct, at + 7), 6400);
+                                }
+                            }
+                            if (Sizing.SzIsAuto(nome.Port.CellsAt(relpct, at + 8)) == 0) {
+                                if (hdef == 1) {
+                                    bt = Lu.LuScale(ch, nome.Port.CellsAt(relpct, at + 8), 6400);
+                                }
+                            }
+                            nome.Port.CellsSet(rel, (b * RdRelStride()) + RdRelX(), RdRelOffset(l, r, nome.Port.CellsAt(relpct, at)));
+                            nome.Port.CellsSet(rel, (b * RdRelStride()) + RdRelY(), RdRelOffset(t, bt, 0));
+                            done += 1;
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return done;
+    }
     public static int Probe(nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, nome.Port.Cells f, nome.Port.Cells g, nome.Port.Cells h, nome.Port.Cells i, nome.Port.Cells j, nome.Port.Cells k, nome.Port.Cells l, nome.Port.Cells m, nome.Port.Cells n) {
         // Through the identity gate: a document of three blocks, paginated
         // at every room from one block to all three. The document is built

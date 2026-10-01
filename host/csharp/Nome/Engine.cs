@@ -687,7 +687,8 @@ public sealed class Engine {
         nome.Port.Cells absRows = nome.Port.NewCells();
         nome.Port.Cells posn = nome.Port.NewCells();
         nome.Port.Cells rel = nome.Port.NewCells();
-        d.PositionedRows(fixedRows, absRows, posn, rel);
+        nome.Port.Cells relpct = nome.Port.NewCells();
+        d.PositionedRows(fixedRows, absRows, posn, rel, relpct);
         if (nome.Port.CellsLen(fixedRows) > 0 || nome.Port.CellsLen(absRows) > 0) {
             nome.Port.Cells oof = nome.Port.NewCells();
             nome.Port.Cells oftok = nome.Port.NewCells();
@@ -709,6 +710,9 @@ public sealed class Engine {
                 absRows, posn, outp, m.Inline, m.FirstRoom, m.Mode, m.Dir);
             nome.Round.RdPlaceOut(frags, links, oof, placed);
         }
+        // A PERCENTAGE OFFSET (D966) needs the containing block's laid-out size.
+        nome.Round.RdRelPercent(rel, relpct, d.BoxesArena(), d.BoxKidsArena(), frags,
+            model, placed, nome.Port.NewCells());
         // AND LAST, §9.4.3's SHIFT (D940).
         nome.Round.RdPlaceShift(d.BoxesArena(), d.BoxKidsArena(), rel,
             nome.Port.NewCells(), placed);

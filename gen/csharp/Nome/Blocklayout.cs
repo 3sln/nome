@@ -2057,7 +2057,7 @@ public static class Blocklayout {
                     int kend = BrAt(results, kidfrag, BrMarginEnd());
                     int kthrough = BrAt(results, kidfrag, BrThrough());
                     int ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
-                    int koff = BlInlineOffset(model, kid, innerAvail, dir);
+                    int koff = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, kid, innerAvail, dir);
                     int cw = Adjoin.AfAt(facts, kid, Adjoin.AfClear());
                     int cleared = 0;
                     if (cw > 0) {
@@ -2091,7 +2091,7 @@ public static class Blocklayout {
                             kend = BrAt(results, kidfrag, BrMarginEnd());
                             kthrough = BrAt(results, kidfrag, BrThrough());
                             ksize = Fragment.FrAt(frags, kidfrag, Fragment.FfBlockSize());
-                            koff = Floats.FlBandStart(flts, want, want + 1) + BlInlineOffset(model, kid, band, dir);
+                            koff = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + (Floats.FlBandStart(flts, want, want + 1) + BlInlineOffset(model, kid, band, dir));
                         } else {
                             int wide = Fragment.FrAt(frags, kidfrag, Fragment.FfInlineSize());
                             int under = Floats.FlFit(flts, want, wide, innerAvail);

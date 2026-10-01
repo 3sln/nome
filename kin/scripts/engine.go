@@ -2886,6 +2886,30 @@ func main() {
 		check("right: 10px alone moves it left",
 			fmt.Sprint(firstX(`<div style="margin-left:40px"><p style="position:relative;right:10px">y</p></div>`)),
 			"22.5")
+		// AND A PERCENTAGE IS THE CONTAINING BLOCK'S (D966): `left: 10%` in a
+		// 200px box is 20px, 15pt; `top: 10%` in a 100px-tall one is 10px
+		// down, 7.5pt -- and in a box with no height of its own it is `auto`,
+		// so nothing moves.
+		check("a percentage offset is of the containing block",
+			fmt.Sprint(firstX(`<div style="width:200px"><p style="position:relative;left:10%">y</p></div>`))+" / "+
+				fmt.Sprint(ys(`<div style="height:100px"><p style="position:relative;top:10%">y</p></div>`)[0])+" / "+
+				fmt.Sprint(ys(`<div><p style="position:relative;top:10%">y</p></div>`)[0]),
+			"15 / 599.58984375 / 607.08984375")
+		// AND THE CONTAINING BLOCK IS ITS CONTENT BOX: 10% beside 20px of
+		// padding is of the 200px inside it, so 20px + 20px = 30pt.
+		check("and the percentage is of the content box",
+			fmt.Sprint(firstX(`<div style="width:200px;padding-left:20px"><p style="position:relative;left:10%">y</p></div>`)),
+			"30")
+		// AND A CONTAINER'S INLINE-START BORDER AND PADDING MOVE ITS CHILDREN
+		// (D966): the block path added a child's own margin and never the
+		// parent's edge, so `padding-left: 20px` on a `<div>` left its
+		// paragraph at nought -- where flex and grid containers already
+		// added it. Each of the three is 15pt now.
+		check("a container's padding and border move its children",
+			fmt.Sprint(firstX(`<div style="padding-left:20px"><p>y</p></div>`))+" / "+
+				fmt.Sprint(firstX(`<div style="border-left:20px solid"><p>y</p></div>`))+" / "+
+				fmt.Sprint(firstX(`<div style="margin-left:20px"><p>y</p></div>`)),
+			"15 / 15 / 15")
 		// AND AN ABSOLUTE BOX INSIDE A RELATIVE ONE MOVES WITH ITS CONTAINING
 		// BLOCK: 30px inside a box shifted 40px is 70px, 52.5pt.
 		check("an absolute box inside a shifted relative one moves with it",

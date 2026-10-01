@@ -1910,6 +1910,67 @@ public final class Round {
         }
         return moved;
     }
+    public static int rdRelpctStride() {
+        return 9;
+    }
+    public static int rdRelPercent(nome.Port.Cells rel, nome.Port.Cells relpct, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells frags, nome.Port.Cells model, nome.Port.Cells placed, nome.Port.Cells parents) {
+        // Resolve each row with a percentage into `rel`. Answers how many.
+        Positioned.poParents(boxes, kids, parents);
+        int n = nome.Port.cellsLen(relpct) / rdRelpctStride();
+        int np = nome.Port.cellsLen(parents);
+        int done = 0;
+        int b = 0;
+        while (b < n) {
+            int at = b * rdRelpctStride();
+            int any = 0;
+            int k = 5;
+            while (k < 9) {
+                if (Sizing.szIsAuto(nome.Port.cellsAt(relpct, at + k)) == 0) {
+                    any = 1;
+                }
+                k += 1;
+            }
+            if (any == 1) {
+                if (b < np) {
+                    int parent = nome.Port.cellsAt(parents, b);
+                    if (parent >= 0) {
+                        int q = rdFirstPlacement(placed, parent);
+                        if (q >= 0) {
+                            int f = rdFpAt(placed, q, rdFpFrag());
+                            int cw = Fragment.frAt(frags, f, Fragment.ffInlineSize()) - (Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesInlineEnd()));
+                            int ch = Fragment.frAt(frags, f, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, parent, Blocklayout.bmEdgesBlockEnd()));
+                            int hdef = 1 - Sizing.szIsAuto(Blocklayout.bmAt(model, parent, Blocklayout.bmBlockSize()));
+                            int l = nome.Port.cellsAt(relpct, at + 1);
+                            int r = nome.Port.cellsAt(relpct, at + 2);
+                            int t = nome.Port.cellsAt(relpct, at + 3);
+                            int bt = nome.Port.cellsAt(relpct, at + 4);
+                            if (Sizing.szIsAuto(nome.Port.cellsAt(relpct, at + 5)) == 0) {
+                                l = Lu.luScale(cw, nome.Port.cellsAt(relpct, at + 5), 6400);
+                            }
+                            if (Sizing.szIsAuto(nome.Port.cellsAt(relpct, at + 6)) == 0) {
+                                r = Lu.luScale(cw, nome.Port.cellsAt(relpct, at + 6), 6400);
+                            }
+                            if (Sizing.szIsAuto(nome.Port.cellsAt(relpct, at + 7)) == 0) {
+                                if (hdef == 1) {
+                                    t = Lu.luScale(ch, nome.Port.cellsAt(relpct, at + 7), 6400);
+                                }
+                            }
+                            if (Sizing.szIsAuto(nome.Port.cellsAt(relpct, at + 8)) == 0) {
+                                if (hdef == 1) {
+                                    bt = Lu.luScale(ch, nome.Port.cellsAt(relpct, at + 8), 6400);
+                                }
+                            }
+                            nome.Port.cellsSet(rel, (b * rdRelStride()) + rdRelX(), rdRelOffset(l, r, nome.Port.cellsAt(relpct, at)));
+                            nome.Port.cellsSet(rel, (b * rdRelStride()) + rdRelY(), rdRelOffset(t, bt, 0));
+                            done += 1;
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return done;
+    }
     public static int probe(nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, nome.Port.Cells f, nome.Port.Cells g, nome.Port.Cells h, nome.Port.Cells i, nome.Port.Cells j, nome.Port.Cells k, nome.Port.Cells l, nome.Port.Cells m, nome.Port.Cells n) {
         // Through the identity gate: a document of three blocks, paginated
         // at every room from one block to all three. The document is built

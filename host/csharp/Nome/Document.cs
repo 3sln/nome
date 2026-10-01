@@ -2492,12 +2492,14 @@ public sealed class Document {
     }
 
     internal void PositionedRows(nome.Port.Cells fixedRows, nome.Port.Cells absRows,
-                                 nome.Port.Cells posn, nome.Port.Cells rel) {
+                                 nome.Port.Cells posn, nome.Port.Cells rel,
+                                 nome.Port.Cells relpct) {
         int n = nome.Boxtree.BxCount(boxes);
         nome.Port.CellsDrop(fixedRows, 0);
         nome.Port.CellsDrop(absRows, 0);
         nome.Port.CellsDrop(posn, 0);
         nome.Port.CellsDrop(rel, 0);
+        nome.Port.CellsDrop(relpct, 0);
         for (int b = 0; b < n; b++) {
             int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
             string pos = el >= 0 ? Value(el, "position").Trim() : "";
@@ -2510,6 +2512,25 @@ public sealed class Document {
                 int flip = (dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0) == nome.Wm.WmRtl() ? 1 : 0;
                 dx = nome.Round.RdRelOffset(Inset(el, "left"), Inset(el, "right"), flip);
                 dy = nome.Round.RdRelOffset(Inset(el, "top"), Inset(el, "bottom"), 0);
+                // AND THE PERCENTAGES (D966); the Go host's comment has the rest.
+                nome.Port.CellsPush(relpct, flip);
+                foreach (string side in new[] {"left", "right", "top", "bottom"}) {
+                    nome.Port.CellsPush(relpct, Inset(el, side));
+                }
+                foreach (string side in new[] {"left", "right", "top", "bottom"}) {
+                    string pv = Value(el, side).Trim();
+                    nome.Port.CellsPush(relpct, pv.Contains("%")
+                        ? nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(pv))
+                        : nome.Sizing.SzAuto());
+                }
+            } else {
+                nome.Port.CellsPush(relpct, 0);
+                for (int k = 0; k < 4; k++) {
+                    nome.Port.CellsPush(relpct, nome.Positioned.PoAuto());
+                }
+                for (int k = 0; k < 4; k++) {
+                    nome.Port.CellsPush(relpct, nome.Sizing.SzAuto());
+                }
             }
             if (pos == "fixed") {
                 stops = 1;

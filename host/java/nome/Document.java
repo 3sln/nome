@@ -1740,12 +1740,14 @@ public final class Document {
     }
 
     void positionedRows(nome.Port.Cells fixed, nome.Port.Cells abs,
-                        nome.Port.Cells posn, nome.Port.Cells rel) {
+                        nome.Port.Cells posn, nome.Port.Cells rel,
+                        nome.Port.Cells relpct) {
         int n = nome.Boxtree.bxCount(boxes);
         nome.Port.cellsDrop(fixed, 0);
         nome.Port.cellsDrop(abs, 0);
         nome.Port.cellsDrop(posn, 0);
         nome.Port.cellsDrop(rel, 0);
+        nome.Port.cellsDrop(relpct, 0);
         for (int b = 0; b < n; b++) {
             int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
             String pos = el >= 0 ? value(el, "position").trim() : "";
@@ -1758,6 +1760,25 @@ public final class Document {
                 int flip = (dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0) == nome.Wm.wmRtl() ? 1 : 0;
                 dx = nome.Round.rdRelOffset(inset(el, "left"), inset(el, "right"), flip);
                 dy = nome.Round.rdRelOffset(inset(el, "top"), inset(el, "bottom"), 0);
+                // AND THE PERCENTAGES (D966); the Go host's comment has the rest.
+                nome.Port.cellsPush(relpct, flip);
+                for (String side : new String[] {"left", "right", "top", "bottom"}) {
+                    nome.Port.cellsPush(relpct, inset(el, side));
+                }
+                for (String side : new String[] {"left", "right", "top", "bottom"}) {
+                    String v = value(el, side).trim();
+                    nome.Port.cellsPush(relpct, v.contains("%")
+                        ? nome.Sizing.szPctOf(v.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                        : nome.Sizing.szAuto());
+                }
+            } else {
+                nome.Port.cellsPush(relpct, 0);
+                for (int k = 0; k < 4; k++) {
+                    nome.Port.cellsPush(relpct, nome.Positioned.poAuto());
+                }
+                for (int k = 0; k < 4; k++) {
+                    nome.Port.cellsPush(relpct, nome.Sizing.szAuto());
+                }
             }
             if (pos.equals("fixed")) {
                 stops = 1;

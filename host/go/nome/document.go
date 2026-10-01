@@ -3702,12 +3702,13 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 // box's §9.4.3 shift, physical because the properties are, and a fixed box's
 // STOP, since an ancestor's shift does not move a box whose containing block
 // is the page.
-func (d *Document) positionedRows(fixed, abs, posn, rel *port.Cells) {
+func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
 	n := boxtree.BxCount(d.boxes)
 	port.CellsDrop(fixed, 0)
 	port.CellsDrop(abs, 0)
 	port.CellsDrop(posn, 0)
 	port.CellsDrop(rel, 0)
+	port.CellsDrop(relpct, 0)
 	inset := func(el int32, prop string) int32 {
 		v := strings.TrimSpace(d.Value(el, prop))
 		if v == "" || v == "auto" || strings.Contains(v, "%") {
@@ -3738,6 +3739,28 @@ func (d *Document) positionedRows(fixed, abs, posn, rel *port.Cells) {
 			}
 			dx = round.RdRelOffset(inset(el, "left"), inset(el, "right"), flip)
 			dy = round.RdRelOffset(inset(el, "top"), inset(el, "bottom"), 0)
+			// AND THE PERCENTAGES (D966), which only layout can resolve: the
+			// row `rd-rel-percent` reads, the flip, the four lengths and the
+			// four percentages.
+			port.CellsPush(relpct, flip)
+			for _, side := range []string{"left", "right", "top", "bottom"} {
+				port.CellsPush(relpct, inset(el, side))
+			}
+			for _, side := range []string{"left", "right", "top", "bottom"} {
+				pct := sizing.SzAuto()
+				if v := strings.TrimSpace(d.Value(el, side)); strings.Contains(v, "%") {
+					pct = sizing.SzPctOf([]byte(v))
+				}
+				port.CellsPush(relpct, pct)
+			}
+		} else {
+			port.CellsPush(relpct, 0)
+			for k := 0; k < 4; k++ {
+				port.CellsPush(relpct, positioned.PoAuto())
+			}
+			for k := 0; k < 4; k++ {
+				port.CellsPush(relpct, sizing.SzAuto())
+			}
 		}
 		if pos == "fixed" {
 			stops = 1
@@ -8353,9 +8376,9 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// box goes on every page against the page area and an absolute one once, in
 	// its containing block; each pushes only its own placement, and
 	// `rd-place-out` adds everything under it.
-	fixed, abs, posn, rel := port.NewCells(), port.NewCells(), port.NewCells(),
-		port.NewCells()
-	d.positionedRows(fixed, abs, posn, rel)
+	fixed, abs, posn, rel, relpct := port.NewCells(), port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells()
+	d.positionedRows(fixed, abs, posn, rel, relpct)
 	if port.CellsLen(fixed) > 0 || port.CellsLen(abs) > 0 {
 		oof, oftok, poi, pob := port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells()
@@ -8380,6 +8403,9 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	}
 	// AND LAST, §9.4.3's SHIFT (D940): a relatively positioned box and
 	// everything placed under it, after layout, which is what makes it a shift.
+	// A PERCENTAGE OFFSET (D966) needs the containing block's laid-out size.
+	round.RdRelPercent(rel, relpct, d.boxes, d.boxKids, frags, model, placed,
+		port.NewCells())
 	round.RdPlaceShift(d.boxes, d.boxKids, rel, port.NewCells(), placed)
 	return &Projection{
 		state:     out,

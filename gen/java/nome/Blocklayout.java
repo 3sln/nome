@@ -2057,7 +2057,7 @@ public final class Blocklayout {
                     int kend = brAt(results, kidfrag, brMarginEnd());
                     int kthrough = brAt(results, kidfrag, brThrough());
                     int ksize = Fragment.frAt(frags, kidfrag, Fragment.ffBlockSize());
-                    int koff = blInlineOffset(model, kid, innerAvail, dir);
+                    int koff = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + blInlineOffset(model, kid, innerAvail, dir);
                     int cw = Adjoin.afAt(facts, kid, Adjoin.afClear());
                     int cleared = 0;
                     if (cw > 0) {
@@ -2091,7 +2091,7 @@ public final class Blocklayout {
                             kend = brAt(results, kidfrag, brMarginEnd());
                             kthrough = brAt(results, kidfrag, brThrough());
                             ksize = Fragment.frAt(frags, kidfrag, Fragment.ffBlockSize());
-                            koff = Floats.flBandStart(flts, want, want + 1) + blInlineOffset(model, kid, band, dir);
+                            koff = Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())) + (Floats.flBandStart(flts, want, want + 1) + blInlineOffset(model, kid, band, dir));
                         } else {
                             int wide = Fragment.frAt(frags, kidfrag, Fragment.ffInlineSize());
                             int under = Floats.flFit(flts, want, wide, innerAvail);

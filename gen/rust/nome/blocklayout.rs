@@ -2067,7 +2067,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 let mut kend: i32 = br_at(results, kidfrag, br_margin_end());
                 let mut kthrough: i32 = br_at(results, kidfrag, br_through());
                 let mut ksize: i32 = fr_at(frags, kidfrag, ff_block_size());
-                let mut koff: i32 = bl_inline_offset(model, kid, inner_avail, dir);
+                let mut koff: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + bl_inline_offset(model, kid, inner_avail, dir);
                 let cw: i32 = af_at(facts, kid, af_clear());
                 let mut cleared: i32 = 0;
                 if cw > 0 {
@@ -2101,7 +2101,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                         kend = br_at(results, kidfrag, br_margin_end());
                         kthrough = br_at(results, kidfrag, br_through());
                         ksize = fr_at(frags, kidfrag, ff_block_size());
-                        koff = fl_band_start(flts, want, want + 1) + bl_inline_offset(model, kid, band, dir);
+                        koff = lu_clamp(bm_at(model, r#box, bm_edges_inline_start())) + (fl_band_start(flts, want, want + 1) + bl_inline_offset(model, kid, band, dir));
                     } else {
                         let wide: i32 = fr_at(frags, kidfrag, ff_inline_size());
                         let under: i32 = fl_fit(flts, want, wide, inner_avail);

@@ -2309,6 +2309,79 @@
           (set i (+ i 1))))
     (return moved)))
 
+;; ------------------------------------------- and the percentages (D966)
+;;
+;; §9.4.3's offsets may be percentages, `of the containing block's width` for
+;; `left` and `right` and of its HEIGHT for `top` and `bottom` -- and the
+;; containing block's size is layout's, so the host cannot resolve them and
+;; read them as `auto` until now. `relpct` carries what the host does know,
+;; one row per box: the flip, the four insets as lengths (`po-auto` for
+;; `auto` and for a percentage), and the four percentages in 64ths of a
+;; percent (`sz-auto` for none). `rd-rel-percent` resolves the rows that hold
+;; one into `rel`'s two offsets before the shift runs, against the PARENT
+;; box's first fragment, less its borders and padding.
+;;
+;; A VERTICAL PERCENTAGE NEEDS A DEFINITE HEIGHT: CSS 2.1 §9.3.2 makes it
+;; `auto` when `the height of the containing block is not specified
+;; explicitly`, which is a `bm-block-size` that is `auto` -- and then the
+;; other side, or no shift, decides as `rd-rel-offset` already says.
+
+(defn ^:pub ^I32 rd-relpct-stride [] (return 9))
+
+(defn ^:pub ^I32 rd-rel-percent [^:mut ^Cells rel ^Cells relpct ^Cells boxes
+                                 ^Cells kids ^Cells frags ^Cells model
+                                 ^Cells placed ^:mut ^Cells parents]
+  (comment "Resolve each row with a percentage into `rel`. Answers how many.")
+  (po-parents boxes kids parents)
+  (let [^I32 n (quot (cells-len relpct) (rd-relpct-stride))
+        ^I32 np (cells-len parents)
+        ^:mut ^I32 done 0
+        ^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 at (* b (rd-relpct-stride))
+                ^:mut ^I32 any 0
+                ^:mut ^I32 k 5]
+            (while (< k 9)
+              (do (if (== (sz-is-auto (cells-at relpct (+ at k))) 0)
+                    (set any 1))
+                  (set k (+ k 1))))
+            (if (== any 1)
+              (if (< b np)
+                (let [^I32 parent (cells-at parents b)]
+                  (if (>= parent 0)
+                    (let [^I32 q (rd-first-placement placed parent)]
+                      (if (>= q 0)
+                        (let [^I32 f (rd-fp-at placed q (rd-fp-frag))
+                              ^I32 cw (- (fr-at frags f (ff-inline-size))
+                                         (+ (bm-at model parent (bm-edges-inline-start))
+                                            (bm-at model parent (bm-edges-inline-end))))
+                              ^I32 ch (- (fr-at frags f (ff-block-size))
+                                         (+ (bm-at model parent (bm-edges-block-start))
+                                            (bm-at model parent (bm-edges-block-end))))
+                              ^I32 hdef (- 1 (sz-is-auto (bm-at model parent
+                                                                (bm-block-size))))
+                              ^:mut ^I32 l (cells-at relpct (+ at 1))
+                              ^:mut ^I32 r (cells-at relpct (+ at 2))
+                              ^:mut ^I32 t (cells-at relpct (+ at 3))
+                              ^:mut ^I32 bt (cells-at relpct (+ at 4))]
+                          (if (== (sz-is-auto (cells-at relpct (+ at 5))) 0)
+                            (set l (lu-scale cw (cells-at relpct (+ at 5)) 6400)))
+                          (if (== (sz-is-auto (cells-at relpct (+ at 6))) 0)
+                            (set r (lu-scale cw (cells-at relpct (+ at 6)) 6400)))
+                          (if (== (sz-is-auto (cells-at relpct (+ at 7))) 0)
+                            (if (== hdef 1)
+                              (set t (lu-scale ch (cells-at relpct (+ at 7)) 6400))))
+                          (if (== (sz-is-auto (cells-at relpct (+ at 8))) 0)
+                            (if (== hdef 1)
+                              (set bt (lu-scale ch (cells-at relpct (+ at 8)) 6400))))
+                          (cells-set rel (+ (* b (rd-rel-stride)) (rd-rel-x))
+                                     (rd-rel-offset l r (cells-at relpct at)))
+                          (cells-set rel (+ (* b (rd-rel-stride)) (rd-rel-y))
+                                     (rd-rel-offset t bt 0))
+                          (set done (+ done 1))))))))))
+          (set b (+ b 1))))
+    (return done)))
+
 ;; --------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c
