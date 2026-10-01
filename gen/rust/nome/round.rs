@@ -1350,6 +1350,29 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     crate::port::cells_set(model, at + bm_grid_w(), w);
                     i += 1;
                 }
+                // AND THE ROW TRACKS (D973), the host's under the
+                // key `-1 - b`, resolved -- percentages against a
+                // definite height, `auto` against none -- and
+                // appended past the last box's row for `bl-grid`.
+                let nr: i32 = rd_grid_tracks(gridcols, -1 - b, tracks);
+                if nr > 0 {
+                    let mut hgt: i32 = 0;
+                    let mut how: i32 = gt_under_max();
+                    let mut rc: i32 = 0;
+                    if af_at(facts, b, af_height_auto()) == 0 {
+                        if sz_is_auto(bm_at(model, b, bm_block_size())) == 0 {
+                            hgt = bm_at(model, b, bm_block_size());
+                            how = gt_definite();
+                        }
+                    }
+                    gt_resolve(tracks, hgt, how, rtracks);
+                    crate::port::cells_set(model, (b * bm_stride()) + bm_grid_rowtab(), crate::port::cells_len(model));
+                    crate::port::cells_push(model, nr);
+                    while rc < (nr * 4) {
+                        crate::port::cells_push(model, crate::port::cells_at(rtracks, rc));
+                        rc += 1;
+                    }
+                }
                 wrote += 1;
             }
         }

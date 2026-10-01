@@ -1427,6 +1427,29 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					port.CellsSet(model, at+blocklayout.BmGridW(), w)
 					i += 1
 				}
+				// AND THE ROW TRACKS (D973), the host's under the
+				// key `-1 - b`, resolved -- percentages against a
+				// definite height, `auto` against none -- and
+				// appended past the last box's row for `bl-grid`.
+				var nr int32 = rdGridTracks(gridcols, -1-b, tracks)
+				if nr > 0 {
+					var hgt int32 = 0
+					var how int32 = gridtrack.GtUnderMax()
+					var rc int32 = 0
+					if adjoin.AfAt(facts, b, adjoin.AfHeightAuto()) == 0 {
+						if sizing.SzIsAuto(blocklayout.BmAt(model, b, blocklayout.BmBlockSize())) == 0 {
+							hgt = blocklayout.BmAt(model, b, blocklayout.BmBlockSize())
+							how = gridtrack.GtDefinite()
+						}
+					}
+					gridtrack.GtResolve(tracks, hgt, how, rtracks)
+					port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmGridRowtab(), port.CellsLen(model))
+					port.CellsPush(model, nr)
+					for rc < (nr * 4) {
+						port.CellsPush(model, port.CellsAt(rtracks, rc))
+						rc += 1
+					}
+				}
 				wrote += 1
 			}
 		}

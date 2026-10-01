@@ -1333,6 +1333,29 @@ public static class Round {
                         nome.Port.CellsSet(model, at + Blocklayout.BmGridW(), w);
                         i += 1;
                     }
+                    // AND THE ROW TRACKS (D973), the host's under the
+                    // key `-1 - b`, resolved -- percentages against a
+                    // definite height, `auto` against none -- and
+                    // appended past the last box's row for `bl-grid`.
+                    int nr = RdGridTracks(gridcols, -1 - b, tracks);
+                    if (nr > 0) {
+                        int hgt = 0;
+                        int how = Gridtrack.GtUnderMax();
+                        int rc = 0;
+                        if (Adjoin.AfAt(facts, b, Adjoin.AfHeightAuto()) == 0) {
+                            if (Sizing.SzIsAuto(Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize())) == 0) {
+                                hgt = Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize());
+                                how = Gridtrack.GtDefinite();
+                            }
+                        }
+                        Gridtrack.GtResolve(tracks, hgt, how, rtracks);
+                        nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmGridRowtab(), nome.Port.CellsLen(model));
+                        nome.Port.CellsPush(model, nr);
+                        while (rc < (nr * 4)) {
+                            nome.Port.CellsPush(model, nome.Port.CellsAt(rtracks, rc));
+                            rc += 1;
+                        }
+                    }
                     wrote += 1;
                 }
             }

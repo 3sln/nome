@@ -3452,6 +3452,16 @@ func main() {
 		check("and places by grid-column",
 			gat(placed, 0)+" / "+gat(placed, 2),
 			"37.5 607.08984375 / 0 592.08984375")
+		// AND `grid-template-rows` SIZES THE ROWS (D973): a 50px first row puts
+		// the second item 50px down; two `1fr` rows halve a 100px grid; 30% of
+		// it is 30px; and a 10px row is 10px however tall its text is.
+		rowsAt := func(style string) string {
+			return gat(g("grid-template-columns:100px;"+style, p("", "ab"), p("", "cd")), 2)
+		}
+		check("grid-template-rows sizes a grid's rows",
+			rowsAt("grid-template-rows:50px auto")+" / "+rowsAt("height:100px;grid-template-rows:1fr 1fr")+" / "+
+				rowsAt("height:100px;grid-template-rows:30% auto")+" / "+rowsAt("grid-template-rows:10px auto"),
+			"0 569.58984375 / 0 569.58984375 / 0 584.58984375 / 0 599.58984375")
 		// AND `dense` BACK-FILLS (D969): in two 100px columns, an item that
 		// spans both cannot follow the first item on its row and goes to the
 		// next, leaving a hole; sparse placement puts the third item after

@@ -2647,7 +2647,12 @@ public sealed class Document {
             if (el < 0) {
                 continue;
             }
-            string v = Value(el, "grid-template-columns").Trim();
+            // THE ROWS TOO (D973), under the key `-1 - b`; the Go host's
+            // comment has the rest.
+            for (int which = 0; which < 2; which++) {
+            string prop = which == 0 ? "grid-template-columns" : "grid-template-rows";
+            int key = which == 0 ? b : -1 - b;
+            string v = Value(el, prop).Trim();
             if (v == "" || v == "none") {
                 continue;
             }
@@ -2655,7 +2660,7 @@ public sealed class Document {
             nome.Port.Cells toks = nome.Port.NewCells();
             nome.Csstokens.CssTokenize(toks, bs);
             nome.Port.Cells ctx = nome.Port.NewCells();
-            nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, "grid-template-columns")),
+            nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, prop)),
                 Cfg.RootFontSize, 0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
             nome.Port.Cells tracks = nome.Port.NewCells();
             int got = nome.Gridtemplate.TgTracks(bs, toks, 0, nome.Port.CellsLen(toks) / 3, ctx,
@@ -2663,10 +2668,11 @@ public sealed class Document {
             if (got <= 0) {
                 continue;
             }
-            nome.Port.CellsPush(outc, b);
+            nome.Port.CellsPush(outc, key);
             nome.Port.CellsPush(outc, got);
             for (int i = 0; i < nome.Port.CellsLen(tracks); i++) {
                 nome.Port.CellsPush(outc, nome.Port.CellsAt(tracks, i));
+            }
             }
         }
         return outc;

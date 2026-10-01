@@ -1895,7 +1895,12 @@ public final class Document {
             if (el < 0) {
                 continue;
             }
-            String v = value(el, "grid-template-columns").trim();
+            // THE ROWS TOO (D973), under the key `-1 - b`; the Go host's
+            // comment has the rest.
+            for (int which = 0; which < 2; which++) {
+            String prop = which == 0 ? "grid-template-columns" : "grid-template-rows";
+            int key = which == 0 ? b : -1 - b;
+            String v = value(el, prop).trim();
             if (v.isEmpty() || v.equals("none")) {
                 continue;
             }
@@ -1903,7 +1908,7 @@ public final class Document {
             nome.Port.Cells toks = nome.Port.newCells();
             nome.Csstokens.cssTokenize(toks, bs);
             nome.Port.Cells ctx = nome.Port.newCells();
-            nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, "grid-template-columns")),
+            nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, prop)),
                 cfg.rootFontSize, 0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
             nome.Port.Cells tracks = nome.Port.newCells();
             int got = nome.Gridtemplate.tgTracks(bs, toks, 0, nome.Port.cellsLen(toks) / 3, ctx,
@@ -1911,10 +1916,11 @@ public final class Document {
             if (got <= 0) {
                 continue;
             }
-            nome.Port.cellsPush(outc, b);
+            nome.Port.cellsPush(outc, key);
             nome.Port.cellsPush(outc, got);
             for (int i = 0; i < nome.Port.cellsLen(tracks); i++) {
                 nome.Port.cellsPush(outc, nome.Port.cellsAt(tracks, i));
+            }
             }
         }
         return outc;

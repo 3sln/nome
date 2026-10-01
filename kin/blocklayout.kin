@@ -40,6 +40,7 @@
             [nome.display :refer [ot-inline it-flow it-flex it-grid]]
             [nome.flexmain :refer [mn-box]]
             [nome.flexline :refer [fx-resolve-at]]
+            [nome.gridtrack :refer [gt-length gt-flex]]
             [nome.flexcross :refer [ca-line-cross ca-offset ca-none ca-outer
                                     ca-item-cross ca-stretch ca-flex-end
                                     ca-line-ascent
@@ -81,7 +82,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 56))
+(defn ^:pub ^I32 bm-stride [] (return 57))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -252,6 +253,13 @@
 ;; `gp-place` has taken since D370 and no caller passed; bit 1 is `column`,
 ;; read and not yet acted on.
 (defn ^:pub ^I32 bm-grid-flow [] (return 55))
+;; AND WHERE A GRID'S ROW TRACKS ARE (D973), or -1: an index into THIS ARENA,
+;; past the last box's row, where `rd-grid-widths` appends the count and then
+;; four cells a track, `nome.gridtrack`'s row with its percentages resolved.
+;; A table of its own length per grid has no place in a fixed-stride row, and
+;; `bm-count` only ever bounds a BOX index, so the tail is free once every box
+;; is pushed -- which it is before any pass writes here.
+(defn ^:pub ^I32 bm-grid-rowtab [] (return 56))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -623,6 +631,7 @@
     (cells-push model (fr-no-baseline))
     (cells-push model (fr-no-baseline))
     (cells-push model 0)
+    (cells-push model -1)
     (return row)))
 
 (defn ^:pub ^I32 bm-set-grid-lines [^:mut ^Cells model ^I32 box ^I32 cs ^I32 ce
@@ -2362,6 +2371,8 @@
         ^I32 ebe (lu-clamp (bm-at model box (bm-edges-block-end)))
         ^:mut ^I32 count 0
         ^:mut ^I32 nrows 0
+        ^I32 gtab (bm-at model box (bm-grid-rowtab))
+        ^:mut ^I32 gexp 0
         ^:mut ^I32 k 0]
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
@@ -2377,6 +2388,12 @@
                   (set nrows last))
                 (set count (+ count 1)))))
           (set k (+ k 1))))
+    (comment "AND THE EXPLICIT ROWS (D973), which there are at least as many")
+    (comment "rows as.")
+    (if (>= gtab 0)
+      (do (set gexp (cells-at model gtab))
+          (if (> gexp nrows)
+            (set nrows gexp))))
     (comment "THE ROWS: the items in one row alone first, then what a")
     (comment "spanning item still needs on its last row.")
     (cells-drop cands 0)
@@ -2413,6 +2430,47 @@
                                               (- outer have)))))))))
                     (set i (+ i 1)))))
             (set pass (+ pass 1)))))
+    (comment "AND THE EXPLICIT TRACKS SAY WHAT THE CONTENT MAY NOT (D973): a")
+    (comment "length maximum caps a row and a length minimum floors it -- so")
+    (comment "`100px` is 100px whatever is in it -- and a flexible maximum")
+    (comment "shares what a DEFINITE height leaves after every other row, by")
+    (comment "factor, never shrinking a row below its content (§12.7's")
+    (comment "`hypothetical fr size` with the content as its floor).")
+    (if (> gexp 0)
+      (let [^:mut ^I32 gi 0
+            ^:mut ^I32 fsum 0
+            ^:mut ^I32 rigid (* rgap (- nrows 1))]
+        (while (< gi nrows)
+          (do (if (< gi gexp)
+                (let [^I32 gat (+ (+ gtab 1) (* gi 4))
+                      ^I32 mink (cells-at model gat)
+                      ^I32 minv (cells-at model (+ gat 1))
+                      ^I32 maxk (cells-at model (+ gat 2))
+                      ^I32 maxv (cells-at model (+ gat 3))]
+                  (if (== maxk (gt-length))
+                    (if (> (cells-at cands gi) maxv)
+                      (cells-set cands gi maxv)))
+                  (if (== mink (gt-length))
+                    (if (< (cells-at cands gi) minv)
+                      (cells-set cands gi minv)))
+                  (if (== maxk (gt-flex))
+                    (set fsum (+ fsum maxv))
+                    (set rigid (+ rigid (cells-at cands gi)))))
+                (set rigid (+ rigid (cells-at cands gi))))
+              (set gi (+ gi 1))))
+        (if (> fsum 0)
+          (if (== (af-at facts box (af-height-auto)) 0)
+            (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+              (let [^I32 left (- (bm-at model box (bm-block-size)) rigid)
+                    ^:mut ^I32 fj 0]
+                (while (< fj gexp)
+                  (do (let [^I32 fat (+ (+ gtab 1) (* fj 4))]
+                        (if (== (cells-at model (+ fat 2)) (gt-flex))
+                          (let [^I32 share (quot (* left (cells-at model (+ fat 3)))
+                                                 fsum)]
+                            (if (> share (cells-at cands fj))
+                              (cells-set cands fj share)))))
+                      (set fj (+ fj 1))))))))))
     (comment "`align-content` (D964), the rows' share of a definite height:")
     (comment "`normal` stretches, which every row being `auto` lets it do --")
     (comment "`ca-stretch-lines` grows each by an equal part of the slack --")
@@ -2430,8 +2488,11 @@
             (set ar (+ ar 1))))
       (set ar 0)
       (while (< ar nrows)
-        (do (cells-set cands ar (+ (cells-at cands ar)
-                                  (ca-stretch-lines nrows rsum own ac ar)))
+        (do (comment "EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are")
+            (comment "the author's, and only `auto` tracks stretch (§12.8).")
+            (if (== gexp 0)
+              (cells-set cands ar (+ (cells-at cands ar)
+                                     (ca-stretch-lines nrows rsum own ac ar))))
             (set ar (+ ar 1))))
       (comment "AND THE OFFSETS, after the stretch -- which leaves none -- so")
       (comment "each row's shift is in the cells past the heights.")

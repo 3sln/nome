@@ -1333,6 +1333,29 @@ public final class Round {
                         nome.Port.cellsSet(model, at + Blocklayout.bmGridW(), w);
                         i += 1;
                     }
+                    // AND THE ROW TRACKS (D973), the host's under the
+                    // key `-1 - b`, resolved -- percentages against a
+                    // definite height, `auto` against none -- and
+                    // appended past the last box's row for `bl-grid`.
+                    int nr = rdGridTracks(gridcols, -1 - b, tracks);
+                    if (nr > 0) {
+                        int hgt = 0;
+                        int how = Gridtrack.gtUnderMax();
+                        int rc = 0;
+                        if (Adjoin.afAt(facts, b, Adjoin.afHeightAuto()) == 0) {
+                            if (Sizing.szIsAuto(Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize())) == 0) {
+                                hgt = Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize());
+                                how = Gridtrack.gtDefinite();
+                            }
+                        }
+                        Gridtrack.gtResolve(tracks, hgt, how, rtracks);
+                        nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmGridRowtab(), nome.Port.cellsLen(model));
+                        nome.Port.cellsPush(model, nr);
+                        while (rc < (nr * 4)) {
+                            nome.Port.cellsPush(model, nome.Port.cellsAt(rtracks, rc));
+                            rc += 1;
+                        }
+                    }
                     wrote += 1;
                 }
             }

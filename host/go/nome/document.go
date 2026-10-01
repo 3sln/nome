@@ -4082,26 +4082,33 @@ func (d *Document) gridColumns() *port.Cells {
 		if el < 0 {
 			continue
 		}
-		v := strings.TrimSpace(d.Value(el, "grid-template-columns"))
-		if v == "" || v == "none" {
-			continue
-		}
-		bs := []byte(v)
-		toks := port.NewCells()
-		csstokens.CssTokenize(toks, bs)
-		ctx := port.NewCells()
-		cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, "grid-template-columns")),
-			d.cfg.RootFontSize, 0, 0, 0, 0, d.cfg.ViewportWidth, d.cfg.ViewportHeight, 0)
-		tracks := port.NewCells()
-		got := gridtemplate.TgTracks(bs, toks, 0, port.CellsLen(toks)/3, ctx,
-			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), tracks)
-		if got <= 0 {
-			continue
-		}
-		port.CellsPush(out, b)
-		port.CellsPush(out, got)
-		for i := int32(0); i < port.CellsLen(tracks); i++ {
-			port.CellsPush(out, port.CellsAt(tracks, i))
+		// THE ROWS TOO (D973), under the key `-1 - b`: `rd-grid-widths`
+		// resolves them and `bl-grid` sizes its rows by them.
+		for _, which := range []struct {
+			prop string
+			key  int32
+		}{{"grid-template-columns", b}, {"grid-template-rows", -1 - b}} {
+			v := strings.TrimSpace(d.Value(el, which.prop))
+			if v == "" || v == "none" {
+				continue
+			}
+			bs := []byte(v)
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, bs)
+			ctx := port.NewCells()
+			cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, which.prop)),
+				d.cfg.RootFontSize, 0, 0, 0, 0, d.cfg.ViewportWidth, d.cfg.ViewportHeight, 0)
+			tracks := port.NewCells()
+			got := gridtemplate.TgTracks(bs, toks, 0, port.CellsLen(toks)/3, ctx,
+				port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), tracks)
+			if got <= 0 {
+				continue
+			}
+			port.CellsPush(out, which.key)
+			port.CellsPush(out, got)
+			for i := int32(0); i < port.CellsLen(tracks); i++ {
+				port.CellsPush(out, port.CellsAt(tracks, i))
+			}
 		}
 	}
 	return out

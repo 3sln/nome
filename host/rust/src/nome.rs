@@ -6806,14 +6806,17 @@ impl Document {
             if el < 0 {
                 continue;
             }
-            let v = self.value(el, "grid-template-columns").trim().to_string();
+            // THE ROWS TOO (D973), under the key `-1 - b`; the Go host's
+            // comment has the rest.
+            for (prop, key) in [("grid-template-columns", b), ("grid-template-rows", -1 - b)] {
+            let v = self.value(el, prop).trim().to_string();
             if v.is_empty() || v == "none" {
                 continue;
             }
             let bs = v.as_bytes().to_vec();
             let mut toks = port::Cells::new();
             csstokens::css_tokenize(&mut toks, &bs);
-            let at = self.writer_of(el, "grid-template-columns");
+            let at = self.writer_of(el, prop);
             let em = self.font_size_of(at);
             let mut ctx = port::Cells::new();
             cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
@@ -6828,11 +6831,12 @@ impl Document {
             if got <= 0 {
                 continue;
             }
-            port::cells_push(&mut out, b);
+            port::cells_push(&mut out, key);
             port::cells_push(&mut out, got);
             for i in 0..port::cells_len(&mut tracks) {
                 let c = port::cells_at(&mut tracks, i);
                 port::cells_push(&mut out, c);
+            }
             }
         }
         out

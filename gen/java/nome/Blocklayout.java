@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 56;
+        return 57;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -148,6 +148,9 @@ public final class Blocklayout {
     }
     public static int bmGridFlow() {
         return 55;
+    }
+    public static int bmGridRowtab() {
+        return 56;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -546,6 +549,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, Fragment.frNoBaseline());
         nome.Port.cellsPush(model, Fragment.frNoBaseline());
         nome.Port.cellsPush(model, 0);
+        nome.Port.cellsPush(model, -1);
         return row;
     }
     public static int bmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -2035,6 +2039,8 @@ public final class Blocklayout {
         int ebe = Lu.luClamp(bmAt(model, box, bmEdgesBlockEnd()));
         int count = 0;
         int nrows = 0;
+        int gtab = bmAt(model, box, bmGridRowtab());
+        int gexp = 0;
         int k = 0;
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
@@ -2048,6 +2054,14 @@ public final class Blocklayout {
                 count += 1;
             }
             k += 1;
+        }
+        // AND THE EXPLICIT ROWS (D973), which there are at least as many
+        // rows as.
+        if (gtab >= 0) {
+            gexp = nome.Port.cellsAt(model, gtab);
+            if (gexp > nrows) {
+                nrows = gexp;
+            }
         }
         // THE ROWS: the items in one row alone first, then what a
         // spanning item still needs on its last row.
@@ -2091,6 +2105,62 @@ public final class Blocklayout {
             }
             pass += 1;
         }
+        // AND THE EXPLICIT TRACKS SAY WHAT THE CONTENT MAY NOT (D973): a
+        // length maximum caps a row and a length minimum floors it -- so
+        // `100px` is 100px whatever is in it -- and a flexible maximum
+        // shares what a DEFINITE height leaves after every other row, by
+        // factor, never shrinking a row below its content (§12.7's
+        // `hypothetical fr size` with the content as its floor).
+        if (gexp > 0) {
+            int gi = 0;
+            int fsum = 0;
+            int rigid = rgap * (nrows - 1);
+            while (gi < nrows) {
+                if (gi < gexp) {
+                    int gat = (gtab + 1) + (gi * 4);
+                    int mink = nome.Port.cellsAt(model, gat);
+                    int minv = nome.Port.cellsAt(model, gat + 1);
+                    int maxk = nome.Port.cellsAt(model, gat + 2);
+                    int maxv = nome.Port.cellsAt(model, gat + 3);
+                    if (maxk == Gridtrack.gtLength()) {
+                        if (nome.Port.cellsAt(cands, gi) > maxv) {
+                            nome.Port.cellsSet(cands, gi, maxv);
+                        }
+                    }
+                    if (mink == Gridtrack.gtLength()) {
+                        if (nome.Port.cellsAt(cands, gi) < minv) {
+                            nome.Port.cellsSet(cands, gi, minv);
+                        }
+                    }
+                    if (maxk == Gridtrack.gtFlex()) {
+                        fsum += maxv;
+                    } else {
+                        rigid += nome.Port.cellsAt(cands, gi);
+                    }
+                } else {
+                    rigid += nome.Port.cellsAt(cands, gi);
+                }
+                gi += 1;
+            }
+            if (fsum > 0) {
+                if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
+                    if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+                        int left = bmAt(model, box, bmBlockSize()) - rigid;
+                        int fj = 0;
+                        while (fj < gexp) {
+                            int fat = (gtab + 1) + (fj * 4);
+                            if (nome.Port.cellsAt(model, fat + 2) == Gridtrack.gtFlex()) {
+                                int share = (left * nome.Port.cellsAt(model, fat + 3)) / fsum;
+                                if (share > nome.Port.cellsAt(cands, fj)) {
+                                    nome.Port.cellsSet(cands, fj, share);
+                                }
+                            }
+                            fj += 1;
+                        }
+                    }
+                }
+            }
+        }
         // `align-content` (D964), the rows' share of a definite height:
         // `normal` stretches, which every row being `auto` lets it do --
         // `ca-stretch-lines` grows each by an equal part of the slack --
@@ -2111,7 +2181,11 @@ public final class Blocklayout {
         }
         ar = 0;
         while (ar < nrows) {
-            nome.Port.cellsSet(cands, ar, nome.Port.cellsAt(cands, ar) + Flexcross.caStretchLines(nrows, rsum, own, ac, ar));
+            // EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
+            // the author's, and only `auto` tracks stretch (§12.8).
+            if (gexp == 0) {
+                nome.Port.cellsSet(cands, ar, nome.Port.cellsAt(cands, ar) + Flexcross.caStretchLines(nrows, rsum, own, ac, ar));
+            }
             ar += 1;
         }
         // AND THE OFFSETS, after the stretch -- which leaves none -- so

@@ -22,7 +22,7 @@ trap 'rm -rf "$work"' EXIT
 # HOW BIG as well as the two ladders now, so it reads the box tree, the box
 # model and the fragment tree -- and a gate's module list is closed under what
 # it imports, which `bb harnesses` checks.
-for m in positioned boxtree marker blocklayout flexmain flexcross flexline fragment adjoin sizing geom ortho strut \
+for m in positioned boxtree marker blocklayout flexmain flexcross flexline gridtrack fragment adjoin sizing geom ortho strut \
          logical logicaltable wm wmtable display flat tags dom tree tokens \
          entities breaks breakprop earlybreak linefrag floats lines linebox \
          fragmentainer csstokens lu cells slots limits; do

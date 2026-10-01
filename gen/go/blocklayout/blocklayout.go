@@ -14,6 +14,7 @@ import (
 	"nome/flexmain"
 	"nome/floats"
 	"nome/fragment"
+	"nome/gridtrack"
 	"nome/lu"
 	"nome/port"
 	"nome/sizing"
@@ -21,7 +22,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 56
+	return 57
 }
 
 func BmMarginBlockStart() int32 {
@@ -210,6 +211,10 @@ func BmBaseLast() int32 {
 
 func BmGridFlow() int32 {
 	return 55
+}
+
+func BmGridRowtab() int32 {
+	return 56
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -630,6 +635,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, fragment.FrNoBaseline())
 	port.CellsPush(model, fragment.FrNoBaseline())
 	port.CellsPush(model, 0)
+	port.CellsPush(model, -1)
 	return row
 }
 
@@ -2204,6 +2210,8 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	var ebe int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
 	var count int32 = 0
 	var nrows int32 = 0
+	var gtab int32 = BmAt(model, box, BmGridRowtab())
+	var gexp int32 = 0
 	var k int32 = 0
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
@@ -2217,6 +2225,14 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 			count += 1
 		}
 		k += 1
+	}
+	// AND THE EXPLICIT ROWS (D973), which there are at least as many
+	// rows as.
+	if gtab >= 0 {
+		gexp = port.CellsAt(model, gtab)
+		if gexp > nrows {
+			nrows = gexp
+		}
 	}
 	// THE ROWS: the items in one row alone first, then what a
 	// spanning item still needs on its last row.
@@ -2260,6 +2276,62 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		}
 		pass += 1
 	}
+	// AND THE EXPLICIT TRACKS SAY WHAT THE CONTENT MAY NOT (D973): a
+	// length maximum caps a row and a length minimum floors it -- so
+	// `100px` is 100px whatever is in it -- and a flexible maximum
+	// shares what a DEFINITE height leaves after every other row, by
+	// factor, never shrinking a row below its content (§12.7's
+	// `hypothetical fr size` with the content as its floor).
+	if gexp > 0 {
+		var gi int32 = 0
+		var fsum int32 = 0
+		var rigid int32 = rgap * (nrows - 1)
+		for gi < nrows {
+			if gi < gexp {
+				var gat int32 = (gtab + 1) + (gi * 4)
+				var mink int32 = port.CellsAt(model, gat)
+				var minv int32 = port.CellsAt(model, gat+1)
+				var maxk int32 = port.CellsAt(model, gat+2)
+				var maxv int32 = port.CellsAt(model, gat+3)
+				if maxk == gridtrack.GtLength() {
+					if port.CellsAt(cands, gi) > maxv {
+						port.CellsSet(cands, gi, maxv)
+					}
+				}
+				if mink == gridtrack.GtLength() {
+					if port.CellsAt(cands, gi) < minv {
+						port.CellsSet(cands, gi, minv)
+					}
+				}
+				if maxk == gridtrack.GtFlex() {
+					fsum += maxv
+				} else {
+					rigid += port.CellsAt(cands, gi)
+				}
+			} else {
+				rigid += port.CellsAt(cands, gi)
+			}
+			gi += 1
+		}
+		if fsum > 0 {
+			if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+				if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+					var left int32 = BmAt(model, box, BmBlockSize()) - rigid
+					var fj int32 = 0
+					for fj < gexp {
+						var fat int32 = (gtab + 1) + (fj * 4)
+						if port.CellsAt(model, fat+2) == gridtrack.GtFlex() {
+							var share int32 = (left * port.CellsAt(model, fat+3)) / fsum
+							if share > port.CellsAt(cands, fj) {
+								port.CellsSet(cands, fj, share)
+							}
+						}
+						fj += 1
+					}
+				}
+			}
+		}
+	}
 	// `align-content` (D964), the rows' share of a definite height:
 	// `normal` stretches, which every row being `auto` lets it do --
 	// `ca-stretch-lines` grows each by an equal part of the slack --
@@ -2280,7 +2352,11 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	}
 	ar = 0
 	for ar < nrows {
-		port.CellsSet(cands, ar, port.CellsAt(cands, ar)+flexcross.CaStretchLines(nrows, rsum, own, ac, ar))
+		// EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
+		// the author's, and only `auto` tracks stretch (§12.8).
+		if gexp == 0 {
+			port.CellsSet(cands, ar, port.CellsAt(cands, ar)+flexcross.CaStretchLines(nrows, rsum, own, ac, ar))
+		}
 		ar += 1
 	}
 	// AND THE OFFSETS, after the stretch -- which leaves none -- so

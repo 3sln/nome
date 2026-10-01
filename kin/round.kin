@@ -42,8 +42,9 @@
             [nome.gridtemplate :refer [tg-placement]]
             [nome.gridplace :refer [gp-place gp-columns gp-placed-col gp-placed-row
                                     gp-col-span gp-row-span]]
-            [nome.gridtrack :refer [gt-auto gt-resolve gt-definite gt-size gt-base]]
-            [nome.adjoin :refer [af-at af-flow]]
+            [nome.gridtrack :refer [gt-auto gt-resolve gt-definite gt-size gt-base
+                                    gt-under-max]]
+            [nome.adjoin :refer [af-at af-flow af-height-auto]]
             [nome.flexline :refer [fx-resolve fx-collect fx-count fx-hypothetical
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.blocklayout :refer [bl-layout bl-break-at bl-before
@@ -63,7 +64,7 @@
                                       bm-flex-dir bm-col-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
-                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow
+                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab
                                       bm-grid-w]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
             [nome.flexmain :refer [mn-spread]]
@@ -1627,6 +1628,26 @@
                           (cells-set model (+ at (bm-grid-rows)) (gp-row-span gpitems i))
                           (cells-set model (+ at (bm-grid-w)) w))
                         (set i (+ i 1))))
+                  (comment "AND THE ROW TRACKS (D973), the host's under the")
+                  (comment "key `-1 - b`, resolved -- percentages against a")
+                  (comment "definite height, `auto` against none -- and")
+                  (comment "appended past the last box's row for `bl-grid`.")
+                  (let [^I32 nr (rd-grid-tracks gridcols (- -1 b) tracks)]
+                    (if (> nr 0)
+                      (let [^:mut ^I32 hgt 0
+                            ^:mut ^I32 how (gt-under-max)
+                            ^:mut ^I32 rc 0]
+                        (if (== (af-at facts b (af-height-auto)) 0)
+                          (if (== (sz-is-auto (bm-at model b (bm-block-size))) 0)
+                            (do (set hgt (bm-at model b (bm-block-size)))
+                                (set how (gt-definite)))))
+                        (gt-resolve tracks hgt how rtracks)
+                        (cells-set model (+ (* b (bm-stride)) (bm-grid-rowtab))
+                                   (cells-len model))
+                        (cells-push model nr)
+                        (while (< rc (* nr 4))
+                          (do (cells-push model (cells-at rtracks rc))
+                              (set rc (+ rc 1)))))))
                   (set wrote (+ wrote 1))))))
           (set b (+ b 1))))
     (return wrote)))
