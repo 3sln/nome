@@ -396,6 +396,24 @@ func main() {
 	if o.root != "" {
 		resolved = int32(d.Resolve(eng))
 	}
+	// THE WHOLE PIPELINE, LAST (D952): `--stage=render` is the document
+	// projected and emitted on one fixed medium, its PDF printed as its length
+	// and then its bytes, so the comparison is of the file a reader opens.
+	// Every hand-written host layer between the cascade and the writer is in
+	// it -- the text pass, the flex and grid pre-passes, the placement passes
+	// -- which no other stage reaches.
+	if o.stage == "render" {
+		pdf := eng.Emit(eng.Project(d, nomeapi.Medium{Inline: 40800, FirstRoom: 52800,
+			NextRoom: 52800, Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}), d)
+		var sb strings.Builder
+		sb.WriteString(strconv.Itoa(len(pdf)))
+		for _, c := range pdf {
+			sb.WriteByte(' ')
+			sb.WriteString(strconv.Itoa(int(c)))
+		}
+		fmt.Print(sb.String())
+		return
+	}
 	text := d.Marshal()
 
 	if o.stage == "bundle" && !o.calls {

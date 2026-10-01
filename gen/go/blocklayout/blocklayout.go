@@ -1399,6 +1399,31 @@ func blCapped(upto int32, k int32, attached int32) int32 {
 	return 0
 }
 
+func blForcedWithin(boxes *port.Cells, kids *port.Cells, brk *port.Cells, box int32, kind int32) int32 {
+	// Whether a forced break falls anywhere INSIDE `box`, between two
+	// of some descendant's children (D952). A parent measures each child
+	// with no room first and lays it out again with the room only when it
+	// does not fit -- and `bl-stops` refuses every forced break when there
+	// is no room, so a child that fitted never met the breaks inside it.
+	// Every HTML document's content is inside `body`, so a forced break
+	// anywhere but between the root's own children did nothing.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if k > 0 {
+			if BlForced(brk, box, boxtree.BxKid(boxes, kids, box, k-1), kid, kind) == 1 {
+				return 1
+			}
+		}
+		if blForcedWithin(boxes, kids, brk, kid, kind) == 1 {
+			return 1
+		}
+		k += 1
+	}
+	return 0
+}
+
 func blStops(brk *port.Cells, box int32, earlier int32, kid int32, room int32, attached int32, kind int32) int32 {
 	// Whether the walk ends before this child because something forced
 	// it to. A forced break is honoured only where there is a
@@ -2049,7 +2074,16 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						}
 					}
 				}
-				if blTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize) == 1 {
+				// AGAIN WITH THE ROOM where the child does not fit,
+				// or where a forced break inside it has to be met
+				// (D952).
+				var again int32 = blTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize)
+				if again == 0 {
+					if kidroom != lu.LuNone() {
+						again = blForcedWithin(boxes, kids, brk, kid, kind)
+					}
+				}
+				if again == 1 {
 					var left int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
 					if blInsideOk(brk, kid, kidroom, left, kind) == 1 {
 						port.CellsDrop(frags, fmark)

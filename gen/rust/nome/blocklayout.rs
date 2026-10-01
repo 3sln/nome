@@ -1270,6 +1270,30 @@ pub(crate) fn bl_capped(upto: i32, k: i32, attached: i32) -> i32 {
     }
     return 0;
 }
+pub(crate) fn bl_forced_within(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, kind: i32) -> i32 {
+    // Whether a forced break falls anywhere INSIDE `box`, between two
+    // of some descendant's children (D952). A parent measures each child
+    // with no room first and lays it out again with the room only when it
+    // does not fit -- and `bl-stops` refuses every forced break when there
+    // is no room, so a child that fitted never met the breaks inside it.
+    // Every HTML document's content is inside `body`, so a forced break
+    // anywhere but between the root's own children did nothing.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if k > 0 {
+            if bl_forced(brk, r#box, bx_kid(boxes, kids, r#box, k - 1), kid, kind) == 1 {
+                return 1;
+            }
+        }
+        if bl_forced_within(boxes, kids, brk, kid, kind) == 1 {
+            return 1;
+        }
+        k += 1;
+    }
+    return 0;
+}
 pub(crate) fn bl_stops(brk: &mut crate::port::Cells, r#box: i32, earlier: i32, kid: i32, room: i32, attached: i32, kind: i32) -> i32 {
     // Whether the walk ends before this child because something forced
     // it to. A forced break is honoured only where there is a
@@ -1909,7 +1933,16 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                         }
                     }
                 }
-                if bl_taller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize) == 1 {
+                // AGAIN WITH THE ROOM where the child does not fit,
+                // or where a forced break inside it has to be met
+                // (D952).
+                let mut again: i32 = bl_taller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize);
+                if again == 0 {
+                    if kidroom != lu_none() {
+                        again = bl_forced_within(boxes, kids, brk, kid, kind);
+                    }
+                }
+                if again == 1 {
                     let left: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
                     if bl_inside_ok(brk, kid, kidroom, left, kind) == 1 {
                         crate::port::cells_drop(frags, fmark);

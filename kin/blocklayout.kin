@@ -1525,6 +1525,28 @@
     (return 1))
   (return 0))
 
+(defn ^I32 bl-forced-within [^Cells boxes ^Cells kids ^Cells brk ^I32 box
+                             ^I32 kind]
+  (comment "Whether a forced break falls anywhere INSIDE `box`, between two")
+  (comment "of some descendant's children (D952). A parent measures each child")
+  (comment "with no room first and lays it out again with the room only when it")
+  (comment "does not fit -- and `bl-stops` refuses every forced break when there")
+  (comment "is no room, so a child that fitted never met the breaks inside it.")
+  (comment "Every HTML document's content is inside `body`, so a forced break")
+  (comment "anywhere but between the root's own children did nothing.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (> k 0)
+              (if (== (bl-forced brk box (bx-kid boxes kids box (- k 1)) kid kind)
+                      1)
+                (return 1)))
+            (if (== (bl-forced-within boxes kids brk kid kind) 1)
+              (return 1)))
+          (set k (+ k 1))))
+    (return 0)))
+
 (defn ^I32 bl-stops [^Cells brk ^I32 box ^I32 earlier ^I32 kid ^I32 room
                      ^I32 attached ^I32 kind]
   (comment "Whether the walk ends before this child because something forced")
@@ -2450,8 +2472,16 @@
                       ;; the fragment is not complete -- or changes nothing.
                       ;; So the second pass replaces the first and the measure
                       ;; pass is never laid out a third time.
-                      (if (== (bl-taller struts inner kidroom content escaping
-                                         cleared kstart ksize) 1)
+                      (comment "AGAIN WITH THE ROOM where the child does not fit,")
+                      (comment "or where a forced break inside it has to be met")
+                      (comment "(D952).")
+                      (let [^:mut ^I32 again (bl-taller struts inner kidroom content
+                                                        escaping cleared kstart
+                                                        ksize)]
+                        (if (== again 0)
+                          (if (!= kidroom (lu-none))
+                            (set again (bl-forced-within boxes kids brk kid kind))))
+                      (if (== again 1)
                         (let [^I32 left (bl-room-left struts inner kidroom
                                                       content escaping cleared
                                                       kstart)]
@@ -2480,7 +2510,7 @@
                                                   (ff-block-size)))
                                 (if (!= (fr-at frags kidfrag (ff-break))
                                         (fr-complete))
-                                  (set broke 1))))))
+                                  (set broke 1)))))))
                       (if (== (bl-defer struts inner kidroom content escaping
                                         cleared kstart ksize attached broke) 1)
                         (do (cells-drop frags fmark)

@@ -1832,6 +1832,16 @@ func main() {
 		pagesOf("break-before:page"), "2")
 	check("and so does the legacy page-break-before: always",
 		pagesOf("page-break-before:always"), "2")
+	// AND A FORCED BREAK INSIDE `body` BREAKS THE PAGE (D952): a parent laid
+	// a child that fitted out with no room, so every forced break below the
+	// root's own children was ignored -- which is every break in an HTML
+	// document whose `body` is a block. Inside `body` and one level deeper.
+	nested := func(wrap string) string {
+		return fmt.Sprint(bytes.Count(render(`<html><head><style>p{height:100px;width:200px;margin:0}</style></head><body>`+
+			wrap+`<p>a</p><p style="break-before:page">b</p>`+strings.Repeat("</div>", strings.Count(wrap, "<div"))+`</body></html>`),
+			[]byte("/Type /Page ")))
+	}
+	check("a forced break inside body breaks the page", nested("")+" "+nested("<div>"), "2 2")
 	// AND THE LEGACY ONE IS A SHORTHAND OF THE MODERN (D937), css-break-3 §3.4,
 	// so the later of the two declarations wins: the hosts read the legacy
 	// property when `break-*` said `auto`, so a later `break-before: auto`

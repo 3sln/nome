@@ -1261,6 +1261,30 @@ public static class Blocklayout {
         }
         return 0;
     }
+    internal static int BlForcedWithin(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells brk, int box, int kind) {
+        // Whether a forced break falls anywhere INSIDE `box`, between two
+        // of some descendant's children (D952). A parent measures each child
+        // with no room first and lays it out again with the room only when it
+        // does not fit -- and `bl-stops` refuses every forced break when there
+        // is no room, so a child that fitted never met the breaks inside it.
+        // Every HTML document's content is inside `body`, so a forced break
+        // anywhere but between the root's own children did nothing.
+        int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.BxKid(boxes, kids, box, k);
+            if (k > 0) {
+                if (BlForced(brk, box, Boxtree.BxKid(boxes, kids, box, k - 1), kid, kind) == 1) {
+                    return 1;
+                }
+            }
+            if (BlForcedWithin(boxes, kids, brk, kid, kind) == 1) {
+                return 1;
+            }
+            k += 1;
+        }
+        return 0;
+    }
     internal static int BlStops(nome.Port.Cells brk, int box, int earlier, int kid, int room, int attached, int kind) {
         // Whether the walk ends before this child because something forced
         // it to. A forced break is honoured only where there is a
@@ -1900,7 +1924,16 @@ public static class Blocklayout {
                             }
                         }
                     }
-                    if (BlTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize) == 1) {
+                    // AGAIN WITH THE ROOM where the child does not fit,
+                    // or where a forced break inside it has to be met
+                    // (D952).
+                    int again = BlTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize);
+                    if (again == 0) {
+                        if (kidroom != Lu.LuNone()) {
+                            again = BlForcedWithin(boxes, kids, brk, kid, kind);
+                        }
+                    }
+                    if (again == 1) {
                         int left = BlRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart);
                         if (BlInsideOk(brk, kid, kidroom, left, kind) == 1) {
                             nome.Port.CellsDrop(frags, fmark);

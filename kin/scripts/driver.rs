@@ -381,6 +381,21 @@ fn main() {
     if !o.root.is_empty() {
         resolved = d.resolve(&eng);
     }
+    // THE WHOLE PIPELINE, LAST (D952); the Go half's comment has the rest.
+    if o.stage == "render" {
+        let mut p = eng.project(&mut d, nome_api::Medium {
+            inline: 40800, first_room: 52800, next_room: 52800,
+            mode: nome::wm::wm_horizontal_tb(), dir: nome::wm::wm_ltr(),
+        });
+        let pdf = eng.emit(&mut p, &mut d);
+        let mut out = pdf.len().to_string();
+        for c in &pdf {
+            out.push(' ');
+            out.push_str(&c.to_string());
+        }
+        print!("{}", out);
+        return;
+    }
     let text = d.marshal();
 
     if o.stage == "bundle" && !o.calls {

@@ -332,6 +332,20 @@ run --stage=faces
 compare "--stage=faces " assert
 
 
+# --- the whole pipeline (D952) ----------------------------------------------
+#
+# THE PDF, on a document of its own: `test/driver/render/doc.html` is the
+# layout the other documents do not reach -- flex rows, columns and wrapping,
+# a grid, inline-blocks, relative, absolute and fixed boxes, a forced page
+# break -- in a real face from `test/fonts`, which is why its root is `test/`.
+# Every host layer from the cascade to the writer is in the answer, so this is
+# the stage that says the hand-written halves of P3 and P4 agree.
+keepdoc=$doc keeproot=$root
+doc="$repo/test/driver/render/doc.html" root="$repo/test"
+run --stage=render
+compare "--stage=render" assert
+doc=$keepdoc root=$keeproot
+
 # --- the corpus §9.1 actually names -----------------------------------------
 #
 # SERIALIZED `Document`s AND NOT HTML. Every stage above is handed HTML and
