@@ -1202,6 +1202,25 @@ pub(crate) fn rd_grid_tracks(gridcols: &mut crate::port::Cells, b: i32, mut trac
     }
     return 0;
 }
+pub(crate) fn rd_gp_swap(mut items: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Every item's row and column swapped, in the placement's input and
+    // its answer (D974): what column flow placed as rows was columns.
+    let n: i32 = crate::port::cells_len(items) / 4;
+    let mut i: i32 = 0;
+    while i < n {
+        let r: i32 = crate::port::cells_at(items, i * 4);
+        let rspan: i32 = crate::port::cells_at(items, (i * 4) + 1);
+        let pr: i32 = crate::port::cells_at(out, i * 2);
+        crate::port::cells_set(items, i * 4, crate::port::cells_at(items, (i * 4) + 2));
+        crate::port::cells_set(items, (i * 4) + 1, crate::port::cells_at(items, (i * 4) + 3));
+        crate::port::cells_set(items, (i * 4) + 2, r);
+        crate::port::cells_set(items, (i * 4) + 3, rspan);
+        crate::port::cells_set(out, i * 2, crate::port::cells_at(out, (i * 2) + 1));
+        crate::port::cells_set(out, (i * 2) + 1, pr);
+        i += 1;
+    }
+    return 0;
+}
 pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, intr: &mut crate::port::Cells, gridcols: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, mut gpitems: &mut crate::port::Cells, mut gpout: &mut crate::port::Cells, mut gpgrid: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut rtracks: &mut crate::port::Cells, mut gitems: &mut crate::port::Cells, mut sizes: &mut crate::port::Cells, mut gscratch: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
     // Every grid container's items placed and its columns sized
     // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
@@ -1230,6 +1249,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
     while b < n {
         if bx_at(boxes, b, bf_inner()) == it_grid() {
             let explicit: i32 = rd_grid_tracks(gridcols, b, tracks);
+            let column: i32 = (bm_at(model, b, bm_grid_flow()) & 2) / 2;
             let count: i32 = bx_at(boxes, b, bf_count());
             let gap: i32 = bm_at(model, b, bm_col_gap());
             let mut got: i32 = 0;
@@ -1242,14 +1262,33 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     let re: i32 = bm_at(model, kid, bm_grid_w());
                     let cs: i32 = bm_at(model, kid, bm_grid_x());
                     let ce: i32 = bm_at(model, kid, bm_grid_row());
-                    tg_placement(rs, re, gpitems);
-                    tg_placement(cs, ce, gpitems);
+                    if column == 1 {
+                        tg_placement(cs, ce, gpitems);
+                        tg_placement(rs, re, gpitems);
+                    } else {
+                        tg_placement(rs, re, gpitems);
+                        tg_placement(cs, ce, gpitems);
+                    }
                     got += 1;
                 }
                 k += 1;
             }
             // `dense` (D969) back-fills the holes earlier items left.
-            gp_place(gpitems, explicit, bm_at(model, b, bm_grid_flow()) & 1, gpout, gpgrid);
+            // `grid-auto-flow: column` (D974) IS ROW PLACEMENT
+            // TRANSPOSED: each item goes in with its axes swapped,
+            // against the explicit ROW count -- one where there is
+            // none -- and its answer is swapped back, so everything
+            // after this reads a grid placed in rows and columns.
+            if column == 1 {
+                let mut rows_ex: i32 = rd_grid_tracks(gridcols, -1 - b, rtracks);
+                if rows_ex < 1 {
+                    rows_ex = 1;
+                }
+                gp_place(gpitems, rows_ex, bm_at(model, b, bm_grid_flow()) & 1, gpout, gpgrid);
+                rd_gp_swap(gpitems, gpout);
+            } else {
+                gp_place(gpitems, explicit, bm_at(model, b, bm_grid_flow()) & 1, gpout, gpgrid);
+            }
             if got > 0 {
                 let cols: i32 = gp_columns(gpitems, gpout, explicit);
                 let mut free: i32 = 0;

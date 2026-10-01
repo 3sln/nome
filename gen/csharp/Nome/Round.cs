@@ -1185,6 +1185,25 @@ public static class Round {
         }
         return 0;
     }
+    internal static int RdGpSwap(nome.Port.Cells items, nome.Port.Cells @out) {
+        // Every item's row and column swapped, in the placement's input and
+        // its answer (D974): what column flow placed as rows was columns.
+        int n = nome.Port.CellsLen(items) / 4;
+        int i = 0;
+        while (i < n) {
+            int r = nome.Port.CellsAt(items, i * 4);
+            int rspan = nome.Port.CellsAt(items, (i * 4) + 1);
+            int pr = nome.Port.CellsAt(@out, i * 2);
+            nome.Port.CellsSet(items, i * 4, nome.Port.CellsAt(items, (i * 4) + 2));
+            nome.Port.CellsSet(items, (i * 4) + 1, nome.Port.CellsAt(items, (i * 4) + 3));
+            nome.Port.CellsSet(items, (i * 4) + 2, r);
+            nome.Port.CellsSet(items, (i * 4) + 3, rspan);
+            nome.Port.CellsSet(@out, i * 2, nome.Port.CellsAt(@out, (i * 2) + 1));
+            nome.Port.CellsSet(@out, (i * 2) + 1, pr);
+            i += 1;
+        }
+        return 0;
+    }
     public static int RdGridWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells gridcols, nome.Port.Cells widths, nome.Port.Cells gpitems, nome.Port.Cells gpout, nome.Port.Cells gpgrid, nome.Port.Cells tracks, nome.Port.Cells rtracks, nome.Port.Cells gitems, nome.Port.Cells sizes, nome.Port.Cells gscratch, int root, int inline, int dir) {
         // Every grid container's items placed and its columns sized
         // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
@@ -1213,6 +1232,7 @@ public static class Round {
         while (b < n) {
             if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItGrid()) {
                 int @explicit = RdGridTracks(gridcols, b, tracks);
+                int column = (Blocklayout.BmAt(model, b, Blocklayout.BmGridFlow()) & 2) / 2;
                 int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
                 int gap = Blocklayout.BmAt(model, b, Blocklayout.BmColGap());
                 int got = 0;
@@ -1225,14 +1245,33 @@ public static class Round {
                         int re = Blocklayout.BmAt(model, kid, Blocklayout.BmGridW());
                         int cs = Blocklayout.BmAt(model, kid, Blocklayout.BmGridX());
                         int ce = Blocklayout.BmAt(model, kid, Blocklayout.BmGridRow());
-                        Gridtemplate.TgPlacement(rs, re, gpitems);
-                        Gridtemplate.TgPlacement(cs, ce, gpitems);
+                        if (column == 1) {
+                            Gridtemplate.TgPlacement(cs, ce, gpitems);
+                            Gridtemplate.TgPlacement(rs, re, gpitems);
+                        } else {
+                            Gridtemplate.TgPlacement(rs, re, gpitems);
+                            Gridtemplate.TgPlacement(cs, ce, gpitems);
+                        }
                         got += 1;
                     }
                     k += 1;
                 }
                 // `dense` (D969) back-fills the holes earlier items left.
-                Gridplace.GpPlace(gpitems, @explicit, Blocklayout.BmAt(model, b, Blocklayout.BmGridFlow()) & 1, gpout, gpgrid);
+                // `grid-auto-flow: column` (D974) IS ROW PLACEMENT
+                // TRANSPOSED: each item goes in with its axes swapped,
+                // against the explicit ROW count -- one where there is
+                // none -- and its answer is swapped back, so everything
+                // after this reads a grid placed in rows and columns.
+                if (column == 1) {
+                    int rowsEx = RdGridTracks(gridcols, -1 - b, rtracks);
+                    if (rowsEx < 1) {
+                        rowsEx = 1;
+                    }
+                    Gridplace.GpPlace(gpitems, rowsEx, Blocklayout.BmAt(model, b, Blocklayout.BmGridFlow()) & 1, gpout, gpgrid);
+                    RdGpSwap(gpitems, gpout);
+                } else {
+                    Gridplace.GpPlace(gpitems, @explicit, Blocklayout.BmAt(model, b, Blocklayout.BmGridFlow()) & 1, gpout, gpgrid);
+                }
                 if (got > 0) {
                     int cols = Gridplace.GpColumns(gpitems, gpout, @explicit);
                     int free = 0;

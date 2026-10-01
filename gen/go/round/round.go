@@ -1279,6 +1279,26 @@ func rdGridTracks(gridcols *port.Cells, b int32, tracks *port.Cells) int32 {
 	return 0
 }
 
+func rdGpSwap(items *port.Cells, out *port.Cells) int32 {
+	// Every item's row and column swapped, in the placement's input and
+	// its answer (D974): what column flow placed as rows was columns.
+	var n int32 = port.CellsLen(items) / 4
+	var i int32 = 0
+	for i < n {
+		var r int32 = port.CellsAt(items, i*4)
+		var rspan int32 = port.CellsAt(items, (i*4)+1)
+		var pr int32 = port.CellsAt(out, i*2)
+		port.CellsSet(items, i*4, port.CellsAt(items, (i*4)+2))
+		port.CellsSet(items, (i*4)+1, port.CellsAt(items, (i*4)+3))
+		port.CellsSet(items, (i*4)+2, r)
+		port.CellsSet(items, (i*4)+3, rspan)
+		port.CellsSet(out, i*2, port.CellsAt(out, (i*2)+1))
+		port.CellsSet(out, (i*2)+1, pr)
+		i += 1
+	}
+	return 0
+}
+
 func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, intr *port.Cells, gridcols *port.Cells, widths *port.Cells, gpitems *port.Cells, gpout *port.Cells, gpgrid *port.Cells, tracks *port.Cells, rtracks *port.Cells, gitems *port.Cells, sizes *port.Cells, gscratch *port.Cells, root int32, inline int32, dir int32) int32 {
 	// Every grid container's items placed and its columns sized
 	// (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
@@ -1307,6 +1327,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 	for b < n {
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItGrid() {
 			var explicit int32 = rdGridTracks(gridcols, b, tracks)
+			var column int32 = (blocklayout.BmAt(model, b, blocklayout.BmGridFlow()) & 2) / 2
 			var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 			var gap int32 = blocklayout.BmAt(model, b, blocklayout.BmColGap())
 			var got int32 = 0
@@ -1319,14 +1340,33 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					var re int32 = blocklayout.BmAt(model, kid, blocklayout.BmGridW())
 					var cs int32 = blocklayout.BmAt(model, kid, blocklayout.BmGridX())
 					var ce int32 = blocklayout.BmAt(model, kid, blocklayout.BmGridRow())
-					gridtemplate.TgPlacement(rs, re, gpitems)
-					gridtemplate.TgPlacement(cs, ce, gpitems)
+					if column == 1 {
+						gridtemplate.TgPlacement(cs, ce, gpitems)
+						gridtemplate.TgPlacement(rs, re, gpitems)
+					} else {
+						gridtemplate.TgPlacement(rs, re, gpitems)
+						gridtemplate.TgPlacement(cs, ce, gpitems)
+					}
 					got += 1
 				}
 				k += 1
 			}
 			// `dense` (D969) back-fills the holes earlier items left.
-			gridplace.GpPlace(gpitems, explicit, blocklayout.BmAt(model, b, blocklayout.BmGridFlow())&1, gpout, gpgrid)
+			// `grid-auto-flow: column` (D974) IS ROW PLACEMENT
+			// TRANSPOSED: each item goes in with its axes swapped,
+			// against the explicit ROW count -- one where there is
+			// none -- and its answer is swapped back, so everything
+			// after this reads a grid placed in rows and columns.
+			if column == 1 {
+				var rowsEx int32 = rdGridTracks(gridcols, -1-b, rtracks)
+				if rowsEx < 1 {
+					rowsEx = 1
+				}
+				gridplace.GpPlace(gpitems, rowsEx, blocklayout.BmAt(model, b, blocklayout.BmGridFlow())&1, gpout, gpgrid)
+				rdGpSwap(gpitems, gpout)
+			} else {
+				gridplace.GpPlace(gpitems, explicit, blocklayout.BmAt(model, b, blocklayout.BmGridFlow())&1, gpout, gpgrid)
+			}
 			if got > 0 {
 				var cols int32 = gridplace.GpColumns(gpitems, gpout, explicit)
 				var free int32 = 0

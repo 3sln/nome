@@ -3452,6 +3452,16 @@ func main() {
 		check("and places by grid-column",
 			gat(placed, 0)+" / "+gat(placed, 2),
 			"37.5 607.08984375 / 0 592.08984375")
+		// AND `grid-auto-flow: column` FILLS COLUMNS FIRST (D974): with two
+		// 20px rows, the first two items go down the first column and the third
+		// starts the second, at the top. The two auto columns keep their
+		// content widths -- 14.015625pt for `ab`/`cd`, 10.6875pt for `ef` --
+		// and share the rest equally (§12.8), so the second starts at
+		// 14.015625 + (478.125 - 24.703125) / 2.
+		cflow := g("grid-template-rows:20px 20px;grid-auto-flow:column", p("", "ab"), p("", "cd"), p("", "ef"))
+		check("grid-auto-flow: column fills a column before the next",
+			gat(cflow, 2)+" / "+gat(cflow, 4),
+			"0 592.08984375 / 240.7265625 607.08984375")
 		// AND `grid-template-rows` SIZES THE ROWS (D973): a 50px first row puts
 		// the second item 50px down; two `1fr` rows halve a 100px grid; 30% of
 		// it is 30px; and a 10px row is 10px however tall its text is.

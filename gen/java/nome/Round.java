@@ -1185,6 +1185,25 @@ public final class Round {
         }
         return 0;
     }
+    public static int rdGpSwap(nome.Port.Cells items, nome.Port.Cells out) {
+        // Every item's row and column swapped, in the placement's input and
+        // its answer (D974): what column flow placed as rows was columns.
+        int n = nome.Port.cellsLen(items) / 4;
+        int i = 0;
+        while (i < n) {
+            int r = nome.Port.cellsAt(items, i * 4);
+            int rspan = nome.Port.cellsAt(items, (i * 4) + 1);
+            int pr = nome.Port.cellsAt(out, i * 2);
+            nome.Port.cellsSet(items, i * 4, nome.Port.cellsAt(items, (i * 4) + 2));
+            nome.Port.cellsSet(items, (i * 4) + 1, nome.Port.cellsAt(items, (i * 4) + 3));
+            nome.Port.cellsSet(items, (i * 4) + 2, r);
+            nome.Port.cellsSet(items, (i * 4) + 3, rspan);
+            nome.Port.cellsSet(out, i * 2, nome.Port.cellsAt(out, (i * 2) + 1));
+            nome.Port.cellsSet(out, (i * 2) + 1, pr);
+            i += 1;
+        }
+        return 0;
+    }
     public static int rdGridWidths(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells intr, nome.Port.Cells gridcols, nome.Port.Cells widths, nome.Port.Cells gpitems, nome.Port.Cells gpout, nome.Port.Cells gpgrid, nome.Port.Cells tracks, nome.Port.Cells rtracks, nome.Port.Cells gitems, nome.Port.Cells sizes, nome.Port.Cells gscratch, int root, int inline, int dir) {
         // Every grid container's items placed and its columns sized
         // (D951): css-grid-2 §8.5's auto-placement by `gp-place`, the
@@ -1213,6 +1232,7 @@ public final class Round {
         while (b < n) {
             if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itGrid()) {
                 int explicit = rdGridTracks(gridcols, b, tracks);
+                int column = (Blocklayout.bmAt(model, b, Blocklayout.bmGridFlow()) & 2) / 2;
                 int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
                 int gap = Blocklayout.bmAt(model, b, Blocklayout.bmColGap());
                 int got = 0;
@@ -1225,14 +1245,33 @@ public final class Round {
                         int re = Blocklayout.bmAt(model, kid, Blocklayout.bmGridW());
                         int cs = Blocklayout.bmAt(model, kid, Blocklayout.bmGridX());
                         int ce = Blocklayout.bmAt(model, kid, Blocklayout.bmGridRow());
-                        Gridtemplate.tgPlacement(rs, re, gpitems);
-                        Gridtemplate.tgPlacement(cs, ce, gpitems);
+                        if (column == 1) {
+                            Gridtemplate.tgPlacement(cs, ce, gpitems);
+                            Gridtemplate.tgPlacement(rs, re, gpitems);
+                        } else {
+                            Gridtemplate.tgPlacement(rs, re, gpitems);
+                            Gridtemplate.tgPlacement(cs, ce, gpitems);
+                        }
                         got += 1;
                     }
                     k += 1;
                 }
                 // `dense` (D969) back-fills the holes earlier items left.
-                Gridplace.gpPlace(gpitems, explicit, Blocklayout.bmAt(model, b, Blocklayout.bmGridFlow()) & 1, gpout, gpgrid);
+                // `grid-auto-flow: column` (D974) IS ROW PLACEMENT
+                // TRANSPOSED: each item goes in with its axes swapped,
+                // against the explicit ROW count -- one where there is
+                // none -- and its answer is swapped back, so everything
+                // after this reads a grid placed in rows and columns.
+                if (column == 1) {
+                    int rowsEx = rdGridTracks(gridcols, -1 - b, rtracks);
+                    if (rowsEx < 1) {
+                        rowsEx = 1;
+                    }
+                    Gridplace.gpPlace(gpitems, rowsEx, Blocklayout.bmAt(model, b, Blocklayout.bmGridFlow()) & 1, gpout, gpgrid);
+                    rdGpSwap(gpitems, gpout);
+                } else {
+                    Gridplace.gpPlace(gpitems, explicit, Blocklayout.bmAt(model, b, Blocklayout.bmGridFlow()) & 1, gpout, gpgrid);
+                }
                 if (got > 0) {
                     int cols = Gridplace.gpColumns(gpitems, gpout, explicit);
                     int free = 0;
