@@ -62,6 +62,7 @@
                                    pw-close pw-ref pw-dict-open pw-dict-close
                                    pw-array-open pw-array-close pw-space
                                    pw-line pw-stream pw-xref pw-trailer]]
+            [nome.link :refer [lk-annot]]
             [nome.raster :refer [ra-evenodd]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot rem]]))
@@ -1078,6 +1079,39 @@
   (cells-push out 116) (cells-push out 115)
   (return 0))
 
+(defn ^I32 pd-n-annots [^:mut ^Cells out]
+  (cells-push out 47)
+  (cells-push out 65) (cells-push out 110) (cells-push out 110)
+  (cells-push out 111) (cells-push out 116) (cells-push out 115)
+  (return 0))
+
+;; A LINK ANNOTATION ROW (D956): the page, `lk-uri` or `lk-dest`, the rectangle
+;; in the file's space as `lk-flip` answers it -- x0 y0 x1 y1 in layout units --
+;; and where its target's bytes start in `abytes` and how many there are.
+(defn ^:pub ^I32 pd-annot-stride [] (return 8))
+
+(defn ^I32 pd-page-annots [^:mut ^Cells out ^Cells annots ^I32 afirst ^I32 q]
+  (comment "Page `q`'s `/Annots` array, Table 30's `(Optional) An array of")
+  (comment "annotation dictionaries`, by reference -- or nothing at all for a")
+  (comment "page with none, the key being optional.")
+  (let [^I32 an (quot (cells-len annots) (pd-annot-stride))
+        ^:mut ^I32 any 0
+        ^:mut ^I32 r 0]
+    (while (< r an)
+      (do (if (== (cells-at annots (* r (pd-annot-stride))) q)
+            (do (if (== any 0)
+                  (do (pd-n-annots out)
+                      (pw-space out)
+                      (pw-array-open out)
+                      (set any 1))
+                  (pw-space out))
+                (pw-ref out (+ afirst r))))
+          (set r (+ r 1))))
+    (if (== any 1)
+      (do (pw-array-close out)
+          (pw-space out)))
+    (return any)))
+
 (defn ^I32 pd-n-parent [^:mut ^Cells out]
   (cells-push out 47)
   (cells-push out 80) (cells-push out 97) (cells-push out 114)
@@ -1745,7 +1779,8 @@
                           ^:mut ^Cells zhead ^:mut ^Cells zprev
                           ^:mut ^Cells zbest ^:mut ^Cells ztoks
                           ^Cells patterns ^:mut ^Cells pobjs
-                          ^Cells forms ^Cells gbytes]
+                          ^Cells forms ^Cells gbytes ^Cells annots
+                          ^Cells abytes]
   (comment "A whole PDF from one content stream a page. Answers the CATALOG's")
   (comment "object number, which is what `/Root` in the trailer points at and")
   (comment "what a law can check the numbering against.")
@@ -1788,7 +1823,8 @@
       (cells-drop flags 0))
     (return (pd-body streams index sizes flags alphas imgbytes images
                      xobjects buf pbuf out xref flate zout ztmp zst zhead
-                     zprev zbest ztoks patterns pobjs forms gbytes))))
+                     zprev zbest ztoks patterns pobjs forms gbytes annots
+                     abytes))))
 
 (defn ^I32 pd-pages-of [^Cells streams ^Cells index ^Cells sizes
                         ^Cells fonts ^Cells alphas ^Cells xobjects
@@ -1797,7 +1833,7 @@
                         ^:mut ^Cells zst ^:mut ^Cells zhead
                         ^:mut ^Cells zprev ^:mut ^Cells zbest
                         ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
-                        ^Cells forms ^I32 ffirst]
+                        ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes]
   (comment "The content streams, the page tree and the catalog: what")
   (comment "`pd-body` writes once everything a page names is written.")
   (let [^I32 n (pd-pages index)]
@@ -1825,8 +1861,34 @@
                 (do (pd-stream-dict out many 0)
                     (pw-stream out buf))))
             (pw-close out)
-            (set p (+ p 1)))))
-    (comment "n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only")
+            (set p (+ p 1))))
+      (comment "AND THE LINK ANNOTATIONS (D956), one object each, after the")
+      (comment "streams and before the tree so that every page can name its")
+      (comment "own: row r is object `first-stream + n + r`, which is all a")
+      (comment "page needs to reference it. `pd-annot-stride` cells a row --")
+      (comment "the page, `lk-uri` or `lk-dest`, the rectangle in the file's")
+      (comment "space, and where the target's bytes are in `abytes`.")
+      (let [^I32 an (quot (cells-len annots) (pd-annot-stride))
+            ^:mut ^I32 r 0]
+        (while (< r an)
+          (do (pw-open out xref)
+              (let [^I32 at (* r (pd-annot-stride))
+                    ^I32 tstart (cells-at annots (+ at 6))
+                    ^I32 tlen (cells-at annots (+ at 7))
+                    ^:mut ^I32 c 0]
+                (cells-drop buf 0)
+                (while (< c 4)
+                  (do (cells-push buf (cells-at annots (+ (+ at 2) c)))
+                      (set c (+ c 1))))
+                (cells-drop ztmp 0)
+                (set c 0)
+                (while (< c tlen)
+                  (do (cells-push ztmp (cells-at abytes (+ tstart c)))
+                      (set c (+ c 1))))
+                (lk-annot out buf (cells-at annots (+ at 1)) ztmp))
+              (pw-close out)
+              (set r (+ r 1)))))
+      (comment "n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only")
     (comment "forward reference in the file rather than one per page.")
     (let [^I32 tree (pw-open out xref)]
       (pw-dict-open out)
@@ -1884,6 +1946,7 @@
               (pw-space out)
               (pd-resources out fonts alphas xobjects patterns pobjs q forms
                             ffirst)
+              (pd-page-annots out annots (+ first-stream n) q)
               (pd-n-contents out)
               (pw-space out)
               (comment "A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from")
@@ -1914,7 +1977,7 @@
         (comment "allow it; the fourth is the one that decides the name.")
         (let [^I32 table-at (pw-xref out xref)]
           (pw-trailer out xref root table-at))
-        (return root)))))
+        (return root))))))
 
 (defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -1925,7 +1988,8 @@
                           ^:mut ^Cells zhead ^:mut ^Cells zprev
                           ^:mut ^Cells zbest ^:mut ^Cells ztoks
                           ^Cells patterns ^:mut ^Cells pobjs
-                          ^Cells forms ^Cells gbytes]
+                          ^Cells forms ^Cells gbytes ^Cells annots
+                          ^Cells abytes]
   (comment "Everything after the fonts: images, patterns, content streams,")
   (comment "the page tree and the catalog. Answers the catalog's number, or")
   (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
@@ -2003,5 +2067,5 @@
             (set gk (+ gk 1))))
       (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
                            xref flate zout ztmp zst zhead zprev zbest ztoks
-                           patterns pobjs forms ffirst)))))
+                           patterns pobjs forms ffirst annots abytes)))))
 

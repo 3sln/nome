@@ -78,6 +78,8 @@ public sealed class Document {
     // pseudo pass reads rather than resolving its own.
     private System.Collections.Generic.Dictionary<int, int> wmOfEl =
         new System.Collections.Generic.Dictionary<int, int>();
+    // The link rectangles the text pass found (D956); the Go host has the rest.
+    internal nome.Port.Cells LinkRows = nome.Port.NewCells();
     private System.Collections.Generic.Dictionary<int, int> dirOfEl =
         new System.Collections.Generic.Dictionary<int, int>();
 
@@ -1825,6 +1827,7 @@ public sealed class Document {
                         nome.Port.Cells intr, int inline, int dir) {
         BoxTree(e);
         int n = BoxCount(e);
+        LinkRows = nome.Port.NewCells();
         // AND EVERY BOX'S INTRINSIC SIZES (D938); the Go host's comment has the rest.
         nome.Port.CellsDrop(intr, 0);
         for (int b = 0; b < n; b++) {
@@ -2161,6 +2164,7 @@ public sealed class Document {
                     int dupem = int.Parse(FaceAt(dfi)[1]);
                     var strokes = nome.Port.NewCells();
                     var dext = nome.Port.NewCells();
+                    nome.Port.Cells lext = nome.Port.NewCells();
                     int at = nome.Port.CellsLen(runs);
                     for (int i = 0; i < count; i++) {
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
@@ -2171,6 +2175,17 @@ public sealed class Document {
                             + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, i, tb, lbs);
                         int lstretch = nome.Para.PaLineStretch(cps, outp, i, ta[0], avail, indent);
                         int ng = nome.Para.PaRunOf(cps, buf, outp, owner, tb, i, lx, ly, lstretch, run);
+                        // AND WHERE A LINK'S TEXT IS (D956); the Go host has the rest.
+                        int link = LinkOf(tel, el);
+                        if (link >= 0 && nome.Para.PaRunExtent(cps, buf, outp, owner, tb, i, lx,
+                                lstretch, lext) == 1) {
+                            int asc = nome.Para.PaMetricAt(lmetrics, tb, 0);
+                            int desc = nome.Para.PaMetricAt(lmetrics, tb, 1);
+                            int lo = nome.Port.CellsAt(lext, 0), hi = nome.Port.CellsAt(lext, 1);
+                            foreach (int v in new int[] {link, b, lo, ly - asc, hi - lo, asc + desc}) {
+                                nome.Port.CellsPush(LinkRows, v);
+                            }
+                        }
                         if (decs.Count > 0 && nome.Para.PaRunExtent(cps, buf, outp, owner, tb, i, lx,
                                 lstretch, dext) == 1) {
                             foreach (int[] dec in decs) {
@@ -2400,6 +2415,24 @@ public sealed class Document {
                     System.Text.Encoding.UTF8.GetBytes(Value(el, prop).Trim())));
             }
         }
+    }
+
+    // The `<a href>` a text node is inside (D956); the Go host's `linkOf`.
+    private int LinkOf(int tel, int stop) {
+        for (int el = nome.Dom.NodeAt(Nodes, tel, nome.Dom.NfParent()); el >= 0;
+                el = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent())) {
+            if (nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
+                return -1;
+            }
+            string href = Attr(el, "href").Trim();
+            if (TagName(el) == "a" && !(href == "")) {
+                return el;
+            }
+            if (el == stop) {
+                return -1;
+            }
+        }
+        return -1;
     }
 
     // One `grid-*-start`/`-end` value as `tgLine` reads it (D951).

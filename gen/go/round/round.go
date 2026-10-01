@@ -1478,6 +1478,44 @@ func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, 
 	return got
 }
 
+func RdLinkStride() int32 {
+	return 6
+}
+
+func RdPlaceLinks(placed *port.Cells, links *port.Cells, out *port.Cells) int32 {
+	// Every link rectangle on its page (D956). `links` is the text
+	// pass's rows -- the `<a>` element, the paragraph whose line it is
+	// on, and the rectangle in that paragraph's border box -- and each
+	// goes wherever the paragraph was placed, as the glyphs it covers
+	// do: `db-glyphs` draws a box's runs from each of its placements.
+	// Out are six cells a row: the page, the element, and the
+	// rectangle on the page area. Answers how many.
+	port.CellsDrop(out, 0)
+	var n0 int32 = RdFpCount(placed)
+	var rows int32 = port.CellsLen(links) / RdLinkStride()
+	var r int32 = 0
+	var got int32 = 0
+	for r < rows {
+		var at int32 = r * RdLinkStride()
+		var para int32 = port.CellsAt(links, at+1)
+		var p int32 = 0
+		for p < n0 {
+			if RdFpAt(placed, p, RdFpBox()) == para {
+				port.CellsPush(out, RdFpAt(placed, p, RdFpPage()))
+				port.CellsPush(out, port.CellsAt(links, at))
+				port.CellsPush(out, RdFpAt(placed, p, RdFpInline())+port.CellsAt(links, at+2))
+				port.CellsPush(out, RdFpAt(placed, p, RdFpBlock())+port.CellsAt(links, at+3))
+				port.CellsPush(out, port.CellsAt(links, at+4))
+				port.CellsPush(out, port.CellsAt(links, at+5))
+				got += 1
+			}
+			p += 1
+		}
+		r += 1
+	}
+	return got
+}
+
 func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, sizes *port.Cells, avail int32, room int32, placed *port.Cells) int32 {
 	// Every fragment's placement on its page, in `rd-fp-*`'s five-cell
 	// record. Answers how many.

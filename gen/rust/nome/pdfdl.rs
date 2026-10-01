@@ -7,6 +7,7 @@ use crate::nome::cmap::*;
 use crate::nome::deflate::*;
 use crate::nome::displaylist::*;
 use crate::nome::fontsubset::*;
+use crate::nome::link::*;
 use crate::nome::pdffont::*;
 use crate::nome::pdfimage::*;
 use crate::nome::pdfwrite::*;
@@ -1007,6 +1008,46 @@ pub(crate) fn pd_n_contents(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 115);
     return 0;
 }
+pub(crate) fn pd_n_annots(mut out: &mut crate::port::Cells) -> i32 {
+    crate::port::cells_push(out, 47);
+    crate::port::cells_push(out, 65);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 110);
+    crate::port::cells_push(out, 111);
+    crate::port::cells_push(out, 116);
+    crate::port::cells_push(out, 115);
+    return 0;
+}
+pub fn pd_annot_stride() -> i32 {
+    return 8;
+}
+pub(crate) fn pd_page_annots(mut out: &mut crate::port::Cells, annots: &mut crate::port::Cells, afirst: i32, q: i32) -> i32 {
+    // Page `q`'s `/Annots` array, Table 30's `(Optional) An array of
+    // annotation dictionaries`, by reference -- or nothing at all for a
+    // page with none, the key being optional.
+    let an: i32 = crate::port::cells_len(annots) / pd_annot_stride();
+    let mut any: i32 = 0;
+    let mut r: i32 = 0;
+    while r < an {
+        if crate::port::cells_at(annots, r * pd_annot_stride()) == q {
+            if any == 0 {
+                pd_n_annots(out);
+                pw_space(out);
+                pw_array_open(out);
+                any = 1;
+            } else {
+                pw_space(out);
+            }
+            pw_ref(out, afirst + r);
+        }
+        r += 1;
+    }
+    if any == 1 {
+        pw_array_close(out);
+        pw_space(out);
+    }
+    return any;
+}
 pub(crate) fn pd_n_parent(mut out: &mut crate::port::Cells) -> i32 {
     crate::port::cells_push(out, 47);
     crate::port::cells_push(out, 80);
@@ -1756,7 +1797,7 @@ pub fn pd_font(face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port
     }
     return font;
 }
-pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut fbytes: &mut crate::port::Cells, mut lo: &mut crate::port::Cells, mut dir: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells) -> i32 {
+pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, face: &[u8], sub: &mut crate::port::Cells, keep: &mut crate::port::Cells, fname: &mut crate::port::Cells, uni: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, mut base: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells, mut flags: &mut crate::port::Cells, mut fbytes: &mut crate::port::Cells, mut lo: &mut crate::port::Cells, mut dir: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells) -> i32 {
     // A whole PDF from one content stream a page. Answers the CATALOG's
     // object number, which is what `/Root` in the trailer points at and
     // what a law can check the numbering against.
@@ -1799,9 +1840,9 @@ pub fn pd_file(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
     } else {
         crate::port::cells_drop(flags, 0);
     }
-    return pd_body(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes);
+    return pd_body(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes);
 }
-pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32) -> i32 {
+pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, ffirst: i32, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells) -> i32 {
     // The content streams, the page tree and the catalog: what
     // `pd-body` writes once everything a page names is written.
     let n: i32 = pd_pages(index);
@@ -1832,6 +1873,35 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
         }
         pw_close(out);
         p += 1;
+    }
+    // AND THE LINK ANNOTATIONS (D956), one object each, after the
+    // streams and before the tree so that every page can name its
+    // own: row r is object `first-stream + n + r`, which is all a
+    // page needs to reference it. `pd-annot-stride` cells a row --
+    // the page, `lk-uri` or `lk-dest`, the rectangle in the file's
+    // space, and where the target's bytes are in `abytes`.
+    let an: i32 = crate::port::cells_len(annots) / pd_annot_stride();
+    let mut r: i32 = 0;
+    while r < an {
+        pw_open(out, xref);
+        let at: i32 = r * pd_annot_stride();
+        let tstart: i32 = crate::port::cells_at(annots, at + 6);
+        let tlen: i32 = crate::port::cells_at(annots, at + 7);
+        let mut c: i32 = 0;
+        crate::port::cells_drop(buf, 0);
+        while c < 4 {
+            crate::port::cells_push(buf, crate::port::cells_at(annots, (at + 2) + c));
+            c += 1;
+        }
+        crate::port::cells_drop(ztmp, 0);
+        c = 0;
+        while c < tlen {
+            crate::port::cells_push(ztmp, crate::port::cells_at(abytes, tstart + c));
+            c += 1;
+        }
+        lk_annot(out, buf, crate::port::cells_at(annots, at + 1), ztmp);
+        pw_close(out);
+        r += 1;
     }
     // n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only
     // forward reference in the file rather than one per page.
@@ -1892,6 +1962,7 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
         pw_array_close(out);
         pw_space(out);
         pd_resources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst);
+        pd_page_annots(out, annots, first_stream + n, q);
         pd_n_contents(out);
         pw_space(out);
         // A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from
@@ -1925,7 +1996,7 @@ pub(crate) fn pd_pages_of(streams: &mut crate::port::Cells, index: &mut crate::p
     pw_trailer(out, xref, root, table_at);
     return root;
 }
-pub fn pd_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells) -> i32 {
+pub fn pd_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells, sizes: &mut crate::port::Cells, fonts: &mut crate::port::Cells, alphas: &mut crate::port::Cells, imgbytes: &mut crate::port::Cells, images: &mut crate::port::Cells, mut xobjects: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, mut pbuf: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut xref: &mut crate::port::Cells, flate: i32, mut zout: &mut crate::port::Cells, mut ztmp: &mut crate::port::Cells, mut zst: &mut crate::port::Cells, mut zhead: &mut crate::port::Cells, mut zprev: &mut crate::port::Cells, mut zbest: &mut crate::port::Cells, mut ztoks: &mut crate::port::Cells, patterns: &mut crate::port::Cells, mut pobjs: &mut crate::port::Cells, forms: &mut crate::port::Cells, gbytes: &mut crate::port::Cells, annots: &mut crate::port::Cells, abytes: &mut crate::port::Cells) -> i32 {
     // Everything after the fonts: images, patterns, content streams,
     // the page tree and the catalog. Answers the catalog's number, or
     // -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -2004,5 +2075,5 @@ pub fn pd_body(streams: &mut crate::port::Cells, index: &mut crate::port::Cells,
         }
         gk += 1;
     }
-    return pd_pages_of(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst);
+    return pd_pages_of(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes);
 }

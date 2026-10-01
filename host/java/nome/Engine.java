@@ -735,10 +735,41 @@ public final class Engine {
                 && nome.Port.cellsAt(fonts, nome.Port.cellsLen(fonts) - 1) < 0) {
             nome.Port.cellsDrop(fonts, nome.Port.cellsLen(fonts) - 1);
         }
+        // AND THE LINKS (D956); the Go host's comment has the rest.
+        nome.Port.Cells annots = nome.Port.newCells();
+        nome.Port.Cells abytes = nome.Port.newCells();
+        nome.Port.Cells placedLinks = nome.Port.newCells();
+        nome.Round.rdPlaceLinks(p.placedArena(), d.linkRows, placedLinks);
+        nome.Resources res = new nome.Resources(d.baseURL());
+        int lrows = nome.Port.cellsLen(placedLinks) / nome.Round.rdLinkStride();
+        for (int r = 0; r < lrows; r++) {
+            int at = r * nome.Round.rdLinkStride();
+            int pg = nome.Port.cellsAt(placedLinks, at);
+            String href = d.attr(nome.Port.cellsAt(placedLinks, at + 1), "href").trim();
+            if (href.startsWith("#")) {
+                continue;
+            }
+            String[] got = res.resolve(href);
+            if (got == null) {
+                continue;
+            }
+            String u = got[0];
+            nome.Port.Cells rect = nome.Port.newCells();
+            nome.Link.lkFlip(rect, nome.Port.cellsAt(placedLinks, at + 2), nome.Port.cellsAt(placedLinks, at + 3),
+                nome.Port.cellsAt(placedLinks, at + 4), nome.Port.cellsAt(placedLinks, at + 5), p.pageHeight(pg));
+            byte[] ub = u.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            for (int v : new int[] {pg, nome.Link.lkUri(), nome.Port.cellsAt(rect, 0), nome.Port.cellsAt(rect, 1),
+                    nome.Port.cellsAt(rect, 2), nome.Port.cellsAt(rect, 3), nome.Port.cellsLen(abytes), ub.length}) {
+                nome.Port.cellsPush(annots, v);
+            }
+            for (byte ch : ub) {
+                nome.Port.cellsPush(abytes, ch & 0xff);
+            }
+        }
         if (nome.Pdfdl.pdBody(streams, index, sizes, fonts, alphas, imgbytes,
                 images, xobjects, buf, nome.Port.newCells(), out, xref, 1, zout,
                 ztmp, zst, zhead, zprev, zbest, ztoks, patterns,
-                nome.Port.newCells(), gforms, gbytes) < 0) {
+                nome.Port.newCells(), gforms, gbytes, annots, abytes) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.cellsLen(out)];

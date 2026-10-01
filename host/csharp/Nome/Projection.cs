@@ -61,6 +61,7 @@ public sealed class Projection {
 
     /// <summary>The TEXT stage's glyph-and-character pairs.</summary>
     public nome.Port.Cells UniPairs() { return uni; }
+    internal nome.Port.Cells PlacedArena() { return placed; }
 
     /// <summary>A page's block room. THE FIRST PAGE MAY DIFFER FROM THE
     /// REST.</summary>

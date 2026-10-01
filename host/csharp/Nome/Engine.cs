@@ -871,10 +871,41 @@ public sealed class Engine {
                 && nome.Port.CellsAt(fonts, nome.Port.CellsLen(fonts) - 1) < 0) {
             nome.Port.CellsDrop(fonts, nome.Port.CellsLen(fonts) - 1);
         }
+        // AND THE LINKS (D956); the Go host's comment has the rest.
+        nome.Port.Cells annots = nome.Port.NewCells();
+        nome.Port.Cells abytes = nome.Port.NewCells();
+        nome.Port.Cells placedLinks = nome.Port.NewCells();
+        nome.Round.RdPlaceLinks(p.PlacedArena(), d.LinkRows, placedLinks);
+        nome.Resources res = new nome.Resources(d.BaseURL());
+        int lrows = nome.Port.CellsLen(placedLinks) / nome.Round.RdLinkStride();
+        for (int r = 0; r < lrows; r++) {
+            int at = r * nome.Round.RdLinkStride();
+            int pg = nome.Port.CellsAt(placedLinks, at);
+            string href = d.Attr(nome.Port.CellsAt(placedLinks, at + 1), "href").Trim();
+            if (href.StartsWith("#")) {
+                continue;
+            }
+            string[] got = res.Resolve(href);
+            if (got == null) {
+                continue;
+            }
+            string u = got[0];
+            nome.Port.Cells rect = nome.Port.NewCells();
+            nome.Link.LkFlip(rect, nome.Port.CellsAt(placedLinks, at + 2), nome.Port.CellsAt(placedLinks, at + 3),
+                nome.Port.CellsAt(placedLinks, at + 4), nome.Port.CellsAt(placedLinks, at + 5), p.PageHeight(pg));
+            byte[] ub = System.Text.Encoding.UTF8.GetBytes(u);
+            foreach (int v in new int[] {pg, nome.Link.LkUri(), nome.Port.CellsAt(rect, 0), nome.Port.CellsAt(rect, 1),
+                    nome.Port.CellsAt(rect, 2), nome.Port.CellsAt(rect, 3), nome.Port.CellsLen(abytes), ub.Length}) {
+                nome.Port.CellsPush(annots, v);
+            }
+            foreach (byte ch in ub) {
+                nome.Port.CellsPush(abytes, ch & 0xff);
+            }
+        }
         if (nome.Pdfdl.PdBody(streams, index, sizes, fonts, alphas, imgbytes,
                 images, xobjects, buf, nome.Port.NewCells(), outp, xref, 1, zout,
                 ztmp, zst, zhead, zprev, zbest, ztoks, patterns,
-                nome.Port.NewCells(), gforms, gbytes) < 0) {
+                nome.Port.NewCells(), gforms, gbytes, annots, abytes) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.CellsLen(outp)];

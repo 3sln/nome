@@ -1398,6 +1398,42 @@ pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut cra
     }
     return got;
 }
+pub fn rd_link_stride() -> i32 {
+    return 6;
+}
+pub fn rd_place_links(placed: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Every link rectangle on its page (D956). `links` is the text
+    // pass's rows -- the `<a>` element, the paragraph whose line it is
+    // on, and the rectangle in that paragraph's border box -- and each
+    // goes wherever the paragraph was placed, as the glyphs it covers
+    // do: `db-glyphs` draws a box's runs from each of its placements.
+    // Out are six cells a row: the page, the element, and the
+    // rectangle on the page area. Answers how many.
+    crate::port::cells_drop(out, 0);
+    let n0: i32 = rd_fp_count(placed);
+    let rows: i32 = crate::port::cells_len(links) / rd_link_stride();
+    let mut r: i32 = 0;
+    let mut got: i32 = 0;
+    while r < rows {
+        let at: i32 = r * rd_link_stride();
+        let para: i32 = crate::port::cells_at(links, at + 1);
+        let mut p: i32 = 0;
+        while p < n0 {
+            if rd_fp_at(placed, p, rd_fp_box()) == para {
+                crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_page()));
+                crate::port::cells_push(out, crate::port::cells_at(links, at));
+                crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(links, at + 2));
+                crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(links, at + 3));
+                crate::port::cells_push(out, crate::port::cells_at(links, at + 4));
+                crate::port::cells_push(out, crate::port::cells_at(links, at + 5));
+                got += 1;
+            }
+            p += 1;
+        }
+        r += 1;
+    }
+    return got;
+}
 pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, sizes: &mut crate::port::Cells, avail: i32, room: i32, mut placed: &mut crate::port::Cells) -> i32 {
     // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
     // record. Answers how many.

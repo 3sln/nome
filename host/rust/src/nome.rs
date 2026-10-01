@@ -32,6 +32,7 @@ use crate::nome::linebox;
 use crate::nome::fragment;
 use crate::nome::lu;
 use crate::nome::round;
+use crate::nome::link;
 use crate::nome::gridtemplate;
 use crate::nome::flexmain;
 use crate::nome::flexcross;
@@ -1239,6 +1240,8 @@ pub struct Document {
     /// for.
     wm_of: HashMap<i32, i32>,
     dir_of: HashMap<i32, i32>,
+    /// The link rectangles the text pass found (D956); the Go host has the rest.
+    link_rows: port::Cells,
     cnames: port::Cells,
     ctext: port::Cells,
     lys: Vec<(i32, port::Cells)>,
@@ -1469,6 +1472,7 @@ impl Document {
             resolved: false,
             wm_of: HashMap::new(),
             dir_of: HashMap::new(),
+            link_rows: port::Cells::new(),
             cnames: port::Cells::new(),
             ctext: port::Cells::new(),
             lys: Vec::new(),
@@ -2157,6 +2161,41 @@ impl Engine {
             let last = port::cells_len(&fonts) - 1;
             port::cells_drop(&mut fonts, last);
         }
+        // AND THE LINKS (D956); the Go host's comment has the rest.
+        let mut annots = port::Cells::new();
+        let mut abytes = port::Cells::new();
+        {
+            let mut placed_links = port::Cells::new();
+            round::rd_place_links(&mut p.placed, &mut d.link_rows, &mut placed_links);
+            let base = d.base_url();
+            let res = resources::Resources::new(&base);
+            let rows = port::cells_len(&placed_links) / round::rd_link_stride();
+            for r in 0..rows {
+                let at = r * round::rd_link_stride();
+                let pg = port::cells_at(&placed_links, at);
+                let a = port::cells_at(&placed_links, at + 1);
+                let href = d.attr(a, "href").trim().to_string();
+                if href.starts_with('#') {
+                    continue;
+                }
+                let u = match res.resolve(&href) {
+                    Some((u, _)) => u,
+                    None => continue,
+                };
+                let mut rect = port::Cells::new();
+                let (x, y) = (port::cells_at(&placed_links, at + 2), port::cells_at(&placed_links, at + 3));
+                let (w, h) = (port::cells_at(&placed_links, at + 4), port::cells_at(&placed_links, at + 5));
+                link::lk_flip(&mut rect, x, y, w, h, p.page_height(pg));
+                for v in [pg, link::lk_uri(), port::cells_at(&rect, 0), port::cells_at(&rect, 1),
+                          port::cells_at(&rect, 2), port::cells_at(&rect, 3),
+                          port::cells_len(&abytes), u.len() as i32] {
+                    port::cells_push(&mut annots, v);
+                }
+                for c in u.bytes() {
+                    port::cells_push(&mut abytes, c as i32);
+                }
+            }
+        }
         if pdfdl::pd_body(&mut streams, &mut index, &mut sizes, &mut fonts,
                           &mut alphas, &mut imgbytes, &mut images,
                           &mut xobjects, &mut buf, &mut port::Cells::new(),
@@ -2164,7 +2203,7 @@ impl Engine {
                           &mut zst, &mut zhead, &mut zprev, &mut zbest,
                           &mut ztoks, &mut patterns,
                           &mut port::Cells::new(), &mut gforms,
-                          &mut gbytes) < 0 {
+                          &mut gbytes, &mut annots, &mut abytes) < 0 {
             return Vec::new();
         }
         let n = port::cells_len(&mut out);
@@ -5741,6 +5780,7 @@ impl Document {
                      inline: i32, dir: i32) -> i32 {
         self.box_tree(e);
         let n = self.box_count(e);
+        self.link_rows = port::Cells::new();
         // AND EVERY BOX'S INTRINSIC SIZES (D938); the Go host's comment has the rest.
         port::cells_drop(intr, 0);
         for _ in 0..n {
@@ -6152,6 +6192,8 @@ impl Document {
                     let dupem = self.face_at(dfi).1;
                     let mut strokes = port::Cells::new();
                     let mut ext = port::Cells::new();
+                    let mut lext = port::Cells::new();
+                    let link = self.link_of(tel, el);
                     let at = port::cells_len(runs);
                     for i in 0..count {
                         // EACH LINE'S OWN TOP AND BASELINE (D896).
@@ -6171,6 +6213,18 @@ impl Document {
                                                           &mut owner, tb, i, x0 + off,
                                                           y0 + top + above, stretch,
                                                           &mut run);
+                        // AND WHERE A LINK'S TEXT IS (D956); the Go host has the rest.
+                        if link >= 0
+                            && para::pa_run_extent(&mut cps, &mut buf, &mut out, &mut owner,
+                                                   tb, i, x0 + off, stretch, &mut lext) == 1
+                        {
+                            let asc = para::pa_metric_at(&mut lmetrics, tb, 0);
+                            let desc = para::pa_metric_at(&mut lmetrics, tb, 1);
+                            let (lo, hi) = (port::cells_at(&lext, 0), port::cells_at(&lext, 1));
+                            for v in [link, b, lo, y0 + top + above - asc, hi - lo, asc + desc] {
+                                port::cells_push(&mut self.link_rows, v);
+                            }
+                        }
                         if !decs.is_empty()
                             && para::pa_run_extent(&mut cps, &mut buf, &mut out, &mut owner,
                                                    tb, i, x0 + off, stretch, &mut ext) == 1
@@ -6370,6 +6424,24 @@ impl Document {
                 port::cells_push(into, c);
             }
         }
+    }
+
+    /// The `<a href>` a text node is inside (D956); the Go host's `linkOf`.
+    fn link_of(&mut self, tel: i32, stop: i32) -> i32 {
+        let mut el = dom::node_at(&mut self.nodes, tel, dom::nf_parent());
+        while el >= 0 {
+            if dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
+                return -1;
+            }
+            if self.tag_name(el) == "a" && !self.attr(el, "href").trim().is_empty() {
+                return el;
+            }
+            if el == stop {
+                return -1;
+            }
+            el = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+        }
+        -1
     }
 
     /// One `grid-*-start`/`-end` value as `tg_line` reads it (D951).

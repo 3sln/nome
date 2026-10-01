@@ -1382,6 +1382,42 @@ public final class Round {
         }
         return got;
     }
+    public static int rdLinkStride() {
+        return 6;
+    }
+    public static int rdPlaceLinks(nome.Port.Cells placed, nome.Port.Cells links, nome.Port.Cells out) {
+        // Every link rectangle on its page (D956). `links` is the text
+        // pass's rows -- the `<a>` element, the paragraph whose line it is
+        // on, and the rectangle in that paragraph's border box -- and each
+        // goes wherever the paragraph was placed, as the glyphs it covers
+        // do: `db-glyphs` draws a box's runs from each of its placements.
+        // Out are six cells a row: the page, the element, and the
+        // rectangle on the page area. Answers how many.
+        nome.Port.cellsDrop(out, 0);
+        int n0 = rdFpCount(placed);
+        int rows = nome.Port.cellsLen(links) / rdLinkStride();
+        int r = 0;
+        int got = 0;
+        while (r < rows) {
+            int at = r * rdLinkStride();
+            int para = nome.Port.cellsAt(links, at + 1);
+            int p = 0;
+            while (p < n0) {
+                if (rdFpAt(placed, p, rdFpBox()) == para) {
+                    nome.Port.cellsPush(out, rdFpAt(placed, p, rdFpPage()));
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(links, at));
+                    nome.Port.cellsPush(out, rdFpAt(placed, p, rdFpInline()) + nome.Port.cellsAt(links, at + 2));
+                    nome.Port.cellsPush(out, rdFpAt(placed, p, rdFpBlock()) + nome.Port.cellsAt(links, at + 3));
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(links, at + 4));
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(links, at + 5));
+                    got += 1;
+                }
+                p += 1;
+            }
+            r += 1;
+        }
+        return got;
+    }
     public static int rdPlacements(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells sizes, int avail, int room, nome.Port.Cells placed) {
         // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
         // record. Answers how many.

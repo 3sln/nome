@@ -46,6 +46,7 @@ import (
 	"nome/jpeg"
 	"nome/layers"
 	"nome/linebox"
+	"nome/link"
 	"nome/lines"
 	// AND AGAIN UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
 	lnk "nome/lines"
@@ -88,6 +89,10 @@ import (
 // answers. SPEC §2.1 -- self-contained and offline, so that `project` opens
 // nothing and reads nothing.
 type Document struct {
+	// THE LINK RECTANGLES THE TEXT PASS FOUND (D956), `rd-link-stride`'s rows
+	// in each paragraph's border box, for `Emit` to place and annotate.
+	linkRows *port.Cells
+
 	// THE `list-item` COUNTER'S VALUES AND THE PREDEFINED SYMBOLS, made the
 	// first time a marker asks (D862).
 	liValues  map[int32]int32
@@ -3884,6 +3889,23 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 	blocklayout.BmSetFlexWrap(model, row, wrap, cgap)
 }
 
+// linkOf is the `<a href>` a text node is inside (D956), up to and including
+// its paragraph's element, or -1.
+func (d *Document) linkOf(tel, stop int32) int32 {
+	for el := dom.NodeAt(d.Nodes, tel, dom.NfParent()); el >= 0; el = dom.NodeAt(d.Nodes, el, dom.NfParent()) {
+		if dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
+			return -1
+		}
+		if d.tagOf(el) == "a" && strings.TrimSpace(d.attr(el, "href")) != "" {
+			return el
+		}
+		if el == stop {
+			return -1
+		}
+	}
+	return -1
+}
+
 // gridLine is one `grid-*-start` or `-end` value as `tg-line` reads it (D951).
 func (d *Document) gridLine(el int32, prop string) int32 {
 	v := strings.TrimSpace(d.Value(el, prop))
@@ -3980,6 +4002,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	texts, runs, uni, atomics, intr *port.Cells, inline, dir int32) int32 {
 	d.BoxTree(e)
 	n := boxtree.BxCount(d.boxes)
+	d.linkRows = port.NewCells()
 	// AND EVERY BOX'S INTRINSIC SIZES (D938), a row a box -- the paragraphs'
 	// measured here, the only place with a shaped buffer, and the rest folded
 	// by `in-fill` once the pass is done.
@@ -4399,7 +4422,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				dface := d.FaceBytes(int(boxFace[tb]))
 				_, dupem, _ := d.FaceAt(int(boxFace[tb]))
 				strokes := port.NewCells()
-				ext := port.NewCells()
+				ext, lext := port.NewCells(), port.NewCells()
 				at := port.CellsLen(runs)
 				for i := int32(0); i < count; i++ {
 					// A BASELINE AND NOT A LINE TOP: a glyph's origin sits on
@@ -4414,6 +4437,19 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 						para.PaBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs)
 					stretch := para.PaLineStretch(cps, out, i, align, avail, indent)
 					n := para.PaRunOf(cps, buf, out, owner, tb, i, lx, ly, stretch, run)
+					// AND WHERE A LINK'S TEXT IS (D956): the pen before its first
+					// glyph and after its last on this line, its own ascent above
+					// the baseline and descent below -- the content area a reader
+					// highlights, one rectangle a text box a line.
+					if a := d.linkOf(tel, el); a >= 0 && para.PaRunExtent(cps, buf, out,
+						owner, tb, i, lx, stretch, lext) == 1 {
+						asc := para.PaMetricAt(lmetrics, tb, 0)
+						desc := para.PaMetricAt(lmetrics, tb, 1)
+						lo, hi := port.CellsAt(lext, 0), port.CellsAt(lext, 1)
+						for _, v := range []int32{a, b, lo, ly - asc, hi - lo, asc + desc} {
+							port.CellsPush(d.linkRows, v)
+						}
+					}
 					if len(decs) > 0 && para.PaRunExtent(cps, buf, out, owner, tb, i, lx,
 						stretch, ext) == 1 {
 						for _, dec := range decs {
@@ -7780,9 +7816,43 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	for port.CellsLen(fonts) > 0 && port.CellsAt(fonts, port.CellsLen(fonts)-1) < 0 {
 		port.CellsDrop(fonts, port.CellsLen(fonts)-1)
 	}
+	// AND THE LINKS (D956): each text rectangle placed on its page, turned
+	// into the file's space by `lk-flip`, and written as a URI action to the
+	// `href` resolved against the document's base. A same-document `#name`
+	// wants a named destination, which the file does not have yet, so it is
+	// not written.
+	annots, abytes := port.NewCells(), port.NewCells()
+	if d.linkRows != nil {
+		placedLinks := port.NewCells()
+		round.RdPlaceLinks(p.placed, d.linkRows, placedLinks)
+		res := resources.New(d.baseURL())
+		for r := int32(0); r < port.CellsLen(placedLinks)/round.RdLinkStride(); r++ {
+			at := r * round.RdLinkStride()
+			pg := port.CellsAt(placedLinks, at)
+			href := strings.TrimSpace(d.attr(port.CellsAt(placedLinks, at+1), "href"))
+			if strings.HasPrefix(href, "#") {
+				continue
+			}
+			u, _, ok := res.Resolve(href)
+			if !ok {
+				continue
+			}
+			rect := port.NewCells()
+			link.LkFlip(rect, port.CellsAt(placedLinks, at+2), port.CellsAt(placedLinks, at+3),
+				port.CellsAt(placedLinks, at+4), port.CellsAt(placedLinks, at+5), p.PageHeight(pg))
+			for _, v := range []int32{pg, link.LkUri(), port.CellsAt(rect, 0), port.CellsAt(rect, 1),
+				port.CellsAt(rect, 2), port.CellsAt(rect, 3), port.CellsLen(abytes), int32(len(u))} {
+				port.CellsPush(annots, v)
+			}
+			for _, c := range []byte(u) {
+				port.CellsPush(abytes, int32(c))
+			}
+		}
+	}
 	if pdfdl.PdBody(streams, index, sizes, fonts, alphas, imgbytes, images,
 		xobjects, buf, port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead,
-		zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes) < 0 {
+		zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots,
+		abytes) < 0 {
 		return nil
 	}
 	file := make([]byte, port.CellsLen(out))

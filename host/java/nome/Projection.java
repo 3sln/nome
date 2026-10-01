@@ -63,6 +63,7 @@ public final class Projection {
 
     /** The TEXT stage's glyph-and-character pairs. */
     public nome.Port.Cells uniPairs() { return uni; }
+    nome.Port.Cells placedArena() { return placed; }
 
     /** A page's block room. THE FIRST PAGE MAY DIFFER FROM THE REST. */
     public int pageHeight(int page) {

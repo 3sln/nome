@@ -3200,6 +3200,54 @@ func main() {
 		}
 		check("and a column span is as wide as its columns", got, "150")
 	}
+	// AND A LINK IS AN ANNOTATION (D956): `nome.link` has written the
+	// dictionary since D759 and nothing found an `<a>`'s rectangles. One per
+	// text box per line, so `<a>the <b>docs</b> here</a>` is three touching
+	// ones; each starts at its first glyph and carries the resolved `href`;
+	// the page names them in `/Annots`; and a `#name` link, which wants a
+	// destination the file does not have yet, writes none.
+	{
+		pdf := string(dtDoc(`<p>see <a href="x/y">the <b>docs</b> here</a> and <a href="#top">top</a></p>`))
+		annots := regexp.MustCompile(`/Subtype /Link /Rect \[([0-9.]+) [0-9.]+ ([0-9.]+) [0-9.]+\][^\n]*?/URI \(([^)]*)\)`).FindAllStringSubmatch(pdf, -1)
+		got := fmt.Sprint(len(annots))
+		if len(annots) == 3 {
+			got = fmt.Sprintln(len(annots), annots[0][1], annots[0][2] == annots[1][1], annots[1][2] == annots[2][1], annots[0][3])
+		}
+		check("a link is an annotation per text box per line",
+			got, "3 23.37890625 true true https://example.org/t/x/y\n")
+		check("and its page names them in /Annots",
+			fmt.Sprint(regexp.MustCompile(`/Annots \[[0-9]+ 0 R [0-9]+ 0 R [0-9]+ 0 R\]`).MatchString(pdf)), "true")
+		// AND THE RECTANGLE IS WHERE THE TEXT IS: in a paragraph 40px in and a
+		// line down, it starts at its first glyph and spans that glyph's
+		// baseline -- and `/Annots` names the very objects that are the links.
+		moved := string(dtDoc(`<p>x</p><div style="margin-left:40px"><p><a href="https://example.com/">go</a></p></div>`))
+		mr := regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Annot /Subtype /Link /Rect \[([0-9.]+) ([0-9.]+) [0-9.]+ ([0-9.]+)\]`).FindStringSubmatch(moved)
+		gl := regexp.MustCompile(`1 0 0 1 ([0-9.]+) ([0-9.]+) Tm`).FindAllStringSubmatch(moved, -1)
+		got = "no link"
+		if mr != nil && len(gl) >= 2 {
+			lo, _ := strconv.ParseFloat(mr[3], 64)
+			hi, _ := strconv.ParseFloat(mr[4], 64)
+			base, _ := strconv.ParseFloat(gl[1][2], 64)
+			refs := regexp.MustCompile(`/Annots \[([0-9]+) 0 R\]`).FindStringSubmatch(moved)
+			got = fmt.Sprintln(mr[2] == gl[1][1], lo < base && base < hi, refs != nil && refs[1] == mr[1])
+		}
+		check("and its rectangle is where its text is, named by its page",
+			got, "true true true\n")
+		// A LINK ACROSS TWO LINES IS TWO RECTANGLES, one a line.
+		wrapped := string(dtDoc(`<p style="width:60px"><a href="https://example.com/">one two three</a></p>`))
+		lows := map[string]bool{}
+		for _, m := range regexp.MustCompile(`/Subtype /Link /Rect \[[0-9.]+ ([0-9.]+)`).FindAllStringSubmatch(wrapped, -1) {
+			lows[m[1]] = true
+		}
+		check("and a link across lines is a rectangle a line",
+			fmt.Sprintln(strings.Count(wrapped, "/Subtype /Link"), len(lows)), "3 3\n")
+		// AND A DOCUMENT WITH NO LINK HAS NO `/Annots` AT ALL, the key being
+		// optional -- asserted on a file that is otherwise whole.
+		plain := string(dtDoc(`<p>no links</p>`))
+		check("and a page with none has no /Annots",
+			fmt.Sprint(strings.Contains(plain, "/Annots"), strings.HasPrefix(plain, "%PDF"), strings.Contains(plain, "%%EOF")),
+			"false true true")
+	}
 	tall := `<p>ab<span style="font-size:32px;line-height:40px">cd</span></p><p>x</p>`
 	flat := `<p>abcd</p><p>x</p>`
 	check("a line holding a taller span is taller",

@@ -10,6 +10,7 @@ import (
 	"nome/deflate"
 	"nome/displaylist"
 	"nome/fontsubset"
+	"nome/link"
 	"nome/pdffont"
 	"nome/pdfimage"
 	"nome/pdfwrite"
@@ -1065,6 +1066,49 @@ func pdNContents(out *port.Cells) int32 {
 	return 0
 }
 
+func pdNAnnots(out *port.Cells) int32 {
+	port.CellsPush(out, 47)
+	port.CellsPush(out, 65)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 110)
+	port.CellsPush(out, 111)
+	port.CellsPush(out, 116)
+	port.CellsPush(out, 115)
+	return 0
+}
+
+func PdAnnotStride() int32 {
+	return 8
+}
+
+func pdPageAnnots(out *port.Cells, annots *port.Cells, afirst int32, q int32) int32 {
+	// Page `q`'s `/Annots` array, Table 30's `(Optional) An array of
+	// annotation dictionaries`, by reference -- or nothing at all for a
+	// page with none, the key being optional.
+	var an int32 = port.CellsLen(annots) / PdAnnotStride()
+	var any int32 = 0
+	var r int32 = 0
+	for r < an {
+		if port.CellsAt(annots, r*PdAnnotStride()) == q {
+			if any == 0 {
+				pdNAnnots(out)
+				pdfwrite.PwSpace(out)
+				pdfwrite.PwArrayOpen(out)
+				any = 1
+			} else {
+				pdfwrite.PwSpace(out)
+			}
+			pdfwrite.PwRef(out, afirst+r)
+		}
+		r += 1
+	}
+	if any == 1 {
+		pdfwrite.PwArrayClose(out)
+		pdfwrite.PwSpace(out)
+	}
+	return any
+}
+
 func pdNParent(out *port.Cells) int32 {
 	port.CellsPush(out, 47)
 	port.CellsPush(out, 80)
@@ -1843,7 +1887,7 @@ func PdFont(face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, u
 	return font
 }
 
-func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells) int32 {
+func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells) int32 {
 	// A whole PDF from one content stream a page. Answers the CATALOG's
 	// object number, which is what `/Root` in the trailer points at and
 	// what a law can check the numbering against.
@@ -1886,10 +1930,10 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 	} else {
 		port.CellsDrop(flags, 0)
 	}
-	return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes)
+	return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes)
 }
 
-func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32) int32 {
+func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells) int32 {
 	// The content streams, the page tree and the catalog: what
 	// `pd-body` writes once everything a page names is written.
 	var n int32 = PdPages(index)
@@ -1920,6 +1964,35 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		}
 		pdfwrite.PwClose(out)
 		p += 1
+	}
+	// AND THE LINK ANNOTATIONS (D956), one object each, after the
+	// streams and before the tree so that every page can name its
+	// own: row r is object `first-stream + n + r`, which is all a
+	// page needs to reference it. `pd-annot-stride` cells a row --
+	// the page, `lk-uri` or `lk-dest`, the rectangle in the file's
+	// space, and where the target's bytes are in `abytes`.
+	var an int32 = port.CellsLen(annots) / PdAnnotStride()
+	var r int32 = 0
+	for r < an {
+		pdfwrite.PwOpen(out, xref)
+		var at int32 = r * PdAnnotStride()
+		var tstart int32 = port.CellsAt(annots, at+6)
+		var tlen int32 = port.CellsAt(annots, at+7)
+		var c int32 = 0
+		port.CellsDrop(buf, 0)
+		for c < 4 {
+			port.CellsPush(buf, port.CellsAt(annots, (at+2)+c))
+			c += 1
+		}
+		port.CellsDrop(ztmp, 0)
+		c = 0
+		for c < tlen {
+			port.CellsPush(ztmp, port.CellsAt(abytes, tstart+c))
+			c += 1
+		}
+		link.LkAnnot(out, buf, port.CellsAt(annots, at+1), ztmp)
+		pdfwrite.PwClose(out)
+		r += 1
 	}
 	// n+1: the `Pages` node. BEFORE THE PAGES, so `/Kids` is the only
 	// forward reference in the file rather than one per page.
@@ -1980,6 +2053,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		pdfwrite.PwArrayClose(out)
 		pdfwrite.PwSpace(out)
 		pdResources(out, fonts, alphas, xobjects, patterns, pobjs, q, forms, ffirst)
+		pdPageAnnots(out, annots, firstStream+n, q)
 		pdNContents(out)
 		pdfwrite.PwSpace(out)
 		// A PAGE'S STREAM IS THE `q`th ONE WRITTEN, counted from
@@ -2014,7 +2088,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	return root
 }
 
-func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells) int32 {
+func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells) int32 {
 	// Everything after the fonts: images, patterns, content streams,
 	// the page tree and the catalog. Answers the catalog's number, or
 	// -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -2093,5 +2167,5 @@ func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *po
 		}
 		gk += 1
 	}
-	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst)
+	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes)
 }

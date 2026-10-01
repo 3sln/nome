@@ -1148,6 +1148,7 @@ public final class Document {
                         int inline, int dir) {
         boxTree(e);
         int n = boxCount(e);
+        linkRows = nome.Port.newCells();
         // AND EVERY BOX'S INTRINSIC SIZES (D938); the Go host's comment has the rest.
         nome.Port.cellsDrop(intr, 0);
         for (int b = 0; b < n; b++) {
@@ -1486,6 +1487,7 @@ public final class Document {
                     int dupem = Integer.parseInt(faceAt(dfi)[1]);
                     nome.Port.Cells strokes = nome.Port.newCells();
                     nome.Port.Cells ext = nome.Port.newCells();
+                    nome.Port.Cells lext = nome.Port.newCells();
                     int at = nome.Port.cellsLen(runs);
                     for (int i = 0; i < count; i++) {
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
@@ -1496,6 +1498,17 @@ public final class Document {
                             + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs);
                         int stretch = nome.Para.paLineStretch(cps, out, i, ta[0], avail, indent);
                         int ng = nome.Para.paRunOf(cps, buf, out, owner, tb, i, lx, ly, stretch, run);
+                        // AND WHERE A LINK'S TEXT IS (D956); the Go host has the rest.
+                        int link = linkOf(tel, el);
+                        if (link >= 0 && nome.Para.paRunExtent(cps, buf, out, owner, tb, i, lx,
+                                stretch, lext) == 1) {
+                            int asc = nome.Para.paMetricAt(lmetrics, tb, 0);
+                            int desc = nome.Para.paMetricAt(lmetrics, tb, 1);
+                            int lo = nome.Port.cellsAt(lext, 0), hi = nome.Port.cellsAt(lext, 1);
+                            for (int v : new int[] {link, b, lo, ly - asc, hi - lo, asc + desc}) {
+                                nome.Port.cellsPush(linkRows, v);
+                            }
+                        }
                         if (!decs.isEmpty() && nome.Para.paRunExtent(cps, buf, out, owner, tb, i, lx,
                                 stretch, ext) == 1) {
                             for (int[] dec : decs) {
@@ -1728,6 +1741,24 @@ public final class Document {
                     value(el, prop).trim().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
             }
         }
+    }
+
+    // The `<a href>` a text node is inside (D956); the Go host's `linkOf`.
+    private int linkOf(int tel, int stop) {
+        for (int el = nome.Dom.nodeAt(nodes, tel, nome.Dom.nfParent()); el >= 0;
+                el = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent())) {
+            if (nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
+                return -1;
+            }
+            String href = attr(el, "href").trim();
+            if (tagName(el).equals("a") && !(href.isEmpty())) {
+                return el;
+            }
+            if (el == stop) {
+                return -1;
+            }
+        }
+        return -1;
     }
 
     // One `grid-*-start`/`-end` value as `tgLine` reads it (D951).
@@ -5629,6 +5660,8 @@ public final class Document {
     /// pseudo pass reads rather than resolving its own: a pseudo-element
     /// inherits both, and the logical fold needs them before any winner.
     private java.util.Map<Integer, Integer> wmOfEl = new java.util.HashMap<>();
+    // The link rectangles the text pass found (D956); the Go host has the rest.
+    nome.Port.Cells linkRows = nome.Port.newCells();
     private java.util.Map<Integer, Integer> dirOfEl =
         new java.util.HashMap<>();
 
