@@ -78,7 +78,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 52))
+(defn ^:pub ^I32 bm-stride [] (return 53))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -234,6 +234,10 @@
 ;; alignment: `normal` is `stretch` for a grid item that is not replaced
 ;; (css-align-3 §6.1.4), so that is the default.
 (defn ^:pub ^I32 bm-justify-self [] (return 51))
+;; AND WHETHER `rd-shrink-inline-blocks` WROTE THE INLINE SIZE (D967): a width
+;; it decided is not the author's, so a later pass -- with an inner
+;; inline-block's own width now known -- may decide it again.
+(defn ^:pub ^I32 bm-shrunk [] (return 52))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -601,6 +605,7 @@
     (cells-push model (ca-stretch))
     (cells-push model (sz-auto))
     (cells-push model (ca-stretch))
+    (cells-push model 0)
     (return row)))
 
 (defn ^:pub ^I32 bm-set-grid-lines [^:mut ^Cells model ^I32 box ^I32 cs ^I32 ce

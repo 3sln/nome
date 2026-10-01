@@ -63,7 +63,7 @@
                                       bm-flex-dir bm-col-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
-                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify
+                                      bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk
                                       bm-grid-w]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
             [nome.flexmain :refer [mn-spread]]
@@ -1202,22 +1202,41 @@
           (set b (+ b 1))))
     (if (< root 0)
       (return 0))
+    (comment "A WIDTH THIS WROTE IS `auto` AGAIN WHILE THE FILL IS MEASURED")
+    (comment "(D967): `bl-content-inline` gives a box with a width that width")
+    (comment "as its room, so a re-shrink would clamp against its own last")
+    (comment "answer and never grow. The old widths wait in the upper half of")
+    (comment "`widths`, which the walk below never writes.")
+    (set b 0)
+    (while (< b n)
+      (do (cells-push widths (bm-at model b (bm-inline-size)))
+          (if (== (bm-at model b (bm-shrunk)) 1)
+            (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) (sz-auto)))
+          (set b (+ b 1))))
     (bl-content-inline model boxes kids root inline dir widths)
     (set b 0)
     (while (< b n)
       (do (if (== (bx-at boxes b (bf-outer)) (ot-inline))
             (if (!= (bx-at boxes b (bf-inner)) (it-flow))
               (if (> (bx-at boxes b (bf-count)) 0)
-                (if (== (sz-is-auto (bm-inline-of model b)) 1)
+                (if (> (+ (sz-is-auto (bm-inline-of model b))
+                          (bm-at model b (bm-shrunk))) 0)
                   (let [^I32 lo (bl-in-at intr b (bl-in-min))
                         ^I32 hi (bl-in-at intr b (bl-in-max))
+                        ^I32 was (cells-at widths (+ n b))
                         ^:mut ^I32 used (cells-at widths b)]
                     (if (< used lo)
                       (set used lo))
                     (if (> used hi)
                       (set used hi))
+                    (comment "COUNTED ONLY WHEN IT MOVED (D967), so a caller")
+                    (comment "can run the text pass and this again until")
+                    (comment "nothing does: each pass knows one more level of")
+                    (comment "nested inline-block's width than the last.")
+                    (if (!= was used)
+                      (set wrote (+ wrote 1)))
                     (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
-                    (set wrote (+ wrote 1)))))))
+                    (cells-set model (+ (* b (bm-stride)) (bm-shrunk)) 1))))))
           (set b (+ b 1))))
     (return wrote)))
 
@@ -1652,11 +1671,18 @@
   (comment "its border box inside its paragraph, and `rd-place-descend` walks")
   (comment "its contents from there. `rd-place-atomics` skips these rows.")
   (comment "Answers how many it placed.")
-  (let [^I32 n0 (rd-fp-count placed)
-        ^I32 rows (quot (cells-len atomics) (rd-atomic-stride))
-        ^:mut ^I32 r 0
+  (comment "")
+  (comment "OUTERMOST FIRST AND OVER EVERY PLACEMENT SO FAR (D967): the text")
+  (comment "pass runs from the last box to the first, so an inline-block")
+  (comment "inside another has its row BEFORE the outer one's -- and its owner")
+  (comment "is a paragraph inside the outer one, which has no placement until")
+  (comment "the outer one is placed. So the rows are walked backwards and the")
+  (comment "search covers the placements this loop has added, not only the")
+  (comment "ones it started with -- which drew the inner one nowhere.")
+  (let [^I32 rows (quot (cells-len atomics) (rd-atomic-stride))
+        ^:mut ^I32 r (- rows 1)
         ^:mut ^I32 got 0]
-    (while (< r rows)
+    (while (>= r 0)
       (let [^I32 at (* r (rd-atomic-stride))
             ^I32 box (cells-at atomics at)
             ^I32 owner (cells-at atomics (+ at 1))]
@@ -1664,6 +1690,7 @@
           (let [^I32 f (rd-ib-layout frags links results struts kidbuf cands
                                      tokens boxes kids facts model flts brk
                                      lines intr heights box mode dir)
+                ^I32 n0 (rd-fp-count placed)
                 ^:mut ^I32 p 0]
             (while (< p n0)
               (do (if (== (rd-fp-at placed p (rd-fp-box)) owner)
@@ -1678,7 +1705,7 @@
                       (comment "THE PARAGRAPH: the row is on one line.")
                       (set p n0)))
                   (set p (+ p 1))))))
-        (set r (+ r 1))))
+        (set r (- r 1))))
     (return got)))
 
 (defn ^:pub ^I32 rd-place-atomics [^:mut ^Cells frags ^:mut ^Cells placed

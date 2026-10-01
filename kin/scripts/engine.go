@@ -3051,6 +3051,13 @@ func main() {
 		check("an auto-width inline-block draws its text where the line would",
 			fmt.Sprint(tms(`<p>a<span style="display:inline-block">bc</span>d</p>`) == tms(`<p>abcd</p>`)),
 			"true")
+		// AND ONE INSIDE ANOTHER (D967): the outer one was measured with the
+		// inner one at nought, so its `d` drew over the inner one's `bc`. The
+		// pass runs again while a shrunk width moves, one level a pass.
+		check("and so does one nested in another",
+			fmt.Sprint(tms(`<p>a<span style="display:inline-block"><span style="display:inline-block">bc</span></span>d</p>`) == tms(`<p>abcd</p>`))+" "+
+				fmt.Sprint(tms(`<p>a<span style="display:inline-block">x<span style="display:inline-block"><span style="display:inline-block">bc</span></span></span>d</p>`) == tms(`<p>axbcd</p>`)),
+			"true true")
 		// AT A DEFINITE WIDTH ITS BACKGROUND IS ITS BORDER BOX -- 100px by one
 		// 20px line, 75pt by 15pt -- and the text after it starts past it.
 		wide := string(dtDoc(`<p>a<span style="display:inline-block;width:100px;background-color:#00ff00">bc</span>d</p>`))

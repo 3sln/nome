@@ -473,7 +473,7 @@ func TestLayoutIsAPureFunction(t *testing.T) {
 }
 
 func TestTheArenas(t *testing.T) {
-	port.AssertEq(t, blocklayout.BmStride(), 52, "the box model stride is fifty-two")
+	port.AssertEq(t, blocklayout.BmStride(), 53, "the box model stride is fifty-three")
 	var fresh *port.Cells = port.NewCells()
 	var row int32 = blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	port.AssertEq(t, blocklayout.BmAt(fresh, row, blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch")

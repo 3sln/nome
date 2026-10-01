@@ -884,15 +884,29 @@ public static class Round {
         if (root < 0) {
             return 0;
         }
+        // A WIDTH THIS WROTE IS `auto` AGAIN WHILE THE FILL IS MEASURED
+        // (D967): `bl-content-inline` gives a box with a width that width
+        // as its room, so a re-shrink would clamp against its own last
+        // answer and never grow. The old widths wait in the upper half of
+        // `widths`, which the walk below never writes.
+        b = 0;
+        while (b < n) {
+            nome.Port.CellsPush(widths, Blocklayout.BmAt(model, b, Blocklayout.BmInlineSize()));
+            if (Blocklayout.BmAt(model, b, Blocklayout.BmShrunk()) == 1) {
+                nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), Sizing.SzAuto());
+            }
+            b += 1;
+        }
         Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
         b = 0;
         while (b < n) {
             if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
                 if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()) {
                     if (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) {
-                        if (Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) == 1) {
+                        if ((Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) + Blocklayout.BmAt(model, b, Blocklayout.BmShrunk())) > 0) {
                             int lo = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMin());
                             int hi = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMax());
+                            int was = nome.Port.CellsAt(widths, n + b);
                             int used = nome.Port.CellsAt(widths, b);
                             if (used < lo) {
                                 used = lo;
@@ -900,8 +914,15 @@ public static class Round {
                             if (used > hi) {
                                 used = hi;
                             }
+                            // COUNTED ONLY WHEN IT MOVED (D967), so a caller
+                            // can run the text pass and this again until
+                            // nothing does: each pass knows one more level of
+                            // nested inline-block's width than the last.
+                            if (was != used) {
+                                wrote += 1;
+                            }
                             nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
-                            wrote += 1;
+                            nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmShrunk(), 1);
                         }
                     }
                 }
@@ -1351,16 +1372,24 @@ public static class Round {
         // its border box inside its paragraph, and `rd-place-descend` walks
         // its contents from there. `rd-place-atomics` skips these rows.
         // Answers how many it placed.
-        int n0 = RdFpCount(placed);
+        // 
+        // OUTERMOST FIRST AND OVER EVERY PLACEMENT SO FAR (D967): the text
+        // pass runs from the last box to the first, so an inline-block
+        // inside another has its row BEFORE the outer one's -- and its owner
+        // is a paragraph inside the outer one, which has no placement until
+        // the outer one is placed. So the rows are walked backwards and the
+        // search covers the placements this loop has added, not only the
+        // ones it started with -- which drew the inner one nowhere.
         int rows = nome.Port.CellsLen(atomics) / RdAtomicStride();
-        int r = 0;
+        int r = rows - 1;
         int got = 0;
-        while (r < rows) {
+        while (r >= 0) {
             int at = r * RdAtomicStride();
             int box = nome.Port.CellsAt(atomics, at);
             int owner = nome.Port.CellsAt(atomics, at + 1);
             if (RdIsInlineBlock(boxes, model, box) == 1) {
                 int f = RdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, mode, dir);
+                int n0 = RdFpCount(placed);
                 int p = 0;
                 while (p < n0) {
                     if (RdFpAt(placed, p, RdFpBox()) == owner) {
@@ -1376,7 +1405,7 @@ public static class Round {
                     p += 1;
                 }
             }
-            r += 1;
+            r -= 1;
         }
         return got;
     }

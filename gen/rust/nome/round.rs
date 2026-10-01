@@ -901,15 +901,29 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
     if root < 0 {
         return 0;
     }
+    // A WIDTH THIS WROTE IS `auto` AGAIN WHILE THE FILL IS MEASURED
+    // (D967): `bl-content-inline` gives a box with a width that width
+    // as its room, so a re-shrink would clamp against its own last
+    // answer and never grow. The old widths wait in the upper half of
+    // `widths`, which the walk below never writes.
+    b = 0;
+    while b < n {
+        crate::port::cells_push(widths, bm_at(model, b, bm_inline_size()));
+        if bm_at(model, b, bm_shrunk()) == 1 {
+            crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), sz_auto());
+        }
+        b += 1;
+    }
     bl_content_inline(model, boxes, kids, root, inline, dir, widths);
     b = 0;
     while b < n {
         if bx_at(boxes, b, bf_outer()) == ot_inline() {
             if bx_at(boxes, b, bf_inner()) != it_flow() {
                 if bx_at(boxes, b, bf_count()) > 0 {
-                    if sz_is_auto(bm_inline_of(model, b)) == 1 {
+                    if (sz_is_auto(bm_inline_of(model, b)) + bm_at(model, b, bm_shrunk())) > 0 {
                         let lo: i32 = bl_in_at(intr, b, bl_in_min());
                         let hi: i32 = bl_in_at(intr, b, bl_in_max());
+                        let was: i32 = crate::port::cells_at(widths, n + b);
                         let mut used: i32 = crate::port::cells_at(widths, b);
                         if used < lo {
                             used = lo;
@@ -917,8 +931,15 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
                         if used > hi {
                             used = hi;
                         }
+                        // COUNTED ONLY WHEN IT MOVED (D967), so a caller
+                        // can run the text pass and this again until
+                        // nothing does: each pass knows one more level of
+                        // nested inline-block's width than the last.
+                        if was != used {
+                            wrote += 1;
+                        }
                         crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), used);
-                        wrote += 1;
+                        crate::port::cells_set(model, (b * bm_stride()) + bm_shrunk(), 1);
                     }
                 }
             }
@@ -1368,16 +1389,24 @@ pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // its border box inside its paragraph, and `rd-place-descend` walks
     // its contents from there. `rd-place-atomics` skips these rows.
     // Answers how many it placed.
-    let n0: i32 = rd_fp_count(placed);
+    // 
+    // OUTERMOST FIRST AND OVER EVERY PLACEMENT SO FAR (D967): the text
+    // pass runs from the last box to the first, so an inline-block
+    // inside another has its row BEFORE the outer one's -- and its owner
+    // is a paragraph inside the outer one, which has no placement until
+    // the outer one is placed. So the rows are walked backwards and the
+    // search covers the placements this loop has added, not only the
+    // ones it started with -- which drew the inner one nowhere.
     let rows: i32 = crate::port::cells_len(atomics) / rd_atomic_stride();
-    let mut r: i32 = 0;
+    let mut r: i32 = rows - 1;
     let mut got: i32 = 0;
-    while r < rows {
+    while r >= 0 {
         let at: i32 = r * rd_atomic_stride();
         let r#box: i32 = crate::port::cells_at(atomics, at);
         let owner: i32 = crate::port::cells_at(atomics, at + 1);
         if rd_is_inline_block(boxes, model, r#box) == 1 {
             let f: i32 = rd_ib_layout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, r#box, mode, dir);
+            let n0: i32 = rd_fp_count(placed);
             let mut p: i32 = 0;
             while p < n0 {
                 if rd_fp_at(placed, p, rd_fp_box()) == owner {
@@ -1393,7 +1422,7 @@ pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crat
                 p += 1;
             }
         }
-        r += 1;
+        r -= 1;
     }
     return got;
 }

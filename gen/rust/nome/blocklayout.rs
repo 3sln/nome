@@ -16,7 +16,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 52;
+    return 53;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -146,6 +146,9 @@ pub fn bm_basis_pct() -> i32 {
 }
 pub fn bm_justify_self() -> i32 {
     return 51;
+}
+pub fn bm_shrunk() -> i32 {
+    return 52;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -540,6 +543,7 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, ca_stretch());
     crate::port::cells_push(model, sz_auto());
     crate::port::cells_push(model, ca_stretch());
+    crate::port::cells_push(model, 0);
     return row;
 }
 pub fn bm_set_grid_lines(mut model: &mut crate::port::Cells, r#box: i32, cs: i32, ce: i32, rs: i32, re: i32) -> i32 {

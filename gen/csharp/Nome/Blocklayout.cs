@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 52;
+        return 53;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -136,6 +136,9 @@ public static class Blocklayout {
     }
     public static int BmJustifySelf() {
         return 51;
+    }
+    public static int BmShrunk() {
+        return 52;
     }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
@@ -530,6 +533,7 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, Flexcross.CaStretch());
         nome.Port.CellsPush(model, Sizing.SzAuto());
         nome.Port.CellsPush(model, Flexcross.CaStretch());
+        nome.Port.CellsPush(model, 0);
         return row;
     }
     public static int BmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {

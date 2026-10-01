@@ -486,14 +486,19 @@ public final class Engine {
             // AND A GRID'S ITEMS ARE PLACED AND ITS COLUMNS SIZED (D951).
             int gridded = nome.Round.rdGridWidths(model, d.boxesArena(), d.boxKidsArena(), facts, intr, d.gridColumns(),
                 nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), rootBox, m.inline, m.dir);
-            if (nome.Round.rdShrinkInlineBlocks(model, d.boxesArena(), d.boxKidsArena(), intr, nome.Port.newCells(), rootBox,
-                    m.inline, m.dir) + flexed + gridded > 0) {
+            // AND AGAIN WHILE A SHRUNK WIDTH MOVES (D967); the Go host's
+            // comment has the rest.
+            int moved = nome.Round.rdShrinkInlineBlocks(model, d.boxesArena(), d.boxKidsArena(), intr,
+                nome.Port.newCells(), rootBox, m.inline, m.dir) + flexed + gridded;
+            for (int pass = 0; moved > 0 && pass < 4; pass++) {
                 for (nome.Port.Cells a : new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {
                     nome.Port.cellsDrop(a, 0);
                 }
                 d.textPass(this, facts, model, lines, heights, texts, runs, uni, atomics, intr,
                     m.inline, m.dir);
                 nome.Intrinsic.inFill(d.boxesArena(), d.boxKidsArena(), facts, model, intr, rootBox);
+                moved = nome.Round.rdShrinkInlineBlocks(model, d.boxesArena(), d.boxKidsArena(), intr,
+                    nome.Port.newCells(), rootBox, m.inline, m.dir);
             }
         }
         // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's

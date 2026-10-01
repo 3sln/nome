@@ -2529,9 +2529,14 @@ impl Engine {
                                                 &mut port::Cells::new(), &mut port::Cells::new(),
                                                 &mut port::Cells::new(), root_box, m.inline,
                                                 m.dir);
-            if round::rd_shrink_inline_blocks(&mut model, &mut boxes, &mut kids, &mut intr,
-                                              &mut port::Cells::new(), root_box, m.inline,
-                                              m.dir) + flexed + gridded > 0 {
+            // AND AGAIN WHILE A SHRUNK WIDTH MOVES (D967); the Go host's
+            // comment has the rest.
+            let mut moved = round::rd_shrink_inline_blocks(&mut model, &mut boxes, &mut kids,
+                                                           &mut intr, &mut port::Cells::new(),
+                                                           root_box, m.inline, m.dir)
+                + flexed + gridded;
+            let mut pass = 0;
+            while moved > 0 && pass < 4 {
                 for a in [&mut lines, &mut heights, &mut texts, &mut runs, &mut uni,
                           &mut atomics] {
                     port::cells_drop(a, 0);
@@ -2541,6 +2546,10 @@ impl Engine {
                             m.inline, m.dir);
                 intrinsic::in_fill(&mut boxes, &mut kids, &mut facts, &mut model,
                                    &mut intr, root_box);
+                moved = round::rd_shrink_inline_blocks(&mut model, &mut boxes, &mut kids,
+                                                       &mut intr, &mut port::Cells::new(),
+                                                       root_box, m.inline, m.dir);
+                pass += 1;
             }
         }
         // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's

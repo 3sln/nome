@@ -8274,14 +8274,20 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 			d.gridColumns(), port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
 			port.NewCells(), port.NewCells(), rootBox, m.Inline, m.Dir)
-		if round.RdShrinkInlineBlocks(model, d.boxes, d.boxKids, intr,
-			port.NewCells(), rootBox, m.Inline, m.Dir)+flexed+gridded > 0 {
+		// AND AGAIN WHILE A SHRUNK WIDTH MOVES (D967): an inline-block inside
+		// another is measured at nought the first time, so each pass knows one
+		// more level of nesting -- capped, as every loop over passes is.
+		moved := round.RdShrinkInlineBlocks(model, d.boxes, d.boxKids, intr,
+			port.NewCells(), rootBox, m.Inline, m.Dir) + flexed + gridded
+		for pass := 0; moved > 0 && pass < 4; pass++ {
 			for _, a := range []*port.Cells{lines, heights, texts, runs, uni, atomics} {
 				port.CellsDrop(a, 0)
 			}
 			d.TextPass(e, facts, model, lines, heights, texts, runs, uni, atomics,
 				intr, m.Inline, m.Dir)
 			intrinsic.InFill(d.boxes, d.boxKids, facts, model, intr, rootBox)
+			moved = round.RdShrinkInlineBlocks(model, d.boxes, d.boxKids, intr,
+				port.NewCells(), rootBox, m.Inline, m.Dir)
 		}
 	}
 	// AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's (D883):

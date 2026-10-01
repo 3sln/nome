@@ -969,15 +969,29 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 	if root < 0 {
 		return 0
 	}
+	// A WIDTH THIS WROTE IS `auto` AGAIN WHILE THE FILL IS MEASURED
+	// (D967): `bl-content-inline` gives a box with a width that width
+	// as its room, so a re-shrink would clamp against its own last
+	// answer and never grow. The old widths wait in the upper half of
+	// `widths`, which the walk below never writes.
+	b = 0
+	for b < n {
+		port.CellsPush(widths, blocklayout.BmAt(model, b, blocklayout.BmInlineSize()))
+		if blocklayout.BmAt(model, b, blocklayout.BmShrunk()) == 1 {
+			port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), sizing.SzAuto())
+		}
+		b += 1
+	}
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
 	b = 0
 	for b < n {
 		if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
 			if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow() {
 				if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
-					if sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) == 1 {
+					if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) + blocklayout.BmAt(model, b, blocklayout.BmShrunk())) > 0 {
 						var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
 						var hi int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMax())
+						var was int32 = port.CellsAt(widths, n+b)
 						var used int32 = port.CellsAt(widths, b)
 						if used < lo {
 							used = lo
@@ -985,8 +999,15 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 						if used > hi {
 							used = hi
 						}
+						// COUNTED ONLY WHEN IT MOVED (D967), so a caller
+						// can run the text pass and this again until
+						// nothing does: each pass knows one more level of
+						// nested inline-block's width than the last.
+						if was != used {
+							wrote += 1
+						}
 						port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
-						wrote += 1
+						port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmShrunk(), 1)
 					}
 				}
 			}
@@ -1446,16 +1467,24 @@ func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	// its border box inside its paragraph, and `rd-place-descend` walks
 	// its contents from there. `rd-place-atomics` skips these rows.
 	// Answers how many it placed.
-	var n0 int32 = RdFpCount(placed)
+	//
+	// OUTERMOST FIRST AND OVER EVERY PLACEMENT SO FAR (D967): the text
+	// pass runs from the last box to the first, so an inline-block
+	// inside another has its row BEFORE the outer one's -- and its owner
+	// is a paragraph inside the outer one, which has no placement until
+	// the outer one is placed. So the rows are walked backwards and the
+	// search covers the placements this loop has added, not only the
+	// ones it started with -- which drew the inner one nowhere.
 	var rows int32 = port.CellsLen(atomics) / RdAtomicStride()
-	var r int32 = 0
+	var r int32 = rows - 1
 	var got int32 = 0
-	for r < rows {
+	for r >= 0 {
 		var at int32 = r * RdAtomicStride()
 		var box int32 = port.CellsAt(atomics, at)
 		var owner int32 = port.CellsAt(atomics, at+1)
 		if RdIsInlineBlock(boxes, model, box) == 1 {
 			var f int32 = RdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, mode, dir)
+			var n0 int32 = RdFpCount(placed)
 			var p int32 = 0
 			for p < n0 {
 				if RdFpAt(placed, p, RdFpBox()) == owner {
@@ -1471,7 +1500,7 @@ func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, s
 				p += 1
 			}
 		}
-		r += 1
+		r -= 1
 	}
 	return got
 }

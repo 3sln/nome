@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 52;
+        return 53;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -136,6 +136,9 @@ public final class Blocklayout {
     }
     public static int bmJustifySelf() {
         return 51;
+    }
+    public static int bmShrunk() {
+        return 52;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -530,6 +533,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, Flexcross.caStretch());
         nome.Port.cellsPush(model, Sizing.szAuto());
         nome.Port.cellsPush(model, Flexcross.caStretch());
+        nome.Port.cellsPush(model, 0);
         return row;
     }
     public static int bmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {

@@ -21,7 +21,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 52
+	return 53
 }
 
 func BmMarginBlockStart() int32 {
@@ -194,6 +194,10 @@ func BmBasisPct() int32 {
 
 func BmJustifySelf() int32 {
 	return 51
+}
+
+func BmShrunk() int32 {
+	return 52
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -610,6 +614,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, flexcross.CaStretch())
 	port.CellsPush(model, sizing.SzAuto())
 	port.CellsPush(model, flexcross.CaStretch())
+	port.CellsPush(model, 0)
 	return row
 }
 
