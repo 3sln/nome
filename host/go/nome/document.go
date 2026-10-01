@@ -7714,7 +7714,7 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 			port.NewCells()
 		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands,
 			poi, pob, d.boxes, d.boxKids, facts, model, flts, brk, lines, intr,
-			heights, fixed, port.CellsLen(pagefrags), m.Inline, m.NextRoom,
+			heights, fixed, sizes, port.CellsLen(pagefrags), m.Inline, m.NextRoom,
 			m.Mode, m.Dir)
 		round.RdPlaceOut(frags, links, oof, placed)
 		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands,

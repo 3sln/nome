@@ -1027,7 +1027,7 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	return frag
 }
 
-func RdFixed(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, pages int32, avail int32, room int32, mode int32, dir int32) int32 {
+func RdFixed(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, placed *port.Cells, fxtokens *port.Cells, cands *port.Cells, poi *port.Cells, pob *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, fixed *port.Cells, sizes *port.Cells, pages int32, avail int32, room int32, mode int32, dir int32) int32 {
 	// Every fixed box on every page: `pages` placements per box, in page
 	// order. Answers how many there are, which is the product -- and
 	// nought for a document with no fixed boxes or no pages, which is
@@ -1039,13 +1039,20 @@ func RdFixed(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// the only thing that makes it special is that nothing points at it.
 	// A caller that walks `frags` from the root reaches the flow; one
 	// that walks the placements reaches these.
+	//
+	// AND EACH PAGE'S OWN AREA (D941), `rd-page-avail` and `rd-page-room`
+	// with `avail` and `room` as the fallback -- the arena `rd-placements`
+	// reads, so a first page of another size measures `bottom: 0` from
+	// its own foot. One `room` for every page put it on the others'.
 	port.CellsDrop(placed, 0)
 	var n int32 = RdFxCount(fixed)
 	var p int32 = 0
 	for p < pages {
 		var i int32 = 0
+		var pavail int32 = RdPageAvail(sizes, p, avail)
+		var proom int32 = RdPageRoom(sizes, p, room)
 		for i < n {
-			rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, avail, room, mode, dir)
+			rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir)
 			i += 1
 		}
 		p += 1

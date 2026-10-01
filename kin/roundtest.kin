@@ -1095,7 +1095,7 @@
                      "three 50px blocks fill two 100px pages, and the fixed box is not in the flow")
           (let [^I32 many (rd-fixed frags links results struts kidbuf placed
                                     fxtokens cands poi pob boxes kids facts
-                                    model flts brk lines intr heights fixed
+                                    model flts brk lines intr heights fixed (new-cells)
                                     pages 12800 6400 (wm-horizontal-tb)
                                     (wm-ltr))]
             (assert-eq many 2 "one placement per page")
@@ -1445,7 +1445,7 @@
           (assert-eq pages 1 "one 50px block is one page")
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
                     poi pob boxes kids facts model flts brk lines intr heights
-                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
+                    fixed (new-cells) pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
           (assert-eq (rd-fp-count placed) 1 "one page, one placement")
           (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 10240
                      "200px less the box's own 40px is 160px from the start")
@@ -1455,7 +1455,26 @@
           (comment "`content` the block ladder is given: two 50px children.")
           (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
                             (ff-block-size)) 6400
-                     "the box is its children's height"))))))
+                     "the box is its children's height")
+          (comment "AND EACH PAGE'S OWN AREA: a first page 150px square (a")
+          (comment "`@page :first` margin, say) puts `bottom: 0` 50px down")
+          (comment "there and flush on the second, which falls back to 100px.")
+          (let [^Cells first (new-cells)]
+            (cells-push first 9600)
+            (cells-push first 9600)
+            (rd-fixed frags links results struts kidbuf placed fxtokens cands
+                      poi pob boxes kids facts model flts brk lines intr heights
+                      fixed first 2 12800 6400 (wm-horizontal-tb) (wm-ltr))
+            (assert-eq (rd-fp-at placed 0 (rd-fp-block)) 3200
+                       "on the first page 150px less 100px")
+            (assert-eq (rd-fp-at placed 1 (rd-fp-block)) 0
+                       "and flush on the second")
+            (comment "AND `right: 0` AGAINST EACH PAGE'S WIDTH: the first page")
+            (comment "is 150px wide, so the 40px box starts at 110px there.")
+            (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 7040
+                       "150px less 40px on the first page")
+            (assert-eq (rd-fp-at placed 1 (rd-fp-inline)) 10240
+                       "and 200px less 40px on the second")))))))
 
 ;; AND A DOCUMENT WITH NO FIXED BOXES HAS NO PLACEMENTS, which is most documents
 ;; -- and is the case that says the loop is over the arena and not over the
@@ -1488,7 +1507,7 @@
           (assert-eq pages 2 "two pages")
           (assert-eq (rd-fixed frags links results struts kidbuf placed
                                fxtokens cands poi pob boxes kids facts model
-                               flts brk lines intr heights fixed pages 12800
+                               flts brk lines intr heights fixed (new-cells) pages 12800
                                6400 (wm-horizontal-tb) (wm-ltr)) 0
                      "and nothing to place on either")
           (assert-eq (rd-fp-count placed) 0 "so the arena is empty")
@@ -1574,7 +1593,7 @@
                                         (wm-ltr))]
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
                     poi pob boxes kids facts model flts brk lines intr heights
-                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
+                    fixed (new-cells) pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
           (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
                             (ff-block-size)) 9600
                      "three 50px children make a 150px box in a 100px area")
@@ -1616,14 +1635,14 @@
                                         (wm-ltr))]
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
                     poi pob boxes kids facts model flts brk lines intr heights
-                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
+                    fixed (new-cells) pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
           (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 0
                      "left to right, `right` is the one ignored")
           (comment "AND THE SAME DOCUMENT RIGHT TO LEFT, where `left` is")
           (comment "ignored instead and the box lands against the end edge.")
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
                     poi pob boxes kids facts model flts brk lines intr heights
-                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-rtl))
+                    fixed (new-cells) pages 12800 6400 (wm-horizontal-tb) (wm-rtl))
           (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 10240
                      "right to left, the 40px box sits 160px along"))))))
 
@@ -1664,7 +1683,7 @@
                                         (wm-ltr))]
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
                     poi pob boxes kids facts model flts brk lines intr heights
-                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
+                    fixed (new-cells) pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
           (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
                             (ff-inline-size)) 12800
                      "the box fills the area between its two offsets")
@@ -1702,7 +1721,7 @@
                                         (wm-ltr))]
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
                     poi pob boxes kids facts model flts brk lines intr heights
-                    fixed pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
+                    fixed (new-cells) pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
           (assert-eq (fr-at frags (rd-fp-at placed 0 (rd-fp-frag))
                             (ff-inline-size)) 3584
                      "the border box is the content and the edges")

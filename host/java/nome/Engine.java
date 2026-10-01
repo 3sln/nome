@@ -529,7 +529,7 @@ public final class Engine {
             nome.Port.Cells pob = nome.Port.newCells();
             nome.Round.rdFixed(frags, links, results, struts, kidbuf, oof, oftok,
                 cands, poi, pob, d.boxesArena(), d.boxKidsArena(), facts, model,
-                flts, brk, lines, intr, heights, fixed, nome.Port.cellsLen(pagefrags),
+                flts, brk, lines, intr, heights, fixed, sizes, nome.Port.cellsLen(pagefrags),
                 m.inline, m.nextRoom, m.mode, m.dir);
             nome.Round.rdPlaceOut(frags, links, oof, placed);
             nome.Round.rdAbsolute(frags, links, results, struts, kidbuf, oof, oftok,

@@ -2303,7 +2303,8 @@ impl Engine {
                             &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,
                             &mut pob, &mut boxes, &mut kids, &mut facts, &mut model,
                             &mut flts, &mut brk, &mut lines, &mut intr, &mut heights,
-                            &mut fixed, used, m.inline, m.next_room, m.mode, m.dir);
+                            &mut fixed, &mut sizes, used, m.inline, m.next_room, m.mode,
+                            m.dir);
             round::rd_place_out(&mut frags, &mut links, &mut oof, &mut placed);
             round::rd_absolute(&mut frags, &mut links, &mut results, &mut struts,
                                &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,

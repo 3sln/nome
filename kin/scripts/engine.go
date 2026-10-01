@@ -2778,6 +2778,32 @@ func main() {
 		check("an absolute box inside a shifted relative one moves with it",
 			fmt.Sprint(firstX(`<div style="position:relative;left:40px"><div style="position:absolute;top:0;left:30px"><p style="width:auto">y</p></div></div>`)),
 			"52.5")
+		// AND A FIXED BOX AT `bottom: 0` IS AT EACH PAGE'S OWN FOOT (D941): a
+		// first page an inch shorter puts its glyphs at the same height above
+		// that page's bottom as on the second -- where one room for every page
+		// measured the first page's foot from the second's, an inch below it.
+		{
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/t/"
+			cfg.Resolver("https", func(u string) resources.Outcome {
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			})
+			pdf := readable(nomeapi.New(cfg).Render(`<html><head><style>`+fontCSS+
+				`body{margin:0;display:contents}p{font:16px A;line-height:20px;margin:0}`+
+				`</style></head><body><p style="break-after:page">a</p><p>b</p>`+
+				`<div style="position:fixed;bottom:0;left:0"><p>y</p></div></body></html>`,
+				nomeapi.Medium{Inline: 40800, FirstRoom: 52800 - 6144, NextRoom: 52800,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr()}))
+			var feet []string
+			for _, m := range regexp.MustCompile(`1 0 0 1 -?[0-9.]+ (-?[0-9.]+) Tm`).FindAllSubmatch(pdf, -1) {
+				feet = append(feet, string(m[1]))
+			}
+			got := fmt.Sprint(feet)
+			if len(feet) == 4 {
+				got = fmt.Sprint(feet[1] == feet[3], feet[1] != feet[0])
+			}
+			check("a fixed box at bottom: 0 is at each page's own foot", got, "true true")
+		}
 		// BUT A FIXED ONE DOES NOT: its containing block is the page area.
 		check("and a fixed box inside one does not",
 			fmt.Sprint(firstX(`<div style="position:relative;left:40px"><div style="position:fixed;top:0;left:30px"><p style="width:auto">y</p></div></div>`)),

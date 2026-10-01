@@ -952,7 +952,7 @@ public final class Round {
         nome.Port.cellsPush(placed, Geom.gmY(li, lb, mode, Wm.wmLtr(), pw, ph, cw, ch));
         return frag;
     }
-    public static int rdFixed(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, int pages, int avail, int room, int mode, int dir) {
+    public static int rdFixed(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, nome.Port.Cells sizes, int pages, int avail, int room, int mode, int dir) {
         // Every fixed box on every page: `pages` placements per box, in page
         // order. Answers how many there are, which is the product -- and
         // nought for a document with no fixed boxes or no pages, which is
@@ -964,13 +964,20 @@ public final class Round {
         // the only thing that makes it special is that nothing points at it.
         // A caller that walks `frags` from the root reaches the flow; one
         // that walks the placements reaches these.
+        // 
+        // AND EACH PAGE'S OWN AREA (D941), `rd-page-avail` and `rd-page-room`
+        // with `avail` and `room` as the fallback -- the arena `rd-placements`
+        // reads, so a first page of another size measures `bottom: 0` from
+        // its own foot. One `room` for every page put it on the others'.
         nome.Port.cellsDrop(placed, 0);
         int n = rdFxCount(fixed);
         int p = 0;
         while (p < pages) {
             int i = 0;
+            int pavail = rdPageAvail(sizes, p, avail);
+            int proom = rdPageRoom(sizes, p, room);
             while (i < n) {
-                rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, avail, room, mode, dir);
+                rdFxOne(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir);
                 i += 1;
             }
             p += 1;

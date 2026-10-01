@@ -665,7 +665,7 @@ public sealed class Engine {
             nome.Port.Cells pob = nome.Port.NewCells();
             nome.Round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok,
                 cands, poi, pob, d.BoxesArena(), d.BoxKidsArena(), facts, model,
-                flts, brk, lines, intr, heights, fixedRows, nome.Port.CellsLen(pagefrags),
+                flts, brk, lines, intr, heights, fixedRows, sizes, nome.Port.CellsLen(pagefrags),
                 m.Inline, m.NextRoom, m.Mode, m.Dir);
             nome.Round.RdPlaceOut(frags, links, oof, placed);
             nome.Round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok,

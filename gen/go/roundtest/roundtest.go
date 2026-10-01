@@ -1043,7 +1043,7 @@ func TestAFixedBoxIsPlacedOnEveryPage(t *testing.T) {
 	port.AssertEq(t, boxtree.BxCount(boxes), 7, "a root, three blocks, a fixed box and its two children")
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 2, "three 50px blocks fill two 100px pages, and the fixed box is not in the flow")
-	var many int32 = round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	var many int32 = round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, many, 2, "one placement per page")
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpPage()), 0, "the first is on page nought")
 	port.AssertEq(t, round.RdFpAt(placed, 1, round.RdFpPage()), 1, "the second on page one")
@@ -1374,13 +1374,26 @@ func TestAFixedBoxIsPlacedAgainstThePageArea(t *testing.T) {
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 1, "one 50px block is one page")
-	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdFpCount(placed), 1, "one page, one placement")
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 10240, "200px less the box's own 40px is 160px from the start")
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 0, "and the 100px box in a 100px area is flush with the top")
 	// AND THE BLOCK SIZE CAME FROM THE CONTENTS, which is the
 	// `content` the block ladder is given: two 50px children.
 	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfBlockSize()), 6400, "the box is its children's height")
+	// AND EACH PAGE'S OWN AREA: a first page 150px square (a
+	// `@page :first` margin, say) puts `bottom: 0` 50px down
+	// there and flush on the second, which falls back to 100px.
+	var first *port.Cells = port.NewCells()
+	port.CellsPush(first, 9600)
+	port.CellsPush(first, 9600)
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, first, 2, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 3200, "on the first page 150px less 100px")
+	port.AssertEq(t, round.RdFpAt(placed, 1, round.RdFpBlock()), 0, "and flush on the second")
+	// AND `right: 0` AGAINST EACH PAGE'S WIDTH: the first page
+	// is 150px wide, so the 40px box starts at 110px there.
+	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 7040, "150px less 40px on the first page")
+	port.AssertEq(t, round.RdFpAt(placed, 1, round.RdFpInline()), 10240, "and 200px less 40px on the second")
 }
 
 func TestNoFixedBoxesIsNoPlacements(t *testing.T) {
@@ -1418,7 +1431,7 @@ func TestNoFixedBoxesIsNoPlacements(t *testing.T) {
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, pages, 2, "two pages")
-	port.AssertEq(t, round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr()), 0, "and nothing to place on either")
+	port.AssertEq(t, round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr()), 0, "and nothing to place on either")
 	port.AssertEq(t, round.RdFpCount(placed), 0, "so the arena is empty")
 	port.AssertEq(t, round.RdFxStride(), 7, "a fixed row is seven cells")
 }
@@ -1501,7 +1514,7 @@ func TestAFixedBoxIsNotFragmented(t *testing.T) {
 	var root int32 = buildDocTall(nodes, disp, facts, model, brk, fixed, 1, 3200, 6400)
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
-	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfBlockSize()), 9600, "three 50px children make a 150px box in a 100px area")
 	port.AssertEq(t, fragment.FrIsComplete(frags, round.RdFpAt(placed, 0, round.RdFpFrag())), 1, "and it is complete, because a fixed box does not break")
 	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfCount()), 3, "with all three children in the one fragment")
@@ -1541,11 +1554,11 @@ func TestAnOverConstrainedFixedBoxFollowsTheDirection(t *testing.T) {
 	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, 0, 0, 0, positioned.PoAuto())
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
-	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 0, "left to right, `right` is the one ignored")
 	// AND THE SAME DOCUMENT RIGHT TO LEFT, where `left` is
 	// ignored instead and the box lands against the end edge.
-	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmRtl())
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmRtl())
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 10240, "right to left, the 40px box sits 160px along")
 }
 
@@ -1587,7 +1600,7 @@ func TestAFixedBoxWithEdgesKeepsTheWidthTheLadderChose(t *testing.T) {
 	var root int32 = buildDocEdged(nodes, disp, facts, model, brk, fixed, 1, 3200, sizing.SzAuto(), 512, 0, 0)
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
-	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfInlineSize()), 12800, "the box fills the area between its two offsets")
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 0, "and begins at the offset it was given")
 }
@@ -1626,7 +1639,7 @@ func TestAFixedBoxIsPlacedByItsMarginBox(t *testing.T) {
 	var root int32 = buildDocEdged(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, 512, positioned.PoAuto(), 0)
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
-	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, fragment.FrAt(frags, round.RdFpAt(placed, 0, round.RdFpFrag()), fragment.FfInlineSize()), 3584, "the border box is the content and the edges")
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 9216, "and 200px less all of it is 144px along")
 }

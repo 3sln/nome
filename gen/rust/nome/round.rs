@@ -961,7 +961,7 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     crate::port::cells_push(placed, gm_y(li, lb, mode, wm_ltr(), pw, ph, cw, ch));
     return frag;
 }
-pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, pages: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
+pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, sizes: &mut crate::port::Cells, pages: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
     // Every fixed box on every page: `pages` placements per box, in page
     // order. Answers how many there are, which is the product -- and
     // nought for a document with no fixed boxes or no pages, which is
@@ -973,13 +973,20 @@ pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port:
     // the only thing that makes it special is that nothing points at it.
     // A caller that walks `frags` from the root reaches the flow; one
     // that walks the placements reaches these.
+    // 
+    // AND EACH PAGE'S OWN AREA (D941), `rd-page-avail` and `rd-page-room`
+    // with `avail` and `room` as the fallback -- the arena `rd-placements`
+    // reads, so a first page of another size measures `bottom: 0` from
+    // its own foot. One `room` for every page put it on the others'.
     crate::port::cells_drop(placed, 0);
     let n: i32 = rd_fx_count(fixed);
     let mut p: i32 = 0;
     while p < pages {
         let mut i: i32 = 0;
+        let pavail: i32 = rd_page_avail(sizes, p, avail);
+        let proom: i32 = rd_page_room(sizes, p, room);
         while i < n {
-            rd_fx_one(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, avail, room, mode, dir);
+            rd_fx_one(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, p, i, pavail, proom, mode, dir);
             i += 1;
         }
         p += 1;
