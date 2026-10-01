@@ -1493,8 +1493,14 @@ public final class Document {
                 int v = lengthIn(el, "text-decoration-thickness", t);
                 if (v > 0) thick = v;
             }
-            int dbl = value(el, "text-decoration-style").trim().equals("double") ? 1 : 0;
-            out.add(new int[] {lines, colour, thick, dbl});
+            // AND THE STYLE (D933); see the Go host.
+            String st = value(el, "text-decoration-style").trim();
+            int dbl = st.equals("double") ? 1 : 0;
+            int style = 0;
+            if (st.equals("dotted")) style = nome.Dlbuild.dkDotted();
+            if (st.equals("dashed")) style = nome.Dlbuild.dkDashed();
+            if (st.equals("wavy")) style = nome.Dlbuild.dkWavy();
+            out.add(new int[] {lines, colour, thick, dbl, style});
         }
         return out;
     }
@@ -1513,27 +1519,38 @@ public final class Document {
         boolean dbl = dec[3] == 1;
         if ((dec[0] & DECO_UNDER) != 0) {
             int top = y + nome.Lu.luScale(-nome.Metrics.underlinePosition(face), size, upem);
-            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top, dec[1]);
-            if (dbl) pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top + 2 * th, dec[1]);
+            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top, dec[1], dec[4]);
+            if (dbl) pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top + 2 * th, dec[1], dec[4]);
         }
         if ((dec[0] & DECO_OVER) != 0) {
             int top = y - nome.Lu.luScale(nome.Metrics.hheaAscender(face), size, upem);
-            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top, dec[1]);
-            if (dbl) pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top - 2 * th, dec[1]);
+            pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top, dec[1], dec[4]);
+            if (dbl) pushStroke(strokes, nome.Dlbuild.dkBeneath(), lo, hi, th, top - 2 * th, dec[1], dec[4]);
         }
         if ((dec[0] & DECO_THROUGH) != 0) {
+            // THE FONT'S OWN STRIKEOUT (D933), where it has one.
+            int sth = th;
+            int top = y - xh / 2 - th / 2;
+            int sp = nome.Metrics.strikeoutPosition(face);
+            if (sp > 0) {
+                if (dec[2] <= 0) {
+                    int sz = nome.Lu.luScale(nome.Metrics.strikeoutSize(face), size, upem);
+                    if (sz > 0) sth = sz;
+                }
+                top = y - nome.Lu.luScale(sp, size, upem);
+            }
             if (dbl) {
-                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, th, y - xh / 2 - th * 3 / 2, dec[1]);
-                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, th, y - xh / 2 + th / 2, dec[1]);
+                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, sth, top - sth, dec[1], dec[4]);
+                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, sth, top + sth, dec[1], dec[4]);
             } else {
-                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, th, y - xh / 2 - th / 2, dec[1]);
+                pushStroke(strokes, nome.Dlbuild.dkThrough(), lo, hi, sth, top, dec[1], dec[4]);
             }
         }
     }
 
     private static void pushStroke(nome.Port.Cells strokes, int kind, int lo, int hi, int th,
-                                   int top, int colour) {
-        for (int v : new int[] {kind, lo, top, hi - lo, th, colour}) nome.Port.cellsPush(strokes, v);
+                                   int top, int colour, int style) {
+        for (int v : new int[] {kind, lo, top, hi - lo, th, colour, style}) nome.Port.cellsPush(strokes, v);
     }
 
     /**

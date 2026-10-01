@@ -691,12 +691,14 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(runs, 600);
         nome.Port.CellsPush(runs, 64);
         nome.Port.CellsPush(runs, 88);
+        nome.Port.CellsPush(runs, Dlbuild.DkSolid());
         nome.Port.CellsPush(runs, Dlbuild.DkBeneath());
         nome.Port.CellsPush(runs, 0);
         nome.Port.CellsPush(runs, 900);
         nome.Port.CellsPush(runs, 600);
         nome.Port.CellsPush(runs, 64);
         nome.Port.CellsPush(runs, 77);
+        nome.Port.CellsPush(runs, Dlbuild.DkSolid());
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 3, "two strokes and a run");
         nome.Port.AssertEq(Displaylist.DlOp(tape, 0), Displaylist.DlFill(), "the underline first");
         nome.Port.AssertEq(Displaylist.DlFillColour(tape, 0), 77, "in the decoration colour");
@@ -1549,5 +1551,52 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Displaylist.DlTileId(tape, 0), 8, "the bottom layer first");
         int top = Displaylist.DlNext(tape, 0);
         nome.Port.AssertEq(Displaylist.DlTileId(tape, top), 9, "and the first in the list over it");
+    }
+    internal static int DecoCommands(int style, nome.Port.Cells tape) {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaContent());
+        PushPlace(placed, 0, 0, 0, 0, 0);
+        PushText(texts, 0, 0, 0, 1024, 1, 99, 0);
+        nome.Port.CellsSet(texts, 7, 0);
+        nome.Port.CellsSet(texts, 8, 1);
+        nome.Port.CellsPush(runs, Dlbuild.DkBeneath());
+        nome.Port.CellsPush(runs, 0);
+        nome.Port.CellsPush(runs, 900);
+        nome.Port.CellsPush(runs, 1200);
+        nome.Port.CellsPush(runs, 64);
+        nome.Port.CellsPush(runs, 77);
+        nome.Port.CellsPush(runs, style);
+        return Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
+    }
+    [Xunit.Fact]
+    public static void TestADecorationIsDrawnInItsStyle() {
+        nome.Port.Cells solid = nome.Port.NewCells();
+        nome.Port.Cells dots = nome.Port.NewCells();
+        nome.Port.Cells dashes = nome.Port.NewCells();
+        nome.Port.Cells wave = nome.Port.NewCells();
+        nome.Port.AssertEq(DecoCommands(Dlbuild.DkSolid(), solid), 1, "solid is one rectangle");
+        int nd = DecoCommands(Dlbuild.DkDotted(), dots);
+        int ns = DecoCommands(Dlbuild.DkDashed(), dashes);
+        nome.Port.AssertThat(nd > ns, "dotted is more marks than dashed");
+        nome.Port.AssertThat(ns > 1, "and dashed is more than one");
+        int p = Displaylist.DlFillPathAt(dots, 0);
+        nome.Port.AssertEq(Displaylist.DlArg(dots, 0, p - 1), 24, "a dot is a ring of twenty-four");
+        nome.Port.AssertEq(DecoCommands(Dlbuild.DkWavy(), wave), 1, "wavy is one fill");
+        int wp = Displaylist.DlFillPathAt(wave, 0);
+        nome.Port.AssertThat(Displaylist.DlArg(wave, 0, wp - 1) > 40, "of many points");
+        // AND IT WAVES: two samples, a quarter wavelength apart along the
+        // top edge, are not at one height.
+        nome.Port.AssertThat(Displaylist.DlArg(wave, 0, wp + 1) != Displaylist.DlArg(wave, 0, wp + 5), "the top edge swings");
     }
 }

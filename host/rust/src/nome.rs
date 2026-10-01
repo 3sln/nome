@@ -6053,7 +6053,7 @@ impl Document {
         let mut e = dom::node_at(&mut self.nodes, text, dom::nf_parent());
         while e >= 0 {
             if dom::node_at(&mut self.nodes, e, dom::nf_kind()) == dom::nk_element() {
-                let mut dec = Decorator { lines: 0, colour: 0, thick: -1, double: false };
+                let mut dec = Decorator { lines: 0, colour: 0, thick: -1, style: 0, double: false };
                 let v = self.value(e, "text-decoration-line");
                 for w in v.split_whitespace() {
                     match w {
@@ -6076,7 +6076,14 @@ impl Document {
                             dec.thick = v;
                         }
                     }
-                    dec.double = self.value(e, "text-decoration-style").trim() == "double";
+                    // AND THE STYLE (D933); see the Go host.
+                    match self.value(e, "text-decoration-style").trim() {
+                        "double" => dec.double = true,
+                        "dotted" => dec.style = dlbuild::dk_dotted(),
+                        "dashed" => dec.style = dlbuild::dk_dashed(),
+                        "wavy" => dec.style = dlbuild::dk_wavy(),
+                        _ => {}
+                    }
                     out.push(dec);
                 }
             }
@@ -8360,6 +8367,7 @@ struct Decorator {
     lines: i32,
     colour: i32,
     thick: i32,
+    style: i32,
     double: bool,
 }
 
@@ -8385,31 +8393,44 @@ fn push_strokes(strokes: &mut port::Cells, dec: &Decorator, face: &[u8], upem: i
     if x > 0 {
         xh = lu::lu_scale(x, size, upem);
     }
-    let mut push = |kind: i32, top: i32| {
-        for v in [kind, lo, top, hi - lo, th, dec.colour] {
+    let mut push = |kind: i32, top: i32, th: i32| {
+        for v in [kind, lo, top, hi - lo, th, dec.colour, dec.style] {
             port::cells_push(strokes, v);
         }
     };
     if dec.lines & DECO_UNDER != 0 {
         let top = y + lu::lu_scale(-metrics::underline_position(face), size, upem);
-        push(dlbuild::dk_beneath(), top);
+        push(dlbuild::dk_beneath(), top, th);
         if dec.double {
-            push(dlbuild::dk_beneath(), top + 2 * th);
+            push(dlbuild::dk_beneath(), top + 2 * th, th);
         }
     }
     if dec.lines & DECO_OVER != 0 {
         let top = y - lu::lu_scale(metrics::hhea_ascender(face), size, upem);
-        push(dlbuild::dk_beneath(), top);
+        push(dlbuild::dk_beneath(), top, th);
         if dec.double {
-            push(dlbuild::dk_beneath(), top - 2 * th);
+            push(dlbuild::dk_beneath(), top - 2 * th, th);
         }
     }
     if dec.lines & DECO_THROUGH != 0 {
+        // THE FONT'S OWN STRIKEOUT (D933), where it has one.
+        let mut sth = th;
+        let mut top = y - xh / 2 - th / 2;
+        let p = metrics::strikeout_position(face);
+        if p > 0 {
+            if dec.thick <= 0 {
+                let sz = lu::lu_scale(metrics::strikeout_size(face), size, upem);
+                if sz > 0 {
+                    sth = sz;
+                }
+            }
+            top = y - lu::lu_scale(p, size, upem);
+        }
         if dec.double {
-            push(dlbuild::dk_through(), y - xh / 2 - th * 3 / 2);
-            push(dlbuild::dk_through(), y - xh / 2 + th / 2);
+            push(dlbuild::dk_through(), top - sth, sth);
+            push(dlbuild::dk_through(), top + sth, sth);
         } else {
-            push(dlbuild::dk_through(), y - xh / 2 - th / 2);
+            push(dlbuild::dk_through(), top, sth);
         }
     }
 }

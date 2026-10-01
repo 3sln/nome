@@ -206,13 +206,25 @@ pub fn tx_deco_colour(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
     return tx_cell(texts, r#box, 9, 0);
 }
 pub fn dk_stride() -> i32 {
-    return 6;
+    return 7;
 }
 pub fn dk_beneath() -> i32 {
     return 0;
 }
 pub fn dk_through() -> i32 {
     return 1;
+}
+pub fn dk_solid() -> i32 {
+    return 0;
+}
+pub fn dk_dotted() -> i32 {
+    return 1;
+}
+pub fn dk_dashed() -> i32 {
+    return 2;
+}
+pub fn dk_wavy() -> i32 {
+    return 3;
 }
 pub fn tx_owner(texts: &mut crate::port::Cells, r#box: i32) -> i32 {
     // WHOSE FRAGMENT THIS TEXT IS DRAWN IN, which is a cell and not the
@@ -411,9 +423,87 @@ pub(crate) fn db_shift(runs: &mut crate::port::Cells, from: i32, count: i32, dx:
     }
     return count;
 }
+pub(crate) fn db_mark(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, dot: i32) -> i32 {
+    // One mark as a path: the rectangle for a dash, and for a dot the
+    // circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
+    // a ring of twenty-four points, which the tape can carry where it
+    // cannot carry a curve. Twenty-four keeps a 20px dot's flats under
+    // a tenth of a pixel from the circle.
+    crate::port::cells_drop(path, 0);
+    crate::port::cells_push(path, 1);
+    if dot == 0 {
+        crate::port::cells_push(path, 4);
+        crate::port::cells_push(path, x);
+        crate::port::cells_push(path, y);
+        crate::port::cells_push(path, x + w);
+        crate::port::cells_push(path, y);
+        crate::port::cells_push(path, x + w);
+        crate::port::cells_push(path, y + h);
+        crate::port::cells_push(path, x);
+        crate::port::cells_push(path, y + h);
+        return 0;
+    }
+    crate::port::cells_push(path, 24);
+    let rx: i32 = w / 2;
+    let ry: i32 = h / 2;
+    let cx: i32 = x + (w / 2);
+    let cy: i32 = y + (h / 2);
+    let mut k: i32 = 0;
+    while k < 24 {
+        let turn: i32 = (k * tg_turn()) / 24;
+        crate::port::cells_push(path, cx + lu_scale(rx, tg_cos(turn), tg_one()));
+        crate::port::cells_push(path, cy + lu_scale(ry, tg_sin(turn), tg_one()));
+        k += 1;
+    }
+    return 0;
+}
+pub(crate) fn db_wave(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32) -> i32 {
+    // A WAVY line as one ring (D933): a band `h` deep whose centre
+    // swings `h` either side of the stroke's centre, one wavelength
+    // every four thicknesses, sampled eight times a wavelength -- along
+    // the top edge and back along the bottom. §2.3 says only `a wavy
+    // line`, so the shape is a decision: an amplitude of one thickness
+    // reads as a wave at every size where a smaller one reads as a
+    // wobble, and a wavelength of four keeps the slope under forty-five
+    // degrees. Answers how many points it wrote.
+    let wave: i32 = 4 * h;
+    let mid: i32 = y + (h / 2);
+    let mut steps: i32 = ((w * 8) + (wave - 1)) / wave;
+    if steps < 1 {
+        steps = 1;
+    }
+    if steps > 2048 {
+        steps = 2048;
+    }
+    crate::port::cells_drop(path, 0);
+    crate::port::cells_push(path, 1);
+    crate::port::cells_push(path, 2 * (steps + 1));
+    let mut k: i32 = 0;
+    while k <= steps {
+        let px: i32 = x + ((w * k) / steps);
+        let turn: i32 = ((px - x) * tg_turn()) / wave;
+        let dy: i32 = lu_scale(h, tg_sin(turn), tg_one());
+        crate::port::cells_push(path, px);
+        crate::port::cells_push(path, (mid + dy) - (h / 2));
+        k += 1;
+    }
+    let mut j: i32 = steps;
+    while j >= 0 {
+        let qx: i32 = x + ((w * j) / steps);
+        let back: i32 = ((qx - x) * tg_turn()) / wave;
+        let ey: i32 = lu_scale(h, tg_sin(back), tg_one());
+        crate::port::cells_push(path, qx);
+        crate::port::cells_push(path, (mid + ey) + (h - (h / 2)));
+        j -= 1;
+    }
+    return 2 * (steps + 1);
+}
 pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, kind: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
-    // One box's decoration strokes of one KIND, each a filled rectangle
-    // moved onto the page. Answers how many it wrote.
+    // One box's decoration strokes of one KIND, each moved onto the
+    // page and drawn in its STYLE (D933): `solid` a filled rectangle,
+    // `dotted` and `dashed` the runs of marks a border side is (`bd-run`
+    // and `bd-mark`, D922) along the stroke's length at its thickness,
+    // and `wavy` `db-wave`'s band. Answers how many commands it wrote.
     let at: i32 = tx_decos_at(texts, r#box);
     let n: i32 = tx_decos(texts, r#box);
     let space: i32 = tx_space(texts, r#box);
@@ -425,10 +515,43 @@ pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port:
     while k < n {
         let r: i32 = at + (k * dk_stride());
         if crate::port::cells_at(runs, r) == kind {
-            db_rect(quad, lu_add(crate::port::cells_at(runs, r + 1), x), lu_add(crate::port::cells_at(runs, r + 2), y), crate::port::cells_at(runs, r + 3), crate::port::cells_at(runs, r + 4));
-            // IN ITS OWN COLOUR (D917), the sixth cell.
-            dl_put_fill(tape, ra_nonzero(), space, crate::port::cells_at(runs, r + 5), quad);
-            wrote += 1;
+            let sx: i32 = lu_add(crate::port::cells_at(runs, r + 1), x);
+            let sy: i32 = lu_add(crate::port::cells_at(runs, r + 2), y);
+            let sw: i32 = crate::port::cells_at(runs, r + 3);
+            let sh: i32 = crate::port::cells_at(runs, r + 4);
+            let colour: i32 = crate::port::cells_at(runs, r + 5);
+            let style: i32 = crate::port::cells_at(runs, r + 6);
+            if style == dk_wavy() {
+                db_wave(quad, sx, sy, sw, sh);
+                dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+                wrote += 1;
+            }
+            if (style == dk_dotted()) || (style == dk_dashed()) {
+                let mut mstyle: i32 = bd_dashed();
+                let mut dot: i32 = 0;
+                if style == dk_dotted() {
+                    mstyle = bd_dotted();
+                    dot = 1;
+                }
+                bd_run(quad, sw, sh, mstyle);
+                if crate::port::cells_len(quad) >= 2 {
+                    let count: i32 = crate::port::cells_at(quad, 0);
+                    let mark: i32 = crate::port::cells_at(quad, 1);
+                    let mut i: i32 = 0;
+                    while i < count {
+                        db_mark(quad, sx + bd_mark(i, count, sw, mark), sy, mark, sh, dot);
+                        dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+                        wrote += 1;
+                        i += 1;
+                    }
+                }
+            }
+            if style == dk_solid() {
+                db_rect(quad, sx, sy, sw, sh);
+                // IN ITS OWN COLOUR (D917), the sixth cell.
+                dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+                wrote += 1;
+            }
         }
         k += 1;
     }
@@ -950,40 +1073,6 @@ pub(crate) fn db_picture(images: &mut crate::port::Cells, colours: &mut crate::p
         return 3;
     }
     return 1;
-}
-pub(crate) fn db_mark(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, dot: i32) -> i32 {
-    // One mark as a path: the rectangle for a dash, and for a dot the
-    // circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
-    // a ring of twenty-four points, which the tape can carry where it
-    // cannot carry a curve. Twenty-four keeps a 20px dot's flats under
-    // a tenth of a pixel from the circle.
-    crate::port::cells_drop(path, 0);
-    crate::port::cells_push(path, 1);
-    if dot == 0 {
-        crate::port::cells_push(path, 4);
-        crate::port::cells_push(path, x);
-        crate::port::cells_push(path, y);
-        crate::port::cells_push(path, x + w);
-        crate::port::cells_push(path, y);
-        crate::port::cells_push(path, x + w);
-        crate::port::cells_push(path, y + h);
-        crate::port::cells_push(path, x);
-        crate::port::cells_push(path, y + h);
-        return 0;
-    }
-    crate::port::cells_push(path, 24);
-    let rx: i32 = w / 2;
-    let ry: i32 = h / 2;
-    let cx: i32 = x + (w / 2);
-    let cy: i32 = y + (h / 2);
-    let mut k: i32 = 0;
-    while k < 24 {
-        let turn: i32 = (k * tg_turn()) / 24;
-        crate::port::cells_push(path, cx + lu_scale(rx, tg_cos(turn), tg_one()));
-        crate::port::cells_push(path, cy + lu_scale(ry, tg_sin(turn), tg_one()));
-        k += 1;
-    }
-    return 0;
 }
 pub(crate) fn db_run(borders: &mut crate::port::Cells, r#box: i32, side: i32, x: i32, y: i32, w: i32, h: i32, top: i32, right: i32, bottom: i32, left: i32, r0: i32, r1: i32, r2: i32, r3: i32, r4: i32, r5: i32, r6: i32, r7: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // A `dotted` or `dashed` side, as its band for a CLIP and its marks

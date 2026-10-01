@@ -4135,8 +4135,8 @@ const (
 // A decorator is one decorating box's lines (D917): which, in what colour, how
 // thick (-1 for the font's own) and whether `double`.
 type decorator struct {
-	lines, colour, thick int32
-	double               bool
+	lines, colour, thick, style int32
+	double                      bool
 }
 
 // decorationsOf is every decorating box a text node is inside (D904, D917).
@@ -4179,19 +4179,32 @@ func (d *Document) decorationsOf(text int32) []decorator {
 				dec.thick = v
 			}
 		}
-		dec.double = strings.TrimSpace(d.Value(e, "text-decoration-style")) == "double"
+		// AND THE STYLE (D933): `double` is two solid strokes; `dotted`,
+		// `dashed` and `wavy` ride in the stroke for the producer to draw.
+		switch strings.TrimSpace(d.Value(e, "text-decoration-style")) {
+		case "double":
+			dec.double = true
+		case "dotted":
+			dec.style = dlbuild.DkDotted()
+		case "dashed":
+			dec.style = dlbuild.DkDashed()
+		case "wavy":
+			dec.style = dlbuild.DkWavy()
+		}
 		out = append(out, dec)
 	}
 	return out
 }
 
-// pushStrokes is one decorator's strokes on one line, six cells each, from x `lo`
-// to `hi` about the baseline `y` (D904, D917). THE FONT PLACES THEM: `post`'s
-// underline position is the TOP of the underline, below the baseline, and its
-// thickness is every stroke's unless the decorator names one; an overline sits on
-// the ascent and a line-through is centred on half the x-height. A `double` line
-// is two strokes a thickness apart, the second further from the text. `dotted`,
-// `dashed` and `wavy` are drawn solid, a stated narrowing.
+// pushStrokes is one decorator's strokes on one line, seven cells each, from x
+// `lo` to `hi` about the baseline `y` (D904, D917, D933). THE FONT PLACES THEM:
+// `post`'s underline position is the TOP of the underline, below the baseline,
+// and its thickness is every stroke's unless the decorator names one; an
+// overline sits on the ascent; and a line-through is where `OS/2` puts it --
+// `yStrikeoutPosition` its top, `yStrikeoutSize` its thickness -- or centred on
+// half the x-height in a font with no `OS/2`. A `double` line is two strokes a
+// thickness apart, the second further from the text; the seventh cell is the
+// style the producer draws `dotted`, `dashed` and `wavy` in.
 func (d *Document) pushStrokes(strokes *port.Cells, dec decorator, face []byte,
 	upem, size, lo, hi, y int32) {
 	if upem <= 0 || hi <= lo {
@@ -4212,7 +4225,7 @@ func (d *Document) pushStrokes(strokes *port.Cells, dec decorator, face []byte,
 		xh = lu.LuScale(x, size, upem)
 	}
 	push := func(kind, top int32) {
-		for _, v := range []int32{kind, lo, top, hi - lo, th, dec.colour} {
+		for _, v := range []int32{kind, lo, top, hi - lo, th, dec.colour, dec.style} {
 			port.CellsPush(strokes, v)
 		}
 	}
@@ -4231,11 +4244,22 @@ func (d *Document) pushStrokes(strokes *port.Cells, dec decorator, face []byte,
 		}
 	}
 	if dec.lines&decoThrough != 0 {
+		// THE FONT'S OWN STRIKEOUT (D933), where it has one: its top and, if the
+		// decorator named no thickness, its size.
+		top := y - xh/2 - th/2
+		if p := metrics.StrikeoutPosition(face); p > 0 {
+			if dec.thick <= 0 {
+				if sz := lu.LuScale(metrics.StrikeoutSize(face), size, upem); sz > 0 {
+					th = sz
+				}
+			}
+			top = y - lu.LuScale(p, size, upem)
+		}
 		if dec.double {
-			push(dlbuild.DkThrough(), y-xh/2-th*3/2)
-			push(dlbuild.DkThrough(), y-xh/2+th/2)
+			push(dlbuild.DkThrough(), top-th)
+			push(dlbuild.DkThrough(), top+th)
 		} else {
-			push(dlbuild.DkThrough(), y-xh/2-th/2)
+			push(dlbuild.DkThrough(), top)
 		}
 	}
 }

@@ -26,6 +26,7 @@ import (
 	"nome/cascade"
 	"nome/display"
 	"nome/displaylist"
+	"nome/metrics"
 	"nome/dom"
 	"nome/marker"
 	nomeapi "nome/nome"
@@ -2752,6 +2753,27 @@ func main() {
 	check("and an overline sits above the baseline and an underline below it",
 		fmt.Sprint(strokeY(over) > yAt(`<p>ab</p>`, false), strokeY(under) < yAt(`<p>ab</p>`, false)),
 		"true true")
+	// AND `dotted`, `dashed` AND `wavy` ARE DRAWN AS THEY SAY (D933), where all
+	// three drew solid: a dotted line is round dots, a dashed one dashes -- the
+	// runs a border side is -- and a wavy one one band of many points. And a
+	// line-through sits where the font's `OS/2` puts it.
+	pts := func(pdf []byte) int { return bytes.Count(pdf, []byte(" l\n")) }
+	dotted := dtDoc(`<p>abcdefgh <u style="text-decoration-style:dotted">cdefghijkl</u></p>`)
+	dashed := dtDoc(`<p>abcdefgh <u style="text-decoration-style:dashed">cdefghijkl</u></p>`)
+	wavy := dtDoc(`<p>abcdefgh <u style="text-decoration-style:wavy">cdefghijkl</u></p>`)
+	solidU := dtDoc(`<p>abcdefgh <u>cdefghijkl</u></p>`)
+	check("a dotted underline is many round dots and a dashed one fewer dashes",
+		fmt.Sprint(fills(dotted) > fills(dashed), fills(dashed) > 1,
+			pts(dotted) > 20*fills(dotted)), "true true true")
+	check("and a wavy one is one band of many points",
+		fmt.Sprint(fills(wavy), pts(wavy) > pts(solidU)+20), "1 true")
+	{
+		up := float64(metrics.UnitsPerEm(realFont))
+		want := yAt(`<p>ab</p>`, false) + float64(metrics.StrikeoutPosition(realFont))*12/up
+		got := strokeY(dtDoc(`<p><s>ab</s></p>`))
+		check("and a line-through's top is the font's own strikeout position",
+			fmt.Sprint(math.Abs(got-want) < 0.05), "true")
+	}
 	// AND `tab-size` (D905), which no host read: a preserved tab went only as
 	// far as the font's glyph for it. It reaches the next stop now -- eight
 	// spaces by default, or what `tab-size` says -- and draws nothing.

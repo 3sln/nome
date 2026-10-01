@@ -698,12 +698,14 @@ fn test_decorations_bracket_the_glyphs() {
     crate::port::cells_push(runs, 600);
     crate::port::cells_push(runs, 64);
     crate::port::cells_push(runs, 88);
+    crate::port::cells_push(runs, dk_solid());
     crate::port::cells_push(runs, dk_beneath());
     crate::port::cells_push(runs, 0);
     crate::port::cells_push(runs, 900);
     crate::port::cells_push(runs, 600);
     crate::port::cells_push(runs, 64);
     crate::port::cells_push(runs, 77);
+    crate::port::cells_push(runs, dk_solid());
     crate::port::assert_eq(db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 3, "two strokes and a run");
     crate::port::assert_eq(dl_op(tape, 0), dl_fill(), "the underline first");
     crate::port::assert_eq(dl_fill_colour(tape, 0), 77, "in the decoration colour");
@@ -1556,4 +1558,51 @@ fn test_background_layers_paint_back_to_front() {
     crate::port::assert_eq(dl_tile_id(tape, 0), 8, "the bottom layer first");
     let top: i32 = dl_next(tape, 0);
     crate::port::assert_eq(dl_tile_id(tape, top), 9, "and the first in the list over it");
+}
+pub(crate) fn deco_commands(style: i32, mut tape: &mut crate::port::Cells) -> i32 {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_step(order, 0, pa_content());
+    push_place(placed, 0, 0, 0, 0, 0);
+    push_text(texts, 0, 0, 0, 1024, 1, 99, 0);
+    crate::port::cells_set(texts, 7, 0);
+    crate::port::cells_set(texts, 8, 1);
+    crate::port::cells_push(runs, dk_beneath());
+    crate::port::cells_push(runs, 0);
+    crate::port::cells_push(runs, 900);
+    crate::port::cells_push(runs, 1200);
+    crate::port::cells_push(runs, 64);
+    crate::port::cells_push(runs, 77);
+    crate::port::cells_push(runs, style);
+    return db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape);
+}
+#[test]
+fn test_a_decoration_is_drawn_in_its_style() {
+    let solid: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dots: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let dashes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let wave: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(deco_commands(dk_solid(), solid), 1, "solid is one rectangle");
+    let nd: i32 = deco_commands(dk_dotted(), dots);
+    let ns: i32 = deco_commands(dk_dashed(), dashes);
+    crate::port::assert_that(nd > ns, "dotted is more marks than dashed");
+    crate::port::assert_that(ns > 1, "and dashed is more than one");
+    let p: i32 = dl_fill_path_at(dots, 0);
+    crate::port::assert_eq(dl_arg(dots, 0, p - 1), 24, "a dot is a ring of twenty-four");
+    crate::port::assert_eq(deco_commands(dk_wavy(), wave), 1, "wavy is one fill");
+    let wp: i32 = dl_fill_path_at(wave, 0);
+    crate::port::assert_that(dl_arg(wave, 0, wp - 1) > 40, "of many points");
+    // AND IT WAVES: two samples, a quarter wavelength apart along the
+    // top edge, are not at one height.
+    crate::port::assert_that(dl_arg(wave, 0, wp + 1) != dl_arg(wave, 0, wp + 5), "the top edge swings");
 }

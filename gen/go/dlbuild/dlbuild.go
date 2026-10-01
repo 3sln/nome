@@ -239,7 +239,7 @@ func TxDecoColour(texts *port.Cells, box int32) int32 {
 }
 
 func DkStride() int32 {
-	return 6
+	return 7
 }
 
 func DkBeneath() int32 {
@@ -248,6 +248,22 @@ func DkBeneath() int32 {
 
 func DkThrough() int32 {
 	return 1
+}
+
+func DkSolid() int32 {
+	return 0
+}
+
+func DkDotted() int32 {
+	return 1
+}
+
+func DkDashed() int32 {
+	return 2
+}
+
+func DkWavy() int32 {
+	return 3
 }
 
 func TxOwner(texts *port.Cells, box int32) int32 {
@@ -462,9 +478,89 @@ func dbShift(runs *port.Cells, from int32, count int32, dx int32, dy int32, out 
 	return count
 }
 
+func dbMark(path *port.Cells, x int32, y int32, w int32, h int32, dot int32) int32 {
+	// One mark as a path: the rectangle for a dash, and for a dot the
+	// circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
+	// a ring of twenty-four points, which the tape can carry where it
+	// cannot carry a curve. Twenty-four keeps a 20px dot's flats under
+	// a tenth of a pixel from the circle.
+	port.CellsDrop(path, 0)
+	port.CellsPush(path, 1)
+	if dot == 0 {
+		port.CellsPush(path, 4)
+		port.CellsPush(path, x)
+		port.CellsPush(path, y)
+		port.CellsPush(path, x+w)
+		port.CellsPush(path, y)
+		port.CellsPush(path, x+w)
+		port.CellsPush(path, y+h)
+		port.CellsPush(path, x)
+		port.CellsPush(path, y+h)
+		return 0
+	}
+	port.CellsPush(path, 24)
+	var rx int32 = w / 2
+	var ry int32 = h / 2
+	var cx int32 = x + (w / 2)
+	var cy int32 = y + (h / 2)
+	var k int32 = 0
+	for k < 24 {
+		var turn int32 = (k * trig.TgTurn()) / 24
+		port.CellsPush(path, cx+lu.LuScale(rx, trig.TgCos(turn), trig.TgOne()))
+		port.CellsPush(path, cy+lu.LuScale(ry, trig.TgSin(turn), trig.TgOne()))
+		k += 1
+	}
+	return 0
+}
+
+func dbWave(path *port.Cells, x int32, y int32, w int32, h int32) int32 {
+	// A WAVY line as one ring (D933): a band `h` deep whose centre
+	// swings `h` either side of the stroke's centre, one wavelength
+	// every four thicknesses, sampled eight times a wavelength -- along
+	// the top edge and back along the bottom. §2.3 says only `a wavy
+	// line`, so the shape is a decision: an amplitude of one thickness
+	// reads as a wave at every size where a smaller one reads as a
+	// wobble, and a wavelength of four keeps the slope under forty-five
+	// degrees. Answers how many points it wrote.
+	var wave int32 = 4 * h
+	var mid int32 = y + (h / 2)
+	var steps int32 = ((w * 8) + (wave - 1)) / wave
+	if steps < 1 {
+		steps = 1
+	}
+	if steps > 2048 {
+		steps = 2048
+	}
+	port.CellsDrop(path, 0)
+	port.CellsPush(path, 1)
+	port.CellsPush(path, 2*(steps+1))
+	var k int32 = 0
+	for k <= steps {
+		var px int32 = x + ((w * k) / steps)
+		var turn int32 = ((px - x) * trig.TgTurn()) / wave
+		var dy int32 = lu.LuScale(h, trig.TgSin(turn), trig.TgOne())
+		port.CellsPush(path, px)
+		port.CellsPush(path, (mid+dy)-(h/2))
+		k += 1
+	}
+	var j int32 = steps
+	for j >= 0 {
+		var qx int32 = x + ((w * j) / steps)
+		var back int32 = ((qx - x) * trig.TgTurn()) / wave
+		var ey int32 = lu.LuScale(h, trig.TgSin(back), trig.TgOne())
+		port.CellsPush(path, qx)
+		port.CellsPush(path, (mid+ey)+(h-(h/2)))
+		j -= 1
+	}
+	return 2 * (steps + 1)
+}
+
 func dbStrokes(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, kind int32, quad *port.Cells, tape *port.Cells) int32 {
-	// One box's decoration strokes of one KIND, each a filled rectangle
-	// moved onto the page. Answers how many it wrote.
+	// One box's decoration strokes of one KIND, each moved onto the
+	// page and drawn in its STYLE (D933): `solid` a filled rectangle,
+	// `dotted` and `dashed` the runs of marks a border side is (`bd-run`
+	// and `bd-mark`, D922) along the stroke's length at its thickness,
+	// and `wavy` `db-wave`'s band. Answers how many commands it wrote.
 	var at int32 = TxDecosAt(texts, box)
 	var n int32 = TxDecos(texts, box)
 	var space int32 = TxSpace(texts, box)
@@ -476,10 +572,43 @@ func dbStrokes(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32,
 	for k < n {
 		var r int32 = at + (k * DkStride())
 		if port.CellsAt(runs, r) == kind {
-			dbRect(quad, lu.LuAdd(port.CellsAt(runs, r+1), x), lu.LuAdd(port.CellsAt(runs, r+2), y), port.CellsAt(runs, r+3), port.CellsAt(runs, r+4))
-			// IN ITS OWN COLOUR (D917), the sixth cell.
-			displaylist.DlPutFill(tape, raster.RaNonzero(), space, port.CellsAt(runs, r+5), quad)
-			wrote += 1
+			var sx int32 = lu.LuAdd(port.CellsAt(runs, r+1), x)
+			var sy int32 = lu.LuAdd(port.CellsAt(runs, r+2), y)
+			var sw int32 = port.CellsAt(runs, r+3)
+			var sh int32 = port.CellsAt(runs, r+4)
+			var colour int32 = port.CellsAt(runs, r+5)
+			var style int32 = port.CellsAt(runs, r+6)
+			if style == DkWavy() {
+				dbWave(quad, sx, sy, sw, sh)
+				displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+				wrote += 1
+			}
+			if (style == DkDotted()) || (style == DkDashed()) {
+				var mstyle int32 = border.BdDashed()
+				var dot int32 = 0
+				if style == DkDotted() {
+					mstyle = border.BdDotted()
+					dot = 1
+				}
+				border.BdRun(quad, sw, sh, mstyle)
+				if port.CellsLen(quad) >= 2 {
+					var count int32 = port.CellsAt(quad, 0)
+					var mark int32 = port.CellsAt(quad, 1)
+					var i int32 = 0
+					for i < count {
+						dbMark(quad, sx+border.BdMark(i, count, sw, mark), sy, mark, sh, dot)
+						displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+						wrote += 1
+						i += 1
+					}
+				}
+			}
+			if style == DkSolid() {
+				dbRect(quad, sx, sy, sw, sh)
+				// IN ITS OWN COLOUR (D917), the sixth cell.
+				displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+				wrote += 1
+			}
 		}
 		k += 1
 	}
@@ -1020,41 +1149,6 @@ func dbPicture(images *port.Cells, colours *port.Cells, borders *port.Cells, rad
 		return 3
 	}
 	return 1
-}
-
-func dbMark(path *port.Cells, x int32, y int32, w int32, h int32, dot int32) int32 {
-	// One mark as a path: the rectangle for a dash, and for a dot the
-	// circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
-	// a ring of twenty-four points, which the tape can carry where it
-	// cannot carry a curve. Twenty-four keeps a 20px dot's flats under
-	// a tenth of a pixel from the circle.
-	port.CellsDrop(path, 0)
-	port.CellsPush(path, 1)
-	if dot == 0 {
-		port.CellsPush(path, 4)
-		port.CellsPush(path, x)
-		port.CellsPush(path, y)
-		port.CellsPush(path, x+w)
-		port.CellsPush(path, y)
-		port.CellsPush(path, x+w)
-		port.CellsPush(path, y+h)
-		port.CellsPush(path, x)
-		port.CellsPush(path, y+h)
-		return 0
-	}
-	port.CellsPush(path, 24)
-	var rx int32 = w / 2
-	var ry int32 = h / 2
-	var cx int32 = x + (w / 2)
-	var cy int32 = y + (h / 2)
-	var k int32 = 0
-	for k < 24 {
-		var turn int32 = (k * trig.TgTurn()) / 24
-		port.CellsPush(path, cx+lu.LuScale(rx, trig.TgCos(turn), trig.TgOne()))
-		port.CellsPush(path, cy+lu.LuScale(ry, trig.TgSin(turn), trig.TgOne()))
-		k += 1
-	}
-	return 0
 }
 
 func dbRun(borders *port.Cells, box int32, side int32, x int32, y int32, w int32, h int32, top int32, right int32, bottom int32, left int32, r0 int32, r1 int32, r2 int32, r3 int32, r4 int32, r5 int32, r6 int32, r7 int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {

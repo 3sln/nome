@@ -48,7 +48,7 @@
             [nome.background :refer [bg-layer]]
             [nome.raster :refer [ra-nonzero]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
-            [kin.lang :refer [defn return let set while if comment do and
+            [kin.lang :refer [defn return let set while if comment do and or
                               + - * < > <= >= == != quot rem]]))
 
 ;; ----------------------------------------------------------- the colours
@@ -267,9 +267,18 @@
 ;; step 7 says about the three lines: `underline`, then `overline`, then the
 ;; text, then `line-through` -- so under and over are one kind here and a
 ;; line-through the other.
-(defn ^:pub ^I32 dk-stride [] (return 6))
+(defn ^:pub ^I32 dk-stride [] (return 7))
 (defn ^:pub ^I32 dk-beneath [] (return 0))
 (defn ^:pub ^I32 dk-through [] (return 1))
+
+;; AND THE SEVENTH CELL IS THE LINE'S STYLE (D933), css-text-decor-3 §2.3's
+;; `text-decoration-style`: `double` is two `solid` strokes the host already
+;; writes, and the three that are not a rectangle are drawn here as fills -- the
+;; same choice D921 and D922 made for borders, so the tape still has no stroke.
+(defn ^:pub ^I32 dk-solid [] (return 0))
+(defn ^:pub ^I32 dk-dotted [] (return 1))
+(defn ^:pub ^I32 dk-dashed [] (return 2))
+(defn ^:pub ^I32 dk-wavy [] (return 3))
 
 (defn ^:pub ^I32 tx-owner [^Cells texts ^I32 box]
   (comment "WHOSE FRAGMENT THIS TEXT IS DRAWN IN, which is a cell and not the")
@@ -512,10 +521,78 @@
           (set i (+ i 1)))))
   (return count))
 
+(defn ^I32 db-mark [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h ^I32 dot]
+  (comment "One mark as a path: the rectangle for a dash, and for a dot the")
+  (comment "circle inscribed in it -- §3.2's `a series of ROUND dots` -- as")
+  (comment "a ring of twenty-four points, which the tape can carry where it")
+  (comment "cannot carry a curve. Twenty-four keeps a 20px dot's flats under")
+  (comment "a tenth of a pixel from the circle.")
+  (cells-drop path 0)
+  (cells-push path 1)
+  (if (== dot 0)
+    (do (cells-push path 4)
+        (cells-push path x) (cells-push path y)
+        (cells-push path (+ x w)) (cells-push path y)
+        (cells-push path (+ x w)) (cells-push path (+ y h))
+        (cells-push path x) (cells-push path (+ y h))
+        (return 0)))
+  (cells-push path 24)
+  (let [^I32 rx (quot w 2)
+        ^I32 ry (quot h 2)
+        ^I32 cx (+ x (quot w 2))
+        ^I32 cy (+ y (quot h 2))
+        ^:mut ^I32 k 0]
+    (while (< k 24)
+      (let [^I32 turn (quot (* k (tg-turn)) 24)]
+        (cells-push path (+ cx (lu-scale rx (tg-cos turn) (tg-one))))
+        (cells-push path (+ cy (lu-scale ry (tg-sin turn) (tg-one))))
+        (set k (+ k 1)))))
+  (return 0))
+
+(defn ^I32 db-wave [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h]
+  (comment "A WAVY line as one ring (D933): a band `h` deep whose centre")
+  (comment "swings `h` either side of the stroke's centre, one wavelength")
+  (comment "every four thicknesses, sampled eight times a wavelength -- along")
+  (comment "the top edge and back along the bottom. §2.3 says only `a wavy")
+  (comment "line`, so the shape is a decision: an amplitude of one thickness")
+  (comment "reads as a wave at every size where a smaller one reads as a")
+  (comment "wobble, and a wavelength of four keeps the slope under forty-five")
+  (comment "degrees. Answers how many points it wrote.")
+  (let [^I32 wave (* 4 h)
+        ^I32 mid (+ y (quot h 2))
+        ^:mut ^I32 steps (quot (+ (* w 8) (- wave 1)) wave)]
+    (if (< steps 1)
+      (set steps 1))
+    (if (> steps 2048)
+      (set steps 2048))
+    (cells-drop path 0)
+    (cells-push path 1)
+    (cells-push path (* 2 (+ steps 1)))
+    (let [^:mut ^I32 k 0]
+      (while (<= k steps)
+        (let [^I32 px (+ x (quot (* w k) steps))
+              ^I32 turn (quot (* (- px x) (tg-turn)) wave)
+              ^I32 dy (lu-scale h (tg-sin turn) (tg-one))]
+          (cells-push path px)
+          (cells-push path (- (+ mid dy) (quot h 2)))
+          (set k (+ k 1)))))
+    (let [^:mut ^I32 j steps]
+      (while (>= j 0)
+        (let [^I32 qx (+ x (quot (* w j) steps))
+              ^I32 back (quot (* (- qx x) (tg-turn)) wave)
+              ^I32 ey (lu-scale h (tg-sin back) (tg-one))]
+          (cells-push path qx)
+          (cells-push path (+ (+ mid ey) (- h (quot h 2))))
+          (set j (- j 1)))))
+    (return (* 2 (+ steps 1)))))
+
 (defn ^I32 db-strokes [^Cells texts ^Cells runs ^I32 box ^I32 x ^I32 y
                        ^I32 kind ^:mut ^Cells quad ^:mut ^Cells tape]
-  (comment "One box's decoration strokes of one KIND, each a filled rectangle")
-  (comment "moved onto the page. Answers how many it wrote.")
+  (comment "One box's decoration strokes of one KIND, each moved onto the")
+  (comment "page and drawn in its STYLE (D933): `solid` a filled rectangle,")
+  (comment "`dotted` and `dashed` the runs of marks a border side is (`bd-run`")
+  (comment "and `bd-mark`, D922) along the stroke's length at its thickness,")
+  (comment "and `wavy` `db-wave`'s band. Answers how many commands it wrote.")
   (let [^I32 at (tx-decos-at texts box)
         ^I32 n (tx-decos texts box)
         ^I32 space (tx-space texts box)
@@ -526,13 +603,38 @@
     (while (< k n)
       (do (let [^I32 r (+ at (* k (dk-stride)))]
             (if (== (cells-at runs r) kind)
-              (do (db-rect quad (lu-add (cells-at runs (+ r 1)) x)
-                           (lu-add (cells-at runs (+ r 2)) y)
-                           (cells-at runs (+ r 3)) (cells-at runs (+ r 4)))
-                  (comment "IN ITS OWN COLOUR (D917), the sixth cell.")
-                  (dl-put-fill tape (ra-nonzero) space (cells-at runs (+ r 5))
-                               quad)
-                  (set wrote (+ wrote 1)))))
+              (let [^I32 sx (lu-add (cells-at runs (+ r 1)) x)
+                    ^I32 sy (lu-add (cells-at runs (+ r 2)) y)
+                    ^I32 sw (cells-at runs (+ r 3))
+                    ^I32 sh (cells-at runs (+ r 4))
+                    ^I32 colour (cells-at runs (+ r 5))
+                    ^I32 style (cells-at runs (+ r 6))]
+                (if (== style (dk-wavy))
+                  (do (db-wave quad sx sy sw sh)
+                      (dl-put-fill tape (ra-nonzero) space colour quad)
+                      (set wrote (+ wrote 1))))
+                (if (or (== style (dk-dotted)) (== style (dk-dashed)))
+                  (let [^:mut ^I32 mstyle (bd-dashed)
+                        ^:mut ^I32 dot 0]
+                    (if (== style (dk-dotted))
+                      (do (set mstyle (bd-dotted))
+                          (set dot 1)))
+                    (bd-run quad sw sh mstyle)
+                    (if (>= (cells-len quad) 2)
+                      (let [^I32 count (cells-at quad 0)
+                            ^I32 mark (cells-at quad 1)
+                            ^:mut ^I32 i 0]
+                        (while (< i count)
+                          (do (db-mark quad (+ sx (bd-mark i count sw mark)) sy
+                                       mark sh dot)
+                              (dl-put-fill tape (ra-nonzero) space colour quad)
+                              (set wrote (+ wrote 1))
+                              (set i (+ i 1))))))))
+                (if (== style (dk-solid))
+                  (do (db-rect quad sx sy sw sh)
+                      (comment "IN ITS OWN COLOUR (D917), the sixth cell.")
+                      (dl-put-fill tape (ra-nonzero) space colour quad)
+                      (set wrote (+ wrote 1)))))))
           (set k (+ k 1))))
     (return wrote)))
 
@@ -1043,34 +1145,6 @@
             (do (dl-put-unclip tape)
                 (return 3)))
           (return 1))))))
-
-(defn ^I32 db-mark [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h ^I32 dot]
-  (comment "One mark as a path: the rectangle for a dash, and for a dot the")
-  (comment "circle inscribed in it -- §3.2's `a series of ROUND dots` -- as")
-  (comment "a ring of twenty-four points, which the tape can carry where it")
-  (comment "cannot carry a curve. Twenty-four keeps a 20px dot's flats under")
-  (comment "a tenth of a pixel from the circle.")
-  (cells-drop path 0)
-  (cells-push path 1)
-  (if (== dot 0)
-    (do (cells-push path 4)
-        (cells-push path x) (cells-push path y)
-        (cells-push path (+ x w)) (cells-push path y)
-        (cells-push path (+ x w)) (cells-push path (+ y h))
-        (cells-push path x) (cells-push path (+ y h))
-        (return 0)))
-  (cells-push path 24)
-  (let [^I32 rx (quot w 2)
-        ^I32 ry (quot h 2)
-        ^I32 cx (+ x (quot w 2))
-        ^I32 cy (+ y (quot h 2))
-        ^:mut ^I32 k 0]
-    (while (< k 24)
-      (let [^I32 turn (quot (* k (tg-turn)) 24)]
-        (cells-push path (+ cx (lu-scale rx (tg-cos turn) (tg-one))))
-        (cells-push path (+ cy (lu-scale ry (tg-sin turn) (tg-one))))
-        (set k (+ k 1)))))
-  (return 0))
 
 (defn ^I32 db-run [^Cells borders ^I32 box ^I32 side ^I32 x ^I32 y ^I32 w
                    ^I32 h ^I32 top ^I32 right ^I32 bottom ^I32 left

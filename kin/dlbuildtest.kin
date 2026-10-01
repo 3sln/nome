@@ -16,7 +16,8 @@
                                   bs-paints bs-runs tx-stride tx-runs-at tx-lines
                                   tx-font tx-size tx-space tx-colour tx-owner
                                   im-stride im-id im-at
-                                  bi-stride bi-id bi-at dk-beneath
+                                  bi-stride bi-id bi-at dk-solid dk-dotted
+                                  dk-dashed dk-wavy dk-beneath
                                   dk-through]]
             [nome.displaylist :refer [dl-walkable dl-count dl-op dl-fill
                                       dl-group dl-ungroup dl-group-alpha
@@ -716,8 +717,10 @@
     (comment "underline 77 -- two decorating boxes may hold one text row.")
     (cells-push runs (dk-through)) (cells-push runs 0) (cells-push runs 500)
     (cells-push runs 600) (cells-push runs 64) (cells-push runs 88)
+    (cells-push runs (dk-solid))
     (cells-push runs (dk-beneath)) (cells-push runs 0) (cells-push runs 900)
     (cells-push runs 600) (cells-push runs 64) (cells-push runs 77)
+    (cells-push runs (dk-solid))
     (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 3
                "two strokes and a run")
@@ -1544,3 +1547,44 @@
     (assert-eq (dl-tile-id tape 0) 8 "the bottom layer first")
     (let [^I32 top (dl-next tape 0)]
       (assert-eq (dl-tile-id tape top) 9 "and the first in the list over it"))))
+
+;; A DECORATION IS DRAWN IN ITS STYLE (D933): the same 1200-long, 64-deep stroke
+;; is one rectangle when `solid`, round dots when `dotted` (rings of twenty-four,
+;; each as wide as the stroke is deep), fewer dashes when `dashed`, and ONE band of
+;; many points when `wavy` -- every one a fill, as the border styles are.
+(defn ^I32 deco-commands [^I32 style ^:mut ^Cells tape]
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-content))
+    (push-place placed 0 0 0 0 0)
+    (push-text texts 0 0 0 1024 1 99 0)
+    (cells-set texts 7 0)
+    (cells-set texts 8 1)
+    (cells-push runs (dk-beneath)) (cells-push runs 0) (cells-push runs 900)
+    (cells-push runs 1200) (cells-push runs 64) (cells-push runs 77)
+    (cells-push runs style)
+    (return (db-page order placed frags colours borders (new-cells) texts runs
+                     images lattice 0 (wm-horizontal-tb) path quad tape))))
+
+(deftest test-a-decoration-is-drawn-in-its-style
+  (let [^Cells solid (new-cells) ^Cells dots (new-cells) ^Cells dashes (new-cells)
+        ^Cells wave (new-cells)]
+    (assert-eq (deco-commands (dk-solid) solid) 1 "solid is one rectangle")
+    (let [^I32 nd (deco-commands (dk-dotted) dots)
+          ^I32 ns (deco-commands (dk-dashed) dashes)]
+      (assert-that (> nd ns) "dotted is more marks than dashed")
+      (assert-that (> ns 1) "and dashed is more than one")
+      (let [^I32 p (dl-fill-path-at dots 0)]
+        (assert-eq (dl-arg dots 0 (- p 1)) 24 "a dot is a ring of twenty-four")))
+    (assert-eq (deco-commands (dk-wavy) wave) 1 "wavy is one fill")
+    (let [^I32 wp (dl-fill-path-at wave 0)]
+      (assert-that (> (dl-arg wave 0 (- wp 1)) 40) "of many points")
+      (comment "AND IT WAVES: two samples, a quarter wavelength apart along the")
+      (comment "top edge, are not at one height.")
+      (assert-that (!= (dl-arg wave 0 (+ wp 1)) (dl-arg wave 0 (+ wp 5)))
+                   "the top edge swings"))))

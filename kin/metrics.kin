@@ -163,6 +163,22 @@
     (if (< (blob-u16 b o) 2) (return 0))
     (return (blob-i16 b (+ o 86)))))
 
+(defn ^:pub ^I32 strikeout-size [^Blob b]
+  (comment "`yStrikeoutSize`, offset 26 in every `OS/2` version: the font's")
+  (comment "own line-through thickness in font units, and 0 without the table")
+  (comment "-- a caller falls back to the underline's (D933).")
+  (let [^I32 o (os2-off b)]
+    (if (< o 0) (return 0))
+    (return (blob-i16 b (+ o 26)))))
+
+(defn ^:pub ^I32 strikeout-position [^Blob b]
+  (comment "`yStrikeoutPosition`, offset 28: the TOP of the line-through,")
+  (comment "measured up from the baseline in font units. 0 without the table,")
+  (comment "and a caller then centres it on half the x-height (D933).")
+  (let [^I32 o (os2-off b)]
+    (if (< o 0) (return 0))
+    (return (blob-i16 b (+ o 28)))))
+
 (defn ^:pub ^I32 cap-height [^Blob b]
   (comment "`sCapHeight`, version 2 and up, and 0 when there is none -- for")
   (comment "which CSS Values 4's fallback is the font's ASCENT rather than a")

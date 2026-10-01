@@ -2166,8 +2166,14 @@ public sealed class Document {
                 int v = LengthIn(el, "text-decoration-thickness", t);
                 if (v > 0) thick = v;
             }
-            int dbl = Value(el, "text-decoration-style").Trim() == "double" ? 1 : 0;
-            outs.Add(new int[] {lines, colour, thick, dbl});
+            // AND THE STYLE (D933); see the Go host.
+            string st = Value(el, "text-decoration-style").Trim();
+            int dbl = st == "double" ? 1 : 0;
+            int style = 0;
+            if (st == "dotted") style = nome.Dlbuild.DkDotted();
+            if (st == "dashed") style = nome.Dlbuild.DkDashed();
+            if (st == "wavy") style = nome.Dlbuild.DkWavy();
+            outs.Add(new int[] {lines, colour, thick, dbl, style});
         }
         return outs;
     }
@@ -2187,27 +2193,38 @@ public sealed class Document {
         bool dbl = dec[3] == 1;
         if ((dec[0] & DecoUnder) != 0) {
             int top = y + nome.Lu.LuScale(-nome.Metrics.UnderlinePosition(face), size, upem);
-            PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top, dec[1]);
-            if (dbl) PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top + 2 * th, dec[1]);
+            PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top, dec[1], dec[4]);
+            if (dbl) PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top + 2 * th, dec[1], dec[4]);
         }
         if ((dec[0] & DecoOver) != 0) {
             int top = y - nome.Lu.LuScale(nome.Metrics.HheaAscender(face), size, upem);
-            PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top, dec[1]);
-            if (dbl) PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top - 2 * th, dec[1]);
+            PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top, dec[1], dec[4]);
+            if (dbl) PushStroke(strokes, nome.Dlbuild.DkBeneath(), lo, hi, th, top - 2 * th, dec[1], dec[4]);
         }
         if ((dec[0] & DecoThrough) != 0) {
+            // THE FONT'S OWN STRIKEOUT (D933), where it has one.
+            int sth = th;
+            int top = y - xh / 2 - th / 2;
+            int sp = nome.Metrics.StrikeoutPosition(face);
+            if (sp > 0) {
+                if (dec[2] <= 0) {
+                    int sz = nome.Lu.LuScale(nome.Metrics.StrikeoutSize(face), size, upem);
+                    if (sz > 0) sth = sz;
+                }
+                top = y - nome.Lu.LuScale(sp, size, upem);
+            }
             if (dbl) {
-                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, th, y - xh / 2 - th * 3 / 2, dec[1]);
-                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, th, y - xh / 2 + th / 2, dec[1]);
+                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, sth, top - sth, dec[1], dec[4]);
+                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, sth, top + sth, dec[1], dec[4]);
             } else {
-                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, th, y - xh / 2 - th / 2, dec[1]);
+                PushStroke(strokes, nome.Dlbuild.DkThrough(), lo, hi, sth, top, dec[1], dec[4]);
             }
         }
     }
 
     private static void PushStroke(nome.Port.Cells strokes, int kind, int lo, int hi, int th,
-                                   int top, int colour) {
-        foreach (int v in new int[] {kind, lo, top, hi - lo, th, colour}) nome.Port.CellsPush(strokes, v);
+                                   int top, int colour, int style) {
+        foreach (int v in new int[] {kind, lo, top, hi - lo, th, colour, style}) nome.Port.CellsPush(strokes, v);
     }
 
     /// <summary>The one text box among a box's descendants, or -1 for none or

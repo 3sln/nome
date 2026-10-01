@@ -210,6 +210,28 @@ func XHeight(b []byte) int32 {
 	return port.BlobI16(b, o+86)
 }
 
+func StrikeoutSize(b []byte) int32 {
+	// `yStrikeoutSize`, offset 26 in every `OS/2` version: the font's
+	// own line-through thickness in font units, and 0 without the table
+	// -- a caller falls back to the underline's (D933).
+	var o int32 = os2Off(b)
+	if o < 0 {
+		return 0
+	}
+	return port.BlobI16(b, o+26)
+}
+
+func StrikeoutPosition(b []byte) int32 {
+	// `yStrikeoutPosition`, offset 28: the TOP of the line-through,
+	// measured up from the baseline in font units. 0 without the table,
+	// and a caller then centres it on half the x-height (D933).
+	var o int32 = os2Off(b)
+	if o < 0 {
+		return 0
+	}
+	return port.BlobI16(b, o+28)
+}
+
 func CapHeight(b []byte) int32 {
 	// `sCapHeight`, version 2 and up, and 0 when there is none -- for
 	// which CSS Values 4's fallback is the font's ASCENT rather than a

@@ -195,13 +195,25 @@ public final class Dlbuild {
         return txCell(texts, box, 9, 0);
     }
     public static int dkStride() {
-        return 6;
+        return 7;
     }
     public static int dkBeneath() {
         return 0;
     }
     public static int dkThrough() {
         return 1;
+    }
+    public static int dkSolid() {
+        return 0;
+    }
+    public static int dkDotted() {
+        return 1;
+    }
+    public static int dkDashed() {
+        return 2;
+    }
+    public static int dkWavy() {
+        return 3;
     }
     public static int txOwner(nome.Port.Cells texts, int box) {
         // WHOSE FRAGMENT THIS TEXT IS DRAWN IN, which is a cell and not the
@@ -400,9 +412,87 @@ public final class Dlbuild {
         }
         return count;
     }
+    public static int dbMark(nome.Port.Cells path, int x, int y, int w, int h, int dot) {
+        // One mark as a path: the rectangle for a dash, and for a dot the
+        // circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
+        // a ring of twenty-four points, which the tape can carry where it
+        // cannot carry a curve. Twenty-four keeps a 20px dot's flats under
+        // a tenth of a pixel from the circle.
+        nome.Port.cellsDrop(path, 0);
+        nome.Port.cellsPush(path, 1);
+        if (dot == 0) {
+            nome.Port.cellsPush(path, 4);
+            nome.Port.cellsPush(path, x);
+            nome.Port.cellsPush(path, y);
+            nome.Port.cellsPush(path, x + w);
+            nome.Port.cellsPush(path, y);
+            nome.Port.cellsPush(path, x + w);
+            nome.Port.cellsPush(path, y + h);
+            nome.Port.cellsPush(path, x);
+            nome.Port.cellsPush(path, y + h);
+            return 0;
+        }
+        nome.Port.cellsPush(path, 24);
+        int rx = w / 2;
+        int ry = h / 2;
+        int cx = x + (w / 2);
+        int cy = y + (h / 2);
+        int k = 0;
+        while (k < 24) {
+            int turn = (k * Trig.tgTurn()) / 24;
+            nome.Port.cellsPush(path, cx + Lu.luScale(rx, Trig.tgCos(turn), Trig.tgOne()));
+            nome.Port.cellsPush(path, cy + Lu.luScale(ry, Trig.tgSin(turn), Trig.tgOne()));
+            k += 1;
+        }
+        return 0;
+    }
+    public static int dbWave(nome.Port.Cells path, int x, int y, int w, int h) {
+        // A WAVY line as one ring (D933): a band `h` deep whose centre
+        // swings `h` either side of the stroke's centre, one wavelength
+        // every four thicknesses, sampled eight times a wavelength -- along
+        // the top edge and back along the bottom. §2.3 says only `a wavy
+        // line`, so the shape is a decision: an amplitude of one thickness
+        // reads as a wave at every size where a smaller one reads as a
+        // wobble, and a wavelength of four keeps the slope under forty-five
+        // degrees. Answers how many points it wrote.
+        int wave = 4 * h;
+        int mid = y + (h / 2);
+        int steps = ((w * 8) + (wave - 1)) / wave;
+        if (steps < 1) {
+            steps = 1;
+        }
+        if (steps > 2048) {
+            steps = 2048;
+        }
+        nome.Port.cellsDrop(path, 0);
+        nome.Port.cellsPush(path, 1);
+        nome.Port.cellsPush(path, 2 * (steps + 1));
+        int k = 0;
+        while (k <= steps) {
+            int px = x + ((w * k) / steps);
+            int turn = ((px - x) * Trig.tgTurn()) / wave;
+            int dy = Lu.luScale(h, Trig.tgSin(turn), Trig.tgOne());
+            nome.Port.cellsPush(path, px);
+            nome.Port.cellsPush(path, (mid + dy) - (h / 2));
+            k += 1;
+        }
+        int j = steps;
+        while (j >= 0) {
+            int qx = x + ((w * j) / steps);
+            int back = ((qx - x) * Trig.tgTurn()) / wave;
+            int ey = Lu.luScale(h, Trig.tgSin(back), Trig.tgOne());
+            nome.Port.cellsPush(path, qx);
+            nome.Port.cellsPush(path, (mid + ey) + (h - (h / 2)));
+            j -= 1;
+        }
+        return 2 * (steps + 1);
+    }
     public static int dbStrokes(nome.Port.Cells texts, nome.Port.Cells runs, int box, int x, int y, int kind, nome.Port.Cells quad, nome.Port.Cells tape) {
-        // One box's decoration strokes of one KIND, each a filled rectangle
-        // moved onto the page. Answers how many it wrote.
+        // One box's decoration strokes of one KIND, each moved onto the
+        // page and drawn in its STYLE (D933): `solid` a filled rectangle,
+        // `dotted` and `dashed` the runs of marks a border side is (`bd-run`
+        // and `bd-mark`, D922) along the stroke's length at its thickness,
+        // and `wavy` `db-wave`'s band. Answers how many commands it wrote.
         int at = txDecosAt(texts, box);
         int n = txDecos(texts, box);
         int space = txSpace(texts, box);
@@ -414,10 +504,43 @@ public final class Dlbuild {
         while (k < n) {
             int r = at + (k * dkStride());
             if (nome.Port.cellsAt(runs, r) == kind) {
-                dbRect(quad, Lu.luAdd(nome.Port.cellsAt(runs, r + 1), x), Lu.luAdd(nome.Port.cellsAt(runs, r + 2), y), nome.Port.cellsAt(runs, r + 3), nome.Port.cellsAt(runs, r + 4));
-                // IN ITS OWN COLOUR (D917), the sixth cell.
-                Displaylist.dlPutFill(tape, Raster.raNonzero(), space, nome.Port.cellsAt(runs, r + 5), quad);
-                wrote += 1;
+                int sx = Lu.luAdd(nome.Port.cellsAt(runs, r + 1), x);
+                int sy = Lu.luAdd(nome.Port.cellsAt(runs, r + 2), y);
+                int sw = nome.Port.cellsAt(runs, r + 3);
+                int sh = nome.Port.cellsAt(runs, r + 4);
+                int colour = nome.Port.cellsAt(runs, r + 5);
+                int style = nome.Port.cellsAt(runs, r + 6);
+                if (style == dkWavy()) {
+                    dbWave(quad, sx, sy, sw, sh);
+                    Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, quad);
+                    wrote += 1;
+                }
+                if ((style == dkDotted()) || (style == dkDashed())) {
+                    int mstyle = Border.bdDashed();
+                    int dot = 0;
+                    if (style == dkDotted()) {
+                        mstyle = Border.bdDotted();
+                        dot = 1;
+                    }
+                    Border.bdRun(quad, sw, sh, mstyle);
+                    if (nome.Port.cellsLen(quad) >= 2) {
+                        int count = nome.Port.cellsAt(quad, 0);
+                        int mark = nome.Port.cellsAt(quad, 1);
+                        int i = 0;
+                        while (i < count) {
+                            dbMark(quad, sx + Border.bdMark(i, count, sw, mark), sy, mark, sh, dot);
+                            Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, quad);
+                            wrote += 1;
+                            i += 1;
+                        }
+                    }
+                }
+                if (style == dkSolid()) {
+                    dbRect(quad, sx, sy, sw, sh);
+                    // IN ITS OWN COLOUR (D917), the sixth cell.
+                    Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, quad);
+                    wrote += 1;
+                }
             }
             k += 1;
         }
@@ -939,40 +1062,6 @@ public final class Dlbuild {
             return 3;
         }
         return 1;
-    }
-    public static int dbMark(nome.Port.Cells path, int x, int y, int w, int h, int dot) {
-        // One mark as a path: the rectangle for a dash, and for a dot the
-        // circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
-        // a ring of twenty-four points, which the tape can carry where it
-        // cannot carry a curve. Twenty-four keeps a 20px dot's flats under
-        // a tenth of a pixel from the circle.
-        nome.Port.cellsDrop(path, 0);
-        nome.Port.cellsPush(path, 1);
-        if (dot == 0) {
-            nome.Port.cellsPush(path, 4);
-            nome.Port.cellsPush(path, x);
-            nome.Port.cellsPush(path, y);
-            nome.Port.cellsPush(path, x + w);
-            nome.Port.cellsPush(path, y);
-            nome.Port.cellsPush(path, x + w);
-            nome.Port.cellsPush(path, y + h);
-            nome.Port.cellsPush(path, x);
-            nome.Port.cellsPush(path, y + h);
-            return 0;
-        }
-        nome.Port.cellsPush(path, 24);
-        int rx = w / 2;
-        int ry = h / 2;
-        int cx = x + (w / 2);
-        int cy = y + (h / 2);
-        int k = 0;
-        while (k < 24) {
-            int turn = (k * Trig.tgTurn()) / 24;
-            nome.Port.cellsPush(path, cx + Lu.luScale(rx, Trig.tgCos(turn), Trig.tgOne()));
-            nome.Port.cellsPush(path, cy + Lu.luScale(ry, Trig.tgSin(turn), Trig.tgOne()));
-            k += 1;
-        }
-        return 0;
     }
     public static int dbRun(nome.Port.Cells borders, int box, int side, int x, int y, int w, int h, int top, int right, int bottom, int left, int r0, int r1, int r2, int r3, int r4, int r5, int r6, int r7, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // A `dotted` or `dashed` side, as its band for a CLIP and its marks
