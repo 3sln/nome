@@ -900,30 +900,41 @@ public static class Round {
         Blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths);
         b = 0;
         while (b < n) {
+            int shrinks = 0;
+            // AN INLINE-BLOCK, as before -- OR A FLOAT (D976, P3.13
+            // S1): `float` blockifies, so a float's own OUTER is
+            // block and this is the one place that has to ask
+            // `bm-float` instead of `bf-outer`/`bf-inner`.
             if (Boxtree.BxAt(boxes, b, Boxtree.BfOuter()) == Display.OtInline()) {
                 if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) != Display.ItFlow()) {
-                    if (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) {
-                        if ((Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) + Blocklayout.BmAt(model, b, Blocklayout.BmShrunk())) > 0) {
-                            int lo = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMin());
-                            int hi = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMax());
-                            int was = nome.Port.CellsAt(widths, n + b);
-                            int used = nome.Port.CellsAt(widths, b);
-                            if (used < lo) {
-                                used = lo;
-                            }
-                            if (used > hi) {
-                                used = hi;
-                            }
-                            // COUNTED ONLY WHEN IT MOVED (D967), so a caller
-                            // can run the text pass and this again until
-                            // nothing does: each pass knows one more level of
-                            // nested inline-block's width than the last.
-                            if (was != used) {
-                                wrote += 1;
-                            }
-                            nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
-                            nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmShrunk(), 1);
+                    shrinks = 1;
+                }
+            }
+            if (Blocklayout.BmAt(model, b, Blocklayout.BmFloat()) != 0) {
+                shrinks = 1;
+            }
+            if (shrinks > 0) {
+                if (Boxtree.BxAt(boxes, b, Boxtree.BfCount()) > 0) {
+                    if ((Sizing.SzIsAuto(Blocklayout.BmInlineOf(model, b)) + Blocklayout.BmAt(model, b, Blocklayout.BmShrunk())) > 0) {
+                        int lo = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMin());
+                        int hi = Blocklayout.BlInAt(intr, b, Blocklayout.BlInMax());
+                        int was = nome.Port.CellsAt(widths, n + b);
+                        int used = nome.Port.CellsAt(widths, b);
+                        if (used < lo) {
+                            used = lo;
                         }
+                        if (used > hi) {
+                            used = hi;
+                        }
+                        // COUNTED ONLY WHEN IT MOVED (D967), so a caller
+                        // can run the text pass and this again until
+                        // nothing does: each pass knows one more level of
+                        // nested inline-block's width than the last.
+                        if (was != used) {
+                            wrote += 1;
+                        }
+                        nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmInlineSize(), used);
+                        nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmShrunk(), 1);
                     }
                 }
             }

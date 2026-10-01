@@ -22,7 +22,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 57
+	return 58
 }
 
 func BmMarginBlockStart() int32 {
@@ -213,8 +213,12 @@ func BmGridFlow() int32 {
 	return 55
 }
 
-func BmGridRowtab() int32 {
+func BmFloat() int32 {
 	return 56
+}
+
+func BmGridRowtab() int32 {
+	return 57
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -635,6 +639,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, fragment.FrNoBaseline())
 	port.CellsPush(model, fragment.FrNoBaseline())
 	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
 	port.CellsPush(model, -1)
 	return row
 }
@@ -679,6 +684,14 @@ func BmSetFlexWrap(model *port.Cells, box int32, wrap int32, crossGap int32) int
 func BmSetGridFlow(model *port.Cells, box int32, flow int32) int32 {
 	// A grid container's `grid-auto-flow` bits (D969).
 	port.CellsSet(model, (box*BmStride())+BmGridFlow(), flow)
+	return box
+}
+
+func BmSetFloat(model *port.Cells, box int32, side int32) int32 {
+	// Which side a pushed box floats to (D976): 0 `none`, 1 `start`,
+	// 2 `end`. A host skips this for a flex item, a grid item or an
+	// out-of-flow box -- `float` has no effect on any of the three.
+	port.CellsSet(model, (box*BmStride())+BmFloat(), side)
 	return box
 }
 
@@ -879,6 +892,25 @@ func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box
 	return content
 }
 
+func BlMargin(v int32) int32 {
+	// A block-axis margin's used value. 10.6.3's first sentence: an
+	// `auto` block margin is ZERO -- which is the whole difference
+	// from the inline axis, where there is an equality to solve and
+	// so something for `auto` to mean.
+	//
+	// AND A FLOAT'S INLINE MARGIN (D976, P3.13 S1): CSS 2.1 §9.5.1
+	// zeroes an `auto` one THERE TOO, because a float's own equation
+	// is shrink-to-fit and not 10.3.3's, so there is no slack for an
+	// `auto` margin to take. `bl-inline-offset` reads this for an END
+	// float's own two margins rather than `sz-inline-mm`'s, which
+	// would solve margin-end to fill `avail` the way a normal box's
+	// does.
+	if sizing.SzIsAuto(v) == 1 {
+		return 0
+	}
+	return lu.LuClamp(v)
+}
+
 func BlInlineOffset(model *port.Cells, box int32, avail int32, dir int32) int32 {
 	// Where the box's border box starts on the inline axis: the used
 	// margin-start, which 10.3.3 may have solved for or centred -- and
@@ -892,18 +924,24 @@ func BlInlineOffset(model *port.Cells, box int32, avail int32, dir int32) int32 
 	// not fire and rule five CENTRE the box -- and centring is a margin
 	// and not a size. A caller that clamped the size and kept this
 	// offset would put the box hard against one edge.
-	return sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, sizing.SzMarginStart())
-}
-
-func BlMargin(v int32) int32 {
-	// A block-axis margin's used value. 10.6.3's first sentence: an
-	// `auto` block margin is ZERO -- which is the whole difference
-	// from the inline axis, where there is an equality to solve and
-	// so something for `auto` to mean.
-	if sizing.SzIsAuto(v) == 1 {
-		return 0
+	//
+	// AN END FLOAT IS THE ONE EXCEPTION (D976, P3.13 S1): §10.3.3 always
+	// anchors at margin-start and gives any slack to margin-end, which
+	// is the right answer for every box this row has ever held and the
+	// wrong one for `float: right` -- CSS 2.1 §9.5 puts it at the far
+	// edge instead. NOT `sz-inline-mm` WITH A DIFFERENT `which` (D976):
+	// a float's equation is shrink-to-fit and not 10.3.3's, so asking
+	// for its margin box the normal way is asking the wrong equation --
+	// margin-end isn't auto on an ordinary float (it defaults to 0, a
+	// specified value like any other), and 10.3.3 OVER-CONSTRAINED
+	// would then solve margin-end to fill the rest of `avail` into it,
+	// same as a non-floated box's. So the margin box is `bl-margin`'s
+	// two margins -- an `auto` one zero, same as the float itself needs
+	// (§9.5.1) -- around `bl-inline-size`'s border box, added plainly.
+	if BmAt(model, box, BmFloat()) == 2 {
+		return lu.LuSub(avail, lu.LuAdd(lu.LuAdd(BlMargin(BmAt(model, box, BmMarginInlineStart())), BlInlineSize(model, box, avail, dir)), BlMargin(BmAt(model, box, BmMarginInlineEnd()))))
 	}
-	return lu.LuClamp(v)
+	return sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, sizing.SzMarginStart())
 }
 
 func blContentAvail(model *port.Cells, box int32, isize int32) int32 {

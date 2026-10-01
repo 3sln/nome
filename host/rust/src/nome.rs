@@ -5965,6 +5965,28 @@ impl Document {
                 == display::it_flow() { 1 } else { 0 };
             let fl = self.value(el, "float").trim().to_string();
             let floated = if fl != "" && fl != "none" { 1 } else { 0 };
+            // AND WHICH SIDE IT FLOATS TO (D976, P3.13 S1); the Go host's
+            // comment has the rest. Not for a flex item, a grid item or an
+            // out-of-flow box, on which `float` has no effect.
+            let mut fside = 0;
+            if pos != "absolute" && pos != "fixed" {
+                let mut parent_flex_or_grid = false;
+                let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+                if p >= 0 && dom::node_at(&mut self.nodes, p, dom::nf_kind()) == dom::nk_element() {
+                    match self.value(p, "display").trim() {
+                        "flex" | "inline-flex" | "grid" | "inline-grid" => parent_flex_or_grid = true,
+                        _ => {}
+                    }
+                }
+                if !parent_flex_or_grid {
+                    match fl.as_str() {
+                        "left" => fside = if used == wm::wm_rtl() { 2 } else { 1 },
+                        "right" => fside = if used == wm::wm_rtl() { 1 } else { 2 },
+                        _ => {}
+                    }
+                }
+            }
+            blocklayout::bm_set_float(model, row, fside);
             let mut scrolls = 0;
             for axis in ["overflow-x", "overflow-y"] {
                 let o = self.value(el, axis).trim().to_string();

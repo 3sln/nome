@@ -985,30 +985,41 @@ func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells
 	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
 	b = 0
 	for b < n {
+		var shrinks int32 = 0
+		// AN INLINE-BLOCK, as before -- OR A FLOAT (D976, P3.13
+		// S1): `float` blockifies, so a float's own OUTER is
+		// block and this is the one place that has to ask
+		// `bm-float` instead of `bf-outer`/`bf-inner`.
 		if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
 			if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow() {
-				if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
-					if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) + blocklayout.BmAt(model, b, blocklayout.BmShrunk())) > 0 {
-						var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
-						var hi int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMax())
-						var was int32 = port.CellsAt(widths, n+b)
-						var used int32 = port.CellsAt(widths, b)
-						if used < lo {
-							used = lo
-						}
-						if used > hi {
-							used = hi
-						}
-						// COUNTED ONLY WHEN IT MOVED (D967), so a caller
-						// can run the text pass and this again until
-						// nothing does: each pass knows one more level of
-						// nested inline-block's width than the last.
-						if was != used {
-							wrote += 1
-						}
-						port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
-						port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmShrunk(), 1)
+				shrinks = 1
+			}
+		}
+		if blocklayout.BmAt(model, b, blocklayout.BmFloat()) != 0 {
+			shrinks = 1
+		}
+		if shrinks > 0 {
+			if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
+				if (sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) + blocklayout.BmAt(model, b, blocklayout.BmShrunk())) > 0 {
+					var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
+					var hi int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMax())
+					var was int32 = port.CellsAt(widths, n+b)
+					var used int32 = port.CellsAt(widths, b)
+					if used < lo {
+						used = lo
 					}
+					if used > hi {
+						used = hi
+					}
+					// COUNTED ONLY WHEN IT MOVED (D967), so a caller
+					// can run the text pass and this again until
+					// nothing does: each pass knows one more level of
+					// nested inline-block's width than the last.
+					if was != used {
+						wrote += 1
+					}
+					port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
+					port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmShrunk(), 1)
 				}
 			}
 		}

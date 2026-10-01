@@ -82,7 +82,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 57))
+(defn ^:pub ^I32 bm-stride [] (return 58))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -253,13 +253,24 @@
 ;; `gp-place` has taken since D370 and no caller passed; bit 1 is `column`,
 ;; read and not yet acted on.
 (defn ^:pub ^I32 bm-grid-flow [] (return 55))
+;; AND WHETHER IT FLOATS (D976), 0 `none`, 1 `start`, 2 `end` -- CSS 2.1
+;; §9.5's three values with `left`/`right` already turned by the host into
+;; the INLINE AXIS'S own vocabulary, the same split `bm-edges-inline-start`
+;; made for a border and `bm-inline-pct` for a percentage: a direction is the
+;; host's to know and a side is this row's. P3.13's first slice reads it in
+;; two places only -- `bl-inline-offset` puts an END float at `avail` less
+;; its own margin box rather than at `margin-start`, and
+;; `rd-shrink-inline-blocks` gives an `auto`-width float the same
+;; shrink-to-fit an inline-block gets -- and a float stays IN FLOW regardless,
+;; which is `af-flow`'s question and stays 1 until a later slice asks it.
+(defn ^:pub ^I32 bm-float [] (return 56))
 ;; AND WHERE A GRID'S ROW TRACKS ARE (D973), or -1: an index into THIS ARENA,
 ;; past the last box's row, where `rd-grid-widths` appends the count and then
 ;; four cells a track, `nome.gridtrack`'s row with its percentages resolved.
 ;; A table of its own length per grid has no place in a fixed-stride row, and
 ;; `bm-count` only ever bounds a BOX index, so the tail is free once every box
 ;; is pushed -- which it is before any pass writes here.
-(defn ^:pub ^I32 bm-grid-rowtab [] (return 56))
+(defn ^:pub ^I32 bm-grid-rowtab [] (return 57))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -631,6 +642,7 @@
     (cells-push model (fr-no-baseline))
     (cells-push model (fr-no-baseline))
     (cells-push model 0)
+    (cells-push model 0)
     (cells-push model -1)
     (return row)))
 
@@ -674,6 +686,13 @@
 (defn ^:pub ^I32 bm-set-grid-flow [^:mut ^Cells model ^I32 box ^I32 flow]
   (comment "A grid container's `grid-auto-flow` bits (D969).")
   (cells-set model (+ (* box (bm-stride)) (bm-grid-flow)) flow)
+  (return box))
+
+(defn ^:pub ^I32 bm-set-float [^:mut ^Cells model ^I32 box ^I32 side]
+  (comment "Which side a pushed box floats to (D976): 0 `none`, 1 `start`,")
+  (comment "2 `end`. A host skips this for a flex item, a grid item or an")
+  (comment "out-of-flow box -- `float` has no effect on any of the three.")
+  (cells-set model (+ (* box (bm-stride)) (bm-float)) side)
   (return box))
 
 (defn ^:pub ^I32 bm-set-baselines [^:mut ^Cells model ^I32 box ^I32 first
@@ -880,6 +899,23 @@
             (set k (+ k 1)))))
     (return content)))
 
+(defn ^:pub ^I32 bl-margin [^I32 v]
+  (comment "A block-axis margin's used value. 10.6.3's first sentence: an")
+  (comment "`auto` block margin is ZERO -- which is the whole difference")
+  (comment "from the inline axis, where there is an equality to solve and")
+  (comment "so something for `auto` to mean.")
+  (comment "")
+  (comment "AND A FLOAT'S INLINE MARGIN (D976, P3.13 S1): CSS 2.1 §9.5.1")
+  (comment "zeroes an `auto` one THERE TOO, because a float's own equation")
+  (comment "is shrink-to-fit and not 10.3.3's, so there is no slack for an")
+  (comment "`auto` margin to take. `bl-inline-offset` reads this for an END")
+  (comment "float's own two margins rather than `sz-inline-mm`'s, which")
+  (comment "would solve margin-end to fill `avail` the way a normal box's")
+  (comment "does.")
+  (if (== (sz-is-auto v) 1)
+    (return 0))
+  (return (lu-clamp v)))
+
 (defn ^:pub ^I32 bl-inline-offset [^Cells model ^I32 box ^I32 avail ^I32 dir]
   (comment "Where the box's border box starts on the inline axis: the used")
   (comment "margin-start, which 10.3.3 may have solved for or centred -- and")
@@ -893,6 +929,26 @@
   (comment "not fire and rule five CENTRE the box -- and centring is a margin")
   (comment "and not a size. A caller that clamped the size and kept this")
   (comment "offset would put the box hard against one edge.")
+  (comment "")
+  (comment "AN END FLOAT IS THE ONE EXCEPTION (D976, P3.13 S1): §10.3.3 always")
+  (comment "anchors at margin-start and gives any slack to margin-end, which")
+  (comment "is the right answer for every box this row has ever held and the")
+  (comment "wrong one for `float: right` -- CSS 2.1 §9.5 puts it at the far")
+  (comment "edge instead. NOT `sz-inline-mm` WITH A DIFFERENT `which` (D976):")
+  (comment "a float's equation is shrink-to-fit and not 10.3.3's, so asking")
+  (comment "for its margin box the normal way is asking the wrong equation --")
+  (comment "margin-end isn't auto on an ordinary float (it defaults to 0, a")
+  (comment "specified value like any other), and 10.3.3 OVER-CONSTRAINED")
+  (comment "would then solve margin-end to fill the rest of `avail` into it,")
+  (comment "same as a non-floated box's. So the margin box is `bl-margin`'s")
+  (comment "two margins -- an `auto` one zero, same as the float itself needs")
+  (comment "(§9.5.1) -- around `bl-inline-size`'s border box, added plainly.")
+  (if (== (bm-at model box (bm-float)) 2)
+    (return (lu-sub avail (lu-add (lu-add (bl-margin (bm-at model box
+                                                             (bm-margin-inline-start)))
+                                          (bl-inline-size model box avail dir))
+                                  (bl-margin (bm-at model box
+                                                    (bm-margin-inline-end)))))))
   (return (sz-inline-mm avail
                         (bm-at model box (bm-margin-inline-start))
                         (bm-at model box (bm-margin-inline-end))
@@ -901,15 +957,6 @@
                         (bm-used-inline model box avail)
                         (bm-at model box (bm-min-inline-size))
                         (bm-max-of model box) dir (sz-margin-start))))
-
-(defn ^:pub ^I32 bl-margin [^I32 v]
-  (comment "A block-axis margin's used value. 10.6.3's first sentence: an")
-  (comment "`auto` block margin is ZERO -- which is the whole difference")
-  (comment "from the inline axis, where there is an equality to solve and")
-  (comment "so something for `auto` to mean.")
-  (if (== (sz-is-auto v) 1)
-    (return 0))
-  (return (lu-clamp v)))
 
 ;; ------------------------------------------------------------- the walk
 
@@ -2359,7 +2406,7 @@
   (comment "follows the explicit ones.")
   (if (< row gexp)
     (return (+ (+ gtab 1) (* row 4))))
-  (return (+ gtab 1)))
+  (return (+ (+ gtab 1) (* gexp 4))))
 
 (defn ^I32 bl-grid-row-auto [^Cells model ^I32 gtab ^I32 gexp ^I32 row]
   (comment "Is row `row` an `auto` track, which is the only kind §12.8")

@@ -6387,6 +6387,44 @@ func main() {
 			`li::marker { content: none }`, oneItem,
 			boxtree.PgMarker(), true), "0")
 
+	// --- P3.13 S1: a float is laid out AS A BOX, in flow and shrink-to-fit
+	// (D976). `af-flow` stays 1 until a later slice, so a float still takes
+	// flow space -- what changes is its OWN box: `rd-shrink-inline-blocks`
+	// gives an `auto`-width float the same shrink-to-fit an inline-block
+	// gets, and `bl-inline-offset` puts an END float at `avail` less its
+	// margin box rather than at `margin-start`. `text-align: right` on the
+	// child paragraph makes the float's own width visible: a shrink-to-fit
+	// float is exactly as wide as `ab`, so the text sits flush at the
+	// float's own left edge either way.
+	{
+		firstX := func(body string) float64 {
+			m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindSubmatch(dtDoc(body))
+			if m == nil {
+				return -1
+			}
+			v, _ := strconv.ParseFloat(string(m[1]), 64)
+			return v
+		}
+		at := func(style string) string {
+			return `<div style="` + style + `"><p style="width:auto;text-align:right">ab</p></div>`
+		}
+		// A SHRINK-TO-FIT START FLOAT sits at the near edge, as every box
+		// without an `auto` margin always has: `bl-inline-offset` needed no
+		// change for this half.
+		check("a start float is shrink-to-fit, at the near edge",
+			fmt.Sprint(firstX(at("float:left"))), "0")
+		// AND AN END FLOAT SITS AT THE FAR EDGE (`avail` less its own
+		// shrink-to-fit width, 478.125 - 14.015625pt of `ab`) -- the one
+		// case `bl-inline-offset` had no rule for before this slice.
+		check("and an end float sits at the far edge",
+			fmt.Sprint(firstX(at("float:right"))), "464.109375")
+		// AND AN EXPLICIT WIDTH IS NOT SHRUNK: a 100px (75pt) float still
+		// places its child paragraph's text against ITS OWN edge, flush
+		// right in a box wider than `ab` -- 75 - 14.015625.
+		check("and a float with an explicit width is not shrink-to-fit",
+			fmt.Sprint(firstX(at("float:left;width:100px"))), "60.984375")
+	}
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

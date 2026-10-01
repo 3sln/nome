@@ -1879,6 +1879,27 @@ public sealed class Document {
                 == nome.Display.ItFlow() ? 1 : 0;
             string fl = Value(el, "float").Trim();
             int floated = (fl != "" && fl != "none") ? 1 : 0;
+            // AND WHICH SIDE IT FLOATS TO (D976, P3.13 S1); the Go host's
+            // comment has the rest. Not for a flex item, a grid item or an
+            // out-of-flow box, on which `float` has no effect.
+            int fside = 0;
+            if (pos != "absolute" && pos != "fixed") {
+                bool parentFlexOrGrid = false;
+                int fp = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
+                if (fp >= 0 && nome.Dom.NodeAt(Nodes, fp, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+                    switch (Value(fp, "display").Trim()) {
+                        case "flex": case "inline-flex": case "grid": case "inline-grid":
+                            parentFlexOrGrid = true; break;
+                    }
+                }
+                if (!parentFlexOrGrid) {
+                    switch (fl) {
+                        case "left": fside = (used == nome.Wm.WmRtl()) ? 2 : 1; break;
+                        case "right": fside = (used == nome.Wm.WmRtl()) ? 1 : 2; break;
+                    }
+                }
+            }
+            nome.Blocklayout.BmSetFloat(model, row, fside);
             int scrolls = 0;
             foreach (string axis in new[] {"overflow-x", "overflow-y"}) {
                 string o = Value(el, axis).Trim();

@@ -17,7 +17,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 57;
+    return 58;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -160,8 +160,11 @@ pub fn bm_base_last() -> i32 {
 pub fn bm_grid_flow() -> i32 {
     return 55;
 }
-pub fn bm_grid_rowtab() -> i32 {
+pub fn bm_float() -> i32 {
     return 56;
+}
+pub fn bm_grid_rowtab() -> i32 {
+    return 57;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -560,6 +563,7 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, fr_no_baseline());
     crate::port::cells_push(model, fr_no_baseline());
     crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, 0);
     crate::port::cells_push(model, -1);
     return row;
 }
@@ -599,6 +603,13 @@ pub fn bm_set_flex_wrap(mut model: &mut crate::port::Cells, r#box: i32, wrap: i3
 pub fn bm_set_grid_flow(mut model: &mut crate::port::Cells, r#box: i32, flow: i32) -> i32 {
     // A grid container's `grid-auto-flow` bits (D969).
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_grid_flow(), flow);
+    return r#box;
+}
+pub fn bm_set_float(mut model: &mut crate::port::Cells, r#box: i32, side: i32) -> i32 {
+    // Which side a pushed box floats to (D976): 0 `none`, 1 `start`,
+    // 2 `end`. A host skips this for a flex item, a grid item or an
+    // out-of-flow box -- `float` has no effect on any of the three.
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_float(), side);
     return r#box;
 }
 pub fn bm_set_baselines(mut model: &mut crate::port::Cells, r#box: i32, first: i32, last: i32) -> i32 {
@@ -778,6 +789,24 @@ pub fn bl_content_inline(mut model: &mut crate::port::Cells, boxes: &mut crate::
     }
     return content;
 }
+pub fn bl_margin(v: i32) -> i32 {
+    // A block-axis margin's used value. 10.6.3's first sentence: an
+    // `auto` block margin is ZERO -- which is the whole difference
+    // from the inline axis, where there is an equality to solve and
+    // so something for `auto` to mean.
+    // 
+    // AND A FLOAT'S INLINE MARGIN (D976, P3.13 S1): CSS 2.1 §9.5.1
+    // zeroes an `auto` one THERE TOO, because a float's own equation
+    // is shrink-to-fit and not 10.3.3's, so there is no slack for an
+    // `auto` margin to take. `bl-inline-offset` reads this for an END
+    // float's own two margins rather than `sz-inline-mm`'s, which
+    // would solve margin-end to fill `avail` the way a normal box's
+    // does.
+    if sz_is_auto(v) == 1 {
+        return 0;
+    }
+    return lu_clamp(v);
+}
 pub fn bl_inline_offset(model: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32) -> i32 {
     // Where the box's border box starts on the inline axis: the used
     // margin-start, which 10.3.3 may have solved for or centred -- and
@@ -791,17 +820,24 @@ pub fn bl_inline_offset(model: &mut crate::port::Cells, r#box: i32, avail: i32, 
     // not fire and rule five CENTRE the box -- and centring is a margin
     // and not a size. A caller that clamped the size and kept this
     // offset would put the box hard against one edge.
-    return sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_used_inline(model, r#box, avail), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), dir, sz_margin_start());
-}
-pub fn bl_margin(v: i32) -> i32 {
-    // A block-axis margin's used value. 10.6.3's first sentence: an
-    // `auto` block margin is ZERO -- which is the whole difference
-    // from the inline axis, where there is an equality to solve and
-    // so something for `auto` to mean.
-    if sz_is_auto(v) == 1 {
-        return 0;
+    // 
+    // AN END FLOAT IS THE ONE EXCEPTION (D976, P3.13 S1): §10.3.3 always
+    // anchors at margin-start and gives any slack to margin-end, which
+    // is the right answer for every box this row has ever held and the
+    // wrong one for `float: right` -- CSS 2.1 §9.5 puts it at the far
+    // edge instead. NOT `sz-inline-mm` WITH A DIFFERENT `which` (D976):
+    // a float's equation is shrink-to-fit and not 10.3.3's, so asking
+    // for its margin box the normal way is asking the wrong equation --
+    // margin-end isn't auto on an ordinary float (it defaults to 0, a
+    // specified value like any other), and 10.3.3 OVER-CONSTRAINED
+    // would then solve margin-end to fill the rest of `avail` into it,
+    // same as a non-floated box's. So the margin box is `bl-margin`'s
+    // two margins -- an `auto` one zero, same as the float itself needs
+    // (§9.5.1) -- around `bl-inline-size`'s border box, added plainly.
+    if bm_at(model, r#box, bm_float()) == 2 {
+        return lu_sub(avail, lu_add(lu_add(bl_margin(bm_at(model, r#box, bm_margin_inline_start())), bl_inline_size(model, r#box, avail, dir)), bl_margin(bm_at(model, r#box, bm_margin_inline_end()))));
     }
-    return lu_clamp(v);
+    return sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_used_inline(model, r#box, avail), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), dir, sz_margin_start());
 }
 pub(crate) fn bl_content_avail(model: &mut crate::port::Cells, r#box: i32, isize: i32) -> i32 {
     // What a box offers its children on the inline axis: its own used

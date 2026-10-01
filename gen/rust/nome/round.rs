@@ -917,30 +917,41 @@ pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut c
     bl_content_inline(model, boxes, kids, root, inline, dir, widths);
     b = 0;
     while b < n {
+        let mut shrinks: i32 = 0;
+        // AN INLINE-BLOCK, as before -- OR A FLOAT (D976, P3.13
+        // S1): `float` blockifies, so a float's own OUTER is
+        // block and this is the one place that has to ask
+        // `bm-float` instead of `bf-outer`/`bf-inner`.
         if bx_at(boxes, b, bf_outer()) == ot_inline() {
             if bx_at(boxes, b, bf_inner()) != it_flow() {
-                if bx_at(boxes, b, bf_count()) > 0 {
-                    if (sz_is_auto(bm_inline_of(model, b)) + bm_at(model, b, bm_shrunk())) > 0 {
-                        let lo: i32 = bl_in_at(intr, b, bl_in_min());
-                        let hi: i32 = bl_in_at(intr, b, bl_in_max());
-                        let was: i32 = crate::port::cells_at(widths, n + b);
-                        let mut used: i32 = crate::port::cells_at(widths, b);
-                        if used < lo {
-                            used = lo;
-                        }
-                        if used > hi {
-                            used = hi;
-                        }
-                        // COUNTED ONLY WHEN IT MOVED (D967), so a caller
-                        // can run the text pass and this again until
-                        // nothing does: each pass knows one more level of
-                        // nested inline-block's width than the last.
-                        if was != used {
-                            wrote += 1;
-                        }
-                        crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), used);
-                        crate::port::cells_set(model, (b * bm_stride()) + bm_shrunk(), 1);
+                shrinks = 1;
+            }
+        }
+        if bm_at(model, b, bm_float()) != 0 {
+            shrinks = 1;
+        }
+        if shrinks > 0 {
+            if bx_at(boxes, b, bf_count()) > 0 {
+                if (sz_is_auto(bm_inline_of(model, b)) + bm_at(model, b, bm_shrunk())) > 0 {
+                    let lo: i32 = bl_in_at(intr, b, bl_in_min());
+                    let hi: i32 = bl_in_at(intr, b, bl_in_max());
+                    let was: i32 = crate::port::cells_at(widths, n + b);
+                    let mut used: i32 = crate::port::cells_at(widths, b);
+                    if used < lo {
+                        used = lo;
                     }
+                    if used > hi {
+                        used = hi;
+                    }
+                    // COUNTED ONLY WHEN IT MOVED (D967), so a caller
+                    // can run the text pass and this again until
+                    // nothing does: each pass knows one more level of
+                    // nested inline-block's width than the last.
+                    if was != used {
+                        wrote += 1;
+                    }
+                    crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), used);
+                    crate::port::cells_set(model, (b * bm_stride()) + bm_shrunk(), 1);
                 }
             }
         }

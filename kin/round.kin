@@ -65,7 +65,7 @@
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab
-                                      bm-grid-w]]
+                                      bm-grid-w bm-float]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
             [nome.flexmain :refer [mn-spread]]
             [nome.positioned :refer [po-inline po-block po-start po-size
@@ -1217,8 +1217,17 @@
     (bl-content-inline model boxes kids root inline dir widths)
     (set b 0)
     (while (< b n)
-      (do (if (== (bx-at boxes b (bf-outer)) (ot-inline))
-            (if (!= (bx-at boxes b (bf-inner)) (it-flow))
+      (do (let [^:mut ^I32 shrinks 0]
+            (comment "AN INLINE-BLOCK, as before -- OR A FLOAT (D976, P3.13")
+            (comment "S1): `float` blockifies, so a float's own OUTER is")
+            (comment "block and this is the one place that has to ask")
+            (comment "`bm-float` instead of `bf-outer`/`bf-inner`.")
+            (if (== (bx-at boxes b (bf-outer)) (ot-inline))
+              (if (!= (bx-at boxes b (bf-inner)) (it-flow))
+                (set shrinks 1)))
+            (if (!= (bm-at model b (bm-float)) 0)
+              (set shrinks 1))
+            (if (> shrinks 0)
               (if (> (bx-at boxes b (bf-count)) 0)
                 (if (> (+ (sz-is-auto (bm-inline-of model b))
                           (bm-at model b (bm-shrunk))) 0)

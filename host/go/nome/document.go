@@ -3686,6 +3686,41 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		if f := strings.TrimSpace(d.Value(el, "float")); f != "" && f != "none" {
 			floated = 1
 		}
+		// AND WHICH SIDE IT FLOATS TO (D976, P3.13 S1): `nome.blocklayout`
+		// places a float by START or END, which `left`/`right` only answer
+		// once the used DIRECTION is known -- the same reason the
+		// percentage-edge loop below asks `wm.WmPhysical` rather than
+		// trusting the cascade's own spelling. AND NOT FOR THREE KINDS OF
+		// BOX: `float` computes to `none` on a flex item and a grid item
+		// (css-flexbox-1 §4, css-grid-1 §5.2) and has no effect on an
+		// out-of-flow one (CSS 2.1 §9.7), so each of the three keeps
+		// `bm-float`'s default, `0`.
+		fside := int32(0)
+		if pos != "absolute" && pos != "fixed" {
+			parentFlexOrGrid := false
+			if p := dom.NodeAt(d.Nodes, el, dom.NfParent()); p >= 0 &&
+				dom.NodeAt(d.Nodes, p, dom.NfKind()) == dom.NkElement() {
+				switch strings.TrimSpace(d.Value(p, "display")) {
+				case "flex", "inline-flex", "grid", "inline-grid":
+					parentFlexOrGrid = true
+				}
+			}
+			if !parentFlexOrGrid {
+				switch strings.TrimSpace(d.Value(el, "float")) {
+				case "left":
+					fside = 1
+					if used == wm.WmRtl() {
+						fside = 2
+					}
+				case "right":
+					fside = 2
+					if used == wm.WmRtl() {
+						fside = 1
+					}
+				}
+			}
+		}
+		blocklayout.BmSetFloat(model, row, fside)
 		scrolls := int32(0)
 		for _, axis := range []string{"overflow-x", "overflow-y"} {
 			if o := strings.TrimSpace(d.Value(el, axis)); o != "" &&

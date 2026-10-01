@@ -1114,6 +1114,27 @@ public final class Document {
                 == nome.Display.itFlow() ? 1 : 0;
             String fl = value(el, "float").trim();
             int floated = (!fl.isEmpty() && !fl.equals("none")) ? 1 : 0;
+            // AND WHICH SIDE IT FLOATS TO (D976, P3.13 S1); the Go host's
+            // comment has the rest. Not for a flex item, a grid item or an
+            // out-of-flow box, on which `float` has no effect.
+            int fside = 0;
+            if (!pos.equals("absolute") && !pos.equals("fixed")) {
+                boolean parentFlexOrGrid = false;
+                int fp = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
+                if (fp >= 0 && nome.Dom.nodeAt(nodes, fp, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
+                    switch (value(fp, "display").trim()) {
+                        case "flex": case "inline-flex": case "grid": case "inline-grid":
+                            parentFlexOrGrid = true;
+                    }
+                }
+                if (!parentFlexOrGrid) {
+                    switch (fl) {
+                        case "left": fside = (used == nome.Wm.wmRtl()) ? 2 : 1; break;
+                        case "right": fside = (used == nome.Wm.wmRtl()) ? 1 : 2; break;
+                    }
+                }
+            }
+            nome.Blocklayout.bmSetFloat(model, row, fside);
             int scrolls = 0;
             for (String axis : new String[] {"overflow-x", "overflow-y"}) {
                 String o = value(el, axis).trim();
