@@ -31,6 +31,7 @@ footnote-display      css-gcpm           nome.footnote -- fn-display-* is its th
 footnote-policy       css-gcpm           nome.footnote -- fn-break-at reads it
 bookmark-level        css-content        nome.bookmark -- the level IS the tree
 bookmark-state        css-content        nome.bookmark -- open or closed
+bookmark-label        css-content        host Emit -- the outline item's title (D965), cl-content-arg
 text-align-all        css-text-4         nome.lines -- D702's ln-align-of
 page-break-before     mdn                host BreakValues -- css-break-3 §3.4's legacy break-before (D887)
 page-break-after      mdn                host BreakValues -- the legacy break-after

@@ -274,6 +274,36 @@ public final class Document {
         return textUnder(el);
     }
 
+    /** An outline item's title (D965): the element's `bookmark-label`, whose
+     * strings are themselves and whose `content(text)` is its collapsed text.
+     * The Go host's comment has the rest. */
+    String bookmarkLabel(int el) {
+        String text = String.join(" ", childText(el).trim().split("\\s+"));
+        String v = value(el, "bookmark-label").trim();
+        if (v.isEmpty()) {
+            return text;
+        }
+        byte[] tb = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        nome.Port.Cells toks = nome.Port.newCells();
+        nome.Csstokens.cssTokenize(toks, tb);
+        int n = nome.Port.cellsLen(toks);
+        nome.Port.Cells items = nome.Port.newCells();
+        nome.Contentlist.clRead(tb, toks, 0, n, items);
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < nome.Contentlist.clCount(items); i++) {
+            int t = nome.Contentlist.clToken(items, i);
+            int kind = nome.Contentlist.clKind(items, i);
+            if (kind == nome.Contentlist.ciString()) {
+                out.append(refText(tb, nome.Sheet.refAt(tb, toks, t), nome.Sheet.refSpan(tb, toks, t)));
+            } else if (kind == nome.Contentlist.ciContentFn()) {
+                if (nome.Stringset.ssWhich(tb, toks, t, n) == nome.Stringset.ssText()) {
+                    out.append(text);
+                }
+            }
+        }
+        return out.toString();
+    }
+
     /// The text of an element's shadow root, flattened, or "" for an element
     /// with no shadow root.
     /**

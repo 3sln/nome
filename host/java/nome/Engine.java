@@ -820,7 +820,7 @@ public final class Engine {
                 continue;
             }
             int state = d.value(el, "bookmark-state").trim().equals("closed") ? nome.Bookmark.boClosed() : nome.Bookmark.boOpen();
-            String title = String.join(" ", d.childText(el).trim().split("\\s+"));
+            String title = d.bookmarkLabel(el);
             int tp = nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpPage());
             int top = p.flip(tp) - nome.Round.rdFpAt(p.placedArena(), q, nome.Round.rdFpBlock());
             byte[] tbytes = title.getBytes(java.nio.charset.StandardCharsets.UTF_8);

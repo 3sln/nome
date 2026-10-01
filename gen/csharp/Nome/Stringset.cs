@@ -22,6 +22,153 @@ public static class Stringset {
         // `content()` with no argument asks for.
         return 0;
     }
+    internal static int SsWordByte(int which, int k) {
+        if (which == 0) {
+            if (k == 0) {
+                return 116;
+            }
+            if (k == 1) {
+                return 101;
+            }
+            if (k == 2) {
+                return 120;
+            }
+            return 116;
+        }
+        if (which == 1) {
+            if (k == 0) {
+                return 98;
+            }
+            if (k == 1) {
+                return 101;
+            }
+            if (k == 2) {
+                return 102;
+            }
+            if (k == 3) {
+                return 111;
+            }
+            if (k == 4) {
+                return 114;
+            }
+            return 101;
+        }
+        if (which == 2) {
+            if (k == 0) {
+                return 97;
+            }
+            if (k == 1) {
+                return 102;
+            }
+            if (k == 2) {
+                return 116;
+            }
+            if (k == 3) {
+                return 101;
+            }
+            return 114;
+        }
+        if (k == 0) {
+            return 102;
+        }
+        if (k == 1) {
+            return 105;
+        }
+        if (k == 2) {
+            return 114;
+        }
+        if (k == 3) {
+            return 115;
+        }
+        if (k == 4) {
+            return 116;
+        }
+        if (k == 5) {
+            return 45;
+        }
+        if (k == 6) {
+            return 108;
+        }
+        if (k == 7) {
+            return 101;
+        }
+        if (k == 8) {
+            return 116;
+        }
+        if (k == 9) {
+            return 116;
+        }
+        if (k == 10) {
+            return 101;
+        }
+        return 114;
+    }
+    internal static int SsWordSize(int which) {
+        if (which == 0) {
+            return 4;
+        }
+        if (which == 1) {
+            return 6;
+        }
+        if (which == 2) {
+            return 5;
+        }
+        return 12;
+    }
+    internal static int SsWordIs(byte[] b, int from, int to, int which) {
+        // Is the span this keyword? ASCII case-insensitive and decoded, so
+        // `TEXT` and `t\65 xt` are `text`.
+        int size = SsWordSize(which);
+        int p = from;
+        int c = 0;
+        while (p < to) {
+            if (c >= size) {
+                return 0;
+            }
+            int cp = Csstokens.NameCp(b, p, to);
+            if (cp >= 65) {
+                if (cp <= 90) {
+                    cp += 32;
+                }
+            }
+            if (cp != SsWordByte(which, c)) {
+                return 0;
+            }
+            p = Csstokens.NameNext(b, p, to);
+            c += 1;
+        }
+        if (c != size) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int SsWhich(byte[] b, nome.Port.Cells toks, int t, int end) {
+        // Which content a `content(...)` function token at `t` asks for:
+        // `ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, the default
+        // when the parentheses are empty, or -1 for an argument it does not
+        // name. The first identifier before the closing parenthesis decides.
+        int i = t + 3;
+        while (i < end) {
+            int k = nome.Port.CellsAt(toks, i);
+            if (k == Csstokens.CtRparen()) {
+                return SsDefault();
+            }
+            if (k == Csstokens.CtIdent()) {
+                int from = nome.Port.CellsAt(toks, i + 1);
+                int to = nome.Port.CellsAt(toks, i + 1) + nome.Port.CellsAt(toks, i + 2);
+                int w = 0;
+                while (w < 4) {
+                    if (SsWordIs(b, from, to, w) == 1) {
+                        return w;
+                    }
+                    w += 1;
+                }
+                return -1;
+            }
+            i += 3;
+        }
+        return SsDefault();
+    }
     internal static int SsAfterSubtree(nome.Port.Cells nodes, int node, int root) {
         // The next node in document order that is not inside `node`, or -1
         // at the end of the root's subtree. Up while there is no sibling,

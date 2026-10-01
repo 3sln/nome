@@ -72,7 +72,7 @@ public static class Propname {
         // The row for a property name, or -1. A binary search, because the
         // table is generated sorted and there are five hundred of them.
         int lo = 0;
-        int hi = 507;
+        int hi = 508;
         while (lo < hi) {
             int mid = lo + ((hi - lo) / 2);
             int c = NameCmp(b, at, end, mid);
@@ -308,7 +308,7 @@ public static class Propname {
         // was visible before, because `expand` answers a SET and the
         // properties the other probes ask about happened to be ones mdn
         // already had in value order.
-        int n = 507;
+        int n = 508;
         int acc = 19;
         int r = 0;
         while (r < n) {

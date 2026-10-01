@@ -48,6 +48,7 @@ use crate::nome::geom;
 use crate::nome::cascade;
 use crate::nome::computed;
 use crate::nome::contentlist;
+use crate::nome::stringset;
 use crate::nome::display;
 use crate::nome::displaylist;
 use crate::nome::dlbuild;
@@ -1556,6 +1557,46 @@ impl Document {
         self.text_under(el)
     }
 
+    /// An outline item's title (D965): the element's `bookmark-label`, whose
+    /// strings are themselves and whose `content(text)` is its collapsed text.
+    /// The Go host's comment has the rest.
+    fn bookmark_label(&mut self, el: i32) -> String {
+        let text = self.child_text(el).split_whitespace().collect::<Vec<_>>().join(" ");
+        let v = self.value(el, "bookmark-label").trim().to_string();
+        if v.is_empty() {
+            return text;
+        }
+        let tb = v.as_bytes();
+        let mut toks = port::Cells::new();
+        csstokens::css_tokenize(&mut toks, tb);
+        let n = port::cells_len(&mut toks);
+        let mut items = port::Cells::new();
+        contentlist::cl_read(tb, &mut toks, 0, n, &mut items);
+        let mut out = String::new();
+        for i in 0..contentlist::cl_count(&mut items) {
+            let t = contentlist::cl_token(&mut items, i);
+            let kind = contentlist::cl_kind(&mut items, i);
+            if kind == contentlist::ci_string() {
+                let from = sheet::ref_at(tb, &mut toks, t);
+                let span = sheet::ref_span(tb, &mut toks, t);
+                if span > 0 {
+                    let mut cps = port::Cells::new();
+                    let m = csstokens::text_decode(tb, from, from + span, &mut cps);
+                    for k in 0..m {
+                        if let Some(c) = char::from_u32(port::cells_at(&mut cps, k) as u32) {
+                            out.push(c);
+                        }
+                    }
+                }
+            } else if kind == contentlist::ci_content_fn() {
+                if stringset::ss_which(tb, &mut toks, t, n) == stringset::ss_text() {
+                    out.push_str(&text);
+                }
+            }
+        }
+        out
+    }
+
     /// The element's shadow root node, or -1 for an element with none.
     ///
     /// WORTH EXPOSING BECAUSE "NO SHADOW ROOT" AND "AN EMPTY ONE" ARE DIFFERENT
@@ -2371,7 +2412,7 @@ impl Engine {
                 } else {
                     bookmark::bo_open()
                 };
-                let title = d.child_text(el).split_whitespace().collect::<Vec<_>>().join(" ");
+                let title = d.bookmark_label(el);
                 let tp = round::rd_fp_at(&mut p.placed, q, round::rd_fp_page());
                 let top = p.flip(tp) - round::rd_fp_at(&mut p.placed, q, round::rd_fp_block());
                 for v in [level, state, tp, top, port::cells_len(&mbytes), title.len() as i32] {

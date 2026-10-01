@@ -953,7 +953,7 @@ public sealed class Engine {
                 continue;
             }
             int state = d.Value(el, "bookmark-state").Trim() == "closed" ? nome.Bookmark.BoClosed() : nome.Bookmark.BoOpen();
-            string title = string.Join(" ", d.ChildText(el).Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries));
+            string title = d.BookmarkLabel(el);
             int tp = nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpPage());
             int top = p.Flip(tp) - nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpBlock());
             byte[] tbytes = System.Text.Encoding.UTF8.GetBytes(title);

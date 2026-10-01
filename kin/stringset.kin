@@ -35,13 +35,14 @@
 ;; exists is a property that reads the DOM and not the box tree, so this walks
 ;; nodes.
 (ns nome.stringset
-  (:require [nome.lang :refer [I32 Cells]]
+  (:require [nome.lang :refer [I32 Blob Cells]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop]]
             [nome.dom :refer [node-at node-count nf-kind nf-start nf-span
                               nf-parent nf-next nk-text nk-comment
                               first-child new-node new-element
                               append-child]]
             [nome.wspace :refer [ws-string]]
+            [nome.csstokens :refer [ct-ident ct-rparen name-cp name-next]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot rem]]))
 
@@ -56,6 +57,95 @@
   (comment "§1.1.1.1: `text ... This is the default value`, which is what a")
   (comment "`content()` with no argument asks for.")
   (return 0))
+
+;; ------------------------------------------------ which `content()` (D965)
+;;
+;; A content list's `content()` item is a function token, and which of the four
+;; it asks for is the identifier inside it. `bookmark-label`'s initial value is
+;; `content(text)` and `string-set`'s commonest is `content()`, so this is read
+;; wherever a content list holds one -- and an argument this does not know
+;; (`marker`, css-content-3's fifth) answers -1, which contributes nothing.
+
+(defn ^I32 ss-word-byte [^I32 which ^I32 k]
+  (if (== which 0)
+    (do (if (== k 0) (return 116))
+        (if (== k 1) (return 101))
+        (if (== k 2) (return 120))
+        (return 116)))
+  (if (== which 1)
+    (do (if (== k 0) (return 98))
+        (if (== k 1) (return 101))
+        (if (== k 2) (return 102))
+        (if (== k 3) (return 111))
+        (if (== k 4) (return 114))
+        (return 101)))
+  (if (== which 2)
+    (do (if (== k 0) (return 97))
+        (if (== k 1) (return 102))
+        (if (== k 2) (return 116))
+        (if (== k 3) (return 101))
+        (return 114)))
+  (if (== k 0) (return 102))
+  (if (== k 1) (return 105))
+  (if (== k 2) (return 114))
+  (if (== k 3) (return 115))
+  (if (== k 4) (return 116))
+  (if (== k 5) (return 45))
+  (if (== k 6) (return 108))
+  (if (== k 7) (return 101))
+  (if (== k 8) (return 116))
+  (if (== k 9) (return 116))
+  (if (== k 10) (return 101))
+  (return 114))
+
+(defn ^I32 ss-word-size [^I32 which]
+  (if (== which 0) (return 4))
+  (if (== which 1) (return 6))
+  (if (== which 2) (return 5))
+  (return 12))
+
+(defn ^I32 ss-word-is [^Blob b ^I32 from ^I32 to ^I32 which]
+  (comment "Is the span this keyword? ASCII case-insensitive and decoded, so")
+  (comment "`TEXT` and `t\\65 xt` are `text`.")
+  (let [^I32 size (ss-word-size which)
+        ^:mut ^I32 p from
+        ^:mut ^I32 c 0]
+    (while (< p to)
+      (do (if (>= c size)
+            (return 0))
+          (let [^:mut ^I32 cp (name-cp b p to)]
+            (if (>= cp 65)
+              (if (<= cp 90)
+                (set cp (+ cp 32))))
+            (if (!= cp (ss-word-byte which c))
+              (return 0)))
+          (set p (name-next b p to))
+          (set c (+ c 1))))
+    (if (!= c size)
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 ss-which [^Blob b ^Cells toks ^I32 t ^I32 end]
+  (comment "Which content a `content(...)` function token at `t` asks for:")
+  (comment "`ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, the default")
+  (comment "when the parentheses are empty, or -1 for an argument it does not")
+  (comment "name. The first identifier before the closing parenthesis decides.")
+  (let [^:mut ^I32 i (+ t 3)]
+    (while (< i end)
+      (do (let [^I32 k (cells-at toks i)]
+            (if (== k (ct-rparen))
+              (return (ss-default)))
+            (if (== k (ct-ident))
+              (let [^I32 from (cells-at toks (+ i 1))
+                    ^I32 to (+ (cells-at toks (+ i 1)) (cells-at toks (+ i 2)))
+                    ^:mut ^I32 w 0]
+                (while (< w 4)
+                  (do (if (== (ss-word-is b from to w) 1)
+                        (return w))
+                      (set w (+ w 1))))
+                (return -1))))
+          (set i (+ i 3))))
+    (return (ss-default))))
 
 ;; ----------------------------------------------------------- the walk
 ;;

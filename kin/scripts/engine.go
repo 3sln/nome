@@ -3523,6 +3523,22 @@ func main() {
 				strings.Contains(item("<FEFF0054007700F6>"), "/Dest ["+pagesO[1][1]+" 0 R"))
 		}
 		check("headings are an outline", got, "4 true true true true true\n")
+		// AND `bookmark-label` IS THE TITLE (D965): a content list whose
+		// strings are themselves and whose `content(text)` is the heading's
+		// text with its white space collapsed; `content(before)`, which needs
+		// generated content this does not reach, contributes nothing.
+		label := func(v string) string {
+			m := regexp.MustCompile(`<</Title \(([^)]*)\)`).FindStringSubmatch(string(dtDoc(
+				`<h1 style="bookmark-label:` + v + `">  One   two </h1>`)))
+			if m == nil {
+				return "no title"
+			}
+			return m[1]
+		}
+		check("bookmark-label is the outline item's title",
+			label(`'Part ' content(text)`)+" / "+label(`content()`)+" / "+label(`'Fixed'`)+" / "+
+				label(`'a' content(before) 'b'`),
+			"Part One two / One two / Fixed / ab")
 		check("and a document with no heading has no outline",
 			fmt.Sprint(strings.Contains(string(dtDoc(`<p>plain</p>`)), "/Outlines")), "false")
 		// A LINK ACROSS TWO LINES IS TWO RECTANGLES, one a line.

@@ -4,6 +4,7 @@
 package stringset
 
 import (
+	"nome/csstokens"
 	"nome/dom"
 	"nome/port"
 	"nome/wspace"
@@ -29,6 +30,157 @@ func SsDefault() int32 {
 	// §1.1.1.1: `text ... This is the default value`, which is what a
 	// `content()` with no argument asks for.
 	return 0
+}
+
+func ssWordByte(which int32, k int32) int32 {
+	if which == 0 {
+		if k == 0 {
+			return 116
+		}
+		if k == 1 {
+			return 101
+		}
+		if k == 2 {
+			return 120
+		}
+		return 116
+	}
+	if which == 1 {
+		if k == 0 {
+			return 98
+		}
+		if k == 1 {
+			return 101
+		}
+		if k == 2 {
+			return 102
+		}
+		if k == 3 {
+			return 111
+		}
+		if k == 4 {
+			return 114
+		}
+		return 101
+	}
+	if which == 2 {
+		if k == 0 {
+			return 97
+		}
+		if k == 1 {
+			return 102
+		}
+		if k == 2 {
+			return 116
+		}
+		if k == 3 {
+			return 101
+		}
+		return 114
+	}
+	if k == 0 {
+		return 102
+	}
+	if k == 1 {
+		return 105
+	}
+	if k == 2 {
+		return 114
+	}
+	if k == 3 {
+		return 115
+	}
+	if k == 4 {
+		return 116
+	}
+	if k == 5 {
+		return 45
+	}
+	if k == 6 {
+		return 108
+	}
+	if k == 7 {
+		return 101
+	}
+	if k == 8 {
+		return 116
+	}
+	if k == 9 {
+		return 116
+	}
+	if k == 10 {
+		return 101
+	}
+	return 114
+}
+
+func ssWordSize(which int32) int32 {
+	if which == 0 {
+		return 4
+	}
+	if which == 1 {
+		return 6
+	}
+	if which == 2 {
+		return 5
+	}
+	return 12
+}
+
+func ssWordIs(b []byte, from int32, to int32, which int32) int32 {
+	// Is the span this keyword? ASCII case-insensitive and decoded, so
+	// `TEXT` and `t\65 xt` are `text`.
+	var size int32 = ssWordSize(which)
+	var p int32 = from
+	var c int32 = 0
+	for p < to {
+		if c >= size {
+			return 0
+		}
+		var cp int32 = csstokens.NameCp(b, p, to)
+		if cp >= 65 {
+			if cp <= 90 {
+				cp += 32
+			}
+		}
+		if cp != ssWordByte(which, c) {
+			return 0
+		}
+		p = csstokens.NameNext(b, p, to)
+		c += 1
+	}
+	if c != size {
+		return 0
+	}
+	return 1
+}
+
+func SsWhich(b []byte, toks *port.Cells, t int32, end int32) int32 {
+	// Which content a `content(...)` function token at `t` asks for:
+	// `ss-text`, `ss-before`, `ss-after`, `ss-first-letter`, the default
+	// when the parentheses are empty, or -1 for an argument it does not
+	// name. The first identifier before the closing parenthesis decides.
+	var i int32 = t + 3
+	for i < end {
+		var k int32 = port.CellsAt(toks, i)
+		if k == csstokens.CtRparen() {
+			return SsDefault()
+		}
+		if k == csstokens.CtIdent() {
+			var from int32 = port.CellsAt(toks, i+1)
+			var to int32 = port.CellsAt(toks, i+1) + port.CellsAt(toks, i+2)
+			var w int32 = 0
+			for w < 4 {
+				if ssWordIs(b, from, to, w) == 1 {
+					return w
+				}
+				w += 1
+			}
+			return -1
+		}
+		i += 3
+	}
+	return SsDefault()
 }
 
 func ssAfterSubtree(nodes *port.Cells, node int32, root int32) int32 {

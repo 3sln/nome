@@ -73,6 +73,7 @@ import (
 	"nome/settle"
 	"nome/shape"
 	"nome/sheet"
+	"nome/stringset"
 	"nome/shorthand"
 	"nome/sizing"
 	"nome/slots"
@@ -3941,6 +3942,39 @@ func flexContent(v string) int32 {
 		return flexcross.CaSpaceEvenly()
 	}
 	return flexcross.CaStretch()
+}
+
+// bookmarkLabel is an outline item's title (D965): the element's
+// `bookmark-label`, a content list whose strings are themselves and whose
+// `content(text)` -- the initial value -- is the element's text with its white
+// space collapsed. Any other item contributes nothing: `content(before)` and
+// the counters want the generated content and the counter values at emit
+// time, which this does not reach yet.
+func (d *Document) bookmarkLabel(el int32) string {
+	text := strings.Join(strings.Fields(d.ChildText(el)), " ")
+	v := strings.TrimSpace(d.Value(el, "bookmark-label"))
+	if v == "" {
+		return text
+	}
+	tb := []byte(v)
+	toks := port.NewCells()
+	csstokens.CssTokenize(toks, tb)
+	n := port.CellsLen(toks)
+	items := port.NewCells()
+	contentlist.ClRead(tb, toks, 0, n, items)
+	var out strings.Builder
+	for i := int32(0); i < contentlist.ClCount(items); i++ {
+		t := contentlist.ClToken(items, i)
+		switch contentlist.ClKind(items, i) {
+		case contentlist.CiString():
+			out.WriteString(refText(tb, sheet.RefAt(tb, toks, t), sheet.RefSpan(tb, toks, t)))
+		case contentlist.CiContentFn():
+			if stringset.SsWhich(tb, toks, t, n) == stringset.SsText() {
+				out.WriteString(text)
+			}
+		}
+	}
+	return out.String()
 }
 
 // linkOf is the `<a href>` a text node is inside (D956), up to and including
@@ -8097,7 +8131,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 		if strings.TrimSpace(d.Value(el, "bookmark-state")) == "closed" {
 			state = bookmark.BoClosed()
 		}
-		title := strings.Join(strings.Fields(d.ChildText(el)), " ")
+		title := d.bookmarkLabel(el)
 		tp := round.RdFpAt(p.placed, q, round.RdFpPage())
 		top := p.flip(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
 		for _, v := range []int32{int32(level), state, tp, top, port.CellsLen(mbytes), int32(len(title))} {
