@@ -1955,13 +1955,67 @@ public final class Document {
 
     /** An element's first `background-image` picture, or null -- the key `imageIn`
      * reads. */
-    nome.Image bgPictureOf(int el) {
+    /** One image layer of `background-image` (D930); see the Go host's `bgLayer`. */
+    static final class BgLayer {
+        final int layer;
+        final nome.Image image;
+        final int nw, nh;
+        BgLayer(int layer, nome.Image image, int nw, int nh) {
+            this.layer = layer; this.image = image; this.nw = nw; this.nh = nh;
+        }
+    }
+
+    /** Every layer of `background-image` with a picture, top first (D930). */
+    java.util.List<BgLayer> bgLayers(int el) {
+        java.util.List<BgLayer> out = new java.util.ArrayList<>();
         int row = propRow("background-image");
         if (row == NO_ROW) {
-            return null;
+            return out;
         }
-        nome.Image im = cssImages.get(key(el, row, 0, 0));
-        return im == null || im.kind.isEmpty() ? null : im;
+        java.util.List<String> items = listItems(value(el, "background-image"));
+        int m = 0;
+        for (int k = 0; k < items.size(); k++) {
+            String item = items.get(k);
+            if (!item.contains("url(") && !item.contains("image-set(")) {
+                continue;
+            }
+            int[] nat = imageIn(el, "background-image", m);
+            nome.Image im = cssImages.get(key(el, row, m, 0));
+            if (nat[2] != 0 && im != null) {
+                out.add(new BgLayer(k, im, nat[0], nat[1]));
+            }
+            m++;
+        }
+        return out;
+    }
+
+    /** A comma-separated value's items at the TOP LEVEL (D930); see the Go host's `listItems`. */
+    static java.util.List<String> listItems(String text) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        int depth = 0, start = 0;
+        char quote = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (quote != 0) {
+                if (c == quote) quote = 0;
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                if (depth > 0) depth--;
+            } else if (c == ',' && depth == 0) {
+                out.add(text.substring(start, i).trim());
+                start = i + 1;
+            }
+        }
+        out.add(text.substring(start).trim());
+        return out;
+    }
+
+    /** A list's item for layer `k`, a short list repeated (D930). */
+    static String layerItem(java.util.List<String> items, int k) {
+        return items.isEmpty() ? "" : items.get(k % items.size());
     }
 
     /** Every element a box paints a background image for, in box order -- the
@@ -1971,7 +2025,7 @@ public final class Document {
         java.util.List<Integer> out = new java.util.ArrayList<>();
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
-            if (el >= 0 && bgPictureOf(el) != null) {
+            if (el >= 0 && !bgLayers(el).isEmpty()) {
                 out.add(el);
             }
         }
@@ -2049,10 +2103,12 @@ public final class Document {
 
     /** css-backgrounds-3 §2.6's `<bg-position>`, both axes (D928); see the Go host's `positionAxes`. */
     private int[][] positionAxes(int el, String property) {
+        return positionAxesOf(el, property, layerItem(listItems(value(el, property)), 0));
+    }
+
+    /** `positionAxes` over one layer's item of the list (D930). */
+    private int[][] positionAxesOf(int el, String property, String text) {
         int half = nome.Background.bgWhole() / 2;
-        String text = value(el, property);
-        int k = text.indexOf(',');
-        if (k >= 0) text = text.substring(0, k);
         String[] parts = text.trim().isEmpty() ? new String[0] : text.trim().split("\\s+");
         int[][] centre = {{0, 0, half}, {0, 0, half}};
         if (parts.length == 0) return centre;
@@ -2102,36 +2158,56 @@ public final class Document {
         int n = boxCount(e);
         int next = 0;
         nome.Port.cellsDrop(out, 0);
+        // THE LAYERS UNDER EACH BOX'S TOP ONE (D930); see the Go host.
+        java.util.List<int[]> under = new java.util.ArrayList<>();
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
-            int[] nat = el >= 0 ? imageIn(el, "background-image", 0)
-                                : new int[] {0, 0, 0};
-            if (nat[2] == 0) {
+            java.util.List<BgLayer> layers = el >= 0 ? bgLayers(el)
+                : new java.util.ArrayList<>();
+            if (layers.isEmpty()) {
                 nome.Port.cellsPush(out, -1);
                 for (int c = 1; c < nome.Dlbuild.biStride(); c++) {
                     nome.Port.cellsPush(out, 0);
                 }
                 continue;
             }
-            int id = next;
-            next++;
-            // THE SPECIFIED VALUES AND NOT THE LATTICE (D925); see the Go
-            // host's `Lattices`.
-            int nwLu = nome.Lu.luFromPx(nat[0]);
-            int nhLu = nome.Lu.luFromPx(nat[1]);
-            int[] sx2 = bgSizeHalf(el, 0);
-            int[] sy2 = bgSizeHalf(el, 1);
-            String repeat = value(el, "background-repeat");
-            int rx = bgRepeatHalf(repeat, 0);
-            int ry = bgRepeatHalf(repeat, 1);
-            int[] hx = positionHalf(el, "background-position", 0);
-            int[] hy = positionHalf(el, "background-position", 1);
-            int origin = boxCode(value(el, "background-origin"), nome.Clip.cpPadding());
-            int[] row = {id, nwLu, nhLu, nwLu, nhLu, sx2[0], sx2[1], sy2[0],
-                sy2[1], rx, ry, hx[0], hx[1], hx[2], hy[0], hy[1], hy[2], origin};
-            for (int v : row) {
-                nome.Port.cellsPush(out, v);
+            java.util.List<String> sizes = listItems(value(el, "background-size"));
+            java.util.List<String> repeats = listItems(value(el, "background-repeat"));
+            java.util.List<String> positions = listItems(value(el, "background-position"));
+            java.util.List<String> origins = listItems(value(el, "background-origin"));
+            java.util.List<String> clips = listItems(value(el, "background-clip"));
+            for (int j = 0; j < layers.size(); j++) {
+                BgLayer ly = layers.get(j);
+                int id = next;
+                next++;
+                int k = ly.layer;
+                int nwLu = nome.Lu.luFromPx(ly.nw);
+                int nhLu = nome.Lu.luFromPx(ly.nh);
+                int[] sx2 = bgSizeHalf(el, layerItem(sizes, k), 0);
+                int[] sy2 = bgSizeHalf(el, layerItem(sizes, k), 1);
+                String repeat = layerItem(repeats, k);
+                int rx = bgRepeatHalf(repeat, 0);
+                int ry = bgRepeatHalf(repeat, 1);
+                int[][] pos = positionAxesOf(el, "background-position", layerItem(positions, k));
+                int link = 0;
+                if (j + 1 < layers.size()) {
+                    link = n + under.size() + 1;
+                    if (j > 0) link++;
+                }
+                int[] row = {id, nwLu, nhLu, nwLu, nhLu, sx2[0], sx2[1], sy2[0],
+                    sy2[1], rx, ry, pos[0][0], pos[0][1], pos[0][2], pos[1][0],
+                    pos[1][1], pos[1][2],
+                    boxCode(layerItem(origins, k), nome.Clip.cpPadding()),
+                    boxCode(layerItem(clips, k), nome.Clip.cpBorder()), link};
+                if (j == 0) {
+                    for (int v : row) nome.Port.cellsPush(out, v);
+                } else {
+                    under.add(row);
+                }
             }
+        }
+        for (int[] row : under) {
+            for (int v : row) nome.Port.cellsPush(out, v);
         }
         return n;
     }
@@ -2140,8 +2216,8 @@ public final class Document {
      * One axis of `background-size` as `bgLayer`'s kind and value. `auto auto` is
      * the initial value, and `cover`/`contain` answer for BOTH axes.
      */
-    private int[] bgSizeHalf(int el, int axis) {
-        String t = value(el, "background-size").trim();
+    private int[] bgSizeHalf(int el, String text, int axis) {
+        String t = text.trim();
         if (t.equals("cover")) {
             return new int[] {nome.Background.bgCover(), 0};
         }

@@ -247,7 +247,7 @@ public static class Dlbuild {
         return ImCell(images, box, field, 0);
     }
     public static int BiStride() {
-        return 18;
+        return 20;
     }
     internal static int BiCell(nome.Port.Cells lattice, int box, int field, int absent) {
         if (box < 0) {
@@ -797,10 +797,10 @@ public static class Dlbuild {
         DbRoundRect(path, Lu.LuAdd(x, il), Lu.LuAdd(y, it), Lu.LuSub(Lu.LuSub(w, il), ir), Lu.LuSub(Lu.LuSub(h, it), ib), DbStepped(r0, r1, il, it), DbStepped(r1, r0, it, il), DbStepped(r2, r3, ir, it), DbStepped(r3, r2, it, ir), DbStepped(r4, r5, ir, ib), DbStepped(r5, r4, ib, ir), DbStepped(r6, r7, il, ib), DbStepped(r7, r6, ib, il));
         return round;
     }
-    internal static int DbLattice(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
-        // One box's background image, as one TILE command -- in a clip of
-        // the painting area when that area has round corners. Answers how
-        // many commands it wrote.
+    internal static int DbLayer(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // One background layer -- lattice row `row` of box `box` -- as one
+        // TILE command, in a clip of the painting area when that area has
+        // round corners. Answers how many commands it wrote.
         // 
         // ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own
         // decision read forward: `what consumes this is a PDF tiling pattern,
@@ -810,16 +810,16 @@ public static class Dlbuild {
         // 
         // THE TWO AREAS ARE THE FRAGMENT'S (D925): the positioning area is
         // the border box stepped in by `background-origin`'s box, and the
-        // painting area by `background-clip`'s. AND A TILE OF NOTHING IS NOT
-        // A COMMAND: `bg-size` answers nought for an image with no natural
-        // size and no ratio, and a cell with no area would ask a backend to
-        // divide by it.
-        int id = BiId(lattice, box);
+        // painting area by THIS LAYER's `background-clip` (D930). AND A TILE
+        // OF NOTHING IS NOT A COMMAND: `bg-size` answers nought for an image
+        // with no natural size and no ratio, and a cell with no area would
+        // ask a backend to divide by it.
+        int id = BiId(lattice, row);
         if (id < 0) {
             return 0;
         }
-        int origin = BiAt(lattice, box, 17);
-        int clip = BgClipOf(colours, box);
+        int origin = BiAt(lattice, row, 17);
+        int clip = BiCell(lattice, row, 18, Clip.CpBorder());
         int ot = DbInset(colours, borders, box, Border.BdTop(), origin);
         int orr = DbInset(colours, borders, box, Border.BdRight(), origin);
         int ob = DbInset(colours, borders, box, Border.BdBottom(), origin);
@@ -830,7 +830,7 @@ public static class Dlbuild {
         int cl = DbInset(colours, borders, box, Border.BdLeft(), clip);
         int pw = Lu.LuSub(Lu.LuSub(w, ol), orr);
         int ph = Lu.LuSub(Lu.LuSub(h, ot), ob);
-        Background.BgLayer(quad, pw, ph, BiAt(lattice, box, 1), BiAt(lattice, box, 2), BiAt(lattice, box, 3), BiAt(lattice, box, 4), BiAt(lattice, box, 5), BiAt(lattice, box, 6), BiAt(lattice, box, 7), BiAt(lattice, box, 8), BiAt(lattice, box, 9), BiAt(lattice, box, 10), BiAt(lattice, box, 11), BiAt(lattice, box, 12), BiAt(lattice, box, 13), BiAt(lattice, box, 14), BiAt(lattice, box, 15), BiAt(lattice, box, 16));
+        Background.BgLayer(quad, pw, ph, BiAt(lattice, row, 1), BiAt(lattice, row, 2), BiAt(lattice, row, 3), BiAt(lattice, row, 4), BiAt(lattice, row, 5), BiAt(lattice, row, 6), BiAt(lattice, row, 7), BiAt(lattice, row, 8), BiAt(lattice, row, 9), BiAt(lattice, row, 10), BiAt(lattice, row, 11), BiAt(lattice, row, 12), BiAt(lattice, row, 13), BiAt(lattice, row, 14), BiAt(lattice, row, 15), BiAt(lattice, row, 16));
         int tw = nome.Port.CellsAt(quad, 0);
         int th = nome.Port.CellsAt(quad, 1);
         int sx = nome.Port.CellsAt(quad, 2);
@@ -853,6 +853,28 @@ public static class Dlbuild {
             return 3;
         }
         return 1;
+    }
+    internal static int DbLayers(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int depth, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // Layer `row` and every layer under it, BACK TO FRONT (D930): the
+        // next row down is drawn first and this one over it, which is §2.1's
+        // `the first image in the list is the layer closest to the user`.
+        // Recursion rather than a gathered list, because the chain is its
+        // own order and kin allocates no arena to reverse it into. A chain
+        // past sixty-four layers -- or one a host looped -- stops there.
+        if (row < 0) {
+            return 0;
+        }
+        if (depth >= 64) {
+            return 0;
+        }
+        int below = BiAt(lattice, row, 19) - 1;
+        int under = DbLayers(lattice, colours, borders, radii, box, below, depth + 1, x, y, w, h, path, quad, tape);
+        int mine = DbLayer(lattice, colours, borders, radii, box, row, x, y, w, h, path, quad, tape);
+        return under + mine;
+    }
+    internal static int DbLattice(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // One box's background images: its own row and the chain under it.
+        return DbLayers(lattice, colours, borders, radii, box, box, 0, x, y, w, h, path, quad, tape);
     }
     internal static int DbPicture(nome.Port.Cells images, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's replaced content, as one image command -- in a clip of
@@ -1437,6 +1459,8 @@ public static class Dlbuild {
         nome.Port.CellsPush(lattice, 0);
         nome.Port.CellsPush(lattice, 5000);
         nome.Port.CellsPush(lattice, Clip.CpContent());
+        nome.Port.CellsPush(lattice, Clip.CpBorder());
+        nome.Port.CellsPush(lattice, 0);
         nome.Port.CellsPush(lattice, -1);
         int lc = 1;
         while (lc < BiStride()) {

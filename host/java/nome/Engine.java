@@ -542,8 +542,11 @@ public final class Engine {
         // numbered from nought by two walks, so the backgrounds start at `bgBase`.
         int bgBase = d.imageElements(this).size();
         for (int el : d.bgImageElements(this)) {
-            for (int v : rowOf(seenRow, d.bgPictureOf(el), imgbytes)) {
-                nome.Port.cellsPush(images, v);
+            // EACH LAYER'S PICTURE, top first (D930).
+            for (Document.BgLayer ly : d.bgLayers(el)) {
+                for (int v : rowOf(seenRow, ly.image, imgbytes)) {
+                    nome.Port.cellsPush(images, v);
+                }
             }
         }
         // A TILE IS A TILING PATTERN (D856), which `pd-ops` records in

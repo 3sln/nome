@@ -858,6 +858,43 @@ pub struct Medium {
     pub dir: i32,
 }
 
+/// A comma-separated value's items at the TOP LEVEL (D930); see the Go host's
+/// `listItems`.
+fn list_items(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let (mut depth, mut quote, mut start) = (0i32, 0u8, 0usize);
+    let b = text.as_bytes();
+    for i in 0..b.len() {
+        let c = b[i];
+        if quote != 0 {
+            if c == quote {
+                quote = 0;
+            }
+        } else if c == b'"' || c == b'\'' {
+            quote = c;
+        } else if c == b'(' {
+            depth += 1;
+        } else if c == b')' {
+            if depth > 0 {
+                depth -= 1;
+            }
+        } else if c == b',' && depth == 0 {
+            out.push(text[start..i].trim().to_string());
+            start = i + 1;
+        }
+    }
+    out.push(text[start..].trim().to_string());
+    out
+}
+
+/// A list's item for layer `k`, a short list repeated (D930).
+fn layer_item(items: &[String], k: usize) -> String {
+    if items.is_empty() {
+        return String::new();
+    }
+    items[k % items.len()].clone()
+}
+
 /// What a medium makes of a `Document` -- SPEC §8's second value, SPEC §2.2's
 /// stage 2.
 ///
@@ -1972,9 +2009,11 @@ impl Engine {
         // and `dl_flatten_tiles` adds it to every tile.
         let bg_base = d.image_elements(self).len() as i32;
         for el in d.bg_image_elements(self) {
-            let pic = d.bg_picture_of(el);
-            for v in row_of(pic, &mut imgbytes) {
-                port::cells_push(&mut images, v);
+            // EACH LAYER'S PICTURE, top first (D930).
+            for ly in d.bg_layers(el) {
+                for v in row_of(Some((ly.1, ly.2)), &mut imgbytes) {
+                    port::cells_push(&mut images, v);
+                }
             }
         }
         // A TILE IS A TILING PATTERN (D856), which `pd_ops` records in
@@ -6430,15 +6469,30 @@ impl Document {
 
     /// An element's first `background-image` picture as its kind and bytes, or
     /// `None` -- the same key `image_in` reads.
-    fn bg_picture_of(&mut self, el: i32) -> Option<(String, Vec<u8>)> {
+    /// Every layer of an element's `background-image` with a picture, top
+    /// first (D930): its item index, kind and bytes, and natural size. See the
+    /// Go host's `bgLayers`.
+    fn bg_layers(&mut self, el: i32) -> Vec<(usize, String, Vec<u8>, i32, i32)> {
         let row = self.prop_row("background-image");
         if row == i32::MIN {
-            return None;
+            return Vec::new();
         }
-        match self.css_images.get(&(el, row, 0, 0)).map(|&i| &self.imgs[i]) {
-            Some(im) if !im.kind.is_empty() => Some((im.kind.clone(), im.bytes.clone())),
-            _ => None,
+        let v = self.value(el, "background-image");
+        let mut out = Vec::new();
+        let mut m = 0;
+        for (k, item) in list_items(&v).iter().enumerate() {
+            if !item.contains("url(") && !item.contains("image-set(") {
+                continue;
+            }
+            let (nw, nh, ok) = self.image_in(el, "background-image", m);
+            if ok {
+                if let Some(im) = self.css_images.get(&(el, row, m, 0)).map(|&i| &self.imgs[i]) {
+                    out.push((k, im.kind.clone(), im.bytes.clone(), nw, nh));
+                }
+            }
+            m += 1;
         }
+        out
     }
 
     /// Every element a box paints a background image for, in box order -- the
@@ -6448,7 +6502,7 @@ impl Document {
         let mut out = Vec::new();
         for b in 0..n {
             let el = self.box_at(e, b, boxtree::bf_el());
-            if el >= 0 && self.bg_picture_of(el).is_some() {
+            if el >= 0 && !self.bg_layers(el).is_empty() {
                 out.push(el);
             }
         }
@@ -6483,12 +6537,15 @@ impl Document {
     /// css-backgrounds-3 §2.6's `<bg-position>`, both axes (D928); see the Go
     /// host's `positionAxes`.
     fn position_axes(&mut self, el: i32, property: &str) -> [[i32; 3]; 2] {
+        let v = self.value(el, property);
+        let item = layer_item(&list_items(&v), 0);
+        self.position_axes_of(el, property, &item)
+    }
+
+    /// `position_axes` over one layer's item of the list (D930).
+    fn position_axes_of(&mut self, el: i32, property: &str, text: &str) -> [[i32; 3]; 2] {
         let half = background::bg_whole() / 2;
         let whole = background::bg_whole();
-        let mut text = self.value(el, property);
-        if let Some(k) = text.find(',') {
-            text.truncate(k);
-        }
         let parts: Vec<String> = text.split_whitespace().map(|t| t.to_string()).collect();
         let horiz = |t: &str| t == "left" || t == "right";
         let vert = |t: &str| t == "top" || t == "bottom";
@@ -6582,37 +6639,61 @@ impl Document {
         let n = self.box_count(e);
         let mut next = 0;
         port::cells_drop(out, 0);
+        // THE LAYERS UNDER EACH BOX'S TOP ONE (D930); see the Go host.
+        let mut under: Vec<Vec<i32>> = Vec::new();
         for b in 0..n {
             let el = self.box_at(e, b, boxtree::bf_el());
-            let (nw, nh, ok) = if el >= 0 {
-                self.image_in(el, "background-image", 0)
-            } else {
-                (0, 0, false)
-            };
-            if !ok {
+            let layers = if el >= 0 { self.bg_layers(el) } else { Vec::new() };
+            if layers.is_empty() {
                 port::cells_push(out, -1);
                 for _ in 1..dlbuild::bi_stride() {
                     port::cells_push(out, 0);
                 }
                 continue;
             }
-            let id = next;
-            next += 1;
-            // THE SPECIFIED VALUES AND NOT THE LATTICE (D925); see the Go
-            // host's `Lattices`.
-            let nw_lu = lu::lu_from_px(nw);
-            let nh_lu = lu::lu_from_px(nh);
-            let (kx, vx) = self.bg_size_half(el, 0);
-            let (ky, vy) = self.bg_size_half(el, 1);
-            let repeat = self.value(el, "background-repeat");
-            let rx = Document::bg_repeat_half(&repeat, 0);
-            let ry = Document::bg_repeat_half(&repeat, 1);
-            let (fx, lx, px) = self.position_half(el, "background-position", 0);
-            let (fy, ly, py) = self.position_half(el, "background-position", 1);
-            let origin = Document::box_code(&self.value(el, "background-origin"),
-                                            clip::cp_padding());
-            for v in [id, nw_lu, nh_lu, nw_lu, nh_lu, kx, vx, ky, vy, rx, ry,
-                      fx, lx, px, fy, ly, py, origin] {
+            let sizes = list_items(&self.value(el, "background-size"));
+            let repeats = list_items(&self.value(el, "background-repeat"));
+            let positions = list_items(&self.value(el, "background-position"));
+            let origins = list_items(&self.value(el, "background-origin"));
+            let clips = list_items(&self.value(el, "background-clip"));
+            for (j, ly) in layers.iter().enumerate() {
+                let id = next;
+                next += 1;
+                let k = ly.0;
+                let nw_lu = lu::lu_from_px(ly.3);
+                let nh_lu = lu::lu_from_px(ly.4);
+                let size = layer_item(&sizes, k);
+                let (kx, vx) = self.bg_size_half(el, &size, 0);
+                let (ky, vy) = self.bg_size_half(el, &size, 1);
+                let repeat = layer_item(&repeats, k);
+                let rx = Document::bg_repeat_half(&repeat, 0);
+                let ry = Document::bg_repeat_half(&repeat, 1);
+                let pos = self.position_axes_of(el, "background-position",
+                                                &layer_item(&positions, k));
+                let mut link = 0;
+                if j + 1 < layers.len() {
+                    link = n + under.len() as i32 + 1;
+                    if j > 0 {
+                        link += 1;
+                    }
+                }
+                let row = vec![id, nw_lu, nh_lu, nw_lu, nh_lu, kx, vx, ky, vy, rx, ry,
+                               pos[0][0], pos[0][1], pos[0][2], pos[1][0], pos[1][1],
+                               pos[1][2],
+                               Document::box_code(&layer_item(&origins, k), clip::cp_padding()),
+                               Document::box_code(&layer_item(&clips, k), clip::cp_border()),
+                               link];
+                if j == 0 {
+                    for v in row {
+                        port::cells_push(out, v);
+                    }
+                } else {
+                    under.push(row);
+                }
+            }
+        }
+        for row in under {
+            for v in row {
                 port::cells_push(out, v);
             }
         }
@@ -6622,9 +6703,8 @@ impl Document {
     /// One axis of `background-size` as `bg_layer`'s kind and value. `auto auto` is
     /// the initial value, and `cover`/`contain` answer for BOTH axes -- which is
     /// why they are a kind rather than a size.
-    fn bg_size_half(&mut self, el: i32, axis: usize) -> (i32, i32) {
-        let value = self.value(el, "background-size");
-        let t = value.trim().to_string();
+    fn bg_size_half(&mut self, el: i32, text: &str, axis: usize) -> (i32, i32) {
+        let t = text.trim().to_string();
         if t == "cover" {
             return (background::bg_cover(), 0);
         }

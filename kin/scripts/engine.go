@@ -1555,6 +1555,34 @@ func main() {
 		posOf(`right 10px bottom 5px`), "22400 960")
 	check("and three values leave the bare keyword at its edge",
 		posOf(`left 10px top`), "640 0")
+	// AND A LIST IS LAYERS, BACK TO FRONT (D930): until then only the first
+	// image was read. The bottom layer -- the last listed -- is drawn first and
+	// each layer takes its own item of every other list, a short list repeated.
+	layered := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{height:40px;background-image:url(a.png),url(b.png);`+
+		`background-repeat:no-repeat,repeat;background-position:right,left}`+
+		`</style></head><body><div></div></body></html>`, 0)
+	var tiles []string
+	for at := int32(0); at < port.CellsLen(layered); at = displaylist.DlNext(layered, at) {
+		if displaylist.DlOp(layered, at) == displaylist.DlTile() {
+			tiles = append(tiles, fmt.Sprint(displaylist.DlTileSx(layered, at), "@",
+				displaylist.DlTileOx(layered, at)))
+		}
+	}
+	check("a list of background images is layers, the last listed drawn first",
+		strings.Join(tiles, " "), "2560@0 0@23040")
+	three := dlImg(`<html><head><style>body{margin:0;display:contents}`+
+		`div{height:40px;background-image:url(a.png),url(b.png),url(c.png);`+
+		`background-repeat:no-repeat,repeat}`+
+		`</style></head><body><div></div></body></html>`, 0)
+	var steps []string
+	for at := int32(0); at < port.CellsLen(three); at = displaylist.DlNext(three, at) {
+		if displaylist.DlOp(three, at) == displaylist.DlTile() {
+			steps = append(steps, fmt.Sprint(displaylist.DlTileSx(three, at)))
+		}
+	}
+	check("and a short list is repeated across the layers",
+		strings.Join(steps, " "), "0 2560 0")
 	clipTape := areaDoc(`border:5px solid #000;padding:10px;background-clip:content-box;` +
 		`background-origin:content-box`)
 	check("and background-clip and -origin step both areas in by the border and the padding",

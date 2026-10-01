@@ -2619,16 +2619,67 @@ public sealed class Document {
 
     /// <summary>An element's first `background-image` picture, or null -- the
     /// key `ImageIn` reads.</summary>
-    internal nome.Image BgPictureOf(int el) {
+    /// <summary>One image layer of `background-image` (D930); see the Go
+    /// host's `bgLayer`.</summary>
+    internal sealed class BgLayer {
+        internal int Layer;
+        internal nome.Image Image;
+        internal int Nw, Nh;
+    }
+
+    /// <summary>Every layer of `background-image` with a picture, top first
+    /// (D930).</summary>
+    internal System.Collections.Generic.List<BgLayer> BgLayers(int el) {
+        var outl = new System.Collections.Generic.List<BgLayer>();
         int row = PropRow("background-image");
         if (row == NO_ROW) {
-            return null;
+            return outl;
         }
-        string k = Key(el, row, 0, 0);
-        if (!cssImages.ContainsKey(k) || cssImages[k].Kind.Length == 0) {
-            return null;
+        var items = ListItems(Value(el, "background-image"));
+        int m = 0;
+        for (int k = 0; k < items.Count; k++) {
+            string item = items[k];
+            if (!item.Contains("url(") && !item.Contains("image-set(")) {
+                continue;
+            }
+            int[] nat = ImageIn(el, "background-image", m);
+            string key = Key(el, row, m, 0);
+            if (nat[2] != 0 && cssImages.ContainsKey(key)) {
+                outl.Add(new BgLayer { Layer = k, Image = cssImages[key], Nw = nat[0], Nh = nat[1] });
+            }
+            m++;
         }
-        return cssImages[k];
+        return outl;
+    }
+
+    /// <summary>A comma-separated value's items at the TOP LEVEL (D930); see
+    /// the Go host's `listItems`.</summary>
+    internal static System.Collections.Generic.List<string> ListItems(string text) {
+        var outl = new System.Collections.Generic.List<string>();
+        int depth = 0, start = 0;
+        char quote = '\0';
+        for (int i = 0; i < text.Length; i++) {
+            char c = text[i];
+            if (quote != '\0') {
+                if (c == quote) quote = '\0';
+            } else if (c == '"' || c == '\'') {
+                quote = c;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                if (depth > 0) depth--;
+            } else if (c == ',' && depth == 0) {
+                outl.Add(text.Substring(start, i - start).Trim());
+                start = i + 1;
+            }
+        }
+        outl.Add(text.Substring(start).Trim());
+        return outl;
+    }
+
+    /// <summary>A list's item for layer `k`, a short list repeated (D930).</summary>
+    internal static string LayerItem(System.Collections.Generic.List<string> items, int k) {
+        return items.Count == 0 ? "" : items[k % items.Count];
     }
 
     /// <summary>Every element a box paints a background image for, in box
@@ -2638,7 +2689,7 @@ public sealed class Document {
         var outl = new System.Collections.Generic.List<int>();
         for (int b = 0; b < n; b++) {
             int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            if (el >= 0 && BgPictureOf(el) != null) {
+            if (el >= 0 && BgLayers(el).Count > 0) {
                 outl.Add(el);
             }
         }
@@ -2712,10 +2763,12 @@ public sealed class Document {
 
     /** css-backgrounds-3 §2.6's `<bg-position>`, both axes (D928); see the Go host's `positionAxes`. */
     private int[][] PositionAxes(int el, string property) {
+        return PositionAxesOf(el, property, LayerItem(ListItems(Value(el, property)), 0));
+    }
+
+    /// <summary>`PositionAxes` over one layer's item of the list (D930).</summary>
+    private int[][] PositionAxesOf(int el, string property, string text) {
         int half = nome.Background.BgWhole() / 2;
-        string text = Value(el, property);
-        int k = text.IndexOf(',');
-        if (k >= 0) text = text.Substring(0, k);
         string[] parts = text.Split((char[]) null, System.StringSplitOptions.RemoveEmptyEntries);
         int[][] centre = new int[][] {new int[] {0, 0, half}, new int[] {0, 0, half}};
         if (parts.Length == 0) return centre;
@@ -2764,36 +2817,55 @@ public sealed class Document {
         int n = BoxCount(e);
         int next = 0;
         nome.Port.CellsDrop(outp, 0);
+        // THE LAYERS UNDER EACH BOX'S TOP ONE (D930); see the Go host.
+        var under = new System.Collections.Generic.List<int[]>();
         for (int b = 0; b < n; b++) {
             int el = BoxAt(e, b, nome.Boxtree.BfEl());
-            int[] nat = el >= 0 ? ImageIn(el, "background-image", 0)
-                                : new int[] {0, 0, 0};
-            if (nat[2] == 0) {
+            var layers = el >= 0 ? BgLayers(el) : new System.Collections.Generic.List<BgLayer>();
+            if (layers.Count == 0) {
                 nome.Port.CellsPush(outp, -1);
                 for (int c = 1; c < nome.Dlbuild.BiStride(); c++) {
                     nome.Port.CellsPush(outp, 0);
                 }
                 continue;
             }
-            int id = next;
-            next++;
-            // THE SPECIFIED VALUES AND NOT THE LATTICE (D925); see the Go
-            // host's `Lattices`.
-            int nwLu = nome.Lu.LuFromPx(nat[0]);
-            int nhLu = nome.Lu.LuFromPx(nat[1]);
-            int[] sz0 = BgSizeHalf(el, 0);
-            int[] sz1 = BgSizeHalf(el, 1);
-            string repeat = Value(el, "background-repeat");
-            int rx = BgRepeatHalf(repeat, 0);
-            int ry = BgRepeatHalf(repeat, 1);
-            int[] hx = PositionHalf(el, "background-position", 0);
-            int[] hy = PositionHalf(el, "background-position", 1);
-            int origin = BoxCode(Value(el, "background-origin"), nome.Clip.CpPadding());
-            int[] row = {id, nwLu, nhLu, nwLu, nhLu, sz0[0], sz0[1], sz1[0],
-                sz1[1], rx, ry, hx[0], hx[1], hx[2], hy[0], hy[1], hy[2], origin};
-            foreach (int v in row) {
-                nome.Port.CellsPush(outp, v);
+            var sizes = ListItems(Value(el, "background-size"));
+            var repeats = ListItems(Value(el, "background-repeat"));
+            var positions = ListItems(Value(el, "background-position"));
+            var origins = ListItems(Value(el, "background-origin"));
+            var clips = ListItems(Value(el, "background-clip"));
+            for (int j = 0; j < layers.Count; j++) {
+                BgLayer ly = layers[j];
+                int id = next;
+                next++;
+                int k = ly.Layer;
+                int nwLu = nome.Lu.LuFromPx(ly.Nw);
+                int nhLu = nome.Lu.LuFromPx(ly.Nh);
+                int[] sz0 = BgSizeHalf(el, LayerItem(sizes, k), 0);
+                int[] sz1 = BgSizeHalf(el, LayerItem(sizes, k), 1);
+                string repeat = LayerItem(repeats, k);
+                int rx = BgRepeatHalf(repeat, 0);
+                int ry = BgRepeatHalf(repeat, 1);
+                int[][] pos = PositionAxesOf(el, "background-position", LayerItem(positions, k));
+                int link = 0;
+                if (j + 1 < layers.Count) {
+                    link = n + under.Count + 1;
+                    if (j > 0) link++;
+                }
+                int[] row = {id, nwLu, nhLu, nwLu, nhLu, sz0[0], sz0[1], sz1[0],
+                    sz1[1], rx, ry, pos[0][0], pos[0][1], pos[0][2], pos[1][0],
+                    pos[1][1], pos[1][2],
+                    BoxCode(LayerItem(origins, k), nome.Clip.CpPadding()),
+                    BoxCode(LayerItem(clips, k), nome.Clip.CpBorder()), link};
+                if (j == 0) {
+                    foreach (int v in row) nome.Port.CellsPush(outp, v);
+                } else {
+                    under.Add(row);
+                }
             }
+        }
+        foreach (int[] row in under) {
+            foreach (int v in row) nome.Port.CellsPush(outp, v);
         }
         return n;
     }
@@ -2801,8 +2873,8 @@ public sealed class Document {
     /// <summary>One axis of `background-size` as `BgLayer`'s kind and value.
     /// `auto auto` is the initial value, and `cover`/`contain` answer for BOTH
     /// axes.</summary>
-    private int[] BgSizeHalf(int el, int axis) {
-        string t = Value(el, "background-size").Trim();
+    private int[] BgSizeHalf(int el, string text, int axis) {
+        string t = text.Trim();
         if (t == "cover") {
             return new int[] {nome.Background.BgCover(), 0};
         }

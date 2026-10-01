@@ -1048,6 +1048,9 @@ public static class Dlbuildtest {
         nome.Port.CellsPush(lattice, ly);
         nome.Port.CellsPush(lattice, py);
         nome.Port.CellsPush(lattice, origin);
+        // AND CLIPPED AT THE BORDER BOX, THE ONLY LAYER (D930).
+        nome.Port.CellsPush(lattice, Clip.CpBorder());
+        nome.Port.CellsPush(lattice, 0);
         return 0;
     }
     internal static int PushLayer(nome.Port.Cells lattice, int id, int nw, int nh, int rx, int ry, int origin) {
@@ -1134,10 +1137,14 @@ public static class Dlbuildtest {
         nome.Port.Cells c2 = nome.Port.NewCells();
         nome.Port.Cells t2 = nome.Port.NewCells();
         PushLayer(l2, 9, 640, 320, Background.BgRepeat(), Background.BgRepeat(), Clip.CpContent());
+        // THE LAYER'S OWN CLIP (D930), where the colour's is the arena's.
+        nome.Port.CellsSet(l2, 18, Clip.CpContent());
+        // AND THE COLOUR'S CLIP DIFFERENT, so the tile is seen to read
+        // its layer's and not the colour's.
         nome.Port.CellsPush(c2, Dlbuild.BgNone());
         nome.Port.CellsPush(c2, 0);
         nome.Port.CellsPush(c2, 255);
-        nome.Port.CellsPush(c2, Clip.CpContent());
+        nome.Port.CellsPush(c2, Clip.CpBorder());
         nome.Port.CellsPush(c2, 48);
         nome.Port.CellsPush(c2, 32);
         nome.Port.CellsPush(c2, 48);
@@ -1511,5 +1518,32 @@ public static class Dlbuildtest {
         nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, radii, texts, runs, fits, lattice, 0, Wm.WmHorizontalTb(), path, quad, t3), 3, "but a round box clips even that");
         int p = Displaylist.DlClipPathAt(t3, 0);
         nome.Port.AssertEq(Displaylist.DlArg(t3, 0, p - 1), 68, "to its curve");
+    }
+    [Xunit.Fact]
+    public static void TestBackgroundLayersPaintBackToFront() {
+        nome.Port.Cells order = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells colours = nome.Port.NewCells();
+        nome.Port.Cells borders = nome.Port.NewCells();
+        nome.Port.Cells texts = nome.Port.NewCells();
+        nome.Port.Cells runs = nome.Port.NewCells();
+        nome.Port.Cells images = nome.Port.NewCells();
+        nome.Port.Cells lattice = nome.Port.NewCells();
+        nome.Port.Cells path = nome.Port.NewCells();
+        nome.Port.Cells quad = nome.Port.NewCells();
+        nome.Port.Cells tape = nome.Port.NewCells();
+        PushFrag(frags, 6400, 3200);
+        PushStep(order, 0, Paint.PaBgImage());
+        PushPlace(placed, 0, 0, 0, 0, 0);
+        // Row 0 is box 0's top layer, image 9; row 1 the layer under it,
+        // image 8 -- named by row 0's last cell as 1 + 1.
+        PushLayer(lattice, 9, 640, 320, Background.BgRepeat(), Background.BgRepeat(), Clip.CpPadding());
+        nome.Port.CellsSet(lattice, 19, 2);
+        PushLayer(lattice, 8, 640, 320, Background.BgNoRepeat(), Background.BgNoRepeat(), Clip.CpPadding());
+        nome.Port.AssertEq(Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape), 2, "two layers are two tiles");
+        nome.Port.AssertEq(Displaylist.DlTileId(tape, 0), 8, "the bottom layer first");
+        int top = Displaylist.DlNext(tape, 0);
+        nome.Port.AssertEq(Displaylist.DlTileId(tape, top), 9, "and the first in the list over it");
     }
 }

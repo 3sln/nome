@@ -299,7 +299,7 @@ func ImAt(images *port.Cells, box int32, field int32) int32 {
 }
 
 func BiStride() int32 {
-	return 18
+	return 20
 }
 
 func biCell(lattice *port.Cells, box int32, field int32, absent int32) int32 {
@@ -875,10 +875,10 @@ func dbOutline(radii *port.Cells, colours *port.Cells, borders *port.Cells, box 
 	return round
 }
 
-func dbLattice(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
-	// One box's background image, as one TILE command -- in a clip of
-	// the painting area when that area has round corners. Answers how
-	// many commands it wrote.
+func dbLayer(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, row int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	// One background layer -- lattice row `row` of box `box` -- as one
+	// TILE command, in a clip of the painting area when that area has
+	// round corners. Answers how many commands it wrote.
 	//
 	// ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own
 	// decision read forward: `what consumes this is a PDF tiling pattern,
@@ -888,16 +888,16 @@ func dbLattice(lattice *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	//
 	// THE TWO AREAS ARE THE FRAGMENT'S (D925): the positioning area is
 	// the border box stepped in by `background-origin`'s box, and the
-	// painting area by `background-clip`'s. AND A TILE OF NOTHING IS NOT
-	// A COMMAND: `bg-size` answers nought for an image with no natural
-	// size and no ratio, and a cell with no area would ask a backend to
-	// divide by it.
-	var id int32 = BiId(lattice, box)
+	// painting area by THIS LAYER's `background-clip` (D930). AND A TILE
+	// OF NOTHING IS NOT A COMMAND: `bg-size` answers nought for an image
+	// with no natural size and no ratio, and a cell with no area would
+	// ask a backend to divide by it.
+	var id int32 = BiId(lattice, row)
 	if id < 0 {
 		return 0
 	}
-	var origin int32 = BiAt(lattice, box, 17)
-	var clip int32 = BgClipOf(colours, box)
+	var origin int32 = BiAt(lattice, row, 17)
+	var clip int32 = biCell(lattice, row, 18, clip.CpBorder())
 	var ot int32 = dbInset(colours, borders, box, border.BdTop(), origin)
 	var orr int32 = dbInset(colours, borders, box, border.BdRight(), origin)
 	var ob int32 = dbInset(colours, borders, box, border.BdBottom(), origin)
@@ -908,7 +908,7 @@ func dbLattice(lattice *port.Cells, colours *port.Cells, borders *port.Cells, ra
 	var cl int32 = dbInset(colours, borders, box, border.BdLeft(), clip)
 	var pw int32 = lu.LuSub(lu.LuSub(w, ol), orr)
 	var ph int32 = lu.LuSub(lu.LuSub(h, ot), ob)
-	background.BgLayer(quad, pw, ph, BiAt(lattice, box, 1), BiAt(lattice, box, 2), BiAt(lattice, box, 3), BiAt(lattice, box, 4), BiAt(lattice, box, 5), BiAt(lattice, box, 6), BiAt(lattice, box, 7), BiAt(lattice, box, 8), BiAt(lattice, box, 9), BiAt(lattice, box, 10), BiAt(lattice, box, 11), BiAt(lattice, box, 12), BiAt(lattice, box, 13), BiAt(lattice, box, 14), BiAt(lattice, box, 15), BiAt(lattice, box, 16))
+	background.BgLayer(quad, pw, ph, BiAt(lattice, row, 1), BiAt(lattice, row, 2), BiAt(lattice, row, 3), BiAt(lattice, row, 4), BiAt(lattice, row, 5), BiAt(lattice, row, 6), BiAt(lattice, row, 7), BiAt(lattice, row, 8), BiAt(lattice, row, 9), BiAt(lattice, row, 10), BiAt(lattice, row, 11), BiAt(lattice, row, 12), BiAt(lattice, row, 13), BiAt(lattice, row, 14), BiAt(lattice, row, 15), BiAt(lattice, row, 16))
 	var tw int32 = port.CellsAt(quad, 0)
 	var th int32 = port.CellsAt(quad, 1)
 	var sx int32 = port.CellsAt(quad, 2)
@@ -931,6 +931,30 @@ func dbLattice(lattice *port.Cells, colours *port.Cells, borders *port.Cells, ra
 		return 3
 	}
 	return 1
+}
+
+func dbLayers(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, row int32, depth int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	// Layer `row` and every layer under it, BACK TO FRONT (D930): the
+	// next row down is drawn first and this one over it, which is §2.1's
+	// `the first image in the list is the layer closest to the user`.
+	// Recursion rather than a gathered list, because the chain is its
+	// own order and kin allocates no arena to reverse it into. A chain
+	// past sixty-four layers -- or one a host looped -- stops there.
+	if row < 0 {
+		return 0
+	}
+	if depth >= 64 {
+		return 0
+	}
+	var below int32 = BiAt(lattice, row, 19) - 1
+	var under int32 = dbLayers(lattice, colours, borders, radii, box, below, depth+1, x, y, w, h, path, quad, tape)
+	var mine int32 = dbLayer(lattice, colours, borders, radii, box, row, x, y, w, h, path, quad, tape)
+	return under + mine
+}
+
+func dbLattice(lattice *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+	// One box's background images: its own row and the chain under it.
+	return dbLayers(lattice, colours, borders, radii, box, box, 0, x, y, w, h, path, quad, tape)
 }
 
 func dbPicture(images *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
@@ -1521,6 +1545,8 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	port.CellsPush(lattice, 0)
 	port.CellsPush(lattice, 5000)
 	port.CellsPush(lattice, clip.CpContent())
+	port.CellsPush(lattice, clip.CpBorder())
+	port.CellsPush(lattice, 0)
 	port.CellsPush(lattice, -1)
 	var lc int32 = 1
 	for lc < BiStride() {

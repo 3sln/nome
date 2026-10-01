@@ -247,7 +247,7 @@ public final class Dlbuild {
         return imCell(images, box, field, 0);
     }
     public static int biStride() {
-        return 18;
+        return 20;
     }
     public static int biCell(nome.Port.Cells lattice, int box, int field, int absent) {
         if (box < 0) {
@@ -797,10 +797,10 @@ public final class Dlbuild {
         dbRoundRect(path, Lu.luAdd(x, il), Lu.luAdd(y, it), Lu.luSub(Lu.luSub(w, il), ir), Lu.luSub(Lu.luSub(h, it), ib), dbStepped(r0, r1, il, it), dbStepped(r1, r0, it, il), dbStepped(r2, r3, ir, it), dbStepped(r3, r2, it, ir), dbStepped(r4, r5, ir, ib), dbStepped(r5, r4, ib, ir), dbStepped(r6, r7, il, ib), dbStepped(r7, r6, ib, il));
         return round;
     }
-    public static int dbLattice(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
-        // One box's background image, as one TILE command -- in a clip of
-        // the painting area when that area has round corners. Answers how
-        // many commands it wrote.
+    public static int dbLayer(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // One background layer -- lattice row `row` of box `box` -- as one
+        // TILE command, in a clip of the painting area when that area has
+        // round corners. Answers how many commands it wrote.
         // 
         // ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own
         // decision read forward: `what consumes this is a PDF tiling pattern,
@@ -810,16 +810,16 @@ public final class Dlbuild {
         // 
         // THE TWO AREAS ARE THE FRAGMENT'S (D925): the positioning area is
         // the border box stepped in by `background-origin`'s box, and the
-        // painting area by `background-clip`'s. AND A TILE OF NOTHING IS NOT
-        // A COMMAND: `bg-size` answers nought for an image with no natural
-        // size and no ratio, and a cell with no area would ask a backend to
-        // divide by it.
-        int id = biId(lattice, box);
+        // painting area by THIS LAYER's `background-clip` (D930). AND A TILE
+        // OF NOTHING IS NOT A COMMAND: `bg-size` answers nought for an image
+        // with no natural size and no ratio, and a cell with no area would
+        // ask a backend to divide by it.
+        int id = biId(lattice, row);
         if (id < 0) {
             return 0;
         }
-        int origin = biAt(lattice, box, 17);
-        int clip = bgClipOf(colours, box);
+        int origin = biAt(lattice, row, 17);
+        int clip = biCell(lattice, row, 18, Clip.cpBorder());
         int ot = dbInset(colours, borders, box, Border.bdTop(), origin);
         int orr = dbInset(colours, borders, box, Border.bdRight(), origin);
         int ob = dbInset(colours, borders, box, Border.bdBottom(), origin);
@@ -830,7 +830,7 @@ public final class Dlbuild {
         int cl = dbInset(colours, borders, box, Border.bdLeft(), clip);
         int pw = Lu.luSub(Lu.luSub(w, ol), orr);
         int ph = Lu.luSub(Lu.luSub(h, ot), ob);
-        Background.bgLayer(quad, pw, ph, biAt(lattice, box, 1), biAt(lattice, box, 2), biAt(lattice, box, 3), biAt(lattice, box, 4), biAt(lattice, box, 5), biAt(lattice, box, 6), biAt(lattice, box, 7), biAt(lattice, box, 8), biAt(lattice, box, 9), biAt(lattice, box, 10), biAt(lattice, box, 11), biAt(lattice, box, 12), biAt(lattice, box, 13), biAt(lattice, box, 14), biAt(lattice, box, 15), biAt(lattice, box, 16));
+        Background.bgLayer(quad, pw, ph, biAt(lattice, row, 1), biAt(lattice, row, 2), biAt(lattice, row, 3), biAt(lattice, row, 4), biAt(lattice, row, 5), biAt(lattice, row, 6), biAt(lattice, row, 7), biAt(lattice, row, 8), biAt(lattice, row, 9), biAt(lattice, row, 10), biAt(lattice, row, 11), biAt(lattice, row, 12), biAt(lattice, row, 13), biAt(lattice, row, 14), biAt(lattice, row, 15), biAt(lattice, row, 16));
         int tw = nome.Port.cellsAt(quad, 0);
         int th = nome.Port.cellsAt(quad, 1);
         int sx = nome.Port.cellsAt(quad, 2);
@@ -853,6 +853,28 @@ public final class Dlbuild {
             return 3;
         }
         return 1;
+    }
+    public static int dbLayers(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int row, int depth, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // Layer `row` and every layer under it, BACK TO FRONT (D930): the
+        // next row down is drawn first and this one over it, which is §2.1's
+        // `the first image in the list is the layer closest to the user`.
+        // Recursion rather than a gathered list, because the chain is its
+        // own order and kin allocates no arena to reverse it into. A chain
+        // past sixty-four layers -- or one a host looped -- stops there.
+        if (row < 0) {
+            return 0;
+        }
+        if (depth >= 64) {
+            return 0;
+        }
+        int below = biAt(lattice, row, 19) - 1;
+        int under = dbLayers(lattice, colours, borders, radii, box, below, depth + 1, x, y, w, h, path, quad, tape);
+        int mine = dbLayer(lattice, colours, borders, radii, box, row, x, y, w, h, path, quad, tape);
+        return under + mine;
+    }
+    public static int dbLattice(nome.Port.Cells lattice, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+        // One box's background images: its own row and the chain under it.
+        return dbLayers(lattice, colours, borders, radii, box, box, 0, x, y, w, h, path, quad, tape);
     }
     public static int dbPicture(nome.Port.Cells images, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's replaced content, as one image command -- in a clip of
@@ -1437,6 +1459,8 @@ public final class Dlbuild {
         nome.Port.cellsPush(lattice, 0);
         nome.Port.cellsPush(lattice, 5000);
         nome.Port.cellsPush(lattice, Clip.cpContent());
+        nome.Port.cellsPush(lattice, Clip.cpBorder());
+        nome.Port.cellsPush(lattice, 0);
         nome.Port.cellsPush(lattice, -1);
         int lc = 1;
         while (lc < biStride()) {

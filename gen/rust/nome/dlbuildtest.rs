@@ -1054,6 +1054,9 @@ pub(crate) fn push_lattice_full(mut lattice: &mut crate::port::Cells, id: i32, n
     crate::port::cells_push(lattice, ly);
     crate::port::cells_push(lattice, py);
     crate::port::cells_push(lattice, origin);
+    // AND CLIPPED AT THE BORDER BOX, THE ONLY LAYER (D930).
+    crate::port::cells_push(lattice, cp_border());
+    crate::port::cells_push(lattice, 0);
     return 0;
 }
 pub(crate) fn push_layer(mut lattice: &mut crate::port::Cells, id: i32, nw: i32, nh: i32, rx: i32, ry: i32, origin: i32) -> i32 {
@@ -1140,10 +1143,14 @@ fn test_the_area_and_the_first_tile_both_move() {
     let c2: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let t2: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_layer(l2, 9, 640, 320, bg_repeat(), bg_repeat(), cp_content());
+    // THE LAYER'S OWN CLIP (D930), where the colour's is the arena's.
+    crate::port::cells_set(l2, 18, cp_content());
+    // AND THE COLOUR'S CLIP DIFFERENT, so the tile is seen to read
+    // its layer's and not the colour's.
     crate::port::cells_push(c2, bg_none());
     crate::port::cells_push(c2, 0);
     crate::port::cells_push(c2, 255);
-    crate::port::cells_push(c2, cp_content());
+    crate::port::cells_push(c2, cp_border());
     crate::port::cells_push(c2, 48);
     crate::port::cells_push(c2, 32);
     crate::port::cells_push(c2, 48);
@@ -1517,4 +1524,31 @@ fn test_a_replaced_element_clips_to_its_content_box() {
     crate::port::assert_eq(db_page(order, placed, frags, colours, borders, radii, texts, runs, fits, lattice, 0, wm_horizontal_tb(), path, quad, t3), 3, "but a round box clips even that");
     let p: i32 = dl_clip_path_at(t3, 0);
     crate::port::assert_eq(dl_arg(t3, 0, p - 1), 68, "to its curve");
+}
+#[test]
+fn test_background_layers_paint_back_to_front() {
+    let order: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let colours: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let borders: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let texts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let runs: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let images: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lattice: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let path: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_frag(frags, 6400, 3200);
+    push_step(order, 0, pa_bg_image());
+    push_place(placed, 0, 0, 0, 0, 0);
+    // Row 0 is box 0's top layer, image 9; row 1 the layer under it,
+    // image 8 -- named by row 0's last cell as 1 + 1.
+    push_layer(lattice, 9, 640, 320, bg_repeat(), bg_repeat(), cp_padding());
+    crate::port::cells_set(lattice, 19, 2);
+    push_layer(lattice, 8, 640, 320, bg_no_repeat(), bg_no_repeat(), cp_padding());
+    crate::port::assert_eq(db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape), 2, "two layers are two tiles");
+    crate::port::assert_eq(dl_tile_id(tape, 0), 8, "the bottom layer first");
+    let top: i32 = dl_next(tape, 0);
+    crate::port::assert_eq(dl_tile_id(tape, top), 9, "and the first in the list over it");
 }

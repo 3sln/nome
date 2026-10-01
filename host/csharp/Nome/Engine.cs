@@ -677,8 +677,11 @@ public sealed class Engine {
         // numbered from nought by two walks, so the backgrounds start at `bgBase`.
         int bgBase = d.ImageElements(this).Count;
         foreach (int el in d.BgImageElements(this)) {
-            foreach (int v in RowOf(seenRow, d.BgPictureOf(el), imgbytes)) {
-                nome.Port.CellsPush(images, v);
+            // EACH LAYER'S PICTURE, top first (D930).
+            foreach (var ly in d.BgLayers(el)) {
+                foreach (int v in RowOf(seenRow, ly.Image, imgbytes)) {
+                    nome.Port.CellsPush(images, v);
+                }
             }
         }
         // A TILE IS A TILING PATTERN (D856), which `pd-ops` records in

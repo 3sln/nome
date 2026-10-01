@@ -1072,6 +1072,9 @@
   (cells-push lattice fx) (cells-push lattice lx) (cells-push lattice px)
   (cells-push lattice fy) (cells-push lattice ly) (cells-push lattice py)
   (cells-push lattice origin)
+  (comment "AND CLIPPED AT THE BORDER BOX, THE ONLY LAYER (D930).")
+  (cells-push lattice (cp-border))
+  (cells-push lattice 0)
   (return 0))
 
 (defn ^I32 push-layer [^:mut ^Cells lattice ^I32 id ^I32 nw ^I32 nh ^I32 rx
@@ -1154,8 +1157,12 @@
     (comment "AND `background-clip: content-box` THE AREA TWO EDGES IN.")
     (let [^Cells l2 (new-cells) ^Cells c2 (new-cells) ^Cells t2 (new-cells)]
       (push-layer l2 9 640 320 (bg-repeat) (bg-repeat) (cp-content))
+      (comment "THE LAYER'S OWN CLIP (D930), where the colour's is the arena's.")
+      (cells-set l2 18 (cp-content))
+      (comment "AND THE COLOUR'S CLIP DIFFERENT, so the tile is seen to read")
+      (comment "its layer's and not the colour's.")
       (cells-push c2 (bg-none)) (cells-push c2 0) (cells-push c2 255)
-      (cells-push c2 (cp-content))
+      (cells-push c2 (cp-border))
       (cells-push c2 48) (cells-push c2 32) (cells-push c2 48) (cells-push c2 32)
       (db-page order placed frags c2 borders (new-cells) texts runs images l2 0
                (wm-horizontal-tb) path quad t2)
@@ -1506,3 +1513,29 @@
                  "but a round box clips even that")
       (let [^I32 p (dl-clip-path-at t3 0)]
         (assert-eq (dl-arg t3 0 (- p 1)) 68 "to its curve")))))
+
+;; A LIST OF BACKGROUND IMAGES IS LAYERS, BACK TO FRONT (D930): css-backgrounds-3
+;; §2.1 makes the FIRST image the one closest to the user, so a box whose row
+;; names image 9 with image 8 under it draws 8 and then 9. The under row is
+;; appended after every box's own, and a row of noughts is a chain of one.
+(deftest test-background-layers-paint-back-to-front
+  (let [^Cells order (new-cells) ^Cells placed (new-cells)
+        ^Cells frags (new-cells) ^Cells colours (new-cells)
+        ^Cells borders (new-cells) ^Cells texts (new-cells)
+        ^Cells runs (new-cells) ^Cells images (new-cells)
+        ^Cells lattice (new-cells) ^Cells path (new-cells)
+        ^Cells quad (new-cells) ^Cells tape (new-cells)]
+    (push-frag frags 6400 3200)
+    (push-step order 0 (pa-bg-image))
+    (push-place placed 0 0 0 0 0)
+    (comment "Row 0 is box 0's top layer, image 9; row 1 the layer under it,")
+    (comment "image 8 -- named by row 0's last cell as 1 + 1.")
+    (push-layer lattice 9 640 320 (bg-repeat) (bg-repeat) (cp-padding))
+    (cells-set lattice 19 2)
+    (push-layer lattice 8 640 320 (bg-no-repeat) (bg-no-repeat) (cp-padding))
+    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs
+                        images lattice 0 (wm-horizontal-tb) path quad tape) 2
+               "two layers are two tiles")
+    (assert-eq (dl-tile-id tape 0) 8 "the bottom layer first")
+    (let [^I32 top (dl-next tape 0)]
+      (assert-eq (dl-tile-id tape top) 9 "and the first in the list over it"))))

@@ -258,7 +258,7 @@ pub fn im_at(images: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     return im_cell(images, r#box, field, 0);
 }
 pub fn bi_stride() -> i32 {
-    return 18;
+    return 20;
 }
 pub(crate) fn bi_cell(lattice: &mut crate::port::Cells, r#box: i32, field: i32, absent: i32) -> i32 {
     if r#box < 0 {
@@ -808,10 +808,10 @@ pub(crate) fn db_outline(radii: &mut crate::port::Cells, colours: &mut crate::po
     db_round_rect(path, lu_add(x, il), lu_add(y, it), lu_sub(lu_sub(w, il), ir), lu_sub(lu_sub(h, it), ib), db_stepped(r0, r1, il, it), db_stepped(r1, r0, it, il), db_stepped(r2, r3, ir, it), db_stepped(r3, r2, it, ir), db_stepped(r4, r5, ir, ib), db_stepped(r5, r4, ib, ir), db_stepped(r6, r7, il, ib), db_stepped(r7, r6, ib, il));
     return round;
 }
-pub(crate) fn db_lattice(lattice: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
-    // One box's background image, as one TILE command -- in a clip of
-    // the painting area when that area has round corners. Answers how
-    // many commands it wrote.
+pub(crate) fn db_layer(lattice: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, row: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // One background layer -- lattice row `row` of box `box` -- as one
+    // TILE command, in a clip of the painting area when that area has
+    // round corners. Answers how many commands it wrote.
     // 
     // ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own
     // decision read forward: `what consumes this is a PDF tiling pattern,
@@ -821,16 +821,16 @@ pub(crate) fn db_lattice(lattice: &mut crate::port::Cells, colours: &mut crate::
     // 
     // THE TWO AREAS ARE THE FRAGMENT'S (D925): the positioning area is
     // the border box stepped in by `background-origin`'s box, and the
-    // painting area by `background-clip`'s. AND A TILE OF NOTHING IS NOT
-    // A COMMAND: `bg-size` answers nought for an image with no natural
-    // size and no ratio, and a cell with no area would ask a backend to
-    // divide by it.
-    let id: i32 = bi_id(lattice, r#box);
+    // painting area by THIS LAYER's `background-clip` (D930). AND A TILE
+    // OF NOTHING IS NOT A COMMAND: `bg-size` answers nought for an image
+    // with no natural size and no ratio, and a cell with no area would
+    // ask a backend to divide by it.
+    let id: i32 = bi_id(lattice, row);
     if id < 0 {
         return 0;
     }
-    let origin: i32 = bi_at(lattice, r#box, 17);
-    let clip: i32 = bg_clip_of(colours, r#box);
+    let origin: i32 = bi_at(lattice, row, 17);
+    let clip: i32 = bi_cell(lattice, row, 18, cp_border());
     let ot: i32 = db_inset(colours, borders, r#box, bd_top(), origin);
     let orr: i32 = db_inset(colours, borders, r#box, bd_right(), origin);
     let ob: i32 = db_inset(colours, borders, r#box, bd_bottom(), origin);
@@ -841,7 +841,7 @@ pub(crate) fn db_lattice(lattice: &mut crate::port::Cells, colours: &mut crate::
     let cl: i32 = db_inset(colours, borders, r#box, bd_left(), clip);
     let pw: i32 = lu_sub(lu_sub(w, ol), orr);
     let ph: i32 = lu_sub(lu_sub(h, ot), ob);
-    bg_layer(quad, pw, ph, bi_at(lattice, r#box, 1), bi_at(lattice, r#box, 2), bi_at(lattice, r#box, 3), bi_at(lattice, r#box, 4), bi_at(lattice, r#box, 5), bi_at(lattice, r#box, 6), bi_at(lattice, r#box, 7), bi_at(lattice, r#box, 8), bi_at(lattice, r#box, 9), bi_at(lattice, r#box, 10), bi_at(lattice, r#box, 11), bi_at(lattice, r#box, 12), bi_at(lattice, r#box, 13), bi_at(lattice, r#box, 14), bi_at(lattice, r#box, 15), bi_at(lattice, r#box, 16));
+    bg_layer(quad, pw, ph, bi_at(lattice, row, 1), bi_at(lattice, row, 2), bi_at(lattice, row, 3), bi_at(lattice, row, 4), bi_at(lattice, row, 5), bi_at(lattice, row, 6), bi_at(lattice, row, 7), bi_at(lattice, row, 8), bi_at(lattice, row, 9), bi_at(lattice, row, 10), bi_at(lattice, row, 11), bi_at(lattice, row, 12), bi_at(lattice, row, 13), bi_at(lattice, row, 14), bi_at(lattice, row, 15), bi_at(lattice, row, 16));
     let tw: i32 = crate::port::cells_at(quad, 0);
     let th: i32 = crate::port::cells_at(quad, 1);
     let sx: i32 = crate::port::cells_at(quad, 2);
@@ -864,6 +864,28 @@ pub(crate) fn db_lattice(lattice: &mut crate::port::Cells, colours: &mut crate::
         return 3;
     }
     return 1;
+}
+pub(crate) fn db_layers(lattice: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, row: i32, depth: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // Layer `row` and every layer under it, BACK TO FRONT (D930): the
+    // next row down is drawn first and this one over it, which is §2.1's
+    // `the first image in the list is the layer closest to the user`.
+    // Recursion rather than a gathered list, because the chain is its
+    // own order and kin allocates no arena to reverse it into. A chain
+    // past sixty-four layers -- or one a host looped -- stops there.
+    if row < 0 {
+        return 0;
+    }
+    if depth >= 64 {
+        return 0;
+    }
+    let below: i32 = bi_at(lattice, row, 19) - 1;
+    let under: i32 = db_layers(lattice, colours, borders, radii, r#box, below, depth + 1, x, y, w, h, path, quad, tape);
+    let mine: i32 = db_layer(lattice, colours, borders, radii, r#box, row, x, y, w, h, path, quad, tape);
+    return under + mine;
+}
+pub(crate) fn db_lattice(lattice: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+    // One box's background images: its own row and the chain under it.
+    return db_layers(lattice, colours, borders, radii, r#box, r#box, 0, x, y, w, h, path, quad, tape);
 }
 pub(crate) fn db_picture(images: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's replaced content, as one image command -- in a clip of
@@ -1448,6 +1470,8 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_push(lattice, 0);
     crate::port::cells_push(lattice, 5000);
     crate::port::cells_push(lattice, cp_content());
+    crate::port::cells_push(lattice, cp_border());
+    crate::port::cells_push(lattice, 0);
     crate::port::cells_push(lattice, -1);
     let mut lc: i32 = 1;
     while lc < bi_stride() {

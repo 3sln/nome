@@ -346,7 +346,16 @@
 ;;     9-10    `background-repeat`, one code an axis
 ;;     11-16   `background-position`, a triple an axis
 ;;     17      `background-origin`, as `nome.clip`'s box codes
+;;     18      this layer's own `background-clip`
+;;     19      the ROW of the next layer down PLUS ONE, or nought for none --
+;;             so a row of noughts, which is what every host writes for a box
+;;             with no image, is a chain of one and not a pointer to row 0
 ;;
+;; A ROW IS A LAYER (D930), and a box's row -- `box` times the stride -- is its
+;; TOP layer: css-backgrounds-3 §2.1 makes the first image in the list the one
+;; `closest to the user`. The layers under it are rows appended after every
+;; box's, each naming the next, so a box with one image is the one row it always
+;; was and the arena is still indexed by box.
 ;; THE SPECIFIED VALUES AND NOT THE LATTICE (D925). Until D925 the HOST called
 ;; `bg-layer` with the specified `width` and `height` -- which are `auto` for most
 ;; boxes, so a background image on an auto-width block was positioned in an area
@@ -360,7 +369,7 @@
 ;; rectangles: `background-origin` defaults to the PADDING box and
 ;; `background-clip` to the BORDER box.
 
-(defn ^:pub ^I32 bi-stride [] (return 18))
+(defn ^:pub ^I32 bi-stride [] (return 20))
 
 (defn ^I32 bi-cell [^Cells lattice ^I32 box ^I32 field ^I32 absent]
   (if (< box 0)
@@ -875,12 +884,12 @@
                      (db-stepped r6 r7 il ib) (db-stepped r7 r6 ib il)))
     (return round)))
 
-(defn ^I32 db-lattice [^Cells lattice ^Cells colours ^Cells borders
-                       ^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
-                       ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
-  (comment "One box's background image, as one TILE command -- in a clip of")
-  (comment "the painting area when that area has round corners. Answers how")
-  (comment "many commands it wrote.")
+(defn ^I32 db-layer [^Cells lattice ^Cells colours ^Cells borders
+                     ^Cells radii ^I32 box ^I32 row ^I32 x ^I32 y ^I32 w ^I32 h
+                     ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "One background layer -- lattice row `row` of box `box` -- as one")
+  (comment "TILE command, in a clip of the painting area when that area has")
+  (comment "round corners. Answers how many commands it wrote.")
   (comment "")
   (comment "ONE COMMAND AND NOT ONE PER TILE, which is `nome.background`'s own")
   (comment "decision read forward: `what consumes this is a PDF tiling pattern,")
@@ -890,15 +899,15 @@
   (comment "")
   (comment "THE TWO AREAS ARE THE FRAGMENT'S (D925): the positioning area is")
   (comment "the border box stepped in by `background-origin`'s box, and the")
-  (comment "painting area by `background-clip`'s. AND A TILE OF NOTHING IS NOT")
-  (comment "A COMMAND: `bg-size` answers nought for an image with no natural")
-  (comment "size and no ratio, and a cell with no area would ask a backend to")
-  (comment "divide by it.")
-  (let [^I32 id (bi-id lattice box)]
+  (comment "painting area by THIS LAYER's `background-clip` (D930). AND A TILE")
+  (comment "OF NOTHING IS NOT A COMMAND: `bg-size` answers nought for an image")
+  (comment "with no natural size and no ratio, and a cell with no area would")
+  (comment "ask a backend to divide by it.")
+  (let [^I32 id (bi-id lattice row)]
     (if (< id 0)
       (return 0))
-    (let [^I32 origin (bi-at lattice box 17)
-          ^I32 clip (bg-clip-of colours box)
+    (let [^I32 origin (bi-at lattice row 17)
+          ^I32 clip (bi-cell lattice row 18 (cp-border))
           ^I32 ot (db-inset colours borders box (bd-top) origin)
           ^I32 orr (db-inset colours borders box (bd-right) origin)
           ^I32 ob (db-inset colours borders box (bd-bottom) origin)
@@ -909,14 +918,14 @@
           ^I32 cl (db-inset colours borders box (bd-left) clip)
           ^I32 pw (lu-sub (lu-sub w ol) orr)
           ^I32 ph (lu-sub (lu-sub h ot) ob)]
-      (bg-layer quad pw ph (bi-at lattice box 1) (bi-at lattice box 2)
-                (bi-at lattice box 3) (bi-at lattice box 4)
-                (bi-at lattice box 5) (bi-at lattice box 6)
-                (bi-at lattice box 7) (bi-at lattice box 8)
-                (bi-at lattice box 9) (bi-at lattice box 10)
-                (bi-at lattice box 11) (bi-at lattice box 12)
-                (bi-at lattice box 13) (bi-at lattice box 14)
-                (bi-at lattice box 15) (bi-at lattice box 16))
+      (bg-layer quad pw ph (bi-at lattice row 1) (bi-at lattice row 2)
+                (bi-at lattice row 3) (bi-at lattice row 4)
+                (bi-at lattice row 5) (bi-at lattice row 6)
+                (bi-at lattice row 7) (bi-at lattice row 8)
+                (bi-at lattice row 9) (bi-at lattice row 10)
+                (bi-at lattice row 11) (bi-at lattice row 12)
+                (bi-at lattice row 13) (bi-at lattice row 14)
+                (bi-at lattice row 15) (bi-at lattice row 16))
       (let [^I32 tw (cells-at quad 0)
             ^I32 th (cells-at quad 1)
             ^I32 sx (cells-at quad 2)
@@ -939,6 +948,34 @@
             (do (dl-put-unclip tape)
                 (return 3)))
           (return 1))))))
+
+(defn ^I32 db-layers [^Cells lattice ^Cells colours ^Cells borders
+                      ^Cells radii ^I32 box ^I32 row ^I32 depth ^I32 x ^I32 y
+                      ^I32 w ^I32 h ^:mut ^Cells path ^:mut ^Cells quad
+                      ^:mut ^Cells tape]
+  (comment "Layer `row` and every layer under it, BACK TO FRONT (D930): the")
+  (comment "next row down is drawn first and this one over it, which is §2.1's")
+  (comment "`the first image in the list is the layer closest to the user`.")
+  (comment "Recursion rather than a gathered list, because the chain is its")
+  (comment "own order and kin allocates no arena to reverse it into. A chain")
+  (comment "past sixty-four layers -- or one a host looped -- stops there.")
+  (if (< row 0)
+    (return 0))
+  (if (>= depth 64)
+    (return 0))
+  (let [^I32 below (- (bi-at lattice row 19) 1)
+        ^I32 under (db-layers lattice colours borders radii box below
+                              (+ depth 1) x y w h path quad tape)
+        ^I32 mine (db-layer lattice colours borders radii box row x y w h path
+                            quad tape)]
+    (return (+ under mine))))
+
+(defn ^I32 db-lattice [^Cells lattice ^Cells colours ^Cells borders
+                       ^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
+                       ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+  (comment "One box's background images: its own row and the chain under it.")
+  (return (db-layers lattice colours borders radii box box 0 x y w h path quad
+                     tape)))
 
 (defn ^I32 db-picture [^Cells images ^Cells colours ^Cells borders
                       ^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
@@ -1446,6 +1483,7 @@
     (cells-push lattice 0) (cells-push lattice 64) (cells-push lattice 0)
     (cells-push lattice 0) (cells-push lattice 0) (cells-push lattice 5000)
     (cells-push lattice (cp-content))
+    (cells-push lattice (cp-border)) (cells-push lattice 0)
     (cells-push lattice -1)
     (let [^:mut ^I32 lc 1]
       (while (< lc (bi-stride))

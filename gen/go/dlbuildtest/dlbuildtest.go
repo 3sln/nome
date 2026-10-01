@@ -1072,6 +1072,9 @@ func pushLatticeFull(lattice *port.Cells, id int32, nw int32, nh int32, kx int32
 	port.CellsPush(lattice, ly)
 	port.CellsPush(lattice, py)
 	port.CellsPush(lattice, origin)
+	// AND CLIPPED AT THE BORDER BOX, THE ONLY LAYER (D930).
+	port.CellsPush(lattice, clip.CpBorder())
+	port.CellsPush(lattice, 0)
 	return 0
 }
 
@@ -1160,10 +1163,14 @@ func TestTheAreaAndTheFirstTileBothMove(t *testing.T) {
 	var c2 *port.Cells = port.NewCells()
 	var t2 *port.Cells = port.NewCells()
 	pushLayer(l2, 9, 640, 320, background.BgRepeat(), background.BgRepeat(), clip.CpContent())
+	// THE LAYER'S OWN CLIP (D930), where the colour's is the arena's.
+	port.CellsSet(l2, 18, clip.CpContent())
+	// AND THE COLOUR'S CLIP DIFFERENT, so the tile is seen to read
+	// its layer's and not the colour's.
 	port.CellsPush(c2, dlbuild.BgNone())
 	port.CellsPush(c2, 0)
 	port.CellsPush(c2, 255)
-	port.CellsPush(c2, clip.CpContent())
+	port.CellsPush(c2, clip.CpBorder())
 	port.CellsPush(c2, 48)
 	port.CellsPush(c2, 32)
 	port.CellsPush(c2, 48)
@@ -1538,4 +1545,31 @@ func TestAReplacedElementClipsToItsContentBox(t *testing.T) {
 	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, radii, texts, runs, fits, lattice, 0, wm.WmHorizontalTb(), path, quad, t3), 3, "but a round box clips even that")
 	var p int32 = displaylist.DlClipPathAt(t3, 0)
 	port.AssertEq(t, displaylist.DlArg(t3, 0, p-1), 68, "to its curve")
+}
+
+func TestBackgroundLayersPaintBackToFront(t *testing.T) {
+	var order *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var colours *port.Cells = port.NewCells()
+	var borders *port.Cells = port.NewCells()
+	var texts *port.Cells = port.NewCells()
+	var runs *port.Cells = port.NewCells()
+	var images *port.Cells = port.NewCells()
+	var lattice *port.Cells = port.NewCells()
+	var path *port.Cells = port.NewCells()
+	var quad *port.Cells = port.NewCells()
+	var tape *port.Cells = port.NewCells()
+	pushFrag(frags, 6400, 3200)
+	pushStep(order, 0, paint.PaBgImage())
+	pushPlace(placed, 0, 0, 0, 0, 0)
+	// Row 0 is box 0's top layer, image 9; row 1 the layer under it,
+	// image 8 -- named by row 0's last cell as 1 + 1.
+	pushLayer(lattice, 9, 640, 320, background.BgRepeat(), background.BgRepeat(), clip.CpPadding())
+	port.CellsSet(lattice, 19, 2)
+	pushLayer(lattice, 8, 640, 320, background.BgNoRepeat(), background.BgNoRepeat(), clip.CpPadding())
+	port.AssertEq(t, dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape), 2, "two layers are two tiles")
+	port.AssertEq(t, displaylist.DlTileId(tape, 0), 8, "the bottom layer first")
+	var top int32 = displaylist.DlNext(tape, 0)
+	port.AssertEq(t, displaylist.DlTileId(tape, top), 9, "and the first in the list over it")
 }

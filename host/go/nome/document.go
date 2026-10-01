@@ -1044,6 +1044,89 @@ func (d *Document) ImageBytes(el int32) []byte {
 	return im.Bytes
 }
 
+// bgLayer is one image layer of an element's `background-image` (D930): which
+// item of the list it is, its picture, and the picture's natural size.
+type bgLayer struct {
+	layer  int
+	image  *Image
+	nw, nh int32
+}
+
+// bgLayers is every layer of an element's `background-image` that has a
+// picture, FIRST -- the top -- first. The list's n-th `url()` or `image-set()`
+// is the n-th image the resolve phase fetched, which is how `fetchValueImages`
+// numbers them; a `none` or a gradient is a layer with none.
+func (d *Document) bgLayers(el int32) []bgLayer {
+	row := d.propRow("background-image")
+	if row == noRow {
+		return nil
+	}
+	var out []bgLayer
+	m := 0
+	for k, item := range listItems(d.Value(el, "background-image")) {
+		if !strings.Contains(item, "url(") && !strings.Contains(item, "image-set(") {
+			continue
+		}
+		im := d.cssImages[imgKey{el, row, int32(m), 0}]
+		if nw, nh, ok := d.ImageIn(el, "background-image", m); ok && im != nil {
+			out = append(out, bgLayer{k, im, nw, nh})
+		}
+		m++
+	}
+	return out
+}
+
+// listItems is a comma-separated value's items at the TOP LEVEL -- a comma
+// inside parentheses or quotes, as in a `data:` URL, does not split.
+func listItems(text string) []string {
+	var out []string
+	depth, quote, start := 0, byte(0), 0
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '(':
+			depth++
+		case c == ')':
+			if depth > 0 {
+				depth--
+			}
+		case c == ',' && depth == 0:
+			out = append(out, strings.TrimSpace(text[start:i]))
+			start = i + 1
+		}
+	}
+	return append(out, strings.TrimSpace(text[start:]))
+}
+
+// layerItem is a list's item for layer k: §2.1 `the excess values at the end
+// are not used` and a short list is repeated, so the k-th modulo its length.
+func layerItem(items []string, k int) string {
+	if len(items) == 0 {
+		return ""
+	}
+	return items[k%len(items)]
+}
+
+// bgImageElements is every element a box paints a background image for, in box
+// order -- the order `Lattices` numbers their layers in.
+func (d *Document) bgImageElements(e *Engine) []int32 {
+	d.BoxTree(e)
+	var out []int32
+	for b := int32(0); b < boxtree.BxCount(d.boxes); b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el >= 0 && len(d.bgLayers(el)) > 0 {
+			out = append(out, el)
+		}
+	}
+	return out
+}
+
 // ImageIn is the intrinsic size of the nth image a computed value names --
 // `background-image: url(cat.png)` is n = 0 -- and false when there is no
 // nth image, or its URL did not resolve, or what came back was not an image
@@ -1052,36 +1135,6 @@ func (d *Document) ImageBytes(el int32) []byte {
 // AN INHERITED ONE COUNTS. `list-style-image` inherits, so a child that
 // declares nothing still has the image its parent's declaration named; the
 // walk asks the resolver, and the resolver is what already knows that.
-// bgImage is the first `background-image` picture an element resolved, or nil.
-// The same key `ImageIn` reads, answered as the image and not its size -- which
-// is what `Emit` needs to write the picture's bytes.
-func (d *Document) bgImage(el int32) *Image {
-	row := d.propRow("background-image")
-	if row == noRow {
-		return nil
-	}
-	im := d.cssImages[imgKey{el, row, 0, 0}]
-	if im == nil || im.Kind == "" {
-		return nil
-	}
-	return im
-}
-
-// bgImageElements is every element a box paints a background image for, in box
-// order -- the order `Lattices` assigns tile ids in, so the nth entry is tile
-// picture n. The same arrangement as `imageElements` and for the same reason.
-func (d *Document) bgImageElements(e *Engine) []int32 {
-	d.BoxTree(e)
-	var out []int32
-	for b := int32(0); b < boxtree.BxCount(d.boxes); b++ {
-		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		if el >= 0 && d.bgImage(el) != nil {
-			out = append(out, el)
-		}
-	}
-	return out
-}
-
 func (d *Document) ImageIn(el int32, property string, n int) (int32, int32, bool) {
 	row := d.propRow(property)
 	if row == noRow {
@@ -4732,11 +4785,12 @@ func (d *Document) positionHalf(el int32, property string, axis int) (int32, int
 // `bottom` being measured INWARD from that far edge. A comma list is §2.1's
 // layers, and the first is the one this reads -- layering is its own leaf.
 func (d *Document) positionAxes(el int32, property string) [2][3]int32 {
+	return d.positionAxesOf(el, property, layerItem(listItems(d.Value(el, property)), 0))
+}
+
+// positionAxesOf is `positionAxes` over one layer's item of the list (D930).
+func (d *Document) positionAxesOf(el int32, property, text string) [2][3]int32 {
 	half := background.BgWhole() / 2
-	text := d.Value(el, property)
-	if k := strings.Index(text, ","); k >= 0 {
-		text = text[:k]
-	}
 	parts := strings.Fields(strings.TrimSpace(text))
 	horiz := func(t string) bool { return t == "left" || t == "right" }
 	vert := func(t string) bool { return t == "top" || t == "bottom" }
@@ -4840,34 +4894,62 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 	n := boxtree.BxCount(d.boxes)
 	next := int32(0)
 	port.CellsDrop(out, 0)
+	// THE LAYERS UNDER EACH BOX'S TOP ONE (D930), appended after every box's
+	// own row once the loop is done: their rows are `n` on, and each names the
+	// next as its row plus one, nought ending the chain.
+	var under [][]int32
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
-		nw, nh, ok := int32(0), int32(0), false
+		var layers []bgLayer
 		if el >= 0 {
-			nw, nh, ok = d.ImageIn(el, "background-image", 0)
+			layers = d.bgLayers(el)
 		}
-		if !ok {
+		if len(layers) == 0 {
 			port.CellsPush(out, -1)
 			for c := int32(1); c < dlbuild.BiStride(); c++ {
 				port.CellsPush(out, 0)
 			}
 			continue
 		}
-		id := next
-		next++
-		// THE SPECIFIED VALUES AND NOT THE LATTICE (D925): `db-lattice` asks
-		// `bg-layer` with the fragment's areas, which are the used size this
-		// cannot know -- `width` and `height` are `auto` for most boxes.
-		nwLu, nhLu := lu.LuFromPx(nw), lu.LuFromPx(nh)
-		kx, vx := d.bgSizeHalf(el, 0)
-		ky, vy := d.bgSizeHalf(el, 1)
-		rx := bgRepeatHalf(d.Value(el, "background-repeat"), 0)
-		ry := bgRepeatHalf(d.Value(el, "background-repeat"), 1)
-		fx, lx, px := d.positionHalf(el, "background-position", 0)
-		fy, ly, py := d.positionHalf(el, "background-position", 1)
-		for _, v := range []int32{id, nwLu, nhLu, nwLu, nhLu, kx, vx, ky, vy,
-			rx, ry, fx, lx, px, fy, ly, py,
-			boxCode(d.Value(el, "background-origin"), clip.CpPadding())} {
+		sizes := listItems(d.Value(el, "background-size"))
+		repeats := listItems(d.Value(el, "background-repeat"))
+		positions := listItems(d.Value(el, "background-position"))
+		origins := listItems(d.Value(el, "background-origin"))
+		clips := listItems(d.Value(el, "background-clip"))
+		for j, ly := range layers {
+			id := next
+			next++
+			// THE SPECIFIED VALUES AND NOT THE LATTICE (D925), each property's
+			// item for THIS layer -- §2.1's lists repeat to the images' length.
+			k := ly.layer
+			nwLu, nhLu := lu.LuFromPx(ly.nw), lu.LuFromPx(ly.nh)
+			kx, vx := d.bgSizeHalf(el, layerItem(sizes, k), 0)
+			ky, vy := d.bgSizeHalf(el, layerItem(sizes, k), 1)
+			rx := bgRepeatHalf(layerItem(repeats, k), 0)
+			ry := bgRepeatHalf(layerItem(repeats, k), 1)
+			pos := d.positionAxesOf(el, "background-position", layerItem(positions, k))
+			link := int32(0)
+			if j+1 < len(layers) {
+				link = n + int32(len(under)) + 1
+				if j > 0 {
+					link++
+				}
+			}
+			row := []int32{id, nwLu, nhLu, nwLu, nhLu, kx, vx, ky, vy, rx, ry,
+				pos[0][0], pos[0][1], pos[0][2], pos[1][0], pos[1][1], pos[1][2],
+				boxCode(layerItem(origins, k), clip.CpPadding()),
+				boxCode(layerItem(clips, k), clip.CpBorder()), link}
+			if j == 0 {
+				for _, v := range row {
+					port.CellsPush(out, v)
+				}
+			} else {
+				under = append(under, row)
+			}
+		}
+	}
+	for _, row := range under {
+		for _, v := range row {
 			port.CellsPush(out, v)
 		}
 	}
@@ -4878,8 +4960,8 @@ func (d *Document) Lattices(e *Engine, out *port.Cells) int32 {
 //
 // `auto auto` IS THE INITIAL VALUE, and `cover` and `contain` are single keywords
 // that answer for BOTH axes -- which is why they are a kind rather than a size.
-func (d *Document) bgSizeHalf(el int32, axis int) (int32, int32) {
-	t := strings.TrimSpace(d.Value(el, "background-size"))
+func (d *Document) bgSizeHalf(el int32, text string, axis int) (int32, int32) {
+	t := strings.TrimSpace(text)
 	switch t {
 	case "cover":
 		return background.BgCover(), 0
@@ -7178,8 +7260,12 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	// backgrounds start at `bgBase` and `dl-flatten-tiles` adds it to every tile.
 	bgBase := int32(len(d.imageElements(e)))
 	for _, el := range d.bgImageElements(e) {
-		for _, v := range imageRow(d.bgImage(el), imgbytes) {
-			port.CellsPush(images, v)
+		// EACH LAYER'S PICTURE, top first, which is the order `Lattices`
+		// numbers them in (D930).
+		for _, ly := range d.bgLayers(el) {
+			for _, v := range imageRow(ly.image, imgbytes) {
+				port.CellsPush(images, v)
+			}
 		}
 	}
 	// A TILE IS A TILING PATTERN (D856), which `pd-ops` records in `patterns`
