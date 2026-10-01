@@ -1539,6 +1539,22 @@ func main() {
 	check("an auto-width box's image is painted across the box",
 		fmt.Sprint(displaylist.DlTileW(autoTape, 0), displaylist.DlTileOx(autoTape, 0)),
 		"25600 23040")
+	// AND THE WHOLE `<position>` GRAMMAR (D928): one value names one axis and
+	// centres the other -- `right` was bottom right, the value read for both --
+	// two keywords come in either order, and three or four pair a keyword with
+	// an offset INWARD from it. A 40 by 20 picture in a 400 by 40 area.
+	posOf := func(v string) string {
+		t := areaDoc(`background-position:` + v)
+		return fmt.Sprint(displaylist.DlTileOx(t, 0), displaylist.DlTileOy(t, 0))
+	}
+	check("a one-value position is that axis, the other centred",
+		posOf(`right`), "23040 640")
+	check("and two keywords in either order",
+		posOf(`top center`), "11520 0")
+	check("and four values are offsets inward from their edges",
+		posOf(`right 10px bottom 5px`), "22400 960")
+	check("and three values leave the bare keyword at its edge",
+		posOf(`left 10px top`), "640 0")
 	clipTape := areaDoc(`border:5px solid #000;padding:10px;background-clip:content-box;` +
 		`background-origin:content-box`)
 	check("and background-clip and -origin step both areas in by the border and the padding",
@@ -1618,6 +1634,9 @@ func main() {
 	}
 	check("and after text it is past the text, with the text after it past the image",
 		fmt.Sprint(imgX > 0, glyphRuns > 0, lastGlyphX >= imgX+2560), "true true true")
+	objPos := imgOnly(`width:80px;height:40px;object-fit:none;object-position:right 5px bottom 10px`)
+	check("and object-position reads the same grammar",
+		fmt.Sprint(displaylist.DlImageX(objPos, 0), displaylist.DlImageY(objPos, 0)), "2240 640")
 	cover := imgOnly(`width:40px;height:40px;object-fit:cover`)
 	check("and cover in a square box is clipped to it",
 		fmt.Sprint(displaylist.DlOp(cover, 0) == displaylist.DlClipPush(), displaylist.DlCount(cover)),

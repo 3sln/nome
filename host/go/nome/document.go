@@ -4707,49 +4707,114 @@ func objectFit(text string) int32 {
 	return objectfit.OfFill()
 }
 
-// positionHalf is one axis of an `object-position` as `bg-offset`'s triple: from
-// the far edge, a length, and a percentage in `bg-whole` units.
-//
-// `50% 50%` IS THE INITIAL VALUE, which is why an unreadable one is a half and not
-// a nought: a picture nobody positioned is centred, and answering the near edge
-// would move every image on every page.
-//
-// AND ONLY THE TWO-VALUE LENGTH-OR-PERCENTAGE FORM IS READ. `object-position: right
-// 10px bottom 20px` is css-backgrounds-3 §2.4's four-value syntax, which is what
-// the `far` cell exists for and what nothing here fills yet -- a stated gap rather
-// than a wrong answer, because the three-and-four-value forms are the ones that
-// name an edge.
+// positionHalf is one axis of a `<position>` -- `background-position` or
+// `object-position` -- as `bg-offset`'s triple: whether it is measured from the
+// FAR edge, a length, and a percentage in `bg-whole`ths. It reads
+// `positionAxes`, which is the grammar.
 func (d *Document) positionHalf(el int32, property string, axis int) (int32, int32,
 	int32) {
-	parts := strings.Fields(strings.TrimSpace(d.Value(el, property)))
+	t := d.positionAxes(el, property)
+	return t[axis][0], t[axis][1], t[axis][2]
+}
+
+// positionAxes is css-backgrounds-3 §2.6's `<bg-position>` (D928), both axes:
+//
+//	[ left | center | right | top | bottom | <length-percentage> ]
+//	| [ left | center | right | <length-percentage> ]
+//	  [ top | center | bottom | <length-percentage> ]
+//	| [ center | [ left | right ] <length-percentage>? ] &&
+//	  [ center | [ top | bottom ] <length-percentage>? ]
+//
+// ONE VALUE NAMES ONE AXIS AND CENTRES THE OTHER -- `right` is right centre, and
+// until D928 it was bottom right, because the one value was read for both axes.
+// TWO KEYWORDS MAY COME IN EITHER ORDER, so `top left` is left top; and THREE OR
+// FOUR VALUES pair a keyword with the offset after it, an offset from `right` or
+// `bottom` being measured INWARD from that far edge. A comma list is §2.1's
+// layers, and the first is the one this reads -- layering is its own leaf.
+func (d *Document) positionAxes(el int32, property string) [2][3]int32 {
 	half := background.BgWhole() / 2
-	if len(parts) == 0 {
-		return 0, 0, half
+	text := d.Value(el, property)
+	if k := strings.Index(text, ","); k >= 0 {
+		text = text[:k]
 	}
-	at := axis
-	if len(parts) == 1 {
-		at = 0
-	}
-	if at >= len(parts) {
-		return 0, 0, half
-	}
-	t := parts[at]
-	switch t {
-	case "left", "top":
-		return 0, 0, 0
-	case "right", "bottom":
-		return 0, 0, background.BgWhole()
-	case "center":
-		return 0, 0, half
-	}
-	if strings.HasSuffix(t, "%") {
-		if v, err := strconv.ParseFloat(strings.TrimSuffix(t, "%"), 64); err == nil {
-			return 0, 0, int32(v * float64(background.BgWhole()) / 100)
+	parts := strings.Fields(strings.TrimSpace(text))
+	horiz := func(t string) bool { return t == "left" || t == "right" }
+	vert := func(t string) bool { return t == "top" || t == "bottom" }
+	kw := func(t string) bool { return horiz(t) || vert(t) || t == "center" }
+	// AN OFFSET IS A LENGTH OR A PERCENTAGE, in the element's own context.
+	off := func(t string) (int32, int32) {
+		if strings.HasSuffix(t, "%") {
+			if v, err := strconv.ParseFloat(strings.TrimSuffix(t, "%"), 64); err == nil {
+				return 0, int32(v * float64(background.BgWhole()) / 100)
+			}
+			return 0, 0
 		}
-		return 0, 0, half
+		return d.lengthIn(el, property, t), 0
 	}
-	// AN `em` IS THE ELEMENT'S (D903), as in every other length it has.
-	return 0, d.lengthIn(el, property, t), 0
+	// ONE AXIS FROM A KEYWORD AND ITS OFFSET, or from a bare length-percentage.
+	axis := func(k, o string) [3]int32 {
+		switch k {
+		case "center":
+			return [3]int32{0, 0, half}
+		case "left", "top", "right", "bottom":
+			far := int32(0)
+			if k == "right" || k == "bottom" {
+				far = 1
+			}
+			if o == "" {
+				return [3]int32{far, 0, 0}
+			}
+			l, p := off(o)
+			return [3]int32{far, l, p}
+		}
+		l, p := off(k)
+		return [3]int32{0, l, p}
+	}
+	centre := [2][3]int32{{0, 0, half}, {0, 0, half}}
+	switch len(parts) {
+	case 0:
+		return centre
+	case 1:
+		if vert(parts[0]) {
+			return [2][3]int32{{0, 0, half}, axis(parts[0], "")}
+		}
+		return [2][3]int32{axis(parts[0], ""), {0, 0, half}}
+	case 2:
+		a, b := parts[0], parts[1]
+		if kw(a) && kw(b) && (vert(a) || horiz(b)) {
+			a, b = b, a
+		}
+		return [2][3]int32{axis(a, ""), axis(b, "")}
+	}
+	// THREE OR FOUR: each keyword takes the offset after it, if one follows.
+	var xs, ys [2]string
+	var centres []string
+	for i := 0; i < len(parts); i++ {
+		k, o := parts[i], ""
+		if i+1 < len(parts) && !kw(parts[i+1]) {
+			o = parts[i+1]
+			i++
+		}
+		switch {
+		case horiz(k):
+			xs = [2]string{k, o}
+		case vert(k):
+			ys = [2]string{k, o}
+		default:
+			centres = append(centres, k)
+		}
+	}
+	for _, c := range centres {
+		if xs[0] == "" {
+			xs = [2]string{c, ""}
+		} else if ys[0] == "" {
+			ys = [2]string{c, ""}
+		}
+	}
+	if xs[0] == "" || ys[0] == "" {
+		return centre
+	}
+	return [2][3]int32{axis(xs[0], xs[1]), axis(ys[0], ys[1])}
 }
 
 // Lattices fills `nome.dlbuild`'s background-image arena -- eleven cells a box --

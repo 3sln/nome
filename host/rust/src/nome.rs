@@ -6461,40 +6461,105 @@ impl Document {
     /// cell exists for and a stated gap.
     fn position_half(&mut self, el: i32, property: &str, axis: usize)
                      -> (i32, i32, i32) {
-        let value = self.value(el, property);
-        let parts: Vec<&str> = value.trim().split_whitespace().collect();
-        let half = background::bg_whole() / 2;
-        if parts.is_empty() {
-            return (0, 0, half);
-        }
-        let at = if parts.len() == 1 { 0 } else { axis };
-        if at >= parts.len() {
-            return (0, 0, half);
-        }
-        let t = parts[at];
-        match t {
-            "left" | "top" => return (0, 0, 0),
-            "right" | "bottom" => return (0, 0, background::bg_whole()),
-            "center" => return (0, 0, half),
-            _ => {}
-        }
-        if let Some(num) = t.strip_suffix('%') {
-            if let Ok(v) = num.parse::<f64>() {
-                return (0, 0, (v * background::bg_whole() as f64 / 100.0) as i32);
-            }
-            return (0, 0, half);
-        }
-        // AN `em` IS THE ELEMENT'S (D903).
-        let lu = self.length_in(el, property, t);
-        (0, lu, 0)
+        let t = self.position_axes(el, property);
+        (t[axis][0], t[axis][1], t[axis][2])
     }
 
-    /// `nome.dlbuild`'s background-image arena -- eleven cells a box -- by calling
-    /// `bg_layer` once per box. Answers how many boxes it wrote.
-    ///
-    /// THE ARITHMETIC IS `bg_layer`'s AND THE CALL IS THIS ONE'S: it takes
-    /// eighteen numbers out of the cascade, so a producer that took all of them
-    /// would be asking the cascade through an arena.
+    /// css-backgrounds-3 §2.6's `<bg-position>`, both axes (D928); see the Go
+    /// host's `positionAxes`.
+    fn position_axes(&mut self, el: i32, property: &str) -> [[i32; 3]; 2] {
+        let half = background::bg_whole() / 2;
+        let whole = background::bg_whole();
+        let mut text = self.value(el, property);
+        if let Some(k) = text.find(',') {
+            text.truncate(k);
+        }
+        let parts: Vec<String> = text.split_whitespace().map(|t| t.to_string()).collect();
+        let horiz = |t: &str| t == "left" || t == "right";
+        let vert = |t: &str| t == "top" || t == "bottom";
+        let kw = |t: &str| horiz(t) || vert(t) || t == "center";
+        let centre = [[0, 0, half], [0, 0, half]];
+        // AN OFFSET IS A LENGTH OR A PERCENTAGE, in the element's own context.
+        let mut off = |me: &mut Self, t: &str| -> (i32, i32) {
+            if let Some(num) = t.strip_suffix('%') {
+                return match num.parse::<f64>() {
+                    Ok(v) => (0, (v * whole as f64 / 100.0) as i32),
+                    Err(_) => (0, 0),
+                };
+            }
+            (me.length_in(el, property, t), 0)
+        };
+        let mut axis = |me: &mut Self, k: &str, o: &str| -> [i32; 3] {
+            match k {
+                "center" => [0, 0, half],
+                "left" | "top" | "right" | "bottom" => {
+                    let far = if k == "right" || k == "bottom" { 1 } else { 0 };
+                    if o.is_empty() {
+                        [far, 0, 0]
+                    } else {
+                        let (l, p) = off(me, o);
+                        [far, l, p]
+                    }
+                }
+                _ => {
+                    let (l, p) = off(me, k);
+                    [0, l, p]
+                }
+            }
+        };
+        match parts.len() {
+            0 => return centre,
+            1 => {
+                if vert(&parts[0]) {
+                    return [[0, 0, half], axis(self, &parts[0], "")];
+                }
+                return [axis(self, &parts[0], ""), [0, 0, half]];
+            }
+            2 => {
+                let (mut a, mut b) = (parts[0].clone(), parts[1].clone());
+                if kw(&a) && kw(&b) && (vert(&a) || horiz(&b)) {
+                    std::mem::swap(&mut a, &mut b);
+                }
+                return [axis(self, &a, ""), axis(self, &b, "")];
+            }
+            _ => {}
+        }
+        // THREE OR FOUR: each keyword takes the offset after it, if one follows.
+        let (mut xs, mut ys) = ((String::new(), String::new()), (String::new(), String::new()));
+        let mut centres: Vec<String> = Vec::new();
+        let mut i = 0;
+        while i < parts.len() {
+            let k = parts[i].clone();
+            let mut o = String::new();
+            if i + 1 < parts.len() && !kw(&parts[i + 1]) {
+                o = parts[i + 1].clone();
+                i += 1;
+            }
+            if horiz(&k) {
+                xs = (k, o);
+            } else if vert(&k) {
+                ys = (k, o);
+            } else {
+                centres.push(k);
+            }
+            i += 1;
+        }
+        for c in centres {
+            if xs.0.is_empty() {
+                xs = (c, String::new());
+            } else if ys.0.is_empty() {
+                ys = (c, String::new());
+            }
+        }
+        if xs.0.is_empty() || ys.0.is_empty() {
+            return centre;
+        }
+        [axis(self, &xs.0, &xs.1), axis(self, &ys.0, &ys.1)]
+    }
+
+    /// `nome.dlbuild`'s background-image arena -- eighteen cells a box, the
+    /// specified values `db-lattice` asks `bg_layer` with (D925). Answers how
+    /// many boxes it wrote.
     ///
     /// ONE LAYER AND NOT §2.1's LIST, which is a stated leaf: a comma list wants a
     /// run per box with an index, which is `tx_*`'s shape.

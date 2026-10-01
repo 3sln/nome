@@ -2020,36 +2020,72 @@ public final class Document {
      * exists for and a stated gap.
      */
     private int[] positionHalf(int el, String property, int axis) {
-        String[] parts = value(el, property).trim().split("\\s+");
-        int half = nome.Background.bgWhole() / 2;
-        if (parts.length == 0 || parts[0].isEmpty()) {
-            return new int[] {0, 0, half};
-        }
-        int at = parts.length == 1 ? 0 : axis;
-        if (at >= parts.length) {
-            return new int[] {0, 0, half};
-        }
-        String t = parts[at];
-        if (t.equals("left") || t.equals("top")) {
-            return new int[] {0, 0, 0};
-        }
-        if (t.equals("right") || t.equals("bottom")) {
-            return new int[] {0, 0, nome.Background.bgWhole()};
-        }
-        if (t.equals("center")) {
-            return new int[] {0, 0, half};
-        }
+        return positionAxes(el, property)[axis];
+    }
+
+    private static boolean posHoriz(String t) { return t.equals("left") || t.equals("right"); }
+    private static boolean posVert(String t) { return t.equals("top") || t.equals("bottom"); }
+    private static boolean posKw(String t) { return posHoriz(t) || posVert(t) || t.equals("center"); }
+
+    private int[] posOff(int el, String property, String t) {
         if (t.endsWith("%")) {
-            try {
-                double v = Double.parseDouble(t.substring(0, t.length() - 1));
-                return new int[] {0, 0,
-                    (int) (v * nome.Background.bgWhole() / 100)};
-            } catch (NumberFormatException ex) {
-                return new int[] {0, 0, half};
-            }
+            try { return new int[] {0, (int) (Double.parseDouble(t.substring(0, t.length() - 1)) * nome.Background.bgWhole() / 100)}; } catch (NumberFormatException ex) { return new int[] {0, 0}; }
         }
-        // AN `em` IS THE ELEMENT'S (D903).
-        return new int[] {0, lengthIn(el, property, t), 0};
+        return new int[] {lengthIn(el, property, t), 0};
+    }
+
+    private int[] posAxis(int el, String property, String k, String o) {
+        int half = nome.Background.bgWhole() / 2;
+        if (k.equals("center")) return new int[] {0, 0, half};
+        if (posHoriz(k) || posVert(k)) {
+            int far = k.equals("right") || k.equals("bottom") ? 1 : 0;
+            if (o.isEmpty()) return new int[] {far, 0, 0};
+            int[] lp = posOff(el, property, o);
+            return new int[] {far, lp[0], lp[1]};
+        }
+        int[] lp = posOff(el, property, k);
+        return new int[] {0, lp[0], lp[1]};
+    }
+
+    /** css-backgrounds-3 §2.6's `<bg-position>`, both axes (D928); see the Go host's `positionAxes`. */
+    private int[][] positionAxes(int el, String property) {
+        int half = nome.Background.bgWhole() / 2;
+        String text = value(el, property);
+        int k = text.indexOf(',');
+        if (k >= 0) text = text.substring(0, k);
+        String[] parts = text.trim().isEmpty() ? new String[0] : text.trim().split("\\s+");
+        int[][] centre = {{0, 0, half}, {0, 0, half}};
+        if (parts.length == 0) return centre;
+        if (parts.length == 1) {
+            if (posVert(parts[0])) return new int[][] {{0, 0, half}, posAxis(el, property, parts[0], "")};
+            return new int[][] {posAxis(el, property, parts[0], ""), {0, 0, half}};
+        }
+        if (parts.length == 2) {
+            String a = parts[0], b = parts[1];
+            if (posKw(a) && posKw(b) && (posVert(a) || posHoriz(b))) {
+                String t = a; a = b; b = t;
+            }
+            return new int[][] {posAxis(el, property, a, ""), posAxis(el, property, b, "")};
+        }
+        // THREE OR FOUR: each keyword takes the offset after it, if one follows.
+        String xk = "", xo = "", yk = "", yo = "";
+        java.util.List<String> centres = new java.util.ArrayList<>();
+        for (int i = 0; i < parts.length; i++) {
+            String kk = parts[i], o = "";
+            if (i + 1 < parts.length && !posKw(parts[i + 1])) {
+                o = parts[i + 1];
+                i++;
+            }
+            if (posHoriz(kk)) { xk = kk; xo = o; }
+            else if (posVert(kk)) { yk = kk; yo = o; }
+            else centres.add(kk);
+        }
+        for (String c : centres) {
+            if (xk.isEmpty()) xk = c;
+            else if (yk.isEmpty()) yk = c;
+        }
+        if (xk.isEmpty() || yk.isEmpty()) return centre;
+        return new int[][] {posAxis(el, property, xk, xo), posAxis(el, property, yk, yo)};
     }
 
     /**

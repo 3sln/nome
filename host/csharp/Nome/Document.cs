@@ -2683,38 +2683,72 @@ public sealed class Document {
     /// two-value form is read -- the three- and four-value forms are what the
     /// `far` cell exists for and a stated gap.
     private int[] PositionHalf(int el, string property, int axis) {
-        string[] parts = Value(el, property).Trim().Split(
-            (char[]) null, System.StringSplitOptions.RemoveEmptyEntries);
-        int half = nome.Background.BgWhole() / 2;
-        if (parts.Length == 0) {
-            return new int[] {0, 0, half};
-        }
-        int at = parts.Length == 1 ? 0 : axis;
-        if (at >= parts.Length) {
-            return new int[] {0, 0, half};
-        }
-        string t = parts[at];
-        if (t == "left" || t == "top") {
-            return new int[] {0, 0, 0};
-        }
-        if (t == "right" || t == "bottom") {
-            return new int[] {0, 0, nome.Background.BgWhole()};
-        }
-        if (t == "center") {
-            return new int[] {0, 0, half};
-        }
+        return PositionAxes(el, property)[axis];
+    }
+
+    private static bool PosHoriz(string t) { return t == "left" || t == "right"; }
+    private static bool PosVert(string t) { return t == "top" || t == "bottom"; }
+    private static bool PosKw(string t) { return PosHoriz(t) || PosVert(t) || t == "center"; }
+
+    private int[] PosOff(int el, string property, string t) {
         if (t.EndsWith("%")) {
-            double v;
-            if (double.TryParse(t.Substring(0, t.Length - 1),
-                    System.Globalization.NumberStyles.Float,
-                    System.Globalization.CultureInfo.InvariantCulture, out v)) {
-                return new int[] {0, 0,
-                    (int) (v * nome.Background.BgWhole() / 100)};
-            }
-            return new int[] {0, 0, half};
+            double v; if (double.TryParse(t.Substring(0, t.Length - 1), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out v)) return new int[] {0, (int) (v * nome.Background.BgWhole() / 100)}; return new int[] {0, 0};
         }
-        // AN `em` IS THE ELEMENT'S (D903).
-        return new int[] {0, LengthIn(el, property, t), 0};
+        return new int[] {LengthIn(el, property, t), 0};
+    }
+
+    private int[] PosAxis(int el, string property, string k, string o) {
+        int half = nome.Background.BgWhole() / 2;
+        if (k == "center") return new int[] {0, 0, half};
+        if (PosHoriz(k) || PosVert(k)) {
+            int far = k == "right" || k == "bottom" ? 1 : 0;
+            if (o.Length == 0) return new int[] {far, 0, 0};
+            int[] lp = PosOff(el, property, o);
+            return new int[] {far, lp[0], lp[1]};
+        }
+        int[] lq = PosOff(el, property, k);
+        return new int[] {0, lq[0], lq[1]};
+    }
+
+    /** css-backgrounds-3 §2.6's `<bg-position>`, both axes (D928); see the Go host's `positionAxes`. */
+    private int[][] PositionAxes(int el, string property) {
+        int half = nome.Background.BgWhole() / 2;
+        string text = Value(el, property);
+        int k = text.IndexOf(',');
+        if (k >= 0) text = text.Substring(0, k);
+        string[] parts = text.Split((char[]) null, System.StringSplitOptions.RemoveEmptyEntries);
+        int[][] centre = new int[][] {new int[] {0, 0, half}, new int[] {0, 0, half}};
+        if (parts.Length == 0) return centre;
+        if (parts.Length == 1) {
+            if (PosVert(parts[0])) return new int[][] {new int[] {0, 0, half}, PosAxis(el, property, parts[0], "")};
+            return new int[][] {PosAxis(el, property, parts[0], ""), new int[] {0, 0, half}};
+        }
+        if (parts.Length == 2) {
+            string a = parts[0], b = parts[1];
+            if (PosKw(a) && PosKw(b) && (PosVert(a) || PosHoriz(b))) {
+                string t = a; a = b; b = t;
+            }
+            return new int[][] {PosAxis(el, property, a, ""), PosAxis(el, property, b, "")};
+        }
+        // THREE OR FOUR: each keyword takes the offset after it, if one follows.
+        string xk = "", xo = "", yk = "", yo = "";
+        var centres = new System.Collections.Generic.List<string>();
+        for (int i = 0; i < parts.Length; i++) {
+            string kk = parts[i], o = "";
+            if (i + 1 < parts.Length && !PosKw(parts[i + 1])) {
+                o = parts[i + 1];
+                i++;
+            }
+            if (PosHoriz(kk)) { xk = kk; xo = o; }
+            else if (PosVert(kk)) { yk = kk; yo = o; }
+            else centres.Add(kk);
+        }
+        foreach (string c in centres) {
+            if (xk.Length == 0) xk = c;
+            else if (yk.Length == 0) yk = c;
+        }
+        if (xk.Length == 0 || yk.Length == 0) return centre;
+        return new int[][] {PosAxis(el, property, xk, xo), PosAxis(el, property, yk, yo)};
     }
 
     /// <summary>`nome.dlbuild`'s background-image arena -- eleven cells a box --
