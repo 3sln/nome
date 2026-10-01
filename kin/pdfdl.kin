@@ -61,8 +61,10 @@
             [nome.pdfwrite :refer [pw-lu pw-real pw-int pw-begin pw-open
                                    pw-close pw-ref pw-dict-open pw-dict-close
                                    pw-array-open pw-array-close pw-space
-                                   pw-line pw-stream pw-xref pw-trailer]]
-            [nome.link :refer [lk-annot lk-annot-goto lk-goto]]
+                                   pw-line pw-stream pw-xref pw-trailer
+                                   pw-string pw-hex-string]]
+            [nome.link :refer [lk-annot lk-annot-goto lk-goto lk-number]]
+            [nome.bookmark :refer [bo-tree bo-cells bo-none bo-root-count]]
             [nome.raster :refer [ra-evenodd]]
             [kin.lang :refer [defn declarefn return let set while if comment
                               do + - * < > <= >= == != quot rem]]))
@@ -1780,7 +1782,7 @@
                           ^:mut ^Cells zbest ^:mut ^Cells ztoks
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
-                          ^Cells abytes]
+                          ^Cells abytes ^Cells marks ^Cells mbytes]
   (comment "A whole PDF from one content stream a page. Answers the CATALOG's")
   (comment "object number, which is what `/Root` in the trailer points at and")
   (comment "what a law can check the numbering against.")
@@ -1824,7 +1826,204 @@
     (return (pd-body streams index sizes flags alphas imgbytes images
                      xobjects buf pbuf out xref flate zout ztmp zst zhead
                      zprev zbest ztoks patterns pobjs forms gbytes annots
-                     abytes))))
+                     abytes marks mbytes))))
+
+;; ------------------------------------------------------- the outline (D958)
+;;
+;; ISO 32000-1 §12.3.3: an outline dictionary with `/First`, `/Last` and
+;; `/Count`, and an item a bookmark with its `/Title`, `/Parent`, `/Prev`,
+;; `/Next`, `/First`, `/Last`, `/Count` and a destination. `nome.bookmark`
+;; answers the tree in POSITIONS and this turns each into a reference: the
+;; outline dictionary is object `oroot` and item i is `oroot + 1 + i`. A mark
+;; is six cells -- the level, `bo-open` or `bo-closed`, the page index and top
+;; it points at, and where its title's UTF-8 bytes are in `mbytes`.
+
+(defn ^:pub ^I32 pd-mark-stride [] (return 6))
+
+(defn ^I32 pd-word [^:mut ^Cells out ^I32 a ^I32 b ^I32 c ^I32 d ^I32 e
+                    ^I32 f ^I32 g ^I32 h]
+  (comment "Up to eight literal bytes; a nought ends the run.")
+  (if (== a 0) (return 0))
+  (cells-push out a)
+  (if (== b 0) (return 1))
+  (cells-push out b)
+  (if (== c 0) (return 2))
+  (cells-push out c)
+  (if (== d 0) (return 3))
+  (cells-push out d)
+  (if (== e 0) (return 4))
+  (cells-push out e)
+  (if (== f 0) (return 5))
+  (cells-push out f)
+  (if (== g 0) (return 6))
+  (cells-push out g)
+  (if (== h 0) (return 7))
+  (cells-push out h)
+  (return 8))
+
+(defn ^I32 pd-text-string [^:mut ^Cells out ^Cells bytes ^:mut ^Cells wide]
+  (comment "A text string (§7.9.2.2): the bytes as a literal when they are")
+  (comment "all ASCII -- PDFDocEncoding agrees with it there -- and otherwise")
+  (comment "UTF-16BE behind its byte order mark, as hex, decoded from the")
+  (comment "UTF-8 here. A malformed sequence is U+FFFD.")
+  (let [^I32 n (cells-len bytes)
+        ^:mut ^I32 ascii 1
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (>= (cells-at bytes i) 128)
+            (set ascii 0))
+          (set i (+ i 1))))
+    (if (== ascii 1)
+      (return (pw-string out bytes)))
+    (cells-drop wide 0)
+    (cells-push wide 254)
+    (cells-push wide 255)
+    (set i 0)
+    (while (< i n)
+      (let [^I32 b0 (cells-at bytes i)
+            ^:mut ^I32 cp 65533
+            ^:mut ^I32 take 1]
+        (if (< b0 128)
+          (set cp b0))
+        (if (>= b0 192)
+          (if (< b0 224)
+            (if (< (+ i 1) n)
+              (do (set cp (+ (* (- b0 192) 64) (- (cells-at bytes (+ i 1)) 128)))
+                  (set take 2)))))
+        (if (>= b0 224)
+          (if (< b0 240)
+            (if (< (+ i 2) n)
+              (do (set cp (+ (* (- b0 224) 4096)
+                             (+ (* (- (cells-at bytes (+ i 1)) 128) 64)
+                                (- (cells-at bytes (+ i 2)) 128))))
+                  (set take 3)))))
+        (if (>= b0 240)
+          (if (< (+ i 3) n)
+            (do (set cp (+ (* (- b0 240) 262144)
+                           (+ (* (- (cells-at bytes (+ i 1)) 128) 4096)
+                              (+ (* (- (cells-at bytes (+ i 2)) 128) 64)
+                                 (- (cells-at bytes (+ i 3)) 128)))))
+                (set take 4))))
+        (if (< cp 65536)
+          (do (cells-push wide (quot cp 256))
+              (cells-push wide (- cp (* (quot cp 256) 256))))
+          (let [^I32 v (- cp 65536)
+                ^I32 hi (+ 55296 (quot v 1024))
+                ^I32 lo (+ 56320 (- v (* (quot v 1024) 1024)))]
+            (cells-push wide (quot hi 256))
+            (cells-push wide (- hi (* (quot hi 256) 256)))
+            (cells-push wide (quot lo 256))
+            (cells-push wide (- lo (* (quot lo 256) 256)))))
+        (set i (+ i take))))
+    (return (pw-hex-string out wide))))
+
+(defn ^I32 pd-ref-key [^:mut ^Cells out ^I32 which ^I32 obj]
+  (comment "One key and an indirect reference: `which` 0 is /First, 1")
+  (comment "/Last, 2 /Prev, 3 /Next, 4 /Parent.")
+  (if (== which 0) (pd-word out 47 70 105 114 115 116 0 0))
+  (if (== which 1) (pd-word out 47 76 97 115 116 0 0 0))
+  (if (== which 2) (pd-word out 47 80 114 101 118 0 0 0))
+  (if (== which 3) (pd-word out 47 78 101 120 116 0 0 0))
+  (if (== which 4) (pd-n-parent out))
+  (pw-space out)
+  (pw-ref out obj)
+  (pw-space out)
+  (return 0))
+
+(defn ^I32 pd-outlines [^:mut ^Cells out ^:mut ^Cells xref ^Cells marks
+                        ^Cells mbytes ^:mut ^Cells items ^:mut ^Cells tree
+                        ^:mut ^Cells title ^:mut ^Cells wide ^I32 pages]
+  (comment "The outline dictionary and its items. Answers the dictionary's")
+  (comment "object number, or -1 for a document with no bookmarks, which")
+  (comment "writes nothing. `pages` is the page tree's number, so page q is")
+  (comment "`pages + 1 + q`. `items`, `tree`, `title` and `wide` are scratch.")
+  (let [^I32 m (quot (cells-len marks) (pd-mark-stride))]
+    (if (== m 0)
+      (return -1))
+    (cells-drop items 0)
+    (let [^:mut ^I32 i 0]
+      (while (< i m)
+        (do (cells-push items (cells-at marks (* i (pd-mark-stride))))
+            (cells-push items (cells-at marks (+ (* i (pd-mark-stride)) 1)))
+            (set i (+ i 1)))))
+    (bo-tree tree items)
+    (let [^I32 oroot (pw-open out xref)
+          ^:mut ^I32 last 0
+          ^:mut ^I32 k 0]
+      (while (< k m)
+        (do (if (== (cells-at tree (* k (bo-cells))) (bo-none))
+              (set last k))
+            (set k (+ k 1))))
+      (pw-dict-open out)
+      (pd-n-type out)
+      (pw-space out)
+      (pd-word out 47 79 117 116 108 105 110 101)
+      (pd-word out 115 0 0 0 0 0 0 0)
+      (pw-space out)
+      (pd-ref-key out 0 (+ oroot 1))
+      (pd-ref-key out 1 (+ (+ oroot 1) last))
+      (let [^I32 visible (bo-root-count items)]
+        (if (> visible 0)
+          (do (pd-n-count out)
+              (pw-space out)
+              (pw-int out visible)
+              (pw-space out))))
+      (pw-dict-close out)
+      (pw-close out)
+      (let [^:mut ^I32 j 0]
+        (while (< j m)
+          (do (pw-open out xref)
+              (let [^I32 at (* j (pd-mark-stride))
+                    ^I32 row (* j (bo-cells))
+                    ^I32 parent (cells-at tree row)
+                    ^I32 prev (cells-at tree (+ row 1))
+                    ^I32 next (cells-at tree (+ row 2))
+                    ^I32 first (cells-at tree (+ row 3))
+                    ^I32 lastkid (cells-at tree (+ row 4))
+                    ^I32 count (cells-at tree (+ row 5))
+                    ^I32 tstart (cells-at marks (+ at 4))
+                    ^I32 tlen (cells-at marks (+ at 5))
+                    ^:mut ^I32 c 0]
+                (pw-dict-open out)
+                (pd-word out 47 84 105 116 108 101 0 0)
+                (pw-space out)
+                (cells-drop title 0)
+                (while (< c tlen)
+                  (do (cells-push title (cells-at mbytes (+ tstart c)))
+                      (set c (+ c 1))))
+                (pd-text-string out title wide)
+                (pw-space out)
+                (if (== parent (bo-none))
+                  (pd-ref-key out 4 oroot)
+                  (pd-ref-key out 4 (+ (+ oroot 1) parent)))
+                (if (!= prev (bo-none))
+                  (pd-ref-key out 2 (+ (+ oroot 1) prev)))
+                (if (!= next (bo-none))
+                  (pd-ref-key out 3 (+ (+ oroot 1) next)))
+                (if (!= first (bo-none))
+                  (do (pd-ref-key out 0 (+ (+ oroot 1) first))
+                      (pd-ref-key out 1 (+ (+ oroot 1) lastkid))
+                      (pd-n-count out)
+                      (pw-space out)
+                      (pw-int out count)
+                      (pw-space out)))
+                (comment "AND WHERE IT GOES: §12.3.2.2's `/XYZ` with the")
+                (comment "page's object and the target's top, the left and")
+                (comment "zoom left as they are.")
+                (pd-word out 47 68 101 115 116 0 0 0)
+                (pw-space out)
+                (pw-array-open out)
+                (pw-ref out (+ (+ pages 1) (cells-at marks (+ at 2))))
+                (pd-word out 32 47 88 89 90 32 110 117)
+                (pd-word out 108 108 32 0 0 0 0 0)
+                (lk-number out (cells-at marks (+ at 3)))
+                (pd-word out 32 110 117 108 108 0 0 0)
+                (pw-array-close out)
+                (pw-space out)
+                (pw-dict-close out))
+              (pw-close out)
+              (set j (+ j 1)))))
+      (return oroot))))
 
 (defn ^I32 pd-pages-of [^Cells streams ^Cells index ^Cells sizes
                         ^Cells fonts ^Cells alphas ^Cells xobjects
@@ -1833,7 +2032,8 @@
                         ^:mut ^Cells zst ^:mut ^Cells zhead
                         ^:mut ^Cells zprev ^:mut ^Cells zbest
                         ^:mut ^Cells ztoks ^Cells patterns ^Cells pobjs
-                        ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes]
+                        ^Cells forms ^I32 ffirst ^Cells annots ^Cells abytes
+                        ^Cells marks ^Cells mbytes]
   (comment "The content streams, the page tree and the catalog: what")
   (comment "`pd-body` writes once everything a page names is written.")
   (let [^I32 n (pd-pages index)]
@@ -1966,8 +2166,13 @@
               (pw-dict-close out)
               (pw-close out)
               (set q (+ q 1)))))
+      (comment "AND THE OUTLINE (D958), after the pages and before the")
+      (comment "catalog that names it -- every reference in it is to a page or")
+      (comment "to another of its own objects, all numbered by then.")
+      (let [^I32 oroot (pd-outlines out xref marks mbytes zout zst ztmp zhead
+                                    tree)]
       (comment "2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two")
-      (comment "REQUIRED entries and this writes those and no others.")
+      (comment "REQUIRED entries, and `/Outlines` is written when there is one.")
       (let [^I32 root (pw-open out xref)]
         (pw-dict-open out)
         (pd-n-type out)
@@ -1978,6 +2183,12 @@
         (pw-space out)
         (pw-ref out tree)
         (pw-space out)
+        (if (>= oroot 0)
+          (do (pd-word out 47 79 117 116 108 105 110 101)
+              (pd-word out 115 0 0 0 0 0 0 0)
+              (pw-space out)
+              (pw-ref out oroot)
+              (pw-space out)))
         (pw-dict-close out)
         (pw-close out)
         (comment "AND THE TABLE'S OWN OFFSET IS NAMED `table-at` AND NOT `at`,")
@@ -1986,7 +2197,7 @@
         (comment "allow it; the fourth is the one that decides the name.")
         (let [^I32 table-at (pw-xref out xref)]
           (pw-trailer out xref root table-at))
-        (return root))))))
+        (return root)))))))
 
 (defn ^:pub ^I32 pd-body [^Cells streams ^Cells index ^Cells sizes
                           ^Cells fonts ^Cells alphas ^Cells imgbytes
@@ -1998,7 +2209,7 @@
                           ^:mut ^Cells zbest ^:mut ^Cells ztoks
                           ^Cells patterns ^:mut ^Cells pobjs
                           ^Cells forms ^Cells gbytes ^Cells annots
-                          ^Cells abytes]
+                          ^Cells abytes ^Cells marks ^Cells mbytes]
   (comment "Everything after the fonts: images, patterns, content streams,")
   (comment "the page tree and the catalog. Answers the catalog's number, or")
   (comment "-1. `fonts` is the object number of each face `pd-font` wrote,")
@@ -2076,5 +2287,6 @@
             (set gk (+ gk 1))))
       (return (pd-pages-of streams index sizes fonts alphas xobjects buf out
                            xref flate zout ztmp zst zhead zprev zbest ztoks
-                           patterns pobjs forms ffirst annots abytes)))))
+                           patterns pobjs forms ffirst annots abytes marks
+                           mbytes)))))
 

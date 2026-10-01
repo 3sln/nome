@@ -8,6 +8,17 @@ import (
 	"nome/uasheet"
 )
 
+var NomeSheet [120]int32 = [120]int32{
+	104, 49, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45, 108, 101, 118, 101,
+	108, 58, 49, 125, 104, 50, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45,
+	108, 101, 118, 101, 108, 58, 50, 125, 104, 51, 123, 98, 111, 111, 107, 109,
+	97, 114, 107, 45, 108, 101, 118, 101, 108, 58, 51, 125, 104, 52, 123, 98,
+	111, 111, 107, 109, 97, 114, 107, 45, 108, 101, 118, 101, 108, 58, 52, 125,
+	104, 53, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45, 108, 101, 118, 101,
+	108, 58, 53, 125, 104, 54, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45,
+	108, 101, 118, 101, 108, 58, 54, 125,
+}
+
 func UaFill(out *port.Cells) int32 {
 	// Append the sheet's bytes to `out`, one byte per cell, and answer
 	// how many -- which is the shape every other byte source in this
@@ -18,12 +29,18 @@ func UaFill(out *port.Cells) int32 {
 	// after it needs the arena to still hold this one, and a caller
 	// that wanted an empty arena had one.
 	var n int32 = 10086
+	var m int32 = 120
 	var i int32 = 0
 	for i < n {
 		port.CellsPush(out, uasheet.UaSheetBytes[i])
 		i += 1
 	}
-	return n
+	i = 0
+	for i < m {
+		port.CellsPush(out, NomeSheet[i])
+		i += 1
+	}
+	return n + m
 }
 
 func QuirksFill(out *port.Cells) int32 {

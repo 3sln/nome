@@ -10,7 +10,7 @@
       "name": "an important user-agent rule beats an important author one",
       "css": "marquee { overflow: visible !important }",
       "html": "<marquee>m</marquee>",
-      "prop": "overflow",
+      "prop": "overflow-x",
       "want": "html=visible head=visible style=visible body=visible marquee=hidden"
     },
     {

@@ -677,7 +677,7 @@ func TestTwoFacesAreTwoFonts(t *testing.T) {
 	port.CellsPush(fonts, 3)
 	port.CellsPush(fonts, -1)
 	port.CellsPush(fonts, 5)
-	port.AssertThat(t, pdfdl.PdBody(streams, index, sizes, fonts, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), out, xref, 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "a file of one page")
+	port.AssertThat(t, pdfdl.PdBody(streams, index, sizes, fonts, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), out, xref, 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "a file of one page")
 	port.CellsPush(want, 47)
 	port.CellsPush(want, 70)
 	port.CellsPush(want, 48)
@@ -705,7 +705,7 @@ func TestTwoFacesAreTwoFonts(t *testing.T) {
 	var bare *port.Cells = port.NewCells()
 	var bxref *port.Cells = port.NewCells()
 	pdfwrite.PwBegin(bare, bxref)
-	pdfdl.PdBody(streams, index, sizes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), bare, bxref, 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdBody(streams, index, sizes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), bare, bxref, 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.CellsPush(none, 47)
 	port.CellsPush(none, 70)
 	port.CellsPush(none, 111)
@@ -731,7 +731,7 @@ func TestOnePageIsFourObjects(t *testing.T) {
 	var xobjects *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 10, 40800, 52800)
 	port.AssertEq(t, pdfdl.PdPages(index), 1, "one page")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 4, "and the catalog is object four")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 4, "and the catalog is object four")
 	// 1 the stream, 2 the tree, 3 the page, 4 the catalog -- and the
 	// xref counts object zero too, so `pw-objects` answers five.
 	port.AssertEq(t, pdfwrite.PwObjects(xref), 5, "five entries including the free one")
@@ -757,7 +757,7 @@ func TestTheNumberingIsStreamsThenTreeThenPages(t *testing.T) {
 	pushPage(streams, index, sizes, 66, 4, 40800, 52800)
 	pushPage(streams, index, sizes, 67, 4, 40800, 52800)
 	port.AssertEq(t, pdfdl.PdPages(index), 3, "three pages")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 8, "and the catalog is object 2n+2")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 8, "and the catalog is object 2n+2")
 	port.AssertEq(t, pdfwrite.PwObjects(xref), 9, "nine entries including the free one")
 }
 
@@ -780,7 +780,7 @@ func TestEachPagesBytesAreItsOwn(t *testing.T) {
 	var bbb *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 3, 40800, 52800)
 	pushPage(streams, index, sizes, 66, 5, 40800, 52800)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	// `AAA` appears and so does `BBBBB`, which is only true if each
 	// stream was copied from its own offset for its own length.
 	port.CellsPush(aaa, 65)
@@ -815,7 +815,7 @@ func TestADocumentOfNoPagesIsRefused(t *testing.T) {
 	var alphas *port.Cells = port.NewCells()
 	var xobjects *port.Cells = port.NewCells()
 	port.AssertEq(t, pdfdl.PdPages(index), 0, "no pages")
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), -1, "and no file")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), -1, "and no file")
 	port.AssertEq(t, port.CellsLen(out), 0, "not even a header")
 }
 
@@ -838,7 +838,7 @@ func TestThePageSizeReachesTheMediabox(t *testing.T) {
 	// A5 at 64 layout units to the pixel: 420 by 595 CSS pixels, which
 	// is 26880 by 38080 units and 315 by 446.25 PDF units.
 	pushPage(streams, index, sizes, 65, 4, 26880, 38080)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	// `[0 0 315 446.25]`
 	port.CellsPush(want, 91)
 	port.CellsPush(want, 48)
@@ -878,7 +878,7 @@ func TestTheTreeIsWrittenBeforeThePages(t *testing.T) {
 	var mediaKey *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 4, 40800, 52800)
 	pushPage(streams, index, sizes, 66, 4, 40800, 52800)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.CellsPush(countKey, 47)
 	port.CellsPush(countKey, 67)
 	port.CellsPush(countKey, 111)
@@ -993,7 +993,7 @@ func TestEveryReferenceNamesItsOwnObject(t *testing.T) {
 	// and 2.25 by 3 in PDF units, all four exact and all four short.
 	pushPage(streams, index, sizes, 65, 3, 64, 128)
 	pushPage(streams, index, sizes, 66, 5, 192, 256)
-	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 6, "two pages make the catalog object six")
+	port.AssertEq(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 6, "two pages make the catalog object six")
 	// `/Count 2`, which a tree that counted one would not have.
 	port.CellsDrop(want, 0)
 	port.CellsPush(want, 47)
@@ -1143,7 +1143,7 @@ func TestThePageDeclaresItsStates(t *testing.T) {
 	var want *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 3, 64, 128)
 	port.CellsPush(alphas, 128)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	// `/A128 << /ca 0.5 >>`
 	port.CellsPush(want, 47)
 	port.CellsPush(want, 65)
@@ -1181,7 +1181,7 @@ func TestNothingToDeclareIsAnEmptyResources(t *testing.T) {
 	var xobjects *port.Cells = port.NewCells()
 	var key *port.Cells = port.NewCells()
 	pushPage(streams, index, sizes, 65, 3, 64, 128)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, port.NewCells(), port.NewCells(), xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.CellsPush(key, 47)
 	port.CellsPush(key, 82)
 	port.CellsPush(key, 101)
@@ -1238,7 +1238,7 @@ func TestADrawableImageIsAnXobjectThePageNames(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
-	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "the file is written")
+	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "the file is written")
 	port.AssertEq(t, port.CellsLen(xobjects), 2, "one image, one id and one object")
 	port.AssertEq(t, port.CellsAt(xobjects, 0), 0, "the image is id 0")
 	// `/XObject << /Im0 ` -- the page names it.
@@ -1312,7 +1312,7 @@ func TestEachXobjectIsNamedByItsOwnId(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	port.AssertEq(t, port.CellsLen(xobjects), 2, "one drawable image")
 	port.AssertEq(t, port.CellsAt(xobjects, 0), 2, "and it is id 2")
 	// `/Im2 ` -- and not `/Im0`, which is the undrawable PNG.
@@ -1381,7 +1381,7 @@ func TestAPngIsAPredictorXobject(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
-	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "the file is written")
+	port.AssertThat(t, pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "the file is written")
 	// `/FlateDecode` -- and NOT `/DCTDecode`, which is the JPEG writer.
 	port.CellsPush(want, 70)
 	port.CellsPush(want, 108)
@@ -1453,7 +1453,7 @@ func TestAPaletteBecomesAnIndexedSpace(t *testing.T) {
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
 	port.CellsPush(images, 0)
-	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	pdfdl.PdFile(streams, index, sizes, port.TextBlob(""), sub, keep, fname, uni, alphas, imgbytes, images, xobjects, buf, port.NewCells(), out, xref, base, tmp, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
 	// `/Indexed`
 	port.CellsPush(want, 47)
 	port.CellsPush(want, 73)
@@ -1726,7 +1726,7 @@ func TestAFormIsATransparencyGroup(t *testing.T) {
 	port.CellsPush(gbytes, 10)
 	port.CellsPush(gbytes, 10)
 	pdfwrite.PwBegin(out, xref)
-	port.AssertThat(t, pdfdl.PdBody(streams, index, sizes, port.NewCells(), alphas, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), out, xref, 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), forms, gbytes, port.NewCells(), port.NewCells()) > 0, "a file of two pages")
+	port.AssertThat(t, pdfdl.PdBody(streams, index, sizes, port.NewCells(), alphas, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), out, xref, 0, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), forms, gbytes, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()) > 0, "a file of two pages")
 	port.CellsPush(form, 47)
 	port.CellsPush(form, 83)
 	port.CellsPush(form, 117)

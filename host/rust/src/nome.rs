@@ -32,6 +32,7 @@ use crate::nome::linebox;
 use crate::nome::fragment;
 use crate::nome::lu;
 use crate::nome::round;
+use crate::nome::bookmark;
 use crate::nome::link;
 use crate::nome::gridtemplate;
 use crate::nome::flexmain;
@@ -2208,6 +2209,45 @@ impl Engine {
                 }
             }
         }
+        // AND THE OUTLINE (D958); the Go host's comment has the rest.
+        let mut marks = port::Cells::new();
+        let mut mbytes = port::Cells::new();
+        {
+            let mut seen = std::collections::HashSet::new();
+            let n = d.box_count(self);
+            for b in 0..n {
+                let el = d.box_at(self, b, boxtree::bf_el());
+                if el < 0 || !seen.insert(el)
+                    || dom::node_at(&mut d.nodes, el, dom::nf_kind()) != dom::nk_element() {
+                    continue;
+                }
+                let level: i32 = match d.value(el, "bookmark-level").trim().parse() {
+                    Ok(v) => v,
+                    Err(_) => continue,
+                };
+                if level < 1 {
+                    continue;
+                }
+                let q = round::rd_first_placement(&mut p.placed, b);
+                if q < 0 {
+                    continue;
+                }
+                let state = if d.value(el, "bookmark-state").trim() == "closed" {
+                    bookmark::bo_closed()
+                } else {
+                    bookmark::bo_open()
+                };
+                let title = d.child_text(el).split_whitespace().collect::<Vec<_>>().join(" ");
+                let tp = round::rd_fp_at(&mut p.placed, q, round::rd_fp_page());
+                let top = p.page_height(tp) - round::rd_fp_at(&mut p.placed, q, round::rd_fp_block());
+                for v in [level, state, tp, top, port::cells_len(&mbytes), title.len() as i32] {
+                    port::cells_push(&mut marks, v);
+                }
+                for c in title.bytes() {
+                    port::cells_push(&mut mbytes, c as i32);
+                }
+            }
+        }
         if pdfdl::pd_body(&mut streams, &mut index, &mut sizes, &mut fonts,
                           &mut alphas, &mut imgbytes, &mut images,
                           &mut xobjects, &mut buf, &mut port::Cells::new(),
@@ -2215,7 +2255,8 @@ impl Engine {
                           &mut zst, &mut zhead, &mut zprev, &mut zbest,
                           &mut ztoks, &mut patterns,
                           &mut port::Cells::new(), &mut gforms,
-                          &mut gbytes, &mut annots, &mut abytes) < 0 {
+                          &mut gbytes, &mut annots, &mut abytes, &mut marks,
+                          &mut mbytes) < 0 {
             return Vec::new();
         }
         let n = port::cells_len(&mut out);

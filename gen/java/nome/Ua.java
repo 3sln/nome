@@ -5,6 +5,16 @@ package nome;
 
 
 public final class Ua {
+    public static final int[] NOME_SHEET = {
+        104, 49, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45, 108, 101, 118, 101,
+        108, 58, 49, 125, 104, 50, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45,
+        108, 101, 118, 101, 108, 58, 50, 125, 104, 51, 123, 98, 111, 111, 107, 109,
+        97, 114, 107, 45, 108, 101, 118, 101, 108, 58, 51, 125, 104, 52, 123, 98,
+        111, 111, 107, 109, 97, 114, 107, 45, 108, 101, 118, 101, 108, 58, 52, 125,
+        104, 53, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45, 108, 101, 118, 101,
+        108, 58, 53, 125, 104, 54, 123, 98, 111, 111, 107, 109, 97, 114, 107, 45,
+        108, 101, 118, 101, 108, 58, 54, 125
+    };
     public static int uaFill(nome.Port.Cells out) {
         // Append the sheet's bytes to `out`, one byte per cell, and answer
         // how many -- which is the shape every other byte source in this
@@ -15,12 +25,18 @@ public final class Ua {
         // after it needs the arena to still hold this one, and a caller
         // that wanted an empty arena had one.
         int n = 10086;
+        int m = 120;
         int i = 0;
         while (i < n) {
             nome.Port.cellsPush(out, Uasheet.UA_SHEET_BYTES[i]);
             i += 1;
         }
-        return n;
+        i = 0;
+        while (i < m) {
+            nome.Port.cellsPush(out, NOME_SHEET[i]);
+            i += 1;
+        }
+        return n + m;
     }
     public static int quirksFill(nome.Port.Cells out) {
         // The same door for the QUIRKS blocks -- HTML's rendering section

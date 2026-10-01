@@ -915,10 +915,43 @@ public sealed class Engine {
                 nome.Port.CellsPush(abytes, ch & 0xff);
             }
         }
+        // AND THE OUTLINE (D958); the Go host's comment has the rest.
+        nome.Port.Cells marks = nome.Port.NewCells();
+        nome.Port.Cells mbytes = nome.Port.NewCells();
+        var seenMark = new System.Collections.Generic.HashSet<int>();
+        int nb = d.BoxCount(this);
+        for (int b = 0; b < nb; b++) {
+            int el = d.BoxAt(this, b, nome.Boxtree.BfEl());
+            if (el < 0 || nome.Dom.NodeAt(d.Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()
+                    || !seenMark.Add(el)) {
+                continue;
+            }
+            if (!int.TryParse(d.Value(el, "bookmark-level").Trim(), out int level)) {
+                continue;
+            }
+            if (level < 1) {
+                continue;
+            }
+            int q = nome.Round.RdFirstPlacement(p.PlacedArena(), b);
+            if (q < 0) {
+                continue;
+            }
+            int state = d.Value(el, "bookmark-state").Trim() == "closed" ? nome.Bookmark.BoClosed() : nome.Bookmark.BoOpen();
+            string title = string.Join(" ", d.ChildText(el).Split((char[])null, System.StringSplitOptions.RemoveEmptyEntries));
+            int tp = nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpPage());
+            int top = p.PageHeight(tp) - nome.Round.RdFpAt(p.PlacedArena(), q, nome.Round.RdFpBlock());
+            byte[] tbytes = System.Text.Encoding.UTF8.GetBytes(title);
+            foreach (int v in new int[] {level, state, tp, top, nome.Port.CellsLen(mbytes), tbytes.Length}) {
+                nome.Port.CellsPush(marks, v);
+            }
+            foreach (byte ch in tbytes) {
+                nome.Port.CellsPush(mbytes, ch & 0xff);
+            }
+        }
         if (nome.Pdfdl.PdBody(streams, index, sizes, fonts, alphas, imgbytes,
                 images, xobjects, buf, nome.Port.NewCells(), outp, xref, 1, zout,
                 ztmp, zst, zhead, zprev, zbest, ztoks, patterns,
-                nome.Port.NewCells(), gforms, gbytes, annots, abytes) < 0) {
+                nome.Port.NewCells(), gforms, gbytes, annots, abytes, marks, mbytes) < 0) {
             return new byte[0];
         }
         byte[] file = new byte[nome.Port.CellsLen(outp)];

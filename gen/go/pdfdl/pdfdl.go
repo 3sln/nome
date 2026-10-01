@@ -4,6 +4,7 @@
 package pdfdl
 
 import (
+	"nome/bookmark"
 	"nome/cff"
 	"nome/cffsubset"
 	"nome/cmap"
@@ -1887,7 +1888,7 @@ func PdFont(face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, u
 	return font
 }
 
-func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells) int32 {
+func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []byte, sub *port.Cells, keep *port.Cells, fname *port.Cells, uni *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, base *port.Cells, tmp *port.Cells, flags *port.Cells, fbytes *port.Cells, lo *port.Cells, dir *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells) int32 {
 	// A whole PDF from one content stream a page. Answers the CATALOG's
 	// object number, which is what `/Root` in the trailer points at and
 	// what a law can check the numbering against.
@@ -1930,10 +1931,248 @@ func PdFile(streams *port.Cells, index *port.Cells, sizes *port.Cells, face []by
 	} else {
 		port.CellsDrop(flags, 0)
 	}
-	return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes)
+	return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes)
 }
 
-func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells) int32 {
+func PdMarkStride() int32 {
+	return 6
+}
+
+func pdWord(out *port.Cells, a int32, b int32, c int32, d int32, e int32, f int32, g int32, h int32) int32 {
+	// Up to eight literal bytes; a nought ends the run.
+	if a == 0 {
+		return 0
+	}
+	port.CellsPush(out, a)
+	if b == 0 {
+		return 1
+	}
+	port.CellsPush(out, b)
+	if c == 0 {
+		return 2
+	}
+	port.CellsPush(out, c)
+	if d == 0 {
+		return 3
+	}
+	port.CellsPush(out, d)
+	if e == 0 {
+		return 4
+	}
+	port.CellsPush(out, e)
+	if f == 0 {
+		return 5
+	}
+	port.CellsPush(out, f)
+	if g == 0 {
+		return 6
+	}
+	port.CellsPush(out, g)
+	if h == 0 {
+		return 7
+	}
+	port.CellsPush(out, h)
+	return 8
+}
+
+func pdTextString(out *port.Cells, bytes *port.Cells, wide *port.Cells) int32 {
+	// A text string (§7.9.2.2): the bytes as a literal when they are
+	// all ASCII -- PDFDocEncoding agrees with it there -- and otherwise
+	// UTF-16BE behind its byte order mark, as hex, decoded from the
+	// UTF-8 here. A malformed sequence is U+FFFD.
+	var n int32 = port.CellsLen(bytes)
+	var ascii int32 = 1
+	var i int32 = 0
+	for i < n {
+		if port.CellsAt(bytes, i) >= 128 {
+			ascii = 0
+		}
+		i += 1
+	}
+	if ascii == 1 {
+		return pdfwrite.PwString(out, bytes)
+	}
+	port.CellsDrop(wide, 0)
+	port.CellsPush(wide, 254)
+	port.CellsPush(wide, 255)
+	i = 0
+	for i < n {
+		var b0 int32 = port.CellsAt(bytes, i)
+		var cp int32 = 65533
+		var take int32 = 1
+		if b0 < 128 {
+			cp = b0
+		}
+		if b0 >= 192 {
+			if b0 < 224 {
+				if (i + 1) < n {
+					cp = ((b0 - 192) * 64) + (port.CellsAt(bytes, i+1) - 128)
+					take = 2
+				}
+			}
+		}
+		if b0 >= 224 {
+			if b0 < 240 {
+				if (i + 2) < n {
+					cp = ((b0 - 224) * 4096) + (((port.CellsAt(bytes, i+1) - 128) * 64) + (port.CellsAt(bytes, i+2) - 128))
+					take = 3
+				}
+			}
+		}
+		if b0 >= 240 {
+			if (i + 3) < n {
+				cp = ((b0 - 240) * 262144) + (((port.CellsAt(bytes, i+1) - 128) * 4096) + (((port.CellsAt(bytes, i+2) - 128) * 64) + (port.CellsAt(bytes, i+3) - 128)))
+				take = 4
+			}
+		}
+		if cp < 65536 {
+			port.CellsPush(wide, cp/256)
+			port.CellsPush(wide, cp-((cp/256)*256))
+		} else {
+			var v int32 = cp - 65536
+			var hi int32 = 55296 + (v / 1024)
+			var lo int32 = 56320 + (v - ((v / 1024) * 1024))
+			port.CellsPush(wide, hi/256)
+			port.CellsPush(wide, hi-((hi/256)*256))
+			port.CellsPush(wide, lo/256)
+			port.CellsPush(wide, lo-((lo/256)*256))
+		}
+		i += take
+	}
+	return pdfwrite.PwHexString(out, wide)
+}
+
+func pdRefKey(out *port.Cells, which int32, obj int32) int32 {
+	// One key and an indirect reference: `which` 0 is /First, 1
+	// /Last, 2 /Prev, 3 /Next, 4 /Parent.
+	if which == 0 {
+		pdWord(out, 47, 70, 105, 114, 115, 116, 0, 0)
+	}
+	if which == 1 {
+		pdWord(out, 47, 76, 97, 115, 116, 0, 0, 0)
+	}
+	if which == 2 {
+		pdWord(out, 47, 80, 114, 101, 118, 0, 0, 0)
+	}
+	if which == 3 {
+		pdWord(out, 47, 78, 101, 120, 116, 0, 0, 0)
+	}
+	if which == 4 {
+		pdNParent(out)
+	}
+	pdfwrite.PwSpace(out)
+	pdfwrite.PwRef(out, obj)
+	pdfwrite.PwSpace(out)
+	return 0
+}
+
+func pdOutlines(out *port.Cells, xref *port.Cells, marks *port.Cells, mbytes *port.Cells, items *port.Cells, tree *port.Cells, title *port.Cells, wide *port.Cells, pages int32) int32 {
+	// The outline dictionary and its items. Answers the dictionary's
+	// object number, or -1 for a document with no bookmarks, which
+	// writes nothing. `pages` is the page tree's number, so page q is
+	// `pages + 1 + q`. `items`, `tree`, `title` and `wide` are scratch.
+	var m int32 = port.CellsLen(marks) / PdMarkStride()
+	if m == 0 {
+		return -1
+	}
+	port.CellsDrop(items, 0)
+	var i int32 = 0
+	for i < m {
+		port.CellsPush(items, port.CellsAt(marks, i*PdMarkStride()))
+		port.CellsPush(items, port.CellsAt(marks, (i*PdMarkStride())+1))
+		i += 1
+	}
+	bookmark.BoTree(tree, items)
+	var oroot int32 = pdfwrite.PwOpen(out, xref)
+	var last int32 = 0
+	var k int32 = 0
+	for k < m {
+		if port.CellsAt(tree, k*bookmark.BoCells()) == bookmark.BoNone() {
+			last = k
+		}
+		k += 1
+	}
+	pdfwrite.PwDictOpen(out)
+	pdNType(out)
+	pdfwrite.PwSpace(out)
+	pdWord(out, 47, 79, 117, 116, 108, 105, 110, 101)
+	pdWord(out, 115, 0, 0, 0, 0, 0, 0, 0)
+	pdfwrite.PwSpace(out)
+	pdRefKey(out, 0, oroot+1)
+	pdRefKey(out, 1, (oroot+1)+last)
+	var visible int32 = bookmark.BoRootCount(items)
+	if visible > 0 {
+		pdNCount(out)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwInt(out, visible)
+		pdfwrite.PwSpace(out)
+	}
+	pdfwrite.PwDictClose(out)
+	pdfwrite.PwClose(out)
+	var j int32 = 0
+	for j < m {
+		pdfwrite.PwOpen(out, xref)
+		var at int32 = j * PdMarkStride()
+		var row int32 = j * bookmark.BoCells()
+		var parent int32 = port.CellsAt(tree, row)
+		var prev int32 = port.CellsAt(tree, row+1)
+		var next int32 = port.CellsAt(tree, row+2)
+		var first int32 = port.CellsAt(tree, row+3)
+		var lastkid int32 = port.CellsAt(tree, row+4)
+		var count int32 = port.CellsAt(tree, row+5)
+		var tstart int32 = port.CellsAt(marks, at+4)
+		var tlen int32 = port.CellsAt(marks, at+5)
+		var c int32 = 0
+		pdfwrite.PwDictOpen(out)
+		pdWord(out, 47, 84, 105, 116, 108, 101, 0, 0)
+		pdfwrite.PwSpace(out)
+		port.CellsDrop(title, 0)
+		for c < tlen {
+			port.CellsPush(title, port.CellsAt(mbytes, tstart+c))
+			c += 1
+		}
+		pdTextString(out, title, wide)
+		pdfwrite.PwSpace(out)
+		if parent == bookmark.BoNone() {
+			pdRefKey(out, 4, oroot)
+		} else {
+			pdRefKey(out, 4, (oroot+1)+parent)
+		}
+		if prev != bookmark.BoNone() {
+			pdRefKey(out, 2, (oroot+1)+prev)
+		}
+		if next != bookmark.BoNone() {
+			pdRefKey(out, 3, (oroot+1)+next)
+		}
+		if first != bookmark.BoNone() {
+			pdRefKey(out, 0, (oroot+1)+first)
+			pdRefKey(out, 1, (oroot+1)+lastkid)
+			pdNCount(out)
+			pdfwrite.PwSpace(out)
+			pdfwrite.PwInt(out, count)
+			pdfwrite.PwSpace(out)
+		}
+		// AND WHERE IT GOES: §12.3.2.2's `/XYZ` with the
+		// page's object and the target's top, the left and
+		// zoom left as they are.
+		pdWord(out, 47, 68, 101, 115, 116, 0, 0, 0)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwArrayOpen(out)
+		pdfwrite.PwRef(out, (pages+1)+port.CellsAt(marks, at+2))
+		pdWord(out, 32, 47, 88, 89, 90, 32, 110, 117)
+		pdWord(out, 108, 108, 32, 0, 0, 0, 0, 0)
+		link.LkNumber(out, port.CellsAt(marks, at+3))
+		pdWord(out, 32, 110, 117, 108, 108, 0, 0, 0)
+		pdfwrite.PwArrayClose(out)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwDictClose(out)
+		pdfwrite.PwClose(out)
+		j += 1
+	}
+	return oroot
+}
+
+func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, xobjects *port.Cells, buf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, ffirst int32, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells) int32 {
 	// The content streams, the page tree and the catalog: what
 	// `pd-body` writes once everything a page names is written.
 	var n int32 = PdPages(index)
@@ -2076,8 +2315,12 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 		pdfwrite.PwClose(out)
 		q += 1
 	}
+	// AND THE OUTLINE (D958), after the pages and before the
+	// catalog that names it -- every reference in it is to a page or
+	// to another of its own objects, all numbered by then.
+	var oroot int32 = pdOutlines(out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree)
 	// 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
-	// REQUIRED entries and this writes those and no others.
+	// REQUIRED entries, and `/Outlines` is written when there is one.
 	var root int32 = pdfwrite.PwOpen(out, xref)
 	pdfwrite.PwDictOpen(out)
 	pdNType(out)
@@ -2088,6 +2331,13 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwRef(out, tree)
 	pdfwrite.PwSpace(out)
+	if oroot >= 0 {
+		pdWord(out, 47, 79, 117, 116, 108, 105, 110, 101)
+		pdWord(out, 115, 0, 0, 0, 0, 0, 0, 0)
+		pdfwrite.PwSpace(out)
+		pdfwrite.PwRef(out, oroot)
+		pdfwrite.PwSpace(out)
+	}
 	pdfwrite.PwDictClose(out)
 	pdfwrite.PwClose(out)
 	// AND THE TABLE'S OWN OFFSET IS NAMED `table-at` AND NOT `at`,
@@ -2099,7 +2349,7 @@ func pdPagesOf(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts 
 	return root
 }
 
-func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells) int32 {
+func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *port.Cells, alphas *port.Cells, imgbytes *port.Cells, images *port.Cells, xobjects *port.Cells, buf *port.Cells, pbuf *port.Cells, out *port.Cells, xref *port.Cells, flate int32, zout *port.Cells, ztmp *port.Cells, zst *port.Cells, zhead *port.Cells, zprev *port.Cells, zbest *port.Cells, ztoks *port.Cells, patterns *port.Cells, pobjs *port.Cells, forms *port.Cells, gbytes *port.Cells, annots *port.Cells, abytes *port.Cells, marks *port.Cells, mbytes *port.Cells) int32 {
 	// Everything after the fonts: images, patterns, content streams,
 	// the page tree and the catalog. Answers the catalog's number, or
 	// -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -2178,5 +2428,5 @@ func PdBody(streams *port.Cells, index *port.Cells, sizes *port.Cells, fonts *po
 		}
 		gk += 1
 	}
-	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes)
+	return pdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes)
 }

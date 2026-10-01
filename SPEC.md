@@ -980,7 +980,10 @@ are additions rather than rewrites.
 * **Colour**: device and ICC-based spaces, transparency groups, blend modes,
   soft masks.
 * **Structure**: link annotations from `<a href>`, outlines from headings,
-  tagged PDF from the box tree's semantics.
+  tagged PDF from the box tree's semantics. Outlines come from css-content-3's
+  `bookmark-level`, and "from headings" is nome's user-agent sheet giving
+  `h1`–`h6` levels 1–6 after HTML's own rules — so an author's `bookmark-level`
+  on any element, or `none` on a heading, decides as it would anywhere.
 * **Conformance profiles**: PDF/A-{1,2,3}, PDF/UA. These constrain what the
   writer may emit and are selected on the medium, not patched on afterwards.
 

@@ -25,7 +25,24 @@
                                   quirks-sheet-len quirks-sheet-byte
                                   hints-sheet-len hints-sheet-byte
                                   encoding-sheet-len encoding-sheet-byte]]
-            [kin.lang :refer [defn return let set while comment do + <]]))
+            [kin.lang :refer [defn return let set while comment do + < defdata]]))
+
+;; AND NOME'S OWN RULES AFTER HTML'S (D958): SPEC §2.3 promises "outlines from
+;; headings", and css-content-3 gives `bookmark-level` no default but `none` -- its
+;; examples put headings at their own numbers, and that is what these six do. A UA
+;; rule and not a special case, so an author's `h2 { bookmark-level: none }` wins
+;; as any author rule does.
+(defdata ^:pub nome-sheet
+  :emitter kin.lang/flat-array
+  :data [104 49 123 98 111 111 107 109 97 114 107 45 108 101 118 101 108 58 49
+         125 104 50 123 98 111 111 107 109 97 114 107 45 108 101 118 101 108 58
+         50 125 104 51 123 98 111 111 107 109 97 114 107 45 108 101 118 101 108
+         58 51 125 104 52 123 98 111 111 107 109 97 114 107 45 108 101 118 101
+         108 58 52 125 104 53 123 98 111 111 107 109 97 114 107 45 108 101 118
+         101 108 58 53 125 104 54 123 98 111 111 107 109 97 114 107 45 108 101
+         118 101 108 58 54 125]
+  :accessors {^I32 nome-sheet-len [^I32 ignored]
+              ^I32 nome-sheet-byte [^I32 ignored ^I32 i]})
 
 (defn ^:pub ^I32 ua-fill [^:mut ^Cells out]
   (comment "Append the sheet's bytes to `out`, one byte per cell, and answer")
@@ -37,11 +54,16 @@
   (comment "after it needs the arena to still hold this one, and a caller")
   (comment "that wanted an empty arena had one.")
   (let [^I32 n (ua-sheet-len 0)
+        ^I32 m (nome-sheet-len 0)
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (cells-push out (ua-sheet-byte 0 i))
           (set i (+ i 1))))
-    (return n)))
+    (set i 0)
+    (while (< i m)
+      (do (cells-push out (nome-sheet-byte 0 i))
+          (set i (+ i 1))))
+    (return (+ n m))))
 
 (defn ^:pub ^I32 quirks-fill [^:mut ^Cells out]
   (comment "The same door for the QUIRKS blocks -- HTML's rendering section")

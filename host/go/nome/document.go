@@ -13,6 +13,7 @@ import (
 	"nome/border"
 	"nome/clip"
 	"nome/radius"
+	"nome/bookmark"
 	"nome/boxtree"
 	"nome/breaks"
 	"nome/bundle"
@@ -7889,10 +7890,45 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 			}
 		}
 	}
+	// AND THE OUTLINE (D958): every element with a `bookmark-level` -- the
+	// UA sheet gives one to each heading -- in document order, with its
+	// `bookmark-state`, its text as the title (css-content-3's default
+	// `content(text)`), and the page and top of its first placement. An
+	// element never placed has nowhere to point and is left out.
+	marks, mbytes := port.NewCells(), port.NewCells()
+	seenMark := map[int32]bool{}
+	for b := int32(0); b < boxtree.BxCount(d.boxes); b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el < 0 || seenMark[el] || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
+			continue
+		}
+		seenMark[el] = true
+		level, err := strconv.Atoi(strings.TrimSpace(d.Value(el, "bookmark-level")))
+		if err != nil || level < 1 {
+			continue
+		}
+		q := round.RdFirstPlacement(p.placed, b)
+		if q < 0 {
+			continue
+		}
+		state := bookmark.BoOpen()
+		if strings.TrimSpace(d.Value(el, "bookmark-state")) == "closed" {
+			state = bookmark.BoClosed()
+		}
+		title := strings.Join(strings.Fields(d.ChildText(el)), " ")
+		tp := round.RdFpAt(p.placed, q, round.RdFpPage())
+		top := p.PageHeight(tp) - round.RdFpAt(p.placed, q, round.RdFpBlock())
+		for _, v := range []int32{int32(level), state, tp, top, port.CellsLen(mbytes), int32(len(title))} {
+			port.CellsPush(marks, v)
+		}
+		for _, c := range []byte(title) {
+			port.CellsPush(mbytes, int32(c))
+		}
+	}
 	if pdfdl.PdBody(streams, index, sizes, fonts, alphas, imgbytes, images,
 		xobjects, buf, port.NewCells(), out, xref, 1, zout, ztmp, zst, zhead,
 		zprev, zbest, ztoks, patterns, port.NewCells(), gforms, gbytes, annots,
-		abytes) < 0 {
+		abytes, marks, mbytes) < 0 {
 		return nil
 	}
 	file := make([]byte, port.CellsLen(out))

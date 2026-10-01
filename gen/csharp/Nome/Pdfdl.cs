@@ -1788,7 +1788,7 @@ public static class Pdfdl {
         }
         return font;
     }
-    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes) {
+    public static int PdFile(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, byte[] face, nome.Port.Cells sub, nome.Port.Cells keep, nome.Port.Cells fname, nome.Port.Cells uni, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells @base, nome.Port.Cells tmp, nome.Port.Cells flags, nome.Port.Cells fbytes, nome.Port.Cells lo, nome.Port.Cells dir, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes) {
         // A whole PDF from one content stream a page. Answers the CATALOG's
         // object number, which is what `/Root` in the trailer points at and
         // what a law can check the numbering against.
@@ -1831,9 +1831,242 @@ public static class Pdfdl {
         } else {
             nome.Port.CellsDrop(flags, 0);
         }
-        return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes);
+        return PdBody(streams, index, sizes, flags, alphas, imgbytes, images, xobjects, buf, pbuf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, gbytes, annots, abytes, marks, mbytes);
     }
-    internal static int PdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes) {
+    public static int PdMarkStride() {
+        return 6;
+    }
+    internal static int PdWord(nome.Port.Cells @out, int a, int b, int c, int d, int e, int f, int g, int h) {
+        // Up to eight literal bytes; a nought ends the run.
+        if (a == 0) {
+            return 0;
+        }
+        nome.Port.CellsPush(@out, a);
+        if (b == 0) {
+            return 1;
+        }
+        nome.Port.CellsPush(@out, b);
+        if (c == 0) {
+            return 2;
+        }
+        nome.Port.CellsPush(@out, c);
+        if (d == 0) {
+            return 3;
+        }
+        nome.Port.CellsPush(@out, d);
+        if (e == 0) {
+            return 4;
+        }
+        nome.Port.CellsPush(@out, e);
+        if (f == 0) {
+            return 5;
+        }
+        nome.Port.CellsPush(@out, f);
+        if (g == 0) {
+            return 6;
+        }
+        nome.Port.CellsPush(@out, g);
+        if (h == 0) {
+            return 7;
+        }
+        nome.Port.CellsPush(@out, h);
+        return 8;
+    }
+    internal static int PdTextString(nome.Port.Cells @out, nome.Port.Cells bytes, nome.Port.Cells wide) {
+        // A text string (§7.9.2.2): the bytes as a literal when they are
+        // all ASCII -- PDFDocEncoding agrees with it there -- and otherwise
+        // UTF-16BE behind its byte order mark, as hex, decoded from the
+        // UTF-8 here. A malformed sequence is U+FFFD.
+        int n = nome.Port.CellsLen(bytes);
+        int ascii = 1;
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.CellsAt(bytes, i) >= 128) {
+                ascii = 0;
+            }
+            i += 1;
+        }
+        if (ascii == 1) {
+            return Pdfwrite.PwString(@out, bytes);
+        }
+        nome.Port.CellsDrop(wide, 0);
+        nome.Port.CellsPush(wide, 254);
+        nome.Port.CellsPush(wide, 255);
+        i = 0;
+        while (i < n) {
+            int b0 = nome.Port.CellsAt(bytes, i);
+            int cp = 65533;
+            int take = 1;
+            if (b0 < 128) {
+                cp = b0;
+            }
+            if (b0 >= 192) {
+                if (b0 < 224) {
+                    if ((i + 1) < n) {
+                        cp = ((b0 - 192) * 64) + (nome.Port.CellsAt(bytes, i + 1) - 128);
+                        take = 2;
+                    }
+                }
+            }
+            if (b0 >= 224) {
+                if (b0 < 240) {
+                    if ((i + 2) < n) {
+                        cp = ((b0 - 224) * 4096) + (((nome.Port.CellsAt(bytes, i + 1) - 128) * 64) + (nome.Port.CellsAt(bytes, i + 2) - 128));
+                        take = 3;
+                    }
+                }
+            }
+            if (b0 >= 240) {
+                if ((i + 3) < n) {
+                    cp = ((b0 - 240) * 262144) + (((nome.Port.CellsAt(bytes, i + 1) - 128) * 4096) + (((nome.Port.CellsAt(bytes, i + 2) - 128) * 64) + (nome.Port.CellsAt(bytes, i + 3) - 128)));
+                    take = 4;
+                }
+            }
+            if (cp < 65536) {
+                nome.Port.CellsPush(wide, cp / 256);
+                nome.Port.CellsPush(wide, cp - ((cp / 256) * 256));
+            } else {
+                int v = cp - 65536;
+                int hi = 55296 + (v / 1024);
+                int lo = 56320 + (v - ((v / 1024) * 1024));
+                nome.Port.CellsPush(wide, hi / 256);
+                nome.Port.CellsPush(wide, hi - ((hi / 256) * 256));
+                nome.Port.CellsPush(wide, lo / 256);
+                nome.Port.CellsPush(wide, lo - ((lo / 256) * 256));
+            }
+            i += take;
+        }
+        return Pdfwrite.PwHexString(@out, wide);
+    }
+    internal static int PdRefKey(nome.Port.Cells @out, int which, int obj) {
+        // One key and an indirect reference: `which` 0 is /First, 1
+        // /Last, 2 /Prev, 3 /Next, 4 /Parent.
+        if (which == 0) {
+            PdWord(@out, 47, 70, 105, 114, 115, 116, 0, 0);
+        }
+        if (which == 1) {
+            PdWord(@out, 47, 76, 97, 115, 116, 0, 0, 0);
+        }
+        if (which == 2) {
+            PdWord(@out, 47, 80, 114, 101, 118, 0, 0, 0);
+        }
+        if (which == 3) {
+            PdWord(@out, 47, 78, 101, 120, 116, 0, 0, 0);
+        }
+        if (which == 4) {
+            PdNParent(@out);
+        }
+        Pdfwrite.PwSpace(@out);
+        Pdfwrite.PwRef(@out, obj);
+        Pdfwrite.PwSpace(@out);
+        return 0;
+    }
+    internal static int PdOutlines(nome.Port.Cells @out, nome.Port.Cells xref, nome.Port.Cells marks, nome.Port.Cells mbytes, nome.Port.Cells items, nome.Port.Cells tree, nome.Port.Cells title, nome.Port.Cells wide, int pages) {
+        // The outline dictionary and its items. Answers the dictionary's
+        // object number, or -1 for a document with no bookmarks, which
+        // writes nothing. `pages` is the page tree's number, so page q is
+        // `pages + 1 + q`. `items`, `tree`, `title` and `wide` are scratch.
+        int m = nome.Port.CellsLen(marks) / PdMarkStride();
+        if (m == 0) {
+            return -1;
+        }
+        nome.Port.CellsDrop(items, 0);
+        int i = 0;
+        while (i < m) {
+            nome.Port.CellsPush(items, nome.Port.CellsAt(marks, i * PdMarkStride()));
+            nome.Port.CellsPush(items, nome.Port.CellsAt(marks, (i * PdMarkStride()) + 1));
+            i += 1;
+        }
+        Bookmark.BoTree(tree, items);
+        int oroot = Pdfwrite.PwOpen(@out, xref);
+        int last = 0;
+        int k = 0;
+        while (k < m) {
+            if (nome.Port.CellsAt(tree, k * Bookmark.BoCells()) == Bookmark.BoNone()) {
+                last = k;
+            }
+            k += 1;
+        }
+        Pdfwrite.PwDictOpen(@out);
+        PdNType(@out);
+        Pdfwrite.PwSpace(@out);
+        PdWord(@out, 47, 79, 117, 116, 108, 105, 110, 101);
+        PdWord(@out, 115, 0, 0, 0, 0, 0, 0, 0);
+        Pdfwrite.PwSpace(@out);
+        PdRefKey(@out, 0, oroot + 1);
+        PdRefKey(@out, 1, (oroot + 1) + last);
+        int visible = Bookmark.BoRootCount(items);
+        if (visible > 0) {
+            PdNCount(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwInt(@out, visible);
+            Pdfwrite.PwSpace(@out);
+        }
+        Pdfwrite.PwDictClose(@out);
+        Pdfwrite.PwClose(@out);
+        int j = 0;
+        while (j < m) {
+            Pdfwrite.PwOpen(@out, xref);
+            int at = j * PdMarkStride();
+            int row = j * Bookmark.BoCells();
+            int parent = nome.Port.CellsAt(tree, row);
+            int prev = nome.Port.CellsAt(tree, row + 1);
+            int next = nome.Port.CellsAt(tree, row + 2);
+            int first = nome.Port.CellsAt(tree, row + 3);
+            int lastkid = nome.Port.CellsAt(tree, row + 4);
+            int count = nome.Port.CellsAt(tree, row + 5);
+            int tstart = nome.Port.CellsAt(marks, at + 4);
+            int tlen = nome.Port.CellsAt(marks, at + 5);
+            int c = 0;
+            Pdfwrite.PwDictOpen(@out);
+            PdWord(@out, 47, 84, 105, 116, 108, 101, 0, 0);
+            Pdfwrite.PwSpace(@out);
+            nome.Port.CellsDrop(title, 0);
+            while (c < tlen) {
+                nome.Port.CellsPush(title, nome.Port.CellsAt(mbytes, tstart + c));
+                c += 1;
+            }
+            PdTextString(@out, title, wide);
+            Pdfwrite.PwSpace(@out);
+            if (parent == Bookmark.BoNone()) {
+                PdRefKey(@out, 4, oroot);
+            } else {
+                PdRefKey(@out, 4, (oroot + 1) + parent);
+            }
+            if (prev != Bookmark.BoNone()) {
+                PdRefKey(@out, 2, (oroot + 1) + prev);
+            }
+            if (next != Bookmark.BoNone()) {
+                PdRefKey(@out, 3, (oroot + 1) + next);
+            }
+            if (first != Bookmark.BoNone()) {
+                PdRefKey(@out, 0, (oroot + 1) + first);
+                PdRefKey(@out, 1, (oroot + 1) + lastkid);
+                PdNCount(@out);
+                Pdfwrite.PwSpace(@out);
+                Pdfwrite.PwInt(@out, count);
+                Pdfwrite.PwSpace(@out);
+            }
+            // AND WHERE IT GOES: §12.3.2.2's `/XYZ` with the
+            // page's object and the target's top, the left and
+            // zoom left as they are.
+            PdWord(@out, 47, 68, 101, 115, 116, 0, 0, 0);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwArrayOpen(@out);
+            Pdfwrite.PwRef(@out, (pages + 1) + nome.Port.CellsAt(marks, at + 2));
+            PdWord(@out, 32, 47, 88, 89, 90, 32, 110, 117);
+            PdWord(@out, 108, 108, 32, 0, 0, 0, 0, 0);
+            Link.LkNumber(@out, nome.Port.CellsAt(marks, at + 3));
+            PdWord(@out, 32, 110, 117, 108, 108, 0, 0, 0);
+            Pdfwrite.PwArrayClose(@out);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwDictClose(@out);
+            Pdfwrite.PwClose(@out);
+            j += 1;
+        }
+        return oroot;
+    }
+    internal static int PdPagesOf(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, int ffirst, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes) {
         // The content streams, the page tree and the catalog: what
         // `pd-body` writes once everything a page names is written.
         int n = PdPages(index);
@@ -1976,8 +2209,12 @@ public static class Pdfdl {
             Pdfwrite.PwClose(@out);
             q += 1;
         }
+        // AND THE OUTLINE (D958), after the pages and before the
+        // catalog that names it -- every reference in it is to a page or
+        // to another of its own objects, all numbered by then.
+        int oroot = PdOutlines(@out, xref, marks, mbytes, zout, zst, ztmp, zhead, tree);
         // 2n+2: the catalog. §7.7.2's `/Type` and `/Pages` are the two
-        // REQUIRED entries and this writes those and no others.
+        // REQUIRED entries, and `/Outlines` is written when there is one.
         int root = Pdfwrite.PwOpen(@out, xref);
         Pdfwrite.PwDictOpen(@out);
         PdNType(@out);
@@ -1988,6 +2225,13 @@ public static class Pdfdl {
         Pdfwrite.PwSpace(@out);
         Pdfwrite.PwRef(@out, tree);
         Pdfwrite.PwSpace(@out);
+        if (oroot >= 0) {
+            PdWord(@out, 47, 79, 117, 116, 108, 105, 110, 101);
+            PdWord(@out, 115, 0, 0, 0, 0, 0, 0, 0);
+            Pdfwrite.PwSpace(@out);
+            Pdfwrite.PwRef(@out, oroot);
+            Pdfwrite.PwSpace(@out);
+        }
         Pdfwrite.PwDictClose(@out);
         Pdfwrite.PwClose(@out);
         // AND THE TABLE'S OWN OFFSET IS NAMED `table-at` AND NOT `at`,
@@ -1998,7 +2242,7 @@ public static class Pdfdl {
         Pdfwrite.PwTrailer(@out, xref, root, tableAt);
         return root;
     }
-    public static int PdBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes) {
+    public static int PdBody(nome.Port.Cells streams, nome.Port.Cells index, nome.Port.Cells sizes, nome.Port.Cells fonts, nome.Port.Cells alphas, nome.Port.Cells imgbytes, nome.Port.Cells images, nome.Port.Cells xobjects, nome.Port.Cells buf, nome.Port.Cells pbuf, nome.Port.Cells @out, nome.Port.Cells xref, int flate, nome.Port.Cells zout, nome.Port.Cells ztmp, nome.Port.Cells zst, nome.Port.Cells zhead, nome.Port.Cells zprev, nome.Port.Cells zbest, nome.Port.Cells ztoks, nome.Port.Cells patterns, nome.Port.Cells pobjs, nome.Port.Cells forms, nome.Port.Cells gbytes, nome.Port.Cells annots, nome.Port.Cells abytes, nome.Port.Cells marks, nome.Port.Cells mbytes) {
         // Everything after the fonts: images, patterns, content streams,
         // the page tree and the catalog. Answers the catalog's number, or
         // -1. `fonts` is the object number of each face `pd-font` wrote,
@@ -2077,6 +2321,6 @@ public static class Pdfdl {
             }
             gk += 1;
         }
-        return PdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes);
+        return PdPagesOf(streams, index, sizes, fonts, alphas, xobjects, buf, @out, xref, flate, zout, ztmp, zst, zhead, zprev, zbest, ztoks, patterns, pobjs, forms, ffirst, annots, abytes, marks, mbytes);
     }
 }

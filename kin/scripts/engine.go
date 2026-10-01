@@ -3248,6 +3248,32 @@ func main() {
 			got = fmt.Sprintln(strings.Count(jump, "/Subtype /Link"), dest[0][1] == pagesObj[1][1], dest[0][2])
 		}
 		check("a #name link goes to its target's page and top", got, "1 true 603.75\n")
+		// AND HEADINGS ARE AN OUTLINE (D958): the UA sheet gives `h1`..`h6`
+		// their own `bookmark-level`, and the file has an `/Outlines` the
+		// catalog names, items nested by level, a closed item's negative
+		// count hiding its child from the root's, a non-ASCII title as
+		// UTF-16BE, and each item's destination on its own page.
+		outl := string(renderText(`<html><head><style>` + fontCSS +
+			`body{margin:0}h1,h2,h3,p{font:16px A;line-height:20px;margin:0}</style></head><body>` +
+			`<h1>One</h1><h2>One a</h2><h2 style="bookmark-state:closed">One b</h2><h3>deep</h3>` +
+			`<p style="break-before:page">x</p><h1>Twö</h1></body></html>`))
+		item := func(title string) string {
+			return regexp.MustCompile(`<</Title `+regexp.QuoteMeta(title)+`[^\n]*`).FindString(outl)
+		}
+		root := regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Outlines /First [0-9]+ 0 R /Last [0-9]+ 0 R /Count ([0-9]+)`).FindStringSubmatch(outl)
+		pagesO := regexp.MustCompile(`([0-9]+) 0 obj\s*<</Type /Page `).FindAllStringSubmatch(outl, -1)
+		got = "no outline"
+		if root != nil && len(pagesO) == 2 {
+			got = fmt.Sprintln(root[2],
+				strings.Contains(outl, "/Outlines "+root[1]+" 0 R"),
+				strings.Contains(item("(One)"), "/Count 2"),
+				strings.Contains(item("(One b)"), "/Count -1"),
+				strings.Contains(item("(deep)"), "/Parent"),
+				strings.Contains(item("<FEFF0054007700F6>"), "/Dest ["+pagesO[1][1]+" 0 R"))
+		}
+		check("headings are an outline", got, "4 true true true true true\n")
+		check("and a document with no heading has no outline",
+			fmt.Sprint(strings.Contains(string(dtDoc(`<p>plain</p>`)), "/Outlines")), "false")
 		// A LINK ACROSS TWO LINES IS TWO RECTANGLES, one a line.
 		wrapped := string(dtDoc(`<p style="width:60px"><a href="https://example.com/">one two three</a></p>`))
 		lows := map[string]bool{}
