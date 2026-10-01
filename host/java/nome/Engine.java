@@ -516,6 +516,27 @@ public final class Engine {
             m.nextRoom, placed);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
         nome.Round.rdPlaceAtomics(frags, placed, atomics);
+        // AND EVERY OUT-OF-FLOW BOX'S (P3.16); the Go host's comment has the rest.
+        nome.Port.Cells fixed = nome.Port.newCells();
+        nome.Port.Cells abs = nome.Port.newCells();
+        nome.Port.Cells posn = nome.Port.newCells();
+        d.positionedRows(fixed, abs, posn);
+        if (nome.Port.cellsLen(fixed) > 0 || nome.Port.cellsLen(abs) > 0) {
+            nome.Port.Cells oof = nome.Port.newCells();
+            nome.Port.Cells oftok = nome.Port.newCells();
+            nome.Port.Cells poi = nome.Port.newCells();
+            nome.Port.Cells pob = nome.Port.newCells();
+            nome.Round.rdFixed(frags, links, results, struts, kidbuf, oof, oftok,
+                cands, poi, pob, d.boxesArena(), d.boxKidsArena(), facts, model,
+                flts, brk, lines, intr, heights, fixed, nome.Port.cellsLen(pagefrags),
+                m.inline, m.nextRoom, m.mode, m.dir);
+            nome.Round.rdPlaceOut(frags, links, oof, placed);
+            nome.Round.rdAbsolute(frags, links, results, struts, kidbuf, oof, oftok,
+                cands, poi, pob, nome.Port.newCells(), d.boxesArena(),
+                d.boxKidsArena(), facts, model, flts, brk, lines, intr, heights, abs,
+                posn, out, m.inline, m.firstRoom, m.mode, m.dir);
+            nome.Round.rdPlaceOut(frags, links, oof, placed);
+        }
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(out, width, nome.Port.cellsLen(pagefrags),
             rounds, status == nome.Settle.seSettled(), frags, placed, m.mode,

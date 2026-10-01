@@ -48,7 +48,7 @@
                                 rd-page-on rd-break rd-page-frags
                                 rd-placements rd-place-atomics rd-fp-count rd-fp-at
                                 rd-fp-page rd-fp-box rd-fp-block
-                                rd-fixed rd-absolute
+                                rd-fixed rd-absolute rd-place-out
                                 rd-fp-count rd-fp-at rd-fp-page
                                 rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-fx-stride rd-deepest rd-spans
@@ -1128,7 +1128,41 @@
             (assert-eq (fr-is-complete frags (rd-fp-at placed 0 (rd-fp-frag))) 1
                        "the fragment is complete")
             (assert-eq (fr-is-complete frags (rd-fp-at placed 1 (rd-fp-frag))) 1
-                       "on both pages")))))))
+                       "on both pages")
+            (comment "AND ITS CONTENTS ARE PLACED TOO, by `rd-place-out`: the")
+            (comment "box's own row and its two children's, on both pages, the")
+            (comment "second child 50px below the first. A host that drew only")
+            (comment "`rd-fx-one`'s rows drew an empty box.")
+            (let [^Cells all (new-cells)]
+              (cells-push all 7)
+              (cells-push all 0)
+              (cells-push all 0)
+              (cells-push all 0)
+              (cells-push all 0)
+              (assert-eq (rd-place-out frags links placed all) 7
+                         "six placements appended after the one row there")
+              (assert-eq (cells-at all 0) 7 "and what was there is kept")
+              (let [^Cells got (new-cells)]
+                (rd-place-out frags links placed got)
+                (assert-eq (rd-fp-at got 0 (rd-fp-box)) 4 "the box first")
+                (assert-eq (rd-fp-at got 2 (rd-fp-block)) 3200
+                           "its second child 50px down")
+                (assert-eq (rd-fp-at got 5 (rd-fp-page)) 1
+                           "and the same three again on page one"))
+              (comment "AND FROM THE BOX'S OWN POINT, which `top: 0; left: 0`")
+              (comment "cannot show: the same box moved to (100, 1000) puts its")
+              (comment "second child at (100, 4200).")
+              (let [^Cells moved (new-cells) ^Cells there (new-cells)]
+                (cells-push moved 0)
+                (cells-push moved 4)
+                (cells-push moved (rd-fp-at placed 0 (rd-fp-frag)))
+                (cells-push moved 100)
+                (cells-push moved 1000)
+                (rd-place-out frags links moved there)
+                (assert-eq (rd-fp-at there 2 (rd-fp-inline)) 100
+                           "the child keeps the box's inline point")
+                (assert-eq (rd-fp-at there 2 (rd-fp-block)) 4200
+                           "and is 50px below the box's block point")))))))))
 
 ;; AND AN ABSOLUTELY POSITIONED BOX IS PLACED ONCE (D741), which is the whole
 ;; difference from a fixed one: §9.6.1 repeats a fixed box on every page and

@@ -2690,6 +2690,55 @@ func main() {
 		v, _ := strconv.ParseFloat(string(m[k][1]), 64)
 		return v
 	}
+	// AND A POSITIONED BOX IS DRAWN (P3.16): `Project` called neither `rd-fixed`
+	// nor `rd-absolute`, so a `position: fixed` box drew nothing at all. It is
+	// on every page now, and a `width: auto` one shrinks to fit (§10.3.7)
+	// between its min- and max-content widths -- which were nought until D938,
+	// so it would have been a box of no width with every word on its own line.
+	{
+		fx := `<div style="position:fixed;top:0;left:0"><p style="width:auto">hello world</p></div>`
+		check("a fixed box with auto width holds its line on one line",
+			fmt.Sprint(yAt(fx, false) == yAt(fx, true) && yAt(fx, false) > 0,
+				lastX(fx) > 20), "true true")
+		// AND ITS WIDTH IS THE LINE'S, which `right: 0` makes visible: the box
+		// ends at the page area's right edge, so where its text STARTS is the
+		// edge less the box's width. Against the same box at `width: 0`, the
+		// line starts one line's width (about 60pt of `hello world`) further
+		// left -- not nought further (no intrinsic sizes, D938) and not the
+		// whole page further (a box that filled its containing block).
+		firstX := func(body string) float64 {
+			m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindSubmatch(dtDoc(body))
+			if m == nil {
+				return -1
+			}
+			v, _ := strconv.ParseFloat(string(m[1]), 64)
+			return v
+		}
+		at := func(style string) string {
+			return `<div style="position:fixed;` + style + `"><p style="width:auto">hello world</p></div>`
+		}
+		fit, none := firstX(at("top:0;right:0")), firstX(at("top:0;right:0;width:0"))
+		check("and it shrinks to fit: at right: 0 its line ends at the page edge",
+			fmt.Sprint(none-fit > 50, none-fit < 70), "true true")
+		// AND `bottom: 0` IS THE PAGE AREA'S FOOT, a baseline within a line of it.
+		foot := yAt(at("bottom:0;left:0"), false)
+		check("a fixed box at bottom: 0 sits at the foot of the page",
+			fmt.Sprint(foot > 0, foot < 15), "true true")
+		// AND IT IS ON EVERY PAGE, §9.6.1: two pages of one glyph each and a
+		// fixed box of two glyphs draw six, where one placement drew four.
+		two := `<p style="break-after:page">a</p><p>b</p>` + at("top:0;left:0")
+		check("and a fixed box is drawn on every page",
+			fmt.Sprint(bytes.Count(dtDoc(strings.Replace(two, "hello world", "xy", 1)),
+				[]byte(" Tj\n"))), "6")
+		// AND AN ABSOLUTE ONE ONCE, offset from its containing block -- the
+		// initial one here, the page area: 30px in and 10px down is 22.5pt and
+		// 7.5pt, measured against a paragraph at the top of the flow.
+		ab := `<p>x</p><div style="position:absolute;top:10px;left:30px"><p style="width:auto">hello world</p></div>`
+		flowTop := yAt(`<p>x</p>`, false)
+		check("an absolute box is placed by its offsets",
+			fmt.Sprint(firstX(`<div style="position:absolute;top:10px;left:30px"><p style="width:auto">y</p></div>`),
+				flowTop-yAt(ab, true)), "22.5 7.5")
+	}
 	tall := `<p>ab<span style="font-size:32px;line-height:40px">cd</span></p><p>x</p>`
 	flat := `<p>abcd</p><p>x</p>`
 	check("a line holding a taller span is taller",

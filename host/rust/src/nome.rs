@@ -31,6 +31,7 @@ use crate::nome::objectfit;
 use crate::nome::linebox;
 use crate::nome::lu;
 use crate::nome::round;
+use crate::nome::positioned;
 use crate::nome::settle;
 use crate::nome::para;
 use crate::nome::pdfdl;
@@ -2287,6 +2288,30 @@ impl Engine {
                              m.inline, m.next_room, &mut placed);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
         round::rd_place_atomics(&mut frags, &mut placed, &mut atomics);
+        // AND EVERY OUT-OF-FLOW BOX'S (P3.16); the Go host's comment has the rest.
+        let mut fixed = port::Cells::new();
+        let mut abs = port::Cells::new();
+        let mut posn = port::Cells::new();
+        d.positioned_rows(&mut boxes, &mut fixed, &mut abs, &mut posn);
+        if port::cells_len(&mut fixed) > 0 || port::cells_len(&mut abs) > 0 {
+            let mut oof = port::Cells::new();
+            let mut oftok = port::Cells::new();
+            let mut poi = port::Cells::new();
+            let mut pob = port::Cells::new();
+            round::rd_fixed(&mut frags, &mut links, &mut results, &mut struts,
+                            &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,
+                            &mut pob, &mut boxes, &mut kids, &mut facts, &mut model,
+                            &mut flts, &mut brk, &mut lines, &mut intr, &mut heights,
+                            &mut fixed, used, m.inline, m.next_room, m.mode, m.dir);
+            round::rd_place_out(&mut frags, &mut links, &mut oof, &mut placed);
+            round::rd_absolute(&mut frags, &mut links, &mut results, &mut struts,
+                               &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,
+                               &mut pob, &mut port::Cells::new(), &mut boxes, &mut kids,
+                               &mut facts, &mut model, &mut flts, &mut brk, &mut lines,
+                               &mut intr, &mut heights, &mut abs, &mut posn, &mut out,
+                               m.inline, m.first_room, m.mode, m.dir);
+            round::rd_place_out(&mut frags, &mut links, &mut oof, &mut placed);
+        }
         d.boxes = Some((boxes, kids, root_box));
         Projection {
             state: out,
@@ -6128,6 +6153,51 @@ impl Document {
     /// `border` IS `border-<side>-width`, the one of the three whose longhand is
     /// not the property plus the side -- reading `border-<side>` would read a
     /// shorthand whose computed value is not a length at all.
+    /// `round`'s out-of-flow rows (P3.16), one per fixed and per absolute box,
+    /// and `posn`; the Go host's `positionedRows` has the rest. `boxes` is
+    /// passed because `project` holds the box tree out of `self` while it runs.
+    fn positioned_rows(&mut self, boxes: &mut port::Cells, fixed: &mut port::Cells,
+                       abs: &mut port::Cells, posn: &mut port::Cells) {
+        let n = boxtree::bx_count(boxes);
+        port::cells_drop(fixed, 0);
+        port::cells_drop(abs, 0);
+        port::cells_drop(posn, 0);
+        for b in 0..n {
+            let el = boxtree::bx_at(boxes, b, boxtree::bf_el());
+            let pos = if el >= 0 { self.value(el, "position").trim().to_string() } else { String::new() };
+            let positioned = matches!(pos.as_str(), "relative" | "absolute" | "fixed" | "sticky");
+            port::cells_push(posn, if positioned { 1 } else { 0 });
+            if pos != "absolute" && pos != "fixed" {
+                continue;
+            }
+            let mode = *self.wm_of.get(&el).unwrap_or(&0);
+            let dir = *self.dir_of.get(&el).unwrap_or(&0);
+            let used = wm::wm_used_dir(mode, dir, wm::wm_mixed());
+            let mut row = vec![b];
+            for term in [wm::lg_inline_start(), wm::lg_inline_end(),
+                         wm::lg_block_start(), wm::lg_block_end()] {
+                let prop = match wm::wm_physical(term, mode, used) {
+                    s if s == wm::px_top() => "top",
+                    s if s == wm::px_right() => "right",
+                    s if s == wm::px_bottom() => "bottom",
+                    _ => "left",
+                };
+                let v = self.value(el, prop).trim().to_string();
+                if v.is_empty() || v == "auto" || v.contains('%') {
+                    row.push(positioned::po_auto());
+                } else {
+                    row.push(self.length_in(el, prop, &v));
+                }
+            }
+            row.push(0);
+            row.push(0);
+            let into = if pos == "absolute" { &mut *abs } else { &mut *fixed };
+            for c in row {
+                port::cells_push(into, c);
+            }
+        }
+    }
+
     fn edge_lu(&mut self, el: i32, which: &str, term: i32, mode: i32,
                used: i32) -> i32 {
         let side = match wm::wm_physical(term, mode, used) {

@@ -1040,6 +1040,36 @@ public static class Roundtest {
         // broke would be incomplete on the first page.
         nome.Port.AssertEq(Fragment.FrIsComplete(frags, Round.RdFpAt(placed, 0, Round.RdFpFrag())), 1, "the fragment is complete");
         nome.Port.AssertEq(Fragment.FrIsComplete(frags, Round.RdFpAt(placed, 1, Round.RdFpFrag())), 1, "on both pages");
+        // AND ITS CONTENTS ARE PLACED TOO, by `rd-place-out`: the
+        // box's own row and its two children's, on both pages, the
+        // second child 50px below the first. A host that drew only
+        // `rd-fx-one`'s rows drew an empty box.
+        nome.Port.Cells all = nome.Port.NewCells();
+        nome.Port.CellsPush(all, 7);
+        nome.Port.CellsPush(all, 0);
+        nome.Port.CellsPush(all, 0);
+        nome.Port.CellsPush(all, 0);
+        nome.Port.CellsPush(all, 0);
+        nome.Port.AssertEq(Round.RdPlaceOut(frags, links, placed, all), 7, "six placements appended after the one row there");
+        nome.Port.AssertEq(nome.Port.CellsAt(all, 0), 7, "and what was there is kept");
+        nome.Port.Cells got = nome.Port.NewCells();
+        Round.RdPlaceOut(frags, links, placed, got);
+        nome.Port.AssertEq(Round.RdFpAt(got, 0, Round.RdFpBox()), 4, "the box first");
+        nome.Port.AssertEq(Round.RdFpAt(got, 2, Round.RdFpBlock()), 3200, "its second child 50px down");
+        nome.Port.AssertEq(Round.RdFpAt(got, 5, Round.RdFpPage()), 1, "and the same three again on page one");
+        // AND FROM THE BOX'S OWN POINT, which `top: 0; left: 0`
+        // cannot show: the same box moved to (100, 1000) puts its
+        // second child at (100, 4200).
+        nome.Port.Cells moved = nome.Port.NewCells();
+        nome.Port.Cells there = nome.Port.NewCells();
+        nome.Port.CellsPush(moved, 0);
+        nome.Port.CellsPush(moved, 4);
+        nome.Port.CellsPush(moved, Round.RdFpAt(placed, 0, Round.RdFpFrag()));
+        nome.Port.CellsPush(moved, 100);
+        nome.Port.CellsPush(moved, 1000);
+        Round.RdPlaceOut(frags, links, moved, there);
+        nome.Port.AssertEq(Round.RdFpAt(there, 2, Round.RdFpInline()), 100, "the child keeps the box's inline point");
+        nome.Port.AssertEq(Round.RdFpAt(there, 2, Round.RdFpBlock()), 4200, "and is 50px below the box's block point");
     }
     [Xunit.Fact]
     public static void TestAnAbsoluteBoxIsPlacedOnceInItsContainingBlock() {

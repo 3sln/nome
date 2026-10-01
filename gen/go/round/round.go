@@ -1111,6 +1111,19 @@ func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	return RdFpCount(placed)
 }
 
+func RdPlaceOut(frags *port.Cells, links *port.Cells, out *port.Cells, placed *port.Cells) int32 {
+	// Every fragment under every placement in `out`, appended to
+	// `placed` with the offsets accumulated from the box's own point.
+	// Answers how many placements `placed` holds afterwards.
+	var n int32 = RdFpCount(out)
+	var i int32 = 0
+	for i < n {
+		rdPlaceDescend(frags, links, RdFpAt(out, i, RdFpFrag()), RdFpAt(out, i, RdFpPage()), RdFpAt(out, i, RdFpInline()), RdFpAt(out, i, RdFpBlock()), -1, -1, placed)
+		i += 1
+	}
+	return RdFpCount(placed)
+}
+
 func Probe(a *port.Cells, b *port.Cells, c *port.Cells, d *port.Cells, e *port.Cells, f *port.Cells, g *port.Cells, h *port.Cells, i *port.Cells, j *port.Cells, k *port.Cells, l *port.Cells, m *port.Cells, n *port.Cells) int32 {
 	// Through the identity gate: a document of three blocks, paginated
 	// at every room from one block to all three. The document is built

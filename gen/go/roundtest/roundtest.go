@@ -1066,6 +1066,36 @@ func TestAFixedBoxIsPlacedOnEveryPage(t *testing.T) {
 	// broke would be incomplete on the first page.
 	port.AssertEq(t, fragment.FrIsComplete(frags, round.RdFpAt(placed, 0, round.RdFpFrag())), 1, "the fragment is complete")
 	port.AssertEq(t, fragment.FrIsComplete(frags, round.RdFpAt(placed, 1, round.RdFpFrag())), 1, "on both pages")
+	// AND ITS CONTENTS ARE PLACED TOO, by `rd-place-out`: the
+	// box's own row and its two children's, on both pages, the
+	// second child 50px below the first. A host that drew only
+	// `rd-fx-one`'s rows drew an empty box.
+	var all *port.Cells = port.NewCells()
+	port.CellsPush(all, 7)
+	port.CellsPush(all, 0)
+	port.CellsPush(all, 0)
+	port.CellsPush(all, 0)
+	port.CellsPush(all, 0)
+	port.AssertEq(t, round.RdPlaceOut(frags, links, placed, all), 7, "six placements appended after the one row there")
+	port.AssertEq(t, port.CellsAt(all, 0), 7, "and what was there is kept")
+	var got *port.Cells = port.NewCells()
+	round.RdPlaceOut(frags, links, placed, got)
+	port.AssertEq(t, round.RdFpAt(got, 0, round.RdFpBox()), 4, "the box first")
+	port.AssertEq(t, round.RdFpAt(got, 2, round.RdFpBlock()), 3200, "its second child 50px down")
+	port.AssertEq(t, round.RdFpAt(got, 5, round.RdFpPage()), 1, "and the same three again on page one")
+	// AND FROM THE BOX'S OWN POINT, which `top: 0; left: 0`
+	// cannot show: the same box moved to (100, 1000) puts its
+	// second child at (100, 4200).
+	var moved *port.Cells = port.NewCells()
+	var there *port.Cells = port.NewCells()
+	port.CellsPush(moved, 0)
+	port.CellsPush(moved, 4)
+	port.CellsPush(moved, round.RdFpAt(placed, 0, round.RdFpFrag()))
+	port.CellsPush(moved, 100)
+	port.CellsPush(moved, 1000)
+	round.RdPlaceOut(frags, links, moved, there)
+	port.AssertEq(t, round.RdFpAt(there, 2, round.RdFpInline()), 100, "the child keeps the box's inline point")
+	port.AssertEq(t, round.RdFpAt(there, 2, round.RdFpBlock()), 4200, "and is 50px below the box's block point")
 }
 
 func TestAnAbsoluteBoxIsPlacedOnceInItsContainingBlock(t *testing.T) {

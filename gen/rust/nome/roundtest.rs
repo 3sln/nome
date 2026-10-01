@@ -1053,6 +1053,36 @@ fn test_a_fixed_box_is_placed_on_every_page() {
     // broke would be incomplete on the first page.
     crate::port::assert_eq(fr_is_complete(frags, rd_fp_at(placed, 0, rd_fp_frag())), 1, "the fragment is complete");
     crate::port::assert_eq(fr_is_complete(frags, rd_fp_at(placed, 1, rd_fp_frag())), 1, "on both pages");
+    // AND ITS CONTENTS ARE PLACED TOO, by `rd-place-out`: the
+    // box's own row and its two children's, on both pages, the
+    // second child 50px below the first. A host that drew only
+    // `rd-fx-one`'s rows drew an empty box.
+    let all: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(all, 7);
+    crate::port::cells_push(all, 0);
+    crate::port::cells_push(all, 0);
+    crate::port::cells_push(all, 0);
+    crate::port::cells_push(all, 0);
+    crate::port::assert_eq(rd_place_out(frags, links, placed, all), 7, "six placements appended after the one row there");
+    crate::port::assert_eq(crate::port::cells_at(all, 0), 7, "and what was there is kept");
+    let got: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rd_place_out(frags, links, placed, got);
+    crate::port::assert_eq(rd_fp_at(got, 0, rd_fp_box()), 4, "the box first");
+    crate::port::assert_eq(rd_fp_at(got, 2, rd_fp_block()), 3200, "its second child 50px down");
+    crate::port::assert_eq(rd_fp_at(got, 5, rd_fp_page()), 1, "and the same three again on page one");
+    // AND FROM THE BOX'S OWN POINT, which `top: 0; left: 0`
+    // cannot show: the same box moved to (100, 1000) puts its
+    // second child at (100, 4200).
+    let moved: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let there: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(moved, 0);
+    crate::port::cells_push(moved, 4);
+    crate::port::cells_push(moved, rd_fp_at(placed, 0, rd_fp_frag()));
+    crate::port::cells_push(moved, 100);
+    crate::port::cells_push(moved, 1000);
+    rd_place_out(frags, links, moved, there);
+    crate::port::assert_eq(rd_fp_at(there, 2, rd_fp_inline()), 100, "the child keeps the box's inline point");
+    crate::port::assert_eq(rd_fp_at(there, 2, rd_fp_block()), 4200, "and is 50px below the box's block point");
 }
 #[test]
 fn test_an_absolute_box_is_placed_once_in_its_containing_block() {

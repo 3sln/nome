@@ -1423,6 +1423,29 @@
           (set i (+ i 1))))
     (return (rd-fp-count placed))))
 
+;; ------------------------------------- an out-of-flow box's contents (P3.16)
+;;
+;; `rd-fx-one` pushes ONE placement, the box's own, because that is all a ladder
+;; decides. The producer draws what has a placement, so a fixed or absolute
+;; box's children had none and drew nothing. This descends from each such row
+;; with `rd-place-descend` -- the same walk the flow gets -- and appends the
+;; whole subtree, the box's own row included, to the caller's placements.
+
+(defn ^:pub ^I32 rd-place-out [^Cells frags ^Cells links ^Cells out
+                               ^:mut ^Cells placed]
+  (comment "Every fragment under every placement in `out`, appended to")
+  (comment "`placed` with the offsets accumulated from the box's own point.")
+  (comment "Answers how many placements `placed` holds afterwards.")
+  (let [^I32 n (rd-fp-count out)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (rd-place-descend frags links (rd-fp-at out i (rd-fp-frag))
+                            (rd-fp-at out i (rd-fp-page))
+                            (rd-fp-at out i (rd-fp-inline))
+                            (rd-fp-at out i (rd-fp-block)) -1 -1 placed)
+          (set i (+ i 1))))
+    (return (rd-fp-count placed))))
+
 ;; --------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells a ^:mut ^Cells b ^:mut ^Cells c

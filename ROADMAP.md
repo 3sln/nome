@@ -6574,12 +6574,9 @@ is worth looking at.
       min- and max-content size was nought. The text pass is the only place a
       paragraph has a shaped buffer, so it measures `in-para-min` and
       `in-para-max` into the box's row there, and `in-fill` folds the rest up
-      the tree once the pass is done; four hosts. ONE HALF IS NOT YET
-      OBSERVABLE: the two readers of the arena are §9.5's float band (no
-      float is placed on the page path, D880) and §10.3.7's shrink-to-fit
-      (no positioned box is placed either, P3.16's step below), so a
-      mutation skipping `in-fill` survives every gate. `bb engine` row on
-      the paragraph measure, two mutations, both red.
+      the tree once the pass is done; four hosts. `bb engine` row on the
+      paragraph measure, two mutations, both red -- and `in-fill` became
+      observable at D939, when positioned boxes were first placed.
     - [ ] **Floats contribute to their container's intrinsic sizes** and this
       fold skips them with every other out-of-flow child. css-sizing-3 folds
       them in; CSS 2.1's shrink-to-fit does too.
@@ -8080,15 +8077,34 @@ is worth looking at.
       rest of §5.1 is in: per-fragmentainer layout, the ICB rule (D741), the
       placement clamp (D742), and float order across fragments, which
       `nome.floats` keeps because the flow is walked in document order.
-  - [ ] **`Project` places no positioned box** (found at D938). `rd-fixed` and
-    `rd-absolute` have answered since D716 and D741 and NOTHING ON THE PAGE
-    PATH CALLS THEM: a `position: fixed` or `absolute` box draws no text at
-    all, even with a definite width. The calls belong after the settled round,
-    beside `rd-placements`, with the static position from the flow; the
-    placements they push are already in `rd-fp-*`'s shape, so the producer
-    should draw them unchanged. Its first engine row is a shrink-to-fit box
-    (`left: 0`, `width: auto`) holding `hello world` on one line, which is
-    also the row that makes D938's `in-fill` observable.
+  - [x] **`Project` places positioned boxes** (D939; found at D938). `rd-fixed`
+    and `rd-absolute` had answered since D716 and D741 and nothing on the page
+    path called them, so a `position: fixed` or `absolute` box drew nothing.
+    Four hosts build the `rd-fx-*` rows from the cascade (`positionedRows`) and
+    call both after `rd-placements`; `rd-place-out` gives each box's subtree
+    its placements, since `rd-fx-one` pushes only the box's own. One law, five
+    `bb engine` rows (shrink-to-fit at `right: 0`, which is what makes D938's
+    `in-fill` observable; `bottom: 0`; every page; an absolute box's offsets),
+    eight mutations.
+    - [ ] **The static position** — `rd-fx-inline-hypo` and `-block-hypo` are
+      the containing block's start corner, because layout skips an
+      out-of-flow box and records nothing about where it would have been. A
+      box with `top: auto` (or both inline insets `auto`) lands at the
+      corner instead of where the flow would have put it. The answer is
+      `bl-layout` noting the current block offset (and the line's inline
+      offset, for an inline-level box) when it passes an out-of-flow child.
+    - [ ] **Percentage insets** — read as `auto` today. `top: 50%` is the
+      containing block's, which `rd-absolute` knows (`po-cb-inline`,
+      `po-cb-block`) and the host does not; the row needs a percentage cell
+      resolved where the containing block is.
+    - [ ] **A fixed box on the FIRST page uses the other pages' room.**
+      `rd-fixed` takes one `room` for every page and the hosts pass
+      `next-room`, so `bottom: 0` on a first page whose room differs (a
+      `@page :first` margin) is measured against the wrong foot. `rd-page-room`
+      per page is the fix, inside `rd-fixed`.
+    - [ ] **`position: relative`** offsets nothing: the box is positioned (it
+      contains absolute descendants) but its own `top`/`left` never shift its
+      placement. §9.4.3: a placement offset after layout, its subtree with it.
 - [x] **P3.17 — Counters**, `@counter-style`, page counters. Done: the counter
   styles and all forty-nine predefined ones (P3.17a), the counters and their
   scope (P3.17b), and the page counters with the box a margin box inherits from
@@ -13226,6 +13242,7 @@ would rather kin stayed still).
 | [ ] | D936 | A TAB IS MEASURED AGAIN ONCE ITS LINE IS KNOWN | css-text-3 §4.2: a tab stop is a multiple of the tab size from the BLOCK's start edge, on the line the tab is on -- and the line is not known until the paragraph is broken, which itself measures with the tab's advance. `pa-tabs` (D905) measured from where a line would start if only newlines ended lines, exact for `pre` and wrong wherever wrapping moved a tab onto a new line. So the circle is cut once: break; `pa-retab` measures every tab again from the start of the line it LANDED on (the first line from the indent) and answers how many advances changed; where any did, break once more with the new widths and measure once more, so the drawn advances are the final lines'. A paragraph whose lines all end at newlines changes nothing and costs one walk. A HYPHENATED paragraph keeps its lines and takes the new advances, since breaking it again belongs to the hyphenation pass. The local named `lines` shadowed the `lines` package in Go, as the memory warns, and was renamed. One law (a tab 70 along at 10 wide, 20 along on its own line at 60, and a second measure changing nothing), one `bb engine` row (a wrapped `bb<tab>c` puts `c` exactly where `bb<tab>c` on its own line does), three mutations all red |
 | [ ] | D937 | THE LEGACY PAGE BREAKS ARE SHORTHANDS, AND THE CASCADE DECIDES BETWEEN THEM | css-break-3 §3.4 makes `page-break-before`, `-after` and `-inside` legacy SHORTHANDS of the matching `break-*`, with one keyword map -- `always` is `page`, `left`, `right`, `recto`, `verso`, `avoid` and `auto` are themselves. D887 had read them as properties of their own that every host consulted when `break-*` said `auto`, so a later `break-before: auto` could not undo an earlier `page-break-before: always`, and the reverse. The table is generated from mdn's data, which does not call them shorthands, so `properties.py` names them (`LEGACY_BREAK`, shape 15, one longhand each) and `nome.shorthand`'s `expand-legacy-break` maps `always` to the lexicon's new `page` and copies the rest; the four hosts read `break-*` alone. A SURVIVING MUTATION FOUND THE GENERIC PATH: deleting the new expander changed no answer, because an unhandled one-longhand shape is spread by copying and `bk-value-of` already reads `always` as `page` -- so the expander's whole visible effect is the COMPUTED value, `break-before: page` and not the `always` that is no `break-before` value at all, and a row now pins that. Three `bb engine` rows (a later `break-before: auto` undoing an earlier `page-break-before: always`, the reverse, and the computed `page` and `avoid`), `bb props` and `bb tables` green over the regenerated table, `bb check` re-pinned with four languages agreeing, two mutations red once that row was written. The driver leaf this was the last child of is closed |
 | [ ] | D938 | THE INTRINSIC ARENA WENT INTO LAYOUT EMPTY, AND THE TEXT PASS IS WHERE IT IS FILLED | `nome.intrinsic` has computed min- and max-content sizes since D696 from paragraph measurements arriving in an arena -- D689's seam, because a measurement needs a shaped buffer and kin cannot hold a collection of them. No host filled it: `Project` made `intr` and passed it straight to layout, so every intrinsic size was nought. The text pass now zero-fills two cells a box and, for every paragraph, measures `in-para-min` and `in-para-max` (the breaker with no room and with no limit) into its row before breaking it; `Project` calls `in-fill` after the pass to fold the rest up the tree. Four hosts; no kin changed. ONE HALF IS UNOBSERVABLE TODAY AND THE ROW SAYS SO: the arena's two readers are §9.5's float band, which never runs because no float is placed on the page path (D880), and §10.3.7's shrink-to-fit, which never runs because `Project` calls neither `rd-fixed` nor `rd-absolute` -- a positioned box draws no text at all. That second gap was NOT on the roadmap and is now a P3.16 step. So a mutation skipping `in-fill` survives every gate, and the engine row that kills it is that step's first row. `bb engine` 651 to 652 (the paragraph measure: min-content above nought, max-content above min); two host mutations, both red and both built |
+| [ ] | D939 | THE PLACEMENT PASSES FOR POSITIONED BOXES EXISTED, AND THE PAGE PATH NEVER CALLED THEM | Found while looking for a way to observe D938: `<div style="position:fixed">` drew NOTHING, whatever its width. `Project` marks a fixed or absolute box out of flow (`af-flow` 0), so block layout skips it -- correctly -- and nothing afterwards picked it up: `rd-fixed` (D716) and `rd-absolute` (D741) had laws and no caller. Four hosts now build the `rd-fx-*` rows from the cascade (`positionedRows`: the box, its four LOGICAL insets with `po-auto` for `auto`, and the static position) and `posn`, a cell a box saying whether it is positioned, and call both after `rd-placements`. AND `rd-fx-one` PUSHES ONE PLACEMENT, the box's own, because that is all a ladder decides; the producer draws what has a placement, so the box's paragraphs would still have drawn nothing. `rd-place-out` descends from each of those rows with `rd-place-descend`, the flow's own walk. THE ROW THAT MAKES D938 OBSERVABLE IS `right: 0`: text was broken before layout, so a shrink-to-fit box of NO width still drew `hello world` on one line and a `left: 0` row could not tell -- but at `right: 0` the line starts at the edge less the box's width, about 60pt left of where a `width: 0` box's starts. THREE THINGS ARE STATED AS STEPS RATHER THAN DONE: the static position is the containing block's corner (layout records nothing about where a skipped box would have been), a percentage inset reads as `auto`, and every page's fixed boxes are measured against `next-room`. AND THE OTHER THREE HOSTS ARE CHECKED BY COMPILATION AND `bb hosts`, not by rendering: `bb engine` is the Go host's, and the driver corpus stops at the cascade. `bb unit` 526 laws (one law grew six assertions), `bb engine` 652 to 657, and `bb limits`, `check`, `identity`, `driver`, `harnesses` and `hosts` green. Eight mutations, all red and all built: the C# arm refused one draft of the law for a sibling `got`, which made two of them vacuous until it was renamed, and the block-point mutant survived until the law moved the box off the origin |
 | [ ] | -- | AND A SCRIPTED EDIT THAT DOES NOT ASSERT ITS ANCHOR IS A NO-OP THAT LOOKS LIKE WORK | The `rd-fixed` block above was written into `round.kin` by a script whose anchor did not match -- the probe's header rule is a different length in that file -- and `str.replace` answered the string unchanged. `bb unit` then passed 307 laws, the emit cache reported `gen/ is current`, and the module compiled in four languages, all because nothing had changed. It cost a cycle to notice that the function was not there. Every scripted edit in this session asserts `s.count(old) == 1` before replacing for exactly this reason; the one that skipped it is the one that failed silently, which is the same argument kin's `if` arity check is about (D713) one level up |
 | [ ] | -- | AND kin's `if` NOW REFUSES AN ARM IT WOULD DROP | Found the hard way while writing D713: `(if test (comment "a") (comment "b") (let ...))` rendered the two COMMENTS as the two arms and dropped the `let`. Four languages compiled it, the function ran, and it returned its fallback answer -- so the corpus failed with no hint of where, and the generated code looked like something a careless author had written. `comment` is a form like any other, which is the sharp edge. kin's `call` already makes exactly this argument about a TEMPLATE's arity (`too many and the extras are never referenced: that one produces code that compiles and does the wrong thing, and had nothing looking for it`), and a special form was not checked the same way. `if-body` now refuses anything but three or four forms and says to wrap an arm in `do`; `test/arity.clj` holds eleven assertions, including that an `else if` chain still renders as one chain. Nothing else in nome was standing on the hole -- the whole tree emits unchanged -- which is the other half of what the check was worth finding out |
 | [ ] | -- | AND `bb limits` HAD BEEN RED SINCE `rd-break` GREW TWO ARENAS | Found by running the gate a kin change can reach (the memory rule: `bb limits` is the only gate that compiles every module in four languages, so every `kin/*.kin` change reaches it). D691's `pages` scenario calls `rd-break` in four languages and the signature gained `pages` and `state` after it was written, so all four arms passed twenty-two arguments to a twenty-four argument function. Two empty arenas per arm. The lesson is about the gate and not the fix: a harness that only the rust arm reports first hides three identical breakages behind one error |

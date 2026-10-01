@@ -1042,6 +1042,18 @@ pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
     }
     return rd_fp_count(placed);
 }
+pub fn rd_place_out(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, out: &mut crate::port::Cells, mut placed: &mut crate::port::Cells) -> i32 {
+    // Every fragment under every placement in `out`, appended to
+    // `placed` with the offsets accumulated from the box's own point.
+    // Answers how many placements `placed` holds afterwards.
+    let n: i32 = rd_fp_count(out);
+    let mut i: i32 = 0;
+    while i < n {
+        rd_place_descend(frags, links, rd_fp_at(out, i, rd_fp_frag()), rd_fp_at(out, i, rd_fp_page()), rd_fp_at(out, i, rd_fp_inline()), rd_fp_at(out, i, rd_fp_block()), -1, -1, placed);
+        i += 1;
+    }
+    return rd_fp_count(placed);
+}
 pub fn probe(mut a: &mut crate::port::Cells, mut b: &mut crate::port::Cells, mut c: &mut crate::port::Cells, mut d: &mut crate::port::Cells, mut e: &mut crate::port::Cells, mut f: &mut crate::port::Cells, mut g: &mut crate::port::Cells, mut h: &mut crate::port::Cells, mut i: &mut crate::port::Cells, mut j: &mut crate::port::Cells, mut k: &mut crate::port::Cells, mut l: &mut crate::port::Cells, mut m: &mut crate::port::Cells, mut n: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a document of three blocks, paginated
     // at every room from one block to all three. The document is built

@@ -2263,6 +2263,43 @@ public sealed class Document {
         return nome.Para.PaFirstText(boxes, boxKids, Nodes, box);
     }
 
+    // `Round`'s out-of-flow rows (P3.16), one per fixed and per absolute box, and
+    // `posn`; the Go host's `positionedRows` has the rest.
+    internal void PositionedRows(nome.Port.Cells fixedRows, nome.Port.Cells absRows,
+                                 nome.Port.Cells posn) {
+        int n = nome.Boxtree.BxCount(boxes);
+        nome.Port.CellsDrop(fixedRows, 0);
+        nome.Port.CellsDrop(absRows, 0);
+        nome.Port.CellsDrop(posn, 0);
+        for (int b = 0; b < n; b++) {
+            int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
+            string pos = el >= 0 ? Value(el, "position").Trim() : "";
+            bool positioned = pos == "relative" || pos == "absolute" || pos == "fixed"
+                || pos == "sticky";
+            nome.Port.CellsPush(posn, positioned ? 1 : 0);
+            if (pos != "absolute" && pos != "fixed") {
+                continue;
+            }
+            nome.Port.Cells into = pos == "absolute" ? absRows : fixedRows;
+            int mode = wmOfEl.ContainsKey(el) ? wmOfEl[el] : 0;
+            int dir = dirOfEl.ContainsKey(el) ? dirOfEl[el] : 0;
+            int used = nome.Wm.WmUsedDir(mode, dir, nome.Wm.WmMixed());
+            nome.Port.CellsPush(into, b);
+            foreach (int term in new int[] {nome.Wm.LgInlineStart(), nome.Wm.LgInlineEnd(),
+                    nome.Wm.LgBlockStart(), nome.Wm.LgBlockEnd()}) {
+                string prop = SideName(nome.Wm.WmPhysical(term, mode, used));
+                string v = Value(el, prop).Trim();
+                if (v == "" || v == "auto" || v.Contains("%")) {
+                    nome.Port.CellsPush(into, nome.Positioned.PoAuto());
+                } else {
+                    nome.Port.CellsPush(into, LengthIn(el, prop, v));
+                }
+            }
+            nome.Port.CellsPush(into, 0);
+            nome.Port.CellsPush(into, 0);
+        }
+    }
+
     private static string SideName(int px) {
         if (px == nome.Wm.PxTop()) return "top";
         if (px == nome.Wm.PxRight()) return "right";

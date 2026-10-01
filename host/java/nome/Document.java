@@ -1591,6 +1591,43 @@ public final class Document {
         return nome.Para.paFirstText(boxes, boxKids, nodes, box);
     }
 
+    // `Round`'s out-of-flow rows (P3.16), one per fixed and per absolute box, and
+    // `posn`; the Go host's `positionedRows` has the rest.
+    void positionedRows(nome.Port.Cells fixed, nome.Port.Cells abs,
+                        nome.Port.Cells posn) {
+        int n = nome.Boxtree.bxCount(boxes);
+        nome.Port.cellsDrop(fixed, 0);
+        nome.Port.cellsDrop(abs, 0);
+        nome.Port.cellsDrop(posn, 0);
+        for (int b = 0; b < n; b++) {
+            int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
+            String pos = el >= 0 ? value(el, "position").trim() : "";
+            boolean positioned = pos.equals("relative") || pos.equals("absolute")
+                || pos.equals("fixed") || pos.equals("sticky");
+            nome.Port.cellsPush(posn, positioned ? 1 : 0);
+            if (!pos.equals("absolute") && !pos.equals("fixed")) {
+                continue;
+            }
+            nome.Port.Cells into = pos.equals("absolute") ? abs : fixed;
+            int mode = wmOfEl.containsKey(el) ? wmOfEl.get(el) : 0;
+            int dir = dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0;
+            int used = nome.Wm.wmUsedDir(mode, dir, nome.Wm.wmMixed());
+            nome.Port.cellsPush(into, b);
+            for (int term : new int[] {nome.Wm.lgInlineStart(), nome.Wm.lgInlineEnd(),
+                    nome.Wm.lgBlockStart(), nome.Wm.lgBlockEnd()}) {
+                String prop = sideName(nome.Wm.wmPhysical(term, mode, used));
+                String v = value(el, prop).trim();
+                if (v.isEmpty() || v.equals("auto") || v.contains("%")) {
+                    nome.Port.cellsPush(into, nome.Positioned.poAuto());
+                } else {
+                    nome.Port.cellsPush(into, lengthIn(el, prop, v));
+                }
+            }
+            nome.Port.cellsPush(into, 0);
+            nome.Port.cellsPush(into, 0);
+        }
+    }
+
     private static String sideName(int px) {
         if (px == nome.Wm.pxTop()) return "top";
         if (px == nome.Wm.pxRight()) return "right";

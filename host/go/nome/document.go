@@ -60,6 +60,7 @@ import (
 	"nome/propname"
 	"nome/registry"
 	"nome/resources"
+	"nome/positioned"
 	"nome/round"
 	"nome/selectors"
 	"nome/settle"
@@ -3650,6 +3651,55 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 			heightAuto, heightZero, 1, 0, 0, root, 0)
 	}
 	return n
+}
+
+// positionedRows fills `round`'s out-of-flow rows (P3.16): one `rd-fx-*` row a
+// box for `position: fixed` and one for `absolute`, and `posn`, a cell a box
+// saying whether it is positioned at all, which is what `po-container` walks to
+// find an absolute box's containing block. The four insets are the box's own
+// LOGICAL sides, `po-auto` where the cascade said `auto` -- and where it said a
+// percentage, which is the containing block's and not resolved here yet. The
+// static position is the containing block's start corner for now: layout skips
+// an out-of-flow box and records nothing about where it would have been.
+func (d *Document) positionedRows(fixed, abs, posn *port.Cells) {
+	n := boxtree.BxCount(d.boxes)
+	port.CellsDrop(fixed, 0)
+	port.CellsDrop(abs, 0)
+	port.CellsDrop(posn, 0)
+	for b := int32(0); b < n; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		pos := ""
+		if el >= 0 {
+			pos = strings.TrimSpace(d.Value(el, "position"))
+		}
+		switch pos {
+		case "relative", "absolute", "fixed", "sticky":
+			port.CellsPush(posn, 1)
+		default:
+			port.CellsPush(posn, 0)
+		}
+		into := fixed
+		if pos == "absolute" {
+			into = abs
+		} else if pos != "fixed" {
+			continue
+		}
+		mode := d.wmOf[el]
+		used := wm.WmUsedDir(mode, d.dirOf[el], wm.WmMixed())
+		port.CellsPush(into, b)
+		for _, term := range []int32{wm.LgInlineStart(), wm.LgInlineEnd(),
+			wm.LgBlockStart(), wm.LgBlockEnd()} {
+			prop := sideName(wm.WmPhysical(term, mode, used))
+			v := strings.TrimSpace(d.Value(el, prop))
+			if v == "" || v == "auto" || strings.Contains(v, "%") {
+				port.CellsPush(into, positioned.PoAuto())
+			} else {
+				port.CellsPush(into, d.lengthIn(el, prop, v))
+			}
+		}
+		port.CellsPush(into, 0)
+		port.CellsPush(into, 0)
+	}
 }
 
 // The two OpenType tags the one-font boundary uses. `latn` and `dflt` are what
@@ -7625,6 +7675,28 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	round.RdPlacements(frags, links, pagefrags, sizes, m.Inline, m.NextRoom, placed)
 	// AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
 	round.RdPlaceAtomics(frags, placed, atomics)
+	// AND EVERY OUT-OF-FLOW BOX'S (P3.16). `rd-fixed` and `rd-absolute` had
+	// answered since D716 and D741 and nothing on this path called them, so a
+	// fixed or absolute box was skipped by layout and drawn by nobody. A fixed
+	// box goes on every page against the page area and an absolute one once, in
+	// its containing block; each pushes only its own placement, and
+	// `rd-place-out` adds everything under it.
+	fixed, abs, posn := port.NewCells(), port.NewCells(), port.NewCells()
+	d.positionedRows(fixed, abs, posn)
+	if port.CellsLen(fixed) > 0 || port.CellsLen(abs) > 0 {
+		oof, oftok, poi, pob := port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells()
+		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands,
+			poi, pob, d.boxes, d.boxKids, facts, model, flts, brk, lines, intr,
+			heights, fixed, port.CellsLen(pagefrags), m.Inline, m.NextRoom,
+			m.Mode, m.Dir)
+		round.RdPlaceOut(frags, links, oof, placed)
+		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands,
+			poi, pob, port.NewCells(), d.boxes, d.boxKids, facts, model, flts, brk,
+			lines, intr, heights, abs, posn, out, m.Inline, m.FirstRoom, m.Mode,
+			m.Dir)
+		round.RdPlaceOut(frags, links, oof, placed)
+	}
 	return &Projection{
 		state:     out,
 		boxes:     width,

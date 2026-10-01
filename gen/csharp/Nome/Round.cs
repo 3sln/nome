@@ -1033,6 +1033,18 @@ public static class Round {
         }
         return RdFpCount(placed);
     }
+    public static int RdPlaceOut(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells @out, nome.Port.Cells placed) {
+        // Every fragment under every placement in `out`, appended to
+        // `placed` with the offsets accumulated from the box's own point.
+        // Answers how many placements `placed` holds afterwards.
+        int n = RdFpCount(@out);
+        int i = 0;
+        while (i < n) {
+            RdPlaceDescend(frags, links, RdFpAt(@out, i, RdFpFrag()), RdFpAt(@out, i, RdFpPage()), RdFpAt(@out, i, RdFpInline()), RdFpAt(@out, i, RdFpBlock()), -1, -1, placed);
+            i += 1;
+        }
+        return RdFpCount(placed);
+    }
     public static int Probe(nome.Port.Cells a, nome.Port.Cells b, nome.Port.Cells c, nome.Port.Cells d, nome.Port.Cells e, nome.Port.Cells f, nome.Port.Cells g, nome.Port.Cells h, nome.Port.Cells i, nome.Port.Cells j, nome.Port.Cells k, nome.Port.Cells l, nome.Port.Cells m, nome.Port.Cells n) {
         // Through the identity gate: a document of three blocks, paginated
         // at every room from one block to all three. The document is built
