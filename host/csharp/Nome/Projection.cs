@@ -108,6 +108,8 @@ public sealed class Projection {
         }
         nome.Port.Cells borders = nome.Port.NewCells();
         d.Borders(e, borders);
+        nome.Port.Cells radii = nome.Port.NewCells();
+        d.Radii(e, radii);
         nome.Port.Cells images = nome.Port.NewCells();
         d.Images(e, images);
         nome.Port.Cells lattice = nome.Port.NewCells();
@@ -117,7 +119,7 @@ public sealed class Projection {
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
-        return nome.Dlbuild.DbPage(steps, placed, frags, colours, borders, texts,
+        return nome.Dlbuild.DbPage(steps, placed, frags, colours, borders, radii, texts,
             runs, images, lattice, page, mode, path, quad, tape);
     }
 

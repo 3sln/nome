@@ -624,6 +624,177 @@ public final class Dlbuild {
         }
         return 0;
     }
+    public static int rrStride() {
+        return 16;
+    }
+    public static int dbUsedRadii(nome.Port.Cells radii, int box, int w, int h, nome.Port.Cells scratch, nome.Port.Cells out) {
+        // The eight USED radii of `box` at `w` by `h` into `out` --
+        // §4.5's reduction applied by `rd-used`. Answers 1 when any of them
+        // is more than nought, so a square box keeps the square walk.
+        nome.Port.cellsDrop(scratch, 0);
+        nome.Port.cellsDrop(out, 0);
+        int at = box * rrStride();
+        if (box < 0) {
+            return 0;
+        }
+        if ((at + rrStride()) > nome.Port.cellsLen(radii)) {
+            return 0;
+        }
+        int k = 0;
+        while (k < rrStride()) {
+            nome.Port.cellsPush(scratch, nome.Port.cellsAt(radii, at + k));
+            k += 1;
+        }
+        Radius.rdUsed(out, scratch, w, h);
+        int j = 0;
+        int any = 0;
+        while (j < 8) {
+            if (nome.Port.cellsAt(out, j) > 0) {
+                any = 1;
+            }
+            j += 1;
+        }
+        return any;
+    }
+    public static int dbStepped(int mine, int other, int wmine, int wother) {
+        // One radius stepped inwards past a frame (§4.2: `the outer border
+        // radius minus the corresponding border thickness`), with D401's
+        // reading that EITHER of the pair at nothing squares the corner.
+        int a = mine - wmine;
+        int o = other - wother;
+        if (a < 1) {
+            return 0;
+        }
+        if (o < 1) {
+            return 0;
+        }
+        return a;
+    }
+    public static int dbTurnOf(int across, int down) {
+        // Where a corner's transition is, as an angle from the end of its
+        // arc on the left or right edge: `bd-turn`'s rule, the quarter
+        // turn shared in the ratio of the two widths.
+        if ((across + down) <= 0) {
+            return 0;
+        }
+        return (int) ((((long) Trig.tgQuarter()) * ((long) across)) / ((long) (across + down)));
+    }
+    public static int dbArc(nome.Port.Cells path, int corner, int cx, int cy, int rx, int ry, int t0, int t1) {
+        // Part of one corner's ellipse, from angle `t0` to `t1`, as points
+        // appended to `path`: ON THE ELLIPSE, from the sine table, and not
+        // on `rd-corner`'s cubic, because a part of a quarter is wanted and
+        // a cubic cannot be cut without another de Casteljau. Sixteen
+        // steps to the quarter, at least one. A corner with no radius is
+        // its one point. Answers how many points it appended.
+        int sx = 1;
+        int sy = 1;
+        if (corner == 0) {
+            sx = -1;
+            sy = -1;
+        }
+        if (corner == 1) {
+            sy = -1;
+        }
+        if (corner == 3) {
+            sx = -1;
+        }
+        if (rx <= 0) {
+            nome.Port.cellsPush(path, cx);
+            nome.Port.cellsPush(path, cy);
+            return 1;
+        }
+        if (ry <= 0) {
+            nome.Port.cellsPush(path, cx);
+            nome.Port.cellsPush(path, cy);
+            return 1;
+        }
+        int span = t1 - t0;
+        if (span < 0) {
+            span = 0 - span;
+        }
+        int steps = ((span * 16) + (Trig.tgQuarter() - 1)) / Trig.tgQuarter();
+        int k = 0;
+        if (steps < 1) {
+            steps = 1;
+        }
+        while (k <= steps) {
+            int t = t0 + (((t1 - t0) * k) / steps);
+            nome.Port.cellsPush(path, cx + (sx * Lu.luScale(rx, Trig.tgCos(t), Trig.tgOne())));
+            nome.Port.cellsPush(path, cy + (sy * Lu.luScale(ry, Trig.tgSin(t), Trig.tgOne())));
+            k += 1;
+        }
+        return steps + 1;
+    }
+    public static int dbRoundRect(nome.Port.Cells path, int x, int y, int w, int h, int r0, int r1, int r2, int r3, int r4, int r5, int r6, int r7) {
+        // A box with rounded corners as one ring, clockwise from the top
+        // left corner's end on the left edge.
+        nome.Port.cellsDrop(path, 0);
+        nome.Port.cellsPush(path, 1);
+        nome.Port.cellsPush(path, 0);
+        int q = Trig.tgQuarter();
+        int a = dbArc(path, 0, x + r0, y + r1, r0, r1, 0, q);
+        int b = dbArc(path, 1, (x + w) - r2, y + r3, r2, r3, q, 0);
+        int c = dbArc(path, 2, (x + w) - r4, (y + h) - r5, r4, r5, 0, q);
+        int d = dbArc(path, 3, x + r6, (y + h) - r7, r6, r7, q, 0);
+        nome.Port.cellsSet(path, 1, (a + b) + (c + d));
+        return 0;
+    }
+    public static int dbRoundBand(nome.Port.Cells path, int x, int y, int w, int h, int r0, int r1, int r2, int r3, int r4, int r5, int r6, int r7, int top, int right, int bottom, int left, int side) {
+        // One side's band of a box with rounded corners, as one ring: the
+        // outer curve from the first corner's transition to the second's,
+        // and back along the INNER curve -- §4.2's padding edge, its radii
+        // the outer ones less the widths -- at the same two angles. The
+        // transition is `bd-turn`'s (D412). AT RADII OF NOTHING THIS IS
+        // `bd-side`'s trapezium exactly: each arc is its corner, and the
+        // inner corner is the padding box's.
+        int q = Trig.tgQuarter();
+        int xi = x + left;
+        int yi = y + top;
+        int wi = (w - left) - right;
+        int hi = (h - top) - bottom;
+        int i0 = dbStepped(r0, r1, left, top);
+        int i1 = dbStepped(r1, r0, top, left);
+        int i2 = dbStepped(r2, r3, right, top);
+        int i3 = dbStepped(r3, r2, top, right);
+        int i4 = dbStepped(r4, r5, right, bottom);
+        int i5 = dbStepped(r5, r4, bottom, right);
+        int i6 = dbStepped(r6, r7, left, bottom);
+        int i7 = dbStepped(r7, r6, bottom, left);
+        int t0 = dbTurnOf(left, top);
+        int t1 = dbTurnOf(right, top);
+        int t2 = dbTurnOf(right, bottom);
+        int t3 = dbTurnOf(left, bottom);
+        int n = 0;
+        nome.Port.cellsDrop(path, 0);
+        nome.Port.cellsPush(path, 1);
+        nome.Port.cellsPush(path, 0);
+        if (side == Border.bdTop()) {
+            n += dbArc(path, 0, x + r0, y + r1, r0, r1, t0, q);
+            n += dbArc(path, 1, (x + w) - r2, y + r3, r2, r3, q, t1);
+            n += dbArc(path, 1, (xi + wi) - i2, yi + i3, i2, i3, t1, q);
+            n += dbArc(path, 0, xi + i0, yi + i1, i0, i1, q, t0);
+        }
+        if (side == Border.bdRight()) {
+            n += dbArc(path, 1, (x + w) - r2, y + r3, r2, r3, t1, 0);
+            n += dbArc(path, 2, (x + w) - r4, (y + h) - r5, r4, r5, 0, t2);
+            n += dbArc(path, 2, (xi + wi) - i4, (yi + hi) - i5, i4, i5, t2, 0);
+            n += dbArc(path, 1, (xi + wi) - i2, yi + i3, i2, i3, 0, t1);
+        }
+        if (side == Border.bdBottom()) {
+            n += dbArc(path, 2, (x + w) - r4, (y + h) - r5, r4, r5, t2, q);
+            n += dbArc(path, 3, x + r6, (y + h) - r7, r6, r7, q, t3);
+            n += dbArc(path, 3, xi + i6, (yi + hi) - i7, i6, i7, t3, q);
+            n += dbArc(path, 2, (xi + wi) - i4, (yi + hi) - i5, i4, i5, q, t2);
+        }
+        if (side == Border.bdLeft()) {
+            n += dbArc(path, 3, x + r6, (y + h) - r7, r6, r7, t3, 0);
+            n += dbArc(path, 0, x + r0, y + r1, r0, r1, 0, t0);
+            n += dbArc(path, 0, xi + i0, yi + i1, i0, i1, t0, 0);
+            n += dbArc(path, 3, xi + i6, (yi + hi) - i7, i6, i7, 0, t3);
+        }
+        nome.Port.cellsSet(path, 1, n);
+        return 0;
+    }
     public static int dbMark(nome.Port.Cells path, int x, int y, int w, int h, int dot) {
         // One mark as a path: the rectangle for a dash, and for a dot the
         // circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
@@ -658,7 +829,7 @@ public final class Dlbuild {
         }
         return 0;
     }
-    public static int dbRun(nome.Port.Cells borders, int box, int side, int x, int y, int w, int h, int top, int right, int bottom, int left, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbRun(nome.Port.Cells borders, int box, int side, int x, int y, int w, int h, int top, int right, int bottom, int left, int r0, int r1, int r2, int r3, int r4, int r5, int r6, int r7, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // A `dotted` or `dashed` side, as its band for a CLIP and its marks
         // as fills inside it. Answers how many commands it wrote.
         // 
@@ -690,8 +861,7 @@ public final class Dlbuild {
         int mark = nome.Port.cellsAt(quad, 1);
         int space = bsSpace(borders, box, side);
         int colour = bsColour(borders, box, side);
-        Border.bdSide(quad, x, y, w, h, top, right, bottom, left, side);
-        dbRing(path, quad);
+        dbRoundBand(path, x, y, w, h, r0, r1, r2, r3, r4, r5, r6, r7, top, right, bottom, left, side);
         Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
         wrote = 1;
         int i = 0;
@@ -718,7 +888,7 @@ public final class Dlbuild {
         Displaylist.dlPutUnclip(tape);
         return wrote + 1;
     }
-    public static int dbBands(nome.Port.Cells borders, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbBands(nome.Port.Cells borders, nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's border, as up to four bands. Answers how many it wrote.
         // 
         // FOUR FILLS AND NOT ONE, because §4.4's transition is a LINE each
@@ -735,6 +905,27 @@ public final class Dlbuild {
         int left = bsWidth(borders, box, Border.bdLeft());
         int side = 0;
         int wrote = 0;
+        // THE USED RADII FIRST (D924), read into eight locals because the
+        // two scratch arenas they arrive in are the ones the walk draws in.
+        dbUsedRadii(radii, box, w, h, quad, path);
+        int r0 = 0;
+        int r1 = 0;
+        int r2 = 0;
+        int r3 = 0;
+        int r4 = 0;
+        int r5 = 0;
+        int r6 = 0;
+        int r7 = 0;
+        if (nome.Port.cellsLen(path) >= 8) {
+            r0 = nome.Port.cellsAt(path, 0);
+            r1 = nome.Port.cellsAt(path, 1);
+            r2 = nome.Port.cellsAt(path, 2);
+            r3 = nome.Port.cellsAt(path, 3);
+            r4 = nome.Port.cellsAt(path, 4);
+            r5 = nome.Port.cellsAt(path, 5);
+            r6 = nome.Port.cellsAt(path, 6);
+            r7 = nome.Port.cellsAt(path, 7);
+        }
         // A SIDE IS ONE OR TWO BANDS (D921). Part 0 is on the border box;
         // part 1 is on the border box INSET by the side's width less the
         // part, so `double`'s inner line and `groove`'s inner half sit
@@ -765,8 +956,10 @@ public final class Dlbuild {
                             ob = Lu.luSub(bottom, pb);
                             ol = Lu.luSub(left, pl);
                         }
-                        Border.bdSide(quad, Lu.luAdd(x, ol), Lu.luAdd(y, ot), Lu.luSub(Lu.luSub(w, ol), orr), Lu.luSub(Lu.luSub(h, ot), ob), pt, pr, pb, pl, side);
-                        dbRing(path, quad);
+                        // A PART'S OUTER CURVE IS THE BOX'S STEPPED
+                        // IN BY ITS OFFSET, as §4.2 steps the padding
+                        // edge's in by the border.
+                        dbRoundBand(path, Lu.luAdd(x, ol), Lu.luAdd(y, ot), Lu.luSub(Lu.luSub(w, ol), orr), Lu.luSub(Lu.luSub(h, ot), ob), dbStepped(r0, r1, ol, ot), dbStepped(r1, r0, ot, ol), dbStepped(r2, r3, orr, ot), dbStepped(r3, r2, ot, orr), dbStepped(r4, r5, orr, ob), dbStepped(r5, r4, ob, orr), dbStepped(r6, r7, ol, ob), dbStepped(r7, r6, ob, ol), pt, pr, pb, pl, side);
                         int space = bsSpace(borders, box, side);
                         int colour = bsColour(borders, box, side);
                         if (dbIsDark(style, side, ring) == 1) {
@@ -779,13 +972,40 @@ public final class Dlbuild {
                 }
             }
             if (bsRuns(borders, box, side) == 1) {
-                wrote += dbRun(borders, box, side, x, y, w, h, top, right, bottom, left, path, quad, tape);
+                wrote += dbRun(borders, box, side, x, y, w, h, top, right, bottom, left, r0, r1, r2, r3, r4, r5, r6, r7, path, quad, tape);
             }
             side += 1;
         }
         return wrote;
     }
-    public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int dbOutline(nome.Port.Cells radii, int box, int x, int y, int w, int h, nome.Port.Cells path, nome.Port.Cells quad) {
+        // The border box as a path, its corners rounded by the box's used
+        // radii (D924) -- the painting area of `background-clip`'s initial
+        // `border-box`. Answers 1 when a corner is round, so a caller that
+        // needs a clip only for a round one can ask.
+        int round = dbUsedRadii(radii, box, w, h, quad, path);
+        int r0 = 0;
+        int r1 = 0;
+        int r2 = 0;
+        int r3 = 0;
+        int r4 = 0;
+        int r5 = 0;
+        int r6 = 0;
+        int r7 = 0;
+        if (nome.Port.cellsLen(path) >= 8) {
+            r0 = nome.Port.cellsAt(path, 0);
+            r1 = nome.Port.cellsAt(path, 1);
+            r2 = nome.Port.cellsAt(path, 2);
+            r3 = nome.Port.cellsAt(path, 3);
+            r4 = nome.Port.cellsAt(path, 4);
+            r5 = nome.Port.cellsAt(path, 5);
+            r6 = nome.Port.cellsAt(path, 6);
+            r7 = nome.Port.cellsAt(path, 7);
+        }
+        dbRoundRect(path, x, y, w, h, r0, r1, r2, r3, r4, r5, r6, r7);
+        return round;
+    }
+    public static int dbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -828,18 +1048,35 @@ public final class Dlbuild {
                     if (phase == Paint.paBgColor()) {
                         int space = bgSpace(colours, box);
                         if (space != bgNone()) {
-                            dbRect(path, x, y, w, h);
+                            dbOutline(radii, box, x, y, w, h, path, quad);
                             int colour = bgColour(colours, box);
                             Displaylist.dlPutFill(tape, Raster.raNonzero(), space, colour, path);
                             wrote += 1;
                         }
                     }
                     if (phase == Paint.paBorder()) {
-                        int n = dbBands(borders, box, x, y, w, h, path, quad, tape);
+                        int n = dbBands(borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += n;
                     }
+                    // A ROUND BOX'S IMAGE IS CLIPPED TO ITS CORNERS
+                    // (D924), and the clip taken back off the tape
+                    // when the box had no image to draw in it.
                     if (phase == Paint.paBgImage()) {
+                        int before = nome.Port.cellsLen(tape);
+                        int round = dbOutline(radii, box, x, y, w, h, path, quad);
+                        if (round == 1) {
+                            Displaylist.dlPutClip(tape, Raster.raNonzero(), path);
+                        }
                         int t = dbLattice(lattice, box, x, y, tape);
+                        if (t == 0) {
+                            nome.Port.cellsDrop(tape, before);
+                        }
+                        if (t > 0) {
+                            if (round == 1) {
+                                Displaylist.dlPutUnclip(tape);
+                                wrote += 2;
+                            }
+                        }
                         wrote += t;
                     }
                     // A GROUP'S TWO ENDS (D918), at the box's opacity.
@@ -876,8 +1113,18 @@ public final class Dlbuild {
         }
         return wrote;
     }
-    public static int probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int acc = 7351;
+        // BOX 0 HAS ROUND CORNERS (D924), four different radii, so the
+        // probe walks the arcs of a band and of a background in four
+        // languages; box 1 is past the end of the arena and square.
+        nome.Port.cellsDrop(radii, 0);
+        int rc = 0;
+        while (rc < 8) {
+            nome.Port.cellsPush(radii, 0);
+            nome.Port.cellsPush(radii, 320 + (rc * 96));
+            rc += 1;
+        }
         nome.Port.cellsDrop(order, 0);
         nome.Port.cellsDrop(placed, 0);
         nome.Port.cellsDrop(frags, 0);
@@ -1094,7 +1341,7 @@ public final class Dlbuild {
         }
         int p = 0;
         while (p < 2) {
-            acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, p, Wm.wmHorizontalTb(), path, quad, tape) + 1);
+            acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, p, Wm.wmHorizontalTb(), path, quad, tape) + 1);
             int n = nome.Port.cellsLen(tape);
             int i = 0;
             while (i < n) {
@@ -1106,7 +1353,7 @@ public final class Dlbuild {
         // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
         // in `horizontal-tb` and a probe that never left it could not
         // tell a converted size from an unconverted one.
-        acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, Wm.wmVerticalRl(), path, quad, tape) + 1);
+        acc = (acc * 31) + (dbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, 0, Wm.wmVerticalRl(), path, quad, tape) + 1);
         int vn = nome.Port.cellsLen(tape);
         int vi = 0;
         while (vi < vn) {

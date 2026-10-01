@@ -111,6 +111,8 @@ public final class Projection {
         }
         nome.Port.Cells borders = nome.Port.newCells();
         d.borders(e, borders);
+        nome.Port.Cells radii = nome.Port.newCells();
+        d.radii(e, radii);
         nome.Port.Cells images = nome.Port.newCells();
         d.images(e, images);
         nome.Port.Cells lattice = nome.Port.newCells();
@@ -120,7 +122,7 @@ public final class Projection {
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.newCells();
         nome.Port.Cells quad = nome.Port.newCells();
-        return nome.Dlbuild.dbPage(steps, placed, frags, colours, borders, texts,
+        return nome.Dlbuild.dbPage(steps, placed, frags, colours, borders, radii, texts,
             runs, images, lattice, page, mode, path, quad, tape);
     }
 

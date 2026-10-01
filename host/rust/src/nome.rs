@@ -23,6 +23,7 @@ use crate::nome::casemap;
 use crate::nome::adjoin;
 use crate::nome::blocklayout;
 use crate::nome::background;
+use crate::nome::radius;
 use crate::nome::border;
 use crate::nome::objectfit;
 use crate::nome::linebox;
@@ -1027,6 +1028,8 @@ impl Projection {
         }
         let mut borders = port::Cells::new();
         d.borders(e, &mut borders);
+        let mut radii = port::Cells::new();
+        d.radii(e, &mut radii);
         let mut images = port::Cells::new();
         d.images(e, &mut images);
         let mut lattice = port::Cells::new();
@@ -1037,7 +1040,8 @@ impl Projection {
         let mut path = port::Cells::new();
         let mut quad = port::Cells::new();
         dlbuild::db_page(&mut steps, &mut self.placed, &mut self.frags,
-                         &mut colours, &mut borders, &mut self.texts,
+                         &mut colours, &mut borders, &mut radii,
+                         &mut self.texts,
                          &mut self.runs, &mut images, &mut lattice, page,
                          self.mode, &mut path, &mut quad, tape)
     }
@@ -3541,22 +3545,24 @@ impl Document {
         if from >= to {
             return String::new();
         }
-        let start = port::cells_at(&mut s.toks, from + 1);
-        let mut end = start;
+        // EACH TOKEN'S OWN TEXT, joined by a space where two are not
+        // adjacent (D924); see the Go host's `declText`.
+        let mut out: Vec<u8> = Vec::new();
+        let mut prev = -1;
         let mut i = from;
         while i < to {
             if port::cells_at(&mut s.toks, i) < 25 {
-                let e = port::cells_at(&mut s.toks, i + 1)
-                    + port::cells_at(&mut s.toks, i + 2);
-                if e > end {
-                    end = e;
+                let st = port::cells_at(&mut s.toks, i + 1);
+                let en = st + port::cells_at(&mut s.toks, i + 2);
+                if prev >= 0 && st != prev {
+                    out.push(b' ');
                 }
+                out.extend_from_slice(&s.src[st as usize..en as usize]);
+                prev = en;
             }
             i += 3;
         }
-        String::from_utf8_lossy(&mut s.src[start as usize..end as usize])
-            .trim()
-            .to_string()
+        String::from_utf8_lossy(&out).trim().to_string()
     }
 
     /// THE RESOLVE PHASE, SPEC §2.1's stage between expansion and layout:
@@ -6606,6 +6612,50 @@ impl Document {
                 port::cells_push(out, style);
                 port::cells_push(out, space);
                 port::cells_push(out, word);
+            }
+        }
+        n
+    }
+
+    /// `nome.dlbuild`'s radii arena (D924); see the Go host's `Radii`.
+    pub fn radii(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let n = self.box_count(e);
+        port::cells_drop(out, 0);
+        for b in 0..n {
+            let el = self.box_at(e, b, boxtree::bf_el());
+            for c in ["top-left", "top-right", "bottom-right", "bottom-left"] {
+                let prop = format!("border-{}-radius", c);
+                let mut vals: Vec<String> = Vec::new();
+                if el >= 0 && !self.hidden(el) {
+                    vals = self.value(el, &prop).split_whitespace()
+                        .map(|t| t.to_string()).collect();
+                }
+                if vals.len() == 1 {
+                    let v = vals[0].clone();
+                    vals.push(v);
+                }
+                for k in 0..2 {
+                    let mut kind = radius::rd_length();
+                    let mut value = 0;
+                    if vals.len() == 2 {
+                        let t = vals[k].clone();
+                        if let Some(num) = t.strip_suffix('%') {
+                            if let Ok(f) = num.parse::<f64>() {
+                                if f > 0.0 {
+                                    kind = radius::rd_percent();
+                                    value = (f * 100.0).round() as i32;
+                                }
+                            }
+                        } else {
+                            let v = self.length_in(el, &prop, &t);
+                            if v > 0 {
+                                value = v;
+                            }
+                        }
+                    }
+                    port::cells_push(out, kind);
+                    port::cells_push(out, value);
+                }
             }
         }
         n

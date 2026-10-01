@@ -11,6 +11,7 @@ import (
 	"nome/background"
 	"nome/blocklayout"
 	"nome/border"
+	"nome/radius"
 	"nome/boxtree"
 	"nome/breaks"
 	"nome/bundle"
@@ -4881,6 +4882,48 @@ func (d *Document) Borders(e *Engine, out *port.Cells) int32 {
 	return n
 }
 
+// Radii fills `nome.dlbuild`'s radii arena (D924): sixteen cells a box, the
+// four `border-*-radius` longhands in `border-radius`'s clockwise order, each
+// as a horizontal and a vertical radius, each as `nome.radius`'s kind and value
+// -- a length in LayoutUnits, or a percentage in hundredths of the border box
+// side it refers to, which `rd-used` resolves when the box has a size. A
+// longhand with one value is a circle's: §4.1 `if the second length is
+// omitted it is equal to the first`.
+func (d *Document) Radii(e *Engine, out *port.Cells) int32 {
+	d.BoxTree(e)
+	n := boxtree.BxCount(d.boxes)
+	corners := []string{"top-left", "top-right", "bottom-right", "bottom-left"}
+	port.CellsDrop(out, 0)
+	for b := int32(0); b < n; b++ {
+		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		for _, c := range corners {
+			var vals []string
+			if el >= 0 && !d.hidden(el) {
+				vals = strings.Fields(d.Value(el, "border-"+c+"-radius"))
+			}
+			if len(vals) == 1 {
+				vals = append(vals, vals[0])
+			}
+			for k := 0; k < 2; k++ {
+				kind, value := radius.RdLength(), int32(0)
+				if len(vals) == 2 {
+					prop := "border-" + c + "-radius"
+					if strings.HasSuffix(vals[k], "%") {
+						if f, err := strconv.ParseFloat(strings.TrimSuffix(vals[k], "%"), 64); err == nil && f > 0 {
+							kind, value = radius.RdPercent(), int32(math.Round(f*100))
+						}
+					} else if v := d.lengthIn(el, prop, vals[k]); v > 0 {
+						value = v
+					}
+				}
+				port.CellsPush(out, kind)
+				port.CellsPush(out, value)
+			}
+		}
+	}
+	return n
+}
+
 // borderWidth is the COMPUTED `border-<side>-width` in LayoutUnits (D920), which
 // layout and paint both read: css-backgrounds-3 §3.2's `thin`, `medium` and
 // `thick` are 1px, 3px and 5px, and §3.1 makes it nought when the side's style
@@ -6183,17 +6226,26 @@ func (s *Sheet) declText(decl int32) string {
 	if from >= to {
 		return ""
 	}
-	start := port.CellsAt(s.Toks, from+1)
-	end := start
+	// EACH TOKEN'S OWN TEXT, joined by a space where two are not adjacent in
+	// the source (D924). A longhand a shorthand expanded is a run of COPIED
+	// tokens -- `border-radius: 10px / 20px` gives `border-top-left-radius`
+	// the `10px` and the `20px` with the slash between them left out -- and
+	// one span from the first start to the furthest end read the slash back in.
+	var b strings.Builder
+	prev := int32(-1)
 	for i := from; i < to; i += 3 {
 		if port.CellsAt(s.Toks, i) >= 25 {
 			continue
 		}
-		if e := port.CellsAt(s.Toks, i+1) + port.CellsAt(s.Toks, i+2); e > end {
-			end = e
+		st := port.CellsAt(s.Toks, i+1)
+		en := st + port.CellsAt(s.Toks, i+2)
+		if prev >= 0 && st != prev {
+			b.WriteByte(' ')
 		}
+		b.Write(s.Src[st:en])
+		prev = en
 	}
-	return strings.TrimSpace(string(s.Src[start:end]))
+	return strings.TrimSpace(b.String())
 }
 
 // Marshal writes the document as SPEC §9.1's bundle: one self-contained
@@ -6917,6 +6969,8 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 		}
 	}
 	d.Borders(e, borders)
+	radii := port.NewCells()
+	d.Radii(e, radii)
 	d.Images(e, images)
 	d.Lattices(e, lattice)
 	// TWO SCRATCH ARENAS AND NOT ONE, because a band is built in two steps: the
@@ -6924,7 +6978,7 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	// ahead of it. Cells only push, so the header cannot be put in front of
 	// points that are already there.
 	path, quad := port.NewCells(), port.NewCells()
-	return dlbuild.DbPage(steps, p.placed, p.frags, colours, borders, p.texts,
+	return dlbuild.DbPage(steps, p.placed, p.frags, colours, borders, radii, p.texts,
 		p.runs, images, lattice, page, p.mode, path, quad, tape)
 }
 

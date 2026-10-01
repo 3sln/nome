@@ -965,6 +965,36 @@ func main() {
 		fmt.Sprint(displaylist.DlCount(ins), displaylist.DlFillColour(ins, 0),
 			displaylist.DlFillColour(ins, displaylist.DlNext(ins, displaylist.DlNext(ins, 0)))),
 		"4 -12574704 -8372192")
+	// AND `border-radius` ROUNDS BOTH (D924): no host read it, so every box was
+	// square. The background is four flattened quarters of seventeen points, a
+	// 10px radius is 640 units from the corner, `/` sets the vertical radius
+	// apart from the horizontal, and a percentage is of the side it runs along.
+	roundTape := func(css string) *port.Cells {
+		t, _ := dl(`<html><head><style>body{margin:0;display:contents}`+
+			`p{height:100px;width:200px;margin:0;background:#00ff00;`+css+`}`+
+			`</style></head><body><p>a</p></body></html>`, 0)
+		return t
+	}
+	firstPoints := func(t *port.Cells) string {
+		at := displaylist.DlFillPathAt(t, 0)
+		if port.CellsLen(t) < at+36 {
+			return fmt.Sprint("square ", port.CellsAt(t, at+1))
+		}
+		return fmt.Sprint(port.CellsAt(t, at+1), port.CellsAt(t, at+2), port.CellsAt(t, at+3),
+			port.CellsAt(t, at+34), port.CellsAt(t, at+35))
+	}
+	check("a round box's background is four quarter ellipses",
+		firstPoints(roundTape(`border-radius:10px`)), "68 0 640 640 0")
+	check("and a slash sets the vertical radii apart",
+		firstPoints(roundTape(`border-radius:10px / 20px`)), "68 0 1280 640 0")
+	check("and a percentage is of the side it runs along",
+		firstPoints(roundTape(`border-radius:50%`)), "68 0 3200 6400 0")
+	check("and a round border's bands are round",
+		fmt.Sprint(displaylist.DlCount(roundTape(`border:4px solid #000;border-radius:20px`)) == 5,
+			port.CellsAt(roundTape(`border:4px solid #000;border-radius:20px`),
+				displaylist.DlFillPathAt(roundTape(`border:4px solid #000;border-radius:20px`),
+					displaylist.DlNext(roundTape(`border:4px solid #000;border-radius:20px`), 0))+1) > 4),
+		"true true")
 	check("and a border with no width is medium",
 		fmt.Sprint(displaylist.DlCount(tapeMedium))+" "+
 			fmt.Sprint(port.CellsAt(tapeMedium, displaylist.DlFillPathAt(tapeMedium, 0)+7)),

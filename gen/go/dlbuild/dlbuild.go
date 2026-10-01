@@ -12,6 +12,7 @@ import (
 	"nome/objectfit"
 	"nome/paint"
 	"nome/port"
+	"nome/radius"
 	"nome/raster"
 	"nome/round"
 	"nome/trig"
@@ -689,6 +690,184 @@ func dbPart(quad *port.Cells, width int32, style int32, which int32) int32 {
 	return 0
 }
 
+func RrStride() int32 {
+	return 16
+}
+
+func dbUsedRadii(radii *port.Cells, box int32, w int32, h int32, scratch *port.Cells, out *port.Cells) int32 {
+	// The eight USED radii of `box` at `w` by `h` into `out` --
+	// §4.5's reduction applied by `rd-used`. Answers 1 when any of them
+	// is more than nought, so a square box keeps the square walk.
+	port.CellsDrop(scratch, 0)
+	port.CellsDrop(out, 0)
+	var at int32 = box * RrStride()
+	if box < 0 {
+		return 0
+	}
+	if (at + RrStride()) > port.CellsLen(radii) {
+		return 0
+	}
+	var k int32 = 0
+	for k < RrStride() {
+		port.CellsPush(scratch, port.CellsAt(radii, at+k))
+		k += 1
+	}
+	radius.RdUsed(out, scratch, w, h)
+	var j int32 = 0
+	var any int32 = 0
+	for j < 8 {
+		if port.CellsAt(out, j) > 0 {
+			any = 1
+		}
+		j += 1
+	}
+	return any
+}
+
+func dbStepped(mine int32, other int32, wmine int32, wother int32) int32 {
+	// One radius stepped inwards past a frame (§4.2: `the outer border
+	// radius minus the corresponding border thickness`), with D401's
+	// reading that EITHER of the pair at nothing squares the corner.
+	var a int32 = mine - wmine
+	var o int32 = other - wother
+	if a < 1 {
+		return 0
+	}
+	if o < 1 {
+		return 0
+	}
+	return a
+}
+
+func dbTurnOf(across int32, down int32) int32 {
+	// Where a corner's transition is, as an angle from the end of its
+	// arc on the left or right edge: `bd-turn`'s rule, the quarter
+	// turn shared in the ratio of the two widths.
+	if (across + down) <= 0 {
+		return 0
+	}
+	return int32((int64(trig.TgQuarter()) * int64(across)) / int64(across+down))
+}
+
+func dbArc(path *port.Cells, corner int32, cx int32, cy int32, rx int32, ry int32, t0 int32, t1 int32) int32 {
+	// Part of one corner's ellipse, from angle `t0` to `t1`, as points
+	// appended to `path`: ON THE ELLIPSE, from the sine table, and not
+	// on `rd-corner`'s cubic, because a part of a quarter is wanted and
+	// a cubic cannot be cut without another de Casteljau. Sixteen
+	// steps to the quarter, at least one. A corner with no radius is
+	// its one point. Answers how many points it appended.
+	var sx int32 = 1
+	var sy int32 = 1
+	if corner == 0 {
+		sx = -1
+		sy = -1
+	}
+	if corner == 1 {
+		sy = -1
+	}
+	if corner == 3 {
+		sx = -1
+	}
+	if rx <= 0 {
+		port.CellsPush(path, cx)
+		port.CellsPush(path, cy)
+		return 1
+	}
+	if ry <= 0 {
+		port.CellsPush(path, cx)
+		port.CellsPush(path, cy)
+		return 1
+	}
+	var span int32 = t1 - t0
+	if span < 0 {
+		span = 0 - span
+	}
+	var steps int32 = ((span * 16) + (trig.TgQuarter() - 1)) / trig.TgQuarter()
+	var k int32 = 0
+	if steps < 1 {
+		steps = 1
+	}
+	for k <= steps {
+		var t int32 = t0 + (((t1 - t0) * k) / steps)
+		port.CellsPush(path, cx+(sx*lu.LuScale(rx, trig.TgCos(t), trig.TgOne())))
+		port.CellsPush(path, cy+(sy*lu.LuScale(ry, trig.TgSin(t), trig.TgOne())))
+		k += 1
+	}
+	return steps + 1
+}
+
+func dbRoundRect(path *port.Cells, x int32, y int32, w int32, h int32, r0 int32, r1 int32, r2 int32, r3 int32, r4 int32, r5 int32, r6 int32, r7 int32) int32 {
+	// A box with rounded corners as one ring, clockwise from the top
+	// left corner's end on the left edge.
+	port.CellsDrop(path, 0)
+	port.CellsPush(path, 1)
+	port.CellsPush(path, 0)
+	var q int32 = trig.TgQuarter()
+	var a int32 = dbArc(path, 0, x+r0, y+r1, r0, r1, 0, q)
+	var b int32 = dbArc(path, 1, (x+w)-r2, y+r3, r2, r3, q, 0)
+	var c int32 = dbArc(path, 2, (x+w)-r4, (y+h)-r5, r4, r5, 0, q)
+	var d int32 = dbArc(path, 3, x+r6, (y+h)-r7, r6, r7, q, 0)
+	port.CellsSet(path, 1, (a+b)+(c+d))
+	return 0
+}
+
+func dbRoundBand(path *port.Cells, x int32, y int32, w int32, h int32, r0 int32, r1 int32, r2 int32, r3 int32, r4 int32, r5 int32, r6 int32, r7 int32, top int32, right int32, bottom int32, left int32, side int32) int32 {
+	// One side's band of a box with rounded corners, as one ring: the
+	// outer curve from the first corner's transition to the second's,
+	// and back along the INNER curve -- §4.2's padding edge, its radii
+	// the outer ones less the widths -- at the same two angles. The
+	// transition is `bd-turn`'s (D412). AT RADII OF NOTHING THIS IS
+	// `bd-side`'s trapezium exactly: each arc is its corner, and the
+	// inner corner is the padding box's.
+	var q int32 = trig.TgQuarter()
+	var xi int32 = x + left
+	var yi int32 = y + top
+	var wi int32 = (w - left) - right
+	var hi int32 = (h - top) - bottom
+	var i0 int32 = dbStepped(r0, r1, left, top)
+	var i1 int32 = dbStepped(r1, r0, top, left)
+	var i2 int32 = dbStepped(r2, r3, right, top)
+	var i3 int32 = dbStepped(r3, r2, top, right)
+	var i4 int32 = dbStepped(r4, r5, right, bottom)
+	var i5 int32 = dbStepped(r5, r4, bottom, right)
+	var i6 int32 = dbStepped(r6, r7, left, bottom)
+	var i7 int32 = dbStepped(r7, r6, bottom, left)
+	var t0 int32 = dbTurnOf(left, top)
+	var t1 int32 = dbTurnOf(right, top)
+	var t2 int32 = dbTurnOf(right, bottom)
+	var t3 int32 = dbTurnOf(left, bottom)
+	var n int32 = 0
+	port.CellsDrop(path, 0)
+	port.CellsPush(path, 1)
+	port.CellsPush(path, 0)
+	if side == border.BdTop() {
+		n += dbArc(path, 0, x+r0, y+r1, r0, r1, t0, q)
+		n += dbArc(path, 1, (x+w)-r2, y+r3, r2, r3, q, t1)
+		n += dbArc(path, 1, (xi+wi)-i2, yi+i3, i2, i3, t1, q)
+		n += dbArc(path, 0, xi+i0, yi+i1, i0, i1, q, t0)
+	}
+	if side == border.BdRight() {
+		n += dbArc(path, 1, (x+w)-r2, y+r3, r2, r3, t1, 0)
+		n += dbArc(path, 2, (x+w)-r4, (y+h)-r5, r4, r5, 0, t2)
+		n += dbArc(path, 2, (xi+wi)-i4, (yi+hi)-i5, i4, i5, t2, 0)
+		n += dbArc(path, 1, (xi+wi)-i2, yi+i3, i2, i3, 0, t1)
+	}
+	if side == border.BdBottom() {
+		n += dbArc(path, 2, (x+w)-r4, (y+h)-r5, r4, r5, t2, q)
+		n += dbArc(path, 3, x+r6, (y+h)-r7, r6, r7, q, t3)
+		n += dbArc(path, 3, xi+i6, (yi+hi)-i7, i6, i7, t3, q)
+		n += dbArc(path, 2, (xi+wi)-i4, (yi+hi)-i5, i4, i5, q, t2)
+	}
+	if side == border.BdLeft() {
+		n += dbArc(path, 3, x+r6, (y+h)-r7, r6, r7, t3, 0)
+		n += dbArc(path, 0, x+r0, y+r1, r0, r1, 0, t0)
+		n += dbArc(path, 0, xi+i0, yi+i1, i0, i1, t0, 0)
+		n += dbArc(path, 3, xi+i6, (yi+hi)-i7, i6, i7, 0, t3)
+	}
+	port.CellsSet(path, 1, n)
+	return 0
+}
+
 func dbMark(path *port.Cells, x int32, y int32, w int32, h int32, dot int32) int32 {
 	// One mark as a path: the rectangle for a dash, and for a dot the
 	// circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
@@ -724,7 +903,7 @@ func dbMark(path *port.Cells, x int32, y int32, w int32, h int32, dot int32) int
 	return 0
 }
 
-func dbRun(borders *port.Cells, box int32, side int32, x int32, y int32, w int32, h int32, top int32, right int32, bottom int32, left int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func dbRun(borders *port.Cells, box int32, side int32, x int32, y int32, w int32, h int32, top int32, right int32, bottom int32, left int32, r0 int32, r1 int32, r2 int32, r3 int32, r4 int32, r5 int32, r6 int32, r7 int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// A `dotted` or `dashed` side, as its band for a CLIP and its marks
 	// as fills inside it. Answers how many commands it wrote.
 	//
@@ -756,8 +935,7 @@ func dbRun(borders *port.Cells, box int32, side int32, x int32, y int32, w int32
 	var mark int32 = port.CellsAt(quad, 1)
 	var space int32 = BsSpace(borders, box, side)
 	var colour int32 = BsColour(borders, box, side)
-	border.BdSide(quad, x, y, w, h, top, right, bottom, left, side)
-	dbRing(path, quad)
+	dbRoundBand(path, x, y, w, h, r0, r1, r2, r3, r4, r5, r6, r7, top, right, bottom, left, side)
 	displaylist.DlPutClip(tape, raster.RaNonzero(), path)
 	wrote = 1
 	var i int32 = 0
@@ -785,7 +963,7 @@ func dbRun(borders *port.Cells, box int32, side int32, x int32, y int32, w int32
 	return wrote + 1
 }
 
-func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func dbBands(borders *port.Cells, radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One box's border, as up to four bands. Answers how many it wrote.
 	//
 	// FOUR FILLS AND NOT ONE, because §4.4's transition is a LINE each
@@ -802,6 +980,27 @@ func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32,
 	var left int32 = BsWidth(borders, box, border.BdLeft())
 	var side int32 = 0
 	var wrote int32 = 0
+	// THE USED RADII FIRST (D924), read into eight locals because the
+	// two scratch arenas they arrive in are the ones the walk draws in.
+	dbUsedRadii(radii, box, w, h, quad, path)
+	var r0 int32 = 0
+	var r1 int32 = 0
+	var r2 int32 = 0
+	var r3 int32 = 0
+	var r4 int32 = 0
+	var r5 int32 = 0
+	var r6 int32 = 0
+	var r7 int32 = 0
+	if port.CellsLen(path) >= 8 {
+		r0 = port.CellsAt(path, 0)
+		r1 = port.CellsAt(path, 1)
+		r2 = port.CellsAt(path, 2)
+		r3 = port.CellsAt(path, 3)
+		r4 = port.CellsAt(path, 4)
+		r5 = port.CellsAt(path, 5)
+		r6 = port.CellsAt(path, 6)
+		r7 = port.CellsAt(path, 7)
+	}
 	// A SIDE IS ONE OR TWO BANDS (D921). Part 0 is on the border box;
 	// part 1 is on the border box INSET by the side's width less the
 	// part, so `double`'s inner line and `groove`'s inner half sit
@@ -832,8 +1031,10 @@ func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32,
 						ob = lu.LuSub(bottom, pb)
 						ol = lu.LuSub(left, pl)
 					}
-					border.BdSide(quad, lu.LuAdd(x, ol), lu.LuAdd(y, ot), lu.LuSub(lu.LuSub(w, ol), orr), lu.LuSub(lu.LuSub(h, ot), ob), pt, pr, pb, pl, side)
-					dbRing(path, quad)
+					// A PART'S OUTER CURVE IS THE BOX'S STEPPED
+					// IN BY ITS OFFSET, as §4.2 steps the padding
+					// edge's in by the border.
+					dbRoundBand(path, lu.LuAdd(x, ol), lu.LuAdd(y, ot), lu.LuSub(lu.LuSub(w, ol), orr), lu.LuSub(lu.LuSub(h, ot), ob), dbStepped(r0, r1, ol, ot), dbStepped(r1, r0, ot, ol), dbStepped(r2, r3, orr, ot), dbStepped(r3, r2, ot, orr), dbStepped(r4, r5, orr, ob), dbStepped(r5, r4, ob, orr), dbStepped(r6, r7, ol, ob), dbStepped(r7, r6, ob, ol), pt, pr, pb, pl, side)
 					var space int32 = BsSpace(borders, box, side)
 					var colour int32 = BsColour(borders, box, side)
 					if dbIsDark(style, side, ring) == 1 {
@@ -846,14 +1047,42 @@ func dbBands(borders *port.Cells, box int32, x int32, y int32, w int32, h int32,
 			}
 		}
 		if BsRuns(borders, box, side) == 1 {
-			wrote += dbRun(borders, box, side, x, y, w, h, top, right, bottom, left, path, quad, tape)
+			wrote += dbRun(borders, box, side, x, y, w, h, top, right, bottom, left, r0, r1, r2, r3, r4, r5, r6, r7, path, quad, tape)
 		}
 		side += 1
 	}
 	return wrote
 }
 
-func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func dbOutline(radii *port.Cells, box int32, x int32, y int32, w int32, h int32, path *port.Cells, quad *port.Cells) int32 {
+	// The border box as a path, its corners rounded by the box's used
+	// radii (D924) -- the painting area of `background-clip`'s initial
+	// `border-box`. Answers 1 when a corner is round, so a caller that
+	// needs a clip only for a round one can ask.
+	var round int32 = dbUsedRadii(radii, box, w, h, quad, path)
+	var r0 int32 = 0
+	var r1 int32 = 0
+	var r2 int32 = 0
+	var r3 int32 = 0
+	var r4 int32 = 0
+	var r5 int32 = 0
+	var r6 int32 = 0
+	var r7 int32 = 0
+	if port.CellsLen(path) >= 8 {
+		r0 = port.CellsAt(path, 0)
+		r1 = port.CellsAt(path, 1)
+		r2 = port.CellsAt(path, 2)
+		r3 = port.CellsAt(path, 3)
+		r4 = port.CellsAt(path, 4)
+		r5 = port.CellsAt(path, 5)
+		r6 = port.CellsAt(path, 6)
+		r7 = port.CellsAt(path, 7)
+	}
+	dbRoundRect(path, x, y, w, h, r0, r1, r2, r3, r4, r5, r6, r7)
+	return round
+}
+
+func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
 	//
@@ -896,18 +1125,35 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 				if phase == paint.PaBgColor() {
 					var space int32 = BgSpace(colours, box)
 					if space != BgNone() {
-						dbRect(path, x, y, w, h)
+						dbOutline(radii, box, x, y, w, h, path, quad)
 						var colour int32 = BgColour(colours, box)
 						displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, path)
 						wrote += 1
 					}
 				}
 				if phase == paint.PaBorder() {
-					var n int32 = dbBands(borders, box, x, y, w, h, path, quad, tape)
+					var n int32 = dbBands(borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += n
 				}
+				// A ROUND BOX'S IMAGE IS CLIPPED TO ITS CORNERS
+				// (D924), and the clip taken back off the tape
+				// when the box had no image to draw in it.
 				if phase == paint.PaBgImage() {
+					var before int32 = port.CellsLen(tape)
+					var round int32 = dbOutline(radii, box, x, y, w, h, path, quad)
+					if round == 1 {
+						displaylist.DlPutClip(tape, raster.RaNonzero(), path)
+					}
 					var t int32 = dbLattice(lattice, box, x, y, tape)
+					if t == 0 {
+						port.CellsDrop(tape, before)
+					}
+					if t > 0 {
+						if round == 1 {
+							displaylist.DlPutUnclip(tape)
+							wrote += 2
+						}
+					}
 					wrote += t
 				}
 				// A GROUP'S TWO ENDS (D918), at the box's opacity.
@@ -945,8 +1191,18 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 	return wrote
 }
 
-func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	var acc int32 = 7351
+	// BOX 0 HAS ROUND CORNERS (D924), four different radii, so the
+	// probe walks the arcs of a band and of a background in four
+	// languages; box 1 is past the end of the arena and square.
+	port.CellsDrop(radii, 0)
+	var rc int32 = 0
+	for rc < 8 {
+		port.CellsPush(radii, 0)
+		port.CellsPush(radii, 320+(rc*96))
+		rc += 1
+	}
 	port.CellsDrop(order, 0)
 	port.CellsDrop(placed, 0)
 	port.CellsDrop(frags, 0)
@@ -1163,7 +1419,7 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	}
 	var p int32 = 0
 	for p < 2 {
-		acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, p, wm.WmHorizontalTb(), path, quad, tape) + 1)
+		acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, p, wm.WmHorizontalTb(), path, quad, tape) + 1)
 		var n int32 = port.CellsLen(tape)
 		var i int32 = 0
 		for i < n {
@@ -1175,7 +1431,7 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	// AND THE VERTICAL MODE TOO, because `gm-width` is the identity
 	// in `horizontal-tb` and a probe that never left it could not
 	// tell a converted size from an unconverted one.
-	acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm.WmVerticalRl(), path, quad, tape) + 1)
+	acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, 0, wm.WmVerticalRl(), path, quad, tape) + 1)
 	var vn int32 = port.CellsLen(tape)
 	var vi int32 = 0
 	for vi < vn {

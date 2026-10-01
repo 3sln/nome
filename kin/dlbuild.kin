@@ -21,8 +21,9 @@
 ;; division the box model and the adjoining facts already use: the host reads the
 ;; declarations, kin does the arithmetic.
 (ns nome.dlbuild
-  (:require [nome.lang :refer [I32 Cells]]
-            [nome.port :refer [cells-len cells-at cells-push cells-drop]]
+  (:require [nome.lang :refer [I32 I64 Cells i64 i32]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               cells-set]]
             [nome.displaylist :refer [dl-put-fill dl-put-glyphs
                                       dl-put-image dl-put-tile dl-put-group
                                       dl-put-ungroup dl-put-clip
@@ -41,7 +42,8 @@
                                  bd-solid bd-dashed bd-dotted bd-double
                                  bd-groove bd-ridge bd-inset bd-outset
                                  bd-thirds bd-halves bd-run bd-mark]]
-            [nome.trig :refer [tg-sin tg-cos tg-turn tg-one]]
+            [nome.trig :refer [tg-sin tg-cos tg-turn tg-one tg-quarter]]
+            [nome.radius :refer [rd-used]]
             [nome.raster :refer [ra-nonzero]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
             [kin.lang :refer [defn return let set while if comment do and
@@ -720,6 +722,172 @@
     (return width))
   (return 0))
 
+;; ------------------------------------------------------------- the radii
+;;
+;; SIXTEEN CELLS PER BOX (D924): `border-radius`'s eight radii as `nome.radius`
+;; takes them -- a kind (`rd-length` or `rd-percent`) and a value for each, top
+;; left across and down, then top right, bottom right, bottom left. A box past
+;; the end of the arena has square corners, which is the initial value.
+
+(defn ^:pub ^I32 rr-stride [] (return 16))
+
+(defn ^I32 db-used-radii [^Cells radii ^I32 box ^I32 w ^I32 h
+                          ^:mut ^Cells scratch ^:mut ^Cells out]
+  (comment "The eight USED radii of `box` at `w` by `h` into `out` --")
+  (comment "§4.5's reduction applied by `rd-used`. Answers 1 when any of them")
+  (comment "is more than nought, so a square box keeps the square walk.")
+  (cells-drop scratch 0)
+  (cells-drop out 0)
+  (let [^I32 at (* box (rr-stride))]
+    (if (< box 0)
+      (return 0))
+    (if (> (+ at (rr-stride)) (cells-len radii))
+      (return 0))
+    (let [^:mut ^I32 k 0]
+      (while (< k (rr-stride))
+        (do (cells-push scratch (cells-at radii (+ at k)))
+            (set k (+ k 1)))))
+    (rd-used out scratch w h)
+    (let [^:mut ^I32 j 0
+          ^:mut ^I32 any 0]
+      (while (< j 8)
+        (do (if (> (cells-at out j) 0)
+              (set any 1))
+            (set j (+ j 1))))
+      (return any))))
+
+(defn ^I32 db-stepped [^I32 mine ^I32 other ^I32 wmine ^I32 wother]
+  (comment "One radius stepped inwards past a frame (§4.2: `the outer border")
+  (comment "radius minus the corresponding border thickness`), with D401's")
+  (comment "reading that EITHER of the pair at nothing squares the corner.")
+  (let [^I32 a (- mine wmine)
+        ^I32 o (- other wother)]
+    (if (< a 1)
+      (return 0))
+    (if (< o 1)
+      (return 0))
+    (return a)))
+
+(defn ^I32 db-turn-of [^I32 across ^I32 down]
+  (comment "Where a corner's transition is, as an angle from the end of its")
+  (comment "arc on the left or right edge: `bd-turn`'s rule, the quarter")
+  (comment "turn shared in the ratio of the two widths.")
+  (if (<= (+ across down) 0)
+    (return 0))
+  (return (i32 (quot (* (i64 (tg-quarter)) (i64 across))
+                     (i64 (+ across down))))))
+
+(defn ^I32 db-arc [^:mut ^Cells path ^I32 corner ^I32 cx ^I32 cy ^I32 rx
+                   ^I32 ry ^I32 t0 ^I32 t1]
+  (comment "Part of one corner's ellipse, from angle `t0` to `t1`, as points")
+  (comment "appended to `path`: ON THE ELLIPSE, from the sine table, and not")
+  (comment "on `rd-corner`'s cubic, because a part of a quarter is wanted and")
+  (comment "a cubic cannot be cut without another de Casteljau. Sixteen")
+  (comment "steps to the quarter, at least one. A corner with no radius is")
+  (comment "its one point. Answers how many points it appended.")
+  (let [^:mut ^I32 sx 1
+        ^:mut ^I32 sy 1]
+    (if (== corner 0)
+      (do (set sx -1) (set sy -1)))
+    (if (== corner 1)
+      (set sy -1))
+    (if (== corner 3)
+      (set sx -1))
+    (if (<= rx 0)
+      (do (cells-push path cx)
+          (cells-push path cy)
+          (return 1)))
+    (if (<= ry 0)
+      (do (cells-push path cx)
+          (cells-push path cy)
+          (return 1)))
+    (let [^:mut ^I32 span (- t1 t0)]
+      (if (< span 0)
+        (set span (- 0 span)))
+      (let [^:mut ^I32 steps (quot (+ (* span 16) (- (tg-quarter) 1)) (tg-quarter))
+            ^:mut ^I32 k 0]
+        (if (< steps 1)
+          (set steps 1))
+        (while (<= k steps)
+          (let [^I32 t (+ t0 (quot (* (- t1 t0) k) steps))]
+            (cells-push path (+ cx (* sx (lu-scale rx (tg-cos t) (tg-one)))))
+            (cells-push path (+ cy (* sy (lu-scale ry (tg-sin t) (tg-one)))))
+            (set k (+ k 1))))
+        (return (+ steps 1))))))
+
+(defn ^I32 db-round-rect [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h
+                          ^I32 r0 ^I32 r1 ^I32 r2 ^I32 r3 ^I32 r4 ^I32 r5
+                          ^I32 r6 ^I32 r7]
+  (comment "A box with rounded corners as one ring, clockwise from the top")
+  (comment "left corner's end on the left edge.")
+  (cells-drop path 0)
+  (cells-push path 1)
+  (cells-push path 0)
+  (let [^I32 q (tg-quarter)
+        ^I32 a (db-arc path 0 (+ x r0) (+ y r1) r0 r1 0 q)
+        ^I32 b (db-arc path 1 (- (+ x w) r2) (+ y r3) r2 r3 q 0)
+        ^I32 c (db-arc path 2 (- (+ x w) r4) (- (+ y h) r5) r4 r5 0 q)
+        ^I32 d (db-arc path 3 (+ x r6) (- (+ y h) r7) r6 r7 q 0)]
+    (cells-set path 1 (+ (+ a b) (+ c d))))
+  (return 0))
+
+(defn ^I32 db-round-band [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h
+                          ^I32 r0 ^I32 r1 ^I32 r2 ^I32 r3 ^I32 r4 ^I32 r5
+                          ^I32 r6 ^I32 r7 ^I32 top ^I32 right ^I32 bottom
+                          ^I32 left ^I32 side]
+  (comment "One side's band of a box with rounded corners, as one ring: the")
+  (comment "outer curve from the first corner's transition to the second's,")
+  (comment "and back along the INNER curve -- §4.2's padding edge, its radii")
+  (comment "the outer ones less the widths -- at the same two angles. The")
+  (comment "transition is `bd-turn`'s (D412). AT RADII OF NOTHING THIS IS")
+  (comment "`bd-side`'s trapezium exactly: each arc is its corner, and the")
+  (comment "inner corner is the padding box's.")
+  (let [^I32 q (tg-quarter)
+        ^I32 xi (+ x left)
+        ^I32 yi (+ y top)
+        ^I32 wi (- (- w left) right)
+        ^I32 hi (- (- h top) bottom)
+        ^I32 i0 (db-stepped r0 r1 left top)
+        ^I32 i1 (db-stepped r1 r0 top left)
+        ^I32 i2 (db-stepped r2 r3 right top)
+        ^I32 i3 (db-stepped r3 r2 top right)
+        ^I32 i4 (db-stepped r4 r5 right bottom)
+        ^I32 i5 (db-stepped r5 r4 bottom right)
+        ^I32 i6 (db-stepped r6 r7 left bottom)
+        ^I32 i7 (db-stepped r7 r6 bottom left)
+        ^I32 t0 (db-turn-of left top)
+        ^I32 t1 (db-turn-of right top)
+        ^I32 t2 (db-turn-of right bottom)
+        ^I32 t3 (db-turn-of left bottom)
+        ^:mut ^I32 n 0]
+    (cells-drop path 0)
+    (cells-push path 1)
+    (cells-push path 0)
+    (if (== side (bd-top))
+      (do (set n (+ n (db-arc path 0 (+ x r0) (+ y r1) r0 r1 t0 q)))
+          (set n (+ n (db-arc path 1 (- (+ x w) r2) (+ y r3) r2 r3 q t1)))
+          (set n (+ n (db-arc path 1 (- (+ xi wi) i2) (+ yi i3) i2 i3 t1 q)))
+          (set n (+ n (db-arc path 0 (+ xi i0) (+ yi i1) i0 i1 q t0)))))
+    (if (== side (bd-right))
+      (do (set n (+ n (db-arc path 1 (- (+ x w) r2) (+ y r3) r2 r3 t1 0)))
+          (set n (+ n (db-arc path 2 (- (+ x w) r4) (- (+ y h) r5) r4 r5 0 t2)))
+          (set n (+ n (db-arc path 2 (- (+ xi wi) i4) (- (+ yi hi) i5) i4 i5
+                              t2 0)))
+          (set n (+ n (db-arc path 1 (- (+ xi wi) i2) (+ yi i3) i2 i3 0 t1)))))
+    (if (== side (bd-bottom))
+      (do (set n (+ n (db-arc path 2 (- (+ x w) r4) (- (+ y h) r5) r4 r5 t2 q)))
+          (set n (+ n (db-arc path 3 (+ x r6) (- (+ y h) r7) r6 r7 q t3)))
+          (set n (+ n (db-arc path 3 (+ xi i6) (- (+ yi hi) i7) i6 i7 t3 q)))
+          (set n (+ n (db-arc path 2 (- (+ xi wi) i4) (- (+ yi hi) i5) i4 i5
+                              q t2)))))
+    (if (== side (bd-left))
+      (do (set n (+ n (db-arc path 3 (+ x r6) (- (+ y h) r7) r6 r7 t3 0)))
+          (set n (+ n (db-arc path 0 (+ x r0) (+ y r1) r0 r1 0 t0)))
+          (set n (+ n (db-arc path 0 (+ xi i0) (+ yi i1) i0 i1 t0 0)))
+          (set n (+ n (db-arc path 3 (+ xi i6) (- (+ yi hi) i7) i6 i7 0 t3)))))
+    (cells-set path 1 n))
+  (return 0))
+
 (defn ^I32 db-mark [^:mut ^Cells path ^I32 x ^I32 y ^I32 w ^I32 h ^I32 dot]
   (comment "One mark as a path: the rectangle for a dash, and for a dot the")
   (comment "circle inscribed in it -- §3.2's `a series of ROUND dots` -- as")
@@ -750,7 +918,9 @@
 
 (defn ^I32 db-run [^Cells borders ^I32 box ^I32 side ^I32 x ^I32 y ^I32 w
                    ^I32 h ^I32 top ^I32 right ^I32 bottom ^I32 left
-                   ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+                   ^I32 r0 ^I32 r1 ^I32 r2 ^I32 r3 ^I32 r4 ^I32 r5 ^I32 r6
+                   ^I32 r7 ^:mut ^Cells path ^:mut ^Cells quad
+                   ^:mut ^Cells tape]
   (comment "A `dotted` or `dashed` side, as its band for a CLIP and its marks")
   (comment "as fills inside it. Answers how many commands it wrote.")
   (comment "")
@@ -778,8 +948,8 @@
           ^I32 mark (cells-at quad 1)
           ^I32 space (bs-space borders box side)
           ^I32 colour (bs-colour borders box side)]
-      (bd-side quad x y w h top right bottom left side)
-      (db-ring path quad)
+      (db-round-band path x y w h r0 r1 r2 r3 r4 r5 r6 r7 top right bottom
+                     left side)
       (dl-put-clip tape (ra-nonzero) path)
       (set wrote 1)
       (let [^:mut ^I32 i 0]
@@ -801,8 +971,9 @@
       (dl-put-unclip tape)
       (return (+ wrote 1)))))
 
-(defn ^I32 db-bands [^Cells borders ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
-                     ^:mut ^Cells path ^:mut ^Cells quad ^:mut ^Cells tape]
+(defn ^I32 db-bands [^Cells borders ^Cells radii ^I32 box ^I32 x ^I32 y
+                     ^I32 w ^I32 h ^:mut ^Cells path ^:mut ^Cells quad
+                     ^:mut ^Cells tape]
   (comment "One box's border, as up to four bands. Answers how many it wrote.")
   (comment "")
   (comment "FOUR FILLS AND NOT ONE, because §4.4's transition is a LINE each")
@@ -819,6 +990,16 @@
         ^I32 left (bs-width borders box (bd-left))
         ^:mut ^I32 side 0
         ^:mut ^I32 wrote 0]
+    (comment "THE USED RADII FIRST (D924), read into eight locals because the")
+    (comment "two scratch arenas they arrive in are the ones the walk draws in.")
+    (db-used-radii radii box w h quad path)
+    (let [^:mut ^I32 r0 0 ^:mut ^I32 r1 0 ^:mut ^I32 r2 0 ^:mut ^I32 r3 0
+          ^:mut ^I32 r4 0 ^:mut ^I32 r5 0 ^:mut ^I32 r6 0 ^:mut ^I32 r7 0]
+      (if (>= (cells-len path) 8)
+        (do (set r0 (cells-at path 0)) (set r1 (cells-at path 1))
+            (set r2 (cells-at path 2)) (set r3 (cells-at path 3))
+            (set r4 (cells-at path 4)) (set r5 (cells-at path 5))
+            (set r6 (cells-at path 6)) (set r7 (cells-at path 7))))
     (comment "A SIDE IS ONE OR TWO BANDS (D921). Part 0 is on the border box;")
     (comment "part 1 is on the border box INSET by the side's width less the")
     (comment "part, so `double`'s inner line and `groove`'s inner half sit")
@@ -848,11 +1029,21 @@
                                 (set orr (lu-sub right pr))
                                 (set ob (lu-sub bottom pb))
                                 (set ol (lu-sub left pl))))
-                          (bd-side quad (lu-add x ol) (lu-add y ot)
-                                   (lu-sub (lu-sub w ol) orr)
-                                   (lu-sub (lu-sub h ot) ob)
-                                   pt pr pb pl side)
-                          (db-ring path quad)
+                          (comment "A PART'S OUTER CURVE IS THE BOX'S STEPPED")
+                          (comment "IN BY ITS OFFSET, as §4.2 steps the padding")
+                          (comment "edge's in by the border.")
+                          (db-round-band path (lu-add x ol) (lu-add y ot)
+                                         (lu-sub (lu-sub w ol) orr)
+                                         (lu-sub (lu-sub h ot) ob)
+                                         (db-stepped r0 r1 ol ot)
+                                         (db-stepped r1 r0 ot ol)
+                                         (db-stepped r2 r3 orr ot)
+                                         (db-stepped r3 r2 ot orr)
+                                         (db-stepped r4 r5 orr ob)
+                                         (db-stepped r5 r4 ob orr)
+                                         (db-stepped r6 r7 ol ob)
+                                         (db-stepped r7 r6 ob ol)
+                                         pt pr pb pl side)
                           (let [^I32 space (bs-space borders box side)
                                 ^:mut ^I32 colour (bs-colour borders box side)]
                             (if (== (db-is-dark style side ring) 1)
@@ -862,12 +1053,31 @@
                     (set ring (+ ring 1))))))
           (if (== (bs-runs borders box side) 1)
             (set wrote (+ wrote (db-run borders box side x y w h top right
-                                        bottom left path quad tape))))
-          (set side (+ side 1))))
+                                        bottom left r0 r1 r2 r3 r4 r5 r6 r7
+                                        path quad tape))))
+          (set side (+ side 1)))))
     (return wrote)))
 
+(defn ^I32 db-outline [^Cells radii ^I32 box ^I32 x ^I32 y ^I32 w ^I32 h
+                       ^:mut ^Cells path ^:mut ^Cells quad]
+  (comment "The border box as a path, its corners rounded by the box's used")
+  (comment "radii (D924) -- the painting area of `background-clip`'s initial")
+  (comment "`border-box`. Answers 1 when a corner is round, so a caller that")
+  (comment "needs a clip only for a round one can ask.")
+  (let [^I32 round (db-used-radii radii box w h quad path)
+        ^:mut ^I32 r0 0 ^:mut ^I32 r1 0 ^:mut ^I32 r2 0 ^:mut ^I32 r3 0
+        ^:mut ^I32 r4 0 ^:mut ^I32 r5 0 ^:mut ^I32 r6 0 ^:mut ^I32 r7 0]
+    (if (>= (cells-len path) 8)
+      (do (set r0 (cells-at path 0)) (set r1 (cells-at path 1))
+          (set r2 (cells-at path 2)) (set r3 (cells-at path 3))
+          (set r4 (cells-at path 4)) (set r5 (cells-at path 5))
+          (set r6 (cells-at path 6)) (set r7 (cells-at path 7))))
+    (db-round-rect path x y w h r0 r1 r2 r3 r4 r5 r6 r7)
+    (return round)))
+
 (defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells frags
-                          ^Cells colours ^Cells borders ^Cells texts
+                          ^Cells colours ^Cells borders ^Cells radii
+                          ^Cells texts
                           ^Cells runs ^Cells images ^Cells lattice
                           ^I32 page ^I32 mode
                           ^:mut ^Cells path ^:mut ^Cells quad
@@ -915,18 +1125,31 @@
                     (if (== phase (pa-bg-color))
                       (let [^I32 space (bg-space colours box)]
                         (if (!= space (bg-none))
-                          (do (db-rect path x y w h)
+                          (do (db-outline radii box x y w h path quad)
                               (let [^I32 colour (bg-colour colours box)]
                                 (dl-put-fill tape (ra-nonzero) space colour
                                              path))
                               (set wrote (+ wrote 1))))))
                     (if (== phase (pa-border))
-                      (let [^I32 n (db-bands borders box x y w h path quad
-                                             tape)]
+                      (let [^I32 n (db-bands borders radii box x y w h path
+                                             quad tape)]
                         (set wrote (+ wrote n))))
+                    (comment "A ROUND BOX'S IMAGE IS CLIPPED TO ITS CORNERS")
+                    (comment "(D924), and the clip taken back off the tape")
+                    (comment "when the box had no image to draw in it.")
                     (if (== phase (pa-bg-image))
-                      (let [^I32 t (db-lattice lattice box x y tape)]
-                        (set wrote (+ wrote t))))
+                      (let [^I32 before (cells-len tape)
+                            ^I32 round (db-outline radii box x y w h path quad)]
+                        (if (== round 1)
+                          (dl-put-clip tape (ra-nonzero) path))
+                        (let [^I32 t (db-lattice lattice box x y tape)]
+                          (if (== t 0)
+                            (cells-drop tape before))
+                          (if (> t 0)
+                            (if (== round 1)
+                              (do (dl-put-unclip tape)
+                                  (set wrote (+ wrote 2)))))
+                          (set wrote (+ wrote t)))))
                     (comment "A GROUP'S TWO ENDS (D918), at the box's opacity.")
                     (comment "Both ask the SAME box's placement, so on a page")
                     (comment "the group lands on they pair, and on one it")
@@ -967,11 +1190,21 @@
 ;; that one order serves every page and a probe over one page would not see it.
 (defn ^:pub ^I32 probe [^:mut ^Cells order ^:mut ^Cells placed
                         ^:mut ^Cells frags ^:mut ^Cells colours
-                        ^:mut ^Cells borders ^:mut ^Cells texts
+                        ^:mut ^Cells borders ^:mut ^Cells radii
+                        ^:mut ^Cells texts
                         ^:mut ^Cells runs ^:mut ^Cells images
                         ^:mut ^Cells lattice ^:mut ^Cells path
                         ^:mut ^Cells quad ^:mut ^Cells tape]
   (let [^:mut ^I32 acc 7351]
+    (comment "BOX 0 HAS ROUND CORNERS (D924), four different radii, so the")
+    (comment "probe walks the arcs of a band and of a background in four")
+    (comment "languages; box 1 is past the end of the arena and square.")
+    (cells-drop radii 0)
+    (let [^:mut ^I32 rc 0]
+      (while (< rc 8)
+        (do (cells-push radii 0)
+            (cells-push radii (+ 320 (* rc 96)))
+            (set rc (+ rc 1)))))
     (cells-drop order 0)
     (cells-drop placed 0)
     (cells-drop frags 0)
@@ -1114,8 +1347,8 @@
     (let [^:mut ^I32 p 0]
       (while (< p 2)
         (do (set acc (+ (* acc 31)
-                        (+ (db-page order placed frags colours borders texts
-                                    runs images lattice p (wm-horizontal-tb)
+                        (+ (db-page order placed frags colours borders radii
+                                    texts runs images lattice p (wm-horizontal-tb)
                                     path quad tape)
                            1)))
             (let [^I32 n (cells-len tape)
@@ -1128,8 +1361,9 @@
       (comment "in `horizontal-tb` and a probe that never left it could not")
       (comment "tell a converted size from an unconverted one.")
       (set acc (+ (* acc 31)
-                  (+ (db-page order placed frags colours borders texts runs
-                              images lattice 0 (wm-vertical-rl) path quad tape)
+                  (+ (db-page order placed frags colours borders radii texts
+                              runs images lattice 0 (wm-vertical-rl) path quad
+                              tape)
                      1)))
       (let [^I32 vn (cells-len tape)
             ^:mut ^I32 vi 0]

@@ -2818,6 +2818,47 @@ public sealed class Document {
     /// beyond the band itself: `BdSide` cuts the TOP band's ends by the left and
     /// right widths, so a `none` side that kept its width would mitre the top
     /// against a band that is not there.
+    /// <summary>`nome.dlbuild`'s radii arena (D924); see the Go host's
+    /// `Radii`.</summary>
+    public int Radii(nome.Engine e, nome.Port.Cells outp) {
+        int n = BoxCount(e);
+        string[] corners = new string[] {"top-left", "top-right", "bottom-right", "bottom-left"};
+        nome.Port.CellsDrop(outp, 0);
+        for (int b = 0; b < n; b++) {
+            int el = BoxAt(e, b, nome.Boxtree.BfEl());
+            foreach (string c in corners) {
+                string prop = "border-" + c + "-radius";
+                string[] vals = new string[0];
+                if (el >= 0 && !Hidden(el)) {
+                    vals = Value(el, prop).Split((char[]) null,
+                        System.StringSplitOptions.RemoveEmptyEntries);
+                }
+                if (vals.Length == 1) vals = new string[] {vals[0], vals[0]};
+                for (int k = 0; k < 2; k++) {
+                    int kind = nome.Radius.RdLength();
+                    int val = 0;
+                    if (vals.Length == 2) {
+                        if (vals[k].EndsWith("%")) {
+                            if (double.TryParse(vals[k].Substring(0, vals[k].Length - 1),
+                                    System.Globalization.NumberStyles.Float,
+                                    System.Globalization.CultureInfo.InvariantCulture,
+                                    out double f) && f > 0) {
+                                kind = nome.Radius.RdPercent();
+                                val = (int) System.Math.Round(f * 100);
+                            }
+                        } else {
+                            int v = LengthIn(el, prop, vals[k]);
+                            if (v > 0) val = v;
+                        }
+                    }
+                    nome.Port.CellsPush(outp, kind);
+                    nome.Port.CellsPush(outp, val);
+                }
+            }
+        }
+        return n;
+    }
+
     public int Borders(nome.Engine e, nome.Port.Cells outp) {
         int n = BoxCount(e);
         string[] sides = new string[] {"top", "right", "bottom", "left"};
@@ -3908,19 +3949,26 @@ public sealed class Document {
         if (from >= to) {
             return new byte[0];
         }
-        int start = nome.Port.CellsAt(s.Toks, from + 1);
-        int end = start;
+        // EACH TOKEN'S OWN TEXT, joined by a space where two are not adjacent
+        // (D924); see the Go host's `declText`.
+        var outb = new System.Collections.Generic.List<byte>();
+        int prev = -1;
         for (int i = from; i < to; i += 3) {
             if (nome.Port.CellsAt(s.Toks, i) >= 25) {
                 continue;
             }
-            int e = nome.Port.CellsAt(s.Toks, i + 1)
-                    + nome.Port.CellsAt(s.Toks, i + 2);
-            if (e > end) {
-                end = e;
+            int st = nome.Port.CellsAt(s.Toks, i + 1);
+            int en = st + nome.Port.CellsAt(s.Toks, i + 2);
+            if (prev >= 0 && st != prev) {
+                outb.Add((byte) ' ');
             }
+            for (int k = st; k < en; k++) {
+                outb.Add(s.Src[k]);
+            }
+            prev = en;
         }
-        return nome.Resolver.Trim(nome.Resolver.Slice(s.Src, start, end));
+        byte[] all = outb.ToArray();
+        return nome.Resolver.Trim(nome.Resolver.Slice(all, 0, all.Length));
     }
 
     // The substitution bound to this document's arenas.

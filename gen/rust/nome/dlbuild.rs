@@ -8,6 +8,7 @@ use crate::nome::geom::*;
 use crate::nome::lu::*;
 use crate::nome::objectfit::*;
 use crate::nome::paint::*;
+use crate::nome::radius::*;
 use crate::nome::raster::*;
 use crate::nome::round::*;
 use crate::nome::trig::*;
@@ -632,6 +633,177 @@ pub(crate) fn db_part(mut quad: &mut crate::port::Cells, width: i32, style: i32,
     }
     return 0;
 }
+pub fn rr_stride() -> i32 {
+    return 16;
+}
+pub(crate) fn db_used_radii(radii: &mut crate::port::Cells, r#box: i32, w: i32, h: i32, mut scratch: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // The eight USED radii of `box` at `w` by `h` into `out` --
+    // §4.5's reduction applied by `rd-used`. Answers 1 when any of them
+    // is more than nought, so a square box keeps the square walk.
+    crate::port::cells_drop(scratch, 0);
+    crate::port::cells_drop(out, 0);
+    let at: i32 = r#box * rr_stride();
+    if r#box < 0 {
+        return 0;
+    }
+    if (at + rr_stride()) > crate::port::cells_len(radii) {
+        return 0;
+    }
+    let mut k: i32 = 0;
+    while k < rr_stride() {
+        crate::port::cells_push(scratch, crate::port::cells_at(radii, at + k));
+        k += 1;
+    }
+    rd_used(out, scratch, w, h);
+    let mut j: i32 = 0;
+    let mut any: i32 = 0;
+    while j < 8 {
+        if crate::port::cells_at(out, j) > 0 {
+            any = 1;
+        }
+        j += 1;
+    }
+    return any;
+}
+pub(crate) fn db_stepped(mine: i32, other: i32, wmine: i32, wother: i32) -> i32 {
+    // One radius stepped inwards past a frame (§4.2: `the outer border
+    // radius minus the corresponding border thickness`), with D401's
+    // reading that EITHER of the pair at nothing squares the corner.
+    let a: i32 = mine - wmine;
+    let o: i32 = other - wother;
+    if a < 1 {
+        return 0;
+    }
+    if o < 1 {
+        return 0;
+    }
+    return a;
+}
+pub(crate) fn db_turn_of(across: i32, down: i32) -> i32 {
+    // Where a corner's transition is, as an angle from the end of its
+    // arc on the left or right edge: `bd-turn`'s rule, the quarter
+    // turn shared in the ratio of the two widths.
+    if (across + down) <= 0 {
+        return 0;
+    }
+    return (((tg_quarter() as i64) * (across as i64)) / ((across + down) as i64)) as i32;
+}
+pub(crate) fn db_arc(mut path: &mut crate::port::Cells, corner: i32, cx: i32, cy: i32, rx: i32, ry: i32, t0: i32, t1: i32) -> i32 {
+    // Part of one corner's ellipse, from angle `t0` to `t1`, as points
+    // appended to `path`: ON THE ELLIPSE, from the sine table, and not
+    // on `rd-corner`'s cubic, because a part of a quarter is wanted and
+    // a cubic cannot be cut without another de Casteljau. Sixteen
+    // steps to the quarter, at least one. A corner with no radius is
+    // its one point. Answers how many points it appended.
+    let mut sx: i32 = 1;
+    let mut sy: i32 = 1;
+    if corner == 0 {
+        sx = -1;
+        sy = -1;
+    }
+    if corner == 1 {
+        sy = -1;
+    }
+    if corner == 3 {
+        sx = -1;
+    }
+    if rx <= 0 {
+        crate::port::cells_push(path, cx);
+        crate::port::cells_push(path, cy);
+        return 1;
+    }
+    if ry <= 0 {
+        crate::port::cells_push(path, cx);
+        crate::port::cells_push(path, cy);
+        return 1;
+    }
+    let mut span: i32 = t1 - t0;
+    if span < 0 {
+        span = 0 - span;
+    }
+    let mut steps: i32 = ((span * 16) + (tg_quarter() - 1)) / tg_quarter();
+    let mut k: i32 = 0;
+    if steps < 1 {
+        steps = 1;
+    }
+    while k <= steps {
+        let t: i32 = t0 + (((t1 - t0) * k) / steps);
+        crate::port::cells_push(path, cx + (sx * lu_scale(rx, tg_cos(t), tg_one())));
+        crate::port::cells_push(path, cy + (sy * lu_scale(ry, tg_sin(t), tg_one())));
+        k += 1;
+    }
+    return steps + 1;
+}
+pub(crate) fn db_round_rect(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, r0: i32, r1: i32, r2: i32, r3: i32, r4: i32, r5: i32, r6: i32, r7: i32) -> i32 {
+    // A box with rounded corners as one ring, clockwise from the top
+    // left corner's end on the left edge.
+    crate::port::cells_drop(path, 0);
+    crate::port::cells_push(path, 1);
+    crate::port::cells_push(path, 0);
+    let q: i32 = tg_quarter();
+    let a: i32 = db_arc(path, 0, x + r0, y + r1, r0, r1, 0, q);
+    let b: i32 = db_arc(path, 1, (x + w) - r2, y + r3, r2, r3, q, 0);
+    let c: i32 = db_arc(path, 2, (x + w) - r4, (y + h) - r5, r4, r5, 0, q);
+    let d: i32 = db_arc(path, 3, x + r6, (y + h) - r7, r6, r7, q, 0);
+    crate::port::cells_set(path, 1, (a + b) + (c + d));
+    return 0;
+}
+pub(crate) fn db_round_band(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, r0: i32, r1: i32, r2: i32, r3: i32, r4: i32, r5: i32, r6: i32, r7: i32, top: i32, right: i32, bottom: i32, left: i32, side: i32) -> i32 {
+    // One side's band of a box with rounded corners, as one ring: the
+    // outer curve from the first corner's transition to the second's,
+    // and back along the INNER curve -- §4.2's padding edge, its radii
+    // the outer ones less the widths -- at the same two angles. The
+    // transition is `bd-turn`'s (D412). AT RADII OF NOTHING THIS IS
+    // `bd-side`'s trapezium exactly: each arc is its corner, and the
+    // inner corner is the padding box's.
+    let q: i32 = tg_quarter();
+    let xi: i32 = x + left;
+    let yi: i32 = y + top;
+    let wi: i32 = (w - left) - right;
+    let hi: i32 = (h - top) - bottom;
+    let i0: i32 = db_stepped(r0, r1, left, top);
+    let i1: i32 = db_stepped(r1, r0, top, left);
+    let i2: i32 = db_stepped(r2, r3, right, top);
+    let i3: i32 = db_stepped(r3, r2, top, right);
+    let i4: i32 = db_stepped(r4, r5, right, bottom);
+    let i5: i32 = db_stepped(r5, r4, bottom, right);
+    let i6: i32 = db_stepped(r6, r7, left, bottom);
+    let i7: i32 = db_stepped(r7, r6, bottom, left);
+    let t0: i32 = db_turn_of(left, top);
+    let t1: i32 = db_turn_of(right, top);
+    let t2: i32 = db_turn_of(right, bottom);
+    let t3: i32 = db_turn_of(left, bottom);
+    let mut n: i32 = 0;
+    crate::port::cells_drop(path, 0);
+    crate::port::cells_push(path, 1);
+    crate::port::cells_push(path, 0);
+    if side == bd_top() {
+        n += db_arc(path, 0, x + r0, y + r1, r0, r1, t0, q);
+        n += db_arc(path, 1, (x + w) - r2, y + r3, r2, r3, q, t1);
+        n += db_arc(path, 1, (xi + wi) - i2, yi + i3, i2, i3, t1, q);
+        n += db_arc(path, 0, xi + i0, yi + i1, i0, i1, q, t0);
+    }
+    if side == bd_right() {
+        n += db_arc(path, 1, (x + w) - r2, y + r3, r2, r3, t1, 0);
+        n += db_arc(path, 2, (x + w) - r4, (y + h) - r5, r4, r5, 0, t2);
+        n += db_arc(path, 2, (xi + wi) - i4, (yi + hi) - i5, i4, i5, t2, 0);
+        n += db_arc(path, 1, (xi + wi) - i2, yi + i3, i2, i3, 0, t1);
+    }
+    if side == bd_bottom() {
+        n += db_arc(path, 2, (x + w) - r4, (y + h) - r5, r4, r5, t2, q);
+        n += db_arc(path, 3, x + r6, (y + h) - r7, r6, r7, q, t3);
+        n += db_arc(path, 3, xi + i6, (yi + hi) - i7, i6, i7, t3, q);
+        n += db_arc(path, 2, (xi + wi) - i4, (yi + hi) - i5, i4, i5, q, t2);
+    }
+    if side == bd_left() {
+        n += db_arc(path, 3, x + r6, (y + h) - r7, r6, r7, t3, 0);
+        n += db_arc(path, 0, x + r0, y + r1, r0, r1, 0, t0);
+        n += db_arc(path, 0, xi + i0, yi + i1, i0, i1, t0, 0);
+        n += db_arc(path, 3, xi + i6, (yi + hi) - i7, i6, i7, 0, t3);
+    }
+    crate::port::cells_set(path, 1, n);
+    return 0;
+}
 pub(crate) fn db_mark(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32, h: i32, dot: i32) -> i32 {
     // One mark as a path: the rectangle for a dash, and for a dot the
     // circle inscribed in it -- §3.2's `a series of ROUND dots` -- as
@@ -666,7 +838,7 @@ pub(crate) fn db_mark(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32,
     }
     return 0;
 }
-pub(crate) fn db_run(borders: &mut crate::port::Cells, r#box: i32, side: i32, x: i32, y: i32, w: i32, h: i32, top: i32, right: i32, bottom: i32, left: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_run(borders: &mut crate::port::Cells, r#box: i32, side: i32, x: i32, y: i32, w: i32, h: i32, top: i32, right: i32, bottom: i32, left: i32, r0: i32, r1: i32, r2: i32, r3: i32, r4: i32, r5: i32, r6: i32, r7: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // A `dotted` or `dashed` side, as its band for a CLIP and its marks
     // as fills inside it. Answers how many commands it wrote.
     // 
@@ -698,8 +870,7 @@ pub(crate) fn db_run(borders: &mut crate::port::Cells, r#box: i32, side: i32, x:
     let mark: i32 = crate::port::cells_at(quad, 1);
     let space: i32 = bs_space(borders, r#box, side);
     let colour: i32 = bs_colour(borders, r#box, side);
-    bd_side(quad, x, y, w, h, top, right, bottom, left, side);
-    db_ring(path, quad);
+    db_round_band(path, x, y, w, h, r0, r1, r2, r3, r4, r5, r6, r7, top, right, bottom, left, side);
     dl_put_clip(tape, ra_nonzero(), path);
     wrote = 1;
     let mut i: i32 = 0;
@@ -726,7 +897,7 @@ pub(crate) fn db_run(borders: &mut crate::port::Cells, r#box: i32, side: i32, x:
     dl_put_unclip(tape);
     return wrote + 1;
 }
-pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_bands(borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's border, as up to four bands. Answers how many it wrote.
     // 
     // FOUR FILLS AND NOT ONE, because §4.4's transition is a LINE each
@@ -743,6 +914,27 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: 
     let left: i32 = bs_width(borders, r#box, bd_left());
     let mut side: i32 = 0;
     let mut wrote: i32 = 0;
+    // THE USED RADII FIRST (D924), read into eight locals because the
+    // two scratch arenas they arrive in are the ones the walk draws in.
+    db_used_radii(radii, r#box, w, h, quad, path);
+    let mut r0: i32 = 0;
+    let mut r1: i32 = 0;
+    let mut r2: i32 = 0;
+    let mut r3: i32 = 0;
+    let mut r4: i32 = 0;
+    let mut r5: i32 = 0;
+    let mut r6: i32 = 0;
+    let mut r7: i32 = 0;
+    if crate::port::cells_len(path) >= 8 {
+        r0 = crate::port::cells_at(path, 0);
+        r1 = crate::port::cells_at(path, 1);
+        r2 = crate::port::cells_at(path, 2);
+        r3 = crate::port::cells_at(path, 3);
+        r4 = crate::port::cells_at(path, 4);
+        r5 = crate::port::cells_at(path, 5);
+        r6 = crate::port::cells_at(path, 6);
+        r7 = crate::port::cells_at(path, 7);
+    }
     // A SIDE IS ONE OR TWO BANDS (D921). Part 0 is on the border box;
     // part 1 is on the border box INSET by the side's width less the
     // part, so `double`'s inner line and `groove`'s inner half sit
@@ -773,8 +965,10 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: 
                         ob = lu_sub(bottom, pb);
                         ol = lu_sub(left, pl);
                     }
-                    bd_side(quad, lu_add(x, ol), lu_add(y, ot), lu_sub(lu_sub(w, ol), orr), lu_sub(lu_sub(h, ot), ob), pt, pr, pb, pl, side);
-                    db_ring(path, quad);
+                    // A PART'S OUTER CURVE IS THE BOX'S STEPPED
+                    // IN BY ITS OFFSET, as §4.2 steps the padding
+                    // edge's in by the border.
+                    db_round_band(path, lu_add(x, ol), lu_add(y, ot), lu_sub(lu_sub(w, ol), orr), lu_sub(lu_sub(h, ot), ob), db_stepped(r0, r1, ol, ot), db_stepped(r1, r0, ot, ol), db_stepped(r2, r3, orr, ot), db_stepped(r3, r2, ot, orr), db_stepped(r4, r5, orr, ob), db_stepped(r5, r4, ob, orr), db_stepped(r6, r7, ol, ob), db_stepped(r7, r6, ob, ol), pt, pr, pb, pl, side);
                     let space: i32 = bs_space(borders, r#box, side);
                     let mut colour: i32 = bs_colour(borders, r#box, side);
                     if db_is_dark(style, side, ring) == 1 {
@@ -787,13 +981,40 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, r#box: i32, x: i32, y: 
             }
         }
         if bs_runs(borders, r#box, side) == 1 {
-            wrote += db_run(borders, r#box, side, x, y, w, h, top, right, bottom, left, path, quad, tape);
+            wrote += db_run(borders, r#box, side, x, y, w, h, top, right, bottom, left, r0, r1, r2, r3, r4, r5, r6, r7, path, quad, tape);
         }
         side += 1;
     }
     return wrote;
 }
-pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_outline(radii: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, w: i32, h: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells) -> i32 {
+    // The border box as a path, its corners rounded by the box's used
+    // radii (D924) -- the painting area of `background-clip`'s initial
+    // `border-box`. Answers 1 when a corner is round, so a caller that
+    // needs a clip only for a round one can ask.
+    let round: i32 = db_used_radii(radii, r#box, w, h, quad, path);
+    let mut r0: i32 = 0;
+    let mut r1: i32 = 0;
+    let mut r2: i32 = 0;
+    let mut r3: i32 = 0;
+    let mut r4: i32 = 0;
+    let mut r5: i32 = 0;
+    let mut r6: i32 = 0;
+    let mut r7: i32 = 0;
+    if crate::port::cells_len(path) >= 8 {
+        r0 = crate::port::cells_at(path, 0);
+        r1 = crate::port::cells_at(path, 1);
+        r2 = crate::port::cells_at(path, 2);
+        r3 = crate::port::cells_at(path, 3);
+        r4 = crate::port::cells_at(path, 4);
+        r5 = crate::port::cells_at(path, 5);
+        r6 = crate::port::cells_at(path, 6);
+        r7 = crate::port::cells_at(path, 7);
+    }
+    db_round_rect(path, x, y, w, h, r0, r1, r2, r3, r4, r5, r6, r7);
+    return round;
+}
+pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
     // 
@@ -836,18 +1057,35 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
                 if phase == pa_bg_color() {
                     let space: i32 = bg_space(colours, r#box);
                     if space != bg_none() {
-                        db_rect(path, x, y, w, h);
+                        db_outline(radii, r#box, x, y, w, h, path, quad);
                         let colour: i32 = bg_colour(colours, r#box);
                         dl_put_fill(tape, ra_nonzero(), space, colour, path);
                         wrote += 1;
                     }
                 }
                 if phase == pa_border() {
-                    let n: i32 = db_bands(borders, r#box, x, y, w, h, path, quad, tape);
+                    let n: i32 = db_bands(borders, radii, r#box, x, y, w, h, path, quad, tape);
                     wrote += n;
                 }
+                // A ROUND BOX'S IMAGE IS CLIPPED TO ITS CORNERS
+                // (D924), and the clip taken back off the tape
+                // when the box had no image to draw in it.
                 if phase == pa_bg_image() {
+                    let before: i32 = crate::port::cells_len(tape);
+                    let round: i32 = db_outline(radii, r#box, x, y, w, h, path, quad);
+                    if round == 1 {
+                        dl_put_clip(tape, ra_nonzero(), path);
+                    }
                     let t: i32 = db_lattice(lattice, r#box, x, y, tape);
+                    if t == 0 {
+                        crate::port::cells_drop(tape, before);
+                    }
+                    if t > 0 {
+                        if round == 1 {
+                            dl_put_unclip(tape);
+                            wrote += 2;
+                        }
+                    }
                     wrote += t;
                 }
                 // A GROUP'S TWO ENDS (D918), at the box's opacity.
@@ -884,8 +1122,18 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
     }
     return wrote;
 }
-pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let mut acc: i32 = 7351;
+    // BOX 0 HAS ROUND CORNERS (D924), four different radii, so the
+    // probe walks the arcs of a band and of a background in four
+    // languages; box 1 is past the end of the arena and square.
+    crate::port::cells_drop(radii, 0);
+    let mut rc: i32 = 0;
+    while rc < 8 {
+        crate::port::cells_push(radii, 0);
+        crate::port::cells_push(radii, 320 + (rc * 96));
+        rc += 1;
+    }
     crate::port::cells_drop(order, 0);
     crate::port::cells_drop(placed, 0);
     crate::port::cells_drop(frags, 0);
@@ -1102,7 +1350,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     }
     let mut p: i32 = 0;
     while p < 2 {
-        acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, images, lattice, p, wm_horizontal_tb(), path, quad, tape) + 1);
+        acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, p, wm_horizontal_tb(), path, quad, tape) + 1);
         let n: i32 = crate::port::cells_len(tape);
         let mut i: i32 = 0;
         while i < n {
@@ -1114,7 +1362,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
     // in `horizontal-tb` and a probe that never left it could not
     // tell a converted size from an unconverted one.
-    acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, texts, runs, images, lattice, 0, wm_vertical_rl(), path, quad, tape) + 1);
+    acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, 0, wm_vertical_rl(), path, quad, tape) + 1);
     let vn: i32 = crate::port::cells_len(tape);
     let mut vi: i32 = 0;
     while vi < vn {

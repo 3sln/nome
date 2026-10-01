@@ -2171,6 +2171,48 @@ public final class Document {
      * widths, so a `none` side that kept its width would mitre the top against a
      * band that is not there.
      */
+    /** `nome.dlbuild`'s radii arena (D924); see the Go host's `Radii`. */
+    public int radii(nome.Engine e, nome.Port.Cells out) {
+        int n = boxCount(e);
+        String[] corners = new String[] {"top-left", "top-right", "bottom-right", "bottom-left"};
+        nome.Port.cellsDrop(out, 0);
+        for (int b = 0; b < n; b++) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            for (String c : corners) {
+                String prop = "border-" + c + "-radius";
+                String[] vals = new String[0];
+                if (el >= 0 && !hidden(el)) {
+                    String t = value(el, prop).trim();
+                    if (!t.isEmpty()) vals = t.split("\\s+");
+                }
+                if (vals.length == 1) vals = new String[] {vals[0], vals[0]};
+                for (int k = 0; k < 2; k++) {
+                    int kind = nome.Radius.rdLength();
+                    int val = 0;
+                    if (vals.length == 2) {
+                        if (vals[k].endsWith("%")) {
+                            try {
+                                double f = Double.parseDouble(vals[k].substring(0, vals[k].length() - 1));
+                                if (f > 0) {
+                                    kind = nome.Radius.rdPercent();
+                                    val = (int) Math.round(f * 100);
+                                }
+                            } catch (NumberFormatException ex) {
+                                // not a percentage: no radius
+                            }
+                        } else {
+                            int v = lengthIn(el, prop, vals[k]);
+                            if (v > 0) val = v;
+                        }
+                    }
+                    nome.Port.cellsPush(out, kind);
+                    nome.Port.cellsPush(out, val);
+                }
+            }
+        }
+        return n;
+    }
+
     public int borders(nome.Engine e, nome.Port.Cells out) {
         int n = boxCount(e);
         String[] sides = new String[] {"top", "right", "bottom", "left"};
@@ -5035,19 +5077,24 @@ public final class Document {
         if (from >= to) {
             return new byte[0];
         }
-        int start = nome.Port.cellsAt(s.toks, from + 1);
-        int end = start;
+        // EACH TOKEN'S OWN TEXT, joined by a space where two are not adjacent
+        // (D924); see the Go host's `declText`.
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        int prev = -1;
         for (int i = from; i < to; i += 3) {
             if (nome.Port.cellsAt(s.toks, i) >= 25) {
                 continue;
             }
-            int e = nome.Port.cellsAt(s.toks, i + 1)
-                    + nome.Port.cellsAt(s.toks, i + 2);
-            if (e > end) {
-                end = e;
+            int st = nome.Port.cellsAt(s.toks, i + 1);
+            int en = st + nome.Port.cellsAt(s.toks, i + 2);
+            if (prev >= 0 && st != prev) {
+                out.write(' ');
             }
+            out.write(s.src, st, en - st);
+            prev = en;
         }
-        return nome.Resolver.trim(nome.Resolver.slice(s.src, start, end));
+        byte[] all = out.toByteArray();
+        return nome.Resolver.trim(nome.Resolver.slice(all, 0, all.length));
     }
 
     /// What `:defined` is asked against: what this engine has registered,
