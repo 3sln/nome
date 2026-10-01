@@ -994,10 +994,10 @@
     (assert-that (>= (find-bytes out want 0) 0)
                  "the page declares /A128 with an alpha of one half")))
 
-;; AND A DOCUMENT WITH NO FONT AND NO TRANSLUCENCY STILL GETS NO `/Resources`,
-;; which is D844's rule with a second condition: the dictionary is written when
-;; there is something to put in it and not otherwise.
-(deftest test-nothing-to-declare-is-no-resources
+;; AND A DOCUMENT WITH NOTHING TO DECLARE GETS AN EMPTY `/Resources` (D923):
+;; Table 30 says the entry `shall be an empty dictionary` when the page requires
+;; no resources, and omitting it means INHERIT -- which is what D844 had written.
+(deftest test-nothing-to-declare-is-an-empty-resources
   (let [^Cells streams (new-cells) ^Cells index (new-cells)
         ^Cells sizes (new-cells) ^Cells buf (new-cells)
         ^Cells out (new-cells) ^Cells xref (new-cells)
@@ -1015,7 +1015,9 @@
     (cells-push key 82) (cells-push key 101) (cells-push key 115)
     (cells-push key 111) (cells-push key 117) (cells-push key 114)
     (cells-push key 99) (cells-push key 101) (cells-push key 115)
-    (assert-eq (find-bytes out key 0) -1 "no `/Resources` at all")))
+    (cells-push key 32) (cells-push key 60) (cells-push key 60)
+    (cells-push key 32) (cells-push key 62) (cells-push key 62)
+    (assert-that (>= (find-bytes out key 0) 0) "`/Resources << >>`, empty")))
 
 ;; AND A DRAWABLE IMAGE IS AN XOBJECT THE PAGE NAMES, which is what makes `/Im0 Do`
 ;; resolve: `pi-jpeg` writes Table 89's image dictionary with the JPEG's own bytes

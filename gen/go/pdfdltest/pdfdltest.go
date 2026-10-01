@@ -1164,7 +1164,7 @@ func TestThePageDeclaresItsStates(t *testing.T) {
 	port.AssertThat(t, findBytes(out, want, 0) >= 0, "the page declares /A128 with an alpha of one half")
 }
 
-func TestNothingToDeclareIsNoResources(t *testing.T) {
+func TestNothingToDeclareIsAnEmptyResources(t *testing.T) {
 	var streams *port.Cells = port.NewCells()
 	var index *port.Cells = port.NewCells()
 	var sizes *port.Cells = port.NewCells()
@@ -1192,7 +1192,13 @@ func TestNothingToDeclareIsNoResources(t *testing.T) {
 	port.CellsPush(key, 99)
 	port.CellsPush(key, 101)
 	port.CellsPush(key, 115)
-	port.AssertEq(t, findBytes(out, key, 0), -1, "no `/Resources` at all")
+	port.CellsPush(key, 32)
+	port.CellsPush(key, 60)
+	port.CellsPush(key, 60)
+	port.CellsPush(key, 32)
+	port.CellsPush(key, 62)
+	port.CellsPush(key, 62)
+	port.AssertThat(t, findBytes(out, key, 0) >= 0, "`/Resources << >>`, empty")
 }
 
 func TestADrawableImageIsAnXobjectThePageNames(t *testing.T) {

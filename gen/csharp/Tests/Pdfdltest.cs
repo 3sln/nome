@@ -1151,7 +1151,7 @@ public static class Pdfdltest {
         nome.Port.AssertThat(FindBytes(@out, want, 0) >= 0, "the page declares /A128 with an alpha of one half");
     }
     [Xunit.Fact]
-    public static void TestNothingToDeclareIsNoResources() {
+    public static void TestNothingToDeclareIsAnEmptyResources() {
         nome.Port.Cells streams = nome.Port.NewCells();
         nome.Port.Cells index = nome.Port.NewCells();
         nome.Port.Cells sizes = nome.Port.NewCells();
@@ -1179,7 +1179,13 @@ public static class Pdfdltest {
         nome.Port.CellsPush(key, 99);
         nome.Port.CellsPush(key, 101);
         nome.Port.CellsPush(key, 115);
-        nome.Port.AssertEq(FindBytes(@out, key, 0), -1, "no `/Resources` at all");
+        nome.Port.CellsPush(key, 32);
+        nome.Port.CellsPush(key, 60);
+        nome.Port.CellsPush(key, 60);
+        nome.Port.CellsPush(key, 32);
+        nome.Port.CellsPush(key, 62);
+        nome.Port.CellsPush(key, 62);
+        nome.Port.AssertThat(FindBytes(@out, key, 0) >= 0, "`/Resources << >>`, empty");
     }
     [Xunit.Fact]
     public static void TestADrawableImageIsAnXobjectThePageNames() {

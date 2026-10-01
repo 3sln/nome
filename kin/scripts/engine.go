@@ -3062,8 +3062,10 @@ func main() {
 	// document of backgrounds would be five objects nothing names.
 	check("and a document of backgrounds carries no font",
 		fmt.Sprint(bytes.Contains(pdf, []byte("/FontFile2"))), "false")
-	check("and no resource dictionary either",
-		fmt.Sprint(bytes.Contains(pdf, []byte("/Resources"))), "false")
+	// AND ITS RESOURCE DICTIONARY IS EMPTY, which Table 30 requires rather
+	// than permits: omitting the entry means `inherit` (D923).
+	check("and an empty resource dictionary",
+		fmt.Sprint(bytes.Contains(pdf, []byte("/Resources << >>"))), "true")
 
 	// AND A TRANSLUCENT BACKGROUND IS TRANSLUCENT, which until D846 it was not: an
 	// `rgba(…, 0.5)` background painted OPAQUE, wrong and visible, because

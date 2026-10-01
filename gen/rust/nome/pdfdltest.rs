@@ -1152,7 +1152,7 @@ fn test_the_page_declares_its_states() {
     crate::port::assert_that(find_bytes(out, want, 0) >= 0, "the page declares /A128 with an alpha of one half");
 }
 #[test]
-fn test_nothing_to_declare_is_no_resources() {
+fn test_nothing_to_declare_is_an_empty_resources() {
     let streams: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let index: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let sizes: &mut crate::port::Cells = &mut crate::port::Cells::new();
@@ -1180,7 +1180,13 @@ fn test_nothing_to_declare_is_no_resources() {
     crate::port::cells_push(key, 99);
     crate::port::cells_push(key, 101);
     crate::port::cells_push(key, 115);
-    crate::port::assert_eq(find_bytes(out, key, 0), -1, "no `/Resources` at all");
+    crate::port::cells_push(key, 32);
+    crate::port::cells_push(key, 60);
+    crate::port::cells_push(key, 60);
+    crate::port::cells_push(key, 32);
+    crate::port::cells_push(key, 62);
+    crate::port::cells_push(key, 62);
+    crate::port::assert_that(find_bytes(out, key, 0) >= 0, "`/Resources << >>`, empty");
 }
 #[test]
 fn test_a_drawable_image_is_an_xobject_the_page_names() {

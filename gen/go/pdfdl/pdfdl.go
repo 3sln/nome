@@ -1270,11 +1270,12 @@ func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobject
 	// INDIRECT OBJECT, which Table 30 permits -- the entry is `dictionary`
 	// and not `stream` -- and which is one object fewer to number.
 	//
-	// AND A PAGE THAT NEEDS NOTHING GETS NO `/Resources` AT ALL. §7.7.3.3
-	// makes the key `required; inheritable`, and a document of opaque
-	// backgrounds needs no resource -- so an empty dictionary would be a
-	// key written to say nothing. A reader that inherits finds none in an
-	// ancestor either, which is what `no resources` means.
+	// AND A PAGE THAT NEEDS NOTHING GETS AN EMPTY `/Resources`, which is
+	// Table 30 in as many words: `If the page requires no resources, the
+	// value of this entry SHALL BE AN EMPTY DICTIONARY. Omitting the entry
+	// entirely indicates that the resources shall be inherited`. Until
+	// D923 a document of opaque backgrounds omitted it, which qpdf
+	// reports and repairs -- the key is required, not optional.
 	//
 	// `alphas` IS EVERY DISTINCT ALPHA BELOW 255 THE DOCUMENT USES, and
 	// the same dictionary goes on every page: a page that declares a state
@@ -1286,17 +1287,6 @@ func pdResources(out *port.Cells, fonts *port.Cells, alphas *port.Cells, xobject
 	var pictures int32 = port.CellsLen(xobjects) / 2
 	var tiles int32 = pdPagePatterns(patterns, page)
 	var groups int32 = pdPageForms(forms, page)
-	if faces == 0 {
-		if states == 0 {
-			if pictures == 0 {
-				if tiles == 0 {
-					if groups == 0 {
-						return 0
-					}
-				}
-			}
-		}
-	}
 	pdNResources(out)
 	pdfwrite.PwSpace(out)
 	pdfwrite.PwDictOpen(out)
