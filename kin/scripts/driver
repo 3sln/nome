@@ -71,7 +71,8 @@ esac
 case "$arms" in *csharp*)
   if ! command -v dotnet > /dev/null; then echo "  SKIP dotnet not on PATH"; drop csharp; fi ;;
 esac
-# AND THE JAVA ARM, which is `render-java` and answers `--stage=render` only
+# AND THE JAVA ARM, which is `render-java` for the document stages and
+# `driver-java` for `--stage=rows`
 # (D953). The JDK is found the way `bb embedders` finds it.
 JDK="${NOME_JDK:-/opt/homebrew/opt/openjdk}"
 [ -x "$JDK/bin/javac" ] || JDK=$(/usr/libexec/java_home 2>/dev/null || true)
@@ -84,7 +85,7 @@ esac
 # not part of the build, and hashing it would make the cache miss on a scratch
 # file. `shasum` over the LIST AND THE CONTENTS, so a deletion moves it too.
 srcs="gen/ host/ kin/scripts/driver.go kin/scripts/driver.rs kin/scripts/driver.cs
-      kin/scripts/render.java kin/scripts/driver"
+      kin/scripts/render.java kin/scripts/driver.java kin/scripts/driver"
 vers=$(go version)
 case "$arms" in *rust*) vers="$vers $(rustc --version)" ;; esac
 case "$arms" in *csharp*) vers="$vers $(dotnet --version)" ;; esac
@@ -108,8 +109,9 @@ work="$out/build"
 todo=""
 for a in $arms; do
   bin="$out/driver-$a"
-  [ "$a" = java ] && bin="$out/render-java"
-  if [ "$given" = 1 ] || [ ! -x "$bin" ]; then todo="$todo $a"; fi
+  # JAVA IS TWO PROGRAMS from one compile, so either one missing rebuilds it.
+  if [ "$given" = 1 ] || [ ! -x "$bin" ] ||
+     { [ "$a" = java ] && [ ! -x "$out/render-java" ]; }; then todo="$todo $a"; fi
 done
 if [ -z "$todo" ]; then
   [ "$mode" = build ] && { echo "  ok   cached $arms in $out"; exit 0; }
@@ -192,16 +194,21 @@ exec dotnet "%s/cs.dll" "$@"
   ;;
 esac
 
-# --- Java, `render-java` (D953) -------------------------------------------
+# --- Java, `render-java` (D953) and `driver-java` --------------------------
+#
+# ONE COMPILE, TWO MAINS: `Render` answers the document stages through the
+# embedder API, `Driver` answers `--stage=rows` for `bb driverrows`.
 case "$todo" in *java*)
   rm -rf "$work/java" "$work/javabin"; mkdir -p "$work/java/nome" "$work/javabin"
   cp gen/java/nome/*.java host/java/nome/*.java "$work/java/nome/"
   cp kin/scripts/render.java "$work/java/Render.java"
-  (cd "$work/java" && "$nome_cap" 900 "$JDK/bin/javac" -nowarn -d "$work/javabin" nome/*.java Render.java \
+  cp kin/scripts/driver.java "$work/java/Driver.java"
+  (cd "$work/java" && "$nome_cap" 900 "$JDK/bin/javac" -nowarn -d "$work/javabin" nome/*.java Render.java Driver.java \
      > "$work/java.log" 2>&1) \
-     || { echo "  FAIL javac refused render-java:"; sed 's/^/    /' "$work/java.log" | head -30; exit 1; }
+     || { echo "  FAIL javac refused the java arm:"; sed 's/^/    /' "$work/java.log" | head -30; exit 1; }
   printf '#!/bin/sh\nexec "%s/bin/java" -cp "%s" Render "$@"\n' "$JDK" "$work/javabin" > "$out/render-java"
-  chmod +x "$out/render-java"
+  printf '#!/bin/sh\nexec "%s/bin/java" -cp "%s" Driver "$@"\n' "$JDK" "$work/javabin" > "$out/driver-java"
+  chmod +x "$out/render-java" "$out/driver-java"
   ;;
 esac
 
