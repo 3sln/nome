@@ -1,0 +1,401 @@
+;; P4.3: the grid properties as text, read into the rows `nome.gridtrack` and
+;; `nome.gridplace` take (D950).
+;;
+;; Both modules were gated as algorithms and nothing called them, and the
+;; first thing missing between a stylesheet and them is a READER:
+;; `grid-template-columns: 100px minmax(50px, 1fr) repeat(2, auto)` is a track
+;; list (css-grid-1 §7.2), and `grid-column-start: span 2` a line (§8.3). Read
+;; here and not in four hosts, for the reason `sz-pct-of` gives -- four
+;; grammars are four chances to read one differently.
+;;
+;; A TRACK IS `nome.gridtrack`'s FOUR CELLS: the minimum sizing function and
+;; its argument, then the maximum and its. A single breadth is both halves --
+;; except `Nfr`, which §7.2.4 makes `minmax(auto, Nfr)` -- `minmax(a, b)` is a
+;; then b, and `fit-content(L)` is `minmax(auto, fit-content(L))`.
+;; `repeat(N, list)` is the list N times. A length goes through `abs-length`
+;; against the caller's context, so `em` and `calc()` mean what they mean
+;; elsewhere; a percentage is kept as one, in hundredths, for `gt-percent` to
+;; resolve when the container is known; a flex factor is in thousandths.
+;; Line names in brackets are skipped -- nothing places by name yet -- and
+;; `repeat(auto-fill, ...)` is not read, which the roadmap says.
+;;
+;; KEYWORDS ARE MATCHED BY LENGTH AND THEIR FIRST FOUR BYTES, lower-cased,
+;; which tells every word this reader knows from every other: `auto`, `span`,
+;; `min-content`, `max-content`, and the functions `minmax(`, `repeat(` and
+;; `fit-content(`. A word it does not know matches none of them and is
+;; skipped.
+
+(ns nome.gridtemplate
+  (:require [nome.lang :refer [I32 Cells Blob]]
+            [nome.port :refer [cells-len cells-at cells-push cells-drop
+                               blob-u8]]
+            [nome.csstokens :refer [ct-ident ct-function ct-number
+                                    ct-percentage ct-dimension ct-whitespace
+                                    ct-comment ct-comma ct-delim ct-rparen
+                                    ct-lbracket ct-rbracket ct-unit ct-integer
+                                    ct-hash-id]]
+            [nome.cssvalues :refer [abs-length math-value ev-length
+                                    number-value]]
+            [nome.gridtrack :refer [gt-length gt-auto gt-min-content
+                                    gt-max-content gt-flex gt-percent
+                                    gt-fit-content gt-fit-percent]]
+            [kin.lang :refer [defn declarefn return let set while if comment do
+                              + - * < > <= >= == != quot bit-or]]))
+
+;; ------------------------------------------------------------- the tokens
+
+(defn ^I32 tg-kind [^Cells toks ^I32 i]
+  (return (cells-at toks (* i 3))))
+
+(defn ^I32 tg-at [^Cells toks ^I32 i]
+  (return (cells-at toks (+ (* i 3) 1))))
+
+(defn ^I32 tg-span [^Cells toks ^I32 i]
+  (return (cells-at toks (+ (* i 3) 2))))
+
+(defn ^I32 tg-side [^I32 kind]
+  (comment "A token that rides beside another or says nothing: a unit, an")
+  (comment "integer or id flag, white space, a comment.")
+  (if (== kind (ct-unit)) (return 1))
+  (if (== kind (ct-integer)) (return 1))
+  (if (== kind (ct-hash-id)) (return 1))
+  (if (== kind (ct-whitespace)) (return 1))
+  (if (== kind (ct-comment)) (return 1))
+  (return 0))
+
+(defn ^:pub ^I32 tg-next [^Cells toks ^I32 i ^I32 end]
+  (comment "The first token at or after `i` that says something, or `end`.")
+  (let [^:mut ^I32 k i]
+    (while (< k end)
+      (do (if (== (tg-side (tg-kind toks k)) 0)
+            (return k))
+          (set k (+ k 1))))
+    (return end)))
+
+(defn ^I32 tg-lower [^I32 c]
+  (if (>= c 65)
+    (if (<= c 90)
+      (return (bit-or c 32))))
+  (return c))
+
+(defn ^I32 tg-word [^Blob b ^I32 at ^I32 span ^I32 size ^I32 c0 ^I32 c1
+                    ^I32 c2 ^I32 c3]
+  (comment "Whether the bytes at `at` are a word of `len` bytes beginning")
+  (comment "`c0 c1 c2 c3`, without regard to case.")
+  (if (!= span size)
+    (return 0))
+  (if (!= (tg-lower (blob-u8 b at)) c0) (return 0))
+  (if (!= (tg-lower (blob-u8 b (+ at 1))) c1) (return 0))
+  (if (!= (tg-lower (blob-u8 b (+ at 2))) c2) (return 0))
+  (if (!= (tg-lower (blob-u8 b (+ at 3))) c3) (return 0))
+  (return 1))
+
+(defn ^I32 tg-is-auto [^Blob b ^I32 at ^I32 span]
+  (return (tg-word b at span 4 97 117 116 111)))
+
+(defn ^I32 tg-is-span [^Blob b ^I32 at ^I32 span]
+  (return (tg-word b at span 4 115 112 97 110)))
+
+;; ------------------------------------------------------------- a breadth
+
+(defn ^I32 tg-breadth [^Blob b ^Cells toks ^I32 i ^I32 end ^Cells ctx
+                       ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                       ^:mut ^Cells out]
+  (comment "One breadth at token `i`, pushed onto `out` as a kind and an")
+  (comment "argument; answers the token after it, or -1 for one it cannot")
+  (comment "read.")
+  (let [^I32 kind (tg-kind toks i)
+        ^I32 at (tg-at toks i)
+        ^I32 span (tg-span toks i)
+        ^I32 after (+ i 1)]
+    (if (== kind (ct-ident))
+      (do (if (== (tg-is-auto b at span) 1)
+            (do (cells-push out (gt-auto))
+                (cells-push out 0)
+                (return after)))
+          (if (== (tg-word b at span 11 109 105 110 45) 1)
+            (do (cells-push out (gt-min-content))
+                (cells-push out 0)
+                (return after)))
+          (if (== (tg-word b at span 11 109 97 120 45) 1)
+            (do (cells-push out (gt-max-content))
+                (cells-push out 0)
+                (return after)))
+          (return -1)))
+    (if (== kind (ct-percentage))
+      (do (cells-push out (gt-percent))
+          (cells-push out (quot (number-value b at (- span 1)) 10000))
+          (return after)))
+    (comment "`Nfr` IS A DIMENSION WHOSE UNIT IS `fr`, the unit token after")
+    (comment "it saying so; its number in thousandths, `number-value` reading")
+    (comment "at a million.")
+    (if (== kind (ct-dimension))
+      (if (< after end)
+        (if (== (tg-kind toks after) (ct-unit))
+          (let [^I32 ua (tg-at toks after)
+                ^I32 us (tg-span toks after)]
+            (if (== us 2)
+              (if (== (tg-lower (blob-u8 b ua)) 102)
+                (if (== (tg-lower (blob-u8 b (+ ua 1))) 114)
+                  (do (cells-push out (gt-flex))
+                      (cells-push out (quot (number-value b at (- span 2)) 1000))
+                      (return (+ after 1))))))))))
+    (comment "AND ANYTHING ELSE IS A LENGTH OR NOTHING: a dimension, a zero,")
+    (comment "a `calc()`. The range is the token and whatever rides with it,")
+    (comment "or the whole function to its closing parenthesis.")
+    (let [^:mut ^I32 stop after]
+      (if (== kind (ct-function))
+        (let [^:mut ^I32 depth 1]
+          (while (< stop end)
+            (do (let [^I32 k (tg-kind toks stop)]
+                  (if (== k (ct-function))
+                    (set depth (+ depth 1)))
+                  (if (== k (ct-rparen))
+                    (do (set depth (- depth 1))
+                        (if (== depth 0)
+                          (set stop (- end 1))))))
+                (set stop (+ stop 1)))))
+        (let [^:mut ^I32 going 1]
+          (while (== going 1)
+            (if (< stop end)
+              (let [^I32 sk (tg-kind toks stop)]
+                (if (== (tg-side sk) 1)
+                  (if (!= sk (ct-whitespace))
+                    (set stop (+ stop 1))
+                    (set going 0))
+                  (set going 0)))
+              (set going 0)))))
+      (if (> stop end)
+        (set stop end))
+      (comment "`abs-length`'s RANGE IS IN CELLS, three a token.")
+      (if (== (abs-length prog ops stack ctx b toks (* i 3) (* stop 3)) (ev-length))
+        (do (cells-push out (gt-length))
+            (cells-push out (math-value stack))
+            (return stop)))
+      (return -1))))
+
+;; ------------------------------------------------------------- a track list
+
+(defn ^I32 tg-push-track [^:mut ^Cells tracks ^Cells pair ^I32 lo ^I32 hi]
+  (comment "One track from breadths `lo` and `hi` of `pair`.")
+  (cells-push tracks (cells-at pair (* lo 2)))
+  (cells-push tracks (cells-at pair (+ (* lo 2) 1)))
+  (cells-push tracks (cells-at pair (* hi 2)))
+  (cells-push tracks (cells-at pair (+ (* hi 2) 1)))
+  (return 1))
+
+(defn ^I32 tg-close [^Cells toks ^I32 i ^I32 end]
+  (comment "The index of the parenthesis that closes the function at `i`.")
+  (let [^:mut ^I32 depth 0
+        ^:mut ^I32 k i]
+    (while (< k end)
+      (do (let [^I32 kind (tg-kind toks k)]
+            (if (== kind (ct-function))
+              (set depth (+ depth 1)))
+            (if (== kind (ct-rparen))
+              (do (set depth (- depth 1))
+                  (if (== depth 0)
+                    (return k)))))
+          (set k (+ k 1))))
+    (return end)))
+
+(defn ^I32 tg-skip-names [^Cells toks ^I32 i ^I32 end]
+  (comment "Past a bracketed list of line names, or `i` when there is none.")
+  (if (>= i end)
+    (return i))
+  (if (!= (tg-kind toks i) (ct-lbracket))
+    (return i))
+  (let [^:mut ^I32 k i]
+    (while (< k end)
+      (do (if (== (tg-kind toks k) (ct-rbracket))
+            (return (+ k 1)))
+          (set k (+ k 1))))
+    (return end)))
+
+(defn ^I32 tg-single [^Blob b ^Cells toks ^I32 i ^I32 end ^Cells ctx
+                      ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                      ^:mut ^Cells pair ^:mut ^Cells tracks]
+  (comment "One breadth as one track, answering the token after it or -1.")
+  (comment "`Nfr` alone is `minmax(auto, Nfr)`, §7.2.4.")
+  (cells-drop pair 0)
+  (let [^I32 next (tg-breadth b toks i end ctx prog ops stack pair)]
+    (if (< next 0)
+      (return -1))
+    (if (== (cells-at pair 0) (gt-flex))
+      (do (cells-push tracks (gt-auto))
+          (cells-push tracks 0)
+          (cells-push tracks (gt-flex))
+          (cells-push tracks (cells-at pair 1)))
+      (tg-push-track tracks pair 0 0))
+    (return next)))
+
+(defn ^I32 tg-minmax [^Blob b ^Cells toks ^I32 i ^I32 shut ^Cells ctx
+                      ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                      ^:mut ^Cells pair ^:mut ^Cells tracks]
+  (comment "`minmax(a, b)`: answers 1, or -1 for one it cannot read.")
+  (cells-drop pair 0)
+  (let [^I32 first (tg-next toks (+ i 1) shut)
+        ^I32 a (tg-breadth b toks first shut ctx prog ops stack pair)]
+    (if (< a 0)
+      (return -1))
+    (let [^I32 comma (tg-next toks a shut)
+          ^I32 second (tg-next toks (+ comma 1) shut)]
+      (if (>= comma shut)
+        (return -1))
+      (if (< (tg-breadth b toks second shut ctx prog ops stack pair) 0)
+        (return -1))
+      (tg-push-track tracks pair 0 1)
+      (return 1))))
+
+(defn ^I32 tg-fit [^Blob b ^Cells toks ^I32 i ^I32 shut ^Cells ctx
+                   ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                   ^:mut ^Cells pair ^:mut ^Cells tracks]
+  (comment "`fit-content(L)`: `minmax(auto, fit-content(L))`.")
+  (cells-drop pair 0)
+  (let [^I32 first (tg-next toks (+ i 1) shut)]
+    (if (< (tg-breadth b toks first shut ctx prog ops stack pair) 0)
+      (return -1)))
+  (cells-push tracks (gt-auto))
+  (cells-push tracks 0)
+  (if (== (cells-at pair 0) (gt-percent))
+    (cells-push tracks (gt-fit-percent))
+    (cells-push tracks (gt-fit-content)))
+  (cells-push tracks (cells-at pair 1))
+  (return 1))
+
+(declarefn tg-tracks)
+
+(defn ^I32 tg-repeat [^Blob b ^Cells toks ^I32 i ^I32 shut ^Cells ctx
+                      ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
+                      ^:mut ^Cells pair ^:mut ^Cells tracks]
+  (comment "`repeat(N, list)`: the list N times. Answers how many tracks, or")
+  (comment "-1 -- and `auto-fill` or `auto-fit`, which are not numbers, are -1.")
+  (let [^I32 c (tg-next toks (+ i 1) shut)]
+    (if (>= c shut)
+      (return -1))
+    (if (!= (tg-kind toks c) (ct-number))
+      (return -1))
+    (let [^I32 times (quot (number-value b (tg-at toks c) (tg-span toks c))
+                           1000000)
+          ^I32 comma (tg-next toks (+ c 1) shut)
+          ^I32 mark (cells-len tracks)]
+      (if (>= comma shut)
+        (return -1))
+      (let [^I32 inner (tg-tracks b toks (+ comma 1) shut ctx prog ops stack
+                                  pair tracks)
+            ^I32 width (- (cells-len tracks) mark)
+            ^:mut ^I32 r 1]
+        (if (< inner 0)
+          (return -1))
+        (while (< r times)
+          (do (let [^:mut ^I32 c2 0]
+                (while (< c2 width)
+                  (do (cells-push tracks (cells-at tracks (+ mark c2)))
+                      (set c2 (+ c2 1)))))
+              (set r (+ r 1))))
+        (return (* inner times))))))
+
+(defn ^:pub ^I32 tg-tracks [^Blob b ^Cells toks ^I32 from ^I32 end ^Cells ctx
+                            ^:mut ^Cells prog ^:mut ^Cells ops
+                            ^:mut ^Cells stack ^:mut ^Cells pair
+                            ^:mut ^Cells tracks]
+  (comment "A track list's tracks, appended to `tracks` in")
+  (comment "`nome.gridtrack`'s four cells. Answers how many it appended, or -1")
+  (comment "for a list it cannot read -- `none` is no tracks and answers")
+  (comment "nought. `pair` is scratch.")
+  (let [^:mut ^I32 got 0
+        ^:mut ^I32 i from]
+    (while (< i end)
+      (do (let [^I32 lead (tg-next toks i end)
+                ^I32 past (tg-skip-names toks lead end)]
+            (set i (tg-next toks past end)))
+          (if (< i end)
+            (let [^I32 kind (tg-kind toks i)
+                  ^I32 at (tg-at toks i)
+                  ^I32 span (tg-span toks i)
+                  ^:mut ^I32 done 0]
+              (if (== kind (ct-function))
+                (let [^I32 shut (tg-close toks i end)
+                      ^:mut ^I32 n 0]
+                  (if (== (tg-word b at span 7 109 105 110 109) 1)
+                    (do (set n (tg-minmax b toks i shut ctx prog ops stack pair
+                                          tracks))
+                        (set done 1)))
+                  (if (== (tg-word b at span 12 102 105 116 45) 1)
+                    (do (set n (tg-fit b toks i shut ctx prog ops stack pair
+                                       tracks))
+                        (set done 1)))
+                  (if (== (tg-word b at span 7 114 101 112 101) 1)
+                    (do (set n (tg-repeat b toks i shut ctx prog ops stack pair
+                                          tracks))
+                        (set done 1)))
+                  (if (== done 1)
+                    (do (if (< n 0)
+                          (return -1))
+                        (set got (+ got n))
+                        (set i (+ shut 1))))))
+              (comment "ANYTHING ELSE IS ONE BREADTH: a word, a length, a")
+              (comment "percentage, a flex factor, or a `calc()`.")
+              (if (== done 0)
+                (let [^I32 next (tg-single b toks i end ctx prog ops stack pair
+                                           tracks)]
+                  (if (< next 0)
+                    (return -1))
+                  (set got (+ got 1))
+                  (set i next)))))))
+    (return got)))
+
+;; ------------------------------------------------------------- a grid line
+
+(defn ^:pub ^I32 tg-line [^Blob b ^Cells toks ^I32 from ^I32 end]
+  (comment "A `grid-*-start` or `grid-*-end` value (§8.3), as one number:")
+  (comment "nought for `auto`, a positive line number, or a NEGATIVE span --")
+  (comment "`span 2` is -2. A negative line number, a name, and anything")
+  (comment "else read as `auto`, which the roadmap says.")
+  (let [^I32 i (tg-next toks from end)]
+    (if (>= i end)
+      (return 0))
+    (let [^I32 kind (tg-kind toks i)]
+      (if (== kind (ct-number))
+        (let [^I32 v (quot (number-value b (tg-at toks i) (tg-span toks i))
+                           1000000)]
+          (if (> v 0)
+            (return v))
+          (return 0)))
+      (if (== kind (ct-ident))
+        (if (== (tg-is-span b (tg-at toks i) (tg-span toks i)) 1)
+          (let [^I32 n (tg-next toks (+ i 1) end)]
+            (if (>= n end)
+              (return -1))
+            (if (== (tg-kind toks n) (ct-number))
+              (let [^I32 s (quot (number-value b (tg-at toks n) (tg-span toks n))
+                                 1000000)]
+                (if (> s 0)
+                  (return (- 0 s)))))
+            (return -1))))
+      (return 0))))
+
+(defn ^:pub ^I32 tg-placement [^I32 start ^I32 end ^:mut ^Cells out]
+  (comment "A start and an end from `tg-line`, as `nome.gridplace`'s two")
+  (comment "cells for one axis: the start line (nought for auto) and the")
+  (comment "span. §8.3.1's pairs: a line and a later line span between them,")
+  (comment "a line and a span span forward, a span and a line span back from")
+  (comment "the line, and a span alone or two autos are auto-placed. An end")
+  (comment "not after its start is ignored, the specification's `swap` and")
+  (comment "`drop` rules reduced to the cases a span of one covers.")
+  (let [^:mut ^I32 line 0
+        ^:mut ^I32 span 1]
+    (if (> start 0)
+      (do (set line start)
+          (if (> end start)
+            (set span (- end start)))
+          (if (< end 0)
+            (set span (- 0 end))))
+      (do (if (< start 0)
+            (set span (- 0 start)))
+          (if (> end 0)
+            (if (> (- end span) 0)
+              (set line (- end span))))))
+    (cells-push out line)
+    (cells-push out span)
+    (return line)))
