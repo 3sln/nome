@@ -248,6 +248,26 @@ else:
 PY
 }
 
+# THE OTHER TWO HOSTS (D953, D954), asked the same question as the last `run`
+# and compared with the Go arm's answer, so a difference names its host. C#
+# answers through `driver-csharp`, Java through `render-java`.
+others() {                      # others <label> <stage-args...>
+  label=$1; shift
+  for a in csharp java; do
+    case "$arms" in *$a*) ;; *) continue ;; esac
+    bin="$out/driver-$a"; [ "$a" = java ] && bin="$out/render-java"
+    "$bin" --base="$base" --root="$root" "$@" "$doc" > "$out/$a.txt"
+    if cmp -s "$out/go.txt" "$out/$a.txt"; then
+      echo "  ok   $label: go and $a agree on $(wc -w < "$out/$a.txt" | tr -d ' ') integers"
+    else
+      echo "  FAIL $label: go and $a differ"
+      cp "$out/$a.txt" "$out/rust.txt"
+      firstdiff | sed "s/rust/$a/" | sed 's/^/  /'
+      fails=$((fails+1))
+    fi
+  done
+}
+
 compare() {                     # compare <label> <assert|diagnose>
   n=$(wc -w < "$out/go.txt" | tr -d ' ')
   if [ "$n" -lt 8 ]; then
@@ -300,6 +320,7 @@ run --stage=cascade
 compare "--stage=cascade" assert
 run --stage=bundle
 compare "--stage=bundle " assert
+others "--stage=bundle " --stage=bundle
 
 # --- and the bundle READ BACK ------------------------------------------------
 #
@@ -369,30 +390,8 @@ keepdoc=$doc keeproot=$root
 doc="$repo/test/driver/render/doc.html" root="$repo/test"
 run --stage=render
 compare "--stage=render" assert
-# AND THE C# ARM (D953), the third host through the same file. It is compared
-# with Go's answer directly, so a difference names which host it is.
-case "$arms" in *csharp*)
-  "$out/driver-csharp" --base="$base" --root="$root" --stage=render "$doc" > "$out/cs.txt"
-  if cmp -s "$out/go.txt" "$out/cs.txt"; then
-    echo "  ok   --stage=render: go and csharp agree on $(wc -w < "$out/cs.txt" | tr -d ' ') integers"
-  else
-    echo "  FAIL --stage=render: go and csharp differ"
-    cp "$out/cs.txt" "$out/rust.txt"
-    firstdiff | sed 's/rust/csharp/' | sed 's/^/  /'
-    fails=$((fails+1))
-  fi ;;
-esac
-case "$arms" in *java*)
-  "$out/render-java" --base="$base" --root="$root" --stage=render "$doc" > "$out/java.txt"
-  if cmp -s "$out/go.txt" "$out/java.txt"; then
-    echo "  ok   --stage=render: go and java agree on $(wc -w < "$out/java.txt" | tr -d ' ') integers"
-  else
-    echo "  FAIL --stage=render: go and java differ"
-    cp "$out/java.txt" "$out/rust.txt"
-    firstdiff | sed 's/rust/java/' | sed 's/^/  /'
-    fails=$((fails+1))
-  fi ;;
-esac
+# AND THE OTHER TWO HOSTS (D953), through the same file.
+others "--stage=render" --stage=render
 doc=$keepdoc root=$keeproot
 
 # --- the corpus §9.1 actually names -----------------------------------------

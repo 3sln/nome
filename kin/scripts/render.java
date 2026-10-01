@@ -2,7 +2,8 @@
 // expanded, resolved through a filesystem root, projected on one fixed medium
 // and emitted, printed as the PDF's length and bytes -- the question
 // `driver.go`, `driver.rs` and `driver.cs` answer, asked of the fourth host.
-// It answers nothing else, which is why it is not `driver-java`: `bb
+// It answers `--stage=bundle` as well (D954) and nothing else, which is why
+// it is not `driver-java`: `bb
 // driverrows` would ask a `driver-java` for `--stage=rows`.
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,8 +18,8 @@ public class Render {
             else if (!a.startsWith("--")) file = a;
             else { System.err.println("render: unknown argument " + a); System.exit(2); }
         }
-        if (!stage.equals("render")) {
-            System.err.println("render: this arm has only --stage=render");
+        if (!stage.equals("render") && !stage.equals("bundle")) {
+            System.err.println("render: this arm has only --stage=render and --stage=bundle");
             System.exit(2);
         }
         final String b = base, r = root;
@@ -38,6 +39,14 @@ public class Render {
             }
         });
         nome.Engine eng = new nome.Engine(cfg);
+        // AND THE BUNDLE (D954): the resolved `Document` marshalled, which is
+        // `driver.go`'s `--stage=bundle` asked of the Java host.
+        if (stage.equals("bundle")) {
+            nome.Document d = eng.expand(Files.readString(Path.of(file)));
+            if (!root.isEmpty()) d.resolve(eng);
+            System.out.print(d.marshal());
+            return;
+        }
         byte[] pdf = eng.render(Files.readString(Path.of(file)),
             new nome.Medium(40800, 52800, 52800, nome.Wm.wmHorizontalTb(), nome.Wm.wmLtr()));
         StringBuilder sb = new StringBuilder();

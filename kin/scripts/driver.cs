@@ -1439,7 +1439,18 @@ static class Driver {
     // filesystem root, projected on one fixed medium and emitted, printed as
     // the PDF's length and bytes. The C# host has had its embedder API since
     // P7; this is the stage that compares it end to end.
-    static int Render(string file, string baseUrl, string root) {
+    // AND THE BUNDLE (D954): the resolved `Document` marshalled, which is
+    // `driver.go`'s `--stage=bundle` -- P2.24's identity question, asked of
+    // the C# host.
+    static int Bundle(string file, string baseUrl, string root) {
+        var eng = Make(baseUrl, root);
+        var d = eng.Expand(System.IO.File.ReadAllText(file));
+        if (root != "") d.Resolve(eng);
+        Console.Out.Write(d.Marshal());
+        return 0;
+    }
+
+    static nome.Engine Make(string baseUrl, string root) {
         var cfg = nome.Engine.NewConfig();
         cfg.BaseURL = baseUrl;
         int colon = baseUrl.IndexOf(':');
@@ -1452,7 +1463,11 @@ static class Driver {
             if (!System.IO.File.Exists(path)) return nome.Resources.Outcome.Absent();
             return nome.Resources.Outcome.Found(System.IO.File.ReadAllBytes(path));
         });
-        var eng = new nome.Engine(cfg);
+        return new nome.Engine(cfg);
+    }
+
+    static int Render(string file, string baseUrl, string root) {
+        var eng = Make(baseUrl, root);
         byte[] pdf = eng.Render(System.IO.File.ReadAllText(file),
             new nome.Medium(40800, 52800, 52800, nome.Wm.WmHorizontalTb(), nome.Wm.WmLtr()));
         var sb = new StringBuilder();
@@ -1478,12 +1493,15 @@ static class Driver {
         if (stage == "render") {
             return Render(file, baseUrl, root);
         }
+        if (stage == "bundle") {
+            return Bundle(file, baseUrl, root);
+        }
         if (stage != "rows") {
             // A STAGE THIS ARM CANNOT ANSWER IS REFUSED, not answered empty.
             // The document stages want the embedder API and this target has
             // none; saying so is how the gate keeps knowing which arms it
             // actually compared.
-            Die("this arm has only --stage=rows and --stage=render");
+            Die("this arm has only --stage=rows, --stage=render and --stage=bundle");
         }
         var inCells = CellsOf(Console.In.ReadToEnd());
         int rows = nome.Bundle.BnCount(inCells, nome.Bundle.ScCase());
