@@ -1463,12 +1463,22 @@ public final class Para {
                             if (paRunExtent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1) {
                                 int x = nome.Port.cellsAt(ext, 0) + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginInlineStart());
                                 int w = Blocklayout.bmAt(model, ab, Blocklayout.bmInlineSize()) + (Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineEnd()));
-                                int h = Blocklayout.bmAt(model, ab, Blocklayout.bmBlockSize()) + (Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesBlockEnd()));
+                                int mt = Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockStart());
+                                int h = paMetricAt(metrics, ab, 2) - (mt + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockEnd()));
                                 int base = (y0 + paLineTopOf(out, owner, metrics, box, lbs, i)) + paBoxBaselineOf(out, owner, metrics, box, i, ab, lbs);
+                                // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
+                                // (D944): its margin box is the row's line
+                                // height and its baseline sits the row's ascent
+                                // below the margin box's top. An image's ascent
+                                // is its whole margin box, so this is the old
+                                // `base - margin-bottom - height`; an inline
+                                // block's is its last line's baseline -- and its
+                                // block size is `auto` in the model, which the
+                                // old sum read as a height.
                                 nome.Port.cellsPush(atomics, ab);
                                 nome.Port.cellsPush(atomics, box);
                                 nome.Port.cellsPush(atomics, x);
-                                nome.Port.cellsPush(atomics, (base - Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockEnd())) - h);
+                                nome.Port.cellsPush(atomics, (base - paMetricAt(metrics, ab, 0)) + mt);
                                 nome.Port.cellsPush(atomics, w);
                                 nome.Port.cellsPush(atomics, h);
                                 got += 1;

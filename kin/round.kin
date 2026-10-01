@@ -37,8 +37,8 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set limit-of limit-breach]]
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
-                                  bf-outer bf-el]]
-            [nome.display :refer [ot-inline]]
+                                  bf-outer bf-el bf-inner]]
+            [nome.display :refer [ot-inline it-flow]]
             [nome.blocklayout :refer [bl-layout bl-break-at bl-before
                                       bl-token-at
                                       bm-at bm-inline-of bm-block-size
@@ -50,7 +50,8 @@
                                       bm-margin-block-end
                                       bl-in-at bl-in-min bl-in-max
                                       bl-after bm-border-block-start
-                                      bm-border-inline-start]]
+                                      bm-border-inline-start bm-stride
+                                      bm-inline-size bl-content-inline]]
             [nome.positioned :refer [po-inline po-block po-start po-size
                                      po-parents po-container po-cb-inline
                                      po-cb-block po-auto]]
@@ -1164,8 +1165,153 @@
 
 (defn ^:pub ^I32 rd-atomic-stride [] (return 6))
 
+(defn ^:pub ^I32 rd-shrink-inline-blocks [^:mut ^Cells model ^Cells boxes
+                                         ^Cells kids ^Cells intr
+                                         ^:mut ^Cells widths ^I32 root
+                                         ^I32 inline ^I32 dir]
+  (comment "Every `width: auto` inline-block's used width, written into the")
+  (comment "box model (D944): CSS 2.1 §10.3.9 makes it shrink-to-fit, §10.3.5's")
+  (comment "`min(max(preferred minimum width, available width), preferred")
+  (comment "width)` -- the available width being what `bl-content-inline`")
+  (comment "gives the box when it fills its line, its margins and edges")
+  (comment "already out. So `intr` must be filled first, and the text pass run")
+  (comment "again afterwards, its paragraphs now breaking to the width this")
+  (comment "wrote. Answers how many it wrote; nought means the pass need not")
+  (comment "run again. `widths` is scratch.")
+  (cells-drop widths 0)
+  (let [^I32 n (bx-count boxes)
+        ^:mut ^I32 b 0
+        ^:mut ^I32 wrote 0]
+    (while (< b n)
+      (do (cells-push widths 0)
+          (set b (+ b 1))))
+    (if (< root 0)
+      (return 0))
+    (bl-content-inline model boxes kids root inline dir widths)
+    (set b 0)
+    (while (< b n)
+      (do (if (== (bx-at boxes b (bf-outer)) (ot-inline))
+            (if (!= (bx-at boxes b (bf-inner)) (it-flow))
+              (if (> (bx-at boxes b (bf-count)) 0)
+                (if (== (sz-is-auto (bm-inline-of model b)) 1)
+                  (let [^I32 lo (bl-in-at intr b (bl-in-min))
+                        ^I32 hi (bl-in-at intr b (bl-in-max))
+                        ^:mut ^I32 used (cells-at widths b)]
+                    (if (< used lo)
+                      (set used lo))
+                    (if (> used hi)
+                      (set used hi))
+                    (cells-set model (+ (* b (bm-stride)) (bm-inline-size)) used)
+                    (set wrote (+ wrote 1)))))))
+          (set b (+ b 1))))
+    (return wrote)))
+
+(defn ^:pub ^I32 rd-is-inline-block [^Cells boxes ^Cells model ^I32 box]
+  (comment "Is this atomic inline one whose CONTENTS are laid out (D944) --")
+  (comment "a box with children and a definite width -- rather than a replaced")
+  (comment "element, whose contents are a picture? An empty inline-block is")
+  (comment "drawn as its own border box either way.")
+  (if (< box 0)
+    (return 0))
+  (if (>= box (bx-count boxes))
+    (return 0))
+  (if (== (bx-at boxes box (bf-count)) 0)
+    (return 0))
+  (if (== (sz-is-auto (bm-inline-of model box)) 1)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 rd-ib-layout [^:mut ^Cells frags ^:mut ^Cells links
+                               ^:mut ^Cells results ^:mut ^Cells struts
+                               ^:mut ^Cells kidbuf ^:mut ^Cells cands
+                               ^:mut ^Cells tokens
+                               ^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                               ^Cells flts ^Cells brk ^Cells lines ^Cells intr
+                               ^Cells heights ^I32 box ^I32 mode ^I32 dir]
+  (comment "An inline-block's own layout (D944): its contents in exactly its")
+  (comment "width, unfragmented -- css-break-3 makes an inline-block")
+  (comment "monolithic in paged media -- as `rd-fx-one` lays a fixed box out.")
+  (comment "Answers its fragment, or -1 for a box that is not one.")
+  (if (== (rd-is-inline-block boxes model box) 0)
+    (return -1))
+  (cells-drop tokens 0)
+  (let [^I32 inner (+ (bm-inline-of model box)
+                      (+ (bm-at model box (bm-edges-inline-start))
+                         (bm-at model box (bm-edges-inline-end))))]
+    (return (bl-layout frags links results struts kidbuf boxes kids facts
+                       cands model flts brk lines tokens intr heights box inner
+                       (lu-none) -1 (bk-type-page) mode dir))))
+
+(defn ^:pub ^I32 rd-last-baseline [^Cells frags ^Cells links ^Cells model
+                                   ^Cells lastbase ^I32 f]
+  (comment "Where the last line's baseline is below fragment `f`'s border-box")
+  (comment "top, or -1 for none (D944): `bl-layout` records no baseline, so it")
+  (comment "is found by walking down LAST children to a paragraph, whose last")
+  (comment "line's baseline below its content edge the text pass kept in")
+  (comment "`lastbase`, a cell a box. CSS 2.1 §10.8.1's `the baseline of its")
+  (comment "last line box in the normal flow`, taking the last child to hold it.")
+  (let [^:mut ^I32 g f
+        ^:mut ^I32 off 0]
+    (while (>= g 0)
+      (let [^I32 box (fr-at frags g (ff-box))
+            ^I32 count (fr-at frags g (ff-count))
+            ^:mut ^I32 own -1]
+        (if (>= box 0)
+          (if (< box (cells-len lastbase))
+            (set own (cells-at lastbase box))))
+        (if (>= own 0)
+          (return (+ off (+ (bm-at model box (bm-edges-block-start)) own))))
+        (if (== count 0)
+          (return -1))
+        (set off (+ off (fr-child-block frags links g (- count 1))))
+        (set g (fr-child frags links g (- count 1)))))
+    (return -1)))
+
+(defn ^:pub ^I32 rd-inline-blocks [^:mut ^Cells frags ^:mut ^Cells links
+                                   ^:mut ^Cells results ^:mut ^Cells struts
+                                   ^:mut ^Cells kidbuf ^:mut ^Cells cands
+                                   ^:mut ^Cells tokens
+                                   ^Cells boxes ^Cells kids ^Cells facts
+                                   ^Cells model ^Cells flts ^Cells brk
+                                   ^Cells lines ^Cells intr ^Cells heights
+                                   ^:mut ^Cells placed ^Cells atomics
+                                   ^I32 mode ^I32 dir]
+  (comment "Every inline-block on a line, laid out and placed with everything")
+  (comment "inside it (D944): its fragment goes where `pa-place-atomics` put")
+  (comment "its border box inside its paragraph, and `rd-place-descend` walks")
+  (comment "its contents from there. `rd-place-atomics` skips these rows.")
+  (comment "Answers how many it placed.")
+  (let [^I32 n0 (rd-fp-count placed)
+        ^I32 rows (quot (cells-len atomics) (rd-atomic-stride))
+        ^:mut ^I32 r 0
+        ^:mut ^I32 got 0]
+    (while (< r rows)
+      (let [^I32 at (* r (rd-atomic-stride))
+            ^I32 box (cells-at atomics at)
+            ^I32 owner (cells-at atomics (+ at 1))]
+        (if (== (rd-is-inline-block boxes model box) 1)
+          (let [^I32 f (rd-ib-layout frags links results struts kidbuf cands
+                                     tokens boxes kids facts model flts brk
+                                     lines intr heights box mode dir)
+                ^:mut ^I32 p 0]
+            (while (< p n0)
+              (do (if (== (rd-fp-at placed p (rd-fp-box)) owner)
+                    (let [^I32 page (rd-fp-at placed p (rd-fp-page))
+                          ^I32 x (+ (rd-fp-at placed p (rd-fp-inline))
+                                    (cells-at atomics (+ at 2)))
+                          ^I32 y (+ (rd-fp-at placed p (rd-fp-block))
+                                    (cells-at atomics (+ at 3)))]
+                      (rd-place-descend frags links f page x y -1 -1 placed)
+                      (set got (+ got 1))
+                      (comment "ONE PLACEMENT AND NOT ONE PER FRAGMENT OF")
+                      (comment "THE PARAGRAPH: the row is on one line.")
+                      (set p n0)))
+                  (set p (+ p 1))))))
+        (set r (+ r 1))))
+    (return got)))
+
 (defn ^:pub ^I32 rd-place-atomics [^:mut ^Cells frags ^:mut ^Cells placed
-                                   ^Cells atomics]
+                                   ^Cells atomics ^Cells boxes ^Cells model]
   (comment "An atomic inline's own fragment and placement (D927). Block")
   (comment "layout never sees an inline box -- a paragraph is one fragment and")
   (comment "its lines are the text stage's -- so an `<img>` on a line had no")
@@ -1187,6 +1333,9 @@
             ^I32 box (cells-at atomics at)
             ^I32 owner (cells-at atomics (+ at 1))
             ^:mut ^I32 p 0]
+        (comment "AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).")
+        (if (== (rd-is-inline-block boxes model box) 1)
+          (set p n0))
         (while (< p n0)
           (do (if (== (rd-fp-at placed p (rd-fp-box)) owner)
                 (let [^I32 f (fr-push frags box (cells-at atomics (+ at 4))

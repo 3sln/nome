@@ -2685,7 +2685,7 @@ fn test_an_atomic_inline_is_placed_in_its_paragraph() {
     crate::port::cells_push(atomics, 64);
     crate::port::cells_push(atomics, 640);
     crate::port::cells_push(atomics, 320);
-    crate::port::assert_eq(rd_place_atomics(frags, placed, atomics), 2, "once per placement of the owner");
+    crate::port::assert_eq(rd_place_atomics(frags, placed, atomics, &mut crate::port::Cells::new(), &mut crate::port::Cells::new()), 2, "once per placement of the owner");
     crate::port::assert_eq(rd_fp_count(placed), 5, "two more placements");
     crate::port::assert_eq(rd_fp_at(placed, 3, rd_fp_box()), 9, "of the image");
     crate::port::assert_eq(rd_fp_at(placed, 3, rd_fp_inline()), 1128, "at the owner plus the offset");

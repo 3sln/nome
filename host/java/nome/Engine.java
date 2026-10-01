@@ -469,6 +469,17 @@ public final class Engine {
         if (rootBox >= 0) {
             nome.Intrinsic.inFill(d.boxesArena(), d.boxKidsArena(), facts, model,
                 intr, rootBox);
+            // AND A `width: auto` INLINE-BLOCK SHRINKS TO FIT (D944); the Go
+            // host's comment has the rest.
+            if (nome.Round.rdShrinkInlineBlocks(model, d.boxesArena(), d.boxKidsArena(), intr, nome.Port.newCells(), rootBox,
+                    m.inline, m.dir) > 0) {
+                for (nome.Port.Cells a : new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {
+                    nome.Port.cellsDrop(a, 0);
+                }
+                d.textPass(this, facts, model, lines, heights, texts, runs, uni, atomics, intr,
+                    m.inline, m.dir);
+                nome.Intrinsic.inFill(d.boxesArena(), d.boxKidsArena(), facts, model, intr, rootBox);
+            }
         }
         // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
         // (D883), after the text pass's percentage paddings (D885).
@@ -515,7 +526,11 @@ public final class Engine {
         nome.Round.rdPlacements(frags, links, pagefrags, sizes, m.inline,
             m.nextRoom, placed);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
-        nome.Round.rdPlaceAtomics(frags, placed, atomics);
+        nome.Round.rdPlaceAtomics(frags, placed, atomics, d.boxesArena(), model);
+        // AND EVERY INLINE-BLOCK'S (D944); the Go host's comment has the rest.
+        nome.Round.rdInlineBlocks(frags, links, results, struts, kidbuf, cands,
+            nome.Port.newCells(), d.boxesArena(), d.boxKidsArena(), facts, model, flts,
+            brk, lines, intr, heights, placed, atomics, m.mode, m.dir);
         // AND EVERY OUT-OF-FLOW BOX'S (P3.16); the Go host's comment has the rest.
         nome.Port.Cells fixed = nome.Port.newCells();
         nome.Port.Cells abs = nome.Port.newCells();

@@ -2701,7 +2701,7 @@ func TestAnAtomicInlineIsPlacedInItsParagraph(t *testing.T) {
 	port.CellsPush(atomics, 64)
 	port.CellsPush(atomics, 640)
 	port.CellsPush(atomics, 320)
-	port.AssertEq(t, round.RdPlaceAtomics(frags, placed, atomics), 2, "once per placement of the owner")
+	port.AssertEq(t, round.RdPlaceAtomics(frags, placed, atomics, port.NewCells(), port.NewCells()), 2, "once per placement of the owner")
 	port.AssertEq(t, round.RdFpCount(placed), 5, "two more placements")
 	port.AssertEq(t, round.RdFpAt(placed, 3, round.RdFpBox()), 9, "of the image")
 	port.AssertEq(t, round.RdFpAt(placed, 3, round.RdFpInline()), 1128, "at the owner plus the offset")

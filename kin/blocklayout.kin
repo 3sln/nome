@@ -36,8 +36,8 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.lu :refer [lu-add lu-sub lu-mul lu-clamp lu-none lu-scale]]
-            [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer]]
-            [nome.display :refer [ot-inline]]
+            [nome.boxtree :refer [bx-at bx-kid bf-count bf-outer bf-inner]]
+            [nome.display :refer [ot-inline it-flow]]
             [nome.floats :refer [fl-clear fl-fit fl-band-width
                                  fl-band-start]]
             [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-push aj-through
@@ -689,8 +689,16 @@
   (comment "FIRST (D881), against the same `avail` -- the containing block's")
   (comment "content width -- which is why the resolution lives in this walk.")
   (bm-resolve-edges model box avail)
-  (let [^:mut ^I32 content avail]
-    (if (!= (bx-at boxes box (bf-outer)) (ot-inline))
+  (comment "AN ATOMIC INLINE IS SIZED LIKE A BLOCK (D944): an inline-block's")
+  (comment "contents break to ITS width, not to the paragraph's it sits in --")
+  (comment "only a plain inline box, whose inner display is `flow`, passes the")
+  (comment "width it was given straight through.")
+  (let [^:mut ^I32 content avail
+        ^:mut ^I32 sized 1]
+    (if (== (bx-at boxes box (bf-outer)) (ot-inline))
+      (if (== (bx-at boxes box (bf-inner)) (it-flow))
+        (set sized 0)))
+    (if (== sized 1)
       (set content (lu-sub (lu-sub (bl-inline-size model box avail dir)
                                    (lu-clamp (bm-at model box
                                                     (bm-edges-inline-start))))

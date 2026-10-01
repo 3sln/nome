@@ -29,6 +29,7 @@ use crate::nome::radius;
 use crate::nome::border;
 use crate::nome::objectfit;
 use crate::nome::linebox;
+use crate::nome::fragment;
 use crate::nome::lu;
 use crate::nome::round;
 use crate::nome::positioned;
@@ -2229,6 +2230,21 @@ impl Engine {
         if root_box >= 0 {
             intrinsic::in_fill(&mut boxes, &mut kids, &mut facts, &mut model, &mut intr,
                                root_box);
+            // AND A `width: auto` INLINE-BLOCK SHRINKS TO FIT (D944); the Go
+            // host's comment has the rest.
+            if round::rd_shrink_inline_blocks(&mut model, &mut boxes, &mut kids, &mut intr,
+                                              &mut port::Cells::new(), root_box, m.inline,
+                                              m.dir) > 0 {
+                for a in [&mut lines, &mut heights, &mut texts, &mut runs, &mut uni,
+                          &mut atomics] {
+                    port::cells_drop(a, 0);
+                }
+                d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
+                            &mut texts, &mut runs, &mut uni, &mut atomics, &mut intr,
+                            m.inline, m.dir);
+                intrinsic::in_fill(&mut boxes, &mut kids, &mut facts, &mut model,
+                                   &mut intr, root_box);
+            }
         }
         // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
         // (D883), after the text pass's percentage paddings (D885).
@@ -2287,7 +2303,14 @@ impl Engine {
         round::rd_placements(&mut frags, &mut links, &mut pagefrags, &mut sizes,
                              m.inline, m.next_room, &mut placed);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
-        round::rd_place_atomics(&mut frags, &mut placed, &mut atomics);
+        round::rd_place_atomics(&mut frags, &mut placed, &mut atomics, &mut boxes,
+                                &mut model);
+        // AND EVERY INLINE-BLOCK'S (D944); the Go host's comment has the rest.
+        round::rd_inline_blocks(&mut frags, &mut links, &mut results, &mut struts,
+                                &mut kidbuf, &mut cands, &mut port::Cells::new(),
+                                &mut boxes, &mut kids, &mut facts, &mut model,
+                                &mut flts, &mut brk, &mut lines, &mut intr,
+                                &mut heights, &mut placed, &mut atomics, m.mode, m.dir);
         // AND EVERY OUT-OF-FLOW BOX'S (P3.16); the Go host's comment has the rest.
         let mut fixed = port::Cells::new();
         let mut abs = port::Cells::new();
@@ -5625,6 +5648,62 @@ impl Document {
     /// two cells per box -- how many line boxes, and where its heights begin -- and
     /// `heights` holds one height per line. `bl_line_height_at` answers NOUGHT past
     /// the end, so a paragraph nobody measured behaves as a paragraph of no height.
+    /// An inline-block laid out once everything inside it has its lines, and
+    /// its margin box and baseline written into its metrics row (D944); the Go
+    /// host's `inlineBlockMetrics` has the rest.
+    fn inline_block_metrics(&mut self, b: i32, facts: &mut port::Cells,
+                            model: &mut port::Cells, lines: &mut port::Cells,
+                            heights: &mut port::Cells, intr: &mut port::Cells,
+                            lmetrics: &mut port::Cells, last_base: &mut port::Cells) {
+        let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+        if round::rd_is_inline_block(&mut boxes, model, b) != 1 {
+            self.boxes = Some((boxes, kids, root));
+            return;
+        }
+        let el = boxtree::bx_at(&mut boxes, b, boxtree::bf_el());
+        let (mut mode, mut dir) = (wm::wm_horizontal_tb(), wm::wm_ltr());
+        if el >= 0 {
+            mode = *self.wm_of.get(&el).unwrap_or(&0);
+            dir = *self.dir_of.get(&el).unwrap_or(&0);
+        }
+        let mut frags = port::Cells::new();
+        let mut links = port::Cells::new();
+        let f = round::rd_ib_layout(&mut frags, &mut links, &mut port::Cells::new(),
+                                    &mut port::Cells::new(), &mut port::Cells::new(),
+                                    &mut port::Cells::new(), &mut port::Cells::new(),
+                                    &mut boxes, &mut kids, facts, model,
+                                    &mut port::Cells::new(), &mut port::Cells::new(),
+                                    lines, intr, heights, b, mode, dir);
+        self.boxes = Some((boxes, kids, root));
+        if f < 0 {
+            return;
+        }
+        let mt = blocklayout::bm_at(model, b, blocklayout::bm_margin_block_start());
+        let mb = blocklayout::bm_at(model, b, blocklayout::bm_margin_block_end());
+        let hgt = fragment::fr_at(&mut frags, f, fragment::ff_block_size()) + mt + mb;
+        let mut base = round::rd_last_baseline(&mut frags, &mut links, model, last_base, f);
+        let mut has = 1;
+        if base < 0 {
+            base = 0;
+            has = 0;
+        } else {
+            base += mt;
+        }
+        let mut visible = 1;
+        if el >= 0 {
+            for axis in ["overflow-x", "overflow-y"] {
+                let o = self.value(el, axis).trim().to_string();
+                if !o.is_empty() && o != "visible" {
+                    visible = 0;
+                }
+            }
+        }
+        let at = b * linebox::lb_stride();
+        port::cells_set(lmetrics, at, linebox::lb_atomic_ascent(hgt, base, has, visible));
+        port::cells_set(lmetrics, at + 1, linebox::lb_atomic_descent(hgt, base, has, visible));
+        port::cells_set(lmetrics, at + 2, hgt);
+    }
+
     pub fn text_pass(&mut self, e: &Engine, facts: &mut port::Cells,
                      model: &mut port::Cells, lines: &mut port::Cells,
                      heights: &mut port::Cells, texts: &mut port::Cells,
@@ -5675,11 +5754,22 @@ impl Document {
         let mut lmetrics = self.line_metrics(e, n, &mut fset, model);
         let mut lbs = port::Cells::new();
         let mut measured = 0;
-        for b in 0..n {
-            // THE ARENA IS WIDENED FOR EVERY BOX, so `bl_line_count` reads a real
-            // nought rather than running off the end of a short arena.
+        // THE ARENA IS WIDENED FOR EVERY BOX FIRST, and FROM THE LAST BOX TO THE
+        // FIRST (D944); the Go host's comments have the rest.
+        let mut last_base = port::Cells::new();
+        for _ in 0..n {
             port::cells_push(lines, 0);
             port::cells_push(lines, 0);
+            port::cells_push(&mut last_base, -1);
+        }
+        for b in (-1..n).rev() {
+            if b + 1 < n {
+                self.inline_block_metrics(b + 1, facts, model, lines, heights, intr,
+                                          &mut lmetrics, &mut last_base);
+            }
+            if b < 0 {
+                break;
+            }
             let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
             let is_para = para::pa_context(&mut boxes, &mut kids, facts, b);
             self.boxes = Some((boxes, kids, root));
@@ -5955,6 +6045,14 @@ impl Document {
                                                   &mut lbs);
                 port::cells_push(heights, hi);
                 total += hi;
+            }
+            // AND WHERE ITS LAST LINE'S BASELINE IS (D944).
+            if count > 0 {
+                let top = para::pa_line_top_of(&mut out, &mut owner, &mut lmetrics, b,
+                                               &mut lbs, count - 1);
+                let above = para::pa_box_baseline_of(&mut out, &mut owner, &mut lmetrics,
+                                                     b, count - 1, b, &mut lbs);
+                port::cells_set(&mut last_base, b, top + above);
             }
             // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
             // what `bl_para_size` says the caller must do in its own words.

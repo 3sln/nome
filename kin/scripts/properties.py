@@ -112,6 +112,8 @@ def longhands(name):
     # each is one longhand whose value is a keyword map, `always` to `page`.
     if name in LEGACY_BREAK:
         return [LEGACY_BREAK[name]]
+    if name in SPEC_SHORTHANDS:
+        return SPEC_SHORTHANDS[name]
     if not mdn:
         # `white-space` IS A SHORTHAND THAT mdn's ARRAY DOES NOT SAY IS ONE:
         # its `initial` is the string `normal`, so the cascade kept it as a
@@ -184,6 +186,14 @@ def longhands(name):
 LEGACY_BREAK = {"page-break-before": "break-before",
                 "page-break-after": "break-after",
                 "page-break-inside": "break-inside"}
+# SHORTHANDS mdn's DATA DOES NOT SAY ARE ONE, by the sentence that says they
+# are (D945). css-overflow-3 §3.1: `the overflow property is a shorthand
+# property that sets the specified values of overflow-x and overflow-y in that
+# order. If the second value is omitted, it is copied from the first` -- and
+# the vendored mdn row gives `overflow` the plain initial `visible`, so the
+# cascade kept it as a property of its own: `overflow: hidden` set nothing, and
+# every reader of `overflow-x` or `overflow-y` saw `visible`.
+SPEC_SHORTHANDS = {"overflow": ["overflow-x", "overflow-y"]}
 SIDES = ["top", "right", "bottom", "left"]
 # CLOCKWISE FROM TOP-LEFT, which is the order CSS states for a corner list and
 # is the same walk `SIDES` is for an edge list. `border-radius`'s longhands
@@ -219,7 +229,7 @@ def syntax_of(name, depth=0):
 # Those are the same conventions `SIDES` and `CORNERS` already are, and
 # naming them here is what lets a `{1,2}` or `{1,4}` over a TYPE find its
 # order without the spec's prose being retyped per property.
-AXES = [("left", "right"), ("top", "bottom"), ("width", "height")]
+AXES = [("left", "right"), ("top", "bottom"), ("width", "height"), ("x", "y")]
 
 
 def top_split(syn, sep):

@@ -1475,12 +1475,22 @@ pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
                         if pa_run_extent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
                             let x: i32 = crate::port::cells_at(ext, 0) + bm_at(model, ab, bm_margin_inline_start());
                             let w: i32 = bm_at(model, ab, bm_inline_size()) + (bm_at(model, ab, bm_edges_inline_start()) + bm_at(model, ab, bm_edges_inline_end()));
-                            let h: i32 = bm_at(model, ab, bm_block_size()) + (bm_at(model, ab, bm_edges_block_start()) + bm_at(model, ab, bm_edges_block_end()));
+                            let mt: i32 = bm_at(model, ab, bm_margin_block_start());
+                            let h: i32 = pa_metric_at(metrics, ab, 2) - (mt + bm_at(model, ab, bm_margin_block_end()));
                             let base: i32 = (y0 + pa_line_top_of(out, owner, metrics, r#box, lbs, i)) + pa_box_baseline_of(out, owner, metrics, r#box, i, ab, lbs);
+                            // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
+                            // (D944): its margin box is the row's line
+                            // height and its baseline sits the row's ascent
+                            // below the margin box's top. An image's ascent
+                            // is its whole margin box, so this is the old
+                            // `base - margin-bottom - height`; an inline
+                            // block's is its last line's baseline -- and its
+                            // block size is `auto` in the model, which the
+                            // old sum read as a height.
                             crate::port::cells_push(atomics, ab);
                             crate::port::cells_push(atomics, r#box);
                             crate::port::cells_push(atomics, x);
-                            crate::port::cells_push(atomics, (base - bm_at(model, ab, bm_margin_block_end())) - h);
+                            crate::port::cells_push(atomics, (base - pa_metric_at(metrics, ab, 0)) + mt);
                             crate::port::cells_push(atomics, w);
                             crate::port::cells_push(atomics, h);
                             got += 1;

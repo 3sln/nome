@@ -2672,7 +2672,7 @@ public static class Roundtest {
         nome.Port.CellsPush(atomics, 64);
         nome.Port.CellsPush(atomics, 640);
         nome.Port.CellsPush(atomics, 320);
-        nome.Port.AssertEq(Round.RdPlaceAtomics(frags, placed, atomics), 2, "once per placement of the owner");
+        nome.Port.AssertEq(Round.RdPlaceAtomics(frags, placed, atomics, nome.Port.NewCells(), nome.Port.NewCells()), 2, "once per placement of the owner");
         nome.Port.AssertEq(Round.RdFpCount(placed), 5, "two more placements");
         nome.Port.AssertEq(Round.RdFpAt(placed, 3, Round.RdFpBox()), 9, "of the image");
         nome.Port.AssertEq(Round.RdFpAt(placed, 3, Round.RdFpInline()), 1128, "at the owner plus the offset");

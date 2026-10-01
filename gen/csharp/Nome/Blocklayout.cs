@@ -590,8 +590,18 @@ public static class Blocklayout {
         // FIRST (D881), against the same `avail` -- the containing block's
         // content width -- which is why the resolution lives in this walk.
         BmResolveEdges(model, box, avail);
+        // AN ATOMIC INLINE IS SIZED LIKE A BLOCK (D944): an inline-block's
+        // contents break to ITS width, not to the paragraph's it sits in --
+        // only a plain inline box, whose inner display is `flow`, passes the
+        // width it was given straight through.
         int content = avail;
-        if (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) != Display.OtInline()) {
+        int sized = 1;
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) == Display.OtInline()) {
+            if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlow()) {
+                sized = 0;
+            }
+        }
+        if (sized == 1) {
             content = Lu.LuSub(Lu.LuSub(BlInlineSize(model, box, avail, dir), Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
         }
         if (content < 0) {

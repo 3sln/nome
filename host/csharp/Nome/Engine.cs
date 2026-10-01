@@ -607,6 +607,17 @@ public sealed class Engine {
         if (rootBox >= 0) {
             nome.Intrinsic.InFill(d.BoxesArena(), d.BoxKidsArena(), facts, model,
                 intr, rootBox);
+            // AND A `width: auto` INLINE-BLOCK SHRINKS TO FIT (D944); the Go
+            // host's comment has the rest.
+            if (nome.Round.RdShrinkInlineBlocks(model, d.BoxesArena(), d.BoxKidsArena(), intr, nome.Port.NewCells(), rootBox,
+                    m.Inline, m.Dir) > 0) {
+                foreach (nome.Port.Cells a in new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {
+                    nome.Port.CellsDrop(a, 0);
+                }
+                d.TextPass(this, facts, model, lines, heights, texts, runs, uni, atomics, intr,
+                    m.Inline, m.Dir);
+                nome.Intrinsic.InFill(d.BoxesArena(), d.BoxKidsArena(), facts, model, intr, rootBox);
+            }
         }
         // AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's
         // (D883), after the text pass's percentage paddings (D885).
@@ -651,7 +662,11 @@ public sealed class Engine {
         nome.Round.RdPlacements(frags, links, pagefrags, sizes, m.Inline,
             m.NextRoom, placed);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
-        nome.Round.RdPlaceAtomics(frags, placed, atomics);
+        nome.Round.RdPlaceAtomics(frags, placed, atomics, d.BoxesArena(), model);
+        // AND EVERY INLINE-BLOCK'S (D944); the Go host's comment has the rest.
+        nome.Round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands,
+            nome.Port.NewCells(), d.BoxesArena(), d.BoxKidsArena(), facts, model, flts,
+            brk, lines, intr, heights, placed, atomics, m.Mode, m.Dir);
         // AND EVERY OUT-OF-FLOW BOX'S (P3.16); the Go host's comment has the rest.
         nome.Port.Cells fixedRows = nome.Port.NewCells();
         nome.Port.Cells absRows = nome.Port.NewCells();

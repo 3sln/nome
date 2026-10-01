@@ -1544,12 +1544,22 @@ func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *p
 						if PaRunExtent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
 							var x int32 = port.CellsAt(ext, 0) + blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineStart())
 							var w int32 = blocklayout.BmAt(model, ab, blocklayout.BmInlineSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineEnd()))
-							var h int32 = blocklayout.BmAt(model, ab, blocklayout.BmBlockSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesBlockEnd()))
+							var mt int32 = blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockStart())
+							var h int32 = PaMetricAt(metrics, ab, 2) - (mt + blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockEnd()))
 							var base int32 = (y0 + PaLineTopOf(out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)
+							// THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
+							// (D944): its margin box is the row's line
+							// height and its baseline sits the row's ascent
+							// below the margin box's top. An image's ascent
+							// is its whole margin box, so this is the old
+							// `base - margin-bottom - height`; an inline
+							// block's is its last line's baseline -- and its
+							// block size is `auto` in the model, which the
+							// old sum read as a height.
 							port.CellsPush(atomics, ab)
 							port.CellsPush(atomics, box)
 							port.CellsPush(atomics, x)
-							port.CellsPush(atomics, (base-blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockEnd()))-h)
+							port.CellsPush(atomics, (base-PaMetricAt(metrics, ab, 0))+mt)
 							port.CellsPush(atomics, w)
 							port.CellsPush(atomics, h)
 							got += 1

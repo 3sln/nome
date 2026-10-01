@@ -666,8 +666,18 @@ func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box
 	// FIRST (D881), against the same `avail` -- the containing block's
 	// content width -- which is why the resolution lives in this walk.
 	bmResolveEdges(model, box, avail)
+	// AN ATOMIC INLINE IS SIZED LIKE A BLOCK (D944): an inline-block's
+	// contents break to ITS width, not to the paragraph's it sits in --
+	// only a plain inline box, whose inner display is `flow`, passes the
+	// width it was given straight through.
 	var content int32 = avail
-	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline() {
+	var sized int32 = 1
+	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) == display.OtInline() {
+		if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlow() {
+			sized = 0
+		}
+	}
+	if sized == 1 {
 		content = lu.LuSub(lu.LuSub(BlInlineSize(model, box, avail, dir), lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))
 	}
 	if content < 0 {

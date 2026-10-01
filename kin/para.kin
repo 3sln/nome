@@ -55,7 +55,7 @@
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-edges-block-end
                                       bm-margin-inline-start
-                                      bm-margin-block-end]]
+                                      bm-margin-block-start bm-margin-block-end]]
             [nome.sizing :refer [sz-is-auto]]
             [nome.linebox :refer [lb-stride lb-count lb-height
                                   lb-baseline-from-top
@@ -1526,19 +1526,27 @@
                               ^I32 w (+ (bm-at model ab (bm-inline-size))
                                         (+ (bm-at model ab (bm-edges-inline-start))
                                            (bm-at model ab (bm-edges-inline-end))))
-                              ^I32 h (+ (bm-at model ab (bm-block-size))
-                                        (+ (bm-at model ab (bm-edges-block-start))
-                                           (bm-at model ab (bm-edges-block-end))))
+                              ^I32 mt (bm-at model ab (bm-margin-block-start))
+                              ^I32 h (- (pa-metric-at metrics ab 2)
+                                        (+ mt (bm-at model ab (bm-margin-block-end))))
                               ^I32 base (+ (+ y0 (pa-line-top-of out owner metrics
                                                                  box lbs i))
                                            (pa-box-baseline-of out owner metrics
                                                                box i ab lbs))]
+                          (comment "THE BORDER BOX FROM THE BOX'S OWN METRICS ROW")
+                          (comment "(D944): its margin box is the row's line")
+                          (comment "height and its baseline sits the row's ascent")
+                          (comment "below the margin box's top. An image's ascent")
+                          (comment "is its whole margin box, so this is the old")
+                          (comment "`base - margin-bottom - height`; an inline")
+                          (comment "block's is its last line's baseline -- and its")
+                          (comment "block size is `auto` in the model, which the")
+                          (comment "old sum read as a height.")
                           (cells-push atomics ab)
                           (cells-push atomics box)
                           (cells-push atomics x)
-                          (cells-push atomics (- (- base (bm-at model ab
-                                                                (bm-margin-block-end)))
-                                                 h))
+                          (cells-push atomics (+ (- base (pa-metric-at metrics ab 0))
+                                                 mt))
                           (cells-push atomics w)
                           (cells-push atomics h)
                           (set got (+ got 1))))))))

@@ -78,6 +78,15 @@ func main() {
 	check("a legacy page-break-before: always computes break-before: page",
 		d.Value(byID(d, "t"), "break-before")+" "+d.Value(byID(d, "t"), "break-inside"),
 		"page avoid")
+	// AND `overflow` IS A SHORTHAND OF `overflow-x` AND `overflow-y` (D945),
+	// css-overflow-3 §3.1, which the vendored mdn row does not say: one value
+	// sets both and two set them in that order.
+	d = eng.Expand(`<html><head><style>#t{overflow:hidden}#u{overflow:clip auto}</style></head>` +
+		`<body><p id=t>hi</p><p id=u>hi</p></body></html>`)
+	check("overflow sets overflow-x and overflow-y",
+		d.Value(byID(d, "t"), "overflow-x")+" "+d.Value(byID(d, "t"), "overflow-y")+" "+
+			d.Value(byID(d, "u"), "overflow-x")+" "+d.Value(byID(d, "u"), "overflow-y"),
+		"hidden hidden clip auto")
 
 	// --- inheritance across the tree
 	d = eng.Expand(`<html><head><style>body{color:blue}</style></head>` +
@@ -2886,6 +2895,99 @@ func main() {
 		check("an over-constrained right-to-left box takes its right offset",
 			fmt.Sprint(firstX(`<div style="margin-left:40px"><p style="position:relative;left:10px;right:20px;direction:rtl;width:auto;text-align:left">y</p></div>`)),
 			"15")
+	}
+	// AND AN INLINE-BLOCK IS LAID OUT AND DRAWN (D944): its text was never
+	// drawn at `width: auto` and drawn two million points off the page at a
+	// definite width, because nothing laid its contents out and its atomic row
+	// read an `auto` block size as a height. Now a `width: auto` one shrinks to
+	// its text, so `a`, `bc` and `d` land exactly where `abcd` does.
+	{
+		tms := func(body string) string {
+			return fmt.Sprint(regexp.MustCompile(`1 0 0 1 [0-9.]+ [0-9.]+ Tm`).FindAllString(string(dtDoc(body)), -1))
+		}
+		coords := func(body string, k int) []float64 {
+			var out []float64
+			for _, m := range regexp.MustCompile(`1 0 0 1 ([0-9.]+) ([0-9.]+) Tm`).FindAllSubmatch(dtDoc(body), -1) {
+				v, _ := strconv.ParseFloat(string(m[k]), 64)
+				out = append(out, v)
+			}
+			return out
+		}
+		ys := func(body string) []float64 { return coords(body, 2) }
+		firstX := func(body string) float64 {
+			if xs := coords(body, 1); len(xs) > 0 {
+				return xs[0]
+			}
+			return -1
+		}
+		check("an auto-width inline-block draws its text where the line would",
+			fmt.Sprint(tms(`<p>a<span style="display:inline-block">bc</span>d</p>`) == tms(`<p>abcd</p>`)),
+			"true")
+		// AT A DEFINITE WIDTH ITS BACKGROUND IS ITS BORDER BOX -- 100px by one
+		// 20px line, 75pt by 15pt -- and the text after it starts past it.
+		wide := string(dtDoc(`<p>a<span style="display:inline-block;width:100px;background-color:#00ff00">bc</span>d</p>`))
+		box := regexp.MustCompile(`([0-9.]+) ([0-9.]+) m\n([0-9.]+) [0-9.]+ l\n[0-9.]+ ([0-9.]+) l`).FindStringSubmatch(wide)
+		got := "no fill"
+		if box != nil {
+			x0, _ := strconv.ParseFloat(box[1], 64)
+			y0, _ := strconv.ParseFloat(box[2], 64)
+			x1, _ := strconv.ParseFloat(box[3], 64)
+			y1, _ := strconv.ParseFloat(box[4], 64)
+			got = fmt.Sprint(x1-x0, y0-y1)
+		}
+		check("a definite-width inline-block's background is its border box", got, "75 15")
+		check("and the text after it starts past it",
+			fmt.Sprint(lastX(`<p>a<span style="display:inline-block;width:100px">bc</span>d</p>`) -
+				firstX(`<p>a<span style="display:inline-block;width:100px">bc</span>d</p>`)), "81.6796875")
+		// AND A NARROW ONE WRAPS INSIDE ITSELF: three lines in 30px, and the line
+		// it sits on takes its LAST line's baseline, so `a` and `d` are level
+		// with the third `bc` -- and the paragraph after it is pushed down by
+		// the two lines above.
+		narrow := ys(`<p>a<span style="display:inline-block;width:30px">bc bc bc</span>d</p><p>z</p>`)
+		plain := ys(`<p>abcd</p><p>z</p>`)
+		got = fmt.Sprint(narrow)
+		if len(narrow) == 9 && len(plain) == 5 {
+			got = fmt.Sprint(narrow[0] == narrow[5], narrow[0] == narrow[7], narrow[1]-narrow[3],
+				plain[4]-narrow[8])
+		}
+		check("a narrow inline-block wraps and the line takes its last baseline", got, "true true 15 30")
+		// AND ITS LAST BASELINE IS FOUND THROUGH BLOCK CHILDREN: two blocks
+		// inside it put `a`, `d` and the second block's `y` on one baseline,
+		// a line below the first block's `x`.
+		twoBlocks := ys(`<p>a<span style="display:inline-block"><span style="display:block">x</span><span style="display:block">y</span></span>d</p>`)
+		got = fmt.Sprint(twoBlocks)
+		if len(twoBlocks) == 4 {
+			lo, n := twoBlocks[0], 0
+			for _, v := range twoBlocks {
+				lo = math.Min(lo, v)
+			}
+			for _, v := range twoBlocks {
+				if v == lo {
+					n++
+				}
+			}
+			got = fmt.Sprint(n)
+		}
+		check("and through its block children", got, "3")
+		// AND ONE WHOSE `overflow` IS NOT `visible` SITS ON ITS BOTTOM MARGIN
+		// EDGE (§10.8.1), so its own text is a descent above the line's.
+		hid := ys(`<p>a<span style="display:inline-block;overflow:hidden">bc</span>d</p>`)
+		got = fmt.Sprint(hid)
+		if len(hid) == 4 {
+			got = fmt.Sprint(hid[0] < hid[1], hid[0] == hid[3])
+		}
+		check("and one with overflow: hidden sits on its bottom edge", got, "true true")
+		// AND IT IS NEVER NARROWER THAN ITS LONGEST WORD (§10.3.5's preferred
+		// minimum): in a 20px paragraph its background is the word's width.
+		tight := string(dtDoc(`<div style="width:20px"><p style="width:auto">a<span style="display:inline-block;background-color:#00ff00">bcbcbc</span>d</p></div>`))
+		fill := regexp.MustCompile(`([0-9.]+) [0-9.]+ m\n([0-9.]+) [0-9.]+ l`).FindStringSubmatch(tight)
+		got = "no fill"
+		if fill != nil {
+			x0, _ := strconv.ParseFloat(fill[1], 64)
+			x1, _ := strconv.ParseFloat(fill[2], 64)
+			got = fmt.Sprint(x1-x0 > 30)
+		}
+		check("and never narrower than its longest word", got, "true")
 	}
 	tall := `<p>ab<span style="font-size:32px;line-height:40px">cd</span></p><p>x</p>`
 	flat := `<p>abcd</p><p>x</p>`

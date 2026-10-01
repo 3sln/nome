@@ -1086,6 +1086,54 @@ public final class Document {
      * `blLineHeightAt` answers NOUGHT past the end, so a paragraph nobody measured
      * behaves as a paragraph of no height.
      */
+    // An inline-block laid out once everything inside it has its lines, and its
+    // margin box and baseline written into its metrics row (D944); the Go host's
+    // `inlineBlockMetrics` has the rest.
+    private void inlineBlockMetrics(int b, nome.Port.Cells facts, nome.Port.Cells model,
+            nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells intr,
+            nome.Port.Cells lmetrics, nome.Port.Cells lastBase) {
+        if (nome.Round.rdIsInlineBlock(boxes, model, b) != 1) {
+            return;
+        }
+        int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
+        int mode = nome.Wm.wmHorizontalTb(), dir = nome.Wm.wmLtr();
+        if (el >= 0) {
+            mode = wmOfEl.containsKey(el) ? wmOfEl.get(el) : 0;
+            dir = dirOfEl.containsKey(el) ? dirOfEl.get(el) : 0;
+        }
+        nome.Port.Cells frags = nome.Port.newCells();
+        nome.Port.Cells links = nome.Port.newCells();
+        int f = nome.Round.rdIbLayout(frags, links, nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), boxes, boxKids,
+            facts, model, nome.Port.newCells(), nome.Port.newCells(), lines, intr, heights, b, mode, dir);
+        if (f < 0) {
+            return;
+        }
+        int mt = nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmMarginBlockStart());
+        int hgt = nome.Fragment.frAt(frags, f, nome.Fragment.ffBlockSize()) + mt
+            + nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmMarginBlockEnd());
+        int bse = nome.Round.rdLastBaseline(frags, links, model, lastBase, f);
+        int has = 1;
+        if (bse < 0) {
+            bse = 0;
+            has = 0;
+        } else {
+            bse += mt;
+        }
+        int visible = 1;
+        if (el >= 0) {
+            for (String axis : new String[] {"overflow-x", "overflow-y"}) {
+                String o = value(el, axis).trim();
+                if (!(o.isEmpty()) && !o.equals("visible")) {
+                    visible = 0;
+                }
+            }
+        }
+        int at = b * nome.Linebox.lbStride();
+        nome.Port.cellsSet(lmetrics, at, nome.Linebox.lbAtomicAscent(hgt, bse, has, visible));
+        nome.Port.cellsSet(lmetrics, at + 1, nome.Linebox.lbAtomicDescent(hgt, bse, has, visible));
+        nome.Port.cellsSet(lmetrics, at + 2, hgt);
+    }
+
     public int textPass(nome.Engine e, nome.Port.Cells facts,
                         nome.Port.Cells model, nome.Port.Cells lines,
                         nome.Port.Cells heights, nome.Port.Cells texts,
@@ -1132,9 +1180,22 @@ public final class Document {
         FaceSet fset = faceSet();
         nome.Port.Cells lmetrics = lineMetrics(e, n, fset, model);
         nome.Port.Cells lbs = nome.Port.newCells();
+        // THE ARENA IS WIDENED FOR EVERY BOX FIRST, and FROM THE LAST BOX TO THE
+        // FIRST (D944); the Go host's comments have the rest.
+        nome.Port.Cells lastBase = nome.Port.newCells();
         for (int b = 0; b < n; b++) {
             nome.Port.cellsPush(lines, 0);
             nome.Port.cellsPush(lines, 0);
+            nome.Port.cellsPush(lastBase, -1);
+        }
+        for (int b = n - 1; b >= -1; b--) {
+            if (b + 1 < n) {
+                inlineBlockMetrics(b + 1, facts, model, lines, heights, intr, lmetrics,
+                    lastBase);
+            }
+            if (b < 0) {
+                break;
+            }
             if (nome.Para.paContext(boxes, boxKids, facts, b) != 1) {
                 continue;
             }
@@ -1352,6 +1413,11 @@ public final class Document {
                 int hi = nome.Para.paLineBoxHeight(out, owner, lmetrics, b, i, lbs);
                 nome.Port.cellsPush(heights, hi);
                 total += hi;
+            }
+            // AND WHERE ITS LAST LINE'S BASELINE IS (D944).
+            if (count > 0) {
+                nome.Port.cellsSet(lastBase, b, nome.Para.paLineTopOf(out, owner, lmetrics, b, lbs, count - 1)
+                    + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, count - 1, b, lbs));
             }
             // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
             // what `blParaSize` says the caller must do. WITHOUT IT A PARAGRAPH

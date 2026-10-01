@@ -1463,12 +1463,22 @@ public static class Para {
                             if (PaRunExtent(text, buf, @out, owner, ab, i, lx, stretch, ext) == 1) {
                                 int x = nome.Port.CellsAt(ext, 0) + Blocklayout.BmAt(model, ab, Blocklayout.BmMarginInlineStart());
                                 int w = Blocklayout.BmAt(model, ab, Blocklayout.BmInlineSize()) + (Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesInlineEnd()));
-                                int h = Blocklayout.BmAt(model, ab, Blocklayout.BmBlockSize()) + (Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesBlockEnd()));
+                                int mt = Blocklayout.BmAt(model, ab, Blocklayout.BmMarginBlockStart());
+                                int h = PaMetricAt(metrics, ab, 2) - (mt + Blocklayout.BmAt(model, ab, Blocklayout.BmMarginBlockEnd()));
                                 int @base = (y0 + PaLineTopOf(@out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(@out, owner, metrics, box, i, ab, lbs);
+                                // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
+                                // (D944): its margin box is the row's line
+                                // height and its baseline sits the row's ascent
+                                // below the margin box's top. An image's ascent
+                                // is its whole margin box, so this is the old
+                                // `base - margin-bottom - height`; an inline
+                                // block's is its last line's baseline -- and its
+                                // block size is `auto` in the model, which the
+                                // old sum read as a height.
                                 nome.Port.CellsPush(atomics, ab);
                                 nome.Port.CellsPush(atomics, box);
                                 nome.Port.CellsPush(atomics, x);
-                                nome.Port.CellsPush(atomics, (@base - Blocklayout.BmAt(model, ab, Blocklayout.BmMarginBlockEnd())) - h);
+                                nome.Port.CellsPush(atomics, (@base - PaMetricAt(metrics, ab, 0)) + mt);
                                 nome.Port.CellsPush(atomics, w);
                                 nome.Port.CellsPush(atomics, h);
                                 got += 1;

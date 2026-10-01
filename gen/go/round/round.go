@@ -941,7 +941,154 @@ func RdAtomicStride() int32 {
 	return 6
 }
 
-func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells) int32 {
+func RdShrinkInlineBlocks(model *port.Cells, boxes *port.Cells, kids *port.Cells, intr *port.Cells, widths *port.Cells, root int32, inline int32, dir int32) int32 {
+	// Every `width: auto` inline-block's used width, written into the
+	// box model (D944): CSS 2.1 §10.3.9 makes it shrink-to-fit, §10.3.5's
+	// `min(max(preferred minimum width, available width), preferred
+	// width)` -- the available width being what `bl-content-inline`
+	// gives the box when it fills its line, its margins and edges
+	// already out. So `intr` must be filled first, and the text pass run
+	// again afterwards, its paragraphs now breaking to the width this
+	// wrote. Answers how many it wrote; nought means the pass need not
+	// run again. `widths` is scratch.
+	port.CellsDrop(widths, 0)
+	var n int32 = boxtree.BxCount(boxes)
+	var b int32 = 0
+	var wrote int32 = 0
+	for b < n {
+		port.CellsPush(widths, 0)
+		b += 1
+	}
+	if root < 0 {
+		return 0
+	}
+	blocklayout.BlContentInline(model, boxes, kids, root, inline, dir, widths)
+	b = 0
+	for b < n {
+		if boxtree.BxAt(boxes, b, boxtree.BfOuter()) == display.OtInline() {
+			if boxtree.BxAt(boxes, b, boxtree.BfInner()) != display.ItFlow() {
+				if boxtree.BxAt(boxes, b, boxtree.BfCount()) > 0 {
+					if sizing.SzIsAuto(blocklayout.BmInlineOf(model, b)) == 1 {
+						var lo int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMin())
+						var hi int32 = blocklayout.BlInAt(intr, b, blocklayout.BlInMax())
+						var used int32 = port.CellsAt(widths, b)
+						if used < lo {
+							used = lo
+						}
+						if used > hi {
+							used = hi
+						}
+						port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmInlineSize(), used)
+						wrote += 1
+					}
+				}
+			}
+		}
+		b += 1
+	}
+	return wrote
+}
+
+func RdIsInlineBlock(boxes *port.Cells, model *port.Cells, box int32) int32 {
+	// Is this atomic inline one whose CONTENTS are laid out (D944) --
+	// a box with children and a definite width -- rather than a replaced
+	// element, whose contents are a picture? An empty inline-block is
+	// drawn as its own border box either way.
+	if box < 0 {
+		return 0
+	}
+	if box >= boxtree.BxCount(boxes) {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfCount()) == 0 {
+		return 0
+	}
+	if sizing.SzIsAuto(blocklayout.BmInlineOf(model, box)) == 1 {
+		return 0
+	}
+	return 1
+}
+
+func RdIbLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, box int32, mode int32, dir int32) int32 {
+	// An inline-block's own layout (D944): its contents in exactly its
+	// width, unfragmented -- css-break-3 makes an inline-block
+	// monolithic in paged media -- as `rd-fx-one` lays a fixed box out.
+	// Answers its fragment, or -1 for a box that is not one.
+	if RdIsInlineBlock(boxes, model, box) == 0 {
+		return -1
+	}
+	port.CellsDrop(tokens, 0)
+	var inner int32 = blocklayout.BmInlineOf(model, box) + (blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+}
+
+func RdLastBaseline(frags *port.Cells, links *port.Cells, model *port.Cells, lastbase *port.Cells, f int32) int32 {
+	// Where the last line's baseline is below fragment `f`'s border-box
+	// top, or -1 for none (D944): `bl-layout` records no baseline, so it
+	// is found by walking down LAST children to a paragraph, whose last
+	// line's baseline below its content edge the text pass kept in
+	// `lastbase`, a cell a box. CSS 2.1 §10.8.1's `the baseline of its
+	// last line box in the normal flow`, taking the last child to hold it.
+	var g int32 = f
+	var off int32 = 0
+	for g >= 0 {
+		var box int32 = fragment.FrAt(frags, g, fragment.FfBox())
+		var count int32 = fragment.FrAt(frags, g, fragment.FfCount())
+		var own int32 = -1
+		if box >= 0 {
+			if box < port.CellsLen(lastbase) {
+				own = port.CellsAt(lastbase, box)
+			}
+		}
+		if own >= 0 {
+			return off + (blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()) + own)
+		}
+		if count == 0 {
+			return -1
+		}
+		off += fragment.FrChildBlock(frags, links, g, count-1)
+		g = fragment.FrChild(frags, links, g, count-1)
+	}
+	return -1
+}
+
+func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, mode int32, dir int32) int32 {
+	// Every inline-block on a line, laid out and placed with everything
+	// inside it (D944): its fragment goes where `pa-place-atomics` put
+	// its border box inside its paragraph, and `rd-place-descend` walks
+	// its contents from there. `rd-place-atomics` skips these rows.
+	// Answers how many it placed.
+	var n0 int32 = RdFpCount(placed)
+	var rows int32 = port.CellsLen(atomics) / RdAtomicStride()
+	var r int32 = 0
+	var got int32 = 0
+	for r < rows {
+		var at int32 = r * RdAtomicStride()
+		var box int32 = port.CellsAt(atomics, at)
+		var owner int32 = port.CellsAt(atomics, at+1)
+		if RdIsInlineBlock(boxes, model, box) == 1 {
+			var f int32 = RdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, mode, dir)
+			var p int32 = 0
+			for p < n0 {
+				if RdFpAt(placed, p, RdFpBox()) == owner {
+					var page int32 = RdFpAt(placed, p, RdFpPage())
+					var x int32 = RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)
+					var y int32 = RdFpAt(placed, p, RdFpBlock()) + port.CellsAt(atomics, at+3)
+					rdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed)
+					got += 1
+					// ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
+					// THE PARAGRAPH: the row is on one line.
+					p = n0
+				}
+				p += 1
+			}
+		}
+		r += 1
+	}
+	return got
+}
+
+func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells) int32 {
 	// An atomic inline's own fragment and placement (D927). Block
 	// layout never sees an inline box -- a paragraph is one fragment and
 	// its lines are the text stage's -- so an `<img>` on a line had no
@@ -963,6 +1110,10 @@ func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells) 
 		var box int32 = port.CellsAt(atomics, at)
 		var owner int32 = port.CellsAt(atomics, at+1)
 		var p int32 = 0
+		// AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
+		if RdIsInlineBlock(boxes, model, box) == 1 {
+			p = n0
+		}
 		for p < n0 {
 			if RdFpAt(placed, p, RdFpBox()) == owner {
 				var f int32 = fragment.FrPush(frags, box, port.CellsAt(atomics, at+4), port.CellsAt(atomics, at+5), wm.WmHorizontalTb(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())

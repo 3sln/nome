@@ -590,8 +590,18 @@ public final class Blocklayout {
         // FIRST (D881), against the same `avail` -- the containing block's
         // content width -- which is why the resolution lives in this walk.
         bmResolveEdges(model, box, avail);
+        // AN ATOMIC INLINE IS SIZED LIKE A BLOCK (D944): an inline-block's
+        // contents break to ITS width, not to the paragraph's it sits in --
+        // only a plain inline box, whose inner display is `flow`, passes the
+        // width it was given straight through.
         int content = avail;
-        if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) != Display.otInline()) {
+        int sized = 1;
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfOuter()) == Display.otInline()) {
+            if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlow()) {
+                sized = 0;
+            }
+        }
+        if (sized == 1) {
             content = Lu.luSub(Lu.luSub(blInlineSize(model, box, avail, dir), Lu.luClamp(bmAt(model, box, bmEdgesInlineStart()))), Lu.luClamp(bmAt(model, box, bmEdgesInlineEnd())));
         }
         if (content < 0) {

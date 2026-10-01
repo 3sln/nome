@@ -863,7 +863,149 @@ public final class Round {
     public static int rdAtomicStride() {
         return 6;
     }
-    public static int rdPlaceAtomics(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics) {
+    public static int rdShrinkInlineBlocks(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells intr, nome.Port.Cells widths, int root, int inline, int dir) {
+        // Every `width: auto` inline-block's used width, written into the
+        // box model (D944): CSS 2.1 §10.3.9 makes it shrink-to-fit, §10.3.5's
+        // `min(max(preferred minimum width, available width), preferred
+        // width)` -- the available width being what `bl-content-inline`
+        // gives the box when it fills its line, its margins and edges
+        // already out. So `intr` must be filled first, and the text pass run
+        // again afterwards, its paragraphs now breaking to the width this
+        // wrote. Answers how many it wrote; nought means the pass need not
+        // run again. `widths` is scratch.
+        nome.Port.cellsDrop(widths, 0);
+        int n = Boxtree.bxCount(boxes);
+        int b = 0;
+        int wrote = 0;
+        while (b < n) {
+            nome.Port.cellsPush(widths, 0);
+            b += 1;
+        }
+        if (root < 0) {
+            return 0;
+        }
+        Blocklayout.blContentInline(model, boxes, kids, root, inline, dir, widths);
+        b = 0;
+        while (b < n) {
+            if (Boxtree.bxAt(boxes, b, Boxtree.bfOuter()) == Display.otInline()) {
+                if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) != Display.itFlow()) {
+                    if (Boxtree.bxAt(boxes, b, Boxtree.bfCount()) > 0) {
+                        if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, b)) == 1) {
+                            int lo = Blocklayout.blInAt(intr, b, Blocklayout.blInMin());
+                            int hi = Blocklayout.blInAt(intr, b, Blocklayout.blInMax());
+                            int used = nome.Port.cellsAt(widths, b);
+                            if (used < lo) {
+                                used = lo;
+                            }
+                            if (used > hi) {
+                                used = hi;
+                            }
+                            nome.Port.cellsSet(model, (b * Blocklayout.bmStride()) + Blocklayout.bmInlineSize(), used);
+                            wrote += 1;
+                        }
+                    }
+                }
+            }
+            b += 1;
+        }
+        return wrote;
+    }
+    public static int rdIsInlineBlock(nome.Port.Cells boxes, nome.Port.Cells model, int box) {
+        // Is this atomic inline one whose CONTENTS are laid out (D944) --
+        // a box with children and a definite width -- rather than a replaced
+        // element, whose contents are a picture? An empty inline-block is
+        // drawn as its own border box either way.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= Boxtree.bxCount(boxes)) {
+            return 0;
+        }
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfCount()) == 0) {
+            return 0;
+        }
+        if (Sizing.szIsAuto(Blocklayout.bmInlineOf(model, box)) == 1) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int rdIbLayout(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, int box, int mode, int dir) {
+        // An inline-block's own layout (D944): its contents in exactly its
+        // width, unfragmented -- css-break-3 makes an inline-block
+        // monolithic in paged media -- as `rd-fx-one` lays a fixed box out.
+        // Answers its fragment, or -1 for a box that is not one.
+        if (rdIsInlineBlock(boxes, model, box) == 0) {
+            return -1;
+        }
+        nome.Port.cellsDrop(tokens, 0);
+        int inner = Blocklayout.bmInlineOf(model, box) + (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()));
+        return Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
+    }
+    public static int rdLastBaseline(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells lastbase, int f) {
+        // Where the last line's baseline is below fragment `f`'s border-box
+        // top, or -1 for none (D944): `bl-layout` records no baseline, so it
+        // is found by walking down LAST children to a paragraph, whose last
+        // line's baseline below its content edge the text pass kept in
+        // `lastbase`, a cell a box. CSS 2.1 §10.8.1's `the baseline of its
+        // last line box in the normal flow`, taking the last child to hold it.
+        int g = f;
+        int off = 0;
+        while (g >= 0) {
+            int box = Fragment.frAt(frags, g, Fragment.ffBox());
+            int count = Fragment.frAt(frags, g, Fragment.ffCount());
+            int own = -1;
+            if (box >= 0) {
+                if (box < nome.Port.cellsLen(lastbase)) {
+                    own = nome.Port.cellsAt(lastbase, box);
+                }
+            }
+            if (own >= 0) {
+                return off + (Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()) + own);
+            }
+            if (count == 0) {
+                return -1;
+            }
+            off += Fragment.frChildBlock(frags, links, g, count - 1);
+            g = Fragment.frChild(frags, links, g, count - 1);
+        }
+        return -1;
+    }
+    public static int rdInlineBlocks(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, int mode, int dir) {
+        // Every inline-block on a line, laid out and placed with everything
+        // inside it (D944): its fragment goes where `pa-place-atomics` put
+        // its border box inside its paragraph, and `rd-place-descend` walks
+        // its contents from there. `rd-place-atomics` skips these rows.
+        // Answers how many it placed.
+        int n0 = rdFpCount(placed);
+        int rows = nome.Port.cellsLen(atomics) / rdAtomicStride();
+        int r = 0;
+        int got = 0;
+        while (r < rows) {
+            int at = r * rdAtomicStride();
+            int box = nome.Port.cellsAt(atomics, at);
+            int owner = nome.Port.cellsAt(atomics, at + 1);
+            if (rdIsInlineBlock(boxes, model, box) == 1) {
+                int f = rdIbLayout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, box, mode, dir);
+                int p = 0;
+                while (p < n0) {
+                    if (rdFpAt(placed, p, rdFpBox()) == owner) {
+                        int page = rdFpAt(placed, p, rdFpPage());
+                        int x = rdFpAt(placed, p, rdFpInline()) + nome.Port.cellsAt(atomics, at + 2);
+                        int y = rdFpAt(placed, p, rdFpBlock()) + nome.Port.cellsAt(atomics, at + 3);
+                        rdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed);
+                        got += 1;
+                        // ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
+                        // THE PARAGRAPH: the row is on one line.
+                        p = n0;
+                    }
+                    p += 1;
+                }
+            }
+            r += 1;
+        }
+        return got;
+    }
+    public static int rdPlaceAtomics(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells boxes, nome.Port.Cells model) {
         // An atomic inline's own fragment and placement (D927). Block
         // layout never sees an inline box -- a paragraph is one fragment and
         // its lines are the text stage's -- so an `<img>` on a line had no
@@ -885,6 +1027,10 @@ public final class Round {
             int box = nome.Port.cellsAt(atomics, at);
             int owner = nome.Port.cellsAt(atomics, at + 1);
             int p = 0;
+            // AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
+            if (rdIsInlineBlock(boxes, model, box) == 1) {
+                p = n0;
+            }
             while (p < n0) {
                 if (rdFpAt(placed, p, rdFpBox()) == owner) {
                     int f = Fragment.frPush(frags, box, nome.Port.cellsAt(atomics, at + 4), nome.Port.cellsAt(atomics, at + 5), Wm.wmHorizontalTb(), 0, 0, Fragment.frNoBaseline(), Fragment.frNoBaseline(), Fragment.frComplete());

@@ -36,6 +36,7 @@ import (
 	"nome/fontface"
 	"nome/fontmatch"
 	"nome/fontpick"
+	"nome/fragment"
 	"nome/geom"
 	"nome/intrinsic"
 	"nome/imageset"
@@ -3742,6 +3743,51 @@ func (d *Document) positionedRows(fixed, abs, posn, rel *port.Cells) {
 	}
 }
 
+// inlineBlockMetrics lays an inline-block out once everything inside it has its
+// lines (D944), and writes what the line it sits on needs into its metrics row:
+// its margin box as the line height, and its ascent and descent about its own
+// last line's baseline -- or about its bottom margin edge, CSS 2.1 §10.8.1's
+// answer for one with no line or whose `overflow` is not `visible`.
+func (d *Document) inlineBlockMetrics(b int32, facts, model, lines, heights,
+	intr, lmetrics, lastBase *port.Cells) {
+	if round.RdIsInlineBlock(d.boxes, model, b) != 1 {
+		return
+	}
+	el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+	mode, dir := wm.WmHorizontalTb(), wm.WmLtr()
+	if el >= 0 {
+		mode, dir = d.wmOf[el], d.dirOf[el]
+	}
+	frags, links := port.NewCells(), port.NewCells()
+	f := round.RdIbLayout(frags, links, port.NewCells(), port.NewCells(),
+		port.NewCells(), port.NewCells(), port.NewCells(), d.boxes, d.boxKids, facts,
+		model, port.NewCells(), port.NewCells(), lines, intr, heights, b, mode, dir)
+	if f < 0 {
+		return
+	}
+	mt := blocklayout.BmAt(model, b, blocklayout.BmMarginBlockStart())
+	hgt := fragment.FrAt(frags, f, fragment.FfBlockSize()) + mt +
+		blocklayout.BmAt(model, b, blocklayout.BmMarginBlockEnd())
+	base, has := round.RdLastBaseline(frags, links, model, lastBase, f), int32(1)
+	if base < 0 {
+		base, has = 0, 0
+	} else {
+		base += mt
+	}
+	visible := int32(1)
+	if el >= 0 {
+		for _, axis := range []string{"overflow-x", "overflow-y"} {
+			if o := strings.TrimSpace(d.Value(el, axis)); o != "" && o != "visible" {
+				visible = 0
+			}
+		}
+	}
+	at := b * linebox.LbStride()
+	port.CellsSet(lmetrics, at, linebox.LbAtomicAscent(hgt, base, has, visible))
+	port.CellsSet(lmetrics, at+1, linebox.LbAtomicDescent(hgt, base, has, visible))
+	port.CellsSet(lmetrics, at+2, hgt)
+}
+
 // The two OpenType tags the one-font boundary uses. `latn` and `dflt` are what
 // `bb lines` shapes with, and naming them here keeps the boundary in one place --
 // a paragraph in another script is `nome.script`'s question and is not asked yet.
@@ -3819,12 +3865,30 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	fs := d.faceSet()
 	lmetrics := d.lineMetrics(n, fs, model)
 	lbs := port.NewCells()
+	// THE ARENA IS WIDENED FOR EVERY BOX FIRST, so `bl-line-count` reads a real
+	// nought for a box that is not a paragraph rather than running off the end
+	// of a short arena and getting the same answer by accident -- and before the
+	// loop, because the loop no longer meets the boxes in the arena's order.
+	lastBase := port.NewCells()
 	for b := int32(0); b < n; b++ {
-		// THE ARENA IS WIDENED FOR EVERY BOX, so `bl-line-count` reads a real
-		// nought for a box that is not a paragraph rather than running off the end
-		// of a short arena and getting the same answer by accident.
 		port.CellsPush(lines, 0)
 		port.CellsPush(lines, 0)
+		port.CellsPush(lastBase, -1)
+	}
+	// FROM THE LAST BOX TO THE FIRST (D944), which is inside-out: an inline-
+	// block's own paragraphs are numbered after the paragraph it sits in, so
+	// they are broken first -- and the box itself is laid out, and its height
+	// and baseline written into its metrics row, before the paragraph that
+	// holds it reads that row. The top of each turn does that for the box the
+	// last turn handled, which by then has all its descendants behind it.
+	for b := n - 1; b >= -1; b-- {
+		if b+1 < n {
+			d.inlineBlockMetrics(b+1, facts, model, lines, heights, intr, lmetrics,
+				lastBase)
+		}
+		if b < 0 {
+			break
+		}
 		if para.PaContext(d.boxes, d.boxKids, facts, b) != 1 {
 			continue
 		}
@@ -4081,6 +4145,13 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			hi := para.PaLineBoxHeight(out, owner, lmetrics, b, i, lbs)
 			port.CellsPush(heights, hi)
 			total += hi
+		}
+		// AND WHERE ITS LAST LINE'S BASELINE IS, below its content edge (D944):
+		// an inline-block sits on its parent's line by that baseline, and
+		// `bl-layout` records none.
+		if count > 0 {
+			port.CellsSet(lastBase, b, para.PaLineTopOf(out, owner, lmetrics, b, lbs, count-1)+
+				para.PaBoxBaselineOf(out, owner, lmetrics, b, count-1, b, lbs))
 		}
 		// AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is what
 		// `bl-para-size` says the caller must do in its own words: `the caller
@@ -7633,6 +7704,18 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// went into layout empty, so every min- and max-content size was nought.
 	if rootBox >= 0 {
 		intrinsic.InFill(d.boxes, d.boxKids, facts, model, intr, rootBox)
+		// AND A `width: auto` INLINE-BLOCK SHRINKS TO FIT (D944), which needs
+		// the sizes just folded -- so where there is one, its width goes into
+		// the model and the pass runs again, its paragraphs breaking to it.
+		if round.RdShrinkInlineBlocks(model, d.boxes, d.boxKids, intr,
+			port.NewCells(), rootBox, m.Inline, m.Dir) > 0 {
+			for _, a := range []*port.Cells{lines, heights, texts, runs, uni, atomics} {
+				port.CellsDrop(a, 0)
+			}
+			d.TextPass(e, facts, model, lines, heights, texts, runs, uni, atomics,
+				intr, m.Inline, m.Dir)
+			intrinsic.InFill(d.boxes, d.boxKids, facts, model, intr, rootBox)
+		}
 	}
 	// AND EVERY PERCENTAGE HEIGHT, against a DEFINITE containing block's (D883):
 	// the root's is the initial containing block's, the first page's area. AFTER
@@ -7714,7 +7797,12 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	placed := port.NewCells()
 	round.RdPlacements(frags, links, pagefrags, sizes, m.Inline, m.NextRoom, placed)
 	// AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
-	round.RdPlaceAtomics(frags, placed, atomics)
+	round.RdPlaceAtomics(frags, placed, atomics, d.boxes, model)
+	// AND EVERY INLINE-BLOCK'S, laid out in its own width and placed with its
+	// contents where its line put it (D944).
+	round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands,
+		port.NewCells(), d.boxes, d.boxKids, facts, model, flts, brk, lines, intr,
+		heights, placed, atomics, m.Mode, m.Dir)
 	// AND EVERY OUT-OF-FLOW BOX'S (P3.16). `rd-fixed` and `rd-absolute` had
 	// answered since D716 and D741 and nothing on this path called them, so a
 	// fixed or absolute box was skipped by layout and drawn by nobody. A fixed

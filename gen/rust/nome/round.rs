@@ -873,7 +873,149 @@ pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate
 pub fn rd_atomic_stride() -> i32 {
     return 6;
 }
-pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells) -> i32 {
+pub fn rd_shrink_inline_blocks(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, intr: &mut crate::port::Cells, mut widths: &mut crate::port::Cells, root: i32, inline: i32, dir: i32) -> i32 {
+    // Every `width: auto` inline-block's used width, written into the
+    // box model (D944): CSS 2.1 §10.3.9 makes it shrink-to-fit, §10.3.5's
+    // `min(max(preferred minimum width, available width), preferred
+    // width)` -- the available width being what `bl-content-inline`
+    // gives the box when it fills its line, its margins and edges
+    // already out. So `intr` must be filled first, and the text pass run
+    // again afterwards, its paragraphs now breaking to the width this
+    // wrote. Answers how many it wrote; nought means the pass need not
+    // run again. `widths` is scratch.
+    crate::port::cells_drop(widths, 0);
+    let n: i32 = bx_count(boxes);
+    let mut b: i32 = 0;
+    let mut wrote: i32 = 0;
+    while b < n {
+        crate::port::cells_push(widths, 0);
+        b += 1;
+    }
+    if root < 0 {
+        return 0;
+    }
+    bl_content_inline(model, boxes, kids, root, inline, dir, widths);
+    b = 0;
+    while b < n {
+        if bx_at(boxes, b, bf_outer()) == ot_inline() {
+            if bx_at(boxes, b, bf_inner()) != it_flow() {
+                if bx_at(boxes, b, bf_count()) > 0 {
+                    if sz_is_auto(bm_inline_of(model, b)) == 1 {
+                        let lo: i32 = bl_in_at(intr, b, bl_in_min());
+                        let hi: i32 = bl_in_at(intr, b, bl_in_max());
+                        let mut used: i32 = crate::port::cells_at(widths, b);
+                        if used < lo {
+                            used = lo;
+                        }
+                        if used > hi {
+                            used = hi;
+                        }
+                        crate::port::cells_set(model, (b * bm_stride()) + bm_inline_size(), used);
+                        wrote += 1;
+                    }
+                }
+            }
+        }
+        b += 1;
+    }
+    return wrote;
+}
+pub fn rd_is_inline_block(boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Is this atomic inline one whose CONTENTS are laid out (D944) --
+    // a box with children and a definite width -- rather than a replaced
+    // element, whose contents are a picture? An empty inline-block is
+    // drawn as its own border box either way.
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bx_count(boxes) {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_count()) == 0 {
+        return 0;
+    }
+    if sz_is_auto(bm_inline_of(model, r#box)) == 1 {
+        return 0;
+    }
+    return 1;
+}
+pub fn rd_ib_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, mode: i32, dir: i32) -> i32 {
+    // An inline-block's own layout (D944): its contents in exactly its
+    // width, unfragmented -- css-break-3 makes an inline-block
+    // monolithic in paged media -- as `rd-fx-one` lays a fixed box out.
+    // Answers its fragment, or -1 for a box that is not one.
+    if rd_is_inline_block(boxes, model, r#box) == 0 {
+        return -1;
+    }
+    crate::port::cells_drop(tokens, 0);
+    let inner: i32 = bm_inline_of(model, r#box) + (bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end()));
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, inner, lu_none(), -1, bk_type_page(), mode, dir);
+}
+pub fn rd_last_baseline(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, lastbase: &mut crate::port::Cells, f: i32) -> i32 {
+    // Where the last line's baseline is below fragment `f`'s border-box
+    // top, or -1 for none (D944): `bl-layout` records no baseline, so it
+    // is found by walking down LAST children to a paragraph, whose last
+    // line's baseline below its content edge the text pass kept in
+    // `lastbase`, a cell a box. CSS 2.1 §10.8.1's `the baseline of its
+    // last line box in the normal flow`, taking the last child to hold it.
+    let mut g: i32 = f;
+    let mut off: i32 = 0;
+    while g >= 0 {
+        let r#box: i32 = fr_at(frags, g, ff_box());
+        let count: i32 = fr_at(frags, g, ff_count());
+        let mut own: i32 = -1;
+        if r#box >= 0 {
+            if r#box < crate::port::cells_len(lastbase) {
+                own = crate::port::cells_at(lastbase, r#box);
+            }
+        }
+        if own >= 0 {
+            return off + (bm_at(model, r#box, bm_edges_block_start()) + own);
+        }
+        if count == 0 {
+            return -1;
+        }
+        off += fr_child_block(frags, links, g, count - 1);
+        g = fr_child(frags, links, g, count - 1);
+    }
+    return -1;
+}
+pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, mode: i32, dir: i32) -> i32 {
+    // Every inline-block on a line, laid out and placed with everything
+    // inside it (D944): its fragment goes where `pa-place-atomics` put
+    // its border box inside its paragraph, and `rd-place-descend` walks
+    // its contents from there. `rd-place-atomics` skips these rows.
+    // Answers how many it placed.
+    let n0: i32 = rd_fp_count(placed);
+    let rows: i32 = crate::port::cells_len(atomics) / rd_atomic_stride();
+    let mut r: i32 = 0;
+    let mut got: i32 = 0;
+    while r < rows {
+        let at: i32 = r * rd_atomic_stride();
+        let r#box: i32 = crate::port::cells_at(atomics, at);
+        let owner: i32 = crate::port::cells_at(atomics, at + 1);
+        if rd_is_inline_block(boxes, model, r#box) == 1 {
+            let f: i32 = rd_ib_layout(frags, links, results, struts, kidbuf, cands, tokens, boxes, kids, facts, model, flts, brk, lines, intr, heights, r#box, mode, dir);
+            let mut p: i32 = 0;
+            while p < n0 {
+                if rd_fp_at(placed, p, rd_fp_box()) == owner {
+                    let page: i32 = rd_fp_at(placed, p, rd_fp_page());
+                    let x: i32 = rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2);
+                    let y: i32 = rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(atomics, at + 3);
+                    rd_place_descend(frags, links, f, page, x, y, -1, -1, placed);
+                    got += 1;
+                    // ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
+                    // THE PARAGRAPH: the row is on one line.
+                    p = n0;
+                }
+                p += 1;
+            }
+        }
+        r += 1;
+    }
+    return got;
+}
+pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells) -> i32 {
     // An atomic inline's own fragment and placement (D927). Block
     // layout never sees an inline box -- a paragraph is one fragment and
     // its lines are the text stage's -- so an `<img>` on a line had no
@@ -895,6 +1037,10 @@ pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut cra
         let r#box: i32 = crate::port::cells_at(atomics, at);
         let owner: i32 = crate::port::cells_at(atomics, at + 1);
         let mut p: i32 = 0;
+        // AN INLINE-BLOCK IS `rd-inline-blocks`' (D944).
+        if rd_is_inline_block(boxes, model, r#box) == 1 {
+            p = n0;
+        }
         while p < n0 {
             if rd_fp_at(placed, p, rd_fp_box()) == owner {
                 let f: i32 = fr_push(frags, r#box, crate::port::cells_at(atomics, at + 4), crate::port::cells_at(atomics, at + 5), wm_horizontal_tb(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());

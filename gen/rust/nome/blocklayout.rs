@@ -597,8 +597,18 @@ pub fn bl_content_inline(mut model: &mut crate::port::Cells, boxes: &mut crate::
     // FIRST (D881), against the same `avail` -- the containing block's
     // content width -- which is why the resolution lives in this walk.
     bm_resolve_edges(model, r#box, avail);
+    // AN ATOMIC INLINE IS SIZED LIKE A BLOCK (D944): an inline-block's
+    // contents break to ITS width, not to the paragraph's it sits in --
+    // only a plain inline box, whose inner display is `flow`, passes the
+    // width it was given straight through.
     let mut content: i32 = avail;
-    if bx_at(boxes, r#box, bf_outer()) != ot_inline() {
+    let mut sized: i32 = 1;
+    if bx_at(boxes, r#box, bf_outer()) == ot_inline() {
+        if bx_at(boxes, r#box, bf_inner()) == it_flow() {
+            sized = 0;
+        }
+    }
+    if sized == 1 {
         content = lu_sub(lu_sub(bl_inline_size(model, r#box, avail, dir), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
     }
     if content < 0 {
