@@ -794,18 +794,32 @@ public final class Round {
     public static int rdFpAt(nome.Port.Cells placed, int i, int field) {
         return nome.Port.cellsAt(placed, (i * rdFpStride()) + field);
     }
-    public static int rdPlaceDescend(nome.Port.Cells frags, nome.Port.Cells links, int f, int page, int inlineAt, int blockAt, nome.Port.Cells placed) {
-        // Push `f`'s placement and descend, accumulating the offsets.
+    public static int rdPlaceDescend(nome.Port.Cells frags, nome.Port.Cells links, int f, int page, int x, int y, int areaW, int areaH, nome.Port.Cells placed) {
+        // Push `f`'s placement and descend, accumulating PHYSICAL offsets:
+        // each child's logical corner in `f` converted in `f`'s mode (D931).
+        // `area-w` and `area-h` stand for `f`'s own size where they are not
+        // negative, which is the PAGE fragment: its block size is what its
+        // content filled, and a `vertical-rl` page measures from the right
+        // edge of its AREA.
         if (f < 0) {
             return 0;
         }
         nome.Port.cellsPush(placed, page);
         nome.Port.cellsPush(placed, Fragment.frAt(frags, f, Fragment.ffBox()));
         nome.Port.cellsPush(placed, f);
-        nome.Port.cellsPush(placed, inlineAt);
-        nome.Port.cellsPush(placed, blockAt);
+        nome.Port.cellsPush(placed, x);
+        nome.Port.cellsPush(placed, y);
         int total = Fragment.frAt(frags, f, Fragment.ffCount());
+        int pmode = Fragment.frAt(frags, f, Fragment.ffMode());
+        int pw = Geom.gmWidth(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), pmode);
+        int ph = Geom.gmHeight(Fragment.frAt(frags, f, Fragment.ffInlineSize()), Fragment.frAt(frags, f, Fragment.ffBlockSize()), pmode);
         int k = 0;
+        if (areaW >= 0) {
+            pw = areaW;
+        }
+        if (areaH >= 0) {
+            ph = areaH;
+        }
         while (k < total) {
             // EVERY READ BOUND BEFORE THE CALL, and not nested in its
             // arguments: kin emits `&mut` for a read, so
@@ -815,7 +829,10 @@ public final class Round {
             int kid = Fragment.frChild(frags, links, f, k);
             int ki = Fragment.frChildInline(frags, links, f, k);
             int kb = Fragment.frChildBlock(frags, links, f, k);
-            rdPlaceDescend(frags, links, kid, page, Lu.luAdd(inlineAt, ki), Lu.luAdd(blockAt, kb), placed);
+            int cmode = Fragment.frAt(frags, kid, Fragment.ffMode());
+            int cw = Geom.gmWidth(Fragment.frAt(frags, kid, Fragment.ffInlineSize()), Fragment.frAt(frags, kid, Fragment.ffBlockSize()), cmode);
+            int ch = Geom.gmHeight(Fragment.frAt(frags, kid, Fragment.ffInlineSize()), Fragment.frAt(frags, kid, Fragment.ffBlockSize()), cmode);
+            rdPlaceDescend(frags, links, kid, page, Lu.luAdd(x, Geom.gmX(ki, kb, pmode, Wm.wmLtr(), pw, ph, cw, ch)), Lu.luAdd(y, Geom.gmY(ki, kb, pmode, Wm.wmLtr(), pw, ph, cw, ch)), -1, -1, placed);
             k += 1;
         }
         return 1;
@@ -864,7 +881,7 @@ public final class Round {
         }
         return got;
     }
-    public static int rdPlacements(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells placed) {
+    public static int rdPlacements(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells pagefrags, nome.Port.Cells sizes, int avail, int room, nome.Port.Cells placed) {
         // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
         // record. Answers how many.
         // 
@@ -880,8 +897,15 @@ public final class Round {
         nome.Port.cellsDrop(placed, 0);
         int n = nome.Port.cellsLen(pagefrags);
         int p = 0;
+        // EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the
+        // medium's sizes as the fallback, made physical in the page
+        // fragment's mode (D931).
         while (p < n) {
-            rdPlaceDescend(frags, links, nome.Port.cellsAt(pagefrags, p), p, 0, 0, placed);
+            int pf = nome.Port.cellsAt(pagefrags, p);
+            int pmode = Fragment.frAt(frags, pf, Fragment.ffMode());
+            int ai = rdPageAvail(sizes, p, avail);
+            int ab = rdPageRoom(sizes, p, room);
+            rdPlaceDescend(frags, links, pf, p, 0, 0, Geom.gmWidth(ai, ab, pmode), Geom.gmHeight(ai, ab, pmode), placed);
             p += 1;
         }
         return rdFpCount(placed);
@@ -912,11 +936,20 @@ public final class Round {
         int inner = Lu.luAdd(Positioned.poSize(poi), Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd()));
         int frag = Blocklayout.blLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, Lu.luNone(), -1, Breaks.bkTypePage(), mode, dir);
         Positioned.poBlock(room, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockStart()), 0, 0, Blocklayout.bmAt(model, box, Blocklayout.bmEdgesBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmBlockSize()), rdFxAt(fixed, i, rdFxBlockStart()), rdFxAt(fixed, i, rdFxBlockEnd()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()), Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockEnd()), rdFxAt(fixed, i, rdFxBlockHypo()), Fragment.frAt(frags, frag, Fragment.ffBlockSize()), pob);
+        // AND THE POINT IS PHYSICAL (D931), as every other placement is:
+        // the page area's corner in its mode, measured from whichever
+        // edges the mode says, with the box's own size taken off a far one.
+        int pw = Geom.gmWidth(avail, room, mode);
+        int ph = Geom.gmHeight(avail, room, mode);
+        int cw = Geom.gmWidth(Fragment.frAt(frags, frag, Fragment.ffInlineSize()), Fragment.frAt(frags, frag, Fragment.ffBlockSize()), mode);
+        int ch = Geom.gmHeight(Fragment.frAt(frags, frag, Fragment.ffInlineSize()), Fragment.frAt(frags, frag, Fragment.ffBlockSize()), mode);
+        int li = Positioned.poStart(poi);
+        int lb = Positioned.poStart(pob);
         nome.Port.cellsPush(placed, page);
         nome.Port.cellsPush(placed, box);
         nome.Port.cellsPush(placed, frag);
-        nome.Port.cellsPush(placed, Positioned.poStart(poi));
-        nome.Port.cellsPush(placed, Positioned.poStart(pob));
+        nome.Port.cellsPush(placed, Geom.gmX(li, lb, mode, Wm.wmLtr(), pw, ph, cw, ch));
+        nome.Port.cellsPush(placed, Geom.gmY(li, lb, mode, Wm.wmLtr(), pw, ph, cw, ch));
         return frag;
     }
     public static int rdFixed(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells placed, nome.Port.Cells fxtokens, nome.Port.Cells cands, nome.Port.Cells poi, nome.Port.Cells pob, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells fixed, int pages, int avail, int room, int mode, int dir) {

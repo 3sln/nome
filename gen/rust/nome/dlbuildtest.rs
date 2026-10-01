@@ -6,6 +6,7 @@ use crate::nome::border::*;
 use crate::nome::clip::*;
 use crate::nome::displaylist::*;
 use crate::nome::dlbuild::*;
+use crate::nome::fragment::*;
 use crate::nome::objectfit::*;
 use crate::nome::paint::*;
 use crate::nome::radius::*;
@@ -126,10 +127,14 @@ fn test_a_vertical_fragment_swaps_its_axes() {
     let quad: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let tape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     push_frag(frags, 6400, 3200);
+    // THE FRAGMENT SAYS ITS OWN MODE (D931), which is what the producer
+    // reads -- in a document mixing modes each fragment has its own.
+    crate::port::cells_set(frags, ff_mode(), wm_vertical_rl());
     push_step(order, 0, pa_bg_color());
     push_place(placed, 0, 0, 0, 0, 0);
     push_bg(colours, 1, 99);
-    db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_vertical_rl(), path, quad, tape);
+    // IN A HORIZONTAL DOCUMENT, so it is the fragment's mode that swaps.
+    db_page(order, placed, frags, colours, borders, &mut crate::port::Cells::new(), texts, runs, images, lattice, 0, wm_horizontal_tb(), path, quad, tape);
     let at: i32 = dl_fill_path_at(tape, 0);
     crate::port::assert_eq(dl_arg(tape, 0, at + 2), 3200, "the width is the BLOCK size in a vertical mode");
     crate::port::assert_eq(dl_arg(tape, 0, at + 5), 6400, "and the height is the inline size");

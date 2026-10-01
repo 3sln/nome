@@ -60,7 +60,8 @@
                                    ff-box ff-block-size ff-count ff-break
                                    ff-inline-size
                                    fr-complete fr-is-complete fr-resume-at
-                                   fr-push fr-no-baseline]]
+                                   fr-push fr-no-baseline ff-mode]]
+            [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [nome.limits :refer [lk-pages]]
             [nome.lu :refer [lu-none lu-add]]
             [nome.breaks :refer [bk-type-page bk-forces bk-auto bk-combine
@@ -1079,25 +1080,44 @@
 ;; parent's writing mode (`fl-inline-offset`, `fl-block-offset`). So a fragment's
 ;; place on the page is the sum along the path from the page fragment to it.
 ;;
-;; AND THEY STAY LOGICAL HERE. `nome.geom` converts at the edge and needs the
-;; page's own size to do it -- a block offset becomes an x or a y depending on the
-;; mode, and turning one into the other needs to know which edge to measure from.
-;; That belongs with whoever draws, which is P5.14's producer; what this answers is
-;; the thing layout knows and the producer cannot recompute.
+;; AND THEY ARE CONVERTED HERE, PER STEP, INTO A PHYSICAL POINT ON THE PAGE
+;; (D931). Until D931 they stayed logical and the producer drew the inline sum as
+;; an x and the block sum as a y -- right in `horizontal-tb` and TRANSPOSED in
+;; every vertical document: a `vertical-rl` page's second block was drawn under
+;; its first instead of to its left. And the sum could not be converted at the
+;; end, because each step is in its OWN PARENT's mode: so each link's offset goes
+;; through `gm-x` and `gm-y` with the parent's mode and both fragments' physical
+;; sizes, which measure a block offset from the right where the mode says so.
+;; The direction is taken as left-to-right: a fragment records its mode and not
+;; its direction.
 
 (defn ^I32 rd-place-descend [^Cells frags ^Cells links ^I32 f ^I32 page
-                             ^I32 inline-at ^I32 block-at
+                             ^I32 x ^I32 y ^I32 area-w ^I32 area-h
                              ^:mut ^Cells placed]
-  (comment "Push `f`'s placement and descend, accumulating the offsets.")
+  (comment "Push `f`'s placement and descend, accumulating PHYSICAL offsets:")
+  (comment "each child's logical corner in `f` converted in `f`'s mode (D931).")
+  (comment "`area-w` and `area-h` stand for `f`'s own size where they are not")
+  (comment "negative, which is the PAGE fragment: its block size is what its")
+  (comment "content filled, and a `vertical-rl` page measures from the right")
+  (comment "edge of its AREA.")
   (if (< f 0)
     (return 0))
   (cells-push placed page)
   (cells-push placed (fr-at frags f (ff-box)))
   (cells-push placed f)
-  (cells-push placed inline-at)
-  (cells-push placed block-at)
+  (cells-push placed x)
+  (cells-push placed y)
   (let [^I32 total (fr-at frags f (ff-count))
+        ^I32 pmode (fr-at frags f (ff-mode))
+        ^:mut ^I32 pw (gm-width (fr-at frags f (ff-inline-size))
+                                (fr-at frags f (ff-block-size)) pmode)
+        ^:mut ^I32 ph (gm-height (fr-at frags f (ff-inline-size))
+                                 (fr-at frags f (ff-block-size)) pmode)
         ^:mut ^I32 k 0]
+    (if (>= area-w 0)
+      (set pw area-w))
+    (if (>= area-h 0)
+      (set ph area-h))
     (while (< k total)
       (do (comment "EVERY READ BOUND BEFORE THE CALL, and not nested in its")
           (comment "arguments: kin emits `&mut` for a read, so")
@@ -1106,11 +1126,16 @@
           (comment "The third time this shape has come up in one session.")
           (let [^I32 kid (fr-child frags links f k)
                 ^I32 ki (fr-child-inline frags links f k)
-                ^I32 kb (fr-child-block frags links f k)]
+                ^I32 kb (fr-child-block frags links f k)
+                ^I32 cmode (fr-at frags kid (ff-mode))
+                ^I32 cw (gm-width (fr-at frags kid (ff-inline-size))
+                                  (fr-at frags kid (ff-block-size)) cmode)
+                ^I32 ch (gm-height (fr-at frags kid (ff-inline-size))
+                                   (fr-at frags kid (ff-block-size)) cmode)]
             (rd-place-descend frags links kid page
-                              (lu-add inline-at ki)
-                              (lu-add block-at kb)
-                              placed))
+                              (lu-add x (gm-x ki kb pmode (wm-ltr) pw ph cw ch))
+                              (lu-add y (gm-y ki kb pmode (wm-ltr) pw ph cw ch))
+                              -1 -1 placed))
           (set k (+ k 1))))
     (return 1)))
 
@@ -1161,6 +1186,7 @@
     (return got)))
 
 (defn ^:pub ^I32 rd-placements [^Cells frags ^Cells links ^Cells pagefrags
+                                ^Cells sizes ^I32 avail ^I32 room
                                 ^:mut ^Cells placed]
   (comment "Every fragment's placement on its page, in `rd-fp-*`'s five-cell")
   (comment "record. Answers how many.")
@@ -1177,8 +1203,16 @@
   (cells-drop placed 0)
   (let [^I32 n (cells-len pagefrags)
         ^:mut ^I32 p 0]
+    (comment "EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the")
+    (comment "medium's sizes as the fallback, made physical in the page")
+    (comment "fragment's mode (D931).")
     (while (< p n)
-      (do (rd-place-descend frags links (cells-at pagefrags p) p 0 0 placed)
+      (do (let [^I32 pf (cells-at pagefrags p)
+                ^I32 pmode (fr-at frags pf (ff-mode))
+                ^I32 ai (rd-page-avail sizes p avail)
+                ^I32 ab (rd-page-room sizes p room)]
+            (rd-place-descend frags links pf p 0 0 (gm-width ai ab pmode)
+                              (gm-height ai ab pmode) placed))
           (set p (+ p 1))))
     (return (rd-fp-count placed))))
 
@@ -1241,11 +1275,22 @@
                 (bm-at model box (bm-margin-block-end))
                 (rd-fx-at fixed i (rd-fx-block-hypo))
                 (fr-at frags frag (ff-block-size)) pob)
-      (cells-push placed page)
-      (cells-push placed box)
-      (cells-push placed frag)
-      (cells-push placed (po-start poi))
-      (cells-push placed (po-start pob))
+      (comment "AND THE POINT IS PHYSICAL (D931), as every other placement is:")
+      (comment "the page area's corner in its mode, measured from whichever")
+      (comment "edges the mode says, with the box's own size taken off a far one.")
+      (let [^I32 pw (gm-width avail room mode)
+            ^I32 ph (gm-height avail room mode)
+            ^I32 cw (gm-width (fr-at frags frag (ff-inline-size))
+                              (fr-at frags frag (ff-block-size)) mode)
+            ^I32 ch (gm-height (fr-at frags frag (ff-inline-size))
+                               (fr-at frags frag (ff-block-size)) mode)
+            ^I32 li (po-start poi)
+            ^I32 lb (po-start pob)]
+        (cells-push placed page)
+        (cells-push placed box)
+        (cells-push placed frag)
+        (cells-push placed (gm-x li lb mode (wm-ltr) pw ph cw ch))
+        (cells-push placed (gm-y li lb mode (wm-ltr) pw ph cw ch)))
       (return frag))))
 
 (defn ^:pub ^I32 rd-fixed [^:mut ^Cells frags ^:mut ^Cells links

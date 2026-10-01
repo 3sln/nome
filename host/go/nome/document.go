@@ -7559,7 +7559,7 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// offset down the path (D832), which is what turns a tree of relative
 	// offsets into a page and a point.
 	placed := port.NewCells()
-	round.RdPlacements(frags, links, pagefrags, placed)
+	round.RdPlacements(frags, links, pagefrags, sizes, m.Inline, m.NextRoom, placed)
 	// AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
 	round.RdPlaceAtomics(frags, placed, atomics)
 	return &Projection{

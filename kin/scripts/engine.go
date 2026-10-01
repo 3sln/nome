@@ -779,6 +779,28 @@ func main() {
 		pr.DisplayList(g, doc, page, tape)
 		return tape, pr
 	}
+	// AND A VERTICAL PAGE IS NOT TRANSPOSED (D931): placements are PHYSICAL
+	// points now, each link's logical offset converted in its parent's mode. A
+	// `vertical-rl` page's second block sits to the LEFT of its first, where it
+	// was drawn underneath it -- the block sum taken for a y.
+	{
+		g := nomeapi.New(nomeapi.NewConfig())
+		doc := g.Expand(`<html><head><style>html{writing-mode:vertical-rl}` +
+			`body{margin:0;display:contents}p{margin:0;width:20px;height:50px;background:#f00}` +
+			`q{display:block;width:30px;height:60px;background:#00f}</style></head>` +
+			`<body><p></p><q></q></body></html>`)
+		pr := g.Project(doc, nomeapi.Medium{Inline: 12800, FirstRoom: 6400, NextRoom: 6400,
+			Mode: wm.WmVerticalRl(), Dir: wm.WmLtr()})
+		tape := port.NewCells()
+		pr.DisplayList(g, doc, 0, tape)
+		var spots []string
+		for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+			pa := displaylist.DlFillPathAt(tape, at)
+			spots = append(spots, fmt.Sprint(port.CellsAt(tape, pa+2), ",", port.CellsAt(tape, pa+3)))
+		}
+		check("a vertical-rl page puts its second block to the left of its first",
+			strings.Join(spots, " "), "5120,0 3200,0")
+	}
 	bgHTML := `<html><head><style>body{margin:0;display:contents}` +
 		`p{height:100px;width:200px;margin:0;background-color:#ff0000}` +
 		`</style></head><body><p>a</p></body></html>`

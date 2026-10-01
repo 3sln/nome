@@ -1219,13 +1219,12 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 	// with no fragment on this page is SKIPPED, which is how one order
 	// serves every page.
 	//
-	// AND THE SIZE IS CONVERTED AND THE OFFSET IS NOT, which is the one
-	// asymmetry worth naming: a fragment's size is logical in its own
-	// mode and `nome.geom` turns it into a width and a height, while the
-	// offset is already the sum along the path and is a position on the
-	// page. A document mixing writing modes needs the offset converted
-	// per step too, and that is a stated gap rather than a rounding --
-	// `rd-placements` accumulates in each parent's mode.
+	// AND THE SIZE IS CONVERTED HERE AND THE OFFSET WAS CONVERTED THERE:
+	// a fragment's size is logical in ITS OWN mode, which `nome.geom`
+	// turns into a width and a height, and the placement is already a
+	// physical point -- `rd-placements` converts each link in its
+	// parent's mode as it sums them (D931), which a sum taken at the end
+	// could not do.
 	//
 	// THE RECTANGLE IS THE BORDER BOX, which is what both phases here
 	// want and is why it is computed once: `background-clip`'s initial
@@ -1246,8 +1245,9 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 				var bsize int32 = fragment.FrAt(frags, f, fragment.FfBlockSize())
 				var x int32 = round.RdFpAt(placed, p, round.RdFpInline())
 				var y int32 = round.RdFpAt(placed, p, round.RdFpBlock())
-				var w int32 = geom.GmWidth(isize, bsize, mode)
-				var h int32 = geom.GmHeight(isize, bsize, mode)
+				var fmode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+				var w int32 = geom.GmWidth(isize, bsize, fmode)
+				var h int32 = geom.GmHeight(isize, bsize, fmode)
 				if phase == paint.PaBgColor() {
 					var space int32 = BgSpace(colours, box)
 					if space != BgNone() {

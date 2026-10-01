@@ -35,7 +35,8 @@
             [nome.boxtree :refer [bx-count]]
             [nome.display :refer [ot-block it-flow lp-outside]]
             [nome.tags :refer [un-none]]
-            [nome.fragment :refer [fr-count fr-at ff-block-size ff-inline-size
+            [nome.fragment :refer [fr-push fr-attach fr-no-baseline
+                                   fr-count fr-at ff-block-size ff-inline-size
                                    ff-count fr-complete fr-is-complete
                                    fr-box-state fr-child-block ff-box]]
             [nome.fragmentainer :refer [fg-count fg-blocks fg-start]]
@@ -2508,7 +2509,7 @@
                   heights pages state boxes kids facts model flts brk lines
                   sizes rootbox 12800 6400 (wm-horizontal-tb) (wm-ltr)))
       (assert-eq (cells-len pagefrags) 3 "five blocks in a room of two is three pages")
-      (let [^I32 n (rd-placements frags links pagefrags placed)]
+      (let [^I32 n (rd-placements frags links pagefrags (new-cells) 0 0 placed)]
         (assert-that (> n 0) "and every fragment has a placement")
         ;; THE PAGE FRAGMENT ITSELF IS PLACED AT THE ORIGIN, which a producer
         ;; needs so that reading the page's own size costs it no extra argument.
@@ -2547,7 +2548,7 @@
         ;; AND ASKING TWICE ANSWERS THE SAME, because the arena is cleared: a
         ;; pass that appended would double its answer, and the loop above it
         ;; reuses one set of arenas by design.
-        (assert-eq (rd-placements frags links pagefrags placed) n
+        (assert-eq (rd-placements frags links pagefrags (new-cells) 0 0 placed) n
                    "and asking twice answers the same count")))))
 
 ;; AND THE OFFSETS ACCUMULATE DOWN THE TREE, which needs depth TWO to show: a
@@ -2576,7 +2577,7 @@
                   heights pages state boxes kids facts model flts brk lines
                   sizes rootbox 12800 64000 (wm-horizontal-tb) (wm-ltr)))
       (assert-eq (cells-len pagefrags) 1 "it all fits on one page")
-      (let [^I32 n (rd-placements frags links pagefrags placed)
+      (let [^I32 n (rd-placements frags links pagefrags (new-cells) 0 0 placed)
             ^:mut ^I32 i 0
             ^:mut ^I32 deepest 0]
         (while (< i n)
@@ -2655,7 +2656,7 @@
                   heights pages state boxes kids facts model flts brk lines
                   sizes rootbox 12800 64000 (wm-horizontal-tb) (wm-ltr)))
       (assert-eq (cells-len pagefrags) 1 "it all fits on one page")
-      (let [^I32 n (rd-placements frags links pagefrags placed)
+      (let [^I32 n (rd-placements frags links pagefrags (new-cells) 0 0 placed)
             ^:mut ^I32 i 0
             ^:mut ^I32 deepest 0]
         (while (< i n)
@@ -2698,3 +2699,31 @@
     (let [^I32 f (rd-fp-at placed 3 (rd-fp-frag))]
       (assert-eq (fr-at frags f (ff-inline-size)) 640 "its fragment is its own size")
       (assert-eq (fr-at frags f (ff-block-size)) 320 "both ways"))))
+
+;; A PLACEMENT IS A PHYSICAL POINT, EACH LINK CONVERTED IN ITS PARENT'S MODE
+;; (D931). A `vertical-rl` page 100px wide holds a block 20px wide at its block
+;; start: the block start of `vertical-rl` is the RIGHT, so the block is placed
+;; 80px from the left -- measured from the page AREA's right edge, not from the
+;; edge of what its content filled. And a second block 30px wide after it is to
+;; its left.
+(deftest test-a-placement-is-a-physical-point
+  (let [^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells pagefrags (new-cells) ^Cells placed (new-cells)]
+    (comment "Two children laid out first, sizes in their own vertical mode:")
+    (comment "inline size 3200 (50px down), block size 1280 and then 1920.")
+    (let [^I32 a (fr-push frags 1 3200 1280 (wm-vertical-rl) 0 0 (fr-no-baseline)
+                          (fr-no-baseline) (fr-complete))
+          ^I32 b (fr-push frags 2 3200 1920 (wm-vertical-rl) 0 0 (fr-no-baseline)
+                          (fr-no-baseline) (fr-complete))
+          ^I32 first (fr-attach links a 0 0)]
+      (fr-attach links b 0 1280)
+      (let [^I32 page (fr-push frags 0 6400 3200 (wm-vertical-rl) first 2
+                               (fr-no-baseline) (fr-no-baseline) (fr-complete))]
+        (cells-push pagefrags page)
+        (assert-eq (rd-placements frags links pagefrags (new-cells) 6400 6400 placed) 3
+                   "the page and its two blocks")
+        (assert-eq (rd-fp-at placed 1 (rd-fp-inline)) 5120
+                   "the first block against the page area's right edge")
+        (assert-eq (rd-fp-at placed 1 (rd-fp-block)) 0 "at the top")
+        (assert-eq (rd-fp-at placed 2 (rd-fp-inline)) 3200
+                   "and the second to its left")))))

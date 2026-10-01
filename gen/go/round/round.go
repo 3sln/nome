@@ -10,6 +10,7 @@ import (
 	"nome/display"
 	"nome/fragment"
 	"nome/fragmentainer"
+	"nome/geom"
 	"nome/impose"
 	"nome/limits"
 	"nome/lu"
@@ -863,18 +864,32 @@ func RdFpAt(placed *port.Cells, i int32, field int32) int32 {
 	return port.CellsAt(placed, (i*RdFpStride())+field)
 }
 
-func rdPlaceDescend(frags *port.Cells, links *port.Cells, f int32, page int32, inlineAt int32, blockAt int32, placed *port.Cells) int32 {
-	// Push `f`'s placement and descend, accumulating the offsets.
+func rdPlaceDescend(frags *port.Cells, links *port.Cells, f int32, page int32, x int32, y int32, areaW int32, areaH int32, placed *port.Cells) int32 {
+	// Push `f`'s placement and descend, accumulating PHYSICAL offsets:
+	// each child's logical corner in `f` converted in `f`'s mode (D931).
+	// `area-w` and `area-h` stand for `f`'s own size where they are not
+	// negative, which is the PAGE fragment: its block size is what its
+	// content filled, and a `vertical-rl` page measures from the right
+	// edge of its AREA.
 	if f < 0 {
 		return 0
 	}
 	port.CellsPush(placed, page)
 	port.CellsPush(placed, fragment.FrAt(frags, f, fragment.FfBox()))
 	port.CellsPush(placed, f)
-	port.CellsPush(placed, inlineAt)
-	port.CellsPush(placed, blockAt)
+	port.CellsPush(placed, x)
+	port.CellsPush(placed, y)
 	var total int32 = fragment.FrAt(frags, f, fragment.FfCount())
+	var pmode int32 = fragment.FrAt(frags, f, fragment.FfMode())
+	var pw int32 = geom.GmWidth(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), pmode)
+	var ph int32 = geom.GmHeight(fragment.FrAt(frags, f, fragment.FfInlineSize()), fragment.FrAt(frags, f, fragment.FfBlockSize()), pmode)
 	var k int32 = 0
+	if areaW >= 0 {
+		pw = areaW
+	}
+	if areaH >= 0 {
+		ph = areaH
+	}
 	for k < total {
 		// EVERY READ BOUND BEFORE THE CALL, and not nested in its
 		// arguments: kin emits `&mut` for a read, so
@@ -884,7 +899,10 @@ func rdPlaceDescend(frags *port.Cells, links *port.Cells, f int32, page int32, i
 		var kid int32 = fragment.FrChild(frags, links, f, k)
 		var ki int32 = fragment.FrChildInline(frags, links, f, k)
 		var kb int32 = fragment.FrChildBlock(frags, links, f, k)
-		rdPlaceDescend(frags, links, kid, page, lu.LuAdd(inlineAt, ki), lu.LuAdd(blockAt, kb), placed)
+		var cmode int32 = fragment.FrAt(frags, kid, fragment.FfMode())
+		var cw int32 = geom.GmWidth(fragment.FrAt(frags, kid, fragment.FfInlineSize()), fragment.FrAt(frags, kid, fragment.FfBlockSize()), cmode)
+		var ch int32 = geom.GmHeight(fragment.FrAt(frags, kid, fragment.FfInlineSize()), fragment.FrAt(frags, kid, fragment.FfBlockSize()), cmode)
+		rdPlaceDescend(frags, links, kid, page, lu.LuAdd(x, geom.GmX(ki, kb, pmode, wm.WmLtr(), pw, ph, cw, ch)), lu.LuAdd(y, geom.GmY(ki, kb, pmode, wm.WmLtr(), pw, ph, cw, ch)), -1, -1, placed)
 		k += 1
 	}
 	return 1
@@ -936,7 +954,7 @@ func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells) 
 	return got
 }
 
-func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, placed *port.Cells) int32 {
+func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, sizes *port.Cells, avail int32, room int32, placed *port.Cells) int32 {
 	// Every fragment's placement on its page, in `rd-fp-*`'s five-cell
 	// record. Answers how many.
 	//
@@ -952,8 +970,15 @@ func RdPlacements(frags *port.Cells, links *port.Cells, pagefrags *port.Cells, p
 	port.CellsDrop(placed, 0)
 	var n int32 = port.CellsLen(pagefrags)
 	var p int32 = 0
+	// EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the
+	// medium's sizes as the fallback, made physical in the page
+	// fragment's mode (D931).
 	for p < n {
-		rdPlaceDescend(frags, links, port.CellsAt(pagefrags, p), p, 0, 0, placed)
+		var pf int32 = port.CellsAt(pagefrags, p)
+		var pmode int32 = fragment.FrAt(frags, pf, fragment.FfMode())
+		var ai int32 = RdPageAvail(sizes, p, avail)
+		var ab int32 = RdPageRoom(sizes, p, room)
+		rdPlaceDescend(frags, links, pf, p, 0, 0, geom.GmWidth(ai, ab, pmode), geom.GmHeight(ai, ab, pmode), placed)
 		p += 1
 	}
 	return RdFpCount(placed)
@@ -985,11 +1010,20 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	var inner int32 = lu.LuAdd(positioned.PoSize(poi), blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())+blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()))
 	var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, box, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
 	positioned.PoBlock(room, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()), 0, 0, blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmBlockSize()), RdFxAt(fixed, i, RdFxBlockStart()), RdFxAt(fixed, i, RdFxBlockEnd()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockStart()), blocklayout.BmAt(model, box, blocklayout.BmMarginBlockEnd()), RdFxAt(fixed, i, RdFxBlockHypo()), fragment.FrAt(frags, frag, fragment.FfBlockSize()), pob)
+	// AND THE POINT IS PHYSICAL (D931), as every other placement is:
+	// the page area's corner in its mode, measured from whichever
+	// edges the mode says, with the box's own size taken off a far one.
+	var pw int32 = geom.GmWidth(avail, room, mode)
+	var ph int32 = geom.GmHeight(avail, room, mode)
+	var cw int32 = geom.GmWidth(fragment.FrAt(frags, frag, fragment.FfInlineSize()), fragment.FrAt(frags, frag, fragment.FfBlockSize()), mode)
+	var ch int32 = geom.GmHeight(fragment.FrAt(frags, frag, fragment.FfInlineSize()), fragment.FrAt(frags, frag, fragment.FfBlockSize()), mode)
+	var li int32 = positioned.PoStart(poi)
+	var lb int32 = positioned.PoStart(pob)
 	port.CellsPush(placed, page)
 	port.CellsPush(placed, box)
 	port.CellsPush(placed, frag)
-	port.CellsPush(placed, positioned.PoStart(poi))
-	port.CellsPush(placed, positioned.PoStart(pob))
+	port.CellsPush(placed, geom.GmX(li, lb, mode, wm.WmLtr(), pw, ph, cw, ch))
+	port.CellsPush(placed, geom.GmY(li, lb, mode, wm.WmLtr(), pw, ph, cw, ch))
 	return frag
 }
 

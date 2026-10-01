@@ -2374,7 +2374,7 @@ func TestEveryFragmentHasAPlacement(t *testing.T) {
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, port.CellsLen(pagefrags), 3, "five blocks in a room of two is three pages")
-	var n int32 = round.RdPlacements(frags, links, pagefrags, placed)
+	var n int32 = round.RdPlacements(frags, links, pagefrags, port.NewCells(), 0, 0, placed)
 	port.AssertThat(t, n > 0, "and every fragment has a placement")
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpPage()), 0, "the first is page 0")
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 0, "at the origin")
@@ -2409,7 +2409,7 @@ func TestEveryFragmentHasAPlacement(t *testing.T) {
 	port.AssertThat(t, p0 > 0, "page 0 has placements")
 	port.AssertThat(t, p1 > 0, "and so does page 1")
 	port.AssertThat(t, p2 > 0, "and so does page 2")
-	port.AssertEq(t, round.RdPlacements(frags, links, pagefrags, placed), n, "and asking twice answers the same count")
+	port.AssertEq(t, round.RdPlacements(frags, links, pagefrags, port.NewCells(), 0, 0, placed), n, "and asking twice answers the same count")
 }
 
 func TestAPlacementAccumulatesThePath(t *testing.T) {
@@ -2445,7 +2445,7 @@ func TestAPlacementAccumulatesThePath(t *testing.T) {
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, port.CellsLen(pagefrags), 1, "it all fits on one page")
-	var n int32 = round.RdPlacements(frags, links, pagefrags, placed)
+	var n int32 = round.RdPlacements(frags, links, pagefrags, port.NewCells(), 0, 0, placed)
 	var i int32 = 0
 	var deepest int32 = 0
 	for i < n {
@@ -2508,7 +2508,7 @@ func TestAPlacementAddsTheParentsOffset(t *testing.T) {
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, port.CellsLen(pagefrags), 1, "it all fits on one page")
-	var n int32 = round.RdPlacements(frags, links, pagefrags, placed)
+	var n int32 = round.RdPlacements(frags, links, pagefrags, port.NewCells(), 0, 0, placed)
 	var i int32 = 0
 	var deepest int32 = 0
 	for i < n {
@@ -2557,4 +2557,23 @@ func TestAnAtomicInlineIsPlacedInItsParagraph(t *testing.T) {
 	var f int32 = round.RdFpAt(placed, 3, round.RdFpFrag())
 	port.AssertEq(t, fragment.FrAt(frags, f, fragment.FfInlineSize()), 640, "its fragment is its own size")
 	port.AssertEq(t, fragment.FrAt(frags, f, fragment.FfBlockSize()), 320, "both ways")
+}
+
+func TestAPlacementIsAPhysicalPoint(t *testing.T) {
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var pagefrags *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	// Two children laid out first, sizes in their own vertical mode:
+	// inline size 3200 (50px down), block size 1280 and then 1920.
+	var a int32 = fragment.FrPush(frags, 1, 3200, 1280, wm.WmVerticalRl(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	var b int32 = fragment.FrPush(frags, 2, 3200, 1920, wm.WmVerticalRl(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	var first int32 = fragment.FrAttach(links, a, 0, 0)
+	fragment.FrAttach(links, b, 0, 1280)
+	var page int32 = fragment.FrPush(frags, 0, 6400, 3200, wm.WmVerticalRl(), first, 2, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	port.CellsPush(pagefrags, page)
+	port.AssertEq(t, round.RdPlacements(frags, links, pagefrags, port.NewCells(), 6400, 6400, placed), 3, "the page and its two blocks")
+	port.AssertEq(t, round.RdFpAt(placed, 1, round.RdFpInline()), 5120, "the first block against the page area's right edge")
+	port.AssertEq(t, round.RdFpAt(placed, 1, round.RdFpBlock()), 0, "at the top")
+	port.AssertEq(t, round.RdFpAt(placed, 2, round.RdFpInline()), 3200, "and the second to its left")
 }

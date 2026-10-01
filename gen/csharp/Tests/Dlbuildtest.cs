@@ -120,10 +120,14 @@ public static class Dlbuildtest {
         nome.Port.Cells quad = nome.Port.NewCells();
         nome.Port.Cells tape = nome.Port.NewCells();
         PushFrag(frags, 6400, 3200);
+        // THE FRAGMENT SAYS ITS OWN MODE (D931), which is what the producer
+        // reads -- in a document mixing modes each fragment has its own.
+        nome.Port.CellsSet(frags, Fragment.FfMode(), Wm.WmVerticalRl());
         PushStep(order, 0, Paint.PaBgColor());
         PushPlace(placed, 0, 0, 0, 0, 0);
         PushBg(colours, 1, 99);
-        Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmVerticalRl(), path, quad, tape);
+        // IN A HORIZONTAL DOCUMENT, so it is the fragment's mode that swaps.
+        Dlbuild.DbPage(order, placed, frags, colours, borders, nome.Port.NewCells(), texts, runs, images, lattice, 0, Wm.WmHorizontalTb(), path, quad, tape);
         int at = Displaylist.DlFillPathAt(tape, 0);
         nome.Port.AssertEq(Displaylist.DlArg(tape, 0, at + 2), 3200, "the width is the BLOCK size in a vertical mode");
         nome.Port.AssertEq(Displaylist.DlArg(tape, 0, at + 5), 6400, "and the height is the inline size");

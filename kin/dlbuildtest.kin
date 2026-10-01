@@ -44,6 +44,7 @@
                                  bd-outset bd-dotted bd-turn]]
             [nome.radius :refer [rd-length rd-percent]]
             [nome.clip :refer [cp-border cp-padding cp-content]]
+            [nome.fragment :refer [ff-mode]]
             [nome.background :refer [bg-auto bg-length bg-repeat bg-no-repeat]]
             [nome.round :refer [rd-fp-stride]]
             [nome.wm :refer [wm-horizontal-tb wm-vertical-rl]]
@@ -162,10 +163,14 @@
         ^Cells lattice (new-cells) ^Cells path (new-cells)
         ^Cells quad (new-cells) ^Cells tape (new-cells)]
     (push-frag frags 6400 3200)
+    (comment "THE FRAGMENT SAYS ITS OWN MODE (D931), which is what the producer")
+    (comment "reads -- in a document mixing modes each fragment has its own.")
+    (cells-set frags (ff-mode) (wm-vertical-rl))
     (push-step order 0 (pa-bg-color))
     (push-place placed 0 0 0 0 0)
     (push-bg colours 1 99)
-    (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-vertical-rl) path quad tape)
+    (comment "IN A HORIZONTAL DOCUMENT, so it is the fragment's mode that swaps.")
+    (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb) path quad tape)
     (let [^I32 at (dl-fill-path-at tape 0)]
       (assert-eq (dl-arg tape 0 (+ at 2)) 3200
                  "the width is the BLOCK size in a vertical mode")

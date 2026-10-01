@@ -506,7 +506,8 @@ public final class Engine {
         // behind. `rdPlacements` accumulates each parent's offset down the
         // path (D832).
         nome.Port.Cells placed = nome.Port.newCells();
-        nome.Round.rdPlacements(frags, links, pagefrags, placed);
+        nome.Round.rdPlacements(frags, links, pagefrags, sizes, m.inline,
+            m.nextRoom, placed);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
         nome.Round.rdPlaceAtomics(frags, placed, atomics);
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.

@@ -2276,7 +2276,8 @@ impl Engine {
         // WHERE EVERY FRAGMENT LANDED, from the arenas the last round left behind.
         // `rd-placements` accumulates each parent's offset down the path (D832).
         let mut placed = port::Cells::new();
-        round::rd_placements(&mut frags, &mut links, &mut pagefrags, &mut placed);
+        round::rd_placements(&mut frags, &mut links, &mut pagefrags, &mut sizes,
+                             m.inline, m.next_room, &mut placed);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
         round::rd_place_atomics(&mut frags, &mut placed, &mut atomics);
         d.boxes = Some((boxes, kids, root_box));

@@ -2358,7 +2358,7 @@ fn test_every_fragment_has_a_placement() {
     let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
     rd_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(crate::port::cells_len(pagefrags), 3, "five blocks in a room of two is three pages");
-    let n: i32 = rd_placements(frags, links, pagefrags, placed);
+    let n: i32 = rd_placements(frags, links, pagefrags, &mut crate::port::Cells::new(), 0, 0, placed);
     crate::port::assert_that(n > 0, "and every fragment has a placement");
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_page()), 0, "the first is page 0");
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_block()), 0, "at the origin");
@@ -2393,7 +2393,7 @@ fn test_every_fragment_has_a_placement() {
     crate::port::assert_that(p0 > 0, "page 0 has placements");
     crate::port::assert_that(p1 > 0, "and so does page 1");
     crate::port::assert_that(p2 > 0, "and so does page 2");
-    crate::port::assert_eq(rd_placements(frags, links, pagefrags, placed), n, "and asking twice answers the same count");
+    crate::port::assert_eq(rd_placements(frags, links, pagefrags, &mut crate::port::Cells::new(), 0, 0, placed), n, "and asking twice answers the same count");
 }
 #[test]
 fn test_a_placement_accumulates_the_path() {
@@ -2429,7 +2429,7 @@ fn test_a_placement_accumulates_the_path() {
     let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
     rd_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(crate::port::cells_len(pagefrags), 1, "it all fits on one page");
-    let n: i32 = rd_placements(frags, links, pagefrags, placed);
+    let n: i32 = rd_placements(frags, links, pagefrags, &mut crate::port::Cells::new(), 0, 0, placed);
     let mut i: i32 = 0;
     let mut deepest: i32 = 0;
     while i < n {
@@ -2492,7 +2492,7 @@ fn test_a_placement_adds_the_parents_offset() {
     let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
     rd_break(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(crate::port::cells_len(pagefrags), 1, "it all fits on one page");
-    let n: i32 = rd_placements(frags, links, pagefrags, placed);
+    let n: i32 = rd_placements(frags, links, pagefrags, &mut crate::port::Cells::new(), 0, 0, placed);
     let mut i: i32 = 0;
     let mut deepest: i32 = 0;
     while i < n {
@@ -2541,4 +2541,23 @@ fn test_an_atomic_inline_is_placed_in_its_paragraph() {
     let f: i32 = rd_fp_at(placed, 3, rd_fp_frag());
     crate::port::assert_eq(fr_at(frags, f, ff_inline_size()), 640, "its fragment is its own size");
     crate::port::assert_eq(fr_at(frags, f, ff_block_size()), 320, "both ways");
+}
+#[test]
+fn test_a_placement_is_a_physical_point() {
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let pagefrags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    // Two children laid out first, sizes in their own vertical mode:
+    // inline size 3200 (50px down), block size 1280 and then 1920.
+    let a: i32 = fr_push(frags, 1, 3200, 1280, wm_vertical_rl(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    let b: i32 = fr_push(frags, 2, 3200, 1920, wm_vertical_rl(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    let first: i32 = fr_attach(links, a, 0, 0);
+    fr_attach(links, b, 0, 1280);
+    let page: i32 = fr_push(frags, 0, 6400, 3200, wm_vertical_rl(), first, 2, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    crate::port::cells_push(pagefrags, page);
+    crate::port::assert_eq(rd_placements(frags, links, pagefrags, &mut crate::port::Cells::new(), 6400, 6400, placed), 3, "the page and its two blocks");
+    crate::port::assert_eq(rd_fp_at(placed, 1, rd_fp_inline()), 5120, "the first block against the page area's right edge");
+    crate::port::assert_eq(rd_fp_at(placed, 1, rd_fp_block()), 0, "at the top");
+    crate::port::assert_eq(rd_fp_at(placed, 2, rd_fp_inline()), 3200, "and the second to its left");
 }

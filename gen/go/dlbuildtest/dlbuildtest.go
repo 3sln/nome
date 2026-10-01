@@ -9,6 +9,7 @@ import (
 	"nome/clip"
 	"nome/displaylist"
 	"nome/dlbuild"
+	"nome/fragment"
 	"nome/objectfit"
 	"nome/paint"
 	"nome/port"
@@ -136,10 +137,14 @@ func TestAVerticalFragmentSwapsItsAxes(t *testing.T) {
 	var quad *port.Cells = port.NewCells()
 	var tape *port.Cells = port.NewCells()
 	pushFrag(frags, 6400, 3200)
+	// THE FRAGMENT SAYS ITS OWN MODE (D931), which is what the producer
+	// reads -- in a document mixing modes each fragment has its own.
+	port.CellsSet(frags, fragment.FfMode(), wm.WmVerticalRl())
 	pushStep(order, 0, paint.PaBgColor())
 	pushPlace(placed, 0, 0, 0, 0, 0)
 	pushBg(colours, 1, 99)
-	dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmVerticalRl(), path, quad, tape)
+	// IN A HORIZONTAL DOCUMENT, so it is the fragment's mode that swaps.
+	dlbuild.DbPage(order, placed, frags, colours, borders, port.NewCells(), texts, runs, images, lattice, 0, wm.WmHorizontalTb(), path, quad, tape)
 	var at int32 = displaylist.DlFillPathAt(tape, 0)
 	port.AssertEq(t, displaylist.DlArg(tape, 0, at+2), 3200, "the width is the BLOCK size in a vertical mode")
 	port.AssertEq(t, displaylist.DlArg(tape, 0, at+5), 6400, "and the height is the inline size")

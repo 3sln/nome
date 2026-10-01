@@ -2345,7 +2345,7 @@ public static class Roundtest {
         int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
         Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 3, "five blocks in a room of two is three pages");
-        int n = Round.RdPlacements(frags, links, pagefrags, placed);
+        int n = Round.RdPlacements(frags, links, pagefrags, nome.Port.NewCells(), 0, 0, placed);
         nome.Port.AssertThat(n > 0, "and every fragment has a placement");
         nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpPage()), 0, "the first is page 0");
         nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpBlock()), 0, "at the origin");
@@ -2380,7 +2380,7 @@ public static class Roundtest {
         nome.Port.AssertThat(p0 > 0, "page 0 has placements");
         nome.Port.AssertThat(p1 > 0, "and so does page 1");
         nome.Port.AssertThat(p2 > 0, "and so does page 2");
-        nome.Port.AssertEq(Round.RdPlacements(frags, links, pagefrags, placed), n, "and asking twice answers the same count");
+        nome.Port.AssertEq(Round.RdPlacements(frags, links, pagefrags, nome.Port.NewCells(), 0, 0, placed), n, "and asking twice answers the same count");
     }
     [Xunit.Fact]
     public static void TestAPlacementAccumulatesThePath() {
@@ -2416,7 +2416,7 @@ public static class Roundtest {
         int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
         Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 1, "it all fits on one page");
-        int n = Round.RdPlacements(frags, links, pagefrags, placed);
+        int n = Round.RdPlacements(frags, links, pagefrags, nome.Port.NewCells(), 0, 0, placed);
         int i = 0;
         int deepest = 0;
         while (i < n) {
@@ -2479,7 +2479,7 @@ public static class Roundtest {
         int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
         Round.RdBreak(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, pages, state, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 64000, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(nome.Port.CellsLen(pagefrags), 1, "it all fits on one page");
-        int n = Round.RdPlacements(frags, links, pagefrags, placed);
+        int n = Round.RdPlacements(frags, links, pagefrags, nome.Port.NewCells(), 0, 0, placed);
         int i = 0;
         int deepest = 0;
         while (i < n) {
@@ -2528,5 +2528,24 @@ public static class Roundtest {
         int f = Round.RdFpAt(placed, 3, Round.RdFpFrag());
         nome.Port.AssertEq(Fragment.FrAt(frags, f, Fragment.FfInlineSize()), 640, "its fragment is its own size");
         nome.Port.AssertEq(Fragment.FrAt(frags, f, Fragment.FfBlockSize()), 320, "both ways");
+    }
+    [Xunit.Fact]
+    public static void TestAPlacementIsAPhysicalPoint() {
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells pagefrags = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        // Two children laid out first, sizes in their own vertical mode:
+        // inline size 3200 (50px down), block size 1280 and then 1920.
+        int a = Fragment.FrPush(frags, 1, 3200, 1280, Wm.WmVerticalRl(), 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        int b = Fragment.FrPush(frags, 2, 3200, 1920, Wm.WmVerticalRl(), 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        int first = Fragment.FrAttach(links, a, 0, 0);
+        Fragment.FrAttach(links, b, 0, 1280);
+        int page = Fragment.FrPush(frags, 0, 6400, 3200, Wm.WmVerticalRl(), first, 2, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        nome.Port.CellsPush(pagefrags, page);
+        nome.Port.AssertEq(Round.RdPlacements(frags, links, pagefrags, nome.Port.NewCells(), 6400, 6400, placed), 3, "the page and its two blocks");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 1, Round.RdFpInline()), 5120, "the first block against the page area's right edge");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 1, Round.RdFpBlock()), 0, "at the top");
+        nome.Port.AssertEq(Round.RdFpAt(placed, 2, Round.RdFpInline()), 3200, "and the second to its left");
     }
 }

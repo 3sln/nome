@@ -7,6 +7,7 @@ use crate::nome::breaks::*;
 use crate::nome::display::*;
 use crate::nome::fragment::*;
 use crate::nome::fragmentainer::*;
+use crate::nome::geom::*;
 use crate::nome::impose::*;
 use crate::nome::limits::*;
 use crate::nome::lu::*;
@@ -802,18 +803,32 @@ pub fn rd_fp_count(placed: &mut crate::port::Cells) -> i32 {
 pub fn rd_fp_at(placed: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
     return crate::port::cells_at(placed, (i * rd_fp_stride()) + field);
 }
-pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, page: i32, inline_at: i32, block_at: i32, mut placed: &mut crate::port::Cells) -> i32 {
-    // Push `f`'s placement and descend, accumulating the offsets.
+pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, page: i32, x: i32, y: i32, area_w: i32, area_h: i32, mut placed: &mut crate::port::Cells) -> i32 {
+    // Push `f`'s placement and descend, accumulating PHYSICAL offsets:
+    // each child's logical corner in `f` converted in `f`'s mode (D931).
+    // `area-w` and `area-h` stand for `f`'s own size where they are not
+    // negative, which is the PAGE fragment: its block size is what its
+    // content filled, and a `vertical-rl` page measures from the right
+    // edge of its AREA.
     if f < 0 {
         return 0;
     }
     crate::port::cells_push(placed, page);
     crate::port::cells_push(placed, fr_at(frags, f, ff_box()));
     crate::port::cells_push(placed, f);
-    crate::port::cells_push(placed, inline_at);
-    crate::port::cells_push(placed, block_at);
+    crate::port::cells_push(placed, x);
+    crate::port::cells_push(placed, y);
     let total: i32 = fr_at(frags, f, ff_count());
+    let pmode: i32 = fr_at(frags, f, ff_mode());
+    let mut pw: i32 = gm_width(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), pmode);
+    let mut ph: i32 = gm_height(fr_at(frags, f, ff_inline_size()), fr_at(frags, f, ff_block_size()), pmode);
     let mut k: i32 = 0;
+    if area_w >= 0 {
+        pw = area_w;
+    }
+    if area_h >= 0 {
+        ph = area_h;
+    }
     while k < total {
         // EVERY READ BOUND BEFORE THE CALL, and not nested in its
         // arguments: kin emits `&mut` for a read, so
@@ -823,7 +838,10 @@ pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate
         let kid: i32 = fr_child(frags, links, f, k);
         let ki: i32 = fr_child_inline(frags, links, f, k);
         let kb: i32 = fr_child_block(frags, links, f, k);
-        rd_place_descend(frags, links, kid, page, lu_add(inline_at, ki), lu_add(block_at, kb), placed);
+        let cmode: i32 = fr_at(frags, kid, ff_mode());
+        let cw: i32 = gm_width(fr_at(frags, kid, ff_inline_size()), fr_at(frags, kid, ff_block_size()), cmode);
+        let ch: i32 = gm_height(fr_at(frags, kid, ff_inline_size()), fr_at(frags, kid, ff_block_size()), cmode);
+        rd_place_descend(frags, links, kid, page, lu_add(x, gm_x(ki, kb, pmode, wm_ltr(), pw, ph, cw, ch)), lu_add(y, gm_y(ki, kb, pmode, wm_ltr(), pw, ph, cw, ch)), -1, -1, placed);
         k += 1;
     }
     return 1;
@@ -872,7 +890,7 @@ pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut cra
     }
     return got;
 }
-pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells) -> i32 {
+pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, pagefrags: &mut crate::port::Cells, sizes: &mut crate::port::Cells, avail: i32, room: i32, mut placed: &mut crate::port::Cells) -> i32 {
     // Every fragment's placement on its page, in `rd-fp-*`'s five-cell
     // record. Answers how many.
     // 
@@ -888,8 +906,15 @@ pub fn rd_placements(frags: &mut crate::port::Cells, links: &mut crate::port::Ce
     crate::port::cells_drop(placed, 0);
     let n: i32 = crate::port::cells_len(pagefrags);
     let mut p: i32 = 0;
+    // EACH PAGE'S AREA, `rd-page-avail` and `rd-page-room` with the
+    // medium's sizes as the fallback, made physical in the page
+    // fragment's mode (D931).
     while p < n {
-        rd_place_descend(frags, links, crate::port::cells_at(pagefrags, p), p, 0, 0, placed);
+        let pf: i32 = crate::port::cells_at(pagefrags, p);
+        let pmode: i32 = fr_at(frags, pf, ff_mode());
+        let ai: i32 = rd_page_avail(sizes, p, avail);
+        let ab: i32 = rd_page_room(sizes, p, room);
+        rd_place_descend(frags, links, pf, p, 0, 0, gm_width(ai, ab, pmode), gm_height(ai, ab, pmode), placed);
         p += 1;
     }
     return rd_fp_count(placed);
@@ -920,11 +945,20 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     let inner: i32 = lu_add(po_size(poi), bm_at(model, r#box, bm_edges_inline_start()) + bm_at(model, r#box, bm_edges_inline_end()));
     let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, fxtokens, intr, heights, r#box, inner, lu_none(), -1, bk_type_page(), mode, dir);
     po_block(room, bm_at(model, r#box, bm_edges_block_start()), 0, 0, bm_at(model, r#box, bm_edges_block_end()), bm_at(model, r#box, bm_block_size()), rd_fx_at(fixed, i, rd_fx_block_start()), rd_fx_at(fixed, i, rd_fx_block_end()), bm_at(model, r#box, bm_margin_block_start()), bm_at(model, r#box, bm_margin_block_end()), rd_fx_at(fixed, i, rd_fx_block_hypo()), fr_at(frags, frag, ff_block_size()), pob);
+    // AND THE POINT IS PHYSICAL (D931), as every other placement is:
+    // the page area's corner in its mode, measured from whichever
+    // edges the mode says, with the box's own size taken off a far one.
+    let pw: i32 = gm_width(avail, room, mode);
+    let ph: i32 = gm_height(avail, room, mode);
+    let cw: i32 = gm_width(fr_at(frags, frag, ff_inline_size()), fr_at(frags, frag, ff_block_size()), mode);
+    let ch: i32 = gm_height(fr_at(frags, frag, ff_inline_size()), fr_at(frags, frag, ff_block_size()), mode);
+    let li: i32 = po_start(poi);
+    let lb: i32 = po_start(pob);
     crate::port::cells_push(placed, page);
     crate::port::cells_push(placed, r#box);
     crate::port::cells_push(placed, frag);
-    crate::port::cells_push(placed, po_start(poi));
-    crate::port::cells_push(placed, po_start(pob));
+    crate::port::cells_push(placed, gm_x(li, lb, mode, wm_ltr(), pw, ph, cw, ch));
+    crate::port::cells_push(placed, gm_y(li, lb, mode, wm_ltr(), pw, ph, cw, ch));
     return frag;
 }
 pub fn rd_fixed(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut fxtokens: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut poi: &mut crate::port::Cells, mut pob: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, fixed: &mut crate::port::Cells, pages: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {

@@ -33,7 +33,7 @@
                                pa-group-begin pa-group-end]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
                                 rd-fp-frag rd-fp-inline rd-fp-block]]
-            [nome.fragment :refer [fr-at ff-inline-size ff-block-size]]
+            [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
             [nome.geom :refer [gm-width gm-height]]
             [nome.lu :refer [lu-add lu-sub lu-scale]]
             [nome.objectfit :refer [of-place]]
@@ -1231,13 +1231,12 @@
   (comment "with no fragment on this page is SKIPPED, which is how one order")
   (comment "serves every page.")
   (comment "")
-  (comment "AND THE SIZE IS CONVERTED AND THE OFFSET IS NOT, which is the one")
-  (comment "asymmetry worth naming: a fragment's size is logical in its own")
-  (comment "mode and `nome.geom` turns it into a width and a height, while the")
-  (comment "offset is already the sum along the path and is a position on the")
-  (comment "page. A document mixing writing modes needs the offset converted")
-  (comment "per step too, and that is a stated gap rather than a rounding --")
-  (comment "`rd-placements` accumulates in each parent's mode.")
+  (comment "AND THE SIZE IS CONVERTED HERE AND THE OFFSET WAS CONVERTED THERE:")
+  (comment "a fragment's size is logical in ITS OWN mode, which `nome.geom`")
+  (comment "turns into a width and a height, and the placement is already a")
+  (comment "physical point -- `rd-placements` converts each link in its")
+  (comment "parent's mode as it sums them (D931), which a sum taken at the end")
+  (comment "could not do.")
   (comment "")
   (comment "THE RECTANGLE IS THE BORDER BOX, which is what both phases here")
   (comment "want and is why it is computed once: `background-clip`'s initial")
@@ -1259,8 +1258,9 @@
                         ^I32 bsize (fr-at frags f (ff-block-size))
                         ^I32 x (rd-fp-at placed p (rd-fp-inline))
                         ^I32 y (rd-fp-at placed p (rd-fp-block))
-                        ^I32 w (gm-width isize bsize mode)
-                        ^I32 h (gm-height isize bsize mode)]
+                        ^I32 fmode (fr-at frags f (ff-mode))
+                        ^I32 w (gm-width isize bsize fmode)
+                        ^I32 h (gm-height isize bsize fmode)]
                     (if (== phase (pa-bg-color))
                       (let [^I32 space (bg-space colours box)]
                         (if (!= space (bg-none))

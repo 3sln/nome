@@ -1145,13 +1145,12 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
     // with no fragment on this page is SKIPPED, which is how one order
     // serves every page.
     // 
-    // AND THE SIZE IS CONVERTED AND THE OFFSET IS NOT, which is the one
-    // asymmetry worth naming: a fragment's size is logical in its own
-    // mode and `nome.geom` turns it into a width and a height, while the
-    // offset is already the sum along the path and is a position on the
-    // page. A document mixing writing modes needs the offset converted
-    // per step too, and that is a stated gap rather than a rounding --
-    // `rd-placements` accumulates in each parent's mode.
+    // AND THE SIZE IS CONVERTED HERE AND THE OFFSET WAS CONVERTED THERE:
+    // a fragment's size is logical in ITS OWN mode, which `nome.geom`
+    // turns into a width and a height, and the placement is already a
+    // physical point -- `rd-placements` converts each link in its
+    // parent's mode as it sums them (D931), which a sum taken at the end
+    // could not do.
     // 
     // THE RECTANGLE IS THE BORDER BOX, which is what both phases here
     // want and is why it is computed once: `background-clip`'s initial
@@ -1172,8 +1171,9 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
                 let bsize: i32 = fr_at(frags, f, ff_block_size());
                 let x: i32 = rd_fp_at(placed, p, rd_fp_inline());
                 let y: i32 = rd_fp_at(placed, p, rd_fp_block());
-                let w: i32 = gm_width(isize, bsize, mode);
-                let h: i32 = gm_height(isize, bsize, mode);
+                let fmode: i32 = fr_at(frags, f, ff_mode());
+                let w: i32 = gm_width(isize, bsize, fmode);
+                let h: i32 = gm_height(isize, bsize, fmode);
                 if phase == pa_bg_color() {
                     let space: i32 = bg_space(colours, r#box);
                     if space != bg_none() {
