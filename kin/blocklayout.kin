@@ -77,7 +77,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 50))
+(defn ^:pub ^I32 bm-stride [] (return 51))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -223,6 +223,12 @@
 ;; AND A FLEX CONTAINER'S `align-content` (D960), as `nome.flexcross` spells
 ;; it; `normal` is `stretch` for a flex container (css-align-3 §5.3.3).
 (defn ^:pub ^I32 bm-align-content [] (return 49))
+;; AND A PERCENTAGE `flex-basis` (D962), in 64ths of a percent or `sz-auto`:
+;; css-flexbox-1 §7.3 makes it `relative to the flex container's inner main
+;; size`, which only layout knows -- the content width for a row, resolved by
+;; `rd-flex-widths`, and the content height for a column where it is definite,
+;; resolved in `bl-flex-col`. An indefinite one is `content` (§9.2 step 3).
+(defn ^:pub ^I32 bm-basis-pct [] (return 50))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -588,6 +594,7 @@
     (cells-push model 0)
     (cells-push model 0)
     (cells-push model (ca-stretch))
+    (cells-push model (sz-auto))
     (return row)))
 
 (defn ^:pub ^I32 bm-set-grid-lines [^:mut ^Cells model ^I32 box ^I32 cs ^I32 ce
@@ -626,6 +633,11 @@
     (cells-set model (+ at (bm-flex-wrap)) wrap)
     (cells-set model (+ at (bm-cross-gap)) cross-gap)
     (return box)))
+
+(defn ^:pub ^I32 bm-set-basis-pct [^:mut ^Cells model ^I32 box ^I32 pct]
+  (comment "An item's percentage `flex-basis` (D962).")
+  (cells-set model (+ (* box (bm-stride)) (bm-basis-pct)) pct)
+  (return box))
 
 (defn ^:pub ^I32 bm-set-align-content [^:mut ^Cells model ^I32 box ^I32 align]
   (comment "A container's `align-content` (D960).")
@@ -1993,6 +2005,13 @@
                   ^:mut ^I32 hyp 0]
               (if (== (sz-is-auto basis) 0)
                 (set base basis))
+              (comment "A PERCENTAGE BASIS (D962) against a DEFINITE height;")
+              (comment "against none it is `content`, which `h` already is.")
+              (if (== (sz-is-auto (bm-at model kb (bm-basis-pct))) 0)
+                (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+                  (if (== (af-at facts box (af-height-auto)) 0)
+                    (set base (lu-scale (bm-at model box (bm-block-size))
+                                        (bm-at model kb (bm-basis-pct)) 6400)))))
               (if (== lo 0)
                 (if (== (af-at facts kb (af-height-auto)) 1)
                   (set lo h)))

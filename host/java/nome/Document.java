@@ -1851,9 +1851,10 @@ public final class Document {
         int basis = nome.Sizing.szAuto();
         String v = value(el, "flex-basis").trim();
         if (v.isEmpty() || v.equals("auto") || v.equals("content")) {
-        } else if (v.endsWith("%") && v.replaceAll("[0.%]", "").isEmpty()) {
-            basis = 0;
         } else if (v.contains("%")) {
+            // A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it.
+            nome.Blocklayout.bmSetBasisPct(model, row,
+                nome.Sizing.szPctOf(v.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         } else {
             basis = lengthIn(el, "flex-basis", v);
         }

@@ -6748,9 +6748,9 @@ impl Document {
         let mut basis = sizing::sz_auto();
         let v = self.value(el, "flex-basis").trim().to_string();
         if v.is_empty() || v == "auto" || v == "content" {
-        } else if v.ends_with('%') && v.trim_end_matches(|c| c == '0' || c == '.' || c == '%').is_empty() {
-            basis = 0;
         } else if v.contains('%') {
+            // A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it.
+            blocklayout::bm_set_basis_pct(model, row, sizing::sz_pct_of(v.as_bytes()));
         } else {
             basis = self.length_in(el, "flex-basis", &v);
         }

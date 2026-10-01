@@ -1074,6 +1074,12 @@ pub fn rd_flex_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         if sz_is_auto(basis) == 0 {
                             base = basis;
                         }
+                        // A PERCENTAGE BASIS (D962) is of the
+                        // container's content width, which a row's
+                        // always has.
+                        if sz_is_auto(bm_at(model, kid, bm_basis_pct())) == 0 {
+                            base = lu_scale(crate::port::cells_at(widths, b), bm_at(model, kid, bm_basis_pct()), 6400);
+                        }
                         if lo == 0 {
                             lo = imin;
                             if sz_is_auto(width) == 0 {

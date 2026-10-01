@@ -3211,6 +3211,15 @@ func main() {
 			fillH(fcol("height:100px", "padding:10px 0", "flex-grow:1;background-color:#00ff00"))+" / "+
 				fillH(fcol("height:100px", "", "flex-grow:1;background-color:#00ff00")),
 			"45 / 60")
+		// AND A PERCENTAGE `flex-basis` IS THE CONTAINER'S (D962): 30% of a
+		// 100px row puts the second item 30px = 22.5pt along; 40% of a 100px
+		// column is 30pt of green; and in a column with no height of its own
+		// the percentage has nothing to be of and is the content, 15pt.
+		check("a percentage flex-basis is of the container's main size",
+			at(`<div style="display:flex;width:100px">`+item("flex:0 0 30%", "ab")+item("flex:none", "cd")+`</div>`, 2)+" / "+
+				fillH(fcol("height:100px", "flex:0 0 40%;background-color:#00ff00"))+" / "+
+				fillH(fcol("", "flex:0 0 40%;background-color:#00ff00")),
+			"22.5 607.08984375 / 30 / 15")
 		// AND SHRINK BELOW IT: two 40px items in a 30px column each give up
 		// half of the 50px they overflow by, so the second starts 15px down;
 		// but an item of `auto` height cannot shrink below its content (§4.5's

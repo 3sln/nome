@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 50;
+        return 51;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -130,6 +130,9 @@ public static class Blocklayout {
     }
     public static int BmAlignContent() {
         return 49;
+    }
+    public static int BmBasisPct() {
+        return 50;
     }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
@@ -522,6 +525,7 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, 0);
         nome.Port.CellsPush(model, Flexcross.CaStretch());
+        nome.Port.CellsPush(model, Sizing.SzAuto());
         return row;
     }
     public static int BmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -555,6 +559,11 @@ public static class Blocklayout {
         int at = box * BmStride();
         nome.Port.CellsSet(model, at + BmFlexWrap(), wrap);
         nome.Port.CellsSet(model, at + BmCrossGap(), crossGap);
+        return box;
+    }
+    public static int BmSetBasisPct(nome.Port.Cells model, int box, int pct) {
+        // An item's percentage `flex-basis` (D962).
+        nome.Port.CellsSet(model, (box * BmStride()) + BmBasisPct(), pct);
         return box;
     }
     public static int BmSetAlignContent(nome.Port.Cells model, int box, int align) {
@@ -1678,6 +1687,15 @@ public static class Blocklayout {
             int hyp = 0;
             if (Sizing.SzIsAuto(basis) == 0) {
                 @base = basis;
+            }
+            // A PERCENTAGE BASIS (D962) against a DEFINITE height;
+            // against none it is `content`, which `h` already is.
+            if (Sizing.SzIsAuto(BmAt(model, kb, BmBasisPct())) == 0) {
+                if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
+                    if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
+                        @base = Lu.LuScale(BmAt(model, box, BmBlockSize()), BmAt(model, kb, BmBasisPct()), 6400);
+                    }
+                }
             }
             if (lo == 0) {
                 if (Adjoin.AfAt(facts, kb, Adjoin.AfHeightAuto()) == 1) {

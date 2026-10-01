@@ -2602,9 +2602,10 @@ public sealed class Document {
         int basis = nome.Sizing.SzAuto();
         string v = Value(el, "flex-basis").Trim();
         if (v == "" || v == "auto" || v == "content") {
-        } else if (v.EndsWith("%") && v.TrimEnd('0', '.', '%') == "") {
-            basis = 0;
         } else if (v.Contains("%")) {
+            // A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it.
+            nome.Blocklayout.BmSetBasisPct(model, row,
+                nome.Sizing.SzPctOf(System.Text.Encoding.UTF8.GetBytes(v)));
         } else {
             basis = LengthIn(el, "flex-basis", v);
         }

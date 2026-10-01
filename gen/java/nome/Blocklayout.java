@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 50;
+        return 51;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -130,6 +130,9 @@ public final class Blocklayout {
     }
     public static int bmAlignContent() {
         return 49;
+    }
+    public static int bmBasisPct() {
+        return 50;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -522,6 +525,7 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, Flexcross.caStretch());
+        nome.Port.cellsPush(model, Sizing.szAuto());
         return row;
     }
     public static int bmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -555,6 +559,11 @@ public final class Blocklayout {
         int at = box * bmStride();
         nome.Port.cellsSet(model, at + bmFlexWrap(), wrap);
         nome.Port.cellsSet(model, at + bmCrossGap(), crossGap);
+        return box;
+    }
+    public static int bmSetBasisPct(nome.Port.Cells model, int box, int pct) {
+        // An item's percentage `flex-basis` (D962).
+        nome.Port.cellsSet(model, (box * bmStride()) + bmBasisPct(), pct);
         return box;
     }
     public static int bmSetAlignContent(nome.Port.Cells model, int box, int align) {
@@ -1678,6 +1687,15 @@ public final class Blocklayout {
             int hyp = 0;
             if (Sizing.szIsAuto(basis) == 0) {
                 base = basis;
+            }
+            // A PERCENTAGE BASIS (D962) against a DEFINITE height;
+            // against none it is `content`, which `h` already is.
+            if (Sizing.szIsAuto(bmAt(model, kb, bmBasisPct())) == 0) {
+                if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
+                    if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
+                        base = Lu.luScale(bmAt(model, box, bmBlockSize()), bmAt(model, kb, bmBasisPct()), 6400);
+                    }
+                }
             }
             if (lo == 0) {
                 if (Adjoin.afAt(facts, kb, Adjoin.afHeightAuto()) == 1) {

@@ -3807,8 +3807,8 @@ func (d *Document) inlineBlockMetrics(b int32, facts, model, lines, heights,
 
 // flexCells writes one box's flex cells (D946): as an item, its two factors in
 // thousandths (`number-value` reads at a million), its `flex-basis` -- a length,
-// `auto`, or nought for a zero percentage, which is what `flex: 1` sets; any
-// other percentage is the container's and is read as `auto` for now -- and its
+// `auto`, or a percentage of the container's inner main size, which layout
+// resolves (D962) -- and its
 // `align-self`, `auto` resolved against the parent's `align-items`; as a
 // container, its direction, `justify-content` and `column-gap`.
 func (d *Document) flexCells(el, row int32, model *port.Cells) {
@@ -3822,9 +3822,10 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 	basis := sizing.SzAuto()
 	switch v := strings.TrimSpace(d.Value(el, "flex-basis")); {
 	case v == "" || v == "auto" || v == "content":
-	case strings.TrimRight(v, "0.%") == "" && strings.HasSuffix(v, "%"):
-		basis = 0
 	case strings.Contains(v, "%"):
+		// A PERCENTAGE IS THE CONTAINER'S (D962), so layout resolves it --
+		// `0%`, which `flex: 1` sets, included.
+		blocklayout.BmSetBasisPct(model, row, sizing.SzPctOf([]byte(v)))
 	default:
 		basis = d.lengthIn(el, "flex-basis", v)
 	}

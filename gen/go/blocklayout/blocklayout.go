@@ -21,7 +21,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 50
+	return 51
 }
 
 func BmMarginBlockStart() int32 {
@@ -186,6 +186,10 @@ func BmGridW() int32 {
 
 func BmAlignContent() int32 {
 	return 49
+}
+
+func BmBasisPct() int32 {
+	return 50
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -600,6 +604,7 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, flexcross.CaStretch())
+	port.CellsPush(model, sizing.SzAuto())
 	return row
 }
 
@@ -637,6 +642,12 @@ func BmSetFlexWrap(model *port.Cells, box int32, wrap int32, crossGap int32) int
 	var at int32 = box * BmStride()
 	port.CellsSet(model, at+BmFlexWrap(), wrap)
 	port.CellsSet(model, at+BmCrossGap(), crossGap)
+	return box
+}
+
+func BmSetBasisPct(model *port.Cells, box int32, pct int32) int32 {
+	// An item's percentage `flex-basis` (D962).
+	port.CellsSet(model, (box*BmStride())+BmBasisPct(), pct)
 	return box
 }
 
@@ -1830,6 +1841,15 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		var hyp int32 = 0
 		if sizing.SzIsAuto(basis) == 0 {
 			base = basis
+		}
+		// A PERCENTAGE BASIS (D962) against a DEFINITE height;
+		// against none it is `content`, which `h` already is.
+		if sizing.SzIsAuto(BmAt(model, kb, BmBasisPct())) == 0 {
+			if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+				if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+					base = lu.LuScale(BmAt(model, box, BmBlockSize()), BmAt(model, kb, BmBasisPct()), 6400)
+				}
+			}
 		}
 		if lo == 0 {
 			if adjoin.AfAt(facts, kb, adjoin.AfHeightAuto()) == 1 {

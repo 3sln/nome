@@ -1058,6 +1058,12 @@ public static class Round {
                             if (Sizing.SzIsAuto(basis) == 0) {
                                 @base = basis;
                             }
+                            // A PERCENTAGE BASIS (D962) is of the
+                            // container's content width, which a row's
+                            // always has.
+                            if (Sizing.SzIsAuto(Blocklayout.BmAt(model, kid, Blocklayout.BmBasisPct())) == 0) {
+                                @base = Lu.LuScale(nome.Port.CellsAt(widths, b), Blocklayout.BmAt(model, kid, Blocklayout.BmBasisPct()), 6400);
+                            }
                             if (lo == 0) {
                                 lo = imin;
                                 if (Sizing.SzIsAuto(width) == 0) {

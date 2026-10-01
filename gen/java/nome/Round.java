@@ -1058,6 +1058,12 @@ public final class Round {
                             if (Sizing.szIsAuto(basis) == 0) {
                                 base = basis;
                             }
+                            // A PERCENTAGE BASIS (D962) is of the
+                            // container's content width, which a row's
+                            // always has.
+                            if (Sizing.szIsAuto(Blocklayout.bmAt(model, kid, Blocklayout.bmBasisPct())) == 0) {
+                                base = Lu.luScale(nome.Port.cellsAt(widths, b), Blocklayout.bmAt(model, kid, Blocklayout.bmBasisPct()), 6400);
+                            }
                             if (lo == 0) {
                                 lo = imin;
                                 if (Sizing.szIsAuto(width) == 0) {

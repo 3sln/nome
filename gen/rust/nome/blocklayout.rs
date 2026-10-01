@@ -16,7 +16,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 50;
+    return 51;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -140,6 +140,9 @@ pub fn bm_grid_w() -> i32 {
 }
 pub fn bm_align_content() -> i32 {
     return 49;
+}
+pub fn bm_basis_pct() -> i32 {
+    return 50;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -532,6 +535,7 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, ca_stretch());
+    crate::port::cells_push(model, sz_auto());
     return row;
 }
 pub fn bm_set_grid_lines(mut model: &mut crate::port::Cells, r#box: i32, cs: i32, ce: i32, rs: i32, re: i32) -> i32 {
@@ -565,6 +569,11 @@ pub fn bm_set_flex_wrap(mut model: &mut crate::port::Cells, r#box: i32, wrap: i3
     let at: i32 = r#box * bm_stride();
     crate::port::cells_set(model, at + bm_flex_wrap(), wrap);
     crate::port::cells_set(model, at + bm_cross_gap(), cross_gap);
+    return r#box;
+}
+pub fn bm_set_basis_pct(mut model: &mut crate::port::Cells, r#box: i32, pct: i32) -> i32 {
+    // An item's percentage `flex-basis` (D962).
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_basis_pct(), pct);
     return r#box;
 }
 pub fn bm_set_align_content(mut model: &mut crate::port::Cells, r#box: i32, align: i32) -> i32 {
@@ -1688,6 +1697,15 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
         let mut hyp: i32 = 0;
         if sz_is_auto(basis) == 0 {
             base = basis;
+        }
+        // A PERCENTAGE BASIS (D962) against a DEFINITE height;
+        // against none it is `content`, which `h` already is.
+        if sz_is_auto(bm_at(model, kb, bm_basis_pct())) == 0 {
+            if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
+                if af_at(facts, r#box, af_height_auto()) == 0 {
+                    base = lu_scale(bm_at(model, r#box, bm_block_size()), bm_at(model, kb, bm_basis_pct()), 6400);
+                }
+            }
         }
         if lo == 0 {
             if af_at(facts, kb, af_height_auto()) == 1 {

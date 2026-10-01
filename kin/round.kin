@@ -59,7 +59,7 @@
                                       bl-after bm-border-block-start
                                       bm-border-inline-start bm-stride
                                       bm-inline-size bl-content-inline
-                                      bm-flex-grow bm-flex-shrink bm-flex-basis
+                                      bm-flex-grow bm-flex-shrink bm-flex-basis bm-basis-pct
                                       bm-flex-dir bm-col-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
@@ -1364,6 +1364,13 @@
                               (set base width))
                             (if (== (sz-is-auto basis) 0)
                               (set base basis))
+                            (comment "A PERCENTAGE BASIS (D962) is of the")
+                            (comment "container's content width, which a row's")
+                            (comment "always has.")
+                            (if (== (sz-is-auto (bm-at model kid (bm-basis-pct))) 0)
+                              (set base (lu-scale (cells-at widths b)
+                                                  (bm-at model kid (bm-basis-pct))
+                                                  6400)))
                             (if (== lo 0)
                               (do (set lo imin)
                                   (if (== (sz-is-auto width) 0)

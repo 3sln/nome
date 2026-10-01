@@ -1146,6 +1146,12 @@ func RdFlexWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						if sizing.SzIsAuto(basis) == 0 {
 							base = basis
 						}
+						// A PERCENTAGE BASIS (D962) is of the
+						// container's content width, which a row's
+						// always has.
+						if sizing.SzIsAuto(blocklayout.BmAt(model, kid, blocklayout.BmBasisPct())) == 0 {
+							base = lu.LuScale(port.CellsAt(widths, b), blocklayout.BmAt(model, kid, blocklayout.BmBasisPct()), 6400)
+						}
 						if lo == 0 {
 							lo = imin
 							if sizing.SzIsAuto(width) == 0 {
