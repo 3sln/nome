@@ -3661,6 +3661,24 @@ func main() {
 		// line 5, where the literal `5` lands.
 		check("and a name there are too few of runs into the implicit lines",
 			named(abcd, "2 d"), named(abcd, "5"))
+		// AND AN AREA IS FOUR NAMED LINES (D992, css-grid-2 §7.3):
+		// `"a b" "c c"` gives `c` the lines `c-start`/`c-end` on both axes, so
+		// `grid-area:c` is row 2 across both columns -- centred, so the span
+		// shows -- exactly where the literal `2 / 1 / 3 / 3` puts it, and `b`
+		// is row 1, column 2 -- beside a 60px item in row 1, so a wrong row
+		// shows as a wrong height. The strings also SIZE THE EXPLICIT GRID (§7.1):
+		// with no template columns, `"a b"` makes two explicit 100px
+		// `grid-auto-columns` tracks, so `-2 / -1` is the second one.
+		areas := func(place string) string {
+			return gat(g(`grid-template-columns:100px 100px;grid-template-areas:'a b' 'c c'`,
+				p("grid-area:1 / 1;line-height:60px", "ab"),
+				p("justify-self:center;grid-area:"+place, "cd")), 2)
+		}
+		check("grid-area: c places an item in its named area",
+			areas("c")+" / "+areas("b"), areas("2 / 1 / 3 / 3")+" / "+areas("1 / 2 / 2 / 3"))
+		check("and the areas size the explicit grid",
+			gat(g(`grid-auto-columns:100px;grid-template-areas:'a b'`, p("grid-column:-2 / -1", "cd")), 0),
+			gat(g(`grid-auto-columns:100px;grid-template-areas:'a b'`, p("grid-column:2", "cd")), 0))
 	}
 	// AND A LINK IS AN ANNOTATION (D956): `nome.link` has written the
 	// dictionary since D759 and nothing found an `<a>`'s rectangles. One per

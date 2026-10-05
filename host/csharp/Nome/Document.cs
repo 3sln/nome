@@ -2887,6 +2887,15 @@ public sealed class Document {
                 gridNames, gridText, outc, nome.Port.NewCells(), nome.Port.NewCells(),
                 nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
             }
+            // AND `grid-template-areas` (D992); the Go host's comment.
+            string av = Value(el, "grid-template-areas").Trim();
+            if (av != "" && av != "none") {
+                byte[] abs = System.Text.Encoding.UTF8.GetBytes(av);
+                nome.Port.Cells atoks = nome.Port.NewCells();
+                nome.Csstokens.CssTokenize(atoks, abs);
+                nome.Gridtemplate.TgAreas(abs, atoks, 0, nome.Port.CellsLen(atoks) / 3, b,
+                    gridNames, gridText, outc, nome.Port.NewCells(), nome.Port.NewCells());
+            }
         }
         return outc;
     }

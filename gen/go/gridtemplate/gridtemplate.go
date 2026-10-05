@@ -845,10 +845,286 @@ func TgEmit(b []byte, toks *port.Cells, from int32, end int32, ctx *port.Cells, 
 	return got
 }
 
+func TgAreasKey(box int32) int32 {
+	return -5000000 - box
+}
+
+func tgCellByte(c int32) int32 {
+	// Is this byte part of a name? §7.3's `name code points` -- a
+	// letter, a digit, `-`, `_`, or anything past ASCII.
+	if c >= 128 {
+		return 1
+	}
+	if c == 45 {
+		return 1
+	}
+	if c == 95 {
+		return 1
+	}
+	if c >= 97 {
+		if c <= 122 {
+			return 1
+		}
+	}
+	if c >= 65 {
+		if c <= 90 {
+			return 1
+		}
+	}
+	if c >= 48 {
+		if c <= 57 {
+			return 1
+		}
+	}
+	return 0
+}
+
+func tgSpaceByte(c int32) int32 {
+	if c == 32 {
+		return 1
+	}
+	if c == 9 {
+		return 1
+	}
+	if c == 10 {
+		return 1
+	}
+	if c == 12 {
+		return 1
+	}
+	if c == 13 {
+		return 1
+	}
+	return 0
+}
+
+func tgRunEnd(b []byte, j int32, to int32, dots int32) int32 {
+	// Where a run of name bytes, or of `.`s, that starts at `j` ends.
+	var k int32 = j
+	for k < to {
+		var c int32 = port.BlobU8(b, k)
+		if dots == 1 {
+			if c != 46 {
+				return k
+			}
+		} else if tgCellByte(c) == 0 {
+			return k
+		}
+		k += 1
+	}
+	return to
+}
+
+func tgAreaRow(b []byte, from int32, to int32, names *port.Cells, text *port.Cells, grid *port.Cells, spots *port.Cells) int32 {
+	// One string's cells pushed onto `grid` -- a name's id, or nought
+	// for a run of `.` -- with where each name was written in `spots`
+	// (id, from, to). Answers how many cells, or -1 for §7.3's trash
+	// token, which makes the declaration invalid.
+	var j int32 = from
+	var got int32 = 0
+	for j < to {
+		var c int32 = port.BlobU8(b, j)
+		if tgSpaceByte(c) == 1 {
+			j += 1
+		} else if c == 46 {
+			port.CellsPush(grid, 0)
+			got += 1
+			j = tgRunEnd(b, j, to, 1)
+		} else if tgCellByte(c) == 1 {
+			var k int32 = tgRunEnd(b, j, to, 0)
+			var id int32 = TgIntern(names, text, b, j, k, TgNoSuffix())
+			port.CellsPush(grid, id)
+			port.CellsPush(spots, id)
+			port.CellsPush(spots, j)
+			port.CellsPush(spots, k)
+			got += 1
+			j = k
+		} else {
+			return -1
+		}
+	}
+	return got
+}
+
+func tgAreaBox(grid *port.Cells, cols int32, id int32, what int32) int32 {
+	// Area `id`'s first row (`what` 0), last row (1), first column (2),
+	// last column (3), or how many cells it has (4).
+	var n int32 = port.CellsLen(grid)
+	var lo int32 = 2147483647
+	var hi int32 = -1
+	var seen int32 = 0
+	var i int32 = 0
+	for i < n {
+		if port.CellsAt(grid, i) == id {
+			var r int32 = i / cols
+			var c int32 = i - (r * cols)
+			var v int32 = r
+			if what >= 2 {
+				v = c
+			}
+			if v < lo {
+				lo = v
+			}
+			if v > hi {
+				hi = v
+			}
+			seen += 1
+		}
+		i += 1
+	}
+	if what == 4 {
+		return seen
+	}
+	if what == 0 {
+		return lo
+	}
+	if what == 2 {
+		return lo
+	}
+	return hi
+}
+
+func tgFirstSpot(spots *port.Cells, s int32) int32 {
+	// Is spot `s` the first written for its name?
+	var id int32 = port.CellsAt(spots, s*3)
+	var e int32 = 0
+	for e < s {
+		if port.CellsAt(spots, e*3) == id {
+			return 0
+		}
+		e += 1
+	}
+	return 1
+}
+
+func TgAreas(b []byte, toks *port.Cells, from int32, end int32, box int32, names *port.Cells, text *port.Cells, out *port.Cells, grid *port.Cells, spots *port.Cells) int32 {
+	// A `grid-template-areas` value appended to the arena `out` as
+	// the section above says. Answers how many areas; `none`, and a
+	// value §7.3 makes invalid, append nothing and answer nought.
+	// `grid` and `spots` are scratch.
+	port.CellsDrop(grid, 0)
+	port.CellsDrop(spots, 0)
+	var i int32 = TgNext(toks, from, end)
+	var rows int32 = 0
+	var cols int32 = -1
+	for i < end {
+		if tgKind(toks, i) != csstokens.CtString() {
+			return 0
+		}
+		var at int32 = tgAt(toks, i)
+		var span int32 = tgSpan(toks, i)
+		if span < 2 {
+			return 0
+		}
+		var got int32 = tgAreaRow(b, at+1, (at+span)-1, names, text, grid, spots)
+		if got <= 0 {
+			return 0
+		}
+		if cols >= 0 {
+			if got != cols {
+				return 0
+			}
+		}
+		cols = got
+		rows += 1
+		i = TgNext(toks, i+1, end)
+	}
+	if rows == 0 {
+		return 0
+	}
+	// EVERY NAME A RECTANGLE: as many cells as its bounds hold.
+	var ns int32 = port.CellsLen(spots) / 3
+	var areas int32 = 0
+	var s int32 = 0
+	for s < ns {
+		if tgFirstSpot(spots, s) == 1 {
+			var id int32 = port.CellsAt(spots, s*3)
+			var tall int32 = (tgAreaBox(grid, cols, id, 1) - tgAreaBox(grid, cols, id, 0)) + 1
+			var wide int32 = (tgAreaBox(grid, cols, id, 3) - tgAreaBox(grid, cols, id, 2)) + 1
+			if (tall * wide) != tgAreaBox(grid, cols, id, 4) {
+				return 0
+			}
+			areas += 1
+		}
+		s += 1
+	}
+	port.CellsPush(out, TgAreasKey(box))
+	port.CellsPush(out, 1+(areas*2))
+	port.CellsPush(out, rows)
+	port.CellsPush(out, cols)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	s = 0
+	for s < ns {
+		if tgFirstSpot(spots, s) == 1 {
+			var aid int32 = port.CellsAt(spots, s*3)
+			var afrom int32 = port.CellsAt(spots, (s*3)+1)
+			var ato int32 = port.CellsAt(spots, (s*3)+2)
+			var sid int32 = TgIntern(names, text, b, afrom, ato, TgStartSuffix())
+			var eid int32 = TgIntern(names, text, b, afrom, ato, TgEndSuffix())
+			var c0 int32 = tgAreaBox(grid, cols, aid, 2)
+			var c1 int32 = tgAreaBox(grid, cols, aid, 3)
+			var r0 int32 = tgAreaBox(grid, cols, aid, 0)
+			var r1 int32 = tgAreaBox(grid, cols, aid, 1)
+			port.CellsPush(out, sid)
+			port.CellsPush(out, eid)
+			port.CellsPush(out, c0+1)
+			port.CellsPush(out, c1+2)
+			port.CellsPush(out, sid)
+			port.CellsPush(out, eid)
+			port.CellsPush(out, r0+1)
+			port.CellsPush(out, r1+2)
+		}
+		s += 1
+	}
+	return areas
+}
+
+func TgAreaSpan(arena *port.Cells, box int32, axis int32, tmp *port.Cells) int32 {
+	// How many tracks the areas give `axis` -- columns 0, rows 1 --
+	// or nought where there are none.
+	if TgRecord(arena, TgAreasKey(box), tmp) == 0 {
+		return 0
+	}
+	if axis == 0 {
+		return port.CellsAt(tmp, 1)
+	}
+	return port.CellsAt(tmp, 0)
+}
+
+func tgSortLines(lines *port.Cells) int32 {
+	// `nome.gridline`'s table in ascending line order, stably: the
+	// areas' lines come after the track list's and fall between them.
+	var n int32 = port.CellsLen(lines) / 2
+	var i int32 = 1
+	for i < n {
+		var j int32 = i
+		for j > 0 {
+			var here int32 = port.CellsAt(lines, (j*2)+1)
+			var before int32 = port.CellsAt(lines, (j*2)-1)
+			if here < before {
+				var hid int32 = port.CellsAt(lines, j*2)
+				var bid int32 = port.CellsAt(lines, (j*2)-2)
+				port.CellsSet(lines, j*2, bid)
+				port.CellsSet(lines, (j*2)+1, before)
+				port.CellsSet(lines, (j*2)-2, hid)
+				port.CellsSet(lines, (j*2)-1, here)
+				j -= 1
+			} else {
+				j = 0
+			}
+		}
+		i += 1
+	}
+	return n
+}
+
 func TgLines(arena *port.Cells, box int32, axis int32, out *port.Cells, tmp *port.Cells) int32 {
 	// Container `box`'s named lines on `axis`, as `nome.gridline`'s
 	// table -- a name id and a line, two cells a line, ascending --
-	// into `out`. Answers how many. `tmp` is scratch.
+	// into `out`. Answers how many. `tmp` is scratch. The areas'
+	// edges (D992) join the track list's names, and the table is
+	// sorted, the two sources interleaving.
 	port.CellsDrop(out, 0)
 	var n int32 = TgRecord(arena, TgNamesKey(box, axis), tmp)
 	var e int32 = 0
@@ -859,5 +1135,15 @@ func TgLines(arena *port.Cells, box int32, axis int32, out *port.Cells, tmp *por
 		}
 		e += 1
 	}
-	return port.CellsLen(out) / 2
+	var na int32 = TgRecord(arena, TgAreasKey(box), tmp)
+	var q int32 = 1
+	for q < na {
+		var at int32 = (q + axis) * 4
+		port.CellsPush(out, port.CellsAt(tmp, at))
+		port.CellsPush(out, port.CellsAt(tmp, at+2))
+		port.CellsPush(out, port.CellsAt(tmp, at+1))
+		port.CellsPush(out, port.CellsAt(tmp, at+3))
+		q += 2
+	}
+	return tgSortLines(out)
 }

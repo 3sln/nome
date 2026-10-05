@@ -39,7 +39,8 @@
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bf-inner]]
             [nome.display :refer [ot-inline it-flow it-flex it-grid]]
-            [nome.gridtemplate :refer [tg-place tg-record tg-lines]]
+            [nome.gridtemplate :refer [tg-place tg-record tg-lines
+                                       tg-area-span]]
             [nome.gridplace :refer [gp-place gp-columns gp-placed-col gp-placed-row
                                     gp-col-span gp-row-span]]
             [nome.gridtrack :refer [gt-auto gt-resolve gt-definite gt-size gt-base
@@ -1624,6 +1625,27 @@
   (comment "`tracks`. Answers how many; none is nought.")
   (return (tg-record gridcols b tracks)))
 
+(defn ^I32 rd-grid-pad [^Cells gridcols ^I32 key ^:mut ^Cells tracks ^I32 n
+                        ^:mut ^Cells tmp]
+  (comment "`n` more explicit tracks onto `tracks` (D992), each the")
+  (comment "`grid-auto-*` track under `key`, or `auto` where there is none:")
+  (comment "css-grid-2 §7.1 sizes the tracks `grid-template-areas` adds to")
+  (comment "the explicit grid that way.")
+  (let [^I32 have (tg-record gridcols key tmp)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (> have 0)
+            (let [^:mut ^I32 c 0]
+              (while (< c 4)
+                (do (cells-push tracks (cells-at tmp c))
+                    (set c (+ c 1)))))
+            (do (cells-push tracks (gt-auto))
+                (cells-push tracks 0)
+                (cells-push tracks (gt-auto))
+                (cells-push tracks 0)))
+          (set i (+ i 1))))
+    (return n)))
+
 (defn ^I32 rd-gp-swap [^:mut ^Cells items ^:mut ^Cells out]
   (comment "Every item's row and column swapped, in the placement's input and")
   (comment "its answer (D974): what column flow placed as rows was columns.")
@@ -1674,13 +1696,24 @@
     (set b 0)
     (while (< b n)
       (do (if (== (bx-at boxes b (bf-inner)) (it-grid))
-            (let [^I32 explicit (rd-grid-tracks gridcols b tracks)
-                  ^I32 rowex (rd-grid-tracks gridcols (- -1 b) rtracks)
+            (let [^:mut ^I32 explicit (rd-grid-tracks gridcols b tracks)
+                  ^:mut ^I32 rowex (rd-grid-tracks gridcols (- -1 b) rtracks)
+                  ^I32 acols (tg-area-span gridcols b 0 gitems)
+                  ^I32 arows (tg-area-span gridcols b 1 gitems)
                   ^I32 column (quot (bit-and (bm-at model b (bm-grid-flow)) 2) 2)
                   ^I32 count (bx-at boxes b (bf-count))
                   ^I32 gap (bm-at model b (bm-col-gap))
                   ^:mut ^I32 got 0
                   ^:mut ^I32 k 0]
+              (comment "AND THE AREAS' OWN EXTENT (D992): more columns or rows")
+              (comment "in `grid-template-areas` than the template has are")
+              (comment "explicit tracks too, sized by `grid-auto-*`.")
+              (if (> acols explicit)
+                (do (rd-grid-pad gridcols (- -2000000 b) tracks (- acols explicit)
+                                 gitems)
+                    (set explicit acols)))
+              (if (> arows rowex)
+                (set rowex arows))
               (cells-drop gpitems 0)
               (comment "AND EACH AXIS'S NAMED LINES (D991), in `sizes` and")
               (comment "`gscratch` while they are free -- the sizing has not")
@@ -1828,8 +1861,12 @@
                   (comment "key `-1 - b`, resolved -- percentages against a")
                   (comment "definite height, `auto` against none -- and")
                   (comment "appended past the last box's row for `bl-grid`.")
-                  (let [^I32 nr (rd-grid-tracks gridcols (- -1 b) tracks)
+                  (let [^:mut ^I32 nr (rd-grid-tracks gridcols (- -1 b) tracks)
                         ^I32 ar (rd-grid-tracks gridcols (- -1000000 b) gitems)]
+                    (if (> arows nr)
+                      (do (rd-grid-pad gridcols (- -1000000 b) tracks (- arows nr)
+                                       rtracks)
+                          (set nr arows)))
                     (comment "AND THE IMPLICIT ROW'S TRACK AFTER THEM (D975),")
                     (comment "`grid-auto-rows`, the host's under `-1000000 - b`")
                     (comment "-- four cells, `auto` with none -- so a table")

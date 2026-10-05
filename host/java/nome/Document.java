@@ -2104,6 +2104,15 @@ public final class Document {
                 gridNames, gridText, outc, nome.Port.newCells(), nome.Port.newCells(),
                 nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
             }
+            // AND `grid-template-areas` (D992); the Go host's comment.
+            String av = value(el, "grid-template-areas").trim();
+            if (!av.isEmpty() && !av.equals("none")) {
+                byte[] abs = av.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                nome.Port.Cells atoks = nome.Port.newCells();
+                nome.Csstokens.cssTokenize(atoks, abs);
+                nome.Gridtemplate.tgAreas(abs, atoks, 0, nome.Port.cellsLen(atoks) / 3, b,
+                    gridNames, gridText, outc, nome.Port.newCells(), nome.Port.newCells());
+            }
         }
         return outc;
     }

@@ -1346,6 +1346,30 @@ pub(crate) fn rd_grid_tracks(gridcols: &mut crate::port::Cells, b: i32, mut trac
     // `tracks`. Answers how many; none is nought.
     return tg_record(gridcols, b, tracks);
 }
+pub(crate) fn rd_grid_pad(gridcols: &mut crate::port::Cells, key: i32, mut tracks: &mut crate::port::Cells, n: i32, mut tmp: &mut crate::port::Cells) -> i32 {
+    // `n` more explicit tracks onto `tracks` (D992), each the
+    // `grid-auto-*` track under `key`, or `auto` where there is none:
+    // css-grid-2 §7.1 sizes the tracks `grid-template-areas` adds to
+    // the explicit grid that way.
+    let have: i32 = tg_record(gridcols, key, tmp);
+    let mut i: i32 = 0;
+    while i < n {
+        if have > 0 {
+            let mut c: i32 = 0;
+            while c < 4 {
+                crate::port::cells_push(tracks, crate::port::cells_at(tmp, c));
+                c += 1;
+            }
+        } else {
+            crate::port::cells_push(tracks, gt_auto());
+            crate::port::cells_push(tracks, 0);
+            crate::port::cells_push(tracks, gt_auto());
+            crate::port::cells_push(tracks, 0);
+        }
+        i += 1;
+    }
+    return n;
+}
 pub(crate) fn rd_gp_swap(mut items: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Every item's row and column swapped, in the placement's input and
     // its answer (D974): what column flow placed as rows was columns.
@@ -1392,13 +1416,25 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
     b = 0;
     while b < n {
         if bx_at(boxes, b, bf_inner()) == it_grid() {
-            let explicit: i32 = rd_grid_tracks(gridcols, b, tracks);
-            let rowex: i32 = rd_grid_tracks(gridcols, -1 - b, rtracks);
+            let mut explicit: i32 = rd_grid_tracks(gridcols, b, tracks);
+            let mut rowex: i32 = rd_grid_tracks(gridcols, -1 - b, rtracks);
+            let acols: i32 = tg_area_span(gridcols, b, 0, gitems);
+            let arows: i32 = tg_area_span(gridcols, b, 1, gitems);
             let column: i32 = (bm_at(model, b, bm_grid_flow()) & 2) / 2;
             let count: i32 = bx_at(boxes, b, bf_count());
             let gap: i32 = bm_at(model, b, bm_col_gap());
             let mut got: i32 = 0;
             let mut k: i32 = 0;
+            // AND THE AREAS' OWN EXTENT (D992): more columns or rows
+            // in `grid-template-areas` than the template has are
+            // explicit tracks too, sized by `grid-auto-*`.
+            if acols > explicit {
+                rd_grid_pad(gridcols, -2000000 - b, tracks, acols - explicit, gitems);
+                explicit = acols;
+            }
+            if arows > rowex {
+                rowex = arows;
+            }
             crate::port::cells_drop(gpitems, 0);
             // AND EACH AXIS'S NAMED LINES (D991), in `sizes` and
             // `gscratch` while they are free -- the sizing has not
@@ -1560,8 +1596,12 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 // key `-1 - b`, resolved -- percentages against a
                 // definite height, `auto` against none -- and
                 // appended past the last box's row for `bl-grid`.
-                let nr: i32 = rd_grid_tracks(gridcols, -1 - b, tracks);
+                let mut nr: i32 = rd_grid_tracks(gridcols, -1 - b, tracks);
                 let ar: i32 = rd_grid_tracks(gridcols, -1000000 - b, gitems);
+                if arows > nr {
+                    rd_grid_pad(gridcols, -1000000 - b, tracks, arows - nr, rtracks);
+                    nr = arows;
+                }
                 // AND THE IMPLICIT ROW'S TRACK AFTER THEM (D975),
                 // `grid-auto-rows`, the host's under `-1000000 - b`
                 // -- four cells, `auto` with none -- so a table

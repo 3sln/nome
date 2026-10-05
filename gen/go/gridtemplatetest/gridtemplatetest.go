@@ -212,3 +212,31 @@ func TestANegativePlacement(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(o, 2), 3, "span 2 / -1 starts two back from line 5")
 	port.AssertEq(t, port.CellsAt(o, 3), 2, "spanning two")
 }
+
+func areasOf(b []byte, names *port.Cells, text *port.Cells, out *port.Cells) int32 {
+	var toks *port.Cells = port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	return gridtemplate.TgAreas(b, toks, 0, port.CellsLen(toks)/3, 7, names, text, out, port.NewCells(), port.NewCells())
+}
+
+func TestAreasAreNamedLines(t *testing.T) {
+	// D992: two strings `a b` and `c c` -- two rows, two columns, three areas,
+	// and `c`'s edges are lines 1 and 3 across, 2 and 3 down.
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	port.AssertEq(t, areasOf(port.TextBlob("\"a b\" \"c c\""), names, text, out), 3, "three areas")
+	port.AssertEq(t, gridtemplate.TgAreaSpan(out, 7, 0, tmp), 2, "two columns")
+	port.AssertEq(t, gridtemplate.TgAreaSpan(out, 7, 1, tmp), 2, "two rows")
+	port.AssertEq(t, gridtemplate.TgLines(out, 7, 0, lines, tmp), 6, "six column lines")
+	port.AssertEq(t, port.CellsAt(lines, 1), 1, "sorted: the first on line 1")
+	port.AssertEq(t, port.CellsAt(lines, 11), 3, "and the last on line 3")
+	port.AssertEq(t, gridtemplate.TgLines(out, 7, 1, lines, tmp), 6, "and six row lines")
+	port.AssertEq(t, port.CellsAt(lines, 9), 2, "`c-start` down is line 2")
+	port.AssertEq(t, areasOf(port.TextBlob("\"a b\" \"b a\""), names, text, out), 0, "an area that is not a rectangle is invalid")
+	port.AssertEq(t, areasOf(port.TextBlob("\"a b\" \"c\""), names, text, out), 0, "and so are rows of unequal length")
+	port.AssertEq(t, areasOf(port.TextBlob("\"a # b\""), names, text, out), 0, "and so is a trash token")
+	port.AssertEq(t, areasOf(port.TextBlob("\"a ... b\""), names, text, out), 2, "while dots are one empty cell")
+}

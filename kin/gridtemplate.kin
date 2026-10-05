@@ -37,7 +37,7 @@
                                     ct-percentage ct-dimension ct-whitespace
                                     ct-comment ct-comma ct-delim ct-rparen
                                     ct-lbracket ct-rbracket ct-unit ct-integer
-                                    ct-hash-id]]
+                                    ct-hash-id ct-string]]
             [nome.cssvalues :refer [abs-length math-value ev-length
                                     number-value]]
             [nome.gridtrack :refer [gt-length gt-auto gt-min-content
@@ -761,11 +761,239 @@
                 (set lc (+ lc 1)))))))
     (return got)))
 
+;; ------------------------------------------------------------- areas (D992)
+;;
+;; css-grid-2 §7.3: `grid-template-areas: "a b" "c c"` is a row of cells per
+;; string, a name per cell or `.` for none, and every name must make one
+;; RECTANGLE -- anything else makes the declaration invalid, which here is a
+;; record never written. An area places nothing itself: §7.3.2 gives it two
+;; IMPLICITLY-ASSIGNED LINE NAMES on each axis, `a-start` and `a-end`, and
+;; `grid-area: a` is four bare names, each of which looks for the area's
+;; edge first (§8.3, `nome.gridline`'s `gl-definite`). So the areas are more
+;; NAMED LINES, interned with the suffix `tg-intern` already takes, and
+;; placement needed nothing new. And the strings SIZE THE EXPLICIT GRID
+;; (§7.1): a template with fewer tracks than the areas have is extended by
+;; `grid-auto-*` tracks.
+;;
+;; THE RECORD is under `-5000000 - b`: a head of four cells (rows, columns,
+;; nought, nought), then two rows an area -- `(a-start, a-end, its first
+;; column line, the line after its last)`, and the same for its rows.
+
+(defn ^:pub ^I32 tg-areas-key [^I32 box]
+  (return (- -5000000 box)))
+
+(defn ^I32 tg-cell-byte [^I32 c]
+  (comment "Is this byte part of a name? §7.3's `name code points` -- a")
+  (comment "letter, a digit, `-`, `_`, or anything past ASCII.")
+  (if (>= c 128) (return 1))
+  (if (== c 45) (return 1))
+  (if (== c 95) (return 1))
+  (if (>= c 97) (if (<= c 122) (return 1)))
+  (if (>= c 65) (if (<= c 90) (return 1)))
+  (if (>= c 48) (if (<= c 57) (return 1)))
+  (return 0))
+
+(defn ^I32 tg-space-byte [^I32 c]
+  (if (== c 32) (return 1))
+  (if (== c 9) (return 1))
+  (if (== c 10) (return 1))
+  (if (== c 12) (return 1))
+  (if (== c 13) (return 1))
+  (return 0))
+
+(defn ^I32 tg-run-end [^Blob b ^I32 j ^I32 to ^I32 dots]
+  (comment "Where a run of name bytes, or of `.`s, that starts at `j` ends.")
+  (let [^:mut ^I32 k j]
+    (while (< k to)
+      (do (let [^I32 c (blob-u8 b k)]
+            (if (== dots 1)
+              (if (!= c 46)
+                (return k))
+              (if (== (tg-cell-byte c) 0)
+                (return k))))
+          (set k (+ k 1))))
+    (return to)))
+
+(defn ^I32 tg-area-row [^Blob b ^I32 from ^I32 to ^:mut ^Cells names
+                        ^:mut ^Cells text ^:mut ^Cells grid ^:mut ^Cells spots]
+  (comment "One string's cells pushed onto `grid` -- a name's id, or nought")
+  (comment "for a run of `.` -- with where each name was written in `spots`")
+  (comment "(id, from, to). Answers how many cells, or -1 for §7.3's trash")
+  (comment "token, which makes the declaration invalid.")
+  (let [^:mut ^I32 j from
+        ^:mut ^I32 got 0]
+    (while (< j to)
+      (let [^I32 c (blob-u8 b j)]
+        (if (== (tg-space-byte c) 1)
+          (set j (+ j 1))
+          (if (== c 46)
+            (do (cells-push grid 0)
+                (set got (+ got 1))
+                (set j (tg-run-end b j to 1)))
+            (if (== (tg-cell-byte c) 1)
+              (let [^I32 k (tg-run-end b j to 0)
+                    ^I32 id (tg-intern names text b j k (tg-no-suffix))]
+                (cells-push grid id)
+                (cells-push spots id)
+                (cells-push spots j)
+                (cells-push spots k)
+                (set got (+ got 1))
+                (set j k))
+              (return -1))))))
+    (return got)))
+
+(defn ^I32 tg-area-box [^Cells grid ^I32 cols ^I32 id ^I32 what]
+  (comment "Area `id`'s first row (`what` 0), last row (1), first column (2),")
+  (comment "last column (3), or how many cells it has (4).")
+  (let [^I32 n (cells-len grid)
+        ^:mut ^I32 lo 2147483647
+        ^:mut ^I32 hi -1
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at grid i) id)
+            (let [^I32 r (quot i cols)
+                  ^I32 c (- i (* r cols))
+                  ^:mut ^I32 v r]
+              (if (>= what 2)
+                (set v c))
+              (if (< v lo)
+                (set lo v))
+              (if (> v hi)
+                (set hi v))
+              (set seen (+ seen 1))))
+          (set i (+ i 1))))
+    (if (== what 4)
+      (return seen))
+    (if (== what 0) (return lo))
+    (if (== what 2) (return lo))
+    (return hi)))
+
+(defn ^I32 tg-first-spot [^Cells spots ^I32 s]
+  (comment "Is spot `s` the first written for its name?")
+  (let [^I32 id (cells-at spots (* s 3))
+        ^:mut ^I32 e 0]
+    (while (< e s)
+      (do (if (== (cells-at spots (* e 3)) id)
+            (return 0))
+          (set e (+ e 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 tg-areas [^Blob b ^Cells toks ^I32 from ^I32 end ^I32 box
+                           ^:mut ^Cells names ^:mut ^Cells text
+                           ^:mut ^Cells out ^:mut ^Cells grid
+                           ^:mut ^Cells spots]
+  (comment "A `grid-template-areas` value appended to the arena `out` as")
+  (comment "the section above says. Answers how many areas; `none`, and a")
+  (comment "value §7.3 makes invalid, append nothing and answer nought.")
+  (comment "`grid` and `spots` are scratch.")
+  (cells-drop grid 0)
+  (cells-drop spots 0)
+  (let [^:mut ^I32 i (tg-next toks from end)
+        ^:mut ^I32 rows 0
+        ^:mut ^I32 cols -1]
+    (while (< i end)
+      (do (if (!= (tg-kind toks i) (ct-string))
+            (return 0))
+          (let [^I32 at (tg-at toks i)
+                ^I32 span (tg-span toks i)]
+            (if (< span 2)
+              (return 0))
+            (let [^I32 got (tg-area-row b (+ at 1) (- (+ at span) 1) names text
+                                        grid spots)]
+              (if (<= got 0)
+                (return 0))
+              (if (>= cols 0)
+                (if (!= got cols)
+                  (return 0)))
+              (set cols got)
+              (set rows (+ rows 1))))
+          (set i (tg-next toks (+ i 1) end))))
+    (if (== rows 0)
+      (return 0))
+    (comment "EVERY NAME A RECTANGLE: as many cells as its bounds hold.")
+    (let [^I32 ns (quot (cells-len spots) 3)
+          ^:mut ^I32 areas 0
+          ^:mut ^I32 s 0]
+      (while (< s ns)
+        (do (if (== (tg-first-spot spots s) 1)
+              (let [^I32 id (cells-at spots (* s 3))
+                    ^I32 tall (+ (- (tg-area-box grid cols id 1)
+                                    (tg-area-box grid cols id 0)) 1)
+                    ^I32 wide (+ (- (tg-area-box grid cols id 3)
+                                    (tg-area-box grid cols id 2)) 1)]
+                (if (!= (* tall wide) (tg-area-box grid cols id 4))
+                  (return 0))
+                (set areas (+ areas 1))))
+            (set s (+ s 1))))
+      (cells-push out (tg-areas-key box))
+      (cells-push out (+ 1 (* areas 2)))
+      (cells-push out rows)
+      (cells-push out cols)
+      (cells-push out 0)
+      (cells-push out 0)
+      (set s 0)
+      (while (< s ns)
+        (do (if (== (tg-first-spot spots s) 1)
+              (let [^I32 aid (cells-at spots (* s 3))
+                    ^I32 afrom (cells-at spots (+ (* s 3) 1))
+                    ^I32 ato (cells-at spots (+ (* s 3) 2))
+                    ^I32 sid (tg-intern names text b afrom ato (tg-start-suffix))
+                    ^I32 eid (tg-intern names text b afrom ato (tg-end-suffix))
+                    ^I32 c0 (tg-area-box grid cols aid 2)
+                    ^I32 c1 (tg-area-box grid cols aid 3)
+                    ^I32 r0 (tg-area-box grid cols aid 0)
+                    ^I32 r1 (tg-area-box grid cols aid 1)]
+                (cells-push out sid)
+                (cells-push out eid)
+                (cells-push out (+ c0 1))
+                (cells-push out (+ c1 2))
+                (cells-push out sid)
+                (cells-push out eid)
+                (cells-push out (+ r0 1))
+                (cells-push out (+ r1 2))))
+            (set s (+ s 1))))
+      (return areas))))
+
+(defn ^:pub ^I32 tg-area-span [^Cells arena ^I32 box ^I32 axis
+                               ^:mut ^Cells tmp]
+  (comment "How many tracks the areas give `axis` -- columns 0, rows 1 --")
+  (comment "or nought where there are none.")
+  (if (== (tg-record arena (tg-areas-key box) tmp) 0)
+    (return 0))
+  (if (== axis 0)
+    (return (cells-at tmp 1)))
+  (return (cells-at tmp 0)))
+
+(defn ^I32 tg-sort-lines [^:mut ^Cells lines]
+  (comment "`nome.gridline`'s table in ascending line order, stably: the")
+  (comment "areas' lines come after the track list's and fall between them.")
+  (let [^I32 n (quot (cells-len lines) 2)
+        ^:mut ^I32 i 1]
+    (while (< i n)
+      (do (let [^:mut ^I32 j i]
+            (while (> j 0)
+              (let [^I32 here (cells-at lines (+ (* j 2) 1))
+                    ^I32 before (cells-at lines (- (* j 2) 1))]
+                (if (< here before)
+                  (let [^I32 hid (cells-at lines (* j 2))
+                        ^I32 bid (cells-at lines (- (* j 2) 2))]
+                    (cells-set lines (* j 2) bid)
+                    (cells-set lines (+ (* j 2) 1) before)
+                    (cells-set lines (- (* j 2) 2) hid)
+                    (cells-set lines (- (* j 2) 1) here)
+                    (set j (- j 1)))
+                  (set j 0)))))
+          (set i (+ i 1))))
+    (return n)))
+
 (defn ^:pub ^I32 tg-lines [^Cells arena ^I32 box ^I32 axis ^:mut ^Cells out
                            ^:mut ^Cells tmp]
   (comment "Container `box`'s named lines on `axis`, as `nome.gridline`'s")
   (comment "table -- a name id and a line, two cells a line, ascending --")
-  (comment "into `out`. Answers how many. `tmp` is scratch.")
+  (comment "into `out`. Answers how many. `tmp` is scratch. The areas'")
+  (comment "edges (D992) join the track list's names, and the table is")
+  (comment "sorted, the two sources interleaving.")
   (cells-drop out 0)
   (let [^I32 n (tg-record arena (tg-names-key box axis) tmp)
         ^:mut ^I32 e 0]
@@ -773,5 +1001,14 @@
       (do (if (> (cells-at tmp (* e 4)) 0)
             (do (cells-push out (cells-at tmp (* e 4)))
                 (cells-push out (cells-at tmp (+ (* e 4) 1)))))
-          (set e (+ e 1))))
-    (return (quot (cells-len out) 2))))
+          (set e (+ e 1)))))
+  (let [^I32 na (tg-record arena (tg-areas-key box) tmp)
+        ^:mut ^I32 q 1]
+    (while (< q na)
+      (do (let [^I32 at (* (+ q axis) 4)]
+            (cells-push out (cells-at tmp at))
+            (cells-push out (cells-at tmp (+ at 2)))
+            (cells-push out (cells-at tmp (+ at 1)))
+            (cells-push out (cells-at tmp (+ at 3))))
+          (set q (+ q 2)))))
+  (return (tg-sort-lines out)))

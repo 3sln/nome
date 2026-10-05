@@ -202,4 +202,31 @@ public static class Gridtemplatetest {
         nome.Port.AssertEq(nome.Port.CellsAt(o, 2), 3, "span 2 / -1 starts two back from line 5");
         nome.Port.AssertEq(nome.Port.CellsAt(o, 3), 2, "spanning two");
     }
+    internal static int AreasOf(byte[] b, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells @out) {
+        nome.Port.Cells toks = nome.Port.NewCells();
+        Csstokens.CssTokenize(toks, b);
+        return Gridtemplate.TgAreas(b, toks, 0, nome.Port.CellsLen(toks) / 3, 7, names, text, @out, nome.Port.NewCells(), nome.Port.NewCells());
+    }
+    [Xunit.Fact]
+    public static void TestAreasAreNamedLines() {
+        // D992: two strings `a b` and `c c` -- two rows, two columns, three areas,
+        // and `c`'s edges are lines 1 and 3 across, 2 and 3 down.
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells tmp = nome.Port.NewCells();
+        nome.Port.AssertEq(AreasOf(nome.Port.TextBlob("\"a b\" \"c c\""), names, text, @out), 3, "three areas");
+        nome.Port.AssertEq(Gridtemplate.TgAreaSpan(@out, 7, 0, tmp), 2, "two columns");
+        nome.Port.AssertEq(Gridtemplate.TgAreaSpan(@out, 7, 1, tmp), 2, "two rows");
+        nome.Port.AssertEq(Gridtemplate.TgLines(@out, 7, 0, lines, tmp), 6, "six column lines");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 1), 1, "sorted: the first on line 1");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 11), 3, "and the last on line 3");
+        nome.Port.AssertEq(Gridtemplate.TgLines(@out, 7, 1, lines, tmp), 6, "and six row lines");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 9), 2, "`c-start` down is line 2");
+        nome.Port.AssertEq(AreasOf(nome.Port.TextBlob("\"a b\" \"b a\""), names, text, @out), 0, "an area that is not a rectangle is invalid");
+        nome.Port.AssertEq(AreasOf(nome.Port.TextBlob("\"a b\" \"c\""), names, text, @out), 0, "and so are rows of unequal length");
+        nome.Port.AssertEq(AreasOf(nome.Port.TextBlob("\"a # b\""), names, text, @out), 0, "and so is a trash token");
+        nome.Port.AssertEq(AreasOf(nome.Port.TextBlob("\"a ... b\""), names, text, @out), 2, "while dots are one empty cell");
+    }
 }

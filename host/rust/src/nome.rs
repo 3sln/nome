@@ -7148,6 +7148,17 @@ impl Document {
                                   &mut port::Cells::new(), &mut port::Cells::new(),
                                   &mut port::Cells::new(), &mut port::Cells::new());
             }
+            // AND `grid-template-areas` (D992); the Go host's comment.
+            let av = self.value(el, "grid-template-areas").trim().to_string();
+            if !av.is_empty() && av != "none" {
+                let abs = av.as_bytes().to_vec();
+                let mut atoks = port::Cells::new();
+                csstokens::css_tokenize(&mut atoks, &abs);
+                let an = port::cells_len(&mut atoks) / 3;
+                gridtemplate::tg_areas(&abs, &mut atoks, 0, an, b, &mut self.grid_names,
+                                       &mut self.grid_text, &mut out, &mut port::Cells::new(),
+                                       &mut port::Cells::new());
+            }
         }
         out
     }

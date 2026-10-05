@@ -14,7 +14,8 @@
                                        tg-placement tg-place tg-intern
                                        tg-is-named tg-named-shape
                                        tg-named-id tg-named-low
-                                       tg-no-suffix tg-start-suffix]]
+                                       tg-no-suffix tg-start-suffix
+                                       tg-areas tg-lines tg-area-span]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -215,3 +216,36 @@
     (assert-eq (cells-at o 1) 1 "spanning one")
     (assert-eq (cells-at o 2) 3 "span 2 / -1 starts two back from line 5")
     (assert-eq (cells-at o 3) 2 "spanning two")))
+
+(defn ^I32 areas-of [^Blob b ^:mut ^Cells names ^:mut ^Cells text
+                     ^:mut ^Cells out]
+  (let [^Cells toks (new-cells)]
+    (css-tokenize toks b)
+    (return (tg-areas b toks 0 (quot (cells-len toks) 3) 7 names text out
+                      (new-cells) (new-cells)))))
+
+(deftest test-areas-are-named-lines
+  (comment "D992: two strings `a b` and `c c` -- two rows, two columns, three areas,")
+  (comment "and `c`'s edges are lines 1 and 3 across, 2 and 3 down.")
+  (let [^Cells names (new-cells)
+        ^Cells text (new-cells)
+        ^Cells out (new-cells)
+        ^Cells lines (new-cells)
+        ^Cells tmp (new-cells)]
+    (assert-eq (areas-of (text-blob "\"a b\" \"c c\"") names text out) 3
+               "three areas")
+    (assert-eq (tg-area-span out 7 0 tmp) 2 "two columns")
+    (assert-eq (tg-area-span out 7 1 tmp) 2 "two rows")
+    (assert-eq (tg-lines out 7 0 lines tmp) 6 "six column lines")
+    (assert-eq (cells-at lines 1) 1 "sorted: the first on line 1")
+    (assert-eq (cells-at lines 11) 3 "and the last on line 3")
+    (assert-eq (tg-lines out 7 1 lines tmp) 6 "and six row lines")
+    (assert-eq (cells-at lines 9) 2 "`c-start` down is line 2")
+    (assert-eq (areas-of (text-blob "\"a b\" \"b a\"") names text out) 0
+               "an area that is not a rectangle is invalid")
+    (assert-eq (areas-of (text-blob "\"a b\" \"c\"") names text out) 0
+               "and so are rows of unequal length")
+    (assert-eq (areas-of (text-blob "\"a # b\"") names text out) 0
+               "and so is a trash token")
+    (assert-eq (areas-of (text-blob "\"a ... b\"") names text out) 2
+               "while dots are one empty cell")))

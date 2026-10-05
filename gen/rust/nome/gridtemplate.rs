@@ -801,10 +801,276 @@ pub fn tg_emit(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, ctx
     }
     return got;
 }
+pub fn tg_areas_key(r#box: i32) -> i32 {
+    return -5000000 - r#box;
+}
+pub(crate) fn tg_cell_byte(c: i32) -> i32 {
+    // Is this byte part of a name? §7.3's `name code points` -- a
+    // letter, a digit, `-`, `_`, or anything past ASCII.
+    if c >= 128 {
+        return 1;
+    }
+    if c == 45 {
+        return 1;
+    }
+    if c == 95 {
+        return 1;
+    }
+    if c >= 97 {
+        if c <= 122 {
+            return 1;
+        }
+    }
+    if c >= 65 {
+        if c <= 90 {
+            return 1;
+        }
+    }
+    if c >= 48 {
+        if c <= 57 {
+            return 1;
+        }
+    }
+    return 0;
+}
+pub(crate) fn tg_space_byte(c: i32) -> i32 {
+    if c == 32 {
+        return 1;
+    }
+    if c == 9 {
+        return 1;
+    }
+    if c == 10 {
+        return 1;
+    }
+    if c == 12 {
+        return 1;
+    }
+    if c == 13 {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn tg_run_end(b: &[u8], j: i32, to: i32, dots: i32) -> i32 {
+    // Where a run of name bytes, or of `.`s, that starts at `j` ends.
+    let mut k: i32 = j;
+    while k < to {
+        let c: i32 = crate::port::blob_u8(b, k);
+        if dots == 1 {
+            if c != 46 {
+                return k;
+            }
+        } else if tg_cell_byte(c) == 0 {
+            return k;
+        }
+        k += 1;
+    }
+    return to;
+}
+pub(crate) fn tg_area_row(b: &[u8], from: i32, to: i32, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut grid: &mut crate::port::Cells, mut spots: &mut crate::port::Cells) -> i32 {
+    // One string's cells pushed onto `grid` -- a name's id, or nought
+    // for a run of `.` -- with where each name was written in `spots`
+    // (id, from, to). Answers how many cells, or -1 for §7.3's trash
+    // token, which makes the declaration invalid.
+    let mut j: i32 = from;
+    let mut got: i32 = 0;
+    while j < to {
+        let c: i32 = crate::port::blob_u8(b, j);
+        if tg_space_byte(c) == 1 {
+            j += 1;
+        } else if c == 46 {
+            crate::port::cells_push(grid, 0);
+            got += 1;
+            j = tg_run_end(b, j, to, 1);
+        } else if tg_cell_byte(c) == 1 {
+            let k: i32 = tg_run_end(b, j, to, 0);
+            let id: i32 = tg_intern(names, text, b, j, k, tg_no_suffix());
+            crate::port::cells_push(grid, id);
+            crate::port::cells_push(spots, id);
+            crate::port::cells_push(spots, j);
+            crate::port::cells_push(spots, k);
+            got += 1;
+            j = k;
+        } else {
+            return -1;
+        }
+    }
+    return got;
+}
+pub(crate) fn tg_area_box(grid: &mut crate::port::Cells, cols: i32, id: i32, what: i32) -> i32 {
+    // Area `id`'s first row (`what` 0), last row (1), first column (2),
+    // last column (3), or how many cells it has (4).
+    let n: i32 = crate::port::cells_len(grid);
+    let mut lo: i32 = 2147483647;
+    let mut hi: i32 = -1;
+    let mut seen: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        if crate::port::cells_at(grid, i) == id {
+            let r: i32 = i / cols;
+            let c: i32 = i - (r * cols);
+            let mut v: i32 = r;
+            if what >= 2 {
+                v = c;
+            }
+            if v < lo {
+                lo = v;
+            }
+            if v > hi {
+                hi = v;
+            }
+            seen += 1;
+        }
+        i += 1;
+    }
+    if what == 4 {
+        return seen;
+    }
+    if what == 0 {
+        return lo;
+    }
+    if what == 2 {
+        return lo;
+    }
+    return hi;
+}
+pub(crate) fn tg_first_spot(spots: &mut crate::port::Cells, s: i32) -> i32 {
+    // Is spot `s` the first written for its name?
+    let id: i32 = crate::port::cells_at(spots, s * 3);
+    let mut e: i32 = 0;
+    while e < s {
+        if crate::port::cells_at(spots, e * 3) == id {
+            return 0;
+        }
+        e += 1;
+    }
+    return 1;
+}
+pub fn tg_areas(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, r#box: i32, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut grid: &mut crate::port::Cells, mut spots: &mut crate::port::Cells) -> i32 {
+    // A `grid-template-areas` value appended to the arena `out` as
+    // the section above says. Answers how many areas; `none`, and a
+    // value §7.3 makes invalid, append nothing and answer nought.
+    // `grid` and `spots` are scratch.
+    crate::port::cells_drop(grid, 0);
+    crate::port::cells_drop(spots, 0);
+    let mut i: i32 = tg_next(toks, from, end);
+    let mut rows: i32 = 0;
+    let mut cols: i32 = -1;
+    while i < end {
+        if tg_kind(toks, i) != ct_string() {
+            return 0;
+        }
+        let at: i32 = tg_at(toks, i);
+        let span: i32 = tg_span(toks, i);
+        if span < 2 {
+            return 0;
+        }
+        let got: i32 = tg_area_row(b, at + 1, (at + span) - 1, names, text, grid, spots);
+        if got <= 0 {
+            return 0;
+        }
+        if cols >= 0 {
+            if got != cols {
+                return 0;
+            }
+        }
+        cols = got;
+        rows += 1;
+        i = tg_next(toks, i + 1, end);
+    }
+    if rows == 0 {
+        return 0;
+    }
+    // EVERY NAME A RECTANGLE: as many cells as its bounds hold.
+    let ns: i32 = crate::port::cells_len(spots) / 3;
+    let mut areas: i32 = 0;
+    let mut s: i32 = 0;
+    while s < ns {
+        if tg_first_spot(spots, s) == 1 {
+            let id: i32 = crate::port::cells_at(spots, s * 3);
+            let tall: i32 = (tg_area_box(grid, cols, id, 1) - tg_area_box(grid, cols, id, 0)) + 1;
+            let wide: i32 = (tg_area_box(grid, cols, id, 3) - tg_area_box(grid, cols, id, 2)) + 1;
+            if (tall * wide) != tg_area_box(grid, cols, id, 4) {
+                return 0;
+            }
+            areas += 1;
+        }
+        s += 1;
+    }
+    crate::port::cells_push(out, tg_areas_key(r#box));
+    crate::port::cells_push(out, 1 + (areas * 2));
+    crate::port::cells_push(out, rows);
+    crate::port::cells_push(out, cols);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    s = 0;
+    while s < ns {
+        if tg_first_spot(spots, s) == 1 {
+            let aid: i32 = crate::port::cells_at(spots, s * 3);
+            let afrom: i32 = crate::port::cells_at(spots, (s * 3) + 1);
+            let ato: i32 = crate::port::cells_at(spots, (s * 3) + 2);
+            let sid: i32 = tg_intern(names, text, b, afrom, ato, tg_start_suffix());
+            let eid: i32 = tg_intern(names, text, b, afrom, ato, tg_end_suffix());
+            let c0: i32 = tg_area_box(grid, cols, aid, 2);
+            let c1: i32 = tg_area_box(grid, cols, aid, 3);
+            let r0: i32 = tg_area_box(grid, cols, aid, 0);
+            let r1: i32 = tg_area_box(grid, cols, aid, 1);
+            crate::port::cells_push(out, sid);
+            crate::port::cells_push(out, eid);
+            crate::port::cells_push(out, c0 + 1);
+            crate::port::cells_push(out, c1 + 2);
+            crate::port::cells_push(out, sid);
+            crate::port::cells_push(out, eid);
+            crate::port::cells_push(out, r0 + 1);
+            crate::port::cells_push(out, r1 + 2);
+        }
+        s += 1;
+    }
+    return areas;
+}
+pub fn tg_area_span(arena: &mut crate::port::Cells, r#box: i32, axis: i32, mut tmp: &mut crate::port::Cells) -> i32 {
+    // How many tracks the areas give `axis` -- columns 0, rows 1 --
+    // or nought where there are none.
+    if tg_record(arena, tg_areas_key(r#box), tmp) == 0 {
+        return 0;
+    }
+    if axis == 0 {
+        return crate::port::cells_at(tmp, 1);
+    }
+    return crate::port::cells_at(tmp, 0);
+}
+pub(crate) fn tg_sort_lines(mut lines: &mut crate::port::Cells) -> i32 {
+    // `nome.gridline`'s table in ascending line order, stably: the
+    // areas' lines come after the track list's and fall between them.
+    let n: i32 = crate::port::cells_len(lines) / 2;
+    let mut i: i32 = 1;
+    while i < n {
+        let mut j: i32 = i;
+        while j > 0 {
+            let here: i32 = crate::port::cells_at(lines, (j * 2) + 1);
+            let before: i32 = crate::port::cells_at(lines, (j * 2) - 1);
+            if here < before {
+                let hid: i32 = crate::port::cells_at(lines, j * 2);
+                let bid: i32 = crate::port::cells_at(lines, (j * 2) - 2);
+                crate::port::cells_set(lines, j * 2, bid);
+                crate::port::cells_set(lines, (j * 2) + 1, before);
+                crate::port::cells_set(lines, (j * 2) - 2, hid);
+                crate::port::cells_set(lines, (j * 2) - 1, here);
+                j -= 1;
+            } else {
+                j = 0;
+            }
+        }
+        i += 1;
+    }
+    return n;
+}
 pub fn tg_lines(arena: &mut crate::port::Cells, r#box: i32, axis: i32, mut out: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
     // Container `box`'s named lines on `axis`, as `nome.gridline`'s
     // table -- a name id and a line, two cells a line, ascending --
-    // into `out`. Answers how many. `tmp` is scratch.
+    // into `out`. Answers how many. `tmp` is scratch. The areas'
+    // edges (D992) join the track list's names, and the table is
+    // sorted, the two sources interleaving.
     crate::port::cells_drop(out, 0);
     let n: i32 = tg_record(arena, tg_names_key(r#box, axis), tmp);
     let mut e: i32 = 0;
@@ -815,5 +1081,15 @@ pub fn tg_lines(arena: &mut crate::port::Cells, r#box: i32, axis: i32, mut out: 
         }
         e += 1;
     }
-    return crate::port::cells_len(out) / 2;
+    let na: i32 = tg_record(arena, tg_areas_key(r#box), tmp);
+    let mut q: i32 = 1;
+    while q < na {
+        let at: i32 = (q + axis) * 4;
+        crate::port::cells_push(out, crate::port::cells_at(tmp, at));
+        crate::port::cells_push(out, crate::port::cells_at(tmp, at + 2));
+        crate::port::cells_push(out, crate::port::cells_at(tmp, at + 1));
+        crate::port::cells_push(out, crate::port::cells_at(tmp, at + 3));
+        q += 2;
+    }
+    return tg_sort_lines(out);
 }

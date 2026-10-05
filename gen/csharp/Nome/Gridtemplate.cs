@@ -800,10 +800,276 @@ public static class Gridtemplate {
         }
         return got;
     }
+    public static int TgAreasKey(int box) {
+        return -5000000 - box;
+    }
+    internal static int TgCellByte(int c) {
+        // Is this byte part of a name? §7.3's `name code points` -- a
+        // letter, a digit, `-`, `_`, or anything past ASCII.
+        if (c >= 128) {
+            return 1;
+        }
+        if (c == 45) {
+            return 1;
+        }
+        if (c == 95) {
+            return 1;
+        }
+        if (c >= 97) {
+            if (c <= 122) {
+                return 1;
+            }
+        }
+        if (c >= 65) {
+            if (c <= 90) {
+                return 1;
+            }
+        }
+        if (c >= 48) {
+            if (c <= 57) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+    internal static int TgSpaceByte(int c) {
+        if (c == 32) {
+            return 1;
+        }
+        if (c == 9) {
+            return 1;
+        }
+        if (c == 10) {
+            return 1;
+        }
+        if (c == 12) {
+            return 1;
+        }
+        if (c == 13) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int TgRunEnd(byte[] b, int j, int to, int dots) {
+        // Where a run of name bytes, or of `.`s, that starts at `j` ends.
+        int k = j;
+        while (k < to) {
+            int c = nome.Port.BlobU8(b, k);
+            if (dots == 1) {
+                if (c != 46) {
+                    return k;
+                }
+            } else if (TgCellByte(c) == 0) {
+                return k;
+            }
+            k += 1;
+        }
+        return to;
+    }
+    internal static int TgAreaRow(byte[] b, int from, int to, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells grid, nome.Port.Cells spots) {
+        // One string's cells pushed onto `grid` -- a name's id, or nought
+        // for a run of `.` -- with where each name was written in `spots`
+        // (id, from, to). Answers how many cells, or -1 for §7.3's trash
+        // token, which makes the declaration invalid.
+        int j = from;
+        int got = 0;
+        while (j < to) {
+            int c = nome.Port.BlobU8(b, j);
+            if (TgSpaceByte(c) == 1) {
+                j += 1;
+            } else if (c == 46) {
+                nome.Port.CellsPush(grid, 0);
+                got += 1;
+                j = TgRunEnd(b, j, to, 1);
+            } else if (TgCellByte(c) == 1) {
+                int k = TgRunEnd(b, j, to, 0);
+                int id = TgIntern(names, text, b, j, k, TgNoSuffix());
+                nome.Port.CellsPush(grid, id);
+                nome.Port.CellsPush(spots, id);
+                nome.Port.CellsPush(spots, j);
+                nome.Port.CellsPush(spots, k);
+                got += 1;
+                j = k;
+            } else {
+                return -1;
+            }
+        }
+        return got;
+    }
+    internal static int TgAreaBox(nome.Port.Cells grid, int cols, int id, int what) {
+        // Area `id`'s first row (`what` 0), last row (1), first column (2),
+        // last column (3), or how many cells it has (4).
+        int n = nome.Port.CellsLen(grid);
+        int lo = 2147483647;
+        int hi = -1;
+        int seen = 0;
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.CellsAt(grid, i) == id) {
+                int r = i / cols;
+                int c = i - (r * cols);
+                int v = r;
+                if (what >= 2) {
+                    v = c;
+                }
+                if (v < lo) {
+                    lo = v;
+                }
+                if (v > hi) {
+                    hi = v;
+                }
+                seen += 1;
+            }
+            i += 1;
+        }
+        if (what == 4) {
+            return seen;
+        }
+        if (what == 0) {
+            return lo;
+        }
+        if (what == 2) {
+            return lo;
+        }
+        return hi;
+    }
+    internal static int TgFirstSpot(nome.Port.Cells spots, int s) {
+        // Is spot `s` the first written for its name?
+        int id = nome.Port.CellsAt(spots, s * 3);
+        int e = 0;
+        while (e < s) {
+            if (nome.Port.CellsAt(spots, e * 3) == id) {
+                return 0;
+            }
+            e += 1;
+        }
+        return 1;
+    }
+    public static int TgAreas(byte[] b, nome.Port.Cells toks, int from, int end, int box, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells @out, nome.Port.Cells grid, nome.Port.Cells spots) {
+        // A `grid-template-areas` value appended to the arena `out` as
+        // the section above says. Answers how many areas; `none`, and a
+        // value §7.3 makes invalid, append nothing and answer nought.
+        // `grid` and `spots` are scratch.
+        nome.Port.CellsDrop(grid, 0);
+        nome.Port.CellsDrop(spots, 0);
+        int i = TgNext(toks, from, end);
+        int rows = 0;
+        int cols = -1;
+        while (i < end) {
+            if (TgKind(toks, i) != Csstokens.CtString()) {
+                return 0;
+            }
+            int at = TgAt(toks, i);
+            int span = TgSpan(toks, i);
+            if (span < 2) {
+                return 0;
+            }
+            int got = TgAreaRow(b, at + 1, (at + span) - 1, names, text, grid, spots);
+            if (got <= 0) {
+                return 0;
+            }
+            if (cols >= 0) {
+                if (got != cols) {
+                    return 0;
+                }
+            }
+            cols = got;
+            rows += 1;
+            i = TgNext(toks, i + 1, end);
+        }
+        if (rows == 0) {
+            return 0;
+        }
+        // EVERY NAME A RECTANGLE: as many cells as its bounds hold.
+        int ns = nome.Port.CellsLen(spots) / 3;
+        int areas = 0;
+        int s = 0;
+        while (s < ns) {
+            if (TgFirstSpot(spots, s) == 1) {
+                int id = nome.Port.CellsAt(spots, s * 3);
+                int tall = (TgAreaBox(grid, cols, id, 1) - TgAreaBox(grid, cols, id, 0)) + 1;
+                int wide = (TgAreaBox(grid, cols, id, 3) - TgAreaBox(grid, cols, id, 2)) + 1;
+                if ((tall * wide) != TgAreaBox(grid, cols, id, 4)) {
+                    return 0;
+                }
+                areas += 1;
+            }
+            s += 1;
+        }
+        nome.Port.CellsPush(@out, TgAreasKey(box));
+        nome.Port.CellsPush(@out, 1 + (areas * 2));
+        nome.Port.CellsPush(@out, rows);
+        nome.Port.CellsPush(@out, cols);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 0);
+        s = 0;
+        while (s < ns) {
+            if (TgFirstSpot(spots, s) == 1) {
+                int aid = nome.Port.CellsAt(spots, s * 3);
+                int afrom = nome.Port.CellsAt(spots, (s * 3) + 1);
+                int ato = nome.Port.CellsAt(spots, (s * 3) + 2);
+                int sid = TgIntern(names, text, b, afrom, ato, TgStartSuffix());
+                int eid = TgIntern(names, text, b, afrom, ato, TgEndSuffix());
+                int c0 = TgAreaBox(grid, cols, aid, 2);
+                int c1 = TgAreaBox(grid, cols, aid, 3);
+                int r0 = TgAreaBox(grid, cols, aid, 0);
+                int r1 = TgAreaBox(grid, cols, aid, 1);
+                nome.Port.CellsPush(@out, sid);
+                nome.Port.CellsPush(@out, eid);
+                nome.Port.CellsPush(@out, c0 + 1);
+                nome.Port.CellsPush(@out, c1 + 2);
+                nome.Port.CellsPush(@out, sid);
+                nome.Port.CellsPush(@out, eid);
+                nome.Port.CellsPush(@out, r0 + 1);
+                nome.Port.CellsPush(@out, r1 + 2);
+            }
+            s += 1;
+        }
+        return areas;
+    }
+    public static int TgAreaSpan(nome.Port.Cells arena, int box, int axis, nome.Port.Cells tmp) {
+        // How many tracks the areas give `axis` -- columns 0, rows 1 --
+        // or nought where there are none.
+        if (TgRecord(arena, TgAreasKey(box), tmp) == 0) {
+            return 0;
+        }
+        if (axis == 0) {
+            return nome.Port.CellsAt(tmp, 1);
+        }
+        return nome.Port.CellsAt(tmp, 0);
+    }
+    internal static int TgSortLines(nome.Port.Cells lines) {
+        // `nome.gridline`'s table in ascending line order, stably: the
+        // areas' lines come after the track list's and fall between them.
+        int n = nome.Port.CellsLen(lines) / 2;
+        int i = 1;
+        while (i < n) {
+            int j = i;
+            while (j > 0) {
+                int here = nome.Port.CellsAt(lines, (j * 2) + 1);
+                int before = nome.Port.CellsAt(lines, (j * 2) - 1);
+                if (here < before) {
+                    int hid = nome.Port.CellsAt(lines, j * 2);
+                    int bid = nome.Port.CellsAt(lines, (j * 2) - 2);
+                    nome.Port.CellsSet(lines, j * 2, bid);
+                    nome.Port.CellsSet(lines, (j * 2) + 1, before);
+                    nome.Port.CellsSet(lines, (j * 2) - 2, hid);
+                    nome.Port.CellsSet(lines, (j * 2) - 1, here);
+                    j -= 1;
+                } else {
+                    j = 0;
+                }
+            }
+            i += 1;
+        }
+        return n;
+    }
     public static int TgLines(nome.Port.Cells arena, int box, int axis, nome.Port.Cells @out, nome.Port.Cells tmp) {
         // Container `box`'s named lines on `axis`, as `nome.gridline`'s
         // table -- a name id and a line, two cells a line, ascending --
-        // into `out`. Answers how many. `tmp` is scratch.
+        // into `out`. Answers how many. `tmp` is scratch. The areas'
+        // edges (D992) join the track list's names, and the table is
+        // sorted, the two sources interleaving.
         nome.Port.CellsDrop(@out, 0);
         int n = TgRecord(arena, TgNamesKey(box, axis), tmp);
         int e = 0;
@@ -814,6 +1080,16 @@ public static class Gridtemplate {
             }
             e += 1;
         }
-        return nome.Port.CellsLen(@out) / 2;
+        int na = TgRecord(arena, TgAreasKey(box), tmp);
+        int q = 1;
+        while (q < na) {
+            int at = (q + axis) * 4;
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(tmp, at));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(tmp, at + 2));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(tmp, at + 1));
+            nome.Port.CellsPush(@out, nome.Port.CellsAt(tmp, at + 3));
+            q += 2;
+        }
+        return TgSortLines(@out);
     }
 }

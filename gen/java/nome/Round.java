@@ -1329,6 +1329,30 @@ public final class Round {
         // `tracks`. Answers how many; none is nought.
         return Gridtemplate.tgRecord(gridcols, b, tracks);
     }
+    public static int rdGridPad(nome.Port.Cells gridcols, int key, nome.Port.Cells tracks, int n, nome.Port.Cells tmp) {
+        // `n` more explicit tracks onto `tracks` (D992), each the
+        // `grid-auto-*` track under `key`, or `auto` where there is none:
+        // css-grid-2 §7.1 sizes the tracks `grid-template-areas` adds to
+        // the explicit grid that way.
+        int have = Gridtemplate.tgRecord(gridcols, key, tmp);
+        int i = 0;
+        while (i < n) {
+            if (have > 0) {
+                int c = 0;
+                while (c < 4) {
+                    nome.Port.cellsPush(tracks, nome.Port.cellsAt(tmp, c));
+                    c += 1;
+                }
+            } else {
+                nome.Port.cellsPush(tracks, Gridtrack.gtAuto());
+                nome.Port.cellsPush(tracks, 0);
+                nome.Port.cellsPush(tracks, Gridtrack.gtAuto());
+                nome.Port.cellsPush(tracks, 0);
+            }
+            i += 1;
+        }
+        return n;
+    }
     public static int rdGpSwap(nome.Port.Cells items, nome.Port.Cells out) {
         // Every item's row and column swapped, in the placement's input and
         // its answer (D974): what column flow placed as rows was columns.
@@ -1377,11 +1401,23 @@ public final class Round {
             if (Boxtree.bxAt(boxes, b, Boxtree.bfInner()) == Display.itGrid()) {
                 int explicit = rdGridTracks(gridcols, b, tracks);
                 int rowex = rdGridTracks(gridcols, -1 - b, rtracks);
+                int acols = Gridtemplate.tgAreaSpan(gridcols, b, 0, gitems);
+                int arows = Gridtemplate.tgAreaSpan(gridcols, b, 1, gitems);
                 int column = (Blocklayout.bmAt(model, b, Blocklayout.bmGridFlow()) & 2) / 2;
                 int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
                 int gap = Blocklayout.bmAt(model, b, Blocklayout.bmColGap());
                 int got = 0;
                 int k = 0;
+                // AND THE AREAS' OWN EXTENT (D992): more columns or rows
+                // in `grid-template-areas` than the template has are
+                // explicit tracks too, sized by `grid-auto-*`.
+                if (acols > explicit) {
+                    rdGridPad(gridcols, -2000000 - b, tracks, acols - explicit, gitems);
+                    explicit = acols;
+                }
+                if (arows > rowex) {
+                    rowex = arows;
+                }
                 nome.Port.cellsDrop(gpitems, 0);
                 // AND EACH AXIS'S NAMED LINES (D991), in `sizes` and
                 // `gscratch` while they are free -- the sizing has not
@@ -1545,6 +1581,10 @@ public final class Round {
                     // appended past the last box's row for `bl-grid`.
                     int nr = rdGridTracks(gridcols, -1 - b, tracks);
                     int ar = rdGridTracks(gridcols, -1000000 - b, gitems);
+                    if (arows > nr) {
+                        rdGridPad(gridcols, -1000000 - b, tracks, arows - nr, rtracks);
+                        nr = arows;
+                    }
                     // AND THE IMPLICIT ROW'S TRACK AFTER THEM (D975),
                     // `grid-auto-rows`, the host's under `-1000000 - b`
                     // -- four cells, `auto` with none -- so a table

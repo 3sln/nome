@@ -4273,6 +4273,15 @@ func (d *Document) gridColumns() *port.Cells {
 				names, text, out, port.NewCells(), port.NewCells(), port.NewCells(),
 				port.NewCells(), port.NewCells(), port.NewCells())
 		}
+		// AND `grid-template-areas` (D992): each area's edges as named lines.
+		if v := strings.TrimSpace(d.Value(el, "grid-template-areas")); v != "" && v != "none" {
+			bs := []byte(v)
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, bs)
+			names, text := d.gridIdents()
+			gridtemplate.TgAreas(bs, toks, 0, port.CellsLen(toks)/3, b, names, text, out,
+				port.NewCells(), port.NewCells())
+		}
 	}
 	return out
 }

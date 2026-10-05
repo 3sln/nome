@@ -203,3 +203,30 @@ fn test_a_negative_placement() {
     crate::port::assert_eq(crate::port::cells_at(o, 2), 3, "span 2 / -1 starts two back from line 5");
     crate::port::assert_eq(crate::port::cells_at(o, 3), 2, "spanning two");
 }
+pub(crate) fn areas_of(b: &[u8], mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(toks, b);
+    return tg_areas(b, toks, 0, crate::port::cells_len(toks) / 3, 7, names, text, out, &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+}
+#[test]
+fn test_areas_are_named_lines() {
+    // D992: two strings `a b` and `c c` -- two rows, two columns, three areas,
+    // and `c`'s edges are lines 1 and 3 across, 2 and 3 down.
+    let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(areas_of(&crate::port::text_blob("\"a b\" \"c c\"")[..], names, text, out), 3, "three areas");
+    crate::port::assert_eq(tg_area_span(out, 7, 0, tmp), 2, "two columns");
+    crate::port::assert_eq(tg_area_span(out, 7, 1, tmp), 2, "two rows");
+    crate::port::assert_eq(tg_lines(out, 7, 0, lines, tmp), 6, "six column lines");
+    crate::port::assert_eq(crate::port::cells_at(lines, 1), 1, "sorted: the first on line 1");
+    crate::port::assert_eq(crate::port::cells_at(lines, 11), 3, "and the last on line 3");
+    crate::port::assert_eq(tg_lines(out, 7, 1, lines, tmp), 6, "and six row lines");
+    crate::port::assert_eq(crate::port::cells_at(lines, 9), 2, "`c-start` down is line 2");
+    crate::port::assert_eq(areas_of(&crate::port::text_blob("\"a b\" \"b a\"")[..], names, text, out), 0, "an area that is not a rectangle is invalid");
+    crate::port::assert_eq(areas_of(&crate::port::text_blob("\"a b\" \"c\"")[..], names, text, out), 0, "and so are rows of unequal length");
+    crate::port::assert_eq(areas_of(&crate::port::text_blob("\"a # b\"")[..], names, text, out), 0, "and so is a trash token");
+    crate::port::assert_eq(areas_of(&crate::port::text_blob("\"a ... b\"")[..], names, text, out), 2, "while dots are one empty cell");
+}

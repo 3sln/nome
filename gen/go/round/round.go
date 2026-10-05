@@ -1433,6 +1433,31 @@ func rdGridTracks(gridcols *port.Cells, b int32, tracks *port.Cells) int32 {
 	return gridtemplate.TgRecord(gridcols, b, tracks)
 }
 
+func rdGridPad(gridcols *port.Cells, key int32, tracks *port.Cells, n int32, tmp *port.Cells) int32 {
+	// `n` more explicit tracks onto `tracks` (D992), each the
+	// `grid-auto-*` track under `key`, or `auto` where there is none:
+	// css-grid-2 §7.1 sizes the tracks `grid-template-areas` adds to
+	// the explicit grid that way.
+	var have int32 = gridtemplate.TgRecord(gridcols, key, tmp)
+	var i int32 = 0
+	for i < n {
+		if have > 0 {
+			var c int32 = 0
+			for c < 4 {
+				port.CellsPush(tracks, port.CellsAt(tmp, c))
+				c += 1
+			}
+		} else {
+			port.CellsPush(tracks, gridtrack.GtAuto())
+			port.CellsPush(tracks, 0)
+			port.CellsPush(tracks, gridtrack.GtAuto())
+			port.CellsPush(tracks, 0)
+		}
+		i += 1
+	}
+	return n
+}
+
 func rdGpSwap(items *port.Cells, out *port.Cells) int32 {
 	// Every item's row and column swapped, in the placement's input and
 	// its answer (D974): what column flow placed as rows was columns.
@@ -1482,11 +1507,23 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItGrid() {
 			var explicit int32 = rdGridTracks(gridcols, b, tracks)
 			var rowex int32 = rdGridTracks(gridcols, -1-b, rtracks)
+			var acols int32 = gridtemplate.TgAreaSpan(gridcols, b, 0, gitems)
+			var arows int32 = gridtemplate.TgAreaSpan(gridcols, b, 1, gitems)
 			var column int32 = (blocklayout.BmAt(model, b, blocklayout.BmGridFlow()) & 2) / 2
 			var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 			var gap int32 = blocklayout.BmAt(model, b, blocklayout.BmColGap())
 			var got int32 = 0
 			var k int32 = 0
+			// AND THE AREAS' OWN EXTENT (D992): more columns or rows
+			// in `grid-template-areas` than the template has are
+			// explicit tracks too, sized by `grid-auto-*`.
+			if acols > explicit {
+				rdGridPad(gridcols, -2000000-b, tracks, acols-explicit, gitems)
+				explicit = acols
+			}
+			if arows > rowex {
+				rowex = arows
+			}
 			port.CellsDrop(gpitems, 0)
 			// AND EACH AXIS'S NAMED LINES (D991), in `sizes` and
 			// `gscratch` while they are free -- the sizing has not
@@ -1650,6 +1687,10 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				// appended past the last box's row for `bl-grid`.
 				var nr int32 = rdGridTracks(gridcols, -1-b, tracks)
 				var ar int32 = rdGridTracks(gridcols, -1000000-b, gitems)
+				if arows > nr {
+					rdGridPad(gridcols, -1000000-b, tracks, arows-nr, rtracks)
+					nr = arows
+				}
 				// AND THE IMPLICIT ROW'S TRACK AFTER THEM (D975),
 				// `grid-auto-rows`, the host's under `-1000000 - b`
 				// -- four cells, `auto` with none -- so a table
