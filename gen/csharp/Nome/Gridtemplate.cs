@@ -364,46 +364,67 @@ public static class Gridtemplate {
     }
     public static int TgLine(byte[] b, nome.Port.Cells toks, int from, int end) {
         // A `grid-*-start` or `grid-*-end` value (§8.3), as one number:
-        // nought for `auto`, a positive line number, or a NEGATIVE span --
-        // `span 2` is -2. A negative line number, a name, and anything
-        // else read as `auto`, which the roadmap says.
+        // nought for `auto`, a line number (D990: now the NEGATIVE ones
+        // too, counting from the end edge of the explicit grid, which
+        // `tg-placement` resolves once it knows the track count), or a
+        // span encoded as `-1000000 - N` -- an offset and not a bare
+        // negative, because a genuine negative line number is negative
+        // too now and the two have to stay apart. A name, and anything
+        // else unparseable, read as `auto`, which the roadmap still says.
         int i = TgNext(toks, from, end);
         if (i >= end) {
             return 0;
         }
         int kind = TgKind(toks, i);
         if (kind == Csstokens.CtNumber()) {
-            int v = Cssvalues.NumberValue(b, TgAt(toks, i), TgSpan(toks, i)) / 1000000;
-            if (v > 0) {
-                return v;
-            }
-            return 0;
+            return Cssvalues.NumberValue(b, TgAt(toks, i), TgSpan(toks, i)) / 1000000;
         }
         if (kind == Csstokens.CtIdent()) {
             if (TgIsSpan(b, TgAt(toks, i), TgSpan(toks, i)) == 1) {
                 int n = TgNext(toks, i + 1, end);
                 if (n >= end) {
-                    return -1;
+                    return 0;
                 }
                 if (TgKind(toks, n) == Csstokens.CtNumber()) {
                     int s = Cssvalues.NumberValue(b, TgAt(toks, n), TgSpan(toks, n)) / 1000000;
                     if (s > 0) {
-                        return 0 - s;
+                        return -1000000 - s;
                     }
                 }
-                return -1;
+                return 0;
             }
         }
         return 0;
     }
-    public static int TgPlacement(int start, int end, nome.Port.Cells @out) {
-        // A start and an end from `tg-line`, as `nome.gridplace`'s two
-        // cells for one axis: the start line (nought for auto) and the
-        // span. §8.3.1's pairs: a line and a later line span between them,
-        // a line and a span span forward, a span and a line span back from
-        // the line, and a span alone or two autos are auto-placed. An end
-        // not after its start is ignored, the specification's `swap` and
-        // `drop` rules reduced to the cases a span of one covers.
+    public static int TgDecode(int raw, int tracks) {
+        // D990: `tg-line`'s raw answer turned into the convention
+        // `tg-placement` already knew -- a resolved line, nought for
+        // `auto`, or `-N` for `span N` -- now that both a span and a
+        // line can be negative. A span is `-1000000 - N`, undone here;
+        // a genuine negative line counts back from the explicit grid's
+        // end edge, `tracks + 2` lines past it (css-grid-2 §8.3) -- the
+        // same arithmetic `nome.gridline`'s `gl-definite` uses for a
+        // bare negative integer.
+        if (raw <= -1000000) {
+            return 1000000 + raw;
+        }
+        if (raw < 0) {
+            return (tracks + 2) + raw;
+        }
+        return raw;
+    }
+    public static int TgPlacement(int rawstart, int rawend, int tracks, nome.Port.Cells @out) {
+        // A start and an end from `tg-line`, resolved against `tracks` --
+        // the axis's explicit track count, for a negative line number --
+        // as `nome.gridplace`'s two cells for one axis: the start line
+        // (nought for auto) and the span. §8.3.1's pairs: a line and a
+        // later line span between them, a line and a span span forward,
+        // a span and a line span back from the line, and a span alone or
+        // two autos are auto-placed. An end not after its start is
+        // ignored, the specification's `swap` and `drop` rules reduced to
+        // the cases a span of one covers.
+        int start = TgDecode(rawstart, tracks);
+        int end = TgDecode(rawend, tracks);
         int line = 0;
         int span = 1;
         if (start > 0) {

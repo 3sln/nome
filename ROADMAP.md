@@ -9293,8 +9293,45 @@ is worth looking at.
       `fit-content()`, `repeat(N, …)`, line names skipped) and a
       `grid-*-start`/`-end` pair into `nome.gridplace`'s start and span. Six
       laws, eleven mutations.
-      - [ ] **Not read yet**: `repeat(auto-fill | auto-fit, …)`, placement
-        by line name or by a negative line number, `grid-template-areas`.
+      - [x] **A negative line number in placement** (D990) -- `grid-column:
+        -1` and the like, resolved against the AXIS'S OWN explicit track
+        count (`rd-grid-widths` already has both) rather than left reading
+        `auto`. `tg-line`'s span and a genuine negative line are both
+        negative now, so a span is encoded `-1000000 - N` to keep the two
+        apart; `tg-decode` undoes either before `tg-placement`'s own
+        (pre-existing, unchanged) start/end/span arithmetic runs. The
+        well-known trap is the gate's own case, not smoothed over: a BARE
+        `grid-column:-1` (no end given) is `start:-1, end:auto`, which is
+        the explicit grid's end LINE plus a span of one FORWARD -- a new,
+        implicit column past the explicit grid, same as the literal
+        `grid-column:4` on a three-column grid and not `3`. Two `bb engine`
+        rows (`-2 / -1` against the literal `3 / 4`, and `span 2 / -1`
+        against `2 / 4`), plus one pinning the bare-`-1` trap against the
+        literal `4` it actually matches. Two `bb unit` laws (`tg-decode`'s
+        own arithmetic; `tg-placement` given a negative line). Two
+        mutations, both RED under `bb engine`: the negative-line offset
+        off by one, and the span encoding's undone wrong.
+      - [ ] **Still not read**: placement by LINE NAME -- `tg-tracks` still
+        skips a track list's own `[name]`s, and nothing turns a
+        `<custom-ident>` into the small integer `nome.gridline`'s table
+        wants. `kin/custom.kin`'s `cn-intern`/`cn-find` (used today for
+        custom property names) are the directly reusable shape: a name's
+        id only has to agree between ONE container's own track-list
+        brackets and its own items' placement values, so a single
+        document-wide (names, text) pair of arenas is enough, with no
+        cross-container bookkeeping. `repeat(auto-fill | auto-fit, …)`
+        (the repeated track list has to be resolved against the
+        container's available size at LAYOUT TIME, the move D723 already
+        made for percentage tracks, plus a later pass collapsing an empty
+        repeated track for `auto-fit` before `justify-content` runs).
+        `grid-template-areas` (an area's implicit `name-start`/`name-end`
+        lines, once line names exist at all, make placement by area name
+        fall out of `nome.gridline`'s existing `gl-definite` for free --
+        parsing the area strings into one rectangle per name and
+        synthesizing those two line names per axis is the only new work,
+        and it needs a SECOND interning primitive, since the `-start`/
+        `-end` suffix is not itself in the source text `cn-intern` reads
+        from). See D990.
     - [x] **The layout** (D951) — `rd-grid-widths` places the items
       (`gp-place`) and sizes the columns (`gt-size`) before the text pass,
       writing each item's area into the model; `bl-grid` lays them out, sizes
@@ -13706,6 +13743,7 @@ would rather kin stayed still).
 | [ ] | D35 | A tag may carry `:needs` beside `:types`, and `type-of` is the one place a resolved tag becomes text | The place a type becomes text is the place that knows an import is needed. My first fix aliased the type into an already-imported package — a workaround in the consumer for a gap in the mechanism. Six sites read `[:types (t ctx)]` directly and now all go through `type-of`, so a tag added tomorrow is asked at every site rather than the ones somebody remembered |
 | [ ] | D33 | Go's emitter puts a blank line between top-level forms | `gofmt` inserts one between a multi-line `var` and a `func` and rewrites the file otherwise. Narrows D25 rather than reversing it |
 | [ ] | D34 | flint's gate is compared as a failure SET, not an exit code | That tree is worked on concurrently, so its own failures come and go; six cleared between two runs once, which an exit code would have reported as an improvement from kin |
+| [x] | D990 | A NEGATIVE GRID LINE NUMBER COUNTS FROM THE EXPLICIT GRID'S END EDGE, AND A SPAN HAD TO STOP BEING THE OTHER NEGATIVE NUMBER | D950's own leaf: `grid-column-start`/`-end` and the rest read a plain positive line, `auto`, or `span N`, and anything else -- a negative integer, a name -- fell back to `auto`. `tg-line` (`kin/gridtemplate.kin`) now answers a negative integer as ITSELF rather than clamping it to nought, but that collided with the span it already returned as a negative number (`span 2` was `-2`): both are negative once a real line can be, so a span is encoded `-1000000 - N` instead, an offset rather than a bare sign, and a new `tg-decode` undoes either -- the span's offset, or the line's distance from the explicit grid's end edge, `tracks + 2 + v`, the same arithmetic `nome.gridline`'s `gl-definite` already uses for the same rule. `tg-placement` gained a `tracks` parameter and calls `tg-decode` on each side before its own (otherwise unchanged) start/end/span arithmetic runs; `rd-grid-widths` (`kin/round.kin`) now reads BOTH axes' explicit track counts unconditionally (the row count used to be read only for `grid-auto-flow: column`) and passes each side its OWN axis's count, a negative `grid-row` resolving against the explicit ROW count and a negative `grid-column` against the COLUMN one. No host file changed: the raw integer `tg-line` writes into the model was already opaque to every host, so widening what it can mean cost nothing outside kin. THE WELL-KNOWN TRAP IS IN THE GATE'S OWN CASE, not smoothed over: a BARE `grid-column:-1` (no end given) is `start:-1, end:auto`, and an omitted end is `auto`'s own rule -- a span of ONE FORWARD from the start -- so it lands in a NEW, IMPLICIT column past the explicit grid, the same place the literal `grid-column:4` lands on a three-column grid, and not the third, explicit one; `grid-column:-2 / -1` is what actually reaches the last explicit column, matching the literal `3 / 4`. Three `bb engine` rows against their literal equivalents (`-2 / -1` vs `3 / 4`; a bare `-1` vs `4`, pinning the trap rather than the intuition; `span 2 / -1` vs `2 / 4`) -- **819 of 819**. Two `bb unit` laws (`tg-decode`'s own arithmetic against a 4-track and a 0-track explicit grid; `tg-placement` given a negative line, both alone and spanning from one) -- 561 -> **563 laws** x3. Two mutations, both RED under `bb engine`: the negative-line arithmetic off by one (`tracks + 1` instead of `tracks + 2`), and the span offset undone wrong (`999999` instead of `1000000`). `bb check`, `bb harnesses` and `bb limits` green; no host touched, so `bb driver` was not reached. STILL OPEN, RECORDED RATHER THAN ATTEMPTED HALFWAY: placement by LINE NAME (`tg-tracks` still skips a track list's `[name]`s, and nothing interns a `<custom-ident>` into the small integer `nome.gridline`'s table wants -- `kin/custom.kin`'s `cn-intern`/`cn-find`, already used for custom property names, are the directly reusable shape, and a name's id only has to agree within ONE container's own track list and its own items, so a single document-wide (names, text) pair of arenas is enough); `grid-template-areas` (blocked on line names existing at all -- an area's implicit `name-start`/`name-end` lines would make placement by area name fall out of `gl-definite` for free, but synthesizing a suffixed name needs a second interning primitive, since the suffix is not itself in the source text `cn-intern` reads from); and `repeat(auto-fill | auto-fit, …)` (the repeated list has to be resolved against the container's available size at LAYOUT TIME, the move D723 already made for percentage tracks, plus a later pass collapsing an empty repeated track for `auto-fit` before `justify-content` runs). All three need genuinely new machinery rather than a widened encoding, which negative line numbers did not |
 
 ## The flint gate is not always available
 

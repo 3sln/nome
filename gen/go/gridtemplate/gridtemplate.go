@@ -387,47 +387,69 @@ func TgTracks(b []byte, toks *port.Cells, from int32, end int32, ctx *port.Cells
 
 func TgLine(b []byte, toks *port.Cells, from int32, end int32) int32 {
 	// A `grid-*-start` or `grid-*-end` value (§8.3), as one number:
-	// nought for `auto`, a positive line number, or a NEGATIVE span --
-	// `span 2` is -2. A negative line number, a name, and anything
-	// else read as `auto`, which the roadmap says.
+	// nought for `auto`, a line number (D990: now the NEGATIVE ones
+	// too, counting from the end edge of the explicit grid, which
+	// `tg-placement` resolves once it knows the track count), or a
+	// span encoded as `-1000000 - N` -- an offset and not a bare
+	// negative, because a genuine negative line number is negative
+	// too now and the two have to stay apart. A name, and anything
+	// else unparseable, read as `auto`, which the roadmap still says.
 	var i int32 = TgNext(toks, from, end)
 	if i >= end {
 		return 0
 	}
 	var kind int32 = tgKind(toks, i)
 	if kind == csstokens.CtNumber() {
-		var v int32 = cssvalues.NumberValue(b, tgAt(toks, i), tgSpan(toks, i)) / 1000000
-		if v > 0 {
-			return v
-		}
-		return 0
+		return cssvalues.NumberValue(b, tgAt(toks, i), tgSpan(toks, i)) / 1000000
 	}
 	if kind == csstokens.CtIdent() {
 		if tgIsSpan(b, tgAt(toks, i), tgSpan(toks, i)) == 1 {
 			var n int32 = TgNext(toks, i+1, end)
 			if n >= end {
-				return -1
+				return 0
 			}
 			if tgKind(toks, n) == csstokens.CtNumber() {
 				var s int32 = cssvalues.NumberValue(b, tgAt(toks, n), tgSpan(toks, n)) / 1000000
 				if s > 0 {
-					return 0 - s
+					return -1000000 - s
 				}
 			}
-			return -1
+			return 0
 		}
 	}
 	return 0
 }
 
-func TgPlacement(start int32, end int32, out *port.Cells) int32 {
-	// A start and an end from `tg-line`, as `nome.gridplace`'s two
-	// cells for one axis: the start line (nought for auto) and the
-	// span. §8.3.1's pairs: a line and a later line span between them,
-	// a line and a span span forward, a span and a line span back from
-	// the line, and a span alone or two autos are auto-placed. An end
-	// not after its start is ignored, the specification's `swap` and
-	// `drop` rules reduced to the cases a span of one covers.
+func TgDecode(raw int32, tracks int32) int32 {
+	// D990: `tg-line`'s raw answer turned into the convention
+	// `tg-placement` already knew -- a resolved line, nought for
+	// `auto`, or `-N` for `span N` -- now that both a span and a
+	// line can be negative. A span is `-1000000 - N`, undone here;
+	// a genuine negative line counts back from the explicit grid's
+	// end edge, `tracks + 2` lines past it (css-grid-2 §8.3) -- the
+	// same arithmetic `nome.gridline`'s `gl-definite` uses for a
+	// bare negative integer.
+	if raw <= -1000000 {
+		return 1000000 + raw
+	}
+	if raw < 0 {
+		return (tracks + 2) + raw
+	}
+	return raw
+}
+
+func TgPlacement(rawstart int32, rawend int32, tracks int32, out *port.Cells) int32 {
+	// A start and an end from `tg-line`, resolved against `tracks` --
+	// the axis's explicit track count, for a negative line number --
+	// as `nome.gridplace`'s two cells for one axis: the start line
+	// (nought for auto) and the span. §8.3.1's pairs: a line and a
+	// later line span between them, a line and a span span forward,
+	// a span and a line span back from the line, and a span alone or
+	// two autos are auto-placed. An end not after its start is
+	// ignored, the specification's `swap` and `drop` rules reduced to
+	// the cases a span of one covers.
+	var start int32 = TgDecode(rawstart, tracks)
+	var end int32 = TgDecode(rawend, tracks)
 	var line int32 = 0
 	var span int32 = 1
 	if start > 0 {

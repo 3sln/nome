@@ -17,7 +17,11 @@
 ;; elsewhere; a percentage is kept as one, in hundredths, for `gt-percent` to
 ;; resolve when the container is known; a flex factor is in thousandths.
 ;; Line names in brackets are skipped -- nothing places by name yet -- and
-;; `repeat(auto-fill, ...)` is not read, which the roadmap says.
+;; `repeat(auto-fill, ...)` is not read, which the roadmap says. A NEGATIVE
+;; LINE NUMBER IS READ NOW (D990): `tg-line` answers it as itself, a span as
+;; `-1000000 - N` so the two negatives stay apart, and `tg-placement`
+;; resolves either against the axis's own explicit track count once it has
+;; one.
 ;;
 ;; KEYWORDS ARE MATCHED BY LENGTH AND THEIR FIRST FOUR BYTES, lower-cased,
 ;; which tells every word this reader knows from every other: `auto`, `span`,
@@ -349,41 +353,62 @@
 
 (defn ^:pub ^I32 tg-line [^Blob b ^Cells toks ^I32 from ^I32 end]
   (comment "A `grid-*-start` or `grid-*-end` value (§8.3), as one number:")
-  (comment "nought for `auto`, a positive line number, or a NEGATIVE span --")
-  (comment "`span 2` is -2. A negative line number, a name, and anything")
-  (comment "else read as `auto`, which the roadmap says.")
+  (comment "nought for `auto`, a line number (D990: now the NEGATIVE ones")
+  (comment "too, counting from the end edge of the explicit grid, which")
+  (comment "`tg-placement` resolves once it knows the track count), or a")
+  (comment "span encoded as `-1000000 - N` -- an offset and not a bare")
+  (comment "negative, because a genuine negative line number is negative")
+  (comment "too now and the two have to stay apart. A name, and anything")
+  (comment "else unparseable, read as `auto`, which the roadmap still says.")
   (let [^I32 i (tg-next toks from end)]
     (if (>= i end)
       (return 0))
     (let [^I32 kind (tg-kind toks i)]
       (if (== kind (ct-number))
-        (let [^I32 v (quot (number-value b (tg-at toks i) (tg-span toks i))
-                           1000000)]
-          (if (> v 0)
-            (return v))
-          (return 0)))
+        (return (quot (number-value b (tg-at toks i) (tg-span toks i))
+                      1000000)))
       (if (== kind (ct-ident))
         (if (== (tg-is-span b (tg-at toks i) (tg-span toks i)) 1)
           (let [^I32 n (tg-next toks (+ i 1) end)]
             (if (>= n end)
-              (return -1))
+              (return 0))
             (if (== (tg-kind toks n) (ct-number))
               (let [^I32 s (quot (number-value b (tg-at toks n) (tg-span toks n))
                                  1000000)]
                 (if (> s 0)
-                  (return (- 0 s)))))
-            (return -1))))
+                  (return (- -1000000 s)))))
+            (return 0))))
       (return 0))))
 
-(defn ^:pub ^I32 tg-placement [^I32 start ^I32 end ^:mut ^Cells out]
-  (comment "A start and an end from `tg-line`, as `nome.gridplace`'s two")
-  (comment "cells for one axis: the start line (nought for auto) and the")
-  (comment "span. §8.3.1's pairs: a line and a later line span between them,")
-  (comment "a line and a span span forward, a span and a line span back from")
-  (comment "the line, and a span alone or two autos are auto-placed. An end")
-  (comment "not after its start is ignored, the specification's `swap` and")
-  (comment "`drop` rules reduced to the cases a span of one covers.")
-  (let [^:mut ^I32 line 0
+(defn ^:pub ^I32 tg-decode [^I32 raw ^I32 tracks]
+  (comment "D990: `tg-line`'s raw answer turned into the convention")
+  (comment "`tg-placement` already knew -- a resolved line, nought for")
+  (comment "`auto`, or `-N` for `span N` -- now that both a span and a")
+  (comment "line can be negative. A span is `-1000000 - N`, undone here;")
+  (comment "a genuine negative line counts back from the explicit grid's")
+  (comment "end edge, `tracks + 2` lines past it (css-grid-2 §8.3) -- the")
+  (comment "same arithmetic `nome.gridline`'s `gl-definite` uses for a")
+  (comment "bare negative integer.")
+  (if (<= raw -1000000)
+    (return (+ 1000000 raw)))
+  (if (< raw 0)
+    (return (+ (+ tracks 2) raw)))
+  (return raw))
+
+(defn ^:pub ^I32 tg-placement [^I32 rawstart ^I32 rawend ^I32 tracks
+                               ^:mut ^Cells out]
+  (comment "A start and an end from `tg-line`, resolved against `tracks` --")
+  (comment "the axis's explicit track count, for a negative line number --")
+  (comment "as `nome.gridplace`'s two cells for one axis: the start line")
+  (comment "(nought for auto) and the span. §8.3.1's pairs: a line and a")
+  (comment "later line span between them, a line and a span span forward,")
+  (comment "a span and a line span back from the line, and a span alone or")
+  (comment "two autos are auto-placed. An end not after its start is")
+  (comment "ignored, the specification's `swap` and `drop` rules reduced to")
+  (comment "the cases a span of one covers.")
+  (let [^I32 start (tg-decode rawstart tracks)
+        ^I32 end (tg-decode rawend tracks)
+        ^:mut ^I32 line 0
         ^:mut ^I32 span 1]
     (if (> start 0)
       (do (set line start)

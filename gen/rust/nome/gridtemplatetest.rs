@@ -69,18 +69,32 @@ pub(crate) fn line_of(b: &[u8]) -> i32 {
 fn test_a_line() {
     crate::port::assert_eq(line_of(&crate::port::text_blob("auto")[..]), 0, "auto is nought");
     crate::port::assert_eq(line_of(&crate::port::text_blob("3")[..]), 3, "a number is that line");
-    crate::port::assert_eq(line_of(&crate::port::text_blob("span 2")[..]), -2, "a span is negative");
-    crate::port::assert_eq(line_of(&crate::port::text_blob("-1")[..]), 0, "a negative line is auto for now");
+    crate::port::assert_eq(line_of(&crate::port::text_blob("span 2")[..]), -1000002, "a span is encoded -1000000 - N (D990)");
+    crate::port::assert_eq(line_of(&crate::port::text_blob("-1")[..]), -1, "a negative line is itself now (D990), unresolved until");
+    crate::port::assert_eq(line_of(&crate::port::text_blob("-7")[..]), -7, "`tg-placement` knows the track count");
+    crate::port::assert_eq(line_of(&crate::port::text_blob("span")[..]), 0, "a span with no number is auto");
+    crate::port::assert_eq(line_of(&crate::port::text_blob("span foo")[..]), 0, "a named span is not read yet");
+}
+#[test]
+fn test_decode() {
+    // D990: `tg-line`'s raw answer turned into a resolved line (nought
+    // for `auto`) or `-N` for a span, against a 4-track explicit grid.
+    crate::port::assert_eq(tg_decode(0, 4), 0, "auto stays auto");
+    crate::port::assert_eq(tg_decode(3, 4), 3, "a positive line is unchanged");
+    crate::port::assert_eq(tg_decode(-1000002, 4), -2, "span 2's offset is undone");
+    crate::port::assert_eq(tg_decode(-1, 4), 5, "line -1 is the explicit end, 4 + 2 - 1");
+    crate::port::assert_eq(tg_decode(-4, 4), 2, "line -4 counts back four from there");
+    crate::port::assert_eq(tg_decode(-1, 0), 1, "and an explicit grid of no tracks has one line");
 }
 #[test]
 fn test_a_placement() {
     let o: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    tg_placement(2, 4, o);
-    tg_placement(2, -3, o);
-    tg_placement(-2, 5, o);
-    tg_placement(-2, 0, o);
-    tg_placement(0, 0, o);
-    tg_placement(3, 1, o);
+    tg_placement(2, 4, 10, o);
+    tg_placement(2, -1000003, 10, o);
+    tg_placement(-1000002, 5, 10, o);
+    tg_placement(-1000002, 0, 10, o);
+    tg_placement(0, 0, 10, o);
+    tg_placement(3, 1, 10, o);
     crate::port::assert_eq(crate::port::cells_at(o, 0), 2, "2 / 4 starts at 2");
     crate::port::assert_eq(crate::port::cells_at(o, 1), 2, "and spans two");
     crate::port::assert_eq(crate::port::cells_at(o, 3), 3, "2 / span 3 spans three");
@@ -90,4 +104,17 @@ fn test_a_placement() {
     crate::port::assert_eq(crate::port::cells_at(o, 7), 2, "with its span");
     crate::port::assert_eq(crate::port::cells_at(o, 9), 1, "auto / auto spans one");
     crate::port::assert_eq(crate::port::cells_at(o, 11), 1, "and an end before the start is dropped");
+}
+#[test]
+fn test_a_negative_placement() {
+    // D990: a negative line number, resolved against a 4-track
+    // explicit grid (lines 1 through 6 once the implicit ones past
+    // the end are counted).
+    let o: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    tg_placement(-1, 0, 4, o);
+    tg_placement(-1000002, -1, 4, o);
+    crate::port::assert_eq(crate::port::cells_at(o, 0), 5, "-1 alone starts at the explicit end, line 5");
+    crate::port::assert_eq(crate::port::cells_at(o, 1), 1, "spanning one");
+    crate::port::assert_eq(crate::port::cells_at(o, 2), 3, "span 2 / -1 starts two back from line 5");
+    crate::port::assert_eq(crate::port::cells_at(o, 3), 2, "spanning two");
 }

@@ -3621,6 +3621,28 @@ func main() {
 			got = fmt.Sprint(b - a)
 		}
 		check("and a column span is as wide as its columns", got, "150")
+		// AND A NEGATIVE LINE NUMBER COUNTS FROM THE EXPLICIT GRID'S END
+		// EDGE (D990, css-grid-2 §8.3): on a three-column grid there are
+		// four lines, 1 through 4, and -1 is the SAME line as 4, -2 the
+		// same as 3, and so on -- so `grid-column:-2 / -1` lands an item in
+		// the last column exactly as the literal `grid-column:3 / 4` does.
+		// A BARE `grid-column:-1` is the well-known grid trap, kept honest
+		// here rather than smoothed over: with no end it is `start:-1,
+		// end:auto`, which is line 4 (the explicit end) plus a span of one
+		// FORWARD -- a new, fourth, IMPLICIT column, the same place the
+		// literal `grid-column:4` lands and not the third, explicit one.
+		neg := g("grid-template-columns:repeat(3, 50px)", p("", "ab"), p("grid-column:-2 / -1", "cd"))
+		pos := g("grid-template-columns:repeat(3, 50px)", p("", "ab"), p("grid-column:3 / 4", "cd"))
+		check("grid-column:-2 / -1 lands in the last column, as 3 / 4 does",
+			gat(neg, 2), gat(pos, 2))
+		negbare := g("grid-template-columns:repeat(3, 50px)", p("", "ab"), p("grid-column:-1", "cd"))
+		posbare := g("grid-template-columns:repeat(3, 50px)", p("", "ab"), p("grid-column:4", "cd"))
+		check("and a bare grid-column:-1 lands where 4 does, not where 3 does",
+			gat(negbare, 2), gat(posbare, 2))
+		negspan := g("grid-template-columns:repeat(3, 50px)", p("", "ab"), p("grid-column:span 2 / -1", "cd"))
+		posspan := g("grid-template-columns:repeat(3, 50px)", p("", "ab"), p("grid-column:2 / 4", "cd"))
+		check("and span 2 / -1 lands where 2 / 4 does",
+			gat(negspan, 2), gat(posspan, 2))
 	}
 	// AND A LINK IS AN ANNOTATION (D956): `nome.link` has written the
 	// dictionary since D759 and nothing found an `<a>`'s rectangles. One per

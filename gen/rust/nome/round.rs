@@ -1409,6 +1409,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
     while b < n {
         if bx_at(boxes, b, bf_inner()) == it_grid() {
             let explicit: i32 = rd_grid_tracks(gridcols, b, tracks);
+            let rowex: i32 = rd_grid_tracks(gridcols, -1 - b, rtracks);
             let column: i32 = (bm_at(model, b, bm_grid_flow()) & 2) / 2;
             let count: i32 = bx_at(boxes, b, bf_count());
             let gap: i32 = bm_at(model, b, bm_col_gap());
@@ -1422,12 +1423,18 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     let re: i32 = bm_at(model, kid, bm_grid_w());
                     let cs: i32 = bm_at(model, kid, bm_grid_x());
                     let ce: i32 = bm_at(model, kid, bm_grid_row());
+                    // D990: each side is resolved against
+                    // ITS OWN axis's explicit track count --
+                    // `rowex` for the row lines, `explicit`
+                    // (the column count) for the column
+                    // ones -- a negative line counting back
+                    // from that axis's own explicit end.
                     if column == 1 {
-                        tg_placement(cs, ce, gpitems);
-                        tg_placement(rs, re, gpitems);
+                        tg_placement(cs, ce, explicit, gpitems);
+                        tg_placement(rs, re, rowex, gpitems);
                     } else {
-                        tg_placement(rs, re, gpitems);
-                        tg_placement(cs, ce, gpitems);
+                        tg_placement(rs, re, rowex, gpitems);
+                        tg_placement(cs, ce, explicit, gpitems);
                     }
                     got += 1;
                 }
@@ -1440,7 +1447,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             // none -- and its answer is swapped back, so everything
             // after this reads a grid placed in rows and columns.
             if column == 1 {
-                let mut rows_ex: i32 = rd_grid_tracks(gridcols, -1 - b, rtracks);
+                let mut rows_ex: i32 = rowex;
                 if rows_ex < 1 {
                     rows_ex = 1;
                 }

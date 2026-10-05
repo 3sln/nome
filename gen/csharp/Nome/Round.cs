@@ -1392,6 +1392,7 @@ public static class Round {
         while (b < n) {
             if (Boxtree.BxAt(boxes, b, Boxtree.BfInner()) == Display.ItGrid()) {
                 int @explicit = RdGridTracks(gridcols, b, tracks);
+                int rowex = RdGridTracks(gridcols, -1 - b, rtracks);
                 int column = (Blocklayout.BmAt(model, b, Blocklayout.BmGridFlow()) & 2) / 2;
                 int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
                 int gap = Blocklayout.BmAt(model, b, Blocklayout.BmColGap());
@@ -1405,12 +1406,18 @@ public static class Round {
                         int re = Blocklayout.BmAt(model, kid, Blocklayout.BmGridW());
                         int cs = Blocklayout.BmAt(model, kid, Blocklayout.BmGridX());
                         int ce = Blocklayout.BmAt(model, kid, Blocklayout.BmGridRow());
+                        // D990: each side is resolved against
+                        // ITS OWN axis's explicit track count --
+                        // `rowex` for the row lines, `explicit`
+                        // (the column count) for the column
+                        // ones -- a negative line counting back
+                        // from that axis's own explicit end.
                         if (column == 1) {
-                            Gridtemplate.TgPlacement(cs, ce, gpitems);
-                            Gridtemplate.TgPlacement(rs, re, gpitems);
+                            Gridtemplate.TgPlacement(cs, ce, @explicit, gpitems);
+                            Gridtemplate.TgPlacement(rs, re, rowex, gpitems);
                         } else {
-                            Gridtemplate.TgPlacement(rs, re, gpitems);
-                            Gridtemplate.TgPlacement(cs, ce, gpitems);
+                            Gridtemplate.TgPlacement(rs, re, rowex, gpitems);
+                            Gridtemplate.TgPlacement(cs, ce, @explicit, gpitems);
                         }
                         got += 1;
                     }
@@ -1423,7 +1430,7 @@ public static class Round {
                 // none -- and its answer is swapped back, so everything
                 // after this reads a grid placed in rows and columns.
                 if (column == 1) {
-                    int rowsEx = RdGridTracks(gridcols, -1 - b, rtracks);
+                    int rowsEx = rowex;
                     if (rowsEx < 1) {
                         rowsEx = 1;
                     }

@@ -1497,6 +1497,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 	for b < n {
 		if boxtree.BxAt(boxes, b, boxtree.BfInner()) == display.ItGrid() {
 			var explicit int32 = rdGridTracks(gridcols, b, tracks)
+			var rowex int32 = rdGridTracks(gridcols, -1-b, rtracks)
 			var column int32 = (blocklayout.BmAt(model, b, blocklayout.BmGridFlow()) & 2) / 2
 			var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 			var gap int32 = blocklayout.BmAt(model, b, blocklayout.BmColGap())
@@ -1510,12 +1511,18 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					var re int32 = blocklayout.BmAt(model, kid, blocklayout.BmGridW())
 					var cs int32 = blocklayout.BmAt(model, kid, blocklayout.BmGridX())
 					var ce int32 = blocklayout.BmAt(model, kid, blocklayout.BmGridRow())
+					// D990: each side is resolved against
+					// ITS OWN axis's explicit track count --
+					// `rowex` for the row lines, `explicit`
+					// (the column count) for the column
+					// ones -- a negative line counting back
+					// from that axis's own explicit end.
 					if column == 1 {
-						gridtemplate.TgPlacement(cs, ce, gpitems)
-						gridtemplate.TgPlacement(rs, re, gpitems)
+						gridtemplate.TgPlacement(cs, ce, explicit, gpitems)
+						gridtemplate.TgPlacement(rs, re, rowex, gpitems)
 					} else {
-						gridtemplate.TgPlacement(rs, re, gpitems)
-						gridtemplate.TgPlacement(cs, ce, gpitems)
+						gridtemplate.TgPlacement(rs, re, rowex, gpitems)
+						gridtemplate.TgPlacement(cs, ce, explicit, gpitems)
 					}
 					got += 1
 				}
@@ -1528,7 +1535,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			// none -- and its answer is swapped back, so everything
 			// after this reads a grid placed in rows and columns.
 			if column == 1 {
-				var rowsEx int32 = rdGridTracks(gridcols, -1-b, rtracks)
+				var rowsEx int32 = rowex
 				if rowsEx < 1 {
 					rowsEx = 1
 				}
