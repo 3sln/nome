@@ -6808,6 +6808,98 @@ func main() {
 			check("and a document with an inline float settles in at most three rounds",
 				fmt.Sprint(pr.Settled(), pr.Rounds() <= 3), "true true")
 		}
+
+		// --- P3.13 b-lite: A FLOAT THAT DOES NOT FIT MOVES TO THE NEXT PAGE.
+		// Pages of 100px (6400) here, so a 40px float after 80px of flow
+		// crosses the page's end. Each page reads as its display list: `F`
+		// a fill's first point, `G` a glyph run's first glyph, in LU (1/64
+		// px) from the page area's top left. Only the float is filled.
+		{
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/t/"
+			cfg.Resolver("https", func(u string) resources.Outcome {
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			})
+			g := nomeapi.New(cfg)
+			paged := func(body string) string {
+				d := g.Expand(`<html><head><style>` + fontCSS +
+					`body{margin:0;display:contents}div{margin:0}` +
+					`p{font:16px A;line-height:20px;width:400px;margin:0}` +
+					`</style></head><body>` + body + `</body></html>`)
+				d.Resolve(g)
+				pr := g.Project(d, nomeapi.Medium{
+					Inline: 40800, FirstRoom: 6400, NextRoom: 6400,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+				})
+				var pages []string
+				for pg := int32(0); pg < pr.Pages(); pg++ {
+					tape := port.NewCells()
+					pr.DisplayList(g, d, pg, tape)
+					var ops []string
+					for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+						switch displaylist.DlOp(tape, at) {
+						case displaylist.DlFill():
+							pa := displaylist.DlFillPathAt(tape, at)
+							ops = append(ops, fmt.Sprint("F", port.CellsAt(tape, pa+2), ",",
+								port.CellsAt(tape, pa+3)))
+						case displaylist.DlGlyphs():
+							ops = append(ops, fmt.Sprint("G", displaylist.DlGlyphX(tape, at, 0), ",",
+								displaylist.DlGlyphY(tape, at, 0)))
+						}
+					}
+					pages = append(pages, strings.Join(ops, " "))
+				}
+				return strings.Join(pages, " | ")
+			}
+			bfl := func(h string) string {
+				return `<div style="float:left;width:50px;height:` + h +
+					`;background-color:#00ff00"></div>`
+			}
+			ifl50 := `<span style="float:left;width:50px;height:50px;background-color:#00ff00"></span>`
+			// A BLOCK-LEVEL FLOAT whose margin box would end 20px past the
+			// page goes to the next page's top, and the paragraph after it
+			// stays on this one, at the column's own edge: nothing bands it,
+			// since the float is not here. Placed in place it was `F0,5120`
+			// with `ab` at 3200.
+			check("a float that would cross the page's end moves to the next page's top",
+				paged(`<div style="height:80px"></div>`+bfl("40px")+`<p>ab</p>`),
+				"G0,6115 | F0,0")
+			// AND ONE THAT FITS STAYS, the control: 20px of flow, a 40px
+			// float, and `ab` beside it.
+			check("and one that fits stays where it is",
+				paged(`<div style="height:20px"></div>`+bfl("40px")+`<p>ab</p>`),
+				"F0,1280 G3200,2275")
+			// AN INLINE FLOAT TOO: anchored on `ab`'s line at 60px, 50px
+			// tall. `ab` and the paragraph after it stay on page one,
+			// neither narrowed, and page two holds the float alone -- the
+			// paragraph that deferred it ENDED, so it gets no fragment there
+			// (one would draw its text a second time).
+			check("and so does an inline float, its paragraph's text staying behind",
+				paged(`<div style="height:60px"></div><p>`+ifl50+`ab</p><p>cd</p>`),
+				"G0,4835 G0,6115 | F0,0")
+			// ... FROM INSIDE A BLOCK THAT ENDS ON PAGE ONE, which carries
+			// on past its end to place it.
+			check("and from a paragraph inside a block that ends on page one",
+				paged(`<div style="height:60px"></div><div><p>`+ifl50+`ab</p></div><p>cd</p>`),
+				"G0,4835 G0,6115 | F0,0")
+			// THE TEXT AFTER A DEFERRED FLOAT IS NOT NARROWED, and a float
+			// after it goes with it (§9.5.1 rule 6: no higher than an earlier
+			// float) though its 10px would fit: side by side on page two.
+			check("and the text after a deferred float is not narrowed, a later float following it",
+				paged(`<div style="height:60px"></div>`+bfl("50px")+bfl("10px")+`<p>ab</p><p>cd</p>`),
+				"G0,4835 G0,6115 | F0,0 F3200,0")
+			// AND WHAT REACHES THE NEXT PAGE WRAPS IT: `ef` no longer fits
+			// page one and starts beside the float at page two's top.
+			check("and the next page's content wraps the deferred float",
+				paged(`<div style="height:60px"></div><div>`+bfl("50px")+
+					`<p>ab</p><p>cd</p></div><p>ef</p>`),
+				"G0,4835 G0,6115 | F0,0 G3200,995")
+			// A FLOAT TALLER THAN A PAGE, AT ITS TOP, OVERFLOWS IN PLACE:
+			// the next page is no taller, so moving it would only empty
+			// this one. `ab` beside it, one page.
+			check("and a float taller than the page at its top overflows in place",
+				paged(bfl("150px")+`<p>ab</p>`), "F0,0 G3200,995")
+		}
 	}
 
 	total := pass + fail

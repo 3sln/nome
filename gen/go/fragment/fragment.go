@@ -83,6 +83,16 @@ func FrComplete() int32 {
 	return -1
 }
 
+func FrDeferred() int32 {
+	// The break token of a FLOAT THAT DID NOT FIT and goes to the next
+	// fragmentainer whole (P3.13 b-lite). Its row is a MARKER and not a
+	// fragment: no size, no children, linked under nothing -- what
+	// `nome.round`'s `rd-tokens` reads to carry the float over, and what
+	// `fr-first-of` skips, because a box's first fragment is where it
+	// landed and a marker is where it did not.
+	return -2
+}
+
 func FrHasBaseline(v int32) int32 {
 	if v == FrNoBaseline() {
 		return 0
@@ -149,7 +159,9 @@ func FrFirstOf(frags *port.Cells, box int32) int32 {
 	var i int32 = 0
 	for i < n {
 		if FrAt(frags, i, FfBox()) == box {
-			return i
+			if FrAt(frags, i, FfBreak()) != FrDeferred() {
+				return i
+			}
 		}
 		i += 1
 	}

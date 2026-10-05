@@ -348,11 +348,12 @@ func RdDeepest(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int
 	// the end of the token arena's path -- or `root` when nothing spans
 	// it.
 	//
-	// ONE CHILD AT MOST RESUMES, so the descent needs no search: a box
-	// resumes at ONE index and the child it resumes at is the only one
-	// that can have carried on. The loop takes the first it finds
-	// because there is only one to find, and a second would mean the
-	// arena describes two pages at once.
+	// ONE CHILD RESUMES IN THE FLOW, so the descent needs no search: a
+	// box resumes at ONE index and the child it resumes at is the one
+	// that carried on. The loop takes the LAST it finds, because an
+	// EARLIER child may span too -- one that ended with a float deferred
+	// (P3.13 b-lite) carries on past its end, beside the flow and not
+	// in it.
 	if root < 0 {
 		return -1
 	}
@@ -363,12 +364,10 @@ func RdDeepest(boxes *port.Cells, kids *port.Cells, tokens *port.Cells, root int
 		var k int32 = 0
 		var next int32 = -1
 		for k < many {
-			if next < 0 {
-				var kid int32 = boxtree.BxKid(boxes, kids, at, k)
-				if kid >= 0 {
-					if RdSpans(tokens, kid) == 1 {
-						next = kid
-					}
+			var kid int32 = boxtree.BxKid(boxes, kids, at, k)
+			if kid >= 0 {
+				if RdSpans(tokens, kid) == 1 {
+					next = kid
 				}
 			}
 			k += 1
@@ -701,8 +700,31 @@ func rdTokens(frags *port.Cells, tokens *port.Cells, mark int32, boxes int32) in
 				port.CellsSet(tokens, box, stop)
 			}
 		}
+		// AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
+		// own cell: place me at the next page's top.
+		if stop == fragment.FrDeferred() {
+			if box < boxes {
+				port.CellsSet(tokens, box, stop)
+			}
+		}
 		r += 1
 	}
+	return 0
+}
+
+func rdTokenRoom(tokens *port.Cells, boxes int32, room int32) int32 {
+	// The token arena with the page's own room one cell past its last
+	// box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
+	// a page and not the room left goes to the next page, and one
+	// taller than a page stays. An empty arena -- the first page's --
+	// is filled out with `fr-complete` first.
+	if port.CellsLen(tokens) > boxes {
+		port.CellsDrop(tokens, boxes)
+	}
+	for port.CellsLen(tokens) < boxes {
+		port.CellsPush(tokens, fragment.FrComplete())
+	}
+	port.CellsPush(tokens, room)
 	return 0
 }
 
@@ -751,6 +773,7 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 		// too tall for its page overflows it whole -- floats are
 		// not split between pages yet.
 		port.CellsDrop(flts, 0)
+		rdTokenRoom(tokens, boxtree.BxCount(boxes), RdPageRoom(sizes, port.CellsLen(pagefrags), room))
 		var p int32 = port.CellsLen(pagefrags)
 		var frag int32 = blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), -1, breaks.BkTypePage(), mode, dir)
 		port.CellsPush(pagefrags, frag)
@@ -774,6 +797,11 @@ func RdPageFrags(frags *port.Cells, links *port.Cells, results *port.Cells, stru
 				}
 			}
 		}
+	}
+	// AND THE PAGE'S ROOM COMES OFF AGAIN: what is left is the last
+	// page's token, one cell per box, as it always was.
+	if port.CellsLen(tokens) > boxtree.BxCount(boxes) {
+		port.CellsDrop(tokens, boxtree.BxCount(boxes))
 	}
 	return port.CellsLen(pagefrags)
 }

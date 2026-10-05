@@ -917,7 +917,15 @@ round's layout, which places the float from it; the paragraph's own floats then
 band it in the next round exactly as any other float does. A banded break can
 move the placeholder to another line, and the float follows it a round later:
 that movement is part of the fixpoint and is seen through the band digests, so
-the state vector below is unchanged. A round is
+the state vector below is unchanged.
+
+**Nor does a float deferred to the next page** (P3.13 b-lite, D986). One whose
+margin box would cross the page's end, and that is no taller than a page, is
+placed at the next page's top instead; that is carried from PAGE to page inside
+one round's fragmentation stage, in the break token -- the float's own cell
+marked `fr-deferred`, the box that deferred it resumed past its end, and the
+page's own room one cell past the last box -- never from round to round. A
+round is
 still a pure function of the `Document`, the medium and the previous round's
 state, which is what makes the loop replayable from any round and what lets a
 cache key be the round number.

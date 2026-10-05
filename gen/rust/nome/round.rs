@@ -328,11 +328,12 @@ pub fn rd_deepest(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
     // the end of the token arena's path -- or `root` when nothing spans
     // it.
     // 
-    // ONE CHILD AT MOST RESUMES, so the descent needs no search: a box
-    // resumes at ONE index and the child it resumes at is the only one
-    // that can have carried on. The loop takes the first it finds
-    // because there is only one to find, and a second would mean the
-    // arena describes two pages at once.
+    // ONE CHILD RESUMES IN THE FLOW, so the descent needs no search: a
+    // box resumes at ONE index and the child it resumes at is the one
+    // that carried on. The loop takes the LAST it finds, because an
+    // EARLIER child may span too -- one that ended with a float deferred
+    // (P3.13 b-lite) carries on past its end, beside the flow and not
+    // in it.
     if root < 0 {
         return -1;
     }
@@ -343,12 +344,10 @@ pub fn rd_deepest(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells,
         let mut k: i32 = 0;
         let mut next: i32 = -1;
         while k < many {
-            if next < 0 {
-                let kid: i32 = bx_kid(boxes, kids, at, k);
-                if kid >= 0 {
-                    if rd_spans(tokens, kid) == 1 {
-                        next = kid;
-                    }
+            let kid: i32 = bx_kid(boxes, kids, at, k);
+            if kid >= 0 {
+                if rd_spans(tokens, kid) == 1 {
+                    next = kid;
                 }
             }
             k += 1;
@@ -662,8 +661,30 @@ pub(crate) fn rd_tokens(frags: &mut crate::port::Cells, mut tokens: &mut crate::
                 crate::port::cells_set(tokens, r#box, stop);
             }
         }
+        // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
+        // own cell: place me at the next page's top.
+        if stop == fr_deferred() {
+            if r#box < boxes {
+                crate::port::cells_set(tokens, r#box, stop);
+            }
+        }
         r += 1;
     }
+    return 0;
+}
+pub(crate) fn rd_token_room(mut tokens: &mut crate::port::Cells, boxes: i32, room: i32) -> i32 {
+    // The token arena with the page's own room one cell past its last
+    // box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
+    // a page and not the room left goes to the next page, and one
+    // taller than a page stays. An empty arena -- the first page's --
+    // is filled out with `fr-complete` first.
+    if crate::port::cells_len(tokens) > boxes {
+        crate::port::cells_drop(tokens, boxes);
+    }
+    while crate::port::cells_len(tokens) < boxes {
+        crate::port::cells_push(tokens, fr_complete());
+    }
+    crate::port::cells_push(tokens, room);
     return 0;
 }
 pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut pagefrags: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, mut intr: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, sizes: &mut crate::port::Cells, rootbox: i32, avail: i32, room: i32, mode: i32, dir: i32) -> i32 {
@@ -711,6 +732,7 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
         // too tall for its page overflows it whole -- floats are
         // not split between pages yet.
         crate::port::cells_drop(flts, 0);
+        rd_token_room(tokens, bx_count(boxes), rd_page_room(sizes, crate::port::cells_len(pagefrags), room));
         let p: i32 = crate::port::cells_len(pagefrags);
         let frag: i32 = bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, rd_page_avail(sizes, p, avail), rd_page_room(sizes, p, room), -1, bk_type_page(), mode, dir);
         crate::port::cells_push(pagefrags, frag);
@@ -734,6 +756,11 @@ pub fn rd_page_frags(mut frags: &mut crate::port::Cells, mut links: &mut crate::
                 }
             }
         }
+    }
+    // AND THE PAGE'S ROOM COMES OFF AGAIN: what is left is the last
+    // page's token, one cell per box, as it always was.
+    if crate::port::cells_len(tokens) > bx_count(boxes) {
+        crate::port::cells_drop(tokens, bx_count(boxes));
     }
     return crate::port::cells_len(pagefrags);
 }

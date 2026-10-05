@@ -311,11 +311,12 @@ public static class Round {
         // the end of the token arena's path -- or `root` when nothing spans
         // it.
         // 
-        // ONE CHILD AT MOST RESUMES, so the descent needs no search: a box
-        // resumes at ONE index and the child it resumes at is the only one
-        // that can have carried on. The loop takes the first it finds
-        // because there is only one to find, and a second would mean the
-        // arena describes two pages at once.
+        // ONE CHILD RESUMES IN THE FLOW, so the descent needs no search: a
+        // box resumes at ONE index and the child it resumes at is the one
+        // that carried on. The loop takes the LAST it finds, because an
+        // EARLIER child may span too -- one that ended with a float deferred
+        // (P3.13 b-lite) carries on past its end, beside the flow and not
+        // in it.
         if (root < 0) {
             return -1;
         }
@@ -326,12 +327,10 @@ public static class Round {
             int k = 0;
             int next = -1;
             while (k < many) {
-                if (next < 0) {
-                    int kid = Boxtree.BxKid(boxes, kids, at, k);
-                    if (kid >= 0) {
-                        if (RdSpans(tokens, kid) == 1) {
-                            next = kid;
-                        }
+                int kid = Boxtree.BxKid(boxes, kids, at, k);
+                if (kid >= 0) {
+                    if (RdSpans(tokens, kid) == 1) {
+                        next = kid;
                     }
                 }
                 k += 1;
@@ -645,8 +644,30 @@ public static class Round {
                     nome.Port.CellsSet(tokens, box, stop);
                 }
             }
+            // AND A DEFERRED FLOAT'S MARKER (P3.13 b-lite) is its
+            // own cell: place me at the next page's top.
+            if (stop == Fragment.FrDeferred()) {
+                if (box < boxes) {
+                    nome.Port.CellsSet(tokens, box, stop);
+                }
+            }
             r += 1;
         }
+        return 0;
+    }
+    internal static int RdTokenRoom(nome.Port.Cells tokens, int boxes, int room) {
+        // The token arena with the page's own room one cell past its last
+        // box, which `bl-page-room` reads (P3.13 b-lite): a float that fits
+        // a page and not the room left goes to the next page, and one
+        // taller than a page stays. An empty arena -- the first page's --
+        // is filled out with `fr-complete` first.
+        if (nome.Port.CellsLen(tokens) > boxes) {
+            nome.Port.CellsDrop(tokens, boxes);
+        }
+        while (nome.Port.CellsLen(tokens) < boxes) {
+            nome.Port.CellsPush(tokens, Fragment.FrComplete());
+        }
+        nome.Port.CellsPush(tokens, room);
         return 0;
     }
     public static int RdPageFrags(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells pagefrags, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells sizes, int rootbox, int avail, int room, int mode, int dir) {
@@ -694,6 +715,7 @@ public static class Round {
             // too tall for its page overflows it whole -- floats are
             // not split between pages yet.
             nome.Port.CellsDrop(flts, 0);
+            RdTokenRoom(tokens, Boxtree.BxCount(boxes), RdPageRoom(sizes, nome.Port.CellsLen(pagefrags), room));
             int p = nome.Port.CellsLen(pagefrags);
             int frag = Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, rootbox, RdPageAvail(sizes, p, avail), RdPageRoom(sizes, p, room), -1, Breaks.BkTypePage(), mode, dir);
             nome.Port.CellsPush(pagefrags, frag);
@@ -717,6 +739,11 @@ public static class Round {
                     }
                 }
             }
+        }
+        // AND THE PAGE'S ROOM COMES OFF AGAIN: what is left is the last
+        // page's token, one cell per box, as it always was.
+        if (nome.Port.CellsLen(tokens) > Boxtree.BxCount(boxes)) {
+            nome.Port.CellsDrop(tokens, Boxtree.BxCount(boxes));
         }
         return nome.Port.CellsLen(pagefrags);
     }

@@ -64,6 +64,15 @@ public static class Fragment {
         // `nome.boxtree`'s `bf-split`.
         return -1;
     }
+    public static int FrDeferred() {
+        // The break token of a FLOAT THAT DID NOT FIT and goes to the next
+        // fragmentainer whole (P3.13 b-lite). Its row is a MARKER and not a
+        // fragment: no size, no children, linked under nothing -- what
+        // `nome.round`'s `rd-tokens` reads to carry the float over, and what
+        // `fr-first-of` skips, because a box's first fragment is where it
+        // landed and a marker is where it did not.
+        return -2;
+    }
     public static int FrHasBaseline(int v) {
         if (v == FrNoBaseline()) {
             return 0;
@@ -125,7 +134,9 @@ public static class Fragment {
         int i = 0;
         while (i < n) {
             if (FrAt(frags, i, FfBox()) == box) {
-                return i;
+                if (FrAt(frags, i, FfBreak()) != FrDeferred()) {
+                    return i;
+                }
             }
             i += 1;
         }

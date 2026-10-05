@@ -62,6 +62,15 @@ pub fn fr_complete() -> i32 {
     // `nome.boxtree`'s `bf-split`.
     return -1;
 }
+pub fn fr_deferred() -> i32 {
+    // The break token of a FLOAT THAT DID NOT FIT and goes to the next
+    // fragmentainer whole (P3.13 b-lite). Its row is a MARKER and not a
+    // fragment: no size, no children, linked under nothing -- what
+    // `nome.round`'s `rd-tokens` reads to carry the float over, and what
+    // `fr-first-of` skips, because a box's first fragment is where it
+    // landed and a marker is where it did not.
+    return -2;
+}
 pub fn fr_has_baseline(v: i32) -> i32 {
     if v == fr_no_baseline() {
         return 0;
@@ -123,7 +132,9 @@ pub fn fr_first_of(frags: &mut crate::port::Cells, r#box: i32) -> i32 {
     let mut i: i32 = 0;
     while i < n {
         if fr_at(frags, i, ff_box()) == r#box {
-            return i;
+            if fr_at(frags, i, ff_break()) != fr_deferred() {
+                return i;
+            }
         }
         i += 1;
     }

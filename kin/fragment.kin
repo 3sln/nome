@@ -98,6 +98,15 @@
   (comment "`nome.boxtree`'s `bf-split`.")
   (return -1))
 
+(defn ^:pub ^I32 fr-deferred []
+  (comment "The break token of a FLOAT THAT DID NOT FIT and goes to the next")
+  (comment "fragmentainer whole (P3.13 b-lite). Its row is a MARKER and not a")
+  (comment "fragment: no size, no children, linked under nothing -- what")
+  (comment "`nome.round`'s `rd-tokens` reads to carry the float over, and what")
+  (comment "`fr-first-of` skips, because a box's first fragment is where it")
+  (comment "landed and a marker is where it did not.")
+  (return -2))
+
 (defn ^:pub ^I32 fr-has-baseline [^I32 v]
   (if (== v (fr-no-baseline))
     (return 0))
@@ -191,7 +200,8 @@
         ^:mut ^I32 i 0]
     (while (< i n)
       (do (if (== (fr-at frags i (ff-box)) box)
-            (return i))
+            (if (!= (fr-at frags i (ff-break)) (fr-deferred))
+              (return i)))
           (set i (+ i 1))))
     (return -1)))
 
