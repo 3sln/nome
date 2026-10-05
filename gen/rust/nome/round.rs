@@ -869,6 +869,120 @@ pub fn rd_fp_count(placed: &mut crate::port::Cells) -> i32 {
 pub fn rd_fp_at(placed: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
     return crate::port::cells_at(placed, (i * rd_fp_stride()) + field);
 }
+pub fn rd_lw_stride() -> i32 {
+    return 5;
+}
+pub fn rd_lw_from() -> i32 {
+    return 0;
+}
+pub fn rd_lw_to() -> i32 {
+    return 1;
+}
+pub fn rd_lw_low() -> i32 {
+    return 2;
+}
+pub fn rd_lw_high() -> i32 {
+    return 3;
+}
+pub fn rd_lw_shift() -> i32 {
+    return 4;
+}
+pub fn rd_lw_at(windows: &mut crate::port::Cells, p: i32, field: i32) -> i32 {
+    // One cell of placement `p`'s window; a row the arena does not
+    // hold is no window, `to` -1 and every other cell nought.
+    let at: i32 = (p * rd_lw_stride()) + field;
+    let mut absent: i32 = 0;
+    if field == rd_lw_to() {
+        absent = -1;
+    }
+    if p < 0 {
+        return absent;
+    }
+    if at >= crate::port::cells_len(windows) {
+        return absent;
+    }
+    return crate::port::cells_at(windows, at);
+}
+pub fn rd_lw_holds(windows: &mut crate::port::Cells, p: i32, at: i32, size: i32) -> i32 {
+    // Whether placement `p` draws a thing at block offset `at`, `size`
+    // tall, in the WHOLE box: always without a window, and with one
+    // when its middle is in the window's band.
+    if rd_lw_at(windows, p, rd_lw_to()) < 0 {
+        return 1;
+    }
+    let mid: i32 = at + (size / 2);
+    if mid < rd_lw_at(windows, p, rd_lw_low()) {
+        return 0;
+    }
+    if mid >= rd_lw_at(windows, p, rd_lw_high()) {
+        return 0;
+    }
+    return 1;
+}
+pub fn rd_line_windows(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, mut next: &mut crate::port::Cells, mut windows: &mut crate::port::Cells) -> i32 {
+    // Every placement's window, in `rd-lw-*`'s five cells; `next` is
+    // scratch, the line each paragraph resumes at. Answers how many
+    // placements have one.
+    crate::port::cells_drop(windows, 0);
+    crate::port::cells_drop(next, 0);
+    let n: i32 = rd_fp_count(placed);
+    let nb: i32 = crate::port::cells_len(lines) / bl_lines_stride();
+    let mut b: i32 = 0;
+    let mut p: i32 = 0;
+    let mut got: i32 = 0;
+    while b < nb {
+        crate::port::cells_push(next, 0);
+        b += 1;
+    }
+    while p < n {
+        let r#box: i32 = rd_fp_at(placed, p, rd_fp_box());
+        let f: i32 = rd_fp_at(placed, p, rd_fp_frag());
+        let total: i32 = bl_line_count(lines, r#box);
+        let mut from: i32 = 0;
+        let mut to: i32 = -1;
+        let mut low: i32 = lu_none();
+        let mut high: i32 = 0 - lu_none();
+        let mut shift: i32 = 0;
+        if total > 0 {
+            if r#box < nb {
+                let out: i32 = fr_resume_at(frags, f);
+                let first: i32 = bl_line_first(lines, r#box);
+                let edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
+                let mut end: i32 = total;
+                from = crate::port::cells_at(next, r#box);
+                if out >= 0 {
+                    end = out;
+                }
+                crate::port::cells_set(next, r#box, end);
+                if from > 0 {
+                    low = lu_add(edge, bl_lines_span(heights, first, 0, from));
+                    shift = bl_edge_start(model, brk, r#box, 1) - low;
+                }
+                if end < total {
+                    high = lu_add(edge, bl_lines_span(heights, first, 0, end));
+                }
+                // A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so
+                // nothing it draws is filtered by a band it never needed.
+                if from > 0 {
+                    to = end;
+                }
+                if end < total {
+                    to = end;
+                }
+            }
+        }
+        crate::port::cells_push(windows, from);
+        crate::port::cells_push(windows, to);
+        crate::port::cells_push(windows, low);
+        crate::port::cells_push(windows, high);
+        crate::port::cells_push(windows, shift);
+        if to >= 0 {
+            got += 1;
+        }
+        p += 1;
+    }
+    return got;
+}
 pub(crate) fn rd_place_descend(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, page: i32, x: i32, y: i32, area_w: i32, area_h: i32, mut placed: &mut crate::port::Cells) -> i32 {
     // Push `f`'s placement and descend, accumulating PHYSICAL offsets:
     // each child's logical corner in `f` converted in `f`'s mode (D931).
@@ -1556,7 +1670,7 @@ pub fn rd_last_baseline(frags: &mut crate::port::Cells, links: &mut crate::port:
     }
     return -1;
 }
-pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, mode: i32, dir: i32) -> i32 {
+pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, mut tokens: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, windows: &mut crate::port::Cells, mode: i32, dir: i32) -> i32 {
     // Every inline-block on a line, laid out and placed with everything
     // inside it (D944): its fragment goes where `pa-place-atomics` put
     // its border box inside its paragraph, and `rd-place-descend` walks
@@ -1583,14 +1697,17 @@ pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crat
             let mut p: i32 = 0;
             while p < n0 {
                 if rd_fp_at(placed, p, rd_fp_box()) == owner {
-                    let page: i32 = rd_fp_at(placed, p, rd_fp_page());
-                    let x: i32 = rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2);
-                    let y: i32 = rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(atomics, at + 3);
-                    rd_place_descend(frags, links, f, page, x, y, -1, -1, placed);
-                    got += 1;
-                    // ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
-                    // THE PARAGRAPH: the row is on one line.
-                    p = n0;
+                    if rd_lw_holds(windows, p, crate::port::cells_at(atomics, at + 3), crate::port::cells_at(atomics, at + 5)) == 1 {
+                        let page: i32 = rd_fp_at(placed, p, rd_fp_page());
+                        let x: i32 = rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2);
+                        let y: i32 = (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(atomics, at + 3)) + rd_lw_at(windows, p, rd_lw_shift());
+                        rd_place_descend(frags, links, f, page, x, y, -1, -1, placed);
+                        got += 1;
+                        // ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
+                        // THE PARAGRAPH: the row is on one line, and
+                        // the window says which fragment holds it (D987).
+                        p = n0;
+                    }
                 }
                 p += 1;
             }
@@ -1599,7 +1716,7 @@ pub fn rd_inline_blocks(mut frags: &mut crate::port::Cells, mut links: &mut crat
     }
     return got;
 }
-pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells) -> i32 {
+pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, atomics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells) -> i32 {
     // An atomic inline's own fragment and placement (D927). Block
     // layout never sees an inline box -- a paragraph is one fragment and
     // its lines are the text stage's -- so an `<img>` on a line had no
@@ -1627,16 +1744,18 @@ pub fn rd_place_atomics(mut frags: &mut crate::port::Cells, mut placed: &mut cra
         }
         while p < n0 {
             if rd_fp_at(placed, p, rd_fp_box()) == owner {
-                let f: i32 = fr_push(frags, r#box, crate::port::cells_at(atomics, at + 4), crate::port::cells_at(atomics, at + 5), wm_horizontal_tb(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
-                let page: i32 = rd_fp_at(placed, p, rd_fp_page());
-                let x: i32 = rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2);
-                let y: i32 = rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(atomics, at + 3);
-                crate::port::cells_push(placed, page);
-                crate::port::cells_push(placed, r#box);
-                crate::port::cells_push(placed, f);
-                crate::port::cells_push(placed, x);
-                crate::port::cells_push(placed, y);
-                got += 1;
+                if rd_lw_holds(windows, p, crate::port::cells_at(atomics, at + 3), crate::port::cells_at(atomics, at + 5)) == 1 {
+                    let f: i32 = fr_push(frags, r#box, crate::port::cells_at(atomics, at + 4), crate::port::cells_at(atomics, at + 5), wm_horizontal_tb(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+                    let page: i32 = rd_fp_at(placed, p, rd_fp_page());
+                    let x: i32 = rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(atomics, at + 2);
+                    let y: i32 = (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(atomics, at + 3)) + rd_lw_at(windows, p, rd_lw_shift());
+                    crate::port::cells_push(placed, page);
+                    crate::port::cells_push(placed, r#box);
+                    crate::port::cells_push(placed, f);
+                    crate::port::cells_push(placed, x);
+                    crate::port::cells_push(placed, y);
+                    got += 1;
+                }
             }
             p += 1;
         }
@@ -1936,7 +2055,7 @@ pub fn rd_push_band_digests(bands: &mut crate::port::Cells, n: i32, mut state: &
 pub fn rd_link_stride() -> i32 {
     return 6;
 }
-pub fn rd_place_links(placed: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+pub fn rd_place_links(placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, links: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Every link rectangle on its page (D956). `links` is the text
     // pass's rows -- the `<a>` element, the paragraph whose line it is
     // on, and the rectangle in that paragraph's border box -- and each
@@ -1955,13 +2074,15 @@ pub fn rd_place_links(placed: &mut crate::port::Cells, links: &mut crate::port::
         let mut p: i32 = 0;
         while p < n0 {
             if rd_fp_at(placed, p, rd_fp_box()) == para {
-                crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_page()));
-                crate::port::cells_push(out, crate::port::cells_at(links, at));
-                crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(links, at + 2));
-                crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(links, at + 3));
-                crate::port::cells_push(out, crate::port::cells_at(links, at + 4));
-                crate::port::cells_push(out, crate::port::cells_at(links, at + 5));
-                got += 1;
+                if rd_lw_holds(windows, p, crate::port::cells_at(links, at + 3), crate::port::cells_at(links, at + 5)) == 1 {
+                    crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_page()));
+                    crate::port::cells_push(out, crate::port::cells_at(links, at));
+                    crate::port::cells_push(out, rd_fp_at(placed, p, rd_fp_inline()) + crate::port::cells_at(links, at + 2));
+                    crate::port::cells_push(out, (rd_fp_at(placed, p, rd_fp_block()) + crate::port::cells_at(links, at + 3)) + rd_lw_at(windows, p, rd_lw_shift()));
+                    crate::port::cells_push(out, crate::port::cells_at(links, at + 4));
+                    crate::port::cells_push(out, crate::port::cells_at(links, at + 5));
+                    got += 1;
+                }
             }
             p += 1;
         }

@@ -24,6 +24,8 @@ public final class Projection {
      */
     private final nome.Port.Cells frags;
     private final nome.Port.Cells placed;
+    /** AND EACH PLACEMENT'S LINE WINDOW (D987), `rdLineWindows`. */
+    private final nome.Port.Cells windows;
     private final int mode;
     /** AND THE TEXT, which is the TEXT stage's output rather than a round's. */
     private final nome.Port.Cells texts;
@@ -42,7 +44,7 @@ public final class Projection {
 
     Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
                boolean settled, nome.Port.Cells frags, nome.Port.Cells placed,
-               int mode, nome.Port.Cells texts, nome.Port.Cells runs,
+               nome.Port.Cells windows, int mode, nome.Port.Cells texts, nome.Port.Cells runs,
                nome.Port.Cells uni, int inlineSize, int firstRoom,
                int nextRoom, nome.Port.Cells geo, int prog) {
         this.state = state;
@@ -52,6 +54,7 @@ public final class Projection {
         this.settled = settled;
         this.frags = frags;
         this.placed = placed;
+        this.windows = windows;
         this.mode = mode;
         this.texts = texts;
         this.runs = runs;
@@ -89,6 +92,7 @@ public final class Projection {
     /** The TEXT stage's glyph-and-character pairs. */
     public nome.Port.Cells uniPairs() { return uni; }
     nome.Port.Cells placedArena() { return placed; }
+    nome.Port.Cells windowsArena() { return windows; }
 
     /** A page's block room. THE FIRST PAGE MAY DIFFER FROM THE REST. */
     public int pageHeight(int page) {
@@ -148,7 +152,7 @@ public final class Projection {
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.newCells();
         nome.Port.Cells quad = nome.Port.newCells();
-        return nome.Dlbuild.dbPage(steps, placed, frags, colours, borders, radii, texts,
+        return nome.Dlbuild.dbPage(steps, placed, windows, frags, colours, borders, radii, texts,
             runs, images, lattice, page, mode, path, quad, tape);
     }
 

@@ -1030,7 +1030,7 @@ pub fn bl_forced(brk: &mut crate::port::Cells, r#box: i32, earlier: i32, later: 
     }
     return 0;
 }
-pub(crate) fn bl_edge_start(model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, resumed: i32) -> i32 {
+pub fn bl_edge_start(model: &mut crate::port::Cells, brk: &mut crate::port::Cells, r#box: i32, resumed: i32) -> i32 {
     // The block-start border and padding THIS fragment carries.
     let edge: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
     if resumed == 0 {
@@ -1850,8 +1850,11 @@ pub(crate) fn bl_inline_floats(mut frags: &mut crate::port::Cells, mut links: &m
 pub(crate) fn bl_pend_para(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, para: i32, pavail: i32, top: i32, kind: i32, mode: i32, dir: i32) -> i32 {
     // The floats a paragraph that ENDED on an earlier page deferred,
     // placed at `top` in `box`'s walk WITHOUT a fragment of the
-    // paragraph: every fragment of a paragraph draws its text, so a
-    // continuation holding no line would draw it again. The arena goes
+    // paragraph: the paragraph has ended, and a continuation holding no
+    // line would still be a box -- its background, and with `slice` its
+    // end border, drawn a second time. (D986 also gave a reason D987
+    // removed: a fragment no longer draws lines outside its window.)
+    // The arena goes
     // into the paragraph's frame and back, as `bl-kid` moves it, and
     // what was buffered against the paragraph's border box is moved
     // into `box`'s. Answers how many it placed.

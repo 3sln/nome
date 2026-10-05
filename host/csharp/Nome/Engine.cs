@@ -726,12 +726,17 @@ public sealed class Engine {
         nome.Port.Cells placed = nome.Port.NewCells();
         nome.Round.RdPlacements(frags, links, pagefrags, sizes, m.Inline,
             m.NextRoom, placed);
+        // AND WHICH LINES EACH PLACEMENT OF A PARAGRAPH HOLDS (D987).
+        nome.Port.Cells windows = nome.Port.NewCells();
+        nome.Round.RdLineWindows(frags, placed, lines, heights, model, brk,
+            nome.Port.NewCells(), windows);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
-        nome.Round.RdPlaceAtomics(frags, placed, atomics, d.BoxesArena(), model);
+        nome.Round.RdPlaceAtomics(frags, placed, atomics, d.BoxesArena(), model,
+            windows);
         // AND EVERY INLINE-BLOCK'S (D944); the Go host's comment has the rest.
         nome.Round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands,
             nome.Port.NewCells(), d.BoxesArena(), d.BoxKidsArena(), facts, model, flts,
-            brk, lines, intr, heights, placed, atomics, m.Mode, m.Dir);
+            brk, lines, intr, heights, placed, atomics, windows, m.Mode, m.Dir);
         // AND EVERY OUT-OF-FLOW BOX'S (P3.16); the Go host's comment has the rest.
         nome.Port.Cells fixedRows = nome.Port.NewCells();
         nome.Port.Cells absRows = nome.Port.NewCells();
@@ -768,7 +773,7 @@ public sealed class Engine {
             nome.Port.NewCells(), placed);
         // THE PAGE COUNT IS THE PAGE FRAGMENTS, one per page.
         return new nome.Projection(outp, width, nome.Port.CellsLen(pagefrags),
-            rounds, status == nome.Settle.SeSettled(), frags, placed, m.Mode,
+            rounds, status == nome.Settle.SeSettled(), frags, placed, windows, m.Mode,
             texts, runs, uni, m.Inline, m.FirstRoom, m.NextRoom, geo,
             nome.Round.RdProgression(m.Mode, m.Dir));
     }
@@ -945,7 +950,8 @@ public sealed class Engine {
         nome.Port.Cells annots = nome.Port.NewCells();
         nome.Port.Cells abytes = nome.Port.NewCells();
         nome.Port.Cells placedLinks = nome.Port.NewCells();
-        nome.Round.RdPlaceLinks(p.PlacedArena(), d.LinkRows, placedLinks);
+        nome.Round.RdPlaceLinks(p.PlacedArena(), p.WindowsArena(), d.LinkRows,
+            placedLinks);
         nome.Resources res = new nome.Resources(d.BaseURL());
         int lrows = nome.Port.CellsLen(placedLinks) / nome.Round.RdLinkStride();
         for (int r = 0; r < lrows; r++) {

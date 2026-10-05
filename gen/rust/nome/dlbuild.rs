@@ -498,7 +498,7 @@ pub(crate) fn db_wave(mut path: &mut crate::port::Cells, x: i32, y: i32, w: i32,
     }
     return 2 * (steps + 1);
 }
-pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, kind: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y: i32, kind: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's decoration strokes of one KIND, each moved onto the
     // page and drawn in its STYLE (D933): `solid` a filled rectangle,
     // `dotted` and `dashed` the runs of marks a border side is (`bd-run`
@@ -514,50 +514,53 @@ pub(crate) fn db_strokes(texts: &mut crate::port::Cells, runs: &mut crate::port:
     }
     while k < n {
         let r: i32 = at + (k * dk_stride());
+        // ONLY THE STROKES ON THIS FRAGMENT'S LINES (D987).
         if crate::port::cells_at(runs, r) == kind {
-            let sx: i32 = lu_add(crate::port::cells_at(runs, r + 1), x);
-            let sy: i32 = lu_add(crate::port::cells_at(runs, r + 2), y);
-            let sw: i32 = crate::port::cells_at(runs, r + 3);
-            let sh: i32 = crate::port::cells_at(runs, r + 4);
-            let colour: i32 = crate::port::cells_at(runs, r + 5);
-            let style: i32 = crate::port::cells_at(runs, r + 6);
-            if style == dk_wavy() {
-                db_wave(quad, sx, sy, sw, sh);
-                dl_put_fill(tape, ra_nonzero(), space, colour, quad);
-                wrote += 1;
-            }
-            if (style == dk_dotted()) || (style == dk_dashed()) {
-                let mut mstyle: i32 = bd_dashed();
-                let mut dot: i32 = 0;
-                if style == dk_dotted() {
-                    mstyle = bd_dotted();
-                    dot = 1;
+            if rd_lw_holds(windows, p, crate::port::cells_at(runs, r + 2), crate::port::cells_at(runs, r + 4)) == 1 {
+                let sx: i32 = lu_add(crate::port::cells_at(runs, r + 1), x);
+                let sy: i32 = lu_add(crate::port::cells_at(runs, r + 2), y);
+                let sw: i32 = crate::port::cells_at(runs, r + 3);
+                let sh: i32 = crate::port::cells_at(runs, r + 4);
+                let colour: i32 = crate::port::cells_at(runs, r + 5);
+                let style: i32 = crate::port::cells_at(runs, r + 6);
+                if style == dk_wavy() {
+                    db_wave(quad, sx, sy, sw, sh);
+                    dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+                    wrote += 1;
                 }
-                bd_run(quad, sw, sh, mstyle);
-                if crate::port::cells_len(quad) >= 2 {
-                    let count: i32 = crate::port::cells_at(quad, 0);
-                    let mark: i32 = crate::port::cells_at(quad, 1);
-                    let mut i: i32 = 0;
-                    while i < count {
-                        db_mark(quad, sx + bd_mark(i, count, sw, mark), sy, mark, sh, dot);
-                        dl_put_fill(tape, ra_nonzero(), space, colour, quad);
-                        wrote += 1;
-                        i += 1;
+                if (style == dk_dotted()) || (style == dk_dashed()) {
+                    let mut mstyle: i32 = bd_dashed();
+                    let mut dot: i32 = 0;
+                    if style == dk_dotted() {
+                        mstyle = bd_dotted();
+                        dot = 1;
+                    }
+                    bd_run(quad, sw, sh, mstyle);
+                    if crate::port::cells_len(quad) >= 2 {
+                        let count: i32 = crate::port::cells_at(quad, 0);
+                        let mark: i32 = crate::port::cells_at(quad, 1);
+                        let mut i: i32 = 0;
+                        while i < count {
+                            db_mark(quad, sx + bd_mark(i, count, sw, mark), sy, mark, sh, dot);
+                            dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+                            wrote += 1;
+                            i += 1;
+                        }
                     }
                 }
-            }
-            if style == dk_solid() {
-                db_rect(quad, sx, sy, sw, sh);
-                // IN ITS OWN COLOUR (D917), the sixth cell.
-                dl_put_fill(tape, ra_nonzero(), space, colour, quad);
-                wrote += 1;
+                if style == dk_solid() {
+                    db_rect(quad, sx, sy, sw, sh);
+                    // IN ITS OWN COLOUR (D917), the sixth cell.
+                    dl_put_fill(tape, ra_nonzero(), space, colour, quad);
+                    wrote += 1;
+                }
             }
         }
         k += 1;
     }
     return wrote;
 }
-pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, r#box: i32, x: i32, y: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, windows: &mut crate::port::Cells, p: i32, r#box: i32, x: i32, y0: i32, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One box's text, as one glyph run per line. Answers how many
     // commands it wrote.
     // 
@@ -571,7 +574,14 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     // AND A LINE WITH NO GLYPHS WRITES NOTHING, which is a line of
     // nothing but spaces: `pa-run` drops the trailing ones, so such a
     // line is a real line with a real height and no marks on it.
+    // 
+    // AND ONLY THE LINES PLACEMENT `p` HOLDS (D987): the runs are
+    // positioned in the WHOLE paragraph, so a fragment of a paragraph
+    // that broke draws its window's lines, moved up by its shift.
     let space: i32 = tx_space(texts, r#box);
+    let from: i32 = rd_lw_at(windows, p, rd_lw_from());
+    let to: i32 = rd_lw_at(windows, p, rd_lw_to());
+    let y: i32 = y0 + rd_lw_at(windows, p, rd_lw_shift());
     if space == bg_none() {
         return 0;
     }
@@ -587,7 +597,7 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     }
     // UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH
     // OVER THEM (D904), Appendix E's step 7.
-    wrote += db_strokes(texts, runs, r#box, x, y, dk_beneath(), quad, tape);
+    wrote += db_strokes(texts, runs, windows, p, r#box, x, y, dk_beneath(), quad, tape);
     // ONE GLYPH RUN PER STRETCH OF ONE FACE (D914): a glyph whose
     // id carries `face + 1` above it is in that face, and one with
     // nothing above it in the row's -- so a line whose characters
@@ -596,6 +606,16 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
     while li < lines {
         let count: i32 = crate::port::cells_at(runs, at);
         let mut g: i32 = 0;
+        if to >= 0 {
+            if li < from {
+                g = count;
+            }
+        }
+        if to >= 0 {
+            if li >= to {
+                g = count;
+            }
+        }
         while g < count {
             let code: i32 = crate::port::cells_at(runs, (at + 1) + (g * 3)) / 65536;
             let mut e: i32 = g + 1;
@@ -614,7 +634,7 @@ pub(crate) fn db_glyphs(texts: &mut crate::port::Cells, runs: &mut crate::port::
         at = (at + 1) + (count * 3);
         li += 1;
     }
-    wrote += db_strokes(texts, runs, r#box, x, y, dk_through(), quad, tape);
+    wrote += db_strokes(texts, runs, windows, p, r#box, x, y, dk_through(), quad, tape);
     return wrote;
 }
 pub(crate) fn db_byte(v: i32) -> i32 {
@@ -1223,7 +1243,7 @@ pub(crate) fn db_bands(borders: &mut crate::port::Cells, radii: &mut crate::port
     }
     return wrote;
 }
-pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, windows: &mut crate::port::Cells, frags: &mut crate::port::Cells, colours: &mut crate::port::Cells, borders: &mut crate::port::Cells, radii: &mut crate::port::Cells, texts: &mut crate::port::Cells, runs: &mut crate::port::Cells, images: &mut crate::port::Cells, lattice: &mut crate::port::Cells, page: i32, mode: i32, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     // One page's display list, in PAINT ORDER. Answers how many
     // commands it wrote.
     // 
@@ -1305,7 +1325,7 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
                     let pic: i32 = db_picture(images, colours, borders, radii, r#box, x, y, w, h, path, quad, tape);
                     wrote += pic;
                     if pic == 0 {
-                        let g: i32 = db_glyphs(texts, runs, r#box, x, y, quad, tape);
+                        let g: i32 = db_glyphs(texts, runs, windows, p, r#box, x, y, quad, tape);
                         wrote += g;
                     }
                 }
@@ -1315,7 +1335,7 @@ pub fn db_page(order: &mut crate::port::Cells, placed: &mut crate::port::Cells, 
     }
     return wrote;
 }
-pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
+pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut windows: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut colours: &mut crate::port::Cells, mut borders: &mut crate::port::Cells, mut radii: &mut crate::port::Cells, mut texts: &mut crate::port::Cells, mut runs: &mut crate::port::Cells, mut images: &mut crate::port::Cells, mut lattice: &mut crate::port::Cells, mut path: &mut crate::port::Cells, mut quad: &mut crate::port::Cells, mut tape: &mut crate::port::Cells) -> i32 {
     let mut acc: i32 = 7351;
     // BOX 0 HAS ROUND CORNERS (D924), four different radii, so the
     // probe walks the arcs of a band and of a background in four
@@ -1333,6 +1353,8 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     crate::port::cells_drop(colours, 0);
     crate::port::cells_drop(borders, 0);
     crate::port::cells_drop(texts, 0);
+    // NO WINDOWS (D987): no paragraph here broke.
+    crate::port::cells_drop(windows, 0);
     crate::port::cells_drop(runs, 0);
     crate::port::cells_drop(images, 0);
     crate::port::cells_drop(lattice, 0);
@@ -1569,7 +1591,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     }
     let mut p: i32 = 0;
     while p < 2 {
-        acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, p, wm_horizontal_tb(), path, quad, tape) + 1);
+        acc = (acc * 31) + (db_page(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, p, wm_horizontal_tb(), path, quad, tape) + 1);
         let n: i32 = crate::port::cells_len(tape);
         let mut i: i32 = 0;
         while i < n {
@@ -1581,7 +1603,7 @@ pub fn probe(mut order: &mut crate::port::Cells, mut placed: &mut crate::port::C
     // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
     // in `horizontal-tb` and a probe that never left it could not
     // tell a converted size from an unconverted one.
-    acc = (acc * 31) + (db_page(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, 0, wm_vertical_rl(), path, quad, tape) + 1);
+    acc = (acc * 31) + (db_page(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, 0, wm_vertical_rl(), path, quad, tape) + 1);
     let vn: i32 = crate::port::cells_len(tape);
     let mut vi: i32 = 0;
     while vi < vn {

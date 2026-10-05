@@ -1155,7 +1155,7 @@ func BlForced(brk *port.Cells, box int32, earlier int32, later int32, kind int32
 	return 0
 }
 
-func blEdgeStart(model *port.Cells, brk *port.Cells, box int32, resumed int32) int32 {
+func BlEdgeStart(model *port.Cells, brk *port.Cells, box int32, resumed int32) int32 {
 	// The block-start border and padding THIS fragment carries.
 	var edge int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
 	if resumed == 0 {
@@ -2025,8 +2025,11 @@ func blInlineFloats(frags *port.Cells, links *port.Cells, results *port.Cells, s
 func blPendPara(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, para int32, pavail int32, top int32, kind int32, mode int32, dir int32) int32 {
 	// The floats a paragraph that ENDED on an earlier page deferred,
 	// placed at `top` in `box`'s walk WITHOUT a fragment of the
-	// paragraph: every fragment of a paragraph draws its text, so a
-	// continuation holding no line would draw it again. The arena goes
+	// paragraph: the paragraph has ended, and a continuation holding no
+	// line would still be a box -- its background, and with `slice` its
+	// end border, drawn a second time. (D986 also gave a reason D987
+	// removed: a fragment no longer draws lines outside its window.)
+	// The arena goes
 	// into the paragraph's frame and back, as `bl-kid` moves it, and
 	// what was buffered against the paragraph's border box is moved
 	// into `box`'s. Answers how many it placed.
@@ -2929,7 +2932,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	// `results` grow with its SIZE, because they are the output.
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var resumed int32 = BlResumed(tokens, box)
-	var topEdge int32 = blEdgeStart(model, brk, box, resumed)
+	var topEdge int32 = BlEdgeStart(model, brk, box, resumed)
 	var kidroom int32 = blCloneRoom(model, brk, box, room)
 	var ownStart int32 = BlMargin(BmAt(model, box, BmMarginBlockStart()))
 	var ownEnd int32 = BlMargin(BmAt(model, box, BmMarginBlockEnd()))

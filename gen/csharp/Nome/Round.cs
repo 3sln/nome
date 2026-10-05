@@ -852,6 +852,120 @@ public static class Round {
     public static int RdFpAt(nome.Port.Cells placed, int i, int field) {
         return nome.Port.CellsAt(placed, (i * RdFpStride()) + field);
     }
+    public static int RdLwStride() {
+        return 5;
+    }
+    public static int RdLwFrom() {
+        return 0;
+    }
+    public static int RdLwTo() {
+        return 1;
+    }
+    public static int RdLwLow() {
+        return 2;
+    }
+    public static int RdLwHigh() {
+        return 3;
+    }
+    public static int RdLwShift() {
+        return 4;
+    }
+    public static int RdLwAt(nome.Port.Cells windows, int p, int field) {
+        // One cell of placement `p`'s window; a row the arena does not
+        // hold is no window, `to` -1 and every other cell nought.
+        int at = (p * RdLwStride()) + field;
+        int absent = 0;
+        if (field == RdLwTo()) {
+            absent = -1;
+        }
+        if (p < 0) {
+            return absent;
+        }
+        if (at >= nome.Port.CellsLen(windows)) {
+            return absent;
+        }
+        return nome.Port.CellsAt(windows, at);
+    }
+    public static int RdLwHolds(nome.Port.Cells windows, int p, int at, int size) {
+        // Whether placement `p` draws a thing at block offset `at`, `size`
+        // tall, in the WHOLE box: always without a window, and with one
+        // when its middle is in the window's band.
+        if (RdLwAt(windows, p, RdLwTo()) < 0) {
+            return 1;
+        }
+        int mid = at + (size / 2);
+        if (mid < RdLwAt(windows, p, RdLwLow())) {
+            return 0;
+        }
+        if (mid >= RdLwAt(windows, p, RdLwHigh())) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int RdLineWindows(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells next, nome.Port.Cells windows) {
+        // Every placement's window, in `rd-lw-*`'s five cells; `next` is
+        // scratch, the line each paragraph resumes at. Answers how many
+        // placements have one.
+        nome.Port.CellsDrop(windows, 0);
+        nome.Port.CellsDrop(next, 0);
+        int n = RdFpCount(placed);
+        int nb = nome.Port.CellsLen(lines) / Blocklayout.BlLinesStride();
+        int b = 0;
+        int p = 0;
+        int got = 0;
+        while (b < nb) {
+            nome.Port.CellsPush(next, 0);
+            b += 1;
+        }
+        while (p < n) {
+            int box = RdFpAt(placed, p, RdFpBox());
+            int f = RdFpAt(placed, p, RdFpFrag());
+            int total = Blocklayout.BlLineCount(lines, box);
+            int from = 0;
+            int to = -1;
+            int low = Lu.LuNone();
+            int high = 0 - Lu.LuNone();
+            int shift = 0;
+            if (total > 0) {
+                if (box < nb) {
+                    int @out = Fragment.FrResumeAt(frags, f);
+                    int first = Blocklayout.BlLineFirst(lines, box);
+                    int edge = Lu.LuClamp(Blocklayout.BmAt(model, box, Blocklayout.BmEdgesBlockStart()));
+                    int end = total;
+                    from = nome.Port.CellsAt(next, box);
+                    if (@out >= 0) {
+                        end = @out;
+                    }
+                    nome.Port.CellsSet(next, box, end);
+                    if (from > 0) {
+                        low = Lu.LuAdd(edge, Blocklayout.BlLinesSpan(heights, first, 0, from));
+                        shift = Blocklayout.BlEdgeStart(model, brk, box, 1) - low;
+                    }
+                    if (end < total) {
+                        high = Lu.LuAdd(edge, Blocklayout.BlLinesSpan(heights, first, 0, end));
+                    }
+                    // A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so
+                    // nothing it draws is filtered by a band it never needed.
+                    if (from > 0) {
+                        to = end;
+                    }
+                    if (end < total) {
+                        to = end;
+                    }
+                }
+            }
+            nome.Port.CellsPush(windows, from);
+            nome.Port.CellsPush(windows, to);
+            nome.Port.CellsPush(windows, low);
+            nome.Port.CellsPush(windows, high);
+            nome.Port.CellsPush(windows, shift);
+            if (to >= 0) {
+                got += 1;
+            }
+            p += 1;
+        }
+        return got;
+    }
     internal static int RdPlaceDescend(nome.Port.Cells frags, nome.Port.Cells links, int f, int page, int x, int y, int areaW, int areaH, nome.Port.Cells placed) {
         // Push `f`'s placement and descend, accumulating PHYSICAL offsets:
         // each child's logical corner in `f` converted in `f`'s mode (D931).
@@ -1539,7 +1653,7 @@ public static class Round {
         }
         return -1;
     }
-    public static int RdInlineBlocks(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, int mode, int dir) {
+    public static int RdInlineBlocks(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells cands, nome.Port.Cells tokens, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells intr, nome.Port.Cells heights, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells windows, int mode, int dir) {
         // Every inline-block on a line, laid out and placed with everything
         // inside it (D944): its fragment goes where `pa-place-atomics` put
         // its border box inside its paragraph, and `rd-place-descend` walks
@@ -1566,14 +1680,17 @@ public static class Round {
                 int p = 0;
                 while (p < n0) {
                     if (RdFpAt(placed, p, RdFpBox()) == owner) {
-                        int page = RdFpAt(placed, p, RdFpPage());
-                        int x = RdFpAt(placed, p, RdFpInline()) + nome.Port.CellsAt(atomics, at + 2);
-                        int y = RdFpAt(placed, p, RdFpBlock()) + nome.Port.CellsAt(atomics, at + 3);
-                        RdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed);
-                        got += 1;
-                        // ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
-                        // THE PARAGRAPH: the row is on one line.
-                        p = n0;
+                        if (RdLwHolds(windows, p, nome.Port.CellsAt(atomics, at + 3), nome.Port.CellsAt(atomics, at + 5)) == 1) {
+                            int page = RdFpAt(placed, p, RdFpPage());
+                            int x = RdFpAt(placed, p, RdFpInline()) + nome.Port.CellsAt(atomics, at + 2);
+                            int y = (RdFpAt(placed, p, RdFpBlock()) + nome.Port.CellsAt(atomics, at + 3)) + RdLwAt(windows, p, RdLwShift());
+                            RdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed);
+                            got += 1;
+                            // ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
+                            // THE PARAGRAPH: the row is on one line, and
+                            // the window says which fragment holds it (D987).
+                            p = n0;
+                        }
                     }
                     p += 1;
                 }
@@ -1582,7 +1699,7 @@ public static class Round {
         }
         return got;
     }
-    public static int RdPlaceAtomics(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells boxes, nome.Port.Cells model) {
+    public static int RdPlaceAtomics(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells atomics, nome.Port.Cells boxes, nome.Port.Cells model, nome.Port.Cells windows) {
         // An atomic inline's own fragment and placement (D927). Block
         // layout never sees an inline box -- a paragraph is one fragment and
         // its lines are the text stage's -- so an `<img>` on a line had no
@@ -1610,16 +1727,18 @@ public static class Round {
             }
             while (p < n0) {
                 if (RdFpAt(placed, p, RdFpBox()) == owner) {
-                    int f = Fragment.FrPush(frags, box, nome.Port.CellsAt(atomics, at + 4), nome.Port.CellsAt(atomics, at + 5), Wm.WmHorizontalTb(), 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
-                    int page = RdFpAt(placed, p, RdFpPage());
-                    int x = RdFpAt(placed, p, RdFpInline()) + nome.Port.CellsAt(atomics, at + 2);
-                    int y = RdFpAt(placed, p, RdFpBlock()) + nome.Port.CellsAt(atomics, at + 3);
-                    nome.Port.CellsPush(placed, page);
-                    nome.Port.CellsPush(placed, box);
-                    nome.Port.CellsPush(placed, f);
-                    nome.Port.CellsPush(placed, x);
-                    nome.Port.CellsPush(placed, y);
-                    got += 1;
+                    if (RdLwHolds(windows, p, nome.Port.CellsAt(atomics, at + 3), nome.Port.CellsAt(atomics, at + 5)) == 1) {
+                        int f = Fragment.FrPush(frags, box, nome.Port.CellsAt(atomics, at + 4), nome.Port.CellsAt(atomics, at + 5), Wm.WmHorizontalTb(), 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+                        int page = RdFpAt(placed, p, RdFpPage());
+                        int x = RdFpAt(placed, p, RdFpInline()) + nome.Port.CellsAt(atomics, at + 2);
+                        int y = (RdFpAt(placed, p, RdFpBlock()) + nome.Port.CellsAt(atomics, at + 3)) + RdLwAt(windows, p, RdLwShift());
+                        nome.Port.CellsPush(placed, page);
+                        nome.Port.CellsPush(placed, box);
+                        nome.Port.CellsPush(placed, f);
+                        nome.Port.CellsPush(placed, x);
+                        nome.Port.CellsPush(placed, y);
+                        got += 1;
+                    }
                 }
                 p += 1;
             }
@@ -1919,7 +2038,7 @@ public static class Round {
     public static int RdLinkStride() {
         return 6;
     }
-    public static int RdPlaceLinks(nome.Port.Cells placed, nome.Port.Cells links, nome.Port.Cells @out) {
+    public static int RdPlaceLinks(nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells links, nome.Port.Cells @out) {
         // Every link rectangle on its page (D956). `links` is the text
         // pass's rows -- the `<a>` element, the paragraph whose line it is
         // on, and the rectangle in that paragraph's border box -- and each
@@ -1938,13 +2057,15 @@ public static class Round {
             int p = 0;
             while (p < n0) {
                 if (RdFpAt(placed, p, RdFpBox()) == para) {
-                    nome.Port.CellsPush(@out, RdFpAt(placed, p, RdFpPage()));
-                    nome.Port.CellsPush(@out, nome.Port.CellsAt(links, at));
-                    nome.Port.CellsPush(@out, RdFpAt(placed, p, RdFpInline()) + nome.Port.CellsAt(links, at + 2));
-                    nome.Port.CellsPush(@out, RdFpAt(placed, p, RdFpBlock()) + nome.Port.CellsAt(links, at + 3));
-                    nome.Port.CellsPush(@out, nome.Port.CellsAt(links, at + 4));
-                    nome.Port.CellsPush(@out, nome.Port.CellsAt(links, at + 5));
-                    got += 1;
+                    if (RdLwHolds(windows, p, nome.Port.CellsAt(links, at + 3), nome.Port.CellsAt(links, at + 5)) == 1) {
+                        nome.Port.CellsPush(@out, RdFpAt(placed, p, RdFpPage()));
+                        nome.Port.CellsPush(@out, nome.Port.CellsAt(links, at));
+                        nome.Port.CellsPush(@out, RdFpAt(placed, p, RdFpInline()) + nome.Port.CellsAt(links, at + 2));
+                        nome.Port.CellsPush(@out, (RdFpAt(placed, p, RdFpBlock()) + nome.Port.CellsAt(links, at + 3)) + RdLwAt(windows, p, RdLwShift()));
+                        nome.Port.CellsPush(@out, nome.Port.CellsAt(links, at + 4));
+                        nome.Port.CellsPush(@out, nome.Port.CellsAt(links, at + 5));
+                        got += 1;
+                    }
                 }
                 p += 1;
             }

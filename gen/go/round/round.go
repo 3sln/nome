@@ -936,6 +936,129 @@ func RdFpAt(placed *port.Cells, i int32, field int32) int32 {
 	return port.CellsAt(placed, (i*RdFpStride())+field)
 }
 
+func RdLwStride() int32 {
+	return 5
+}
+
+func RdLwFrom() int32 {
+	return 0
+}
+
+func RdLwTo() int32 {
+	return 1
+}
+
+func RdLwLow() int32 {
+	return 2
+}
+
+func RdLwHigh() int32 {
+	return 3
+}
+
+func RdLwShift() int32 {
+	return 4
+}
+
+func RdLwAt(windows *port.Cells, p int32, field int32) int32 {
+	// One cell of placement `p`'s window; a row the arena does not
+	// hold is no window, `to` -1 and every other cell nought.
+	var at int32 = (p * RdLwStride()) + field
+	var absent int32 = 0
+	if field == RdLwTo() {
+		absent = -1
+	}
+	if p < 0 {
+		return absent
+	}
+	if at >= port.CellsLen(windows) {
+		return absent
+	}
+	return port.CellsAt(windows, at)
+}
+
+func RdLwHolds(windows *port.Cells, p int32, at int32, size int32) int32 {
+	// Whether placement `p` draws a thing at block offset `at`, `size`
+	// tall, in the WHOLE box: always without a window, and with one
+	// when its middle is in the window's band.
+	if RdLwAt(windows, p, RdLwTo()) < 0 {
+		return 1
+	}
+	var mid int32 = at + (size / 2)
+	if mid < RdLwAt(windows, p, RdLwLow()) {
+		return 0
+	}
+	if mid >= RdLwAt(windows, p, RdLwHigh()) {
+		return 0
+	}
+	return 1
+}
+
+func RdLineWindows(frags *port.Cells, placed *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, brk *port.Cells, next *port.Cells, windows *port.Cells) int32 {
+	// Every placement's window, in `rd-lw-*`'s five cells; `next` is
+	// scratch, the line each paragraph resumes at. Answers how many
+	// placements have one.
+	port.CellsDrop(windows, 0)
+	port.CellsDrop(next, 0)
+	var n int32 = RdFpCount(placed)
+	var nb int32 = port.CellsLen(lines) / blocklayout.BlLinesStride()
+	var b int32 = 0
+	var p int32 = 0
+	var got int32 = 0
+	for b < nb {
+		port.CellsPush(next, 0)
+		b += 1
+	}
+	for p < n {
+		var box int32 = RdFpAt(placed, p, RdFpBox())
+		var f int32 = RdFpAt(placed, p, RdFpFrag())
+		var total int32 = blocklayout.BlLineCount(lines, box)
+		var from int32 = 0
+		var to int32 = -1
+		var low int32 = lu.LuNone()
+		var high int32 = 0 - lu.LuNone()
+		var shift int32 = 0
+		if total > 0 {
+			if box < nb {
+				var out int32 = fragment.FrResumeAt(frags, f)
+				var first int32 = blocklayout.BlLineFirst(lines, box)
+				var edge int32 = lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesBlockStart()))
+				var end int32 = total
+				from = port.CellsAt(next, box)
+				if out >= 0 {
+					end = out
+				}
+				port.CellsSet(next, box, end)
+				if from > 0 {
+					low = lu.LuAdd(edge, blocklayout.BlLinesSpan(heights, first, 0, from))
+					shift = blocklayout.BlEdgeStart(model, brk, box, 1) - low
+				}
+				if end < total {
+					high = lu.LuAdd(edge, blocklayout.BlLinesSpan(heights, first, 0, end))
+				}
+				// A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so
+				// nothing it draws is filtered by a band it never needed.
+				if from > 0 {
+					to = end
+				}
+				if end < total {
+					to = end
+				}
+			}
+		}
+		port.CellsPush(windows, from)
+		port.CellsPush(windows, to)
+		port.CellsPush(windows, low)
+		port.CellsPush(windows, high)
+		port.CellsPush(windows, shift)
+		if to >= 0 {
+			got += 1
+		}
+		p += 1
+	}
+	return got
+}
+
 func rdPlaceDescend(frags *port.Cells, links *port.Cells, f int32, page int32, x int32, y int32, areaW int32, areaH int32, placed *port.Cells) int32 {
 	// Push `f`'s placement and descend, accumulating PHYSICAL offsets:
 	// each child's logical corner in `f` converted in `f`'s mode (D931).
@@ -1639,7 +1762,7 @@ func RdLastBaseline(frags *port.Cells, links *port.Cells, model *port.Cells, las
 	return -1
 }
 
-func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, mode int32, dir int32) int32 {
+func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, cands *port.Cells, tokens *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, intr *port.Cells, heights *port.Cells, placed *port.Cells, atomics *port.Cells, windows *port.Cells, mode int32, dir int32) int32 {
 	// Every inline-block on a line, laid out and placed with everything
 	// inside it (D944): its fragment goes where `pa-place-atomics` put
 	// its border box inside its paragraph, and `rd-place-descend` walks
@@ -1666,14 +1789,17 @@ func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, s
 			var p int32 = 0
 			for p < n0 {
 				if RdFpAt(placed, p, RdFpBox()) == owner {
-					var page int32 = RdFpAt(placed, p, RdFpPage())
-					var x int32 = RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)
-					var y int32 = RdFpAt(placed, p, RdFpBlock()) + port.CellsAt(atomics, at+3)
-					rdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed)
-					got += 1
-					// ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
-					// THE PARAGRAPH: the row is on one line.
-					p = n0
+					if RdLwHolds(windows, p, port.CellsAt(atomics, at+3), port.CellsAt(atomics, at+5)) == 1 {
+						var page int32 = RdFpAt(placed, p, RdFpPage())
+						var x int32 = RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)
+						var y int32 = (RdFpAt(placed, p, RdFpBlock()) + port.CellsAt(atomics, at+3)) + RdLwAt(windows, p, RdLwShift())
+						rdPlaceDescend(frags, links, f, page, x, y, -1, -1, placed)
+						got += 1
+						// ONE PLACEMENT AND NOT ONE PER FRAGMENT OF
+						// THE PARAGRAPH: the row is on one line, and
+						// the window says which fragment holds it (D987).
+						p = n0
+					}
 				}
 				p += 1
 			}
@@ -1683,7 +1809,7 @@ func RdInlineBlocks(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	return got
 }
 
-func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells) int32 {
+func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, boxes *port.Cells, model *port.Cells, windows *port.Cells) int32 {
 	// An atomic inline's own fragment and placement (D927). Block
 	// layout never sees an inline box -- a paragraph is one fragment and
 	// its lines are the text stage's -- so an `<img>` on a line had no
@@ -1711,16 +1837,18 @@ func RdPlaceAtomics(frags *port.Cells, placed *port.Cells, atomics *port.Cells, 
 		}
 		for p < n0 {
 			if RdFpAt(placed, p, RdFpBox()) == owner {
-				var f int32 = fragment.FrPush(frags, box, port.CellsAt(atomics, at+4), port.CellsAt(atomics, at+5), wm.WmHorizontalTb(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
-				var page int32 = RdFpAt(placed, p, RdFpPage())
-				var x int32 = RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)
-				var y int32 = RdFpAt(placed, p, RdFpBlock()) + port.CellsAt(atomics, at+3)
-				port.CellsPush(placed, page)
-				port.CellsPush(placed, box)
-				port.CellsPush(placed, f)
-				port.CellsPush(placed, x)
-				port.CellsPush(placed, y)
-				got += 1
+				if RdLwHolds(windows, p, port.CellsAt(atomics, at+3), port.CellsAt(atomics, at+5)) == 1 {
+					var f int32 = fragment.FrPush(frags, box, port.CellsAt(atomics, at+4), port.CellsAt(atomics, at+5), wm.WmHorizontalTb(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+					var page int32 = RdFpAt(placed, p, RdFpPage())
+					var x int32 = RdFpAt(placed, p, RdFpInline()) + port.CellsAt(atomics, at+2)
+					var y int32 = (RdFpAt(placed, p, RdFpBlock()) + port.CellsAt(atomics, at+3)) + RdLwAt(windows, p, RdLwShift())
+					port.CellsPush(placed, page)
+					port.CellsPush(placed, box)
+					port.CellsPush(placed, f)
+					port.CellsPush(placed, x)
+					port.CellsPush(placed, y)
+					got += 1
+				}
 			}
 			p += 1
 		}
@@ -2042,7 +2170,7 @@ func RdLinkStride() int32 {
 	return 6
 }
 
-func RdPlaceLinks(placed *port.Cells, links *port.Cells, out *port.Cells) int32 {
+func RdPlaceLinks(placed *port.Cells, windows *port.Cells, links *port.Cells, out *port.Cells) int32 {
 	// Every link rectangle on its page (D956). `links` is the text
 	// pass's rows -- the `<a>` element, the paragraph whose line it is
 	// on, and the rectangle in that paragraph's border box -- and each
@@ -2061,13 +2189,15 @@ func RdPlaceLinks(placed *port.Cells, links *port.Cells, out *port.Cells) int32 
 		var p int32 = 0
 		for p < n0 {
 			if RdFpAt(placed, p, RdFpBox()) == para {
-				port.CellsPush(out, RdFpAt(placed, p, RdFpPage()))
-				port.CellsPush(out, port.CellsAt(links, at))
-				port.CellsPush(out, RdFpAt(placed, p, RdFpInline())+port.CellsAt(links, at+2))
-				port.CellsPush(out, RdFpAt(placed, p, RdFpBlock())+port.CellsAt(links, at+3))
-				port.CellsPush(out, port.CellsAt(links, at+4))
-				port.CellsPush(out, port.CellsAt(links, at+5))
-				got += 1
+				if RdLwHolds(windows, p, port.CellsAt(links, at+3), port.CellsAt(links, at+5)) == 1 {
+					port.CellsPush(out, RdFpAt(placed, p, RdFpPage()))
+					port.CellsPush(out, port.CellsAt(links, at))
+					port.CellsPush(out, RdFpAt(placed, p, RdFpInline())+port.CellsAt(links, at+2))
+					port.CellsPush(out, (RdFpAt(placed, p, RdFpBlock())+port.CellsAt(links, at+3))+RdLwAt(windows, p, RdLwShift()))
+					port.CellsPush(out, port.CellsAt(links, at+4))
+					port.CellsPush(out, port.CellsAt(links, at+5))
+					got += 1
+				}
 			}
 			p += 1
 		}

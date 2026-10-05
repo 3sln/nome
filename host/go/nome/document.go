@@ -8007,7 +8007,10 @@ type Projection struct {
 	// asked for the state (D825); this is the other half of that debt.
 	frags  *port.Cells
 	placed *port.Cells
-	mode   int32
+	// AND EACH PLACEMENT'S LINE WINDOW (D987), `rd-line-windows`: which of a
+	// split paragraph's lines a fragment draws, and how far they move.
+	windows *port.Cells
+	mode    int32
 	// AND THE TEXT, which is the TEXT stage's output rather than a round's: the
 	// runs are positions relative to each box and the index says where each
 	// box's begin. They are the projection's because the stage runs once and
@@ -8141,7 +8144,7 @@ func (p *Projection) DisplayList(e *Engine, d *Document, page int32,
 	// ahead of it. Cells only push, so the header cannot be put in front of
 	// points that are already there.
 	path, quad := port.NewCells(), port.NewCells()
-	return dlbuild.DbPage(steps, p.placed, p.frags, colours, borders, radii, p.texts,
+	return dlbuild.DbPage(steps, p.placed, p.windows, p.frags, colours, borders, radii, p.texts,
 		p.runs, images, lattice, page, p.mode, path, quad, tape)
 }
 
@@ -8360,7 +8363,7 @@ func (e *Engine) Emit(p *Projection, d *Document) []byte {
 	annots, abytes := port.NewCells(), port.NewCells()
 	if d.linkRows != nil {
 		placedLinks := port.NewCells()
-		round.RdPlaceLinks(p.placed, d.linkRows, placedLinks)
+		round.RdPlaceLinks(p.placed, p.windows, d.linkRows, placedLinks)
 		res := resources.New(d.baseURL())
 		for r := int32(0); r < port.CellsLen(placedLinks)/round.RdLinkStride(); r++ {
 			at := r * round.RdLinkStride()
@@ -8677,13 +8680,18 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// offsets into a page and a point.
 	placed := port.NewCells()
 	round.RdPlacements(frags, links, pagefrags, sizes, m.Inline, m.NextRoom, placed)
+	// AND WHICH LINES EACH PLACEMENT OF A PARAGRAPH HOLDS (D987), before
+	// anything inside a paragraph is placed from its placements.
+	windows := port.NewCells()
+	round.RdLineWindows(frags, placed, lines, heights, model, brk, port.NewCells(),
+		windows)
 	// AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
-	round.RdPlaceAtomics(frags, placed, atomics, d.boxes, model)
+	round.RdPlaceAtomics(frags, placed, atomics, d.boxes, model, windows)
 	// AND EVERY INLINE-BLOCK'S, laid out in its own width and placed with its
 	// contents where its line put it (D944).
 	round.RdInlineBlocks(frags, links, results, struts, kidbuf, cands,
 		port.NewCells(), d.boxes, d.boxKids, facts, model, flts, brk, lines, intr,
-		heights, placed, atomics, m.Mode, m.Dir)
+		heights, placed, atomics, windows, m.Mode, m.Dir)
 	// AND EVERY OUT-OF-FLOW BOX'S (P3.16). `rd-fixed` and `rd-absolute` had
 	// answered since D716 and D741 and nothing on this path called them, so a
 	// fixed or absolute box was skipped by layout and drawn by nobody. A fixed
@@ -8726,6 +8734,7 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		boxes:     width,
 		frags:     frags,
 		placed:    placed,
+		windows:   windows,
 		mode:      m.Mode,
 		texts:     texts,
 		runs:      runs,

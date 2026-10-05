@@ -487,7 +487,7 @@ public static class Dlbuild {
         }
         return 2 * (steps + 1);
     }
-    internal static int DbStrokes(nome.Port.Cells texts, nome.Port.Cells runs, int box, int x, int y, int kind, nome.Port.Cells quad, nome.Port.Cells tape) {
+    internal static int DbStrokes(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y, int kind, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's decoration strokes of one KIND, each moved onto the
         // page and drawn in its STYLE (D933): `solid` a filled rectangle,
         // `dotted` and `dashed` the runs of marks a border side is (`bd-run`
@@ -503,50 +503,53 @@ public static class Dlbuild {
         }
         while (k < n) {
             int r = at + (k * DkStride());
+            // ONLY THE STROKES ON THIS FRAGMENT'S LINES (D987).
             if (nome.Port.CellsAt(runs, r) == kind) {
-                int sx = Lu.LuAdd(nome.Port.CellsAt(runs, r + 1), x);
-                int sy = Lu.LuAdd(nome.Port.CellsAt(runs, r + 2), y);
-                int sw = nome.Port.CellsAt(runs, r + 3);
-                int sh = nome.Port.CellsAt(runs, r + 4);
-                int colour = nome.Port.CellsAt(runs, r + 5);
-                int style = nome.Port.CellsAt(runs, r + 6);
-                if (style == DkWavy()) {
-                    DbWave(quad, sx, sy, sw, sh);
-                    Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
-                    wrote += 1;
-                }
-                if ((style == DkDotted()) || (style == DkDashed())) {
-                    int mstyle = Border.BdDashed();
-                    int dot = 0;
-                    if (style == DkDotted()) {
-                        mstyle = Border.BdDotted();
-                        dot = 1;
+                if (Round.RdLwHolds(windows, p, nome.Port.CellsAt(runs, r + 2), nome.Port.CellsAt(runs, r + 4)) == 1) {
+                    int sx = Lu.LuAdd(nome.Port.CellsAt(runs, r + 1), x);
+                    int sy = Lu.LuAdd(nome.Port.CellsAt(runs, r + 2), y);
+                    int sw = nome.Port.CellsAt(runs, r + 3);
+                    int sh = nome.Port.CellsAt(runs, r + 4);
+                    int colour = nome.Port.CellsAt(runs, r + 5);
+                    int style = nome.Port.CellsAt(runs, r + 6);
+                    if (style == DkWavy()) {
+                        DbWave(quad, sx, sy, sw, sh);
+                        Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
+                        wrote += 1;
                     }
-                    Border.BdRun(quad, sw, sh, mstyle);
-                    if (nome.Port.CellsLen(quad) >= 2) {
-                        int count = nome.Port.CellsAt(quad, 0);
-                        int mark = nome.Port.CellsAt(quad, 1);
-                        int i = 0;
-                        while (i < count) {
-                            DbMark(quad, sx + Border.BdMark(i, count, sw, mark), sy, mark, sh, dot);
-                            Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
-                            wrote += 1;
-                            i += 1;
+                    if ((style == DkDotted()) || (style == DkDashed())) {
+                        int mstyle = Border.BdDashed();
+                        int dot = 0;
+                        if (style == DkDotted()) {
+                            mstyle = Border.BdDotted();
+                            dot = 1;
+                        }
+                        Border.BdRun(quad, sw, sh, mstyle);
+                        if (nome.Port.CellsLen(quad) >= 2) {
+                            int count = nome.Port.CellsAt(quad, 0);
+                            int mark = nome.Port.CellsAt(quad, 1);
+                            int i = 0;
+                            while (i < count) {
+                                DbMark(quad, sx + Border.BdMark(i, count, sw, mark), sy, mark, sh, dot);
+                                Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
+                                wrote += 1;
+                                i += 1;
+                            }
                         }
                     }
-                }
-                if (style == DkSolid()) {
-                    DbRect(quad, sx, sy, sw, sh);
-                    // IN ITS OWN COLOUR (D917), the sixth cell.
-                    Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
-                    wrote += 1;
+                    if (style == DkSolid()) {
+                        DbRect(quad, sx, sy, sw, sh);
+                        // IN ITS OWN COLOUR (D917), the sixth cell.
+                        Displaylist.DlPutFill(tape, Raster.RaNonzero(), space, colour, quad);
+                        wrote += 1;
+                    }
                 }
             }
             k += 1;
         }
         return wrote;
     }
-    internal static int DbGlyphs(nome.Port.Cells texts, nome.Port.Cells runs, int box, int x, int y, nome.Port.Cells quad, nome.Port.Cells tape) {
+    internal static int DbGlyphs(nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells windows, int p, int box, int x, int y0, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One box's text, as one glyph run per line. Answers how many
         // commands it wrote.
         // 
@@ -560,7 +563,14 @@ public static class Dlbuild {
         // AND A LINE WITH NO GLYPHS WRITES NOTHING, which is a line of
         // nothing but spaces: `pa-run` drops the trailing ones, so such a
         // line is a real line with a real height and no marks on it.
+        // 
+        // AND ONLY THE LINES PLACEMENT `p` HOLDS (D987): the runs are
+        // positioned in the WHOLE paragraph, so a fragment of a paragraph
+        // that broke draws its window's lines, moved up by its shift.
         int space = TxSpace(texts, box);
+        int from = Round.RdLwAt(windows, p, Round.RdLwFrom());
+        int to = Round.RdLwAt(windows, p, Round.RdLwTo());
+        int y = y0 + Round.RdLwAt(windows, p, Round.RdLwShift());
         if (space == BgNone()) {
             return 0;
         }
@@ -576,7 +586,7 @@ public static class Dlbuild {
         }
         // UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH
         // OVER THEM (D904), Appendix E's step 7.
-        wrote += DbStrokes(texts, runs, box, x, y, DkBeneath(), quad, tape);
+        wrote += DbStrokes(texts, runs, windows, p, box, x, y, DkBeneath(), quad, tape);
         // ONE GLYPH RUN PER STRETCH OF ONE FACE (D914): a glyph whose
         // id carries `face + 1` above it is in that face, and one with
         // nothing above it in the row's -- so a line whose characters
@@ -585,6 +595,16 @@ public static class Dlbuild {
         while (li < lines) {
             int count = nome.Port.CellsAt(runs, at);
             int g = 0;
+            if (to >= 0) {
+                if (li < from) {
+                    g = count;
+                }
+            }
+            if (to >= 0) {
+                if (li >= to) {
+                    g = count;
+                }
+            }
             while (g < count) {
                 int code = nome.Port.CellsAt(runs, (at + 1) + (g * 3)) / 65536;
                 int e = g + 1;
@@ -603,7 +623,7 @@ public static class Dlbuild {
             at = (at + 1) + (count * 3);
             li += 1;
         }
-        wrote += DbStrokes(texts, runs, box, x, y, DkThrough(), quad, tape);
+        wrote += DbStrokes(texts, runs, windows, p, box, x, y, DkThrough(), quad, tape);
         return wrote;
     }
     internal static int DbByte(int v) {
@@ -1212,7 +1232,7 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    public static int DbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int DbPage(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, int page, int mode, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         // One page's display list, in PAINT ORDER. Answers how many
         // commands it wrote.
         // 
@@ -1294,7 +1314,7 @@ public static class Dlbuild {
                         int pic = DbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape);
                         wrote += pic;
                         if (pic == 0) {
-                            int g = DbGlyphs(texts, runs, box, x, y, quad, tape);
+                            int g = DbGlyphs(texts, runs, windows, p, box, x, y, quad, tape);
                             wrote += g;
                         }
                     }
@@ -1304,7 +1324,7 @@ public static class Dlbuild {
         }
         return wrote;
     }
-    public static int Probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
+    public static int Probe(nome.Port.Cells order, nome.Port.Cells placed, nome.Port.Cells windows, nome.Port.Cells frags, nome.Port.Cells colours, nome.Port.Cells borders, nome.Port.Cells radii, nome.Port.Cells texts, nome.Port.Cells runs, nome.Port.Cells images, nome.Port.Cells lattice, nome.Port.Cells path, nome.Port.Cells quad, nome.Port.Cells tape) {
         int acc = 7351;
         // BOX 0 HAS ROUND CORNERS (D924), four different radii, so the
         // probe walks the arcs of a band and of a background in four
@@ -1322,6 +1342,8 @@ public static class Dlbuild {
         nome.Port.CellsDrop(colours, 0);
         nome.Port.CellsDrop(borders, 0);
         nome.Port.CellsDrop(texts, 0);
+        // NO WINDOWS (D987): no paragraph here broke.
+        nome.Port.CellsDrop(windows, 0);
         nome.Port.CellsDrop(runs, 0);
         nome.Port.CellsDrop(images, 0);
         nome.Port.CellsDrop(lattice, 0);
@@ -1558,7 +1580,7 @@ public static class Dlbuild {
         }
         int p = 0;
         while (p < 2) {
-            acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, p, Wm.WmHorizontalTb(), path, quad, tape) + 1);
+            acc = (acc * 31) + (DbPage(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, p, Wm.WmHorizontalTb(), path, quad, tape) + 1);
             int n = nome.Port.CellsLen(tape);
             int i = 0;
             while (i < n) {
@@ -1570,7 +1592,7 @@ public static class Dlbuild {
         // AND THE VERTICAL MODE TOO, because `gm-width` is the identity
         // in `horizontal-tb` and a probe that never left it could not
         // tell a converted size from an unconverted one.
-        acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, 0, Wm.WmVerticalRl(), path, quad, tape) + 1);
+        acc = (acc * 31) + (DbPage(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, 0, Wm.WmVerticalRl(), path, quad, tape) + 1);
         int vn = nome.Port.CellsLen(tape);
         int vi = 0;
         while (vi < vn) {

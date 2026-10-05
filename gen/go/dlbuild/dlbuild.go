@@ -555,7 +555,7 @@ func dbWave(path *port.Cells, x int32, y int32, w int32, h int32) int32 {
 	return 2 * (steps + 1)
 }
 
-func dbStrokes(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, kind int32, quad *port.Cells, tape *port.Cells) int32 {
+func dbStrokes(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y int32, kind int32, quad *port.Cells, tape *port.Cells) int32 {
 	// One box's decoration strokes of one KIND, each moved onto the
 	// page and drawn in its STYLE (D933): `solid` a filled rectangle,
 	// `dotted` and `dashed` the runs of marks a border side is (`bd-run`
@@ -571,43 +571,46 @@ func dbStrokes(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32,
 	}
 	for k < n {
 		var r int32 = at + (k * DkStride())
+		// ONLY THE STROKES ON THIS FRAGMENT'S LINES (D987).
 		if port.CellsAt(runs, r) == kind {
-			var sx int32 = lu.LuAdd(port.CellsAt(runs, r+1), x)
-			var sy int32 = lu.LuAdd(port.CellsAt(runs, r+2), y)
-			var sw int32 = port.CellsAt(runs, r+3)
-			var sh int32 = port.CellsAt(runs, r+4)
-			var colour int32 = port.CellsAt(runs, r+5)
-			var style int32 = port.CellsAt(runs, r+6)
-			if style == DkWavy() {
-				dbWave(quad, sx, sy, sw, sh)
-				displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
-				wrote += 1
-			}
-			if (style == DkDotted()) || (style == DkDashed()) {
-				var mstyle int32 = border.BdDashed()
-				var dot int32 = 0
-				if style == DkDotted() {
-					mstyle = border.BdDotted()
-					dot = 1
+			if round.RdLwHolds(windows, p, port.CellsAt(runs, r+2), port.CellsAt(runs, r+4)) == 1 {
+				var sx int32 = lu.LuAdd(port.CellsAt(runs, r+1), x)
+				var sy int32 = lu.LuAdd(port.CellsAt(runs, r+2), y)
+				var sw int32 = port.CellsAt(runs, r+3)
+				var sh int32 = port.CellsAt(runs, r+4)
+				var colour int32 = port.CellsAt(runs, r+5)
+				var style int32 = port.CellsAt(runs, r+6)
+				if style == DkWavy() {
+					dbWave(quad, sx, sy, sw, sh)
+					displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+					wrote += 1
 				}
-				border.BdRun(quad, sw, sh, mstyle)
-				if port.CellsLen(quad) >= 2 {
-					var count int32 = port.CellsAt(quad, 0)
-					var mark int32 = port.CellsAt(quad, 1)
-					var i int32 = 0
-					for i < count {
-						dbMark(quad, sx+border.BdMark(i, count, sw, mark), sy, mark, sh, dot)
-						displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
-						wrote += 1
-						i += 1
+				if (style == DkDotted()) || (style == DkDashed()) {
+					var mstyle int32 = border.BdDashed()
+					var dot int32 = 0
+					if style == DkDotted() {
+						mstyle = border.BdDotted()
+						dot = 1
+					}
+					border.BdRun(quad, sw, sh, mstyle)
+					if port.CellsLen(quad) >= 2 {
+						var count int32 = port.CellsAt(quad, 0)
+						var mark int32 = port.CellsAt(quad, 1)
+						var i int32 = 0
+						for i < count {
+							dbMark(quad, sx+border.BdMark(i, count, sw, mark), sy, mark, sh, dot)
+							displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+							wrote += 1
+							i += 1
+						}
 					}
 				}
-			}
-			if style == DkSolid() {
-				dbRect(quad, sx, sy, sw, sh)
-				// IN ITS OWN COLOUR (D917), the sixth cell.
-				displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
-				wrote += 1
+				if style == DkSolid() {
+					dbRect(quad, sx, sy, sw, sh)
+					// IN ITS OWN COLOUR (D917), the sixth cell.
+					displaylist.DlPutFill(tape, raster.RaNonzero(), space, colour, quad)
+					wrote += 1
+				}
 			}
 		}
 		k += 1
@@ -615,7 +618,7 @@ func dbStrokes(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32,
 	return wrote
 }
 
-func dbGlyphs(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, quad *port.Cells, tape *port.Cells) int32 {
+func dbGlyphs(texts *port.Cells, runs *port.Cells, windows *port.Cells, p int32, box int32, x int32, y0 int32, quad *port.Cells, tape *port.Cells) int32 {
 	// One box's text, as one glyph run per line. Answers how many
 	// commands it wrote.
 	//
@@ -629,7 +632,14 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, 
 	// AND A LINE WITH NO GLYPHS WRITES NOTHING, which is a line of
 	// nothing but spaces: `pa-run` drops the trailing ones, so such a
 	// line is a real line with a real height and no marks on it.
+	//
+	// AND ONLY THE LINES PLACEMENT `p` HOLDS (D987): the runs are
+	// positioned in the WHOLE paragraph, so a fragment of a paragraph
+	// that broke draws its window's lines, moved up by its shift.
 	var space int32 = TxSpace(texts, box)
+	var from int32 = round.RdLwAt(windows, p, round.RdLwFrom())
+	var to int32 = round.RdLwAt(windows, p, round.RdLwTo())
+	var y int32 = y0 + round.RdLwAt(windows, p, round.RdLwShift())
 	if space == BgNone() {
 		return 0
 	}
@@ -645,7 +655,7 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, 
 	}
 	// UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH
 	// OVER THEM (D904), Appendix E's step 7.
-	wrote += dbStrokes(texts, runs, box, x, y, DkBeneath(), quad, tape)
+	wrote += dbStrokes(texts, runs, windows, p, box, x, y, DkBeneath(), quad, tape)
 	// ONE GLYPH RUN PER STRETCH OF ONE FACE (D914): a glyph whose
 	// id carries `face + 1` above it is in that face, and one with
 	// nothing above it in the row's -- so a line whose characters
@@ -654,6 +664,16 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, 
 	for li < lines {
 		var count int32 = port.CellsAt(runs, at)
 		var g int32 = 0
+		if to >= 0 {
+			if li < from {
+				g = count
+			}
+		}
+		if to >= 0 {
+			if li >= to {
+				g = count
+			}
+		}
 		for g < count {
 			var code int32 = port.CellsAt(runs, (at+1)+(g*3)) / 65536
 			var e int32 = g + 1
@@ -672,7 +692,7 @@ func dbGlyphs(texts *port.Cells, runs *port.Cells, box int32, x int32, y int32, 
 		at = (at + 1) + (count * 3)
 		li += 1
 	}
-	wrote += dbStrokes(texts, runs, box, x, y, DkThrough(), quad, tape)
+	wrote += dbStrokes(texts, runs, windows, p, box, x, y, DkThrough(), quad, tape)
 	return wrote
 }
 
@@ -1302,7 +1322,7 @@ func dbBands(borders *port.Cells, radii *port.Cells, box int32, x int32, y int32
 	return wrote
 }
 
-func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func DbPage(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, page int32, mode int32, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	// One page's display list, in PAINT ORDER. Answers how many
 	// commands it wrote.
 	//
@@ -1384,7 +1404,7 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 					var pic int32 = dbPicture(images, colours, borders, radii, box, x, y, w, h, path, quad, tape)
 					wrote += pic
 					if pic == 0 {
-						var g int32 = dbGlyphs(texts, runs, box, x, y, quad, tape)
+						var g int32 = dbGlyphs(texts, runs, windows, p, box, x, y, quad, tape)
 						wrote += g
 					}
 				}
@@ -1395,7 +1415,7 @@ func DbPage(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *p
 	return wrote
 }
 
-func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
+func Probe(order *port.Cells, placed *port.Cells, windows *port.Cells, frags *port.Cells, colours *port.Cells, borders *port.Cells, radii *port.Cells, texts *port.Cells, runs *port.Cells, images *port.Cells, lattice *port.Cells, path *port.Cells, quad *port.Cells, tape *port.Cells) int32 {
 	var acc int32 = 7351
 	// BOX 0 HAS ROUND CORNERS (D924), four different radii, so the
 	// probe walks the arcs of a band and of a background in four
@@ -1413,6 +1433,8 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	port.CellsDrop(colours, 0)
 	port.CellsDrop(borders, 0)
 	port.CellsDrop(texts, 0)
+	// NO WINDOWS (D987): no paragraph here broke.
+	port.CellsDrop(windows, 0)
 	port.CellsDrop(runs, 0)
 	port.CellsDrop(images, 0)
 	port.CellsDrop(lattice, 0)
@@ -1649,7 +1671,7 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	}
 	var p int32 = 0
 	for p < 2 {
-		acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, p, wm.WmHorizontalTb(), path, quad, tape) + 1)
+		acc = (acc * 31) + (DbPage(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, p, wm.WmHorizontalTb(), path, quad, tape) + 1)
 		var n int32 = port.CellsLen(tape)
 		var i int32 = 0
 		for i < n {
@@ -1661,7 +1683,7 @@ func Probe(order *port.Cells, placed *port.Cells, frags *port.Cells, colours *po
 	// AND THE VERTICAL MODE TOO, because `gm-width` is the identity
 	// in `horizontal-tb` and a probe that never left it could not
 	// tell a converted size from an unconverted one.
-	acc = (acc * 31) + (DbPage(order, placed, frags, colours, borders, radii, texts, runs, images, lattice, 0, wm.WmVerticalRl(), path, quad, tape) + 1)
+	acc = (acc * 31) + (DbPage(order, placed, windows, frags, colours, borders, radii, texts, runs, images, lattice, 0, wm.WmVerticalRl(), path, quad, tape) + 1)
 	var vn int32 = port.CellsLen(tape)
 	var vi int32 = 0
 	for vi < vn {

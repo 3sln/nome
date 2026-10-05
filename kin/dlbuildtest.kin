@@ -116,7 +116,7 @@
     (push-step order 0 (pa-bg-color))
     (push-place placed 0 0 0 128 256)
     (push-bg colours 1 99)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
                         path quad tape) 1
                "one background is one command")
     (assert-eq (dl-walkable tape) 1 "and the tape walks")
@@ -139,7 +139,7 @@
     (push-step order 0 (pa-bg-color))
     (push-place placed 0 0 0 128 256)
     (push-bg colours 1 99)
-    (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb) path quad tape)
+    (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb) path quad tape)
     (let [^I32 at (dl-fill-path-at tape 0)]
       ;; rings, points, then four (x, y) pairs
       (assert-eq (dl-arg tape 0 (- at 2)) 1 "one ring")
@@ -171,7 +171,7 @@
     (push-place placed 0 0 0 0 0)
     (push-bg colours 1 99)
     (comment "IN A HORIZONTAL DOCUMENT, so it is the fragment's mode that swaps.")
-    (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb) path quad tape)
+    (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb) path quad tape)
     (let [^I32 at (dl-fill-path-at tape 0)]
       (assert-eq (dl-arg tape 0 (+ at 2)) 3200
                  "the width is the BLOCK size in a vertical mode")
@@ -195,11 +195,11 @@
     (push-place placed 1 1 1 0 0)
     (push-bg colours 1 11)
     (push-bg colours 1 22)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
                         path quad tape) 1
                "page 0 paints one of the two")
     (assert-eq (dl-fill-colour tape 0) 11 "and it is the one placed there")
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 1 (wm-horizontal-tb)
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 1 (wm-horizontal-tb)
                         path quad tape) 1
                "and page 1 paints the other")
     (assert-eq (dl-fill-colour tape 0) 22 "which is the one placed THERE")))
@@ -218,7 +218,7 @@
     (push-step order 0 (pa-bg-color))
     (push-place placed 0 0 0 0 0)
     (push-bg colours (bg-none) 0)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
                         path quad tape) 0
                "a box with no background writes nothing")
     (assert-eq (cells-len tape) 0 "and the tape is empty")
@@ -226,7 +226,7 @@
     ;; rule every box-indexed arena in this engine follows: a box past the end
     ;; reads as the value that means `nobody said`.
     (let [^Cells empty (new-cells)]
-      (assert-eq (db-page order placed frags empty borders (new-cells) texts runs images lattice 0
+      (assert-eq (db-page order placed (new-cells) frags empty borders (new-cells) texts runs images lattice 0
                           (wm-horizontal-tb) path quad tape) 0
                  "and so does a colour arena nobody filled"))))
 
@@ -250,7 +250,7 @@
     (push-band borders (bd-solid) 64 1 7)
     (push-band borders (bd-solid) 64 1 7)
     (push-band borders (bd-solid) 64 1 7)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
                         path quad tape) 0
                "an image step writes no command yet")))
 
@@ -273,7 +273,7 @@
     (push-band borders (bd-solid) 96 1 22)
     (push-band borders (bd-solid) 128 1 33)
     (push-band borders (bd-solid) 160 1 44)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
                         path quad tape) 4
                "four sides are four commands")
     (assert-eq (dl-walkable tape) 1 "and the tape walks")
@@ -304,7 +304,7 @@
     (push-band borders (bd-solid) 96 1 22)
     (push-band borders (bd-solid) 128 1 33)
     (push-band borders (bd-solid) 160 1 44)
-    (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
+    (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
              path quad tape)
     (let [^I32 at (dl-fill-path-at tape 0)]
       (assert-eq (dl-arg tape 0 (- at 2)) 1 "one ring")
@@ -334,7 +334,7 @@
     (push-band borders (bd-none) 96 1 22)
     (push-band borders (bd-solid) 128 (bg-none) 33)
     (push-band borders (bd-hidden) 160 1 44)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
                         path quad tape) 0
                "no width, no style, no colour and no band")
     (assert-eq (cells-len tape) 0 "and the tape is empty")
@@ -378,7 +378,7 @@
     (push-band borders (bd-double) 200 1 22)
     (push-band borders (bd-double) 200 1 33)
     (push-band borders (bd-double) 200 1 44)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 8
                "four double sides are eight lines")
     (let [^I32 o (dl-fill-path-at tape 0)
@@ -409,7 +409,7 @@
     (push-band borders (bd-none) 0 1 22)
     (push-band borders (bd-none) 0 1 33)
     (push-band borders (bd-solid) 96 1 44)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 3
                "two lines and a band")
     (let [^I32 o (dl-fill-path-at tape 0)
@@ -442,7 +442,7 @@
     (push-band borders (bd-ridge) 128 1 -8372192)
     (push-band borders (bd-inset) 128 1 -8372192)
     (push-band borders (bd-outset) 128 1 -8372192)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 6
                "two halves, two halves, a band and a band")
     (let [^I32 g1 (nth-at tape 1)
@@ -473,7 +473,7 @@
     (push-band borders (bd-none) 0 1 22)
     (push-band borders (bd-none) 0 1 33)
     (push-band borders (bd-none) 0 1 44)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 36
                "a clip, thirty-four dashes and the unclip")
     (assert-eq (dl-op tape 0) (dl-clip-push) "the band is the clip")
@@ -519,7 +519,7 @@
     (push-band borders (bd-none) 0 1 22)
     (push-band borders (bd-none) 0 1 33)
     (push-band borders (bd-dotted) 160 1 44)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 13
                "a clip, eleven dots and the unclip")
     (let [^I32 d1 (nth-at tape 1)
@@ -545,7 +545,7 @@
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-border))
     (push-place placed 0 0 0 0 0)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0 (wm-horizontal-tb)
                         path quad tape) 0
                "an empty border arena writes nothing")
     (assert-eq (bs-style borders 0 (bd-top)) (bd-none)
@@ -597,7 +597,7 @@
     (cells-push runs 2)
     (push-run runs 40 0 800)
     (push-run runs 41 512 800)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 1
                "one line is one command")
     (assert-eq (dl-walkable tape) 1 "and the tape walks")
@@ -653,7 +653,7 @@
     (push-step order 0 (pa-group-end))
     (push-place placed 0 0 0 128 256)
     (cells-push colours 1) (cells-push colours 99) (cells-push colours 128)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 3
                "a group, a fill and the end of the group")
     (assert-eq (dl-op tape 0) (dl-group) "the group opens first")
@@ -681,7 +681,7 @@
     (push-run runs 40 0 800)
     (push-run runs (+ 131072 41) 512 800)
     (push-run runs (+ 131072 42) 1024 800)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 2
                "one line, two runs")
     (assert-eq (dl-glyph-font tape 0) 3 "the first in the row's font")
@@ -721,7 +721,7 @@
     (cells-push runs (dk-beneath)) (cells-push runs 0) (cells-push runs 900)
     (cells-push runs 600) (cells-push runs 64) (cells-push runs 77)
     (cells-push runs (dk-solid))
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 3
                "two strokes and a run")
     (assert-eq (dl-op tape 0) (dl-fill) "the underline first")
@@ -764,7 +764,7 @@
     (cells-push runs 2)
     (push-run runs 40 0 800)
     (push-run runs 41 512 800)
-    (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
              (wm-horizontal-tb) path quad tape)
     (assert-eq (dl-glyph-x tape 0 0) 128
                "the first glyph sits at the fragment's inline offset")
@@ -792,7 +792,7 @@
     (push-run runs 40 0 800)
     (cells-push runs 1)
     (push-run runs 41 0 2080)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 2
                "two lines are two commands")
     (assert-eq (dl-count tape) 2 "and the tape holds two")
@@ -820,7 +820,7 @@
     (cells-push runs 0)
     (cells-push runs 1)
     (push-run runs 41 0 2080)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 1
                "the empty line writes nothing and the other one does")
     (assert-eq (dl-glyph-id tape 0 0) 41
@@ -846,7 +846,7 @@
     (push-text texts 0 1 0 1024 1 99 0)
     (cells-push runs 1)
     (push-run runs 40 0 800)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 1
                "the text box has no fragment and its text is drawn anyway")
     (assert-eq (dl-glyph-x tape 0 0) 128
@@ -855,7 +855,7 @@
     (comment "AND AN OWNER THAT IS NOT PLACED ON THIS PAGE DRAWS NOTHING, which")
     (comment "is the same page filter every other phase gets -- asked of the")
     (comment "owner, because that is the box with a page.")
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 1
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 1
                         (wm-horizontal-tb) path quad tape) 0
                "page 1 holds neither")))
 
@@ -873,7 +873,7 @@
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-content))
     (push-place placed 0 0 0 0 0)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 0
                "an empty text arena writes nothing")
     (assert-eq (tx-space texts 0) (bg-none)
@@ -888,7 +888,7 @@
     (push-text texts 0 1 0 1024 (bg-none) 99 0)
     (cells-push runs 1)
     (push-run runs 40 0 800)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 0
                "a box with glyphs and no colour writes nothing")))
 
@@ -933,7 +933,7 @@
     (comment "value and the case with no arithmetic in it -- so the rectangle")
     (comment "the command carries is the content box exactly.")
     (push-image images 7 1600 800 (of-fill) 0 0)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 1
                "one image is one command")
     (assert-eq (dl-walkable tape) 1 "and the tape walks")
@@ -963,13 +963,13 @@
     (comment "A TWO-TO-ONE PICTURE IN A SQUARE BOX under `contain` is as wide as")
     (comment "the box and half as tall, and under `fill` it is the whole square.")
     (push-image images 7 1600 800 (of-contain) 0 0)
-    (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
              (wm-horizontal-tb) path quad tape)
     (assert-eq (dl-image-w tape 0) 3200 "`contain` fills the inline axis")
     (assert-eq (dl-image-h tape 0) 1600 "and keeps the ratio")
     (cells-drop images 0)
     (push-image images 7 1600 800 (of-fill) 0 0)
-    (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
              (wm-horizontal-tb) path quad tape)
     (assert-eq (dl-image-h tape 0) 3200 "where `fill` stretches it")))
 
@@ -1000,7 +1000,7 @@
     (cells-push colours 128) (cells-push colours 3136)
     (cells-push colours 1472) (cells-push colours 64)
     (push-image images 7 1600 800 (of-none) 5000 5000)
-    (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
              (wm-horizontal-tb) path quad tape)
     (assert-eq (dl-image-w tape 0) 1600 "`none` is the natural size")
     (assert-eq (dl-image-x tape 0) 1864
@@ -1026,7 +1026,7 @@
     (cells-push runs 1)
     (push-run runs 40 0 800)
     (push-no-image images)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 1
                "a box with no image draws its text")
     (assert-eq (dl-op tape 0) (dl-glyphs) "which is a glyph run")
@@ -1035,7 +1035,7 @@
     (comment "merely both present.")
     (cells-drop images 0)
     (push-image images 7 1600 800 (of-fill) 0 0)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 1
                "and one with an image draws one command, not two")
     (assert-eq (dl-op tape 0) (dl-image) "which is the image")))
@@ -1054,7 +1054,7 @@
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-content))
     (push-place placed 0 0 0 0 0)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
                         (wm-horizontal-tb) path quad tape) 0
                "an empty image arena writes nothing")
     (assert-eq (im-id images 0) -1
@@ -1115,7 +1115,7 @@
     (push-step order 0 (pa-bg-image))
     (push-place placed 0 0 0 128 256)
     (push-layer lattice 9 640 320 (bg-repeat) (bg-repeat) (cp-padding))
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 1
                "one background image is one command")
     (assert-eq (dl-walkable tape) 1 "and the tape walks")
@@ -1154,7 +1154,7 @@
     (cells-push colours 48) (cells-push colours 32)
     (cells-push colours 48) (cells-push colours 32)
     (push-layer lattice 9 640 320 (bg-repeat) (bg-repeat) (cp-padding))
-    (db-page order placed frags colours borders (new-cells) texts runs images lattice 0
+    (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images lattice 0
              (wm-horizontal-tb) path quad tape)
     (assert-eq (dl-tile-x tape 0) 128 "the painting area is the border box")
     (assert-eq (dl-tile-w tape 0) 6400 "the whole of it")
@@ -1172,7 +1172,7 @@
       (cells-push c2 (bg-none)) (cells-push c2 0) (cells-push c2 255)
       (cells-push c2 (cp-border))
       (cells-push c2 48) (cells-push c2 32) (cells-push c2 48) (cells-push c2 32)
-      (db-page order placed frags c2 borders (new-cells) texts runs images l2 0
+      (db-page order placed (new-cells) frags c2 borders (new-cells) texts runs images l2 0
                (wm-horizontal-tb) path quad t2)
       (assert-eq (dl-tile-ox t2 0) 176 "the tile a border and a padding in")
       (assert-eq (dl-tile-oy t2 0) 328 "down too")
@@ -1196,7 +1196,7 @@
     (push-lattice-full lattice 9 640 320 (bg-auto) 0 (bg-auto) 0
                        (bg-no-repeat) (bg-no-repeat) 0 0 10000 0 0 10000
                        (cp-padding))
-    (db-page order placed frags colours borders (new-cells) texts runs images
+    (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
              lattice 0 (wm-horizontal-tb) path quad tape)
     (assert-eq (dl-tile-ox tape 0) 5760 "100% along is the far edge less the tile")
     (assert-eq (dl-tile-oy tape 0) 2880 "and down")))
@@ -1215,7 +1215,7 @@
     (push-step order 0 (pa-bg-image))
     (push-place placed 0 0 0 0 0)
     (push-layer lattice 9 640 320 (bg-no-repeat) (bg-no-repeat) (cp-padding))
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 1
                "`no-repeat` is still one command")
     (assert-eq (dl-op tape 0) (dl-tile) "and still a tile")
@@ -1237,13 +1237,13 @@
     (push-place placed 0 0 0 0 0)
     (push-lattice-full lattice 9 640 320 (bg-length) 0 (bg-length) 320
                        (bg-repeat) (bg-repeat) 0 0 0 0 0 0 (cp-padding))
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 0
                "a tile with no width writes nothing")
     (cells-drop lattice 0)
     (push-lattice-full lattice 9 640 320 (bg-length) 640 (bg-length) 0
                        (bg-repeat) (bg-repeat) 0 0 0 0 0 0 (cp-padding))
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 0
                "nor one with no height")))
 
@@ -1259,13 +1259,13 @@
     (push-frag frags 6400 3200)
     (push-step order 0 (pa-bg-image))
     (push-place placed 0 0 0 0 0)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 0
                "an empty lattice arena writes nothing")
     (assert-eq (bi-id lattice 0) -1
                "because the id a box past the end reads is -1")
     (push-no-lattice lattice)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 0
                "and a row of an id and noughts means the same thing")))
 
@@ -1286,7 +1286,7 @@
     (push-place placed 0 0 0 0 0)
     (push-layer lattice 9 640 320 (bg-repeat) (bg-repeat) (cp-padding))
     (push-image images 7 1600 800 (of-fill) 0 0)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs images
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
                         lattice 0 (wm-horizontal-tb) path quad tape) 2
                "a box with both is two commands")
     (assert-eq (dl-op tape 0) (dl-tile) "the background first")
@@ -1324,7 +1324,7 @@
     (push-place placed 0 0 0 0 0)
     (push-bg colours 1 99)
     (push-radii radii (rd-length) 640)
-    (assert-eq (db-page order placed frags colours borders radii texts runs
+    (assert-eq (db-page order placed (new-cells) frags colours borders radii texts runs
                         images lattice 0 (wm-horizontal-tb) path quad tape) 1
                "one fill")
     (let [^I32 p (dl-fill-path-at tape 0)]
@@ -1339,7 +1339,7 @@
       (assert-eq (dl-arg tape 0 (+ p 35)) 0 "on the top edge"))
     (let [^Cells pct (new-cells) ^Cells t2 (new-cells)]
       (push-radii pct (rd-percent) 5000)
-      (db-page order placed frags colours borders pct texts runs images lattice 0
+      (db-page order placed (new-cells) frags colours borders pct texts runs images lattice 0
                (wm-horizontal-tb) path quad t2)
       (let [^I32 q (dl-fill-path-at t2 0)]
         (assert-eq (dl-arg t2 0 (+ q 1)) 1600 "half the height down")
@@ -1364,7 +1364,7 @@
     (push-band borders (bd-solid) 64 1 33)
     (push-band borders (bd-solid) 128 1 44)
     (push-radii radii (rd-length) 640)
-    (assert-eq (db-page order placed frags colours borders radii texts runs
+    (assert-eq (db-page order placed (new-cells) frags colours borders radii texts runs
                         images lattice 0 (wm-horizontal-tb) path quad tape) 4
                "four round bands")
     (bd-turn turn 0 0 640 640 128 64 0)
@@ -1394,7 +1394,7 @@
     (push-band borders (bd-solid) 64 1 33)
     (push-band borders (bd-solid) 64 1 44)
     (push-radii radii (rd-length) 32)
-    (db-page order placed frags colours borders radii texts runs images lattice 0
+    (db-page order placed (new-cells) frags colours borders radii texts runs images lattice 0
              (wm-horizontal-tb) path quad tape)
     (let [^I32 p (dl-fill-path-at tape 0)
           ^I32 n (dl-arg tape 0 (- p 1))]
@@ -1409,7 +1409,7 @@
         (do (cells-push tall (rd-length)) (cells-push tall 32)
             (cells-push tall (rd-length)) (cells-push tall 200)
             (set k (+ k 1))))
-      (db-page order placed frags colours borders tall texts runs images lattice 0
+      (db-page order placed (new-cells) frags colours borders tall texts runs images lattice 0
                (wm-horizontal-tb) path quad t2)
       (let [^I32 q (dl-fill-path-at t2 0)
             ^I32 m (dl-arg t2 0 (- q 1))]
@@ -1430,7 +1430,7 @@
     (push-place placed 0 0 0 0 0)
     (push-layer lattice 9 640 320 (bg-repeat) (bg-repeat) (cp-padding))
     (push-radii radii (rd-length) 640)
-    (assert-eq (db-page order placed frags colours borders radii texts runs
+    (assert-eq (db-page order placed (new-cells) frags colours borders radii texts runs
                         images lattice 0 (wm-horizontal-tb) path quad tape) 3
                "a clip, the tile and the unclip")
     (assert-eq (dl-op tape 0) (dl-clip-push) "the clip first")
@@ -1438,7 +1438,7 @@
       (assert-eq (dl-op tape last) (dl-clip-pop) "and the unclip last"))
     (let [^Cells none (new-cells) ^Cells t2 (new-cells)]
       (push-no-lattice none)
-      (assert-eq (db-page order placed frags colours borders radii texts runs
+      (assert-eq (db-page order placed (new-cells) frags colours borders radii texts runs
                           images none 0 (wm-horizontal-tb) path quad t2) 0
                  "and no image is nothing")
       (assert-eq (cells-len t2) 0 "not even a clip"))))
@@ -1463,7 +1463,7 @@
     (cells-push colours (cp-padding))
     (cells-push colours 0) (cells-push colours 0) (cells-push colours 0)
     (cells-push colours 0)
-    (db-page order placed frags colours borders (new-cells) texts runs images
+    (db-page order placed (new-cells) frags colours borders (new-cells) texts runs images
              lattice 0 (wm-horizontal-tb) path quad tape)
     (let [^I32 p (dl-fill-path-at tape 0)]
       (assert-eq (dl-arg tape 0 (- p 1)) 4 "a rectangle")
@@ -1471,7 +1471,7 @@
       (assert-eq (dl-arg tape 0 (+ p 2)) 6336 "to a border short of the far side"))
     (let [^Cells radii (new-cells) ^Cells t2 (new-cells)]
       (push-radii radii (rd-length) 640)
-      (db-page order placed frags colours borders radii texts runs images
+      (db-page order placed (new-cells) frags colours borders radii texts runs images
                lattice 0 (wm-horizontal-tb) path quad t2)
       (let [^I32 q (dl-fill-path-at t2 0)]
         (assert-eq (dl-arg t2 0 q) 64 "and round, from the padding edge")
@@ -1493,7 +1493,7 @@
     (push-step order 0 (pa-content))
     (push-place placed 0 0 0 0 0)
     (push-image images 7 1600 800 (of-cover) 5000 5000)
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs
                         images lattice 0 (wm-horizontal-tb) path quad tape) 3
                "a clip, the picture and the unclip")
     (assert-eq (dl-op tape 0) (dl-clip-push) "the content box first")
@@ -1505,18 +1505,18 @@
     (let [^Cells far (new-cells) ^Cells ff (new-cells) ^Cells t4 (new-cells)]
       (push-frag ff 1000 1000)
       (push-image far 7 1600 800 (of-none) 0 0)
-      (assert-eq (db-page order placed ff colours borders (new-cells) texts runs
+      (assert-eq (db-page order placed (new-cells) ff colours borders (new-cells) texts runs
                           far lattice 0 (wm-horizontal-tb) path quad t4) 3
                  "a picture past the far edge is clipped too"))
     (let [^Cells fit (new-cells) ^Cells t2 (new-cells)]
       (push-image fit 7 1600 800 (of-contain) 5000 5000)
-      (assert-eq (db-page order placed frags colours borders (new-cells) texts
+      (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts
                           runs fit lattice 0 (wm-horizontal-tb) path quad t2) 1
                  "and one that fits is not clipped"))
     (let [^Cells fits (new-cells) ^Cells radii (new-cells) ^Cells t3 (new-cells)]
       (push-image fits 7 1600 800 (of-contain) 5000 5000)
       (push-radii radii (rd-length) 640)
-      (assert-eq (db-page order placed frags colours borders radii texts runs
+      (assert-eq (db-page order placed (new-cells) frags colours borders radii texts runs
                           fits lattice 0 (wm-horizontal-tb) path quad t3) 3
                  "but a round box clips even that")
       (let [^I32 p (dl-clip-path-at t3 0)]
@@ -1541,7 +1541,7 @@
     (push-layer lattice 9 640 320 (bg-repeat) (bg-repeat) (cp-padding))
     (cells-set lattice 19 2)
     (push-layer lattice 8 640 320 (bg-no-repeat) (bg-no-repeat) (cp-padding))
-    (assert-eq (db-page order placed frags colours borders (new-cells) texts runs
+    (assert-eq (db-page order placed (new-cells) frags colours borders (new-cells) texts runs
                         images lattice 0 (wm-horizontal-tb) path quad tape) 2
                "two layers are two tiles")
     (assert-eq (dl-tile-id tape 0) 8 "the bottom layer first")
@@ -1568,7 +1568,7 @@
     (cells-push runs (dk-beneath)) (cells-push runs 0) (cells-push runs 900)
     (cells-push runs 1200) (cells-push runs 64) (cells-push runs 77)
     (cells-push runs style)
-    (return (db-page order placed frags colours borders (new-cells) texts runs
+    (return (db-page order placed (new-cells) frags colours borders (new-cells) texts runs
                      images lattice 0 (wm-horizontal-tb) path quad tape))))
 
 (deftest test-a-decoration-is-drawn-in-its-style

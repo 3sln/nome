@@ -999,6 +999,8 @@ pub struct Projection {
     /// has to keep the winner's arenas rather than the ones left in hand.
     frags: port::Cells,
     placed: port::Cells,
+    /// AND EACH PLACEMENT'S LINE WINDOW (D987), `rd-line-windows`.
+    windows: port::Cells,
     mode: i32,
     /// AND THE TEXT, which is the TEXT stage's output rather than a round's.
     texts: port::Cells,
@@ -1117,7 +1119,7 @@ impl Projection {
         // count ahead of it. Cells only push.
         let mut path = port::Cells::new();
         let mut quad = port::Cells::new();
-        dlbuild::db_page(&mut steps, &mut self.placed, &mut self.frags,
+        dlbuild::db_page(&mut steps, &mut self.placed, &mut self.windows, &mut self.frags,
                          &mut colours, &mut borders, &mut radii,
                          &mut self.texts,
                          &mut self.runs, &mut images, &mut lattice, page,
@@ -2350,7 +2352,8 @@ impl Engine {
         let mut abytes = port::Cells::new();
         {
             let mut placed_links = port::Cells::new();
-            round::rd_place_links(&mut p.placed, &mut d.link_rows, &mut placed_links);
+            round::rd_place_links(&mut p.placed, &mut p.windows, &mut d.link_rows,
+                                  &mut placed_links);
             let base = d.base_url();
             let res = resources::Resources::new(&base);
             let rows = port::cells_len(&placed_links) / round::rd_link_stride();
@@ -2665,15 +2668,21 @@ impl Engine {
         let mut placed = port::Cells::new();
         round::rd_placements(&mut frags, &mut links, &mut pagefrags, &mut sizes,
                              m.inline, m.next_room, &mut placed);
+        // AND WHICH LINES EACH PLACEMENT OF A PARAGRAPH HOLDS (D987).
+        let mut windows = port::Cells::new();
+        round::rd_line_windows(&mut frags, &mut placed, &mut lines, &mut heights,
+                               &mut model, &mut brk, &mut port::Cells::new(),
+                               &mut windows);
         // AND EVERY ATOMIC INLINE'S, inside its paragraph's (D927).
         round::rd_place_atomics(&mut frags, &mut placed, &mut atomics, &mut boxes,
-                                &mut model);
+                                &mut model, &mut windows);
         // AND EVERY INLINE-BLOCK'S (D944); the Go host's comment has the rest.
         round::rd_inline_blocks(&mut frags, &mut links, &mut results, &mut struts,
                                 &mut kidbuf, &mut cands, &mut port::Cells::new(),
                                 &mut boxes, &mut kids, &mut facts, &mut model,
                                 &mut flts, &mut brk, &mut lines, &mut intr,
-                                &mut heights, &mut placed, &mut atomics, m.mode, m.dir);
+                                &mut heights, &mut placed, &mut atomics, &mut windows,
+                                m.mode, m.dir);
         // AND EVERY OUT-OF-FLOW BOX'S (P3.16); the Go host's comment has the rest.
         let mut fixed = port::Cells::new();
         let mut abs = port::Cells::new();
@@ -2721,6 +2730,7 @@ impl Engine {
             settled: status == settle::se_settled(),
             frags,
             placed,
+            windows,
             mode: m.mode,
             texts,
             runs,

@@ -32,7 +32,9 @@
                                pa-border pa-content pa-bg-image
                                pa-group-begin pa-group-end]]
             [nome.round :refer [rd-fp-count rd-fp-at rd-fp-page rd-fp-box
-                                rd-fp-frag rd-fp-inline rd-fp-block]]
+                                rd-fp-frag rd-fp-inline rd-fp-block
+                                rd-lw-at rd-lw-holds rd-lw-from rd-lw-to
+                                rd-lw-shift]]
             [nome.fragment :refer [fr-at ff-inline-size ff-block-size ff-mode]]
             [nome.geom :refer [gm-width gm-height]]
             [nome.lu :refer [lu-add lu-sub lu-scale]]
@@ -586,7 +588,8 @@
           (set j (- j 1)))))
     (return (* 2 (+ steps 1)))))
 
-(defn ^I32 db-strokes [^Cells texts ^Cells runs ^I32 box ^I32 x ^I32 y
+(defn ^I32 db-strokes [^Cells texts ^Cells runs ^Cells windows ^I32 p
+                       ^I32 box ^I32 x ^I32 y
                        ^I32 kind ^:mut ^Cells quad ^:mut ^Cells tape]
   (comment "One box's decoration strokes of one KIND, each moved onto the")
   (comment "page and drawn in its STYLE (D933): `solid` a filled rectangle,")
@@ -602,7 +605,10 @@
       (return 0))
     (while (< k n)
       (do (let [^I32 r (+ at (* k (dk-stride)))]
+            (comment "ONLY THE STROKES ON THIS FRAGMENT'S LINES (D987).")
             (if (== (cells-at runs r) kind)
+              (if (== (rd-lw-holds windows p (cells-at runs (+ r 2))
+                                   (cells-at runs (+ r 4))) 1)
               (let [^I32 sx (lu-add (cells-at runs (+ r 1)) x)
                     ^I32 sy (lu-add (cells-at runs (+ r 2)) y)
                     ^I32 sw (cells-at runs (+ r 3))
@@ -634,11 +640,12 @@
                   (do (db-rect quad sx sy sw sh)
                       (comment "IN ITS OWN COLOUR (D917), the sixth cell.")
                       (dl-put-fill tape (ra-nonzero) space colour quad)
-                      (set wrote (+ wrote 1)))))))
+                      (set wrote (+ wrote 1))))))))
           (set k (+ k 1))))
     (return wrote)))
 
-(defn ^I32 db-glyphs [^Cells texts ^Cells runs ^I32 box ^I32 x ^I32 y
+(defn ^I32 db-glyphs [^Cells texts ^Cells runs ^Cells windows ^I32 p
+                      ^I32 box ^I32 x ^I32 y0
                       ^:mut ^Cells quad ^:mut ^Cells tape]
   (comment "One box's text, as one glyph run per line. Answers how many")
   (comment "commands it wrote.")
@@ -653,7 +660,14 @@
   (comment "AND A LINE WITH NO GLYPHS WRITES NOTHING, which is a line of")
   (comment "nothing but spaces: `pa-run` drops the trailing ones, so such a")
   (comment "line is a real line with a real height and no marks on it.")
-  (let [^I32 space (tx-space texts box)]
+  (comment "")
+  (comment "AND ONLY THE LINES PLACEMENT `p` HOLDS (D987): the runs are")
+  (comment "positioned in the WHOLE paragraph, so a fragment of a paragraph")
+  (comment "that broke draws its window's lines, moved up by its shift.")
+  (let [^I32 space (tx-space texts box)
+        ^I32 from (rd-lw-at windows p (rd-lw-from))
+        ^I32 to (rd-lw-at windows p (rd-lw-to))
+        ^I32 y (+ y0 (rd-lw-at windows p (rd-lw-shift)))]
     (if (== space (bg-none))
       (return 0))
     (let [^I32 lines (tx-lines texts box)
@@ -667,8 +681,8 @@
         (return 0))
       (comment "UNDERLINE AND OVERLINE BENEATH THE GLYPHS AND LINE-THROUGH")
       (comment "OVER THEM (D904), Appendix E's step 7.")
-      (set wrote (+ wrote (db-strokes texts runs box x y (dk-beneath) quad
-                                      tape)))
+      (set wrote (+ wrote (db-strokes texts runs windows p box x y
+                                      (dk-beneath) quad tape)))
       (comment "ONE GLYPH RUN PER STRETCH OF ONE FACE (D914): a glyph whose")
       (comment "id carries `face + 1` above it is in that face, and one with")
       (comment "nothing above it in the row's -- so a line whose characters")
@@ -677,6 +691,12 @@
       (while (< li lines)
         (do (let [^I32 count (cells-at runs at)
                   ^:mut ^I32 g 0]
+              (if (>= to 0)
+                (if (< li from)
+                  (set g count)))
+              (if (>= to 0)
+                (if (>= li to)
+                  (set g count)))
               (while (< g count)
                 (let [^I32 code (quot (cells-at runs (+ (+ at 1) (* g 3))) 65536)
                       ^:mut ^I32 e (+ g 1)
@@ -694,8 +714,8 @@
                   (set g e)))
               (set at (+ (+ at 1) (* count 3))))
             (set li (+ li 1))))
-      (set wrote (+ wrote (db-strokes texts runs box x y (dk-through) quad
-                                      tape)))
+      (set wrote (+ wrote (db-strokes texts runs windows p box x y
+                                      (dk-through) quad tape)))
       (return wrote))))
 
 (defn ^I32 db-byte [^I32 v]
@@ -1288,7 +1308,8 @@
           (set side (+ side 1)))))
     (return wrote)))
 
-(defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells frags
+(defn ^:pub ^I32 db-page [^Cells order ^Cells placed ^Cells windows
+                          ^Cells frags
                           ^Cells colours ^Cells borders ^Cells radii
                           ^Cells texts
                           ^Cells runs ^Cells images ^Cells lattice
@@ -1377,8 +1398,8 @@
                                                      quad tape)]
                             (set wrote (+ wrote pic))
                             (if (== pic 0)
-                              (let [^I32 g (db-glyphs texts runs box x y quad
-                                                      tape)]
+                              (let [^I32 g (db-glyphs texts runs windows p
+                                                      box x y quad tape)]
                                 (set wrote (+ wrote g)))))))))))) 
           (set i (+ i 1))))
     (return wrote)))
@@ -1393,7 +1414,7 @@
 ;; can only be the walk. And it runs BOTH pages, because `db-page`'s whole job is
 ;; that one order serves every page and a probe over one page would not see it.
 (defn ^:pub ^I32 probe [^:mut ^Cells order ^:mut ^Cells placed
-                        ^:mut ^Cells frags ^:mut ^Cells colours
+                        ^:mut ^Cells windows ^:mut ^Cells frags ^:mut ^Cells colours
                         ^:mut ^Cells borders ^:mut ^Cells radii
                         ^:mut ^Cells texts
                         ^:mut ^Cells runs ^:mut ^Cells images
@@ -1415,6 +1436,8 @@
     (cells-drop colours 0)
     (cells-drop borders 0)
     (cells-drop texts 0)
+    (comment "NO WINDOWS (D987): no paragraph here broke.")
+    (cells-drop windows 0)
     (cells-drop runs 0)
     (cells-drop images 0)
     (cells-drop lattice 0)
@@ -1565,7 +1588,7 @@
     (let [^:mut ^I32 p 0]
       (while (< p 2)
         (do (set acc (+ (* acc 31)
-                        (+ (db-page order placed frags colours borders radii
+                        (+ (db-page order placed windows frags colours borders radii
                                     texts runs images lattice p (wm-horizontal-tb)
                                     path quad tape)
                            1)))
@@ -1579,7 +1602,7 @@
       (comment "in `horizontal-tb` and a probe that never left it could not")
       (comment "tell a converted size from an unconverted one.")
       (set acc (+ (* acc 31)
-                  (+ (db-page order placed frags colours borders radii texts
+                  (+ (db-page order placed windows frags colours borders radii texts
                               runs images lattice 0 (wm-vertical-rl) path quad
                               tape)
                      1)))

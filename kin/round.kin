@@ -65,7 +65,9 @@
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab
-                                      bm-grid-w bm-float bl-line-count]]
+                                      bm-grid-w bm-float bl-line-count
+                                      bl-line-first bl-lines-span
+                                      bl-lines-stride bl-edge-start]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
             [nome.flexmain :refer [mn-spread]]
             [nome.positioned :refer [po-inline po-block po-start po-size
@@ -82,7 +84,7 @@
                                    fr-push fr-no-baseline ff-mode]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [nome.limits :refer [lk-pages]]
-            [nome.lu :refer [lu-none lu-add lu-scale]]
+            [nome.lu :refer [lu-none lu-add lu-scale lu-clamp]]
             [nome.sizing :refer [sz-auto sz-is-auto]]
             [nome.breaks :refer [bk-type-page bk-forces bk-auto bk-combine
                                  bk-left bk-right bk-recto bk-verso]]
@@ -1139,6 +1141,116 @@
 
 (defn ^:pub ^I32 rd-fp-at [^Cells placed ^I32 i ^I32 field]
   (return (cells-at placed (+ (* i (rd-fp-stride)) field))))
+;; ------------------------------------------ a split paragraph's lines (D987)
+;;
+;; A PARAGRAPH'S TEXT IS POSITIONED ONCE, IN ITS WHOLE BORDER BOX, and a
+;; paragraph that breaks has several fragments: the text stage runs before
+;; layout and cannot know where a page will end, so a run, a decoration stroke,
+;; an atomic inline and a link rectangle are each relative to the box as though
+;; it had never broken. Until D987 every placement of the box drew ALL of them,
+;; at ITS origin -- so page two of a split paragraph repeated page one's lines
+;; from its top, and page one drew page two's past its own end.
+;;
+;; SO EACH PLACEMENT OF A PARAGRAPH GETS A WINDOW, five cells: the lines it
+;; holds (`from` and `to`, the incoming and the outgoing token, since for a
+;; paragraph a token counts lines), the band of the WHOLE box's block axis
+;; those lines occupy (`low` and `high`, open-ended at the paragraph's own
+;; start and end so a first or last fragment keeps whatever overhangs it), and
+;; the SHIFT that moves line `from` from where the text stage put it to where
+;; this fragment's lines begin -- its own top edge, which `box-decoration-break`
+;; decides. `to` is -1 for a placement with no window: a box that is not a
+;; paragraph, one that did not break, and any row added after this ran.
+;;
+;; THE INCOMING TOKEN IS THE PREVIOUS PLACEMENT'S OUTGOING ONE, because
+;; `rd-placements` places in page order and a box resumes where it stopped.
+(defn ^:pub ^I32 rd-lw-stride [] (return 5))
+(defn ^:pub ^I32 rd-lw-from [] (return 0))
+(defn ^:pub ^I32 rd-lw-to [] (return 1))
+(defn ^:pub ^I32 rd-lw-low [] (return 2))
+(defn ^:pub ^I32 rd-lw-high [] (return 3))
+(defn ^:pub ^I32 rd-lw-shift [] (return 4))
+
+(defn ^:pub ^I32 rd-lw-at [^Cells windows ^I32 p ^I32 field]
+  (comment "One cell of placement `p`'s window; a row the arena does not")
+  (comment "hold is no window, `to` -1 and every other cell nought.")
+  (let [^I32 at (+ (* p (rd-lw-stride)) field)
+        ^:mut ^I32 absent 0]
+    (if (== field (rd-lw-to))
+      (set absent -1))
+    (if (< p 0)
+      (return absent))
+    (if (>= at (cells-len windows))
+      (return absent))
+    (return (cells-at windows at))))
+
+(defn ^:pub ^I32 rd-lw-holds [^Cells windows ^I32 p ^I32 at ^I32 size]
+  (comment "Whether placement `p` draws a thing at block offset `at`, `size`")
+  (comment "tall, in the WHOLE box: always without a window, and with one")
+  (comment "when its middle is in the window's band.")
+  (if (< (rd-lw-at windows p (rd-lw-to)) 0)
+    (return 1))
+  (let [^I32 mid (+ at (quot size 2))]
+    (if (< mid (rd-lw-at windows p (rd-lw-low)))
+      (return 0))
+    (if (>= mid (rd-lw-at windows p (rd-lw-high)))
+      (return 0))
+    (return 1)))
+
+(defn ^:pub ^I32 rd-line-windows [^Cells frags ^Cells placed ^Cells lines
+                                  ^Cells heights ^Cells model ^Cells brk
+                                  ^:mut ^Cells next ^:mut ^Cells windows]
+  (comment "Every placement's window, in `rd-lw-*`'s five cells; `next` is")
+  (comment "scratch, the line each paragraph resumes at. Answers how many")
+  (comment "placements have one.")
+  (cells-drop windows 0)
+  (cells-drop next 0)
+  (let [^I32 n (rd-fp-count placed)
+        ^I32 nb (quot (cells-len lines) (bl-lines-stride))
+        ^:mut ^I32 b 0
+        ^:mut ^I32 p 0
+        ^:mut ^I32 got 0]
+    (while (< b nb)
+      (do (cells-push next 0)
+          (set b (+ b 1))))
+    (while (< p n)
+      (let [^I32 box (rd-fp-at placed p (rd-fp-box))
+            ^I32 f (rd-fp-at placed p (rd-fp-frag))
+            ^I32 total (bl-line-count lines box)
+            ^:mut ^I32 from 0
+            ^:mut ^I32 to -1
+            ^:mut ^I32 low (lu-none)
+            ^:mut ^I32 high (- 0 (lu-none))
+            ^:mut ^I32 shift 0]
+        (if (> total 0)
+          (if (< box nb)
+            (let [^I32 out (fr-resume-at frags f)
+                  ^I32 first (bl-line-first lines box)
+                  ^I32 edge (lu-clamp (bm-at model box (bm-edges-block-start)))
+                  ^:mut ^I32 end total]
+              (set from (cells-at next box))
+              (if (>= out 0)
+                (set end out))
+              (cells-set next box end)
+              (if (> from 0)
+                (do (set low (lu-add edge (bl-lines-span heights first 0 from)))
+                    (set shift (- (bl-edge-start model brk box 1) low))))
+              (if (< end total)
+                (set high (lu-add edge (bl-lines-span heights first 0 end))))
+              (comment "A PARAGRAPH THAT DID NOT BREAK HAS NO WINDOW, so")
+              (comment "nothing it draws is filtered by a band it never needed.")
+              (if (> from 0)
+                (set to end))
+              (if (< end total)
+                (set to end)))))
+        (cells-push windows from)
+        (cells-push windows to)
+        (cells-push windows low)
+        (cells-push windows high)
+        (cells-push windows shift)
+        (if (>= to 0)
+          (set got (+ got 1)))
+        (set p (+ p 1))))
+    (return got)))
 
 ;; ------------------------------------------------- where a fragment landed
 ;;
@@ -1822,7 +1934,7 @@
                                    ^Cells model ^:mut ^Cells flts ^Cells brk
                                    ^Cells lines ^Cells intr ^Cells heights
                                    ^:mut ^Cells placed ^Cells atomics
-                                   ^I32 mode ^I32 dir]
+                                   ^Cells windows ^I32 mode ^I32 dir]
   (comment "Every inline-block on a line, laid out and placed with everything")
   (comment "inside it (D944): its fragment goes where `pa-place-atomics` put")
   (comment "its border box inside its paragraph, and `rd-place-descend` walks")
@@ -1851,22 +1963,27 @@
                 ^:mut ^I32 p 0]
             (while (< p n0)
               (do (if (== (rd-fp-at placed p (rd-fp-box)) owner)
+                    (if (== (rd-lw-holds windows p (cells-at atomics (+ at 3))
+                                         (cells-at atomics (+ at 5))) 1)
                     (let [^I32 page (rd-fp-at placed p (rd-fp-page))
                           ^I32 x (+ (rd-fp-at placed p (rd-fp-inline))
                                     (cells-at atomics (+ at 2)))
-                          ^I32 y (+ (rd-fp-at placed p (rd-fp-block))
-                                    (cells-at atomics (+ at 3)))]
+                          ^I32 y (+ (+ (rd-fp-at placed p (rd-fp-block))
+                                       (cells-at atomics (+ at 3)))
+                                    (rd-lw-at windows p (rd-lw-shift)))]
                       (rd-place-descend frags links f page x y -1 -1 placed)
                       (set got (+ got 1))
                       (comment "ONE PLACEMENT AND NOT ONE PER FRAGMENT OF")
-                      (comment "THE PARAGRAPH: the row is on one line.")
-                      (set p n0)))
+                      (comment "THE PARAGRAPH: the row is on one line, and")
+                      (comment "the window says which fragment holds it (D987).")
+                      (set p n0))))
                   (set p (+ p 1))))))
         (set r (- r 1))))
     (return got)))
 
 (defn ^:pub ^I32 rd-place-atomics [^:mut ^Cells frags ^:mut ^Cells placed
-                                   ^Cells atomics ^Cells boxes ^Cells model]
+                                   ^Cells atomics ^Cells boxes ^Cells model
+                                   ^Cells windows]
   (comment "An atomic inline's own fragment and placement (D927). Block")
   (comment "layout never sees an inline box -- a paragraph is one fragment and")
   (comment "its lines are the text stage's -- so an `<img>` on a line had no")
@@ -1893,6 +2010,8 @@
           (set p n0))
         (while (< p n0)
           (do (if (== (rd-fp-at placed p (rd-fp-box)) owner)
+                (if (== (rd-lw-holds windows p (cells-at atomics (+ at 3))
+                                     (cells-at atomics (+ at 5))) 1)
                 (let [^I32 f (fr-push frags box (cells-at atomics (+ at 4))
                                       (cells-at atomics (+ at 5)) (wm-horizontal-tb)
                                       0 0 (fr-no-baseline) (fr-no-baseline)
@@ -1900,14 +2019,15 @@
                       ^I32 page (rd-fp-at placed p (rd-fp-page))
                       ^I32 x (+ (rd-fp-at placed p (rd-fp-inline))
                                 (cells-at atomics (+ at 2)))
-                      ^I32 y (+ (rd-fp-at placed p (rd-fp-block))
-                                (cells-at atomics (+ at 3)))]
+                      ^I32 y (+ (+ (rd-fp-at placed p (rd-fp-block))
+                                   (cells-at atomics (+ at 3)))
+                                (rd-lw-at windows p (rd-lw-shift)))]
                   (cells-push placed page)
                   (cells-push placed box)
                   (cells-push placed f)
                   (cells-push placed x)
                   (cells-push placed y)
-                  (set got (+ got 1))))
+                  (set got (+ got 1)))))
               (set p (+ p 1))))
         (set r (+ r 1))))
     (return got)))
@@ -2212,7 +2332,8 @@
 
 (defn ^:pub ^I32 rd-link-stride [] (return 6))
 
-(defn ^:pub ^I32 rd-place-links [^Cells placed ^Cells links ^:mut ^Cells out]
+(defn ^:pub ^I32 rd-place-links [^Cells placed ^Cells windows ^Cells links
+                                ^:mut ^Cells out]
   (comment "Every link rectangle on its page (D956). `links` is the text")
   (comment "pass's rows -- the `<a>` element, the paragraph whose line it is")
   (comment "on, and the rectangle in that paragraph's border box -- and each")
@@ -2231,15 +2352,18 @@
             ^:mut ^I32 p 0]
         (while (< p n0)
           (do (if (== (rd-fp-at placed p (rd-fp-box)) para)
+                (if (== (rd-lw-holds windows p (cells-at links (+ at 3))
+                                     (cells-at links (+ at 5))) 1)
                 (do (cells-push out (rd-fp-at placed p (rd-fp-page)))
                     (cells-push out (cells-at links at))
                     (cells-push out (+ (rd-fp-at placed p (rd-fp-inline))
                                        (cells-at links (+ at 2))))
-                    (cells-push out (+ (rd-fp-at placed p (rd-fp-block))
-                                       (cells-at links (+ at 3))))
+                    (cells-push out (+ (+ (rd-fp-at placed p (rd-fp-block))
+                                          (cells-at links (+ at 3)))
+                                       (rd-lw-at windows p (rd-lw-shift))))
                     (cells-push out (cells-at links (+ at 4)))
                     (cells-push out (cells-at links (+ at 5)))
-                    (set got (+ got 1))))
+                    (set got (+ got 1)))))
               (set p (+ p 1))))
         (set r (+ r 1))))
     (return got)))

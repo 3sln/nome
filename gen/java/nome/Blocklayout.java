@@ -1839,8 +1839,11 @@ public final class Blocklayout {
     public static int blPendPara(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int para, int pavail, int top, int kind, int mode, int dir) {
         // The floats a paragraph that ENDED on an earlier page deferred,
         // placed at `top` in `box`'s walk WITHOUT a fragment of the
-        // paragraph: every fragment of a paragraph draws its text, so a
-        // continuation holding no line would draw it again. The arena goes
+        // paragraph: the paragraph has ended, and a continuation holding no
+        // line would still be a box -- its background, and with `slice` its
+        // end border, drawn a second time. (D986 also gave a reason D987
+        // removed: a fragment no longer draws lines outside its window.)
+        // The arena goes
         // into the paragraph's frame and back, as `bl-kid` moves it, and
         // what was buffered against the paragraph's border box is moved
         // into `box`'s. Answers how many it placed.

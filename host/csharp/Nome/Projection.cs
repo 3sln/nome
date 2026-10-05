@@ -21,6 +21,8 @@ public sealed class Projection {
     /// between rounds.
     private readonly nome.Port.Cells frags;
     private readonly nome.Port.Cells placed;
+    /// AND EACH PLACEMENT'S LINE WINDOW (D987), `RdLineWindows`.
+    private readonly nome.Port.Cells windows;
     private readonly int mode;
     /// AND THE TEXT, which is the TEXT stage's output rather than a round's.
     private readonly nome.Port.Cells texts;
@@ -39,7 +41,8 @@ public sealed class Projection {
 
     internal Projection(nome.Port.Cells state, int boxes, int pages, int rounds,
                         bool settled, nome.Port.Cells frags,
-                        nome.Port.Cells placed, int mode,
+                        nome.Port.Cells placed, nome.Port.Cells windows,
+                        int mode,
                         nome.Port.Cells texts, nome.Port.Cells runs,
                         nome.Port.Cells uni, int inlineSize, int firstRoom,
                         int nextRoom, nome.Port.Cells geo, int prog) {
@@ -50,6 +53,7 @@ public sealed class Projection {
         this.settled = settled;
         this.frags = frags;
         this.placed = placed;
+        this.windows = windows;
         this.mode = mode;
         this.texts = texts;
         this.runs = runs;
@@ -88,6 +92,7 @@ public sealed class Projection {
     /// <summary>The TEXT stage's glyph-and-character pairs.</summary>
     public nome.Port.Cells UniPairs() { return uni; }
     internal nome.Port.Cells PlacedArena() { return placed; }
+    internal nome.Port.Cells WindowsArena() { return windows; }
 
     /// <summary>A page's block room. THE FIRST PAGE MAY DIFFER FROM THE
     /// REST.</summary>
@@ -146,7 +151,7 @@ public sealed class Projection {
         // count ahead of it. Cells only push.
         nome.Port.Cells path = nome.Port.NewCells();
         nome.Port.Cells quad = nome.Port.NewCells();
-        return nome.Dlbuild.DbPage(steps, placed, frags, colours, borders, radii, texts,
+        return nome.Dlbuild.DbPage(steps, placed, windows, frags, colours, borders, radii, texts,
             runs, images, lattice, page, mode, path, quad, tape);
     }
 

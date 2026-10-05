@@ -1279,7 +1279,7 @@
 ;; and a box whose collapsing changed halfway down would be a box whose
 ;; children moved because of where the page ended.
 
-(defn ^I32 bl-edge-start [^Cells model ^Cells brk ^I32 box ^I32 resumed]
+(defn ^:pub ^I32 bl-edge-start [^Cells model ^Cells brk ^I32 box ^I32 resumed]
   (comment "The block-start border and padding THIS fragment carries.")
   (let [^I32 edge (lu-clamp (bm-at model box (bm-edges-block-start)))]
     (if (== resumed 0)
@@ -2291,8 +2291,11 @@
                          ^I32 mode ^I32 dir]
   (comment "The floats a paragraph that ENDED on an earlier page deferred,")
   (comment "placed at `top` in `box`'s walk WITHOUT a fragment of the")
-  (comment "paragraph: every fragment of a paragraph draws its text, so a")
-  (comment "continuation holding no line would draw it again. The arena goes")
+  (comment "paragraph: the paragraph has ended, and a continuation holding no")
+  (comment "line would still be a box -- its background, and with `slice` its")
+  (comment "end border, drawn a second time. (D986 also gave a reason D987")
+  (comment "removed: a fragment no longer draws lines outside its window.)")
+  (comment "The arena goes")
   (comment "into the paragraph's frame and back, as `bl-kid` moves it, and")
   (comment "what was buffered against the paragraph's border box is moved")
   (comment "into `box`'s. Answers how many it placed.")

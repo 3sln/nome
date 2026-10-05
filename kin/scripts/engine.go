@@ -6899,6 +6899,50 @@ func main() {
 			// this one. `ab` beside it, one page.
 			check("and a float taller than the page at its top overflows in place",
 				paged(bfl("150px")+`<p>ab</p>`), "F0,0 G3200,995")
+			// --- D987: A SPLIT PARAGRAPH DRAWS ONLY ITS OWN LINES ON EACH
+			// PAGE. Eight one-word lines of 20px on 100px pages: five, then
+			// three. Until D987 both pages drew all eight, page two from its
+			// top -- the runs are positioned in the WHOLE paragraph, and every
+			// placement drew every one of them.
+			w20 := `<p style="width:20px`
+			words := `">aa bb cc dd ee ff gg hh</p>`
+			check("a paragraph split across two pages draws each line once, on its own page",
+				paged(w20+words), "G0,995 G0,2275 G0,3555 G0,4835 G0,6115 | G0,995 G0,2275 G0,3555")
+			// AND THE CONTINUATION STARTS AT THE PAGE'S TOP, its top padding
+			// sliced off (§4.3): 10px of padding leaves four lines on page one.
+			check("and its continuation starts at the page's top, its top padding sliced off",
+				paged(w20+`;padding-top:10px`+words),
+				"G0,1635 G0,2915 G0,4195 G0,5475 | G0,995 G0,2275 G0,3555 G0,4835")
+			// AND A DECORATION GOES WITH ITS LINE: one underline a line, five
+			// and three.
+			check("and an underline is drawn under its own fragment's lines only",
+				paged(w20+`;text-decoration:underline`+words),
+				"F0,1104 F0,2384 F0,3664 F0,4944 F0,6224 G0,995 G0,2275 G0,3555 G0,4835 G0,6115 | "+
+					"F0,1104 F0,2384 F0,3664 G0,995 G0,2275 G0,3555")
+			// AND SO DOES WHAT SITS ON A LINE: an inline-block and an image on
+			// `gg`'s line, the seventh, are drawn once, on page two, beside it.
+			ib := `<span style="display:inline-block;width:10px;height:10px;background-color:#00ff00"></span>`
+			check("and an inline-block on a later line is drawn on the page holding its line",
+				paged(w20+`">aa bb cc dd ee ff gg `+ib+`</p>`),
+				"G0,995 G0,2275 G0,3555 G0,4835 G0,6115 | G0,995 G0,2275 F0,2628")
+			check("and so is an image",
+				paged(w20+`">aa bb cc dd ee ff gg <img style="width:10px;height:10px;background-color:#00ff00"></p>`),
+				"G0,995 G0,2275 G0,3555 G0,4835 G0,6115 | G0,995 G0,2275 F0,2628")
+			// AND A LINK IS A RECTANGLE A LINE, EIGHT, and not eight on each page.
+			{
+				d := g.Expand(`<html><head><style>` + fontCSS +
+					`body{margin:0;display:contents}` +
+					`p{font:16px A;line-height:20px;width:20px;margin:0}` +
+					`</style></head><body><p><a href="https://example.com/">aa bb cc dd ee ff gg hh</a></p></body></html>`)
+				d.Resolve(g)
+				pr := g.Project(d, nomeapi.Medium{
+					Inline: 40800, FirstRoom: 6400, NextRoom: 6400,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+				})
+				pdf := string(readable(g.Emit(pr, d)))
+				check("and a link across a split paragraph is one rectangle a line in all",
+					fmt.Sprint(pr.Pages(), strings.Count(pdf, "/Subtype /Link")), "2 8")
+			}
 		}
 	}
 
