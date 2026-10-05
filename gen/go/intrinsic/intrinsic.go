@@ -148,6 +148,91 @@ func InOuter(model *port.Cells, box int32, inner int32) int32 {
 	return lu.LuAdd(lu.LuAdd(lu.LuAdd(lu.LuAdd(inner, inMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()))), inMargin(blocklayout.BmAt(model, box, blocklayout.BmMarginInlineEnd()))), lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart()))), lu.LuClamp(blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd())))
 }
 
+func inIsFloat(facts *port.Cells, model *port.Cells, kid int32) int32 {
+	// Whether `kid` is a float: out of flow (`af-flow` 0) AND
+	// `bm-float` not 0. `af-flow` alone cannot tell a float from an
+	// abspos box -- both are 0 -- so this is the one extra read that
+	// singles a float out (D976).
+	if adjoin.AfAt(facts, kid, adjoin.AfFlow()) != 0 {
+		return 0
+	}
+	if blocklayout.BmAt(model, kid, blocklayout.BmFloat()) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func inCounts(facts *port.Cells, model *port.Cells, kid int32) int32 {
+	// Whether `kid` contributes to its container's intrinsic size at
+	// all: every in-flow child, css-sizing-3 §5.2.1's own rule, and now
+	// a float beside them (D982) -- the one out-of-flow child this fold
+	// does not skip. An abspos child is still left out: it is sized
+	// against its containing block, never against its parent's content.
+	if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+		return 1
+	}
+	return inIsFloat(facts, model, kid)
+}
+
+func inInnerMin(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, field int32) int32 {
+	// Min-content's fold: the largest of every counted child's outer
+	// contribution. A float counts alongside the in-flow (D982) -- it
+	// still forces the column it sits in to be at least as wide as
+	// itself -- and there is no run to sum here, unlike max-content:
+	// the narrowest a container can be is set by its widest child alone,
+	// whichever child that is.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var wide int32 = 0
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if inCounts(facts, model, kid) == 1 {
+			var inner int32 = InInner(boxes, kids, facts, model, intr, kid, field)
+			wide = lu.LuMax(wide, InOuter(model, kid, inner))
+		}
+		k += 1
+	}
+	return wide
+}
+
+func inInnerMax(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, field int32) int32 {
+	// Max-content's fold. Consecutive floats sit side by side, so their
+	// outer max widths SUM into a RUN rather than taking the largest:
+	// the widest line through them is their total width. The run resets
+	// at a child with `clear` -- a cleared float drops below the ones
+	// before it, so it starts a run of its own -- and at an in-flow
+	// block, whose own contribution is `max(run, its own outer max)`
+	// rather than the run plus it: the block's line boxes make room for
+	// the floats beside them instead of being pushed past them (Blink;
+	// css-sizing-3 is silent on the mixed case). A run left dangling at
+	// the end -- no in-flow block ever closed it -- still has to reach
+	// `wide`.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var wide int32 = 0
+	var run int32 = 0
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if inCounts(facts, model, kid) == 1 {
+			if adjoin.AfAt(facts, kid, adjoin.AfClear()) != 0 {
+				wide = lu.LuMax(wide, run)
+				run = 0
+			}
+			var inner int32 = InInner(boxes, kids, facts, model, intr, kid, field)
+			var outer int32 = InOuter(model, kid, inner)
+			if inIsFloat(facts, model, kid) == 1 {
+				run = lu.LuAdd(run, outer)
+			} else {
+				wide = lu.LuMax(wide, lu.LuMax(run, outer))
+				run = 0
+			}
+		}
+		k += 1
+	}
+	wide = lu.LuMax(wide, run)
+	return wide
+}
+
 func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, intr *port.Cells, box int32, field int32) int32 {
 	// A box's own intrinsic inline size -- its CONTENT size, which
 	// `in-outer` then wraps.
@@ -162,6 +247,11 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	// fold over its children, which is the one place this walk asks
 	// `nome.para` a question: `pa-context` is what tells the two apart,
 	// and after `bt-build` every box is one or the other.
+	//
+	// MIN AND MAX ARE TWO DIFFERENT FOLDS ONCE FLOATS ARE IN THEM --
+	// min is still the largest child, but max sums a run of floats --
+	// so `field` now picks the fold and not just the cell read at the
+	// bottom of it.
 	var said int32 = blocklayout.BmInlineOf(model, box)
 	if sizing.SzIsAuto(said) == 0 {
 		return lu.LuClamp(said)
@@ -169,18 +259,10 @@ func InInner(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port
 	if para.PaContext(boxes, kids, facts, box) == 1 {
 		return InAt(intr, box, field)
 	}
-	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
-	var wide int32 = 0
-	var k int32 = 0
-	for k < n {
-		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
-			var inner int32 = InInner(boxes, kids, facts, model, intr, kid, field)
-			wide = lu.LuMax(wide, InOuter(model, kid, inner))
-		}
-		k += 1
+	if field == InMax() {
+		return inInnerMax(boxes, kids, facts, model, intr, box, field)
 	}
-	return wide
+	return inInnerMin(boxes, kids, facts, model, intr, box, field)
 }
 
 func inSet(intr *port.Cells, box int32, minc int32, maxc int32) int32 {
@@ -225,17 +307,29 @@ func InFill(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.
 	var many int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var wmin int32 = 0
 	var wmax int32 = 0
+	var run int32 = 0
 	var c int32 = 0
 	for c < many {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, c)
-		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+		if inCounts(facts, model, kid) == 1 {
+			if adjoin.AfAt(facts, kid, adjoin.AfClear()) != 0 {
+				wmax = lu.LuMax(wmax, run)
+				run = 0
+			}
 			var kmin int32 = InAt(intr, kid, InMin())
 			wmin = lu.LuMax(wmin, InOuter(model, kid, kmin))
 			var kmax int32 = InAt(intr, kid, InMax())
-			wmax = lu.LuMax(wmax, InOuter(model, kid, kmax))
+			var komax int32 = InOuter(model, kid, kmax)
+			if inIsFloat(facts, model, kid) == 1 {
+				run = lu.LuAdd(run, komax)
+			} else {
+				wmax = lu.LuMax(wmax, lu.LuMax(run, komax))
+				run = 0
+			}
 		}
 		c += 1
 	}
+	wmax = lu.LuMax(wmax, run)
 	inSet(intr, box, wmin, wmax)
 	return 0
 }

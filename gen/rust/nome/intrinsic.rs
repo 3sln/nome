@@ -129,6 +129,87 @@ pub fn in_outer(model: &mut crate::port::Cells, r#box: i32, inner: i32) -> i32 {
     // much space there has to be.
     return lu_add(lu_add(lu_add(lu_add(inner, in_margin(bm_at(model, r#box, bm_margin_inline_start()))), in_margin(bm_at(model, r#box, bm_margin_inline_end()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
 }
+pub(crate) fn in_is_float(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32) -> i32 {
+    // Whether `kid` is a float: out of flow (`af-flow` 0) AND
+    // `bm-float` not 0. `af-flow` alone cannot tell a float from an
+    // abspos box -- both are 0 -- so this is the one extra read that
+    // singles a float out (D976).
+    if af_at(facts, kid, af_flow()) != 0 {
+        return 0;
+    }
+    if bm_at(model, kid, bm_float()) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub(crate) fn in_counts(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32) -> i32 {
+    // Whether `kid` contributes to its container's intrinsic size at
+    // all: every in-flow child, css-sizing-3 §5.2.1's own rule, and now
+    // a float beside them (D982) -- the one out-of-flow child this fold
+    // does not skip. An abspos child is still left out: it is sized
+    // against its containing block, never against its parent's content.
+    if af_at(facts, kid, af_flow()) == 1 {
+        return 1;
+    }
+    return in_is_float(facts, model, kid);
+}
+pub(crate) fn in_inner_min(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // Min-content's fold: the largest of every counted child's outer
+    // contribution. A float counts alongside the in-flow (D982) -- it
+    // still forces the column it sits in to be at least as wide as
+    // itself -- and there is no run to sum here, unlike max-content:
+    // the narrowest a container can be is set by its widest child alone,
+    // whichever child that is.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut wide: i32 = 0;
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if in_counts(facts, model, kid) == 1 {
+            let inner: i32 = in_inner(boxes, kids, facts, model, intr, kid, field);
+            wide = lu_max(wide, in_outer(model, kid, inner));
+        }
+        k += 1;
+    }
+    return wide;
+}
+pub(crate) fn in_inner_max(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
+    // Max-content's fold. Consecutive floats sit side by side, so their
+    // outer max widths SUM into a RUN rather than taking the largest:
+    // the widest line through them is their total width. The run resets
+    // at a child with `clear` -- a cleared float drops below the ones
+    // before it, so it starts a run of its own -- and at an in-flow
+    // block, whose own contribution is `max(run, its own outer max)`
+    // rather than the run plus it: the block's line boxes make room for
+    // the floats beside them instead of being pushed past them (Blink;
+    // css-sizing-3 is silent on the mixed case). A run left dangling at
+    // the end -- no in-flow block ever closed it -- still has to reach
+    // `wide`.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut wide: i32 = 0;
+    let mut run: i32 = 0;
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if in_counts(facts, model, kid) == 1 {
+            if af_at(facts, kid, af_clear()) != 0 {
+                wide = lu_max(wide, run);
+                run = 0;
+            }
+            let inner: i32 = in_inner(boxes, kids, facts, model, intr, kid, field);
+            let outer: i32 = in_outer(model, kid, inner);
+            if in_is_float(facts, model, kid) == 1 {
+                run = lu_add(run, outer);
+            } else {
+                wide = lu_max(wide, lu_max(run, outer));
+                run = 0;
+            }
+        }
+        k += 1;
+    }
+    wide = lu_max(wide, run);
+    return wide;
+}
 pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, intr: &mut crate::port::Cells, r#box: i32, field: i32) -> i32 {
     // A box's own intrinsic inline size -- its CONTENT size, which
     // `in-outer` then wraps.
@@ -143,6 +224,11 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
     // fold over its children, which is the one place this walk asks
     // `nome.para` a question: `pa-context` is what tells the two apart,
     // and after `bt-build` every box is one or the other.
+    // 
+    // MIN AND MAX ARE TWO DIFFERENT FOLDS ONCE FLOATS ARE IN THEM --
+    // min is still the largest child, but max sums a run of floats --
+    // so `field` now picks the fold and not just the cell read at the
+    // bottom of it.
     let said: i32 = bm_inline_of(model, r#box);
     if sz_is_auto(said) == 0 {
         return lu_clamp(said);
@@ -150,18 +236,10 @@ pub fn in_inner(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f
     if pa_context(boxes, kids, facts, r#box) == 1 {
         return in_at(intr, r#box, field);
     }
-    let n: i32 = bx_at(boxes, r#box, bf_count());
-    let mut wide: i32 = 0;
-    let mut k: i32 = 0;
-    while k < n {
-        let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        if af_at(facts, kid, af_flow()) == 1 {
-            let inner: i32 = in_inner(boxes, kids, facts, model, intr, kid, field);
-            wide = lu_max(wide, in_outer(model, kid, inner));
-        }
-        k += 1;
+    if field == in_max() {
+        return in_inner_max(boxes, kids, facts, model, intr, r#box, field);
     }
-    return wide;
+    return in_inner_min(boxes, kids, facts, model, intr, r#box, field);
 }
 pub(crate) fn in_set(mut intr: &mut crate::port::Cells, r#box: i32, minc: i32, maxc: i32) -> i32 {
     // Write one box's row, growing the arena to reach it. A caller that
@@ -204,17 +282,29 @@ pub fn in_fill(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, fa
     let many: i32 = bx_at(boxes, r#box, bf_count());
     let mut wmin: i32 = 0;
     let mut wmax: i32 = 0;
+    let mut run: i32 = 0;
     let mut c: i32 = 0;
     while c < many {
         let kid: i32 = bx_kid(boxes, kids, r#box, c);
-        if af_at(facts, kid, af_flow()) == 1 {
+        if in_counts(facts, model, kid) == 1 {
+            if af_at(facts, kid, af_clear()) != 0 {
+                wmax = lu_max(wmax, run);
+                run = 0;
+            }
             let kmin: i32 = in_at(intr, kid, in_min());
             wmin = lu_max(wmin, in_outer(model, kid, kmin));
             let kmax: i32 = in_at(intr, kid, in_max());
-            wmax = lu_max(wmax, in_outer(model, kid, kmax));
+            let komax: i32 = in_outer(model, kid, kmax);
+            if in_is_float(facts, model, kid) == 1 {
+                run = lu_add(run, komax);
+            } else {
+                wmax = lu_max(wmax, lu_max(run, komax));
+                run = 0;
+            }
         }
         c += 1;
     }
+    wmax = lu_max(wmax, run);
     in_set(intr, r#box, wmin, wmax);
     return 0;
 }

@@ -222,6 +222,92 @@ public static class Intrinsictest {
         nome.Port.AssertEq(Intrinsic.InMaxContent(boxes, kids, facts, model, intr, 0), 3200, "a floated or positioned child is not in the fold");
     }
     [Xunit.Fact]
+    public static void TestAFloatContributesToIntrinsicSizes() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        FourBoxes(boxes, kids, facts, model, 0, 0, 320, 0);
+        Blocklayout.BmSetFloat(model, 1, 1);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 640, 12800);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 0, 0);
+        Intrinsic.InPush(intr, 0, 0);
+        nome.Port.AssertEq(Intrinsic.InMinContent(boxes, kids, facts, model, intr, 0), 640, "the float's own minimum now beats the 320-wide block");
+        nome.Port.AssertEq(Intrinsic.InMaxContent(boxes, kids, facts, model, intr, 0), 12800, "and so does its preference");
+    }
+    internal static int FloatRunBoxes(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int clear2) {
+        nome.Port.CellsDrop(boxes, 0);
+        nome.Port.CellsDrop(kids, 0);
+        nome.Port.CellsDrop(facts, 0);
+        nome.Port.CellsDrop(model, 0);
+        nome.Port.CellsPush(kids, 1);
+        nome.Port.CellsPush(kids, 2);
+        nome.Port.CellsPush(kids, 3);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, Display.OtBlock());
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 3);
+        nome.Port.CellsPush(boxes, -1);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, Display.OtBlock());
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, -1);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, Display.OtBlock());
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, -1);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, Display.OtBlock());
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, -1);
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);
+        Adjoin.AfPush(facts, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+        Adjoin.AfPush(facts, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, clear2);
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), Sizing.SzAuto());
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), 100);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), 50);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Sizing.SzAuto(), 30);
+        Blocklayout.BmSetFloat(model, 1, 1);
+        Blocklayout.BmSetFloat(model, 2, 1);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestConsecutiveFloatsSumIntoARun() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        FloatRunBoxes(boxes, kids, facts, model, 0);
+        nome.Port.AssertEq(Intrinsic.InMinContent(boxes, kids, facts, model, intr, 0), 100, "min is still the largest child, the first float's 100");
+        nome.Port.AssertEq(Intrinsic.InMaxContent(boxes, kids, facts, model, intr, 0), 150, "max sums the run: 100 and 50 is 150, past the block's 30");
+    }
+    [Xunit.Fact]
+    public static void TestClearResetsTheFloatRun() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells intr = nome.Port.NewCells();
+        FloatRunBoxes(boxes, kids, facts, model, 1);
+        nome.Port.AssertEq(Intrinsic.InMaxContent(boxes, kids, facts, model, intr, 0), 100, "the cleared float starts its own run: max(100, max(50, 30))");
+    }
+    [Xunit.Fact]
     public static void TestShrinkToFit() {
         nome.Port.AssertEq(Intrinsic.InShrinkToFit(25600, 640, 12800), 12800, "a wide room gives the preferred width");
         nome.Port.AssertEq(Intrinsic.InShrinkToFit(6400, 640, 12800), 6400, "a narrow room gives the room");

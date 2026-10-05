@@ -225,6 +225,92 @@ fn test_an_out_of_flow_child_contributes_nothing() {
     crate::port::assert_eq(in_max_content(boxes, kids, facts, model, intr, 0), 3200, "a floated or positioned child is not in the fold");
 }
 #[test]
+fn test_a_float_contributes_to_intrinsic_sizes() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    four_boxes(boxes, kids, facts, model, 0, 0, 320, 0);
+    bm_set_float(model, 1, 1);
+    in_push(intr, 0, 0);
+    in_push(intr, 640, 12800);
+    in_push(intr, 0, 0);
+    in_push(intr, 0, 0);
+    in_push(intr, 0, 0);
+    crate::port::assert_eq(in_min_content(boxes, kids, facts, model, intr, 0), 640, "the float's own minimum now beats the 320-wide block");
+    crate::port::assert_eq(in_max_content(boxes, kids, facts, model, intr, 0), 12800, "and so does its preference");
+}
+pub(crate) fn float_run_boxes(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, clear2: i32) -> i32 {
+    crate::port::cells_drop(boxes, 0);
+    crate::port::cells_drop(kids, 0);
+    crate::port::cells_drop(facts, 0);
+    crate::port::cells_drop(model, 0);
+    crate::port::cells_push(kids, 1);
+    crate::port::cells_push(kids, 2);
+    crate::port::cells_push(kids, 3);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, ot_block());
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 3);
+    crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, ot_block());
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, ot_block());
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, -1);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, ot_block());
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, -1);
+    af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0);
+    af_push(facts, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+    af_push(facts, 0, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, clear2);
+    af_push(facts, 1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), sz_auto());
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), 100);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), 50);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, sz_auto(), 30);
+    bm_set_float(model, 1, 1);
+    bm_set_float(model, 2, 1);
+    return 0;
+}
+#[test]
+fn test_consecutive_floats_sum_into_a_run() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    float_run_boxes(boxes, kids, facts, model, 0);
+    crate::port::assert_eq(in_min_content(boxes, kids, facts, model, intr, 0), 100, "min is still the largest child, the first float's 100");
+    crate::port::assert_eq(in_max_content(boxes, kids, facts, model, intr, 0), 150, "max sums the run: 100 and 50 is 150, past the block's 30");
+}
+#[test]
+fn test_clear_resets_the_float_run() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let intr: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    float_run_boxes(boxes, kids, facts, model, 1);
+    crate::port::assert_eq(in_max_content(boxes, kids, facts, model, intr, 0), 100, "the cleared float starts its own run: max(100, max(50, 30))");
+}
+#[test]
 fn test_shrink_to_fit() {
     crate::port::assert_eq(in_shrink_to_fit(25600, 640, 12800), 12800, "a wide room gives the preferred width");
     crate::port::assert_eq(in_shrink_to_fit(6400, 640, 12800), 6400, "a narrow room gives the room");

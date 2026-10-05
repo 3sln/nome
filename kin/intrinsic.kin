@@ -44,9 +44,20 @@
 ;; arena instead, which is the same seam the line counts came through and the
 ;; same reason: what sits between two stages is the caller's.
 ;;
-;; WHAT IS NOT HERE, named rather than discovered: FLOATS, whose contribution
-;; css-sizing-3 folds into their container's intrinsic sizes and this fold
-;; skips with every other out-of-flow child; PERCENTAGES, which resolve against
+;; A FLOAT COUNTS TOWARD ITS CONTAINER'S INTRINSIC SIZES (D982), the one
+;; out-of-flow child css-sizing-3 does not skip: `af-flow` alone cannot tell a
+;; float from an abspos box, both 0, so the fold also reads `bm-float` (D976)
+;; to single it out. Min-content takes the largest of every counted child's
+;; outer size, floats included. Max-content is not that fold for floats:
+;; consecutive floats sit side by side, so their outer max widths SUM into a
+;; run, and the run resets at a child with `clear` (a cleared float drops
+;; below the ones before it) and at an in-flow block, whose own contribution
+;; is `max(run, its own outer max)` rather than the run plus it -- the block's
+;; line boxes make room for the floats beside them instead of being pushed
+;; past them, which is Blink's behaviour and not CSS-sizing-3's own prose (it
+;; is silent on the mixed case).
+;;
+;; WHAT IS NOT HERE, named rather than discovered: PERCENTAGES, which resolve against
 ;; a size that does not exist yet and which §5.2.1 says to treat as `auto`;
 ;; and the INLINE-SIZE CLAMPS, which the box model row DOES carry since D755 --
 ;; so what is missing here is no longer a pair of cells but a SENTENCE: clamping
@@ -60,8 +71,8 @@
                                cells-set]]
             [nome.lu :refer [lu-add lu-clamp lu-limit lu-max lu-min]]
             [nome.boxtree :refer [bx-at bx-kid bf-count]]
-            [nome.adjoin :refer [af-at af-flow af-push]]
-            [nome.blocklayout :refer [bm-at bm-inline-of bm-push
+            [nome.adjoin :refer [af-at af-flow af-clear af-push]]
+            [nome.blocklayout :refer [bm-at bm-inline-of bm-push bm-float
                                       bm-margin-inline-start
                                       bm-margin-inline-end
                                       bm-edges-inline-start
@@ -72,8 +83,8 @@
             [nome.lines :refer [ln-line-count ln-line-width ln-ow-normal
                                 ln-ow-anywhere]]
             [nome.para :refer [pa-context pa-lines pa-lines-t]]
-            [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot]]))
+            [kin.lang :refer [defn declarefn return let set while if comment
+                              do + - * < > <= >= == != quot]]))
 
 ;; ------------------------------------------------------------- the arena
 ;;
@@ -221,6 +232,92 @@
                                      (bm-edges-inline-start))))
                   (lu-clamp (bm-at model box (bm-edges-inline-end))))))
 
+(defn ^I32 in-is-float [^Cells facts ^Cells model ^I32 kid]
+  (comment "Whether `kid` is a float: out of flow (`af-flow` 0) AND")
+  (comment "`bm-float` not 0. `af-flow` alone cannot tell a float from an")
+  (comment "abspos box -- both are 0 -- so this is the one extra read that")
+  (comment "singles a float out (D976).")
+  (if (!= (af-at facts kid (af-flow)) 0)
+    (return 0))
+  (if (== (bm-at model kid (bm-float)) 0)
+    (return 0))
+  (return 1))
+
+(defn ^I32 in-counts [^Cells facts ^Cells model ^I32 kid]
+  (comment "Whether `kid` contributes to its container's intrinsic size at")
+  (comment "all: every in-flow child, css-sizing-3 §5.2.1's own rule, and now")
+  (comment "a float beside them (D982) -- the one out-of-flow child this fold")
+  (comment "does not skip. An abspos child is still left out: it is sized")
+  (comment "against its containing block, never against its parent's content.")
+  (if (== (af-at facts kid (af-flow)) 1)
+    (return 1))
+  (return (in-is-float facts model kid)))
+
+;; `in-inner` AND THESE TWO FOLDS CALL EACH OTHER: `in-inner` DISPATCHES TO
+;; ONE OF THEM, AND EACH OF THEM RECURSES BACK INTO `in-inner` FOR A CHILD --
+;; so one of the three has to be declared before it is defined, the same
+;; shape `bl-layout` and its own mutual walk have.
+(declarefn in-inner)
+
+(defn ^I32 in-inner-min [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                         ^Cells intr ^I32 box ^I32 field]
+  (comment "Min-content's fold: the largest of every counted child's outer")
+  (comment "contribution. A float counts alongside the in-flow (D982) -- it")
+  (comment "still forces the column it sits in to be at least as wide as")
+  (comment "itself -- and there is no run to sum here, unlike max-content:")
+  (comment "the narrowest a container can be is set by its widest child alone,")
+  (comment "whichever child that is.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 wide 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (in-counts facts model kid) 1)
+              ;; Bound to a local: the recursive call reads `model` and so
+              ;; does `in-outer`, and Rust will not lend one arena twice in
+              ;; one call -- the same E0499 every walk in this engine dodges.
+              (let [^I32 inner (in-inner boxes kids facts model intr kid
+                                         field)]
+                (set wide (lu-max wide (in-outer model kid inner))))))
+          (set k (+ k 1))))
+    (return wide)))
+
+(defn ^I32 in-inner-max [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                         ^Cells intr ^I32 box ^I32 field]
+  (comment "Max-content's fold. Consecutive floats sit side by side, so their")
+  (comment "outer max widths SUM into a RUN rather than taking the largest:")
+  (comment "the widest line through them is their total width. The run resets")
+  (comment "at a child with `clear` -- a cleared float drops below the ones")
+  (comment "before it, so it starts a run of its own -- and at an in-flow")
+  (comment "block, whose own contribution is `max(run, its own outer max)`")
+  (comment "rather than the run plus it: the block's line boxes make room for")
+  (comment "the floats beside them instead of being pushed past them (Blink;")
+  (comment "css-sizing-3 is silent on the mixed case). A run left dangling at")
+  (comment "the end -- no in-flow block ever closed it -- still has to reach")
+  (comment "`wide`.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 wide 0
+        ^:mut ^I32 run 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (in-counts facts model kid) 1)
+              (do (if (!= (af-at facts kid (af-clear)) 0)
+                    (do (set wide (lu-max wide run))
+                        (set run 0)))
+                  ;; Bound to a local for the same reason `in-inner-min` binds
+                  ;; one: Rust will not lend `model` twice in one call.
+                  (let [^I32 inner (in-inner boxes kids facts model intr kid
+                                             field)
+                        ^I32 outer (in-outer model kid inner)]
+                    (if (== (in-is-float facts model kid) 1)
+                      (set run (lu-add run outer))
+                      (do (set wide (lu-max wide (lu-max run outer)))
+                          (set run 0)))))))
+          (set k (+ k 1))))
+    (set wide (lu-max wide run))
+    (return wide)))
+
 (defn ^:pub ^I32 in-inner [^Cells boxes ^Cells kids ^Cells facts ^Cells model
                            ^Cells intr ^I32 box ^I32 field]
   (comment "A box's own intrinsic inline size -- its CONTENT size, which")
@@ -236,25 +333,19 @@
   (comment "fold over its children, which is the one place this walk asks")
   (comment "`nome.para` a question: `pa-context` is what tells the two apart,")
   (comment "and after `bt-build` every box is one or the other.")
+  (comment "")
+  (comment "MIN AND MAX ARE TWO DIFFERENT FOLDS ONCE FLOATS ARE IN THEM --")
+  (comment "min is still the largest child, but max sums a run of floats --")
+  (comment "so `field` now picks the fold and not just the cell read at the")
+  (comment "bottom of it.")
   (let [^I32 said (bm-inline-of model box)]
     (if (== (sz-is-auto said) 0)
       (return (lu-clamp said))))
   (if (== (pa-context boxes kids facts box) 1)
     (return (in-at intr box field)))
-  (let [^I32 n (bx-at boxes box (bf-count))
-        ^:mut ^I32 wide 0
-        ^:mut ^I32 k 0]
-    (while (< k n)
-      (do (let [^I32 kid (bx-kid boxes kids box k)]
-            (if (== (af-at facts kid (af-flow)) 1)
-              ;; Bound to a local: the recursive call reads `model` and so
-              ;; does `in-outer`, and Rust will not lend one arena twice in
-              ;; one call -- the same E0499 every walk in this engine dodges.
-              (let [^I32 inner (in-inner boxes kids facts model intr kid
-                                         field)]
-                (set wide (lu-max wide (in-outer model kid inner))))))
-          (set k (+ k 1))))
-    (return wide)))
+  (if (== field (in-max))
+    (return (in-inner-max boxes kids facts model intr box field)))
+  (return (in-inner-min boxes kids facts model intr box field)))
 
 (defn ^I32 in-set [^:mut ^Cells intr ^I32 box ^I32 minc ^I32 maxc]
   (comment "Write one box's row, growing the arena to reach it. A caller that")
@@ -296,18 +387,32 @@
   ;; `many` and `c` rather than `n` and `k`: kin's `let` does not open a block,
   ;; so C# and Java refuse a second local with a name a sibling scope already
   ;; used (CS0128) -- and the walk above this one has both.
+  ;;
+  ;; MIN TAKES THE LARGEST COUNTED CHILD, FLOATS INCLUDED (D982); MAX SUMS A
+  ;; RUN OF CONSECUTIVE FLOATS instead, resetting at a `clear` and at an
+  ;; in-flow block -- the same two folds `in-inner-min` / `in-inner-max` do
+  ;; recursively, done here bottom-up over what the walk above already wrote.
   (let [^I32 many (bx-at boxes box (bf-count))
         ^:mut ^I32 wmin 0
         ^:mut ^I32 wmax 0
+        ^:mut ^I32 run 0
         ^:mut ^I32 c 0]
     (while (< c many)
       (do (let [^I32 kid (bx-kid boxes kids box c)]
-            (if (== (af-at facts kid (af-flow)) 1)
-              (do (let [^I32 kmin (in-at intr kid (in-min))]
+            (if (== (in-counts facts model kid) 1)
+              (do (if (!= (af-at facts kid (af-clear)) 0)
+                    (do (set wmax (lu-max wmax run))
+                        (set run 0)))
+                  (let [^I32 kmin (in-at intr kid (in-min))]
                     (set wmin (lu-max wmin (in-outer model kid kmin))))
-                  (let [^I32 kmax (in-at intr kid (in-max))]
-                    (set wmax (lu-max wmax (in-outer model kid kmax)))))))
+                  (let [^I32 kmax (in-at intr kid (in-max))
+                        ^I32 komax (in-outer model kid kmax)]
+                    (if (== (in-is-float facts model kid) 1)
+                      (set run (lu-add run komax))
+                      (do (set wmax (lu-max wmax (lu-max run komax)))
+                          (set run 0)))))))
           (set c (+ c 1))))
+    (set wmax (lu-max wmax run))
     (in-set intr box wmin wmax))
   (return 0))
 

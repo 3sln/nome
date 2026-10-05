@@ -6610,6 +6610,62 @@ func main() {
 			check("and an atomic on a line dropped below a float sits at the edge",
 				got, "true 580.453125 0 569.58984375")
 		}
+
+		// --- D982: A FLOAT COUNTS TOWARD ITS CONTAINER'S INTRINSIC SIZES.
+		// `kin/intrinsic.kin` no longer skips a float in `in-inner`/`in-fill`:
+		// min-content takes the largest of every counted child's outer size,
+		// floats included, and max-content sums CONSECUTIVE floats into a run
+		// that resets at a `clear` and at an in-flow block. The container
+		// here is itself a shrink-to-fit float (D976), so its rendered width
+		// is exactly its max-content size -- visible as where its background
+		// rect starts.
+		//
+		// TWO 100px (75pt) FLOATS SIDE BY SIDE SUM: the container is 150pt
+		// wide, not the nought it was before this fix. x0 is 478.125 - 150.
+		{
+			x0, _, _, ok := rectOf(`<div style="float:right;background-color:#00ff00">` +
+				`<div style="float:left;width:100px;height:10px"></div>` +
+				`<div style="float:left;width:100px;height:10px"></div></div>`)
+			got := "no fill"
+			if ok {
+				got = fmt.Sprint(x0)
+			}
+			check("a float's run gives its container a non-zero intrinsic width",
+				got, "328.125")
+		}
+		// AND `clear` ENDS A RUN BEFORE IT SUMS WITH THE NEXT FLOAT: a 100px
+		// (75pt) float then a 150px (112.5pt) one with `clear:left` on the
+		// second sit in two separate runs, so the container is 112.5pt wide
+		// -- the wider of the two taken apart -- and not 187.5pt, their sum.
+		// x0 is 478.125 - 112.5.
+		{
+			x0, _, _, ok := rectOf(`<div style="float:right;background-color:#00ff00">` +
+				`<div style="float:left;width:100px;height:10px"></div>` +
+				`<div style="float:left;width:150px;height:10px;clear:left">` +
+				`</div></div>`)
+			got := "no fill"
+			if ok {
+				got = fmt.Sprint(x0)
+			}
+			check("and clear resets the run instead of letting it sum across",
+				got, "365.625")
+		}
+		// AND A FLOAT WIDER THAN THE IN-FLOW BLOCK AFTER IT WINS, which is
+		// `max(run, its own outer max)` and not the run plus it: a 300px
+		// (225pt) float beside a 50px (37.5pt) block gives a 225pt
+		// container, past the block's own width and short of their sum
+		// (262.5pt). x0 is 478.125 - 225.
+		{
+			x0, _, _, ok := rectOf(`<div style="float:right;background-color:#00ff00">` +
+				`<div style="float:left;width:300px;height:10px"></div>` +
+				`<div style="width:50px;height:10px"></div></div>`)
+			got := "no fill"
+			if ok {
+				got = fmt.Sprint(x0)
+			}
+			check("and a float wider than the block after it sets the width",
+				got, "253.125")
+		}
 	}
 
 	total := pass + fail

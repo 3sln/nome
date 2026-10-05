@@ -16,7 +16,7 @@
             [nome.adjoin :refer [af-push]]
             [nome.sizing :refer [sz-auto]]
             [nome.display :refer [ot-block ot-inline]]
-            [nome.blocklayout :refer [bm-push]]
+            [nome.blocklayout :refer [bm-push bm-set-float]]
             [nome.lines :refer [ln-line-count ln-line-width ln-ow-normal
                                 ln-ow-break-word ln-ow-anywhere]]
             [nome.intrinsic :refer [in-stride in-min in-max in-at in-push
@@ -255,6 +255,97 @@
     (in-push intr 0 0)
     (assert-eq (in-max-content boxes kids facts model intr 0) 3200
                "a floated or positioned child is not in the fold")))
+
+;; A FLOAT NOW CONTRIBUTES (D982): the same tree, out of flow, but with
+;; `bm-float` set -- which is the one bit `af-flow` alone cannot give, D976's
+;; own distinction between a float and an abspos box. The paragraph's 640/12800
+;; now reaches the root exactly as an in-flow child's would.
+(deftest test-a-float-contributes-to-intrinsic-sizes
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells intr (new-cells)]
+    (four-boxes boxes kids facts model 0 0 320 0)
+    (bm-set-float model 1 1)
+    (in-push intr 0 0)
+    (in-push intr 640 12800)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (in-push intr 0 0)
+    (assert-eq (in-min-content boxes kids facts model intr 0) 640
+               "the float's own minimum now beats the 320-wide block")
+    (assert-eq (in-max-content boxes kids facts model intr 0) 12800
+               "and so does its preference")))
+
+;; A ROOT OVER THREE CHILDREN FOR THE FLOAT-RUN FOLD: two floats -- 100 and 50
+;; wide -- then an in-flow block 30 wide, so the run-sum, the block that
+;; absorbs it, and (when `clear2` is set) the reset in the middle are all
+;; visible in one tree. No margins or edges on any of the three, so a
+;; contribution is exactly the box's own width.
+;;
+;;   0  the root, three children
+;;   1  a float, 100 wide
+;;   2  a float, 50 wide, `clear` set when `clear2` is
+;;   3  an in-flow block, 30 wide
+(defn ^I32 float-run-boxes [^:mut ^Cells boxes ^:mut ^Cells kids
+                           ^:mut ^Cells facts ^:mut ^Cells model
+                           ^I32 clear2]
+  (cells-drop boxes 0)
+  (cells-drop kids 0)
+  (cells-drop facts 0)
+  (cells-drop model 0)
+  (cells-push kids 1) (cells-push kids 2) (cells-push kids 3)
+  ;; el outer inner marker first count split
+  (cells-push boxes 0) (cells-push boxes (ot-block)) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 3)
+  (cells-push boxes -1)
+  (cells-push boxes 0) (cells-push boxes (ot-block)) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes -1)
+  (cells-push boxes 0) (cells-push boxes (ot-block)) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes -1)
+  (cells-push boxes 0) (cells-push boxes (ot-block)) (cells-push boxes 0)
+  (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+  (cells-push boxes -1)
+  ;; flow block bfc top bottom h-auto h-zero min-zero clearance line root clear
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 1 0)
+  (af-push facts 0 1 0 0 0 1 0 1 0 0 0 0)
+  (af-push facts 0 1 0 0 0 1 0 1 0 0 0 clear2)
+  (af-push facts 1 1 0 0 0 1 0 1 0 0 0 0)
+  ;; mbs mbe mis mie ebs ebe eis eie bsize isize
+  (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) (sz-auto))
+  (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) 100)
+  (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) 50)
+  (bm-push model 0 0 0 0 0 0 0 0 (sz-auto) 30)
+  (bm-set-float model 1 1)
+  (bm-set-float model 2 1)
+  (return 0))
+
+;; CONSECUTIVE FLOATS SUM, which is not the max-fold every other contribution
+;; gets: side by side is the layout, so the widest line through them is their
+;; total width, and nothing here ends the run before the loop does -- there is
+;; no in-flow block after the second float to absorb it.
+(deftest test-consecutive-floats-sum-into-a-run
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells intr (new-cells)]
+    (float-run-boxes boxes kids facts model 0)
+    (assert-eq (in-min-content boxes kids facts model intr 0) 100
+               "min is still the largest child, the first float's 100")
+    (assert-eq (in-max-content boxes kids facts model intr 0) 150
+               "max sums the run: 100 and 50 is 150, past the block's 30")))
+
+;; AND `clear` ENDS A RUN BEFORE AN IN-FLOW BLOCK DOES: the second float drops
+;; below the first instead of sitting beside it, so 100 and 50 never sum --
+;; the first float's 100 stands on its own, and the block's 30 cannot beat the
+;; second float's 50 either.
+(deftest test-clear-resets-the-float-run
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells intr (new-cells)]
+    (float-run-boxes boxes kids facts model 1)
+    (assert-eq (in-max-content boxes kids facts model intr 0) 100
+               "the cleared float starts its own run: max(100, max(50, 30))")))
 
 ;; SHRINK-TO-FIT, CSS 2.1 §10.3.5: the preferred width unless the room is
 ;; narrower, and then the room unless even the minimum is wider. Three cases

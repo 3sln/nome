@@ -125,6 +125,87 @@ public final class Intrinsic {
         // much space there has to be.
         return Lu.luAdd(Lu.luAdd(Lu.luAdd(Lu.luAdd(inner, inMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineStart()))), inMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginInlineEnd()))), Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineStart()))), Lu.luClamp(Blocklayout.bmAt(model, box, Blocklayout.bmEdgesInlineEnd())));
     }
+    public static int inIsFloat(nome.Port.Cells facts, nome.Port.Cells model, int kid) {
+        // Whether `kid` is a float: out of flow (`af-flow` 0) AND
+        // `bm-float` not 0. `af-flow` alone cannot tell a float from an
+        // abspos box -- both are 0 -- so this is the one extra read that
+        // singles a float out (D976).
+        if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) != 0) {
+            return 0;
+        }
+        if (Blocklayout.bmAt(model, kid, Blocklayout.bmFloat()) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int inCounts(nome.Port.Cells facts, nome.Port.Cells model, int kid) {
+        // Whether `kid` contributes to its container's intrinsic size at
+        // all: every in-flow child, css-sizing-3 §5.2.1's own rule, and now
+        // a float beside them (D982) -- the one out-of-flow child this fold
+        // does not skip. An abspos child is still left out: it is sized
+        // against its containing block, never against its parent's content.
+        if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+            return 1;
+        }
+        return inIsFloat(facts, model, kid);
+    }
+    public static int inInnerMin(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box, int field) {
+        // Min-content's fold: the largest of every counted child's outer
+        // contribution. A float counts alongside the in-flow (D982) -- it
+        // still forces the column it sits in to be at least as wide as
+        // itself -- and there is no run to sum here, unlike max-content:
+        // the narrowest a container can be is set by its widest child alone,
+        // whichever child that is.
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int wide = 0;
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            if (inCounts(facts, model, kid) == 1) {
+                int inner = inInner(boxes, kids, facts, model, intr, kid, field);
+                wide = Lu.luMax(wide, inOuter(model, kid, inner));
+            }
+            k += 1;
+        }
+        return wide;
+    }
+    public static int inInnerMax(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box, int field) {
+        // Max-content's fold. Consecutive floats sit side by side, so their
+        // outer max widths SUM into a RUN rather than taking the largest:
+        // the widest line through them is their total width. The run resets
+        // at a child with `clear` -- a cleared float drops below the ones
+        // before it, so it starts a run of its own -- and at an in-flow
+        // block, whose own contribution is `max(run, its own outer max)`
+        // rather than the run plus it: the block's line boxes make room for
+        // the floats beside them instead of being pushed past them (Blink;
+        // css-sizing-3 is silent on the mixed case). A run left dangling at
+        // the end -- no in-flow block ever closed it -- still has to reach
+        // `wide`.
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int wide = 0;
+        int run = 0;
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            if (inCounts(facts, model, kid) == 1) {
+                if (Adjoin.afAt(facts, kid, Adjoin.afClear()) != 0) {
+                    wide = Lu.luMax(wide, run);
+                    run = 0;
+                }
+                int inner = inInner(boxes, kids, facts, model, intr, kid, field);
+                int outer = inOuter(model, kid, inner);
+                if (inIsFloat(facts, model, kid) == 1) {
+                    run = Lu.luAdd(run, outer);
+                } else {
+                    wide = Lu.luMax(wide, Lu.luMax(run, outer));
+                    run = 0;
+                }
+            }
+            k += 1;
+        }
+        wide = Lu.luMax(wide, run);
+        return wide;
+    }
     public static int inInner(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells intr, int box, int field) {
         // A box's own intrinsic inline size -- its CONTENT size, which
         // `in-outer` then wraps.
@@ -139,6 +220,11 @@ public final class Intrinsic {
         // fold over its children, which is the one place this walk asks
         // `nome.para` a question: `pa-context` is what tells the two apart,
         // and after `bt-build` every box is one or the other.
+        // 
+        // MIN AND MAX ARE TWO DIFFERENT FOLDS ONCE FLOATS ARE IN THEM --
+        // min is still the largest child, but max sums a run of floats --
+        // so `field` now picks the fold and not just the cell read at the
+        // bottom of it.
         int said = Blocklayout.bmInlineOf(model, box);
         if (Sizing.szIsAuto(said) == 0) {
             return Lu.luClamp(said);
@@ -146,18 +232,10 @@ public final class Intrinsic {
         if (Para.paContext(boxes, kids, facts, box) == 1) {
             return inAt(intr, box, field);
         }
-        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
-        int wide = 0;
-        int k = 0;
-        while (k < n) {
-            int kid = Boxtree.bxKid(boxes, kids, box, k);
-            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
-                int inner = inInner(boxes, kids, facts, model, intr, kid, field);
-                wide = Lu.luMax(wide, inOuter(model, kid, inner));
-            }
-            k += 1;
+        if (field == inMax()) {
+            return inInnerMax(boxes, kids, facts, model, intr, box, field);
         }
-        return wide;
+        return inInnerMin(boxes, kids, facts, model, intr, box, field);
     }
     public static int inSet(nome.Port.Cells intr, int box, int minc, int maxc) {
         // Write one box's row, growing the arena to reach it. A caller that
@@ -200,17 +278,29 @@ public final class Intrinsic {
         int many = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
         int wmin = 0;
         int wmax = 0;
+        int run = 0;
         int c = 0;
         while (c < many) {
             int kid = Boxtree.bxKid(boxes, kids, box, c);
-            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+            if (inCounts(facts, model, kid) == 1) {
+                if (Adjoin.afAt(facts, kid, Adjoin.afClear()) != 0) {
+                    wmax = Lu.luMax(wmax, run);
+                    run = 0;
+                }
                 int kmin = inAt(intr, kid, inMin());
                 wmin = Lu.luMax(wmin, inOuter(model, kid, kmin));
                 int kmax = inAt(intr, kid, inMax());
-                wmax = Lu.luMax(wmax, inOuter(model, kid, kmax));
+                int komax = inOuter(model, kid, kmax);
+                if (inIsFloat(facts, model, kid) == 1) {
+                    run = Lu.luAdd(run, komax);
+                } else {
+                    wmax = Lu.luMax(wmax, Lu.luMax(run, komax));
+                    run = 0;
+                }
             }
             c += 1;
         }
+        wmax = Lu.luMax(wmax, run);
         inSet(intr, box, wmin, wmax);
         return 0;
     }
