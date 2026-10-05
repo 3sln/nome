@@ -18,7 +18,7 @@ func readTracks(b []byte, tracks *port.Cells) int32 {
 	csstokens.CssTokenize(toks, b)
 	// 16px text, a 16px root, an 800 by 600 viewport.
 	cssvalues.CtxFill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0)
-	return gridtemplate.TgTracks(b, toks, 0, port.CellsLen(toks)/3, ctx, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), tracks)
+	return gridtemplate.TgTracks(b, toks, 0, port.CellsLen(toks)/3, ctx, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), tracks, port.NewCells(), port.NewCells(), port.NewCells())
 }
 
 func track(tracks *port.Cells, i int32, field int32) int32 {
@@ -71,7 +71,7 @@ func TestRepeatAndNames(t *testing.T) {
 func lineOf(b []byte) int32 {
 	var toks *port.Cells = port.NewCells()
 	csstokens.CssTokenize(toks, b)
-	return gridtemplate.TgLine(b, toks, 0, port.CellsLen(toks)/3)
+	return gridtemplate.TgLine(b, toks, 0, port.CellsLen(toks)/3, port.NewCells(), port.NewCells(), 0)
 }
 
 func TestALine(t *testing.T) {
@@ -81,7 +81,93 @@ func TestALine(t *testing.T) {
 	port.AssertEq(t, lineOf(port.TextBlob("-1")), -1, "a negative line is itself now (D990), unresolved until")
 	port.AssertEq(t, lineOf(port.TextBlob("-7")), -7, "`tg-placement` knows the track count")
 	port.AssertEq(t, lineOf(port.TextBlob("span")), 0, "a span with no number is auto")
-	port.AssertEq(t, lineOf(port.TextBlob("span foo")), 0, "a named span is not read yet")
+	port.AssertEq(t, gridtemplate.TgIsNamed(lineOf(port.TextBlob("span foo"))), 1, "a named span is read now (D991)")
+}
+
+func TestLineNamesInATrackList(t *testing.T) {
+	// D991: a track list's names, interned, each at the line before
+	// the next track -- and a repeat's names repeat with it.
+	var b []byte = port.TextBlob("[a] 10px [b c] repeat(2, 5px [a]) 1fr [a]")
+	var toks *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	cssvalues.CtxFill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0)
+	port.AssertEq(t, gridtemplate.TgTracks(b, toks, 0, port.CellsLen(toks)/3, ctx, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), names, text, lines), 4, "four tracks")
+	port.AssertEq(t, port.CellsLen(lines)/4, 6, "six names")
+	port.AssertEq(t, port.CellsAt(lines, 0), 1, "the first name is id one")
+	port.AssertEq(t, port.CellsAt(lines, 1), 1, "on line one")
+	port.AssertEq(t, port.CellsAt(lines, 4), 2, "`b` is a second name")
+	port.AssertEq(t, port.CellsAt(lines, 5), 2, "on line two")
+	port.AssertEq(t, port.CellsAt(lines, 9), 2, "and `c` beside it")
+	port.AssertEq(t, port.CellsAt(lines, 12), 1, "`a` again, the same id")
+	port.AssertEq(t, port.CellsAt(lines, 13), 3, "after the repeat's first track")
+	port.AssertEq(t, port.CellsAt(lines, 17), 4, "and after its second")
+	port.AssertEq(t, port.CellsAt(lines, 21), 5, "and the last, on the end line")
+	port.AssertEq(t, gridtemplate.TgIntern(names, text, b, 1, 2, gridtemplate.TgStartSuffix()), 4, "and `a-start` is a fourth name, its suffix not in the text")
+	port.AssertEq(t, gridtemplate.TgIntern(names, text, b, 1, 2, gridtemplate.TgStartSuffix()), 4, "found again the second time")
+}
+
+func namedOf(b []byte, names *port.Cells, text *port.Cells, side int32) int32 {
+	var toks *port.Cells = port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	return gridtemplate.TgLine(b, toks, 0, port.CellsLen(toks)/3, names, text, side)
+}
+
+func TestANamedLine(t *testing.T) {
+	// D991: the three shapes a placement by name takes, packed.
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var bare int32 = namedOf(port.TextBlob("foo"), names, text, 1)
+	var nth int32 = namedOf(port.TextBlob("foo -2"), names, text, 0)
+	var sp int32 = namedOf(port.TextBlob("span 3 foo"), names, text, 0)
+	var sp1 int32 = namedOf(port.TextBlob("bar span"), names, text, 0)
+	port.AssertEq(t, gridtemplate.TgNamedShape(bare), 0, "a bare name")
+	port.AssertEq(t, gridtemplate.TgNamedId(bare), 1, "foo is id one")
+	port.AssertEq(t, gridtemplate.TgNamedLow(bare), 2, "and its area's end edge, foo-end, two")
+	port.AssertEq(t, gridtemplate.TgNamedShape(nth), 1, "an integer and a name")
+	port.AssertEq(t, gridtemplate.TgNamedId(nth), 1, "foo again")
+	port.AssertEq(t, gridtemplate.TgNamedLow(nth), 8190, "the integer, -2, offset by 8192")
+	port.AssertEq(t, gridtemplate.TgNamedShape(sp), 2, "a named span")
+	port.AssertEq(t, gridtemplate.TgNamedLow(sp), 3, "of three")
+	port.AssertEq(t, gridtemplate.TgNamedLow(sp1), 1, "and span bar is a span of one")
+	port.AssertEq(t, namedOf(port.TextBlob("foo bar"), names, text, 0), 0, "two names are not a line")
+	port.AssertEq(t, namedOf(port.TextBlob("0 foo"), names, text, 0), 0, "and nor is line nought")
+}
+
+func TestAPlacementByName(t *testing.T) {
+	// D991: a four-track grid with `a` on lines 2 and 4 and `b` on 3.
+	var lines *port.Cells = port.NewCells()
+	var vals *port.Cells = port.NewCells()
+	var o *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var a int32 = namedOf(port.TextBlob("a"), names, text, 0)
+	var a2 int32 = namedOf(port.TextBlob("2 a"), names, text, 1)
+	var spb int32 = namedOf(port.TextBlob("span b"), names, text, 1)
+	var spz int32 = namedOf(port.TextBlob("span z"), names, text, 0)
+	port.CellsPush(lines, 1)
+	port.CellsPush(lines, 2)
+	port.CellsPush(lines, 3)
+	port.CellsPush(lines, 3)
+	port.CellsPush(lines, 1)
+	port.CellsPush(lines, 4)
+	gridtemplate.TgPlace(a, 0, 4, lines, vals, o)
+	gridtemplate.TgPlace(a, a2, 4, lines, vals, o)
+	gridtemplate.TgPlace(a, spb, 4, lines, vals, o)
+	gridtemplate.TgPlace(spz, 0, 4, lines, vals, o)
+	gridtemplate.TgPlace(2, -1000002, 4, lines, vals, o)
+	port.AssertEq(t, port.CellsAt(o, 0), 2, "a bare `a` is its first line")
+	port.AssertEq(t, port.CellsAt(o, 1), 1, "spanning one to auto")
+	port.AssertEq(t, port.CellsAt(o, 2), 2, "a / 2 a")
+	port.AssertEq(t, port.CellsAt(o, 3), 2, "reaches the second `a`, line 4")
+	port.AssertEq(t, port.CellsAt(o, 5), 1, "a / span b stops at the next `b`, line 3")
+	port.AssertEq(t, port.CellsAt(o, 6), 0, "a named span alone is auto-placed")
+	port.AssertEq(t, port.CellsAt(o, 7), 1, "with a span of one, §8.3.1")
+	port.AssertEq(t, port.CellsAt(o, 8), 2, "and an unnamed pair is as it was")
+	port.AssertEq(t, port.CellsAt(o, 9), 2, "spanning two")
 }
 
 func TestDecode(t *testing.T) {

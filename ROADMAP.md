@@ -9311,27 +9311,24 @@ is worth looking at.
         own arithmetic; `tg-placement` given a negative line). Two
         mutations, both RED under `bb engine`: the negative-line offset
         off by one, and the span encoding's undone wrong.
-      - [ ] **Still not read**: placement by LINE NAME -- `tg-tracks` still
-        skips a track list's own `[name]`s, and nothing turns a
-        `<custom-ident>` into the small integer `nome.gridline`'s table
-        wants. `kin/custom.kin`'s `cn-intern`/`cn-find` (used today for
-        custom property names) are the directly reusable shape: a name's
-        id only has to agree between ONE container's own track-list
-        brackets and its own items' placement values, so a single
-        document-wide (names, text) pair of arenas is enough, with no
-        cross-container bookkeeping. `repeat(auto-fill | auto-fit, …)`
-        (the repeated track list has to be resolved against the
-        container's available size at LAYOUT TIME, the move D723 already
-        made for percentage tracks, plus a later pass collapsing an empty
-        repeated track for `auto-fit` before `justify-content` runs).
-        `grid-template-areas` (an area's implicit `name-start`/`name-end`
-        lines, once line names exist at all, make placement by area name
-        fall out of `nome.gridline`'s existing `gl-definite` for free --
-        parsing the area strings into one rectangle per name and
-        synthesizing those two line names per axis is the only new work,
-        and it needs a SECOND interning primitive, since the `-start`/
-        `-end` suffix is not itself in the source text `cn-intern` reads
-        from). See D990.
+      - [x] **Placement by line name** (D991) -- `grid-column: b / d`,
+        `[a] 50px [b]` in a track list, `2 x`, `span c`. The document keeps
+        ONE pair of name arenas (`tg-intern`, `nome.custom`'s `cn-intern`
+        shape with an optional `-start`/`-end` suffix), `tg-line` packs a
+        named placement below -2^30, `tg-emit` writes each axis's names into
+        the grid arena under `-3000000 - b` / `-4000000 - b`, and `tg-place`
+        resolves a named pair through `nome.gridline` (gated since D345,
+        called by nothing until now). AND THE CASCADE HAD BEEN DROPPING EVERY
+        NAMED TRACK LIST: `'[' <custom-ident>* ']'` compiled to four `'`
+        delimiters, so the grammar compiler now reads a quoted bracket as a
+        bracket BLOCK (opcode 14), which closes the finding D611 parked.
+      - [ ] **`grid-template-areas`** -- an area's implicit
+        `name-start`/`name-end` lines (the suffix `tg-intern` already takes),
+        so `grid-area: c` falls out of `gl-definite`'s area-edge rule.
+      - [ ] **`repeat(auto-fill | auto-fit, …)`** -- the repeated list
+        resolved against the container's size at layout time (D723's move),
+        and `auto-fit`'s empty repeated tracks collapsed before
+        `justify-content` runs.
     - [x] **The layout** (D951) — `rd-grid-widths` places the items
       (`gp-place`) and sizes the columns (`gt-size`) before the text pass,
       writing each item's area into the model; `bl-grid` lays them out, sizes
@@ -13744,6 +13741,7 @@ would rather kin stayed still).
 | [ ] | D33 | Go's emitter puts a blank line between top-level forms | `gofmt` inserts one between a multi-line `var` and a `func` and rewrites the file otherwise. Narrows D25 rather than reversing it |
 | [ ] | D34 | flint's gate is compared as a failure SET, not an exit code | That tree is worked on concurrently, so its own failures come and go; six cleared between two runs once, which an exit code would have reported as an improvement from kin |
 | [x] | D990 | A NEGATIVE GRID LINE NUMBER COUNTS FROM THE EXPLICIT GRID'S END EDGE, AND A SPAN HAD TO STOP BEING THE OTHER NEGATIVE NUMBER | D950's own leaf: `grid-column-start`/`-end` and the rest read a plain positive line, `auto`, or `span N`, and anything else -- a negative integer, a name -- fell back to `auto`. `tg-line` (`kin/gridtemplate.kin`) now answers a negative integer as ITSELF rather than clamping it to nought, but that collided with the span it already returned as a negative number (`span 2` was `-2`): both are negative once a real line can be, so a span is encoded `-1000000 - N` instead, an offset rather than a bare sign, and a new `tg-decode` undoes either -- the span's offset, or the line's distance from the explicit grid's end edge, `tracks + 2 + v`, the same arithmetic `nome.gridline`'s `gl-definite` already uses for the same rule. `tg-placement` gained a `tracks` parameter and calls `tg-decode` on each side before its own (otherwise unchanged) start/end/span arithmetic runs; `rd-grid-widths` (`kin/round.kin`) now reads BOTH axes' explicit track counts unconditionally (the row count used to be read only for `grid-auto-flow: column`) and passes each side its OWN axis's count, a negative `grid-row` resolving against the explicit ROW count and a negative `grid-column` against the COLUMN one. No host file changed: the raw integer `tg-line` writes into the model was already opaque to every host, so widening what it can mean cost nothing outside kin. THE WELL-KNOWN TRAP IS IN THE GATE'S OWN CASE, not smoothed over: a BARE `grid-column:-1` (no end given) is `start:-1, end:auto`, and an omitted end is `auto`'s own rule -- a span of ONE FORWARD from the start -- so it lands in a NEW, IMPLICIT column past the explicit grid, the same place the literal `grid-column:4` lands on a three-column grid, and not the third, explicit one; `grid-column:-2 / -1` is what actually reaches the last explicit column, matching the literal `3 / 4`. Three `bb engine` rows against their literal equivalents (`-2 / -1` vs `3 / 4`; a bare `-1` vs `4`, pinning the trap rather than the intuition; `span 2 / -1` vs `2 / 4`) -- **819 of 819**. Two `bb unit` laws (`tg-decode`'s own arithmetic against a 4-track and a 0-track explicit grid; `tg-placement` given a negative line, both alone and spanning from one) -- 561 -> **563 laws** x3. Two mutations, both RED under `bb engine`: the negative-line arithmetic off by one (`tracks + 1` instead of `tracks + 2`), and the span offset undone wrong (`999999` instead of `1000000`). `bb check`, `bb harnesses` and `bb limits` green; no host touched, so `bb driver` was not reached. STILL OPEN, RECORDED RATHER THAN ATTEMPTED HALFWAY: placement by LINE NAME (`tg-tracks` still skips a track list's `[name]`s, and nothing interns a `<custom-ident>` into the small integer `nome.gridline`'s table wants -- `kin/custom.kin`'s `cn-intern`/`cn-find`, already used for custom property names, are the directly reusable shape, and a name's id only has to agree within ONE container's own track list and its own items, so a single document-wide (names, text) pair of arenas is enough); `grid-template-areas` (blocked on line names existing at all -- an area's implicit `name-start`/`name-end` lines would make placement by area name fall out of `gl-definite` for free, but synthesizing a suffixed name needs a second interning primitive, since the suffix is not itself in the source text `cn-intern` reads from); and `repeat(auto-fill | auto-fit, …)` (the repeated list has to be resolved against the container's available size at LAYOUT TIME, the move D723 already made for percentage tracks, plus a later pass collapsing an empty repeated track for `auto-fit` before `justify-content` runs). All three need genuinely new machinery rather than a widened encoding, which negative line numbers did not |
+| [x] | D991 | A LINE IS PLACED BY NAME, AND THE CASCADE HAD BEEN DROPPING EVERY NAMED TRACK LIST | D990's first open item. THE SHARED INFRASTRUCTURE, designed once for all three grid gaps: a DOCUMENT-WIDE pair of name arenas each host keeps (`gridNames`/`gridText`), filled by `tg-intern` -- `nome.custom`'s `cn-intern` shape, not the function, because an area `a` names `a-start` and `a-end` and that suffix is not in the source text, so it interns a byte range PLUS an optional suffix; one table is enough because an id only has to agree between a container's own brackets and its own items. `tg-line` now takes `<integer> && <custom-ident>?` and `span && [<integer> || <custom-ident>]` in any order and packs a named placement into the model's one cell below -2^30 (two bits of shape, two fourteen-bit fields; a bare name's second field is its AREA EDGE, interned by which property it came from). `tg-tracks` interns each bracketed name at the line before the next track (a `repeat()` copying its names along), and a new `tg-emit` -- now what every host's `gridColumns` calls -- writes each axis's names into the grid arena under `-3000000 - b` / `-4000000 - b`, four cells a name so `tg-record` (the one arena reader, `rd-grid-tracks` now a call to it) skips them like any track record. At layout `tg-lines` builds `nome.gridline`'s table and `tg-place` resolves a named pair through `gl-start`/`gl-end`/`gl-span-size` -- the D345 module, gated and called by nothing until now; an unnamed pair still goes through `tg-placement` unchanged. AND THE BUG UNDER IT: no track list with a `[name]` had ever reached a host, because `valuegrammar.py` lexed `'['` as a `'` delimiter around a GROUP, so `<line-names>` wanted four apostrophes and `check-sheet` dropped the declaration -- the finding D611 parked. A quoted bracket pair is now a BRACKET BLOCK, opcode 14, matched by `match-inner` as `( )` is; `kin/grammar.kin` regenerated. Four hosts: two fields and two call sites each. `bb engine` **821 of 821** (`b / d` as `2 / 4` centred so the span shows, a bare `c` as `3`, `2 x` through a `repeat()` as `2`, `a / span c` as `1 / 3`, and `2 d` running into the implicit lines as `5`); `bb unit` 563 -> **566 laws** x3; `bb values`, `props`, `tables` green. Two mutations, both RED under `bb engine`: a bracketed name one line early, and a named placement spanning one track short. A start before line 1 is clamped to it -- no implicit tracks before the explicit grid, as D990 |
 
 ## The flint gate is not always available
 
@@ -13988,7 +13986,10 @@ issues if nome ever needs them.
   into somebody else's commit. D612.
 
 - **A BRACKETED GROUP IS ONE COMPONENT AND THE GRAMMAR WANTS ITS THREE
-  TOKENS, so `<line-names>` can never match.** css-grid writes it
+  TOKENS, so `<line-names>` can never match.** CLOSED BY D991: the compiler
+  lexed `'['` as a `'` delimiter around a GROUP, not even as the bracket, and
+  now reads a quoted bracket pair as a bracket block, opcode 14, which
+  `match-inner` matches the way it matches `( )`. css-grid writes it
   `'[' <custom-ident>* ']'` — three terms, the first and last single
   tokens. `values/values-of` treats a `[` as opening a BLOCK and makes the
   whole of `[top]` one component; `match-node` advances by COMPONENT, so no

@@ -2064,8 +2064,13 @@ public final class Document {
         byte[] b = v.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         nome.Port.Cells toks = nome.Port.newCells();
         nome.Csstokens.cssTokenize(toks, b);
-        return nome.Gridtemplate.tgLine(b, toks, 0, nome.Port.cellsLen(toks) / 3);
+        return nome.Gridtemplate.tgLine(b, toks, 0, nome.Port.cellsLen(toks) / 3,
+            gridNames, gridText, prop.endsWith("-end") ? 1 : 0);
     }
+
+    // The document's line-name arenas (D991); the Go host's `gridIdents`.
+    private final nome.Port.Cells gridNames = nome.Port.newCells();
+    private final nome.Port.Cells gridText = nome.Port.newCells();
 
     // Every grid container's column tracks (D951); the Go host's `gridColumns`.
     nome.Port.Cells gridColumns() {
@@ -2095,17 +2100,9 @@ public final class Document {
             nome.Port.Cells ctx = nome.Port.newCells();
             nome.Cssvalues.ctxFill(ctx, fontSizeOf(writerOf(el, prop)),
                 cfg.rootFontSize, 0, 0, 0, 0, cfg.viewportWidth, cfg.viewportHeight, 0);
-            nome.Port.Cells tracks = nome.Port.newCells();
-            int got = nome.Gridtemplate.tgTracks(bs, toks, 0, nome.Port.cellsLen(toks) / 3, ctx,
-                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), tracks);
-            if (got <= 0) {
-                continue;
-            }
-            nome.Port.cellsPush(outc, key);
-            nome.Port.cellsPush(outc, got);
-            for (int i = 0; i < nome.Port.cellsLen(tracks); i++) {
-                nome.Port.cellsPush(outc, nome.Port.cellsAt(tracks, i));
-            }
+            nome.Gridtemplate.tgEmit(bs, toks, 0, nome.Port.cellsLen(toks) / 3, ctx, key,
+                gridNames, gridText, outc, nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());
             }
         }
         return outc;

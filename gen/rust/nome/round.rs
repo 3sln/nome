@@ -1344,23 +1344,7 @@ pub(crate) fn rd_grid_tracks(gridcols: &mut crate::port::Cells, b: i32, mut trac
     // Container `b`'s explicit column tracks out of the host's arena --
     // rows of the box, how many tracks, and their cells -- into
     // `tracks`. Answers how many; none is nought.
-    crate::port::cells_drop(tracks, 0);
-    let total: i32 = crate::port::cells_len(gridcols);
-    let mut at: i32 = 0;
-    while at < total {
-        let who: i32 = crate::port::cells_at(gridcols, at);
-        let count: i32 = crate::port::cells_at(gridcols, at + 1);
-        if who == b {
-            let mut c: i32 = 0;
-            while c < (count * 4) {
-                crate::port::cells_push(tracks, crate::port::cells_at(gridcols, (at + 2) + c));
-                c += 1;
-            }
-            return count;
-        }
-        at += 2 + (count * 4);
-    }
-    return 0;
+    return tg_record(gridcols, b, tracks);
 }
 pub(crate) fn rd_gp_swap(mut items: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Every item's row and column swapped, in the placement's input and
@@ -1416,6 +1400,11 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             let mut got: i32 = 0;
             let mut k: i32 = 0;
             crate::port::cells_drop(gpitems, 0);
+            // AND EACH AXIS'S NAMED LINES (D991), in `sizes` and
+            // `gscratch` while they are free -- the sizing has not
+            // run -- for a placement that names one.
+            tg_lines(gridcols, b, 0, sizes, gitems);
+            tg_lines(gridcols, b, 1, gscratch, gitems);
             while k < count {
                 let kid: i32 = bx_kid(boxes, kids, b, k);
                 if af_at(facts, kid, af_flow()) == 1 {
@@ -1430,11 +1419,11 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     // ones -- a negative line counting back
                     // from that axis's own explicit end.
                     if column == 1 {
-                        tg_placement(cs, ce, explicit, gpitems);
-                        tg_placement(rs, re, rowex, gpitems);
+                        tg_place(cs, ce, explicit, sizes, gitems, gpitems);
+                        tg_place(rs, re, rowex, gscratch, gitems, gpitems);
                     } else {
-                        tg_placement(rs, re, rowex, gpitems);
-                        tg_placement(cs, ce, explicit, gpitems);
+                        tg_place(rs, re, rowex, gscratch, gitems, gpitems);
+                        tg_place(cs, ce, explicit, sizes, gitems, gpitems);
                     }
                     got += 1;
                 }

@@ -2847,8 +2847,13 @@ public sealed class Document {
         byte[] b = System.Text.Encoding.UTF8.GetBytes(v);
         nome.Port.Cells toks = nome.Port.NewCells();
         nome.Csstokens.CssTokenize(toks, b);
-        return nome.Gridtemplate.TgLine(b, toks, 0, nome.Port.CellsLen(toks) / 3);
+        return nome.Gridtemplate.TgLine(b, toks, 0, nome.Port.CellsLen(toks) / 3,
+            gridNames, gridText, prop.EndsWith("-end") ? 1 : 0);
     }
+
+    // The document's line-name arenas (D991); the Go host's `gridIdents`.
+    private readonly nome.Port.Cells gridNames = nome.Port.NewCells();
+    private readonly nome.Port.Cells gridText = nome.Port.NewCells();
 
     // Every grid container's column tracks (D951); the Go host's `gridColumns`.
     internal nome.Port.Cells GridColumns() {
@@ -2878,17 +2883,9 @@ public sealed class Document {
             nome.Port.Cells ctx = nome.Port.NewCells();
             nome.Cssvalues.CtxFill(ctx, FontSizeOf(WriterOf(el, prop)),
                 Cfg.RootFontSize, 0, 0, 0, 0, Cfg.ViewportWidth, Cfg.ViewportHeight, 0);
-            nome.Port.Cells tracks = nome.Port.NewCells();
-            int got = nome.Gridtemplate.TgTracks(bs, toks, 0, nome.Port.CellsLen(toks) / 3, ctx,
-                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), tracks);
-            if (got <= 0) {
-                continue;
-            }
-            nome.Port.CellsPush(outc, key);
-            nome.Port.CellsPush(outc, got);
-            for (int i = 0; i < nome.Port.CellsLen(tracks); i++) {
-                nome.Port.CellsPush(outc, nome.Port.CellsAt(tracks, i));
-            }
+            nome.Gridtemplate.TgEmit(bs, toks, 0, nome.Port.CellsLen(toks) / 3, ctx, key,
+                gridNames, gridText, outc, nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
             }
         }
         return outc;

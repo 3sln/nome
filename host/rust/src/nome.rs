@@ -1173,6 +1173,9 @@ pub struct Document {
     /// first time a marker asks (D862).
     li_values: Option<HashMap<i32, i32>>,
     cs_symbols: port::Cells,
+    /// The grid line names (D991), `tg_intern`'s two arenas for the document.
+    grid_names: port::Cells,
+    grid_text: port::Cells,
     pub nodes: port::Cells,
     pub attrs: port::Cells,
     pub text: port::Cells,
@@ -1509,6 +1512,8 @@ impl Document {
             pimg: Vec::new(),
             li_values: None,
             cs_symbols: port::Cells::new(),
+            grid_names: port::Cells::new(),
+            grid_text: port::Cells::new(),
             disp: None,
             boxes: None,
             resolved: false,
@@ -7100,7 +7105,9 @@ impl Document {
         let mut toks = port::Cells::new();
         csstokens::css_tokenize(&mut toks, &b);
         let n = port::cells_len(&mut toks) / 3;
-        gridtemplate::tg_line(&b, &mut toks, 0, n)
+        let side = if prop.ends_with("-end") { 1 } else { 0 };
+        gridtemplate::tg_line(&b, &mut toks, 0, n, &mut self.grid_names, &mut self.grid_text,
+                              side)
     }
 
     /// Every grid container's column tracks (D951); the Go host's
@@ -7133,22 +7140,13 @@ impl Document {
             let mut ctx = port::Cells::new();
             cssvalues::ctx_fill(&mut ctx, em, self.cfg.root_font_size, 0, 0, 0, 0,
                                 self.cfg.viewport_width, self.cfg.viewport_height, 0);
-            let mut tracks = port::Cells::new();
             let ntok = port::cells_len(&mut toks) / 3;
-            let got = gridtemplate::tg_tracks(&bs, &mut toks, 0, ntok, &mut ctx,
-                                              &mut port::Cells::new(),
-                                              &mut port::Cells::new(),
-                                              &mut port::Cells::new(),
-                                              &mut port::Cells::new(), &mut tracks);
-            if got <= 0 {
-                continue;
-            }
-            port::cells_push(&mut out, key);
-            port::cells_push(&mut out, got);
-            for i in 0..port::cells_len(&mut tracks) {
-                let c = port::cells_at(&mut tracks, i);
-                port::cells_push(&mut out, c);
-            }
+            // `tg_emit` writes the record and the axis's line names (D991).
+            gridtemplate::tg_emit(&bs, &mut toks, 0, ntok, &mut ctx, key,
+                                  &mut self.grid_names, &mut self.grid_text, &mut out,
+                                  &mut port::Cells::new(), &mut port::Cells::new(),
+                                  &mut port::Cells::new(), &mut port::Cells::new(),
+                                  &mut port::Cells::new(), &mut port::Cells::new());
             }
         }
         out

@@ -1327,23 +1327,7 @@ public final class Round {
         // Container `b`'s explicit column tracks out of the host's arena --
         // rows of the box, how many tracks, and their cells -- into
         // `tracks`. Answers how many; none is nought.
-        nome.Port.cellsDrop(tracks, 0);
-        int total = nome.Port.cellsLen(gridcols);
-        int at = 0;
-        while (at < total) {
-            int who = nome.Port.cellsAt(gridcols, at);
-            int count = nome.Port.cellsAt(gridcols, at + 1);
-            if (who == b) {
-                int c = 0;
-                while (c < (count * 4)) {
-                    nome.Port.cellsPush(tracks, nome.Port.cellsAt(gridcols, (at + 2) + c));
-                    c += 1;
-                }
-                return count;
-            }
-            at += 2 + (count * 4);
-        }
-        return 0;
+        return Gridtemplate.tgRecord(gridcols, b, tracks);
     }
     public static int rdGpSwap(nome.Port.Cells items, nome.Port.Cells out) {
         // Every item's row and column swapped, in the placement's input and
@@ -1399,6 +1383,11 @@ public final class Round {
                 int got = 0;
                 int k = 0;
                 nome.Port.cellsDrop(gpitems, 0);
+                // AND EACH AXIS'S NAMED LINES (D991), in `sizes` and
+                // `gscratch` while they are free -- the sizing has not
+                // run -- for a placement that names one.
+                Gridtemplate.tgLines(gridcols, b, 0, sizes, gitems);
+                Gridtemplate.tgLines(gridcols, b, 1, gscratch, gitems);
                 while (k < count) {
                     int kid = Boxtree.bxKid(boxes, kids, b, k);
                     if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
@@ -1413,11 +1402,11 @@ public final class Round {
                         // ones -- a negative line counting back
                         // from that axis's own explicit end.
                         if (column == 1) {
-                            Gridtemplate.tgPlacement(cs, ce, explicit, gpitems);
-                            Gridtemplate.tgPlacement(rs, re, rowex, gpitems);
+                            Gridtemplate.tgPlace(cs, ce, explicit, sizes, gitems, gpitems);
+                            Gridtemplate.tgPlace(rs, re, rowex, gscratch, gitems, gpitems);
                         } else {
-                            Gridtemplate.tgPlacement(rs, re, rowex, gpitems);
-                            Gridtemplate.tgPlacement(cs, ce, explicit, gpitems);
+                            Gridtemplate.tgPlace(rs, re, rowex, gscratch, gitems, gpitems);
+                            Gridtemplate.tgPlace(cs, ce, explicit, sizes, gitems, gpitems);
                         }
                         got += 1;
                     }

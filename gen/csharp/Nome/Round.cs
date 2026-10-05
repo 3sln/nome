@@ -1327,23 +1327,7 @@ public static class Round {
         // Container `b`'s explicit column tracks out of the host's arena --
         // rows of the box, how many tracks, and their cells -- into
         // `tracks`. Answers how many; none is nought.
-        nome.Port.CellsDrop(tracks, 0);
-        int total = nome.Port.CellsLen(gridcols);
-        int at = 0;
-        while (at < total) {
-            int who = nome.Port.CellsAt(gridcols, at);
-            int count = nome.Port.CellsAt(gridcols, at + 1);
-            if (who == b) {
-                int c = 0;
-                while (c < (count * 4)) {
-                    nome.Port.CellsPush(tracks, nome.Port.CellsAt(gridcols, (at + 2) + c));
-                    c += 1;
-                }
-                return count;
-            }
-            at += 2 + (count * 4);
-        }
-        return 0;
+        return Gridtemplate.TgRecord(gridcols, b, tracks);
     }
     internal static int RdGpSwap(nome.Port.Cells items, nome.Port.Cells @out) {
         // Every item's row and column swapped, in the placement's input and
@@ -1399,6 +1383,11 @@ public static class Round {
                 int got = 0;
                 int k = 0;
                 nome.Port.CellsDrop(gpitems, 0);
+                // AND EACH AXIS'S NAMED LINES (D991), in `sizes` and
+                // `gscratch` while they are free -- the sizing has not
+                // run -- for a placement that names one.
+                Gridtemplate.TgLines(gridcols, b, 0, sizes, gitems);
+                Gridtemplate.TgLines(gridcols, b, 1, gscratch, gitems);
                 while (k < count) {
                     int kid = Boxtree.BxKid(boxes, kids, b, k);
                     if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
@@ -1413,11 +1402,11 @@ public static class Round {
                         // ones -- a negative line counting back
                         // from that axis's own explicit end.
                         if (column == 1) {
-                            Gridtemplate.TgPlacement(cs, ce, @explicit, gpitems);
-                            Gridtemplate.TgPlacement(rs, re, rowex, gpitems);
+                            Gridtemplate.TgPlace(cs, ce, @explicit, sizes, gitems, gpitems);
+                            Gridtemplate.TgPlace(rs, re, rowex, gscratch, gitems, gpitems);
                         } else {
-                            Gridtemplate.TgPlacement(rs, re, rowex, gpitems);
-                            Gridtemplate.TgPlacement(cs, ce, @explicit, gpitems);
+                            Gridtemplate.TgPlace(rs, re, rowex, gscratch, gitems, gpitems);
+                            Gridtemplate.TgPlace(cs, ce, @explicit, sizes, gitems, gpitems);
                         }
                         got += 1;
                     }

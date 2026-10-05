@@ -4,14 +4,17 @@
   (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.test :refer [deftest assert-eq assert-that text-blob
                                new-cells]]
-            [nome.port :refer [cells-len cells-at blob-len]]
+            [nome.port :refer [cells-len cells-at cells-push blob-len]]
             [nome.csstokens :refer [css-tokenize]]
             [nome.cssvalues :refer [ctx-fill]]
             [nome.gridtrack :refer [gt-length gt-auto gt-min-content
                                     gt-max-content gt-flex gt-percent
                                     gt-fit-content]]
             [nome.gridtemplate :refer [tg-tracks tg-line tg-decode
-                                       tg-placement]]
+                                       tg-placement tg-place tg-intern
+                                       tg-is-named tg-named-shape
+                                       tg-named-id tg-named-low
+                                       tg-no-suffix tg-start-suffix]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -21,7 +24,8 @@
     (comment "16px text, a 16px root, an 800 by 600 viewport.")
     (ctx-fill ctx 1024 1024 0 0 0 0 51200 38400 0)
     (return (tg-tracks b toks 0 (quot (cells-len toks) 3) ctx (new-cells)
-                       (new-cells) (new-cells) (new-cells) tracks))))
+                       (new-cells) (new-cells) (new-cells) tracks (new-cells)
+                       (new-cells) (new-cells)))))
 
 (defn ^I32 track [^Cells tracks ^I32 i ^I32 field]
   (return (cells-at tracks (+ (* i 4) field))))
@@ -71,7 +75,8 @@
 (defn ^I32 line-of [^Blob b]
   (let [^Cells toks (new-cells)]
     (css-tokenize toks b)
-    (return (tg-line b toks 0 (quot (cells-len toks) 3)))))
+    (return (tg-line b toks 0 (quot (cells-len toks) 3) (new-cells)
+                     (new-cells) 0))))
 
 (deftest test-a-line
   (assert-eq (line-of (text-blob "auto")) 0 "auto is nought")
@@ -82,7 +87,94 @@
              "a negative line is itself now (D990), unresolved until")
   (assert-eq (line-of (text-blob "-7")) -7 "`tg-placement` knows the track count")
   (assert-eq (line-of (text-blob "span")) 0 "a span with no number is auto")
-  (assert-eq (line-of (text-blob "span foo")) 0 "a named span is not read yet"))
+  (assert-eq (tg-is-named (line-of (text-blob "span foo"))) 1
+             "a named span is read now (D991)"))
+
+(deftest test-line-names-in-a-track-list
+  (comment "D991: a track list's names, interned, each at the line before")
+  (comment "the next track -- and a repeat's names repeat with it.")
+  (let [^Blob b (text-blob "[a] 10px [b c] repeat(2, 5px [a]) 1fr [a]")
+        ^Cells toks (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells names (new-cells)
+        ^Cells text (new-cells)
+        ^Cells lines (new-cells)]
+    (css-tokenize toks b)
+    (ctx-fill ctx 1024 1024 0 0 0 0 51200 38400 0)
+    (assert-eq (tg-tracks b toks 0 (quot (cells-len toks) 3) ctx (new-cells)
+                          (new-cells) (new-cells) (new-cells) (new-cells)
+                          names text lines)
+               4 "four tracks")
+    (assert-eq (quot (cells-len lines) 4) 6 "six names")
+    (assert-eq (cells-at lines 0) 1 "the first name is id one")
+    (assert-eq (cells-at lines 1) 1 "on line one")
+    (assert-eq (cells-at lines 4) 2 "`b` is a second name")
+    (assert-eq (cells-at lines 5) 2 "on line two")
+    (assert-eq (cells-at lines 9) 2 "and `c` beside it")
+    (assert-eq (cells-at lines 12) 1 "`a` again, the same id")
+    (assert-eq (cells-at lines 13) 3 "after the repeat's first track")
+    (assert-eq (cells-at lines 17) 4 "and after its second")
+    (assert-eq (cells-at lines 21) 5 "and the last, on the end line")
+    (assert-eq (tg-intern names text b 1 2 (tg-start-suffix)) 4
+               "and `a-start` is a fourth name, its suffix not in the text")
+    (assert-eq (tg-intern names text b 1 2 (tg-start-suffix)) 4
+               "found again the second time")))
+
+(defn ^I32 named-of [^Blob b ^:mut ^Cells names ^:mut ^Cells text ^I32 side]
+  (let [^Cells toks (new-cells)]
+    (css-tokenize toks b)
+    (return (tg-line b toks 0 (quot (cells-len toks) 3) names text side))))
+
+(deftest test-a-named-line
+  (comment "D991: the three shapes a placement by name takes, packed.")
+  (let [^Cells names (new-cells)
+        ^Cells text (new-cells)
+        ^I32 bare (named-of (text-blob "foo") names text 1)
+        ^I32 nth (named-of (text-blob "foo -2") names text 0)
+        ^I32 sp (named-of (text-blob "span 3 foo") names text 0)
+        ^I32 sp1 (named-of (text-blob "bar span") names text 0)]
+    (assert-eq (tg-named-shape bare) 0 "a bare name")
+    (assert-eq (tg-named-id bare) 1 "foo is id one")
+    (assert-eq (tg-named-low bare) 2 "and its area's end edge, foo-end, two")
+    (assert-eq (tg-named-shape nth) 1 "an integer and a name")
+    (assert-eq (tg-named-id nth) 1 "foo again")
+    (assert-eq (tg-named-low nth) 8190 "the integer, -2, offset by 8192")
+    (assert-eq (tg-named-shape sp) 2 "a named span")
+    (assert-eq (tg-named-low sp) 3 "of three")
+    (assert-eq (tg-named-low sp1) 1 "and span bar is a span of one")
+    (assert-eq (named-of (text-blob "foo bar") names text 0) 0
+               "two names are not a line")
+    (assert-eq (named-of (text-blob "0 foo") names text 0) 0
+               "and nor is line nought")))
+
+(deftest test-a-placement-by-name
+  (comment "D991: a four-track grid with `a` on lines 2 and 4 and `b` on 3.")
+  (let [^Cells lines (new-cells)
+        ^Cells vals (new-cells)
+        ^Cells o (new-cells)
+        ^Cells names (new-cells)
+        ^Cells text (new-cells)
+        ^I32 a (named-of (text-blob "a") names text 0)
+        ^I32 a2 (named-of (text-blob "2 a") names text 1)
+        ^I32 spb (named-of (text-blob "span b") names text 1)
+        ^I32 spz (named-of (text-blob "span z") names text 0)]
+    (cells-push lines 1) (cells-push lines 2)
+    (cells-push lines 3) (cells-push lines 3)
+    (cells-push lines 1) (cells-push lines 4)
+    (tg-place a 0 4 lines vals o)
+    (tg-place a a2 4 lines vals o)
+    (tg-place a spb 4 lines vals o)
+    (tg-place spz 0 4 lines vals o)
+    (tg-place 2 -1000002 4 lines vals o)
+    (assert-eq (cells-at o 0) 2 "a bare `a` is its first line")
+    (assert-eq (cells-at o 1) 1 "spanning one to auto")
+    (assert-eq (cells-at o 2) 2 "a / 2 a")
+    (assert-eq (cells-at o 3) 2 "reaches the second `a`, line 4")
+    (assert-eq (cells-at o 5) 1 "a / span b stops at the next `b`, line 3")
+    (assert-eq (cells-at o 6) 0 "a named span alone is auto-placed")
+    (assert-eq (cells-at o 7) 1 "with a span of one, §8.3.1")
+    (assert-eq (cells-at o 8) 2 "and an unnamed pair is as it was")
+    (assert-eq (cells-at o 9) 2 "spanning two")))
 
 (deftest test-decode
   (comment "D990: `tg-line`'s raw answer turned into a resolved line (nought")

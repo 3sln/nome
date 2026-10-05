@@ -1430,23 +1430,7 @@ func rdGridTracks(gridcols *port.Cells, b int32, tracks *port.Cells) int32 {
 	// Container `b`'s explicit column tracks out of the host's arena --
 	// rows of the box, how many tracks, and their cells -- into
 	// `tracks`. Answers how many; none is nought.
-	port.CellsDrop(tracks, 0)
-	var total int32 = port.CellsLen(gridcols)
-	var at int32 = 0
-	for at < total {
-		var who int32 = port.CellsAt(gridcols, at)
-		var count int32 = port.CellsAt(gridcols, at+1)
-		if who == b {
-			var c int32 = 0
-			for c < (count * 4) {
-				port.CellsPush(tracks, port.CellsAt(gridcols, (at+2)+c))
-				c += 1
-			}
-			return count
-		}
-		at += 2 + (count * 4)
-	}
-	return 0
+	return gridtemplate.TgRecord(gridcols, b, tracks)
 }
 
 func rdGpSwap(items *port.Cells, out *port.Cells) int32 {
@@ -1504,6 +1488,11 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			var got int32 = 0
 			var k int32 = 0
 			port.CellsDrop(gpitems, 0)
+			// AND EACH AXIS'S NAMED LINES (D991), in `sizes` and
+			// `gscratch` while they are free -- the sizing has not
+			// run -- for a placement that names one.
+			gridtemplate.TgLines(gridcols, b, 0, sizes, gitems)
+			gridtemplate.TgLines(gridcols, b, 1, gscratch, gitems)
 			for k < count {
 				var kid int32 = boxtree.BxKid(boxes, kids, b, k)
 				if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
@@ -1518,11 +1507,11 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					// ones -- a negative line counting back
 					// from that axis's own explicit end.
 					if column == 1 {
-						gridtemplate.TgPlacement(cs, ce, explicit, gpitems)
-						gridtemplate.TgPlacement(rs, re, rowex, gpitems)
+						gridtemplate.TgPlace(cs, ce, explicit, sizes, gitems, gpitems)
+						gridtemplate.TgPlace(rs, re, rowex, gscratch, gitems, gpitems)
 					} else {
-						gridtemplate.TgPlacement(rs, re, rowex, gpitems)
-						gridtemplate.TgPlacement(cs, ce, explicit, gpitems)
+						gridtemplate.TgPlace(rs, re, rowex, gscratch, gitems, gpitems)
+						gridtemplate.TgPlace(cs, ce, explicit, sizes, gitems, gpitems)
 					}
 					got += 1
 				}

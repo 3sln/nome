@@ -6,6 +6,7 @@ package gridtemplate
 import (
 	"nome/csstokens"
 	"nome/cssvalues"
+	"nome/gridline"
 	"nome/gridtrack"
 	"nome/port"
 )
@@ -91,6 +92,146 @@ func tgIsAuto(b []byte, at int32, span int32) int32 {
 
 func tgIsSpan(b []byte, at int32, span int32) int32 {
 	return tgWord(b, at, span, 4, 115, 112, 97, 110)
+}
+
+func TgNoSuffix() int32 {
+	return 0
+}
+
+func TgStartSuffix() int32 {
+	return 1
+}
+
+func TgEndSuffix() int32 {
+	return 2
+}
+
+func tgSuffixLen(suffix int32) int32 {
+	if suffix == 1 {
+		return 6
+	}
+	if suffix == 2 {
+		return 4
+	}
+	return 0
+}
+
+func tgSuffixByte(suffix int32, k int32) int32 {
+	// Byte `k` of `-start` or `-end`.
+	if k == 0 {
+		return 45
+	}
+	if suffix == 2 {
+		if k == 1 {
+			return 101
+		}
+		if k == 2 {
+			return 110
+		}
+		return 100
+	}
+	if k == 1 {
+		return 115
+	}
+	if k == 2 {
+		return 116
+	}
+	if k == 3 {
+		return 97
+	}
+	if k == 4 {
+		return 114
+	}
+	return 116
+}
+
+func tgNameIs(names *port.Cells, text *port.Cells, row int32, b []byte, from int32, to int32, suffix int32) int32 {
+	var at int32 = port.CellsAt(names, row*2)
+	var own int32 = to - from
+	var slen int32 = tgSuffixLen(suffix)
+	var k int32 = 0
+	if port.CellsAt(names, (row*2)+1) != (own + slen) {
+		return 0
+	}
+	for k < own {
+		if port.CellsAt(text, at+k) != port.BlobU8(b, from+k) {
+			return 0
+		}
+		k += 1
+	}
+	k = 0
+	for k < slen {
+		if port.CellsAt(text, (at+own)+k) != tgSuffixByte(suffix, k) {
+			return 0
+		}
+		k += 1
+	}
+	return 1
+}
+
+func TgIntern(names *port.Cells, text *port.Cells, b []byte, from int32, to int32, suffix int32) int32 {
+	// The id of the name in bytes `from` to `to` followed by `suffix`
+	// (`tg-no-suffix`, `-start` or `-end`), declaring it if it is new.
+	var n int32 = port.CellsLen(names) / 2
+	var i int32 = 0
+	for i < n {
+		if tgNameIs(names, text, i, b, from, to, suffix) == 1 {
+			return i + 1
+		}
+		i += 1
+	}
+	port.CellsPush(names, port.CellsLen(text))
+	port.CellsPush(names, (to-from)+tgSuffixLen(suffix))
+	var j int32 = from
+	var slen int32 = tgSuffixLen(suffix)
+	var q int32 = 0
+	for j < to {
+		port.CellsPush(text, port.BlobU8(b, j))
+		j += 1
+	}
+	for q < slen {
+		port.CellsPush(text, tgSuffixByte(suffix, q))
+		q += 1
+	}
+	return n + 1
+}
+
+func TgNamedBase() int32 {
+	return -1073741824
+}
+
+func TgIsNamed(raw int32) int32 {
+	if raw <= TgNamedBase() {
+		return 1
+	}
+	return 0
+}
+
+func tgNamed(shape int32, id int32, low int32) int32 {
+	if id >= 16384 {
+		return 0
+	}
+	if low < 0 {
+		return 0
+	}
+	if low >= 16384 {
+		return 0
+	}
+	return TgNamedBase() - ((shape * 268435456) + ((id * 16384) + low))
+}
+
+func TgNamedShape(raw int32) int32 {
+	return (TgNamedBase() - raw) / 268435456
+}
+
+func TgNamedId(raw int32) int32 {
+	var p int32 = TgNamedBase() - raw
+	return (p - ((p / 268435456) * 268435456)) / 16384
+}
+
+func TgNamedLow(raw int32) int32 {
+	var p int32 = TgNamedBase() - raw
+	return p - ((p / 16384) * 16384)
 }
 
 func tgBreadth(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, out *port.Cells) int32 {
@@ -223,8 +364,12 @@ func tgClose(toks *port.Cells, i int32, end int32) int32 {
 	return end
 }
 
-func tgSkipNames(toks *port.Cells, i int32, end int32) int32 {
+func tgNames(b []byte, toks *port.Cells, i int32, end int32, names *port.Cells, text *port.Cells, tracks *port.Cells, lines *port.Cells) int32 {
 	// Past a bracketed list of line names, or `i` when there is none.
+	// D991: each name is interned and goes into `lines` as four cells
+	// -- its id, its line, then two noughts -- the line counted from
+	// the start of `tracks`, which a caller gives empty: the line
+	// BEFORE the next track, one more than the tracks so far.
 	if i >= end {
 		return i
 	}
@@ -232,9 +377,18 @@ func tgSkipNames(toks *port.Cells, i int32, end int32) int32 {
 		return i
 	}
 	var k int32 = i
+	var line int32 = (port.CellsLen(tracks) / 4) + 1
 	for k < end {
 		if tgKind(toks, k) == csstokens.CtRbracket() {
 			return k + 1
+		}
+		if tgKind(toks, k) == csstokens.CtIdent() {
+			var nat int32 = tgAt(toks, k)
+			var id int32 = TgIntern(names, text, b, nat, nat+tgSpan(toks, k), TgNoSuffix())
+			port.CellsPush(lines, id)
+			port.CellsPush(lines, line)
+			port.CellsPush(lines, 0)
+			port.CellsPush(lines, 0)
 		}
 		k += 1
 	}
@@ -298,9 +452,10 @@ func tgFit(b []byte, toks *port.Cells, i int32, shut int32, ctx *port.Cells, pro
 	return 1
 }
 
-func tgRepeat(b []byte, toks *port.Cells, i int32, shut int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, pair *port.Cells, tracks *port.Cells) int32 {
+func tgRepeat(b []byte, toks *port.Cells, i int32, shut int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, pair *port.Cells, tracks *port.Cells, names *port.Cells, text *port.Cells, lines *port.Cells) int32 {
 	// `repeat(N, list)`: the list N times. Answers how many tracks, or
 	// -1 -- and `auto-fill` or `auto-fit`, which are not numbers, are -1.
+	// The list's names repeat with it, each copy a list's width on.
 	var c int32 = TgNext(toks, i+1, shut)
 	if c >= shut {
 		return -1
@@ -311,36 +466,47 @@ func tgRepeat(b []byte, toks *port.Cells, i int32, shut int32, ctx *port.Cells, 
 	var times int32 = cssvalues.NumberValue(b, tgAt(toks, c), tgSpan(toks, c)) / 1000000
 	var comma int32 = TgNext(toks, c+1, shut)
 	var mark int32 = port.CellsLen(tracks)
+	var lmark int32 = port.CellsLen(lines)
 	if comma >= shut {
 		return -1
 	}
-	var inner int32 = TgTracks(b, toks, comma+1, shut, ctx, prog, ops, stack, pair, tracks)
+	var inner int32 = TgTracks(b, toks, comma+1, shut, ctx, prog, ops, stack, pair, tracks, names, text, lines)
 	var width int32 = port.CellsLen(tracks) - mark
+	var lend int32 = port.CellsLen(lines)
 	var r int32 = 1
 	if inner < 0 {
 		return -1
 	}
 	for r < times {
 		var c2 int32 = 0
+		var l2 int32 = lmark
 		for c2 < width {
 			port.CellsPush(tracks, port.CellsAt(tracks, mark+c2))
 			c2 += 1
+		}
+		for l2 < lend {
+			port.CellsPush(lines, port.CellsAt(lines, l2))
+			port.CellsPush(lines, port.CellsAt(lines, l2+1)+(r*inner))
+			port.CellsPush(lines, 0)
+			port.CellsPush(lines, 0)
+			l2 += 4
 		}
 		r += 1
 	}
 	return inner * times
 }
 
-func TgTracks(b []byte, toks *port.Cells, from int32, end int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, pair *port.Cells, tracks *port.Cells) int32 {
+func TgTracks(b []byte, toks *port.Cells, from int32, end int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, pair *port.Cells, tracks *port.Cells, names *port.Cells, text *port.Cells, lines *port.Cells) int32 {
 	// A track list's tracks, appended to `tracks` in
 	// `nome.gridtrack`'s four cells. Answers how many it appended, or -1
 	// for a list it cannot read -- `none` is no tracks and answers
-	// nought. `pair` is scratch.
+	// nought. `pair` is scratch. Its line names (D991) go into
+	// `lines` as `tg-names` says, interned in `names` and `text`.
 	var got int32 = 0
 	var i int32 = from
 	for i < end {
 		var lead int32 = TgNext(toks, i, end)
-		var past int32 = tgSkipNames(toks, lead, end)
+		var past int32 = tgNames(b, toks, lead, end, names, text, tracks, lines)
 		i = TgNext(toks, past, end)
 		if i < end {
 			var kind int32 = tgKind(toks, i)
@@ -359,7 +525,7 @@ func TgTracks(b []byte, toks *port.Cells, from int32, end int32, ctx *port.Cells
 					done = 1
 				}
 				if tgWord(b, at, span, 7, 114, 101, 112, 101) == 1 {
-					n = tgRepeat(b, toks, i, shut, ctx, prog, ops, stack, pair, tracks)
+					n = tgRepeat(b, toks, i, shut, ctx, prog, ops, stack, pair, tracks, names, text, lines)
 					done = 1
 				}
 				if done == 1 {
@@ -385,39 +551,96 @@ func TgTracks(b []byte, toks *port.Cells, from int32, end int32, ctx *port.Cells
 	return got
 }
 
-func TgLine(b []byte, toks *port.Cells, from int32, end int32) int32 {
+func TgLine(b []byte, toks *port.Cells, from int32, end int32, names *port.Cells, text *port.Cells, side int32) int32 {
 	// A `grid-*-start` or `grid-*-end` value (§8.3), as one number:
 	// nought for `auto`, a line number (D990: now the NEGATIVE ones
 	// too, counting from the end edge of the explicit grid, which
 	// `tg-placement` resolves once it knows the track count), or a
 	// span encoded as `-1000000 - N` -- an offset and not a bare
 	// negative, because a genuine negative line number is negative
-	// too now and the two have to stay apart. A name, and anything
-	// else unparseable, read as `auto`, which the roadmap still says.
+	// too now and the two have to stay apart. AND A NAME (D991),
+	// interned in `names`/`text` and packed below `tg-named-base` as
+	// the section above says; `side` is 0 for a `-start` property and
+	// 1 for an `-end` one, which is which edge of an area a bare name
+	// looks for first. `<integer> && <custom-ident>?` and `span &&
+	// [<integer> || <custom-ident>]` take their parts in either
+	// order; anything else, a zero line included, is `auto`.
 	var i int32 = TgNext(toks, from, end)
-	if i >= end {
+	var spanned int32 = 0
+	var ints int32 = 0
+	var num int32 = 0
+	var nat int32 = -1
+	var bad int32 = 0
+	for i < end {
+		var kind int32 = tgKind(toks, i)
+		var at int32 = tgAt(toks, i)
+		var sp int32 = tgSpan(toks, i)
+		var known int32 = 0
+		if kind == csstokens.CtNumber() {
+			ints += 1
+			num = cssvalues.NumberValue(b, at, sp) / 1000000
+			known = 1
+		}
+		if kind == csstokens.CtIdent() {
+			known = 1
+			if tgIsSpan(b, at, sp) == 1 {
+				spanned += 1
+			} else if tgIsAuto(b, at, sp) == 1 {
+				bad = 1
+			} else if nat < 0 {
+				nat = i
+			} else {
+				bad = 1
+			}
+		}
+		if known == 0 {
+			bad = 1
+		}
+		i = TgNext(toks, i+1, end)
+	}
+	if bad > 0 {
 		return 0
 	}
-	var kind int32 = tgKind(toks, i)
-	if kind == csstokens.CtNumber() {
-		return cssvalues.NumberValue(b, tgAt(toks, i), tgSpan(toks, i)) / 1000000
+	if ints > 1 {
+		return 0
 	}
-	if kind == csstokens.CtIdent() {
-		if tgIsSpan(b, tgAt(toks, i), tgSpan(toks, i)) == 1 {
-			var n int32 = TgNext(toks, i+1, end)
-			if n >= end {
+	if spanned > 1 {
+		return 0
+	}
+	if spanned == 1 {
+		var howfar int32 = 1
+		if ints == 0 {
+			if nat < 0 {
 				return 0
 			}
-			if tgKind(toks, n) == csstokens.CtNumber() {
-				var s int32 = cssvalues.NumberValue(b, tgAt(toks, n), tgSpan(toks, n)) / 1000000
-				if s > 0 {
-					return -1000000 - s
-				}
-			}
+		}
+		if ints == 1 {
+			howfar = num
+		}
+		if howfar <= 0 {
 			return 0
 		}
+		if nat < 0 {
+			return -1000000 - howfar
+		}
+		var sid int32 = TgIntern(names, text, b, tgAt(toks, nat), tgAt(toks, nat)+tgSpan(toks, nat), TgNoSuffix())
+		return tgNamed(2, sid, howfar)
 	}
-	return 0
+	if nat < 0 {
+		return num
+	}
+	if ints == 1 {
+		if num == 0 {
+			return 0
+		}
+		var lid int32 = TgIntern(names, text, b, tgAt(toks, nat), tgAt(toks, nat)+tgSpan(toks, nat), TgNoSuffix())
+		return tgNamed(1, lid, num+8192)
+	}
+	var bat int32 = tgAt(toks, nat)
+	var bto int32 = tgAt(toks, nat) + tgSpan(toks, nat)
+	var bid int32 = TgIntern(names, text, b, bat, bto, TgNoSuffix())
+	var aid int32 = TgIntern(names, text, b, bat, bto, side+1)
+	return tgNamed(0, bid, aid)
 }
 
 func TgDecode(raw int32, tracks int32) int32 {
@@ -473,4 +696,168 @@ func TgPlacement(rawstart int32, rawend int32, tracks int32, out *port.Cells) in
 	port.CellsPush(out, line)
 	port.CellsPush(out, span)
 	return line
+}
+
+func tgVals(raw int32, vals *port.Cells) int32 {
+	// One side of a placement as `nome.gridline`'s four cells: its
+	// shape, its integer, its name and, for a bare name, its area's
+	// edge.
+	if TgIsNamed(raw) == 1 {
+		var shape int32 = TgNamedShape(raw)
+		var id int32 = TgNamedId(raw)
+		var low int32 = TgNamedLow(raw)
+		if shape == 0 {
+			port.CellsPush(vals, gridline.GlIdent())
+			port.CellsPush(vals, 1)
+			port.CellsPush(vals, id)
+			port.CellsPush(vals, low)
+			return 1
+		}
+		if shape == 1 {
+			port.CellsPush(vals, gridline.GlLine())
+			port.CellsPush(vals, low-8192)
+			port.CellsPush(vals, id)
+			port.CellsPush(vals, 0)
+			return 1
+		}
+		port.CellsPush(vals, gridline.GlSpan())
+		port.CellsPush(vals, low)
+		port.CellsPush(vals, id)
+		port.CellsPush(vals, 0)
+		return 1
+	}
+	if raw <= -1000000 {
+		port.CellsPush(vals, gridline.GlSpan())
+		port.CellsPush(vals, -1000000-raw)
+	} else if raw == 0 {
+		port.CellsPush(vals, gridline.GlAuto())
+		port.CellsPush(vals, 0)
+	} else {
+		port.CellsPush(vals, gridline.GlLine())
+		port.CellsPush(vals, raw)
+	}
+	port.CellsPush(vals, 0)
+	port.CellsPush(vals, 0)
+	return 0
+}
+
+func TgPlace(rawstart int32, rawend int32, tracks int32, lines *port.Cells, vals *port.Cells, out *port.Cells) int32 {
+	// `tg-placement` for a pair that may name a line: against
+	// `lines`, the axis's named lines as `nome.gridline` wants them
+	// (a name id and a line, ascending), by `gl-start`, `gl-end` and
+	// `gl-span-size` -- which carry §8.3's whole search, the implicit
+	// lines that are all assumed to have a name there are not enough
+	// of, and a span's direction. A pair with no name in it goes the
+	// way it always went. A start before line 1 is moved to it: there
+	// are no implicit tracks before the explicit grid here (P4.2).
+	if TgIsNamed(rawstart) == 0 {
+		if TgIsNamed(rawend) == 0 {
+			return TgPlacement(rawstart, rawend, tracks, out)
+		}
+	}
+	port.CellsDrop(vals, 0)
+	tgVals(rawstart, vals)
+	tgVals(rawend, vals)
+	if gridline.GlBothSpans(vals) == 1 {
+		port.CellsSet(vals, 4, gridline.GlAuto())
+	}
+	if gridline.GlPlaced(lines, tracks, vals) == 1 {
+		var first int32 = gridline.GlStart(lines, tracks, vals)
+		var last int32 = gridline.GlEnd(lines, tracks, vals)
+		var line int32 = first
+		if line < 1 {
+			line = 1
+		}
+		port.CellsPush(out, line)
+		port.CellsPush(out, last-first)
+		return line
+	}
+	var howfar int32 = gridline.GlSpanSize(lines, tracks, vals)
+	port.CellsPush(out, 0)
+	port.CellsPush(out, howfar)
+	return 0
+}
+
+func TgRecord(arena *port.Cells, key int32, out *port.Cells) int32 {
+	// The record under `key` copied into `out`; answers its count, or
+	// nought where there is none.
+	port.CellsDrop(out, 0)
+	var total int32 = port.CellsLen(arena)
+	var at int32 = 0
+	for at < total {
+		var who int32 = port.CellsAt(arena, at)
+		var count int32 = port.CellsAt(arena, at+1)
+		if who == key {
+			var c int32 = 0
+			for c < (count * 4) {
+				port.CellsPush(out, port.CellsAt(arena, (at+2)+c))
+				c += 1
+			}
+			return count
+		}
+		at += 2 + (count * 4)
+	}
+	return 0
+}
+
+func TgNamesKey(box int32, axis int32) int32 {
+	// Where an axis's line names are: 0 the columns, 1 the rows.
+	if axis == 0 {
+		return -3000000 - box
+	}
+	return -4000000 - box
+}
+
+func TgEmit(b []byte, toks *port.Cells, from int32, end int32, ctx *port.Cells, key int32, names *port.Cells, text *port.Cells, out *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, pair *port.Cells, tracks *port.Cells, lines *port.Cells) int32 {
+	// What a host does with one track-list property: read it and
+	// append its record to the arena `out` under `key`, and -- for a
+	// template, `b` or `-1 - b` -- its line names under the axis's
+	// `tg-names-key`. Answers how many tracks; a list it cannot read
+	// appends nothing. The arenas after `out` are scratch.
+	port.CellsDrop(tracks, 0)
+	port.CellsDrop(lines, 0)
+	var got int32 = TgTracks(b, toks, from, end, ctx, prog, ops, stack, pair, tracks, names, text, lines)
+	var c int32 = 0
+	if got <= 0 {
+		return got
+	}
+	port.CellsPush(out, key)
+	port.CellsPush(out, got)
+	for c < port.CellsLen(tracks) {
+		port.CellsPush(out, port.CellsAt(tracks, c))
+		c += 1
+	}
+	if port.CellsLen(lines) > 0 {
+		if key > -1000000 {
+			var nk int32 = TgNamesKey(key, 0)
+			var lc int32 = 0
+			if key < 0 {
+				nk = TgNamesKey(-1-key, 1)
+			}
+			port.CellsPush(out, nk)
+			port.CellsPush(out, port.CellsLen(lines)/4)
+			for lc < port.CellsLen(lines) {
+				port.CellsPush(out, port.CellsAt(lines, lc))
+				lc += 1
+			}
+		}
+	}
+	return got
+}
+
+func TgLines(arena *port.Cells, box int32, axis int32, out *port.Cells, tmp *port.Cells) int32 {
+	// Container `box`'s named lines on `axis`, as `nome.gridline`'s
+	// table -- a name id and a line, two cells a line, ascending --
+	// into `out`. Answers how many. `tmp` is scratch.
+	port.CellsDrop(out, 0)
+	var n int32 = TgRecord(arena, TgNamesKey(box, axis), tmp)
+	var e int32 = 0
+	for e < n {
+		if port.CellsAt(tmp, e*4) > 0 {
+			port.CellsPush(out, port.CellsAt(tmp, e*4))
+			port.CellsPush(out, port.CellsAt(tmp, (e*4)+1))
+		}
+		e += 1
+	}
+	return port.CellsLen(out) / 2
 }

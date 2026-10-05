@@ -35,6 +35,8 @@ import sys
 
 TOKEN = re.compile(r"""
     (?P<ws>\s+)
+  | (?P<lbr>'\[')
+  | (?P<rbr>'\]')
   | (?P<bar2>\|\|)
   | (?P<bar>\|)
   | (?P<and>&&)
@@ -129,7 +131,7 @@ def p_and(p):
     return xs[0] if len(xs) == 1 else ("all", xs)
 
 
-STOP = {"bar", "bar2", "and", "close", None}
+STOP = {"bar", "bar2", "and", "close", "rbr", None}
 
 
 def stops(p):
@@ -213,6 +215,17 @@ def p_term(p):
         if t2 != ")":
             raise SyntaxError("unclosed (")
         return ("block", inner)
+    if kind == "lbr":
+        # A QUOTED BRACKET IS A LITERAL BRACKET BLOCK in the value (D991):
+        # `<line-names> = '[' <custom-ident>* ']'`. Lexed as punctuation it
+        # was four `'` delimiters around a group, which no value has, so
+        # every track list that named a line was dropped as invalid. A value
+        # holds `[a b]` as ONE component, so this is a block like `( )`.
+        inner = ("seq", []) if p.peek()[0] == "rbr" else parse(p)
+        k2, _ = p.take()
+        if k2 != "rbr":
+            raise SyntaxError("unclosed '['")
+        return ("bracket", inner)
     if kind == "type":
         return ("type", text)
     if kind == "word":
@@ -243,6 +256,8 @@ def show(n):
         return n[1] + "( " + show(n[2]) + " )"
     if k == "block":
         return "( " + show(n[1]) + " )"
+    if k == "bracket":
+        return "'[' " + show(n[1]) + " ']'"
     if k == "rep":
         m = MULT.get((n[2], n[3], n[4]))
         if m is None:
@@ -274,7 +289,7 @@ API_TYPES = ["length", "number", "percentage", "length-percentage", "color",
 
 OPS = {"word": 1, "punct": 2, "term": 3, "ref": 4, "seq": 5, "alt": 6,
        "all": 7, "some": 8, "rep": 9, "req": 10, "func": 11, "block": 12,
-       "group": 13}
+       "group": 13, "bracket": 14}
 
 # The terminals this engine can actually decide, IN A FIXED ORDER, because the
 # order is the code: `nome.values` names them by number and a table that
@@ -488,6 +503,8 @@ class Emitter:
             return self.node("group", self.emit(n[1]))
         if k == "block":
             return self.node("block", self.emit(n[1]))
+        if k == "bracket":
+            return self.node("bracket", self.emit(n[1]))
         if k == "req":
             return self.node("req", self.emit(n[1]))
         if k == "rep":
@@ -559,6 +576,8 @@ class Emitter:
             return "[ " + self.show_at(self.g[i + 1]) + " ]"
         if op == OPS["block"]:
             return "( " + self.show_at(self.g[i + 1]) + " )"
+        if op == OPS["bracket"]:
+            return "'[' " + self.show_at(self.g[i + 1]) + " ']'"
         if op == OPS["req"]:
             return self.show_at(self.g[i + 1]) + "!"
         if op == OPS["func"]:
@@ -748,7 +767,8 @@ def main(dir):
 ;;
 ;; The opcodes: 1 word, 2 punctuation, 3 terminal, 4 reference, 5 sequence,
 ;; 6 `|`, 7 `&&`, 8 `||`, 9 multiplier, 10 `!`, 11 function, 12 parenthesised
-;; block, 13 `[ ]`. A reference names a syntax or another property's value and
+;; block, 13 `[ ]`, 14 a quoted `'[' ... ']'`, a bracket block in the value
+;; (D991). A reference names a syntax or another property's value and
 ;; is indirected through `gram-entries`, which is what lets `<calc-sum>` reach
 ;; itself.
 ;;

@@ -44,6 +44,9 @@ public final class Values {
     public static int opGroup() {
         return 13;
     }
+    public static int opBracket() {
+        return 14;
+    }
     public static int tmLength() {
         return 0;
     }
@@ -1502,6 +1505,9 @@ public final class Values {
         if (op == opBlock()) {
             return matchInner(work, accs, count, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, rng, 0);
         }
+        if (op == opBracket()) {
+            return matchInner(work, accs, count, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, rng, 2);
+        }
         return matchPermute(work, accs, count, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, rng);
     }
     public static int matchAlt(nome.Port.Cells work, nome.Port.Cells accs, int count, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, int node, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int rng) {
@@ -1598,6 +1604,8 @@ public final class Values {
     public static int matchInner(nome.Port.Cells work, nome.Port.Cells accs, int count, nome.Port.Cells vals, int n, byte[] b, nome.Port.Cells toks, int node, nome.Port.Cells flags, nome.Port.Cells mprog, nome.Port.Cells mops, nome.Port.Cells mstack, nome.Port.Cells mctx, int rng, int named) {
         // A function or a parenthesised block: the component value has to
         // BE one, and everything inside it has to match the child exactly.
+        // `named` 2 is a quoted `'[' ... ']'` (D991), a bracket block,
+        // whose child is its only operand.
         // 
         // The inner component values are appended to the same list, which
         // is what a position being an absolute index buys: the nested
@@ -1606,6 +1614,9 @@ public final class Values {
         int ab = nome.Port.cellsLen(accs);
         int child = Grammar.GRAM_PROGRAM[node + (named + 2)];
         int i = 0;
+        if (named == 2) {
+            child = Grammar.GRAM_PROGRAM[node + 1];
+        }
         while (i < count) {
             int p = nome.Port.cellsAt(work, base + i);
             if (p < n) {
@@ -1641,6 +1652,13 @@ public final class Values {
         // parenthesis.
         if (named == 1) {
             return funcNameIs(b, toks, t, Grammar.GRAM_PROGRAM[node + 1], Grammar.GRAM_PROGRAM[node + 2]);
+        }
+        if (named == 2) {
+            if (nome.Port.cellsAt(toks, t) == Csstokens.ctLbracket()) {
+                return 1;
+            } else {
+                return 0;
+            }
         }
         if (nome.Port.cellsAt(toks, t) == Csstokens.ctLparen()) {
             return 1;

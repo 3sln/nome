@@ -120,6 +120,7 @@
 (defn ^I32 op-func [] (return 11))
 (defn ^I32 op-block [] (return 12))
 (defn ^I32 op-group [] (return 13))
+(defn ^I32 op-bracket [] (return 14))
 
 ;; The checked terminals, in the order `kin/scripts/valuegrammar.py` seeds
 ;; them. Anything past the last is unchecked and the table says so.
@@ -1106,6 +1107,8 @@
       (return (match-inner work accs count vals n b toks node flags mprog mops mstack mctx rng 1)))
     (if (== op (op-block))
       (return (match-inner work accs count vals n b toks node flags mprog mops mstack mctx rng 0)))
+    (if (== op (op-bracket))
+      (return (match-inner work accs count vals n b toks node flags mprog mops mstack mctx rng 2)))
     (return (match-permute work accs count vals n b toks node flags mprog mops mstack mctx rng))))
 
 (defn ^I32 match-alt [^:mut ^Cells work ^:mut ^Cells accs ^I32 count
@@ -1202,14 +1205,18 @@
                              ^Cells mctx ^I32 rng ^I32 named]
   (comment "A function or a parenthesised block: the component value has to")
   (comment "BE one, and everything inside it has to match the child exactly.")
+  (comment "`named` 2 is a quoted `'[' ... ']'` (D991), a bracket block,")
+  (comment "whose child is its only operand.")
   (comment "")
   (comment "The inner component values are appended to the same list, which")
   (comment "is what a position being an absolute index buys: the nested")
   (comment "match is the same code over a later window.")
   (let [^I32 base (- (cells-len work) count)
         ^I32 ab (cells-len accs)
-        ^I32 child (gram-at 0 (+ node (+ named 2)))
+        ^:mut ^I32 child (gram-at 0 (+ node (+ named 2)))
         ^:mut ^I32 i 0]
+    (if (== named 2)
+      (set child (gram-at 0 (+ node 1))))
     (while (< i count)
       (do (let [^I32 p (cells-at work (+ base i))]
             (if (< p n)
@@ -1243,6 +1250,10 @@
   (if (== named 1)
     (return (func-name-is b toks t (gram-at 0 (+ node 1))
                           (gram-at 0 (+ node 2)))))
+  (if (== named 2)
+    (if (== (cells-at toks t) (ct-lbracket))
+      (return 1)
+      (return 0)))
   (if (== (cells-at toks t) (ct-lparen))
     (return 1))
   (return 0))

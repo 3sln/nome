@@ -46,6 +46,9 @@ pub(crate) fn op_block() -> i32 {
 pub(crate) fn op_group() -> i32 {
     return 13;
 }
+pub(crate) fn op_bracket() -> i32 {
+    return 14;
+}
 pub(crate) fn tm_length() -> i32 {
     return 0;
 }
@@ -1504,6 +1507,9 @@ pub fn match_node(mut work: &mut crate::port::Cells, mut accs: &mut crate::port:
     if op == op_block() {
         return match_inner(work, accs, count, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, rng, 0);
     }
+    if op == op_bracket() {
+        return match_inner(work, accs, count, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, rng, 2);
+    }
     return match_permute(work, accs, count, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, rng);
 }
 pub(crate) fn match_alt(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, count: i32, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, node: i32, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, rng: i32) -> i32 {
@@ -1600,14 +1606,19 @@ pub(crate) fn match_rep(mut work: &mut crate::port::Cells, mut accs: &mut crate:
 pub(crate) fn match_inner(mut work: &mut crate::port::Cells, mut accs: &mut crate::port::Cells, count: i32, mut vals: &mut crate::port::Cells, n: i32, b: &[u8], toks: &mut crate::port::Cells, node: i32, mut flags: &mut crate::port::Cells, mut mprog: &mut crate::port::Cells, mut mops: &mut crate::port::Cells, mut mstack: &mut crate::port::Cells, mctx: &mut crate::port::Cells, rng: i32, named: i32) -> i32 {
     // A function or a parenthesised block: the component value has to
     // BE one, and everything inside it has to match the child exactly.
+    // `named` 2 is a quoted `'[' ... ']'` (D991), a bracket block,
+    // whose child is its only operand.
     // 
     // The inner component values are appended to the same list, which
     // is what a position being an absolute index buys: the nested
     // match is the same code over a later window.
     let base: i32 = crate::port::cells_len(work) - count;
     let ab: i32 = crate::port::cells_len(accs);
-    let child: i32 = GRAM_PROGRAM[(node + (named + 2)) as usize];
+    let mut child: i32 = GRAM_PROGRAM[(node + (named + 2)) as usize];
     let mut i: i32 = 0;
+    if named == 2 {
+        child = GRAM_PROGRAM[(node + 1) as usize];
+    }
     while i < count {
         let p: i32 = crate::port::cells_at(work, base + i);
         if p < n {
@@ -1643,6 +1654,13 @@ pub(crate) fn head_ok(b: &[u8], toks: &mut crate::port::Cells, t: i32, node: i32
     // parenthesis.
     if named == 1 {
         return func_name_is(b, toks, t, GRAM_PROGRAM[(node + 1) as usize], GRAM_PROGRAM[(node + 2) as usize]);
+    }
+    if named == 2 {
+        if crate::port::cells_at(toks, t) == ct_lbracket() {
+            return 1;
+        } else {
+            return 0;
+        }
     }
     if crate::port::cells_at(toks, t) == ct_lparen() {
         return 1;

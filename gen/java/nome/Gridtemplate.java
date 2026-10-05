@@ -79,6 +79,133 @@ public final class Gridtemplate {
     public static int tgIsSpan(byte[] b, int at, int span) {
         return tgWord(b, at, span, 4, 115, 112, 97, 110);
     }
+    public static int tgNoSuffix() {
+        return 0;
+    }
+    public static int tgStartSuffix() {
+        return 1;
+    }
+    public static int tgEndSuffix() {
+        return 2;
+    }
+    public static int tgSuffixLen(int suffix) {
+        if (suffix == 1) {
+            return 6;
+        }
+        if (suffix == 2) {
+            return 4;
+        }
+        return 0;
+    }
+    public static int tgSuffixByte(int suffix, int k) {
+        // Byte `k` of `-start` or `-end`.
+        if (k == 0) {
+            return 45;
+        }
+        if (suffix == 2) {
+            if (k == 1) {
+                return 101;
+            }
+            if (k == 2) {
+                return 110;
+            }
+            return 100;
+        }
+        if (k == 1) {
+            return 115;
+        }
+        if (k == 2) {
+            return 116;
+        }
+        if (k == 3) {
+            return 97;
+        }
+        if (k == 4) {
+            return 114;
+        }
+        return 116;
+    }
+    public static int tgNameIs(nome.Port.Cells names, nome.Port.Cells text, int row, byte[] b, int from, int to, int suffix) {
+        int at = nome.Port.cellsAt(names, row * 2);
+        int own = to - from;
+        int slen = tgSuffixLen(suffix);
+        int k = 0;
+        if (nome.Port.cellsAt(names, (row * 2) + 1) != (own + slen)) {
+            return 0;
+        }
+        while (k < own) {
+            if (nome.Port.cellsAt(text, at + k) != nome.Port.blobU8(b, from + k)) {
+                return 0;
+            }
+            k += 1;
+        }
+        k = 0;
+        while (k < slen) {
+            if (nome.Port.cellsAt(text, (at + own) + k) != tgSuffixByte(suffix, k)) {
+                return 0;
+            }
+            k += 1;
+        }
+        return 1;
+    }
+    public static int tgIntern(nome.Port.Cells names, nome.Port.Cells text, byte[] b, int from, int to, int suffix) {
+        // The id of the name in bytes `from` to `to` followed by `suffix`
+        // (`tg-no-suffix`, `-start` or `-end`), declaring it if it is new.
+        int n = nome.Port.cellsLen(names) / 2;
+        int i = 0;
+        while (i < n) {
+            if (tgNameIs(names, text, i, b, from, to, suffix) == 1) {
+                return i + 1;
+            }
+            i += 1;
+        }
+        nome.Port.cellsPush(names, nome.Port.cellsLen(text));
+        nome.Port.cellsPush(names, (to - from) + tgSuffixLen(suffix));
+        int j = from;
+        int slen = tgSuffixLen(suffix);
+        int q = 0;
+        while (j < to) {
+            nome.Port.cellsPush(text, nome.Port.blobU8(b, j));
+            j += 1;
+        }
+        while (q < slen) {
+            nome.Port.cellsPush(text, tgSuffixByte(suffix, q));
+            q += 1;
+        }
+        return n + 1;
+    }
+    public static int tgNamedBase() {
+        return -1073741824;
+    }
+    public static int tgIsNamed(int raw) {
+        if (raw <= tgNamedBase()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int tgNamed(int shape, int id, int low) {
+        if (id >= 16384) {
+            return 0;
+        }
+        if (low < 0) {
+            return 0;
+        }
+        if (low >= 16384) {
+            return 0;
+        }
+        return tgNamedBase() - ((shape * 268435456) + ((id * 16384) + low));
+    }
+    public static int tgNamedShape(int raw) {
+        return (tgNamedBase() - raw) / 268435456;
+    }
+    public static int tgNamedId(int raw) {
+        int p = tgNamedBase() - raw;
+        return (p - ((p / 268435456) * 268435456)) / 16384;
+    }
+    public static int tgNamedLow(int raw) {
+        int p = tgNamedBase() - raw;
+        return p - ((p / 16384) * 16384);
+    }
     public static int tgBreadth(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
         // One breadth at token `i`, pushed onto `out` as a kind and an
         // argument; answers the token after it, or -1 for one it cannot
@@ -206,8 +333,12 @@ public final class Gridtemplate {
         }
         return end;
     }
-    public static int tgSkipNames(nome.Port.Cells toks, int i, int end) {
+    public static int tgNames(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells tracks, nome.Port.Cells lines) {
         // Past a bracketed list of line names, or `i` when there is none.
+        // D991: each name is interned and goes into `lines` as four cells
+        // -- its id, its line, then two noughts -- the line counted from
+        // the start of `tracks`, which a caller gives empty: the line
+        // BEFORE the next track, one more than the tracks so far.
         if (i >= end) {
             return i;
         }
@@ -215,9 +346,18 @@ public final class Gridtemplate {
             return i;
         }
         int k = i;
+        int line = (nome.Port.cellsLen(tracks) / 4) + 1;
         while (k < end) {
             if (tgKind(toks, k) == Csstokens.ctRbracket()) {
                 return k + 1;
+            }
+            if (tgKind(toks, k) == Csstokens.ctIdent()) {
+                int nat = tgAt(toks, k);
+                int id = tgIntern(names, text, b, nat, nat + tgSpan(toks, k), tgNoSuffix());
+                nome.Port.cellsPush(lines, id);
+                nome.Port.cellsPush(lines, line);
+                nome.Port.cellsPush(lines, 0);
+                nome.Port.cellsPush(lines, 0);
             }
             k += 1;
         }
@@ -277,9 +417,10 @@ public final class Gridtemplate {
         nome.Port.cellsPush(tracks, nome.Port.cellsAt(pair, 1));
         return 1;
     }
-    public static int tgRepeat(byte[] b, nome.Port.Cells toks, int i, int shut, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells pair, nome.Port.Cells tracks) {
+    public static int tgRepeat(byte[] b, nome.Port.Cells toks, int i, int shut, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells pair, nome.Port.Cells tracks, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells lines) {
         // `repeat(N, list)`: the list N times. Answers how many tracks, or
         // -1 -- and `auto-fill` or `auto-fit`, which are not numbers, are -1.
+        // The list's names repeat with it, each copy a list's width on.
         int c = tgNext(toks, i + 1, shut);
         if (c >= shut) {
             return -1;
@@ -290,35 +431,46 @@ public final class Gridtemplate {
         int times = Cssvalues.numberValue(b, tgAt(toks, c), tgSpan(toks, c)) / 1000000;
         int comma = tgNext(toks, c + 1, shut);
         int mark = nome.Port.cellsLen(tracks);
+        int lmark = nome.Port.cellsLen(lines);
         if (comma >= shut) {
             return -1;
         }
-        int inner = tgTracks(b, toks, comma + 1, shut, ctx, prog, ops, stack, pair, tracks);
+        int inner = tgTracks(b, toks, comma + 1, shut, ctx, prog, ops, stack, pair, tracks, names, text, lines);
         int width = nome.Port.cellsLen(tracks) - mark;
+        int lend = nome.Port.cellsLen(lines);
         int r = 1;
         if (inner < 0) {
             return -1;
         }
         while (r < times) {
             int c2 = 0;
+            int l2 = lmark;
             while (c2 < width) {
                 nome.Port.cellsPush(tracks, nome.Port.cellsAt(tracks, mark + c2));
                 c2 += 1;
+            }
+            while (l2 < lend) {
+                nome.Port.cellsPush(lines, nome.Port.cellsAt(lines, l2));
+                nome.Port.cellsPush(lines, nome.Port.cellsAt(lines, l2 + 1) + (r * inner));
+                nome.Port.cellsPush(lines, 0);
+                nome.Port.cellsPush(lines, 0);
+                l2 += 4;
             }
             r += 1;
         }
         return inner * times;
     }
-    public static int tgTracks(byte[] b, nome.Port.Cells toks, int from, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells pair, nome.Port.Cells tracks) {
+    public static int tgTracks(byte[] b, nome.Port.Cells toks, int from, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells pair, nome.Port.Cells tracks, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells lines) {
         // A track list's tracks, appended to `tracks` in
         // `nome.gridtrack`'s four cells. Answers how many it appended, or -1
         // for a list it cannot read -- `none` is no tracks and answers
-        // nought. `pair` is scratch.
+        // nought. `pair` is scratch. Its line names (D991) go into
+        // `lines` as `tg-names` says, interned in `names` and `text`.
         int got = 0;
         int i = from;
         while (i < end) {
             int lead = tgNext(toks, i, end);
-            int past = tgSkipNames(toks, lead, end);
+            int past = tgNames(b, toks, lead, end, names, text, tracks, lines);
             i = tgNext(toks, past, end);
             if (i < end) {
                 int kind = tgKind(toks, i);
@@ -337,7 +489,7 @@ public final class Gridtemplate {
                         done = 1;
                     }
                     if (tgWord(b, at, span, 7, 114, 101, 112, 101) == 1) {
-                        n = tgRepeat(b, toks, i, shut, ctx, prog, ops, stack, pair, tracks);
+                        n = tgRepeat(b, toks, i, shut, ctx, prog, ops, stack, pair, tracks, names, text, lines);
                         done = 1;
                     }
                     if (done == 1) {
@@ -362,39 +514,96 @@ public final class Gridtemplate {
         }
         return got;
     }
-    public static int tgLine(byte[] b, nome.Port.Cells toks, int from, int end) {
+    public static int tgLine(byte[] b, nome.Port.Cells toks, int from, int end, nome.Port.Cells names, nome.Port.Cells text, int side) {
         // A `grid-*-start` or `grid-*-end` value (§8.3), as one number:
         // nought for `auto`, a line number (D990: now the NEGATIVE ones
         // too, counting from the end edge of the explicit grid, which
         // `tg-placement` resolves once it knows the track count), or a
         // span encoded as `-1000000 - N` -- an offset and not a bare
         // negative, because a genuine negative line number is negative
-        // too now and the two have to stay apart. A name, and anything
-        // else unparseable, read as `auto`, which the roadmap still says.
+        // too now and the two have to stay apart. AND A NAME (D991),
+        // interned in `names`/`text` and packed below `tg-named-base` as
+        // the section above says; `side` is 0 for a `-start` property and
+        // 1 for an `-end` one, which is which edge of an area a bare name
+        // looks for first. `<integer> && <custom-ident>?` and `span &&
+        // [<integer> || <custom-ident>]` take their parts in either
+        // order; anything else, a zero line included, is `auto`.
         int i = tgNext(toks, from, end);
-        if (i >= end) {
+        int spanned = 0;
+        int ints = 0;
+        int num = 0;
+        int nat = -1;
+        int bad = 0;
+        while (i < end) {
+            int kind = tgKind(toks, i);
+            int at = tgAt(toks, i);
+            int sp = tgSpan(toks, i);
+            int known = 0;
+            if (kind == Csstokens.ctNumber()) {
+                ints += 1;
+                num = Cssvalues.numberValue(b, at, sp) / 1000000;
+                known = 1;
+            }
+            if (kind == Csstokens.ctIdent()) {
+                known = 1;
+                if (tgIsSpan(b, at, sp) == 1) {
+                    spanned += 1;
+                } else if (tgIsAuto(b, at, sp) == 1) {
+                    bad = 1;
+                } else if (nat < 0) {
+                    nat = i;
+                } else {
+                    bad = 1;
+                }
+            }
+            if (known == 0) {
+                bad = 1;
+            }
+            i = tgNext(toks, i + 1, end);
+        }
+        if (bad > 0) {
             return 0;
         }
-        int kind = tgKind(toks, i);
-        if (kind == Csstokens.ctNumber()) {
-            return Cssvalues.numberValue(b, tgAt(toks, i), tgSpan(toks, i)) / 1000000;
+        if (ints > 1) {
+            return 0;
         }
-        if (kind == Csstokens.ctIdent()) {
-            if (tgIsSpan(b, tgAt(toks, i), tgSpan(toks, i)) == 1) {
-                int n = tgNext(toks, i + 1, end);
-                if (n >= end) {
+        if (spanned > 1) {
+            return 0;
+        }
+        if (spanned == 1) {
+            int howfar = 1;
+            if (ints == 0) {
+                if (nat < 0) {
                     return 0;
                 }
-                if (tgKind(toks, n) == Csstokens.ctNumber()) {
-                    int s = Cssvalues.numberValue(b, tgAt(toks, n), tgSpan(toks, n)) / 1000000;
-                    if (s > 0) {
-                        return -1000000 - s;
-                    }
-                }
+            }
+            if (ints == 1) {
+                howfar = num;
+            }
+            if (howfar <= 0) {
                 return 0;
             }
+            if (nat < 0) {
+                return -1000000 - howfar;
+            }
+            int sid = tgIntern(names, text, b, tgAt(toks, nat), tgAt(toks, nat) + tgSpan(toks, nat), tgNoSuffix());
+            return tgNamed(2, sid, howfar);
         }
-        return 0;
+        if (nat < 0) {
+            return num;
+        }
+        if (ints == 1) {
+            if (num == 0) {
+                return 0;
+            }
+            int lid = tgIntern(names, text, b, tgAt(toks, nat), tgAt(toks, nat) + tgSpan(toks, nat), tgNoSuffix());
+            return tgNamed(1, lid, num + 8192);
+        }
+        int bat = tgAt(toks, nat);
+        int bto = tgAt(toks, nat) + tgSpan(toks, nat);
+        int bid = tgIntern(names, text, b, bat, bto, tgNoSuffix());
+        int aid = tgIntern(names, text, b, bat, bto, side + 1);
+        return tgNamed(0, bid, aid);
     }
     public static int tgDecode(int raw, int tracks) {
         // D990: `tg-line`'s raw answer turned into the convention
@@ -448,5 +657,163 @@ public final class Gridtemplate {
         nome.Port.cellsPush(out, line);
         nome.Port.cellsPush(out, span);
         return line;
+    }
+    public static int tgVals(int raw, nome.Port.Cells vals) {
+        // One side of a placement as `nome.gridline`'s four cells: its
+        // shape, its integer, its name and, for a bare name, its area's
+        // edge.
+        if (tgIsNamed(raw) == 1) {
+            int shape = tgNamedShape(raw);
+            int id = tgNamedId(raw);
+            int low = tgNamedLow(raw);
+            if (shape == 0) {
+                nome.Port.cellsPush(vals, Gridline.glIdent());
+                nome.Port.cellsPush(vals, 1);
+                nome.Port.cellsPush(vals, id);
+                nome.Port.cellsPush(vals, low);
+                return 1;
+            }
+            if (shape == 1) {
+                nome.Port.cellsPush(vals, Gridline.glLine());
+                nome.Port.cellsPush(vals, low - 8192);
+                nome.Port.cellsPush(vals, id);
+                nome.Port.cellsPush(vals, 0);
+                return 1;
+            }
+            nome.Port.cellsPush(vals, Gridline.glSpan());
+            nome.Port.cellsPush(vals, low);
+            nome.Port.cellsPush(vals, id);
+            nome.Port.cellsPush(vals, 0);
+            return 1;
+        }
+        if (raw <= -1000000) {
+            nome.Port.cellsPush(vals, Gridline.glSpan());
+            nome.Port.cellsPush(vals, -1000000 - raw);
+        } else if (raw == 0) {
+            nome.Port.cellsPush(vals, Gridline.glAuto());
+            nome.Port.cellsPush(vals, 0);
+        } else {
+            nome.Port.cellsPush(vals, Gridline.glLine());
+            nome.Port.cellsPush(vals, raw);
+        }
+        nome.Port.cellsPush(vals, 0);
+        nome.Port.cellsPush(vals, 0);
+        return 0;
+    }
+    public static int tgPlace(int rawstart, int rawend, int tracks, nome.Port.Cells lines, nome.Port.Cells vals, nome.Port.Cells out) {
+        // `tg-placement` for a pair that may name a line: against
+        // `lines`, the axis's named lines as `nome.gridline` wants them
+        // (a name id and a line, ascending), by `gl-start`, `gl-end` and
+        // `gl-span-size` -- which carry §8.3's whole search, the implicit
+        // lines that are all assumed to have a name there are not enough
+        // of, and a span's direction. A pair with no name in it goes the
+        // way it always went. A start before line 1 is moved to it: there
+        // are no implicit tracks before the explicit grid here (P4.2).
+        if (tgIsNamed(rawstart) == 0) {
+            if (tgIsNamed(rawend) == 0) {
+                return tgPlacement(rawstart, rawend, tracks, out);
+            }
+        }
+        nome.Port.cellsDrop(vals, 0);
+        tgVals(rawstart, vals);
+        tgVals(rawend, vals);
+        if (Gridline.glBothSpans(vals) == 1) {
+            nome.Port.cellsSet(vals, 4, Gridline.glAuto());
+        }
+        if (Gridline.glPlaced(lines, tracks, vals) == 1) {
+            int first = Gridline.glStart(lines, tracks, vals);
+            int last = Gridline.glEnd(lines, tracks, vals);
+            int line = first;
+            if (line < 1) {
+                line = 1;
+            }
+            nome.Port.cellsPush(out, line);
+            nome.Port.cellsPush(out, last - first);
+            return line;
+        }
+        int howfar = Gridline.glSpanSize(lines, tracks, vals);
+        nome.Port.cellsPush(out, 0);
+        nome.Port.cellsPush(out, howfar);
+        return 0;
+    }
+    public static int tgRecord(nome.Port.Cells arena, int key, nome.Port.Cells out) {
+        // The record under `key` copied into `out`; answers its count, or
+        // nought where there is none.
+        nome.Port.cellsDrop(out, 0);
+        int total = nome.Port.cellsLen(arena);
+        int at = 0;
+        while (at < total) {
+            int who = nome.Port.cellsAt(arena, at);
+            int count = nome.Port.cellsAt(arena, at + 1);
+            if (who == key) {
+                int c = 0;
+                while (c < (count * 4)) {
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(arena, (at + 2) + c));
+                    c += 1;
+                }
+                return count;
+            }
+            at += 2 + (count * 4);
+        }
+        return 0;
+    }
+    public static int tgNamesKey(int box, int axis) {
+        // Where an axis's line names are: 0 the columns, 1 the rows.
+        if (axis == 0) {
+            return -3000000 - box;
+        }
+        return -4000000 - box;
+    }
+    public static int tgEmit(byte[] b, nome.Port.Cells toks, int from, int end, nome.Port.Cells ctx, int key, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells out, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells pair, nome.Port.Cells tracks, nome.Port.Cells lines) {
+        // What a host does with one track-list property: read it and
+        // append its record to the arena `out` under `key`, and -- for a
+        // template, `b` or `-1 - b` -- its line names under the axis's
+        // `tg-names-key`. Answers how many tracks; a list it cannot read
+        // appends nothing. The arenas after `out` are scratch.
+        nome.Port.cellsDrop(tracks, 0);
+        nome.Port.cellsDrop(lines, 0);
+        int got = tgTracks(b, toks, from, end, ctx, prog, ops, stack, pair, tracks, names, text, lines);
+        int c = 0;
+        if (got <= 0) {
+            return got;
+        }
+        nome.Port.cellsPush(out, key);
+        nome.Port.cellsPush(out, got);
+        while (c < nome.Port.cellsLen(tracks)) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(tracks, c));
+            c += 1;
+        }
+        if (nome.Port.cellsLen(lines) > 0) {
+            if (key > -1000000) {
+                int nk = tgNamesKey(key, 0);
+                int lc = 0;
+                if (key < 0) {
+                    nk = tgNamesKey(-1 - key, 1);
+                }
+                nome.Port.cellsPush(out, nk);
+                nome.Port.cellsPush(out, nome.Port.cellsLen(lines) / 4);
+                while (lc < nome.Port.cellsLen(lines)) {
+                    nome.Port.cellsPush(out, nome.Port.cellsAt(lines, lc));
+                    lc += 1;
+                }
+            }
+        }
+        return got;
+    }
+    public static int tgLines(nome.Port.Cells arena, int box, int axis, nome.Port.Cells out, nome.Port.Cells tmp) {
+        // Container `box`'s named lines on `axis`, as `nome.gridline`'s
+        // table -- a name id and a line, two cells a line, ascending --
+        // into `out`. Answers how many. `tmp` is scratch.
+        nome.Port.cellsDrop(out, 0);
+        int n = tgRecord(arena, tgNamesKey(box, axis), tmp);
+        int e = 0;
+        while (e < n) {
+            if (nome.Port.cellsAt(tmp, e * 4) > 0) {
+                nome.Port.cellsPush(out, nome.Port.cellsAt(tmp, e * 4));
+                nome.Port.cellsPush(out, nome.Port.cellsAt(tmp, (e * 4) + 1));
+            }
+            e += 1;
+        }
+        return nome.Port.cellsLen(out) / 2;
     }
 }

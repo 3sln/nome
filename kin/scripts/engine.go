@@ -3643,6 +3643,24 @@ func main() {
 		posspan := g("grid-template-columns:repeat(3, 50px)", p("", "ab"), p("grid-column:2 / 4", "cd"))
 		check("and span 2 / -1 lands where 2 / 4 does",
 			gat(negspan, 2), gat(posspan, 2))
+		// AND A LINE CAN BE PLACED BY NAME (D991, css-grid-2 §8.3): `[a]
+		// 50px [b] 50px [c] 50px [d]` names lines 1 to 4, so `b / d` is
+		// `2 / 4` -- centred in its area, so the span shows as well as the
+		// start; a bare `c` is line 3; `2 x` is the second line called `x`,
+		// which `repeat()` names each time; and `a / span c` stops at the
+		// first `c`, `1 / 3`.
+		named := func(cols, place string) string {
+			return gat(g("grid-template-columns:"+cols, p("", "ab"), p("justify-self:center;grid-column:"+place, "cd")), 2)
+		}
+		abcd := "[a] 50px [b] 50px [c] 50px [d]"
+		check("grid-column: b / d places by line name, as 2 / 4 does",
+			named(abcd, "b / d")+" / "+named(abcd, "c")+" / "+named("repeat(3, [x] 50px)", "2 x")+" / "+named(abcd, "a / span c"),
+			named(abcd, "2 / 4")+" / "+named(abcd, "3")+" / "+named(abcd, "2")+" / "+named(abcd, "1 / 3"))
+		// AND A NAME THERE ARE NOT ENOUGH OF RUNS INTO THE IMPLICIT LINES,
+		// all of which §8.3 says have it: `2 d` is one past the explicit end,
+		// line 5, where the literal `5` lands.
+		check("and a name there are too few of runs into the implicit lines",
+			named(abcd, "2 d"), named(abcd, "5"))
 	}
 	// AND A LINK IS AN ANNOTATION (D956): `nome.link` has written the
 	// dictionary since D759 and nothing found an `<a>`'s rectangles. One per

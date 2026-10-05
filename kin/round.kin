@@ -39,7 +39,7 @@
             [nome.boxtree :refer [bt-build bx-count bx-at bx-kid bf-count
                                   bf-outer bf-el bf-inner]]
             [nome.display :refer [ot-inline it-flow it-flex it-grid]]
-            [nome.gridtemplate :refer [tg-placement]]
+            [nome.gridtemplate :refer [tg-place tg-record tg-lines]]
             [nome.gridplace :refer [gp-place gp-columns gp-placed-col gp-placed-row
                                     gp-col-span gp-row-span]]
             [nome.gridtrack :refer [gt-auto gt-resolve gt-definite gt-size gt-base
@@ -1622,20 +1622,7 @@
   (comment "Container `b`'s explicit column tracks out of the host's arena --")
   (comment "rows of the box, how many tracks, and their cells -- into")
   (comment "`tracks`. Answers how many; none is nought.")
-  (cells-drop tracks 0)
-  (let [^I32 total (cells-len gridcols)
-        ^:mut ^I32 at 0]
-    (while (< at total)
-      (let [^I32 who (cells-at gridcols at)
-            ^I32 count (cells-at gridcols (+ at 1))]
-        (if (== who b)
-          (let [^:mut ^I32 c 0]
-            (while (< c (* count 4))
-              (do (cells-push tracks (cells-at gridcols (+ (+ at 2) c)))
-                  (set c (+ c 1))))
-            (return count)))
-        (set at (+ at (+ 2 (* count 4))))))
-    (return 0)))
+  (return (tg-record gridcols b tracks)))
 
 (defn ^I32 rd-gp-swap [^:mut ^Cells items ^:mut ^Cells out]
   (comment "Every item's row and column swapped, in the placement's input and")
@@ -1695,6 +1682,11 @@
                   ^:mut ^I32 got 0
                   ^:mut ^I32 k 0]
               (cells-drop gpitems 0)
+              (comment "AND EACH AXIS'S NAMED LINES (D991), in `sizes` and")
+              (comment "`gscratch` while they are free -- the sizing has not")
+              (comment "run -- for a placement that names one.")
+              (tg-lines gridcols b 0 sizes gitems)
+              (tg-lines gridcols b 1 gscratch gitems)
               (while (< k count)
                 (do (let [^I32 kid (bx-kid boxes kids b k)]
                       (if (== (af-at facts kid (af-flow)) 1)
@@ -1709,10 +1701,10 @@
                             (comment "ones -- a negative line counting back")
                             (comment "from that axis's own explicit end.")
                             (if (== column 1)
-                              (do (tg-placement cs ce explicit gpitems)
-                                  (tg-placement rs re rowex gpitems))
-                              (do (tg-placement rs re rowex gpitems)
-                                  (tg-placement cs ce explicit gpitems)))
+                              (do (tg-place cs ce explicit sizes gitems gpitems)
+                                  (tg-place rs re rowex gscratch gitems gpitems))
+                              (do (tg-place rs re rowex gscratch gitems gpitems)
+                                  (tg-place cs ce explicit sizes gitems gpitems)))
                             (set got (+ got 1)))))
                     (set k (+ k 1))))
               (comment "`dense` (D969) back-fills the holes earlier items left.")

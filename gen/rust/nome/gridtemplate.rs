@@ -3,6 +3,7 @@
 
 use crate::nome::csstokens::*;
 use crate::nome::cssvalues::*;
+use crate::nome::gridline::*;
 use crate::nome::gridtrack::*;
 
 pub(crate) fn tg_kind(toks: &mut crate::port::Cells, i: i32) -> i32 {
@@ -78,6 +79,133 @@ pub(crate) fn tg_is_auto(b: &[u8], at: i32, span: i32) -> i32 {
 }
 pub(crate) fn tg_is_span(b: &[u8], at: i32, span: i32) -> i32 {
     return tg_word(b, at, span, 4, 115, 112, 97, 110);
+}
+pub fn tg_no_suffix() -> i32 {
+    return 0;
+}
+pub fn tg_start_suffix() -> i32 {
+    return 1;
+}
+pub fn tg_end_suffix() -> i32 {
+    return 2;
+}
+pub(crate) fn tg_suffix_len(suffix: i32) -> i32 {
+    if suffix == 1 {
+        return 6;
+    }
+    if suffix == 2 {
+        return 4;
+    }
+    return 0;
+}
+pub(crate) fn tg_suffix_byte(suffix: i32, k: i32) -> i32 {
+    // Byte `k` of `-start` or `-end`.
+    if k == 0 {
+        return 45;
+    }
+    if suffix == 2 {
+        if k == 1 {
+            return 101;
+        }
+        if k == 2 {
+            return 110;
+        }
+        return 100;
+    }
+    if k == 1 {
+        return 115;
+    }
+    if k == 2 {
+        return 116;
+    }
+    if k == 3 {
+        return 97;
+    }
+    if k == 4 {
+        return 114;
+    }
+    return 116;
+}
+pub(crate) fn tg_name_is(names: &mut crate::port::Cells, text: &mut crate::port::Cells, row: i32, b: &[u8], from: i32, to: i32, suffix: i32) -> i32 {
+    let at: i32 = crate::port::cells_at(names, row * 2);
+    let own: i32 = to - from;
+    let slen: i32 = tg_suffix_len(suffix);
+    let mut k: i32 = 0;
+    if crate::port::cells_at(names, (row * 2) + 1) != (own + slen) {
+        return 0;
+    }
+    while k < own {
+        if crate::port::cells_at(text, at + k) != crate::port::blob_u8(b, from + k) {
+            return 0;
+        }
+        k += 1;
+    }
+    k = 0;
+    while k < slen {
+        if crate::port::cells_at(text, (at + own) + k) != tg_suffix_byte(suffix, k) {
+            return 0;
+        }
+        k += 1;
+    }
+    return 1;
+}
+pub fn tg_intern(mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, b: &[u8], from: i32, to: i32, suffix: i32) -> i32 {
+    // The id of the name in bytes `from` to `to` followed by `suffix`
+    // (`tg-no-suffix`, `-start` or `-end`), declaring it if it is new.
+    let n: i32 = crate::port::cells_len(names) / 2;
+    let mut i: i32 = 0;
+    while i < n {
+        if tg_name_is(names, text, i, b, from, to, suffix) == 1 {
+            return i + 1;
+        }
+        i += 1;
+    }
+    crate::port::cells_push(names, crate::port::cells_len(text));
+    crate::port::cells_push(names, (to - from) + tg_suffix_len(suffix));
+    let mut j: i32 = from;
+    let slen: i32 = tg_suffix_len(suffix);
+    let mut q: i32 = 0;
+    while j < to {
+        crate::port::cells_push(text, crate::port::blob_u8(b, j));
+        j += 1;
+    }
+    while q < slen {
+        crate::port::cells_push(text, tg_suffix_byte(suffix, q));
+        q += 1;
+    }
+    return n + 1;
+}
+pub fn tg_named_base() -> i32 {
+    return -1073741824;
+}
+pub fn tg_is_named(raw: i32) -> i32 {
+    if raw <= tg_named_base() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn tg_named(shape: i32, id: i32, low: i32) -> i32 {
+    if id >= 16384 {
+        return 0;
+    }
+    if low < 0 {
+        return 0;
+    }
+    if low >= 16384 {
+        return 0;
+    }
+    return tg_named_base() - ((shape * 268435456) + ((id * 16384) + low));
+}
+pub fn tg_named_shape(raw: i32) -> i32 {
+    return (tg_named_base() - raw) / 268435456;
+}
+pub fn tg_named_id(raw: i32) -> i32 {
+    let p: i32 = tg_named_base() - raw;
+    return (p - ((p / 268435456) * 268435456)) / 16384;
+}
+pub fn tg_named_low(raw: i32) -> i32 {
+    let p: i32 = tg_named_base() - raw;
+    return p - ((p / 16384) * 16384);
 }
 pub(crate) fn tg_breadth(b: &[u8], toks: &mut crate::port::Cells, i: i32, end: i32, ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // One breadth at token `i`, pushed onto `out` as a kind and an
@@ -206,8 +334,12 @@ pub(crate) fn tg_close(toks: &mut crate::port::Cells, i: i32, end: i32) -> i32 {
     }
     return end;
 }
-pub(crate) fn tg_skip_names(toks: &mut crate::port::Cells, i: i32, end: i32) -> i32 {
+pub(crate) fn tg_names(b: &[u8], toks: &mut crate::port::Cells, i: i32, end: i32, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, tracks: &mut crate::port::Cells, mut lines: &mut crate::port::Cells) -> i32 {
     // Past a bracketed list of line names, or `i` when there is none.
+    // D991: each name is interned and goes into `lines` as four cells
+    // -- its id, its line, then two noughts -- the line counted from
+    // the start of `tracks`, which a caller gives empty: the line
+    // BEFORE the next track, one more than the tracks so far.
     if i >= end {
         return i;
     }
@@ -215,9 +347,18 @@ pub(crate) fn tg_skip_names(toks: &mut crate::port::Cells, i: i32, end: i32) -> 
         return i;
     }
     let mut k: i32 = i;
+    let line: i32 = (crate::port::cells_len(tracks) / 4) + 1;
     while k < end {
         if tg_kind(toks, k) == ct_rbracket() {
             return k + 1;
+        }
+        if tg_kind(toks, k) == ct_ident() {
+            let nat: i32 = tg_at(toks, k);
+            let id: i32 = tg_intern(names, text, b, nat, nat + tg_span(toks, k), tg_no_suffix());
+            crate::port::cells_push(lines, id);
+            crate::port::cells_push(lines, line);
+            crate::port::cells_push(lines, 0);
+            crate::port::cells_push(lines, 0);
         }
         k += 1;
     }
@@ -277,9 +418,10 @@ pub(crate) fn tg_fit(b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32,
     crate::port::cells_push(tracks, crate::port::cells_at(pair, 1));
     return 1;
 }
-pub(crate) fn tg_repeat(b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut pair: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells) -> i32 {
+pub(crate) fn tg_repeat(b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut pair: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut lines: &mut crate::port::Cells) -> i32 {
     // `repeat(N, list)`: the list N times. Answers how many tracks, or
     // -1 -- and `auto-fill` or `auto-fit`, which are not numbers, are -1.
+    // The list's names repeat with it, each copy a list's width on.
     let c: i32 = tg_next(toks, i + 1, shut);
     if c >= shut {
         return -1;
@@ -290,35 +432,46 @@ pub(crate) fn tg_repeat(b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i
     let times: i32 = number_value(b, tg_at(toks, c), tg_span(toks, c)) / 1000000;
     let comma: i32 = tg_next(toks, c + 1, shut);
     let mark: i32 = crate::port::cells_len(tracks);
+    let lmark: i32 = crate::port::cells_len(lines);
     if comma >= shut {
         return -1;
     }
-    let inner: i32 = tg_tracks(b, toks, comma + 1, shut, ctx, prog, ops, stack, pair, tracks);
+    let inner: i32 = tg_tracks(b, toks, comma + 1, shut, ctx, prog, ops, stack, pair, tracks, names, text, lines);
     let width: i32 = crate::port::cells_len(tracks) - mark;
+    let lend: i32 = crate::port::cells_len(lines);
     let mut r: i32 = 1;
     if inner < 0 {
         return -1;
     }
     while r < times {
         let mut c2: i32 = 0;
+        let mut l2: i32 = lmark;
         while c2 < width {
             crate::port::cells_push(tracks, crate::port::cells_at(tracks, mark + c2));
             c2 += 1;
+        }
+        while l2 < lend {
+            crate::port::cells_push(lines, crate::port::cells_at(lines, l2));
+            crate::port::cells_push(lines, crate::port::cells_at(lines, l2 + 1) + (r * inner));
+            crate::port::cells_push(lines, 0);
+            crate::port::cells_push(lines, 0);
+            l2 += 4;
         }
         r += 1;
     }
     return inner * times;
 }
-pub fn tg_tracks(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut pair: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells) -> i32 {
+pub fn tg_tracks(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut pair: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut lines: &mut crate::port::Cells) -> i32 {
     // A track list's tracks, appended to `tracks` in
     // `nome.gridtrack`'s four cells. Answers how many it appended, or -1
     // for a list it cannot read -- `none` is no tracks and answers
-    // nought. `pair` is scratch.
+    // nought. `pair` is scratch. Its line names (D991) go into
+    // `lines` as `tg-names` says, interned in `names` and `text`.
     let mut got: i32 = 0;
     let mut i: i32 = from;
     while i < end {
         let lead: i32 = tg_next(toks, i, end);
-        let past: i32 = tg_skip_names(toks, lead, end);
+        let past: i32 = tg_names(b, toks, lead, end, names, text, tracks, lines);
         i = tg_next(toks, past, end);
         if i < end {
             let kind: i32 = tg_kind(toks, i);
@@ -337,7 +490,7 @@ pub fn tg_tracks(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, c
                     done = 1;
                 }
                 if tg_word(b, at, span, 7, 114, 101, 112, 101) == 1 {
-                    n = tg_repeat(b, toks, i, shut, ctx, prog, ops, stack, pair, tracks);
+                    n = tg_repeat(b, toks, i, shut, ctx, prog, ops, stack, pair, tracks, names, text, lines);
                     done = 1;
                 }
                 if done == 1 {
@@ -362,39 +515,96 @@ pub fn tg_tracks(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, c
     }
     return got;
 }
-pub fn tg_line(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32) -> i32 {
+pub fn tg_line(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, side: i32) -> i32 {
     // A `grid-*-start` or `grid-*-end` value (§8.3), as one number:
     // nought for `auto`, a line number (D990: now the NEGATIVE ones
     // too, counting from the end edge of the explicit grid, which
     // `tg-placement` resolves once it knows the track count), or a
     // span encoded as `-1000000 - N` -- an offset and not a bare
     // negative, because a genuine negative line number is negative
-    // too now and the two have to stay apart. A name, and anything
-    // else unparseable, read as `auto`, which the roadmap still says.
-    let i: i32 = tg_next(toks, from, end);
-    if i >= end {
+    // too now and the two have to stay apart. AND A NAME (D991),
+    // interned in `names`/`text` and packed below `tg-named-base` as
+    // the section above says; `side` is 0 for a `-start` property and
+    // 1 for an `-end` one, which is which edge of an area a bare name
+    // looks for first. `<integer> && <custom-ident>?` and `span &&
+    // [<integer> || <custom-ident>]` take their parts in either
+    // order; anything else, a zero line included, is `auto`.
+    let mut i: i32 = tg_next(toks, from, end);
+    let mut spanned: i32 = 0;
+    let mut ints: i32 = 0;
+    let mut num: i32 = 0;
+    let mut nat: i32 = -1;
+    let mut bad: i32 = 0;
+    while i < end {
+        let kind: i32 = tg_kind(toks, i);
+        let at: i32 = tg_at(toks, i);
+        let sp: i32 = tg_span(toks, i);
+        let mut known: i32 = 0;
+        if kind == ct_number() {
+            ints += 1;
+            num = number_value(b, at, sp) / 1000000;
+            known = 1;
+        }
+        if kind == ct_ident() {
+            known = 1;
+            if tg_is_span(b, at, sp) == 1 {
+                spanned += 1;
+            } else if tg_is_auto(b, at, sp) == 1 {
+                bad = 1;
+            } else if nat < 0 {
+                nat = i;
+            } else {
+                bad = 1;
+            }
+        }
+        if known == 0 {
+            bad = 1;
+        }
+        i = tg_next(toks, i + 1, end);
+    }
+    if bad > 0 {
         return 0;
     }
-    let kind: i32 = tg_kind(toks, i);
-    if kind == ct_number() {
-        return number_value(b, tg_at(toks, i), tg_span(toks, i)) / 1000000;
+    if ints > 1 {
+        return 0;
     }
-    if kind == ct_ident() {
-        if tg_is_span(b, tg_at(toks, i), tg_span(toks, i)) == 1 {
-            let n: i32 = tg_next(toks, i + 1, end);
-            if n >= end {
+    if spanned > 1 {
+        return 0;
+    }
+    if spanned == 1 {
+        let mut howfar: i32 = 1;
+        if ints == 0 {
+            if nat < 0 {
                 return 0;
             }
-            if tg_kind(toks, n) == ct_number() {
-                let s: i32 = number_value(b, tg_at(toks, n), tg_span(toks, n)) / 1000000;
-                if s > 0 {
-                    return -1000000 - s;
-                }
-            }
+        }
+        if ints == 1 {
+            howfar = num;
+        }
+        if howfar <= 0 {
             return 0;
         }
+        if nat < 0 {
+            return -1000000 - howfar;
+        }
+        let sid: i32 = tg_intern(names, text, b, tg_at(toks, nat), tg_at(toks, nat) + tg_span(toks, nat), tg_no_suffix());
+        return tg_named(2, sid, howfar);
     }
-    return 0;
+    if nat < 0 {
+        return num;
+    }
+    if ints == 1 {
+        if num == 0 {
+            return 0;
+        }
+        let lid: i32 = tg_intern(names, text, b, tg_at(toks, nat), tg_at(toks, nat) + tg_span(toks, nat), tg_no_suffix());
+        return tg_named(1, lid, num + 8192);
+    }
+    let bat: i32 = tg_at(toks, nat);
+    let bto: i32 = tg_at(toks, nat) + tg_span(toks, nat);
+    let bid: i32 = tg_intern(names, text, b, bat, bto, tg_no_suffix());
+    let aid: i32 = tg_intern(names, text, b, bat, bto, side + 1);
+    return tg_named(0, bid, aid);
 }
 pub fn tg_decode(raw: i32, tracks: i32) -> i32 {
     // D990: `tg-line`'s raw answer turned into the convention
@@ -448,4 +658,162 @@ pub fn tg_placement(rawstart: i32, rawend: i32, tracks: i32, mut out: &mut crate
     crate::port::cells_push(out, line);
     crate::port::cells_push(out, span);
     return line;
+}
+pub(crate) fn tg_vals(raw: i32, mut vals: &mut crate::port::Cells) -> i32 {
+    // One side of a placement as `nome.gridline`'s four cells: its
+    // shape, its integer, its name and, for a bare name, its area's
+    // edge.
+    if tg_is_named(raw) == 1 {
+        let shape: i32 = tg_named_shape(raw);
+        let id: i32 = tg_named_id(raw);
+        let low: i32 = tg_named_low(raw);
+        if shape == 0 {
+            crate::port::cells_push(vals, gl_ident());
+            crate::port::cells_push(vals, 1);
+            crate::port::cells_push(vals, id);
+            crate::port::cells_push(vals, low);
+            return 1;
+        }
+        if shape == 1 {
+            crate::port::cells_push(vals, gl_line());
+            crate::port::cells_push(vals, low - 8192);
+            crate::port::cells_push(vals, id);
+            crate::port::cells_push(vals, 0);
+            return 1;
+        }
+        crate::port::cells_push(vals, gl_span());
+        crate::port::cells_push(vals, low);
+        crate::port::cells_push(vals, id);
+        crate::port::cells_push(vals, 0);
+        return 1;
+    }
+    if raw <= -1000000 {
+        crate::port::cells_push(vals, gl_span());
+        crate::port::cells_push(vals, -1000000 - raw);
+    } else if raw == 0 {
+        crate::port::cells_push(vals, gl_auto());
+        crate::port::cells_push(vals, 0);
+    } else {
+        crate::port::cells_push(vals, gl_line());
+        crate::port::cells_push(vals, raw);
+    }
+    crate::port::cells_push(vals, 0);
+    crate::port::cells_push(vals, 0);
+    return 0;
+}
+pub fn tg_place(rawstart: i32, rawend: i32, tracks: i32, lines: &mut crate::port::Cells, mut vals: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // `tg-placement` for a pair that may name a line: against
+    // `lines`, the axis's named lines as `nome.gridline` wants them
+    // (a name id and a line, ascending), by `gl-start`, `gl-end` and
+    // `gl-span-size` -- which carry §8.3's whole search, the implicit
+    // lines that are all assumed to have a name there are not enough
+    // of, and a span's direction. A pair with no name in it goes the
+    // way it always went. A start before line 1 is moved to it: there
+    // are no implicit tracks before the explicit grid here (P4.2).
+    if tg_is_named(rawstart) == 0 {
+        if tg_is_named(rawend) == 0 {
+            return tg_placement(rawstart, rawend, tracks, out);
+        }
+    }
+    crate::port::cells_drop(vals, 0);
+    tg_vals(rawstart, vals);
+    tg_vals(rawend, vals);
+    if gl_both_spans(vals) == 1 {
+        crate::port::cells_set(vals, 4, gl_auto());
+    }
+    if gl_placed(lines, tracks, vals) == 1 {
+        let first: i32 = gl_start(lines, tracks, vals);
+        let last: i32 = gl_end(lines, tracks, vals);
+        let mut line: i32 = first;
+        if line < 1 {
+            line = 1;
+        }
+        crate::port::cells_push(out, line);
+        crate::port::cells_push(out, last - first);
+        return line;
+    }
+    let howfar: i32 = gl_span_size(lines, tracks, vals);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, howfar);
+    return 0;
+}
+pub fn tg_record(arena: &mut crate::port::Cells, key: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The record under `key` copied into `out`; answers its count, or
+    // nought where there is none.
+    crate::port::cells_drop(out, 0);
+    let total: i32 = crate::port::cells_len(arena);
+    let mut at: i32 = 0;
+    while at < total {
+        let who: i32 = crate::port::cells_at(arena, at);
+        let count: i32 = crate::port::cells_at(arena, at + 1);
+        if who == key {
+            let mut c: i32 = 0;
+            while c < (count * 4) {
+                crate::port::cells_push(out, crate::port::cells_at(arena, (at + 2) + c));
+                c += 1;
+            }
+            return count;
+        }
+        at += 2 + (count * 4);
+    }
+    return 0;
+}
+pub fn tg_names_key(r#box: i32, axis: i32) -> i32 {
+    // Where an axis's line names are: 0 the columns, 1 the rows.
+    if axis == 0 {
+        return -3000000 - r#box;
+    }
+    return -4000000 - r#box;
+}
+pub fn tg_emit(b: &[u8], toks: &mut crate::port::Cells, from: i32, end: i32, ctx: &mut crate::port::Cells, key: i32, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut out: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut pair: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut lines: &mut crate::port::Cells) -> i32 {
+    // What a host does with one track-list property: read it and
+    // append its record to the arena `out` under `key`, and -- for a
+    // template, `b` or `-1 - b` -- its line names under the axis's
+    // `tg-names-key`. Answers how many tracks; a list it cannot read
+    // appends nothing. The arenas after `out` are scratch.
+    crate::port::cells_drop(tracks, 0);
+    crate::port::cells_drop(lines, 0);
+    let got: i32 = tg_tracks(b, toks, from, end, ctx, prog, ops, stack, pair, tracks, names, text, lines);
+    let mut c: i32 = 0;
+    if got <= 0 {
+        return got;
+    }
+    crate::port::cells_push(out, key);
+    crate::port::cells_push(out, got);
+    while c < crate::port::cells_len(tracks) {
+        crate::port::cells_push(out, crate::port::cells_at(tracks, c));
+        c += 1;
+    }
+    if crate::port::cells_len(lines) > 0 {
+        if key > -1000000 {
+            let mut nk: i32 = tg_names_key(key, 0);
+            let mut lc: i32 = 0;
+            if key < 0 {
+                nk = tg_names_key(-1 - key, 1);
+            }
+            crate::port::cells_push(out, nk);
+            crate::port::cells_push(out, crate::port::cells_len(lines) / 4);
+            while lc < crate::port::cells_len(lines) {
+                crate::port::cells_push(out, crate::port::cells_at(lines, lc));
+                lc += 1;
+            }
+        }
+    }
+    return got;
+}
+pub fn tg_lines(arena: &mut crate::port::Cells, r#box: i32, axis: i32, mut out: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
+    // Container `box`'s named lines on `axis`, as `nome.gridline`'s
+    // table -- a name id and a line, two cells a line, ascending --
+    // into `out`. Answers how many. `tmp` is scratch.
+    crate::port::cells_drop(out, 0);
+    let n: i32 = tg_record(arena, tg_names_key(r#box, axis), tmp);
+    let mut e: i32 = 0;
+    while e < n {
+        if crate::port::cells_at(tmp, e * 4) > 0 {
+            crate::port::cells_push(out, crate::port::cells_at(tmp, e * 4));
+            crate::port::cells_push(out, crate::port::cells_at(tmp, (e * 4) + 1));
+        }
+        e += 1;
+    }
+    return crate::port::cells_len(out) / 2;
 }

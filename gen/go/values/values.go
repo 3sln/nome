@@ -64,6 +64,10 @@ func opGroup() int32 {
 	return 13
 }
 
+func opBracket() int32 {
+	return 14
+}
+
 func tmLength() int32 {
 	return 0
 }
@@ -1602,6 +1606,9 @@ func MatchNode(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells
 	if op == opBlock() {
 		return matchInner(work, accs, count, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, rng, 0)
 	}
+	if op == opBracket() {
+		return matchInner(work, accs, count, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, rng, 2)
+	}
 	return matchPermute(work, accs, count, vals, n, b, toks, node, flags, mprog, mops, mstack, mctx, rng)
 }
 
@@ -1702,6 +1709,8 @@ func matchRep(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells,
 func matchInner(work *port.Cells, accs *port.Cells, count int32, vals *port.Cells, n int32, b []byte, toks *port.Cells, node int32, flags *port.Cells, mprog *port.Cells, mops *port.Cells, mstack *port.Cells, mctx *port.Cells, rng int32, named int32) int32 {
 	// A function or a parenthesised block: the component value has to
 	// BE one, and everything inside it has to match the child exactly.
+	// `named` 2 is a quoted `'[' ... ']'` (D991), a bracket block,
+	// whose child is its only operand.
 	//
 	// The inner component values are appended to the same list, which
 	// is what a position being an absolute index buys: the nested
@@ -1710,6 +1719,9 @@ func matchInner(work *port.Cells, accs *port.Cells, count int32, vals *port.Cell
 	var ab int32 = port.CellsLen(accs)
 	var child int32 = grammar.GramProgram[node+(named+2)]
 	var i int32 = 0
+	if named == 2 {
+		child = grammar.GramProgram[node+1]
+	}
 	for i < count {
 		var p int32 = port.CellsAt(work, base+i)
 		if p < n {
@@ -1746,6 +1758,13 @@ func headOk(b []byte, toks *port.Cells, t int32, node int32, named int32) int32 
 	// parenthesis.
 	if named == 1 {
 		return funcNameIs(b, toks, t, grammar.GramProgram[node+1], grammar.GramProgram[node+2])
+	}
+	if named == 2 {
+		if port.CellsAt(toks, t) == csstokens.CtLbracket() {
+			return 1
+		} else {
+			return 0
+		}
 	}
 	if port.CellsAt(toks, t) == csstokens.CtLparen() {
 		return 1

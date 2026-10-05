@@ -32,7 +32,7 @@
 (ns nome.gridtemplate
   (:require [nome.lang :refer [I32 Cells Blob]]
             [nome.port :refer [cells-len cells-at cells-push cells-drop
-                               blob-u8]]
+                               cells-set blob-u8]]
             [nome.csstokens :refer [ct-ident ct-function ct-number
                                     ct-percentage ct-dimension ct-whitespace
                                     ct-comment ct-comma ct-delim ct-rparen
@@ -43,6 +43,9 @@
             [nome.gridtrack :refer [gt-length gt-auto gt-min-content
                                     gt-max-content gt-flex gt-percent
                                     gt-fit-content gt-fit-percent]]
+            [nome.gridline :refer [gl-auto gl-line gl-span gl-ident
+                                   gl-both-spans gl-placed gl-start gl-end
+                                   gl-span-size]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot bit-or]]))
 
@@ -99,6 +102,124 @@
 
 (defn ^I32 tg-is-span [^Blob b ^I32 at ^I32 span]
   (return (tg-word b at span 4 115 112 97 110)))
+
+;; ------------------------------------------------------------- the names
+;;
+;; D991: A `<custom-ident>` IS A SMALL INTEGER, and `nome.gridline` -- gated
+;; since D345 and called by nothing -- counts lines by one. The ids are the
+;; document's: a host keeps ONE (names, text) pair of arenas for every grid
+;; it reads, because an id only has to agree between one container's own
+;; brackets and its own items' placement values, and a document-wide table
+;; makes that true without any bookkeeping per container. Ids start at one,
+;; nought being `gl-unnamed`.
+;;
+;; THE SHAPE IS `nome.custom`'s `cn-intern` -- a row per distinct name, the
+;; name copied into a text arena -- and not the function itself, for one
+;; reason: an area `a` names the lines `a-start` and `a-end` (css-grid-2
+;; §7.3.2), and that suffix is not in the source text `cn-intern` copies
+;; from. So this interns a range of bytes FOLLOWED BY an optional suffix, and
+;; `[a-start]` written in a track list and the line area `a` implies are one
+;; name because they are one string. Two cells a row (where, how long); the
+;; bytes compared as they are written, case-sensitively, as a
+;; `<custom-ident>` is.
+
+(defn ^:pub ^I32 tg-no-suffix [] (return 0))
+(defn ^:pub ^I32 tg-start-suffix [] (return 1))
+(defn ^:pub ^I32 tg-end-suffix [] (return 2))
+
+(defn ^I32 tg-suffix-len [^I32 suffix]
+  (if (== suffix 1) (return 6))
+  (if (== suffix 2) (return 4))
+  (return 0))
+
+(defn ^I32 tg-suffix-byte [^I32 suffix ^I32 k]
+  (comment "Byte `k` of `-start` or `-end`.")
+  (if (== k 0) (return 45))
+  (if (== suffix 2)
+    (do (if (== k 1) (return 101))
+        (if (== k 2) (return 110))
+        (return 100)))
+  (if (== k 1) (return 115))
+  (if (== k 2) (return 116))
+  (if (== k 3) (return 97))
+  (if (== k 4) (return 114))
+  (return 116))
+
+(defn ^I32 tg-name-is [^Cells names ^Cells text ^I32 row ^Blob b ^I32 from
+                       ^I32 to ^I32 suffix]
+  (let [^I32 at (cells-at names (* row 2))
+        ^I32 own (- to from)
+        ^I32 slen (tg-suffix-len suffix)
+        ^:mut ^I32 k 0]
+    (if (!= (cells-at names (+ (* row 2) 1)) (+ own slen))
+      (return 0))
+    (while (< k own)
+      (do (if (!= (cells-at text (+ at k)) (blob-u8 b (+ from k)))
+            (return 0))
+          (set k (+ k 1))))
+    (set k 0)
+    (while (< k slen)
+      (do (if (!= (cells-at text (+ (+ at own) k)) (tg-suffix-byte suffix k))
+            (return 0))
+          (set k (+ k 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 tg-intern [^:mut ^Cells names ^:mut ^Cells text ^Blob b
+                            ^I32 from ^I32 to ^I32 suffix]
+  (comment "The id of the name in bytes `from` to `to` followed by `suffix`")
+  (comment "(`tg-no-suffix`, `-start` or `-end`), declaring it if it is new.")
+  (let [^I32 n (quot (cells-len names) 2)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (tg-name-is names text i b from to suffix) 1)
+            (return (+ i 1)))
+          (set i (+ i 1))))
+    (cells-push names (cells-len text))
+    (cells-push names (+ (- to from) (tg-suffix-len suffix)))
+    (let [^:mut ^I32 j from
+          ^I32 slen (tg-suffix-len suffix)
+          ^:mut ^I32 q 0]
+      (while (< j to)
+        (do (cells-push text (blob-u8 b j))
+            (set j (+ j 1))))
+      (while (< q slen)
+        (do (cells-push text (tg-suffix-byte suffix q))
+            (set q (+ q 1)))))
+    (return (+ n 1))))
+
+;; A NAMED LINE IN ONE CELL. `tg-line` answers one number per property and
+;; the model has one cell for each, so a placement that names a line packs
+;; its shape, its name and a second number below -2^30, a range no line
+;; number and no span (`-1000000 - N`) reaches: two bits of shape -- a bare
+;; `<custom-ident>`, `<integer> <custom-ident>`, `span <integer>?
+;; <custom-ident>` -- and two fourteen-bit fields. The bare name's second
+;; field is the AREA'S edge, `foo-start` or `foo-end` by which property it
+;; came from, which §8.3 tries first; the others' is the integer. A
+;; document with more than 16383 distinct names reads the rest as `auto`.
+
+(defn ^:pub ^I32 tg-named-base [] (return -1073741824))
+
+(defn ^:pub ^I32 tg-is-named [^I32 raw]
+  (if (<= raw (tg-named-base))
+    (return 1))
+  (return 0))
+
+(defn ^I32 tg-named [^I32 shape ^I32 id ^I32 low]
+  (if (>= id 16384) (return 0))
+  (if (< low 0) (return 0))
+  (if (>= low 16384) (return 0))
+  (return (- (tg-named-base) (+ (* shape 268435456) (+ (* id 16384) low)))))
+
+(defn ^:pub ^I32 tg-named-shape [^I32 raw]
+  (return (quot (- (tg-named-base) raw) 268435456)))
+
+(defn ^:pub ^I32 tg-named-id [^I32 raw]
+  (let [^I32 p (- (tg-named-base) raw)]
+    (return (quot (- p (* (quot p 268435456) 268435456)) 16384))))
+
+(defn ^:pub ^I32 tg-named-low [^I32 raw]
+  (let [^I32 p (- (tg-named-base) raw)]
+    (return (- p (* (quot p 16384) 16384)))))
 
 ;; ------------------------------------------------------------- a breadth
 
@@ -203,16 +324,30 @@
           (set k (+ k 1))))
     (return end)))
 
-(defn ^I32 tg-skip-names [^Cells toks ^I32 i ^I32 end]
+(defn ^I32 tg-names [^Blob b ^Cells toks ^I32 i ^I32 end ^:mut ^Cells names
+                     ^:mut ^Cells text ^Cells tracks ^:mut ^Cells lines]
   (comment "Past a bracketed list of line names, or `i` when there is none.")
+  (comment "D991: each name is interned and goes into `lines` as four cells")
+  (comment "-- its id, its line, then two noughts -- the line counted from")
+  (comment "the start of `tracks`, which a caller gives empty: the line")
+  (comment "BEFORE the next track, one more than the tracks so far.")
   (if (>= i end)
     (return i))
   (if (!= (tg-kind toks i) (ct-lbracket))
     (return i))
-  (let [^:mut ^I32 k i]
+  (let [^:mut ^I32 k i
+        ^I32 line (+ (quot (cells-len tracks) 4) 1)]
     (while (< k end)
       (do (if (== (tg-kind toks k) (ct-rbracket))
             (return (+ k 1)))
+          (if (== (tg-kind toks k) (ct-ident))
+            (let [^I32 nat (tg-at toks k)
+                  ^I32 id (tg-intern names text b nat (+ nat (tg-span toks k))
+                                     (tg-no-suffix))]
+              (cells-push lines id)
+              (cells-push lines line)
+              (cells-push lines 0)
+              (cells-push lines 0)))
           (set k (+ k 1))))
     (return end)))
 
@@ -271,9 +406,11 @@
 
 (defn ^I32 tg-repeat [^Blob b ^Cells toks ^I32 i ^I32 shut ^Cells ctx
                       ^:mut ^Cells prog ^:mut ^Cells ops ^:mut ^Cells stack
-                      ^:mut ^Cells pair ^:mut ^Cells tracks]
+                      ^:mut ^Cells pair ^:mut ^Cells tracks
+                      ^:mut ^Cells names ^:mut ^Cells text ^:mut ^Cells lines]
   (comment "`repeat(N, list)`: the list N times. Answers how many tracks, or")
   (comment "-1 -- and `auto-fill` or `auto-fit`, which are not numbers, are -1.")
+  (comment "The list's names repeat with it, each copy a list's width on.")
   (let [^I32 c (tg-next toks (+ i 1) shut)]
     (if (>= c shut)
       (return -1))
@@ -282,36 +419,47 @@
     (let [^I32 times (quot (number-value b (tg-at toks c) (tg-span toks c))
                            1000000)
           ^I32 comma (tg-next toks (+ c 1) shut)
-          ^I32 mark (cells-len tracks)]
+          ^I32 mark (cells-len tracks)
+          ^I32 lmark (cells-len lines)]
       (if (>= comma shut)
         (return -1))
       (let [^I32 inner (tg-tracks b toks (+ comma 1) shut ctx prog ops stack
-                                  pair tracks)
+                                  pair tracks names text lines)
             ^I32 width (- (cells-len tracks) mark)
+            ^I32 lend (cells-len lines)
             ^:mut ^I32 r 1]
         (if (< inner 0)
           (return -1))
         (while (< r times)
-          (do (let [^:mut ^I32 c2 0]
+          (do (let [^:mut ^I32 c2 0
+                    ^:mut ^I32 l2 lmark]
                 (while (< c2 width)
                   (do (cells-push tracks (cells-at tracks (+ mark c2)))
-                      (set c2 (+ c2 1)))))
+                      (set c2 (+ c2 1))))
+                (while (< l2 lend)
+                  (do (cells-push lines (cells-at lines l2))
+                      (cells-push lines (+ (cells-at lines (+ l2 1)) (* r inner)))
+                      (cells-push lines 0)
+                      (cells-push lines 0)
+                      (set l2 (+ l2 4)))))
               (set r (+ r 1))))
         (return (* inner times))))))
 
 (defn ^:pub ^I32 tg-tracks [^Blob b ^Cells toks ^I32 from ^I32 end ^Cells ctx
                             ^:mut ^Cells prog ^:mut ^Cells ops
                             ^:mut ^Cells stack ^:mut ^Cells pair
-                            ^:mut ^Cells tracks]
+                            ^:mut ^Cells tracks ^:mut ^Cells names
+                            ^:mut ^Cells text ^:mut ^Cells lines]
   (comment "A track list's tracks, appended to `tracks` in")
   (comment "`nome.gridtrack`'s four cells. Answers how many it appended, or -1")
   (comment "for a list it cannot read -- `none` is no tracks and answers")
-  (comment "nought. `pair` is scratch.")
+  (comment "nought. `pair` is scratch. Its line names (D991) go into")
+  (comment "`lines` as `tg-names` says, interned in `names` and `text`.")
   (let [^:mut ^I32 got 0
         ^:mut ^I32 i from]
     (while (< i end)
       (do (let [^I32 lead (tg-next toks i end)
-                ^I32 past (tg-skip-names toks lead end)]
+                ^I32 past (tg-names b toks lead end names text tracks lines)]
             (set i (tg-next toks past end)))
           (if (< i end)
             (let [^I32 kind (tg-kind toks i)
@@ -331,7 +479,7 @@
                         (set done 1)))
                   (if (== (tg-word b at span 7 114 101 112 101) 1)
                     (do (set n (tg-repeat b toks i shut ctx prog ops stack pair
-                                          tracks))
+                                          tracks names text lines))
                         (set done 1)))
                   (if (== done 1)
                     (do (if (< n 0)
@@ -351,34 +499,83 @@
 
 ;; ------------------------------------------------------------- a grid line
 
-(defn ^:pub ^I32 tg-line [^Blob b ^Cells toks ^I32 from ^I32 end]
+(defn ^:pub ^I32 tg-line [^Blob b ^Cells toks ^I32 from ^I32 end
+                          ^:mut ^Cells names ^:mut ^Cells text ^I32 side]
   (comment "A `grid-*-start` or `grid-*-end` value (§8.3), as one number:")
   (comment "nought for `auto`, a line number (D990: now the NEGATIVE ones")
   (comment "too, counting from the end edge of the explicit grid, which")
   (comment "`tg-placement` resolves once it knows the track count), or a")
   (comment "span encoded as `-1000000 - N` -- an offset and not a bare")
   (comment "negative, because a genuine negative line number is negative")
-  (comment "too now and the two have to stay apart. A name, and anything")
-  (comment "else unparseable, read as `auto`, which the roadmap still says.")
-  (let [^I32 i (tg-next toks from end)]
-    (if (>= i end)
+  (comment "too now and the two have to stay apart. AND A NAME (D991),")
+  (comment "interned in `names`/`text` and packed below `tg-named-base` as")
+  (comment "the section above says; `side` is 0 for a `-start` property and")
+  (comment "1 for an `-end` one, which is which edge of an area a bare name")
+  (comment "looks for first. `<integer> && <custom-ident>?` and `span &&")
+  (comment "[<integer> || <custom-ident>]` take their parts in either")
+  (comment "order; anything else, a zero line included, is `auto`.")
+  (let [^:mut ^I32 i (tg-next toks from end)
+        ^:mut ^I32 spanned 0
+        ^:mut ^I32 ints 0
+        ^:mut ^I32 num 0
+        ^:mut ^I32 nat -1
+        ^:mut ^I32 bad 0]
+    (while (< i end)
+      (do (let [^I32 kind (tg-kind toks i)
+                ^I32 at (tg-at toks i)
+                ^I32 sp (tg-span toks i)
+                ^:mut ^I32 known 0]
+            (if (== kind (ct-number))
+              (do (set ints (+ ints 1))
+                  (set num (quot (number-value b at sp) 1000000))
+                  (set known 1)))
+            (if (== kind (ct-ident))
+              (do (set known 1)
+                  (if (== (tg-is-span b at sp) 1)
+                    (set spanned (+ spanned 1))
+                    (if (== (tg-is-auto b at sp) 1)
+                      (set bad 1)
+                      (if (< nat 0)
+                        (set nat i)
+                        (set bad 1))))))
+            (if (== known 0)
+              (set bad 1)))
+          (set i (tg-next toks (+ i 1) end))))
+    (if (> bad 0)
       (return 0))
-    (let [^I32 kind (tg-kind toks i)]
-      (if (== kind (ct-number))
-        (return (quot (number-value b (tg-at toks i) (tg-span toks i))
-                      1000000)))
-      (if (== kind (ct-ident))
-        (if (== (tg-is-span b (tg-at toks i) (tg-span toks i)) 1)
-          (let [^I32 n (tg-next toks (+ i 1) end)]
-            (if (>= n end)
-              (return 0))
-            (if (== (tg-kind toks n) (ct-number))
-              (let [^I32 s (quot (number-value b (tg-at toks n) (tg-span toks n))
-                                 1000000)]
-                (if (> s 0)
-                  (return (- -1000000 s)))))
-            (return 0))))
-      (return 0))))
+    (if (> ints 1)
+      (return 0))
+    (if (> spanned 1)
+      (return 0))
+    (if (== spanned 1)
+      (let [^:mut ^I32 howfar 1]
+        (if (== ints 0)
+          (if (< nat 0)
+            (return 0)))
+        (if (== ints 1)
+          (set howfar num))
+        (if (<= howfar 0)
+          (return 0))
+        (if (< nat 0)
+          (return (- -1000000 howfar)))
+        (let [^I32 sid (tg-intern names text b (tg-at toks nat)
+                                  (+ (tg-at toks nat) (tg-span toks nat))
+                                  (tg-no-suffix))]
+          (return (tg-named 2 sid howfar)))))
+    (if (< nat 0)
+      (return num))
+    (if (== ints 1)
+      (do (if (== num 0)
+            (return 0))
+          (let [^I32 lid (tg-intern names text b (tg-at toks nat)
+                                    (+ (tg-at toks nat) (tg-span toks nat))
+                                    (tg-no-suffix))]
+            (return (tg-named 1 lid (+ num 8192))))))
+    (let [^I32 bat (tg-at toks nat)
+          ^I32 bto (+ (tg-at toks nat) (tg-span toks nat))
+          ^I32 bid (tg-intern names text b bat bto (tg-no-suffix))
+          ^I32 aid (tg-intern names text b bat bto (+ side 1))]
+      (return (tg-named 0 bid aid)))))
 
 (defn ^:pub ^I32 tg-decode [^I32 raw ^I32 tracks]
   (comment "D990: `tg-line`'s raw answer turned into the convention")
@@ -424,3 +621,157 @@
     (cells-push out line)
     (cells-push out span)
     (return line)))
+
+;; ------------------------------------------------------------- by name (D991)
+
+(defn ^I32 tg-vals [^I32 raw ^:mut ^Cells vals]
+  (comment "One side of a placement as `nome.gridline`'s four cells: its")
+  (comment "shape, its integer, its name and, for a bare name, its area's")
+  (comment "edge.")
+  (if (== (tg-is-named raw) 1)
+    (let [^I32 shape (tg-named-shape raw)
+          ^I32 id (tg-named-id raw)
+          ^I32 low (tg-named-low raw)]
+      (if (== shape 0)
+        (do (cells-push vals (gl-ident))
+            (cells-push vals 1)
+            (cells-push vals id)
+            (cells-push vals low)
+            (return 1)))
+      (if (== shape 1)
+        (do (cells-push vals (gl-line))
+            (cells-push vals (- low 8192))
+            (cells-push vals id)
+            (cells-push vals 0)
+            (return 1)))
+      (cells-push vals (gl-span))
+      (cells-push vals low)
+      (cells-push vals id)
+      (cells-push vals 0)
+      (return 1)))
+  (if (<= raw -1000000)
+    (do (cells-push vals (gl-span))
+        (cells-push vals (- -1000000 raw)))
+    (if (== raw 0)
+      (do (cells-push vals (gl-auto))
+          (cells-push vals 0))
+      (do (cells-push vals (gl-line))
+          (cells-push vals raw))))
+  (cells-push vals 0)
+  (cells-push vals 0)
+  (return 0))
+
+(defn ^:pub ^I32 tg-place [^I32 rawstart ^I32 rawend ^I32 tracks ^Cells lines
+                           ^:mut ^Cells vals ^:mut ^Cells out]
+  (comment "`tg-placement` for a pair that may name a line: against")
+  (comment "`lines`, the axis's named lines as `nome.gridline` wants them")
+  (comment "(a name id and a line, ascending), by `gl-start`, `gl-end` and")
+  (comment "`gl-span-size` -- which carry §8.3's whole search, the implicit")
+  (comment "lines that are all assumed to have a name there are not enough")
+  (comment "of, and a span's direction. A pair with no name in it goes the")
+  (comment "way it always went. A start before line 1 is moved to it: there")
+  (comment "are no implicit tracks before the explicit grid here (P4.2).")
+  (if (== (tg-is-named rawstart) 0)
+    (if (== (tg-is-named rawend) 0)
+      (return (tg-placement rawstart rawend tracks out))))
+  (cells-drop vals 0)
+  (tg-vals rawstart vals)
+  (tg-vals rawend vals)
+  (if (== (gl-both-spans vals) 1)
+    (cells-set vals 4 (gl-auto)))
+  (if (== (gl-placed lines tracks vals) 1)
+    (let [^I32 first (gl-start lines tracks vals)
+          ^I32 last (gl-end lines tracks vals)
+          ^:mut ^I32 line first]
+      (if (< line 1)
+        (set line 1))
+      (cells-push out line)
+      (cells-push out (- last first))
+      (return line)))
+  (let [^I32 howfar (gl-span-size lines tracks vals)]
+    (cells-push out 0)
+    (cells-push out howfar))
+  (return 0))
+
+;; ------------------------------------------------------------- the arena
+;;
+;; THE HOST'S GRID ARENA is records of a key, a count and four cells a
+;; count: a container `b`'s `grid-template-columns` under `b`, its rows under
+;; `-1 - b` (D973), `grid-auto-rows` and `-columns` under `-1000000 - b` and
+;; `-2000000 - b` (D975). D991 adds each axis's LINE NAMES, under
+;; `-3000000 - b` for the columns and `-4000000 - b` for the rows, four cells
+;; a name in `tg-names`'s shape. One reader for all of them.
+
+(defn ^:pub ^I32 tg-record [^Cells arena ^I32 key ^:mut ^Cells out]
+  (comment "The record under `key` copied into `out`; answers its count, or")
+  (comment "nought where there is none.")
+  (cells-drop out 0)
+  (let [^I32 total (cells-len arena)
+        ^:mut ^I32 at 0]
+    (while (< at total)
+      (let [^I32 who (cells-at arena at)
+            ^I32 count (cells-at arena (+ at 1))]
+        (if (== who key)
+          (let [^:mut ^I32 c 0]
+            (while (< c (* count 4))
+              (do (cells-push out (cells-at arena (+ (+ at 2) c)))
+                  (set c (+ c 1))))
+            (return count)))
+        (set at (+ at (+ 2 (* count 4))))))
+    (return 0)))
+
+(defn ^:pub ^I32 tg-names-key [^I32 box ^I32 axis]
+  (comment "Where an axis's line names are: 0 the columns, 1 the rows.")
+  (if (== axis 0)
+    (return (- -3000000 box)))
+  (return (- -4000000 box)))
+
+(defn ^:pub ^I32 tg-emit [^Blob b ^Cells toks ^I32 from ^I32 end ^Cells ctx
+                          ^I32 key ^:mut ^Cells names ^:mut ^Cells text
+                          ^:mut ^Cells out ^:mut ^Cells prog ^:mut ^Cells ops
+                          ^:mut ^Cells stack ^:mut ^Cells pair
+                          ^:mut ^Cells tracks ^:mut ^Cells lines]
+  (comment "What a host does with one track-list property: read it and")
+  (comment "append its record to the arena `out` under `key`, and -- for a")
+  (comment "template, `b` or `-1 - b` -- its line names under the axis's")
+  (comment "`tg-names-key`. Answers how many tracks; a list it cannot read")
+  (comment "appends nothing. The arenas after `out` are scratch.")
+  (cells-drop tracks 0)
+  (cells-drop lines 0)
+  (let [^I32 got (tg-tracks b toks from end ctx prog ops stack pair tracks
+                            names text lines)
+        ^:mut ^I32 c 0]
+    (if (<= got 0)
+      (return got))
+    (cells-push out key)
+    (cells-push out got)
+    (while (< c (cells-len tracks))
+      (do (cells-push out (cells-at tracks c))
+          (set c (+ c 1))))
+    (if (> (cells-len lines) 0)
+      (if (> key -1000000)
+        (let [^:mut ^I32 nk (tg-names-key key 0)
+              ^:mut ^I32 lc 0]
+          (if (< key 0)
+            (set nk (tg-names-key (- -1 key) 1)))
+          (cells-push out nk)
+          (cells-push out (quot (cells-len lines) 4))
+          (while (< lc (cells-len lines))
+            (do (cells-push out (cells-at lines lc))
+                (set lc (+ lc 1)))))))
+    (return got)))
+
+(defn ^:pub ^I32 tg-lines [^Cells arena ^I32 box ^I32 axis ^:mut ^Cells out
+                           ^:mut ^Cells tmp]
+  (comment "Container `box`'s named lines on `axis`, as `nome.gridline`'s")
+  (comment "table -- a name id and a line, two cells a line, ascending --")
+  (comment "into `out`. Answers how many. `tmp` is scratch.")
+  (cells-drop out 0)
+  (let [^I32 n (tg-record arena (tg-names-key box axis) tmp)
+        ^:mut ^I32 e 0]
+    (while (< e n)
+      (do (if (> (cells-at tmp (* e 4)) 0)
+            (do (cells-push out (cells-at tmp (* e 4)))
+                (cells-push out (cells-at tmp (+ (* e 4) 1)))))
+          (set e (+ e 1))))
+    (return (quot (cells-len out) 2))))

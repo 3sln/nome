@@ -11,7 +11,7 @@ public static class Gridtemplatetest {
         Csstokens.CssTokenize(toks, b);
         // 16px text, a 16px root, an 800 by 600 viewport.
         Cssvalues.CtxFill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0);
-        return Gridtemplate.TgTracks(b, toks, 0, nome.Port.CellsLen(toks) / 3, ctx, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), tracks);
+        return Gridtemplate.TgTracks(b, toks, 0, nome.Port.CellsLen(toks) / 3, ctx, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), tracks, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
     }
     internal static int Track(nome.Port.Cells tracks, int i, int field) {
         return nome.Port.CellsAt(tracks, (i * 4) + field);
@@ -62,7 +62,7 @@ public static class Gridtemplatetest {
     internal static int LineOf(byte[] b) {
         nome.Port.Cells toks = nome.Port.NewCells();
         Csstokens.CssTokenize(toks, b);
-        return Gridtemplate.TgLine(b, toks, 0, nome.Port.CellsLen(toks) / 3);
+        return Gridtemplate.TgLine(b, toks, 0, nome.Port.CellsLen(toks) / 3, nome.Port.NewCells(), nome.Port.NewCells(), 0);
     }
     [Xunit.Fact]
     public static void TestALine() {
@@ -72,7 +72,92 @@ public static class Gridtemplatetest {
         nome.Port.AssertEq(LineOf(nome.Port.TextBlob("-1")), -1, "a negative line is itself now (D990), unresolved until");
         nome.Port.AssertEq(LineOf(nome.Port.TextBlob("-7")), -7, "`tg-placement` knows the track count");
         nome.Port.AssertEq(LineOf(nome.Port.TextBlob("span")), 0, "a span with no number is auto");
-        nome.Port.AssertEq(LineOf(nome.Port.TextBlob("span foo")), 0, "a named span is not read yet");
+        nome.Port.AssertEq(Gridtemplate.TgIsNamed(LineOf(nome.Port.TextBlob("span foo"))), 1, "a named span is read now (D991)");
+    }
+    [Xunit.Fact]
+    public static void TestLineNamesInATrackList() {
+        // D991: a track list's names, interned, each at the line before
+        // the next track -- and a repeat's names repeat with it.
+        byte[] b = nome.Port.TextBlob("[a] 10px [b c] repeat(2, 5px [a]) 1fr [a]");
+        nome.Port.Cells toks = nome.Port.NewCells();
+        nome.Port.Cells ctx = nome.Port.NewCells();
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        Csstokens.CssTokenize(toks, b);
+        Cssvalues.CtxFill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0);
+        nome.Port.AssertEq(Gridtemplate.TgTracks(b, toks, 0, nome.Port.CellsLen(toks) / 3, ctx, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), names, text, lines), 4, "four tracks");
+        nome.Port.AssertEq(nome.Port.CellsLen(lines) / 4, 6, "six names");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 0), 1, "the first name is id one");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 1), 1, "on line one");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 4), 2, "`b` is a second name");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 5), 2, "on line two");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 9), 2, "and `c` beside it");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 12), 1, "`a` again, the same id");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 13), 3, "after the repeat's first track");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 17), 4, "and after its second");
+        nome.Port.AssertEq(nome.Port.CellsAt(lines, 21), 5, "and the last, on the end line");
+        nome.Port.AssertEq(Gridtemplate.TgIntern(names, text, b, 1, 2, Gridtemplate.TgStartSuffix()), 4, "and `a-start` is a fourth name, its suffix not in the text");
+        nome.Port.AssertEq(Gridtemplate.TgIntern(names, text, b, 1, 2, Gridtemplate.TgStartSuffix()), 4, "found again the second time");
+    }
+    internal static int NamedOf(byte[] b, nome.Port.Cells names, nome.Port.Cells text, int side) {
+        nome.Port.Cells toks = nome.Port.NewCells();
+        Csstokens.CssTokenize(toks, b);
+        return Gridtemplate.TgLine(b, toks, 0, nome.Port.CellsLen(toks) / 3, names, text, side);
+    }
+    [Xunit.Fact]
+    public static void TestANamedLine() {
+        // D991: the three shapes a placement by name takes, packed.
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        int bare = NamedOf(nome.Port.TextBlob("foo"), names, text, 1);
+        int nth = NamedOf(nome.Port.TextBlob("foo -2"), names, text, 0);
+        int sp = NamedOf(nome.Port.TextBlob("span 3 foo"), names, text, 0);
+        int sp1 = NamedOf(nome.Port.TextBlob("bar span"), names, text, 0);
+        nome.Port.AssertEq(Gridtemplate.TgNamedShape(bare), 0, "a bare name");
+        nome.Port.AssertEq(Gridtemplate.TgNamedId(bare), 1, "foo is id one");
+        nome.Port.AssertEq(Gridtemplate.TgNamedLow(bare), 2, "and its area's end edge, foo-end, two");
+        nome.Port.AssertEq(Gridtemplate.TgNamedShape(nth), 1, "an integer and a name");
+        nome.Port.AssertEq(Gridtemplate.TgNamedId(nth), 1, "foo again");
+        nome.Port.AssertEq(Gridtemplate.TgNamedLow(nth), 8190, "the integer, -2, offset by 8192");
+        nome.Port.AssertEq(Gridtemplate.TgNamedShape(sp), 2, "a named span");
+        nome.Port.AssertEq(Gridtemplate.TgNamedLow(sp), 3, "of three");
+        nome.Port.AssertEq(Gridtemplate.TgNamedLow(sp1), 1, "and span bar is a span of one");
+        nome.Port.AssertEq(NamedOf(nome.Port.TextBlob("foo bar"), names, text, 0), 0, "two names are not a line");
+        nome.Port.AssertEq(NamedOf(nome.Port.TextBlob("0 foo"), names, text, 0), 0, "and nor is line nought");
+    }
+    [Xunit.Fact]
+    public static void TestAPlacementByName() {
+        // D991: a four-track grid with `a` on lines 2 and 4 and `b` on 3.
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells vals = nome.Port.NewCells();
+        nome.Port.Cells o = nome.Port.NewCells();
+        nome.Port.Cells names = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        int a = NamedOf(nome.Port.TextBlob("a"), names, text, 0);
+        int a2 = NamedOf(nome.Port.TextBlob("2 a"), names, text, 1);
+        int spb = NamedOf(nome.Port.TextBlob("span b"), names, text, 1);
+        int spz = NamedOf(nome.Port.TextBlob("span z"), names, text, 0);
+        nome.Port.CellsPush(lines, 1);
+        nome.Port.CellsPush(lines, 2);
+        nome.Port.CellsPush(lines, 3);
+        nome.Port.CellsPush(lines, 3);
+        nome.Port.CellsPush(lines, 1);
+        nome.Port.CellsPush(lines, 4);
+        Gridtemplate.TgPlace(a, 0, 4, lines, vals, o);
+        Gridtemplate.TgPlace(a, a2, 4, lines, vals, o);
+        Gridtemplate.TgPlace(a, spb, 4, lines, vals, o);
+        Gridtemplate.TgPlace(spz, 0, 4, lines, vals, o);
+        Gridtemplate.TgPlace(2, -1000002, 4, lines, vals, o);
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 0), 2, "a bare `a` is its first line");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 1), 1, "spanning one to auto");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 2), 2, "a / 2 a");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 3), 2, "reaches the second `a`, line 4");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 5), 1, "a / span b stops at the next `b`, line 3");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 6), 0, "a named span alone is auto-placed");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 7), 1, "with a span of one, §8.3.1");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 8), 2, "and an unnamed pair is as it was");
+        nome.Port.AssertEq(nome.Port.CellsAt(o, 9), 2, "spanning two");
     }
     [Xunit.Fact]
     public static void TestDecode() {

@@ -12,7 +12,7 @@ pub(crate) fn read_tracks(b: &[u8], mut tracks: &mut crate::port::Cells) -> i32 
     css_tokenize(toks, b);
     // 16px text, a 16px root, an 800 by 600 viewport.
     ctx_fill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0);
-    return tg_tracks(b, toks, 0, crate::port::cells_len(toks) / 3, ctx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tracks);
+    return tg_tracks(b, toks, 0, crate::port::cells_len(toks) / 3, ctx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tracks, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
 }
 pub(crate) fn track(tracks: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
     return crate::port::cells_at(tracks, (i * 4) + field);
@@ -63,7 +63,7 @@ fn test_repeat_and_names() {
 pub(crate) fn line_of(b: &[u8]) -> i32 {
     let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
     css_tokenize(toks, b);
-    return tg_line(b, toks, 0, crate::port::cells_len(toks) / 3);
+    return tg_line(b, toks, 0, crate::port::cells_len(toks) / 3, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0);
 }
 #[test]
 fn test_a_line() {
@@ -73,7 +73,92 @@ fn test_a_line() {
     crate::port::assert_eq(line_of(&crate::port::text_blob("-1")[..]), -1, "a negative line is itself now (D990), unresolved until");
     crate::port::assert_eq(line_of(&crate::port::text_blob("-7")[..]), -7, "`tg-placement` knows the track count");
     crate::port::assert_eq(line_of(&crate::port::text_blob("span")[..]), 0, "a span with no number is auto");
-    crate::port::assert_eq(line_of(&crate::port::text_blob("span foo")[..]), 0, "a named span is not read yet");
+    crate::port::assert_eq(tg_is_named(line_of(&crate::port::text_blob("span foo")[..])), 1, "a named span is read now (D991)");
+}
+#[test]
+fn test_line_names_in_a_track_list() {
+    // D991: a track list's names, interned, each at the line before
+    // the next track -- and a repeat's names repeat with it.
+    let b: &[u8] = &crate::port::text_blob("[a] 10px [b c] repeat(2, 5px [a]) 1fr [a]")[..];
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(toks, b);
+    ctx_fill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0);
+    crate::port::assert_eq(tg_tracks(b, toks, 0, crate::port::cells_len(toks) / 3, ctx, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), names, text, lines), 4, "four tracks");
+    crate::port::assert_eq(crate::port::cells_len(lines) / 4, 6, "six names");
+    crate::port::assert_eq(crate::port::cells_at(lines, 0), 1, "the first name is id one");
+    crate::port::assert_eq(crate::port::cells_at(lines, 1), 1, "on line one");
+    crate::port::assert_eq(crate::port::cells_at(lines, 4), 2, "`b` is a second name");
+    crate::port::assert_eq(crate::port::cells_at(lines, 5), 2, "on line two");
+    crate::port::assert_eq(crate::port::cells_at(lines, 9), 2, "and `c` beside it");
+    crate::port::assert_eq(crate::port::cells_at(lines, 12), 1, "`a` again, the same id");
+    crate::port::assert_eq(crate::port::cells_at(lines, 13), 3, "after the repeat's first track");
+    crate::port::assert_eq(crate::port::cells_at(lines, 17), 4, "and after its second");
+    crate::port::assert_eq(crate::port::cells_at(lines, 21), 5, "and the last, on the end line");
+    crate::port::assert_eq(tg_intern(names, text, b, 1, 2, tg_start_suffix()), 4, "and `a-start` is a fourth name, its suffix not in the text");
+    crate::port::assert_eq(tg_intern(names, text, b, 1, 2, tg_start_suffix()), 4, "found again the second time");
+}
+pub(crate) fn named_of(b: &[u8], mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, side: i32) -> i32 {
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(toks, b);
+    return tg_line(b, toks, 0, crate::port::cells_len(toks) / 3, names, text, side);
+}
+#[test]
+fn test_a_named_line() {
+    // D991: the three shapes a placement by name takes, packed.
+    let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let bare: i32 = named_of(&crate::port::text_blob("foo")[..], names, text, 1);
+    let nth: i32 = named_of(&crate::port::text_blob("foo -2")[..], names, text, 0);
+    let sp: i32 = named_of(&crate::port::text_blob("span 3 foo")[..], names, text, 0);
+    let sp1: i32 = named_of(&crate::port::text_blob("bar span")[..], names, text, 0);
+    crate::port::assert_eq(tg_named_shape(bare), 0, "a bare name");
+    crate::port::assert_eq(tg_named_id(bare), 1, "foo is id one");
+    crate::port::assert_eq(tg_named_low(bare), 2, "and its area's end edge, foo-end, two");
+    crate::port::assert_eq(tg_named_shape(nth), 1, "an integer and a name");
+    crate::port::assert_eq(tg_named_id(nth), 1, "foo again");
+    crate::port::assert_eq(tg_named_low(nth), 8190, "the integer, -2, offset by 8192");
+    crate::port::assert_eq(tg_named_shape(sp), 2, "a named span");
+    crate::port::assert_eq(tg_named_low(sp), 3, "of three");
+    crate::port::assert_eq(tg_named_low(sp1), 1, "and span bar is a span of one");
+    crate::port::assert_eq(named_of(&crate::port::text_blob("foo bar")[..], names, text, 0), 0, "two names are not a line");
+    crate::port::assert_eq(named_of(&crate::port::text_blob("0 foo")[..], names, text, 0), 0, "and nor is line nought");
+}
+#[test]
+fn test_a_placement_by_name() {
+    // D991: a four-track grid with `a` on lines 2 and 4 and `b` on 3.
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vals: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let o: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let a: i32 = named_of(&crate::port::text_blob("a")[..], names, text, 0);
+    let a2: i32 = named_of(&crate::port::text_blob("2 a")[..], names, text, 1);
+    let spb: i32 = named_of(&crate::port::text_blob("span b")[..], names, text, 1);
+    let spz: i32 = named_of(&crate::port::text_blob("span z")[..], names, text, 0);
+    crate::port::cells_push(lines, 1);
+    crate::port::cells_push(lines, 2);
+    crate::port::cells_push(lines, 3);
+    crate::port::cells_push(lines, 3);
+    crate::port::cells_push(lines, 1);
+    crate::port::cells_push(lines, 4);
+    tg_place(a, 0, 4, lines, vals, o);
+    tg_place(a, a2, 4, lines, vals, o);
+    tg_place(a, spb, 4, lines, vals, o);
+    tg_place(spz, 0, 4, lines, vals, o);
+    tg_place(2, -1000002, 4, lines, vals, o);
+    crate::port::assert_eq(crate::port::cells_at(o, 0), 2, "a bare `a` is its first line");
+    crate::port::assert_eq(crate::port::cells_at(o, 1), 1, "spanning one to auto");
+    crate::port::assert_eq(crate::port::cells_at(o, 2), 2, "a / 2 a");
+    crate::port::assert_eq(crate::port::cells_at(o, 3), 2, "reaches the second `a`, line 4");
+    crate::port::assert_eq(crate::port::cells_at(o, 5), 1, "a / span b stops at the next `b`, line 3");
+    crate::port::assert_eq(crate::port::cells_at(o, 6), 0, "a named span alone is auto-placed");
+    crate::port::assert_eq(crate::port::cells_at(o, 7), 1, "with a span of one, §8.3.1");
+    crate::port::assert_eq(crate::port::cells_at(o, 8), 2, "and an unnamed pair is as it was");
+    crate::port::assert_eq(crate::port::cells_at(o, 9), 2, "spanning two");
 }
 #[test]
 fn test_decode() {

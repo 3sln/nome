@@ -109,6 +109,11 @@ type Document struct {
 	liValues  map[int32]int32
 	csSymbols *port.Cells
 
+	// THE GRID LINE NAMES (D991), `tg-intern`'s two arenas: one pair for the
+	// document, because a name's id only has to agree between a container's
+	// own track lists and its own items' placements.
+	gridNames, gridText *port.Cells
+
 	Nodes, Attrs, Text *port.Cells
 	SlotOf             *port.Cells
 	Root               int32
@@ -4203,6 +4208,8 @@ func (d *Document) placementOfID(placed *port.Cells, name string) int32 {
 }
 
 // gridLine is one `grid-*-start` or `-end` value as `tg-line` reads it (D951).
+// A name is interned in the document's pair (D991); `side` is which edge of
+// an area a bare name looks for first.
 func (d *Document) gridLine(el int32, prop string) int32 {
 	v := strings.TrimSpace(d.Value(el, prop))
 	if v == "" {
@@ -4211,7 +4218,21 @@ func (d *Document) gridLine(el int32, prop string) int32 {
 	b := []byte(v)
 	toks := port.NewCells()
 	csstokens.CssTokenize(toks, b)
-	return gridtemplate.TgLine(b, toks, 0, port.CellsLen(toks)/3)
+	side := int32(0)
+	if strings.HasSuffix(prop, "-end") {
+		side = 1
+	}
+	names, text := d.gridIdents()
+	return gridtemplate.TgLine(b, toks, 0, port.CellsLen(toks)/3, names, text, side)
+}
+
+// gridIdents is the document's pair of line-name arenas (D991), made the
+// first time a grid asks.
+func (d *Document) gridIdents() (*port.Cells, *port.Cells) {
+	if d.gridNames == nil {
+		d.gridNames, d.gridText = port.NewCells(), port.NewCells()
+	}
+	return d.gridNames, d.gridText
 }
 
 // gridColumns is every grid container's `grid-template-columns` read by
@@ -4246,17 +4267,11 @@ func (d *Document) gridColumns() *port.Cells {
 			ctx := port.NewCells()
 			cssvalues.CtxFill(ctx, d.fontSizeOf(d.writerOf(el, which.prop)),
 				d.cfg.RootFontSize, 0, 0, 0, 0, d.cfg.ViewportWidth, d.cfg.ViewportHeight, 0)
-			tracks := port.NewCells()
-			got := gridtemplate.TgTracks(bs, toks, 0, port.CellsLen(toks)/3, ctx,
-				port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), tracks)
-			if got <= 0 {
-				continue
-			}
-			port.CellsPush(out, which.key)
-			port.CellsPush(out, got)
-			for i := int32(0); i < port.CellsLen(tracks); i++ {
-				port.CellsPush(out, port.CellsAt(tracks, i))
-			}
+			// `tg-emit` writes the record, and the axis's line names (D991).
+			names, text := d.gridIdents()
+			gridtemplate.TgEmit(bs, toks, 0, port.CellsLen(toks)/3, ctx, which.key,
+				names, text, out, port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells())
 		}
 	}
 	return out
