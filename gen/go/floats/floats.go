@@ -344,6 +344,33 @@ func FlLowest(floats *port.Cells, from int32) int32 {
 	return best
 }
 
+func FlSideHold() int32 {
+	return 2
+}
+
+func FlHold(floats *port.Cells) int32 {
+	// Record that a float of this context went to the next page.
+	port.CellsPush(floats, FlSideHold())
+	port.CellsPush(floats, 0)
+	port.CellsPush(floats, 0)
+	port.CellsPush(floats, -100000000)
+	port.CellsPush(floats, -100000000)
+	return 0
+}
+
+func FlHeld(floats *port.Cells) int32 {
+	// Whether a float of this context has gone to the next page.
+	var n int32 = FlN(floats)
+	var i int32 = 0
+	for i < n {
+		if FlSide(floats, i) == FlSideHold() {
+			return 1
+		}
+		i += 1
+	}
+	return 0
+}
+
 func Probe(floats *port.Cells) int32 {
 	// Through the identity gate: a container with floats on both
 	// sides, one of them wider than the room left, and the bands and

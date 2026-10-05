@@ -317,6 +317,30 @@ pub fn fl_lowest(floats: &mut crate::port::Cells, from: i32) -> i32 {
     }
     return best;
 }
+pub fn fl_side_hold() -> i32 {
+    return 2;
+}
+pub fn fl_hold(mut floats: &mut crate::port::Cells) -> i32 {
+    // Record that a float of this context went to the next page.
+    crate::port::cells_push(floats, fl_side_hold());
+    crate::port::cells_push(floats, 0);
+    crate::port::cells_push(floats, 0);
+    crate::port::cells_push(floats, -100000000);
+    crate::port::cells_push(floats, -100000000);
+    return 0;
+}
+pub fn fl_held(floats: &mut crate::port::Cells) -> i32 {
+    // Whether a float of this context has gone to the next page.
+    let n: i32 = fl_n(floats);
+    let mut i: i32 = 0;
+    while i < n {
+        if fl_side(floats, i) == fl_side_hold() {
+            return 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
 pub fn probe(mut floats: &mut crate::port::Cells) -> i32 {
     // Through the identity gate: a container with floats on both
     // sides, one of them wider than the room left, and the bands and

@@ -1765,17 +1765,19 @@ func BlPageRoom(tokens *port.Cells, boxes *port.Cells) int32 {
 	return lu.LuNone()
 }
 
-func blFloatDefers(flts *port.Cells, side int32, w int32, h int32, at int32, avail int32, room int32, pageroom int32, cascade int32) int32 {
+func blFloatDefers(flts *port.Cells, side int32, w int32, h int32, at int32, avail int32, room int32, pageroom int32) int32 {
 	// Whether a float of margin box `w` by `h`, no higher than `at`,
 	// goes to the next page: its margin box would end past `room`, and
-	// it is not taller than a page -- or one before it already went.
+	// it is not taller than a page -- or one before it in the same
+	// formatting context already went, which the arena's HOLD row says
+	// (`fl-held`) whichever box of the context deferred it.
 	if room == lu.LuNone() {
 		return 0
 	}
 	if pageroom == lu.LuNone() {
 		return 0
 	}
-	if cascade == 1 {
+	if floats.FlHeld(flts) == 1 {
 		return 1
 	}
 	if h > pageroom {
@@ -1883,6 +1885,23 @@ func blFloatsOver(flts *port.Cells, from int32, room int32, pageroom int32) int3
 	return 0
 }
 
+func blHeldOver(flts *port.Cells, from int32, room int32) int32 {
+	// Whether a child measured with no room placed a float (row `from`
+	// on) in a context that has already sent one to the next page: with
+	// a room every one of them goes too, so it is laid out again with
+	// one.
+	if room == lu.LuNone() {
+		return 0
+	}
+	if floats.FlHeld(flts) == 0 {
+		return 0
+	}
+	if floats.FlN(flts) > from {
+		return 1
+	}
+	return 0
+}
+
 func blPendRoom(room int32, content int32) int32 {
 	// The room a child resumed only for its deferred floats gets: what
 	// is left below `content`, or none for an unbounded fragment.
@@ -1892,13 +1911,14 @@ func blPendRoom(room int32, content int32) int32 {
 	return room - content
 }
 
-func blFloatAt(frags *port.Cells, kidbuf *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, box int32, kid int32, f int32, avail int32, top int32, room int32, pageroom int32, cascade int32) int32 {
+func blFloatAt(frags *port.Cells, kidbuf *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, box int32, kid int32, f int32, avail int32, top int32, room int32, pageroom int32) int32 {
 	// A float ALREADY LAID OUT as fragment `f`, kept in the arena: its
 	// margin box goes where `fl-add` says -- as high as it can at or
 	// below `top`, then as far to its side as it can -- and its
 	// fragment is buffered at that spot plus its margins. `clear` on a
 	// float moves its top first, the same rule a block's clearance is.
-	// Answers -1, placing nothing, for one `bl-float-defers` sends on.
+	// Answers -1, placing nothing but the arena's hold, for one
+	// `bl-float-defers` sends on.
 	var mis int32 = BlMargin(BmAt(model, kid, BmMarginInlineStart()))
 	var mbs int32 = BlMargin(BmAt(model, kid, BmMarginBlockStart()))
 	var mbe int32 = BlMargin(BmAt(model, kid, BmMarginBlockEnd()))
@@ -1910,7 +1930,8 @@ func blFloatAt(frags *port.Cells, kidbuf *port.Cells, facts *port.Cells, model *
 	if cw > 0 {
 		at = floats.FlClear(flts, cw-1, top)
 	}
-	if blFloatDefers(flts, side, w, h, at, avail, room, pageroom, cascade) == 1 {
+	if blFloatDefers(flts, side, w, h, at, avail, room, pageroom) == 1 {
+		floats.FlHold(flts)
 		return -1
 	}
 	floats.FlAdd(flts, side, w, h, at, avail)
@@ -1921,7 +1942,7 @@ func blFloatAt(frags *port.Cells, kidbuf *port.Cells, facts *port.Cells, model *
 	return f
 }
 
-func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, kid int32, avail int32, top int32, room int32, pageroom int32, cascade int32, kind int32, mode int32, dir int32) int32 {
+func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, kid int32, avail int32, top int32, room int32, pageroom int32, kind int32, mode int32, dir int32) int32 {
 	// A FLOAT, laid out on its own and kept in the arena (CSS 2.1
 	// §9.5) by `bl-float-at`. It takes no room in the flow: `content`
 	// and the struts are the caller's and this touches neither.
@@ -1931,7 +1952,7 @@ func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var rm int32 = port.CellsLen(results)
 	var bm int32 = port.CellsLen(kidbuf)
 	var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), -1, kind, mode, dir)
-	var got int32 = blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, top, room, pageroom, cascade)
+	var got int32 = blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, top, room, pageroom)
 	if got < 0 {
 		blFloatMarker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode)
 		return -1
@@ -1955,7 +1976,7 @@ func blAnchorTop(flts *port.Cells, lines *port.Cells, heights *port.Cells, model
 	return lu.LuAdd(lt, lh)
 }
 
-func blInlineFloatsIn(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, parent int32, avail int32, top int32, from int32, count int32, room int32, pageroom int32, cascade int32, dmark int32, kind int32, mode int32, dir int32) int32 {
+func blInlineFloatsIn(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, parent int32, avail int32, top int32, from int32, count int32, room int32, pageroom int32, kind int32, mode int32, dir int32) int32 {
 	// `bl-inline-floats`' walk over one inline box's children, into
 	// every inline box and never into an atomic one -- an
 	// inline-block's floats are its own context's. Answers how many
@@ -1978,7 +1999,7 @@ func blInlineFloatsIn(frags *port.Cells, links *port.Cells, results *port.Cells,
 					if line < from {
 						if BlTokenAt(tokens, kid) == fragment.FrDeferred() {
 							var pf int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), -1, kind, mode, dir)
-							blFloatAt(frags, kidbuf, facts, model, flts, box, kid, pf, avail, top, lu.LuNone(), pageroom, 0)
+							blFloatAt(frags, kidbuf, facts, model, flts, box, kid, pf, avail, top, lu.LuNone(), pageroom)
 							placed += 1
 						}
 					} else if line < (from + count) {
@@ -1986,14 +2007,10 @@ func blInlineFloatsIn(frags *port.Cells, links *port.Cells, results *port.Cells,
 						var lm int32 = port.CellsLen(links)
 						var rm int32 = port.CellsLen(results)
 						var bm int32 = port.CellsLen(kidbuf)
-						var casc int32 = cascade
 						var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), -1, kind, mode, dir)
 						var w int32 = blFloatWidth(frags, model, kid, f)
 						var at int32 = blAnchorTop(flts, lines, heights, model, box, kid, w, avail, top, from)
-						if blDeferredSince(frags, dmark) == 1 {
-							casc = 1
-						}
-						if blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, at, room, pageroom, casc) < 0 {
+						if blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, at, room, pageroom) < 0 {
 							blFloatMarker(frags, links, results, kidbuf, fm, lm, rm, bm, kid, mode)
 						} else {
 							placed += 1
@@ -2001,7 +2018,7 @@ func blInlineFloatsIn(frags *port.Cells, links *port.Cells, results *port.Cells,
 					}
 				}
 			} else if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItFlow() {
-				var deeper int32 = blInlineFloatsIn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, avail, top, from, count, room, pageroom, cascade, dmark, kind, mode, dir)
+				var deeper int32 = blInlineFloatsIn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, avail, top, from, count, room, pageroom, kind, mode, dir)
 				placed += deeper
 			}
 		}
@@ -2010,7 +2027,7 @@ func blInlineFloatsIn(frags *port.Cells, links *port.Cells, results *port.Cells,
 	return placed
 }
 
-func blInlineFloats(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, top int32, from int32, count int32, room int32, pageroom int32, cascade int32, kind int32, mode int32, dir int32) int32 {
+func blInlineFloats(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, top int32, from int32, count int32, room int32, pageroom int32, kind int32, mode int32, dir int32) int32 {
 	// Every float inside paragraph `box`'s inline content anchored on
 	// the `count` lines from `from` this fragment takes, placed in the
 	// arena with `top` the content's block start in the box's frame and
@@ -2018,8 +2035,7 @@ func blInlineFloats(frags *port.Cells, links *port.Cells, results *port.Cells, s
 	// deferred, at `top`. One whose margin box would end past `room`
 	// is deferred in turn (b-lite), and every one after it. Answers how
 	// many it placed.
-	var dmark int32 = port.CellsLen(frags)
-	return blInlineFloatsIn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, box, avail, top, from, count, room, pageroom, cascade, dmark, kind, mode, dir)
+	return blInlineFloatsIn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, box, avail, top, from, count, room, pageroom, kind, mode, dir)
 }
 
 func blPendPara(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, para int32, pavail int32, top int32, kind int32, mode int32, dir int32) int32 {
@@ -2041,7 +2057,7 @@ func blPendPara(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, para, pavail, dir)
 	var at int32 = bmark
 	floats.FlShift(flts, 0, qin, top)
-	var placed int32 = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, para, cavail, 0, total, 0, lu.LuNone(), lu.LuNone(), 0, kind, mode, dir)
+	var placed int32 = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, para, cavail, 0, total, 0, lu.LuNone(), lu.LuNone(), kind, mode, dir)
 	floats.FlShift(flts, 0, 0-qin, 0-top)
 	for at < port.CellsLen(kidbuf) {
 		var io int32 = port.CellsAt(kidbuf, at+1)
@@ -2979,7 +2995,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						if adjoin.AfAt(facts, pkid, adjoin.AfFlow()) == 0 {
 							if BmAt(model, pkid, BmFloat()) != 0 {
 								if BlTokenAt(tokens, pkid) == fragment.FrDeferred() {
-									blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, pkid, pavail, content, lu.LuNone(), pageroom, 0, kind, mode, dir)
+									blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, pkid, pavail, content, lu.LuNone(), pageroom, kind, mode, dir)
 									floated += 1
 								}
 							}
@@ -3122,6 +3138,11 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				if again == 0 {
 					again = blFloatsOver(flts, qmark/5, kidroom, pageroom)
 				}
+				// OR PLACED ANY WHERE AN EARLIER FLOAT OF THE
+				// CONTEXT WENT ALREADY (rule 6 across siblings).
+				if again == 0 {
+					again = blHeldOver(flts, qmark/5, kidroom)
+				}
 				if again == 1 {
 					var left int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
 					if blInsideOk(brk, kid, kidroom, left, kind) == 1 {
@@ -3226,7 +3247,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				if escaping == 0 {
 					ftop = lu.LuAdd(content, strut.StValue(struts, inner))
 				}
-				if blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, favail, ftop, kidroom, pageroom, pending, kind, mode, dir) < 0 {
+				if blFloatKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, favail, ftop, kidroom, pageroom, kind, mode, dir) < 0 {
 					pending = 1
 				} else {
 					floated += 1
@@ -3267,7 +3288,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			qcount = paralines
 		}
 		var qdm int32 = port.CellsLen(frags)
-		var qn int32 = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, qavail, topEdge, qfrom, qcount, kidroom, pageroom, pending, kind, mode, dir)
+		var qn int32 = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, qavail, topEdge, qfrom, qcount, kidroom, pageroom, kind, mode, dir)
 		floated += qn
 		if blDeferredSince(frags, qdm) == 1 {
 			pending = 1

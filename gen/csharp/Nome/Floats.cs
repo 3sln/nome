@@ -320,6 +320,30 @@ public static class Floats {
         }
         return best;
     }
+    public static int FlSideHold() {
+        return 2;
+    }
+    public static int FlHold(nome.Port.Cells floats) {
+        // Record that a float of this context went to the next page.
+        nome.Port.CellsPush(floats, FlSideHold());
+        nome.Port.CellsPush(floats, 0);
+        nome.Port.CellsPush(floats, 0);
+        nome.Port.CellsPush(floats, -100000000);
+        nome.Port.CellsPush(floats, -100000000);
+        return 0;
+    }
+    public static int FlHeld(nome.Port.Cells floats) {
+        // Whether a float of this context has gone to the next page.
+        int n = FlN(floats);
+        int i = 0;
+        while (i < n) {
+            if (FlSide(floats, i) == FlSideHold()) {
+                return 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
     public static int Probe(nome.Port.Cells floats) {
         // Through the identity gate: a container with floats on both
         // sides, one of them wider than the room left, and the bands and

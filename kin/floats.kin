@@ -314,6 +314,36 @@
           (set i (+ i 1))))
     (return best)))
 
+;; A FLOAT DEFERRED TO THE NEXT PAGE HOLDS BACK EVERY LATER ONE IN ITS
+;; FORMATTING CONTEXT (CSS 2.1 §9.5.1 rule 6: no float's outer top higher than
+;; an earlier one's). The arena is the context's -- every box sharing it walks
+;; it, and a box establishing a new one gets an empty one (`bl-isolated`) -- so
+;; the HOLD is a row in it: side 2, neither start nor end, of no size and far
+;; above anything, so no band, shelf, clearance, fit or containment ever sees
+;; it, and `fl-shift` carries it like any row. A retreat that drops the arena
+;; to its mark drops the hold with the deferral it recorded.
+
+(defn ^:pub ^I32 fl-side-hold [] (return 2))
+
+(defn ^:pub ^I32 fl-hold [^:mut ^Cells floats]
+  (comment "Record that a float of this context went to the next page.")
+  (cells-push floats (fl-side-hold))
+  (cells-push floats 0)
+  (cells-push floats 0)
+  (cells-push floats -100000000)
+  (cells-push floats -100000000)
+  (return 0))
+
+(defn ^:pub ^I32 fl-held [^Cells floats]
+  (comment "Whether a float of this context has gone to the next page.")
+  (let [^I32 n (fl-n floats)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (fl-side floats i) (fl-side-hold))
+            (return 1))
+          (set i (+ i 1))))
+    (return 0)))
+
 ;; ------------------------------------------------------------- the probe
 
 (defn ^:pub ^I32 probe [^:mut ^Cells floats]

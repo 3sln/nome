@@ -6899,6 +6899,39 @@ func main() {
 			// this one. `ab` beside it, one page.
 			check("and a float taller than the page at its top overflows in place",
 				paged(bfl("150px")+`<p>ab</p>`), "F0,0 G3200,995")
+			// --- RULE 6 ACROSS SIBLINGS: A DEFERRED FLOAT HOLDS BACK EVERY
+			// LATER FLOAT OF ITS FORMATTING CONTEXT, not only those in its
+			// own box's walk. A 50px float deferred from one div at 60px; a
+			// 10px float in a LATER div would fit beside `ab` at 60px (it
+			// was `F0,3840 G640,4835`), and goes to page two beside the
+			// first instead, the text staying behind unnarrowed.
+			check("a deferred float holds back a later sibling box's float",
+				paged(`<div style="height:60px"></div><div>`+bfl("50px")+`</div><div>`+
+					bfl("10px")+`<p>ab</p></div><p>cd</p>`),
+				"G0,4835 G0,6115 | F0,0 F3200,0")
+			// ... A DEEPER ONE, in a later sibling's own child.
+			check("and a float nested deeper in a later sibling",
+				paged(`<div style="height:60px"></div><div>`+bfl("50px")+`</div><div><div>`+
+					bfl("10px")+`<p>ab</p></div></div><p>cd</p>`),
+				"G0,4835 G0,6115 | F0,0 F3200,0")
+			// ... AND AN INLINE FLOAT in a later paragraph.
+			check("and an inline float in a later paragraph",
+				paged(`<div style="height:60px"></div><div>`+bfl("50px")+`</div><p>`+
+					`<span style="float:left;width:50px;height:10px;background-color:#00ff00"></span>`+
+					`ab</p><p>cd</p>`),
+				"G0,4835 G0,6115 | F0,0 F3200,0")
+			// A BOX THAT ESTABLISHES ITS OWN CONTEXT IS NOT HELD: its float
+			// is no float of the outer context, so it stays on page one and
+			// `ab` wraps it there.
+			check("but a float in a nested formatting context stays",
+				paged(`<div style="height:60px"></div><div>`+bfl("50px")+
+					`</div><div style="overflow:hidden">`+bfl("10px")+`<p>ab</p></div><p>cd</p>`),
+				"F0,3840 G3200,4835 G0,6115 | F0,0")
+			// AND WITH NOTHING DEFERRED NOTHING IS HELD: two sibling divs'
+			// floats side by side on one page.
+			check("and with nothing deferred sibling floats sit side by side",
+				paged(`<div>`+bfl("20px")+`</div><div>`+bfl("10px")+`<p>ab</p></div>`),
+				"F0,0 F3200,0 G6400,995")
 			// --- D987: A SPLIT PARAGRAPH DRAWS ONLY ITS OWN LINES ON EACH
 			// PAGE. Eight one-word lines of 20px on 100px pages: five, then
 			// three. Until D987 both pages drew all eight, page two from its
