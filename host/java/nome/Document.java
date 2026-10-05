@@ -1561,13 +1561,23 @@ public final class Document {
             }
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             nome.Para.paTrimSpacing(cps, buf, letters, out);
-            // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927).
+            // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927). BESIDE A
+            // FLOAT (P3.13), in the line's own band, exactly as the glyphs are.
             {
                 int[] ata = textAlign(el);
+                nome.Port.Cells bsCells = nome.Port.newCells();
+                nome.Port.Cells baCells = nome.Port.newCells();
+                nome.Port.Cells cumCells = nome.Port.newCells();
+                for (int i = 0; i < count; i++) {
+                    nome.Port.cellsPush(bsCells, bandStart[i]);
+                    nome.Port.cellsPush(baCells, bandAvail[i]);
+                    nome.Port.cellsPush(cumCells, cum[i]);
+                }
                 nome.Para.paPlaceAtomics(cps, buf, out, owner, lmetrics, boxes, model, b,
                     nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmEdgesInlineStart()),
                     nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmEdgesBlockStart()),
-                    ata[0], ata[1], avail, indent, lbs, nome.Port.newCells(), atomics);
+                    ata[0], ata[1], avail, indent, bsCells, baCells, cumCells, lbs,
+                    nome.Port.newCells(), atomics);
             }
             nome.Port.cellsSet(lines, b * nome.Blocklayout.blLinesStride(), count);
             nome.Port.cellsSet(lines, b * nome.Blocklayout.blLinesStride() + 1,

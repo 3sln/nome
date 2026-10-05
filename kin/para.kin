@@ -1553,8 +1553,9 @@
                                    ^Cells owner ^Cells metrics ^Cells boxes
                                    ^Cells model ^I32 box ^I32 x0 ^I32 y0
                                    ^I32 align ^I32 rtl ^I32 avail ^I32 indent
-                                   ^:mut ^Cells lbs ^:mut ^Cells ext
-                                   ^:mut ^Cells atomics]
+                                   ^Cells band-start ^Cells band-avail
+                                   ^Cells cum ^:mut ^Cells lbs
+                                   ^:mut ^Cells ext ^:mut ^Cells atomics]
   (comment "Where each atomic inline on paragraph `box`'s lines is, as")
   (comment "`rd-place-atomics`' six-cell rows (D927): the box, the paragraph,")
   (comment "and its BORDER box's offset and size inside the paragraph's border")
@@ -1566,12 +1567,21 @@
   (comment "the margin box below it: an image has no baseline, so §10.8.1's")
   (comment "`the baseline is the bottom margin edge` and `lb-atomic-ascent`")
   (comment "put the whole box above it. Answers how many rows it wrote.")
+  (comment "")
+  (comment "BESIDE A FLOAT (P3.13), one cell per line, exactly as the glyphs")
+  (comment "get: `band-start` past the near float, `band-avail` the alignment")
+  (comment "and justification measure, `cum` the drop a line beside a narrow")
+  (comment "band carries, each the caller's -- an unbanded paragraph's are")
+  (comment "`avail`, nought and nought on every line, which is this loop")
+  (comment "unchanged.")
   (let [^I32 count (ln-line-count out)
         ^:mut ^I32 i 0
         ^:mut ^I32 got 0]
     (while (< i count)
-      (let [^I32 lx (+ x0 (pa-line-offset text out i align rtl avail indent))
-            ^I32 stretch (pa-line-stretch text out i align avail indent)
+      (let [^I32 lavail (cells-at band-avail i)
+            ^I32 lx (+ (+ x0 (cells-at band-start i))
+                       (pa-line-offset text out i align rtl lavail indent))
+            ^I32 stretch (pa-line-stretch text out i align lavail indent)
             ^I32 end (ln-line-end out i)
             ^:mut ^I32 c (ln-line-start out i)]
         (while (< c end)
@@ -1589,10 +1599,11 @@
                               ^I32 mt (bm-at model ab (bm-margin-block-start))
                               ^I32 h (- (pa-metric-at metrics ab 2)
                                         (+ mt (bm-at model ab (bm-margin-block-end))))
-                              ^I32 base (+ (+ y0 (pa-line-top-of out owner metrics
-                                                                 box lbs i))
-                                           (pa-box-baseline-of out owner metrics
-                                                               box i ab lbs))]
+                              ^I32 base (+ (+ (+ y0 (pa-line-top-of out owner metrics
+                                                                     box lbs i))
+                                               (pa-box-baseline-of out owner metrics
+                                                                   box i ab lbs))
+                                           (cells-at cum i))]
                           (comment "THE BORDER BOX FROM THE BOX'S OWN METRICS ROW")
                           (comment "(D944): its margin box is the row's line")
                           (comment "height and its baseline sits the row's ascent")

@@ -1479,7 +1479,7 @@ public static class Para {
         }
         return (size + Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineStart())) + (Blocklayout.BmAt(model, box, Blocklayout.BmEdgesInlineEnd()) + (Blocklayout.BmAt(model, box, Blocklayout.BmMarginInlineStart()) + Blocklayout.BmAt(model, box, 3)));
     }
-    public static int PaPlaceAtomics(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells owner, nome.Port.Cells metrics, nome.Port.Cells boxes, nome.Port.Cells model, int box, int x0, int y0, int align, int rtl, int avail, int indent, nome.Port.Cells lbs, nome.Port.Cells ext, nome.Port.Cells atomics) {
+    public static int PaPlaceAtomics(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells @out, nome.Port.Cells owner, nome.Port.Cells metrics, nome.Port.Cells boxes, nome.Port.Cells model, int box, int x0, int y0, int align, int rtl, int avail, int indent, nome.Port.Cells bandStart, nome.Port.Cells bandAvail, nome.Port.Cells cum, nome.Port.Cells lbs, nome.Port.Cells ext, nome.Port.Cells atomics) {
         // Where each atomic inline on paragraph `box`'s lines is, as
         // `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
         // and its BORDER box's offset and size inside the paragraph's border
@@ -1491,12 +1491,20 @@ public static class Para {
         // the margin box below it: an image has no baseline, so §10.8.1's
         // `the baseline is the bottom margin edge` and `lb-atomic-ascent`
         // put the whole box above it. Answers how many rows it wrote.
+        // 
+        // BESIDE A FLOAT (P3.13), one cell per line, exactly as the glyphs
+        // get: `band-start` past the near float, `band-avail` the alignment
+        // and justification measure, `cum` the drop a line beside a narrow
+        // band carries, each the caller's -- an unbanded paragraph's are
+        // `avail`, nought and nought on every line, which is this loop
+        // unchanged.
         int count = Lines.LnLineCount(@out);
         int i = 0;
         int got = 0;
         while (i < count) {
-            int lx = x0 + PaLineOffset(text, @out, i, align, rtl, avail, indent);
-            int stretch = PaLineStretch(text, @out, i, align, avail, indent);
+            int lavail = nome.Port.CellsAt(bandAvail, i);
+            int lx = (x0 + nome.Port.CellsAt(bandStart, i)) + PaLineOffset(text, @out, i, align, rtl, lavail, indent);
+            int stretch = PaLineStretch(text, @out, i, align, lavail, indent);
             int end = Lines.LnLineEnd(@out, i);
             int c = Lines.LnLineStart(@out, i);
             while (c < end) {
@@ -1509,7 +1517,7 @@ public static class Para {
                                 int w = Blocklayout.BmAt(model, ab, Blocklayout.BmInlineSize()) + (Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesInlineStart()) + Blocklayout.BmAt(model, ab, Blocklayout.BmEdgesInlineEnd()));
                                 int mt = Blocklayout.BmAt(model, ab, Blocklayout.BmMarginBlockStart());
                                 int h = PaMetricAt(metrics, ab, 2) - (mt + Blocklayout.BmAt(model, ab, Blocklayout.BmMarginBlockEnd()));
-                                int @base = (y0 + PaLineTopOf(@out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(@out, owner, metrics, box, i, ab, lbs);
+                                int @base = ((y0 + PaLineTopOf(@out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(@out, owner, metrics, box, i, ab, lbs)) + nome.Port.CellsAt(cum, i);
                                 // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
                                 // (D944): its margin box is the row's line
                                 // height and its baseline sits the row's ascent

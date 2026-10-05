@@ -6531,6 +6531,85 @@ func main() {
 			check("and a document with a float settles in at most three rounds",
 				fmt.Sprint(pr.Settled(), pr.Rounds() <= 3), "true true")
 		}
+
+		// AND AN ATOMIC INLINE (D927) BESIDE A FLOAT SITS IN THE LINE'S OWN
+		// BAND, exactly where the text around it does -- `pa-place-atomics`
+		// read the paragraph's plain `avail` and no drop until this fixed it.
+		// The atomic is a 20px by 10px (15pt by 7.5pt) inline-block with no
+		// margin or border, so its background is its border box.
+		rectOf := func(body string) (float64, float64, float64, bool) {
+			m := regexp.MustCompile(`([0-9.]+) ([0-9.]+) m\n([0-9.]+) [0-9.]+ l`).
+				FindSubmatch(dtDoc(body))
+			if m == nil {
+				return 0, 0, 0, false
+			}
+			x0, _ := strconv.ParseFloat(string(m[1]), 64)
+			y0, _ := strconv.ParseFloat(string(m[2]), 64)
+			x1, _ := strconv.ParseFloat(string(m[3]), 64)
+			return x0, y0, x1, true
+		}
+		lastX := func(body string) float64 {
+			t := tms(body)
+			if n := len(t); n > 0 {
+				return t[n-1][0]
+			}
+			return -1
+		}
+		ib := `<span style="display:inline-block;width:20px;height:10px;` +
+			`background-color:#00ff00"></span>`
+		// A START FLOAT: the text run after the atomic (`b`) starts exactly
+		// its 15pt border box past the atomic's own left edge, and the
+		// atomic sits no sooner than the float's own band start, 75 -- the
+		// same offset D980 gives the text beside this float. 617.953125 is
+		// the atomic's own top edge above its baseline, unrelated to the
+		// float: an unbanded `<p>a`+ib+`b</p>` draws the same fill 10.86328125
+		// above its own line's 607.08984375, which this line is too (its
+		// band is wide enough that it never drops).
+		{
+			body := fl + `<p>a` + ib + `b</p>`
+			x0, y0, _, ok := rectOf(body)
+			bx := lastX(body)
+			got := "no fill"
+			if ok {
+				got = fmt.Sprint(x0 >= 75, bx-x0, " ", y0)
+			}
+			check("an atomic inline beside a start float sits in its band",
+				got, "true 15 617.953125")
+		}
+		// AND AN END FLOAT, RIGHT-ALIGNED: the same band `ab` is measured
+		// against (403.125 = 478.125 - 75), so the content -- `a`, the
+		// atomic, `b` -- ends flush at its far edge and not the column's.
+		{
+			body := fr + `<p style="width:auto;text-align:right">a` + ib + `b</p>`
+			x0, y0, x1, ok := rectOf(body)
+			bx := lastX(body)
+			got := "no fill"
+			if ok {
+				got = fmt.Sprint(bx-x0, " ", y0, " ", x1 <= 403.125+0.001)
+			}
+			check("and one beside an end float, right-aligned, ends at its band",
+				got, "15 617.953125 true")
+		}
+		// AND A LINE TOO NARROW FOR THE BAND, with the atomic on it, drops
+		// below the float exactly as a plain line of text does (D980's own
+		// "0 569.58984375" for `<p>ab</p>`): once it is below the float the
+		// band is the whole column again, so `a` sits at the paragraph's own
+		// edge and not past where the float would have shifted it, and the
+		// atomic keeps the SAME 10.86328125 of its own above `a`'s baseline
+		// that an undropped line gives it -- the drop carried into `cum`
+		// and not lost.
+		{
+			body := `<div style="float:left;width:395px;height:50px"></div>` +
+				`<p>a` + ib + `b</p>`
+			x0, y0, _, ok := rectOf(body)
+			ax := first(body)
+			got := "no fill"
+			if ok {
+				got = fmt.Sprint(x0 >= 0 && x0 < 75, y0, " ", ax)
+			}
+			check("and an atomic on a line dropped below a float sits at the edge",
+				got, "true 580.453125 0 569.58984375")
+		}
 	}
 
 	total := pass + fail

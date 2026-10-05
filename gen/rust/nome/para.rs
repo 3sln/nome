@@ -1492,7 +1492,7 @@ pub fn pa_outer_inline(model: &mut crate::port::Cells, r#box: i32) -> i32 {
     }
     return (size + bm_at(model, r#box, bm_edges_inline_start())) + (bm_at(model, r#box, bm_edges_inline_end()) + (bm_at(model, r#box, bm_margin_inline_start()) + bm_at(model, r#box, 3)));
 }
-pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, x0: i32, y0: i32, align: i32, rtl: i32, avail: i32, indent: i32, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
+pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Cells, out: &mut crate::port::Cells, owner: &mut crate::port::Cells, metrics: &mut crate::port::Cells, boxes: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, x0: i32, y0: i32, align: i32, rtl: i32, avail: i32, indent: i32, band_start: &mut crate::port::Cells, band_avail: &mut crate::port::Cells, cum: &mut crate::port::Cells, mut lbs: &mut crate::port::Cells, mut ext: &mut crate::port::Cells, mut atomics: &mut crate::port::Cells) -> i32 {
     // Where each atomic inline on paragraph `box`'s lines is, as
     // `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
     // and its BORDER box's offset and size inside the paragraph's border
@@ -1504,12 +1504,20 @@ pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
     // the margin box below it: an image has no baseline, so §10.8.1's
     // `the baseline is the bottom margin edge` and `lb-atomic-ascent`
     // put the whole box above it. Answers how many rows it wrote.
+    // 
+    // BESIDE A FLOAT (P3.13), one cell per line, exactly as the glyphs
+    // get: `band-start` past the near float, `band-avail` the alignment
+    // and justification measure, `cum` the drop a line beside a narrow
+    // band carries, each the caller's -- an unbanded paragraph's are
+    // `avail`, nought and nought on every line, which is this loop
+    // unchanged.
     let count: i32 = ln_line_count(out);
     let mut i: i32 = 0;
     let mut got: i32 = 0;
     while i < count {
-        let lx: i32 = x0 + pa_line_offset(text, out, i, align, rtl, avail, indent);
-        let stretch: i32 = pa_line_stretch(text, out, i, align, avail, indent);
+        let lavail: i32 = crate::port::cells_at(band_avail, i);
+        let lx: i32 = (x0 + crate::port::cells_at(band_start, i)) + pa_line_offset(text, out, i, align, rtl, lavail, indent);
+        let stretch: i32 = pa_line_stretch(text, out, i, align, lavail, indent);
         let end: i32 = ln_line_end(out, i);
         let mut c: i32 = ln_line_start(out, i);
         while c < end {
@@ -1522,7 +1530,7 @@ pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
                             let w: i32 = bm_at(model, ab, bm_inline_size()) + (bm_at(model, ab, bm_edges_inline_start()) + bm_at(model, ab, bm_edges_inline_end()));
                             let mt: i32 = bm_at(model, ab, bm_margin_block_start());
                             let h: i32 = pa_metric_at(metrics, ab, 2) - (mt + bm_at(model, ab, bm_margin_block_end()));
-                            let base: i32 = (y0 + pa_line_top_of(out, owner, metrics, r#box, lbs, i)) + pa_box_baseline_of(out, owner, metrics, r#box, i, ab, lbs);
+                            let base: i32 = ((y0 + pa_line_top_of(out, owner, metrics, r#box, lbs, i)) + pa_box_baseline_of(out, owner, metrics, r#box, i, ab, lbs)) + crate::port::cells_at(cum, i);
                             // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
                             // (D944): its margin box is the row's line
                             // height and its baseline sits the row's ascent

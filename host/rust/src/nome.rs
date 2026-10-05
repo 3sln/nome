@@ -6538,15 +6538,26 @@ impl Document {
             }
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             para::pa_trim_spacing(&mut cps, &mut buf, &mut letters, &mut out);
-            // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927).
+            // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927). BESIDE A
+            // FLOAT (P3.13), in the line's own band, exactly as the glyphs are.
             {
                 let (aalign, artl) = self.text_align(el);
                 let ax0 = blocklayout::bm_at(model, b, blocklayout::bm_edges_inline_start());
                 let ay0 = blocklayout::bm_at(model, b, blocklayout::bm_edges_block_start());
+                let mut bs_cells = port::Cells::new();
+                let mut ba_cells = port::Cells::new();
+                let mut cum_cells = port::Cells::new();
+                for i in 0..count {
+                    let idx = i as usize;
+                    port::cells_push(&mut bs_cells, band_start[idx]);
+                    port::cells_push(&mut ba_cells, band_avail[idx]);
+                    port::cells_push(&mut cum_cells, cum[idx]);
+                }
                 let (mut boxes, kids, root) = self.boxes.take().unwrap();
                 para::pa_place_atomics(&mut cps, &mut buf, &mut out, &mut owner,
                                        &mut lmetrics, &mut boxes, model, b, ax0, ay0,
-                                       aalign, artl, avail, indent, &mut lbs,
+                                       aalign, artl, avail, indent, &mut bs_cells,
+                                       &mut ba_cells, &mut cum_cells, &mut lbs,
                                        &mut port::Cells::new(), atomics);
                 self.boxes = Some((boxes, kids, root));
             }

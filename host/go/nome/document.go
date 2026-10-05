@@ -4598,10 +4598,17 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// this paragraph's once the paragraph has one.
 		{
 			align, rtl := d.textAlign(el)
+			bsCells, baCells, cumCells := port.NewCells(), port.NewCells(), port.NewCells()
+			for i := int32(0); i < count; i++ {
+				port.CellsPush(bsCells, bandStart[i])
+				port.CellsPush(baCells, bandAvail[i])
+				port.CellsPush(cumCells, cum[i])
+			}
 			para.PaPlaceAtomics(cps, buf, out, owner, lmetrics, d.boxes, model, b,
 				blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart()),
 				blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()),
-				align, rtl, avail, indent, lbs, port.NewCells(), atomics)
+				align, rtl, avail, indent, bsCells, baCells, cumCells, lbs,
+				port.NewCells(), atomics)
 		}
 		// ONE HEIGHT PER LINE, each line's own (D896): `pa-line-box-height`
 		// over the boxes on it, which is the paragraph's `line-height` for a

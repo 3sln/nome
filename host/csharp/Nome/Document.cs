@@ -2326,13 +2326,23 @@ public sealed class Document {
             }
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             nome.Para.PaTrimSpacing(cps, buf, letters, outp);
-            // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927).
+            // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927). BESIDE A
+            // FLOAT (P3.13), in the line's own band, exactly as the glyphs are.
             {
                 int[] ata = TextAlign(el);
+                nome.Port.Cells bsCells = nome.Port.NewCells();
+                nome.Port.Cells baCells = nome.Port.NewCells();
+                nome.Port.Cells cumCells = nome.Port.NewCells();
+                for (int i = 0; i < count; i++) {
+                    nome.Port.CellsPush(bsCells, bandStart[i]);
+                    nome.Port.CellsPush(baCells, bandAvail[i]);
+                    nome.Port.CellsPush(cumCells, cum[i]);
+                }
                 nome.Para.PaPlaceAtomics(cps, buf, outp, owner, lmetrics, boxes, model, b,
                     nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmEdgesInlineStart()),
                     nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmEdgesBlockStart()),
-                    ata[0], ata[1], avail, indent, lbs, nome.Port.NewCells(), atomics);
+                    ata[0], ata[1], avail, indent, bsCells, baCells, cumCells, lbs,
+                    nome.Port.NewCells(), atomics);
             }
             nome.Port.CellsSet(lines, b * nome.Blocklayout.BlLinesStride(), count);
             nome.Port.CellsSet(lines, b * nome.Blocklayout.BlLinesStride() + 1,

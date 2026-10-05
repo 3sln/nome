@@ -1563,7 +1563,7 @@ func PaOuterInline(model *port.Cells, box int32) int32 {
 	return (size + blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineStart())) + (blocklayout.BmAt(model, box, blocklayout.BmEdgesInlineEnd()) + (blocklayout.BmAt(model, box, blocklayout.BmMarginInlineStart()) + blocklayout.BmAt(model, box, 3)))
 }
 
-func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, x0 int32, y0 int32, align int32, rtl int32, avail int32, indent int32, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
+func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *port.Cells, metrics *port.Cells, boxes *port.Cells, model *port.Cells, box int32, x0 int32, y0 int32, align int32, rtl int32, avail int32, indent int32, bandStart *port.Cells, bandAvail *port.Cells, cum *port.Cells, lbs *port.Cells, ext *port.Cells, atomics *port.Cells) int32 {
 	// Where each atomic inline on paragraph `box`'s lines is, as
 	// `rd-place-atomics`' six-cell rows (D927): the box, the paragraph,
 	// and its BORDER box's offset and size inside the paragraph's border
@@ -1575,12 +1575,20 @@ func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *p
 	// the margin box below it: an image has no baseline, so §10.8.1's
 	// `the baseline is the bottom margin edge` and `lb-atomic-ascent`
 	// put the whole box above it. Answers how many rows it wrote.
+	//
+	// BESIDE A FLOAT (P3.13), one cell per line, exactly as the glyphs
+	// get: `band-start` past the near float, `band-avail` the alignment
+	// and justification measure, `cum` the drop a line beside a narrow
+	// band carries, each the caller's -- an unbanded paragraph's are
+	// `avail`, nought and nought on every line, which is this loop
+	// unchanged.
 	var count int32 = lines.LnLineCount(out)
 	var i int32 = 0
 	var got int32 = 0
 	for i < count {
-		var lx int32 = x0 + PaLineOffset(text, out, i, align, rtl, avail, indent)
-		var stretch int32 = PaLineStretch(text, out, i, align, avail, indent)
+		var lavail int32 = port.CellsAt(bandAvail, i)
+		var lx int32 = (x0 + port.CellsAt(bandStart, i)) + PaLineOffset(text, out, i, align, rtl, lavail, indent)
+		var stretch int32 = PaLineStretch(text, out, i, align, lavail, indent)
 		var end int32 = lines.LnLineEnd(out, i)
 		var c int32 = lines.LnLineStart(out, i)
 		for c < end {
@@ -1593,7 +1601,7 @@ func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *p
 							var w int32 = blocklayout.BmAt(model, ab, blocklayout.BmInlineSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineEnd()))
 							var mt int32 = blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockStart())
 							var h int32 = PaMetricAt(metrics, ab, 2) - (mt + blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockEnd()))
-							var base int32 = (y0 + PaLineTopOf(out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)
+							var base int32 = ((y0 + PaLineTopOf(out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)) + port.CellsAt(cum, i)
 							// THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
 							// (D944): its margin box is the row's line
 							// height and its baseline sits the row's ascent
