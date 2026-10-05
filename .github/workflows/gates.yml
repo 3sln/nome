@@ -1,0 +1,133 @@
+name: gates
+
+# Heavy gates, run on demand instead of on the busy local machine.
+#
+#     gh workflow run gates.yml -f gates="limits"
+#     gh workflow run gates.yml -f gates="driver identity limits" -f ref=<sha>
+#
+# Each requested `bb <gate>` task runs as its own matrix job, since the
+# gates are independent and gen/ + host/ are committed (no shared build
+# step is needed between them). A job is green only if `bb <gate>` exits 0
+# AND its output has no `FAIL` line -- the same rule guarded.sh uses
+# locally.
+#
+# nome and kin are checked out side by side (nome/bb.edn reads kin's
+# source from `../kin/src`); kin (github.com/3sln/kin) is public, so no
+# token is needed to check it out.
+
+on:
+  workflow_dispatch:
+    inputs:
+      gates:
+        description: "Space-separated bb gate task names"
+        required: false
+        default: "driver identity limits check harnesses engine unit"
+      ref:
+        description: "nome ref/sha to check out (default: the ref this was dispatched on)"
+        required: false
+        default: ""
+
+jobs:
+  matrix:
+    runs-on: macos-14
+    outputs:
+      gates: ${{ steps.set.outputs.gates }}
+    steps:
+      - id: set
+        run: |
+          gates='${{ inputs.gates }}'
+          if [ -z "$gates" ]; then
+            gates="driver identity limits check harnesses engine unit"
+          fi
+          json=$(printf '%s\n' $gates | jq -R . | jq -sc .)
+          echo "gates=$json" >> "$GITHUB_OUTPUT"
+
+  gate:
+    needs: matrix
+    runs-on: macos-14
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        gate: ${{ fromJson(needs.matrix.outputs.gates) }}
+    steps:
+      - name: Checkout nome
+        uses: actions/checkout@v4
+        with:
+          path: nome
+          ref: ${{ inputs.ref }}
+
+      - name: Checkout kin (public, sibling checkout)
+        uses: actions/checkout@v4
+        with:
+          repository: 3sln/kin
+          path: kin
+
+      # Toolchain versions below are pinned to what the local dev machine
+      # runs (go1.21.3, rustc/cargo 1.92.0, dotnet 10.0.400, bb 1.3.190).
+      # There is no JDK on the local machine (gates SKIP java there), so
+      # Temurin 21 is a reasonable CI-only default for the java arms.
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.21.3"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.92.0"
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.400"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Babashka
+        run: |
+          curl -s https://raw.githubusercontent.com/babashka/babashka/master/install \
+            | bash -s -- --version 1.3.190 --dir /usr/local/bin
+          bb --version
+
+      - name: Cache Go build cache
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/go-build
+          key: go-build-${{ matrix.gate }}-${{ hashFiles('nome/gen/go/**', 'nome/host/go/**') }}
+          restore-keys: |
+            go-build-${{ matrix.gate }}-
+            go-build-
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-${{ hashFiles('nome/gen/rust/**') }}
+          restore-keys: |
+            cargo-
+
+      - name: bb ${{ matrix.gate }}
+        working-directory: nome
+        env:
+          NOME_JDK: ${{ env.JAVA_HOME }}
+        run: |
+          bb ${{ matrix.gate }} 2>&1 | tee gate-output.txt
+          if grep -q 'FAIL' gate-output.txt; then
+            echo "::error::bb ${{ matrix.gate }} reported FAIL in its output"
+            exit 1
+          fi
+
+      - name: Upload gate output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gate-${{ matrix.gate }}-output
+          path: nome/gate-output.txt
+          retention-days: 14
