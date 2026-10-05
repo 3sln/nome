@@ -1652,6 +1652,27 @@ public final class Round {
         }
         return box;
     }
+    public static int rdPrecedes(nome.Port.Cells boxes, nome.Port.Cells kids, int f, int para) {
+        // Whether float `f` may band paragraph `para` by box order: it
+        // precedes it (a smaller id), or it is inside it -- an inline float
+        // the paragraph itself places (inline floats S2), whose id is
+        // larger, since an element's box is allocated before its
+        // children's.
+        if (f < para) {
+            return 1;
+        }
+        if (f == para) {
+            return 0;
+        }
+        int p = rdBoxParent(boxes, kids, f);
+        while (p >= 0) {
+            if (p == para) {
+                return 1;
+            }
+            p = rdBoxParent(boxes, kids, p);
+        }
+        return 0;
+    }
     public static int rdIsFloat(nome.Port.Cells facts, nome.Port.Cells model, int box) {
         // The same test `bl-layout` itself makes (D978): a child is a
         // float only once `af-flow` is 0 AND `bm-float` is not -- today
@@ -1696,16 +1717,26 @@ public final class Round {
         // One paragraph's rows, appended to `out` -- see `rd-para-bands`
         // for the arena `out` ends up holding.
         // 
-        // A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT GETS NONE
-        // (S4 review): a float, an inline-block, a flow root, a table cell.
-        // Its border box may not overlap an outer float at all (CSS 2.1
-        // §9.5) -- `bl-layout` already moved or narrowed it beside one
-        // (D697) -- so banding its lines by the same float would narrow
-        // them twice, and a float's own text would wrap around the float
-        // before it.
-        if (Adjoin.afAt(facts, para, Adjoin.afBfc()) == 1) {
-            return 0;
-        }
+        // A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT IS NOT
+        // BANDED BY AN OUTSIDE FLOAT (S4 review): a float, an inline-block,
+        // a flow root, a table cell. Its border box may not overlap an outer
+        // float at all (CSS 2.1 §9.5) -- `bl-layout` already moved or
+        // narrowed it beside one (D697) -- so banding its lines by the same
+        // float would narrow them twice. BUT IT IS BANDED BY ITS OWN
+        // (inline floats S2): a float inside its inline content has the
+        // paragraph as its formatting-context root, `bl-inline-floats`
+        // placed it there, and without bands its text is drawn over it --
+        // a `<td>`, an `overflow: hidden` block or a float holding text and
+        // a floated image. So `pbfc` is the paragraph itself for such a
+        // root, and its nearest BFC-root ancestor otherwise; a float is a
+        // candidate when its own root is `pbfc`.
+        // 
+        // THE BOX-ORDER FILTER ADMITS THE PARAGRAPH'S OWN DESCENDANTS: an
+        // element's box is allocated before its children (`kin/boxtree.kin`)
+        // so an inline float inside a `<p>` has a LARGER id than the `<p>`,
+        // and `f < para` alone would drop exactly the floats the paragraph
+        // places. A float after the paragraph that is not inside it is
+        // still dropped.
         int pp = rdFirstPlacement(placed, para);
         if (pp < 0) {
             return 0;
@@ -1716,38 +1747,44 @@ public final class Round {
         int pby = rdFpAt(placed, pp, rdFpBlock());
         int pcx = pbx + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart());
         int pcy = pby + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart());
-        int pbfc = rdBfcOf(boxes, kids, facts, para);
+        int pbfc = para;
+        int nboxes = Boxtree.bxCount(boxes);
         int pheight = Fragment.frAt(frags, pfrag, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockEnd()));
         int f = 0;
-        while (f < para) {
+        if (Adjoin.afAt(facts, para, Adjoin.afBfc()) == 0) {
+            pbfc = rdBfcOf(boxes, kids, facts, para);
+        }
+        while (f < nboxes) {
             if (rdIsFloat(facts, model, f) == 1) {
-                if (rdBfcOf(boxes, kids, facts, f) == pbfc) {
-                    int fp = rdFirstPlacement(placed, f);
-                    if (fp >= 0) {
-                        if (rdFpAt(placed, fp, rdFpPage()) == ppage) {
-                            int fbx = rdFpAt(placed, fp, rdFpInline());
-                            int fby = rdFpAt(placed, fp, rdFpBlock());
-                            int ffrag = rdFpAt(placed, fp, rdFpFrag());
-                            int side = Blocklayout.bmAt(model, f, Blocklayout.bmFloat()) - 1;
-                            int mis = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginInlineStart()));
-                            int mie = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginInlineEnd()));
-                            int mbs = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginBlockStart()));
-                            int mbe = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginBlockEnd()));
-                            int fw = Fragment.frAt(frags, ffrag, Fragment.ffInlineSize());
-                            int fh = Fragment.frAt(frags, ffrag, Fragment.ffBlockSize());
-                            int is = (fbx - mis) - pcx;
-                            int ie = ((fbx + fw) + mie) - pcx;
-                            int bs = (fby - mbs) - pcy;
-                            int be = ((fby + fh) + mbe) - pcy;
-                            if (bs != be) {
-                                if (be > 0) {
-                                    if (bs < pheight) {
-                                        nome.Port.cellsPush(out, para);
-                                        nome.Port.cellsPush(out, side);
-                                        nome.Port.cellsPush(out, is);
-                                        nome.Port.cellsPush(out, ie);
-                                        nome.Port.cellsPush(out, bs);
-                                        nome.Port.cellsPush(out, be);
+                if (rdPrecedes(boxes, kids, f, para) == 1) {
+                    if (rdBfcOf(boxes, kids, facts, f) == pbfc) {
+                        int fp = rdFirstPlacement(placed, f);
+                        if (fp >= 0) {
+                            if (rdFpAt(placed, fp, rdFpPage()) == ppage) {
+                                int fbx = rdFpAt(placed, fp, rdFpInline());
+                                int fby = rdFpAt(placed, fp, rdFpBlock());
+                                int ffrag = rdFpAt(placed, fp, rdFpFrag());
+                                int side = Blocklayout.bmAt(model, f, Blocklayout.bmFloat()) - 1;
+                                int mis = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginInlineStart()));
+                                int mie = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginInlineEnd()));
+                                int mbs = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginBlockStart()));
+                                int mbe = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginBlockEnd()));
+                                int fw = Fragment.frAt(frags, ffrag, Fragment.ffInlineSize());
+                                int fh = Fragment.frAt(frags, ffrag, Fragment.ffBlockSize());
+                                int is = (fbx - mis) - pcx;
+                                int ie = ((fbx + fw) + mie) - pcx;
+                                int bs = (fby - mbs) - pcy;
+                                int be = ((fby + fh) + mbe) - pcy;
+                                if (bs != be) {
+                                    if (be > 0) {
+                                        if (bs < pheight) {
+                                            nome.Port.cellsPush(out, para);
+                                            nome.Port.cellsPush(out, side);
+                                            nome.Port.cellsPush(out, is);
+                                            nome.Port.cellsPush(out, ie);
+                                            nome.Port.cellsPush(out, bs);
+                                            nome.Port.cellsPush(out, be);
+                                        }
                                     }
                                 }
                             }

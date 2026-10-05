@@ -1756,6 +1756,28 @@ func rdBfcOf(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32) 
 	return box
 }
 
+func rdPrecedes(boxes *port.Cells, kids *port.Cells, f int32, para int32) int32 {
+	// Whether float `f` may band paragraph `para` by box order: it
+	// precedes it (a smaller id), or it is inside it -- an inline float
+	// the paragraph itself places (inline floats S2), whose id is
+	// larger, since an element's box is allocated before its
+	// children's.
+	if f < para {
+		return 1
+	}
+	if f == para {
+		return 0
+	}
+	var p int32 = rdBoxParent(boxes, kids, f)
+	for p >= 0 {
+		if p == para {
+			return 1
+		}
+		p = rdBoxParent(boxes, kids, p)
+	}
+	return 0
+}
+
 func rdIsFloat(facts *port.Cells, model *port.Cells, box int32) int32 {
 	// The same test `bl-layout` itself makes (D978): a child is a
 	// float only once `af-flow` is 0 AND `bm-float` is not -- today
@@ -1810,16 +1832,26 @@ func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, ki
 	// One paragraph's rows, appended to `out` -- see `rd-para-bands`
 	// for the arena `out` ends up holding.
 	//
-	// A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT GETS NONE
-	// (S4 review): a float, an inline-block, a flow root, a table cell.
-	// Its border box may not overlap an outer float at all (CSS 2.1
-	// §9.5) -- `bl-layout` already moved or narrowed it beside one
-	// (D697) -- so banding its lines by the same float would narrow
-	// them twice, and a float's own text would wrap around the float
-	// before it.
-	if adjoin.AfAt(facts, para, adjoin.AfBfc()) == 1 {
-		return 0
-	}
+	// A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT IS NOT
+	// BANDED BY AN OUTSIDE FLOAT (S4 review): a float, an inline-block,
+	// a flow root, a table cell. Its border box may not overlap an outer
+	// float at all (CSS 2.1 §9.5) -- `bl-layout` already moved or
+	// narrowed it beside one (D697) -- so banding its lines by the same
+	// float would narrow them twice. BUT IT IS BANDED BY ITS OWN
+	// (inline floats S2): a float inside its inline content has the
+	// paragraph as its formatting-context root, `bl-inline-floats`
+	// placed it there, and without bands its text is drawn over it --
+	// a `<td>`, an `overflow: hidden` block or a float holding text and
+	// a floated image. So `pbfc` is the paragraph itself for such a
+	// root, and its nearest BFC-root ancestor otherwise; a float is a
+	// candidate when its own root is `pbfc`.
+	//
+	// THE BOX-ORDER FILTER ADMITS THE PARAGRAPH'S OWN DESCENDANTS: an
+	// element's box is allocated before its children (`kin/boxtree.kin`)
+	// so an inline float inside a `<p>` has a LARGER id than the `<p>`,
+	// and `f < para` alone would drop exactly the floats the paragraph
+	// places. A float after the paragraph that is not inside it is
+	// still dropped.
 	var pp int32 = RdFirstPlacement(placed, para)
 	if pp < 0 {
 		return 0
@@ -1830,38 +1862,44 @@ func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, ki
 	var pby int32 = RdFpAt(placed, pp, RdFpBlock())
 	var pcx int32 = pbx + blocklayout.BmAt(model, para, blocklayout.BmEdgesInlineStart())
 	var pcy int32 = pby + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart())
-	var pbfc int32 = rdBfcOf(boxes, kids, facts, para)
+	var pbfc int32 = para
+	var nboxes int32 = boxtree.BxCount(boxes)
 	var pheight int32 = fragment.FrAt(frags, pfrag, fragment.FfBlockSize()) - (blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockStart()) + blocklayout.BmAt(model, para, blocklayout.BmEdgesBlockEnd()))
 	var f int32 = 0
-	for f < para {
+	if adjoin.AfAt(facts, para, adjoin.AfBfc()) == 0 {
+		pbfc = rdBfcOf(boxes, kids, facts, para)
+	}
+	for f < nboxes {
 		if rdIsFloat(facts, model, f) == 1 {
-			if rdBfcOf(boxes, kids, facts, f) == pbfc {
-				var fp int32 = RdFirstPlacement(placed, f)
-				if fp >= 0 {
-					if RdFpAt(placed, fp, RdFpPage()) == ppage {
-						var fbx int32 = RdFpAt(placed, fp, RdFpInline())
-						var fby int32 = RdFpAt(placed, fp, RdFpBlock())
-						var ffrag int32 = RdFpAt(placed, fp, RdFpFrag())
-						var side int32 = blocklayout.BmAt(model, f, blocklayout.BmFloat()) - 1
-						var mis int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineStart()))
-						var mie int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineEnd()))
-						var mbs int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockStart()))
-						var mbe int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockEnd()))
-						var fw int32 = fragment.FrAt(frags, ffrag, fragment.FfInlineSize())
-						var fh int32 = fragment.FrAt(frags, ffrag, fragment.FfBlockSize())
-						var is int32 = (fbx - mis) - pcx
-						var ie int32 = ((fbx + fw) + mie) - pcx
-						var bs int32 = (fby - mbs) - pcy
-						var be int32 = ((fby + fh) + mbe) - pcy
-						if bs != be {
-							if be > 0 {
-								if bs < pheight {
-									port.CellsPush(out, para)
-									port.CellsPush(out, side)
-									port.CellsPush(out, is)
-									port.CellsPush(out, ie)
-									port.CellsPush(out, bs)
-									port.CellsPush(out, be)
+			if rdPrecedes(boxes, kids, f, para) == 1 {
+				if rdBfcOf(boxes, kids, facts, f) == pbfc {
+					var fp int32 = RdFirstPlacement(placed, f)
+					if fp >= 0 {
+						if RdFpAt(placed, fp, RdFpPage()) == ppage {
+							var fbx int32 = RdFpAt(placed, fp, RdFpInline())
+							var fby int32 = RdFpAt(placed, fp, RdFpBlock())
+							var ffrag int32 = RdFpAt(placed, fp, RdFpFrag())
+							var side int32 = blocklayout.BmAt(model, f, blocklayout.BmFloat()) - 1
+							var mis int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineStart()))
+							var mie int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineEnd()))
+							var mbs int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockStart()))
+							var mbe int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockEnd()))
+							var fw int32 = fragment.FrAt(frags, ffrag, fragment.FfInlineSize())
+							var fh int32 = fragment.FrAt(frags, ffrag, fragment.FfBlockSize())
+							var is int32 = (fbx - mis) - pcx
+							var ie int32 = ((fbx + fw) + mie) - pcx
+							var bs int32 = (fby - mbs) - pcy
+							var be int32 = ((fby + fh) + mbe) - pcy
+							if bs != be {
+								if be > 0 {
+									if bs < pheight {
+										port.CellsPush(out, para)
+										port.CellsPush(out, side)
+										port.CellsPush(out, is)
+										port.CellsPush(out, ie)
+										port.CellsPush(out, bs)
+										port.CellsPush(out, be)
+									}
 								}
 							}
 						}

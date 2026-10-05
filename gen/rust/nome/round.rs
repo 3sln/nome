@@ -1669,6 +1669,27 @@ pub(crate) fn rd_bfc_of(boxes: &mut crate::port::Cells, kids: &mut crate::port::
     }
     return r#box;
 }
+pub(crate) fn rd_precedes(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, f: i32, para: i32) -> i32 {
+    // Whether float `f` may band paragraph `para` by box order: it
+    // precedes it (a smaller id), or it is inside it -- an inline float
+    // the paragraph itself places (inline floats S2), whose id is
+    // larger, since an element's box is allocated before its
+    // children's.
+    if f < para {
+        return 1;
+    }
+    if f == para {
+        return 0;
+    }
+    let mut p: i32 = rd_box_parent(boxes, kids, f);
+    while p >= 0 {
+        if p == para {
+            return 1;
+        }
+        p = rd_box_parent(boxes, kids, p);
+    }
+    return 0;
+}
 pub(crate) fn rd_is_float(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
     // The same test `bl-layout` itself makes (D978): a child is a
     // float only once `af-flow` is 0 AND `bm-float` is not -- today
@@ -1713,16 +1734,26 @@ pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut cra
     // One paragraph's rows, appended to `out` -- see `rd-para-bands`
     // for the arena `out` ends up holding.
     // 
-    // A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT GETS NONE
-    // (S4 review): a float, an inline-block, a flow root, a table cell.
-    // Its border box may not overlap an outer float at all (CSS 2.1
-    // §9.5) -- `bl-layout` already moved or narrowed it beside one
-    // (D697) -- so banding its lines by the same float would narrow
-    // them twice, and a float's own text would wrap around the float
-    // before it.
-    if af_at(facts, para, af_bfc()) == 1 {
-        return 0;
-    }
+    // A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT IS NOT
+    // BANDED BY AN OUTSIDE FLOAT (S4 review): a float, an inline-block,
+    // a flow root, a table cell. Its border box may not overlap an outer
+    // float at all (CSS 2.1 §9.5) -- `bl-layout` already moved or
+    // narrowed it beside one (D697) -- so banding its lines by the same
+    // float would narrow them twice. BUT IT IS BANDED BY ITS OWN
+    // (inline floats S2): a float inside its inline content has the
+    // paragraph as its formatting-context root, `bl-inline-floats`
+    // placed it there, and without bands its text is drawn over it --
+    // a `<td>`, an `overflow: hidden` block or a float holding text and
+    // a floated image. So `pbfc` is the paragraph itself for such a
+    // root, and its nearest BFC-root ancestor otherwise; a float is a
+    // candidate when its own root is `pbfc`.
+    // 
+    // THE BOX-ORDER FILTER ADMITS THE PARAGRAPH'S OWN DESCENDANTS: an
+    // element's box is allocated before its children (`kin/boxtree.kin`)
+    // so an inline float inside a `<p>` has a LARGER id than the `<p>`,
+    // and `f < para` alone would drop exactly the floats the paragraph
+    // places. A float after the paragraph that is not inside it is
+    // still dropped.
     let pp: i32 = rd_first_placement(placed, para);
     if pp < 0 {
         return 0;
@@ -1733,38 +1764,44 @@ pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut cra
     let pby: i32 = rd_fp_at(placed, pp, rd_fp_block());
     let pcx: i32 = pbx + bm_at(model, para, bm_edges_inline_start());
     let pcy: i32 = pby + bm_at(model, para, bm_edges_block_start());
-    let pbfc: i32 = rd_bfc_of(boxes, kids, facts, para);
+    let mut pbfc: i32 = para;
+    let nboxes: i32 = bx_count(boxes);
     let pheight: i32 = fr_at(frags, pfrag, ff_block_size()) - (bm_at(model, para, bm_edges_block_start()) + bm_at(model, para, bm_edges_block_end()));
     let mut f: i32 = 0;
-    while f < para {
+    if af_at(facts, para, af_bfc()) == 0 {
+        pbfc = rd_bfc_of(boxes, kids, facts, para);
+    }
+    while f < nboxes {
         if rd_is_float(facts, model, f) == 1 {
-            if rd_bfc_of(boxes, kids, facts, f) == pbfc {
-                let fp: i32 = rd_first_placement(placed, f);
-                if fp >= 0 {
-                    if rd_fp_at(placed, fp, rd_fp_page()) == ppage {
-                        let fbx: i32 = rd_fp_at(placed, fp, rd_fp_inline());
-                        let fby: i32 = rd_fp_at(placed, fp, rd_fp_block());
-                        let ffrag: i32 = rd_fp_at(placed, fp, rd_fp_frag());
-                        let side: i32 = bm_at(model, f, bm_float()) - 1;
-                        let mis: i32 = bl_margin(bm_at(model, f, bm_margin_inline_start()));
-                        let mie: i32 = bl_margin(bm_at(model, f, bm_margin_inline_end()));
-                        let mbs: i32 = bl_margin(bm_at(model, f, bm_margin_block_start()));
-                        let mbe: i32 = bl_margin(bm_at(model, f, bm_margin_block_end()));
-                        let fw: i32 = fr_at(frags, ffrag, ff_inline_size());
-                        let fh: i32 = fr_at(frags, ffrag, ff_block_size());
-                        let is: i32 = (fbx - mis) - pcx;
-                        let ie: i32 = ((fbx + fw) + mie) - pcx;
-                        let bs: i32 = (fby - mbs) - pcy;
-                        let be: i32 = ((fby + fh) + mbe) - pcy;
-                        if bs != be {
-                            if be > 0 {
-                                if bs < pheight {
-                                    crate::port::cells_push(out, para);
-                                    crate::port::cells_push(out, side);
-                                    crate::port::cells_push(out, is);
-                                    crate::port::cells_push(out, ie);
-                                    crate::port::cells_push(out, bs);
-                                    crate::port::cells_push(out, be);
+            if rd_precedes(boxes, kids, f, para) == 1 {
+                if rd_bfc_of(boxes, kids, facts, f) == pbfc {
+                    let fp: i32 = rd_first_placement(placed, f);
+                    if fp >= 0 {
+                        if rd_fp_at(placed, fp, rd_fp_page()) == ppage {
+                            let fbx: i32 = rd_fp_at(placed, fp, rd_fp_inline());
+                            let fby: i32 = rd_fp_at(placed, fp, rd_fp_block());
+                            let ffrag: i32 = rd_fp_at(placed, fp, rd_fp_frag());
+                            let side: i32 = bm_at(model, f, bm_float()) - 1;
+                            let mis: i32 = bl_margin(bm_at(model, f, bm_margin_inline_start()));
+                            let mie: i32 = bl_margin(bm_at(model, f, bm_margin_inline_end()));
+                            let mbs: i32 = bl_margin(bm_at(model, f, bm_margin_block_start()));
+                            let mbe: i32 = bl_margin(bm_at(model, f, bm_margin_block_end()));
+                            let fw: i32 = fr_at(frags, ffrag, ff_inline_size());
+                            let fh: i32 = fr_at(frags, ffrag, ff_block_size());
+                            let is: i32 = (fbx - mis) - pcx;
+                            let ie: i32 = ((fbx + fw) + mie) - pcx;
+                            let bs: i32 = (fby - mbs) - pcy;
+                            let be: i32 = ((fby + fh) + mbe) - pcy;
+                            if bs != be {
+                                if be > 0 {
+                                    if bs < pheight {
+                                        crate::port::cells_push(out, para);
+                                        crate::port::cells_push(out, side);
+                                        crate::port::cells_push(out, is);
+                                        crate::port::cells_push(out, ie);
+                                        crate::port::cells_push(out, bs);
+                                        crate::port::cells_push(out, be);
+                                    }
                                 }
                             }
                         }

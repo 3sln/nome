@@ -1903,8 +1903,10 @@
 ;; DESIGN NOTE, for S4's hosts: `rd-para-bands` walks every paragraph box
 ;; (every box `bl-line-count` says has lines) in BOX ORDER and, for each,
 ;; every float box that PRECEDES it (a smaller box id -- `kin/boxtree.kin`
-;; assigns ids in document order, so a smaller id is an earlier box), shares
-;; its nearest BFC-root ancestor, landed on the same page, and whose margin
+;; assigns ids in document order, so a smaller id is an earlier box) or lies
+;; INSIDE it (an inline float it places itself, inline floats S2), shares
+;; its nearest BFC-root ancestor (or, for a paragraph that is one, has the
+;; paragraph itself as its root), landed on the same page, and whose margin
 ;; box overlaps the paragraph's own block range. `out` is one row of SIX
 ;; CELLS per (paragraph, float) pair it keeps -- `rd-bands-stride`, in the
 ;; order `rd-bands-*` names: the PARAGRAPH's own box id, then the float's
@@ -1967,6 +1969,23 @@
           (set p (rd-box-parent boxes kids p))))
     (return box)))
 
+(defn ^I32 rd-precedes [^Cells boxes ^Cells kids ^I32 f ^I32 para]
+  (comment "Whether float `f` may band paragraph `para` by box order: it")
+  (comment "precedes it (a smaller id), or it is inside it -- an inline float")
+  (comment "the paragraph itself places (inline floats S2), whose id is")
+  (comment "larger, since an element's box is allocated before its")
+  (comment "children's.")
+  (if (< f para)
+    (return 1))
+  (if (== f para)
+    (return 0))
+  (let [^:mut ^I32 p (rd-box-parent boxes kids f)]
+    (while (>= p 0)
+      (do (if (== p para)
+            (return 1))
+          (set p (rd-box-parent boxes kids p))))
+    (return 0)))
+
 (defn ^I32 rd-is-float [^Cells facts ^Cells model ^I32 box]
   (comment "The same test `bl-layout` itself makes (D978): a child is a")
   (comment "float only once `af-flow` is 0 AND `bm-float` is not -- today")
@@ -1998,15 +2017,26 @@
   (comment "One paragraph's rows, appended to `out` -- see `rd-para-bands`")
   (comment "for the arena `out` ends up holding.")
   (comment "")
-  (comment "A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT GETS NONE")
-  (comment "(S4 review): a float, an inline-block, a flow root, a table cell.")
-  (comment "Its border box may not overlap an outer float at all (CSS 2.1")
-  (comment "§9.5) -- `bl-layout` already moved or narrowed it beside one")
-  (comment "(D697) -- so banding its lines by the same float would narrow")
-  (comment "them twice, and a float's own text would wrap around the float")
-  (comment "before it.")
-  (if (== (af-at facts para (af-bfc)) 1)
-    (return 0))
+  (comment "A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT IS NOT")
+  (comment "BANDED BY AN OUTSIDE FLOAT (S4 review): a float, an inline-block,")
+  (comment "a flow root, a table cell. Its border box may not overlap an outer")
+  (comment "float at all (CSS 2.1 §9.5) -- `bl-layout` already moved or")
+  (comment "narrowed it beside one (D697) -- so banding its lines by the same")
+  (comment "float would narrow them twice. BUT IT IS BANDED BY ITS OWN")
+  (comment "(inline floats S2): a float inside its inline content has the")
+  (comment "paragraph as its formatting-context root, `bl-inline-floats`")
+  (comment "placed it there, and without bands its text is drawn over it --")
+  (comment "a `<td>`, an `overflow: hidden` block or a float holding text and")
+  (comment "a floated image. So `pbfc` is the paragraph itself for such a")
+  (comment "root, and its nearest BFC-root ancestor otherwise; a float is a")
+  (comment "candidate when its own root is `pbfc`.")
+  (comment "")
+  (comment "THE BOX-ORDER FILTER ADMITS THE PARAGRAPH'S OWN DESCENDANTS: an")
+  (comment "element's box is allocated before its children (`kin/boxtree.kin`)")
+  (comment "so an inline float inside a `<p>` has a LARGER id than the `<p>`,")
+  (comment "and `f < para` alone would drop exactly the floats the paragraph")
+  (comment "places. A float after the paragraph that is not inside it is")
+  (comment "still dropped.")
   (let [^I32 pp (rd-first-placement placed para)]
     (if (< pp 0)
       (return 0))
@@ -2016,14 +2046,18 @@
           ^I32 pby (rd-fp-at placed pp (rd-fp-block))
           ^I32 pcx (+ pbx (bm-at model para (bm-edges-inline-start)))
           ^I32 pcy (+ pby (bm-at model para (bm-edges-block-start)))
-          ^I32 pbfc (rd-bfc-of boxes kids facts para)
+          ^:mut ^I32 pbfc para
+          ^I32 nboxes (bx-count boxes)
           ^I32 pheight (- (fr-at frags pfrag (ff-block-size))
                           (+ (bm-at model para (bm-edges-block-start))
                              (bm-at model para (bm-edges-block-end))))
           ^:mut ^I32 f 0]
-      (while (< f para)
+      (if (== (af-at facts para (af-bfc)) 0)
+        (set pbfc (rd-bfc-of boxes kids facts para)))
+      (while (< f nboxes)
         (do (if (== (rd-is-float facts model f) 1)
-              (if (== (rd-bfc-of boxes kids facts f) pbfc)
+              (if (== (rd-precedes boxes kids f para) 1)
+               (if (== (rd-bfc-of boxes kids facts f) pbfc)
                 (let [^I32 fp (rd-first-placement placed f)]
                   (if (>= fp 0)
                     (if (== (rd-fp-at placed fp (rd-fp-page)) ppage)
@@ -2053,7 +2087,7 @@
                                   (cells-push out is)
                                   (cells-push out ie)
                                   (cells-push out bs)
-                                  (cells-push out be)))))))))))
+                                  (cells-push out be))))))))))))
             (set f (+ f 1)))))
     (return 0)))
 

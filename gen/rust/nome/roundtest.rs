@@ -2855,3 +2855,94 @@ fn test_rd_para_bands_filters_by_order_page_bfc_and_overlap() {
     af_set(facts, 7, af_bfc(), 1);
     crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, out), 0, "a paragraph that roots its own context gets no bands");
 }
+#[test]
+fn test_rd_para_bands_own_floats() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(kids, 1);
+    crate::port::cells_push(kids, 2);
+    crate::port::cells_push(kids, 3);
+    crate::port::cells_push(kids, 5);
+    crate::port::cells_push(kids, 4);
+    crate::port::cells_push(kids, 6);
+    rpb_box(boxes, 0, 2);
+    rpb_box(boxes, -1, 0);
+    rpb_box(boxes, 2, 2);
+    rpb_box(boxes, 4, 1);
+    rpb_box(boxes, -1, 0);
+    rpb_box(boxes, 5, 1);
+    rpb_box(boxes, -1, 0);
+    af_push(facts, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0);
+    af_push(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 30, 50);
+    bm_set_float(model, 1, 1);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 100, 300);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 30, 50);
+    bm_set_float(model, 4, 2);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 40, 120);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 30, 50);
+    bm_set_float(model, 6, 1);
+    let nb: i32 = wm_horizontal_tb();
+    fr_push(frags, 0, 0, 0, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 1, 50, 30, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 2, 300, 100, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 3, 0, 0, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 4, 50, 30, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 5, 120, 40, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 6, 50, 30, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 1);
+    crate::port::cells_push(placed, 1);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 2);
+    crate::port::cells_push(placed, 2);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 4);
+    crate::port::cells_push(placed, 4);
+    crate::port::cells_push(placed, 250);
+    crate::port::cells_push(placed, 10);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 6);
+    crate::port::cells_push(placed, 6);
+    crate::port::cells_push(placed, 100);
+    crate::port::cells_push(placed, 10);
+    let mut b: i32 = 0;
+    while b < 7 {
+        if b == 2 {
+            crate::port::cells_push(lines, 2);
+            crate::port::cells_push(lines, 0);
+        } else {
+            crate::port::cells_push(lines, 0);
+            crate::port::cells_push(lines, 0);
+        }
+        b += 1;
+    }
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, out), 2, "the float before it and the one inside it");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_side()), 0, "the outside float first");
+    crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_para()), 2, "tagged with the paragraph");
+    crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_side()), 1, "its own end float");
+    crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_inline_start()), 250, "");
+    crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_block_start()), 10, "");
+    af_set(facts, 2, af_bfc(), 1);
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, out), 1, "a flow-root paragraph is banded by its own float only");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_side()), 1, "the end float inside it");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_start()), 250, "");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_end()), 300, "");
+}

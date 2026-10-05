@@ -3074,3 +3074,94 @@
     (af-set facts 7 (af-bfc) 1)
     (assert-eq (rd-para-bands frags placed boxes kids facts model lines out)
                0 "a paragraph that roots its own context gets no bands")))
+
+;; INLINE FLOATS S2: A PARAGRAPH IS BANDED BY THE FLOATS INSIDE IT. A root
+;; (box 0) over a float that precedes the paragraph (box 1) and the
+;; paragraph (box 2); the paragraph holds an inline box (3) around an inline
+;; float (4) -- its id LARGER than the paragraph's, as `kin/boxtree.kin`
+;; allocates an element before its children -- and an inline-block (5,
+;; its own BFC root) around a float of its own (6). Everything lands on one
+;; page across the paragraph's block range, so only order and root decide.
+(deftest test-rd-para-bands-own-floats
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells placed (new-cells)
+        ^Cells lines (new-cells) ^Cells out (new-cells)]
+    ;; kids: root's [1,2] at 0, the paragraph's [3,5] at 2, the inline
+    ;; box's [4] at 4, the inline-block's [6] at 5.
+    (cells-push kids 1) (cells-push kids 2)
+    (cells-push kids 3) (cells-push kids 5)
+    (cells-push kids 4)
+    (cells-push kids 6)
+    (rpb-box boxes 0 2)    ;; 0 root
+    (rpb-box boxes -1 0)   ;; 1 float before the paragraph
+    (rpb-box boxes 2 2)    ;; 2 the paragraph
+    (rpb-box boxes 4 1)    ;; 3 inline box
+    (rpb-box boxes -1 0)   ;; 4 the paragraph's own inline float
+    (rpb-box boxes 5 1)    ;; 5 inline-block
+    (rpb-box boxes -1 0)   ;; 6 float inside the inline-block
+    (af-push facts 1 1 1 0 0 0 0 0 0 0 1 0)  ;; 0 root
+    (af-push facts 0 1 0 0 0 0 0 0 0 0 0 0)  ;; 1 float
+    (af-push facts 1 1 0 0 0 0 0 0 0 0 0 0)  ;; 2 paragraph
+    (af-push facts 1 0 0 0 0 0 0 0 0 0 0 0)  ;; 3 inline box
+    (af-push facts 0 0 0 0 0 0 0 0 0 0 0 0)  ;; 4 inline float
+    (af-push facts 1 0 1 0 0 0 0 0 0 0 0 0)  ;; 5 inline-block, af-bfc
+    (af-push facts 0 1 0 0 0 0 0 0 0 0 0 0)  ;; 6 float in it
+    (bm-push model 0 0 0 0 0 0 0 0 0 0)      ;; 0 root
+    (bm-push model 0 0 0 0 0 0 0 0 30 50)    ;; 1 float
+    (bm-set-float model 1 1)
+    (bm-push model 0 0 0 0 0 0 0 0 100 300)  ;; 2 paragraph
+    (bm-push model 0 0 0 0 0 0 0 0 0 0)      ;; 3 inline box
+    (bm-push model 0 0 0 0 0 0 0 0 30 50)    ;; 4 inline float
+    (bm-set-float model 4 2)
+    (bm-push model 0 0 0 0 0 0 0 0 40 120)   ;; 5 inline-block
+    (bm-push model 0 0 0 0 0 0 0 0 30 50)    ;; 6 float in it
+    (bm-set-float model 6 1)
+    (let [^I32 nb (wm-horizontal-tb)]
+      (fr-push frags 0 0 0 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))
+      (fr-push frags 1 50 30 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))
+      (fr-push frags 2 300 100 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))
+      (fr-push frags 3 0 0 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))
+      (fr-push frags 4 50 30 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))
+      (fr-push frags 5 120 40 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete))
+      (fr-push frags 6 50 30 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+               (fr-complete)))
+    ;; `placed`: the paragraph at (0,0); the outside float at its top-left,
+    ;; its own float at (250,10), the inline-block's float at (100,10).
+    (cells-push placed 0) (cells-push placed 1) (cells-push placed 1)
+    (cells-push placed 0) (cells-push placed 0)
+    (cells-push placed 0) (cells-push placed 2) (cells-push placed 2)
+    (cells-push placed 0) (cells-push placed 0)
+    (cells-push placed 0) (cells-push placed 4) (cells-push placed 4)
+    (cells-push placed 250) (cells-push placed 10)
+    (cells-push placed 0) (cells-push placed 6) (cells-push placed 6)
+    (cells-push placed 100) (cells-push placed 10)
+    (let [^:mut ^I32 b 0]
+      (while (< b 7)
+        (do (if (== b 2)
+              (do (cells-push lines 2) (cells-push lines 0))
+              (do (cells-push lines 0) (cells-push lines 0)))
+            (set b (+ b 1)))))
+    ;; AN ORDINARY PARAGRAPH: the float before it AND its own, not the
+    ;; inline-block's (that one's root is the inline-block).
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines out)
+               2 "the float before it and the one inside it")
+    (assert-eq (rd-bands-at out 0 (rd-bands-side)) 0 "the outside float first")
+    (assert-eq (rd-bands-at out 1 (rd-bands-para)) 2 "tagged with the paragraph")
+    (assert-eq (rd-bands-at out 1 (rd-bands-side)) 1 "its own end float")
+    (assert-eq (rd-bands-at out 1 (rd-bands-inline-start)) 250 "")
+    (assert-eq (rd-bands-at out 1 (rd-bands-block-start)) 10 "")
+    ;; A PARAGRAPH THAT ROOTS ITS OWN CONTEXT: only its own float -- not the
+    ;; outside one layout already kept it clear of.
+    (af-set facts 2 (af-bfc) 1)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines out)
+               1 "a flow-root paragraph is banded by its own float only")
+    (assert-eq (rd-bands-at out 0 (rd-bands-side)) 1 "the end float inside it")
+    (assert-eq (rd-bands-at out 0 (rd-bands-inline-start)) 250 "")
+    (assert-eq (rd-bands-at out 0 (rd-bands-inline-end)) 300 "")))

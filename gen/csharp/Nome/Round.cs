@@ -1652,6 +1652,27 @@ public static class Round {
         }
         return box;
     }
+    internal static int RdPrecedes(nome.Port.Cells boxes, nome.Port.Cells kids, int f, int para) {
+        // Whether float `f` may band paragraph `para` by box order: it
+        // precedes it (a smaller id), or it is inside it -- an inline float
+        // the paragraph itself places (inline floats S2), whose id is
+        // larger, since an element's box is allocated before its
+        // children's.
+        if (f < para) {
+            return 1;
+        }
+        if (f == para) {
+            return 0;
+        }
+        int p = RdBoxParent(boxes, kids, f);
+        while (p >= 0) {
+            if (p == para) {
+                return 1;
+            }
+            p = RdBoxParent(boxes, kids, p);
+        }
+        return 0;
+    }
     internal static int RdIsFloat(nome.Port.Cells facts, nome.Port.Cells model, int box) {
         // The same test `bl-layout` itself makes (D978): a child is a
         // float only once `af-flow` is 0 AND `bm-float` is not -- today
@@ -1696,16 +1717,26 @@ public static class Round {
         // One paragraph's rows, appended to `out` -- see `rd-para-bands`
         // for the arena `out` ends up holding.
         // 
-        // A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT GETS NONE
-        // (S4 review): a float, an inline-block, a flow root, a table cell.
-        // Its border box may not overlap an outer float at all (CSS 2.1
-        // §9.5) -- `bl-layout` already moved or narrowed it beside one
-        // (D697) -- so banding its lines by the same float would narrow
-        // them twice, and a float's own text would wrap around the float
-        // before it.
-        if (Adjoin.AfAt(facts, para, Adjoin.AfBfc()) == 1) {
-            return 0;
-        }
+        // A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT IS NOT
+        // BANDED BY AN OUTSIDE FLOAT (S4 review): a float, an inline-block,
+        // a flow root, a table cell. Its border box may not overlap an outer
+        // float at all (CSS 2.1 §9.5) -- `bl-layout` already moved or
+        // narrowed it beside one (D697) -- so banding its lines by the same
+        // float would narrow them twice. BUT IT IS BANDED BY ITS OWN
+        // (inline floats S2): a float inside its inline content has the
+        // paragraph as its formatting-context root, `bl-inline-floats`
+        // placed it there, and without bands its text is drawn over it --
+        // a `<td>`, an `overflow: hidden` block or a float holding text and
+        // a floated image. So `pbfc` is the paragraph itself for such a
+        // root, and its nearest BFC-root ancestor otherwise; a float is a
+        // candidate when its own root is `pbfc`.
+        // 
+        // THE BOX-ORDER FILTER ADMITS THE PARAGRAPH'S OWN DESCENDANTS: an
+        // element's box is allocated before its children (`kin/boxtree.kin`)
+        // so an inline float inside a `<p>` has a LARGER id than the `<p>`,
+        // and `f < para` alone would drop exactly the floats the paragraph
+        // places. A float after the paragraph that is not inside it is
+        // still dropped.
         int pp = RdFirstPlacement(placed, para);
         if (pp < 0) {
             return 0;
@@ -1716,38 +1747,44 @@ public static class Round {
         int pby = RdFpAt(placed, pp, RdFpBlock());
         int pcx = pbx + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesInlineStart());
         int pcy = pby + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart());
-        int pbfc = RdBfcOf(boxes, kids, facts, para);
+        int pbfc = para;
+        int nboxes = Boxtree.BxCount(boxes);
         int pheight = Fragment.FrAt(frags, pfrag, Fragment.FfBlockSize()) - (Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockStart()) + Blocklayout.BmAt(model, para, Blocklayout.BmEdgesBlockEnd()));
         int f = 0;
-        while (f < para) {
+        if (Adjoin.AfAt(facts, para, Adjoin.AfBfc()) == 0) {
+            pbfc = RdBfcOf(boxes, kids, facts, para);
+        }
+        while (f < nboxes) {
             if (RdIsFloat(facts, model, f) == 1) {
-                if (RdBfcOf(boxes, kids, facts, f) == pbfc) {
-                    int fp = RdFirstPlacement(placed, f);
-                    if (fp >= 0) {
-                        if (RdFpAt(placed, fp, RdFpPage()) == ppage) {
-                            int fbx = RdFpAt(placed, fp, RdFpInline());
-                            int fby = RdFpAt(placed, fp, RdFpBlock());
-                            int ffrag = RdFpAt(placed, fp, RdFpFrag());
-                            int side = Blocklayout.BmAt(model, f, Blocklayout.BmFloat()) - 1;
-                            int mis = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineStart()));
-                            int mie = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineEnd()));
-                            int mbs = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginBlockStart()));
-                            int mbe = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginBlockEnd()));
-                            int fw = Fragment.FrAt(frags, ffrag, Fragment.FfInlineSize());
-                            int fh = Fragment.FrAt(frags, ffrag, Fragment.FfBlockSize());
-                            int @is = (fbx - mis) - pcx;
-                            int ie = ((fbx + fw) + mie) - pcx;
-                            int bs = (fby - mbs) - pcy;
-                            int be = ((fby + fh) + mbe) - pcy;
-                            if (bs != be) {
-                                if (be > 0) {
-                                    if (bs < pheight) {
-                                        nome.Port.CellsPush(@out, para);
-                                        nome.Port.CellsPush(@out, side);
-                                        nome.Port.CellsPush(@out, @is);
-                                        nome.Port.CellsPush(@out, ie);
-                                        nome.Port.CellsPush(@out, bs);
-                                        nome.Port.CellsPush(@out, be);
+                if (RdPrecedes(boxes, kids, f, para) == 1) {
+                    if (RdBfcOf(boxes, kids, facts, f) == pbfc) {
+                        int fp = RdFirstPlacement(placed, f);
+                        if (fp >= 0) {
+                            if (RdFpAt(placed, fp, RdFpPage()) == ppage) {
+                                int fbx = RdFpAt(placed, fp, RdFpInline());
+                                int fby = RdFpAt(placed, fp, RdFpBlock());
+                                int ffrag = RdFpAt(placed, fp, RdFpFrag());
+                                int side = Blocklayout.BmAt(model, f, Blocklayout.BmFloat()) - 1;
+                                int mis = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineStart()));
+                                int mie = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineEnd()));
+                                int mbs = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginBlockStart()));
+                                int mbe = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginBlockEnd()));
+                                int fw = Fragment.FrAt(frags, ffrag, Fragment.FfInlineSize());
+                                int fh = Fragment.FrAt(frags, ffrag, Fragment.FfBlockSize());
+                                int @is = (fbx - mis) - pcx;
+                                int ie = ((fbx + fw) + mie) - pcx;
+                                int bs = (fby - mbs) - pcy;
+                                int be = ((fby + fh) + mbe) - pcy;
+                                if (bs != be) {
+                                    if (be > 0) {
+                                        if (bs < pheight) {
+                                            nome.Port.CellsPush(@out, para);
+                                            nome.Port.CellsPush(@out, side);
+                                            nome.Port.CellsPush(@out, @is);
+                                            nome.Port.CellsPush(@out, ie);
+                                            nome.Port.CellsPush(@out, bs);
+                                            nome.Port.CellsPush(@out, be);
+                                        }
                                     }
                                 }
                             }

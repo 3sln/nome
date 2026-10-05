@@ -2842,4 +2842,95 @@ public static class Roundtest {
         Adjoin.AfSet(facts, 7, Adjoin.AfBfc(), 1);
         nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, @out), 0, "a paragraph that roots its own context gets no bands");
     }
+    [Xunit.Fact]
+    public static void TestRdParaBandsOwnFloats() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.CellsPush(kids, 1);
+        nome.Port.CellsPush(kids, 2);
+        nome.Port.CellsPush(kids, 3);
+        nome.Port.CellsPush(kids, 5);
+        nome.Port.CellsPush(kids, 4);
+        nome.Port.CellsPush(kids, 6);
+        RpbBox(boxes, 0, 2);
+        RpbBox(boxes, -1, 0);
+        RpbBox(boxes, 2, 2);
+        RpbBox(boxes, 4, 1);
+        RpbBox(boxes, -1, 0);
+        RpbBox(boxes, 5, 1);
+        RpbBox(boxes, -1, 0);
+        Adjoin.AfPush(facts, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0);
+        Adjoin.AfPush(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Adjoin.AfPush(facts, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Adjoin.AfPush(facts, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Adjoin.AfPush(facts, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Adjoin.AfPush(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 30, 50);
+        Blocklayout.BmSetFloat(model, 1, 1);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 100, 300);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 30, 50);
+        Blocklayout.BmSetFloat(model, 4, 2);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 40, 120);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 30, 50);
+        Blocklayout.BmSetFloat(model, 6, 1);
+        int nb = Wm.WmHorizontalTb();
+        Fragment.FrPush(frags, 0, 0, 0, nb, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Fragment.FrPush(frags, 1, 50, 30, nb, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Fragment.FrPush(frags, 2, 300, 100, nb, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Fragment.FrPush(frags, 3, 0, 0, nb, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Fragment.FrPush(frags, 4, 50, 30, nb, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Fragment.FrPush(frags, 5, 120, 40, nb, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Fragment.FrPush(frags, 6, 50, 30, nb, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 1);
+        nome.Port.CellsPush(placed, 1);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 2);
+        nome.Port.CellsPush(placed, 2);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 4);
+        nome.Port.CellsPush(placed, 4);
+        nome.Port.CellsPush(placed, 250);
+        nome.Port.CellsPush(placed, 10);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 6);
+        nome.Port.CellsPush(placed, 6);
+        nome.Port.CellsPush(placed, 100);
+        nome.Port.CellsPush(placed, 10);
+        int b = 0;
+        while (b < 7) {
+            if (b == 2) {
+                nome.Port.CellsPush(lines, 2);
+                nome.Port.CellsPush(lines, 0);
+            } else {
+                nome.Port.CellsPush(lines, 0);
+                nome.Port.CellsPush(lines, 0);
+            }
+            b += 1;
+        }
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, @out), 2, "the float before it and the one inside it");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsSide()), 0, "the outside float first");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsPara()), 2, "tagged with the paragraph");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsSide()), 1, "its own end float");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsInlineStart()), 250, "");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsBlockStart()), 10, "");
+        Adjoin.AfSet(facts, 2, Adjoin.AfBfc(), 1);
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, @out), 1, "a flow-root paragraph is banded by its own float only");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsSide()), 1, "the end float inside it");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineStart()), 250, "");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineEnd()), 300, "");
+    }
 }
