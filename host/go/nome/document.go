@@ -96,6 +96,14 @@ type Document struct {
 	// in each paragraph's border box, for `Emit` to place and annotate.
 	linkRows *port.Cells
 
+	// THE FLOAT BANDS THE TEXT PASS BREAKS AGAINST (P3.13 S4): the previous
+	// round's `rd-para-bands` rows, nil before the first round has any. And
+	// which paragraphs' block size was `auto` before the text pass first
+	// wrote one, so a later pass -- banded lines are more lines -- can write
+	// it again rather than mistake its own answer for the author's.
+	bands     *port.Cells
+	autoBlock map[int32]bool
+
 	// THE `list-item` COUNTER'S VALUES AND THE PREDEFINED SYMBOLS, made the
 	// first time a marker asks (D862).
 	liValues  map[int32]int32
@@ -3721,6 +3729,14 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 			}
 		}
 		blocklayout.BmSetFloat(model, row, fside)
+		// AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
+		// waited behind: `bl-layout` places a child as a float only when
+		// `af-flow` is 0 AND `bm-float` is not. Only a BLOCK-LEVEL box -- a
+		// float inside inline content is not blockified by the box tree yet
+		// and stays where it is (a roadmap gap of its own).
+		if fside != 0 && block == 1 {
+			flow = 0
+		}
 		scrolls := int32(0)
 		for _, axis := range []string{"overflow-x", "overflow-y"} {
 			if o := strings.TrimSpace(d.Value(el, axis)); o != "" &&
@@ -3729,8 +3745,30 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 			}
 		}
 		bfc := adjoin.AjNewBfc(plain, floated, scrolls, 1-flow)
+		// AND `clear` (P3.13 S4), which no host set: `af-clear` was always
+		// nought, which nobody could see while no float left the flow. Start
+		// and end by the used direction, as `float` is above.
+		clear := int32(0)
+		switch strings.TrimSpace(d.Value(el, "clear")) {
+		case "left":
+			clear = 1
+			if used == wm.WmRtl() {
+				clear = 2
+			}
+		case "right":
+			clear = 2
+			if used == wm.WmRtl() {
+				clear = 1
+			}
+		case "inline-start":
+			clear = 1
+		case "inline-end":
+			clear = 2
+		case "both":
+			clear = 3
+		}
 		adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge,
-			heightAuto, heightZero, 1, 0, 0, root, 0)
+			heightAuto, heightZero, 1, 0, 0, root, clear)
 	}
 	return n
 }
@@ -4466,6 +4504,30 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				intrinsic.InParaMax(cps, buf, imeas))
 		}
 		count := para.PaLinesIndent(cps, buf, avail, out, indent)
+		// AND BESIDE A FLOAT (P3.13 S4): the previous round's bands for this
+		// paragraph, in its content box, and where there are any the lines
+		// are broken against them -- each line its own room and its own
+		// start (`pa-lines-band`), a line that fits beside no float moved
+		// down past it. `lh` is the height each line is ASSUMED to be when
+		// its band is asked, the paragraph's own `line-height`. Hyphenation
+		// and the tab re-measure are the un-banded breaker's and are not
+		// asked of a banded paragraph.
+		flts, spots := port.NewCells(), port.NewCells()
+		banded := d.bands != nil && round.RdParaFlts(d.bands, b, flts) > 0
+		if banded {
+			// THE BANDS ARE PHYSICAL (`rd-para-bands` reads `placed`), and
+			// `nome.floats` measures from the START edge -- the right one in
+			// right-to-left text -- so each is mirrored across the column.
+			if _, rtl := d.textAlign(el); rtl == 1 {
+				for f := int32(0); f < port.CellsLen(flts)/5; f++ {
+					lo, hi := port.CellsAt(flts, f*5+1), port.CellsAt(flts, f*5+2)
+					port.CellsSet(flts, f*5+1, avail-hi)
+					port.CellsSet(flts, f*5+2, avail-lo)
+				}
+			}
+			count = para.PaLinesBand(cps, buf, avail, out, indent, flts, spots,
+				0, lh)
+		}
 		// AND `hyphens` (D894), which no host read: `auto` adds P3.12's
 		// patterns where the language is one there are patterns for -- css-
 		// text-3 §5.4 hyphenates only a KNOWN language, and the checkout
@@ -4473,7 +4535,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// hyphens away. A hyphenated line draws a hyphen at its end.
 		hflags := port.NewCells()
 		hglyph, hyw := int32(-1), int32(0)
-		if hmode := d.hyphensMode(el); hmode != lnk.LnHyManual() {
+		if hmode := d.hyphensMode(el); hmode != lnk.LnHyManual() && !banded {
 			hyps := port.NewCells()
 			if hmode == lnk.LnHyAuto() && d.englishAt(el) {
 				lnk.LnHyphens(cps, port.NewCells(), port.NewCells(), port.NewCells(),
@@ -4493,13 +4555,40 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// once more with the new widths and the tabs measured once more.
 		// A HYPHENATED paragraph keeps its lines and takes the new advances,
 		// since breaking it again is the hyphenation pass's and not this one's.
-		if tabw > 0 && para.PaRetab(cps, buf, out, tabw, half, indent) > 0 &&
+		if tabw > 0 && !banded && para.PaRetab(cps, buf, out, tabw, half, indent) > 0 &&
 			d.hyphensMode(el) == lnk.LnHyManual() {
 			count = para.PaLinesIndent(cps, buf, avail, out, indent)
 			para.PaRetab(cps, buf, out, tabw, half, indent)
 		}
 		if count <= 0 {
 			continue
+		}
+		// EACH BANDED LINE'S DROP, its spot's top less where the line before
+		// it ended: nought for a line that fit where it was, the distance
+		// past a float for one that did not. It is added to that line's
+		// height, so layout makes room for it, and to every baseline from
+		// that line on. And each line's own room and start, which
+		// `text-align` and `justify` measure against instead of `avail`.
+		drop := make([]int32, count)
+		cum := make([]int32, count)
+		bandAvail := make([]int32, count)
+		bandStart := make([]int32, count)
+		_, prtl := d.textAlign(el)
+		for i, prev, acc := int32(0), int32(0), int32(0); i < count; i++ {
+			bandAvail[i] = avail
+			if !banded {
+				continue
+			}
+			top := lnk.LnSpotTop(spots, i)
+			drop[i] = top - prev
+			acc += drop[i]
+			cum[i] = acc
+			prev = top + lh
+			bandAvail[i] = para.PaBandAvail(flts, spots, i, lh, avail)
+			bandStart[i] = lnk.LnSpotInline(spots, i)
+			if prtl == 1 {
+				bandStart[i] = avail - bandStart[i] - bandAvail[i]
+			}
 		}
 		// AND NO LETTER SPACING AT A LINE'S END (D909), css-text-3 §9.2 --
 		// which only now, with the lines broken, has an end to take it off.
@@ -4522,7 +4611,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			port.CellsLen(heights))
 		total := int32(0)
 		for i := int32(0); i < count; i++ {
-			hi := para.PaLineBoxHeight(out, owner, lmetrics, b, i, lbs)
+			hi := para.PaLineBoxHeight(out, owner, lmetrics, b, i, lbs) + drop[i]
 			port.CellsPush(heights, hi)
 			total += hi
 		}
@@ -4531,12 +4620,12 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// `bl-layout` records none.
 		if count > 0 {
 			port.CellsSet(lastBase, b, para.PaLineTopOf(out, owner, lmetrics, b, lbs, count-1)+
-				para.PaBoxBaselineOf(out, owner, lmetrics, b, count-1, b, lbs))
+				para.PaBoxBaselineOf(out, owner, lmetrics, b, count-1, b, lbs)+cum[count-1])
 			// AND BOTH INTO THE MODEL (D968), where block layout puts them on
 			// the paragraph's fragment.
 			blocklayout.BmSetBaselines(model, b,
 				para.PaLineTopOf(out, owner, lmetrics, b, lbs, 0)+
-					para.PaBoxBaselineOf(out, owner, lmetrics, b, 0, b, lbs),
+					para.PaBoxBaselineOf(out, owner, lmetrics, b, 0, b, lbs)+cum[0],
 				port.CellsAt(lastBase, b))
 		}
 		// AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is what
@@ -4555,8 +4644,17 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// ONLY WHEN THE HEIGHT IS AUTO, because a declared one wins -- CSS 10.6.3
 		// sizes a block box by its content only when the property says `auto`, and
 		// a paragraph is a block box like any other.
+		//
+		// AND AGAIN ON A LATER PASS (P3.13 S4) for a paragraph whose height
+		// was `auto` before the first one wrote it: a banded paragraph has
+		// more lines than it had, and the first pass's answer is not the
+		// author's.
 		if blocklayout.BmAt(model, b, blocklayout.BmBlockSize()) ==
-			sizing.SzAuto() {
+			sizing.SzAuto() || d.autoBlock[b] {
+			if d.autoBlock == nil {
+				d.autoBlock = map[int32]bool{}
+			}
+			d.autoBlock[b] = true
 			port.CellsSet(model, b*blocklayout.BmStride()+
 				blocklayout.BmBlockSize(), total)
 		}
@@ -4629,13 +4727,15 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					// the baseline, which is `lb-above` down from the line box's
 					// top. AND WHERE ON ITS LINE IT STARTS, `text-align` (D866),
 					// AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
-					lx := x0 + para.PaLineOffset(cps, out, i, align, rtl, avail, indent)
+					// BESIDE A FLOAT (S4), in the line's own band.
+					lx := x0 + bandStart[i] + para.PaLineOffset(cps, out, i, align, rtl,
+						bandAvail[i], indent)
 					// AND EACH LINE'S OWN TOP AND BASELINE (D896).
 					// AND THE TEXT BOX'S OWN BASELINE ON IT (D900), which its
 					// `vertical-align` raises or lowers from the line's.
 					ly := y0 + para.PaLineTopOf(out, owner, lmetrics, b, lbs, i) +
-						para.PaBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs)
-					stretch := para.PaLineStretch(cps, out, i, align, avail, indent)
+						para.PaBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs) + cum[i]
+					stretch := para.PaLineStretch(cps, out, i, align, bandAvail[i], indent)
 					n := para.PaRunOf(cps, buf, out, owner, tb, i, lx, ly, stretch, run)
 					// AND WHERE A LINK'S TEXT IS (D956): the pen before its first
 					// glyph and after its last on this line, its own ascent above
@@ -8267,8 +8367,9 @@ func (e *Engine) Render(source string, m Medium) []byte {
 // document of BLOCKS -- which is what `roundtest` models and what this can be
 // gated on -- is unaffected, because its heights come from the cascade.
 //
-// TWO ARENAS GO IN EMPTY and each means something: `flts` empty means no floats
-// (D880); `lines` empty is the TEXT gap above. `brk` was the third until D887 --
+// `flts` GOES IN EMPTY AND IS LAYOUT'S OWN: `bl-layout` places each float into
+// it as it reaches one (D978) and `rd-break` empties it per page. What crosses
+// rounds is each paragraph's FLOAT BANDS (P3.13 S4, SPEC 2.2.1), below. `brk` was the third until D887 --
 // every box at its INITIAL break values -- which meant no author's page break
 // was ever honoured; `breakValues` fills it now.
 func (e *Engine) Project(d *Document, m Medium) *Projection {
@@ -8308,13 +8409,15 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	// where text goes: after the facts that `pa-context` reads and before the
 	// layout that reads the lines.
 	//
-	// AND IT RUNS ONCE AND NOT PER ROUND, which is what makes it a stage rather
-	// than part of one: a paragraph's lines depend on the box tree and the cascade
-	// and on neither the page assignments nor the previous round. If that ever
-	// stops being true -- a running header whose text changes between rounds --
-	// this moves inside the loop, and the state vector is what will say so.
+	// AND IT RUNS HERE ONCE, and again in the loop only when a round's FLOAT
+	// BANDS changed (P3.13 S4): a paragraph's lines depend on the box tree, the
+	// cascade and the floats beside it, and the last is known only after a
+	// round has placed them -- so the state vector carries a digest of them.
 	texts, runs, uni := port.NewCells(), port.NewCells(), port.NewCells()
 	atomics := port.NewCells()
+	// ROUND 0 BREAKS AGAINST NO BANDS (P3.13 S4), and nothing is left over
+	// from an earlier projection of this document.
+	d.bands, d.autoBlock = nil, nil
 	d.TextPass(e, facts, model, lines, heights, texts, runs, uni, atomics,
 		intr, m.Inline, m.Dir)
 	// AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938): until then `intr`
@@ -8360,6 +8463,12 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 	width := int32(0)
 	rounds := int32(0)
 	status := settle.SeRunning()
+	// THE BANDS THE CURRENT TEXT WAS BROKEN AGAINST, and this round's (P3.13
+	// S4): each round derives every paragraph's float bands from where its
+	// floats landed, and when they differ from the ones the text used, the
+	// text is broken again before the next round -- feedback BETWEEN rounds,
+	// as SPEC 2.2.1 has it, never a stage revisited inside one.
+	textBands, bands := port.NewCells(), port.NewCells()
 	for {
 		// THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why `se-push`
 		// copies out of `state` rather than keeping it: the next round writes
@@ -8378,6 +8487,17 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 			tokens, intr, heights, pages, state,
 			d.boxes, d.boxKids, facts, model, flts, brk, lines, sizes,
 			rootBox, m.Inline, m.NextRoom, m.Mode, m.Dir)
+		// AND EACH PARAGRAPH'S BANDS, post-layout, from this round's
+		// placements -- and one digest a box after the page assignments, so
+		// a round whose bands moved is a round whose STATE moved, which is
+		// what keeps `nome.settle` from calling a loop settled while its text
+		// is stale.
+		rplaced := port.NewCells()
+		round.RdPlacements(frags, links, pagefrags, sizes, m.Inline, m.NextRoom,
+			rplaced)
+		round.RdParaBands(frags, rplaced, d.boxes, d.boxKids, facts, model, lines,
+			bands)
+		round.RdPushBandDigests(bands, boxtree.BxCount(d.boxes), state)
 		if width == 0 {
 			width = port.CellsLen(state)
 		}
@@ -8406,6 +8526,25 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		status = settle.SeStatus(history, width)
 		if status != settle.SeRunning() {
 			break
+		}
+		// THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
+		// float never pays for it. The pass is the same one the shrink loop
+		// above re-runs, with the same arenas cleared, and the intrinsic
+		// sizes folded again since the pass refills the paragraphs' rows.
+		if round.RdBandsSame(bands, textBands) == 0 {
+			port.CellsDrop(textBands, 0)
+			for i := int32(0); i < port.CellsLen(bands); i++ {
+				port.CellsPush(textBands, port.CellsAt(bands, i))
+			}
+			d.bands = textBands
+			for _, a := range []*port.Cells{lines, heights, texts, runs, uni, atomics} {
+				port.CellsDrop(a, 0)
+			}
+			d.TextPass(e, facts, model, lines, heights, texts, runs, uni, atomics,
+				intr, m.Inline, m.Dir)
+			if rootBox >= 0 {
+				intrinsic.InFill(d.boxes, d.boxKids, facts, model, intr, rootBox)
+			}
 		}
 	}
 	// THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE: for a settled loop the

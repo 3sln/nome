@@ -1695,6 +1695,17 @@ public static class Round {
     internal static int RdParaBandsOne(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int para, nome.Port.Cells @out) {
         // One paragraph's rows, appended to `out` -- see `rd-para-bands`
         // for the arena `out` ends up holding.
+        // 
+        // A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT GETS NONE
+        // (S4 review): a float, an inline-block, a flow root, a table cell.
+        // Its border box may not overlap an outer float at all (CSS 2.1
+        // §9.5) -- `bl-layout` already moved or narrowed it beside one
+        // (D697) -- so banding its lines by the same float would narrow
+        // them twice, and a float's own text would wrap around the float
+        // before it.
+        if (Adjoin.AfAt(facts, para, Adjoin.AfBfc()) == 1) {
+            return 0;
+        }
         int pp = RdFirstPlacement(placed, para);
         if (pp < 0) {
             return 0;
@@ -1786,6 +1797,60 @@ public static class Round {
             i += 1;
         }
         return got;
+    }
+    public static int RdBandsSame(nome.Port.Cells a, nome.Port.Cells b) {
+        // 1 when two band arenas hold the same rows in the same order --
+        // the test for whether a round's text needs breaking again.
+        int n = nome.Port.CellsLen(a);
+        int i = 0;
+        if (n != nome.Port.CellsLen(b)) {
+            return 0;
+        }
+        while (i < n) {
+            if (nome.Port.CellsAt(a, i) != nome.Port.CellsAt(b, i)) {
+                return 0;
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int RdBandsDigest(nome.Port.Cells bands, int box) {
+        // One paragraph's bands as one cell: 0 for a box with none, else a
+        // polynomial over its rows kept below 1000003 at every step, so the
+        // arithmetic never overflows 32 bits on any target and `rem`'s
+        // truncation (a negative coordinate) agrees on all four. A
+        // collision could only end the loop a round early, never wrongly
+        // start one, and the row count is folded in to make one rarer.
+        int n = RdBandsCount(bands);
+        int h = 0;
+        int rows = 0;
+        int i = 0;
+        while (i < n) {
+            if (RdBandsAt(bands, i, RdBandsPara()) == box) {
+                int c = 1;
+                rows += 1;
+                while (c < RdBandsStride()) {
+                    h = ((h * 31) + (RdBandsAt(bands, i, c) % 1000003)) % 1000003;
+                    c += 1;
+                }
+            }
+            i += 1;
+        }
+        if (rows == 0) {
+            return 0;
+        }
+        return ((h * 16) + (rows % 15)) + 1;
+    }
+    public static int RdPushBandDigests(nome.Port.Cells bands, int n, nome.Port.Cells state) {
+        // `rd-bands-digest` for every box 0..n, pushed after whatever the
+        // state already holds -- the page assignments `rd-break` wrote.
+        int b = 0;
+        while (b < n) {
+            int dg = RdBandsDigest(bands, b);
+            nome.Port.CellsPush(state, dg);
+            b += 1;
+        }
+        return n;
     }
     public static int RdLinkStride() {
         return 6;

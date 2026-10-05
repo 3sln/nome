@@ -1135,6 +1135,14 @@ public final class Document {
                 }
             }
             nome.Blocklayout.bmSetFloat(model, row, fside);
+            // AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
+            // waited behind: `bl-layout` places a child as a float only when
+            // `af-flow` is 0 AND `bm-float` is not. Only a BLOCK-LEVEL box -- a
+            // float inside inline content is not blockified by the box tree yet
+            // and stays where it is (a roadmap gap of its own).
+            if (fside != 0 && block == 1) {
+                flow = 0;
+            }
             int scrolls = 0;
             for (String axis : new String[] {"overflow-x", "overflow-y"}) {
                 String o = value(el, axis).trim();
@@ -1143,8 +1151,25 @@ public final class Document {
                 }
             }
             int bfc = nome.Adjoin.ajNewBfc(plain, floated, scrolls, 1 - flow);
+            // AND `clear` (P3.13 S4), which no host set: `af-clear` was always
+            // nought, which nobody could see while no float left the flow. Start
+            // and end by the used direction, as `float` is above.
+            int clear = 0;
+            switch (value(el, "clear").trim()) {
+                case "left":
+                    clear = 1;
+                    if (used == nome.Wm.wmRtl()) { clear = 2; }
+                    break;
+                case "right":
+                    clear = 2;
+                    if (used == nome.Wm.wmRtl()) { clear = 1; }
+                    break;
+                case "inline-start": clear = 1; break;
+                case "inline-end": clear = 2; break;
+                case "both": clear = 3; break;
+            }
             nome.Adjoin.afPush(facts, flow, block, bfc, topEdge, bottomEdge,
-                heightAuto, heightZero, 1, 0, 0, root, 0);
+                heightAuto, heightZero, 1, 0, 0, root, clear);
         }
         return n;
     }
@@ -1453,11 +1478,36 @@ public final class Document {
                     nome.Intrinsic.inParaMax(cps, buf, imeas));
             }
             int count = nome.Para.paLinesIndent(cps, buf, avail, out, indent);
+            // AND BESIDE A FLOAT (P3.13 S4): the previous round's bands for this
+            // paragraph, in its content box, and where there are any the lines
+            // are broken against them -- each line its own room and its own
+            // start (`paLinesBand`), a line that fits beside no float moved
+            // down past it. `lh` is the height each line is ASSUMED to be when
+            // its band is asked, the paragraph's own `line-height`. Hyphenation
+            // and the tab re-measure are the un-banded breaker's and are not
+            // asked of a banded paragraph.
+            nome.Port.Cells flts = nome.Port.newCells();
+            nome.Port.Cells spots = nome.Port.newCells();
+            boolean banded = bands != null && nome.Round.rdParaFlts(bands, b, flts) > 0;
+            if (banded) {
+                // THE BANDS ARE PHYSICAL (`rdParaBands` reads `placed`), and
+                // `nome.floats` measures from the START edge -- the right one in
+                // right-to-left text -- so each is mirrored across the column.
+                if (textAlign(el)[1] == 1) {
+                    for (int f = 0; f < nome.Port.cellsLen(flts) / 5; f++) {
+                        int lo = nome.Port.cellsAt(flts, f * 5 + 1);
+                        int hi = nome.Port.cellsAt(flts, f * 5 + 2);
+                        nome.Port.cellsSet(flts, f * 5 + 1, avail - hi);
+                        nome.Port.cellsSet(flts, f * 5 + 2, avail - lo);
+                    }
+                }
+                count = nome.Para.paLinesBand(cps, buf, avail, out, indent, flts, spots, 0, lh);
+            }
             // AND `hyphens` (D894); the Go host's comment has the rest.
             nome.Port.Cells hflags = nome.Port.newCells();
             int hglyph = -1, hyw = 0;
             int hmode = hyphensMode(el);
-            if (hmode != nome.Lines.lnHyManual()) {
+            if (hmode != nome.Lines.lnHyManual() && !banded) {
                 nome.Port.Cells hyps = nome.Port.newCells();
                 if (hmode == nome.Lines.lnHyAuto() && englishAt(el)) {
                     nome.Lines.lnHyphens(cps, nome.Port.newCells(), nome.Port.newCells(),
@@ -1471,13 +1521,43 @@ public final class Document {
                     nome.Port.newCells(), out, hflags, indent);
             }
             // AND A TAB ON A WRAPPED LINE (D936); see the Go host.
-            if (tabw > 0 && nome.Para.paRetab(cps, buf, out, tabw, half, indent) > 0
+            if (tabw > 0 && !banded && nome.Para.paRetab(cps, buf, out, tabw, half, indent) > 0
                     && hmode == nome.Lines.lnHyManual()) {
                 count = nome.Para.paLinesIndent(cps, buf, avail, out, indent);
                 nome.Para.paRetab(cps, buf, out, tabw, half, indent);
             }
             if (count <= 0) {
                 continue;
+            }
+            // EACH BANDED LINE'S DROP, its spot's top less where the line before
+            // it ended: nought for a line that fit where it was, the distance
+            // past a float for one that did not. It is added to that line's
+            // height, so layout makes room for it, and to every baseline from
+            // that line on. And each line's own room and start, which
+            // `text-align` and `justify` measure against instead of `avail`.
+            int[] drop = new int[count];
+            int[] cum = new int[count];
+            int[] bandAvail = new int[count];
+            int[] bandStart = new int[count];
+            int prtl = textAlign(el)[1];
+            {
+                int prev = 0, acc = 0;
+                for (int i = 0; i < count; i++) {
+                    bandAvail[i] = avail;
+                    if (!banded) {
+                        continue;
+                    }
+                    int top = nome.Lines.lnSpotTop(spots, i);
+                    drop[i] = top - prev;
+                    acc += drop[i];
+                    cum[i] = acc;
+                    prev = top + lh;
+                    bandAvail[i] = nome.Para.paBandAvail(flts, spots, i, lh, avail);
+                    bandStart[i] = nome.Lines.lnSpotInline(spots, i);
+                    if (prtl == 1) {
+                        bandStart[i] = avail - bandStart[i] - bandAvail[i];
+                    }
+                }
             }
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             nome.Para.paTrimSpacing(cps, buf, letters, out);
@@ -1495,18 +1575,18 @@ public final class Document {
             // EACH LINE'S OWN HEIGHT (D896).
             int total = 0;
             for (int i = 0; i < count; i++) {
-                int hi = nome.Para.paLineBoxHeight(out, owner, lmetrics, b, i, lbs);
+                int hi = nome.Para.paLineBoxHeight(out, owner, lmetrics, b, i, lbs) + drop[i];
                 nome.Port.cellsPush(heights, hi);
                 total += hi;
             }
             // AND WHERE ITS LAST LINE'S BASELINE IS (D944).
             if (count > 0) {
                 nome.Port.cellsSet(lastBase, b, nome.Para.paLineTopOf(out, owner, lmetrics, b, lbs, count - 1)
-                    + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, count - 1, b, lbs));
+                    + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, count - 1, b, lbs) + cum[count - 1]);
                 // AND BOTH INTO THE MODEL (D968).
                 nome.Blocklayout.bmSetBaselines(model, b,
                     nome.Para.paLineTopOf(out, owner, lmetrics, b, lbs, 0)
-                        + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, 0, b, lbs),
+                        + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, 0, b, lbs) + cum[0],
                     nome.Port.cellsAt(lastBase, b));
             }
             // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
@@ -1518,8 +1598,17 @@ public final class Document {
             // ONLY WHEN THE HEIGHT IS AUTO (CSS 10.6.3). Fragmentation cannot tell
             // -- every fragment is as tall as the lines it took -- but an
             // intrinsic-sizing reader could.
+            // AND AGAIN ON A LATER PASS (P3.13 S4) for a paragraph whose height
+            // was `auto` before the first one wrote it: a banded paragraph has
+            // more lines than it had, and the first pass's answer is not the
+            // author's.
             if (nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmBlockSize())
-                    == nome.Sizing.szAuto()) {
+                    == nome.Sizing.szAuto()
+                    || (autoBlock != null && autoBlock.getOrDefault(b, false))) {
+                if (autoBlock == null) {
+                    autoBlock = new java.util.HashMap<>();
+                }
+                autoBlock.put(b, true);
                 nome.Port.cellsSet(model, b * nome.Blocklayout.bmStride()
                     + nome.Blocklayout.bmBlockSize(), total);
             }
@@ -1574,12 +1663,15 @@ public final class Document {
                     int at = nome.Port.cellsLen(runs);
                     for (int i = 0; i < count; i++) {
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
-                        int lx = x0 + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], avail, indent);
+                        // BESIDE A FLOAT (S4), in the line's own band.
+                        int lx = x0 + bandStart[i]
+                            + nome.Para.paLineOffset(cps, out, i, ta[0], ta[1], bandAvail[i], indent);
                         // EACH LINE'S OWN TOP AND BASELINE (D896).
                         int ly = y0 + nome.Para.paLineTopOf(out, owner, lmetrics, b, lbs, i)
                             // AND THE TEXT BOX'S OWN BASELINE ON IT (D900).
-                            + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs);
-                        int stretch = nome.Para.paLineStretch(cps, out, i, ta[0], avail, indent);
+                            + nome.Para.paBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs)
+                            + cum[i];
+                        int stretch = nome.Para.paLineStretch(cps, out, i, ta[0], bandAvail[i], indent);
                         int ng = nome.Para.paRunOf(cps, buf, out, owner, tb, i, lx, ly, stretch, run);
                         // AND WHERE A LINK'S TEXT IS (D956); the Go host has the rest.
                         int link = linkOf(tel, el);
@@ -5894,6 +5986,13 @@ public final class Document {
     nome.Port.Cells linkRows = nome.Port.newCells();
     private java.util.Map<Integer, Integer> dirOfEl =
         new java.util.HashMap<>();
+    // THE FLOAT BANDS THE TEXT PASS BREAKS AGAINST (P3.13 S4): the previous
+    // round's `rd-para-bands` rows, null before the first round has any. And
+    // which paragraphs' block size was `auto` before the text pass first
+    // wrote one, so a later pass -- banded lines are more lines -- can write
+    // it again rather than mistake its own answer for the author's.
+    nome.Port.Cells bands;
+    java.util.Map<Integer, Boolean> autoBlock;
 
     /// Where `ctx.resource` fetches, made on first use.
     private nome.Resources expandRes;

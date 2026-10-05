@@ -2833,5 +2833,13 @@ public static class Roundtest {
         nome.Port.AssertEq(nome.Port.CellsAt(scratch, 4), 77, "block-end");
         nome.Port.AssertEq(Round.RdParaFlts(@out, 3, scratch), 0, "a float itself has no bands of its own");
         nome.Port.AssertEq(nome.Port.CellsLen(scratch), 0, "and its scratch arena comes back empty");
+        nome.Port.AssertEq(Round.RdBandsDigest(@out, 3), 0, "no bands digest to nought");
+        nome.Port.AssertEq(Round.RdBandsDigest(@out, 7), 926610, "and bands do not");
+        nome.Port.Cells again = nome.Port.NewCells();
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, again);
+        nome.Port.AssertEq(Round.RdBandsSame(@out, again), 1, "the same rows twice are the same");
+        nome.Port.AssertEq(Round.RdBandsSame(@out, scratch), 0, "and not as an empty one");
+        Adjoin.AfSet(facts, 7, Adjoin.AfBfc(), 1);
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, @out), 0, "a paragraph that roots its own context gets no bands");
     }
 }

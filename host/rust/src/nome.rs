@@ -1275,6 +1275,13 @@ pub struct Document {
     dir_of: HashMap<i32, i32>,
     /// The link rectangles the text pass found (D956); the Go host has the rest.
     link_rows: port::Cells,
+    /// THE FLOAT BANDS THE TEXT PASS BREAKS AGAINST (P3.13 S4): the previous
+    /// round's `rd-para-bands` rows, `None` before the first round has any. And
+    /// which paragraphs' block size was `auto` before the text pass first
+    /// wrote one, so a later pass -- banded lines are more lines -- can write
+    /// it again rather than mistake its own answer for the author's.
+    bands: Option<port::Cells>,
+    auto_block: HashMap<i32, bool>,
     cnames: port::Cells,
     ctext: port::Cells,
     lys: Vec<(i32, port::Cells)>,
@@ -1506,6 +1513,8 @@ impl Document {
             wm_of: HashMap::new(),
             dir_of: HashMap::new(),
             link_rows: port::Cells::new(),
+            bands: None,
+            auto_block: HashMap::new(),
             cnames: port::Cells::new(),
             ctext: port::Cells::new(),
             lys: Vec::new(),
@@ -2501,6 +2510,10 @@ impl Engine {
         let mut runs = port::Cells::new();
         let mut uni = port::Cells::new();
         let mut atomics = port::Cells::new();
+        // ROUND 0 BREAKS AGAINST NO BANDS (P3.13 S4), and nothing is left over
+        // from an earlier projection of this document.
+        d.bands = None;
+        d.auto_block.clear();
         d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
                     &mut texts, &mut runs, &mut uni, &mut atomics, &mut intr,
                     m.inline, m.dir);
@@ -2560,6 +2573,14 @@ impl Engine {
         let mut width = 0;
         let mut rounds = 0;
         let mut status = settle::se_running();
+        // THE BANDS THE CURRENT TEXT WAS BROKEN AGAINST, and this round's
+        // (P3.13 S4): each round derives every paragraph's float bands from
+        // where its floats landed, and when they differ from the ones the
+        // text used, the text is broken again before the next round --
+        // feedback BETWEEN rounds, as SPEC 2.2.1 has it, never a stage
+        // revisited inside one.
+        let mut text_bands = port::Cells::new();
+        let mut bands = port::Cells::new();
         loop {
             // THE ARENAS ARE REUSED BETWEEN ROUNDS BY DESIGN, which is why
             // `se_push` copies out of `state`: the next round writes over it.
@@ -2578,6 +2599,18 @@ impl Engine {
                             &mut model, &mut flts, &mut brk, &mut lines,
                             &mut sizes, root_box, m.inline, m.next_room,
                             m.mode, m.dir);
+            // AND EACH PARAGRAPH'S BANDS, post-layout, from this round's
+            // placements -- and one digest a box after the page assignments,
+            // so a round whose bands moved is a round whose STATE moved,
+            // which is what keeps `nome.settle` from calling a loop settled
+            // while its text is stale.
+            let mut rplaced = port::Cells::new();
+            round::rd_placements(&mut frags, &mut links, &mut pagefrags, &mut sizes,
+                                 m.inline, m.next_room, &mut rplaced);
+            round::rd_para_bands(&mut frags, &mut rplaced, &mut boxes, &mut kids,
+                                 &mut facts, &mut model, &mut lines, &mut bands);
+            round::rd_push_band_digests(&mut bands, boxtree::bx_count(&mut boxes),
+                                        &mut state);
             if width == 0 {
                 width = port::cells_len(&mut state);
             }
@@ -2591,6 +2624,30 @@ impl Engine {
             status = settle::se_status(&mut history, width);
             if status != settle::se_running() {
                 break;
+            }
+            // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
+            // float never pays for it. The pass is the same one the shrink
+            // loop above re-runs, with the same arenas cleared, and the
+            // intrinsic sizes folded again since the pass refills the
+            // paragraphs' rows.
+            if round::rd_bands_same(&mut bands, &mut text_bands) == 0 {
+                port::cells_drop(&mut text_bands, 0);
+                for i in 0..port::cells_len(&mut bands) {
+                    let v = port::cells_at(&mut bands, i);
+                    port::cells_push(&mut text_bands, v);
+                }
+                d.bands = Some(text_bands.clone());
+                for a in [&mut lines, &mut heights, &mut texts, &mut runs, &mut uni,
+                          &mut atomics] {
+                    port::cells_drop(a, 0);
+                }
+                d.text_pass(self, &mut facts, &mut model, &mut lines, &mut heights,
+                            &mut texts, &mut runs, &mut uni, &mut atomics, &mut intr,
+                            m.inline, m.dir);
+                if root_box >= 0 {
+                    intrinsic::in_fill(&mut boxes, &mut kids, &mut facts, &mut model,
+                                       &mut intr, root_box);
+                }
             }
         }
         // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE. For a settled loop
@@ -5951,7 +6008,7 @@ impl Document {
             let height_auto = if bsize == sizing::sz_auto() { 1 } else { 0 };
             let height_zero = if bsize == 0 { 1 } else { 0 };
             let pos = self.value(el, "position").trim().to_string();
-            let flow = if pos == "absolute" || pos == "fixed" { 0 } else { 1 };
+            let mut flow = if pos == "absolute" || pos == "fixed" { 0 } else { 1 };
             // AND `af-top-edge` AGREES WITH `bm-edges-block-start` BY
             // CONSTRUCTION, which `nome.blocklayout`'s own comment asks for:
             // keeping the two consistent is the host's job, and a host that let
@@ -5987,6 +6044,14 @@ impl Document {
                 }
             }
             blocklayout::bm_set_float(model, row, fside);
+            // AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
+            // waited behind: `bl-layout` places a child as a float only when
+            // `af-flow` is 0 AND `bm-float` is not. Only a BLOCK-LEVEL box -- a
+            // float inside inline content is not blockified by the box tree yet
+            // and stays where it is (a roadmap gap of its own).
+            if fside != 0 && block == 1 {
+                flow = 0;
+            }
             let mut scrolls = 0;
             for axis in ["overflow-x", "overflow-y"] {
                 let o = self.value(el, axis).trim().to_string();
@@ -5995,8 +6060,27 @@ impl Document {
                 }
             }
             let bfc = adjoin::aj_new_bfc(plain, floated, scrolls, 1 - flow);
+            // AND `clear` (P3.13 S4), which no host set: `af-clear` was always
+            // nought, which nobody could see while no float left the flow. Start
+            // and end by the used direction, as `float` is above.
+            let mut clear = 0;
+            let clr = self.value(el, "clear").trim().to_string();
+            match clr.as_str() {
+                "left" => {
+                    clear = 1;
+                    if used == wm::wm_rtl() { clear = 2; }
+                }
+                "right" => {
+                    clear = 2;
+                    if used == wm::wm_rtl() { clear = 1; }
+                }
+                "inline-start" => clear = 1,
+                "inline-end" => clear = 2,
+                "both" => clear = 3,
+                _ => {}
+            }
             adjoin::af_push(facts, flow, block, bfc, top_edge, bottom_edge,
-                            height_auto, height_zero, 1, 0, 0, root, 0);
+                            height_auto, height_zero, 1, 0, 0, root, clear);
         }
         n
     }
@@ -6081,6 +6165,10 @@ impl Document {
         self.box_tree(e);
         let n = self.box_count(e);
         self.link_rows = port::Cells::new();
+        // THE PREVIOUS ROUND'S FLOAT BANDS (P3.13 S4), cloned out rather than
+        // taken: `rd_para_flts` needs `&mut` to it while the rest of this
+        // function also borrows `self`.
+        let mut tbands = self.bands.clone();
         // AND EVERY BOX'S INTRINSIC SIZES (D938); the Go host's comment has the rest.
         port::cells_drop(intr, 0);
         for _ in 0..n {
@@ -6359,11 +6447,39 @@ impl Document {
                 port::cells_set(intr, b * intrinsic::in_stride() + intrinsic::in_max(), hi);
             }
             let mut count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
+            // AND BESIDE A FLOAT (P3.13 S4): the previous round's bands for this
+            // paragraph, in its content box, and where there are any the lines
+            // are broken against them -- each line its own room and its own
+            // start (`pa_lines_band`), a line that fits beside no float moved
+            // down past it. `lh` is the height each line is ASSUMED to be when
+            // its band is asked, the paragraph's own `line-height`. Hyphenation
+            // and the tab re-measure are the un-banded breaker's and are not
+            // asked of a banded paragraph.
+            let mut flts = port::Cells::new();
+            let mut spots = port::Cells::new();
+            let banded = tbands.is_some()
+                && round::rd_para_flts(tbands.as_mut().unwrap(), b, &mut flts) > 0;
+            if banded {
+                // THE BANDS ARE PHYSICAL (`rd_para_bands` reads `placed`), and
+                // `nome.floats` measures from the START edge -- the right one in
+                // right-to-left text -- so each is mirrored across the column.
+                let (_, rtl) = self.text_align(el);
+                if rtl == 1 {
+                    for f in 0..(port::cells_len(&flts) / 5) {
+                        let lo = port::cells_at(&flts, f * 5 + 1);
+                        let hi = port::cells_at(&flts, f * 5 + 2);
+                        port::cells_set(&mut flts, f * 5 + 1, avail - hi);
+                        port::cells_set(&mut flts, f * 5 + 2, avail - lo);
+                    }
+                }
+                count = para::pa_lines_band(&mut cps, &mut buf, avail, &mut out, indent,
+                                            &mut flts, &mut spots, 0, lh);
+            }
             // AND `hyphens` (D894); the Go host's comment has the rest.
             let mut hflags = port::Cells::new();
             let (mut hglyph, mut hyw) = (-1, 0);
             let hmode = self.hyphens_mode(el);
-            if hmode != lines::ln_hy_manual() {
+            if hmode != lines::ln_hy_manual() && !banded {
                 let mut hyps = port::Cells::new();
                 if hmode == lines::ln_hy_auto() && self.english_at(el) {
                     lines::ln_hyphens(&mut cps, &mut port::Cells::new(), &mut port::Cells::new(),
@@ -6380,13 +6496,45 @@ impl Document {
                                                   &mut hflags, indent);
             }
             // AND A TAB ON A WRAPPED LINE (D936); see the Go host.
-            if tabw > 0 && para::pa_retab(&mut cps, &mut buf, &mut out, tabw, half, indent) > 0
+            if tabw > 0 && !banded
+                && para::pa_retab(&mut cps, &mut buf, &mut out, tabw, half, indent) > 0
                 && hmode == lines::ln_hy_manual() {
                 count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
                 para::pa_retab(&mut cps, &mut buf, &mut out, tabw, half, indent);
             }
             if count <= 0 {
                 continue;
+            }
+            // EACH BANDED LINE'S DROP, its spot's top less where the line before
+            // it ended: nought for a line that fit where it was, the distance
+            // past a float for one that did not. It is added to that line's
+            // height, so layout makes room for it, and to every baseline from
+            // that line on. And each line's own room and start, which
+            // `text-align` and `justify` measure against instead of `avail`.
+            let mut drop = vec![0i32; count as usize];
+            let mut cum = vec![0i32; count as usize];
+            let mut band_avail = vec![0i32; count as usize];
+            let mut band_start = vec![0i32; count as usize];
+            let (_, prtl) = self.text_align(el);
+            {
+                let (mut prev, mut acc) = (0, 0);
+                for i in 0..count {
+                    let idx = i as usize;
+                    band_avail[idx] = avail;
+                    if !banded {
+                        continue;
+                    }
+                    let top = lines::ln_spot_top(&mut spots, i);
+                    drop[idx] = top - prev;
+                    acc += drop[idx];
+                    cum[idx] = acc;
+                    prev = top + lh;
+                    band_avail[idx] = para::pa_band_avail(&mut flts, &mut spots, i, lh, avail);
+                    band_start[idx] = lines::ln_spot_inline(&mut spots, i);
+                    if prtl == 1 {
+                        band_start[idx] = avail - band_start[idx] - band_avail[idx];
+                    }
+                }
             }
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             para::pa_trim_spacing(&mut cps, &mut buf, &mut letters, &mut out);
@@ -6411,7 +6559,7 @@ impl Document {
             let mut total = 0;
             for i in 0..count {
                 let hi = para::pa_line_box_height(&mut out, &mut owner, &mut lmetrics, b, i,
-                                                  &mut lbs);
+                                                  &mut lbs) + drop[i as usize];
                 port::cells_push(heights, hi);
                 total += hi;
             }
@@ -6421,13 +6569,14 @@ impl Document {
                                                &mut lbs, count - 1);
                 let above = para::pa_box_baseline_of(&mut out, &mut owner, &mut lmetrics,
                                                      b, count - 1, b, &mut lbs);
-                port::cells_set(&mut last_base, b, top + above);
+                port::cells_set(&mut last_base, b, top + above + cum[(count - 1) as usize]);
                 // AND BOTH INTO THE MODEL (D968).
                 let ftop = para::pa_line_top_of(&mut out, &mut owner, &mut lmetrics, b,
                                                 &mut lbs, 0);
                 let fabove = para::pa_box_baseline_of(&mut out, &mut owner, &mut lmetrics,
                                                       b, 0, b, &mut lbs);
-                blocklayout::bm_set_baselines(model, b, ftop + fabove, top + above);
+                blocklayout::bm_set_baselines(model, b, ftop + fabove + cum[0],
+                                              top + above + cum[(count - 1) as usize]);
             }
             // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
             // what `bl_para_size` says the caller must do in its own words.
@@ -6441,8 +6590,13 @@ impl Document {
             // §10.6.3). Fragmentation cannot tell the difference -- every fragment
             // is as tall as the lines it took -- but an intrinsic-sizing reader
             // could, and clobbering a declared value would be wrong for it.
+            // AND AGAIN ON A LATER PASS (P3.13 S4) for a paragraph whose height
+            // was `auto` before the first one wrote it: a banded paragraph has
+            // more lines than it had, and the first pass's answer is not the
+            // author's.
             if blocklayout::bm_at(model, b, blocklayout::bm_block_size())
-                == sizing::sz_auto() {
+                == sizing::sz_auto() || *self.auto_block.get(&b).unwrap_or(&false) {
+                self.auto_block.insert(b, true);
                 port::cells_set(model, b * blocklayout::bm_stride()
                     + blocklayout::bm_block_size(), total);
             }
@@ -6510,14 +6664,16 @@ impl Document {
                                                              &mut lmetrics, b, i, tb,
                                                              &mut lbs);
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
+                        // BESIDE A FLOAT (S4), in the line's own band.
                         let off = para::pa_line_offset(&mut cps, &mut out, i, align,
-                                                       rtl, avail, indent);
+                                                       rtl, band_avail[i as usize], indent)
+                                   + band_start[i as usize];
                         // AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
                         let stretch = para::pa_line_stretch(&mut cps, &mut out, i, align,
-                                                            avail, indent);
+                                                            band_avail[i as usize], indent);
                         let mut nglyphs = para::pa_run_of(&mut cps, &mut buf, &mut out,
                                                           &mut owner, tb, i, x0 + off,
-                                                          y0 + top + above, stretch,
+                                                          y0 + top + above + cum[i as usize], stretch,
                                                           &mut run);
                         // AND WHERE A LINK'S TEXT IS (D956); the Go host has the rest.
                         if link >= 0
@@ -6527,7 +6683,8 @@ impl Document {
                             let asc = para::pa_metric_at(&mut lmetrics, tb, 0);
                             let desc = para::pa_metric_at(&mut lmetrics, tb, 1);
                             let (lo, hi) = (port::cells_at(&lext, 0), port::cells_at(&lext, 1));
-                            for v in [link, b, lo, y0 + top + above - asc, hi - lo, asc + desc] {
+                            for v in [link, b, lo, y0 + top + above + cum[i as usize] - asc,
+                                     hi - lo, asc + desc] {
                                 port::cells_push(&mut self.link_rows, v);
                             }
                         }
@@ -6538,7 +6695,7 @@ impl Document {
                             let (lo, hi) = (port::cells_at(&ext, 0), port::cells_at(&ext, 1));
                             for dec in &decs {
                                 push_strokes(&mut strokes, dec, &dface, dupem, tsize, lo, hi,
-                                             y0 + top + above);
+                                             y0 + top + above + cum[i as usize]);
                             }
                         }
                         // THE HYPHEN IS THE LAST CHARACTER'S BOX'S (D894).
@@ -6552,7 +6709,7 @@ impl Document {
                                 port::cells_push(&mut run,
                                                  hglyph + (pface + 1) * shape::sh_face_unit());
                                 port::cells_push(&mut run, x0 + off + lw - hyw);
-                                port::cells_push(&mut run, y0 + top + above);
+                                port::cells_push(&mut run, y0 + top + above + cum[i as usize]);
                                 nglyphs += 1;
                             }
                         }

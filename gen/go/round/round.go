@@ -1809,6 +1809,17 @@ func RdBandsAt(bands *port.Cells, i int32, field int32) int32 {
 func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, para int32, out *port.Cells) int32 {
 	// One paragraph's rows, appended to `out` -- see `rd-para-bands`
 	// for the arena `out` ends up holding.
+	//
+	// A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT GETS NONE
+	// (S4 review): a float, an inline-block, a flow root, a table cell.
+	// Its border box may not overlap an outer float at all (CSS 2.1
+	// §9.5) -- `bl-layout` already moved or narrowed it beside one
+	// (D697) -- so banding its lines by the same float would narrow
+	// them twice, and a float's own text would wrap around the float
+	// before it.
+	if adjoin.AfAt(facts, para, adjoin.AfBfc()) == 1 {
+		return 0
+	}
 	var pp int32 = RdFirstPlacement(placed, para)
 	if pp < 0 {
 		return 0
@@ -1902,6 +1913,63 @@ func RdParaFlts(bands *port.Cells, box int32, scratch *port.Cells) int32 {
 		i += 1
 	}
 	return got
+}
+
+func RdBandsSame(a *port.Cells, b *port.Cells) int32 {
+	// 1 when two band arenas hold the same rows in the same order --
+	// the test for whether a round's text needs breaking again.
+	var n int32 = port.CellsLen(a)
+	var i int32 = 0
+	if n != port.CellsLen(b) {
+		return 0
+	}
+	for i < n {
+		if port.CellsAt(a, i) != port.CellsAt(b, i) {
+			return 0
+		}
+		i += 1
+	}
+	return 1
+}
+
+func RdBandsDigest(bands *port.Cells, box int32) int32 {
+	// One paragraph's bands as one cell: 0 for a box with none, else a
+	// polynomial over its rows kept below 1000003 at every step, so the
+	// arithmetic never overflows 32 bits on any target and `rem`'s
+	// truncation (a negative coordinate) agrees on all four. A
+	// collision could only end the loop a round early, never wrongly
+	// start one, and the row count is folded in to make one rarer.
+	var n int32 = RdBandsCount(bands)
+	var h int32 = 0
+	var rows int32 = 0
+	var i int32 = 0
+	for i < n {
+		if RdBandsAt(bands, i, RdBandsPara()) == box {
+			var c int32 = 1
+			rows += 1
+			for c < RdBandsStride() {
+				h = ((h * 31) + (RdBandsAt(bands, i, c) % 1000003)) % 1000003
+				c += 1
+			}
+		}
+		i += 1
+	}
+	if rows == 0 {
+		return 0
+	}
+	return ((h * 16) + (rows % 15)) + 1
+}
+
+func RdPushBandDigests(bands *port.Cells, n int32, state *port.Cells) int32 {
+	// `rd-bands-digest` for every box 0..n, pushed after whatever the
+	// state already holds -- the page assignments `rd-break` wrote.
+	var b int32 = 0
+	for b < n {
+		var dg int32 = RdBandsDigest(bands, b)
+		port.CellsPush(state, dg)
+		b += 1
+	}
+	return n
 }
 
 func RdLinkStride() int32 {

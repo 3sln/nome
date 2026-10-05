@@ -890,10 +890,18 @@ sheeting. A round never revisits an earlier stage — the feedback that makes
 this a loop is between ROUNDS, not within one.
 
 **Rounds are numbered from zero and run sequentially.** Round *n* reads the page
-assignments round *n−1* produced; round 0 has none to read. Nothing is carried
-between rounds except those assignments: a round is a pure function of the
-`Document`, the medium and the previous round's state, which is what makes the
-loop replayable from any round and what lets a cache key be the round number.
+assignments round *n−1* produced; round 0 has none to read. **Two things are
+carried between rounds and nothing else: those assignments, and each
+paragraph's FLOAT BANDS** (P3.13, D880) — the floats beside it, derived after
+layout from where they landed (`rd-para-bands`). Round *n*'s TEXT stage breaks
+each paragraph against round *n−1*'s bands, round 0 against none, and the text
+is broken again only when the bands changed. That is feedback BETWEEN rounds,
+like the page assignments, and not a stage revisited inside one: a paragraph's
+lines cannot know a float's band before layout has placed the float, so the
+first round lays out unbanded lines and the next one corrects them. A round is
+still a pure function of the `Document`, the medium and the previous round's
+state, which is what makes the loop replayable from any round and what lets a
+cache key be the round number.
 
 **What an ABSENT page assignment resolves to is not specified here**, and the
 omission is deliberate: it is a question about `target-counter()` and
@@ -919,7 +927,10 @@ order above reads like an algorithm one function could run, and it is not one;
 a reader who tried to put the loop in kin would get as far as TEXT and stop.
 
 **The state a round is compared on is the page assignment of every BOX, in box
-order.** Not a hash of it: the tie-break below needs a total order, and the
+order, followed by one BAND DIGEST per box** (`rd-bands-digest`: nought for a
+box with no bands). The digest is what keeps a round whose bands moved — and
+whose text is therefore stale — from looking settled because no page did. The
+page assignments are not hashed: the tie-break below needs a total order, and the
 order it uses is lexicographic over this vector.
 
 **It is indexed by box and not by fragment, and the difference is not

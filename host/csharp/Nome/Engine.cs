@@ -609,6 +609,10 @@ public sealed class Engine {
         nome.Port.Cells runs = nome.Port.NewCells();
         nome.Port.Cells uni = nome.Port.NewCells();
         nome.Port.Cells atomics = nome.Port.NewCells();
+        // ROUND 0 BREAKS AGAINST NO BANDS (P3.13 S4), and nothing is left over
+        // from an earlier projection of this document.
+        d.Bands = null;
+        d.AutoBlock.Clear();
         d.TextPass(this, facts, model, lines, heights, texts, runs, uni, atomics,
             intr, m.Inline, m.Dir);
         // AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938); the Go host's
@@ -647,6 +651,14 @@ public sealed class Engine {
         int width = 0;
         int rounds = 0;
         int status = nome.Settle.SeRunning();
+        // THE BANDS THE CURRENT TEXT WAS BROKEN AGAINST, and this round's
+        // (P3.13 S4): each round derives every paragraph's float bands from
+        // where its floats landed, and when they differ from the ones the
+        // text used, the text is broken again before the next round --
+        // feedback BETWEEN rounds, as SPEC 2.2.1 has it, never a stage
+        // revisited inside one.
+        nome.Port.Cells textBands = nome.Port.NewCells();
+        nome.Port.Cells bands = nome.Port.NewCells();
         while (true) {
             // AND IT IS `rd-break` AND NOT `rd-run`: INDEPENDENT
             // IMPLEMENTATIONS OF ONE QUESTION (D685) -- the fill cannot split a
@@ -655,6 +667,18 @@ public sealed class Engine {
                 cands, tokens, intr, heights, pages, state,
                 d.BoxesArena(), d.BoxKidsArena(), facts, model, flts, brk, lines,
                 sizes, rootBox, m.Inline, m.NextRoom, m.Mode, m.Dir);
+            // AND EACH PARAGRAPH'S BANDS, post-layout, from this round's
+            // placements -- and one digest a box after the page assignments,
+            // so a round whose bands moved is a round whose STATE moved,
+            // which is what keeps `nome.settle` from calling a loop settled
+            // while its text is stale.
+            nome.Port.Cells rplaced = nome.Port.NewCells();
+            nome.Round.RdPlacements(frags, links, pagefrags, sizes, m.Inline,
+                m.NextRoom, rplaced);
+            nome.Round.RdParaBands(frags, rplaced, d.BoxesArena(), d.BoxKidsArena(),
+                facts, model, lines, bands);
+            nome.Round.RdPushBandDigests(bands, nome.Boxtree.BxCount(d.BoxesArena()),
+                state);
             if (width == 0) {
                 width = nome.Port.CellsLen(state);
             }
@@ -667,6 +691,27 @@ public sealed class Engine {
             status = nome.Settle.SeStatus(history, width);
             if (status != nome.Settle.SeRunning()) {
                 break;
+            }
+            // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
+            // float never pays for it. The pass is the same one the shrink
+            // loop above re-runs, with the same arenas cleared, and the
+            // intrinsic sizes folded again since the pass refills the
+            // paragraphs' rows.
+            if (nome.Round.RdBandsSame(bands, textBands) == 0) {
+                nome.Port.CellsDrop(textBands, 0);
+                for (int i = 0; i < nome.Port.CellsLen(bands); i++) {
+                    nome.Port.CellsPush(textBands, nome.Port.CellsAt(bands, i));
+                }
+                d.Bands = textBands;
+                foreach (nome.Port.Cells a in new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {
+                    nome.Port.CellsDrop(a, 0);
+                }
+                d.TextPass(this, facts, model, lines, heights, texts, runs, uni, atomics, intr,
+                    m.Inline, m.Dir);
+                if (rootBox >= 0) {
+                    nome.Intrinsic.InFill(d.BoxesArena(), d.BoxKidsArena(), facts, model, intr,
+                        rootBox);
+                }
             }
         }
         // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE (D825).

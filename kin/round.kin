@@ -90,7 +90,7 @@
                                         fg-start fg-blocks]]
             [nome.impose :refer [im-sheets im-sides im-slots im-order]]
             [kin.lang :refer [defn return let set while if comment do
-                              + - * < > <= >= == != quot bit-and]]))
+                              + - * < > <= >= == != quot bit-and rem]]))
 
 ;; ---------------------------------------------------- the blocks to paginate
 ;;
@@ -1997,6 +1997,16 @@
                              ^I32 para ^:mut ^Cells out]
   (comment "One paragraph's rows, appended to `out` -- see `rd-para-bands`")
   (comment "for the arena `out` ends up holding.")
+  (comment "")
+  (comment "A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT GETS NONE")
+  (comment "(S4 review): a float, an inline-block, a flow root, a table cell.")
+  (comment "Its border box may not overlap an outer float at all (CSS 2.1")
+  (comment "§9.5) -- `bl-layout` already moved or narrowed it beside one")
+  (comment "(D697) -- so banding its lines by the same float would narrow")
+  (comment "them twice, and a float's own text would wrap around the float")
+  (comment "before it.")
+  (if (== (af-at facts para (af-bfc)) 1)
+    (return 0))
   (let [^I32 pp (rd-first-placement placed para)]
     (if (< pp 0)
       (return 0))
@@ -2087,6 +2097,59 @@
                 (set got (+ got 1))))
           (set i (+ i 1))))
     (return got)))
+
+;; THE LOOP'S HALF (S4): `Project` compares one round's bands with the ones
+;; its text was broken against, and pushes a digest of them per box onto the
+;; settle state, so `nome.settle` sees a paragraph's bands move the same way
+;; it sees a box change page. Both live here so four hosts share one answer.
+
+(defn ^:pub ^I32 rd-bands-same [^Cells a ^Cells b]
+  (comment "1 when two band arenas hold the same rows in the same order --")
+  (comment "the test for whether a round's text needs breaking again.")
+  (let [^I32 n (cells-len a)
+        ^:mut ^I32 i 0]
+    (if (!= n (cells-len b))
+      (return 0))
+    (while (< i n)
+      (do (if (!= (cells-at a i) (cells-at b i))
+            (return 0))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 rd-bands-digest [^Cells bands ^I32 box]
+  (comment "One paragraph's bands as one cell: 0 for a box with none, else a")
+  (comment "polynomial over its rows kept below 1000003 at every step, so the")
+  (comment "arithmetic never overflows 32 bits on any target and `rem`'s")
+  (comment "truncation (a negative coordinate) agrees on all four. A")
+  (comment "collision could only end the loop a round early, never wrongly")
+  (comment "start one, and the row count is folded in to make one rarer.")
+  (let [^I32 n (rd-bands-count bands)
+        ^:mut ^I32 h 0
+        ^:mut ^I32 rows 0
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (rd-bands-at bands i (rd-bands-para)) box)
+            (let [^:mut ^I32 c 1]
+              (set rows (+ rows 1))
+              (while (< c (rd-bands-stride))
+                (do (set h (rem (+ (* h 31)
+                                   (rem (rd-bands-at bands i c) 1000003))
+                                1000003))
+                    (set c (+ c 1))))))
+          (set i (+ i 1))))
+    (if (== rows 0)
+      (return 0))
+    (return (+ (+ (* h 16) (rem rows 15)) 1))))
+
+(defn ^:pub ^I32 rd-push-band-digests [^Cells bands ^I32 n ^:mut ^Cells state]
+  (comment "`rd-bands-digest` for every box 0..n, pushed after whatever the")
+  (comment "state already holds -- the page assignments `rd-break` wrote.")
+  (let [^:mut ^I32 b 0]
+    (while (< b n)
+      (do (let [^I32 dg (rd-bands-digest bands b)]
+            (cells-push state dg))
+          (set b (+ b 1))))
+    (return n)))
 
 (defn ^:pub ^I32 rd-link-stride [] (return 6))
 

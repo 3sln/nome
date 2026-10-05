@@ -82,6 +82,14 @@ public sealed class Document {
     internal nome.Port.Cells LinkRows = nome.Port.NewCells();
     private System.Collections.Generic.Dictionary<int, int> dirOfEl =
         new System.Collections.Generic.Dictionary<int, int>();
+    // THE FLOAT BANDS THE TEXT PASS BREAKS AGAINST (P3.13 S4): the previous
+    // round's `rd-para-bands` rows, null before the first round has any. And
+    // which paragraphs' block size was `auto` before the text pass first
+    // wrote one, so a later pass -- banded lines are more lines -- can write
+    // it again rather than mistake its own answer for the author's.
+    internal nome.Port.Cells Bands;
+    internal System.Collections.Generic.HashSet<int> AutoBlock =
+        new System.Collections.Generic.HashSet<int>();
 
     internal Document(nome.Port.Cells nodes, nome.Port.Cells attrs,
                       nome.Port.Cells text, nome.Port.Cells slotOf, int root,
@@ -1900,6 +1908,14 @@ public sealed class Document {
                 }
             }
             nome.Blocklayout.BmSetFloat(model, row, fside);
+            // AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
+            // waited behind: `bl-layout` places a child as a float only when
+            // `af-flow` is 0 AND `bm-float` is not. Only a BLOCK-LEVEL box -- a
+            // float inside inline content is not blockified by the box tree yet
+            // and stays where it is (a roadmap gap of its own).
+            if (fside != 0 && block == 1) {
+                flow = 0;
+            }
             int scrolls = 0;
             foreach (string axis in new[] {"overflow-x", "overflow-y"}) {
                 string o = Value(el, axis).Trim();
@@ -1908,8 +1924,25 @@ public sealed class Document {
                 }
             }
             int bfc = nome.Adjoin.AjNewBfc(plain, floated, scrolls, 1 - flow);
+            // AND `clear` (P3.13 S4), which no host set: `af-clear` was always
+            // nought, which nobody could see while no float left the flow. Start
+            // and end by the used direction, as `float` is above.
+            int afClear = 0;
+            switch (Value(el, "clear").Trim()) {
+                case "left":
+                    afClear = 1;
+                    if (used == nome.Wm.WmRtl()) { afClear = 2; }
+                    break;
+                case "right":
+                    afClear = 2;
+                    if (used == nome.Wm.WmRtl()) { afClear = 1; }
+                    break;
+                case "inline-start": afClear = 1; break;
+                case "inline-end": afClear = 2; break;
+                case "both": afClear = 3; break;
+            }
             nome.Adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge,
-                heightAuto, heightZero, 1, 0, 0, root, 0);
+                heightAuto, heightZero, 1, 0, 0, root, afClear);
         }
         return n;
     }
@@ -2210,11 +2243,36 @@ public sealed class Document {
                     nome.Intrinsic.InParaMax(cps, buf, imeas));
             }
             int count = nome.Para.PaLinesIndent(cps, buf, avail, outp, indent);
+            // AND BESIDE A FLOAT (P3.13 S4): the previous round's bands for this
+            // paragraph, in its content box, and where there are any the lines
+            // are broken against them -- each line its own room and its own
+            // start (`PaLinesBand`), a line that fits beside no float moved
+            // down past it. `lh` is the height each line is ASSUMED to be when
+            // its band is asked, the paragraph's own `line-height`. Hyphenation
+            // and the tab re-measure are the un-banded breaker's and are not
+            // asked of a banded paragraph.
+            var flts = nome.Port.NewCells();
+            var spots = nome.Port.NewCells();
+            bool banded = Bands != null && nome.Round.RdParaFlts(Bands, b, flts) > 0;
+            if (banded) {
+                // THE BANDS ARE PHYSICAL (`RdParaBands` reads `placed`), and
+                // `nome.floats` measures from the START edge -- the right one in
+                // right-to-left text -- so each is mirrored across the column.
+                if (TextAlign(el)[1] == 1) {
+                    for (int f = 0; f < nome.Port.CellsLen(flts) / 5; f++) {
+                        int lo0 = nome.Port.CellsAt(flts, f * 5 + 1);
+                        int hi0 = nome.Port.CellsAt(flts, f * 5 + 2);
+                        nome.Port.CellsSet(flts, f * 5 + 1, avail - hi0);
+                        nome.Port.CellsSet(flts, f * 5 + 2, avail - lo0);
+                    }
+                }
+                count = nome.Para.PaLinesBand(cps, buf, avail, outp, indent, flts, spots, 0, lh);
+            }
             // AND `hyphens` (D894); the Go host's comment has the rest.
             var hflags = nome.Port.NewCells();
             int hglyph = -1, hyw = 0;
             int hmode = HyphensMode(el);
-            if (hmode != nome.Lines.LnHyManual()) {
+            if (hmode != nome.Lines.LnHyManual() && !banded) {
                 var hyps = nome.Port.NewCells();
                 if (hmode == nome.Lines.LnHyAuto() && EnglishAt(el)) {
                     nome.Lines.LnHyphens(cps, nome.Port.NewCells(), nome.Port.NewCells(),
@@ -2228,13 +2286,43 @@ public sealed class Document {
                     nome.Port.NewCells(), outp, hflags, indent);
             }
             // AND A TAB ON A WRAPPED LINE (D936); see the Go host.
-            if (tabw > 0 && nome.Para.PaRetab(cps, buf, outp, tabw, half, indent) > 0
+            if (tabw > 0 && !banded && nome.Para.PaRetab(cps, buf, outp, tabw, half, indent) > 0
                     && hmode == nome.Lines.LnHyManual()) {
                 count = nome.Para.PaLinesIndent(cps, buf, avail, outp, indent);
                 nome.Para.PaRetab(cps, buf, outp, tabw, half, indent);
             }
             if (count <= 0) {
                 continue;
+            }
+            // EACH BANDED LINE'S DROP, its spot's top less where the line before
+            // it ended: nought for a line that fit where it was, the distance
+            // past a float for one that did not. It is added to that line's
+            // height, so layout makes room for it, and to every baseline from
+            // that line on. And each line's own room and start, which
+            // `text-align` and `justify` measure against instead of `avail`.
+            int[] drop = new int[count];
+            int[] cum = new int[count];
+            int[] bandAvail = new int[count];
+            int[] bandStart = new int[count];
+            int prtl = TextAlign(el)[1];
+            {
+                int prev = 0, acc = 0;
+                for (int i = 0; i < count; i++) {
+                    bandAvail[i] = avail;
+                    if (!banded) {
+                        continue;
+                    }
+                    int top0 = nome.Lines.LnSpotTop(spots, i);
+                    drop[i] = top0 - prev;
+                    acc += drop[i];
+                    cum[i] = acc;
+                    prev = top0 + lh;
+                    bandAvail[i] = nome.Para.PaBandAvail(flts, spots, i, lh, avail);
+                    bandStart[i] = nome.Lines.LnSpotInline(spots, i);
+                    if (prtl == 1) {
+                        bandStart[i] = avail - bandStart[i] - bandAvail[i];
+                    }
+                }
             }
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             nome.Para.PaTrimSpacing(cps, buf, letters, outp);
@@ -2252,18 +2340,18 @@ public sealed class Document {
             // EACH LINE'S OWN HEIGHT (D896).
             int total = 0;
             for (int i = 0; i < count; i++) {
-                int hi = nome.Para.PaLineBoxHeight(outp, owner, lmetrics, b, i, lbs);
+                int hi = nome.Para.PaLineBoxHeight(outp, owner, lmetrics, b, i, lbs) + drop[i];
                 nome.Port.CellsPush(heights, hi);
                 total += hi;
             }
             // AND WHERE ITS LAST LINE'S BASELINE IS (D944).
             if (count > 0) {
                 nome.Port.CellsSet(lastBase, b, nome.Para.PaLineTopOf(outp, owner, lmetrics, b, lbs, count - 1)
-                    + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, count - 1, b, lbs));
+                    + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, count - 1, b, lbs) + cum[count - 1]);
                 // AND BOTH INTO THE MODEL (D968).
                 nome.Blocklayout.BmSetBaselines(model, b,
                     nome.Para.PaLineTopOf(outp, owner, lmetrics, b, lbs, 0)
-                        + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, 0, b, lbs),
+                        + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, 0, b, lbs) + cum[0],
                     nome.Port.CellsAt(lastBase, b));
             }
             // AND THE PARAGRAPH'S FULL HEIGHT GOES INTO THE BOX MODEL, which is
@@ -2273,8 +2361,13 @@ public sealed class Document {
             // fit, so a paragraph measuring nought always fits.
             //
             // ONLY WHEN THE HEIGHT IS AUTO (CSS 10.6.3).
+            // AND AGAIN ON A LATER PASS (P3.13 S4) for a paragraph whose height
+            // was `auto` before the first one wrote it: a banded paragraph has
+            // more lines than it had, and the first pass's answer is not the
+            // author's.
             if (nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmBlockSize())
-                    == nome.Sizing.SzAuto()) {
+                    == nome.Sizing.SzAuto() || AutoBlock.Contains(b)) {
+                AutoBlock.Add(b);
                 nome.Port.CellsSet(model, b * nome.Blocklayout.BmStride()
                     + nome.Blocklayout.BmBlockSize(), total);
             }
@@ -2329,12 +2422,15 @@ public sealed class Document {
                     int at = nome.Port.CellsLen(runs);
                     for (int i = 0; i < count; i++) {
                         // AND WHERE ON ITS LINE IT STARTS, `text-align` (D866).
-                        int lx = x0 + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], avail, indent);
+                        // BESIDE A FLOAT (S4), in the line's own band.
+                        int lx = x0 + bandStart[i]
+                            + nome.Para.PaLineOffset(cps, outp, i, ta[0], ta[1], bandAvail[i], indent);
                         // EACH LINE'S OWN TOP AND BASELINE (D896).
                         int ly = y0 + nome.Para.PaLineTopOf(outp, owner, lmetrics, b, lbs, i)
                             // AND THE TEXT BOX'S OWN BASELINE ON IT (D900).
-                            + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, i, tb, lbs);
-                        int lstretch = nome.Para.PaLineStretch(cps, outp, i, ta[0], avail, indent);
+                            + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, i, tb, lbs)
+                            + cum[i];
+                        int lstretch = nome.Para.PaLineStretch(cps, outp, i, ta[0], bandAvail[i], indent);
                         int ng = nome.Para.PaRunOf(cps, buf, outp, owner, tb, i, lx, ly, lstretch, run);
                         // AND WHERE A LINK'S TEXT IS (D956); the Go host has the rest.
                         int link = LinkOf(tel, el);

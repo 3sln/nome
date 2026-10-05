@@ -2846,4 +2846,12 @@ fn test_rd_para_bands_filters_by_order_page_bfc_and_overlap() {
     crate::port::assert_eq(crate::port::cells_at(scratch, 4), 77, "block-end");
     crate::port::assert_eq(rd_para_flts(out, 3, scratch), 0, "a float itself has no bands of its own");
     crate::port::assert_eq(crate::port::cells_len(scratch), 0, "and its scratch arena comes back empty");
+    crate::port::assert_eq(rd_bands_digest(out, 3), 0, "no bands digest to nought");
+    crate::port::assert_eq(rd_bands_digest(out, 7), 926610, "and bands do not");
+    let again: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, again);
+    crate::port::assert_eq(rd_bands_same(out, again), 1, "the same rows twice are the same");
+    crate::port::assert_eq(rd_bands_same(out, scratch), 0, "and not as an empty one");
+    af_set(facts, 7, af_bfc(), 1);
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, out), 0, "a paragraph that roots its own context gets no bands");
 }

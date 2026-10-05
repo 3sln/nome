@@ -23,7 +23,7 @@
             [nome.port :refer [cells-push cells-len cells-at cells-drop cells-set]]
             [nome.dom :refer [new-node append-child nk-document nk-element
                               nk-text]]
-            [nome.adjoin :refer [af-push]]
+            [nome.adjoin :refer [af-push af-set af-bfc]]
             [nome.sizing :refer [sz-auto]]
             [nome.blocklayout :refer [bm-push bm-stride bm-edges-inline-start
                                       bm-edges-inline-end
@@ -65,7 +65,8 @@
                                 rd-para-bands rd-para-flts rd-bands-count
                                 rd-bands-at rd-bands-para rd-bands-side
                                 rd-bands-inline-start rd-bands-inline-end
-                                rd-bands-block-start rd-bands-block-end]]
+                                rd-bands-block-start rd-bands-block-end
+                                rd-bands-digest rd-bands-same]]
             [nome.impose :refer [im-cut im-fold im-flip-long]]
             [nome.breaks :refer [bk-slice bk-auto bk-page bk-left bk-right
                                  bk-recto bk-verso]]
@@ -3057,4 +3058,19 @@
     ;; yet: the old, un-banded text pass runs byte for byte.
     (assert-eq (rd-para-flts out 3 scratch) 0
                "a float itself has no bands of its own")
-    (assert-eq (cells-len scratch) 0 "and its scratch arena comes back empty")))
+    (assert-eq (cells-len scratch) 0 "and its scratch arena comes back empty")
+    ;; S4: THE DIGEST the loop pushes onto the settle state -- nought for a
+    ;; box with no bands, something else for the paragraph, and the same
+    ;; arena compared with itself is the same.
+    (assert-eq (rd-bands-digest out 3) 0 "no bands digest to nought")
+    (assert-eq (rd-bands-digest out 7) 926610 "and bands do not")
+    (let [^Cells again (new-cells)]
+      (rd-para-bands frags placed boxes kids facts model lines again)
+      (assert-eq (rd-bands-same out again) 1 "the same rows twice are the same"))
+    (assert-eq (rd-bands-same out scratch) 0 "and not as an empty one")
+    ;; AND A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT IS NOT
+    ;; BANDED (S4 review): layout already kept its border box clear of the
+    ;; float, so its lines would be narrowed twice.
+    (af-set facts 7 (af-bfc) 1)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines out)
+               0 "a paragraph that roots its own context gets no bands")))

@@ -471,6 +471,10 @@ public final class Engine {
         nome.Port.Cells runs = nome.Port.newCells();
         nome.Port.Cells uni = nome.Port.newCells();
         nome.Port.Cells atomics = nome.Port.newCells();
+        // ROUND 0 BREAKS AGAINST NO BANDS (P3.13 S4), and nothing is left over
+        // from an earlier projection of this document.
+        d.bands = null;
+        d.autoBlock = null;
         d.textPass(this, facts, model, lines, heights, texts, runs, uni,
             atomics, intr, m.inline, m.dir);
         // AND THE INTRINSIC SIZES FOLDED UP THE TREE (D938); the Go host's
@@ -509,6 +513,14 @@ public final class Engine {
         int width = 0;
         int rounds = 0;
         int status = nome.Settle.seRunning();
+        // THE BANDS THE CURRENT TEXT WAS BROKEN AGAINST, and this round's
+        // (P3.13 S4): each round derives every paragraph's float bands from
+        // where its floats landed, and when they differ from the ones the
+        // text used, the text is broken again before the next round --
+        // feedback BETWEEN rounds, as SPEC 2.2.1 has it, never a stage
+        // revisited inside one.
+        nome.Port.Cells textBands = nome.Port.newCells();
+        nome.Port.Cells bands = nome.Port.newCells();
         while (true) {
             // AND IT IS `rd-break` AND NOT `rd-run`: the two are INDEPENDENT
             // IMPLEMENTATIONS OF ONE QUESTION (D685) -- `rd-run` fills finished
@@ -518,6 +530,18 @@ public final class Engine {
                 cands, tokens, intr, heights, pages, state,
                 d.boxesArena(), d.boxKidsArena(), facts, model, flts, brk, lines,
                 sizes, rootBox, m.inline, m.nextRoom, m.mode, m.dir);
+            // AND EACH PARAGRAPH'S BANDS, post-layout, from this round's
+            // placements -- and one digest a box after the page assignments,
+            // so a round whose bands moved is a round whose STATE moved,
+            // which is what keeps `nome.settle` from calling a loop settled
+            // while its text is stale.
+            nome.Port.Cells rplaced = nome.Port.newCells();
+            nome.Round.rdPlacements(frags, links, pagefrags, sizes, m.inline,
+                m.nextRoom, rplaced);
+            nome.Round.rdParaBands(frags, rplaced, d.boxesArena(), d.boxKidsArena(),
+                facts, model, lines, bands);
+            nome.Round.rdPushBandDigests(bands, nome.Boxtree.bxCount(d.boxesArena()),
+                state);
             if (width == 0) {
                 width = nome.Port.cellsLen(state);
             }
@@ -530,6 +554,27 @@ public final class Engine {
             status = nome.Settle.seStatus(history, width);
             if (status != nome.Settle.seRunning()) {
                 break;
+            }
+            // THE TEXT AGAIN, ONLY WHEN THE BANDS CHANGED: a document with no
+            // float never pays for it. The pass is the same one the shrink
+            // loop above re-runs, with the same arenas cleared, and the
+            // intrinsic sizes folded again since the pass refills the
+            // paragraphs' rows.
+            if (nome.Round.rdBandsSame(bands, textBands) == 0) {
+                nome.Port.cellsDrop(textBands, 0);
+                for (int i = 0; i < nome.Port.cellsLen(bands); i++) {
+                    nome.Port.cellsPush(textBands, nome.Port.cellsAt(bands, i));
+                }
+                d.bands = textBands;
+                for (nome.Port.Cells a : new nome.Port.Cells[] {lines, heights, texts, runs, uni, atomics}) {
+                    nome.Port.cellsDrop(a, 0);
+                }
+                d.textPass(this, facts, model, lines, heights, texts, runs, uni, atomics, intr,
+                    m.inline, m.dir);
+                if (rootBox >= 0) {
+                    nome.Intrinsic.inFill(d.boxesArena(), d.boxKidsArena(), facts, model, intr,
+                        rootBox);
+                }
             }
         }
         // THE WINNER IS A ROUND AND THE ANSWER IS ITS STATE. For a settled loop the

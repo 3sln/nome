@@ -6425,6 +6425,114 @@ func main() {
 			fmt.Sprint(firstX(at("float:left;width:100px"))), "60.984375")
 	}
 
+	// --- P3.13 S4: FLOATS LEAVE THE FLOW AND TEXT WRAPS BESIDE THEM (D880).
+	// The hosts set `af-flow` 0 for a block-level float, which turns on
+	// S2's placement and S3's bands; `Project` breaks each paragraph against
+	// the previous round's bands and re-runs a round when they changed.
+	// Every float here is 100px (75pt) wide and every paragraph's lines
+	// 20px (15pt) tall; 607.08984375 is a first baseline at the page top.
+	{
+		tms := func(body string) [][2]float64 {
+			var out [][2]float64
+			for _, m := range regexp.MustCompile(`1 0 0 1 ([0-9.]+) ([0-9.]+) Tm`).FindAllSubmatch(dtDoc(body), -1) {
+				x, _ := strconv.ParseFloat(string(m[1]), 64)
+				y, _ := strconv.ParseFloat(string(m[2]), 64)
+				out = append(out, [2]float64{x, y})
+			}
+			return out
+		}
+		first := func(body string) string {
+			t := tms(body)
+			if len(t) == 0 {
+				return "none"
+			}
+			return fmt.Sprint(t[0][0], " ", t[0][1])
+		}
+		fl := `<div style="float:left;width:100px;height:50px"></div>`
+		fr := `<div style="float:right;width:100px;height:50px"></div>`
+		// A START FLOAT TAKES NO FLOW SPACE, so the paragraph after it starts
+		// at the top -- and its line starts past the float's right edge.
+		check("a paragraph beside a start float starts at the top, past it",
+			first(fl+`<p>ab</p>`), "75 607.08984375")
+		// AN END FLOAT LEAVES A START-ALIGNED LINE WHERE IT WAS, and a
+		// right-aligned one ends at the float: 478.125 - 75 - 14.015625.
+		check("and beside an end float a start-aligned line does not move",
+			first(fr+`<p style="width:auto">ab</p>`), "0 607.08984375")
+		check("and a right-aligned line ends at the end float",
+			first(fr+`<p style="width:auto;text-align:right">ab</p>`),
+			"389.109375 607.08984375")
+		// A LINE BELOW THE FLOAT HAS THE WHOLE COLUMN AGAIN: a 30px float
+		// is beside the first two 20px lines and not the third.
+		long := strings.Repeat("ab cd ef gh ", 30)
+		{
+			// A `Tm` PER RUN and not per line, so each line is the smallest
+			// x among the runs on one baseline, in order.
+			var xs []float64
+			var ys []float64
+			for _, p := range tms(`<div style="float:left;width:100px;height:30px"></div><p>` + long + `</p>`) {
+				if len(ys) == 0 || ys[len(ys)-1] != p[1] {
+					ys, xs = append(ys, p[1]), append(xs, p[0])
+				} else if p[0] < xs[len(xs)-1] {
+					xs[len(xs)-1] = p[0]
+				}
+			}
+			got := "none"
+			if len(xs) > 2 {
+				got = fmt.Sprint(xs[0], " ", xs[1], " ", xs[2], " ", xs[len(xs)-1])
+			}
+			check("and a long paragraph's lines below the float start at the edge",
+				got, "75 75 0 0")
+		}
+		// `clear` MOVES THE PARAGRAPH BELOW THE FLOAT: 37.5pt lower.
+		check("and clear: left moves the paragraph below the float",
+			first(fl+`<p style="clear:left">ab</p>`), "0 569.58984375")
+		// A BAND TOO NARROW FOR THE LINE moves it down past the float: the
+		// float leaves 5px (3.75pt) of a 400px paragraph, and `ab` is 14pt.
+		check("and a line too wide for the band goes below the float",
+			first(`<div style="float:left;width:395px;height:50px"></div><p>ab</p>`),
+			"0 569.58984375")
+		// AND THE DROP IS PART OF THE LINE'S HEIGHT, so the paragraph after
+		// it starts one line below the dropped line and not inside it.
+		{
+			t := tms(`<div style="float:left;width:395px;height:50px"></div><p>ab</p><p>cd</p>`)
+			got := "none"
+			if len(t) > 0 {
+				// THE LAST LINE'S FIRST RUN: a `Tm` per run, not per line.
+				k := len(t) - 1
+				for k > 0 && t[k-1][1] == t[k][1] {
+					k--
+				}
+				got = fmt.Sprint(t[k][0], " ", t[k][1])
+			}
+			check("and the paragraph after a dropped line starts below it",
+				got, "0 554.58984375")
+		}
+		// TWO START FLOATS SIT SIDE BY SIDE, the second past the first.
+		check("and a second start float sits beside the first",
+			first(fl+`<div style="float:left;width:100px"><p style="width:auto">b</p></div>`),
+			"75 607.08984375")
+		// AND THE LOOP SETTLES: round 0 breaks with no bands, round 1 with
+		// the bands round 0 found, and round 2 sees nothing move.
+		{
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/t/"
+			cfg.Resolver("https", func(u string) resources.Outcome {
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			})
+			g := nomeapi.New(cfg)
+			d := g.Expand(`<html><head><style>` + fontCSS +
+				`body{margin:0;display:contents}p{font:16px A;line-height:20px;width:400px;margin:0}` +
+				`</style></head><body>` + fl + `<p>` + long + `</p></body></html>`)
+			d.Resolve(g)
+			pr := g.Project(d, nomeapi.Medium{
+				Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+			})
+			check("and a document with a float settles in at most three rounds",
+				fmt.Sprint(pr.Settled(), pr.Rounds() <= 3), "true true")
+		}
+	}
+
 	total := pass + fail
 	fmt.Printf("  engine: %d of %d (%.1f%%)\n", pass, total,
 		100*float64(pass)/float64(total))

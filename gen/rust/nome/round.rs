@@ -1712,6 +1712,17 @@ pub fn rd_bands_at(bands: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
 pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, para: i32, mut out: &mut crate::port::Cells) -> i32 {
     // One paragraph's rows, appended to `out` -- see `rd-para-bands`
     // for the arena `out` ends up holding.
+    // 
+    // A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT GETS NONE
+    // (S4 review): a float, an inline-block, a flow root, a table cell.
+    // Its border box may not overlap an outer float at all (CSS 2.1
+    // §9.5) -- `bl-layout` already moved or narrowed it beside one
+    // (D697) -- so banding its lines by the same float would narrow
+    // them twice, and a float's own text would wrap around the float
+    // before it.
+    if af_at(facts, para, af_bfc()) == 1 {
+        return 0;
+    }
     let pp: i32 = rd_first_placement(placed, para);
     if pp < 0 {
         return 0;
@@ -1803,6 +1814,60 @@ pub fn rd_para_flts(bands: &mut crate::port::Cells, r#box: i32, mut scratch: &mu
         i += 1;
     }
     return got;
+}
+pub fn rd_bands_same(a: &mut crate::port::Cells, b: &mut crate::port::Cells) -> i32 {
+    // 1 when two band arenas hold the same rows in the same order --
+    // the test for whether a round's text needs breaking again.
+    let n: i32 = crate::port::cells_len(a);
+    let mut i: i32 = 0;
+    if n != crate::port::cells_len(b) {
+        return 0;
+    }
+    while i < n {
+        if crate::port::cells_at(a, i) != crate::port::cells_at(b, i) {
+            return 0;
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn rd_bands_digest(bands: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // One paragraph's bands as one cell: 0 for a box with none, else a
+    // polynomial over its rows kept below 1000003 at every step, so the
+    // arithmetic never overflows 32 bits on any target and `rem`'s
+    // truncation (a negative coordinate) agrees on all four. A
+    // collision could only end the loop a round early, never wrongly
+    // start one, and the row count is folded in to make one rarer.
+    let n: i32 = rd_bands_count(bands);
+    let mut h: i32 = 0;
+    let mut rows: i32 = 0;
+    let mut i: i32 = 0;
+    while i < n {
+        if rd_bands_at(bands, i, rd_bands_para()) == r#box {
+            let mut c: i32 = 1;
+            rows += 1;
+            while c < rd_bands_stride() {
+                h = ((h * 31) + (rd_bands_at(bands, i, c) % 1000003)) % 1000003;
+                c += 1;
+            }
+        }
+        i += 1;
+    }
+    if rows == 0 {
+        return 0;
+    }
+    return ((h * 16) + (rows % 15)) + 1;
+}
+pub fn rd_push_band_digests(bands: &mut crate::port::Cells, n: i32, mut state: &mut crate::port::Cells) -> i32 {
+    // `rd-bands-digest` for every box 0..n, pushed after whatever the
+    // state already holds -- the page assignments `rd-break` wrote.
+    let mut b: i32 = 0;
+    while b < n {
+        let dg: i32 = rd_bands_digest(bands, b);
+        crate::port::cells_push(state, dg);
+        b += 1;
+    }
+    return n;
 }
 pub fn rd_link_stride() -> i32 {
     return 6;

@@ -2863,4 +2863,12 @@ func TestRdParaBandsFiltersByOrderPageBfcAndOverlap(t *testing.T) {
 	port.AssertEq(t, port.CellsAt(scratch, 4), 77, "block-end")
 	port.AssertEq(t, round.RdParaFlts(out, 3, scratch), 0, "a float itself has no bands of its own")
 	port.AssertEq(t, port.CellsLen(scratch), 0, "and its scratch arena comes back empty")
+	port.AssertEq(t, round.RdBandsDigest(out, 3), 0, "no bands digest to nought")
+	port.AssertEq(t, round.RdBandsDigest(out, 7), 926610, "and bands do not")
+	var again *port.Cells = port.NewCells()
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, again)
+	port.AssertEq(t, round.RdBandsSame(out, again), 1, "the same rows twice are the same")
+	port.AssertEq(t, round.RdBandsSame(out, scratch), 0, "and not as an empty one")
+	adjoin.AfSet(facts, 7, adjoin.AfBfc(), 1)
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, out), 0, "a paragraph that roots its own context gets no bands")
 }
