@@ -1329,6 +1329,33 @@ public sealed class Document {
     // two-hundred pixel picture offered at `2x` is a hundred CSS pixels across,
     // and a caller that sized a box from the header alone would draw every
     // high-density image at twice the size the page asked for.
+    /// <summary>Whether `float` takes effect on an element (P3.13 inline
+    /// floats S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1
+    /// §9.7) or a flex or grid item (css-flexbox-1 §4, css-grid-1 §5.2) --
+    /// the same three exclusions `LayoutFacts` makes for `bm-float`. Asked
+    /// where no box model is to hand: the display arena and the paint
+    /// arena.</summary>
+    internal bool Floats(int el) {
+        if (el < 0 || nome.Dom.NodeAt(Nodes, el, nome.Dom.NfKind()) != nome.Dom.NkElement()) {
+            return false;
+        }
+        switch (Value(el, "float").Trim()) {
+            case "left": case "right": break;
+            default: return false;
+        }
+        switch (Value(el, "position").Trim()) {
+            case "absolute": case "fixed": return false;
+        }
+        int p = nome.Dom.NodeAt(Nodes, el, nome.Dom.NfParent());
+        if (p >= 0 && nome.Dom.NodeAt(Nodes, p, nome.Dom.NfKind()) == nome.Dom.NkElement()) {
+            switch (Value(p, "display").Trim()) {
+                case "flex": case "inline-flex": case "grid": case "inline-grid":
+                    return false;
+            }
+        }
+        return true;
+    }
+
     /// <summary>A replaced element's used width and height (D926); see the Go
     /// host's `replacedSize`.</summary>
     internal int[] ReplacedSize(int el, int wv, int hv) {
@@ -1910,10 +1937,11 @@ public sealed class Document {
             nome.Blocklayout.BmSetFloat(model, row, fside);
             // AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
             // waited behind: `bl-layout` places a child as a float only when
-            // `af-flow` is 0 AND `bm-float` is not. Only a BLOCK-LEVEL box -- a
-            // float inside inline content is not blockified by the box tree yet
-            // and stays where it is (a roadmap gap of its own).
-            if (fside != 0 && block == 1) {
+            // `af-flow` is 0 AND `bm-float` is not. A float inside inline content
+            // too (P3.13 inline floats S3): `Display` made it an outer-inline
+            // atomic, `PaGather` keeps its placeholder, `TextPass` writes its
+            // anchor and the paragraph's own `bl-inline-floats` places it.
+            if (fside != 0) {
                 flow = 0;
             }
             int scrolls = 0;
@@ -1968,6 +1996,12 @@ public sealed class Document {
             nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells intr,
             nome.Port.Cells lmetrics, nome.Port.Cells lastBase) {
         if (nome.Round.RdIsInlineBlock(boxes, model, b) != 1) {
+            return;
+        }
+        // AND NOT A FLOAT (P3.13 inline floats S3): it is laid out by its
+        // paragraph's `bl-inline-floats`, beside the line and not on it, so
+        // its height is no line's business and its row keeps its font's.
+        if (nome.Para.PaFloatBox(facts, model, b) == 1) {
             return;
         }
         int el = nome.Boxtree.BxAt(boxes, b, nome.Boxtree.BfEl());
@@ -2090,7 +2124,7 @@ public sealed class Document {
             }
             nome.Port.Cells cps = nome.Port.NewCells();
             nome.Port.Cells owner = nome.Port.NewCells();
-            if (nome.Para.PaGather(boxes, boxKids, facts, Nodes, Text, b, cps,
+            if (nome.Para.PaGatherFloats(boxes, boxKids, facts, model, Nodes, Text, b, cps,
                     owner) == 0) {
                 continue;
             }
@@ -2203,6 +2237,10 @@ public sealed class Document {
                 nome.Port.CellsPush(owidths, nome.Para.PaOuterInline(model, ob));
             }
             nome.Para.PaObjectWidths(cps, buf, owner, owidths);
+            // AND AN INLINE FLOAT'S PLACEHOLDER NO ADVANCE AT ALL (P3.13
+            // inline floats S3): it marks the float's anchor and takes no
+            // room on the line -- the line is banded round the float instead.
+            nome.Para.PaFloatObjects(cps, buf, owner, facts, model);
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             var letters = nome.Port.NewCells();
             var words = nome.Port.NewCells();
@@ -2241,6 +2279,30 @@ public sealed class Document {
                     nome.Intrinsic.InParaMin(cps, buf, imeas));
                 nome.Port.CellsSet(intr, b * nome.Intrinsic.InStride() + nome.Intrinsic.InMax(),
                     nome.Intrinsic.InParaMax(cps, buf, imeas));
+                // AND ITS INLINE FLOATS (P3.13 inline floats S3), whose
+                // placeholders measured nothing: the paragraph is at least as
+                // wide as its widest float, and its widest line is its text
+                // with every float beside it.
+                int pmin = nome.Port.CellsAt(intr, b * nome.Intrinsic.InStride() + nome.Intrinsic.InMin());
+                int pmax = nome.Port.CellsAt(intr, b * nome.Intrinsic.InStride() + nome.Intrinsic.InMax());
+                for (int i = 0; i < nome.Port.CellsLen(cps); i++) {
+                    int fb = nome.Port.CellsAt(owner, i);
+                    if (nome.Port.CellsAt(cps, i) != nome.Para.PaObject()
+                            || nome.Para.PaFloatBox(facts, model, fb) != 1) {
+                        continue;
+                    }
+                    int fmin = nome.Intrinsic.InInner(boxes, boxKids, facts, model, intr, fb,
+                        nome.Intrinsic.InMin());
+                    int fmax = nome.Intrinsic.InInner(boxes, boxKids, facts, model, intr, fb,
+                        nome.Intrinsic.InMax());
+                    int omin = nome.Intrinsic.InOuter(model, fb, fmin);
+                    if (omin > pmin) {
+                        pmin = omin;
+                    }
+                    pmax += nome.Intrinsic.InOuter(model, fb, fmax);
+                }
+                nome.Port.CellsSet(intr, b * nome.Intrinsic.InStride() + nome.Intrinsic.InMin(), pmin);
+                nome.Port.CellsSet(intr, b * nome.Intrinsic.InStride() + nome.Intrinsic.InMax(), pmax);
             }
             int count = nome.Para.PaLinesIndent(cps, buf, avail, outp, indent);
             // AND BESIDE A FLOAT (P3.13 S4): the previous round's bands for this
@@ -2326,6 +2388,26 @@ public sealed class Document {
             }
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             nome.Para.PaTrimSpacing(cps, buf, letters, outp);
+            // AND WHERE EACH INLINE FLOAT IS ANCHORED (P3.13 inline floats
+            // S3): the line its placeholder fell on, paragraph-wide as
+            // `lines` and `heights` count them, and the advance before it
+            // there -- the first line's `text-indent` included, which
+            // `PaAnchorBefore` leaves to its caller. REWRITTEN EVERY PASS, as
+            // `autoBlock` is: a banded pass moves the placeholder, and the
+            // float follows it next round.
+            for (int i = 0; i < nome.Port.CellsLen(cps); i++) {
+                int fb = nome.Port.CellsAt(owner, i);
+                if (nome.Port.CellsAt(cps, i) != nome.Para.PaObject()
+                        || nome.Para.PaFloatBox(facts, model, fb) != 1) {
+                    continue;
+                }
+                int aline = nome.Para.PaAnchorLine(outp, i);
+                int before = nome.Para.PaAnchorBefore(buf, outp, i);
+                if (aline == 0) {
+                    before += indent;
+                }
+                nome.Blocklayout.BmSetAnchor(model, fb, aline, before);
+            }
             // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927). BESIDE A
             // FLOAT (P3.13), in the line's own band, exactly as the glyphs are.
             {
@@ -3042,7 +3124,13 @@ public sealed class Document {
         for (int b = 0; b < n; b++) {
             int el = BoxAt(e, b, nome.Boxtree.BfEl());
             int kind = nome.Paint.PaBlock();
-            if (BoxAt(e, b, nome.Boxtree.BfOuter()) == nome.Display.OtInline()) {
+            // AN INLINE FLOAT PAINTS AS THE BLOCK §9.7 MAKES IT (P3.13 inline
+            // floats S3): the box tree keeps it outer-inline only to anchor
+            // it, and `PaInline` would paint its background in its
+            // paragraph's line boxes as well as at step 5, and its text in
+            // its parent's lines.
+            if (BoxAt(e, b, nome.Boxtree.BfOuter()) == nome.Display.OtInline()
+                    && !Floats(el)) {
                 kind = nome.Paint.PaInline();
             }
             // AND A REPLACED ELEMENT IS `PaReplaced`, WHICH IS THE OTHER HALF OF
@@ -5563,6 +5651,19 @@ public sealed class Document {
                 nome.Port.CellsSet(outp, el * nome.Display.DpSize()
                     + nome.Display.DpCaptionSide(), nome.Display.CpBottom());
             }
+            // AND A FLOAT INSIDE INLINE CONTENT IS AN ATOMIC (P3.13 inline
+            // floats S3): CSS 2.1 §9.7 blockifies a float, and the box tree
+            // keeps it OUTER-INLINE where it is -- its placeholder in the
+            // text is its anchor, and §9.2.1's all-block-or-all-inline
+            // invariant is kept -- so only the INNER half is blockified,
+            // `flow` to `flow-root`, the inline-block shape `PaAtomicBox`
+            // already treats as one box.
+            if (nome.Port.CellsAt(outp, el * nome.Display.DpSize()) == nome.Display.OtInline()
+                    && nome.Port.CellsAt(outp, el * nome.Display.DpSize() + 1) == nome.Display.ItFlow()
+                    && Floats(el)) {
+                nome.Port.CellsSet(outp, el * nome.Display.DpSize() + 1,
+                    nome.Display.ItFlowRoot());
+            }
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
         // D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no
@@ -5922,8 +6023,13 @@ public sealed class Document {
                 }
             }
             // AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927); see the Go
-            // host's `lineMetrics`.
-            if (el >= 0 && nome.Para.PaAtomicBox(boxes, b) == 1 && ImageOf(el)[2] != 0) {
+            // host's `lineMetrics`. NOT A FLOAT'S (P3.13 inline floats S3):
+            // its placeholder sits on the line with no advance and must not
+            // make it a picture's height tall, so its row keeps its font's --
+            // the strut of its own lines.
+            if (el >= 0 && nome.Para.PaAtomicBox(boxes, b) == 1
+                    && nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmFloat()) == 0
+                    && ImageOf(el)[2] != 0) {
                 int bs = nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmBlockSize());
                 if (nome.Sizing.SzIsAuto(bs) == 0) {
                     int hgt = bs

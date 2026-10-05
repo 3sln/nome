@@ -22,7 +22,8 @@
                               nk-text]]
             [nome.adjoin :refer [af-push]]
             [nome.sizing :refer [sz-auto]]
-            [nome.blocklayout :refer [bm-push bm-at bm-block-size bm-stride]]
+            [nome.blocklayout :refer [bm-push bm-at bm-block-size bm-stride
+                                      bm-set-float]]
             [nome.boxtree :refer [bx-count bx-at bf-outer bf-inner
                                   pg-stride pg-size pg-before]]
             [nome.display :refer [ot-block ot-inline it-flow it-flow-root lp-outside dp-size]]
@@ -38,7 +39,7 @@
                                pa-first-line pa-lines-of pa-owner-of
                                pa-metric-at pa-line-boxes pa-line-box-height
                                pa-height-of pa-line-top-of pa-atomic-box
-                               pa-object pa-object-widths pa-lines-t pa-lines-indent pa-run-of
+                               pa-object pa-object-widths pa-float-objects pa-lines-t pa-lines-indent pa-run-of
                                pa-lines-band pa-band-avail
                                pa-text-stride
                                pa-text-strictness pa-text-words pa-text-cjk
@@ -1606,6 +1607,41 @@
     (assert-eq (sh-advance-at buf 2) 4000 "to its box's width")
     (assert-eq (sh-advance-at buf 1) 10 "and the letters are as they were")
     (assert-eq (sh-advance-at buf 4) 10 "and a box with no width keeps the font's")))
+
+;; AND AN INLINE FLOAT'S PLACEHOLDER HAS NO ADVANCE (P3.13 inline floats S3):
+;; `pa-object-widths` gives box 2 -- a float, out of flow with `bm-float` set
+;; -- its 4000, and `pa-float-objects` takes it away again; box 3's object is
+;; an ordinary atomic and keeps its own, and an abspos box (out of flow, no
+;; `bm-float`) is not a float.
+(deftest test-an-inline-floats-placeholder-has-no-advance
+  (let [^Cells run (new-cells) ^Cells buf (new-cells) ^Cells owner (new-cells)
+        ^Cells widths (new-cells) ^Cells facts (new-cells)
+        ^Cells model (new-cells)]
+    (push-letters run 2)
+    (cells-push run (pa-object))
+    (cells-push run (pa-object))
+    (cells-push run (pa-object))
+    (cells-push owner 1) (cells-push owner 1) (cells-push owner 2)
+    (cells-push owner 3) (cells-push owner 4)
+    (cells-push widths 0) (cells-push widths 0) (cells-push widths 4000)
+    (cells-push widths 300) (cells-push widths 200)
+    (let [^:mut ^I32 b 0]
+      (while (< b 5)
+        (do (if (== b 2)
+              (af-push facts 0 0 1 0 0 0 0 0 0 0 0 0)
+              (if (== b 4)
+                (af-push facts 0 0 1 0 0 0 0 0 0 0 0 0)
+                (af-push facts 1 0 0 0 0 0 0 0 0 0 0 0)))
+            (bm-push model 0 0 0 0 0 0 0 0 0 0)
+            (set b (+ b 1)))))
+    (bm-set-float model 2 1)
+    (shape-evenly buf run 10)
+    (pa-object-widths run buf owner widths)
+    (assert-eq (pa-float-objects run buf owner facts model) 1 "one float zeroed")
+    (assert-eq (sh-advance-at buf 2) 0 "the float's placeholder takes nothing")
+    (assert-eq (sh-advance-at buf 3) 300 "an atomic keeps its box's width")
+    (assert-eq (sh-advance-at buf 4) 200 "and so does an abspos box's object")
+    (assert-eq (sh-advance-at buf 1) 10 "and the letters are as they were")))
 
 ;; A TAB ON A WRAPPED LINE IS MEASURED AGAIN FROM THAT LINE'S START (D936): in
 ;; `aaaa bb<tab>c`, every character ten wide and a stop every 80, `pa-tabs` finds

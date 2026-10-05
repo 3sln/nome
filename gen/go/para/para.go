@@ -103,6 +103,44 @@ func PaObjectWidths(text *port.Cells, buf *port.Cells, owner *port.Cells, widths
 	return got
 }
 
+func PaFloatBox(facts *port.Cells, model *port.Cells, box int32) int32 {
+	// Whether `box` is a FLOAT inside inline content (P3.13 inline
+	// floats): out of the flow and `bm-float` not nought -- the test
+	// `bl-layout` makes, since `af-flow` alone is an abspos box too.
+	if box < 0 {
+		return 0
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfFlow()) != 0 {
+		return 0
+	}
+	if blocklayout.BmAt(model, box, blocklayout.BmFloat()) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func PaFloatObjects(text *port.Cells, buf *port.Cells, owner *port.Cells, facts *port.Cells, model *port.Cells) int32 {
+	// Every inline float's placeholder given NO advance (P3.13 inline
+	// floats S3), after `pa-object-widths` -- which would give a float
+	// with a width its margin box, and one without the font's own
+	// `.notdef`. A float takes no room on its line: the line is banded
+	// round it next round instead. Answers how many glyphs it zeroed.
+	var n int32 = shape.ShBufferLen(buf)
+	var i int32 = 0
+	var got int32 = 0
+	for i < n {
+		var c int32 = shape.ShClusterAt(buf, i)
+		if port.CellsAt(text, c) == PaObject() {
+			if PaFloatBox(facts, model, port.CellsAt(owner, c)) == 1 {
+				shape.ShSetAdvance(buf, i, 0)
+				got += 1
+			}
+		}
+		i += 1
+	}
+	return got
+}
+
 func PaContext(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32) int32 {
 	// Whether this box establishes an inline formatting context: every
 	// in-flow child inline, and at least one of them.
@@ -221,17 +259,79 @@ func paWalk(boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *port.
 	return port.CellsLen(para)
 }
 
+func paWalkFloats(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, nodes *port.Cells, text *port.Cells, box int32, para *port.Cells, owner *port.Cells) int32 {
+	// `pa-walk`, and the same walk line for line but for one case:
+	// A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):
+	// out of the flow, but its position in the text is its ANCHOR, so
+	// it is gathered as an object character the host gives no advance
+	// (`pa-float-objects`) and never descended into -- its contents are
+	// its own formatting context's. TWO WALKS AND NOT A FLAG: the old
+	// gather has no `model` to hand, and Rust will not take one arena
+	// twice in a call to stand in for it.
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if PaFloatBox(facts, model, kid) == 1 {
+			port.CellsPush(para, PaObject())
+			port.CellsPush(owner, kid)
+		}
+		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+			if PaAtomicBox(boxes, kid) == 1 {
+				port.CellsPush(para, PaObject())
+				port.CellsPush(owner, kid)
+			} else {
+				var el int32 = boxtree.BxAt(boxes, kid, boxtree.BfEl())
+				if el >= 0 {
+					if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkText() {
+						paCopy(nodes, text, el, kid, para, owner)
+					}
+				}
+				if el >= 0 {
+					if dom.NodeAt(nodes, el, dom.NfKind()) == dom.NkElement() {
+						if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagBr() {
+							port.CellsPush(para, PaBr())
+							port.CellsPush(owner, kid)
+						}
+						if dom.NodeAt(nodes, el, dom.NfTag()) == tags.TagWbr() {
+							port.CellsPush(para, PaWbr())
+							port.CellsPush(owner, kid)
+						}
+					}
+				}
+				paWalkFloats(boxes, kids, facts, model, nodes, text, kid, para, owner)
+			}
+		}
+		k += 1
+	}
+	return port.CellsLen(para)
+}
+
 func PaGather(boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *port.Cells, text *port.Cells, box int32, para *port.Cells, owner *port.Cells) int32 {
 	// The paragraph one inline formatting context holds: its code
 	// points in `para`, and the box each came from in `owner`. Answers
 	// how many code points -- which is what the caller hands the
-	// shaper.
+	// shaper. No inline float is gathered -- see `pa-gather-floats`.
 	port.CellsDrop(para, 0)
 	port.CellsDrop(owner, 0)
 	if box < 0 {
 		return 0
 	}
 	return paWalk(boxes, kids, facts, nodes, text, box, para, owner)
+}
+
+func PaGatherFloats(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, nodes *port.Cells, text *port.Cells, box int32, para *port.Cells, owner *port.Cells) int32 {
+	// `pa-gather` with each inline float's placeholder (P3.13 inline
+	// floats S3): `model` is asked only which out-of-flow kids are
+	// floats, each gathered as one object character with its float as
+	// owner. A second function and not a new argument, so a host that
+	// has not taken inline floats yet keeps the old gather unchanged.
+	port.CellsDrop(para, 0)
+	port.CellsDrop(owner, 0)
+	if box < 0 {
+		return 0
+	}
+	return paWalkFloats(boxes, kids, facts, model, nodes, text, box, para, owner)
 }
 
 func PaWsMode(collapse int32, wrap int32) int32 {
@@ -1594,30 +1694,35 @@ func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *p
 		for c < end {
 			if port.CellsAt(text, c) == PaObject() {
 				var ab int32 = port.CellsAt(owner, c)
+				// NOT A FLOAT'S PLACEHOLDER (P3.13 inline floats
+				// S3): `bl-inline-floats` places the float itself,
+				// and its line holds nothing of it.
 				if PaAtomicBox(boxes, ab) == 1 {
-					if PaOuterInline(model, ab) > 0 {
-						if PaRunExtent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
-							var x int32 = port.CellsAt(ext, 0) + blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineStart())
-							var w int32 = blocklayout.BmAt(model, ab, blocklayout.BmInlineSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineEnd()))
-							var mt int32 = blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockStart())
-							var h int32 = PaMetricAt(metrics, ab, 2) - (mt + blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockEnd()))
-							var base int32 = ((y0 + PaLineTopOf(out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)) + port.CellsAt(cum, i)
-							// THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
-							// (D944): its margin box is the row's line
-							// height and its baseline sits the row's ascent
-							// below the margin box's top. An image's ascent
-							// is its whole margin box, so this is the old
-							// `base - margin-bottom - height`; an inline
-							// block's is its last line's baseline -- and its
-							// block size is `auto` in the model, which the
-							// old sum read as a height.
-							port.CellsPush(atomics, ab)
-							port.CellsPush(atomics, box)
-							port.CellsPush(atomics, x)
-							port.CellsPush(atomics, (base-PaMetricAt(metrics, ab, 0))+mt)
-							port.CellsPush(atomics, w)
-							port.CellsPush(atomics, h)
-							got += 1
+					if blocklayout.BmAt(model, ab, blocklayout.BmFloat()) == 0 {
+						if PaOuterInline(model, ab) > 0 {
+							if PaRunExtent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
+								var x int32 = port.CellsAt(ext, 0) + blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineStart())
+								var w int32 = blocklayout.BmAt(model, ab, blocklayout.BmInlineSize()) + (blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, ab, blocklayout.BmEdgesInlineEnd()))
+								var mt int32 = blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockStart())
+								var h int32 = PaMetricAt(metrics, ab, 2) - (mt + blocklayout.BmAt(model, ab, blocklayout.BmMarginBlockEnd()))
+								var base int32 = ((y0 + PaLineTopOf(out, owner, metrics, box, lbs, i)) + PaBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)) + port.CellsAt(cum, i)
+								// THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
+								// (D944): its margin box is the row's line
+								// height and its baseline sits the row's ascent
+								// below the margin box's top. An image's ascent
+								// is its whole margin box, so this is the old
+								// `base - margin-bottom - height`; an inline
+								// block's is its last line's baseline -- and its
+								// block size is `auto` in the model, which the
+								// old sum read as a height.
+								port.CellsPush(atomics, ab)
+								port.CellsPush(atomics, box)
+								port.CellsPush(atomics, x)
+								port.CellsPush(atomics, (base-PaMetricAt(metrics, ab, 0))+mt)
+								port.CellsPush(atomics, w)
+								port.CellsPush(atomics, h)
+								got += 1
+							}
 						}
 					}
 				}

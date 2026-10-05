@@ -4402,6 +4402,33 @@ impl Document {
         self.deferred
     }
 
+    /// Whether `float` takes effect on an element (P3.13 inline floats S3):
+    /// `left` or `right`, and not on an out-of-flow box (CSS 2.1 §9.7) or a
+    /// flex or grid item (css-flexbox-1 §4, css-grid-1 §5.2) -- the same
+    /// three exclusions `layout_facts` makes for `bm-float`. Asked where no
+    /// box model is to hand: the display arena and the paint arena.
+    fn floats(&mut self, el: i32) -> bool {
+        if el < 0 || dom::node_at(&mut self.nodes, el, dom::nf_kind()) != dom::nk_element() {
+            return false;
+        }
+        match self.value(el, "float").trim() {
+            "left" | "right" => {}
+            _ => return false,
+        }
+        match self.value(el, "position").trim() {
+            "absolute" | "fixed" => return false,
+            _ => {}
+        }
+        let p = dom::node_at(&mut self.nodes, el, dom::nf_parent());
+        if p >= 0 && dom::node_at(&mut self.nodes, p, dom::nf_kind()) == dom::nk_element() {
+            match self.value(p, "display").trim() {
+                "flex" | "inline-flex" | "grid" | "inline-grid" => return false,
+                _ => {}
+            }
+        }
+        true
+    }
+
     /// A replaced element's used width and height (D926); see the Go host's
     /// `replacedSize`.
     fn replaced_size(&mut self, el: i32, wv: i32, hv: i32) -> (i32, i32) {
@@ -5752,6 +5779,20 @@ impl Document {
                                 el * display::dp_size() + display::dp_caption_side(),
                                 display::cp_bottom());
             }
+            // AND A FLOAT INSIDE INLINE CONTENT IS AN ATOMIC (P3.13 inline
+            // floats S3): CSS 2.1 §9.7 blockifies a float, and the box tree
+            // keeps it OUTER-INLINE where it is -- its placeholder in the
+            // text is its anchor, and §9.2.1's all-block-or-all-inline
+            // invariant is kept -- so only the INNER half is blockified,
+            // `flow` to `flow-root`, the inline-block shape `pa_atomic_box`
+            // already treats as one box.
+            if port::cells_at(&disp, el * display::dp_size()) == display::ot_inline()
+                && port::cells_at(&disp, el * display::dp_size() + 1) == display::it_flow()
+                && self.floats(el)
+            {
+                port::cells_set(&mut disp, el * display::dp_size() + 1,
+                                display::it_flow_root());
+            }
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
         // D738's law.
@@ -6046,10 +6087,11 @@ impl Document {
             blocklayout::bm_set_float(model, row, fside);
             // AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
             // waited behind: `bl-layout` places a child as a float only when
-            // `af-flow` is 0 AND `bm-float` is not. Only a BLOCK-LEVEL box -- a
-            // float inside inline content is not blockified by the box tree yet
-            // and stays where it is (a roadmap gap of its own).
-            if fside != 0 && block == 1 {
+            // `af-flow` is 0 AND `bm-float` is not. A float inside inline content
+            // too (P3.13 inline floats S3): `display` made it an outer-inline
+            // atomic, `pa_gather` keeps its placeholder, `text_pass` writes its
+            // anchor and the paragraph's own `bl-inline-floats` places it.
+            if fside != 0 {
                 flow = 0;
             }
             let mut scrolls = 0;
@@ -6109,6 +6151,13 @@ impl Document {
                             lmetrics: &mut port::Cells, last_base: &mut port::Cells) {
         let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
         if round::rd_is_inline_block(&mut boxes, model, b) != 1 {
+            self.boxes = Some((boxes, kids, root));
+            return;
+        }
+        // AND NOT A FLOAT (P3.13 inline floats S3): it is laid out by its
+        // paragraph's `bl-inline-floats`, beside the line and not on it, so
+        // its height is no line's business and its row keeps its font's.
+        if para::pa_float_box(facts, model, b) == 1 {
             self.boxes = Some((boxes, kids, root));
             return;
         }
@@ -6253,7 +6302,7 @@ impl Document {
             let mut cps = port::Cells::new();
             let mut owner = port::Cells::new();
             let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
-            let got = para::pa_gather(&mut boxes, &mut kids, facts,
+            let got = para::pa_gather_floats(&mut boxes, &mut kids, facts, model,
                                       &mut self.nodes, &mut self.text, b,
                                       &mut cps, &mut owner);
             self.boxes = Some((boxes, kids, root));
@@ -6394,6 +6443,10 @@ impl Document {
                 port::cells_push(&mut owidths, w);
             }
             para::pa_object_widths(&mut cps, &mut buf, &mut owner, &mut owidths);
+            // AND AN INLINE FLOAT'S PLACEHOLDER NO ADVANCE AT ALL (P3.13
+            // inline floats S3): it marks the float's anchor and takes no
+            // room on the line -- the line is banded round the float instead.
+            para::pa_float_objects(&mut cps, &mut buf, &mut owner, facts, model);
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             let mut letters = port::Cells::new();
             let mut words = port::Cells::new();
@@ -6445,6 +6498,34 @@ impl Document {
                 port::cells_set(intr, b * intrinsic::in_stride() + intrinsic::in_min(), lo);
                 let hi = intrinsic::in_para_max(&mut cps, &mut buf, &mut imeas);
                 port::cells_set(intr, b * intrinsic::in_stride() + intrinsic::in_max(), hi);
+                // AND ITS INLINE FLOATS (P3.13 inline floats S3), whose
+                // placeholders measured nothing: the paragraph is at least as
+                // wide as its widest float, and its widest line is its text
+                // with every float beside it.
+                let mut pmin = port::cells_at(intr, b * intrinsic::in_stride() + intrinsic::in_min());
+                let mut pmax = port::cells_at(intr, b * intrinsic::in_stride() + intrinsic::in_max());
+                let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+                for i in 0..port::cells_len(&cps) {
+                    let fb = port::cells_at(&owner, i);
+                    if port::cells_at(&cps, i) != para::pa_object()
+                        || para::pa_float_box(facts, model, fb) != 1
+                    {
+                        continue;
+                    }
+                    let fmin = intrinsic::in_inner(&mut boxes, &mut kids, facts, model, intr, fb,
+                                                   intrinsic::in_min());
+                    let fmax = intrinsic::in_inner(&mut boxes, &mut kids, facts, model, intr, fb,
+                                                   intrinsic::in_max());
+                    let omin = intrinsic::in_outer(model, fb, fmin);
+                    if omin > pmin {
+                        pmin = omin;
+                    }
+                    let omax = intrinsic::in_outer(model, fb, fmax);
+                    pmax += omax;
+                }
+                self.boxes = Some((boxes, kids, root));
+                port::cells_set(intr, b * intrinsic::in_stride() + intrinsic::in_min(), pmin);
+                port::cells_set(intr, b * intrinsic::in_stride() + intrinsic::in_max(), pmax);
             }
             let mut count = para::pa_lines_indent(&mut cps, &mut buf, avail, &mut out, indent);
             // AND BESIDE A FLOAT (P3.13 S4): the previous round's bands for this
@@ -6538,6 +6619,27 @@ impl Document {
             }
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             para::pa_trim_spacing(&mut cps, &mut buf, &mut letters, &mut out);
+            // AND WHERE EACH INLINE FLOAT IS ANCHORED (P3.13 inline floats
+            // S3): the line its placeholder fell on, paragraph-wide as
+            // `lines` and `heights` count them, and the advance before it
+            // there -- the first line's `text-indent` included, which
+            // `pa_anchor_before` leaves to its caller. REWRITTEN EVERY PASS,
+            // as `autoBlock` is: a banded pass moves the placeholder, and the
+            // float follows it next round.
+            for i in 0..port::cells_len(&cps) {
+                let fb = port::cells_at(&owner, i);
+                if port::cells_at(&cps, i) != para::pa_object()
+                    || para::pa_float_box(facts, model, fb) != 1
+                {
+                    continue;
+                }
+                let aline = para::pa_anchor_line(&mut out, i);
+                let mut before = para::pa_anchor_before(&mut buf, &mut out, i);
+                if aline == 0 {
+                    before += indent;
+                }
+                blocklayout::bm_set_anchor(model, fb, aline, before);
+            }
             // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927). BESIDE A
             // FLOAT (P3.13), in the line's own band, exactly as the glyphs are.
             {
@@ -7215,7 +7317,14 @@ impl Document {
         for b in 0..n {
             let el = self.box_at(e, b, boxtree::bf_el());
             let mut kind = paint::pa_block();
-            if self.box_at(e, b, boxtree::bf_outer()) == display::ot_inline() {
+            // AN INLINE FLOAT PAINTS AS THE BLOCK §9.7 MAKES IT (P3.13 inline
+            // floats S3): the box tree keeps it outer-inline only to anchor
+            // it, and `pa_inline` would paint its background in its
+            // paragraph's line boxes as well as at step 5, and its text in
+            // its parent's lines.
+            if self.box_at(e, b, boxtree::bf_outer()) == display::ot_inline()
+                && !self.floats(el)
+            {
                 kind = paint::pa_inline();
             }
             // AND A REPLACED ELEMENT IS `pa_replaced`, WHICH IS THE OTHER HALF
@@ -8250,7 +8359,13 @@ impl Document {
                 let (mut boxes, kids, root) = self.boxes.take().unwrap();
                 let atomic = para::pa_atomic_box(&mut boxes, b);
                 self.boxes = Some((boxes, kids, root));
-                if atomic == 1 && self.image_of(el).2 {
+                // NOT A FLOAT'S (P3.13 inline floats S3): its placeholder
+                // sits on the line with no advance and must not make it a
+                // picture's height tall, so its row keeps its font's -- the
+                // strut of its own lines.
+                if atomic == 1 && blocklayout::bm_at(model, b, blocklayout::bm_float()) == 0
+                    && self.image_of(el).2
+                {
                     let bs = blocklayout::bm_at(model, b, blocklayout::bm_block_size());
                     if sizing::sz_is_auto(bs) == 0 {
                         let hgt = bs

@@ -1444,6 +1444,49 @@ func TestAnObjectIsAsWideAsItsBox(t *testing.T) {
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 4), 10, "and a box with no width keeps the font's")
 }
 
+func TestAnInlineFloatsPlaceholderHasNoAdvance(t *testing.T) {
+	var run *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var owner *port.Cells = port.NewCells()
+	var widths *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	pushLetters(run, 2)
+	port.CellsPush(run, para.PaObject())
+	port.CellsPush(run, para.PaObject())
+	port.CellsPush(run, para.PaObject())
+	port.CellsPush(owner, 1)
+	port.CellsPush(owner, 1)
+	port.CellsPush(owner, 2)
+	port.CellsPush(owner, 3)
+	port.CellsPush(owner, 4)
+	port.CellsPush(widths, 0)
+	port.CellsPush(widths, 0)
+	port.CellsPush(widths, 4000)
+	port.CellsPush(widths, 300)
+	port.CellsPush(widths, 200)
+	var b int32 = 0
+	for b < 5 {
+		if b == 2 {
+			adjoin.AfPush(facts, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		} else if b == 4 {
+			adjoin.AfPush(facts, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		} else {
+			adjoin.AfPush(facts, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		}
+		blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+		b += 1
+	}
+	blocklayout.BmSetFloat(model, 2, 1)
+	shapeEvenly(buf, run, 10)
+	para.PaObjectWidths(run, buf, owner, widths)
+	port.AssertEq(t, para.PaFloatObjects(run, buf, owner, facts, model), 1, "one float zeroed")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 2), 0, "the float's placeholder takes nothing")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 3), 300, "an atomic keeps its box's width")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 4), 200, "and so does an abspos box's object")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 10, "and the letters are as they were")
+}
+
 func TestAWrappedTabIsMeasuredFromItsLine(t *testing.T) {
 	var text *port.Cells = port.NewCells()
 	var buf *port.Cells = port.NewCells()

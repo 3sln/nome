@@ -94,6 +94,42 @@ pub fn pa_object_widths(text: &mut crate::port::Cells, mut buf: &mut crate::port
     }
     return got;
 }
+pub fn pa_float_box(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether `box` is a FLOAT inside inline content (P3.13 inline
+    // floats): out of the flow and `bm-float` not nought -- the test
+    // `bl-layout` makes, since `af-flow` alone is an abspos box too.
+    if r#box < 0 {
+        return 0;
+    }
+    if af_at(facts, r#box, af_flow()) != 0 {
+        return 0;
+    }
+    if bm_at(model, r#box, bm_float()) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn pa_float_objects(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells) -> i32 {
+    // Every inline float's placeholder given NO advance (P3.13 inline
+    // floats S3), after `pa-object-widths` -- which would give a float
+    // with a width its margin box, and one without the font's own
+    // `.notdef`. A float takes no room on its line: the line is banded
+    // round it next round instead. Answers how many glyphs it zeroed.
+    let n: i32 = sh_buffer_len(buf);
+    let mut i: i32 = 0;
+    let mut got: i32 = 0;
+    while i < n {
+        let c: i32 = sh_cluster_at(buf, i);
+        if crate::port::cells_at(text, c) == pa_object() {
+            if pa_float_box(facts, model, crate::port::cells_at(owner, c)) == 1 {
+                sh_set_advance(buf, i, 0);
+                got += 1;
+            }
+        }
+        i += 1;
+    }
+    return got;
+}
 pub fn pa_context(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Whether this box establishes an inline formatting context: every
     // in-flow child inline, and at least one of them.
@@ -207,17 +243,77 @@ pub(crate) fn pa_walk(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     }
     return crate::port::cells_len(para);
 }
+pub(crate) fn pa_walk_floats(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, r#box: i32, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
+    // `pa-walk`, and the same walk line for line but for one case:
+    // A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):
+    // out of the flow, but its position in the text is its ANCHOR, so
+    // it is gathered as an object character the host gives no advance
+    // (`pa-float-objects`) and never descended into -- its contents are
+    // its own formatting context's. TWO WALKS AND NOT A FLAG: the old
+    // gather has no `model` to hand, and Rust will not take one arena
+    // twice in a call to stand in for it.
+    let n: i32 = bx_at(boxes, r#box, bf_count());
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, r#box, k);
+        if pa_float_box(facts, model, kid) == 1 {
+            crate::port::cells_push(para, pa_object());
+            crate::port::cells_push(owner, kid);
+        }
+        if af_at(facts, kid, af_flow()) == 1 {
+            if pa_atomic_box(boxes, kid) == 1 {
+                crate::port::cells_push(para, pa_object());
+                crate::port::cells_push(owner, kid);
+            } else {
+                let el: i32 = bx_at(boxes, kid, bf_el());
+                if el >= 0 {
+                    if node_at(nodes, el, nf_kind()) == nk_text() {
+                        pa_copy(nodes, text, el, kid, para, owner);
+                    }
+                }
+                if el >= 0 {
+                    if node_at(nodes, el, nf_kind()) == nk_element() {
+                        if node_at(nodes, el, nf_tag()) == tag_br() {
+                            crate::port::cells_push(para, pa_br());
+                            crate::port::cells_push(owner, kid);
+                        }
+                        if node_at(nodes, el, nf_tag()) == tag_wbr() {
+                            crate::port::cells_push(para, pa_wbr());
+                            crate::port::cells_push(owner, kid);
+                        }
+                    }
+                }
+                pa_walk_floats(boxes, kids, facts, model, nodes, text, kid, para, owner);
+            }
+        }
+        k += 1;
+    }
+    return crate::port::cells_len(para);
+}
 pub fn pa_gather(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, r#box: i32, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
     // The paragraph one inline formatting context holds: its code
     // points in `para`, and the box each came from in `owner`. Answers
     // how many code points -- which is what the caller hands the
-    // shaper.
+    // shaper. No inline float is gathered -- see `pa-gather-floats`.
     crate::port::cells_drop(para, 0);
     crate::port::cells_drop(owner, 0);
     if r#box < 0 {
         return 0;
     }
     return pa_walk(boxes, kids, facts, nodes, text, r#box, para, owner);
+}
+pub fn pa_gather_floats(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, r#box: i32, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
+    // `pa-gather` with each inline float's placeholder (P3.13 inline
+    // floats S3): `model` is asked only which out-of-flow kids are
+    // floats, each gathered as one object character with its float as
+    // owner. A second function and not a new argument, so a host that
+    // has not taken inline floats yet keeps the old gather unchanged.
+    crate::port::cells_drop(para, 0);
+    crate::port::cells_drop(owner, 0);
+    if r#box < 0 {
+        return 0;
+    }
+    return pa_walk_floats(boxes, kids, facts, model, nodes, text, r#box, para, owner);
 }
 pub fn pa_ws_mode(collapse: i32, wrap: i32) -> i32 {
     // `white-space`'s six modes from its two longhands, css-text-4's
@@ -1523,30 +1619,35 @@ pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
         while c < end {
             if crate::port::cells_at(text, c) == pa_object() {
                 let ab: i32 = crate::port::cells_at(owner, c);
+                // NOT A FLOAT'S PLACEHOLDER (P3.13 inline floats
+                // S3): `bl-inline-floats` places the float itself,
+                // and its line holds nothing of it.
                 if pa_atomic_box(boxes, ab) == 1 {
-                    if pa_outer_inline(model, ab) > 0 {
-                        if pa_run_extent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
-                            let x: i32 = crate::port::cells_at(ext, 0) + bm_at(model, ab, bm_margin_inline_start());
-                            let w: i32 = bm_at(model, ab, bm_inline_size()) + (bm_at(model, ab, bm_edges_inline_start()) + bm_at(model, ab, bm_edges_inline_end()));
-                            let mt: i32 = bm_at(model, ab, bm_margin_block_start());
-                            let h: i32 = pa_metric_at(metrics, ab, 2) - (mt + bm_at(model, ab, bm_margin_block_end()));
-                            let base: i32 = ((y0 + pa_line_top_of(out, owner, metrics, r#box, lbs, i)) + pa_box_baseline_of(out, owner, metrics, r#box, i, ab, lbs)) + crate::port::cells_at(cum, i);
-                            // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
-                            // (D944): its margin box is the row's line
-                            // height and its baseline sits the row's ascent
-                            // below the margin box's top. An image's ascent
-                            // is its whole margin box, so this is the old
-                            // `base - margin-bottom - height`; an inline
-                            // block's is its last line's baseline -- and its
-                            // block size is `auto` in the model, which the
-                            // old sum read as a height.
-                            crate::port::cells_push(atomics, ab);
-                            crate::port::cells_push(atomics, r#box);
-                            crate::port::cells_push(atomics, x);
-                            crate::port::cells_push(atomics, (base - pa_metric_at(metrics, ab, 0)) + mt);
-                            crate::port::cells_push(atomics, w);
-                            crate::port::cells_push(atomics, h);
-                            got += 1;
+                    if bm_at(model, ab, bm_float()) == 0 {
+                        if pa_outer_inline(model, ab) > 0 {
+                            if pa_run_extent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
+                                let x: i32 = crate::port::cells_at(ext, 0) + bm_at(model, ab, bm_margin_inline_start());
+                                let w: i32 = bm_at(model, ab, bm_inline_size()) + (bm_at(model, ab, bm_edges_inline_start()) + bm_at(model, ab, bm_edges_inline_end()));
+                                let mt: i32 = bm_at(model, ab, bm_margin_block_start());
+                                let h: i32 = pa_metric_at(metrics, ab, 2) - (mt + bm_at(model, ab, bm_margin_block_end()));
+                                let base: i32 = ((y0 + pa_line_top_of(out, owner, metrics, r#box, lbs, i)) + pa_box_baseline_of(out, owner, metrics, r#box, i, ab, lbs)) + crate::port::cells_at(cum, i);
+                                // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
+                                // (D944): its margin box is the row's line
+                                // height and its baseline sits the row's ascent
+                                // below the margin box's top. An image's ascent
+                                // is its whole margin box, so this is the old
+                                // `base - margin-bottom - height`; an inline
+                                // block's is its last line's baseline -- and its
+                                // block size is `auto` in the model, which the
+                                // old sum read as a height.
+                                crate::port::cells_push(atomics, ab);
+                                crate::port::cells_push(atomics, r#box);
+                                crate::port::cells_push(atomics, x);
+                                crate::port::cells_push(atomics, (base - pa_metric_at(metrics, ab, 0)) + mt);
+                                crate::port::cells_push(atomics, w);
+                                crate::port::cells_push(atomics, h);
+                                got += 1;
+                            }
                         }
                     }
                 }

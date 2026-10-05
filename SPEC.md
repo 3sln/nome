@@ -753,6 +753,16 @@ This stage owns:
   (§2.0) usable at all. It is a first-class requirement of this design rather
   than a CSS feature we happen to support. `ALGORITHMS.md` §2.1 has the
   implementation notes.
+
+  **A float inside inline content stays where it is in the box tree** — an
+  outer-inline atomic among its paragraph's inline children, its inner display
+  `flow-root` — though CSS 2.1 §9.7 blockifies it. That is an implementation
+  device and not a claim about its display: it keeps §9.2.1's invariant that a
+  block container's in-flow children are all block-level or all inline-level
+  (no anonymous block is split around the float), and it puts a placeholder in
+  the paragraph's text, which advances nothing and whose position is the
+  float's ANCHOR. Layout places the float from that anchor and paints it as the
+  block it is (P3.13 inline floats, D983–D985).
 * **The viewport is the page box, and the three viewport-unit families are
   one.** `vw` and friends resolve against the page area of the medium being
   projected onto. CSS Values 4 separates the *small*, *large* and *dynamic*
@@ -898,7 +908,16 @@ each paragraph against round *n−1*'s bands, round 0 against none, and the text
 is broken again only when the bands changed. That is feedback BETWEEN rounds,
 like the page assignments, and not a stage revisited inside one: a paragraph's
 lines cannot know a float's band before layout has placed the float, so the
-first round lays out unbanded lines and the next one corrects them. A round is
+first round lays out unbanded lines and the next one corrects them.
+
+**A float inside inline content adds nothing to what is carried** (P3.13 inline
+floats, D985). Its ANCHOR — the line its placeholder fell on and the advance
+before it there — is produced by the SAME round's text stage and read by that
+round's layout, which places the float from it; the paragraph's own floats then
+band it in the next round exactly as any other float does. A banded break can
+move the placeholder to another line, and the float follows it a round later:
+that movement is part of the fixpoint and is seen through the band digests, so
+the state vector below is unchanged. A round is
 still a pure function of the `Document`, the medium and the previous round's
 state, which is what makes the loop replayable from any round and what lets a
 cache key be the round number.

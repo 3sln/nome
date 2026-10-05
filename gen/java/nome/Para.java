@@ -81,6 +81,42 @@ public final class Para {
         }
         return got;
     }
+    public static int paFloatBox(nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // Whether `box` is a FLOAT inside inline content (P3.13 inline
+        // floats): out of the flow and `bm-float` not nought -- the test
+        // `bl-layout` makes, since `af-flow` alone is an abspos box too.
+        if (box < 0) {
+            return 0;
+        }
+        if (Adjoin.afAt(facts, box, Adjoin.afFlow()) != 0) {
+            return 0;
+        }
+        if (Blocklayout.bmAt(model, box, Blocklayout.bmFloat()) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int paFloatObjects(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, nome.Port.Cells facts, nome.Port.Cells model) {
+        // Every inline float's placeholder given NO advance (P3.13 inline
+        // floats S3), after `pa-object-widths` -- which would give a float
+        // with a width its margin box, and one without the font's own
+        // `.notdef`. A float takes no room on its line: the line is banded
+        // round it next round instead. Answers how many glyphs it zeroed.
+        int n = Shape.shBufferLen(buf);
+        int i = 0;
+        int got = 0;
+        while (i < n) {
+            int c = Shape.shClusterAt(buf, i);
+            if (nome.Port.cellsAt(text, c) == paObject()) {
+                if (paFloatBox(facts, model, nome.Port.cellsAt(owner, c)) == 1) {
+                    Shape.shSetAdvance(buf, i, 0);
+                    got += 1;
+                }
+            }
+            i += 1;
+        }
+        return got;
+    }
     public static int paContext(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int box) {
         // Whether this box establishes an inline formatting context: every
         // in-flow child inline, and at least one of them.
@@ -194,17 +230,77 @@ public final class Para {
         }
         return nome.Port.cellsLen(para);
     }
+    public static int paWalkFloats(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells nodes, nome.Port.Cells text, int box, nome.Port.Cells para, nome.Port.Cells owner) {
+        // `pa-walk`, and the same walk line for line but for one case:
+        // A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):
+        // out of the flow, but its position in the text is its ANCHOR, so
+        // it is gathered as an object character the host gives no advance
+        // (`pa-float-objects`) and never descended into -- its contents are
+        // its own formatting context's. TWO WALKS AND NOT A FLAG: the old
+        // gather has no `model` to hand, and Rust will not take one arena
+        // twice in a call to stand in for it.
+        int n = Boxtree.bxAt(boxes, box, Boxtree.bfCount());
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, box, k);
+            if (paFloatBox(facts, model, kid) == 1) {
+                nome.Port.cellsPush(para, paObject());
+                nome.Port.cellsPush(owner, kid);
+            }
+            if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
+                if (paAtomicBox(boxes, kid) == 1) {
+                    nome.Port.cellsPush(para, paObject());
+                    nome.Port.cellsPush(owner, kid);
+                } else {
+                    int el = Boxtree.bxAt(boxes, kid, Boxtree.bfEl());
+                    if (el >= 0) {
+                        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkText()) {
+                            paCopy(nodes, text, el, kid, para, owner);
+                        }
+                    }
+                    if (el >= 0) {
+                        if (Dom.nodeAt(nodes, el, Dom.nfKind()) == Dom.nkElement()) {
+                            if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagBr()) {
+                                nome.Port.cellsPush(para, paBr());
+                                nome.Port.cellsPush(owner, kid);
+                            }
+                            if (Dom.nodeAt(nodes, el, Dom.nfTag()) == Tags.tagWbr()) {
+                                nome.Port.cellsPush(para, paWbr());
+                                nome.Port.cellsPush(owner, kid);
+                            }
+                        }
+                    }
+                    paWalkFloats(boxes, kids, facts, model, nodes, text, kid, para, owner);
+                }
+            }
+            k += 1;
+        }
+        return nome.Port.cellsLen(para);
+    }
     public static int paGather(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells nodes, nome.Port.Cells text, int box, nome.Port.Cells para, nome.Port.Cells owner) {
         // The paragraph one inline formatting context holds: its code
         // points in `para`, and the box each came from in `owner`. Answers
         // how many code points -- which is what the caller hands the
-        // shaper.
+        // shaper. No inline float is gathered -- see `pa-gather-floats`.
         nome.Port.cellsDrop(para, 0);
         nome.Port.cellsDrop(owner, 0);
         if (box < 0) {
             return 0;
         }
         return paWalk(boxes, kids, facts, nodes, text, box, para, owner);
+    }
+    public static int paGatherFloats(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells nodes, nome.Port.Cells text, int box, nome.Port.Cells para, nome.Port.Cells owner) {
+        // `pa-gather` with each inline float's placeholder (P3.13 inline
+        // floats S3): `model` is asked only which out-of-flow kids are
+        // floats, each gathered as one object character with its float as
+        // owner. A second function and not a new argument, so a host that
+        // has not taken inline floats yet keeps the old gather unchanged.
+        nome.Port.cellsDrop(para, 0);
+        nome.Port.cellsDrop(owner, 0);
+        if (box < 0) {
+            return 0;
+        }
+        return paWalkFloats(boxes, kids, facts, model, nodes, text, box, para, owner);
     }
     public static int paWsMode(int collapse, int wrap) {
         // `white-space`'s six modes from its two longhands, css-text-4's
@@ -1510,30 +1606,35 @@ public final class Para {
             while (c < end) {
                 if (nome.Port.cellsAt(text, c) == paObject()) {
                     int ab = nome.Port.cellsAt(owner, c);
+                    // NOT A FLOAT'S PLACEHOLDER (P3.13 inline floats
+                    // S3): `bl-inline-floats` places the float itself,
+                    // and its line holds nothing of it.
                     if (paAtomicBox(boxes, ab) == 1) {
-                        if (paOuterInline(model, ab) > 0) {
-                            if (paRunExtent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1) {
-                                int x = nome.Port.cellsAt(ext, 0) + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginInlineStart());
-                                int w = Blocklayout.bmAt(model, ab, Blocklayout.bmInlineSize()) + (Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineEnd()));
-                                int mt = Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockStart());
-                                int h = paMetricAt(metrics, ab, 2) - (mt + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockEnd()));
-                                int base = ((y0 + paLineTopOf(out, owner, metrics, box, lbs, i)) + paBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)) + nome.Port.cellsAt(cum, i);
-                                // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
-                                // (D944): its margin box is the row's line
-                                // height and its baseline sits the row's ascent
-                                // below the margin box's top. An image's ascent
-                                // is its whole margin box, so this is the old
-                                // `base - margin-bottom - height`; an inline
-                                // block's is its last line's baseline -- and its
-                                // block size is `auto` in the model, which the
-                                // old sum read as a height.
-                                nome.Port.cellsPush(atomics, ab);
-                                nome.Port.cellsPush(atomics, box);
-                                nome.Port.cellsPush(atomics, x);
-                                nome.Port.cellsPush(atomics, (base - paMetricAt(metrics, ab, 0)) + mt);
-                                nome.Port.cellsPush(atomics, w);
-                                nome.Port.cellsPush(atomics, h);
-                                got += 1;
+                        if (Blocklayout.bmAt(model, ab, Blocklayout.bmFloat()) == 0) {
+                            if (paOuterInline(model, ab) > 0) {
+                                if (paRunExtent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1) {
+                                    int x = nome.Port.cellsAt(ext, 0) + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginInlineStart());
+                                    int w = Blocklayout.bmAt(model, ab, Blocklayout.bmInlineSize()) + (Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, ab, Blocklayout.bmEdgesInlineEnd()));
+                                    int mt = Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockStart());
+                                    int h = paMetricAt(metrics, ab, 2) - (mt + Blocklayout.bmAt(model, ab, Blocklayout.bmMarginBlockEnd()));
+                                    int base = ((y0 + paLineTopOf(out, owner, metrics, box, lbs, i)) + paBoxBaselineOf(out, owner, metrics, box, i, ab, lbs)) + nome.Port.cellsAt(cum, i);
+                                    // THE BORDER BOX FROM THE BOX'S OWN METRICS ROW
+                                    // (D944): its margin box is the row's line
+                                    // height and its baseline sits the row's ascent
+                                    // below the margin box's top. An image's ascent
+                                    // is its whole margin box, so this is the old
+                                    // `base - margin-bottom - height`; an inline
+                                    // block's is its last line's baseline -- and its
+                                    // block size is `auto` in the model, which the
+                                    // old sum read as a height.
+                                    nome.Port.cellsPush(atomics, ab);
+                                    nome.Port.cellsPush(atomics, box);
+                                    nome.Port.cellsPush(atomics, x);
+                                    nome.Port.cellsPush(atomics, (base - paMetricAt(metrics, ab, 0)) + mt);
+                                    nome.Port.cellsPush(atomics, w);
+                                    nome.Port.cellsPush(atomics, h);
+                                    got += 1;
+                                }
                             }
                         }
                     }

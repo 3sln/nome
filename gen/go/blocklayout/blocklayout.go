@@ -1853,11 +1853,20 @@ func blContain(facts *port.Cells, model *port.Cells, flts *port.Cells, box int32
 	// of every float it placed -- `from` is the first of its own rows,
 	// so a float its caller placed before it does not count. Under its
 	// `max-height` like any other auto height.
+	//
+	// AND `auto` IS THE CASCADE'S AS WELL AS THE MODEL'S (P3.13 inline
+	// floats S3): the text pass writes a paragraph's measured height
+	// into `bm-block-size` (`autoBlock`), so a flow-root PARAGRAPH --
+	// an `overflow: hidden` block of text with a float in it -- reads as
+	// sized there. `af-height-auto` is what the author said, the same
+	// reason `stretch` asks it (D947).
 	if adjoin.AfAt(facts, box, adjoin.AfBfc()) != 1 {
 		return bsize
 	}
 	if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
-		return bsize
+		if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) != 1 {
+			return bsize
+		}
 	}
 	var low int32 = floats.FlLowest(flts, from)
 	var hi int32 = bmBlockMaxOf(model, box)

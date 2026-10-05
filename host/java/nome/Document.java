@@ -1137,10 +1137,11 @@ public final class Document {
             nome.Blocklayout.bmSetFloat(model, row, fside);
             // AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
             // waited behind: `bl-layout` places a child as a float only when
-            // `af-flow` is 0 AND `bm-float` is not. Only a BLOCK-LEVEL box -- a
-            // float inside inline content is not blockified by the box tree yet
-            // and stays where it is (a roadmap gap of its own).
-            if (fside != 0 && block == 1) {
+            // `af-flow` is 0 AND `bm-float` is not. A float inside inline content
+            // too (P3.13 inline floats S3): `display` made it an outer-inline
+            // atomic, `paGather` keeps its placeholder, `textPass` writes its
+            // anchor and the paragraph's own `bl-inline-floats` places it.
+            if (fside != 0) {
                 flow = 0;
             }
             int scrolls = 0;
@@ -1202,6 +1203,12 @@ public final class Document {
             nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells intr,
             nome.Port.Cells lmetrics, nome.Port.Cells lastBase) {
         if (nome.Round.rdIsInlineBlock(boxes, model, b) != 1) {
+            return;
+        }
+        // AND NOT A FLOAT (P3.13 inline floats S3): it is laid out by its
+        // paragraph's `bl-inline-floats`, beside the line and not on it, so
+        // its height is no line's business and its row keeps its font's.
+        if (nome.Para.paFloatBox(facts, model, b) == 1) {
             return;
         }
         int el = nome.Boxtree.bxAt(boxes, b, nome.Boxtree.bfEl());
@@ -1325,7 +1332,7 @@ public final class Document {
             }
             nome.Port.Cells cps = nome.Port.newCells();
             nome.Port.Cells owner = nome.Port.newCells();
-            if (nome.Para.paGather(boxes, boxKids, facts, nodes, text, b, cps,
+            if (nome.Para.paGatherFloats(boxes, boxKids, facts, model, nodes, text, b, cps,
                     owner) == 0) {
                 continue;
             }
@@ -1438,6 +1445,10 @@ public final class Document {
                 nome.Port.cellsPush(owidths, nome.Para.paOuterInline(model, ob));
             }
             nome.Para.paObjectWidths(cps, buf, owner, owidths);
+            // AND AN INLINE FLOAT'S PLACEHOLDER NO ADVANCE AT ALL (P3.13
+            // inline floats S3): it marks the float's anchor and takes no
+            // room on the line -- the line is banded round the float instead.
+            nome.Para.paFloatObjects(cps, buf, owner, facts, model);
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             nome.Port.Cells letters = nome.Port.newCells();
             nome.Port.Cells words = nome.Port.newCells();
@@ -1476,6 +1487,30 @@ public final class Document {
                     nome.Intrinsic.inParaMin(cps, buf, imeas));
                 nome.Port.cellsSet(intr, b * nome.Intrinsic.inStride() + nome.Intrinsic.inMax(),
                     nome.Intrinsic.inParaMax(cps, buf, imeas));
+                // AND ITS INLINE FLOATS (P3.13 inline floats S3), whose
+                // placeholders measured nothing: the paragraph is at least as
+                // wide as its widest float, and its widest line is its text
+                // with every float beside it.
+                int pmin = nome.Port.cellsAt(intr, b * nome.Intrinsic.inStride() + nome.Intrinsic.inMin());
+                int pmax = nome.Port.cellsAt(intr, b * nome.Intrinsic.inStride() + nome.Intrinsic.inMax());
+                for (int i = 0; i < nome.Port.cellsLen(cps); i++) {
+                    int fb = nome.Port.cellsAt(owner, i);
+                    if (nome.Port.cellsAt(cps, i) != nome.Para.paObject()
+                            || nome.Para.paFloatBox(facts, model, fb) != 1) {
+                        continue;
+                    }
+                    int fmin = nome.Intrinsic.inInner(boxes, boxKids, facts, model, intr, fb,
+                        nome.Intrinsic.inMin());
+                    int fmax = nome.Intrinsic.inInner(boxes, boxKids, facts, model, intr, fb,
+                        nome.Intrinsic.inMax());
+                    int omin = nome.Intrinsic.inOuter(model, fb, fmin);
+                    if (omin > pmin) {
+                        pmin = omin;
+                    }
+                    pmax += nome.Intrinsic.inOuter(model, fb, fmax);
+                }
+                nome.Port.cellsSet(intr, b * nome.Intrinsic.inStride() + nome.Intrinsic.inMin(), pmin);
+                nome.Port.cellsSet(intr, b * nome.Intrinsic.inStride() + nome.Intrinsic.inMax(), pmax);
             }
             int count = nome.Para.paLinesIndent(cps, buf, avail, out, indent);
             // AND BESIDE A FLOAT (P3.13 S4): the previous round's bands for this
@@ -1561,6 +1596,26 @@ public final class Document {
             }
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             nome.Para.paTrimSpacing(cps, buf, letters, out);
+            // AND WHERE EACH INLINE FLOAT IS ANCHORED (P3.13 inline floats
+            // S3): the line its placeholder fell on, paragraph-wide as
+            // `lines` and `heights` count them, and the advance before it
+            // there -- the first line's `text-indent` included, which
+            // `paAnchorBefore` leaves to its caller. REWRITTEN EVERY PASS, as
+            // `autoBlock` is: a banded pass moves the placeholder, and the
+            // float follows it next round.
+            for (int i = 0; i < nome.Port.cellsLen(cps); i++) {
+                int fb = nome.Port.cellsAt(owner, i);
+                if (nome.Port.cellsAt(cps, i) != nome.Para.paObject()
+                        || nome.Para.paFloatBox(facts, model, fb) != 1) {
+                    continue;
+                }
+                int aline = nome.Para.paAnchorLine(out, i);
+                int before = nome.Para.paAnchorBefore(buf, out, i);
+                if (aline == 0) {
+                    before += indent;
+                }
+                nome.Blocklayout.bmSetAnchor(model, fb, aline, before);
+            }
             // AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927). BESIDE A
             // FLOAT (P3.13), in the line's own band, exactly as the glyphs are.
             {
@@ -2289,7 +2344,13 @@ public final class Document {
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
             int kind = nome.Paint.paBlock();
-            if (boxAt(e, b, nome.Boxtree.bfOuter()) == nome.Display.otInline()) {
+            // AN INLINE FLOAT PAINTS AS THE BLOCK §9.7 MAKES IT (P3.13 inline
+            // floats S3): the box tree keeps it outer-inline only to anchor
+            // it, and `paInline` would paint its background in its
+            // paragraph's line boxes as well as at step 5, and its text in
+            // its parent's lines.
+            if (boxAt(e, b, nome.Boxtree.bfOuter()) == nome.Display.otInline()
+                    && !floats(el)) {
                 kind = nome.Paint.paInline();
             }
             // AND A REPLACED ELEMENT IS `paReplaced`, WHICH IS THE OTHER HALF OF
@@ -3783,6 +3844,34 @@ public final class Document {
     /// two-hundred pixel picture offered at `2x` is a hundred CSS pixels across,
     /// and a caller that sized a box from the header alone would draw every
     /// high-density image at twice the size the page asked for.
+    /**
+     * Whether `float` takes effect on an element (P3.13 inline floats S3):
+     * `left` or `right`, and not on an out-of-flow box (CSS 2.1 §9.7) or a
+     * flex or grid item (css-flexbox-1 §4, css-grid-1 §5.2) -- the same
+     * three exclusions `layoutFacts` makes for `bm-float`. Asked where no
+     * box model is to hand: the display arena and the paint arena.
+     */
+    boolean floats(int el) {
+        if (el < 0 || nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) != nome.Dom.nkElement()) {
+            return false;
+        }
+        switch (value(el, "float").trim()) {
+            case "left": case "right": break;
+            default: return false;
+        }
+        switch (value(el, "position").trim()) {
+            case "absolute": case "fixed": return false;
+        }
+        int p = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
+        if (p >= 0 && nome.Dom.nodeAt(nodes, p, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
+            switch (value(p, "display").trim()) {
+                case "flex": case "inline-flex": case "grid": case "inline-grid":
+                    return false;
+            }
+        }
+        return true;
+    }
+
     /** A replaced element's used width and height (D926); see the Go host's `replacedSize`. */
     int[] replacedSize(int el, int wv, int hv) {
         int[] nat = imageOf(el);
@@ -4606,6 +4695,19 @@ public final class Document {
                 nome.Port.cellsSet(out, el * nome.Display.dpSize()
                     + nome.Display.dpCaptionSide(), nome.Display.cpBottom());
             }
+            // AND A FLOAT INSIDE INLINE CONTENT IS AN ATOMIC (P3.13 inline
+            // floats S3): CSS 2.1 §9.7 blockifies a float, and the box tree
+            // keeps it OUTER-INLINE where it is -- its placeholder in the
+            // text is its anchor, and §9.2.1's all-block-or-all-inline
+            // invariant is kept -- so only the INNER half is blockified,
+            // `flow` to `flow-root`, the inline-block shape `paAtomicBox`
+            // already treats as one box.
+            if (nome.Port.cellsAt(out, el * nome.Display.dpSize()) == nome.Display.otInline()
+                    && nome.Port.cellsAt(out, el * nome.Display.dpSize() + 1) == nome.Display.itFlow()
+                    && floats(el)) {
+                nome.Port.cellsSet(out, el * nome.Display.dpSize() + 1,
+                    nome.Display.itFlowRoot());
+            }
         }
         // AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
         // D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no
@@ -4996,8 +5098,13 @@ public final class Document {
                 }
             }
             // AN ATOMIC INLINE WITH A SIZE IS ITS MARGIN BOX (D927); see the Go
-            // host's `lineMetrics`.
-            if (el >= 0 && nome.Para.paAtomicBox(boxes, b) == 1 && imageOf(el)[2] != 0) {
+            // host's `lineMetrics`. NOT A FLOAT'S (P3.13 inline floats S3):
+            // its placeholder sits on the line with no advance and must not
+            // make it a picture's height tall, so its row keeps its font's --
+            // the strut of its own lines.
+            if (el >= 0 && nome.Para.paAtomicBox(boxes, b) == 1
+                    && nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmFloat()) == 0
+                    && imageOf(el)[2] != 0) {
                 int bs = nome.Blocklayout.bmAt(model, b, nome.Blocklayout.bmBlockSize());
                 if (nome.Sizing.szIsAuto(bs) == 0) {
                     int hgt = bs

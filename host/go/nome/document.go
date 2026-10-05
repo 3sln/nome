@@ -1009,6 +1009,34 @@ type Image struct {
 // element with a picture -- `sz-replaced` and `sz-replaced-height` over its
 // natural size, whose ratio is the same two numbers (D926) -- and the computed
 // ones otherwise, or where either property is a percentage.
+// floats is whether `float` takes effect on an element (P3.13 inline floats
+// S3): `left` or `right`, and not on an out-of-flow box (CSS 2.1 §9.7) or a
+// flex or grid item (css-flexbox-1 §4, css-grid-1 §5.2) -- the same three
+// exclusions `LayoutFacts` makes for `bm-float`. Asked where no box model
+// is to hand: the display arena and the paint arena.
+func (d *Document) floats(el int32) bool {
+	if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
+		return false
+	}
+	switch strings.TrimSpace(d.Value(el, "float")) {
+	case "left", "right":
+	default:
+		return false
+	}
+	switch strings.TrimSpace(d.Value(el, "position")) {
+	case "absolute", "fixed":
+		return false
+	}
+	if p := dom.NodeAt(d.Nodes, el, dom.NfParent()); p >= 0 &&
+		dom.NodeAt(d.Nodes, p, dom.NfKind()) == dom.NkElement() {
+		switch strings.TrimSpace(d.Value(p, "display")) {
+		case "flex", "inline-flex", "grid", "inline-grid":
+			return false
+		}
+	}
+	return true
+}
+
 func (d *Document) replacedSize(el, wv, hv int32) (int32, int32) {
 	nw, nh, ok := d.ImageOf(el)
 	if !ok || strings.Contains(d.Value(el, "width"), "%") ||
@@ -3385,6 +3413,17 @@ func (d *Document) Display(e *Engine) *port.Cells {
 			port.CellsSet(disp, el*display.DpSize()+display.DpCaptionSide(),
 				display.CpBottom())
 		}
+		// AND A FLOAT INSIDE INLINE CONTENT IS AN ATOMIC (P3.13 inline floats
+		// S3): CSS 2.1 §9.7 blockifies a float, and the box tree keeps it
+		// OUTER-INLINE where it is -- its placeholder in the text is its
+		// anchor, and §9.2.1's all-block-or-all-inline invariant is kept --
+		// so only the INNER half is blockified, `flow` to `flow-root`, the
+		// inline-block shape `pa-atomic-box` already treats as one box.
+		if port.CellsAt(disp, el*display.DpSize()) == display.OtInline() &&
+			port.CellsAt(disp, el*display.DpSize()+1) == display.ItFlow() &&
+			d.floats(el) {
+			port.CellsSet(disp, el*display.DpSize()+1, display.ItFlowRoot())
+		}
 	}
 	// AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
 	// D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no
@@ -3731,10 +3770,11 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		blocklayout.BmSetFloat(model, row, fside)
 		// AND A FLOAT LEAVES THE FLOW (P3.13 S4), which is the switch S1-S3
 		// waited behind: `bl-layout` places a child as a float only when
-		// `af-flow` is 0 AND `bm-float` is not. Only a BLOCK-LEVEL box -- a
-		// float inside inline content is not blockified by the box tree yet
-		// and stays where it is (a roadmap gap of its own).
-		if fside != 0 && block == 1 {
+		// `af-flow` is 0 AND `bm-float` is not. A float inside inline content
+		// too (P3.13 inline floats S3): `Display` made it an outer-inline
+		// atomic, `pa-gather` keeps its placeholder, `TextPass` writes its
+		// anchor and the paragraph's own `bl-inline-floats` places it.
+		if fside != 0 {
 			flow = 0
 		}
 		scrolls := int32(0)
@@ -3886,6 +3926,12 @@ func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
 func (d *Document) inlineBlockMetrics(b int32, facts, model, lines, heights,
 	intr, lmetrics, lastBase *port.Cells) {
 	if round.RdIsInlineBlock(d.boxes, model, b) != 1 {
+		return
+	}
+	// AND NOT A FLOAT (P3.13 inline floats S3): it is laid out by its
+	// paragraph's `bl-inline-floats`, beside the line and not on it, so its
+	// height is no line's business and its row keeps its font's.
+	if para.PaFloatBox(facts, model, b) == 1 {
 		return
 	}
 	el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
@@ -4331,7 +4377,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			continue
 		}
 		cps, owner := port.NewCells(), port.NewCells()
-		if para.PaGather(d.boxes, d.boxKids, facts, d.Nodes, d.Text, b,
+		if para.PaGatherFloats(d.boxes, d.boxKids, facts, model, d.Nodes, d.Text, b,
 			cps, owner) == 0 {
 			continue
 		}
@@ -4456,6 +4502,10 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			port.CellsPush(owidths, para.PaOuterInline(model, ob))
 		}
 		para.PaObjectWidths(cps, buf, owner, owidths)
+		// AND AN INLINE FLOAT'S PLACEHOLDER NO ADVANCE AT ALL (P3.13 inline
+		// floats S3): it marks the float's anchor and takes no room on the
+		// line -- the line is banded round the float instead.
+		para.PaFloatObjects(cps, buf, owner, facts, model)
 		// AND `letter-spacing` AND `word-spacing` (D891), which no host read:
 		// each character's own inline's, added to the ADVANCES, so the line
 		// breaker below measures with them.
@@ -4502,6 +4552,29 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				intrinsic.InParaMin(cps, buf, imeas))
 			port.CellsSet(intr, b*intrinsic.InStride()+intrinsic.InMax(),
 				intrinsic.InParaMax(cps, buf, imeas))
+			// AND ITS INLINE FLOATS (P3.13 inline floats S3), whose
+			// placeholders measured nothing: the paragraph is at least as
+			// wide as its widest float, and its widest line is its text with
+			// every float beside it.
+			pmin := port.CellsAt(intr, b*intrinsic.InStride()+intrinsic.InMin())
+			pmax := port.CellsAt(intr, b*intrinsic.InStride()+intrinsic.InMax())
+			for i := int32(0); i < port.CellsLen(cps); i++ {
+				fb := port.CellsAt(owner, i)
+				if port.CellsAt(cps, i) != para.PaObject() ||
+					para.PaFloatBox(facts, model, fb) != 1 {
+					continue
+				}
+				fmin := intrinsic.InInner(d.boxes, d.boxKids, facts, model, intr, fb,
+					intrinsic.InMin())
+				fmax := intrinsic.InInner(d.boxes, d.boxKids, facts, model, intr, fb,
+					intrinsic.InMax())
+				if o := intrinsic.InOuter(model, fb, fmin); o > pmin {
+					pmin = o
+				}
+				pmax += intrinsic.InOuter(model, fb, fmax)
+			}
+			port.CellsSet(intr, b*intrinsic.InStride()+intrinsic.InMin(), pmin)
+			port.CellsSet(intr, b*intrinsic.InStride()+intrinsic.InMax(), pmax)
 		}
 		count := para.PaLinesIndent(cps, buf, avail, out, indent)
 		// AND BESIDE A FLOAT (P3.13 S4): the previous round's bands for this
@@ -4593,6 +4666,25 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// AND NO LETTER SPACING AT A LINE'S END (D909), css-text-3 §9.2 --
 		// which only now, with the lines broken, has an end to take it off.
 		para.PaTrimSpacing(cps, buf, letters, out)
+		// AND WHERE EACH INLINE FLOAT IS ANCHORED (P3.13 inline floats S3):
+		// the line its placeholder fell on, paragraph-wide as `lines` and
+		// `heights` count them, and the advance before it there -- the first
+		// line's `text-indent` included, which `pa-anchor-before` leaves to
+		// its caller. REWRITTEN EVERY PASS, as `autoBlock` is: a banded pass
+		// moves the placeholder, and the float follows it next round.
+		for i := int32(0); i < port.CellsLen(cps); i++ {
+			fb := port.CellsAt(owner, i)
+			if port.CellsAt(cps, i) != para.PaObject() ||
+				para.PaFloatBox(facts, model, fb) != 1 {
+				continue
+			}
+			aline := para.PaAnchorLine(out, i)
+			before := para.PaAnchorBefore(buf, out, i)
+			if aline == 0 {
+				before += indent
+			}
+			blocklayout.BmSetAnchor(model, fb, aline, before)
+		}
 		// AND WHERE EACH ATOMIC INLINE LANDED ON ITS LINE (D927), which block
 		// layout never sees: `rd-place-atomics` gives each a placement inside
 		// this paragraph's once the paragraph has one.
@@ -5091,7 +5183,12 @@ func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
 		kind := paint.PaBlock()
-		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtInline() {
+		// AN INLINE FLOAT PAINTS AS THE BLOCK §9.7 MAKES IT (P3.13 inline
+		// floats S3): the box tree keeps it outer-inline only to anchor it,
+		// and `pa-inline` would paint its background in its paragraph's line
+		// boxes as well as at step 5, and its text in its parent's lines.
+		if boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtInline() &&
+			!d.floats(el) {
 			kind = paint.PaInline()
 		}
 		// AND A REPLACED ELEMENT IS `pa-replaced`, WHICH IS THE OTHER HALF OF WHAT
@@ -6711,7 +6808,11 @@ func (d *Document) lineMetrics(n int32, fs *faceSet, model *port.Cells) *port.Ce
 		// no baseline, so §10.8.1 puts its bottom margin edge on the line's and
 		// the whole box above it; its `line-height` row is its own height,
 		// which is what makes its leading nought.
-		if el >= 0 && para.PaAtomicBox(d.boxes, b) == 1 {
+		// NOT A FLOAT'S (P3.13 inline floats S3): its placeholder sits on
+		// the line with no advance and must not make it a picture's height
+		// tall, so its row keeps its font's -- the strut of its own lines.
+		if el >= 0 && para.PaAtomicBox(d.boxes, b) == 1 &&
+			blocklayout.BmAt(model, b, blocklayout.BmFloat()) == 0 {
 			if _, _, ok := d.ImageOf(el); ok {
 				if bs := blocklayout.BmAt(model, b, blocklayout.BmBlockSize()); sizing.SzIsAuto(bs) == 0 {
 					hgt := bs + blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()) +

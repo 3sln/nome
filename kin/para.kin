@@ -58,7 +58,8 @@
                                       bm-edges-inline-start bm-edges-inline-end
                                       bm-edges-block-start bm-edges-block-end
                                       bm-margin-inline-start
-                                      bm-margin-block-start bm-margin-block-end]]
+                                      bm-margin-block-start bm-margin-block-end
+                                      bm-float]]
             [nome.sizing :refer [sz-is-auto]]
             [nome.linebox :refer [lb-stride lb-count lb-height
                                   lb-baseline-from-top
@@ -151,6 +152,37 @@
                         (set got (+ got 1))))))))
             (set seen (sh-cluster-at buf i))
             (set i (+ i 1))))
+    (return got)))
+
+(defn ^:pub ^I32 pa-float-box [^Cells facts ^Cells model ^I32 box]
+  (comment "Whether `box` is a FLOAT inside inline content (P3.13 inline")
+  (comment "floats): out of the flow and `bm-float` not nought -- the test")
+  (comment "`bl-layout` makes, since `af-flow` alone is an abspos box too.")
+  (if (< box 0)
+    (return 0))
+  (if (!= (af-at facts box (af-flow)) 0)
+    (return 0))
+  (if (== (bm-at model box (bm-float)) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pa-float-objects [^Cells text ^:mut ^Cells buf ^Cells owner
+                                   ^Cells facts ^Cells model]
+  (comment "Every inline float's placeholder given NO advance (P3.13 inline")
+  (comment "floats S3), after `pa-object-widths` -- which would give a float")
+  (comment "with a width its margin box, and one without the font's own")
+  (comment "`.notdef`. A float takes no room on its line: the line is banded")
+  (comment "round it next round instead. Answers how many glyphs it zeroed.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 got 0]
+    (while (< i n)
+      (do (let [^I32 c (sh-cluster-at buf i)]
+            (if (== (cells-at text c) (pa-object))
+              (if (== (pa-float-box facts model (cells-at owner c)) 1)
+                (do (sh-set-advance buf i 0)
+                    (set got (+ got 1))))))
+          (set i (+ i 1))))
     (return got)))
 
 (defn ^:pub ^I32 pa-context [^Cells boxes ^Cells kids ^Cells facts ^I32 box]
@@ -261,18 +293,84 @@
           (set k (+ k 1))))
     (return (cells-len para))))
 
+(defn ^I32 pa-walk-floats [^Cells boxes ^Cells kids ^Cells facts
+                           ^Cells model ^Cells nodes ^Cells text ^I32 box
+                           ^:mut ^Cells para ^:mut ^Cells owner]
+  (comment "`pa-walk`, and the same walk line for line but for one case:")
+  (comment "A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):")
+  (comment "out of the flow, but its position in the text is its ANCHOR, so")
+  (comment "it is gathered as an object character the host gives no advance")
+  (comment "(`pa-float-objects`) and never descended into -- its contents are")
+  (comment "its own formatting context's. TWO WALKS AND NOT A FLAG: the old")
+  (comment "gather has no `model` to hand, and Rust will not take one arena")
+  (comment "twice in a call to stand in for it.")
+  (let [^I32 n (bx-at boxes box (bf-count))
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (pa-float-box facts model kid) 1)
+              (do (cells-push para (pa-object))
+                  (cells-push owner kid)))
+            (if (== (af-at facts kid (af-flow)) 1)
+              ;; AN ATOMIC INLINE IS ONE CODE POINT AND NO DESCENT (D701).
+              ;; Its own contents are its own inline formatting context, so
+              ;; walking into it would gather an inline-block's text into its
+              ;; parent's paragraph -- which this did until the atomic case
+              ;; existed, and which a law now refuses.
+              (if (== (pa-atomic-box boxes kid) 1)
+                (do (cells-push para (pa-object))
+                    (cells-push owner kid))
+                (do (let [^I32 el (bx-at boxes kid (bf-el))]
+                      (if (>= el 0)
+                        (if (== (node-at nodes el (nf-kind)) (nk-text))
+                          (pa-copy nodes text el kid para owner)))
+                      ;; A `<br>` IS A FORCED BREAK AND A `<wbr>` A BREAK
+                      ;; OPPORTUNITY (D863), which HTML's sheet says as
+                      ;; `display-outside: newline` and `break-opportunity`
+                      ;; -- values nome does not have. Written as SENTINELS
+                      ;; here and made characters by `pa-white-space`, AFTER
+                      ;; collapsing, which would otherwise take the break
+                      ;; for source formatting.
+                      (if (>= el 0)
+                        (if (== (node-at nodes el (nf-kind)) (nk-element))
+                          (do (if (== (node-at nodes el (nf-tag)) (tag-br))
+                                (do (cells-push para (pa-br))
+                                    (cells-push owner kid)))
+                              (if (== (node-at nodes el (nf-tag)) (tag-wbr))
+                                (do (cells-push para (pa-wbr))
+                                    (cells-push owner kid)))))))
+                    (pa-walk-floats boxes kids facts model nodes text kid
+                                    para owner)))))
+          (set k (+ k 1))))
+    (return (cells-len para))))
+
 (defn ^:pub ^I32 pa-gather [^Cells boxes ^Cells kids ^Cells facts
                             ^Cells nodes ^Cells text ^I32 box
                             ^:mut ^Cells para ^:mut ^Cells owner]
   (comment "The paragraph one inline formatting context holds: its code")
   (comment "points in `para`, and the box each came from in `owner`. Answers")
   (comment "how many code points -- which is what the caller hands the")
-  (comment "shaper.")
+  (comment "shaper. No inline float is gathered -- see `pa-gather-floats`.")
   (cells-drop para 0)
   (cells-drop owner 0)
   (if (< box 0)
     (return 0))
   (return (pa-walk boxes kids facts nodes text box para owner)))
+
+(defn ^:pub ^I32 pa-gather-floats [^Cells boxes ^Cells kids ^Cells facts
+                                   ^Cells model ^Cells nodes ^Cells text
+                                   ^I32 box ^:mut ^Cells para
+                                   ^:mut ^Cells owner]
+  (comment "`pa-gather` with each inline float's placeholder (P3.13 inline")
+  (comment "floats S3): `model` is asked only which out-of-flow kids are")
+  (comment "floats, each gathered as one object character with its float as")
+  (comment "owner. A second function and not a new argument, so a host that")
+  (comment "has not taken inline floats yet keeps the old gather unchanged.")
+  (cells-drop para 0)
+  (cells-drop owner 0)
+  (if (< box 0)
+    (return 0))
+  (return (pa-walk-floats boxes kids facts model nodes text box para owner)))
 
 ;; -------------------------------------------------------- the white space
 
@@ -1588,7 +1686,11 @@
         (while (< c end)
           (do (if (== (cells-at text c) (pa-object))
                 (let [^I32 ab (cells-at owner c)]
+                  (comment "NOT A FLOAT'S PLACEHOLDER (P3.13 inline floats")
+                  (comment "S3): `bl-inline-floats` places the float itself,")
+                  (comment "and its line holds nothing of it.")
                   (if (== (pa-atomic-box boxes ab) 1)
+                   (if (== (bm-at model ab (bm-float)) 0)
                     (if (> (pa-outer-inline model ab) 0)
                       (if (== (pa-run-extent text buf out owner ab i lx stretch
                                              ext) 1)
@@ -1621,7 +1723,7 @@
                                                  mt))
                           (cells-push atomics w)
                           (cells-push atomics h)
-                          (set got (+ got 1))))))))
+                          (set got (+ got 1)))))))))
               (set c (+ c 1))))
         (set i (+ i 1))))
     (return got)))

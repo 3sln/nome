@@ -1412,6 +1412,49 @@ public static class Paratest {
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 4), 10, "and a box with no width keeps the font's");
     }
     [Xunit.Fact]
+    public static void TestAnInlineFloatsPlaceholderHasNoAdvance() {
+        nome.Port.Cells run = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells owner = nome.Port.NewCells();
+        nome.Port.Cells widths = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        PushLetters(run, 2);
+        nome.Port.CellsPush(run, Para.PaObject());
+        nome.Port.CellsPush(run, Para.PaObject());
+        nome.Port.CellsPush(run, Para.PaObject());
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 1);
+        nome.Port.CellsPush(owner, 2);
+        nome.Port.CellsPush(owner, 3);
+        nome.Port.CellsPush(owner, 4);
+        nome.Port.CellsPush(widths, 0);
+        nome.Port.CellsPush(widths, 0);
+        nome.Port.CellsPush(widths, 4000);
+        nome.Port.CellsPush(widths, 300);
+        nome.Port.CellsPush(widths, 200);
+        int b = 0;
+        while (b < 5) {
+            if (b == 2) {
+                Adjoin.AfPush(facts, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            } else if (b == 4) {
+                Adjoin.AfPush(facts, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            } else {
+                Adjoin.AfPush(facts, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            }
+            Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+            b += 1;
+        }
+        Blocklayout.BmSetFloat(model, 2, 1);
+        ShapeEvenly(buf, run, 10);
+        Para.PaObjectWidths(run, buf, owner, widths);
+        nome.Port.AssertEq(Para.PaFloatObjects(run, buf, owner, facts, model), 1, "one float zeroed");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 2), 0, "the float's placeholder takes nothing");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 3), 300, "an atomic keeps its box's width");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 4), 200, "and so does an abspos box's object");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 10, "and the letters are as they were");
+    }
+    [Xunit.Fact]
     public static void TestAWrappedTabIsMeasuredFromItsLine() {
         nome.Port.Cells text = nome.Port.NewCells();
         nome.Port.Cells buf = nome.Port.NewCells();

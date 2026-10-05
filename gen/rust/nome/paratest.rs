@@ -1424,6 +1424,49 @@ fn test_an_object_is_as_wide_as_its_box() {
     crate::port::assert_eq(sh_advance_at(buf, 4), 10, "and a box with no width keeps the font's");
 }
 #[test]
+fn test_an_inline_floats_placeholder_has_no_advance() {
+    let run: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let owner: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let widths: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_letters(run, 2);
+    crate::port::cells_push(run, pa_object());
+    crate::port::cells_push(run, pa_object());
+    crate::port::cells_push(run, pa_object());
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 1);
+    crate::port::cells_push(owner, 2);
+    crate::port::cells_push(owner, 3);
+    crate::port::cells_push(owner, 4);
+    crate::port::cells_push(widths, 0);
+    crate::port::cells_push(widths, 0);
+    crate::port::cells_push(widths, 4000);
+    crate::port::cells_push(widths, 300);
+    crate::port::cells_push(widths, 200);
+    let mut b: i32 = 0;
+    while b < 5 {
+        if b == 2 {
+            af_push(facts, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        } else if b == 4 {
+            af_push(facts, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        } else {
+            af_push(facts, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        }
+        bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        b += 1;
+    }
+    bm_set_float(model, 2, 1);
+    shape_evenly(buf, run, 10);
+    pa_object_widths(run, buf, owner, widths);
+    crate::port::assert_eq(pa_float_objects(run, buf, owner, facts, model), 1, "one float zeroed");
+    crate::port::assert_eq(sh_advance_at(buf, 2), 0, "the float's placeholder takes nothing");
+    crate::port::assert_eq(sh_advance_at(buf, 3), 300, "an atomic keeps its box's width");
+    crate::port::assert_eq(sh_advance_at(buf, 4), 200, "and so does an abspos box's object");
+    crate::port::assert_eq(sh_advance_at(buf, 1), 10, "and the letters are as they were");
+}
+#[test]
 fn test_a_wrapped_tab_is_measured_from_its_line() {
     let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();

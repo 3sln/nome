@@ -6666,6 +6666,148 @@ func main() {
 			check("and a float wider than the block after it sets the width",
 				got, "253.125")
 		}
+
+		// --- P3.13 INLINE FLOATS S3: A FLOAT INSIDE INLINE CONTENT. The box
+		// tree keeps it outer-inline (inner `flow-root`), its placeholder
+		// takes no advance and marks its ANCHOR, `TextPass` writes the line
+		// and the advance before it each pass, and the paragraph's own
+		// `bl-inline-floats` places it: on its anchor's line if it fits
+		// beside what precedes it there, else at the next line's top. The
+		// paragraph is banded by it next round (S2), so the text it
+		// precedes on its line wraps round it too. `ifl`/`ifr` are 100px
+		// (75pt) by 50px spans.
+		ifl := `<span style="float:left;width:100px;height:50px"></span>`
+		ifr := `<span style="float:right;width:100px;height:50px"></span>`
+		check("an inline float at a paragraph's start pushes its line past it",
+			first(`<p>`+ifl+`ab</p>`), "75 607.08984375")
+		// AND ONE AFTER `ab ` FITS ON ITS LINE, so the WHOLE line moves past
+		// it, the text before the anchor included -- as a browser draws it.
+		check("and one mid-line that fits moves the whole line past it",
+			first(`<p>ab `+ifl+`cd</p>`), "75 607.08984375")
+		// AN END FLOAT, right-aligned: `ab` ends at the float, 478.125 - 75
+		// - 14.015625, exactly as beside a block-level end float (D980).
+		check("and a right-aligned line ends at an inline end float",
+			first(`<p style="width:auto;text-align:right">ab`+ifr+`</p>`),
+			"389.109375 607.08984375")
+		// ANCHORED ON THE THIRD LINE, after two `<br>`s: a 30px (22.5pt)
+		// float at that line's top bands the third and fourth 15pt lines
+		// and not the fifth.
+		{
+			var xs []float64
+			var ys []float64
+			for _, p := range tms(`<p>ab<br>cd<br><span style="float:left;width:100px;height:30px"></span>` +
+				long + `</p>`) {
+				if len(ys) == 0 || ys[len(ys)-1] != p[1] {
+					ys, xs = append(ys, p[1]), append(xs, p[0])
+				} else if p[0] < xs[len(xs)-1] {
+					xs[len(xs)-1] = p[0]
+				}
+			}
+			got := "none"
+			if len(xs) > 4 {
+				got = fmt.Sprint(xs[0], " ", xs[1], " ", xs[2], " ", xs[3], " ", xs[4])
+			}
+			check("and a float anchored on a later line bands from that line",
+				got, "0 0 75 75 0")
+		}
+		// A FLOAT TOO WIDE FOR WHAT PRECEDES IT goes to the NEXT line's top:
+		// 395px (296.25pt) after `ab ` does not fit the 300pt line, so the
+		// float's top is one 15pt line lower than the same float anchored
+		// at the start -- and the first line is not banded at all.
+		{
+			wide := `<span style="float:left;width:395px;height:50px;background-color:#00ff00"></span>`
+			_, yStart, _, ok1 := rectOf(`<p>` + wide + `ab</p>`)
+			_, yAfter, _, ok2 := rectOf(`<p>ab ` + wide + `cd</p>`)
+			got := "no fill"
+			if ok1 && ok2 {
+				got = fmt.Sprint(yStart-yAfter, " ", first(`<p>ab `+wide+`cd</p>`), " ",
+					first(`<p>`+wide+`ab</p>`))
+			}
+			check("and one that does not fit beside its line drops to the next",
+				got, "15 0 607.08984375 0 569.58984375")
+		}
+		// A FLOW-ROOT PARAGRAPH IS BANDED BY ITS OWN FLOAT (S2) ...
+		check("and a flow-root paragraph wraps its own inline float",
+			first(`<p style="overflow:hidden">`+ifl+`ab</p>`), "75 607.08984375")
+		// ... AND CONTAINS IT (§10.6.7), though the text pass wrote its
+		// height into the model: `cd` starts below the 50px (37.5pt) float
+		// and not one 15pt line down. The float is the flow root's own, so
+		// `cd` is not banded by it either way.
+		{
+			t := tms(`<p style="overflow:hidden">` + ifl + `ab</p><p>cd</p>`)
+			got := "none"
+			if len(t) > 0 {
+				// THE LAST LINE'S FIRST RUN: a `Tm` per run, not per line.
+				k := len(t) - 1
+				for k > 0 && t[k-1][1] == t[k][1] {
+					k--
+				}
+				got = fmt.Sprint(t[k][0], " ", t[k][1])
+			}
+			check("and a flow-root paragraph's height contains its inline float",
+				got, "0 569.58984375")
+		}
+		// AND A SHRINK-TO-FIT CONTAINER COUNTS THE FLOAT IN ITS PARAGRAPH'S
+		// max-content: `ab` and the float side by side, 89.015625pt, so the
+		// container's background starts at 478.125 - 89.015625, the float
+		// fits beside `ab` and the line moves past it, to 389.109375 + 75.
+		// THE TEXT ALONE CANNOT TELL (the plan's own row): without the float
+		// in the paragraph's size the container is `ab` wide, the float drops
+		// a line, and `ab` lands at 478.125 - 14.015625 -- the same x.
+		{
+			body := `<div style="float:right;background-color:#00ff00"><p style="width:auto">ab` +
+				ifl + `</p></div>`
+			x0, _, _, ok := rectOf(body)
+			got := "no fill"
+			if ok {
+				got = fmt.Sprint(x0, " ", first(body))
+			}
+			check("and a paragraph's intrinsic width counts its inline float",
+				got, "389.109375 464.109375 607.08984375")
+		}
+		// AND THE FIRST LINE'S `text-indent` PRECEDES A FLOAT AT ITS START:
+		// a 350px (262.5pt) float fits a 300pt line alone, and not after a
+		// 100px (75pt) indent, so it drops one 15pt line.
+		{
+			wide := `<span style="float:left;width:350px;height:50px;background-color:#00ff00"></span>`
+			_, yPlain, _, ok1 := rectOf(`<p>` + wide + `ab</p>`)
+			_, yIndent, _, ok2 := rectOf(`<p style="text-indent:100px">` + wide + `ab</p>`)
+			got := "no fill"
+			if ok1 && ok2 {
+				got = fmt.Sprint(yPlain - yIndent)
+			}
+			check("and the first line's text-indent comes before the float",
+				got, "15")
+		}
+		// AN INLINE FLOAT WITH TEXT OF ITS OWN is its own paragraph, drawn
+		// once and in its own box: `x` at the float's corner, `ab` past it.
+		check("and an inline float's own text is drawn in the float",
+			fmt.Sprint(tms(`<p><span style="float:left;width:100px;font:16px A;line-height:20px">x</span>ab</p>`)),
+			"[[0 607.08984375] [75 607.08984375] [81.6796875 607.08984375]]")
+		// AND ITS BACKGROUND IS PAINTED ONCE, at step 5 as a float -- not
+		// again in its paragraph's line boxes as an inline box's would be.
+		check("and an inline float's background is painted once",
+			fmt.Sprint(len(regexp.MustCompile(` m\n`).FindAll(dtDoc(`<p><span style="float:left;`+
+				`width:100px;height:50px;background-color:#00ff00"></span>ab</p>`), -1))),
+			"1")
+		{
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/t/"
+			cfg.Resolver("https", func(u string) resources.Outcome {
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			})
+			g := nomeapi.New(cfg)
+			d := g.Expand(`<html><head><style>` + fontCSS +
+				`body{margin:0;display:contents}p{font:16px A;line-height:20px;width:400px;margin:0}` +
+				`</style></head><body><p>ab ` + ifl + long + `</p></body></html>`)
+			d.Resolve(g)
+			pr := g.Project(d, nomeapi.Medium{
+				Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+				Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+			})
+			check("and a document with an inline float settles in at most three rounds",
+				fmt.Sprint(pr.Settled(), pr.Rounds() <= 3), "true true")
+		}
 	}
 
 	total := pass + fail
