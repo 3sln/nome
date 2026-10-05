@@ -6,7 +6,7 @@ package nome;
 
 public final class Blocklayout {
     public static int bmStride() {
-        return 58;
+        return 60;
     }
     public static int bmMarginBlockStart() {
         return 0;
@@ -154,6 +154,12 @@ public final class Blocklayout {
     }
     public static int bmGridRowtab() {
         return 57;
+    }
+    public static int bmAnchorLine() {
+        return 58;
+    }
+    public static int bmAnchorBefore() {
+        return 59;
     }
     public static int bmCount(nome.Port.Cells model) {
         return nome.Port.cellsLen(model) / bmStride();
@@ -554,6 +560,8 @@ public final class Blocklayout {
         nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, 0);
         nome.Port.cellsPush(model, -1);
+        nome.Port.cellsPush(model, -1);
+        nome.Port.cellsPush(model, 0);
         return row;
     }
     public static int bmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -599,6 +607,14 @@ public final class Blocklayout {
         // 2 `end`. A host skips this for a flex item, a grid item or an
         // out-of-flow box -- `float` has no effect on any of the three.
         nome.Port.cellsSet(model, (box * bmStride()) + bmFloat(), side);
+        return box;
+    }
+    public static int bmSetAnchor(nome.Port.Cells model, int box, int line, int before) {
+        // Where a float inside inline content is anchored: the paragraph
+        // line its placeholder fell on (-1, none) and the inline advance
+        // before it on that line.
+        nome.Port.cellsSet(model, (box * bmStride()) + bmAnchorLine(), line);
+        nome.Port.cellsSet(model, (box * bmStride()) + bmAnchorBefore(), before);
         return box;
     }
     public static int bmSetBaselines(nome.Port.Cells model, int box, int first, int last) {
@@ -1561,20 +1577,21 @@ public final class Blocklayout {
         // parent's: the used margin-start and its own inline-start edges.
         return Lu.luAdd(blInlineOffset(model, kid, avail, dir), Lu.luClamp(bmAt(model, kid, bmEdgesInlineStart())));
     }
-    public static int blFloatKid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int kid, int avail, int top, int kind, int mode, int dir) {
-        // A FLOAT, laid out on its own and kept in the arena (CSS 2.1
-        // §9.5): its margin box goes where `fl-add` says -- as high as
-        // it can at or below `top`, then as far to its side as it can --
-        // and its fragment is buffered at that spot plus its margins. It
-        // takes no room in the flow: `content` and the struts are the
-        // caller's and this touches neither. `clear` on a float moves its
-        // top first, the same rule a block's clearance is.
-        int f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, kind, mode, dir);
+    public static int blFloatWidth(nome.Port.Cells frags, nome.Port.Cells model, int kid, int f) {
+        // A laid-out float's MARGIN-BOX inline size: §9.5.1 zeroes an
+        // `auto` margin, which `bl-margin` already does.
+        return Lu.luAdd(Lu.luAdd(blMargin(bmAt(model, kid, bmMarginInlineStart())), Fragment.frAt(frags, f, Fragment.ffInlineSize())), blMargin(bmAt(model, kid, bmMarginInlineEnd())));
+    }
+    public static int blFloatAt(nome.Port.Cells frags, nome.Port.Cells kidbuf, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int box, int kid, int f, int avail, int top) {
+        // A float ALREADY LAID OUT as fragment `f`, kept in the arena: its
+        // margin box goes where `fl-add` says -- as high as it can at or
+        // below `top`, then as far to its side as it can -- and its
+        // fragment is buffered at that spot plus its margins. `clear` on a
+        // float moves its top first, the same rule a block's clearance is.
         int mis = blMargin(bmAt(model, kid, bmMarginInlineStart()));
-        int mie = blMargin(bmAt(model, kid, bmMarginInlineEnd()));
         int mbs = blMargin(bmAt(model, kid, bmMarginBlockStart()));
         int mbe = blMargin(bmAt(model, kid, bmMarginBlockEnd()));
-        int w = Lu.luAdd(Lu.luAdd(mis, Fragment.frAt(frags, f, Fragment.ffInlineSize())), mie);
+        int w = blFloatWidth(frags, model, kid, f);
         int h = Lu.luAdd(Lu.luAdd(mbs, Fragment.frAt(frags, f, Fragment.ffBlockSize())), mbe);
         int side = bmAt(model, kid, bmFloat()) - 1;
         int cw = Adjoin.afAt(facts, kid, Adjoin.afClear());
@@ -1588,6 +1605,71 @@ public final class Blocklayout {
         int fb = Floats.flBlockStart(flts, row);
         blBuffer(kidbuf, f, Lu.luAdd(Lu.luAdd(Lu.luClamp(bmAt(model, box, bmEdgesInlineStart())), fi), mis), Lu.luAdd(fb, mbs));
         return f;
+    }
+    public static int blFloatKid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int kid, int avail, int top, int kind, int mode, int dir) {
+        // A FLOAT, laid out on its own and kept in the arena (CSS 2.1
+        // §9.5) by `bl-float-at`. It takes no room in the flow: `content`
+        // and the struts are the caller's and this touches neither.
+        int f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, kind, mode, dir);
+        return blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, top);
+    }
+    public static int blAnchorTop(nome.Port.Cells flts, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells model, int box, int kid, int w, int avail, int top, int from) {
+        // Where a float anchored on one of this fragment's lines may start:
+        // that line's top -- `top` plus the heights of the lines before it
+        // from `from` -- when what precedes the anchor and the float fit
+        // the line's band together, else the next line's top.
+        int first = blLineFirst(lines, box);
+        int line = bmAt(model, kid, bmAnchorLine());
+        int lt = Lu.luAdd(top, blLinesSpan(heights, first, from, line - from));
+        int lh = blLineHeightAt(heights, first, line);
+        int need = Lu.luAdd(bmAt(model, kid, bmAnchorBefore()), w);
+        if (need <= Floats.flBandWidth(flts, lt, Lu.luAdd(lt, lh), avail)) {
+            return lt;
+        }
+        return Lu.luAdd(lt, lh);
+    }
+    public static int blInlineFloatsIn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int parent, int avail, int top, int from, int count, int kind, int mode, int dir) {
+        // `bl-inline-floats`' walk over one inline box's children, into
+        // every inline box and never into an atomic one -- an
+        // inline-block's floats are its own context's. Answers how many
+        // floats it placed.
+        int n = Boxtree.bxAt(boxes, parent, Boxtree.bfCount());
+        int placed = 0;
+        int k = 0;
+        while (k < n) {
+            int kid = Boxtree.bxKid(boxes, kids, parent, k);
+            if (Boxtree.bxAt(boxes, kid, Boxtree.bfOuter()) == Display.otInline()) {
+                if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 0) {
+                    if (bmAt(model, kid, bmFloat()) != 0) {
+                        int line = bmAt(model, kid, bmAnchorLine());
+                        // ONLY A FLOAT ANCHORED ON THIS FRAGMENT'S OWN
+                        // LINES: one on an earlier page was placed there,
+                        // and one past the lines taken goes with them.
+                        if (line >= from) {
+                            if (line < (from + count)) {
+                                int f = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, Lu.luNone(), -1, kind, mode, dir);
+                                int w = blFloatWidth(frags, model, kid, f);
+                                int at = blAnchorTop(flts, lines, heights, model, box, kid, w, avail, top, from);
+                                blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, at);
+                                placed += 1;
+                            }
+                        }
+                    }
+                } else if (Boxtree.bxAt(boxes, kid, Boxtree.bfInner()) == Display.itFlow()) {
+                    int deeper = blInlineFloatsIn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, avail, top, from, count, kind, mode, dir);
+                    placed += deeper;
+                }
+            }
+            k += 1;
+        }
+        return placed;
+    }
+    public static int blInlineFloats(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int top, int from, int count, int kind, int mode, int dir) {
+        // Every float inside paragraph `box`'s inline content anchored on
+        // the `count` lines from `from` this fragment takes, placed in the
+        // arena with `top` the content's block start in the box's frame and
+        // `avail` its content width. Answers how many.
+        return blInlineFloatsIn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, box, avail, top, from, count, kind, mode, dir);
     }
     public static int blContain(nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, int box, int bsize, int topEdge, int endEdge, int from) {
         // CSS 2.1 §10.6.7: the root of a block formatting context with an
@@ -2689,6 +2771,20 @@ public final class Blocklayout {
                 parafrom = start;
                 paralines = taken;
             }
+        }
+        if (blLineCount(lines, box) > 0) {
+            int qtotal = blLineCount(lines, box);
+            int qavail = blContentAvail(model, box, isize);
+            int qfrom = blResume(tokens, box);
+            int qcount = 0;
+            if (paralines < 0) {
+                qcount = qtotal - qfrom;
+            } else {
+                qfrom = parafrom;
+                qcount = paralines;
+            }
+            int qn = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, qavail, topEdge, qfrom, qcount, kind, mode, dir);
+            floated += qn;
         }
         if (retreat >= 0) {
             if (retreat != stopped) {

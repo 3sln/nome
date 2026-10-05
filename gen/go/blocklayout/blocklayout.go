@@ -22,7 +22,7 @@ import (
 )
 
 func BmStride() int32 {
-	return 58
+	return 60
 }
 
 func BmMarginBlockStart() int32 {
@@ -219,6 +219,14 @@ func BmFloat() int32 {
 
 func BmGridRowtab() int32 {
 	return 57
+}
+
+func BmAnchorLine() int32 {
+	return 58
+}
+
+func BmAnchorBefore() int32 {
+	return 59
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -641,6 +649,8 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, 0)
 	port.CellsPush(model, 0)
 	port.CellsPush(model, -1)
+	port.CellsPush(model, -1)
+	port.CellsPush(model, 0)
 	return row
 }
 
@@ -692,6 +702,15 @@ func BmSetFloat(model *port.Cells, box int32, side int32) int32 {
 	// 2 `end`. A host skips this for a flex item, a grid item or an
 	// out-of-flow box -- `float` has no effect on any of the three.
 	port.CellsSet(model, (box*BmStride())+BmFloat(), side)
+	return box
+}
+
+func BmSetAnchor(model *port.Cells, box int32, line int32, before int32) int32 {
+	// Where a float inside inline content is anchored: the paragraph
+	// line its placeholder fell on (-1, none) and the inline advance
+	// before it on that line.
+	port.CellsSet(model, (box*BmStride())+BmAnchorLine(), line)
+	port.CellsSet(model, (box*BmStride())+BmAnchorBefore(), before)
 	return box
 }
 
@@ -1728,20 +1747,22 @@ func blKidInline(model *port.Cells, kid int32, avail int32, dir int32) int32 {
 	return lu.LuAdd(BlInlineOffset(model, kid, avail, dir), lu.LuClamp(BmAt(model, kid, BmEdgesInlineStart())))
 }
 
-func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, kid int32, avail int32, top int32, kind int32, mode int32, dir int32) int32 {
-	// A FLOAT, laid out on its own and kept in the arena (CSS 2.1
-	// §9.5): its margin box goes where `fl-add` says -- as high as
-	// it can at or below `top`, then as far to its side as it can --
-	// and its fragment is buffered at that spot plus its margins. It
-	// takes no room in the flow: `content` and the struts are the
-	// caller's and this touches neither. `clear` on a float moves its
-	// top first, the same rule a block's clearance is.
-	var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), -1, kind, mode, dir)
+func blFloatWidth(frags *port.Cells, model *port.Cells, kid int32, f int32) int32 {
+	// A laid-out float's MARGIN-BOX inline size: §9.5.1 zeroes an
+	// `auto` margin, which `bl-margin` already does.
+	return lu.LuAdd(lu.LuAdd(BlMargin(BmAt(model, kid, BmMarginInlineStart())), fragment.FrAt(frags, f, fragment.FfInlineSize())), BlMargin(BmAt(model, kid, BmMarginInlineEnd())))
+}
+
+func blFloatAt(frags *port.Cells, kidbuf *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, box int32, kid int32, f int32, avail int32, top int32) int32 {
+	// A float ALREADY LAID OUT as fragment `f`, kept in the arena: its
+	// margin box goes where `fl-add` says -- as high as it can at or
+	// below `top`, then as far to its side as it can -- and its
+	// fragment is buffered at that spot plus its margins. `clear` on a
+	// float moves its top first, the same rule a block's clearance is.
 	var mis int32 = BlMargin(BmAt(model, kid, BmMarginInlineStart()))
-	var mie int32 = BlMargin(BmAt(model, kid, BmMarginInlineEnd()))
 	var mbs int32 = BlMargin(BmAt(model, kid, BmMarginBlockStart()))
 	var mbe int32 = BlMargin(BmAt(model, kid, BmMarginBlockEnd()))
-	var w int32 = lu.LuAdd(lu.LuAdd(mis, fragment.FrAt(frags, f, fragment.FfInlineSize())), mie)
+	var w int32 = blFloatWidth(frags, model, kid, f)
 	var h int32 = lu.LuAdd(lu.LuAdd(mbs, fragment.FrAt(frags, f, fragment.FfBlockSize())), mbe)
 	var side int32 = BmAt(model, kid, BmFloat()) - 1
 	var cw int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
@@ -1755,6 +1776,75 @@ func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	var fb int32 = floats.FlBlockStart(flts, row)
 	blBuffer(kidbuf, f, lu.LuAdd(lu.LuAdd(lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())), fi), mis), lu.LuAdd(fb, mbs))
 	return f
+}
+
+func blFloatKid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, kid int32, avail int32, top int32, kind int32, mode int32, dir int32) int32 {
+	// A FLOAT, laid out on its own and kept in the arena (CSS 2.1
+	// §9.5) by `bl-float-at`. It takes no room in the flow: `content`
+	// and the struts are the caller's and this touches neither.
+	var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), -1, kind, mode, dir)
+	return blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, top)
+}
+
+func blAnchorTop(flts *port.Cells, lines *port.Cells, heights *port.Cells, model *port.Cells, box int32, kid int32, w int32, avail int32, top int32, from int32) int32 {
+	// Where a float anchored on one of this fragment's lines may start:
+	// that line's top -- `top` plus the heights of the lines before it
+	// from `from` -- when what precedes the anchor and the float fit
+	// the line's band together, else the next line's top.
+	var first int32 = BlLineFirst(lines, box)
+	var line int32 = BmAt(model, kid, BmAnchorLine())
+	var lt int32 = lu.LuAdd(top, BlLinesSpan(heights, first, from, line-from))
+	var lh int32 = BlLineHeightAt(heights, first, line)
+	var need int32 = lu.LuAdd(BmAt(model, kid, BmAnchorBefore()), w)
+	if need <= floats.FlBandWidth(flts, lt, lu.LuAdd(lt, lh), avail) {
+		return lt
+	}
+	return lu.LuAdd(lt, lh)
+}
+
+func blInlineFloatsIn(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, parent int32, avail int32, top int32, from int32, count int32, kind int32, mode int32, dir int32) int32 {
+	// `bl-inline-floats`' walk over one inline box's children, into
+	// every inline box and never into an atomic one -- an
+	// inline-block's floats are its own context's. Answers how many
+	// floats it placed.
+	var n int32 = boxtree.BxAt(boxes, parent, boxtree.BfCount())
+	var placed int32 = 0
+	var k int32 = 0
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, parent, k)
+		if boxtree.BxAt(boxes, kid, boxtree.BfOuter()) == display.OtInline() {
+			if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 0 {
+				if BmAt(model, kid, BmFloat()) != 0 {
+					var line int32 = BmAt(model, kid, BmAnchorLine())
+					// ONLY A FLOAT ANCHORED ON THIS FRAGMENT'S OWN
+					// LINES: one on an earlier page was placed there,
+					// and one past the lines taken goes with them.
+					if line >= from {
+						if line < (from + count) {
+							var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu.LuNone(), -1, kind, mode, dir)
+							var w int32 = blFloatWidth(frags, model, kid, f)
+							var at int32 = blAnchorTop(flts, lines, heights, model, box, kid, w, avail, top, from)
+							blFloatAt(frags, kidbuf, facts, model, flts, box, kid, f, avail, at)
+							placed += 1
+						}
+					}
+				}
+			} else if boxtree.BxAt(boxes, kid, boxtree.BfInner()) == display.ItFlow() {
+				var deeper int32 = blInlineFloatsIn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, kid, avail, top, from, count, kind, mode, dir)
+				placed += deeper
+			}
+		}
+		k += 1
+	}
+	return placed
+}
+
+func blInlineFloats(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, top int32, from int32, count int32, kind int32, mode int32, dir int32) int32 {
+	// Every float inside paragraph `box`'s inline content anchored on
+	// the `count` lines from `from` this fragment takes, placed in the
+	// arena with `top` the content's block start in the box's frame and
+	// `avail` its content width. Answers how many.
+	return blInlineFloatsIn(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, box, avail, top, from, count, kind, mode, dir)
 }
 
 func blContain(facts *port.Cells, model *port.Cells, flts *port.Cells, box int32, bsize int32, topEdge int32, endEdge int32, from int32) int32 {
@@ -2870,6 +2960,20 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			parafrom = start
 			paralines = taken
 		}
+	}
+	if BlLineCount(lines, box) > 0 {
+		var qtotal int32 = BlLineCount(lines, box)
+		var qavail int32 = blContentAvail(model, box, isize)
+		var qfrom int32 = BlResume(tokens, box)
+		var qcount int32 = 0
+		if paralines < 0 {
+			qcount = qtotal - qfrom
+		} else {
+			qfrom = parafrom
+			qcount = paralines
+		}
+		var qn int32 = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, qavail, topEdge, qfrom, qcount, kind, mode, dir)
+		floated += qn
 	}
 	if retreat >= 0 {
 		if retreat != stopped {

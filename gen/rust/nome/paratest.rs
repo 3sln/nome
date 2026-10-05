@@ -1446,3 +1446,29 @@ fn test_a_wrapped_tab_is_measured_from_its_line() {
     crate::port::assert_eq(sh_advance_at(buf, 7), 60, "to reach the stop from its own line's start");
     crate::port::assert_eq(pa_retab(text, buf, out, 80, 5, 0), 0, "and measuring again changes nothing");
 }
+#[test]
+fn test_an_anchor_is_its_line_and_what_precedes_it() {
+    let mut buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let mut out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let none: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_letters(text, 10);
+    shape_evenly(buf, text, 10);
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 4);
+    crate::port::cells_push(out, 30);
+    crate::port::cells_push(out, 4);
+    crate::port::cells_push(out, 10);
+    crate::port::cells_push(out, 50);
+    crate::port::assert_eq(pa_anchor_line(out, 0), 0, "the first character is on line 0");
+    crate::port::assert_eq(pa_anchor_line(out, 3), 0, "and the first line's last");
+    crate::port::assert_eq(pa_anchor_line(out, 4), 1, "its end is the next line's start");
+    crate::port::assert_eq(pa_anchor_line(out, 9), 1, "the last character");
+    crate::port::assert_eq(pa_anchor_line(out, 10), 1, "and a placeholder closing the paragraph is on its last line");
+    crate::port::assert_eq(pa_anchor_line(none, 0), -1, "a paragraph of no lines has none");
+    crate::port::assert_eq(pa_anchor_before(buf, out, 0), 0, "nothing before the start");
+    crate::port::assert_eq(pa_anchor_before(buf, out, 3), 30, "three characters before, the space among them");
+    crate::port::assert_eq(pa_anchor_before(buf, out, 4), 0, "a line's own start has nothing before it");
+    crate::port::assert_eq(pa_anchor_before(buf, out, 7), 30, "measured from its own line and not the paragraph's");
+    crate::port::assert_eq(pa_anchor_before(buf, none, 3), 0, "and no lines, nothing");
+}

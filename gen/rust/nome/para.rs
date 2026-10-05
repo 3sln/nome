@@ -1557,3 +1557,36 @@ pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
     }
     return got;
 }
+pub fn pa_anchor_line(out: &mut crate::port::Cells, at: i32) -> i32 {
+    // The line of a broken paragraph that character `at` falls on:
+    // the first line whose end is past it. A character at or past the
+    // last line's end -- a placeholder that closes the paragraph --
+    // is on the last line; a paragraph of no lines answers -1.
+    let count: i32 = ln_line_count(out);
+    let mut i: i32 = 0;
+    if count < 1 {
+        return -1;
+    }
+    while i < count {
+        if at < ln_line_end(out, i) {
+            return i;
+        }
+        i += 1;
+    }
+    return count - 1;
+}
+pub fn pa_anchor_before(buf: &mut crate::port::Cells, out: &mut crate::port::Cells, at: i32) -> i32 {
+    // The inline advance before character `at` on its own line: the
+    // shaped width from the line's start to it. Nothing hangs here --
+    // a space before a float is mid-line and takes its room -- and the
+    // first line's `text-indent` is the caller's to add.
+    let line: i32 = pa_anchor_line(out, at);
+    if line < 0 {
+        return 0;
+    }
+    let start: i32 = ln_line_start(out, line);
+    if at <= start {
+        return 0;
+    }
+    return sh_slice_width(buf, start, at);
+}

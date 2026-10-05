@@ -453,7 +453,7 @@ public static class Blocklayouttest {
     }
     [Xunit.Fact]
     public static void TestTheArenas() {
-        nome.Port.AssertEq(Blocklayout.BmStride(), 58, "the box model stride is fifty-eight");
+        nome.Port.AssertEq(Blocklayout.BmStride(), 60, "the box model stride is sixty");
         nome.Port.Cells fresh = nome.Port.NewCells();
         int row = Blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         nome.Port.AssertEq(Blocklayout.BmAt(fresh, row, Blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch");
@@ -1923,5 +1923,142 @@ public static class Blocklayouttest {
         int b = Fragment.FrChild(frags, links, r, 0);
         nome.Port.AssertEq(Fragment.FrChildInline(frags, links, b, 0), 0, "the float is at the start, beside nothing");
         nome.Port.AssertEq(nome.Port.CellsLen(flts), 5, "and placed once");
+    }
+    internal static int PushInlineFloat(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, int isize, int bsize, int line, int before) {
+        int me = Blocklayout.BmCount(model);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, Display.OtInline());
+        nome.Port.CellsPush(boxes, Display.ItFlowRoot());
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, -1);
+        Adjoin.AfPush(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize);
+        Blocklayout.BmSetFloat(model, me, 1);
+        Blocklayout.BmSetAnchor(model, me, line, before);
+        return me;
+    }
+    internal static int AnchoredPara(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights, int la, int ba, int ha, int lb, int bb) {
+        PushBox(boxes, facts, model, 0, 2, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, Display.OtInline());
+        nome.Port.CellsPush(boxes, Display.ItFlow());
+        nome.Port.CellsPush(boxes, 0);
+        nome.Port.CellsPush(boxes, 2);
+        nome.Port.CellsPush(boxes, 1);
+        nome.Port.CellsPush(boxes, -1);
+        Adjoin.AfPush(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, Lu.LuNone(), Sizing.SzAuto());
+        PushInlineFloat(boxes, facts, model, 4800, ha, la, ba);
+        PushInlineFloat(boxes, facts, model, 4800, 640, lb, bb);
+        PushKid(kids, 1);
+        PushKid(kids, 2);
+        PushKid(kids, 3);
+        nome.Port.CellsPush(lines, 3);
+        nome.Port.CellsPush(lines, 0);
+        nome.Port.CellsPush(heights, 1280);
+        nome.Port.CellsPush(heights, 1280);
+        nome.Port.CellsPush(heights, 1280);
+        return 0;
+    }
+    internal static int LayAnchored(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells lines, nome.Port.Cells heights, int room, int token) {
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        nome.Port.CellsPush(tokens, token);
+        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, nome.Port.NewCells(), lines, tokens, nome.Port.NewCells(), heights, 0, 19200, room, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
+    }
+    [Xunit.Fact]
+    public static void TestAnInlineFloatStartsAtItsLine() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        AnchoredPara(boxes, kids, facts, model, lines, heights, 2, 0, 640, -1, 0);
+        nome.Port.AssertEq(Blocklayout.BmAt(model, 3, Blocklayout.BmAnchorLine()), -1, "B has no anchor");
+        int r = LayAnchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, Lu.LuNone(), Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 1, "only A is placed");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 2560, "at line 2's top");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 0), 0, "at the start");
+        nome.Port.AssertEq(nome.Port.CellsLen(flts), 5, "and kept in the arena");
+    }
+    [Xunit.Fact]
+    public static void TestAnInlineFloatThatDoesNotFitGoesBelowItsLine() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        AnchoredPara(boxes, kids, facts, model, lines, heights, 1, 18560, 640, 0, 14400);
+        int r = LayAnchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, Lu.LuNone(), Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 2, "both are placed");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 0, "B, 225px in on line 0 with 75px to spare, stays on it");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 2560, "and A drops to the top of line 2");
+    }
+    [Xunit.Fact]
+    public static void TestAResumedParagraphSkipsEarlierAnchors() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        AnchoredPara(boxes, kids, facts, model, lines, heights, 1, 0, 640, 2, 0);
+        int r = LayAnchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, 64000, 2);
+        nome.Port.AssertEq(Bsize(frags, r), 1280, "the one line left");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 1, "holds B alone");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 0, "at its top");
+        nome.Port.AssertEq(nome.Port.CellsLen(flts), 5, "and A is not in the arena");
+    }
+    [Xunit.Fact]
+    public static void TestAnAnchorPastTheLinesTakenIsNotPlaced() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        AnchoredPara(boxes, kids, facts, model, lines, heights, 2, 0, 640, 1, 0);
+        int r = LayAnchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, 2560, Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrResumeAt(frags, r), 2, "two lines taken");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 1, "B alone is placed");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 1280, "at line 1's top");
+    }
+    [Xunit.Fact]
+    public static void TestAFlowRootParagraphContainsItsInlineFloats() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        AnchoredPara(boxes, kids, facts, model, lines, heights, 0, 0, 6400, -1, 0);
+        int r = LayAnchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, 64000, Fragment.FrComplete());
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 0, "the float at the top");
+        nome.Port.AssertEq(Bsize(frags, r), 6400, "and the paragraph grows to hold it");
     }
 }

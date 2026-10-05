@@ -17,7 +17,7 @@ use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 58;
+    return 60;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -165,6 +165,12 @@ pub fn bm_float() -> i32 {
 }
 pub fn bm_grid_rowtab() -> i32 {
     return 57;
+}
+pub fn bm_anchor_line() -> i32 {
+    return 58;
+}
+pub fn bm_anchor_before() -> i32 {
+    return 59;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -565,6 +571,8 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, 0);
     crate::port::cells_push(model, -1);
+    crate::port::cells_push(model, -1);
+    crate::port::cells_push(model, 0);
     return row;
 }
 pub fn bm_set_grid_lines(mut model: &mut crate::port::Cells, r#box: i32, cs: i32, ce: i32, rs: i32, re: i32) -> i32 {
@@ -610,6 +618,14 @@ pub fn bm_set_float(mut model: &mut crate::port::Cells, r#box: i32, side: i32) -
     // 2 `end`. A host skips this for a flex item, a grid item or an
     // out-of-flow box -- `float` has no effect on any of the three.
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_float(), side);
+    return r#box;
+}
+pub fn bm_set_anchor(mut model: &mut crate::port::Cells, r#box: i32, line: i32, before: i32) -> i32 {
+    // Where a float inside inline content is anchored: the paragraph
+    // line its placeholder fell on (-1, none) and the inline advance
+    // before it on that line.
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_anchor_line(), line);
+    crate::port::cells_set(model, (r#box * bm_stride()) + bm_anchor_before(), before);
     return r#box;
 }
 pub fn bm_set_baselines(mut model: &mut crate::port::Cells, r#box: i32, first: i32, last: i32) -> i32 {
@@ -1572,20 +1588,21 @@ pub(crate) fn bl_kid_inline(model: &mut crate::port::Cells, kid: i32, avail: i32
     // parent's: the used margin-start and its own inline-start edges.
     return lu_add(bl_inline_offset(model, kid, avail, dir), lu_clamp(bm_at(model, kid, bm_edges_inline_start())));
 }
-pub(crate) fn bl_float_kid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, kid: i32, avail: i32, top: i32, kind: i32, mode: i32, dir: i32) -> i32 {
-    // A FLOAT, laid out on its own and kept in the arena (CSS 2.1
-    // §9.5): its margin box goes where `fl-add` says -- as high as
-    // it can at or below `top`, then as far to its side as it can --
-    // and its fragment is buffered at that spot plus its margins. It
-    // takes no room in the flow: `content` and the struts are the
-    // caller's and this touches neither. `clear` on a float moves its
-    // top first, the same rule a block's clearance is.
-    let f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu_none(), -1, kind, mode, dir);
+pub(crate) fn bl_float_width(frags: &mut crate::port::Cells, model: &mut crate::port::Cells, kid: i32, f: i32) -> i32 {
+    // A laid-out float's MARGIN-BOX inline size: §9.5.1 zeroes an
+    // `auto` margin, which `bl-margin` already does.
+    return lu_add(lu_add(bl_margin(bm_at(model, kid, bm_margin_inline_start())), fr_at(frags, f, ff_inline_size())), bl_margin(bm_at(model, kid, bm_margin_inline_end())));
+}
+pub(crate) fn bl_float_at(frags: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, r#box: i32, kid: i32, f: i32, avail: i32, top: i32) -> i32 {
+    // A float ALREADY LAID OUT as fragment `f`, kept in the arena: its
+    // margin box goes where `fl-add` says -- as high as it can at or
+    // below `top`, then as far to its side as it can -- and its
+    // fragment is buffered at that spot plus its margins. `clear` on a
+    // float moves its top first, the same rule a block's clearance is.
     let mis: i32 = bl_margin(bm_at(model, kid, bm_margin_inline_start()));
-    let mie: i32 = bl_margin(bm_at(model, kid, bm_margin_inline_end()));
     let mbs: i32 = bl_margin(bm_at(model, kid, bm_margin_block_start()));
     let mbe: i32 = bl_margin(bm_at(model, kid, bm_margin_block_end()));
-    let w: i32 = lu_add(lu_add(mis, fr_at(frags, f, ff_inline_size())), mie);
+    let w: i32 = bl_float_width(frags, model, kid, f);
     let h: i32 = lu_add(lu_add(mbs, fr_at(frags, f, ff_block_size())), mbe);
     let side: i32 = bm_at(model, kid, bm_float()) - 1;
     let cw: i32 = af_at(facts, kid, af_clear());
@@ -1599,6 +1616,71 @@ pub(crate) fn bl_float_kid(mut frags: &mut crate::port::Cells, mut links: &mut c
     let fb: i32 = fl_block_start(flts, row);
     bl_buffer(kidbuf, f, lu_add(lu_add(lu_clamp(bm_at(model, r#box, bm_edges_inline_start())), fi), mis), lu_add(fb, mbs));
     return f;
+}
+pub(crate) fn bl_float_kid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, kid: i32, avail: i32, top: i32, kind: i32, mode: i32, dir: i32) -> i32 {
+    // A FLOAT, laid out on its own and kept in the arena (CSS 2.1
+    // §9.5) by `bl-float-at`. It takes no room in the flow: `content`
+    // and the struts are the caller's and this touches neither.
+    let f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu_none(), -1, kind, mode, dir);
+    return bl_float_at(frags, kidbuf, facts, model, flts, r#box, kid, f, avail, top);
+}
+pub(crate) fn bl_anchor_top(flts: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32, kid: i32, w: i32, avail: i32, top: i32, from: i32) -> i32 {
+    // Where a float anchored on one of this fragment's lines may start:
+    // that line's top -- `top` plus the heights of the lines before it
+    // from `from` -- when what precedes the anchor and the float fit
+    // the line's band together, else the next line's top.
+    let first: i32 = bl_line_first(lines, r#box);
+    let line: i32 = bm_at(model, kid, bm_anchor_line());
+    let lt: i32 = lu_add(top, bl_lines_span(heights, first, from, line - from));
+    let lh: i32 = bl_line_height_at(heights, first, line);
+    let need: i32 = lu_add(bm_at(model, kid, bm_anchor_before()), w);
+    if need <= fl_band_width(flts, lt, lu_add(lt, lh), avail) {
+        return lt;
+    }
+    return lu_add(lt, lh);
+}
+pub(crate) fn bl_inline_floats_in(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, parent: i32, avail: i32, top: i32, from: i32, count: i32, kind: i32, mode: i32, dir: i32) -> i32 {
+    // `bl-inline-floats`' walk over one inline box's children, into
+    // every inline box and never into an atomic one -- an
+    // inline-block's floats are its own context's. Answers how many
+    // floats it placed.
+    let n: i32 = bx_at(boxes, parent, bf_count());
+    let mut placed: i32 = 0;
+    let mut k: i32 = 0;
+    while k < n {
+        let kid: i32 = bx_kid(boxes, kids, parent, k);
+        if bx_at(boxes, kid, bf_outer()) == ot_inline() {
+            if af_at(facts, kid, af_flow()) == 0 {
+                if bm_at(model, kid, bm_float()) != 0 {
+                    let line: i32 = bm_at(model, kid, bm_anchor_line());
+                    // ONLY A FLOAT ANCHORED ON THIS FRAGMENT'S OWN
+                    // LINES: one on an earlier page was placed there,
+                    // and one past the lines taken goes with them.
+                    if line >= from {
+                        if line < (from + count) {
+                            let f: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, avail, lu_none(), -1, kind, mode, dir);
+                            let w: i32 = bl_float_width(frags, model, kid, f);
+                            let at: i32 = bl_anchor_top(flts, lines, heights, model, r#box, kid, w, avail, top, from);
+                            bl_float_at(frags, kidbuf, facts, model, flts, r#box, kid, f, avail, at);
+                            placed += 1;
+                        }
+                    }
+                }
+            } else if bx_at(boxes, kid, bf_inner()) == it_flow() {
+                let deeper: i32 = bl_inline_floats_in(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, kid, avail, top, from, count, kind, mode, dir);
+                placed += deeper;
+            }
+        }
+        k += 1;
+    }
+    return placed;
+}
+pub(crate) fn bl_inline_floats(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, top: i32, from: i32, count: i32, kind: i32, mode: i32, dir: i32) -> i32 {
+    // Every float inside paragraph `box`'s inline content anchored on
+    // the `count` lines from `from` this fragment takes, placed in the
+    // arena with `top` the content's block start in the box's frame and
+    // `avail` its content width. Answers how many.
+    return bl_inline_floats_in(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, r#box, avail, top, from, count, kind, mode, dir);
 }
 pub(crate) fn bl_contain(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, flts: &mut crate::port::Cells, r#box: i32, bsize: i32, top_edge: i32, end_edge: i32, from: i32) -> i32 {
     // CSS 2.1 §10.6.7: the root of a block formatting context with an
@@ -2700,6 +2782,20 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
             parafrom = start;
             paralines = taken;
         }
+    }
+    if bl_line_count(lines, r#box) > 0 {
+        let qtotal: i32 = bl_line_count(lines, r#box);
+        let qavail: i32 = bl_content_avail(model, r#box, isize);
+        let mut qfrom: i32 = bl_resume(tokens, r#box);
+        let mut qcount: i32 = 0;
+        if paralines < 0 {
+            qcount = qtotal - qfrom;
+        } else {
+            qfrom = parafrom;
+            qcount = paralines;
+        }
+        let qn: i32 = bl_inline_floats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, qavail, top_edge, qfrom, qcount, kind, mode, dir);
+        floated += qn;
     }
     if retreat >= 0 {
         if retreat != stopped {

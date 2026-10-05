@@ -1434,4 +1434,30 @@ public static class Paratest {
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 7), 60, "to reach the stop from its own line's start");
         nome.Port.AssertEq(Para.PaRetab(text, buf, @out, 80, 5, 0), 0, "and measuring again changes nothing");
     }
+    [Xunit.Fact]
+    public static void TestAnAnchorIsItsLineAndWhatPrecedesIt() {
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells none = nome.Port.NewCells();
+        PushLetters(text, 10);
+        ShapeEvenly(buf, text, 10);
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 4);
+        nome.Port.CellsPush(@out, 30);
+        nome.Port.CellsPush(@out, 4);
+        nome.Port.CellsPush(@out, 10);
+        nome.Port.CellsPush(@out, 50);
+        nome.Port.AssertEq(Para.PaAnchorLine(@out, 0), 0, "the first character is on line 0");
+        nome.Port.AssertEq(Para.PaAnchorLine(@out, 3), 0, "and the first line's last");
+        nome.Port.AssertEq(Para.PaAnchorLine(@out, 4), 1, "its end is the next line's start");
+        nome.Port.AssertEq(Para.PaAnchorLine(@out, 9), 1, "the last character");
+        nome.Port.AssertEq(Para.PaAnchorLine(@out, 10), 1, "and a placeholder closing the paragraph is on its last line");
+        nome.Port.AssertEq(Para.PaAnchorLine(none, 0), -1, "a paragraph of no lines has none");
+        nome.Port.AssertEq(Para.PaAnchorBefore(buf, @out, 0), 0, "nothing before the start");
+        nome.Port.AssertEq(Para.PaAnchorBefore(buf, @out, 3), 30, "three characters before, the space among them");
+        nome.Port.AssertEq(Para.PaAnchorBefore(buf, @out, 4), 0, "a line's own start has nothing before it");
+        nome.Port.AssertEq(Para.PaAnchorBefore(buf, @out, 7), 30, "measured from its own line and not the paragraph's");
+        nome.Port.AssertEq(Para.PaAnchorBefore(buf, none, 3), 0, "and no lines, nothing");
+    }
 }

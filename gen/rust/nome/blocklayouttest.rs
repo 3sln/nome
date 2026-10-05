@@ -4,6 +4,7 @@
 use crate::nome::adjoin::*;
 use crate::nome::blocklayout::*;
 use crate::nome::breaks::*;
+use crate::nome::display::*;
 use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::lu::*;
@@ -458,7 +459,7 @@ fn test_layout_is_a_pure_function() {
 }
 #[test]
 fn test_the_arenas() {
-    crate::port::assert_eq(bm_stride(), 58, "the box model stride is fifty-eight");
+    crate::port::assert_eq(bm_stride(), 60, "the box model stride is sixty");
     let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: i32 = bm_push(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     crate::port::assert_eq(bm_at(fresh, row, bm_align_content()), 4, "a fresh row's align-content is stretch");
@@ -1928,4 +1929,141 @@ fn test_a_retreat_drops_the_floats_it_placed() {
     let b: i32 = fr_child(frags, links, r, 0);
     crate::port::assert_eq(fr_child_inline(frags, links, b, 0), 0, "the float is at the start, beside nothing");
     crate::port::assert_eq(crate::port::cells_len(flts), 5, "and placed once");
+}
+pub(crate) fn push_inline_float(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, isize: i32, bsize: i32, line: i32, before: i32) -> i32 {
+    let me: i32 = bm_count(model);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, ot_inline());
+    crate::port::cells_push(boxes, it_flow_root());
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, -1);
+    af_push(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize);
+    bm_set_float(model, me, 1);
+    bm_set_anchor(model, me, line, before);
+    return me;
+}
+pub(crate) fn anchored_para(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, mut heights: &mut crate::port::Cells, la: i32, ba: i32, ha: i32, lb: i32, bb: i32) -> i32 {
+    push_box(boxes, facts, model, 0, 2, lu_none(), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0);
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, ot_inline());
+    crate::port::cells_push(boxes, it_flow());
+    crate::port::cells_push(boxes, 0);
+    crate::port::cells_push(boxes, 2);
+    crate::port::cells_push(boxes, 1);
+    crate::port::cells_push(boxes, -1);
+    af_push(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, lu_none(), sz_auto());
+    push_inline_float(boxes, facts, model, 4800, ha, la, ba);
+    push_inline_float(boxes, facts, model, 4800, 640, lb, bb);
+    push_kid(kids, 1);
+    push_kid(kids, 2);
+    push_kid(kids, 3);
+    crate::port::cells_push(lines, 3);
+    crate::port::cells_push(lines, 0);
+    crate::port::cells_push(heights, 1280);
+    crate::port::cells_push(heights, 1280);
+    crate::port::cells_push(heights, 1280);
+    return 0;
+}
+pub(crate) fn lay_anchored(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, room: i32, token: i32) -> i32 {
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(tokens, token);
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, &mut crate::port::Cells::new(), lines, tokens, &mut crate::port::Cells::new(), heights, 0, 19200, room, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
+}
+#[test]
+fn test_an_inline_float_starts_at_its_line() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    anchored_para(boxes, kids, facts, model, lines, heights, 2, 0, 640, -1, 0);
+    crate::port::assert_eq(bm_at(model, 3, bm_anchor_line()), -1, "B has no anchor");
+    let r: i32 = lay_anchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, lu_none(), fr_complete());
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 1, "only A is placed");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 0), 2560, "at line 2's top");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 0), 0, "at the start");
+    crate::port::assert_eq(crate::port::cells_len(flts), 5, "and kept in the arena");
+}
+#[test]
+fn test_an_inline_float_that_does_not_fit_goes_below_its_line() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    anchored_para(boxes, kids, facts, model, lines, heights, 1, 18560, 640, 0, 14400);
+    let r: i32 = lay_anchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, lu_none(), fr_complete());
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 2, "both are placed");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 0), 0, "B, 225px in on line 0 with 75px to spare, stays on it");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 1), 2560, "and A drops to the top of line 2");
+}
+#[test]
+fn test_a_resumed_paragraph_skips_earlier_anchors() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    anchored_para(boxes, kids, facts, model, lines, heights, 1, 0, 640, 2, 0);
+    let r: i32 = lay_anchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, 64000, 2);
+    crate::port::assert_eq(bsize(frags, r), 1280, "the one line left");
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 1, "holds B alone");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 0), 0, "at its top");
+    crate::port::assert_eq(crate::port::cells_len(flts), 5, "and A is not in the arena");
+}
+#[test]
+fn test_an_anchor_past_the_lines_taken_is_not_placed() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    anchored_para(boxes, kids, facts, model, lines, heights, 2, 0, 640, 1, 0);
+    let r: i32 = lay_anchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, 2560, fr_complete());
+    crate::port::assert_eq(fr_resume_at(frags, r), 2, "two lines taken");
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 1, "B alone is placed");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 0), 1280, "at line 1's top");
+}
+#[test]
+fn test_a_flow_root_paragraph_contains_its_inline_floats() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    anchored_para(boxes, kids, facts, model, lines, heights, 0, 0, 6400, -1, 0);
+    let r: i32 = lay_anchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, 64000, fr_complete());
+    crate::port::assert_eq(fr_child_block(frags, links, r, 0), 0, "the float at the top");
+    crate::port::assert_eq(bsize(frags, r), 6400, "and the paragraph grows to hold it");
 }

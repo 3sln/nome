@@ -84,7 +84,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 58))
+(defn ^:pub ^I32 bm-stride [] (return 60))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -273,6 +273,16 @@
 ;; `bm-count` only ever bounds a BOX index, so the tail is free once every box
 ;; is pushed -- which it is before any pass writes here.
 (defn ^:pub ^I32 bm-grid-rowtab [] (return 57))
+;; AND WHERE A FLOAT INSIDE INLINE CONTENT IS ANCHORED (P3.13 inline floats
+;; S1): the line of its paragraph its placeholder fell on, counted over the
+;; WHOLE paragraph as `lines`/`heights` count them, or -1 for a box with no
+;; anchor -- every box today, since no host writes one yet -- and the inline
+;; advance of what precedes the placeholder on that line. The text pass
+;; writes both each round (`pa-anchor-line`, `pa-anchor-before`) and
+;; `bl-inline-floats` reads them; nothing is carried between rounds that
+;; the round's own text stage did not produce (SPEC §2.2.1).
+(defn ^:pub ^I32 bm-anchor-line [] (return 58))
+(defn ^:pub ^I32 bm-anchor-before [] (return 59))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -646,6 +656,8 @@
     (cells-push model 0)
     (cells-push model 0)
     (cells-push model -1)
+    (cells-push model -1)
+    (cells-push model 0)
     (return row)))
 
 (defn ^:pub ^I32 bm-set-grid-lines [^:mut ^Cells model ^I32 box ^I32 cs ^I32 ce
@@ -695,6 +707,15 @@
   (comment "2 `end`. A host skips this for a flex item, a grid item or an")
   (comment "out-of-flow box -- `float` has no effect on any of the three.")
   (cells-set model (+ (* box (bm-stride)) (bm-float)) side)
+  (return box))
+
+(defn ^:pub ^I32 bm-set-anchor [^:mut ^Cells model ^I32 box ^I32 line
+                                ^I32 before]
+  (comment "Where a float inside inline content is anchored: the paragraph")
+  (comment "line its placeholder fell on (-1, none) and the inline advance")
+  (comment "before it on that line.")
+  (cells-set model (+ (* box (bm-stride)) (bm-anchor-line)) line)
+  (cells-set model (+ (* box (bm-stride)) (bm-anchor-before)) before)
   (return box))
 
 (defn ^:pub ^I32 bm-set-baselines [^:mut ^Cells model ^I32 box ^I32 first
@@ -1917,31 +1938,25 @@
   (return (lu-add (bl-inline-offset model kid avail dir)
                   (lu-clamp (bm-at model kid (bm-edges-inline-start))))))
 
-(defn ^I32 bl-float-kid [^:mut ^Cells frags ^:mut ^Cells links
-                         ^:mut ^Cells results ^:mut ^Cells struts
-                         ^:mut ^Cells kidbuf
-                         ^Cells boxes ^Cells kids ^Cells facts
-                         ^:mut ^Cells cands
-                         ^Cells model ^:mut ^Cells flts ^Cells brk
-                         ^Cells lines ^Cells tokens ^Cells intr
-                         ^Cells heights
-                         ^I32 box ^I32 kid ^I32 avail ^I32 top ^I32 kind
-                         ^I32 mode ^I32 dir]
-  (comment "A FLOAT, laid out on its own and kept in the arena (CSS 2.1")
-  (comment "§9.5): its margin box goes where `fl-add` says -- as high as")
-  (comment "it can at or below `top`, then as far to its side as it can --")
-  (comment "and its fragment is buffered at that spot plus its margins. It")
-  (comment "takes no room in the flow: `content` and the struts are the")
-  (comment "caller's and this touches neither. `clear` on a float moves its")
-  (comment "top first, the same rule a block's clearance is.")
-  (let [^I32 f (bl-isolated frags links results struts kidbuf boxes kids facts
-                            cands model flts brk lines tokens intr heights kid
-                            avail (lu-none) -1 kind mode dir)
-        ^I32 mis (bl-margin (bm-at model kid (bm-margin-inline-start)))
-        ^I32 mie (bl-margin (bm-at model kid (bm-margin-inline-end)))
+(defn ^I32 bl-float-width [^Cells frags ^Cells model ^I32 kid ^I32 f]
+  (comment "A laid-out float's MARGIN-BOX inline size: §9.5.1 zeroes an")
+  (comment "`auto` margin, which `bl-margin` already does.")
+  (return (lu-add (lu-add (bl-margin (bm-at model kid (bm-margin-inline-start)))
+                          (fr-at frags f (ff-inline-size)))
+                  (bl-margin (bm-at model kid (bm-margin-inline-end))))))
+
+(defn ^I32 bl-float-at [^Cells frags ^:mut ^Cells kidbuf ^Cells facts
+                        ^Cells model ^:mut ^Cells flts ^I32 box ^I32 kid
+                        ^I32 f ^I32 avail ^I32 top]
+  (comment "A float ALREADY LAID OUT as fragment `f`, kept in the arena: its")
+  (comment "margin box goes where `fl-add` says -- as high as it can at or")
+  (comment "below `top`, then as far to its side as it can -- and its")
+  (comment "fragment is buffered at that spot plus its margins. `clear` on a")
+  (comment "float moves its top first, the same rule a block's clearance is.")
+  (let [^I32 mis (bl-margin (bm-at model kid (bm-margin-inline-start)))
         ^I32 mbs (bl-margin (bm-at model kid (bm-margin-block-start)))
         ^I32 mbe (bl-margin (bm-at model kid (bm-margin-block-end)))
-        ^I32 w (lu-add (lu-add mis (fr-at frags f (ff-inline-size))) mie)
+        ^I32 w (bl-float-width frags model kid f)
         ^I32 h (lu-add (lu-add mbs (fr-at frags f (ff-block-size))) mbe)
         ^I32 side (- (bm-at model kid (bm-float)) 1)
         ^I32 cw (af-at facts kid (af-clear))
@@ -1959,6 +1974,127 @@
                          mis)
                  (lu-add fb mbs)))
     (return f)))
+
+(defn ^I32 bl-float-kid [^:mut ^Cells frags ^:mut ^Cells links
+                         ^:mut ^Cells results ^:mut ^Cells struts
+                         ^:mut ^Cells kidbuf
+                         ^Cells boxes ^Cells kids ^Cells facts
+                         ^:mut ^Cells cands
+                         ^Cells model ^:mut ^Cells flts ^Cells brk
+                         ^Cells lines ^Cells tokens ^Cells intr
+                         ^Cells heights
+                         ^I32 box ^I32 kid ^I32 avail ^I32 top ^I32 kind
+                         ^I32 mode ^I32 dir]
+  (comment "A FLOAT, laid out on its own and kept in the arena (CSS 2.1")
+  (comment "§9.5) by `bl-float-at`. It takes no room in the flow: `content`")
+  (comment "and the struts are the caller's and this touches neither.")
+  (let [^I32 f (bl-isolated frags links results struts kidbuf boxes kids facts
+                            cands model flts brk lines tokens intr heights kid
+                            avail (lu-none) -1 kind mode dir)]
+    (return (bl-float-at frags kidbuf facts model flts box kid f avail top))))
+
+;; FLOATS INSIDE INLINE CONTENT (P3.13 inline floats S1). The box tree keeps
+;; such a float where it was -- an outer-inline atomic among the paragraph's
+;; inline children, which keeps §9.2.1's all-block-or-all-inline invariant --
+;; and the text pass gives its placeholder no advance and records where it
+;; fell: `bm-anchor-line`, the paragraph line, and `bm-anchor-before`, the
+;; advance before it on that line. The paragraph's own layout places it here,
+;; after the paragraph has decided which lines this fragment takes: §9.5.1
+;; rule 6's `no higher than the top of any line box containing an element
+;; generated earlier`, read as Blink and Gecko read it -- the float's own
+;; line if it fits beside what precedes it there, else the next line's top.
+;; Its fragment goes under the PARAGRAPH through `kidbuf` like any float the
+;; block walk places, so nothing downstream tells the two apart.
+;;
+;; DORMANT: no host writes an anchor yet, so every box reads -1 and nothing
+;; here fires on the page path; the unit rows stand in for the hosts.
+
+(defn ^I32 bl-anchor-top [^Cells flts ^Cells lines ^Cells heights
+                          ^Cells model ^I32 box ^I32 kid ^I32 w ^I32 avail
+                          ^I32 top ^I32 from]
+  (comment "Where a float anchored on one of this fragment's lines may start:")
+  (comment "that line's top -- `top` plus the heights of the lines before it")
+  (comment "from `from` -- when what precedes the anchor and the float fit")
+  (comment "the line's band together, else the next line's top.")
+  (let [^I32 first (bl-line-first lines box)
+        ^I32 line (bm-at model kid (bm-anchor-line))
+        ^I32 lt (lu-add top (bl-lines-span heights first from (- line from)))
+        ^I32 lh (bl-line-height-at heights first line)
+        ^I32 need (lu-add (bm-at model kid (bm-anchor-before)) w)]
+    (if (<= need (fl-band-width flts lt (lu-add lt lh) avail))
+      (return lt))
+    (return (lu-add lt lh))))
+
+(declarefn bl-inline-floats-in)
+
+(defn ^I32 bl-inline-floats-in [^:mut ^Cells frags ^:mut ^Cells links
+                                ^:mut ^Cells results ^:mut ^Cells struts
+                                ^:mut ^Cells kidbuf
+                                ^Cells boxes ^Cells kids ^Cells facts
+                                ^:mut ^Cells cands
+                                ^Cells model ^:mut ^Cells flts ^Cells brk
+                                ^Cells lines ^Cells tokens ^Cells intr
+                                ^Cells heights
+                                ^I32 box ^I32 parent ^I32 avail ^I32 top
+                                ^I32 from ^I32 count ^I32 kind ^I32 mode
+                                ^I32 dir]
+  (comment "`bl-inline-floats`' walk over one inline box's children, into")
+  (comment "every inline box and never into an atomic one -- an")
+  (comment "inline-block's floats are its own context's. Answers how many")
+  (comment "floats it placed.")
+  (let [^I32 n (bx-at boxes parent (bf-count))
+        ^:mut ^I32 placed 0
+        ^:mut ^I32 k 0]
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids parent k)]
+            (if (== (bx-at boxes kid (bf-outer)) (ot-inline))
+              (if (== (af-at facts kid (af-flow)) 0)
+                (if (!= (bm-at model kid (bm-float)) 0)
+                  (let [^I32 line (bm-at model kid (bm-anchor-line))]
+                    (comment "ONLY A FLOAT ANCHORED ON THIS FRAGMENT'S OWN")
+                    (comment "LINES: one on an earlier page was placed there,")
+                    (comment "and one past the lines taken goes with them.")
+                    (if (>= line from)
+                      (if (< line (+ from count))
+                        (let [^I32 f (bl-isolated frags links results struts
+                                                  kidbuf boxes kids facts cands
+                                                  model flts brk lines tokens
+                                                  intr heights kid avail
+                                                  (lu-none) -1 kind mode dir)
+                              ^I32 w (bl-float-width frags model kid f)
+                              ^I32 at (bl-anchor-top flts lines heights model
+                                                     box kid w avail top from)]
+                          (bl-float-at frags kidbuf facts model flts box kid f
+                                       avail at)
+                          (set placed (+ placed 1)))))))
+                (if (== (bx-at boxes kid (bf-inner)) (it-flow))
+                  (let [^I32 deeper (bl-inline-floats-in
+                                      frags links results struts kidbuf boxes
+                                      kids facts cands model flts brk lines
+                                      tokens intr heights box kid avail top
+                                      from count kind mode dir)]
+                    (set placed (+ placed deeper)))))))
+          (set k (+ k 1))))
+    (return placed)))
+
+(defn ^I32 bl-inline-floats [^:mut ^Cells frags ^:mut ^Cells links
+                             ^:mut ^Cells results ^:mut ^Cells struts
+                             ^:mut ^Cells kidbuf
+                             ^Cells boxes ^Cells kids ^Cells facts
+                             ^:mut ^Cells cands
+                             ^Cells model ^:mut ^Cells flts ^Cells brk
+                             ^Cells lines ^Cells tokens ^Cells intr
+                             ^Cells heights
+                             ^I32 box ^I32 avail ^I32 top ^I32 from
+                             ^I32 count ^I32 kind ^I32 mode ^I32 dir]
+  (comment "Every float inside paragraph `box`'s inline content anchored on")
+  (comment "the `count` lines from `from` this fragment takes, placed in the")
+  (comment "arena with `top` the content's block start in the box's frame and")
+  (comment "`avail` its content width. Answers how many.")
+  (return (bl-inline-floats-in frags links results struts kidbuf boxes kids
+                               facts cands model flts brk lines tokens intr
+                               heights box box avail top from count kind mode
+                               dir)))
 
 (defn ^I32 bl-contain [^Cells facts ^Cells model ^Cells flts ^I32 box
                        ^I32 bsize ^I32 top-edge ^I32 end-edge ^I32 from]
@@ -3428,6 +3564,24 @@
             (set stopped (+ start taken)))
           (set parafrom start)
           (set paralines taken))))
+    ;; AND THE FLOATS ANCHORED ON THOSE LINES (P3.13 inline floats S1), now
+    ;; that the lines this fragment takes are known: an unbounded fragment
+    ;; takes every line from the resume point. Placed BEFORE the size, so
+    ;; §10.6.7's containment below counts them like any other float.
+    (if (> (bl-line-count lines box) 0)
+      (let [^I32 qtotal (bl-line-count lines box)
+            ^I32 qavail (bl-content-avail model box isize)
+            ^:mut ^I32 qfrom (bl-resume tokens box)
+            ^:mut ^I32 qcount 0]
+        (if (< paralines 0)
+          (set qcount (- qtotal qfrom))
+          (do (set qfrom parafrom)
+              (set qcount paralines)))
+        (let [^I32 qn (bl-inline-floats frags links results struts kidbuf
+                                        boxes kids facts cands model flts brk
+                                        lines tokens intr heights box qavail
+                                        top-edge qfrom qcount kind mode dir)]
+          (set floated (+ floated qn)))))
     ;; THE SECOND PASS. The first one found a stop the break rules refused and
     ;; `retreat` names an earlier child; everything goes back to where this call
     ;; began and the walk runs once more with that child as a upto. The recursion

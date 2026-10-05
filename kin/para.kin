@@ -69,7 +69,8 @@
             [nome.shape :refer [sh-glyph-at sh-advance-at sh-hidden-at
                                 sh-x-offset-at sh-y-offset-at
                                 sh-slice-first sh-slice-last sh-cluster-at
-                                sh-buffer-len sh-set-advance]]
+                                sh-buffer-len sh-set-advance
+                                sh-slice-width]]
             [kin.lang :refer [defn return let set while if comment do
                               and or + - * < > <= >= == != quot rem]]))
 
@@ -1624,3 +1625,39 @@
               (set c (+ c 1))))
         (set i (+ i 1))))
     (return got)))
+
+;; ------------------------------------------ where an inline float is anchored
+;;
+;; P3.13 inline floats S1: a float inside inline content is an outer-inline
+;; atomic whose placeholder has no advance, and its text position is its
+;; ANCHOR. These two answer what `bm-set-anchor` records for `bl-inline-floats`
+;; -- the line the placeholder fell on and what precedes it there -- from the
+;; same round's break, so the host ports read one arena and write two cells.
+
+(defn ^:pub ^I32 pa-anchor-line [^Cells out ^I32 at]
+  (comment "The line of a broken paragraph that character `at` falls on:")
+  (comment "the first line whose end is past it. A character at or past the")
+  (comment "last line's end -- a placeholder that closes the paragraph --")
+  (comment "is on the last line; a paragraph of no lines answers -1.")
+  (let [^I32 count (ln-line-count out)
+        ^:mut ^I32 i 0]
+    (if (< count 1)
+      (return -1))
+    (while (< i count)
+      (do (if (< at (ln-line-end out i))
+            (return i))
+          (set i (+ i 1))))
+    (return (- count 1))))
+
+(defn ^:pub ^I32 pa-anchor-before [^Cells buf ^Cells out ^I32 at]
+  (comment "The inline advance before character `at` on its own line: the")
+  (comment "shaped width from the line's start to it. Nothing hangs here --")
+  (comment "a space before a float is mid-line and takes its room -- and the")
+  (comment "first line's `text-indent` is the caller's to add.")
+  (let [^I32 line (pa-anchor-line out at)]
+    (if (< line 0)
+      (return 0))
+    (let [^I32 start (ln-line-start out line)]
+      (if (<= at start)
+        (return 0))
+      (return (sh-slice-width buf start at)))))

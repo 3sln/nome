@@ -1544,4 +1544,37 @@ public static class Para {
         }
         return got;
     }
+    public static int PaAnchorLine(nome.Port.Cells @out, int at) {
+        // The line of a broken paragraph that character `at` falls on:
+        // the first line whose end is past it. A character at or past the
+        // last line's end -- a placeholder that closes the paragraph --
+        // is on the last line; a paragraph of no lines answers -1.
+        int count = Lines.LnLineCount(@out);
+        int i = 0;
+        if (count < 1) {
+            return -1;
+        }
+        while (i < count) {
+            if (at < Lines.LnLineEnd(@out, i)) {
+                return i;
+            }
+            i += 1;
+        }
+        return count - 1;
+    }
+    public static int PaAnchorBefore(nome.Port.Cells buf, nome.Port.Cells @out, int at) {
+        // The inline advance before character `at` on its own line: the
+        // shaped width from the line's start to it. Nothing hangs here --
+        // a space before a float is mid-line and takes its room -- and the
+        // first line's `text-indent` is the caller's to add.
+        int line = PaAnchorLine(@out, at);
+        if (line < 0) {
+            return 0;
+        }
+        int start = Lines.LnLineStart(@out, line);
+        if (at <= start) {
+            return 0;
+        }
+        return Shape.ShSliceWidth(buf, start, at);
+    }
 }

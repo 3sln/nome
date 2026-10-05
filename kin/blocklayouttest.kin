@@ -42,8 +42,10 @@
                                       bl-line-height-at bl-lines-span
                                       bl-lines-fit bm-min-inline-size bm-max-of bm-push-bounded bm-max-inline-size bl-inline-size bl-inline-offset
                                       bm-align-content bl-baselines
-                                      bm-set-baselines bm-set-float bm-count]]
+                                      bm-set-baselines bm-set-float bm-count
+                                      bm-set-anchor bm-anchor-line]]
             [nome.boxtree :refer [bf-count]]
+            [nome.display :refer [ot-inline it-flow it-flow-root]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
                                  bk-slice bk-clone bk-type-page]]
             [nome.floats :refer [fl-add fl-side-start fl-side-end]]
@@ -509,7 +511,7 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (bm-stride) 58 "the box model stride is fifty-eight")
+  (assert-eq (bm-stride) 60 "the box model stride is sixty")
   ;; A FRESH ROW'S `align-content` IS `stretch` (D960), `ca-stretch`'s 4:
   ;; `normal` is `stretch` in a flex container (css-align-3 §5.3.3), so a
   ;; caller that never sets the cell gets the initial value's behaviour.
@@ -2276,3 +2278,135 @@
                  "the float is at the start, beside nothing")
       (assert-eq (cells-len flts) 5 "and placed once"))))
 
+;; ------------------------------------- floats inside inline content (S1)
+;;
+;; P3.13 inline floats S1, dormant: an inline float is an outer-inline atomic
+;; among a paragraph's inline children, its anchor (`bm-anchor-line`,
+;; `bm-anchor-before`) written by the text pass -- which no host does yet, so
+;; these fixtures stand in for it. The paragraph is the root, a formatting
+;; context of its own, 300px wide with three 20px lines, and holds a span
+;; (box 1) around float B (box 3) and then float A (box 2): every float here
+;; is 75px wide and starts beside nothing.
+
+(defn ^I32 push-inline-float [^:mut ^Cells boxes ^:mut ^Cells facts
+                              ^:mut ^Cells model ^I32 isize ^I32 bsize
+                              ^I32 line ^I32 before]
+  (let [^I32 me (bm-count model)]
+    (cells-push boxes 0) (cells-push boxes (ot-inline))
+    (cells-push boxes (it-flow-root))
+    (cells-push boxes 0) (cells-push boxes 0) (cells-push boxes 0)
+    (cells-push boxes -1)
+    (af-push facts 0 1 1 0 0 0 0 1 0 0 0 0)
+    (bm-push model 0 0 0 0 0 0 0 0 bsize isize)
+    (bm-set-float model me 1)
+    (bm-set-anchor model me line before)
+    (return me)))
+
+(defn ^I32 anchored-para [^:mut ^Cells boxes ^:mut ^Cells kids
+                          ^:mut ^Cells facts ^:mut ^Cells model
+                          ^:mut ^Cells lines ^:mut ^Cells heights
+                          ^I32 la ^I32 ba ^I32 ha ^I32 lb ^I32 bb]
+  (push-box boxes facts model 0 2 (lu-none) 0 0 0 0 0 0 1 1 1 0)
+  (cells-push boxes 0) (cells-push boxes (ot-inline)) (cells-push boxes (it-flow))
+  (cells-push boxes 0) (cells-push boxes 2) (cells-push boxes 1)
+  (cells-push boxes -1)
+  (af-push facts 1 0 0 0 0 1 0 1 0 0 0 0)
+  (bm-push model 0 0 0 0 0 0 0 0 (lu-none) (sz-auto))
+  (push-inline-float boxes facts model 4800 ha la ba)
+  (push-inline-float boxes facts model 4800 640 lb bb)
+  (push-kid kids 1) (push-kid kids 2) (push-kid kids 3)
+  (cells-push lines 3) (cells-push lines 0)
+  (cells-push heights 1280) (cells-push heights 1280) (cells-push heights 1280)
+  (return 0))
+
+(defn ^I32 lay-anchored [^:mut ^Cells frags ^:mut ^Cells links
+                         ^:mut ^Cells results ^Cells boxes ^Cells kids
+                         ^Cells facts ^Cells model ^:mut ^Cells flts
+                         ^Cells lines ^Cells heights ^I32 room ^I32 token]
+  (let [^Cells struts (new-cells)
+        ^Cells kidbuf (new-cells)
+        ^Cells tokens (new-cells)]
+    (cells-push tokens token)
+    (return (bl-layout frags links results struts kidbuf boxes kids facts
+                       (new-cells) model flts (new-cells) lines tokens
+                       (new-cells) heights 0 19200 room -1 (bk-type-page)
+                       (wm-horizontal-tb) (wm-ltr)))))
+
+;; A FLOAT THAT FITS BESIDE WHAT PRECEDES IT starts at its own line's top --
+;; line 2, 40px down -- and one with no anchor is not placed at all.
+(deftest test-an-inline-float-starts-at-its-line
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells lines (new-cells) ^Cells heights (new-cells)]
+    (anchored-para boxes kids facts model lines heights 2 0 640 -1 0)
+    (assert-eq (bm-at model 3 (bm-anchor-line)) -1 "B has no anchor")
+    (let [^I32 r (lay-anchored frags links results boxes kids facts model flts
+                               lines heights (lu-none) (fr-complete))]
+      (assert-eq (fr-at frags r (ff-count)) 1 "only A is placed")
+      (assert-eq (fr-child-block frags links r 0) 2560 "at line 2's top")
+      (assert-eq (fr-child-inline frags links r 0) 0 "at the start")
+      (assert-eq (cells-len flts) 5 "and kept in the arena"))))
+
+;; A FLOAT THAT DOES NOT FIT BESIDE WHAT PRECEDES IT goes below its line:
+;; 290px before and 75px of float are more than the 300px band.
+(deftest test-an-inline-float-that-does-not-fit-goes-below-its-line
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells lines (new-cells) ^Cells heights (new-cells)]
+    (anchored-para boxes kids facts model lines heights 1 18560 640 0 14400)
+    (let [^I32 r (lay-anchored frags links results boxes kids facts model flts
+                               lines heights (lu-none) (fr-complete))]
+      (assert-eq (fr-at frags r (ff-count)) 2 "both are placed")
+      (assert-eq (fr-child-block frags links r 0) 0
+                 "B, 225px in on line 0 with 75px to spare, stays on it")
+      (assert-eq (fr-child-block frags links r 1) 2560
+                 "and A drops to the top of line 2"))))
+
+;; A RESUMED PARAGRAPH PLACES ONLY ITS OWN LINES' FLOATS: from line 2, A on
+;; line 1 went with the first fragment, and B on line 2 starts this one.
+(deftest test-a-resumed-paragraph-skips-earlier-anchors
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells lines (new-cells) ^Cells heights (new-cells)]
+    (anchored-para boxes kids facts model lines heights 1 0 640 2 0)
+    (let [^I32 r (lay-anchored frags links results boxes kids facts model flts
+                               lines heights 64000 2)]
+      (assert-eq (bsize frags r) 1280 "the one line left")
+      (assert-eq (fr-at frags r (ff-count)) 1 "holds B alone")
+      (assert-eq (fr-child-block frags links r 0) 0 "at its top")
+      (assert-eq (cells-len flts) 5 "and A is not in the arena"))))
+
+;; A FLOAT ANCHORED PAST THE LINES TAKEN GOES WITH THEM: a room of two lines
+;; places B on line 1 and leaves A on line 2 to the next fragment.
+(deftest test-an-anchor-past-the-lines-taken-is-not-placed
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells lines (new-cells) ^Cells heights (new-cells)]
+    (anchored-para boxes kids facts model lines heights 2 0 640 1 0)
+    (let [^I32 r (lay-anchored frags links results boxes kids facts model flts
+                               lines heights 2560 (fr-complete))]
+      (assert-eq (fr-resume-at frags r) 2 "two lines taken")
+      (assert-eq (fr-at frags r (ff-count)) 1 "B alone is placed")
+      (assert-eq (fr-child-block frags links r 0) 1280 "at line 1's top"))))
+
+;; §10.6.7: A PARAGRAPH THAT IS A FORMATTING CONTEXT'S ROOT HOLDS ITS OWN
+;; INLINE FLOATS -- 60px of lines and a 100px float anchored on line 0.
+(deftest test-a-flow-root-paragraph-contains-its-inline-floats
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells flts (new-cells)
+        ^Cells lines (new-cells) ^Cells heights (new-cells)]
+    (anchored-para boxes kids facts model lines heights 0 0 6400 -1 0)
+    (let [^I32 r (lay-anchored frags links results boxes kids facts model flts
+                               lines heights 64000 (fr-complete))]
+      (assert-eq (fr-child-block frags links r 0) 0 "the float at the top")
+      (assert-eq (bsize frags r) 6400 "and the paragraph grows to hold it"))))

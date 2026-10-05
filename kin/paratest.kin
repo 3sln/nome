@@ -45,7 +45,8 @@
                                pa-text-wrap pa-text-at pa-text-tailor
                                pa-text-overflow pa-lines-box
                                pa-unicode pa-unicode-faced pa-uni-face pa-box-baseline-of pa-line-baseline-of pa-run-extent pa-tabs pa-trim-spacing pa-spacing
-                               pa-line-boxes pa-retab]]
+                               pa-line-boxes pa-retab
+                               pa-anchor-line pa-anchor-before]]
             [nome.linebreak :refer [lb-tailor lb-auto lb-loose lb-strict
                                     lb-wb-normal lb-wb-keep-all
                                     lb-wb-break-all lb-wb-break-word]]
@@ -1623,3 +1624,31 @@
     (assert-eq (pa-retab text buf out 80 5 0) 1 "one advance changes")
     (assert-eq (sh-advance-at buf 7) 60 "to reach the stop from its own line's start")
     (assert-eq (pa-retab text buf out 80 5 0) 0 "and measuring again changes nothing")))
+
+;; WHERE AN INLINE FLOAT IS ANCHORED (P3.13 inline floats S1): `a b ` on one
+;; line and `c d e ` on the next, ten units a character. A character is on
+;; the first line whose end is past it -- so the first line's end is the
+;; SECOND line's start -- and its `before` is the advance from its own line's
+;; start, never the paragraph's.
+(deftest test-an-anchor-is-its-line-and-what-precedes-it
+  (let [^:mut ^Cells buf (new-cells) ^:mut ^Cells text (new-cells)
+        ^:mut ^Cells out (new-cells) ^Cells none (new-cells)]
+    (push-letters text 10)
+    (shape-evenly buf text 10)
+    (cells-push out 0) (cells-push out 4) (cells-push out 30)
+    (cells-push out 4) (cells-push out 10) (cells-push out 50)
+    (assert-eq (pa-anchor-line out 0) 0 "the first character is on line 0")
+    (assert-eq (pa-anchor-line out 3) 0 "and the first line's last")
+    (assert-eq (pa-anchor-line out 4) 1 "its end is the next line's start")
+    (assert-eq (pa-anchor-line out 9) 1 "the last character")
+    (assert-eq (pa-anchor-line out 10) 1
+               "and a placeholder closing the paragraph is on its last line")
+    (assert-eq (pa-anchor-line none 0) -1 "a paragraph of no lines has none")
+    (assert-eq (pa-anchor-before buf out 0) 0 "nothing before the start")
+    (assert-eq (pa-anchor-before buf out 3) 30
+               "three characters before, the space among them")
+    (assert-eq (pa-anchor-before buf out 4) 0
+               "a line's own start has nothing before it")
+    (assert-eq (pa-anchor-before buf out 7) 30
+               "measured from its own line and not the paragraph's")
+    (assert-eq (pa-anchor-before buf none 3) 0 "and no lines, nothing")))

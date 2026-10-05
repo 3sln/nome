@@ -7,6 +7,7 @@ import (
 	"nome/adjoin"
 	"nome/blocklayout"
 	"nome/breaks"
+	"nome/display"
 	"nome/floats"
 	"nome/fragment"
 	"nome/lu"
@@ -473,7 +474,7 @@ func TestLayoutIsAPureFunction(t *testing.T) {
 }
 
 func TestTheArenas(t *testing.T) {
-	port.AssertEq(t, blocklayout.BmStride(), 58, "the box model stride is fifty-eight")
+	port.AssertEq(t, blocklayout.BmStride(), 60, "the box model stride is sixty")
 	var fresh *port.Cells = port.NewCells()
 	var row int32 = blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	port.AssertEq(t, blocklayout.BmAt(fresh, row, blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch")
@@ -1962,4 +1963,144 @@ func TestARetreatDropsTheFloatsItPlaced(t *testing.T) {
 	var b int32 = fragment.FrChild(frags, links, r, 0)
 	port.AssertEq(t, fragment.FrChildInline(frags, links, b, 0), 0, "the float is at the start, beside nothing")
 	port.AssertEq(t, port.CellsLen(flts), 5, "and placed once")
+}
+
+func pushInlineFloat(boxes *port.Cells, facts *port.Cells, model *port.Cells, isize int32, bsize int32, line int32, before int32) int32 {
+	var me int32 = blocklayout.BmCount(model)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, display.OtInline())
+	port.CellsPush(boxes, display.ItFlowRoot())
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, -1)
+	adjoin.AfPush(facts, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, bsize, isize)
+	blocklayout.BmSetFloat(model, me, 1)
+	blocklayout.BmSetAnchor(model, me, line, before)
+	return me
+}
+
+func anchoredPara(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, la int32, ba int32, ha int32, lb int32, bb int32) int32 {
+	pushBox(boxes, facts, model, 0, 2, lu.LuNone(), 0, 0, 0, 0, 0, 0, 1, 1, 1, 0)
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, display.OtInline())
+	port.CellsPush(boxes, display.ItFlow())
+	port.CellsPush(boxes, 0)
+	port.CellsPush(boxes, 2)
+	port.CellsPush(boxes, 1)
+	port.CellsPush(boxes, -1)
+	adjoin.AfPush(facts, 1, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, lu.LuNone(), sizing.SzAuto())
+	pushInlineFloat(boxes, facts, model, 4800, ha, la, ba)
+	pushInlineFloat(boxes, facts, model, 4800, 640, lb, bb)
+	pushKid(kids, 1)
+	pushKid(kids, 2)
+	pushKid(kids, 3)
+	port.CellsPush(lines, 3)
+	port.CellsPush(lines, 0)
+	port.CellsPush(heights, 1280)
+	port.CellsPush(heights, 1280)
+	port.CellsPush(heights, 1280)
+	return 0
+}
+
+func layAnchored(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, flts *port.Cells, lines *port.Cells, heights *port.Cells, room int32, token int32) int32 {
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	port.CellsPush(tokens, token)
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, port.NewCells(), lines, tokens, port.NewCells(), heights, 0, 19200, room, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
+}
+
+func TestAnInlineFloatStartsAtItsLine(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	anchoredPara(boxes, kids, facts, model, lines, heights, 2, 0, 640, -1, 0)
+	port.AssertEq(t, blocklayout.BmAt(model, 3, blocklayout.BmAnchorLine()), -1, "B has no anchor")
+	var r int32 = layAnchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, lu.LuNone(), fragment.FrComplete())
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 1, "only A is placed")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 0), 2560, "at line 2's top")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 0), 0, "at the start")
+	port.AssertEq(t, port.CellsLen(flts), 5, "and kept in the arena")
+}
+
+func TestAnInlineFloatThatDoesNotFitGoesBelowItsLine(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	anchoredPara(boxes, kids, facts, model, lines, heights, 1, 18560, 640, 0, 14400)
+	var r int32 = layAnchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, lu.LuNone(), fragment.FrComplete())
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 2, "both are placed")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 0), 0, "B, 225px in on line 0 with 75px to spare, stays on it")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 1), 2560, "and A drops to the top of line 2")
+}
+
+func TestAResumedParagraphSkipsEarlierAnchors(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	anchoredPara(boxes, kids, facts, model, lines, heights, 1, 0, 640, 2, 0)
+	var r int32 = layAnchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, 64000, 2)
+	port.AssertEq(t, bsize(frags, r), 1280, "the one line left")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 1, "holds B alone")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 0), 0, "at its top")
+	port.AssertEq(t, port.CellsLen(flts), 5, "and A is not in the arena")
+}
+
+func TestAnAnchorPastTheLinesTakenIsNotPlaced(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	anchoredPara(boxes, kids, facts, model, lines, heights, 2, 0, 640, 1, 0)
+	var r int32 = layAnchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, 2560, fragment.FrComplete())
+	port.AssertEq(t, fragment.FrResumeAt(frags, r), 2, "two lines taken")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 1, "B alone is placed")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 0), 1280, "at line 1's top")
+}
+
+func TestAFlowRootParagraphContainsItsInlineFloats(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	anchoredPara(boxes, kids, facts, model, lines, heights, 0, 0, 6400, -1, 0)
+	var r int32 = layAnchored(frags, links, results, boxes, kids, facts, model, flts, lines, heights, 64000, fragment.FrComplete())
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 0), 0, "the float at the top")
+	port.AssertEq(t, bsize(frags, r), 6400, "and the paragraph grows to hold it")
 }
