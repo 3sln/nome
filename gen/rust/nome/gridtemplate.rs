@@ -420,11 +420,50 @@ pub(crate) fn tg_fit(b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32,
 }
 pub(crate) fn tg_repeat(b: &[u8], toks: &mut crate::port::Cells, i: i32, shut: i32, ctx: &mut crate::port::Cells, mut prog: &mut crate::port::Cells, mut ops: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut pair: &mut crate::port::Cells, mut tracks: &mut crate::port::Cells, mut names: &mut crate::port::Cells, mut text: &mut crate::port::Cells, mut lines: &mut crate::port::Cells) -> i32 {
     // `repeat(N, list)`: the list N times. Answers how many tracks, or
-    // -1 -- and `auto-fill` or `auto-fit`, which are not numbers, are -1.
-    // The list's names repeat with it, each copy a list's width on.
+    // -1. The list's names repeat with it, each copy a list's width on.
+    // `auto-fill` and `auto-fit` (D993) keep the list ONCE and leave
+    // the marker the auto-repeat section describes.
     let c: i32 = tg_next(toks, i + 1, shut);
     if c >= shut {
         return -1;
+    }
+    if tg_kind(toks, c) == ct_ident() {
+        let cat: i32 = tg_at(toks, c);
+        let cspan: i32 = tg_span(toks, c);
+        let mut kind: i32 = 0;
+        if tg_word(b, cat, cspan, 9, 97, 117, 116, 111) == 1 {
+            kind = 1;
+        }
+        if tg_word(b, cat, cspan, 8, 97, 117, 116, 111) == 1 {
+            kind = 2;
+        }
+        if kind == 0 {
+            return -1;
+        }
+        if crate::port::blob_u8(b, cat + 5) != 102 {
+            return -1;
+        }
+        let acomma: i32 = tg_next(toks, c + 1, shut);
+        let amark: i32 = crate::port::cells_len(tracks) / 4;
+        let almark: i32 = crate::port::cells_len(lines);
+        if acomma >= shut {
+            return -1;
+        }
+        let ainner: i32 = tg_tracks(b, toks, acomma + 1, shut, ctx, prog, ops, stack, pair, tracks, names, text, lines);
+        let alend: i32 = crate::port::cells_len(lines);
+        let mut f: i32 = almark;
+        if ainner <= 0 {
+            return -1;
+        }
+        while f < alend {
+            crate::port::cells_set(lines, f + 2, 1);
+            f += 4;
+        }
+        crate::port::cells_push(lines, -1);
+        crate::port::cells_push(lines, kind);
+        crate::port::cells_push(lines, amark);
+        crate::port::cells_push(lines, ainner);
+        return ainner;
     }
     if tg_kind(toks, c) != ct_number() {
         return -1;
@@ -1065,19 +1104,143 @@ pub(crate) fn tg_sort_lines(mut lines: &mut crate::port::Cells) -> i32 {
     }
     return n;
 }
-pub fn tg_lines(arena: &mut crate::port::Cells, r#box: i32, axis: i32, mut out: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
+pub fn tg_auto_repeat(arena: &mut crate::port::Cells, r#box: i32, axis: i32, mut tmp: &mut crate::port::Cells, field: i32) -> i32 {
+    // The axis's automatic repetition: its kind (`field` 1, nought
+    // for none), its first track (2) or how many tracks it repeats (3).
+    let n: i32 = tg_record(arena, tg_names_key(r#box, axis), tmp);
+    let mut e: i32 = 0;
+    while e < n {
+        if crate::port::cells_at(tmp, e * 4) == -1 {
+            return crate::port::cells_at(tmp, (e * 4) + field);
+        }
+        e += 1;
+    }
+    return 0;
+}
+pub(crate) fn tg_fixed(tracks: &mut crate::port::Cells, i: i32, avail: i32) -> i32 {
+    // A track as §7.2.3.2 measures it for counting: its maximum
+    // sizing function where that is definite, else its minimum.
+    let maxk: i32 = crate::port::cells_at(tracks, (i * 4) + 2);
+    let maxv: i32 = crate::port::cells_at(tracks, (i * 4) + 3);
+    let mink: i32 = crate::port::cells_at(tracks, i * 4);
+    let minv: i32 = crate::port::cells_at(tracks, (i * 4) + 1);
+    if maxk == gt_length() {
+        return maxv;
+    }
+    if maxk == gt_percent() {
+        return (avail * maxv) / 10000;
+    }
+    if mink == gt_length() {
+        return minv;
+    }
+    if mink == gt_percent() {
+        return (avail * minv) / 10000;
+    }
+    return 0;
+}
+pub fn tg_repeats(tracks: &mut crate::port::Cells, count: i32, at: i32, width: i32, avail: i32, definite: i32, gap: i32) -> i32 {
+    // How many times the repeat is written out: `the largest possible
+    // positive integer that does not cause the grid to overflow the
+    // content box`, gutters included -- one where there is no definite
+    // size to fill, and never fewer than one.
+    if definite == 0 {
+        return 1;
+    }
+    let mut rest: i32 = 0;
+    let mut rep: i32 = 0;
+    let mut i: i32 = 0;
+    while i < count {
+        if i < at {
+            rest += tg_fixed(tracks, i, avail);
+        } else if i < (at + width) {
+            rep += tg_fixed(tracks, i, avail);
+        } else {
+            rest += tg_fixed(tracks, i, avail);
+        }
+        i += 1;
+    }
+    let others: i32 = count - width;
+    let den: i32 = rep + (gap * width);
+    let room: i32 = (avail - rest) - (gap * (others - 1));
+    if den <= 0 {
+        return 1;
+    }
+    if room < den {
+        return 1;
+    }
+    return room / den;
+}
+pub fn tg_expand(mut tracks: &mut crate::port::Cells, count: i32, at: i32, width: i32, reps: i32, mut tmp: &mut crate::port::Cells) -> i32 {
+    // The repeated tracks written out `reps` times in place. Answers
+    // the new count. `tmp` is scratch.
+    crate::port::cells_drop(tmp, 0);
+    let mut c: i32 = 0;
+    while c < (count * 4) {
+        crate::port::cells_push(tmp, crate::port::cells_at(tracks, c));
+        c += 1;
+    }
+    crate::port::cells_drop(tracks, 0);
+    let mut d: i32 = 0;
+    let mut r: i32 = 0;
+    while d < (at * 4) {
+        crate::port::cells_push(tracks, crate::port::cells_at(tmp, d));
+        d += 1;
+    }
+    while r < reps {
+        let mut k: i32 = at * 4;
+        while k < ((at + width) * 4) {
+            crate::port::cells_push(tracks, crate::port::cells_at(tmp, k));
+            k += 1;
+        }
+        r += 1;
+    }
+    d = (at + width) * 4;
+    while d < (count * 4) {
+        crate::port::cells_push(tracks, crate::port::cells_at(tmp, d));
+        d += 1;
+    }
+    return count + ((reps - 1) * width);
+}
+pub fn tg_lines(arena: &mut crate::port::Cells, r#box: i32, axis: i32, reps: i32, mut out: &mut crate::port::Cells, mut tmp: &mut crate::port::Cells) -> i32 {
     // Container `box`'s named lines on `axis`, as `nome.gridline`'s
     // table -- a name id and a line, two cells a line, ascending --
     // into `out`. Answers how many. `tmp` is scratch. The areas'
     // edges (D992) join the track list's names, and the table is
     // sorted, the two sources interleaving.
+    // An automatic repeat (D993) written out `reps` times moves the
+    // names after it along and copies the ones inside it.
     crate::port::cells_drop(out, 0);
     let n: i32 = tg_record(arena, tg_names_key(r#box, axis), tmp);
+    let mut rat: i32 = 2147483647;
+    let mut rw: i32 = 0;
     let mut e: i32 = 0;
     while e < n {
-        if crate::port::cells_at(tmp, e * 4) > 0 {
-            crate::port::cells_push(out, crate::port::cells_at(tmp, e * 4));
-            crate::port::cells_push(out, crate::port::cells_at(tmp, (e * 4) + 1));
+        if crate::port::cells_at(tmp, e * 4) == -1 {
+            rat = crate::port::cells_at(tmp, (e * 4) + 2);
+            rw = crate::port::cells_at(tmp, (e * 4) + 3);
+        }
+        e += 1;
+    }
+    e = 0;
+    while e < n {
+        let id: i32 = crate::port::cells_at(tmp, e * 4);
+        let ln: i32 = crate::port::cells_at(tmp, (e * 4) + 1);
+        if id > 0 {
+            if crate::port::cells_at(tmp, (e * 4) + 2) == 1 {
+                let mut k: i32 = 0;
+                while k < reps {
+                    crate::port::cells_push(out, id);
+                    crate::port::cells_push(out, ln + (k * rw));
+                    k += 1;
+                }
+            } else {
+                crate::port::cells_push(out, id);
+                if ln > (rat + 1) {
+                    crate::port::cells_push(out, ln + ((reps - 1) * rw));
+                } else {
+                    crate::port::cells_push(out, ln);
+                }
+            }
         }
         e += 1;
     }

@@ -1353,6 +1353,56 @@ public static class Round {
         }
         return n;
     }
+    internal static int RdGridCollapse(nome.Port.Cells tracks, nome.Port.Cells gpitems, nome.Port.Cells gpout, int got, int cols, int from, int upto, nome.Port.Cells flags) {
+        // `auto-fit` (D993): each repeated column from `from` to `upto`
+        // that no item covers is COLLAPSED -- css-grid-2 §7.2.3.2's `a
+        // fixed track sizing function of 0px, and the gutters on either
+        // side of it collapse` -- so its track becomes 0px and `flags`
+        // holds a 1 for it, a 0 for every other column, for the gaps and
+        // `justify-content` to skip. Answers how many collapsed.
+        nome.Port.CellsDrop(flags, 0);
+        int c = 0;
+        int i = 0;
+        int gone = 0;
+        while (c < cols) {
+            if (c >= from) {
+                if (c < upto) {
+                    nome.Port.CellsPush(flags, 1);
+                } else {
+                    nome.Port.CellsPush(flags, 0);
+                }
+            } else {
+                nome.Port.CellsPush(flags, 0);
+            }
+            c += 1;
+        }
+        while (i < got) {
+            int first = Gridplace.GpPlacedCol(gpout, i) - 1;
+            int last = first + Gridplace.GpColSpan(gpitems, i);
+            int q = first;
+            while (q < last) {
+                if (q >= 0) {
+                    if (q < cols) {
+                        nome.Port.CellsSet(flags, q, 0);
+                    }
+                }
+                q += 1;
+            }
+            i += 1;
+        }
+        c = 0;
+        while (c < cols) {
+            if (nome.Port.CellsAt(flags, c) == 1) {
+                nome.Port.CellsSet(tracks, c * 4, Gridtrack.GtLength());
+                nome.Port.CellsSet(tracks, (c * 4) + 1, 0);
+                nome.Port.CellsSet(tracks, (c * 4) + 2, Gridtrack.GtLength());
+                nome.Port.CellsSet(tracks, (c * 4) + 3, 0);
+                gone += 1;
+            }
+            c += 1;
+        }
+        return gone;
+    }
     internal static int RdGpSwap(nome.Port.Cells items, nome.Port.Cells @out) {
         // Every item's row and column swapped, in the placement's input and
         // its answer (D974): what column flow placed as rows was columns.
@@ -1406,8 +1456,37 @@ public static class Round {
                 int column = (Blocklayout.BmAt(model, b, Blocklayout.BmGridFlow()) & 2) / 2;
                 int count = Boxtree.BxAt(boxes, b, Boxtree.BfCount());
                 int gap = Blocklayout.BmAt(model, b, Blocklayout.BmColGap());
+                int cfit = Gridtemplate.TgAutoRepeat(gridcols, b, 0, gitems, 1);
+                int cfat = Gridtemplate.TgAutoRepeat(gridcols, b, 0, gitems, 2);
+                int cfw = Gridtemplate.TgAutoRepeat(gridcols, b, 0, gitems, 3);
+                int rfit = Gridtemplate.TgAutoRepeat(gridcols, b, 1, gitems, 1);
+                int rfat = Gridtemplate.TgAutoRepeat(gridcols, b, 1, gitems, 2);
+                int rfw = Gridtemplate.TgAutoRepeat(gridcols, b, 1, gitems, 3);
+                int creps = 1;
+                int rreps = 1;
+                int rdef = 0;
+                int rhgt = 0;
                 int got = 0;
                 int k = 0;
+                // `repeat(auto-fill | auto-fit, …)` (D993): written out
+                // as many times as fit -- the columns against the
+                // content width, the rows against a definite height,
+                // once where there is none -- before anything counts
+                // the explicit tracks.
+                if (Adjoin.AfAt(facts, b, Adjoin.AfHeightAuto()) == 0) {
+                    if (Sizing.SzIsAuto(Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize())) == 0) {
+                        rdef = 1;
+                        rhgt = Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize());
+                    }
+                }
+                if (cfit > 0) {
+                    creps = Gridtemplate.TgRepeats(tracks, @explicit, cfat, cfw, nome.Port.CellsAt(widths, b), 1, gap);
+                    @explicit = Gridtemplate.TgExpand(tracks, @explicit, cfat, cfw, creps, gitems);
+                }
+                if (rfit > 0) {
+                    rreps = Gridtemplate.TgRepeats(rtracks, rowex, rfat, rfw, rhgt, rdef, Blocklayout.BmAt(model, b, Blocklayout.BmCrossGap()));
+                    rowex = Gridtemplate.TgExpand(rtracks, rowex, rfat, rfw, rreps, gitems);
+                }
                 // AND THE AREAS' OWN EXTENT (D992): more columns or rows
                 // in `grid-template-areas` than the template has are
                 // explicit tracks too, sized by `grid-auto-*`.
@@ -1422,8 +1501,8 @@ public static class Round {
                 // AND EACH AXIS'S NAMED LINES (D991), in `sizes` and
                 // `gscratch` while they are free -- the sizing has not
                 // run -- for a placement that names one.
-                Gridtemplate.TgLines(gridcols, b, 0, sizes, gitems);
-                Gridtemplate.TgLines(gridcols, b, 1, gscratch, gitems);
+                Gridtemplate.TgLines(gridcols, b, 0, creps, sizes, gitems);
+                Gridtemplate.TgLines(gridcols, b, 1, rreps, gscratch, gitems);
                 while (k < count) {
                     int kid = Boxtree.BxKid(boxes, kids, b, k);
                     if (Adjoin.AfAt(facts, kid, Adjoin.AfFlow()) == 1) {
@@ -1466,6 +1545,7 @@ public static class Round {
                 }
                 if (got > 0) {
                     int cols = Gridplace.GpColumns(gpitems, gpout, @explicit);
+                    int vis = cols;
                     int free = 0;
                     int extra = @explicit;
                     int line = nome.Port.CellsAt(widths, b);
@@ -1488,8 +1568,18 @@ public static class Round {
                         }
                         extra += 1;
                     }
-                    if (cols > 1) {
-                        line -= gap * (cols - 1);
+                    // `auto-fit`'s EMPTY REPEATED COLUMNS COLLAPSE (D993),
+                    // their gutters with them: `gpgrid` is free once
+                    // placed, and holds which.
+                    int cfrom = 0;
+                    int cupto = 0;
+                    if (cfit == 2) {
+                        cfrom = cfat;
+                        cupto = cfat + (creps * cfw);
+                    }
+                    vis = cols - RdGridCollapse(tracks, gpitems, gpout, got, cols, cfrom, cupto, gpgrid);
+                    if (vis > 1) {
+                        line -= gap * (vis - 1);
                     }
                     Gridtrack.GtResolve(tracks, line, Gridtrack.GtDefinite(), rtracks);
                     nome.Port.CellsDrop(gitems, 0);
@@ -1525,14 +1615,23 @@ public static class Round {
                         int kid = RdFlexKid(boxes, kids, facts, b, i);
                         int col = Gridplace.GpPlacedCol(gpout, i) - 1;
                         int span = Gridplace.GpColSpan(gpitems, i);
-                        int x = Flexmain.MnSpread(free, cols, Blocklayout.BmAt(model, b, Blocklayout.BmJustify()), col);
+                        int vcol = col;
+                        int x = 0;
                         int w = gap * (span - 1);
                         int c = 0;
                         int at = kid * Blocklayout.BmStride();
+                        // A COLLAPSED COLUMN (D993) has no gutter
+                        // and is no alignment subject.
                         while (c < col) {
-                            x += Gridtrack.GtBase(sizes, c) + gap;
+                            if (nome.Port.CellsAt(gpgrid, c) == 1) {
+                                vcol -= 1;
+                            } else {
+                                x += gap;
+                            }
+                            x += Gridtrack.GtBase(sizes, c);
                             c += 1;
                         }
+                        x += Flexmain.MnSpread(free, vis, Blocklayout.BmAt(model, b, Blocklayout.BmJustify()), vcol);
                         c = 0;
                         while (c < span) {
                             w += Gridtrack.GtBase(sizes, col + c);
@@ -1581,6 +1680,9 @@ public static class Round {
                     // appended past the last box's row for `bl-grid`.
                     int nr = RdGridTracks(gridcols, -1 - b, tracks);
                     int ar = RdGridTracks(gridcols, -1000000 - b, gitems);
+                    if (rfit > 0) {
+                        nr = Gridtemplate.TgExpand(tracks, nr, rfat, rfw, rreps, rtracks);
+                    }
                     if (arows > nr) {
                         RdGridPad(gridcols, -1000000 - b, tracks, arows - nr, rtracks);
                         nr = arows;

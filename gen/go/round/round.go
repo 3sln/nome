@@ -1458,6 +1458,57 @@ func rdGridPad(gridcols *port.Cells, key int32, tracks *port.Cells, n int32, tmp
 	return n
 }
 
+func rdGridCollapse(tracks *port.Cells, gpitems *port.Cells, gpout *port.Cells, got int32, cols int32, from int32, upto int32, flags *port.Cells) int32 {
+	// `auto-fit` (D993): each repeated column from `from` to `upto`
+	// that no item covers is COLLAPSED -- css-grid-2 §7.2.3.2's `a
+	// fixed track sizing function of 0px, and the gutters on either
+	// side of it collapse` -- so its track becomes 0px and `flags`
+	// holds a 1 for it, a 0 for every other column, for the gaps and
+	// `justify-content` to skip. Answers how many collapsed.
+	port.CellsDrop(flags, 0)
+	var c int32 = 0
+	var i int32 = 0
+	var gone int32 = 0
+	for c < cols {
+		if c >= from {
+			if c < upto {
+				port.CellsPush(flags, 1)
+			} else {
+				port.CellsPush(flags, 0)
+			}
+		} else {
+			port.CellsPush(flags, 0)
+		}
+		c += 1
+	}
+	for i < got {
+		var first int32 = gridplace.GpPlacedCol(gpout, i) - 1
+		var last int32 = first + gridplace.GpColSpan(gpitems, i)
+		var q int32 = first
+		for q < last {
+			if q >= 0 {
+				if q < cols {
+					port.CellsSet(flags, q, 0)
+				}
+			}
+			q += 1
+		}
+		i += 1
+	}
+	c = 0
+	for c < cols {
+		if port.CellsAt(flags, c) == 1 {
+			port.CellsSet(tracks, c*4, gridtrack.GtLength())
+			port.CellsSet(tracks, (c*4)+1, 0)
+			port.CellsSet(tracks, (c*4)+2, gridtrack.GtLength())
+			port.CellsSet(tracks, (c*4)+3, 0)
+			gone += 1
+		}
+		c += 1
+	}
+	return gone
+}
+
 func rdGpSwap(items *port.Cells, out *port.Cells) int32 {
 	// Every item's row and column swapped, in the placement's input and
 	// its answer (D974): what column flow placed as rows was columns.
@@ -1512,8 +1563,37 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			var column int32 = (blocklayout.BmAt(model, b, blocklayout.BmGridFlow()) & 2) / 2
 			var count int32 = boxtree.BxAt(boxes, b, boxtree.BfCount())
 			var gap int32 = blocklayout.BmAt(model, b, blocklayout.BmColGap())
+			var cfit int32 = gridtemplate.TgAutoRepeat(gridcols, b, 0, gitems, 1)
+			var cfat int32 = gridtemplate.TgAutoRepeat(gridcols, b, 0, gitems, 2)
+			var cfw int32 = gridtemplate.TgAutoRepeat(gridcols, b, 0, gitems, 3)
+			var rfit int32 = gridtemplate.TgAutoRepeat(gridcols, b, 1, gitems, 1)
+			var rfat int32 = gridtemplate.TgAutoRepeat(gridcols, b, 1, gitems, 2)
+			var rfw int32 = gridtemplate.TgAutoRepeat(gridcols, b, 1, gitems, 3)
+			var creps int32 = 1
+			var rreps int32 = 1
+			var rdef int32 = 0
+			var rhgt int32 = 0
 			var got int32 = 0
 			var k int32 = 0
+			// `repeat(auto-fill | auto-fit, …)` (D993): written out
+			// as many times as fit -- the columns against the
+			// content width, the rows against a definite height,
+			// once where there is none -- before anything counts
+			// the explicit tracks.
+			if adjoin.AfAt(facts, b, adjoin.AfHeightAuto()) == 0 {
+				if sizing.SzIsAuto(blocklayout.BmAt(model, b, blocklayout.BmBlockSize())) == 0 {
+					rdef = 1
+					rhgt = blocklayout.BmAt(model, b, blocklayout.BmBlockSize())
+				}
+			}
+			if cfit > 0 {
+				creps = gridtemplate.TgRepeats(tracks, explicit, cfat, cfw, port.CellsAt(widths, b), 1, gap)
+				explicit = gridtemplate.TgExpand(tracks, explicit, cfat, cfw, creps, gitems)
+			}
+			if rfit > 0 {
+				rreps = gridtemplate.TgRepeats(rtracks, rowex, rfat, rfw, rhgt, rdef, blocklayout.BmAt(model, b, blocklayout.BmCrossGap()))
+				rowex = gridtemplate.TgExpand(rtracks, rowex, rfat, rfw, rreps, gitems)
+			}
 			// AND THE AREAS' OWN EXTENT (D992): more columns or rows
 			// in `grid-template-areas` than the template has are
 			// explicit tracks too, sized by `grid-auto-*`.
@@ -1528,8 +1608,8 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			// AND EACH AXIS'S NAMED LINES (D991), in `sizes` and
 			// `gscratch` while they are free -- the sizing has not
 			// run -- for a placement that names one.
-			gridtemplate.TgLines(gridcols, b, 0, sizes, gitems)
-			gridtemplate.TgLines(gridcols, b, 1, gscratch, gitems)
+			gridtemplate.TgLines(gridcols, b, 0, creps, sizes, gitems)
+			gridtemplate.TgLines(gridcols, b, 1, rreps, gscratch, gitems)
 			for k < count {
 				var kid int32 = boxtree.BxKid(boxes, kids, b, k)
 				if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
@@ -1572,6 +1652,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			}
 			if got > 0 {
 				var cols int32 = gridplace.GpColumns(gpitems, gpout, explicit)
+				var vis int32 = cols
 				var free int32 = 0
 				var extra int32 = explicit
 				var line int32 = port.CellsAt(widths, b)
@@ -1594,8 +1675,18 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					}
 					extra += 1
 				}
-				if cols > 1 {
-					line -= gap * (cols - 1)
+				// `auto-fit`'s EMPTY REPEATED COLUMNS COLLAPSE (D993),
+				// their gutters with them: `gpgrid` is free once
+				// placed, and holds which.
+				var cfrom int32 = 0
+				var cupto int32 = 0
+				if cfit == 2 {
+					cfrom = cfat
+					cupto = cfat + (creps * cfw)
+				}
+				vis = cols - rdGridCollapse(tracks, gpitems, gpout, got, cols, cfrom, cupto, gpgrid)
+				if vis > 1 {
+					line -= gap * (vis - 1)
 				}
 				gridtrack.GtResolve(tracks, line, gridtrack.GtDefinite(), rtracks)
 				port.CellsDrop(gitems, 0)
@@ -1631,14 +1722,23 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					var kid int32 = rdFlexKid(boxes, kids, facts, b, i)
 					var col int32 = gridplace.GpPlacedCol(gpout, i) - 1
 					var span int32 = gridplace.GpColSpan(gpitems, i)
-					var x int32 = flexmain.MnSpread(free, cols, blocklayout.BmAt(model, b, blocklayout.BmJustify()), col)
+					var vcol int32 = col
+					var x int32 = 0
 					var w int32 = gap * (span - 1)
 					var c int32 = 0
 					var at int32 = kid * blocklayout.BmStride()
+					// A COLLAPSED COLUMN (D993) has no gutter
+					// and is no alignment subject.
 					for c < col {
-						x += gridtrack.GtBase(sizes, c) + gap
+						if port.CellsAt(gpgrid, c) == 1 {
+							vcol -= 1
+						} else {
+							x += gap
+						}
+						x += gridtrack.GtBase(sizes, c)
 						c += 1
 					}
+					x += flexmain.MnSpread(free, vis, blocklayout.BmAt(model, b, blocklayout.BmJustify()), vcol)
 					c = 0
 					for c < span {
 						w += gridtrack.GtBase(sizes, col+c)
@@ -1687,6 +1787,9 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 				// appended past the last box's row for `bl-grid`.
 				var nr int32 = rdGridTracks(gridcols, -1-b, tracks)
 				var ar int32 = rdGridTracks(gridcols, -1000000-b, gitems)
+				if rfit > 0 {
+					nr = gridtemplate.TgExpand(tracks, nr, rfat, rfw, rreps, rtracks)
+				}
 				if arows > nr {
 					rdGridPad(gridcols, -1000000-b, tracks, arows-nr, rtracks)
 					nr = arows

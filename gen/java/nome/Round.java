@@ -1353,6 +1353,56 @@ public final class Round {
         }
         return n;
     }
+    public static int rdGridCollapse(nome.Port.Cells tracks, nome.Port.Cells gpitems, nome.Port.Cells gpout, int got, int cols, int from, int upto, nome.Port.Cells flags) {
+        // `auto-fit` (D993): each repeated column from `from` to `upto`
+        // that no item covers is COLLAPSED -- css-grid-2 §7.2.3.2's `a
+        // fixed track sizing function of 0px, and the gutters on either
+        // side of it collapse` -- so its track becomes 0px and `flags`
+        // holds a 1 for it, a 0 for every other column, for the gaps and
+        // `justify-content` to skip. Answers how many collapsed.
+        nome.Port.cellsDrop(flags, 0);
+        int c = 0;
+        int i = 0;
+        int gone = 0;
+        while (c < cols) {
+            if (c >= from) {
+                if (c < upto) {
+                    nome.Port.cellsPush(flags, 1);
+                } else {
+                    nome.Port.cellsPush(flags, 0);
+                }
+            } else {
+                nome.Port.cellsPush(flags, 0);
+            }
+            c += 1;
+        }
+        while (i < got) {
+            int first = Gridplace.gpPlacedCol(gpout, i) - 1;
+            int last = first + Gridplace.gpColSpan(gpitems, i);
+            int q = first;
+            while (q < last) {
+                if (q >= 0) {
+                    if (q < cols) {
+                        nome.Port.cellsSet(flags, q, 0);
+                    }
+                }
+                q += 1;
+            }
+            i += 1;
+        }
+        c = 0;
+        while (c < cols) {
+            if (nome.Port.cellsAt(flags, c) == 1) {
+                nome.Port.cellsSet(tracks, c * 4, Gridtrack.gtLength());
+                nome.Port.cellsSet(tracks, (c * 4) + 1, 0);
+                nome.Port.cellsSet(tracks, (c * 4) + 2, Gridtrack.gtLength());
+                nome.Port.cellsSet(tracks, (c * 4) + 3, 0);
+                gone += 1;
+            }
+            c += 1;
+        }
+        return gone;
+    }
     public static int rdGpSwap(nome.Port.Cells items, nome.Port.Cells out) {
         // Every item's row and column swapped, in the placement's input and
         // its answer (D974): what column flow placed as rows was columns.
@@ -1406,8 +1456,37 @@ public final class Round {
                 int column = (Blocklayout.bmAt(model, b, Blocklayout.bmGridFlow()) & 2) / 2;
                 int count = Boxtree.bxAt(boxes, b, Boxtree.bfCount());
                 int gap = Blocklayout.bmAt(model, b, Blocklayout.bmColGap());
+                int cfit = Gridtemplate.tgAutoRepeat(gridcols, b, 0, gitems, 1);
+                int cfat = Gridtemplate.tgAutoRepeat(gridcols, b, 0, gitems, 2);
+                int cfw = Gridtemplate.tgAutoRepeat(gridcols, b, 0, gitems, 3);
+                int rfit = Gridtemplate.tgAutoRepeat(gridcols, b, 1, gitems, 1);
+                int rfat = Gridtemplate.tgAutoRepeat(gridcols, b, 1, gitems, 2);
+                int rfw = Gridtemplate.tgAutoRepeat(gridcols, b, 1, gitems, 3);
+                int creps = 1;
+                int rreps = 1;
+                int rdef = 0;
+                int rhgt = 0;
                 int got = 0;
                 int k = 0;
+                // `repeat(auto-fill | auto-fit, …)` (D993): written out
+                // as many times as fit -- the columns against the
+                // content width, the rows against a definite height,
+                // once where there is none -- before anything counts
+                // the explicit tracks.
+                if (Adjoin.afAt(facts, b, Adjoin.afHeightAuto()) == 0) {
+                    if (Sizing.szIsAuto(Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize())) == 0) {
+                        rdef = 1;
+                        rhgt = Blocklayout.bmAt(model, b, Blocklayout.bmBlockSize());
+                    }
+                }
+                if (cfit > 0) {
+                    creps = Gridtemplate.tgRepeats(tracks, explicit, cfat, cfw, nome.Port.cellsAt(widths, b), 1, gap);
+                    explicit = Gridtemplate.tgExpand(tracks, explicit, cfat, cfw, creps, gitems);
+                }
+                if (rfit > 0) {
+                    rreps = Gridtemplate.tgRepeats(rtracks, rowex, rfat, rfw, rhgt, rdef, Blocklayout.bmAt(model, b, Blocklayout.bmCrossGap()));
+                    rowex = Gridtemplate.tgExpand(rtracks, rowex, rfat, rfw, rreps, gitems);
+                }
                 // AND THE AREAS' OWN EXTENT (D992): more columns or rows
                 // in `grid-template-areas` than the template has are
                 // explicit tracks too, sized by `grid-auto-*`.
@@ -1422,8 +1501,8 @@ public final class Round {
                 // AND EACH AXIS'S NAMED LINES (D991), in `sizes` and
                 // `gscratch` while they are free -- the sizing has not
                 // run -- for a placement that names one.
-                Gridtemplate.tgLines(gridcols, b, 0, sizes, gitems);
-                Gridtemplate.tgLines(gridcols, b, 1, gscratch, gitems);
+                Gridtemplate.tgLines(gridcols, b, 0, creps, sizes, gitems);
+                Gridtemplate.tgLines(gridcols, b, 1, rreps, gscratch, gitems);
                 while (k < count) {
                     int kid = Boxtree.bxKid(boxes, kids, b, k);
                     if (Adjoin.afAt(facts, kid, Adjoin.afFlow()) == 1) {
@@ -1466,6 +1545,7 @@ public final class Round {
                 }
                 if (got > 0) {
                     int cols = Gridplace.gpColumns(gpitems, gpout, explicit);
+                    int vis = cols;
                     int free = 0;
                     int extra = explicit;
                     int line = nome.Port.cellsAt(widths, b);
@@ -1488,8 +1568,18 @@ public final class Round {
                         }
                         extra += 1;
                     }
-                    if (cols > 1) {
-                        line -= gap * (cols - 1);
+                    // `auto-fit`'s EMPTY REPEATED COLUMNS COLLAPSE (D993),
+                    // their gutters with them: `gpgrid` is free once
+                    // placed, and holds which.
+                    int cfrom = 0;
+                    int cupto = 0;
+                    if (cfit == 2) {
+                        cfrom = cfat;
+                        cupto = cfat + (creps * cfw);
+                    }
+                    vis = cols - rdGridCollapse(tracks, gpitems, gpout, got, cols, cfrom, cupto, gpgrid);
+                    if (vis > 1) {
+                        line -= gap * (vis - 1);
                     }
                     Gridtrack.gtResolve(tracks, line, Gridtrack.gtDefinite(), rtracks);
                     nome.Port.cellsDrop(gitems, 0);
@@ -1525,14 +1615,23 @@ public final class Round {
                         int kid = rdFlexKid(boxes, kids, facts, b, i);
                         int col = Gridplace.gpPlacedCol(gpout, i) - 1;
                         int span = Gridplace.gpColSpan(gpitems, i);
-                        int x = Flexmain.mnSpread(free, cols, Blocklayout.bmAt(model, b, Blocklayout.bmJustify()), col);
+                        int vcol = col;
+                        int x = 0;
                         int w = gap * (span - 1);
                         int c = 0;
                         int at = kid * Blocklayout.bmStride();
+                        // A COLLAPSED COLUMN (D993) has no gutter
+                        // and is no alignment subject.
                         while (c < col) {
-                            x += Gridtrack.gtBase(sizes, c) + gap;
+                            if (nome.Port.cellsAt(gpgrid, c) == 1) {
+                                vcol -= 1;
+                            } else {
+                                x += gap;
+                            }
+                            x += Gridtrack.gtBase(sizes, c);
                             c += 1;
                         }
+                        x += Flexmain.mnSpread(free, vis, Blocklayout.bmAt(model, b, Blocklayout.bmJustify()), vcol);
                         c = 0;
                         while (c < span) {
                             w += Gridtrack.gtBase(sizes, col + c);
@@ -1581,6 +1680,9 @@ public final class Round {
                     // appended past the last box's row for `bl-grid`.
                     int nr = rdGridTracks(gridcols, -1 - b, tracks);
                     int ar = rdGridTracks(gridcols, -1000000 - b, gitems);
+                    if (rfit > 0) {
+                        nr = Gridtemplate.tgExpand(tracks, nr, rfat, rfw, rreps, rtracks);
+                    }
                     if (arows > nr) {
                         rdGridPad(gridcols, -1000000 - b, tracks, arows - nr, rtracks);
                         nr = arows;

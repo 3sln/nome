@@ -40,10 +40,11 @@
                                   bf-outer bf-el bf-inner]]
             [nome.display :refer [ot-inline it-flow it-flex it-grid]]
             [nome.gridtemplate :refer [tg-place tg-record tg-lines
-                                       tg-area-span]]
+                                       tg-area-span tg-auto-repeat
+                                       tg-repeats tg-expand]]
             [nome.gridplace :refer [gp-place gp-columns gp-placed-col gp-placed-row
                                     gp-col-span gp-row-span]]
-            [nome.gridtrack :refer [gt-auto gt-resolve gt-definite gt-size gt-base
+            [nome.gridtrack :refer [gt-auto gt-length gt-resolve gt-definite gt-size gt-base
                                     gt-under-max]]
             [nome.adjoin :refer [af-at af-flow af-height-auto af-bfc af-root]]
             [nome.flexline :refer [fx-resolve fx-collect fx-count fx-hypothetical
@@ -62,7 +63,7 @@
                                       bm-border-inline-start bm-stride
                                       bm-inline-size bl-content-inline
                                       bm-flex-grow bm-flex-shrink bm-flex-basis bm-basis-pct
-                                      bm-flex-dir bm-col-gap bm-min-inline-size
+                                      bm-flex-dir bm-col-gap bm-cross-gap bm-min-inline-size
                                       bm-max-inline-size bl-margin
                                       bm-align-self bm-flex-line bm-flex-wrap
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab
@@ -1646,6 +1647,47 @@
           (set i (+ i 1))))
     (return n)))
 
+(defn ^I32 rd-grid-collapse [^:mut ^Cells tracks ^Cells gpitems ^Cells gpout
+                             ^I32 got ^I32 cols ^I32 from ^I32 upto
+                             ^:mut ^Cells flags]
+  (comment "`auto-fit` (D993): each repeated column from `from` to `upto`")
+  (comment "that no item covers is COLLAPSED -- css-grid-2 §7.2.3.2's `a")
+  (comment "fixed track sizing function of 0px, and the gutters on either")
+  (comment "side of it collapse` -- so its track becomes 0px and `flags`")
+  (comment "holds a 1 for it, a 0 for every other column, for the gaps and")
+  (comment "`justify-content` to skip. Answers how many collapsed.")
+  (cells-drop flags 0)
+  (let [^:mut ^I32 c 0
+        ^:mut ^I32 i 0
+        ^:mut ^I32 gone 0]
+    (while (< c cols)
+      (do (if (>= c from)
+            (if (< c upto)
+              (cells-push flags 1)
+              (cells-push flags 0))
+            (cells-push flags 0))
+          (set c (+ c 1))))
+    (while (< i got)
+      (do (let [^I32 first (- (gp-placed-col gpout i) 1)
+                ^I32 last (+ first (gp-col-span gpitems i))
+                ^:mut ^I32 q first]
+            (while (< q last)
+              (do (if (>= q 0)
+                    (if (< q cols)
+                      (cells-set flags q 0)))
+                  (set q (+ q 1)))))
+          (set i (+ i 1))))
+    (set c 0)
+    (while (< c cols)
+      (do (if (== (cells-at flags c) 1)
+            (do (cells-set tracks (* c 4) (gt-length))
+                (cells-set tracks (+ (* c 4) 1) 0)
+                (cells-set tracks (+ (* c 4) 2) (gt-length))
+                (cells-set tracks (+ (* c 4) 3) 0)
+                (set gone (+ gone 1))))
+          (set c (+ c 1))))
+    (return gone)))
+
 (defn ^I32 rd-gp-swap [^:mut ^Cells items ^:mut ^Cells out]
   (comment "Every item's row and column swapped, in the placement's input and")
   (comment "its answer (D974): what column flow placed as rows was columns.")
@@ -1703,8 +1745,36 @@
                   ^I32 column (quot (bit-and (bm-at model b (bm-grid-flow)) 2) 2)
                   ^I32 count (bx-at boxes b (bf-count))
                   ^I32 gap (bm-at model b (bm-col-gap))
+                  ^I32 cfit (tg-auto-repeat gridcols b 0 gitems 1)
+                  ^I32 cfat (tg-auto-repeat gridcols b 0 gitems 2)
+                  ^I32 cfw (tg-auto-repeat gridcols b 0 gitems 3)
+                  ^I32 rfit (tg-auto-repeat gridcols b 1 gitems 1)
+                  ^I32 rfat (tg-auto-repeat gridcols b 1 gitems 2)
+                  ^I32 rfw (tg-auto-repeat gridcols b 1 gitems 3)
+                  ^:mut ^I32 creps 1
+                  ^:mut ^I32 rreps 1
+                  ^:mut ^I32 rdef 0
+                  ^:mut ^I32 rhgt 0
                   ^:mut ^I32 got 0
                   ^:mut ^I32 k 0]
+              (comment "`repeat(auto-fill | auto-fit, …)` (D993): written out")
+              (comment "as many times as fit -- the columns against the")
+              (comment "content width, the rows against a definite height,")
+              (comment "once where there is none -- before anything counts")
+              (comment "the explicit tracks.")
+              (if (== (af-at facts b (af-height-auto)) 0)
+                (if (== (sz-is-auto (bm-at model b (bm-block-size))) 0)
+                  (do (set rdef 1)
+                      (set rhgt (bm-at model b (bm-block-size))))))
+              (if (> cfit 0)
+                (do (set creps (tg-repeats tracks explicit cfat cfw
+                                           (cells-at widths b) 1 gap))
+                    (set explicit (tg-expand tracks explicit cfat cfw creps
+                                             gitems))))
+              (if (> rfit 0)
+                (do (set rreps (tg-repeats rtracks rowex rfat rfw rhgt rdef
+                                           (bm-at model b (bm-cross-gap))))
+                    (set rowex (tg-expand rtracks rowex rfat rfw rreps gitems))))
               (comment "AND THE AREAS' OWN EXTENT (D992): more columns or rows")
               (comment "in `grid-template-areas` than the template has are")
               (comment "explicit tracks too, sized by `grid-auto-*`.")
@@ -1718,8 +1788,8 @@
               (comment "AND EACH AXIS'S NAMED LINES (D991), in `sizes` and")
               (comment "`gscratch` while they are free -- the sizing has not")
               (comment "run -- for a placement that names one.")
-              (tg-lines gridcols b 0 sizes gitems)
-              (tg-lines gridcols b 1 gscratch gitems)
+              (tg-lines gridcols b 0 creps sizes gitems)
+              (tg-lines gridcols b 1 rreps gscratch gitems)
               (while (< k count)
                 (do (let [^I32 kid (bx-kid boxes kids b k)]
                       (if (== (af-at facts kid (af-flow)) 1)
@@ -1757,6 +1827,7 @@
                           gpout gpgrid))
               (if (> got 0)
                 (let [^I32 cols (gp-columns gpitems gpout explicit)
+                      ^:mut ^I32 vis cols
                       ^:mut ^I32 free 0
                       ^:mut ^I32 extra explicit
                       ^:mut ^I32 line (cells-at widths b)
@@ -1775,8 +1846,18 @@
                                 (cells-push tracks (gt-auto))
                                 (cells-push tracks 0)))
                           (set extra (+ extra 1)))))
-                  (if (> cols 1)
-                    (set line (- line (* gap (- cols 1)))))
+                  (comment "`auto-fit`'s EMPTY REPEATED COLUMNS COLLAPSE (D993),")
+                  (comment "their gutters with them: `gpgrid` is free once")
+                  (comment "placed, and holds which.")
+                  (let [^:mut ^I32 cfrom 0
+                        ^:mut ^I32 cupto 0]
+                    (if (== cfit 2)
+                      (do (set cfrom cfat)
+                          (set cupto (+ cfat (* creps cfw)))))
+                    (set vis (- cols (rd-grid-collapse tracks gpitems gpout got cols
+                                                       cfrom cupto gpgrid))))
+                  (if (> vis 1)
+                    (set line (- line (* gap (- vis 1)))))
                   (gt-resolve tracks line (gt-definite) rtracks)
                   (cells-drop gitems 0)
                   (while (< i got)
@@ -1811,15 +1892,21 @@
                     (do (let [^I32 kid (rd-flex-kid boxes kids facts b i)
                               ^I32 col (- (gp-placed-col gpout i) 1)
                               ^I32 span (gp-col-span gpitems i)
-                              ^:mut ^I32 x (mn-spread free cols
-                                                     (bm-at model b (bm-justify))
-                                                     col)
+                              ^:mut ^I32 vcol col
+                              ^:mut ^I32 x 0
                               ^:mut ^I32 w (* gap (- span 1))
                               ^:mut ^I32 c 0
                               ^I32 at (* kid (bm-stride))]
+                          (comment "A COLLAPSED COLUMN (D993) has no gutter")
+                          (comment "and is no alignment subject.")
                           (while (< c col)
-                            (do (set x (+ x (+ (gt-base sizes c) gap)))
+                            (do (if (== (cells-at gpgrid c) 1)
+                                  (set vcol (- vcol 1))
+                                  (set x (+ x gap)))
+                                (set x (+ x (gt-base sizes c)))
                                 (set c (+ c 1))))
+                          (set x (+ x (mn-spread free vis (bm-at model b (bm-justify))
+                                                 vcol)))
                           (set c 0)
                           (while (< c span)
                             (do (set w (+ w (gt-base sizes (+ col c))))
@@ -1863,6 +1950,8 @@
                   (comment "appended past the last box's row for `bl-grid`.")
                   (let [^:mut ^I32 nr (rd-grid-tracks gridcols (- -1 b) tracks)
                         ^I32 ar (rd-grid-tracks gridcols (- -1000000 b) gitems)]
+                    (if (> rfit 0)
+                      (set nr (tg-expand tracks nr rfat rfw rreps rtracks)))
                     (if (> arows nr)
                       (do (rd-grid-pad gridcols (- -1000000 b) tracks (- arows nr)
                                        rtracks)

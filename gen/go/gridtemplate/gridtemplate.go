@@ -454,11 +454,50 @@ func tgFit(b []byte, toks *port.Cells, i int32, shut int32, ctx *port.Cells, pro
 
 func tgRepeat(b []byte, toks *port.Cells, i int32, shut int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, pair *port.Cells, tracks *port.Cells, names *port.Cells, text *port.Cells, lines *port.Cells) int32 {
 	// `repeat(N, list)`: the list N times. Answers how many tracks, or
-	// -1 -- and `auto-fill` or `auto-fit`, which are not numbers, are -1.
-	// The list's names repeat with it, each copy a list's width on.
+	// -1. The list's names repeat with it, each copy a list's width on.
+	// `auto-fill` and `auto-fit` (D993) keep the list ONCE and leave
+	// the marker the auto-repeat section describes.
 	var c int32 = TgNext(toks, i+1, shut)
 	if c >= shut {
 		return -1
+	}
+	if tgKind(toks, c) == csstokens.CtIdent() {
+		var cat int32 = tgAt(toks, c)
+		var cspan int32 = tgSpan(toks, c)
+		var kind int32 = 0
+		if tgWord(b, cat, cspan, 9, 97, 117, 116, 111) == 1 {
+			kind = 1
+		}
+		if tgWord(b, cat, cspan, 8, 97, 117, 116, 111) == 1 {
+			kind = 2
+		}
+		if kind == 0 {
+			return -1
+		}
+		if port.BlobU8(b, cat+5) != 102 {
+			return -1
+		}
+		var acomma int32 = TgNext(toks, c+1, shut)
+		var amark int32 = port.CellsLen(tracks) / 4
+		var almark int32 = port.CellsLen(lines)
+		if acomma >= shut {
+			return -1
+		}
+		var ainner int32 = TgTracks(b, toks, acomma+1, shut, ctx, prog, ops, stack, pair, tracks, names, text, lines)
+		var alend int32 = port.CellsLen(lines)
+		var f int32 = almark
+		if ainner <= 0 {
+			return -1
+		}
+		for f < alend {
+			port.CellsSet(lines, f+2, 1)
+			f += 4
+		}
+		port.CellsPush(lines, -1)
+		port.CellsPush(lines, kind)
+		port.CellsPush(lines, amark)
+		port.CellsPush(lines, ainner)
+		return ainner
 	}
 	if tgKind(toks, c) != csstokens.CtNumber() {
 		return -1
@@ -1119,19 +1158,147 @@ func tgSortLines(lines *port.Cells) int32 {
 	return n
 }
 
-func TgLines(arena *port.Cells, box int32, axis int32, out *port.Cells, tmp *port.Cells) int32 {
+func TgAutoRepeat(arena *port.Cells, box int32, axis int32, tmp *port.Cells, field int32) int32 {
+	// The axis's automatic repetition: its kind (`field` 1, nought
+	// for none), its first track (2) or how many tracks it repeats (3).
+	var n int32 = TgRecord(arena, TgNamesKey(box, axis), tmp)
+	var e int32 = 0
+	for e < n {
+		if port.CellsAt(tmp, e*4) == -1 {
+			return port.CellsAt(tmp, (e*4)+field)
+		}
+		e += 1
+	}
+	return 0
+}
+
+func tgFixed(tracks *port.Cells, i int32, avail int32) int32 {
+	// A track as §7.2.3.2 measures it for counting: its maximum
+	// sizing function where that is definite, else its minimum.
+	var maxk int32 = port.CellsAt(tracks, (i*4)+2)
+	var maxv int32 = port.CellsAt(tracks, (i*4)+3)
+	var mink int32 = port.CellsAt(tracks, i*4)
+	var minv int32 = port.CellsAt(tracks, (i*4)+1)
+	if maxk == gridtrack.GtLength() {
+		return maxv
+	}
+	if maxk == gridtrack.GtPercent() {
+		return (avail * maxv) / 10000
+	}
+	if mink == gridtrack.GtLength() {
+		return minv
+	}
+	if mink == gridtrack.GtPercent() {
+		return (avail * minv) / 10000
+	}
+	return 0
+}
+
+func TgRepeats(tracks *port.Cells, count int32, at int32, width int32, avail int32, definite int32, gap int32) int32 {
+	// How many times the repeat is written out: `the largest possible
+	// positive integer that does not cause the grid to overflow the
+	// content box`, gutters included -- one where there is no definite
+	// size to fill, and never fewer than one.
+	if definite == 0 {
+		return 1
+	}
+	var rest int32 = 0
+	var rep int32 = 0
+	var i int32 = 0
+	for i < count {
+		if i < at {
+			rest += tgFixed(tracks, i, avail)
+		} else if i < (at + width) {
+			rep += tgFixed(tracks, i, avail)
+		} else {
+			rest += tgFixed(tracks, i, avail)
+		}
+		i += 1
+	}
+	var others int32 = count - width
+	var den int32 = rep + (gap * width)
+	var room int32 = (avail - rest) - (gap * (others - 1))
+	if den <= 0 {
+		return 1
+	}
+	if room < den {
+		return 1
+	}
+	return room / den
+}
+
+func TgExpand(tracks *port.Cells, count int32, at int32, width int32, reps int32, tmp *port.Cells) int32 {
+	// The repeated tracks written out `reps` times in place. Answers
+	// the new count. `tmp` is scratch.
+	port.CellsDrop(tmp, 0)
+	var c int32 = 0
+	for c < (count * 4) {
+		port.CellsPush(tmp, port.CellsAt(tracks, c))
+		c += 1
+	}
+	port.CellsDrop(tracks, 0)
+	var d int32 = 0
+	var r int32 = 0
+	for d < (at * 4) {
+		port.CellsPush(tracks, port.CellsAt(tmp, d))
+		d += 1
+	}
+	for r < reps {
+		var k int32 = at * 4
+		for k < ((at + width) * 4) {
+			port.CellsPush(tracks, port.CellsAt(tmp, k))
+			k += 1
+		}
+		r += 1
+	}
+	d = (at + width) * 4
+	for d < (count * 4) {
+		port.CellsPush(tracks, port.CellsAt(tmp, d))
+		d += 1
+	}
+	return count + ((reps - 1) * width)
+}
+
+func TgLines(arena *port.Cells, box int32, axis int32, reps int32, out *port.Cells, tmp *port.Cells) int32 {
 	// Container `box`'s named lines on `axis`, as `nome.gridline`'s
 	// table -- a name id and a line, two cells a line, ascending --
 	// into `out`. Answers how many. `tmp` is scratch. The areas'
 	// edges (D992) join the track list's names, and the table is
 	// sorted, the two sources interleaving.
+	// An automatic repeat (D993) written out `reps` times moves the
+	// names after it along and copies the ones inside it.
 	port.CellsDrop(out, 0)
 	var n int32 = TgRecord(arena, TgNamesKey(box, axis), tmp)
+	var rat int32 = 2147483647
+	var rw int32 = 0
 	var e int32 = 0
 	for e < n {
-		if port.CellsAt(tmp, e*4) > 0 {
-			port.CellsPush(out, port.CellsAt(tmp, e*4))
-			port.CellsPush(out, port.CellsAt(tmp, (e*4)+1))
+		if port.CellsAt(tmp, e*4) == -1 {
+			rat = port.CellsAt(tmp, (e*4)+2)
+			rw = port.CellsAt(tmp, (e*4)+3)
+		}
+		e += 1
+	}
+	e = 0
+	for e < n {
+		var id int32 = port.CellsAt(tmp, e*4)
+		var ln int32 = port.CellsAt(tmp, (e*4)+1)
+		if id > 0 {
+			if port.CellsAt(tmp, (e*4)+2) == 1 {
+				var k int32 = 0
+				for k < reps {
+					port.CellsPush(out, id)
+					port.CellsPush(out, ln+(k*rw))
+					k += 1
+				}
+			} else {
+				port.CellsPush(out, id)
+				if ln > (rat + 1) {
+					port.CellsPush(out, ln+((reps-1)*rw))
+				} else {
+					port.CellsPush(out, ln)
+				}
+			}
 		}
 		e += 1
 	}

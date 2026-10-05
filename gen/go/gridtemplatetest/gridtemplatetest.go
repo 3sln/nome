@@ -230,13 +230,47 @@ func TestAreasAreNamedLines(t *testing.T) {
 	port.AssertEq(t, areasOf(port.TextBlob("\"a b\" \"c c\""), names, text, out), 3, "three areas")
 	port.AssertEq(t, gridtemplate.TgAreaSpan(out, 7, 0, tmp), 2, "two columns")
 	port.AssertEq(t, gridtemplate.TgAreaSpan(out, 7, 1, tmp), 2, "two rows")
-	port.AssertEq(t, gridtemplate.TgLines(out, 7, 0, lines, tmp), 6, "six column lines")
+	port.AssertEq(t, gridtemplate.TgLines(out, 7, 0, 1, lines, tmp), 6, "six column lines")
 	port.AssertEq(t, port.CellsAt(lines, 1), 1, "sorted: the first on line 1")
 	port.AssertEq(t, port.CellsAt(lines, 11), 3, "and the last on line 3")
-	port.AssertEq(t, gridtemplate.TgLines(out, 7, 1, lines, tmp), 6, "and six row lines")
+	port.AssertEq(t, gridtemplate.TgLines(out, 7, 1, 1, lines, tmp), 6, "and six row lines")
 	port.AssertEq(t, port.CellsAt(lines, 9), 2, "`c-start` down is line 2")
 	port.AssertEq(t, areasOf(port.TextBlob("\"a b\" \"b a\""), names, text, out), 0, "an area that is not a rectangle is invalid")
 	port.AssertEq(t, areasOf(port.TextBlob("\"a b\" \"c\""), names, text, out), 0, "and so are rows of unequal length")
 	port.AssertEq(t, areasOf(port.TextBlob("\"a # b\""), names, text, out), 0, "and so is a trash token")
 	port.AssertEq(t, areasOf(port.TextBlob("\"a ... b\""), names, text, out), 2, "while dots are one empty cell")
+}
+
+func TestAutoRepeat(t *testing.T) {
+	// D993: `[a] 10px repeat(auto-fill, [b] 20px) 30px` keeps the
+	// repeat once with a marker; written out three times it is five
+	// tracks, and `b` is on lines 2, 3 and 4 with `a` still on 1.
+	var b []byte = port.TextBlob("[a] 10px repeat(auto-fill, [b] 20px) 30px")
+	var toks *port.Cells = port.NewCells()
+	var ctx *port.Cells = port.NewCells()
+	var names *port.Cells = port.NewCells()
+	var text *port.Cells = port.NewCells()
+	var arena *port.Cells = port.NewCells()
+	var tracks *port.Cells = port.NewCells()
+	var tmp *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	csstokens.CssTokenize(toks, b)
+	cssvalues.CtxFill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0)
+	port.AssertEq(t, gridtemplate.TgEmit(b, toks, 0, port.CellsLen(toks)/3, ctx, 4, names, text, arena, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells()), 3, "three tracks, the repeat once")
+	port.AssertEq(t, gridtemplate.TgAutoRepeat(arena, 4, 0, tmp, 1), 1, "auto-fill")
+	port.AssertEq(t, gridtemplate.TgAutoRepeat(arena, 4, 0, tmp, 2), 1, "from the second track")
+	port.AssertEq(t, gridtemplate.TgAutoRepeat(arena, 4, 0, tmp, 3), 1, "one track wide")
+	gridtemplate.TgRecord(arena, 4, tracks)
+	// In 100px with 5px gaps: 10px, 30px and one gap leave 55px,
+	// and each 20px repeat costs 25px with its gap -- two fit.
+	port.AssertEq(t, gridtemplate.TgRepeats(tracks, 3, 1, 1, 6400, 1, 320), 2, "two fit")
+	port.AssertEq(t, gridtemplate.TgRepeats(tracks, 3, 1, 1, 6400, 0, 320), 1, "and one where the size is not definite")
+	port.AssertEq(t, gridtemplate.TgRepeats(tracks, 3, 1, 1, 100, 1, 0), 1, "never fewer than one")
+	port.AssertEq(t, gridtemplate.TgExpand(tracks, 3, 1, 1, 3, tmp), 5, "written out three times")
+	port.AssertEq(t, port.CellsAt(tracks, 13), 1280, "the fourth track is 20px")
+	port.AssertEq(t, port.CellsAt(tracks, 17), 1920, "and the last is the 30px")
+	port.AssertEq(t, gridtemplate.TgLines(arena, 4, 0, 3, lines, tmp), 4, "a, and b three times")
+	port.AssertEq(t, port.CellsAt(lines, 1), 1, "a on line 1")
+	port.AssertEq(t, port.CellsAt(lines, 3), 2, "b on line 2")
+	port.AssertEq(t, port.CellsAt(lines, 7), 4, "and on line 4")
 }

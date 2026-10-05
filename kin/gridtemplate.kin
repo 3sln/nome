@@ -16,8 +16,9 @@
 ;; against the caller's context, so `em` and `calc()` mean what they mean
 ;; elsewhere; a percentage is kept as one, in hundredths, for `gt-percent` to
 ;; resolve when the container is known; a flex factor is in thousandths.
-;; Line names in brackets are skipped -- nothing places by name yet -- and
-;; `repeat(auto-fill, ...)` is not read, which the roadmap says. A NEGATIVE
+;; Line names in brackets are interned and kept per axis (D991), the areas of
+;; `grid-template-areas` add theirs (D992), and `repeat(auto-fill | auto-fit,
+;; ...)` is kept once and written out at layout (D993). A NEGATIVE
 ;; LINE NUMBER IS READ NOW (D990): `tg-line` answers it as itself, a span as
 ;; `-1000000 - N` so the two negatives stay apart, and `tg-placement`
 ;; resolves either against the axis's own explicit track count once it has
@@ -409,11 +410,43 @@
                       ^:mut ^Cells pair ^:mut ^Cells tracks
                       ^:mut ^Cells names ^:mut ^Cells text ^:mut ^Cells lines]
   (comment "`repeat(N, list)`: the list N times. Answers how many tracks, or")
-  (comment "-1 -- and `auto-fill` or `auto-fit`, which are not numbers, are -1.")
-  (comment "The list's names repeat with it, each copy a list's width on.")
+  (comment "-1. The list's names repeat with it, each copy a list's width on.")
+  (comment "`auto-fill` and `auto-fit` (D993) keep the list ONCE and leave")
+  (comment "the marker the auto-repeat section describes.")
   (let [^I32 c (tg-next toks (+ i 1) shut)]
     (if (>= c shut)
       (return -1))
+    (if (== (tg-kind toks c) (ct-ident))
+      (let [^I32 cat (tg-at toks c)
+            ^I32 cspan (tg-span toks c)
+            ^:mut ^I32 kind 0]
+        (if (== (tg-word b cat cspan 9 97 117 116 111) 1)
+          (set kind 1))
+        (if (== (tg-word b cat cspan 8 97 117 116 111) 1)
+          (set kind 2))
+        (if (== kind 0)
+          (return -1))
+        (if (!= (blob-u8 b (+ cat 5)) 102)
+          (return -1))
+        (let [^I32 acomma (tg-next toks (+ c 1) shut)
+              ^I32 amark (quot (cells-len tracks) 4)
+              ^I32 almark (cells-len lines)]
+          (if (>= acomma shut)
+            (return -1))
+          (let [^I32 ainner (tg-tracks b toks (+ acomma 1) shut ctx prog ops
+                                       stack pair tracks names text lines)
+                ^I32 alend (cells-len lines)
+                ^:mut ^I32 f almark]
+            (if (<= ainner 0)
+              (return -1))
+            (while (< f alend)
+              (do (cells-set lines (+ f 2) 1)
+                  (set f (+ f 4))))
+            (cells-push lines -1)
+            (cells-push lines kind)
+            (cells-push lines amark)
+            (cells-push lines ainner)
+            (return ainner)))))
     (if (!= (tg-kind toks c) (ct-number))
       (return -1))
     (let [^I32 times (quot (number-value b (tg-at toks c) (tg-span toks c))
@@ -987,20 +1020,132 @@
           (set i (+ i 1))))
     (return n)))
 
-(defn ^:pub ^I32 tg-lines [^Cells arena ^I32 box ^I32 axis ^:mut ^Cells out
-                           ^:mut ^Cells tmp]
+;; ------------------------------------------------------- auto-repeat (D993)
+;;
+;; css-grid-2 §7.2.3.2: `repeat(auto-fill, …)` repeats its list as many
+;; times as fit the content box, which only LAYOUT knows -- so the reader
+;; keeps the list ONCE, in place, and leaves a marker among the axis's
+;; names: an entry whose id is -1, then the kind (1 `auto-fill`, 2
+;; `auto-fit`), the index of the first repeated track and how many there
+;; are. The names written inside the repeat carry a flag in their third
+;; cell, because each copy of them moves with its copy. At layout
+;; `tg-repeats` counts the repetitions and `tg-expand` writes them out, the
+;; move D723 made for a percentage: a rewrite in front of §12, which never
+;; hears the word.
+
+(defn ^:pub ^I32 tg-auto-repeat [^Cells arena ^I32 box ^I32 axis
+                                 ^:mut ^Cells tmp ^I32 field]
+  (comment "The axis's automatic repetition: its kind (`field` 1, nought")
+  (comment "for none), its first track (2) or how many tracks it repeats (3).")
+  (let [^I32 n (tg-record arena (tg-names-key box axis) tmp)
+        ^:mut ^I32 e 0]
+    (while (< e n)
+      (do (if (== (cells-at tmp (* e 4)) -1)
+            (return (cells-at tmp (+ (* e 4) field))))
+          (set e (+ e 1))))
+    (return 0)))
+
+(defn ^I32 tg-fixed [^Cells tracks ^I32 i ^I32 avail]
+  (comment "A track as §7.2.3.2 measures it for counting: its maximum")
+  (comment "sizing function where that is definite, else its minimum.")
+  (let [^I32 maxk (cells-at tracks (+ (* i 4) 2))
+        ^I32 maxv (cells-at tracks (+ (* i 4) 3))
+        ^I32 mink (cells-at tracks (* i 4))
+        ^I32 minv (cells-at tracks (+ (* i 4) 1))]
+    (if (== maxk (gt-length)) (return maxv))
+    (if (== maxk (gt-percent)) (return (quot (* avail maxv) 10000)))
+    (if (== mink (gt-length)) (return minv))
+    (if (== mink (gt-percent)) (return (quot (* avail minv) 10000)))
+    (return 0)))
+
+(defn ^:pub ^I32 tg-repeats [^Cells tracks ^I32 count ^I32 at ^I32 width
+                             ^I32 avail ^I32 definite ^I32 gap]
+  (comment "How many times the repeat is written out: `the largest possible")
+  (comment "positive integer that does not cause the grid to overflow the")
+  (comment "content box`, gutters included -- one where there is no definite")
+  (comment "size to fill, and never fewer than one.")
+  (if (== definite 0)
+    (return 1))
+  (let [^:mut ^I32 rest 0
+        ^:mut ^I32 rep 0
+        ^:mut ^I32 i 0]
+    (while (< i count)
+      (do (if (< i at)
+            (set rest (+ rest (tg-fixed tracks i avail)))
+            (if (< i (+ at width))
+              (set rep (+ rep (tg-fixed tracks i avail)))
+              (set rest (+ rest (tg-fixed tracks i avail)))))
+          (set i (+ i 1))))
+    (let [^I32 others (- count width)
+          ^I32 den (+ rep (* gap width))
+          ^I32 room (- (- avail rest) (* gap (- others 1)))]
+      (if (<= den 0)
+        (return 1))
+      (if (< room den)
+        (return 1))
+      (return (quot room den)))))
+
+(defn ^:pub ^I32 tg-expand [^:mut ^Cells tracks ^I32 count ^I32 at ^I32 width
+                            ^I32 reps ^:mut ^Cells tmp]
+  (comment "The repeated tracks written out `reps` times in place. Answers")
+  (comment "the new count. `tmp` is scratch.")
+  (cells-drop tmp 0)
+  (let [^:mut ^I32 c 0]
+    (while (< c (* count 4))
+      (do (cells-push tmp (cells-at tracks c))
+          (set c (+ c 1)))))
+  (cells-drop tracks 0)
+  (let [^:mut ^I32 d 0
+        ^:mut ^I32 r 0]
+    (while (< d (* at 4))
+      (do (cells-push tracks (cells-at tmp d))
+          (set d (+ d 1))))
+    (while (< r reps)
+      (do (let [^:mut ^I32 k (* at 4)]
+            (while (< k (* (+ at width) 4))
+              (do (cells-push tracks (cells-at tmp k))
+                  (set k (+ k 1)))))
+          (set r (+ r 1))))
+    (set d (* (+ at width) 4))
+    (while (< d (* count 4))
+      (do (cells-push tracks (cells-at tmp d))
+          (set d (+ d 1)))))
+  (return (+ count (* (- reps 1) width))))
+
+(defn ^:pub ^I32 tg-lines [^Cells arena ^I32 box ^I32 axis ^I32 reps
+                           ^:mut ^Cells out ^:mut ^Cells tmp]
   (comment "Container `box`'s named lines on `axis`, as `nome.gridline`'s")
   (comment "table -- a name id and a line, two cells a line, ascending --")
   (comment "into `out`. Answers how many. `tmp` is scratch. The areas'")
   (comment "edges (D992) join the track list's names, and the table is")
   (comment "sorted, the two sources interleaving.")
+  (comment "An automatic repeat (D993) written out `reps` times moves the")
+  (comment "names after it along and copies the ones inside it.")
   (cells-drop out 0)
   (let [^I32 n (tg-record arena (tg-names-key box axis) tmp)
+        ^:mut ^I32 rat 2147483647
+        ^:mut ^I32 rw 0
         ^:mut ^I32 e 0]
     (while (< e n)
-      (do (if (> (cells-at tmp (* e 4)) 0)
-            (do (cells-push out (cells-at tmp (* e 4)))
-                (cells-push out (cells-at tmp (+ (* e 4) 1)))))
+      (do (if (== (cells-at tmp (* e 4)) -1)
+            (do (set rat (cells-at tmp (+ (* e 4) 2)))
+                (set rw (cells-at tmp (+ (* e 4) 3)))))
+          (set e (+ e 1))))
+    (set e 0)
+    (while (< e n)
+      (do (let [^I32 id (cells-at tmp (* e 4))
+                ^I32 ln (cells-at tmp (+ (* e 4) 1))]
+            (if (> id 0)
+              (if (== (cells-at tmp (+ (* e 4) 2)) 1)
+                (let [^:mut ^I32 k 0]
+                  (while (< k reps)
+                    (do (cells-push out id)
+                        (cells-push out (+ ln (* k rw)))
+                        (set k (+ k 1)))))
+                (do (cells-push out id)
+                    (if (> ln (+ rat 1))
+                      (cells-push out (+ ln (* (- reps 1) rw)))
+                      (cells-push out ln))))))
           (set e (+ e 1)))))
   (let [^I32 na (tg-record arena (tg-areas-key box) tmp)
         ^:mut ^I32 q 1]

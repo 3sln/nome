@@ -15,7 +15,9 @@
                                        tg-is-named tg-named-shape
                                        tg-named-id tg-named-low
                                        tg-no-suffix tg-start-suffix
-                                       tg-areas tg-lines tg-area-span]]
+                                       tg-areas tg-lines tg-area-span
+                                       tg-emit tg-auto-repeat tg-repeats
+                                       tg-expand tg-record]]
             [kin.lang :refer [defn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
@@ -236,10 +238,10 @@
                "three areas")
     (assert-eq (tg-area-span out 7 0 tmp) 2 "two columns")
     (assert-eq (tg-area-span out 7 1 tmp) 2 "two rows")
-    (assert-eq (tg-lines out 7 0 lines tmp) 6 "six column lines")
+    (assert-eq (tg-lines out 7 0 1 lines tmp) 6 "six column lines")
     (assert-eq (cells-at lines 1) 1 "sorted: the first on line 1")
     (assert-eq (cells-at lines 11) 3 "and the last on line 3")
-    (assert-eq (tg-lines out 7 1 lines tmp) 6 "and six row lines")
+    (assert-eq (tg-lines out 7 1 1 lines tmp) 6 "and six row lines")
     (assert-eq (cells-at lines 9) 2 "`c-start` down is line 2")
     (assert-eq (areas-of (text-blob "\"a b\" \"b a\"") names text out) 0
                "an area that is not a rectangle is invalid")
@@ -249,3 +251,40 @@
                "and so is a trash token")
     (assert-eq (areas-of (text-blob "\"a ... b\"") names text out) 2
                "while dots are one empty cell")))
+
+(deftest test-auto-repeat
+  (comment "D993: `[a] 10px repeat(auto-fill, [b] 20px) 30px` keeps the")
+  (comment "repeat once with a marker; written out three times it is five")
+  (comment "tracks, and `b` is on lines 2, 3 and 4 with `a` still on 1.")
+  (let [^Blob b (text-blob "[a] 10px repeat(auto-fill, [b] 20px) 30px")
+        ^Cells toks (new-cells)
+        ^Cells ctx (new-cells)
+        ^Cells names (new-cells)
+        ^Cells text (new-cells)
+        ^Cells arena (new-cells)
+        ^Cells tracks (new-cells)
+        ^Cells tmp (new-cells)
+        ^Cells lines (new-cells)]
+    (css-tokenize toks b)
+    (ctx-fill ctx 1024 1024 0 0 0 0 51200 38400 0)
+    (assert-eq (tg-emit b toks 0 (quot (cells-len toks) 3) ctx 4 names text
+                        arena (new-cells) (new-cells) (new-cells) (new-cells)
+                        (new-cells) (new-cells))
+               3 "three tracks, the repeat once")
+    (assert-eq (tg-auto-repeat arena 4 0 tmp 1) 1 "auto-fill")
+    (assert-eq (tg-auto-repeat arena 4 0 tmp 2) 1 "from the second track")
+    (assert-eq (tg-auto-repeat arena 4 0 tmp 3) 1 "one track wide")
+    (tg-record arena 4 tracks)
+    (comment "In 100px with 5px gaps: 10px, 30px and one gap leave 55px,")
+    (comment "and each 20px repeat costs 25px with its gap -- two fit.")
+    (assert-eq (tg-repeats tracks 3 1 1 6400 1 320) 2 "two fit")
+    (assert-eq (tg-repeats tracks 3 1 1 6400 0 320) 1
+               "and one where the size is not definite")
+    (assert-eq (tg-repeats tracks 3 1 1 100 1 0) 1 "never fewer than one")
+    (assert-eq (tg-expand tracks 3 1 1 3 tmp) 5 "written out three times")
+    (assert-eq (cells-at tracks 13) 1280 "the fourth track is 20px")
+    (assert-eq (cells-at tracks 17) 1920 "and the last is the 30px")
+    (assert-eq (tg-lines arena 4 0 3 lines tmp) 4 "a, and b three times")
+    (assert-eq (cells-at lines 1) 1 "a on line 1")
+    (assert-eq (cells-at lines 3) 2 "b on line 2")
+    (assert-eq (cells-at lines 7) 4 "and on line 4")))

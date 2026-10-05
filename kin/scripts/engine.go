@@ -3676,6 +3676,25 @@ func main() {
 		}
 		check("grid-area: c places an item in its named area",
 			areas("c")+" / "+areas("b"), areas("2 / 1 / 3 / 3")+" / "+areas("1 / 2 / 2 / 3"))
+		// AND `repeat(auto-fill, 100px)` REPEATS AS MANY TIMES AS FIT (D993,
+		// css-grid-2 §7.2.3.2): the content box is 637.5px, so six columns --
+		// the sixth item at 500px (375pt), the seventh on the next row -- and
+		// with a 20px gap only five fit, (637.5 + 20) / 120.
+		seven := []string{p("", "ab"), p("", "ab"), p("", "ab"), p("", "ab"), p("", "ab"), p("", "ab"), p("", "ab")}
+		afill := g("grid-template-columns:repeat(auto-fill, 100px)", seven...)
+		gapped := g("grid-template-columns:repeat(auto-fill, 100px);column-gap:20px", seven...)
+		check("repeat(auto-fill) fits as many columns as the width holds",
+			gat(afill, 10)+" / "+gat(afill, 12)+" / "+gat(gapped, 8)+" / "+gat(gapped, 10),
+			"375 607.08984375 / 0 592.08984375 / 360 607.08984375 / 0 592.08984375")
+		// AND `auto-fit` COLLAPSES THE EMPTY ONES: two items in six fitted
+		// columns centre as two 100px columns do (218.75px in, 164.0625pt),
+		// where `auto-fill` keeps all six and leaves 37.5px to centre in.
+		fitc := func(kind string, i int) string {
+			return gat(g("grid-template-columns:repeat("+kind+", 100px);justify-content:center", p("", "ab"), p("", "cd")), i)
+		}
+		check("and auto-fit collapses its empty columns before justify-content",
+			fitc("auto-fit", 0)+" / "+fitc("auto-fit", 2)+" / "+fitc("auto-fill", 0),
+			"164.0625 607.08984375 / 239.0625 607.08984375 / 14.0625 607.08984375")
 		check("and the areas size the explicit grid",
 			gat(g(`grid-auto-columns:100px;grid-template-areas:'a b'`, p("grid-column:-2 / -1", "cd")), 0),
 			gat(g(`grid-auto-columns:100px;grid-template-areas:'a b'`, p("grid-column:2", "cd")), 0))

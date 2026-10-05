@@ -220,13 +220,47 @@ fn test_areas_are_named_lines() {
     crate::port::assert_eq(areas_of(&crate::port::text_blob("\"a b\" \"c c\"")[..], names, text, out), 3, "three areas");
     crate::port::assert_eq(tg_area_span(out, 7, 0, tmp), 2, "two columns");
     crate::port::assert_eq(tg_area_span(out, 7, 1, tmp), 2, "two rows");
-    crate::port::assert_eq(tg_lines(out, 7, 0, lines, tmp), 6, "six column lines");
+    crate::port::assert_eq(tg_lines(out, 7, 0, 1, lines, tmp), 6, "six column lines");
     crate::port::assert_eq(crate::port::cells_at(lines, 1), 1, "sorted: the first on line 1");
     crate::port::assert_eq(crate::port::cells_at(lines, 11), 3, "and the last on line 3");
-    crate::port::assert_eq(tg_lines(out, 7, 1, lines, tmp), 6, "and six row lines");
+    crate::port::assert_eq(tg_lines(out, 7, 1, 1, lines, tmp), 6, "and six row lines");
     crate::port::assert_eq(crate::port::cells_at(lines, 9), 2, "`c-start` down is line 2");
     crate::port::assert_eq(areas_of(&crate::port::text_blob("\"a b\" \"b a\"")[..], names, text, out), 0, "an area that is not a rectangle is invalid");
     crate::port::assert_eq(areas_of(&crate::port::text_blob("\"a b\" \"c\"")[..], names, text, out), 0, "and so are rows of unequal length");
     crate::port::assert_eq(areas_of(&crate::port::text_blob("\"a # b\"")[..], names, text, out), 0, "and so is a trash token");
     crate::port::assert_eq(areas_of(&crate::port::text_blob("\"a ... b\"")[..], names, text, out), 2, "while dots are one empty cell");
+}
+#[test]
+fn test_auto_repeat() {
+    // D993: `[a] 10px repeat(auto-fill, [b] 20px) 30px` keeps the
+    // repeat once with a marker; written out three times it is five
+    // tracks, and `b` is on lines 2, 3 and 4 with `a` still on 1.
+    let b: &[u8] = &crate::port::text_blob("[a] 10px repeat(auto-fill, [b] 20px) 30px")[..];
+    let toks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let ctx: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let names: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let arena: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tracks: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tmp: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    css_tokenize(toks, b);
+    ctx_fill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0);
+    crate::port::assert_eq(tg_emit(b, toks, 0, crate::port::cells_len(toks) / 3, ctx, 4, names, text, arena, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new()), 3, "three tracks, the repeat once");
+    crate::port::assert_eq(tg_auto_repeat(arena, 4, 0, tmp, 1), 1, "auto-fill");
+    crate::port::assert_eq(tg_auto_repeat(arena, 4, 0, tmp, 2), 1, "from the second track");
+    crate::port::assert_eq(tg_auto_repeat(arena, 4, 0, tmp, 3), 1, "one track wide");
+    tg_record(arena, 4, tracks);
+    // In 100px with 5px gaps: 10px, 30px and one gap leave 55px,
+    // and each 20px repeat costs 25px with its gap -- two fit.
+    crate::port::assert_eq(tg_repeats(tracks, 3, 1, 1, 6400, 1, 320), 2, "two fit");
+    crate::port::assert_eq(tg_repeats(tracks, 3, 1, 1, 6400, 0, 320), 1, "and one where the size is not definite");
+    crate::port::assert_eq(tg_repeats(tracks, 3, 1, 1, 100, 1, 0), 1, "never fewer than one");
+    crate::port::assert_eq(tg_expand(tracks, 3, 1, 1, 3, tmp), 5, "written out three times");
+    crate::port::assert_eq(crate::port::cells_at(tracks, 13), 1280, "the fourth track is 20px");
+    crate::port::assert_eq(crate::port::cells_at(tracks, 17), 1920, "and the last is the 30px");
+    crate::port::assert_eq(tg_lines(arena, 4, 0, 3, lines, tmp), 4, "a, and b three times");
+    crate::port::assert_eq(crate::port::cells_at(lines, 1), 1, "a on line 1");
+    crate::port::assert_eq(crate::port::cells_at(lines, 3), 2, "b on line 2");
+    crate::port::assert_eq(crate::port::cells_at(lines, 7), 4, "and on line 4");
 }

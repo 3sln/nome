@@ -1370,6 +1370,56 @@ pub(crate) fn rd_grid_pad(gridcols: &mut crate::port::Cells, key: i32, mut track
     }
     return n;
 }
+pub(crate) fn rd_grid_collapse(mut tracks: &mut crate::port::Cells, gpitems: &mut crate::port::Cells, gpout: &mut crate::port::Cells, got: i32, cols: i32, from: i32, upto: i32, mut flags: &mut crate::port::Cells) -> i32 {
+    // `auto-fit` (D993): each repeated column from `from` to `upto`
+    // that no item covers is COLLAPSED -- css-grid-2 §7.2.3.2's `a
+    // fixed track sizing function of 0px, and the gutters on either
+    // side of it collapse` -- so its track becomes 0px and `flags`
+    // holds a 1 for it, a 0 for every other column, for the gaps and
+    // `justify-content` to skip. Answers how many collapsed.
+    crate::port::cells_drop(flags, 0);
+    let mut c: i32 = 0;
+    let mut i: i32 = 0;
+    let mut gone: i32 = 0;
+    while c < cols {
+        if c >= from {
+            if c < upto {
+                crate::port::cells_push(flags, 1);
+            } else {
+                crate::port::cells_push(flags, 0);
+            }
+        } else {
+            crate::port::cells_push(flags, 0);
+        }
+        c += 1;
+    }
+    while i < got {
+        let first: i32 = gp_placed_col(gpout, i) - 1;
+        let last: i32 = first + gp_col_span(gpitems, i);
+        let mut q: i32 = first;
+        while q < last {
+            if q >= 0 {
+                if q < cols {
+                    crate::port::cells_set(flags, q, 0);
+                }
+            }
+            q += 1;
+        }
+        i += 1;
+    }
+    c = 0;
+    while c < cols {
+        if crate::port::cells_at(flags, c) == 1 {
+            crate::port::cells_set(tracks, c * 4, gt_length());
+            crate::port::cells_set(tracks, (c * 4) + 1, 0);
+            crate::port::cells_set(tracks, (c * 4) + 2, gt_length());
+            crate::port::cells_set(tracks, (c * 4) + 3, 0);
+            gone += 1;
+        }
+        c += 1;
+    }
+    return gone;
+}
 pub(crate) fn rd_gp_swap(mut items: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Every item's row and column swapped, in the placement's input and
     // its answer (D974): what column flow placed as rows was columns.
@@ -1423,8 +1473,37 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             let column: i32 = (bm_at(model, b, bm_grid_flow()) & 2) / 2;
             let count: i32 = bx_at(boxes, b, bf_count());
             let gap: i32 = bm_at(model, b, bm_col_gap());
+            let cfit: i32 = tg_auto_repeat(gridcols, b, 0, gitems, 1);
+            let cfat: i32 = tg_auto_repeat(gridcols, b, 0, gitems, 2);
+            let cfw: i32 = tg_auto_repeat(gridcols, b, 0, gitems, 3);
+            let rfit: i32 = tg_auto_repeat(gridcols, b, 1, gitems, 1);
+            let rfat: i32 = tg_auto_repeat(gridcols, b, 1, gitems, 2);
+            let rfw: i32 = tg_auto_repeat(gridcols, b, 1, gitems, 3);
+            let mut creps: i32 = 1;
+            let mut rreps: i32 = 1;
+            let mut rdef: i32 = 0;
+            let mut rhgt: i32 = 0;
             let mut got: i32 = 0;
             let mut k: i32 = 0;
+            // `repeat(auto-fill | auto-fit, …)` (D993): written out
+            // as many times as fit -- the columns against the
+            // content width, the rows against a definite height,
+            // once where there is none -- before anything counts
+            // the explicit tracks.
+            if af_at(facts, b, af_height_auto()) == 0 {
+                if sz_is_auto(bm_at(model, b, bm_block_size())) == 0 {
+                    rdef = 1;
+                    rhgt = bm_at(model, b, bm_block_size());
+                }
+            }
+            if cfit > 0 {
+                creps = tg_repeats(tracks, explicit, cfat, cfw, crate::port::cells_at(widths, b), 1, gap);
+                explicit = tg_expand(tracks, explicit, cfat, cfw, creps, gitems);
+            }
+            if rfit > 0 {
+                rreps = tg_repeats(rtracks, rowex, rfat, rfw, rhgt, rdef, bm_at(model, b, bm_cross_gap()));
+                rowex = tg_expand(rtracks, rowex, rfat, rfw, rreps, gitems);
+            }
             // AND THE AREAS' OWN EXTENT (D992): more columns or rows
             // in `grid-template-areas` than the template has are
             // explicit tracks too, sized by `grid-auto-*`.
@@ -1439,8 +1518,8 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             // AND EACH AXIS'S NAMED LINES (D991), in `sizes` and
             // `gscratch` while they are free -- the sizing has not
             // run -- for a placement that names one.
-            tg_lines(gridcols, b, 0, sizes, gitems);
-            tg_lines(gridcols, b, 1, gscratch, gitems);
+            tg_lines(gridcols, b, 0, creps, sizes, gitems);
+            tg_lines(gridcols, b, 1, rreps, gscratch, gitems);
             while k < count {
                 let kid: i32 = bx_kid(boxes, kids, b, k);
                 if af_at(facts, kid, af_flow()) == 1 {
@@ -1483,6 +1562,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             }
             if got > 0 {
                 let cols: i32 = gp_columns(gpitems, gpout, explicit);
+                let mut vis: i32 = cols;
                 let mut free: i32 = 0;
                 let mut extra: i32 = explicit;
                 let mut line: i32 = crate::port::cells_at(widths, b);
@@ -1505,8 +1585,18 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     }
                     extra += 1;
                 }
-                if cols > 1 {
-                    line -= gap * (cols - 1);
+                // `auto-fit`'s EMPTY REPEATED COLUMNS COLLAPSE (D993),
+                // their gutters with them: `gpgrid` is free once
+                // placed, and holds which.
+                let mut cfrom: i32 = 0;
+                let mut cupto: i32 = 0;
+                if cfit == 2 {
+                    cfrom = cfat;
+                    cupto = cfat + (creps * cfw);
+                }
+                vis = cols - rd_grid_collapse(tracks, gpitems, gpout, got, cols, cfrom, cupto, gpgrid);
+                if vis > 1 {
+                    line -= gap * (vis - 1);
                 }
                 gt_resolve(tracks, line, gt_definite(), rtracks);
                 crate::port::cells_drop(gitems, 0);
@@ -1542,14 +1632,23 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     let kid: i32 = rd_flex_kid(boxes, kids, facts, b, i);
                     let col: i32 = gp_placed_col(gpout, i) - 1;
                     let span: i32 = gp_col_span(gpitems, i);
-                    let mut x: i32 = mn_spread(free, cols, bm_at(model, b, bm_justify()), col);
+                    let mut vcol: i32 = col;
+                    let mut x: i32 = 0;
                     let mut w: i32 = gap * (span - 1);
                     let mut c: i32 = 0;
                     let at: i32 = kid * bm_stride();
+                    // A COLLAPSED COLUMN (D993) has no gutter
+                    // and is no alignment subject.
                     while c < col {
-                        x += gt_base(sizes, c) + gap;
+                        if crate::port::cells_at(gpgrid, c) == 1 {
+                            vcol -= 1;
+                        } else {
+                            x += gap;
+                        }
+                        x += gt_base(sizes, c);
                         c += 1;
                     }
+                    x += mn_spread(free, vis, bm_at(model, b, bm_justify()), vcol);
                     c = 0;
                     while c < span {
                         w += gt_base(sizes, col + c);
@@ -1598,6 +1697,9 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                 // appended past the last box's row for `bl-grid`.
                 let mut nr: i32 = rd_grid_tracks(gridcols, -1 - b, tracks);
                 let ar: i32 = rd_grid_tracks(gridcols, -1000000 - b, gitems);
+                if rfit > 0 {
+                    nr = tg_expand(tracks, nr, rfat, rfw, rreps, rtracks);
+                }
                 if arows > nr {
                     rd_grid_pad(gridcols, -1000000 - b, tracks, arows - nr, rtracks);
                     nr = arows;

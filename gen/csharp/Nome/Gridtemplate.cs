@@ -419,11 +419,50 @@ public static class Gridtemplate {
     }
     internal static int TgRepeat(byte[] b, nome.Port.Cells toks, int i, int shut, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells pair, nome.Port.Cells tracks, nome.Port.Cells names, nome.Port.Cells text, nome.Port.Cells lines) {
         // `repeat(N, list)`: the list N times. Answers how many tracks, or
-        // -1 -- and `auto-fill` or `auto-fit`, which are not numbers, are -1.
-        // The list's names repeat with it, each copy a list's width on.
+        // -1. The list's names repeat with it, each copy a list's width on.
+        // `auto-fill` and `auto-fit` (D993) keep the list ONCE and leave
+        // the marker the auto-repeat section describes.
         int c = TgNext(toks, i + 1, shut);
         if (c >= shut) {
             return -1;
+        }
+        if (TgKind(toks, c) == Csstokens.CtIdent()) {
+            int cat = TgAt(toks, c);
+            int cspan = TgSpan(toks, c);
+            int kind = 0;
+            if (TgWord(b, cat, cspan, 9, 97, 117, 116, 111) == 1) {
+                kind = 1;
+            }
+            if (TgWord(b, cat, cspan, 8, 97, 117, 116, 111) == 1) {
+                kind = 2;
+            }
+            if (kind == 0) {
+                return -1;
+            }
+            if (nome.Port.BlobU8(b, cat + 5) != 102) {
+                return -1;
+            }
+            int acomma = TgNext(toks, c + 1, shut);
+            int amark = nome.Port.CellsLen(tracks) / 4;
+            int almark = nome.Port.CellsLen(lines);
+            if (acomma >= shut) {
+                return -1;
+            }
+            int ainner = TgTracks(b, toks, acomma + 1, shut, ctx, prog, ops, stack, pair, tracks, names, text, lines);
+            int alend = nome.Port.CellsLen(lines);
+            int f = almark;
+            if (ainner <= 0) {
+                return -1;
+            }
+            while (f < alend) {
+                nome.Port.CellsSet(lines, f + 2, 1);
+                f += 4;
+            }
+            nome.Port.CellsPush(lines, -1);
+            nome.Port.CellsPush(lines, kind);
+            nome.Port.CellsPush(lines, amark);
+            nome.Port.CellsPush(lines, ainner);
+            return ainner;
         }
         if (TgKind(toks, c) != Csstokens.CtNumber()) {
             return -1;
@@ -1064,19 +1103,143 @@ public static class Gridtemplate {
         }
         return n;
     }
-    public static int TgLines(nome.Port.Cells arena, int box, int axis, nome.Port.Cells @out, nome.Port.Cells tmp) {
+    public static int TgAutoRepeat(nome.Port.Cells arena, int box, int axis, nome.Port.Cells tmp, int field) {
+        // The axis's automatic repetition: its kind (`field` 1, nought
+        // for none), its first track (2) or how many tracks it repeats (3).
+        int n = TgRecord(arena, TgNamesKey(box, axis), tmp);
+        int e = 0;
+        while (e < n) {
+            if (nome.Port.CellsAt(tmp, e * 4) == -1) {
+                return nome.Port.CellsAt(tmp, (e * 4) + field);
+            }
+            e += 1;
+        }
+        return 0;
+    }
+    internal static int TgFixed(nome.Port.Cells tracks, int i, int avail) {
+        // A track as §7.2.3.2 measures it for counting: its maximum
+        // sizing function where that is definite, else its minimum.
+        int maxk = nome.Port.CellsAt(tracks, (i * 4) + 2);
+        int maxv = nome.Port.CellsAt(tracks, (i * 4) + 3);
+        int mink = nome.Port.CellsAt(tracks, i * 4);
+        int minv = nome.Port.CellsAt(tracks, (i * 4) + 1);
+        if (maxk == Gridtrack.GtLength()) {
+            return maxv;
+        }
+        if (maxk == Gridtrack.GtPercent()) {
+            return (avail * maxv) / 10000;
+        }
+        if (mink == Gridtrack.GtLength()) {
+            return minv;
+        }
+        if (mink == Gridtrack.GtPercent()) {
+            return (avail * minv) / 10000;
+        }
+        return 0;
+    }
+    public static int TgRepeats(nome.Port.Cells tracks, int count, int at, int width, int avail, int definite, int gap) {
+        // How many times the repeat is written out: `the largest possible
+        // positive integer that does not cause the grid to overflow the
+        // content box`, gutters included -- one where there is no definite
+        // size to fill, and never fewer than one.
+        if (definite == 0) {
+            return 1;
+        }
+        int rest = 0;
+        int rep = 0;
+        int i = 0;
+        while (i < count) {
+            if (i < at) {
+                rest += TgFixed(tracks, i, avail);
+            } else if (i < (at + width)) {
+                rep += TgFixed(tracks, i, avail);
+            } else {
+                rest += TgFixed(tracks, i, avail);
+            }
+            i += 1;
+        }
+        int others = count - width;
+        int den = rep + (gap * width);
+        int room = (avail - rest) - (gap * (others - 1));
+        if (den <= 0) {
+            return 1;
+        }
+        if (room < den) {
+            return 1;
+        }
+        return room / den;
+    }
+    public static int TgExpand(nome.Port.Cells tracks, int count, int at, int width, int reps, nome.Port.Cells tmp) {
+        // The repeated tracks written out `reps` times in place. Answers
+        // the new count. `tmp` is scratch.
+        nome.Port.CellsDrop(tmp, 0);
+        int c = 0;
+        while (c < (count * 4)) {
+            nome.Port.CellsPush(tmp, nome.Port.CellsAt(tracks, c));
+            c += 1;
+        }
+        nome.Port.CellsDrop(tracks, 0);
+        int d = 0;
+        int r = 0;
+        while (d < (at * 4)) {
+            nome.Port.CellsPush(tracks, nome.Port.CellsAt(tmp, d));
+            d += 1;
+        }
+        while (r < reps) {
+            int k = at * 4;
+            while (k < ((at + width) * 4)) {
+                nome.Port.CellsPush(tracks, nome.Port.CellsAt(tmp, k));
+                k += 1;
+            }
+            r += 1;
+        }
+        d = (at + width) * 4;
+        while (d < (count * 4)) {
+            nome.Port.CellsPush(tracks, nome.Port.CellsAt(tmp, d));
+            d += 1;
+        }
+        return count + ((reps - 1) * width);
+    }
+    public static int TgLines(nome.Port.Cells arena, int box, int axis, int reps, nome.Port.Cells @out, nome.Port.Cells tmp) {
         // Container `box`'s named lines on `axis`, as `nome.gridline`'s
         // table -- a name id and a line, two cells a line, ascending --
         // into `out`. Answers how many. `tmp` is scratch. The areas'
         // edges (D992) join the track list's names, and the table is
         // sorted, the two sources interleaving.
+        // An automatic repeat (D993) written out `reps` times moves the
+        // names after it along and copies the ones inside it.
         nome.Port.CellsDrop(@out, 0);
         int n = TgRecord(arena, TgNamesKey(box, axis), tmp);
+        int rat = 2147483647;
+        int rw = 0;
         int e = 0;
         while (e < n) {
-            if (nome.Port.CellsAt(tmp, e * 4) > 0) {
-                nome.Port.CellsPush(@out, nome.Port.CellsAt(tmp, e * 4));
-                nome.Port.CellsPush(@out, nome.Port.CellsAt(tmp, (e * 4) + 1));
+            if (nome.Port.CellsAt(tmp, e * 4) == -1) {
+                rat = nome.Port.CellsAt(tmp, (e * 4) + 2);
+                rw = nome.Port.CellsAt(tmp, (e * 4) + 3);
+            }
+            e += 1;
+        }
+        e = 0;
+        while (e < n) {
+            int id = nome.Port.CellsAt(tmp, e * 4);
+            int ln = nome.Port.CellsAt(tmp, (e * 4) + 1);
+            if (id > 0) {
+                if (nome.Port.CellsAt(tmp, (e * 4) + 2) == 1) {
+                    int k = 0;
+                    while (k < reps) {
+                        nome.Port.CellsPush(@out, id);
+                        nome.Port.CellsPush(@out, ln + (k * rw));
+                        k += 1;
+                    }
+                } else {
+                    nome.Port.CellsPush(@out, id);
+                    if (ln > (rat + 1)) {
+                        nome.Port.CellsPush(@out, ln + ((reps - 1) * rw));
+                    } else {
+                        nome.Port.CellsPush(@out, ln);
+                    }
+                }
             }
             e += 1;
         }
