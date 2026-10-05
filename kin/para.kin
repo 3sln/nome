@@ -59,7 +59,7 @@
                                       bm-edges-block-start bm-edges-block-end
                                       bm-margin-inline-start
                                       bm-margin-block-start bm-margin-block-end
-                                      bm-float]]
+                                      bm-float bm-anchor-line]]
             [nome.sizing :refer [sz-is-auto]]
             [nome.linebox :refer [lb-stride lb-count lb-height
                                   lb-baseline-from-top
@@ -185,6 +185,39 @@
           (set i (+ i 1))))
     (return got)))
 
+(defn ^:pub ^I32 pa-abs-box [^Cells facts ^Cells model ^I32 box]
+  (comment "Whether `box` is OUT OF FLOW and NOT a float (P3.16): an")
+  (comment "absolutely or fixed positioned box, which `af-flow` alone cannot")
+  (comment "say from a float -- `pa-float-box` asks the other half of the")
+  (comment "same test.")
+  (if (< box 0)
+    (return 0))
+  (if (!= (af-at facts box (af-flow)) 0)
+    (return 0))
+  (if (!= (bm-at model box (bm-float)) 0)
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 pa-abs-objects [^Cells text ^:mut ^Cells buf ^Cells owner
+                                 ^Cells facts ^Cells model]
+  (comment "Every abspos placeholder given NO advance (P3.16 inline static")
+  (comment "position), for the same reason a float's gets none (`pa-float-")
+  (comment "objects`): its position in the text is its ANCHOR and not a")
+  (comment "glyph with room on the line -- it is laid out and placed by")
+  (comment "`rd-absolute`/`rd-fixed`, off this line entirely. Answers how")
+  (comment "many glyphs it zeroed.")
+  (let [^I32 n (sh-buffer-len buf)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 got 0]
+    (while (< i n)
+      (do (let [^I32 c (sh-cluster-at buf i)]
+            (if (== (cells-at text c) (pa-object))
+              (if (== (pa-abs-box facts model (cells-at owner c)) 1)
+                (do (sh-set-advance buf i 0)
+                    (set got (+ got 1))))))
+          (set i (+ i 1))))
+    (return got)))
+
 (defn ^:pub ^I32 pa-context [^Cells boxes ^Cells kids ^Cells facts ^I32 box]
   (comment "Whether this box establishes an inline formatting context: every")
   (comment "in-flow child inline, and at least one of them.")
@@ -296,19 +329,26 @@
 (defn ^I32 pa-walk-floats [^Cells boxes ^Cells kids ^Cells facts
                            ^Cells model ^Cells nodes ^Cells text ^I32 box
                            ^:mut ^Cells para ^:mut ^Cells owner]
-  (comment "`pa-walk`, and the same walk line for line but for one case:")
+  (comment "`pa-walk`, and the same walk line for line but for two cases:")
   (comment "A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):")
   (comment "out of the flow, but its position in the text is its ANCHOR, so")
   (comment "it is gathered as an object character the host gives no advance")
   (comment "(`pa-float-objects`) and never descended into -- its contents are")
-  (comment "its own formatting context's. TWO WALKS AND NOT A FLAG: the old")
-  (comment "gather has no `model` to hand, and Rust will not take one arena")
-  (comment "twice in a call to stand in for it.")
+  (comment "its own formatting context's. AND AN ABSPOS BOX IS THE SAME")
+  (comment "SHAPE (P3.16): out of flow and not a float, its placeholder is")
+  (comment "its inline-level STATIC POSITION'S anchor and takes no room")
+  (comment "either (`pa-abs-objects`); it is laid out and placed by")
+  (comment "`rd-absolute`/`rd-fixed`, not by this paragraph. TWO WALKS AND")
+  (comment "NOT A FLAG: the old gather has no `model` to hand, and Rust will")
+  (comment "not take one arena twice in a call to stand in for it.")
   (let [^I32 n (bx-at boxes box (bf-count))
         ^:mut ^I32 k 0]
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
             (if (== (pa-float-box facts model kid) 1)
+              (do (cells-push para (pa-object))
+                  (cells-push owner kid)))
+            (if (== (pa-abs-box facts model kid) 1)
               (do (cells-push para (pa-object))
                   (cells-push owner kid)))
             (if (== (af-at facts kid (af-flow)) 1)
@@ -362,10 +402,11 @@
                                    ^I32 box ^:mut ^Cells para
                                    ^:mut ^Cells owner]
   (comment "`pa-gather` with each inline float's placeholder (P3.13 inline")
-  (comment "floats S3): `model` is asked only which out-of-flow kids are")
-  (comment "floats, each gathered as one object character with its float as")
-  (comment "owner. A second function and not a new argument, so a host that")
-  (comment "has not taken inline floats yet keeps the old gather unchanged.")
+  (comment "floats S3) AND each abspos box's (P3.16): `model` is asked which")
+  (comment "out-of-flow kids are floats and which are not, each gathered as")
+  (comment "one object character with the out-of-flow box as owner. A second")
+  (comment "function and not a new argument, so a host that has not taken")
+  (comment "inline floats yet keeps the old gather unchanged.")
   (cells-drop para 0)
   (cells-drop owner 0)
   (if (< box 0)
@@ -1686,11 +1727,16 @@
         (while (< c end)
           (do (if (== (cells-at text c) (pa-object))
                 (let [^I32 ab (cells-at owner c)]
-                  (comment "NOT A FLOAT'S PLACEHOLDER (P3.13 inline floats")
-                  (comment "S3): `bl-inline-floats` places the float itself,")
-                  (comment "and its line holds nothing of it.")
+                  (comment "NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S")
+                  (comment "(P3.13 inline floats S3, P3.16): each is placed")
+                  (comment "by someone else -- `bl-inline-floats` for a")
+                  (comment "float, `rd-absolute`/`rd-fixed` for an abspos box")
+                  (comment "-- and its line holds nothing of it. Both are")
+                  (comment "anchored (`bm-anchor-line` past its `-1` default)")
+                  (comment "and an ordinary atomic never is, which is one")
+                  (comment "test for both rather than two.")
                   (if (== (pa-atomic-box boxes ab) 1)
-                   (if (== (bm-at model ab (bm-float)) 0)
+                   (if (== (bm-at model ab (bm-anchor-line)) -1)
                     (if (> (pa-outer-inline model ab) 0)
                       (if (== (pa-run-extent text buf out owner ab i lx stretch
                                              ext) 1)

@@ -141,6 +141,46 @@ func PaFloatObjects(text *port.Cells, buf *port.Cells, owner *port.Cells, facts 
 	return got
 }
 
+func PaAbsBox(facts *port.Cells, model *port.Cells, box int32) int32 {
+	// Whether `box` is OUT OF FLOW and NOT a float (P3.16): an
+	// absolutely or fixed positioned box, which `af-flow` alone cannot
+	// say from a float -- `pa-float-box` asks the other half of the
+	// same test.
+	if box < 0 {
+		return 0
+	}
+	if adjoin.AfAt(facts, box, adjoin.AfFlow()) != 0 {
+		return 0
+	}
+	if blocklayout.BmAt(model, box, blocklayout.BmFloat()) != 0 {
+		return 0
+	}
+	return 1
+}
+
+func PaAbsObjects(text *port.Cells, buf *port.Cells, owner *port.Cells, facts *port.Cells, model *port.Cells) int32 {
+	// Every abspos placeholder given NO advance (P3.16 inline static
+	// position), for the same reason a float's gets none (`pa-float-
+	// objects`): its position in the text is its ANCHOR and not a
+	// glyph with room on the line -- it is laid out and placed by
+	// `rd-absolute`/`rd-fixed`, off this line entirely. Answers how
+	// many glyphs it zeroed.
+	var n int32 = shape.ShBufferLen(buf)
+	var i int32 = 0
+	var got int32 = 0
+	for i < n {
+		var c int32 = shape.ShClusterAt(buf, i)
+		if port.CellsAt(text, c) == PaObject() {
+			if PaAbsBox(facts, model, port.CellsAt(owner, c)) == 1 {
+				shape.ShSetAdvance(buf, i, 0)
+				got += 1
+			}
+		}
+		i += 1
+	}
+	return got
+}
+
 func PaContext(boxes *port.Cells, kids *port.Cells, facts *port.Cells, box int32) int32 {
 	// Whether this box establishes an inline formatting context: every
 	// in-flow child inline, and at least one of them.
@@ -260,19 +300,27 @@ func paWalk(boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *port.
 }
 
 func paWalkFloats(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, nodes *port.Cells, text *port.Cells, box int32, para *port.Cells, owner *port.Cells) int32 {
-	// `pa-walk`, and the same walk line for line but for one case:
+	// `pa-walk`, and the same walk line for line but for two cases:
 	// A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):
 	// out of the flow, but its position in the text is its ANCHOR, so
 	// it is gathered as an object character the host gives no advance
 	// (`pa-float-objects`) and never descended into -- its contents are
-	// its own formatting context's. TWO WALKS AND NOT A FLAG: the old
-	// gather has no `model` to hand, and Rust will not take one arena
-	// twice in a call to stand in for it.
+	// its own formatting context's. AND AN ABSPOS BOX IS THE SAME
+	// SHAPE (P3.16): out of flow and not a float, its placeholder is
+	// its inline-level STATIC POSITION'S anchor and takes no room
+	// either (`pa-abs-objects`); it is laid out and placed by
+	// `rd-absolute`/`rd-fixed`, not by this paragraph. TWO WALKS AND
+	// NOT A FLAG: the old gather has no `model` to hand, and Rust will
+	// not take one arena twice in a call to stand in for it.
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var k int32 = 0
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
 		if PaFloatBox(facts, model, kid) == 1 {
+			port.CellsPush(para, PaObject())
+			port.CellsPush(owner, kid)
+		}
+		if PaAbsBox(facts, model, kid) == 1 {
 			port.CellsPush(para, PaObject())
 			port.CellsPush(owner, kid)
 		}
@@ -322,10 +370,11 @@ func PaGather(boxes *port.Cells, kids *port.Cells, facts *port.Cells, nodes *por
 
 func PaGatherFloats(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, nodes *port.Cells, text *port.Cells, box int32, para *port.Cells, owner *port.Cells) int32 {
 	// `pa-gather` with each inline float's placeholder (P3.13 inline
-	// floats S3): `model` is asked only which out-of-flow kids are
-	// floats, each gathered as one object character with its float as
-	// owner. A second function and not a new argument, so a host that
-	// has not taken inline floats yet keeps the old gather unchanged.
+	// floats S3) AND each abspos box's (P3.16): `model` is asked which
+	// out-of-flow kids are floats and which are not, each gathered as
+	// one object character with the out-of-flow box as owner. A second
+	// function and not a new argument, so a host that has not taken
+	// inline floats yet keeps the old gather unchanged.
 	port.CellsDrop(para, 0)
 	port.CellsDrop(owner, 0)
 	if box < 0 {
@@ -1694,11 +1743,16 @@ func PaPlaceAtomics(text *port.Cells, buf *port.Cells, out *port.Cells, owner *p
 		for c < end {
 			if port.CellsAt(text, c) == PaObject() {
 				var ab int32 = port.CellsAt(owner, c)
-				// NOT A FLOAT'S PLACEHOLDER (P3.13 inline floats
-				// S3): `bl-inline-floats` places the float itself,
-				// and its line holds nothing of it.
+				// NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S
+				// (P3.13 inline floats S3, P3.16): each is placed
+				// by someone else -- `bl-inline-floats` for a
+				// float, `rd-absolute`/`rd-fixed` for an abspos box
+				// -- and its line holds nothing of it. Both are
+				// anchored (`bm-anchor-line` past its `-1` default)
+				// and an ordinary atomic never is, which is one
+				// test for both rather than two.
 				if PaAtomicBox(boxes, ab) == 1 {
-					if blocklayout.BmAt(model, ab, blocklayout.BmFloat()) == 0 {
+					if blocklayout.BmAt(model, ab, blocklayout.BmAnchorLine()) == -1 {
 						if PaOuterInline(model, ab) > 0 {
 							if PaRunExtent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
 								var x int32 = port.CellsAt(ext, 0) + blocklayout.BmAt(model, ab, blocklayout.BmMarginInlineStart())

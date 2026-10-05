@@ -2697,7 +2697,8 @@ impl Engine {
             let mut pob = port::Cells::new();
             // THE STATIC POSITIONS FIRST (D942); the Go host's comment has the rest.
             round::rd_statics(&mut frags, &mut links, &mut boxes, &mut kids, &mut model,
-                              &mut posn, &mut port::Cells::new(), &mut fixed, 0);
+                              &mut posn, &mut lines, &mut heights,
+                              &mut port::Cells::new(), &mut fixed, 0);
             round::rd_fixed(&mut frags, &mut links, &mut results, &mut struts,
                             &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,
                             &mut pob, &mut boxes, &mut kids, &mut facts, &mut model,
@@ -2706,7 +2707,8 @@ impl Engine {
                             m.dir);
             round::rd_place_out(&mut frags, &mut links, &mut oof, &mut placed);
             round::rd_statics(&mut frags, &mut links, &mut boxes, &mut kids, &mut model,
-                              &mut posn, &mut port::Cells::new(), &mut abs, 1);
+                              &mut posn, &mut lines, &mut heights,
+                              &mut port::Cells::new(), &mut abs, 1);
             round::rd_absolute(&mut frags, &mut links, &mut results, &mut struts,
                                &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,
                                &mut pob, &mut port::Cells::new(), &mut boxes, &mut kids,
@@ -6457,6 +6459,10 @@ impl Document {
             // inline floats S3): it marks the float's anchor and takes no
             // room on the line -- the line is banded round the float instead.
             para::pa_float_objects(&mut cps, &mut buf, &mut owner, facts, model);
+            // AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE EITHER (P3.16): the
+            // same shape as a float's -- its position is its STATIC-POSITION
+            // anchor and not a glyph with room on the line.
+            para::pa_abs_objects(&mut cps, &mut buf, &mut owner, facts, model);
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             let mut letters = port::Cells::new();
             let mut words = port::Cells::new();
@@ -6630,16 +6636,18 @@ impl Document {
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             para::pa_trim_spacing(&mut cps, &mut buf, &mut letters, &mut out);
             // AND WHERE EACH INLINE FLOAT IS ANCHORED (P3.13 inline floats
-            // S3): the line its placeholder fell on, paragraph-wide as
-            // `lines` and `heights` count them, and the advance before it
-            // there -- the first line's `text-indent` included, which
-            // `pa_anchor_before` leaves to its caller. REWRITTEN EVERY PASS,
-            // as `autoBlock` is: a banded pass moves the placeholder, and the
-            // float follows it next round.
+            // S3), AND EACH ABSPOS BOX (P3.16): the line its placeholder
+            // fell on, paragraph-wide as `lines` and `heights` count them,
+            // and the advance before it there -- the first line's
+            // `text-indent` included, which `pa_anchor_before` leaves to its
+            // caller. REWRITTEN EVERY PASS, as `autoBlock` is: a banded pass
+            // moves the placeholder, and the float or abspos box follows it
+            // next round.
             for i in 0..port::cells_len(&cps) {
                 let fb = port::cells_at(&owner, i);
                 if port::cells_at(&cps, i) != para::pa_object()
-                    || para::pa_float_box(facts, model, fb) != 1
+                    || (para::pa_float_box(facts, model, fb) != 1
+                        && para::pa_abs_box(facts, model, fb) != 1)
                 {
                     continue;
                 }

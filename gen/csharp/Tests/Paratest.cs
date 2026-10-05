@@ -1448,10 +1448,13 @@ public static class Paratest {
         Blocklayout.BmSetFloat(model, 2, 1);
         ShapeEvenly(buf, run, 10);
         Para.PaObjectWidths(run, buf, owner, widths);
+        nome.Port.AssertEq(Para.PaAbsBox(facts, model, 2), 0, "a float is not an abspos box");
+        nome.Port.AssertEq(Para.PaAbsBox(facts, model, 4), 1, "an abspos box is not a float");
         nome.Port.AssertEq(Para.PaFloatObjects(run, buf, owner, facts, model), 1, "one float zeroed");
+        nome.Port.AssertEq(Para.PaAbsObjects(run, buf, owner, facts, model), 1, "one abspos object zeroed");
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 2), 0, "the float's placeholder takes nothing");
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 3), 300, "an atomic keeps its box's width");
-        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 4), 200, "and so does an abspos box's object");
+        nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 4), 0, "and an abspos box's object takes nothing either");
         nome.Port.AssertEq(Shape.ShAdvanceAt(buf, 1), 10, "and the letters are as they were");
     }
     [Xunit.Fact]

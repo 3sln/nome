@@ -1444,7 +1444,7 @@ func TestAnAutoFixedBoxIsAtItsStaticPosition(t *testing.T) {
 	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, positioned.PoAuto(), positioned.PoAuto(), positioned.PoAuto(), positioned.PoAuto())
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
-	port.AssertEq(t, round.RdStatics(frags, links, boxes, kids, model, port.NewCells(), parents, fixed, 0), 1, "one row filled")
+	port.AssertEq(t, round.RdStatics(frags, links, boxes, kids, model, port.NewCells(), lines, heights, parents, fixed, 0), 1, "one row filled")
 	port.AssertEq(t, port.CellsAt(fixed, round.RdFxBlockHypo()), 3200, "past the 50px block before it")
 	port.AssertEq(t, port.CellsAt(fixed, round.RdFxInlineHypo()), 0, "at the root's content edge")
 	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
@@ -1458,6 +1458,27 @@ func TestAnAutoFixedBoxIsAtItsStaticPosition(t *testing.T) {
 	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpBlock()), 1600, "a quarter of the page area's height")
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 3200, "and a quarter of its width")
+}
+
+func TestAnAnchoredBoxsStaticPositionIsItsLine(t *testing.T) {
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var heights *port.Cells = port.NewCells()
+	blocklayout.BmPush(model, 0, 0, 0, 0, 300, 0, 500, 0, 0, 0)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	blocklayout.BmSetAnchor(model, 1, 1, 700)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	port.CellsPush(lines, 2)
+	port.CellsPush(lines, 0)
+	port.CellsPush(heights, 200)
+	port.CellsPush(heights, 150)
+	var fp int32 = fragment.FrPush(frags, 0, 0, 0, wm.WmHorizontalTb(), 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	port.AssertEq(t, round.RdStaticIn(frags, links, model, lines, heights, fp, 1, 0), 1200, "the content edge plus the advance before it on its line")
+	port.AssertEq(t, round.RdStaticIn(frags, links, model, lines, heights, fp, 1, 1), 500, "the content edge plus the one line before it")
+	port.AssertEq(t, round.RdStaticIn(frags, links, model, lines, heights, fp, 2, 0), 500, "an un-anchored box still reads the parent's content edge")
+	port.AssertEq(t, round.RdStaticIn(frags, links, model, lines, heights, fp, 2, 1), 300, "and the block axis falls through to the empty walk")
 }
 
 func TestNoFixedBoxesIsNoPlacements(t *testing.T) {

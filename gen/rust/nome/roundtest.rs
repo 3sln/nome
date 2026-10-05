@@ -1431,7 +1431,7 @@ fn test_an_auto_fixed_box_is_at_its_static_position() {
     let root: i32 = build_doc_fixed(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, po_auto(), po_auto(), po_auto(), po_auto());
     let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
     let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
-    crate::port::assert_eq(rd_statics(frags, links, boxes, kids, model, &mut crate::port::Cells::new(), parents, fixed, 0), 1, "one row filled");
+    crate::port::assert_eq(rd_statics(frags, links, boxes, kids, model, &mut crate::port::Cells::new(), lines, heights, parents, fixed, 0), 1, "one row filled");
     crate::port::assert_eq(crate::port::cells_at(fixed, rd_fx_block_hypo()), 3200, "past the 50px block before it");
     crate::port::assert_eq(crate::port::cells_at(fixed, rd_fx_inline_hypo()), 0, "at the root's content edge");
     rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_ltr());
@@ -1445,6 +1445,27 @@ fn test_an_auto_fixed_box_is_at_its_static_position() {
     rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_block()), 1600, "a quarter of the page area's height");
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_inline()), 3200, "and a quarter of its width");
+}
+#[test]
+fn test_an_anchored_boxs_static_position_is_its_line() {
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let heights: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    bm_push(model, 0, 0, 0, 0, 300, 0, 500, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    bm_set_anchor(model, 1, 1, 700);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    crate::port::cells_push(lines, 2);
+    crate::port::cells_push(lines, 0);
+    crate::port::cells_push(heights, 200);
+    crate::port::cells_push(heights, 150);
+    let fp: i32 = fr_push(frags, 0, 0, 0, wm_horizontal_tb(), 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    crate::port::assert_eq(rd_static_in(frags, links, model, lines, heights, fp, 1, 0), 1200, "the content edge plus the advance before it on its line");
+    crate::port::assert_eq(rd_static_in(frags, links, model, lines, heights, fp, 1, 1), 500, "the content edge plus the one line before it");
+    crate::port::assert_eq(rd_static_in(frags, links, model, lines, heights, fp, 2, 0), 500, "an un-anchored box still reads the parent's content edge");
+    crate::port::assert_eq(rd_static_in(frags, links, model, lines, heights, fp, 2, 1), 300, "and the block axis falls through to the empty walk");
 }
 #[test]
 fn test_no_fixed_boxes_is_no_placements() {

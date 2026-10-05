@@ -1480,10 +1480,13 @@ func TestAnInlineFloatsPlaceholderHasNoAdvance(t *testing.T) {
 	blocklayout.BmSetFloat(model, 2, 1)
 	shapeEvenly(buf, run, 10)
 	para.PaObjectWidths(run, buf, owner, widths)
+	port.AssertEq(t, para.PaAbsBox(facts, model, 2), 0, "a float is not an abspos box")
+	port.AssertEq(t, para.PaAbsBox(facts, model, 4), 1, "an abspos box is not a float")
 	port.AssertEq(t, para.PaFloatObjects(run, buf, owner, facts, model), 1, "one float zeroed")
+	port.AssertEq(t, para.PaAbsObjects(run, buf, owner, facts, model), 1, "one abspos object zeroed")
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 2), 0, "the float's placeholder takes nothing")
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 3), 300, "an atomic keeps its box's width")
-	port.AssertEq(t, shape.ShAdvanceAt(buf, 4), 200, "and so does an abspos box's object")
+	port.AssertEq(t, shape.ShAdvanceAt(buf, 4), 0, "and an abspos box's object takes nothing either")
 	port.AssertEq(t, shape.ShAdvanceAt(buf, 1), 10, "and the letters are as they were")
 }
 

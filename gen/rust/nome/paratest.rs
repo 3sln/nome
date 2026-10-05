@@ -1460,10 +1460,13 @@ fn test_an_inline_floats_placeholder_has_no_advance() {
     bm_set_float(model, 2, 1);
     shape_evenly(buf, run, 10);
     pa_object_widths(run, buf, owner, widths);
+    crate::port::assert_eq(pa_abs_box(facts, model, 2), 0, "a float is not an abspos box");
+    crate::port::assert_eq(pa_abs_box(facts, model, 4), 1, "an abspos box is not a float");
     crate::port::assert_eq(pa_float_objects(run, buf, owner, facts, model), 1, "one float zeroed");
+    crate::port::assert_eq(pa_abs_objects(run, buf, owner, facts, model), 1, "one abspos object zeroed");
     crate::port::assert_eq(sh_advance_at(buf, 2), 0, "the float's placeholder takes nothing");
     crate::port::assert_eq(sh_advance_at(buf, 3), 300, "an atomic keeps its box's width");
-    crate::port::assert_eq(sh_advance_at(buf, 4), 200, "and so does an abspos box's object");
+    crate::port::assert_eq(sh_advance_at(buf, 4), 0, "and an abspos box's object takes nothing either");
     crate::port::assert_eq(sh_advance_at(buf, 1), 10, "and the letters are as they were");
 }
 #[test]

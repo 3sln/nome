@@ -130,6 +130,44 @@ pub fn pa_float_objects(text: &mut crate::port::Cells, mut buf: &mut crate::port
     }
     return got;
 }
+pub fn pa_abs_box(facts: &mut crate::port::Cells, model: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Whether `box` is OUT OF FLOW and NOT a float (P3.16): an
+    // absolutely or fixed positioned box, which `af-flow` alone cannot
+    // say from a float -- `pa-float-box` asks the other half of the
+    // same test.
+    if r#box < 0 {
+        return 0;
+    }
+    if af_at(facts, r#box, af_flow()) != 0 {
+        return 0;
+    }
+    if bm_at(model, r#box, bm_float()) != 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn pa_abs_objects(text: &mut crate::port::Cells, mut buf: &mut crate::port::Cells, owner: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells) -> i32 {
+    // Every abspos placeholder given NO advance (P3.16 inline static
+    // position), for the same reason a float's gets none (`pa-float-
+    // objects`): its position in the text is its ANCHOR and not a
+    // glyph with room on the line -- it is laid out and placed by
+    // `rd-absolute`/`rd-fixed`, off this line entirely. Answers how
+    // many glyphs it zeroed.
+    let n: i32 = sh_buffer_len(buf);
+    let mut i: i32 = 0;
+    let mut got: i32 = 0;
+    while i < n {
+        let c: i32 = sh_cluster_at(buf, i);
+        if crate::port::cells_at(text, c) == pa_object() {
+            if pa_abs_box(facts, model, crate::port::cells_at(owner, c)) == 1 {
+                sh_set_advance(buf, i, 0);
+                got += 1;
+            }
+        }
+        i += 1;
+    }
+    return got;
+}
 pub fn pa_context(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, r#box: i32) -> i32 {
     // Whether this box establishes an inline formatting context: every
     // in-flow child inline, and at least one of them.
@@ -244,19 +282,27 @@ pub(crate) fn pa_walk(boxes: &mut crate::port::Cells, kids: &mut crate::port::Ce
     return crate::port::cells_len(para);
 }
 pub(crate) fn pa_walk_floats(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, r#box: i32, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
-    // `pa-walk`, and the same walk line for line but for one case:
+    // `pa-walk`, and the same walk line for line but for two cases:
     // A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):
     // out of the flow, but its position in the text is its ANCHOR, so
     // it is gathered as an object character the host gives no advance
     // (`pa-float-objects`) and never descended into -- its contents are
-    // its own formatting context's. TWO WALKS AND NOT A FLAG: the old
-    // gather has no `model` to hand, and Rust will not take one arena
-    // twice in a call to stand in for it.
+    // its own formatting context's. AND AN ABSPOS BOX IS THE SAME
+    // SHAPE (P3.16): out of flow and not a float, its placeholder is
+    // its inline-level STATIC POSITION'S anchor and takes no room
+    // either (`pa-abs-objects`); it is laid out and placed by
+    // `rd-absolute`/`rd-fixed`, not by this paragraph. TWO WALKS AND
+    // NOT A FLAG: the old gather has no `model` to hand, and Rust will
+    // not take one arena twice in a call to stand in for it.
     let n: i32 = bx_at(boxes, r#box, bf_count());
     let mut k: i32 = 0;
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
         if pa_float_box(facts, model, kid) == 1 {
+            crate::port::cells_push(para, pa_object());
+            crate::port::cells_push(owner, kid);
+        }
+        if pa_abs_box(facts, model, kid) == 1 {
             crate::port::cells_push(para, pa_object());
             crate::port::cells_push(owner, kid);
         }
@@ -304,10 +350,11 @@ pub fn pa_gather(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, 
 }
 pub fn pa_gather_floats(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, nodes: &mut crate::port::Cells, text: &mut crate::port::Cells, r#box: i32, mut para: &mut crate::port::Cells, mut owner: &mut crate::port::Cells) -> i32 {
     // `pa-gather` with each inline float's placeholder (P3.13 inline
-    // floats S3): `model` is asked only which out-of-flow kids are
-    // floats, each gathered as one object character with its float as
-    // owner. A second function and not a new argument, so a host that
-    // has not taken inline floats yet keeps the old gather unchanged.
+    // floats S3) AND each abspos box's (P3.16): `model` is asked which
+    // out-of-flow kids are floats and which are not, each gathered as
+    // one object character with the out-of-flow box as owner. A second
+    // function and not a new argument, so a host that has not taken
+    // inline floats yet keeps the old gather unchanged.
     crate::port::cells_drop(para, 0);
     crate::port::cells_drop(owner, 0);
     if r#box < 0 {
@@ -1619,11 +1666,16 @@ pub fn pa_place_atomics(text: &mut crate::port::Cells, buf: &mut crate::port::Ce
         while c < end {
             if crate::port::cells_at(text, c) == pa_object() {
                 let ab: i32 = crate::port::cells_at(owner, c);
-                // NOT A FLOAT'S PLACEHOLDER (P3.13 inline floats
-                // S3): `bl-inline-floats` places the float itself,
-                // and its line holds nothing of it.
+                // NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S
+                // (P3.13 inline floats S3, P3.16): each is placed
+                // by someone else -- `bl-inline-floats` for a
+                // float, `rd-absolute`/`rd-fixed` for an abspos box
+                // -- and its line holds nothing of it. Both are
+                // anchored (`bm-anchor-line` past its `-1` default)
+                // and an ordinary atomic never is, which is one
+                // test for both rather than two.
                 if pa_atomic_box(boxes, ab) == 1 {
-                    if bm_at(model, ab, bm_float()) == 0 {
+                    if bm_at(model, ab, bm_anchor_line()) == -1 {
                         if pa_outer_inline(model, ab) > 0 {
                             if pa_run_extent(text, buf, out, owner, ab, i, lx, stretch, ext) == 1 {
                                 let x: i32 = crate::port::cells_at(ext, 0) + bm_at(model, ab, bm_margin_inline_start());

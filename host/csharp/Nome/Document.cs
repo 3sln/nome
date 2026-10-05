@@ -2241,6 +2241,10 @@ public sealed class Document {
             // inline floats S3): it marks the float's anchor and takes no
             // room on the line -- the line is banded round the float instead.
             nome.Para.PaFloatObjects(cps, buf, owner, facts, model);
+            // AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE EITHER (P3.16): the
+            // same shape as a float's -- its position is its STATIC-POSITION
+            // anchor and not a glyph with room on the line.
+            nome.Para.PaAbsObjects(cps, buf, owner, facts, model);
             // AND `letter-spacing` AND `word-spacing` (D891), into the advances.
             var letters = nome.Port.NewCells();
             var words = nome.Port.NewCells();
@@ -2389,16 +2393,18 @@ public sealed class Document {
             // AND NO LETTER SPACING AT A LINE'S END (D909).
             nome.Para.PaTrimSpacing(cps, buf, letters, outp);
             // AND WHERE EACH INLINE FLOAT IS ANCHORED (P3.13 inline floats
-            // S3): the line its placeholder fell on, paragraph-wide as
-            // `lines` and `heights` count them, and the advance before it
-            // there -- the first line's `text-indent` included, which
-            // `PaAnchorBefore` leaves to its caller. REWRITTEN EVERY PASS, as
-            // `autoBlock` is: a banded pass moves the placeholder, and the
-            // float follows it next round.
+            // S3), AND EACH ABSPOS BOX (P3.16): the line its placeholder
+            // fell on, paragraph-wide as `lines` and `heights` count them,
+            // and the advance before it there -- the first line's
+            // `text-indent` included, which `PaAnchorBefore` leaves to its
+            // caller. REWRITTEN EVERY PASS, as `autoBlock` is: a banded pass
+            // moves the placeholder, and the float or abspos box follows it
+            // next round.
             for (int i = 0; i < nome.Port.CellsLen(cps); i++) {
                 int fb = nome.Port.CellsAt(owner, i);
                 if (nome.Port.CellsAt(cps, i) != nome.Para.PaObject()
-                        || nome.Para.PaFloatBox(facts, model, fb) != 1) {
+                        || (nome.Para.PaFloatBox(facts, model, fb) != 1
+                            && nome.Para.PaAbsBox(facts, model, fb) != 1)) {
                     continue;
                 }
                 int aline = nome.Para.PaAnchorLine(outp, i);

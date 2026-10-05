@@ -1037,6 +1037,20 @@ func (d *Document) floats(el int32) bool {
 	return true
 }
 
+// outOfFlowPositioned is whether `position` takes an element out of flow
+// (P3.16): `absolute` or `fixed`, CSS 2.1 §9.7's other blockifying case
+// besides a float. Asked where no box model is to hand, same as `floats`.
+func (d *Document) outOfFlowPositioned(el int32) bool {
+	if el < 0 || dom.NodeAt(d.Nodes, el, dom.NfKind()) != dom.NkElement() {
+		return false
+	}
+	switch strings.TrimSpace(d.Value(el, "position")) {
+	case "absolute", "fixed":
+		return true
+	}
+	return false
+}
+
 func (d *Document) replacedSize(el, wv, hv int32) (int32, int32) {
 	nw, nh, ok := d.ImageOf(el)
 	if !ok || strings.Contains(d.Value(el, "width"), "%") ||
@@ -3424,6 +3438,19 @@ func (d *Document) Display(e *Engine) *port.Cells {
 			d.floats(el) {
 			port.CellsSet(disp, el*display.DpSize()+1, display.ItFlowRoot())
 		}
+		// AND AN ABSPOS BOX INSIDE INLINE CONTENT IS THE SAME SHAPE (P3.16):
+		// CSS 2.1 §9.7 blockifies `position: absolute`/`fixed` too, and the
+		// box tree keeps it OUTER-INLINE where it is for the same reason a
+		// float's stays -- its placeholder is its STATIC-POSITION anchor --
+		// so again only the INNER half is blockified. Without it a
+		// `<span style="position:absolute">` kept `flow` inside and
+		// `pa-context` never saw a block container to lay its own text out
+		// as a paragraph.
+		if port.CellsAt(disp, el*display.DpSize()) == display.OtInline() &&
+			port.CellsAt(disp, el*display.DpSize()+1) == display.ItFlow() &&
+			d.outOfFlowPositioned(el) {
+			port.CellsSet(disp, el*display.DpSize()+1, display.ItFlowRoot())
+		}
 	}
 	// AND AN IMAGE NODE THE CONTENT PASS MADE IS AN ATOMIC INLINE, which is
 	// D738's law: `inline flow-root` makes one U+FFFC in the paragraph and no
@@ -4506,6 +4533,11 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// floats S3): it marks the float's anchor and takes no room on the
 		// line -- the line is banded round the float instead.
 		para.PaFloatObjects(cps, buf, owner, facts, model)
+		// AND AN ABSPOS BOX'S PLACEHOLDER NO ADVANCE EITHER (P3.16): the same
+		// shape as a float's, for the same reason -- its position in the
+		// text is its STATIC-POSITION anchor and not a glyph with room on
+		// the line.
+		para.PaAbsObjects(cps, buf, owner, facts, model)
 		// AND `letter-spacing` AND `word-spacing` (D891), which no host read:
 		// each character's own inline's, added to the ADVANCES, so the line
 		// breaker below measures with them.
@@ -4666,16 +4698,19 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// AND NO LETTER SPACING AT A LINE'S END (D909), css-text-3 §9.2 --
 		// which only now, with the lines broken, has an end to take it off.
 		para.PaTrimSpacing(cps, buf, letters, out)
-		// AND WHERE EACH INLINE FLOAT IS ANCHORED (P3.13 inline floats S3):
-		// the line its placeholder fell on, paragraph-wide as `lines` and
-		// `heights` count them, and the advance before it there -- the first
-		// line's `text-indent` included, which `pa-anchor-before` leaves to
-		// its caller. REWRITTEN EVERY PASS, as `autoBlock` is: a banded pass
-		// moves the placeholder, and the float follows it next round.
+		// AND WHERE EACH INLINE FLOAT IS ANCHORED (P3.13 inline floats S3),
+		// AND EACH ABSPOS BOX (P3.16, reusing the same anchor for its
+		// inline-level static position): the line its placeholder fell on,
+		// paragraph-wide as `lines` and `heights` count them, and the
+		// advance before it there -- the first line's `text-indent`
+		// included, which `pa-anchor-before` leaves to its caller. REWRITTEN
+		// EVERY PASS, as `autoBlock` is: a banded pass moves the
+		// placeholder, and the float or abspos box follows it next round.
 		for i := int32(0); i < port.CellsLen(cps); i++ {
 			fb := port.CellsAt(owner, i)
 			if port.CellsAt(cps, i) != para.PaObject() ||
-				para.PaFloatBox(facts, model, fb) != 1 {
+				(para.PaFloatBox(facts, model, fb) != 1 &&
+					para.PaAbsBox(facts, model, fb) != 1) {
 				continue
 			}
 			aline := para.PaAnchorLine(out, i)
@@ -8708,15 +8743,15 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		// a fixed box's against the page area, and -- after the fixed boxes
 		// are laid out, since one may contain an absolute box -- an absolute
 		// box's against its containing block's padding box.
-		round.RdStatics(frags, links, d.boxes, d.boxKids, model, posn,
-			port.NewCells(), fixed, 0)
+		round.RdStatics(frags, links, d.boxes, d.boxKids, model, posn, lines,
+			heights, port.NewCells(), fixed, 0)
 		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands,
 			poi, pob, d.boxes, d.boxKids, facts, model, flts, brk, lines, intr,
 			heights, fixed, sizes, port.CellsLen(pagefrags), m.Inline, m.NextRoom,
 			m.Mode, m.Dir)
 		round.RdPlaceOut(frags, links, oof, placed)
-		round.RdStatics(frags, links, d.boxes, d.boxKids, model, posn,
-			port.NewCells(), abs, 1)
+		round.RdStatics(frags, links, d.boxes, d.boxKids, model, posn, lines,
+			heights, port.NewCells(), abs, 1)
 		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands,
 			poi, pob, port.NewCells(), d.boxes, d.boxKids, facts, model, flts, brk,
 			lines, intr, heights, abs, posn, out, m.Inline, m.FirstRoom, m.Mode,

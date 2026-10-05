@@ -2180,12 +2180,29 @@ public final class Round {
         }
         return a + b;
     }
-    public static int rdStaticIn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, int fp, int box, int block) {
+    public static int rdStaticIn(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells heights, int fp, int box, int block) {
         // The static position inside the parent fragment `fp`, measured
         // from its border box: the inline axis is the content edge, and the
         // block axis is past the previous in-flow sibling's margin box or
         // the content edge.
+        // 
+        // AN INLINE-LEVEL BOX READS ITS LINE INSTEAD (P3.16): `box` was
+        // gathered as a paragraph's placeholder the same way an inline
+        // float is (P3.13's `pa-walk-floats`, reused for an abspos box),
+        // and the text stage anchored it on a line -- `bm-anchor-line` is
+        // not `-1`, its default -- so the static position is read off that
+        // line and not off a walk over `fp`'s fragment children, which an
+        // inline box never has: the content edge plus the advance before
+        // it on its own line for the inline axis, and the content edge
+        // plus the heights of the lines before it for the block one.
         int pbox = Fragment.frAt(frags, fp, Fragment.ffBox());
+        int aline = Blocklayout.bmAt(model, box, Blocklayout.bmAnchorLine());
+        if (aline >= 0) {
+            if (block == 0) {
+                return Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, box, Blocklayout.bmAnchorBefore());
+            }
+            return Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesBlockStart()) + Blocklayout.blLinesSpan(heights, Blocklayout.blLineFirst(lines, pbox), 0, aline);
+        }
         if (block == 0) {
             return Blocklayout.bmAt(model, pbox, Blocklayout.bmEdgesInlineStart());
         }
@@ -2218,13 +2235,15 @@ public final class Round {
         int mt = Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()));
         return Fragment.frChildBlock(frags, links, fp, best) + (Fragment.frAt(frags, prev, Fragment.ffBlockSize()) + rdCollapse(mb, mt));
     }
-    public static int rdStatics(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells posn, nome.Port.Cells parents, nome.Port.Cells rows, int contained) {
+    public static int rdStatics(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells posn, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells parents, nome.Port.Cells rows, int contained) {
         // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
         // `rows`: against the nearest positioned ancestor's padding box when
         // `contained` (an absolute box's rows), against the root of the
         // fragment tree -- the page area -- when not (a fixed box's). A box
         // whose parent has no fragment keeps what the row held. Answers how
         // many rows were filled. `parents` is scratch, the D740 index.
+        // `lines`/`heights` are P3.16's: a box among a paragraph's inline
+        // content reads its line instead (`rd-static-in`).
         Positioned.poParents(boxes, kids, parents);
         int n = rdFxCount(rows);
         int i = 0;
@@ -2240,8 +2259,8 @@ public final class Round {
                 if (fp >= 0) {
                     int cb = -1;
                     int top = -1;
-                    int si = rdStaticIn(frags, links, model, fp, box, 0);
-                    int sb = rdStaticIn(frags, links, model, fp, box, 1);
+                    int si = rdStaticIn(frags, links, model, lines, heights, fp, box, 0);
+                    int sb = rdStaticIn(frags, links, model, lines, heights, fp, box, 1);
                     if (contained == 1) {
                         cb = Positioned.poContainer(parents, posn, box);
                     }

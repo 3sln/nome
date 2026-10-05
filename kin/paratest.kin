@@ -39,7 +39,7 @@
                                pa-first-line pa-lines-of pa-owner-of
                                pa-metric-at pa-line-boxes pa-line-box-height
                                pa-height-of pa-line-top-of pa-atomic-box
-                               pa-object pa-object-widths pa-float-objects pa-lines-t pa-lines-indent pa-run-of
+                               pa-object pa-object-widths pa-float-objects pa-abs-box pa-abs-objects pa-lines-t pa-lines-indent pa-run-of
                                pa-lines-band pa-band-avail
                                pa-text-stride
                                pa-text-strictness pa-text-words pa-text-cjk
@@ -1608,11 +1608,12 @@
     (assert-eq (sh-advance-at buf 1) 10 "and the letters are as they were")
     (assert-eq (sh-advance-at buf 4) 10 "and a box with no width keeps the font's")))
 
-;; AND AN INLINE FLOAT'S PLACEHOLDER HAS NO ADVANCE (P3.13 inline floats S3):
-;; `pa-object-widths` gives box 2 -- a float, out of flow with `bm-float` set
-;; -- its 4000, and `pa-float-objects` takes it away again; box 3's object is
-;; an ordinary atomic and keeps its own, and an abspos box (out of flow, no
-;; `bm-float`) is not a float.
+;; AND AN INLINE FLOAT'S PLACEHOLDER HAS NO ADVANCE (P3.13 inline floats S3),
+;; NOR DOES AN ABSPOS BOX'S (P3.16): `pa-object-widths` gives box 2 -- a
+;; float, out of flow with `bm-float` set -- and box 4 -- an abspos box, out
+;; of flow with no `bm-float` -- their widths, 4000 and 200; `pa-float-
+;; objects` takes the float's away again and `pa-abs-objects` the abspos
+;; box's. Box 3's object is an ordinary atomic and keeps its own.
 (deftest test-an-inline-floats-placeholder-has-no-advance
   (let [^Cells run (new-cells) ^Cells buf (new-cells) ^Cells owner (new-cells)
         ^Cells widths (new-cells) ^Cells facts (new-cells)
@@ -1637,10 +1638,15 @@
     (bm-set-float model 2 1)
     (shape-evenly buf run 10)
     (pa-object-widths run buf owner widths)
+    (assert-eq (pa-abs-box facts model 2) 0 "a float is not an abspos box")
+    (assert-eq (pa-abs-box facts model 4) 1 "an abspos box is not a float")
     (assert-eq (pa-float-objects run buf owner facts model) 1 "one float zeroed")
+    (assert-eq (pa-abs-objects run buf owner facts model) 1
+               "one abspos object zeroed")
     (assert-eq (sh-advance-at buf 2) 0 "the float's placeholder takes nothing")
     (assert-eq (sh-advance-at buf 3) 300 "an atomic keeps its box's width")
-    (assert-eq (sh-advance-at buf 4) 200 "and so does an abspos box's object")
+    (assert-eq (sh-advance-at buf 4) 0
+               "and an abspos box's object takes nothing either")
     (assert-eq (sh-advance-at buf 1) 10 "and the letters are as they were")))
 
 ;; A TAB ON A WRAPPED LINE IS MEASURED AGAIN FROM THAT LINE'S START (D936): in

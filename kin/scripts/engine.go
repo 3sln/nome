@@ -3035,6 +3035,42 @@ func main() {
 		check("an over-constrained right-to-left box takes its right offset",
 			fmt.Sprint(firstX(`<div style="margin-left:40px"><p style="position:relative;left:10px;right:20px;direction:rtl;width:auto;text-align:left">y</p></div>`)),
 			"15")
+		// AND AN INLINE-LEVEL STATIC POSITION IS THE LINE THE TEXT STAGE PUT
+		// ITS PLACEHOLDER ON (P3.16): `<span style="position:absolute">` among
+		// a paragraph's inline content is gathered and anchored the same way
+		// an inline float is (P3.13), and its static position is read off
+		// that anchor instead of a walk over its parent's children -- which
+		// a paragraph, one fragment with no block-level kids, never has. An
+		// inline-block's own placement is already known-correct (D944) and
+		// built from the same per-line offset, so it is the reference: with
+		// both `top` and `left` auto, an abspos span draws exactly where an
+		// inline-block in the same place would, on whichever line and at
+		// whatever inline offset the text before it leaves.
+		oneLine := func(tag string) string {
+			return `<p>ab<span style="` + tag + `">X</span></p>`
+		}
+		check("an abspos span after text on the first line matches an inline-block there",
+			fmt.Sprint(lastX(oneLine("position:absolute")) == lastX(oneLine("display:inline-block")),
+				yAt(oneLine("position:absolute"), true) == yAt(oneLine("display:inline-block"), true)),
+			"true true")
+		twoLines := func(tag string) string {
+			return `<p>ab<br>cd<span style="` + tag + `">X</span></p>`
+		}
+		check("and one after a br, on the second line",
+			fmt.Sprint(lastX(twoLines("position:absolute")) == lastX(twoLines("display:inline-block")),
+				yAt(twoLines("position:absolute"), true) == yAt(twoLines("display:inline-block"), true)),
+			"true true")
+		// AND EXPLICIT INSETS ARE UNCHANGED, regardless of its line: 30px and
+		// 10px against the page area, as a block-level absolute box's are.
+		explicitFlowTop := yAt(`<p>x</p>`, false)
+		explicit := `<p>x</p><p>ab<span style="position:absolute;top:10px;left:30px">X</span></p>`
+		check("an explicit offset inside inline content ignores its line",
+			fmt.Sprint(lastX(explicit), explicitFlowTop-yAt(explicit, true)), "22.5 7.5")
+		// NOT CHECKED HERE: right-to-left. `rd-fx-one`'s ladder already
+		// chooses `left` or `right` by the PAGE's own direction (`m.Dir`,
+		// always `ltr` in this harness) and not the containing block's own
+		// -- a pre-existing gap this leaf shares with the block-level
+		// static position, and not one P3.16 opened.
 	}
 	// AND AN INLINE-BLOCK IS LAID OUT AND DRAWN (D944): its text was never
 	// drawn at `width: auto` and drawn two million points off the page at a

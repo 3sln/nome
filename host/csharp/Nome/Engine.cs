@@ -751,14 +751,14 @@ public sealed class Engine {
             nome.Port.Cells pob = nome.Port.NewCells();
             // THE STATIC POSITIONS FIRST (D942); the Go host's comment has the rest.
             nome.Round.RdStatics(frags, links, d.BoxesArena(), d.BoxKidsArena(), model,
-                posn, nome.Port.NewCells(), fixedRows, 0);
+                posn, lines, heights, nome.Port.NewCells(), fixedRows, 0);
             nome.Round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok,
                 cands, poi, pob, d.BoxesArena(), d.BoxKidsArena(), facts, model,
                 flts, brk, lines, intr, heights, fixedRows, sizes, nome.Port.CellsLen(pagefrags),
                 m.Inline, m.NextRoom, m.Mode, m.Dir);
             nome.Round.RdPlaceOut(frags, links, oof, placed);
             nome.Round.RdStatics(frags, links, d.BoxesArena(), d.BoxKidsArena(), model,
-                posn, nome.Port.NewCells(), absRows, 1);
+                posn, lines, heights, nome.Port.NewCells(), absRows, 1);
             nome.Round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok,
                 cands, poi, pob, nome.Port.NewCells(), d.BoxesArena(),
                 d.BoxKidsArena(), facts, model, flts, brk, lines, intr, heights,

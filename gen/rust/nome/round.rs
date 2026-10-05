@@ -2197,12 +2197,29 @@ pub(crate) fn rd_collapse(a: i32, b: i32) -> i32 {
     }
     return a + b;
 }
-pub(crate) fn rd_static_in(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, fp: i32, r#box: i32, block: i32) -> i32 {
+pub fn rd_static_in(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, fp: i32, r#box: i32, block: i32) -> i32 {
     // The static position inside the parent fragment `fp`, measured
     // from its border box: the inline axis is the content edge, and the
     // block axis is past the previous in-flow sibling's margin box or
     // the content edge.
+    // 
+    // AN INLINE-LEVEL BOX READS ITS LINE INSTEAD (P3.16): `box` was
+    // gathered as a paragraph's placeholder the same way an inline
+    // float is (P3.13's `pa-walk-floats`, reused for an abspos box),
+    // and the text stage anchored it on a line -- `bm-anchor-line` is
+    // not `-1`, its default -- so the static position is read off that
+    // line and not off a walk over `fp`'s fragment children, which an
+    // inline box never has: the content edge plus the advance before
+    // it on its own line for the inline axis, and the content edge
+    // plus the heights of the lines before it for the block one.
     let pbox: i32 = fr_at(frags, fp, ff_box());
+    let aline: i32 = bm_at(model, r#box, bm_anchor_line());
+    if aline >= 0 {
+        if block == 0 {
+            return bm_at(model, pbox, bm_edges_inline_start()) + bm_at(model, r#box, bm_anchor_before());
+        }
+        return bm_at(model, pbox, bm_edges_block_start()) + bl_lines_span(heights, bl_line_first(lines, pbox), 0, aline);
+    }
     if block == 0 {
         return bm_at(model, pbox, bm_edges_inline_start());
     }
@@ -2235,13 +2252,15 @@ pub(crate) fn rd_static_in(frags: &mut crate::port::Cells, links: &mut crate::po
     let mt: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_start()));
     return fr_child_block(frags, links, fp, best) + (fr_at(frags, prev, ff_block_size()) + rd_collapse(mb, mt));
 }
-pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, posn: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, contained: i32) -> i32 {
+pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, posn: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, contained: i32) -> i32 {
     // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
     // `rows`: against the nearest positioned ancestor's padding box when
     // `contained` (an absolute box's rows), against the root of the
     // fragment tree -- the page area -- when not (a fixed box's). A box
     // whose parent has no fragment keeps what the row held. Answers how
     // many rows were filled. `parents` is scratch, the D740 index.
+    // `lines`/`heights` are P3.16's: a box among a paragraph's inline
+    // content reads its line instead (`rd-static-in`).
     po_parents(boxes, kids, parents);
     let n: i32 = rd_fx_count(rows);
     let mut i: i32 = 0;
@@ -2257,8 +2276,8 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
             if fp >= 0 {
                 let mut cb: i32 = -1;
                 let mut top: i32 = -1;
-                let mut si: i32 = rd_static_in(frags, links, model, fp, r#box, 0);
-                let mut sb: i32 = rd_static_in(frags, links, model, fp, r#box, 1);
+                let mut si: i32 = rd_static_in(frags, links, model, lines, heights, fp, r#box, 0);
+                let mut sb: i32 = rd_static_in(frags, links, model, lines, heights, fp, r#box, 1);
                 if contained == 1 {
                     cb = po_container(parents, posn, r#box);
                 }

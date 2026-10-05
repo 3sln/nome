@@ -117,6 +117,44 @@ public static class Para {
         }
         return got;
     }
+    public static int PaAbsBox(nome.Port.Cells facts, nome.Port.Cells model, int box) {
+        // Whether `box` is OUT OF FLOW and NOT a float (P3.16): an
+        // absolutely or fixed positioned box, which `af-flow` alone cannot
+        // say from a float -- `pa-float-box` asks the other half of the
+        // same test.
+        if (box < 0) {
+            return 0;
+        }
+        if (Adjoin.AfAt(facts, box, Adjoin.AfFlow()) != 0) {
+            return 0;
+        }
+        if (Blocklayout.BmAt(model, box, Blocklayout.BmFloat()) != 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int PaAbsObjects(nome.Port.Cells text, nome.Port.Cells buf, nome.Port.Cells owner, nome.Port.Cells facts, nome.Port.Cells model) {
+        // Every abspos placeholder given NO advance (P3.16 inline static
+        // position), for the same reason a float's gets none (`pa-float-
+        // objects`): its position in the text is its ANCHOR and not a
+        // glyph with room on the line -- it is laid out and placed by
+        // `rd-absolute`/`rd-fixed`, off this line entirely. Answers how
+        // many glyphs it zeroed.
+        int n = Shape.ShBufferLen(buf);
+        int i = 0;
+        int got = 0;
+        while (i < n) {
+            int c = Shape.ShClusterAt(buf, i);
+            if (nome.Port.CellsAt(text, c) == PaObject()) {
+                if (PaAbsBox(facts, model, nome.Port.CellsAt(owner, c)) == 1) {
+                    Shape.ShSetAdvance(buf, i, 0);
+                    got += 1;
+                }
+            }
+            i += 1;
+        }
+        return got;
+    }
     public static int PaContext(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, int box) {
         // Whether this box establishes an inline formatting context: every
         // in-flow child inline, and at least one of them.
@@ -231,19 +269,27 @@ public static class Para {
         return nome.Port.CellsLen(para);
     }
     internal static int PaWalkFloats(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells nodes, nome.Port.Cells text, int box, nome.Port.Cells para, nome.Port.Cells owner) {
-        // `pa-walk`, and the same walk line for line but for one case:
+        // `pa-walk`, and the same walk line for line but for two cases:
         // A FLOAT INSIDE IT IS ONE PLACEHOLDER (P3.13 inline floats S3):
         // out of the flow, but its position in the text is its ANCHOR, so
         // it is gathered as an object character the host gives no advance
         // (`pa-float-objects`) and never descended into -- its contents are
-        // its own formatting context's. TWO WALKS AND NOT A FLAG: the old
-        // gather has no `model` to hand, and Rust will not take one arena
-        // twice in a call to stand in for it.
+        // its own formatting context's. AND AN ABSPOS BOX IS THE SAME
+        // SHAPE (P3.16): out of flow and not a float, its placeholder is
+        // its inline-level STATIC POSITION'S anchor and takes no room
+        // either (`pa-abs-objects`); it is laid out and placed by
+        // `rd-absolute`/`rd-fixed`, not by this paragraph. TWO WALKS AND
+        // NOT A FLAG: the old gather has no `model` to hand, and Rust will
+        // not take one arena twice in a call to stand in for it.
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
         int k = 0;
         while (k < n) {
             int kid = Boxtree.BxKid(boxes, kids, box, k);
             if (PaFloatBox(facts, model, kid) == 1) {
+                nome.Port.CellsPush(para, PaObject());
+                nome.Port.CellsPush(owner, kid);
+            }
+            if (PaAbsBox(facts, model, kid) == 1) {
                 nome.Port.CellsPush(para, PaObject());
                 nome.Port.CellsPush(owner, kid);
             }
@@ -291,10 +337,11 @@ public static class Para {
     }
     public static int PaGatherFloats(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells nodes, nome.Port.Cells text, int box, nome.Port.Cells para, nome.Port.Cells owner) {
         // `pa-gather` with each inline float's placeholder (P3.13 inline
-        // floats S3): `model` is asked only which out-of-flow kids are
-        // floats, each gathered as one object character with its float as
-        // owner. A second function and not a new argument, so a host that
-        // has not taken inline floats yet keeps the old gather unchanged.
+        // floats S3) AND each abspos box's (P3.16): `model` is asked which
+        // out-of-flow kids are floats and which are not, each gathered as
+        // one object character with the out-of-flow box as owner. A second
+        // function and not a new argument, so a host that has not taken
+        // inline floats yet keeps the old gather unchanged.
         nome.Port.CellsDrop(para, 0);
         nome.Port.CellsDrop(owner, 0);
         if (box < 0) {
@@ -1606,11 +1653,16 @@ public static class Para {
             while (c < end) {
                 if (nome.Port.CellsAt(text, c) == PaObject()) {
                     int ab = nome.Port.CellsAt(owner, c);
-                    // NOT A FLOAT'S PLACEHOLDER (P3.13 inline floats
-                    // S3): `bl-inline-floats` places the float itself,
-                    // and its line holds nothing of it.
+                    // NOT A FLOAT'S PLACEHOLDER, NOR AN ABSPOS BOX'S
+                    // (P3.13 inline floats S3, P3.16): each is placed
+                    // by someone else -- `bl-inline-floats` for a
+                    // float, `rd-absolute`/`rd-fixed` for an abspos box
+                    // -- and its line holds nothing of it. Both are
+                    // anchored (`bm-anchor-line` past its `-1` default)
+                    // and an ordinary atomic never is, which is one
+                    // test for both rather than two.
                     if (PaAtomicBox(boxes, ab) == 1) {
-                        if (Blocklayout.BmAt(model, ab, Blocklayout.BmFloat()) == 0) {
+                        if (Blocklayout.BmAt(model, ab, Blocklayout.BmAnchorLine()) == -1) {
                             if (PaOuterInline(model, ab) > 0) {
                                 if (PaRunExtent(text, buf, @out, owner, ab, i, lx, stretch, ext) == 1) {
                                     int x = nome.Port.CellsAt(ext, 0) + Blocklayout.BmAt(model, ab, Blocklayout.BmMarginInlineStart());

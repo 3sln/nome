@@ -1418,7 +1418,7 @@ public static class Roundtest {
         int root = BuildDocFixed(nodes, disp, facts, model, brk, @fixed, 1, 3200, 2560, Positioned.PoAuto(), Positioned.PoAuto(), Positioned.PoAuto(), Positioned.PoAuto());
         int rootbox = Round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, nome.Port.NewCells(), root);
         int pages = Round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
-        nome.Port.AssertEq(Round.RdStatics(frags, links, boxes, kids, model, nome.Port.NewCells(), parents, @fixed, 0), 1, "one row filled");
+        nome.Port.AssertEq(Round.RdStatics(frags, links, boxes, kids, model, nome.Port.NewCells(), lines, heights, parents, @fixed, 0), 1, "one row filled");
         nome.Port.AssertEq(nome.Port.CellsAt(@fixed, Round.RdFxBlockHypo()), 3200, "past the 50px block before it");
         nome.Port.AssertEq(nome.Port.CellsAt(@fixed, Round.RdFxInlineHypo()), 0, "at the root's content edge");
         Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, nome.Port.NewCells(), pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
@@ -1432,6 +1432,27 @@ public static class Roundtest {
         Round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, @fixed, nome.Port.NewCells(), pages, 12800, 6400, Wm.WmHorizontalTb(), Wm.WmLtr());
         nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpBlock()), 1600, "a quarter of the page area's height");
         nome.Port.AssertEq(Round.RdFpAt(placed, 0, Round.RdFpInline()), 3200, "and a quarter of its width");
+    }
+    [Xunit.Fact]
+    public static void TestAnAnchoredBoxsStaticPositionIsItsLine() {
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells heights = nome.Port.NewCells();
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 300, 0, 500, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Blocklayout.BmSetAnchor(model, 1, 1, 700);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        nome.Port.CellsPush(lines, 2);
+        nome.Port.CellsPush(lines, 0);
+        nome.Port.CellsPush(heights, 200);
+        nome.Port.CellsPush(heights, 150);
+        int fp = Fragment.FrPush(frags, 0, 0, 0, Wm.WmHorizontalTb(), 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        nome.Port.AssertEq(Round.RdStaticIn(frags, links, model, lines, heights, fp, 1, 0), 1200, "the content edge plus the advance before it on its line");
+        nome.Port.AssertEq(Round.RdStaticIn(frags, links, model, lines, heights, fp, 1, 1), 500, "the content edge plus the one line before it");
+        nome.Port.AssertEq(Round.RdStaticIn(frags, links, model, lines, heights, fp, 2, 0), 500, "an un-anchored box still reads the parent's content edge");
+        nome.Port.AssertEq(Round.RdStaticIn(frags, links, model, lines, heights, fp, 2, 1), 300, "and the block axis falls through to the empty walk");
     }
     [Xunit.Fact]
     public static void TestNoFixedBoxesIsNoPlacements() {

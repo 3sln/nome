@@ -32,7 +32,7 @@
                                       bm-edges-block-start
                                       bm-border-block-start
                                       bm-margin-block-start
-                                      bm-set-float]]
+                                      bm-set-float bm-set-anchor]]
             [nome.boxtree :refer [bx-count]]
             [nome.display :refer [ot-block it-flow lp-outside]]
             [nome.tags :refer [un-none]]
@@ -51,6 +51,7 @@
                                 rd-fp-page rd-fp-box rd-fp-block
                                 rd-fixed rd-absolute rd-place-out
                                 rd-rel-offset rd-place-shift rd-statics
+                                rd-static-in
                                 rd-fx-inline-hypo rd-fx-block-hypo
                                 rd-fx-block-start-pct rd-fx-inline-start-pct
                                 rd-fp-count rd-fp-at rd-fp-page
@@ -1528,7 +1529,7 @@
                                         sizes rootbox 12800 6400 (wm-horizontal-tb)
                                         (wm-ltr))]
           (assert-eq (rd-statics frags links boxes kids model (new-cells)
-                                 parents fixed 0) 1
+                                 lines heights parents fixed 0) 1
                      "one row filled")
           (assert-eq (cells-at fixed (rd-fx-block-hypo)) 3200
                      "past the 50px block before it")
@@ -1554,6 +1555,40 @@
                      "a quarter of the page area's height")
           (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 3200
                      "and a quarter of its width"))))))
+
+;; AN INLINE-LEVEL BOX READS ITS STATIC POSITION FROM ITS LINE (P3.16): a box
+;; among a paragraph's inline content is gathered as a placeholder the same
+;; way an inline float is (P3.13), and the text stage anchors it on a line --
+;; `bm-anchor-line` past its default of `-1`. `rd-static-in` then skips the
+;; walk over `fp`'s fragment children (a paragraph is one fragment and has
+;; none) and reads the line instead: the content edge plus the advance before
+;; the anchor on its line (inline), and the content edge plus the heights of
+;; the lines before it (block). A box with no anchor still falls through to
+;; the walk -- here, no children, so the content edge alone.
+(deftest test-an-anchored-boxs-static-position-is-its-line
+  (let [^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells model (new-cells) ^Cells lines (new-cells)
+        ^Cells heights (new-cells)]
+    ;; Box 0, the paragraph: a content edge of 500 inline, 300 block.
+    (bm-push model 0 0 0 0 300 0 500 0 0 0)
+    ;; Box 1, an abspos box anchored on line 1, 700 before it on that line.
+    (bm-push model 0 0 0 0 0 0 0 0 0 0)
+    (bm-set-anchor model 1 1 700)
+    ;; Box 2, out of flow but never anchored (its default, `-1`).
+    (bm-push model 0 0 0 0 0 0 0 0 0 0)
+    ;; Two lines, 200 and 150 tall.
+    (cells-push lines 2) (cells-push lines 0)
+    (cells-push heights 200) (cells-push heights 150)
+    (let [^I32 fp (fr-push frags 0 0 0 (wm-horizontal-tb) 0 0
+                           (fr-no-baseline) (fr-no-baseline) (fr-complete))]
+      (assert-eq (rd-static-in frags links model lines heights fp 1 0) 1200
+                 "the content edge plus the advance before it on its line")
+      (assert-eq (rd-static-in frags links model lines heights fp 1 1) 500
+                 "the content edge plus the one line before it")
+      (assert-eq (rd-static-in frags links model lines heights fp 2 0) 500
+                 "an un-anchored box still reads the parent's content edge")
+      (assert-eq (rd-static-in frags links model lines heights fp 2 1) 300
+                 "and the block axis falls through to the empty walk"))))
 
 ;; AND A DOCUMENT WITH NO FIXED BOXES HAS NO PLACEMENTS, which is most documents
 ;; -- and is the case that says the loop is over the arena and not over the

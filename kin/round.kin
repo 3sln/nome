@@ -67,7 +67,8 @@
                                       bm-grid-x bm-grid-row bm-grid-rows bm-justify-self bm-justify bm-shrunk bm-grid-flow bm-grid-rowtab
                                       bm-grid-w bm-float bl-line-count
                                       bl-line-first bl-lines-span
-                                      bl-lines-stride bl-edge-start]]
+                                      bl-lines-stride bl-edge-start
+                                      bm-anchor-line bm-anchor-before]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
             [nome.flexmain :refer [mn-spread]]
             [nome.positioned :refer [po-inline po-block po-start po-size
@@ -2485,13 +2486,32 @@
           (return b))))
   (return (+ a b)))
 
-(defn ^I32 rd-static-in [^Cells frags ^Cells links ^Cells model ^I32 fp
+(defn ^:pub ^I32 rd-static-in [^Cells frags ^Cells links ^Cells model
+                         ^Cells lines ^Cells heights ^I32 fp
                          ^I32 box ^I32 block]
   (comment "The static position inside the parent fragment `fp`, measured")
   (comment "from its border box: the inline axis is the content edge, and the")
   (comment "block axis is past the previous in-flow sibling's margin box or")
   (comment "the content edge.")
-  (let [^I32 pbox (fr-at frags fp (ff-box))]
+  (comment "")
+  (comment "AN INLINE-LEVEL BOX READS ITS LINE INSTEAD (P3.16): `box` was")
+  (comment "gathered as a paragraph's placeholder the same way an inline")
+  (comment "float is (P3.13's `pa-walk-floats`, reused for an abspos box),")
+  (comment "and the text stage anchored it on a line -- `bm-anchor-line` is")
+  (comment "not `-1`, its default -- so the static position is read off that")
+  (comment "line and not off a walk over `fp`'s fragment children, which an")
+  (comment "inline box never has: the content edge plus the advance before")
+  (comment "it on its own line for the inline axis, and the content edge")
+  (comment "plus the heights of the lines before it for the block one.")
+  (let [^I32 pbox (fr-at frags fp (ff-box))
+        ^I32 aline (bm-at model box (bm-anchor-line))]
+    (if (>= aline 0)
+      (do (if (== block 0)
+            (return (+ (bm-at model pbox (bm-edges-inline-start))
+                       (bm-at model box (bm-anchor-before)))))
+          (return (+ (bm-at model pbox (bm-edges-block-start))
+                     (bl-lines-span heights (bl-line-first lines pbox) 0
+                                    aline)))))
     (if (== block 0)
       (return (bm-at model pbox (bm-edges-inline-start))))
     (let [^I32 count (fr-at frags fp (ff-count))
@@ -2524,6 +2544,7 @@
 
 (defn ^:pub ^I32 rd-statics [^Cells frags ^Cells links ^Cells boxes
                              ^Cells kids ^Cells model ^Cells posn
+                             ^Cells lines ^Cells heights
                              ^:mut ^Cells parents ^:mut ^Cells rows
                              ^I32 contained]
   (comment "Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of")
@@ -2532,6 +2553,8 @@
   (comment "fragment tree -- the page area -- when not (a fixed box's). A box")
   (comment "whose parent has no fragment keeps what the row held. Answers how")
   (comment "many rows were filled. `parents` is scratch, the D740 index.")
+  (comment "`lines`/`heights` are P3.16's: a box among a paragraph's inline")
+  (comment "content reads its line instead (`rd-static-in`).")
   (po-parents boxes kids parents)
   (let [^I32 n (rd-fx-count rows)
         ^:mut ^I32 i 0
@@ -2546,8 +2569,10 @@
                 (if (>= fp 0)
                   (let [^:mut ^I32 cb -1
                         ^:mut ^I32 top -1
-                        ^:mut ^I32 si (rd-static-in frags links model fp box 0)
-                        ^:mut ^I32 sb (rd-static-in frags links model fp box 1)]
+                        ^:mut ^I32 si (rd-static-in frags links model lines
+                                                    heights fp box 0)
+                        ^:mut ^I32 sb (rd-static-in frags links model lines
+                                                    heights fp box 1)]
                     (if (== contained 1)
                       (set cb (po-container parents posn box)))
                     (if (>= cb 0)

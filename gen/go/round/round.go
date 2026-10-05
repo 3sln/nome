@@ -2318,12 +2318,29 @@ func rdCollapse(a int32, b int32) int32 {
 	return a + b
 }
 
-func rdStaticIn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int32, box int32, block int32) int32 {
+func RdStaticIn(frags *port.Cells, links *port.Cells, model *port.Cells, lines *port.Cells, heights *port.Cells, fp int32, box int32, block int32) int32 {
 	// The static position inside the parent fragment `fp`, measured
 	// from its border box: the inline axis is the content edge, and the
 	// block axis is past the previous in-flow sibling's margin box or
 	// the content edge.
+	//
+	// AN INLINE-LEVEL BOX READS ITS LINE INSTEAD (P3.16): `box` was
+	// gathered as a paragraph's placeholder the same way an inline
+	// float is (P3.13's `pa-walk-floats`, reused for an abspos box),
+	// and the text stage anchored it on a line -- `bm-anchor-line` is
+	// not `-1`, its default -- so the static position is read off that
+	// line and not off a walk over `fp`'s fragment children, which an
+	// inline box never has: the content edge plus the advance before
+	// it on its own line for the inline axis, and the content edge
+	// plus the heights of the lines before it for the block one.
 	var pbox int32 = fragment.FrAt(frags, fp, fragment.FfBox())
+	var aline int32 = blocklayout.BmAt(model, box, blocklayout.BmAnchorLine())
+	if aline >= 0 {
+		if block == 0 {
+			return blocklayout.BmAt(model, pbox, blocklayout.BmEdgesInlineStart()) + blocklayout.BmAt(model, box, blocklayout.BmAnchorBefore())
+		}
+		return blocklayout.BmAt(model, pbox, blocklayout.BmEdgesBlockStart()) + blocklayout.BlLinesSpan(heights, blocklayout.BlLineFirst(lines, pbox), 0, aline)
+	}
 	if block == 0 {
 		return blocklayout.BmAt(model, pbox, blocklayout.BmEdgesInlineStart())
 	}
@@ -2357,13 +2374,15 @@ func rdStaticIn(frags *port.Cells, links *port.Cells, model *port.Cells, fp int3
 	return fragment.FrChildBlock(frags, links, fp, best) + (fragment.FrAt(frags, prev, fragment.FfBlockSize()) + rdCollapse(mb, mt))
 }
 
-func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, posn *port.Cells, parents *port.Cells, rows *port.Cells, contained int32) int32 {
+func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, parents *port.Cells, rows *port.Cells, contained int32) int32 {
 	// Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
 	// `rows`: against the nearest positioned ancestor's padding box when
 	// `contained` (an absolute box's rows), against the root of the
 	// fragment tree -- the page area -- when not (a fixed box's). A box
 	// whose parent has no fragment keeps what the row held. Answers how
 	// many rows were filled. `parents` is scratch, the D740 index.
+	// `lines`/`heights` are P3.16's: a box among a paragraph's inline
+	// content reads its line instead (`rd-static-in`).
 	positioned.PoParents(boxes, kids, parents)
 	var n int32 = RdFxCount(rows)
 	var i int32 = 0
@@ -2379,8 +2398,8 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 			if fp >= 0 {
 				var cb int32 = -1
 				var top int32 = -1
-				var si int32 = rdStaticIn(frags, links, model, fp, box, 0)
-				var sb int32 = rdStaticIn(frags, links, model, fp, box, 1)
+				var si int32 = RdStaticIn(frags, links, model, lines, heights, fp, box, 0)
+				var sb int32 = RdStaticIn(frags, links, model, lines, heights, fp, box, 1)
 				if contained == 1 {
 					cb = positioned.PoContainer(parents, posn, box)
 				}
