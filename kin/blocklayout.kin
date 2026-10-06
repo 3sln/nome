@@ -1865,10 +1865,14 @@
 ;; reads it across a call -- and the items are all laid out before it is
 ;; touched, so a flex container inside an item has finished with it first.
 ;;
-;; MONOLITHIC, and stated: a flex container is laid out whole, like an
-;; inline-block, rather than broken between pages.
+;; A WRAPPING ROW BREAKS BETWEEN ITS LINES (P4.11, after the grid's rows):
+;; the grid's `bl-grid-stop`/`bl-grid-forced-stop`, asked with a line for a row
+;; and no item spanning one. A `nowrap` row, a `wrap-reverse` one and a column
+;; are still MONOLITHIC -- laid out whole, like an inline-block.
 
 (declarefn bl-layout)
+(declarefn bl-grid-stop)
+(declarefn bl-grid-forced-stop)
 
 ;; ------------------------------------------------- floats placed (D978)
 ;;
@@ -2074,6 +2078,11 @@
   (comment "at or past its child count -- more rows than items -- is a")
   (comment "grid that broke, not one that ended with a float pending.")
   (if (== (bx-at boxes box (bf-inner)) (it-grid))
+    (return 0))
+  (comment "NOR A FLEX CONTAINER: a wrapping row's token is a LINE index")
+  (comment "(P4.11), which a line count no larger than its item count keeps")
+  (comment "below the child count today -- but it is still not a child index.")
+  (if (== (bx-at boxes box (bf-inner)) (it-flex))
     (return 0))
   (if (>= token (bl-end-token boxes lines box))
     (return 1))
@@ -2481,15 +2490,24 @@
                         ^:mut ^Cells cands
                         ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                         ^Cells tokens ^Cells intr ^Cells heights
-                        ^I32 box ^I32 avail ^I32 mode ^I32 dir ^I32 reverse]
+                        ^I32 box ^I32 avail ^I32 room ^I32 mode ^I32 dir
+                        ^I32 reverse]
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
         ^I32 n (bx-at boxes box (bf-count))
         ^I32 kmark (cells-len kidbuf)
         ^I32 gap (bm-at model box (bm-col-gap))
         ^I32 eis (lu-clamp (bm-at model box (bm-edges-inline-start)))
-        ^I32 ebs (lu-clamp (bm-at model box (bm-edges-block-start)))
-        ^I32 ebe (lu-clamp (bm-at model box (bm-edges-block-end)))
+        ;; THE WINDOW (P4.11, flex lines): where this fragment starts -- the
+        ;; token is a LINE index, SPEC §2.2 -- and the block-start edge it
+        ;; carries, sliced on a continuation as the grid's is.
+        ^I32 resumed (bl-resumed tokens box)
+        ^I32 l0 (bl-resume tokens box)
+        ^I32 ebs (bl-edge-start model brk box resumed)
+        ^I32 pageroom (bl-page-room tokens boxes)
+        ^I32 emark-f (cells-len frags)
+        ^I32 emark-l (cells-len links)
+        ^I32 emark-r (cells-len results)
         ^:mut ^I32 count 0
         ^:mut ^I32 k 0]
     (while (< k n)
@@ -2540,6 +2558,8 @@
               (set ltotal (+ ltotal (ca-line-cross cands single own)))
               (set pl (+ pl 1)))))
       (set ltotal (+ ltotal (* cgap (- nlines 1))))
+      (comment "EACH LINE'S TOP AND CROSS SIZE (P4.11) go on `kidbuf` past")
+      (comment "the items, two cells a line from `lbase`, for the window.")
       (while (< ln nlines)
         (do (comment "THE MAIN AXIS: each item's outer size with its fixed")
             (comment "margins and whether either is `auto`, `nome.flexmain`'s")
@@ -2624,13 +2644,138 @@
                             (cells-set kidbuf (+ (+ kmark (* q 3)) 2) down)
                             (set cidx (+ cidx 1)))))
                       (set q (+ q 1))))
+                (cells-push kidbuf (+ cursor shift))
+                (cells-push kidbuf cross)
                 (set cursor (+ cursor cross))
                 (if (< (+ ln 1) nlines)
                   (set cursor (+ cursor cgap)))))
             (set ln (+ ln 1))))
-      (let [^:mut ^I32 content cursor]
-        (if (!= own (ca-none))
-          (set content own))
+      (comment "THE WINDOW (P4.11, flex lines): css-flexbox-1 §10's row")
+      (comment "container breaks between its lines, which is the grid's window")
+      (comment "with a line for a row and NO SPANNING -- an item is on one")
+      (comment "line, so every line is legal and `bl-grid-stop` is asked with")
+      (comment "no spans at all. Every line is sized once, above, over every")
+      (comment "item (`lx-sized-once`). A `nowrap` container is one line, and")
+      (comment "`wrap-reverse` stacks its lines from the foot, so neither is")
+      (comment "windowed: both stay monolithic, as a column does.")
+      (let [^I32 lbase (+ kmark (* count 3))
+            ^:mut ^I32 stop nlines
+            ^:mut ^I32 linked count
+            ^:mut ^I32 lshift 0
+            ^:mut ^I32 lout (fr-complete)
+            ^:mut ^I32 content cursor]
+        (if (!= room (lu-none))
+          (if (== (bm-at model box (bm-flex-wrap)) 1)
+            (let [^I32 rowroom (- (bl-clone-room model brk box room) ebs)
+                  ^:mut ^I32 attop resumed
+                  ^:mut ^I32 si 0]
+              (comment "AT THE PAGE TOP: a continuation always is, and a")
+              (comment "first fragment is when it has the whole page's room.")
+              (if (!= pageroom (lu-none))
+                (if (>= room pageroom)
+                  (set attop 1)))
+              (cells-drop cands 0)
+              (while (< si nlines)
+                (do (cells-push cands (cells-at kidbuf (+ (+ lbase (* si 2)) 1)))
+                    (set si (+ si 1))))
+              (set stop (bl-grid-stop cands nlines cgap kidbuf (cells-len kidbuf)
+                                      0 l0 rowroom attop))
+              (comment "AND A FORCED BREAK: an item's `break-before`/")
+              (comment "`break-after` travel to its LINE (css-flexbox-1 §10")
+              (comment "rule 1, `lx-line-before`/`lx-line-after`), read by the")
+              (comment "grid's own `bl-grid-forced-stop` with each item one")
+              (comment "line tall -- (line, 1, before, after) on `kidbuf`.")
+              (let [^I32 fbase (cells-len kidbuf)
+                    ^:mut ^I32 fi 0]
+                (while (< fi count)
+                  (do (let [^I32 fkid (fr-at frags (cells-at kidbuf (+ kmark (* fi 3)))
+                                             (ff-box))]
+                        (cells-push kidbuf (bm-at model fkid (bm-flex-line)))
+                        (cells-push kidbuf 1)
+                        (cells-push kidbuf (bl-break-at brk fkid (bl-before)))
+                        (cells-push kidbuf (bl-break-at brk fkid (bl-after))))
+                      (set fi (+ fi 1))))
+                (set stop (bl-grid-forced-stop stop l0 kidbuf fbase count
+                                               (bl-break-at brk box (bl-inside))
+                                               (bk-type-page)))
+                (cells-drop kidbuf fbase)))))
+        (comment "NOTHING FITS: the whole rest of the container, complete,")
+        (comment "for the parent's `bl-defer` to move whole (the grid's rule).")
+        (if (== stop l0)
+          (set stop nlines))
+        (if (< stop nlines)
+          (set lout stop))
+        (comment "A WINDOW LINKS ONLY ITS OWN ITEMS, and leaves no other item's")
+        (comment "fragment behind (D999's reason): each window item's place and")
+        (comment "final block size are kept, in order, over the item buffer;")
+        (comment "everything laid out is dropped; and the window's items are")
+        (comment "laid out again -- pure, so identically -- and put back.")
+        (if (> l0 0)
+          (set linked -1))
+        (if (< stop nlines)
+          (set linked -1))
+        (if (== linked -1)
+          (let [^I32 top0 (cells-at kidbuf (+ lbase (* l0 2)))
+                ^I32 lastl (- stop 1)
+                ^:mut ^I32 wi 0
+                ^:mut ^I32 wk 0]
+            (set lshift top0)
+            (set content (- (+ (cells-at kidbuf (+ lbase (* lastl 2)))
+                               (cells-at kidbuf (+ (+ lbase (* lastl 2)) 1)))
+                            top0))
+            (set linked 0)
+            (while (< wi count)
+              (do (let [^I32 wf (cells-at kidbuf (+ kmark (* wi 3)))
+                        ^I32 wl (bm-at model (fr-at frags wf (ff-box)) (bm-flex-line))
+                        ^I32 wx (cells-at kidbuf (+ (+ kmark (* wi 3)) 1))
+                        ^I32 wy (cells-at kidbuf (+ (+ kmark (* wi 3)) 2))]
+                    (if (>= wl l0)
+                      (if (< wl stop)
+                        (do (cells-set kidbuf (+ kmark (* linked 3)) wx)
+                            (cells-set kidbuf (+ (+ kmark (* linked 3)) 1)
+                                       (- wy lshift))
+                            (cells-set kidbuf (+ (+ kmark (* linked 3)) 2)
+                                       (fr-at frags wf (ff-block-size)))
+                            (set linked (+ linked 1))))))
+                  (set wi (+ wi 1))))
+            (cells-drop kidbuf (+ kmark (* linked 3)))
+            (cells-drop frags emark-f)
+            (cells-drop links emark-l)
+            (cells-drop results emark-r)
+            (set wi 0)
+            (while (< wk n)
+              (do (let [^I32 wkid (bx-kid boxes kids box wk)]
+                    (if (== (af-at facts wkid (af-flow)) 1)
+                      (let [^I32 wline (bm-at model wkid (bm-flex-line))]
+                        (if (>= wline l0)
+                          (if (< wline stop)
+                            (let [^I32 rf (bl-isolated frags links results
+                                                       struts kidbuf boxes kids
+                                                       facts cands model flts
+                                                       brk lines tokens intr
+                                                       heights wkid inner
+                                                       (lu-none) -1
+                                                       (bk-type-page) mode dir)]
+                              (cells-set frags (+ (* rf (fr-stride)) (ff-block-size))
+                                         (cells-at kidbuf (+ (+ kmark (* wi 3)) 2)))
+                              (bl-buffer kidbuf rf
+                                         (cells-at kidbuf (+ kmark (* wi 3)))
+                                         (cells-at kidbuf (+ (+ kmark (* wi 3)) 1)))
+                              (set wi (+ wi 1))))))))
+                  (set wk (+ wk 1))))
+            (comment "THE SAVED PLACES COME OFF: the window's items, from")
+            (comment "`kmark` on, are what is flushed.")
+            (let [^I32 wbase (+ kmark (* linked 3))
+                  ^:mut ^I32 wc 0]
+              (while (< wc (* linked 3))
+                (do (cells-set kidbuf (+ kmark wc) (cells-at kidbuf (+ wbase wc)))
+                    (set wc (+ wc 1))))
+              (cells-drop kidbuf wbase))))
+        (if (== stop nlines)
+          (if (== l0 0)
+            (do (cells-drop kidbuf lbase)
+                (if (!= own (ca-none))
+                  (set content own)))))
         (comment "`wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each")
         (comment "item's border box mirrored across the content box.")
         (if (== (bm-at model box (bm-flex-wrap)) 2)
@@ -2643,9 +2788,10 @@
                                                                 (ff-block-size)))))))
                   (set r (+ r 1))))))
         (let [^I32 span (bl-flush links kidbuf kmark)
+              ^I32 ebe (bl-edge-end model brk box lout)
               ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode span
-                                 count (fr-no-baseline) (fr-no-baseline)
-                                 (fr-complete))]
+                                 linked (fr-no-baseline) (fr-no-baseline)
+                                 lout)]
           (br-set results frag
                   (bl-margin (bm-at model box (bm-margin-block-start)))
                   (bl-margin (bm-at model box (bm-margin-block-end))) 0)
@@ -3565,7 +3711,7 @@
       (if (< fdir 2)
         (return (bl-flex-row frags links results struts kidbuf boxes kids facts
                              cands model flts brk lines tokens intr heights box
-                             avail mode dir fdir))
+                             avail room mode dir fdir))
         (return (bl-flex-col frags links results struts kidbuf boxes kids facts
                              cands model flts brk lines tokens intr heights box
                              avail mode dir (- fdir 2))))))

@@ -1873,6 +1873,12 @@ func blAtEnd(boxes *port.Cells, lines *port.Cells, box int32, token int32) int32
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItGrid() {
 		return 0
 	}
+	// NOR A FLEX CONTAINER: a wrapping row's token is a LINE index
+	// (P4.11), which a line count no larger than its item count keeps
+	// below the child count today -- but it is still not a child index.
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
+		return 0
+	}
 	if token >= blEndToken(boxes, lines, box) {
 		return 1
 	}
@@ -2232,15 +2238,20 @@ func blFlexCrossCands(cands *port.Cells, frags *port.Cells, kidbuf *port.Cells, 
 	return 0
 }
 
-func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32, reverse int32) int32 {
+func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32, reverse int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = blContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var kmark int32 = port.CellsLen(kidbuf)
 	var gap int32 = BmAt(model, box, BmColGap())
 	var eis int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))
-	var ebs int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
-	var ebe int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
+	var resumed int32 = BlResumed(tokens, box)
+	var l0 int32 = BlResume(tokens, box)
+	var ebs int32 = BlEdgeStart(model, brk, box, resumed)
+	var pageroom int32 = BlPageRoom(tokens, boxes)
+	var emarkF int32 = port.CellsLen(frags)
+	var emarkL int32 = port.CellsLen(links)
+	var emarkR int32 = port.CellsLen(results)
 	var count int32 = 0
 	var k int32 = 0
 	for k < n {
@@ -2293,6 +2304,8 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		pl += 1
 	}
 	ltotal += cgap * (nlines - 1)
+	// EACH LINE'S TOP AND CROSS SIZE (P4.11) go on `kidbuf` past
+	// the items, two cells a line from `lbase`, for the window.
 	for ln < nlines {
 		// THE MAIN AXIS: each item's outer size with its fixed
 		// margins and whether either is `auto`, `nome.flexmain`'s
@@ -2373,15 +2386,144 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			}
 			q += 1
 		}
+		port.CellsPush(kidbuf, cursor+shift)
+		port.CellsPush(kidbuf, cross)
 		cursor += cross
 		if (ln + 1) < nlines {
 			cursor += cgap
 		}
 		ln += 1
 	}
+	// THE WINDOW (P4.11, flex lines): css-flexbox-1 §10's row
+	// container breaks between its lines, which is the grid's window
+	// with a line for a row and NO SPANNING -- an item is on one
+	// line, so every line is legal and `bl-grid-stop` is asked with
+	// no spans at all. Every line is sized once, above, over every
+	// item (`lx-sized-once`). A `nowrap` container is one line, and
+	// `wrap-reverse` stacks its lines from the foot, so neither is
+	// windowed: both stay monolithic, as a column does.
+	var lbase int32 = kmark + (count * 3)
+	var stop int32 = nlines
+	var linked int32 = count
+	var lshift int32 = 0
+	var lout int32 = fragment.FrComplete()
 	var content int32 = cursor
-	if own != flexcross.CaNone() {
-		content = own
+	if room != lu.LuNone() {
+		if BmAt(model, box, BmFlexWrap()) == 1 {
+			var rowroom int32 = blCloneRoom(model, brk, box, room) - ebs
+			var attop int32 = resumed
+			var si int32 = 0
+			// AT THE PAGE TOP: a continuation always is, and a
+			// first fragment is when it has the whole page's room.
+			if pageroom != lu.LuNone() {
+				if room >= pageroom {
+					attop = 1
+				}
+			}
+			port.CellsDrop(cands, 0)
+			for si < nlines {
+				port.CellsPush(cands, port.CellsAt(kidbuf, (lbase+(si*2))+1))
+				si += 1
+			}
+			stop = BlGridStop(cands, nlines, cgap, kidbuf, port.CellsLen(kidbuf), 0, l0, rowroom, attop)
+			// AND A FORCED BREAK: an item's `break-before`/
+			// `break-after` travel to its LINE (css-flexbox-1 §10
+			// rule 1, `lx-line-before`/`lx-line-after`), read by the
+			// grid's own `bl-grid-forced-stop` with each item one
+			// line tall -- (line, 1, before, after) on `kidbuf`.
+			var fbase int32 = port.CellsLen(kidbuf)
+			var fi int32 = 0
+			for fi < count {
+				var fkid int32 = fragment.FrAt(frags, port.CellsAt(kidbuf, kmark+(fi*3)), fragment.FfBox())
+				port.CellsPush(kidbuf, BmAt(model, fkid, BmFlexLine()))
+				port.CellsPush(kidbuf, 1)
+				port.CellsPush(kidbuf, BlBreakAt(brk, fkid, BlBefore()))
+				port.CellsPush(kidbuf, BlBreakAt(brk, fkid, BlAfter()))
+				fi += 1
+			}
+			stop = BlGridForcedStop(stop, l0, kidbuf, fbase, count, BlBreakAt(brk, box, BlInside()), breaks.BkTypePage())
+			port.CellsDrop(kidbuf, fbase)
+		}
+	}
+	// NOTHING FITS: the whole rest of the container, complete,
+	// for the parent's `bl-defer` to move whole (the grid's rule).
+	if stop == l0 {
+		stop = nlines
+	}
+	if stop < nlines {
+		lout = stop
+	}
+	// A WINDOW LINKS ONLY ITS OWN ITEMS, and leaves no other item's
+	// fragment behind (D999's reason): each window item's place and
+	// final block size are kept, in order, over the item buffer;
+	// everything laid out is dropped; and the window's items are
+	// laid out again -- pure, so identically -- and put back.
+	if l0 > 0 {
+		linked = -1
+	}
+	if stop < nlines {
+		linked = -1
+	}
+	if linked == -1 {
+		var top0 int32 = port.CellsAt(kidbuf, lbase+(l0*2))
+		var lastl int32 = stop - 1
+		var wi int32 = 0
+		var wk int32 = 0
+		lshift = top0
+		content = (port.CellsAt(kidbuf, lbase+(lastl*2)) + port.CellsAt(kidbuf, (lbase+(lastl*2))+1)) - top0
+		linked = 0
+		for wi < count {
+			var wf int32 = port.CellsAt(kidbuf, kmark+(wi*3))
+			var wl int32 = BmAt(model, fragment.FrAt(frags, wf, fragment.FfBox()), BmFlexLine())
+			var wx int32 = port.CellsAt(kidbuf, (kmark+(wi*3))+1)
+			var wy int32 = port.CellsAt(kidbuf, (kmark+(wi*3))+2)
+			if wl >= l0 {
+				if wl < stop {
+					port.CellsSet(kidbuf, kmark+(linked*3), wx)
+					port.CellsSet(kidbuf, (kmark+(linked*3))+1, wy-lshift)
+					port.CellsSet(kidbuf, (kmark+(linked*3))+2, fragment.FrAt(frags, wf, fragment.FfBlockSize()))
+					linked += 1
+				}
+			}
+			wi += 1
+		}
+		port.CellsDrop(kidbuf, kmark+(linked*3))
+		port.CellsDrop(frags, emarkF)
+		port.CellsDrop(links, emarkL)
+		port.CellsDrop(results, emarkR)
+		wi = 0
+		for wk < n {
+			var wkid int32 = boxtree.BxKid(boxes, kids, box, wk)
+			if adjoin.AfAt(facts, wkid, adjoin.AfFlow()) == 1 {
+				var wline int32 = BmAt(model, wkid, BmFlexLine())
+				if wline >= l0 {
+					if wline < stop {
+						var rf int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+						port.CellsSet(frags, (rf*fragment.FrStride())+fragment.FfBlockSize(), port.CellsAt(kidbuf, (kmark+(wi*3))+2))
+						blBuffer(kidbuf, rf, port.CellsAt(kidbuf, kmark+(wi*3)), port.CellsAt(kidbuf, (kmark+(wi*3))+1))
+						wi += 1
+					}
+				}
+			}
+			wk += 1
+		}
+		// THE SAVED PLACES COME OFF: the window's items, from
+		// `kmark` on, are what is flushed.
+		var wbase int32 = kmark + (linked * 3)
+		var wc int32 = 0
+		for wc < (linked * 3) {
+			port.CellsSet(kidbuf, kmark+wc, port.CellsAt(kidbuf, wbase+wc))
+			wc += 1
+		}
+		port.CellsDrop(kidbuf, wbase)
+	}
+	if stop == nlines {
+		if l0 == 0 {
+			port.CellsDrop(kidbuf, lbase)
+			if own != flexcross.CaNone() {
+				content = own
+			}
+		}
 	}
 	// `wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each
 	// item's border box mirrored across the content box.
@@ -2395,7 +2537,8 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 		}
 	}
 	var span int32 = blFlush(links, kidbuf, kmark)
-	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	var ebe int32 = blEdgeEnd(model, brk, box, lout)
+	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), lout)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
 }
@@ -3322,7 +3465,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
 		var fdir int32 = BmAt(model, box, BmFlexDir())
 		if fdir < 2 {
-			return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir)
+			return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir)
 		} else {
 			return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir-2)
 		}

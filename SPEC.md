@@ -821,7 +821,8 @@ This stage owns:
   **row index** — the first row of the next fragment's window — not a child
   index, since a grid breaks between rows and an item is not a row. A grid may
   have more rows than items, so nothing may read a grid's cell as a child
-  count (D1000).
+  count (D1000). A wrapping flex row's is a **line index** the same way —
+  the first flex line of the next fragment's window (D1002).
 
   **Immutability is affordable because layout is bottom-up.** A parent's size
   depends on its children's, so every child is complete before its parent
@@ -2008,6 +2009,13 @@ Carried into `ROADMAP.md` rather than guessed at here.
    nothing of which fits below other content moves to the next page whole.
    Row growth (§13.1's third step) waits for items that break inside a row,
    which needs a corpus with a grid row taller than a page.
+   A wrapping flex ROW (D1002) breaks the same way between its flex lines —
+   no item spans two lines, so every line is a legal break — with an item's
+   forced `break-before`/`break-after` carried to its line and `break-inside:
+   avoid` on the container refusing the break. A `nowrap` row (one line), a
+   `wrap-reverse` row (its lines stacked from the foot) and every column
+   container (`lx-across-items`, whose items, not lines, stack in the page's
+   direction) are still laid out whole.
 4. **Variable fonts in PDF.** Instancing at subset time is the likely answer;
    it needs to be confirmed against real readers.
 5. **Can projection actually oscillate?** P1.2's model **cannot**: the

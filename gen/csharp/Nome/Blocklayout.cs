@@ -1695,6 +1695,12 @@ public static class Blocklayout {
         if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItGrid()) {
             return 0;
         }
+        // NOR A FLEX CONTAINER: a wrapping row's token is a LINE index
+        // (P4.11), which a line count no larger than its item count keeps
+        // below the child count today -- but it is still not a child index.
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlex()) {
+            return 0;
+        }
         if (token >= BlEndToken(boxes, lines, box)) {
             return 1;
         }
@@ -2039,15 +2045,20 @@ public static class Blocklayout {
         }
         return 0;
     }
-    internal static int BlFlexRow(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir, int reverse) {
+    internal static int BlFlexRow(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir, int reverse) {
         int isize = BlInlineSize(model, box, avail, dir);
         int inner = BlContentAvail(model, box, isize);
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
         int kmark = nome.Port.CellsLen(kidbuf);
         int gap = BmAt(model, box, BmColGap());
         int eis = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()));
-        int ebs = Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()));
-        int ebe = Lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()));
+        int resumed = BlResumed(tokens, box);
+        int l0 = BlResume(tokens, box);
+        int ebs = BlEdgeStart(model, brk, box, resumed);
+        int pageroom = BlPageRoom(tokens, boxes);
+        int emarkF = nome.Port.CellsLen(frags);
+        int emarkL = nome.Port.CellsLen(links);
+        int emarkR = nome.Port.CellsLen(results);
         int count = 0;
         int k = 0;
         while (k < n) {
@@ -2100,6 +2111,8 @@ public static class Blocklayout {
             pl += 1;
         }
         ltotal += cgap * (nlines - 1);
+        // EACH LINE'S TOP AND CROSS SIZE (P4.11) go on `kidbuf` past
+        // the items, two cells a line from `lbase`, for the window.
         while (ln < nlines) {
             // THE MAIN AXIS: each item's outer size with its fixed
             // margins and whether either is `auto`, `nome.flexmain`'s
@@ -2180,15 +2193,144 @@ public static class Blocklayout {
                 }
                 q += 1;
             }
+            nome.Port.CellsPush(kidbuf, cursor + shift);
+            nome.Port.CellsPush(kidbuf, cross);
             cursor += cross;
             if ((ln + 1) < nlines) {
                 cursor += cgap;
             }
             ln += 1;
         }
+        // THE WINDOW (P4.11, flex lines): css-flexbox-1 §10's row
+        // container breaks between its lines, which is the grid's window
+        // with a line for a row and NO SPANNING -- an item is on one
+        // line, so every line is legal and `bl-grid-stop` is asked with
+        // no spans at all. Every line is sized once, above, over every
+        // item (`lx-sized-once`). A `nowrap` container is one line, and
+        // `wrap-reverse` stacks its lines from the foot, so neither is
+        // windowed: both stay monolithic, as a column does.
+        int lbase = kmark + (count * 3);
+        int stop = nlines;
+        int linked = count;
+        int lshift = 0;
+        int lout = Fragment.FrComplete();
         int content = cursor;
-        if (own != Flexcross.CaNone()) {
-            content = own;
+        if (room != Lu.LuNone()) {
+            if (BmAt(model, box, BmFlexWrap()) == 1) {
+                int rowroom = BlCloneRoom(model, brk, box, room) - ebs;
+                int attop = resumed;
+                int si = 0;
+                // AT THE PAGE TOP: a continuation always is, and a
+                // first fragment is when it has the whole page's room.
+                if (pageroom != Lu.LuNone()) {
+                    if (room >= pageroom) {
+                        attop = 1;
+                    }
+                }
+                nome.Port.CellsDrop(cands, 0);
+                while (si < nlines) {
+                    nome.Port.CellsPush(cands, nome.Port.CellsAt(kidbuf, (lbase + (si * 2)) + 1));
+                    si += 1;
+                }
+                stop = BlGridStop(cands, nlines, cgap, kidbuf, nome.Port.CellsLen(kidbuf), 0, l0, rowroom, attop);
+                // AND A FORCED BREAK: an item's `break-before`/
+                // `break-after` travel to its LINE (css-flexbox-1 §10
+                // rule 1, `lx-line-before`/`lx-line-after`), read by the
+                // grid's own `bl-grid-forced-stop` with each item one
+                // line tall -- (line, 1, before, after) on `kidbuf`.
+                int fbase = nome.Port.CellsLen(kidbuf);
+                int fi = 0;
+                while (fi < count) {
+                    int fkid = Fragment.FrAt(frags, nome.Port.CellsAt(kidbuf, kmark + (fi * 3)), Fragment.FfBox());
+                    nome.Port.CellsPush(kidbuf, BmAt(model, fkid, BmFlexLine()));
+                    nome.Port.CellsPush(kidbuf, 1);
+                    nome.Port.CellsPush(kidbuf, BlBreakAt(brk, fkid, BlBefore()));
+                    nome.Port.CellsPush(kidbuf, BlBreakAt(brk, fkid, BlAfter()));
+                    fi += 1;
+                }
+                stop = BlGridForcedStop(stop, l0, kidbuf, fbase, count, BlBreakAt(brk, box, BlInside()), Breaks.BkTypePage());
+                nome.Port.CellsDrop(kidbuf, fbase);
+            }
+        }
+        // NOTHING FITS: the whole rest of the container, complete,
+        // for the parent's `bl-defer` to move whole (the grid's rule).
+        if (stop == l0) {
+            stop = nlines;
+        }
+        if (stop < nlines) {
+            lout = stop;
+        }
+        // A WINDOW LINKS ONLY ITS OWN ITEMS, and leaves no other item's
+        // fragment behind (D999's reason): each window item's place and
+        // final block size are kept, in order, over the item buffer;
+        // everything laid out is dropped; and the window's items are
+        // laid out again -- pure, so identically -- and put back.
+        if (l0 > 0) {
+            linked = -1;
+        }
+        if (stop < nlines) {
+            linked = -1;
+        }
+        if (linked == -1) {
+            int top0 = nome.Port.CellsAt(kidbuf, lbase + (l0 * 2));
+            int lastl = stop - 1;
+            int wi = 0;
+            int wk = 0;
+            lshift = top0;
+            content = (nome.Port.CellsAt(kidbuf, lbase + (lastl * 2)) + nome.Port.CellsAt(kidbuf, (lbase + (lastl * 2)) + 1)) - top0;
+            linked = 0;
+            while (wi < count) {
+                int wf = nome.Port.CellsAt(kidbuf, kmark + (wi * 3));
+                int wl = BmAt(model, Fragment.FrAt(frags, wf, Fragment.FfBox()), BmFlexLine());
+                int wx = nome.Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 1);
+                int wy = nome.Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 2);
+                if (wl >= l0) {
+                    if (wl < stop) {
+                        nome.Port.CellsSet(kidbuf, kmark + (linked * 3), wx);
+                        nome.Port.CellsSet(kidbuf, (kmark + (linked * 3)) + 1, wy - lshift);
+                        nome.Port.CellsSet(kidbuf, (kmark + (linked * 3)) + 2, Fragment.FrAt(frags, wf, Fragment.FfBlockSize()));
+                        linked += 1;
+                    }
+                }
+                wi += 1;
+            }
+            nome.Port.CellsDrop(kidbuf, kmark + (linked * 3));
+            nome.Port.CellsDrop(frags, emarkF);
+            nome.Port.CellsDrop(links, emarkL);
+            nome.Port.CellsDrop(results, emarkR);
+            wi = 0;
+            while (wk < n) {
+                int wkid = Boxtree.BxKid(boxes, kids, box, wk);
+                if (Adjoin.AfAt(facts, wkid, Adjoin.AfFlow()) == 1) {
+                    int wline = BmAt(model, wkid, BmFlexLine());
+                    if (wline >= l0) {
+                        if (wline < stop) {
+                            int rf = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+                            nome.Port.CellsSet(frags, (rf * Fragment.FrStride()) + Fragment.FfBlockSize(), nome.Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 2));
+                            BlBuffer(kidbuf, rf, nome.Port.CellsAt(kidbuf, kmark + (wi * 3)), nome.Port.CellsAt(kidbuf, (kmark + (wi * 3)) + 1));
+                            wi += 1;
+                        }
+                    }
+                }
+                wk += 1;
+            }
+            // THE SAVED PLACES COME OFF: the window's items, from
+            // `kmark` on, are what is flushed.
+            int wbase = kmark + (linked * 3);
+            int wc = 0;
+            while (wc < (linked * 3)) {
+                nome.Port.CellsSet(kidbuf, kmark + wc, nome.Port.CellsAt(kidbuf, wbase + wc));
+                wc += 1;
+            }
+            nome.Port.CellsDrop(kidbuf, wbase);
+        }
+        if (stop == nlines) {
+            if (l0 == 0) {
+                nome.Port.CellsDrop(kidbuf, lbase);
+                if (own != Flexcross.CaNone()) {
+                    content = own;
+                }
+            }
         }
         // `wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each
         // item's border box mirrored across the content box.
@@ -2202,7 +2344,8 @@ public static class Blocklayout {
             }
         }
         int span = BlFlush(links, kidbuf, kmark);
-        int frag = Fragment.FrPush(frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        int ebe = BlEdgeEnd(model, brk, box, lout);
+        int frag = Fragment.FrPush(frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), lout);
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
     }
@@ -3109,7 +3252,7 @@ public static class Blocklayout {
         if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlex()) {
             int fdir = BmAt(model, box, BmFlexDir());
             if (fdir < 2) {
-                return BlFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir);
+                return BlFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir);
             } else {
                 return BlFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir - 2);
             }

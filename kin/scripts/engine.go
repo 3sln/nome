@@ -7230,6 +7230,49 @@ func main() {
 			check("and break-inside: avoid on the grid moves it whole instead of breaking it",
 				paged(`<div style="height:50px"></div>`+grid(";break-inside:avoid", gi4)),
 				" | F0,0 F6400,0 F0,2560 F6400,2560")
+			// --- P3.14/P4.11: A WRAPPING FLEX ROW BREAKS BETWEEN ITS LINES,
+			// the grid's window read with lines for rows (css-flexbox-1 §10).
+			// A 200px row of 100px-by-40px items wraps two to a line: two
+			// lines fit a 100px page, and the third goes to the next.
+			fi := `<div style="width:100px;height:40px;background-color:#00ff00"></div>`
+			fi4 := fi + fi + fi + fi
+			flex := func(style, items string) string {
+				return `<div style="display:flex;flex-wrap:wrap;width:200px` + style + `">` +
+					items + `</div>`
+			}
+			check("a wrapping flex row breaks between lines: two on page one, the third on page two",
+				paged(flex("", fi4+fi+fi)),
+				"F0,0 F6400,0 F0,2560 F6400,2560 | F0,0 F6400,0")
+			// AND A MIDDLE FRAGMENT RESUMES AT A LINE AND STOPS AT ANOTHER:
+			// five lines over three pages, and the block after the container
+			// follows its last line on page three.
+			check("and a flex row of five lines spans three pages, the block after it last",
+				paged(flex("", fi4+fi4+fi+fi)+`<div style="height:10px;background-color:#00ff00"></div>`),
+				"F0,0 F6400,0 F0,2560 F6400,2560 | F0,0 F6400,0 F0,2560 F6400,2560 | F0,0 F6400,0 F0,2560")
+			// AND THE GAP AT THE BREAK IS TRUNCATED: with a 20px row-gap two
+			// lines and the gap between them fill the page exactly, and the
+			// third line starts page two at its top, not 20px down.
+			check("and a row-gap at a line break is truncated",
+				paged(flex(";row-gap:20px", fi4+fi+fi)),
+				"F0,0 F6400,0 F0,3840 F6400,3840 | F0,0 F6400,0")
+			check("and a flex row's own background is filled once per fragment",
+				paged(flex(";background-color:#0000ff", fi4+fi+fi)),
+				"F0,0 F0,0 F6400,0 F0,2560 F6400,2560 | F0,0 F0,0 F6400,0")
+			check("and a flex row below 50px of content takes the one line that fits",
+				paged(`<div style="height:50px"></div>`+flex("", fi4)),
+				"F0,3200 F6400,3200 | F0,0 F6400,0")
+			check("and a forced break-before on an item travels to its line",
+				paged(flex("", fi+fi+`<div style="width:100px;height:40px;background-color:#00ff00;break-before:page"></div>`+fi)),
+				"F0,0 F6400,0 | F0,0 F6400,0")
+			check("and break-inside: avoid on the flex row moves it whole instead of breaking it",
+				paged(`<div style="height:50px"></div>`+flex(";break-inside:avoid", fi4)),
+				" | F0,0 F6400,0 F0,2560 F6400,2560")
+			check("and a nowrap flex row is one line, never broken",
+				paged(`<div style="height:50px"></div>`+flex(";flex-wrap:nowrap", fi4)),
+				"F0,3200 F6400,3200 F12800,3200 F19200,3200")
+			check("and a flex column stays monolithic",
+				paged(`<div style="height:50px"></div>`+flex(";flex-direction:column", fi+fi)),
+				" | F0,0 F0,2560")
 			// --- D987: A SPLIT PARAGRAPH DRAWS ONLY ITS OWN LINES ON EACH
 			// PAGE. Eight one-word lines of 20px on 100px pages: five, then
 			// three. Until D987 both pages drew all eight, page two from its

@@ -1706,6 +1706,12 @@ pub(crate) fn bl_at_end(boxes: &mut crate::port::Cells, lines: &mut crate::port:
     if bx_at(boxes, r#box, bf_inner()) == it_grid() {
         return 0;
     }
+    // NOR A FLEX CONTAINER: a wrapping row's token is a LINE index
+    // (P4.11), which a line count no larger than its item count keeps
+    // below the child count today -- but it is still not a child index.
+    if bx_at(boxes, r#box, bf_inner()) == it_flex() {
+        return 0;
+    }
     if token >= bl_end_token(boxes, lines, r#box) {
         return 1;
     }
@@ -2050,15 +2056,20 @@ pub(crate) fn bl_flex_cross_cands(mut cands: &mut crate::port::Cells, frags: &mu
     }
     return 0;
 }
-pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, mode: i32, dir: i32, reverse: i32) -> i32 {
+pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, room: i32, mode: i32, dir: i32, reverse: i32) -> i32 {
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
     let n: i32 = bx_at(boxes, r#box, bf_count());
     let kmark: i32 = crate::port::cells_len(kidbuf);
     let gap: i32 = bm_at(model, r#box, bm_col_gap());
     let eis: i32 = lu_clamp(bm_at(model, r#box, bm_edges_inline_start()));
-    let ebs: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_start()));
-    let ebe: i32 = lu_clamp(bm_at(model, r#box, bm_edges_block_end()));
+    let resumed: i32 = bl_resumed(tokens, r#box);
+    let l0: i32 = bl_resume(tokens, r#box);
+    let ebs: i32 = bl_edge_start(model, brk, r#box, resumed);
+    let pageroom: i32 = bl_page_room(tokens, boxes);
+    let emark_f: i32 = crate::port::cells_len(frags);
+    let emark_l: i32 = crate::port::cells_len(links);
+    let emark_r: i32 = crate::port::cells_len(results);
     let mut count: i32 = 0;
     let mut k: i32 = 0;
     while k < n {
@@ -2111,6 +2122,8 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
         pl += 1;
     }
     ltotal += cgap * (nlines - 1);
+    // EACH LINE'S TOP AND CROSS SIZE (P4.11) go on `kidbuf` past
+    // the items, two cells a line from `lbase`, for the window.
     while ln < nlines {
         // THE MAIN AXIS: each item's outer size with its fixed
         // margins and whether either is `auto`, `nome.flexmain`'s
@@ -2191,15 +2204,144 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
             }
             q += 1;
         }
+        crate::port::cells_push(kidbuf, cursor + shift);
+        crate::port::cells_push(kidbuf, cross);
         cursor += cross;
         if (ln + 1) < nlines {
             cursor += cgap;
         }
         ln += 1;
     }
+    // THE WINDOW (P4.11, flex lines): css-flexbox-1 §10's row
+    // container breaks between its lines, which is the grid's window
+    // with a line for a row and NO SPANNING -- an item is on one
+    // line, so every line is legal and `bl-grid-stop` is asked with
+    // no spans at all. Every line is sized once, above, over every
+    // item (`lx-sized-once`). A `nowrap` container is one line, and
+    // `wrap-reverse` stacks its lines from the foot, so neither is
+    // windowed: both stay monolithic, as a column does.
+    let lbase: i32 = kmark + (count * 3);
+    let mut stop: i32 = nlines;
+    let mut linked: i32 = count;
+    let mut lshift: i32 = 0;
+    let mut lout: i32 = fr_complete();
     let mut content: i32 = cursor;
-    if own != ca_none() {
-        content = own;
+    if room != lu_none() {
+        if bm_at(model, r#box, bm_flex_wrap()) == 1 {
+            let rowroom: i32 = bl_clone_room(model, brk, r#box, room) - ebs;
+            let mut attop: i32 = resumed;
+            let mut si: i32 = 0;
+            // AT THE PAGE TOP: a continuation always is, and a
+            // first fragment is when it has the whole page's room.
+            if pageroom != lu_none() {
+                if room >= pageroom {
+                    attop = 1;
+                }
+            }
+            crate::port::cells_drop(cands, 0);
+            while si < nlines {
+                crate::port::cells_push(cands, crate::port::cells_at(kidbuf, (lbase + (si * 2)) + 1));
+                si += 1;
+            }
+            stop = bl_grid_stop(cands, nlines, cgap, kidbuf, crate::port::cells_len(kidbuf), 0, l0, rowroom, attop);
+            // AND A FORCED BREAK: an item's `break-before`/
+            // `break-after` travel to its LINE (css-flexbox-1 §10
+            // rule 1, `lx-line-before`/`lx-line-after`), read by the
+            // grid's own `bl-grid-forced-stop` with each item one
+            // line tall -- (line, 1, before, after) on `kidbuf`.
+            let fbase: i32 = crate::port::cells_len(kidbuf);
+            let mut fi: i32 = 0;
+            while fi < count {
+                let fkid: i32 = fr_at(frags, crate::port::cells_at(kidbuf, kmark + (fi * 3)), ff_box());
+                crate::port::cells_push(kidbuf, bm_at(model, fkid, bm_flex_line()));
+                crate::port::cells_push(kidbuf, 1);
+                crate::port::cells_push(kidbuf, bl_break_at(brk, fkid, bl_before()));
+                crate::port::cells_push(kidbuf, bl_break_at(brk, fkid, bl_after()));
+                fi += 1;
+            }
+            stop = bl_grid_forced_stop(stop, l0, kidbuf, fbase, count, bl_break_at(brk, r#box, bl_inside()), bk_type_page());
+            crate::port::cells_drop(kidbuf, fbase);
+        }
+    }
+    // NOTHING FITS: the whole rest of the container, complete,
+    // for the parent's `bl-defer` to move whole (the grid's rule).
+    if stop == l0 {
+        stop = nlines;
+    }
+    if stop < nlines {
+        lout = stop;
+    }
+    // A WINDOW LINKS ONLY ITS OWN ITEMS, and leaves no other item's
+    // fragment behind (D999's reason): each window item's place and
+    // final block size are kept, in order, over the item buffer;
+    // everything laid out is dropped; and the window's items are
+    // laid out again -- pure, so identically -- and put back.
+    if l0 > 0 {
+        linked = -1;
+    }
+    if stop < nlines {
+        linked = -1;
+    }
+    if linked == -1 {
+        let top0: i32 = crate::port::cells_at(kidbuf, lbase + (l0 * 2));
+        let lastl: i32 = stop - 1;
+        let mut wi: i32 = 0;
+        let mut wk: i32 = 0;
+        lshift = top0;
+        content = (crate::port::cells_at(kidbuf, lbase + (lastl * 2)) + crate::port::cells_at(kidbuf, (lbase + (lastl * 2)) + 1)) - top0;
+        linked = 0;
+        while wi < count {
+            let wf: i32 = crate::port::cells_at(kidbuf, kmark + (wi * 3));
+            let wl: i32 = bm_at(model, fr_at(frags, wf, ff_box()), bm_flex_line());
+            let wx: i32 = crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 1);
+            let wy: i32 = crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 2);
+            if wl >= l0 {
+                if wl < stop {
+                    crate::port::cells_set(kidbuf, kmark + (linked * 3), wx);
+                    crate::port::cells_set(kidbuf, (kmark + (linked * 3)) + 1, wy - lshift);
+                    crate::port::cells_set(kidbuf, (kmark + (linked * 3)) + 2, fr_at(frags, wf, ff_block_size()));
+                    linked += 1;
+                }
+            }
+            wi += 1;
+        }
+        crate::port::cells_drop(kidbuf, kmark + (linked * 3));
+        crate::port::cells_drop(frags, emark_f);
+        crate::port::cells_drop(links, emark_l);
+        crate::port::cells_drop(results, emark_r);
+        wi = 0;
+        while wk < n {
+            let wkid: i32 = bx_kid(boxes, kids, r#box, wk);
+            if af_at(facts, wkid, af_flow()) == 1 {
+                let wline: i32 = bm_at(model, wkid, bm_flex_line());
+                if wline >= l0 {
+                    if wline < stop {
+                        let rf: i32 = bl_isolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, lu_none(), -1, bk_type_page(), mode, dir);
+                        crate::port::cells_set(frags, (rf * fr_stride()) + ff_block_size(), crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 2));
+                        bl_buffer(kidbuf, rf, crate::port::cells_at(kidbuf, kmark + (wi * 3)), crate::port::cells_at(kidbuf, (kmark + (wi * 3)) + 1));
+                        wi += 1;
+                    }
+                }
+            }
+            wk += 1;
+        }
+        // THE SAVED PLACES COME OFF: the window's items, from
+        // `kmark` on, are what is flushed.
+        let wbase: i32 = kmark + (linked * 3);
+        let mut wc: i32 = 0;
+        while wc < (linked * 3) {
+            crate::port::cells_set(kidbuf, kmark + wc, crate::port::cells_at(kidbuf, wbase + wc));
+            wc += 1;
+        }
+        crate::port::cells_drop(kidbuf, wbase);
+    }
+    if stop == nlines {
+        if l0 == 0 {
+            crate::port::cells_drop(kidbuf, lbase);
+            if own != ca_none() {
+                content = own;
+            }
+        }
     }
     // `wrap-reverse` (D949) STACKS THE LINES FROM THE FOOT: each
     // item's border box mirrored across the content box.
@@ -2213,7 +2355,8 @@ pub(crate) fn bl_flex_row(mut frags: &mut crate::port::Cells, mut links: &mut cr
         }
     }
     let span: i32 = bl_flush(links, kidbuf, kmark);
-    let frag: i32 = fr_push(frags, r#box, isize, ebs + (content + ebe), mode, span, count, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    let ebe: i32 = bl_edge_end(model, brk, r#box, lout);
+    let frag: i32 = fr_push(frags, r#box, isize, ebs + (content + ebe), mode, span, linked, fr_no_baseline(), fr_no_baseline(), lout);
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
 }
@@ -3120,7 +3263,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     if bx_at(boxes, r#box, bf_inner()) == it_flex() {
         let fdir: i32 = bm_at(model, r#box, bm_flex_dir());
         if fdir < 2 {
-            return bl_flex_row(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mode, dir, fdir);
+            return bl_flex_row(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, mode, dir, fdir);
         } else {
             return bl_flex_col(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, mode, dir, fdir - 2);
         }
