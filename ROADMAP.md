@@ -6505,6 +6505,12 @@ is worth looking at.
     - [ ] **Out-of-flow descendants** — LayoutNG's fragment carries the
       absolutely positioned descendants whose containing block is further
       up, so an ancestor can place them once it knows its own size. P3.16.
+      (possibly stale: D989 and D997 placed an abspos box's static
+      position by walking the fragment tree from `rd-statics`/`rd-fx-one`
+      instead -- reading the finished tree rather than the fragment
+      carrying anything upward. Not closed; the LayoutNG shape this leaf
+      names may no longer be the gap once P3.16's descendants are reread
+      against that machinery.)
     - [x] **The break token beyond a resume point** — superseded by P3.14b:
       `nome.earlybreak`'s backtracking needs NO APPEAL, because css-break-3
       §4 already orders the break classes, and monolithic content is
@@ -7509,7 +7515,12 @@ is worth looking at.
       rather than a parameter to add: either the host refills the arenas per
       paragraph as layout reaches it (a callback in P7's loop), or block layout
       grows a shaping dependency the seam exists to avoid. P7 owns it, next to
-      the host-side reader for an atomic inline's metrics.
+      the host-side reader for an atomic inline's metrics. (possibly stale:
+      D980 gave `Project` a round-to-round loop that derives each
+      paragraph's float bands AFTER `rd-break` and re-runs the text pass
+      when they move -- which may already be the "callback in P7's loop"
+      this leaf asked for, rather than a parameter still to add. Not
+      closed; wants a reread against D980 before it is.)
   - [x] **Floats laid out at all** -- D880: `Project` hands `bl-layout` an
     empty `flts` and nothing calls `fl-add`, so every floated box is laid
     out in flow. Written down as its own step because "P7 owns it" had left
@@ -9162,11 +9173,13 @@ is worth looking at.
     - [x] **Baseline alignment** (D968) -- a row's items align on their
       first baselines, synthesized from the border box's foot where an item
       has none.
-  - [ ] **`visibility: collapse`** (§9.4 step 10) — a second layout round
+  - [!] **`visibility: collapse`** (§9.4 step 10) — a second layout round
     with strut sizes rather than arithmetic: `note the cross size of the
     line they're in as the item's strut size, and RESTART LAYOUT FROM THE
     BEGINNING`. Blocked on having a layout to restart, so it is not part of
-    the cross axis above.
+    the cross axis above. PARKED: the fixpoint (P3.18) removes the "no
+    layout to restart" blocker; the cost is a second flex pass for a value
+    print almost never uses. Wait for a corpus. See the parking lot.
   - [x] **`justify-content`** and the main-axis free space (§9.5, values in
     §8.2). `kin/flexmain.kin`, `bb flexmain` — **21 of 21** over 20 cases
     and 3,420 swept shapes, seventeen mutations and no survivors. THE TWO
@@ -9384,7 +9397,29 @@ is worth looking at.
         or move by `ca-stretch-lines`/`ca-content-offset` in `bl-grid`.
         `justify-content: start` does not yet stop `auto` columns stretching
         (§12.8's stretch step is unconditional in `gt-size`).
-      - [ ] **Monolithic** — a grid is never broken between pages (P4.11).
+      - [~] **Monolithic** — a grid is never broken between pages (P4.11).
+        Plan (2026-10-06): a grid is a BFC root, so every step is
+        `kin/blocklayout.kin` reaching the hosts via `gen/`, no hand-written
+        host code expected.
+        - [ ] **S1 — row-break arithmetic** (kin only, no output change).
+          `bl-grid-line-ok` (true when no item has `row < r < row+rows`) and
+          `bl-grid-stop` (the last legal `r` whose rows and inner gaps fit
+          the room after `ebs`, taking at least one row at the page top).
+        - [ ] **S2 — the windowed `bl-grid`** (kin only, no output change).
+          `bl-grid` gains room and tokens; the grid's token cell is a ROW
+          INDEX. Every row is sized once over all items; only items whose
+          span falls inside the window are linked, shifted up by the rows
+          and gaps before the window's first row, with a break's gap
+          truncated; no row fitting and not at the page top answers the
+          whole grid complete so the parent's `bl-defer` moves it whole.
+        - [ ] **S3 — activation.** `bl-layout` passes room and tokens to
+          `bl-grid`; `bl-at-end` (~2068) is guarded for grid boxes, since a
+          row token at or past the child count would otherwise read as "ended
+          with a deferred float"; engine rows over `paged` grid fixtures.
+        - [ ] **S4 — break values.** An item's `break-before`/`break-after`
+          travel to its row (`lx-line-before`/`lx-line-after`); the first/
+          last row's values travel to the container; `break-inside: avoid`
+          on the grid refuses a row break (`bl-inside-ok`).
 - [~] **P4.4 — Subgrid.** `kin/subgrid.kin`, `bb subgrid` — **31 of 31**
   over 10 parents, eight mutations, none surviving. css-grid-2 §9: a
   subgridded axis has no track sizing functions of its own, so the module is
@@ -9401,8 +9436,13 @@ is worth looking at.
     subgrid might not always correspond exactly to the line name
     assignments of the parent grid`. TOUCHING AN AREA IS NOT OVERLAPPING
     IT, which the specification's own example turns on. See D353.
-  - [ ] **A subgrid in one axis only**, which is the common case in practice
-    and needs the two axes to be sized separately before it means anything.
+  - [ ] **A subgrid in one axis only**, which is the common case in practice.
+    RESCOPED (2026-10-06): the stated blocker is stale -- columns are
+    already sized separately from rows (`rd-grid-widths` sizes columns,
+    `bl-grid` sizes rows), so "needs the two axes sized separately" does
+    not hold. The real gap is that `nome.subgrid` has no caller at all and
+    `subgrid` is never parsed by `valuegrammar.py` -- i.e. subgrid laid out
+    on the page, the same caller-less shape D937 found for flex and grid.
   - [x] **The gutter difference** (§9.3's half-difference between the
     subgrid's gaps and its parent's) — **58 of 58** over 19 parents,
     eighteen mutations. IT IS THE COMPLEMENT OF THE EDGE LAYER, edge for
@@ -9463,6 +9503,13 @@ is worth looking at.
     14 flows. Extracted from `nome.tablepage` when this item needed the same
     loop: css-break-3 calls a page box and a column box both a
     FRAGMENTAINER, and what happens inside them is the same thing.
+  - [ ] **Multicol laid out on the page** — `kin/multicol.kin` has no
+    caller in `kin/blocklayout.kin` or `kin/round.kin` and no host reads
+    `column-count`: the same caller-less gap D937 found for flex and grid
+    (D946, D951), unresolved here.
+  - [ ] **Page floats laid out on the page** — `nome.pagefloat` has no
+    caller either; see P4.10's parked "Adding a fragmentation container"
+    item and the parking lot.
 - [x] **P4.9 — Nested fragmentation contexts — columns inside pages.**
   `kin/pagecol.kin`, `bb pagecol` — **78 of 78** over 13 containers.
   css-multicol-1 §8.2 moves the columns that do not fit to the next page, so
@@ -9482,13 +9529,18 @@ is worth looking at.
   NEGATIVE `float-defer` THAT RUNS OFF THE FRONT FALLS BACK TO THE ANCHOR
   rather than clamping to the first container, which is the asymmetry a
   reader is likely to miss. See D355.
-  - [ ] **Adding a fragmentation container** when the context allows one
+  - [!] **Adding a fragmentation container** when the context allows one
     (§8's third step). This module reports `overset`; deciding whether
     another page can be made belongs to the caller that owns the page model,
-    and that caller does not exist yet.
-  - [ ] **`wrap-flow` around a page float** (§6) and `float-offset` in the
+    and that caller does not exist yet. PARKED: `rd-break` already makes
+    pages; the missing thing is page floats laid out at all
+    (`nome.pagefloat` has no caller). Revisit when that item exists. See
+    the parking lot.
+  - [!] **`wrap-flow` around a page float** (§6) and `float-offset` in the
     inline axis (§7), which need the line-box machinery rather than the
-    container arithmetic.
+    container arithmetic. PARKED: no shipping engine implements
+    css-exclusions `wrap-flow`, and page floats are not laid out. Revisit
+    after P4.10 has a caller. See the parking lot.
 - [~] **P4.11 — Flex and grid fragmentation.** The same item as P3.14's last
   sub-entry, tracked there: the defined rules are done (`kin/linefrag.kin`,
   D331) and what remains is the layout, which is a written decision against
@@ -14445,3 +14497,13 @@ Ideas raised and deliberately not scheduled. Kept so they are not re-derived.
   Min-content takes a float alongside the in-flow; max-content sums a run of
   consecutive floats and resets it at `clear` and at an in-flow block, whose
   own contribution absorbs the run rather than adding to it.
+
+- **Adding a fragmentation container (P4.10, §8 step 3).** `rd-break`
+  already makes pages; the missing thing is page floats laid out at all
+  (`nome.pagefloat` has no caller). Revisit when that item exists.
+- **`visibility: collapse` (P4.1, §9.4 step 10).** The fixpoint (P3.18)
+  removes the "no layout to restart" blocker; the cost is a second flex
+  pass for a value print almost never uses. Wait for a corpus.
+- **`wrap-flow` / `float-offset` (P4.10, §6/§7).** No shipping engine
+  implements css-exclusions `wrap-flow`, and page floats are not laid out.
+  Revisit after P4.10 has a caller.
