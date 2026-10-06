@@ -277,10 +277,19 @@
     (tg-record arena 4 tracks)
     (comment "In 100px with 5px gaps: 10px, 30px and one gap leave 55px,")
     (comment "and each 20px repeat costs 25px with its gap -- two fit.")
-    (assert-eq (tg-repeats tracks 3 1 1 6400 1 320) 2 "two fit")
-    (assert-eq (tg-repeats tracks 3 1 1 6400 0 320) 1
+    (assert-eq (tg-repeats tracks 3 1 1 6400 1 320 0) 2 "two fit")
+    (assert-eq (tg-repeats tracks 3 1 1 6400 0 320 0) 1
                "and one where the size is not definite")
-    (assert-eq (tg-repeats tracks 3 1 1 100 1 0) 1 "never fewer than one")
+    (assert-eq (tg-repeats tracks 3 1 1 100 1 0 0) 1 "never fewer than one")
+    (comment "`grow` (D995): the SMALLEST count that reaches a minimum,")
+    (comment "rounding UP rather than down -- two repeats (2560) leave 40")
+    (comment "short of a 2600 minimum, so a third is written out even")
+    (comment "though it overshoots; a 440 minimum one repeat already")
+    (comment "covers asks for the floor's answer back, one.")
+    (assert-eq (tg-repeats tracks 3 1 1 5160 1 0 1) 3
+               "grow rounds up to reach the minimum")
+    (assert-eq (tg-repeats tracks 3 1 1 3000 1 0 1) 1
+               "and does not grow past a minimum one already reaches")
     (assert-eq (tg-expand tracks 3 1 1 3 tmp) 5 "written out three times")
     (assert-eq (cells-at tracks 13) 1280 "the fourth track is 20px")
     (assert-eq (cells-at tracks 17) 1920 "and the last is the 30px")

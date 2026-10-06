@@ -1516,6 +1516,7 @@ public static class Round {
                 int rreps = 1;
                 int rdef = 0;
                 int rhgt = 0;
+                int rgrow = 0;
                 int got = 0;
                 int k = 0;
                 // `repeat(auto-fill | auto-fit, …)` (D993): written out
@@ -1529,12 +1530,32 @@ public static class Round {
                         rhgt = Blocklayout.BmAt(model, b, Blocklayout.BmBlockSize());
                     }
                 }
+                // AND A DEFINITE `max-`/`min-height` FIXES THE COUNT TOO
+                // (D995, css-grid-2 §7.2.3.2) where the height itself is
+                // not definite: the max size if there is one, counted
+                // the same way a definite height is -- the LARGEST count
+                // that does not overflow it -- else the min size, counted
+                // the OPPOSITE way, the SMALLEST count that REACHES it,
+                // `tg-repeats`'s `grow`.
+                if (rdef == 0) {
+                    if (Blocklayout.BmAt(model, b, Blocklayout.BmMaxBlock()) != Sizing.SzNoMax()) {
+                        rdef = 1;
+                        rhgt = Blocklayout.BmAt(model, b, Blocklayout.BmMaxBlock());
+                    }
+                }
+                if (rdef == 0) {
+                    if (Blocklayout.BmAt(model, b, Blocklayout.BmMinBlock()) > 0) {
+                        rdef = 1;
+                        rhgt = Blocklayout.BmAt(model, b, Blocklayout.BmMinBlock());
+                        rgrow = 1;
+                    }
+                }
                 if (cfit > 0) {
-                    creps = Gridtemplate.TgRepeats(tracks, @explicit, cfat, cfw, nome.Port.CellsAt(widths, b), 1, gap);
+                    creps = Gridtemplate.TgRepeats(tracks, @explicit, cfat, cfw, nome.Port.CellsAt(widths, b), 1, gap, 0);
                     @explicit = Gridtemplate.TgExpand(tracks, @explicit, cfat, cfw, creps, gitems);
                 }
                 if (rfit > 0) {
-                    rreps = Gridtemplate.TgRepeats(rtracks, rowex, rfat, rfw, rhgt, rdef, Blocklayout.BmAt(model, b, Blocklayout.BmCrossGap()));
+                    rreps = Gridtemplate.TgRepeats(rtracks, rowex, rfat, rfw, rhgt, rdef, Blocklayout.BmAt(model, b, Blocklayout.BmCrossGap()), rgrow);
                     rowex = Gridtemplate.TgExpand(rtracks, rowex, rfat, rfw, rreps, gitems);
                 }
                 // AND THE AREAS' OWN EXTENT (D992): more columns or rows

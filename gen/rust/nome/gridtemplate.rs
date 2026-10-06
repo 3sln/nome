@@ -1138,11 +1138,19 @@ pub(crate) fn tg_fixed(tracks: &mut crate::port::Cells, i: i32, avail: i32) -> i
     }
     return 0;
 }
-pub fn tg_repeats(tracks: &mut crate::port::Cells, count: i32, at: i32, width: i32, avail: i32, definite: i32, gap: i32) -> i32 {
+pub fn tg_repeats(tracks: &mut crate::port::Cells, count: i32, at: i32, width: i32, avail: i32, definite: i32, gap: i32, grow: i32) -> i32 {
     // How many times the repeat is written out: `the largest possible
     // positive integer that does not cause the grid to overflow the
     // content box`, gutters included -- one where there is no definite
     // size to fill, and never fewer than one.
+    // 
+    // `grow` (D995) is §7.2.3.2's OTHER half: a container with no
+    // definite size of its own but a definite `min-width`/`min-height`
+    // counts by that instead -- but as `the smallest number of
+    // repetitions that does not make the grid smaller than the min
+    // size`, the opposite rounding from fitting a definite size, so
+    // the caller passes `avail` as the min size and `grow` as 1 to ask
+    // for it: never fewer than one, and never more than reaches it.
     if definite == 0 {
         return 1;
     }
@@ -1164,6 +1172,18 @@ pub fn tg_repeats(tracks: &mut crate::port::Cells, count: i32, at: i32, width: i
     let room: i32 = (avail - rest) - (gap * (others - 1));
     if den <= 0 {
         return 1;
+    }
+    if grow == 1 {
+        if room > den {
+            let whole: i32 = room / den;
+            let extra: i32 = room - (whole * den);
+            if extra > 0 {
+                return whole + 1;
+            }
+            return whole;
+        } else {
+            return 1;
+        }
     }
     if room < den {
         return 1;

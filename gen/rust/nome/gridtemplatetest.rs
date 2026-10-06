@@ -253,9 +253,16 @@ fn test_auto_repeat() {
     tg_record(arena, 4, tracks);
     // In 100px with 5px gaps: 10px, 30px and one gap leave 55px,
     // and each 20px repeat costs 25px with its gap -- two fit.
-    crate::port::assert_eq(tg_repeats(tracks, 3, 1, 1, 6400, 1, 320), 2, "two fit");
-    crate::port::assert_eq(tg_repeats(tracks, 3, 1, 1, 6400, 0, 320), 1, "and one where the size is not definite");
-    crate::port::assert_eq(tg_repeats(tracks, 3, 1, 1, 100, 1, 0), 1, "never fewer than one");
+    crate::port::assert_eq(tg_repeats(tracks, 3, 1, 1, 6400, 1, 320, 0), 2, "two fit");
+    crate::port::assert_eq(tg_repeats(tracks, 3, 1, 1, 6400, 0, 320, 0), 1, "and one where the size is not definite");
+    crate::port::assert_eq(tg_repeats(tracks, 3, 1, 1, 100, 1, 0, 0), 1, "never fewer than one");
+    // `grow` (D995): the SMALLEST count that reaches a minimum,
+    // rounding UP rather than down -- two repeats (2560) leave 40
+    // short of a 2600 minimum, so a third is written out even
+    // though it overshoots; a 440 minimum one repeat already
+    // covers asks for the floor's answer back, one.
+    crate::port::assert_eq(tg_repeats(tracks, 3, 1, 1, 5160, 1, 0, 1), 3, "grow rounds up to reach the minimum");
+    crate::port::assert_eq(tg_repeats(tracks, 3, 1, 1, 3000, 1, 0, 1), 1, "and does not grow past a minimum one already reaches");
     crate::port::assert_eq(tg_expand(tracks, 3, 1, 1, 3, tmp), 5, "written out three times");
     crate::port::assert_eq(crate::port::cells_at(tracks, 13), 1280, "the fourth track is 20px");
     crate::port::assert_eq(crate::port::cells_at(tracks, 17), 1920, "and the last is the 30px");

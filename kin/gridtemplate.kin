@@ -1059,11 +1059,19 @@
     (return 0)))
 
 (defn ^:pub ^I32 tg-repeats [^Cells tracks ^I32 count ^I32 at ^I32 width
-                             ^I32 avail ^I32 definite ^I32 gap]
+                             ^I32 avail ^I32 definite ^I32 gap ^I32 grow]
   (comment "How many times the repeat is written out: `the largest possible")
   (comment "positive integer that does not cause the grid to overflow the")
   (comment "content box`, gutters included -- one where there is no definite")
   (comment "size to fill, and never fewer than one.")
+  (comment "")
+  (comment "`grow` (D995) is §7.2.3.2's OTHER half: a container with no")
+  (comment "definite size of its own but a definite `min-width`/`min-height`")
+  (comment "counts by that instead -- but as `the smallest number of")
+  (comment "repetitions that does not make the grid smaller than the min")
+  (comment "size`, the opposite rounding from fitting a definite size, so")
+  (comment "the caller passes `avail` as the min size and `grow` as 1 to ask")
+  (comment "for it: never fewer than one, and never more than reaches it.")
   (if (== definite 0)
     (return 1))
   (let [^:mut ^I32 rest 0
@@ -1081,6 +1089,14 @@
           ^I32 room (- (- avail rest) (* gap (- others 1)))]
       (if (<= den 0)
         (return 1))
+      (if (== grow 1)
+        (if (> room den)
+          (let [^I32 whole (quot room den)
+                ^I32 extra (- room (* whole den))]
+            (if (> extra 0)
+              (return (+ whole 1)))
+            (return whole))
+          (return 1)))
       (if (< room den)
         (return 1))
       (return (quot room den)))))

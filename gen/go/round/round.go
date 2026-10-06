@@ -1624,6 +1624,7 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 			var rreps int32 = 1
 			var rdef int32 = 0
 			var rhgt int32 = 0
+			var rgrow int32 = 0
 			var got int32 = 0
 			var k int32 = 0
 			// `repeat(auto-fill | auto-fit, …)` (D993): written out
@@ -1637,12 +1638,32 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 					rhgt = blocklayout.BmAt(model, b, blocklayout.BmBlockSize())
 				}
 			}
+			// AND A DEFINITE `max-`/`min-height` FIXES THE COUNT TOO
+			// (D995, css-grid-2 §7.2.3.2) where the height itself is
+			// not definite: the max size if there is one, counted
+			// the same way a definite height is -- the LARGEST count
+			// that does not overflow it -- else the min size, counted
+			// the OPPOSITE way, the SMALLEST count that REACHES it,
+			// `tg-repeats`'s `grow`.
+			if rdef == 0 {
+				if blocklayout.BmAt(model, b, blocklayout.BmMaxBlock()) != sizing.SzNoMax() {
+					rdef = 1
+					rhgt = blocklayout.BmAt(model, b, blocklayout.BmMaxBlock())
+				}
+			}
+			if rdef == 0 {
+				if blocklayout.BmAt(model, b, blocklayout.BmMinBlock()) > 0 {
+					rdef = 1
+					rhgt = blocklayout.BmAt(model, b, blocklayout.BmMinBlock())
+					rgrow = 1
+				}
+			}
 			if cfit > 0 {
-				creps = gridtemplate.TgRepeats(tracks, explicit, cfat, cfw, port.CellsAt(widths, b), 1, gap)
+				creps = gridtemplate.TgRepeats(tracks, explicit, cfat, cfw, port.CellsAt(widths, b), 1, gap, 0)
 				explicit = gridtemplate.TgExpand(tracks, explicit, cfat, cfw, creps, gitems)
 			}
 			if rfit > 0 {
-				rreps = gridtemplate.TgRepeats(rtracks, rowex, rfat, rfw, rhgt, rdef, blocklayout.BmAt(model, b, blocklayout.BmCrossGap()))
+				rreps = gridtemplate.TgRepeats(rtracks, rowex, rfat, rfw, rhgt, rdef, blocklayout.BmAt(model, b, blocklayout.BmCrossGap()), rgrow)
 				rowex = gridtemplate.TgExpand(rtracks, rowex, rfat, rfw, rreps, gitems)
 			}
 			// AND THE AREAS' OWN EXTENT (D992): more columns or rows

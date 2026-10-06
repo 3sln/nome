@@ -3709,6 +3709,24 @@ func main() {
 		check("and auto-fit collapses its empty rows, gutters too, before align-content",
 			fitr("auto-fit", 0)+" / "+fitr("auto-fit", 2)+" / "+fitr("auto-fill", 0),
 			"0 450.52734375 / 0 360.52734375 / 0 585.52734375")
+		// AND A DEFINITE `max-`/`min-height` FIXES THE AUTO-REPEAT COUNT
+		// TOO (D995, css-grid-2 §7.2.3.2) where the height itself is not
+		// definite: a 420px `max-height` makes four 100px rows -- the
+		// fifth item, with no row of its own left, is the first IMPLICIT
+		// one, at 400px (300pt); and with no max, a 250px `min-height`
+		// counts the OTHER way, the smallest number that REACHES it
+		// rather than the largest that fits -- three repeats cost 300px,
+		// over the 250px minimum, so the fourth item is implicit at
+		// 300px (225pt), where the floor's answer, two repeats short of
+		// the minimum, would have put it at 200px.
+		five := []string{p("", "ab"), p("", "cd"), p("", "ef"), p("", "gh"), p("", "ij")}
+		four := []string{p("", "ab"), p("", "cd"), p("", "ef"), p("", "gh")}
+		check("and a definite max-height fixes the count where the height is not definite",
+			gat(g("max-height:420px;grid-template-rows:repeat(auto-fill, 100px)", five...), 8),
+			"0 307.08984375")
+		check("and a definite min-height fixes it by growing to reach it, not fitting under it",
+			gat(g("min-height:250px;grid-template-rows:repeat(auto-fill, 100px)", four...), 6),
+			"0 382.08984375")
 		check("and the areas size the explicit grid",
 			gat(g(`grid-auto-columns:100px;grid-template-areas:'a b'`, p("grid-column:-2 / -1", "cd")), 0),
 			gat(g(`grid-auto-columns:100px;grid-template-areas:'a b'`, p("grid-column:2", "cd")), 0))

@@ -1533,6 +1533,7 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
             let mut rreps: i32 = 1;
             let mut rdef: i32 = 0;
             let mut rhgt: i32 = 0;
+            let mut rgrow: i32 = 0;
             let mut got: i32 = 0;
             let mut k: i32 = 0;
             // `repeat(auto-fill | auto-fit, …)` (D993): written out
@@ -1546,12 +1547,32 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                     rhgt = bm_at(model, b, bm_block_size());
                 }
             }
+            // AND A DEFINITE `max-`/`min-height` FIXES THE COUNT TOO
+            // (D995, css-grid-2 §7.2.3.2) where the height itself is
+            // not definite: the max size if there is one, counted
+            // the same way a definite height is -- the LARGEST count
+            // that does not overflow it -- else the min size, counted
+            // the OPPOSITE way, the SMALLEST count that REACHES it,
+            // `tg-repeats`'s `grow`.
+            if rdef == 0 {
+                if bm_at(model, b, bm_max_block()) != sz_no_max() {
+                    rdef = 1;
+                    rhgt = bm_at(model, b, bm_max_block());
+                }
+            }
+            if rdef == 0 {
+                if bm_at(model, b, bm_min_block()) > 0 {
+                    rdef = 1;
+                    rhgt = bm_at(model, b, bm_min_block());
+                    rgrow = 1;
+                }
+            }
             if cfit > 0 {
-                creps = tg_repeats(tracks, explicit, cfat, cfw, crate::port::cells_at(widths, b), 1, gap);
+                creps = tg_repeats(tracks, explicit, cfat, cfw, crate::port::cells_at(widths, b), 1, gap, 0);
                 explicit = tg_expand(tracks, explicit, cfat, cfw, creps, gitems);
             }
             if rfit > 0 {
-                rreps = tg_repeats(rtracks, rowex, rfat, rfw, rhgt, rdef, bm_at(model, b, bm_cross_gap()));
+                rreps = tg_repeats(rtracks, rowex, rfat, rfw, rhgt, rdef, bm_at(model, b, bm_cross_gap()), rgrow);
                 rowex = tg_expand(rtracks, rowex, rfat, rfw, rreps, gitems);
             }
             // AND THE AREAS' OWN EXTENT (D992): more columns or rows

@@ -252,9 +252,16 @@ public static class Gridtemplatetest {
         Gridtemplate.TgRecord(arena, 4, tracks);
         // In 100px with 5px gaps: 10px, 30px and one gap leave 55px,
         // and each 20px repeat costs 25px with its gap -- two fit.
-        nome.Port.AssertEq(Gridtemplate.TgRepeats(tracks, 3, 1, 1, 6400, 1, 320), 2, "two fit");
-        nome.Port.AssertEq(Gridtemplate.TgRepeats(tracks, 3, 1, 1, 6400, 0, 320), 1, "and one where the size is not definite");
-        nome.Port.AssertEq(Gridtemplate.TgRepeats(tracks, 3, 1, 1, 100, 1, 0), 1, "never fewer than one");
+        nome.Port.AssertEq(Gridtemplate.TgRepeats(tracks, 3, 1, 1, 6400, 1, 320, 0), 2, "two fit");
+        nome.Port.AssertEq(Gridtemplate.TgRepeats(tracks, 3, 1, 1, 6400, 0, 320, 0), 1, "and one where the size is not definite");
+        nome.Port.AssertEq(Gridtemplate.TgRepeats(tracks, 3, 1, 1, 100, 1, 0, 0), 1, "never fewer than one");
+        // `grow` (D995): the SMALLEST count that reaches a minimum,
+        // rounding UP rather than down -- two repeats (2560) leave 40
+        // short of a 2600 minimum, so a third is written out even
+        // though it overshoots; a 440 minimum one repeat already
+        // covers asks for the floor's answer back, one.
+        nome.Port.AssertEq(Gridtemplate.TgRepeats(tracks, 3, 1, 1, 5160, 1, 0, 1), 3, "grow rounds up to reach the minimum");
+        nome.Port.AssertEq(Gridtemplate.TgRepeats(tracks, 3, 1, 1, 3000, 1, 0, 1), 1, "and does not grow past a minimum one already reaches");
         nome.Port.AssertEq(Gridtemplate.TgExpand(tracks, 3, 1, 1, 3, tmp), 5, "written out three times");
         nome.Port.AssertEq(nome.Port.CellsAt(tracks, 13), 1280, "the fourth track is 20px");
         nome.Port.AssertEq(nome.Port.CellsAt(tracks, 17), 1920, "and the last is the 30px");
