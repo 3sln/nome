@@ -1688,6 +1688,47 @@
           (set c (+ c 1))))
     (return gone)))
 
+(defn ^I32 rd-grid-row-collapse [^:mut ^Cells tracks ^Cells gpitems ^Cells gpout
+                                 ^I32 got ^I32 rows ^I32 from ^I32 upto
+                                 ^:mut ^Cells flags]
+  (comment "`auto-fit` (D994): the ROW-axis twin of `rd-grid-collapse` --")
+  (comment "each repeated row from `from` to `upto` that no item covers is")
+  (comment "collapsed the same way, read by `gp-placed-row`/`gp-row-span`")
+  (comment "instead of the column pair. `flags` is left holding the")
+  (comment "per-row verdict, a cell a row, for `bl-grid`'s own gutters and")
+  (comment "`align-content` once the text pass knows each row's height.")
+  (cells-drop flags 0)
+  (let [^:mut ^I32 c 0
+        ^:mut ^I32 i 0
+        ^:mut ^I32 gone 0]
+    (while (< c rows)
+      (do (if (>= c from)
+            (if (< c upto)
+              (cells-push flags 1)
+              (cells-push flags 0))
+            (cells-push flags 0))
+          (set c (+ c 1))))
+    (while (< i got)
+      (do (let [^I32 first (- (gp-placed-row gpout i) 1)
+                ^I32 last (+ first (gp-row-span gpitems i))
+                ^:mut ^I32 q first]
+            (while (< q last)
+              (do (if (>= q 0)
+                    (if (< q rows)
+                      (cells-set flags q 0)))
+                  (set q (+ q 1)))))
+          (set i (+ i 1))))
+    (set c 0)
+    (while (< c rows)
+      (do (if (== (cells-at flags c) 1)
+            (do (cells-set tracks (* c 4) (gt-length))
+                (cells-set tracks (+ (* c 4) 1) 0)
+                (cells-set tracks (+ (* c 4) 2) (gt-length))
+                (cells-set tracks (+ (* c 4) 3) 0)
+                (set gone (+ gone 1))))
+          (set c (+ c 1))))
+    (return gone)))
+
 (defn ^I32 rd-gp-swap [^:mut ^Cells items ^:mut ^Cells out]
   (comment "Every item's row and column swapped, in the placement's input and")
   (comment "its answer (D974): what column flow placed as rows was columns.")
@@ -1969,6 +2010,18 @@
                             (do (set hgt (bm-at model b (bm-block-size)))
                                 (set how (gt-definite)))))
                         (gt-resolve tracks hgt how rtracks)
+                        (comment "`auto-fit`'s EMPTY REPEATED ROWS COLLAPSE TOO")
+                        (comment "(D994), the row-table twin of D993's columns:")
+                        (comment "`sizes` is free once `gt-size` has read it, and")
+                        (comment "holds the per-row verdict `bl-grid` reads back")
+                        (comment "past the table it is about to write.")
+                        (let [^:mut ^I32 rfrom 0
+                              ^:mut ^I32 rupto 0]
+                          (if (== rfit 2)
+                            (do (set rfrom rfat)
+                                (set rupto (+ rfat (* rreps rfw)))))
+                          (rd-grid-row-collapse rtracks gpitems gpout got nr
+                                                rfrom rupto sizes))
                         (cells-set model (+ (* b (bm-stride)) (bm-grid-rowtab))
                                    (cells-len model))
                         (cells-push model nr)
@@ -1984,7 +2037,11 @@
                           (do (cells-push model (gt-auto))
                               (cells-push model 0)
                               (cells-push model (gt-auto))
-                              (cells-push model 0))))))
+                              (cells-push model 0)))
+                        (let [^:mut ^I32 fc 0]
+                          (while (< fc nr)
+                            (do (cells-push model (cells-at sizes fc))
+                                (set fc (+ fc 1))))))))
                   (set wrote (+ wrote 1))))))
           (set b (+ b 1))))
     (return wrote)))

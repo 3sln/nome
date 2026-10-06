@@ -1509,6 +1509,57 @@ func rdGridCollapse(tracks *port.Cells, gpitems *port.Cells, gpout *port.Cells, 
 	return gone
 }
 
+func rdGridRowCollapse(tracks *port.Cells, gpitems *port.Cells, gpout *port.Cells, got int32, rows int32, from int32, upto int32, flags *port.Cells) int32 {
+	// `auto-fit` (D994): the ROW-axis twin of `rd-grid-collapse` --
+	// each repeated row from `from` to `upto` that no item covers is
+	// collapsed the same way, read by `gp-placed-row`/`gp-row-span`
+	// instead of the column pair. `flags` is left holding the
+	// per-row verdict, a cell a row, for `bl-grid`'s own gutters and
+	// `align-content` once the text pass knows each row's height.
+	port.CellsDrop(flags, 0)
+	var c int32 = 0
+	var i int32 = 0
+	var gone int32 = 0
+	for c < rows {
+		if c >= from {
+			if c < upto {
+				port.CellsPush(flags, 1)
+			} else {
+				port.CellsPush(flags, 0)
+			}
+		} else {
+			port.CellsPush(flags, 0)
+		}
+		c += 1
+	}
+	for i < got {
+		var first int32 = gridplace.GpPlacedRow(gpout, i) - 1
+		var last int32 = first + gridplace.GpRowSpan(gpitems, i)
+		var q int32 = first
+		for q < last {
+			if q >= 0 {
+				if q < rows {
+					port.CellsSet(flags, q, 0)
+				}
+			}
+			q += 1
+		}
+		i += 1
+	}
+	c = 0
+	for c < rows {
+		if port.CellsAt(flags, c) == 1 {
+			port.CellsSet(tracks, c*4, gridtrack.GtLength())
+			port.CellsSet(tracks, (c*4)+1, 0)
+			port.CellsSet(tracks, (c*4)+2, gridtrack.GtLength())
+			port.CellsSet(tracks, (c*4)+3, 0)
+			gone += 1
+		}
+		c += 1
+	}
+	return gone
+}
+
 func rdGpSwap(items *port.Cells, out *port.Cells) int32 {
 	// Every item's row and column swapped, in the placement's input and
 	// its answer (D974): what column flow placed as rows was columns.
@@ -1809,6 +1860,18 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						}
 					}
 					gridtrack.GtResolve(tracks, hgt, how, rtracks)
+					// `auto-fit`'s EMPTY REPEATED ROWS COLLAPSE TOO
+					// (D994), the row-table twin of D993's columns:
+					// `sizes` is free once `gt-size` has read it, and
+					// holds the per-row verdict `bl-grid` reads back
+					// past the table it is about to write.
+					var rfrom int32 = 0
+					var rupto int32 = 0
+					if rfit == 2 {
+						rfrom = rfat
+						rupto = rfat + (rreps * rfw)
+					}
+					rdGridRowCollapse(rtracks, gpitems, gpout, got, nr, rfrom, rupto, sizes)
 					port.CellsSet(model, (b*blocklayout.BmStride())+blocklayout.BmGridRowtab(), port.CellsLen(model))
 					port.CellsPush(model, nr)
 					for rc < (nr * 4) {
@@ -1827,6 +1890,11 @@ func RdGridWidths(model *port.Cells, boxes *port.Cells, kids *port.Cells, facts 
 						port.CellsPush(model, 0)
 						port.CellsPush(model, gridtrack.GtAuto())
 						port.CellsPush(model, 0)
+					}
+					var fc int32 = 0
+					for fc < nr {
+						port.CellsPush(model, port.CellsAt(sizes, fc))
+						fc += 1
 					}
 				}
 				wrote += 1

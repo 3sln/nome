@@ -2690,6 +2690,22 @@ func blGridRowAuto(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
 	return 0
 }
 
+func blGridRowCollapsed(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
+	// Is explicit row `row` a collapsed `auto-fit` repeat (D994),
+	// css-grid-2 §7.2.3.2 -- a 0px row no item covers, its gutters
+	// collapsing with it -- read from the flags `rd-grid-row-collapse`
+	// wrote past the row table itself, one cell a row, right after
+	// the explicit tracks and the implicit one's four cells. Only an
+	// EXPLICIT row can be one; an implicit row (past `gexp`) never is.
+	if gtab < 0 {
+		return 0
+	}
+	if row >= gexp {
+		return 0
+	}
+	return port.CellsAt(model, ((gtab+1)+(gexp*4))+(4+row))
+}
+
 func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = blContentAvail(model, box, isize)
@@ -2703,6 +2719,7 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	var nrows int32 = 0
 	var gtab int32 = BmAt(model, box, BmGridRowtab())
 	var gexp int32 = 0
+	var vis int32 = 0
 	var k int32 = 0
 	for k < n {
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
@@ -2724,6 +2741,18 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		if gexp > nrows {
 			nrows = gexp
 		}
+	}
+	// AND `auto-fit`'s COLLAPSED ROWS ARE NOT VISIBLE (D994): `vis`
+	// is how many are, for the gaps and `align-content` to skip the
+	// rest, the row-axis twin of `rd-grid-widths`'s own `vis` for
+	// columns.
+	vis = nrows
+	var vc int32 = 0
+	for vc < gexp {
+		if blGridRowCollapsed(model, gtab, gexp, vc) == 1 {
+			vis -= 1
+		}
+		vc += 1
 	}
 	// THE ROWS: the items in one row alone first, then what a
 	// spanning item still needs on its last row.
@@ -2776,7 +2805,7 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	if gtab >= 0 {
 		var gi int32 = 0
 		var fsum int32 = 0
-		var rigid int32 = rgap * (nrows - 1)
+		var rigid int32 = rgap * (vis - 1)
 		for gi < nrows {
 			var gat int32 = blGridTrackAt(model, gtab, gexp, gi)
 			var mink int32 = port.CellsAt(model, gat)
@@ -2832,9 +2861,10 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	// and the others move the rows by `ca-content-offset`, the same
 	// two functions a flex container's lines use.
 	var own int32 = flexcross.CaNone()
-	var rsum int32 = rgap * (nrows - 1)
+	var rsum int32 = rgap * (vis - 1)
 	var ac int32 = BmAt(model, box, BmAlignContent())
 	var ar int32 = 0
+	var vr int32 = 0
 	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
 		if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
 			own = BmAt(model, box, BmBlockSize())
@@ -2848,16 +2878,25 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	for ar < nrows {
 		// EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
 		// the author's, and only `auto` tracks stretch (§12.8).
+		// A COLLAPSED ROW (D994) IS NEVER ONE: its track is the
+		// repeat's own length, not `auto`.
 		if blGridRowAuto(model, gtab, gexp, ar) == 1 {
-			port.CellsSet(cands, ar, port.CellsAt(cands, ar)+flexcross.CaStretchLines(nrows, rsum, own, ac, ar))
+			port.CellsSet(cands, ar, port.CellsAt(cands, ar)+flexcross.CaStretchLines(vis, rsum, own, ac, vr))
+		}
+		if blGridRowCollapsed(model, gtab, gexp, ar) == 0 {
+			vr += 1
 		}
 		ar += 1
 	}
 	// AND THE OFFSETS, after the stretch -- which leaves none -- so
 	// each row's shift is in the cells past the heights.
 	ar = 0
+	vr = 0
 	for ar < nrows {
-		port.CellsPush(cands, flexcross.CaContentOffset(nrows, rsum, own, ac, ar))
+		port.CellsPush(cands, flexcross.CaContentOffset(vis, rsum, own, ac, vr))
+		if blGridRowCollapsed(model, gtab, gexp, ar) == 0 {
+			vr += 1
+		}
 		ar += 1
 	}
 	// THE ITEMS, each to its area's corner, stretched where it may be.
@@ -2873,7 +2912,10 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		var area int32 = rgap * (rows - 1)
 		var j int32 = 0
 		for j < row {
-			y += port.CellsAt(cands, j) + rgap
+			if blGridRowCollapsed(model, gtab, gexp, j) == 0 {
+				y += rgap
+			}
+			y += port.CellsAt(cands, j)
 			j += 1
 		}
 		if row < nrows {
@@ -2906,10 +2948,14 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	}
 	var content int32 = 0
 	var rr int32 = 0
+	var seen int32 = 0
 	for rr < nrows {
 		content += port.CellsAt(cands, rr)
-		if rr > 0 {
-			content += rgap
+		if blGridRowCollapsed(model, gtab, gexp, rr) == 0 {
+			if seen > 0 {
+				content += rgap
+			}
+			seen += 1
 		}
 		rr += 1
 	}

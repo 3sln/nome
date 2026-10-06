@@ -2501,6 +2501,21 @@ pub(crate) fn bl_grid_row_auto(model: &mut crate::port::Cells, gtab: i32, gexp: 
     }
     return 0;
 }
+pub(crate) fn bl_grid_row_collapsed(model: &mut crate::port::Cells, gtab: i32, gexp: i32, row: i32) -> i32 {
+    // Is explicit row `row` a collapsed `auto-fit` repeat (D994),
+    // css-grid-2 §7.2.3.2 -- a 0px row no item covers, its gutters
+    // collapsing with it -- read from the flags `rd-grid-row-collapse`
+    // wrote past the row table itself, one cell a row, right after
+    // the explicit tracks and the implicit one's four cells. Only an
+    // EXPLICIT row can be one; an implicit row (past `gexp`) never is.
+    if gtab < 0 {
+        return 0;
+    }
+    if row >= gexp {
+        return 0;
+    }
+    return crate::port::cells_at(model, ((gtab + 1) + (gexp * 4)) + (4 + row));
+}
 pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, mut struts: &mut crate::port::Cells, mut kidbuf: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut cands: &mut crate::port::Cells, model: &mut crate::port::Cells, mut flts: &mut crate::port::Cells, brk: &mut crate::port::Cells, lines: &mut crate::port::Cells, tokens: &mut crate::port::Cells, intr: &mut crate::port::Cells, heights: &mut crate::port::Cells, r#box: i32, avail: i32, mode: i32, dir: i32) -> i32 {
     let isize: i32 = bl_inline_size(model, r#box, avail, dir);
     let inner: i32 = bl_content_avail(model, r#box, isize);
@@ -2514,6 +2529,7 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     let mut nrows: i32 = 0;
     let gtab: i32 = bm_at(model, r#box, bm_grid_rowtab());
     let mut gexp: i32 = 0;
+    let mut vis: i32 = 0;
     let mut k: i32 = 0;
     while k < n {
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
@@ -2535,6 +2551,18 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
         if gexp > nrows {
             nrows = gexp;
         }
+    }
+    // AND `auto-fit`'s COLLAPSED ROWS ARE NOT VISIBLE (D994): `vis`
+    // is how many are, for the gaps and `align-content` to skip the
+    // rest, the row-axis twin of `rd-grid-widths`'s own `vis` for
+    // columns.
+    vis = nrows;
+    let mut vc: i32 = 0;
+    while vc < gexp {
+        if bl_grid_row_collapsed(model, gtab, gexp, vc) == 1 {
+            vis -= 1;
+        }
+        vc += 1;
     }
     // THE ROWS: the items in one row alone first, then what a
     // spanning item still needs on its last row.
@@ -2587,7 +2615,7 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     if gtab >= 0 {
         let mut gi: i32 = 0;
         let mut fsum: i32 = 0;
-        let mut rigid: i32 = rgap * (nrows - 1);
+        let mut rigid: i32 = rgap * (vis - 1);
         while gi < nrows {
             let gat: i32 = bl_grid_track_at(model, gtab, gexp, gi);
             let mink: i32 = crate::port::cells_at(model, gat);
@@ -2643,9 +2671,10 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     // and the others move the rows by `ca-content-offset`, the same
     // two functions a flex container's lines use.
     let mut own: i32 = ca_none();
-    let mut rsum: i32 = rgap * (nrows - 1);
+    let mut rsum: i32 = rgap * (vis - 1);
     let ac: i32 = bm_at(model, r#box, bm_align_content());
     let mut ar: i32 = 0;
+    let mut vr: i32 = 0;
     if af_at(facts, r#box, af_height_auto()) == 0 {
         if sz_is_auto(bm_at(model, r#box, bm_block_size())) == 0 {
             own = bm_at(model, r#box, bm_block_size());
@@ -2659,16 +2688,25 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     while ar < nrows {
         // EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
         // the author's, and only `auto` tracks stretch (§12.8).
+        // A COLLAPSED ROW (D994) IS NEVER ONE: its track is the
+        // repeat's own length, not `auto`.
         if bl_grid_row_auto(model, gtab, gexp, ar) == 1 {
-            crate::port::cells_set(cands, ar, crate::port::cells_at(cands, ar) + ca_stretch_lines(nrows, rsum, own, ac, ar));
+            crate::port::cells_set(cands, ar, crate::port::cells_at(cands, ar) + ca_stretch_lines(vis, rsum, own, ac, vr));
+        }
+        if bl_grid_row_collapsed(model, gtab, gexp, ar) == 0 {
+            vr += 1;
         }
         ar += 1;
     }
     // AND THE OFFSETS, after the stretch -- which leaves none -- so
     // each row's shift is in the cells past the heights.
     ar = 0;
+    vr = 0;
     while ar < nrows {
-        crate::port::cells_push(cands, ca_content_offset(nrows, rsum, own, ac, ar));
+        crate::port::cells_push(cands, ca_content_offset(vis, rsum, own, ac, vr));
+        if bl_grid_row_collapsed(model, gtab, gexp, ar) == 0 {
+            vr += 1;
+        }
         ar += 1;
     }
     // THE ITEMS, each to its area's corner, stretched where it may be.
@@ -2684,7 +2722,10 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
         let mut area: i32 = rgap * (rows - 1);
         let mut j: i32 = 0;
         while j < row {
-            y += crate::port::cells_at(cands, j) + rgap;
+            if bl_grid_row_collapsed(model, gtab, gexp, j) == 0 {
+                y += rgap;
+            }
+            y += crate::port::cells_at(cands, j);
             j += 1;
         }
         if row < nrows {
@@ -2717,10 +2758,14 @@ pub(crate) fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate:
     }
     let mut content: i32 = 0;
     let mut rr: i32 = 0;
+    let mut seen: i32 = 0;
     while rr < nrows {
         content += crate::port::cells_at(cands, rr);
-        if rr > 0 {
-            content += rgap;
+        if bl_grid_row_collapsed(model, gtab, gexp, rr) == 0 {
+            if seen > 0 {
+                content += rgap;
+            }
+            seen += 1;
         }
         rr += 1;
     }

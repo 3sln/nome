@@ -2960,6 +2960,19 @@
       (return 1)))
   (return 0))
 
+(defn ^I32 bl-grid-row-collapsed [^Cells model ^I32 gtab ^I32 gexp ^I32 row]
+  (comment "Is explicit row `row` a collapsed `auto-fit` repeat (D994),")
+  (comment "css-grid-2 §7.2.3.2 -- a 0px row no item covers, its gutters")
+  (comment "collapsing with it -- read from the flags `rd-grid-row-collapse`")
+  (comment "wrote past the row table itself, one cell a row, right after")
+  (comment "the explicit tracks and the implicit one's four cells. Only an")
+  (comment "EXPLICIT row can be one; an implicit row (past `gexp`) never is.")
+  (if (< gtab 0)
+    (return 0))
+  (if (>= row gexp)
+    (return 0))
+  (return (cells-at model (+ (+ (+ gtab 1) (* gexp 4)) (+ 4 row)))))
+
 (defn ^I32 bl-grid [^:mut ^Cells frags ^:mut ^Cells links
                     ^:mut ^Cells results ^:mut ^Cells struts
                     ^:mut ^Cells kidbuf
@@ -2980,6 +2993,7 @@
         ^:mut ^I32 nrows 0
         ^I32 gtab (bm-at model box (bm-grid-rowtab))
         ^:mut ^I32 gexp 0
+        ^:mut ^I32 vis 0
         ^:mut ^I32 k 0]
     (while (< k n)
       (do (let [^I32 kid (bx-kid boxes kids box k)]
@@ -3001,6 +3015,16 @@
       (do (set gexp (cells-at model gtab))
           (if (> gexp nrows)
             (set nrows gexp))))
+    (comment "AND `auto-fit`'s COLLAPSED ROWS ARE NOT VISIBLE (D994): `vis`")
+    (comment "is how many are, for the gaps and `align-content` to skip the")
+    (comment "rest, the row-axis twin of `rd-grid-widths`'s own `vis` for")
+    (comment "columns.")
+    (set vis nrows)
+    (let [^:mut ^I32 vc 0]
+      (while (< vc gexp)
+        (do (if (== (bl-grid-row-collapsed model gtab gexp vc) 1)
+              (set vis (- vis 1)))
+            (set vc (+ vc 1)))))
     (comment "THE ROWS: the items in one row alone first, then what a")
     (comment "spanning item still needs on its last row.")
     (cells-drop cands 0)
@@ -3046,7 +3070,7 @@
     (if (>= gtab 0)
       (let [^:mut ^I32 gi 0
             ^:mut ^I32 fsum 0
-            ^:mut ^I32 rigid (* rgap (- nrows 1))]
+            ^:mut ^I32 rigid (* rgap (- vis 1))]
         (while (< gi nrows)
           (do (let [^I32 gat (bl-grid-track-at model gtab gexp gi)
                     ^I32 mink (cells-at model gat)
@@ -3087,9 +3111,10 @@
     (comment "and the others move the rows by `ca-content-offset`, the same")
     (comment "two functions a flex container's lines use.")
     (let [^:mut ^I32 own (ca-none)
-          ^:mut ^I32 rsum (* rgap (- nrows 1))
+          ^:mut ^I32 rsum (* rgap (- vis 1))
           ^I32 ac (bm-at model box (bm-align-content))
-          ^:mut ^I32 ar 0]
+          ^:mut ^I32 ar 0
+          ^:mut ^I32 vr 0]
       (if (== (af-at facts box (af-height-auto)) 0)
         (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
           (set own (bm-at model box (bm-block-size)))))
@@ -3100,15 +3125,22 @@
       (while (< ar nrows)
         (do (comment "EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are")
             (comment "the author's, and only `auto` tracks stretch (§12.8).")
+            (comment "A COLLAPSED ROW (D994) IS NEVER ONE: its track is the")
+            (comment "repeat's own length, not `auto`.")
             (if (== (bl-grid-row-auto model gtab gexp ar) 1)
               (cells-set cands ar (+ (cells-at cands ar)
-                                     (ca-stretch-lines nrows rsum own ac ar))))
+                                     (ca-stretch-lines vis rsum own ac vr))))
+            (if (== (bl-grid-row-collapsed model gtab gexp ar) 0)
+              (set vr (+ vr 1)))
             (set ar (+ ar 1))))
       (comment "AND THE OFFSETS, after the stretch -- which leaves none -- so")
       (comment "each row's shift is in the cells past the heights.")
       (set ar 0)
+      (set vr 0)
       (while (< ar nrows)
-        (do (cells-push cands (ca-content-offset nrows rsum own ac ar))
+        (do (cells-push cands (ca-content-offset vis rsum own ac vr))
+            (if (== (bl-grid-row-collapsed model gtab gexp ar) 0)
+              (set vr (+ vr 1)))
             (set ar (+ ar 1)))))
     (comment "THE ITEMS, each to its area's corner, stretched where it may be.")
     (let [^:mut ^I32 q 0]
@@ -3123,7 +3155,9 @@
                   ^:mut ^I32 area (* rgap (- rows 1))
                   ^:mut ^I32 j 0]
               (while (< j row)
-                (do (set y (+ y (+ (cells-at cands j) rgap)))
+                (do (if (== (bl-grid-row-collapsed model gtab gexp j) 0)
+                      (set y (+ y rgap)))
+                    (set y (+ y (cells-at cands j)))
                     (set j (+ j 1))))
               (if (< row nrows)
                 (set y (+ y (cells-at cands (+ nrows row)))))
@@ -3152,11 +3186,14 @@
               (cells-set kidbuf (+ (+ kmark (* q 3)) 2) (+ ebs (+ y top))))
             (set q (+ q 1)))))
     (let [^:mut ^I32 content 0
-          ^:mut ^I32 rr 0]
+          ^:mut ^I32 rr 0
+          ^:mut ^I32 seen 0]
       (while (< rr nrows)
         (do (set content (+ content (cells-at cands rr)))
-            (if (> rr 0)
-              (set content (+ content rgap)))
+            (if (== (bl-grid-row-collapsed model gtab gexp rr) 0)
+              (do (if (> seen 0)
+                    (set content (+ content rgap)))
+                  (set seen (+ seen 1))))
             (set rr (+ rr 1))))
       (if (== (af-at facts box (af-height-auto)) 0)
         (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)

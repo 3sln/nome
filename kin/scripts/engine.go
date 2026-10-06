@@ -3695,6 +3695,20 @@ func main() {
 		check("and auto-fit collapses its empty columns before justify-content",
 			fitc("auto-fit", 0)+" / "+fitc("auto-fit", 2)+" / "+fitc("auto-fill", 0),
 			"164.0625 607.08984375 / 239.0625 607.08984375 / 14.0625 607.08984375")
+		// AND `auto-fit` COLLAPSES EMPTY ROWS TOO, GUTTERS WITH THEM
+		// (D994, css-grid-2 §7.2.3.2): the row-axis twin of the columns
+		// above, with a `row-gap` so a collapsed row's own gutter is in
+		// the count -- a 637.5px height fits five 100px rows at a 20px
+		// gap, and two items in them centre as two 100px rows one 20px
+		// gap apart do (208.75px down, 328.75px down for the second),
+		// where `auto-fill` keeps all five and leaves 36.25px to centre
+		// in (28.75px down).
+		fitr := func(kind string, i int) string {
+			return gat(g("height:637.5px;row-gap:20px;grid-template-rows:repeat("+kind+", 100px);align-content:center", p("", "ab"), p("", "cd")), i)
+		}
+		check("and auto-fit collapses its empty rows, gutters too, before align-content",
+			fitr("auto-fit", 0)+" / "+fitr("auto-fit", 2)+" / "+fitr("auto-fill", 0),
+			"0 450.52734375 / 0 360.52734375 / 0 585.52734375")
 		check("and the areas size the explicit grid",
 			gat(g(`grid-auto-columns:100px;grid-template-areas:'a b'`, p("grid-column:-2 / -1", "cd")), 0),
 			gat(g(`grid-auto-columns:100px;grid-template-areas:'a b'`, p("grid-column:2", "cd")), 0))

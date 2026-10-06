@@ -1420,6 +1420,56 @@ pub(crate) fn rd_grid_collapse(mut tracks: &mut crate::port::Cells, gpitems: &mu
     }
     return gone;
 }
+pub(crate) fn rd_grid_row_collapse(mut tracks: &mut crate::port::Cells, gpitems: &mut crate::port::Cells, gpout: &mut crate::port::Cells, got: i32, rows: i32, from: i32, upto: i32, mut flags: &mut crate::port::Cells) -> i32 {
+    // `auto-fit` (D994): the ROW-axis twin of `rd-grid-collapse` --
+    // each repeated row from `from` to `upto` that no item covers is
+    // collapsed the same way, read by `gp-placed-row`/`gp-row-span`
+    // instead of the column pair. `flags` is left holding the
+    // per-row verdict, a cell a row, for `bl-grid`'s own gutters and
+    // `align-content` once the text pass knows each row's height.
+    crate::port::cells_drop(flags, 0);
+    let mut c: i32 = 0;
+    let mut i: i32 = 0;
+    let mut gone: i32 = 0;
+    while c < rows {
+        if c >= from {
+            if c < upto {
+                crate::port::cells_push(flags, 1);
+            } else {
+                crate::port::cells_push(flags, 0);
+            }
+        } else {
+            crate::port::cells_push(flags, 0);
+        }
+        c += 1;
+    }
+    while i < got {
+        let first: i32 = gp_placed_row(gpout, i) - 1;
+        let last: i32 = first + gp_row_span(gpitems, i);
+        let mut q: i32 = first;
+        while q < last {
+            if q >= 0 {
+                if q < rows {
+                    crate::port::cells_set(flags, q, 0);
+                }
+            }
+            q += 1;
+        }
+        i += 1;
+    }
+    c = 0;
+    while c < rows {
+        if crate::port::cells_at(flags, c) == 1 {
+            crate::port::cells_set(tracks, c * 4, gt_length());
+            crate::port::cells_set(tracks, (c * 4) + 1, 0);
+            crate::port::cells_set(tracks, (c * 4) + 2, gt_length());
+            crate::port::cells_set(tracks, (c * 4) + 3, 0);
+            gone += 1;
+        }
+        c += 1;
+    }
+    return gone;
+}
 pub(crate) fn rd_gp_swap(mut items: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Every item's row and column swapped, in the placement's input and
     // its answer (D974): what column flow placed as rows was columns.
@@ -1719,6 +1769,18 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         }
                     }
                     gt_resolve(tracks, hgt, how, rtracks);
+                    // `auto-fit`'s EMPTY REPEATED ROWS COLLAPSE TOO
+                    // (D994), the row-table twin of D993's columns:
+                    // `sizes` is free once `gt-size` has read it, and
+                    // holds the per-row verdict `bl-grid` reads back
+                    // past the table it is about to write.
+                    let mut rfrom: i32 = 0;
+                    let mut rupto: i32 = 0;
+                    if rfit == 2 {
+                        rfrom = rfat;
+                        rupto = rfat + (rreps * rfw);
+                    }
+                    rd_grid_row_collapse(rtracks, gpitems, gpout, got, nr, rfrom, rupto, sizes);
                     crate::port::cells_set(model, (b * bm_stride()) + bm_grid_rowtab(), crate::port::cells_len(model));
                     crate::port::cells_push(model, nr);
                     while rc < (nr * 4) {
@@ -1737,6 +1799,11 @@ pub fn rd_grid_widths(mut model: &mut crate::port::Cells, boxes: &mut crate::por
                         crate::port::cells_push(model, 0);
                         crate::port::cells_push(model, gt_auto());
                         crate::port::cells_push(model, 0);
+                    }
+                    let mut fc: i32 = 0;
+                    while fc < nr {
+                        crate::port::cells_push(model, crate::port::cells_at(sizes, fc));
+                        fc += 1;
                     }
                 }
                 wrote += 1;

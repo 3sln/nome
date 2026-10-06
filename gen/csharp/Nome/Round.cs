@@ -1403,6 +1403,56 @@ public static class Round {
         }
         return gone;
     }
+    internal static int RdGridRowCollapse(nome.Port.Cells tracks, nome.Port.Cells gpitems, nome.Port.Cells gpout, int got, int rows, int from, int upto, nome.Port.Cells flags) {
+        // `auto-fit` (D994): the ROW-axis twin of `rd-grid-collapse` --
+        // each repeated row from `from` to `upto` that no item covers is
+        // collapsed the same way, read by `gp-placed-row`/`gp-row-span`
+        // instead of the column pair. `flags` is left holding the
+        // per-row verdict, a cell a row, for `bl-grid`'s own gutters and
+        // `align-content` once the text pass knows each row's height.
+        nome.Port.CellsDrop(flags, 0);
+        int c = 0;
+        int i = 0;
+        int gone = 0;
+        while (c < rows) {
+            if (c >= from) {
+                if (c < upto) {
+                    nome.Port.CellsPush(flags, 1);
+                } else {
+                    nome.Port.CellsPush(flags, 0);
+                }
+            } else {
+                nome.Port.CellsPush(flags, 0);
+            }
+            c += 1;
+        }
+        while (i < got) {
+            int first = Gridplace.GpPlacedRow(gpout, i) - 1;
+            int last = first + Gridplace.GpRowSpan(gpitems, i);
+            int q = first;
+            while (q < last) {
+                if (q >= 0) {
+                    if (q < rows) {
+                        nome.Port.CellsSet(flags, q, 0);
+                    }
+                }
+                q += 1;
+            }
+            i += 1;
+        }
+        c = 0;
+        while (c < rows) {
+            if (nome.Port.CellsAt(flags, c) == 1) {
+                nome.Port.CellsSet(tracks, c * 4, Gridtrack.GtLength());
+                nome.Port.CellsSet(tracks, (c * 4) + 1, 0);
+                nome.Port.CellsSet(tracks, (c * 4) + 2, Gridtrack.GtLength());
+                nome.Port.CellsSet(tracks, (c * 4) + 3, 0);
+                gone += 1;
+            }
+            c += 1;
+        }
+        return gone;
+    }
     internal static int RdGpSwap(nome.Port.Cells items, nome.Port.Cells @out) {
         // Every item's row and column swapped, in the placement's input and
         // its answer (D974): what column flow placed as rows was columns.
@@ -1702,6 +1752,18 @@ public static class Round {
                             }
                         }
                         Gridtrack.GtResolve(tracks, hgt, how, rtracks);
+                        // `auto-fit`'s EMPTY REPEATED ROWS COLLAPSE TOO
+                        // (D994), the row-table twin of D993's columns:
+                        // `sizes` is free once `gt-size` has read it, and
+                        // holds the per-row verdict `bl-grid` reads back
+                        // past the table it is about to write.
+                        int rfrom = 0;
+                        int rupto = 0;
+                        if (rfit == 2) {
+                            rfrom = rfat;
+                            rupto = rfat + (rreps * rfw);
+                        }
+                        RdGridRowCollapse(rtracks, gpitems, gpout, got, nr, rfrom, rupto, sizes);
                         nome.Port.CellsSet(model, (b * Blocklayout.BmStride()) + Blocklayout.BmGridRowtab(), nome.Port.CellsLen(model));
                         nome.Port.CellsPush(model, nr);
                         while (rc < (nr * 4)) {
@@ -1720,6 +1782,11 @@ public static class Round {
                             nome.Port.CellsPush(model, 0);
                             nome.Port.CellsPush(model, Gridtrack.GtAuto());
                             nome.Port.CellsPush(model, 0);
+                        }
+                        int fc = 0;
+                        while (fc < nr) {
+                            nome.Port.CellsPush(model, nome.Port.CellsAt(sizes, fc));
+                            fc += 1;
                         }
                     }
                     wrote += 1;

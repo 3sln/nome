@@ -2490,6 +2490,21 @@ public final class Blocklayout {
         }
         return 0;
     }
+    public static int blGridRowCollapsed(nome.Port.Cells model, int gtab, int gexp, int row) {
+        // Is explicit row `row` a collapsed `auto-fit` repeat (D994),
+        // css-grid-2 §7.2.3.2 -- a 0px row no item covers, its gutters
+        // collapsing with it -- read from the flags `rd-grid-row-collapse`
+        // wrote past the row table itself, one cell a row, right after
+        // the explicit tracks and the implicit one's four cells. Only an
+        // EXPLICIT row can be one; an implicit row (past `gexp`) never is.
+        if (gtab < 0) {
+            return 0;
+        }
+        if (row >= gexp) {
+            return 0;
+        }
+        return nome.Port.cellsAt(model, ((gtab + 1) + (gexp * 4)) + (4 + row));
+    }
     public static int blGrid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir) {
         int isize = blInlineSize(model, box, avail, dir);
         int inner = blContentAvail(model, box, isize);
@@ -2503,6 +2518,7 @@ public final class Blocklayout {
         int nrows = 0;
         int gtab = bmAt(model, box, bmGridRowtab());
         int gexp = 0;
+        int vis = 0;
         int k = 0;
         while (k < n) {
             int kid = Boxtree.bxKid(boxes, kids, box, k);
@@ -2524,6 +2540,18 @@ public final class Blocklayout {
             if (gexp > nrows) {
                 nrows = gexp;
             }
+        }
+        // AND `auto-fit`'s COLLAPSED ROWS ARE NOT VISIBLE (D994): `vis`
+        // is how many are, for the gaps and `align-content` to skip the
+        // rest, the row-axis twin of `rd-grid-widths`'s own `vis` for
+        // columns.
+        vis = nrows;
+        int vc = 0;
+        while (vc < gexp) {
+            if (blGridRowCollapsed(model, gtab, gexp, vc) == 1) {
+                vis -= 1;
+            }
+            vc += 1;
         }
         // THE ROWS: the items in one row alone first, then what a
         // spanning item still needs on its last row.
@@ -2576,7 +2604,7 @@ public final class Blocklayout {
         if (gtab >= 0) {
             int gi = 0;
             int fsum = 0;
-            int rigid = rgap * (nrows - 1);
+            int rigid = rgap * (vis - 1);
             while (gi < nrows) {
                 int gat = blGridTrackAt(model, gtab, gexp, gi);
                 int mink = nome.Port.cellsAt(model, gat);
@@ -2632,9 +2660,10 @@ public final class Blocklayout {
         // and the others move the rows by `ca-content-offset`, the same
         // two functions a flex container's lines use.
         int own = Flexcross.caNone();
-        int rsum = rgap * (nrows - 1);
+        int rsum = rgap * (vis - 1);
         int ac = bmAt(model, box, bmAlignContent());
         int ar = 0;
+        int vr = 0;
         if (Adjoin.afAt(facts, box, Adjoin.afHeightAuto()) == 0) {
             if (Sizing.szIsAuto(bmAt(model, box, bmBlockSize())) == 0) {
                 own = bmAt(model, box, bmBlockSize());
@@ -2648,16 +2677,25 @@ public final class Blocklayout {
         while (ar < nrows) {
             // EXPLICIT ROWS ARE NOT STRETCHED (D973): their sizes are
             // the author's, and only `auto` tracks stretch (§12.8).
+            // A COLLAPSED ROW (D994) IS NEVER ONE: its track is the
+            // repeat's own length, not `auto`.
             if (blGridRowAuto(model, gtab, gexp, ar) == 1) {
-                nome.Port.cellsSet(cands, ar, nome.Port.cellsAt(cands, ar) + Flexcross.caStretchLines(nrows, rsum, own, ac, ar));
+                nome.Port.cellsSet(cands, ar, nome.Port.cellsAt(cands, ar) + Flexcross.caStretchLines(vis, rsum, own, ac, vr));
+            }
+            if (blGridRowCollapsed(model, gtab, gexp, ar) == 0) {
+                vr += 1;
             }
             ar += 1;
         }
         // AND THE OFFSETS, after the stretch -- which leaves none -- so
         // each row's shift is in the cells past the heights.
         ar = 0;
+        vr = 0;
         while (ar < nrows) {
-            nome.Port.cellsPush(cands, Flexcross.caContentOffset(nrows, rsum, own, ac, ar));
+            nome.Port.cellsPush(cands, Flexcross.caContentOffset(vis, rsum, own, ac, vr));
+            if (blGridRowCollapsed(model, gtab, gexp, ar) == 0) {
+                vr += 1;
+            }
             ar += 1;
         }
         // THE ITEMS, each to its area's corner, stretched where it may be.
@@ -2673,7 +2711,10 @@ public final class Blocklayout {
             int area = rgap * (rows - 1);
             int j = 0;
             while (j < row) {
-                y += nome.Port.cellsAt(cands, j) + rgap;
+                if (blGridRowCollapsed(model, gtab, gexp, j) == 0) {
+                    y += rgap;
+                }
+                y += nome.Port.cellsAt(cands, j);
                 j += 1;
             }
             if (row < nrows) {
@@ -2706,10 +2747,14 @@ public final class Blocklayout {
         }
         int content = 0;
         int rr = 0;
+        int seen = 0;
         while (rr < nrows) {
             content += nome.Port.cellsAt(cands, rr);
-            if (rr > 0) {
-                content += rgap;
+            if (blGridRowCollapsed(model, gtab, gexp, rr) == 0) {
+                if (seen > 0) {
+                    content += rgap;
+                }
+                seen += 1;
             }
             rr += 1;
         }
