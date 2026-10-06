@@ -2806,7 +2806,7 @@ func rdAbsPage(placed *port.Cells, state *port.Cells, cb int32) int32 {
 	return 0
 }
 
-func rdCbOrigin(frags *port.Cells, links *port.Cells, model *port.Cells, placed *port.Cells, cb int32, block int32) int32 {
+func rdCbOrigin(frags *port.Cells, links *port.Cells, model *port.Cells, facts *port.Cells, placed *port.Cells, cb int32, block int32) int32 {
 	// Where a containing block's padding box starts in its page area,
 	// logically: its first fragment carried up the fragment tree, plus
 	// its border. A containing block that is itself out of flow is the
@@ -2814,6 +2814,17 @@ func rdCbOrigin(frags *port.Cells, links *port.Cells, model *port.Cells, placed 
 	// placed it -- so its placement is the answer, which is a physical
 	// point and the same as the logical one in `horizontal-tb`. Nought
 	// for the initial containing block.
+	//
+	// AND THE BORDER IS THE PHYSICAL LEFT ONE (P3.16 RTL): `at` is
+	// carried line-left by construction (D1007), so the border taking
+	// it from the border box to the padding box must be physical-left
+	// too -- `bm-border-inline-start` only when the CONTAINING BLOCK's
+	// own `direction` (`af-dir`) is `ltr`, else its logical END border
+	// (physically the left one in `rtl`). Before this it was always the
+	// inline-start cell, which in an `rtl` containing block is the
+	// RIGHT border -- so `left: 0` read as flush against the wrong
+	// side's border. The block axis is untouched: `rtl` moves nothing
+	// vertically.
 	if cb < 0 {
 		return 0
 	}
@@ -2825,6 +2836,8 @@ func rdCbOrigin(frags *port.Cells, links *port.Cells, model *port.Cells, placed 
 	var edge int32 = blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())
 	if block == 1 {
 		edge = blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
+	} else if adjoin.AfAt(facts, cb, adjoin.AfDir()) != wm.WmLtr() {
+		edge = blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())
 	}
 	if rdParentFrag(frags, links, f) < 0 {
 		var n int32 = RdFpCount(placed)
@@ -2878,8 +2891,8 @@ func RdAbsolute(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		// area's corner, so every absolute box sat as if its
 		// containing block were at the top of the page.
 		var page int32 = rdAbsPage(placed, state, cb)
-		var oi int32 = rdCbOrigin(frags, links, model, placed, cb, 0)
-		var ob int32 = rdCbOrigin(frags, links, model, placed, cb, 1)
+		var oi int32 = rdCbOrigin(frags, links, model, facts, placed, cb, 0)
+		var ob int32 = rdCbOrigin(frags, links, model, facts, placed, cb, 1)
 		rdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob)
 		i += 1
 	}

@@ -3022,7 +3022,7 @@
             (set i (+ i 1))))
       (return 0))))
 
-(defn ^I32 rd-cb-origin [^Cells frags ^Cells links ^Cells model
+(defn ^I32 rd-cb-origin [^Cells frags ^Cells links ^Cells model ^Cells facts
                          ^Cells placed ^I32 cb ^I32 block]
   (comment "Where a containing block's padding box starts in its page area,")
   (comment "logically: its first fragment carried up the fragment tree, plus")
@@ -3031,6 +3031,17 @@
   (comment "placed it -- so its placement is the answer, which is a physical")
   (comment "point and the same as the logical one in `horizontal-tb`. Nought")
   (comment "for the initial containing block.")
+  (comment "")
+  (comment "AND THE BORDER IS THE PHYSICAL LEFT ONE (P3.16 RTL): `at` is")
+  (comment "carried line-left by construction (D1007), so the border taking")
+  (comment "it from the border box to the padding box must be physical-left")
+  (comment "too -- `bm-border-inline-start` only when the CONTAINING BLOCK's")
+  (comment "own `direction` (`af-dir`) is `ltr`, else its logical END border")
+  (comment "(physically the left one in `rtl`). Before this it was always the")
+  (comment "inline-start cell, which in an `rtl` containing block is the")
+  (comment "RIGHT border -- so `left: 0` read as flush against the wrong")
+  (comment "side's border. The block axis is untouched: `rtl` moves nothing")
+  (comment "vertically.")
   (if (< cb 0)
     (return 0))
   (let [^I32 f (fr-first-of frags cb)]
@@ -3039,7 +3050,9 @@
     (let [^:mut ^I32 at (rd-carry frags links f -1 block)
           ^:mut ^I32 edge (bm-at model cb (bm-border-inline-start))]
       (if (== block 1)
-        (set edge (bm-at model cb (bm-border-block-start))))
+        (set edge (bm-at model cb (bm-border-block-start)))
+        (if (!= (af-at facts cb (af-dir)) (wm-ltr))
+          (set edge (bm-at model cb (bm-border-inline-end)))))
       (if (< (rd-parent-frag frags links f) 0)
         (let [^I32 n (rd-fp-count placed)
               ^:mut ^I32 i 0]
@@ -3094,8 +3107,8 @@
             (comment "area's corner, so every absolute box sat as if its")
             (comment "containing block were at the top of the page.")
             (let [^I32 page (rd-abs-page placed state cb)
-                  ^I32 oi (rd-cb-origin frags links model placed cb 0)
-                  ^I32 ob (rd-cb-origin frags links model placed cb 1)]
+                  ^I32 oi (rd-cb-origin frags links model facts placed cb 0)
+                  ^I32 ob (rd-cb-origin frags links model facts placed cb 1)]
               (rd-fx-one frags links results struts kidbuf placed abstokens
                          cands poi pob boxes kids facts model flts brk lines
                          intr heights abs page i wide tall mode dir oi ob)))

@@ -2658,7 +2658,7 @@ public static class Round {
         }
         return 0;
     }
-    internal static int RdCbOrigin(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells placed, int cb, int block) {
+    internal static int RdCbOrigin(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells model, nome.Port.Cells facts, nome.Port.Cells placed, int cb, int block) {
         // Where a containing block's padding box starts in its page area,
         // logically: its first fragment carried up the fragment tree, plus
         // its border. A containing block that is itself out of flow is the
@@ -2666,6 +2666,17 @@ public static class Round {
         // placed it -- so its placement is the answer, which is a physical
         // point and the same as the logical one in `horizontal-tb`. Nought
         // for the initial containing block.
+        // 
+        // AND THE BORDER IS THE PHYSICAL LEFT ONE (P3.16 RTL): `at` is
+        // carried line-left by construction (D1007), so the border taking
+        // it from the border box to the padding box must be physical-left
+        // too -- `bm-border-inline-start` only when the CONTAINING BLOCK's
+        // own `direction` (`af-dir`) is `ltr`, else its logical END border
+        // (physically the left one in `rtl`). Before this it was always the
+        // inline-start cell, which in an `rtl` containing block is the
+        // RIGHT border -- so `left: 0` read as flush against the wrong
+        // side's border. The block axis is untouched: `rtl` moves nothing
+        // vertically.
         if (cb < 0) {
             return 0;
         }
@@ -2677,6 +2688,8 @@ public static class Round {
         int edge = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart());
         if (block == 1) {
             edge = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
+        } else if (Adjoin.AfAt(facts, cb, Adjoin.AfDir()) != Wm.WmLtr()) {
+            edge = Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineEnd());
         }
         if (RdParentFrag(frags, links, f) < 0) {
             int n = RdFpCount(placed);
@@ -2729,8 +2742,8 @@ public static class Round {
             // area's corner, so every absolute box sat as if its
             // containing block were at the top of the page.
             int page = RdAbsPage(placed, state, cb);
-            int oi = RdCbOrigin(frags, links, model, placed, cb, 0);
-            int ob = RdCbOrigin(frags, links, model, placed, cb, 1);
+            int oi = RdCbOrigin(frags, links, model, facts, placed, cb, 0);
+            int ob = RdCbOrigin(frags, links, model, facts, placed, cb, 1);
             RdFxOne(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob);
             i += 1;
         }

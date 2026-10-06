@@ -2675,7 +2675,7 @@ pub(crate) fn rd_abs_page(placed: &mut crate::port::Cells, state: &mut crate::po
     }
     return 0;
 }
-pub(crate) fn rd_cb_origin(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, placed: &mut crate::port::Cells, cb: i32, block: i32) -> i32 {
+pub(crate) fn rd_cb_origin(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, model: &mut crate::port::Cells, facts: &mut crate::port::Cells, placed: &mut crate::port::Cells, cb: i32, block: i32) -> i32 {
     // Where a containing block's padding box starts in its page area,
     // logically: its first fragment carried up the fragment tree, plus
     // its border. A containing block that is itself out of flow is the
@@ -2683,6 +2683,17 @@ pub(crate) fn rd_cb_origin(frags: &mut crate::port::Cells, links: &mut crate::po
     // placed it -- so its placement is the answer, which is a physical
     // point and the same as the logical one in `horizontal-tb`. Nought
     // for the initial containing block.
+    // 
+    // AND THE BORDER IS THE PHYSICAL LEFT ONE (P3.16 RTL): `at` is
+    // carried line-left by construction (D1007), so the border taking
+    // it from the border box to the padding box must be physical-left
+    // too -- `bm-border-inline-start` only when the CONTAINING BLOCK's
+    // own `direction` (`af-dir`) is `ltr`, else its logical END border
+    // (physically the left one in `rtl`). Before this it was always the
+    // inline-start cell, which in an `rtl` containing block is the
+    // RIGHT border -- so `left: 0` read as flush against the wrong
+    // side's border. The block axis is untouched: `rtl` moves nothing
+    // vertically.
     if cb < 0 {
         return 0;
     }
@@ -2694,6 +2705,8 @@ pub(crate) fn rd_cb_origin(frags: &mut crate::port::Cells, links: &mut crate::po
     let mut edge: i32 = bm_at(model, cb, bm_border_inline_start());
     if block == 1 {
         edge = bm_at(model, cb, bm_border_block_start());
+    } else if af_at(facts, cb, af_dir()) != wm_ltr() {
+        edge = bm_at(model, cb, bm_border_inline_end());
     }
     if rd_parent_frag(frags, links, f) < 0 {
         let n: i32 = rd_fp_count(placed);
@@ -2746,8 +2759,8 @@ pub fn rd_absolute(mut frags: &mut crate::port::Cells, mut links: &mut crate::po
         // area's corner, so every absolute box sat as if its
         // containing block were at the top of the page.
         let page: i32 = rd_abs_page(placed, state, cb);
-        let oi: i32 = rd_cb_origin(frags, links, model, placed, cb, 0);
-        let ob: i32 = rd_cb_origin(frags, links, model, placed, cb, 1);
+        let oi: i32 = rd_cb_origin(frags, links, model, facts, placed, cb, 0);
+        let ob: i32 = rd_cb_origin(frags, links, model, facts, placed, cb, 1);
         rd_fx_one(frags, links, results, struts, kidbuf, placed, abstokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, abs, page, i, wide, tall, mode, dir, oi, ob);
         i += 1;
     }

@@ -3146,6 +3146,50 @@ func main() {
 			fmt.Sprint(firstX(`<div style="position:relative;width:200px"><p style="margin:0">`+
 				`<span style="position:absolute;width:10px;text-align:left">X</span></p></div>`)),
 			"0")
+		// AND `rd-cb-origin` TAKES THE PHYSICAL LEFT BORDER (P3.16, a D1007
+		// gap): the carried origin is line-left by construction (D1007), so
+		// the border moving it from the border box to the padding box must
+		// be the physical left one too -- `bm-border-inline-start` only when
+		// the containing block's OWN direction is `ltr`, else its logical
+		// END border (physically the left one in `rtl`). Before this it was
+		// always the inline-start cell, the RIGHT border (30px) in an `rtl`
+		// box, so `left: 0` read as flush against the wrong side's border.
+		// 10px left border, 30px right, in a 200px (content-box) rtl
+		// containing block (border box 240px, padding box [10, 210]):
+		// `left: 0` is 10px (7.5pt) from the page's left edge, the padding
+		// box's own left edge; `right: 0` on a 50px box ends flush with the
+		// padding box's right edge (210px) and so starts at 160px (120pt).
+		// The abspos box is given its own `direction: ltr` so this isolates
+		// `rd-cb-origin` (keyed to the CONTAINING BLOCK's `af-dir`) from a
+		// separate, pre-existing mismatch in `positionedRows`: it reads an
+		// explicit `left`/`right` inset into the LOGICAL `rd-fx-inline-start`/
+		// `-end` cells by the BOX'S OWN direction, where `rd-fx-one`'s ladder
+		// (`po-inline`) expects them PHYSICAL (left, right) always -- so an
+		// inherited-`rtl` box with an explicit single-sided inset reads the
+		// wrong property today. Out of scope here (not one of the three
+		// gaps asked for); left for a future leaf.
+		check("an abspos box's left: 0 is from its rtl containing block's own left border",
+			fmt.Sprint(firstX(`<div style="position:relative;direction:rtl;width:200px;`+
+				`border-left:10px solid;border-right:30px solid">`+
+				`<div style="position:absolute;direction:ltr;left:0;width:50px;text-align:left">`+
+				`<p style="width:auto">y</p></div></div>`)),
+			"7.5")
+		check("and its right: 0 is from the same containing block's own right border",
+			fmt.Sprint(firstX(`<div style="position:relative;direction:rtl;width:200px;`+
+				`border-left:10px solid;border-right:30px solid">`+
+				`<div style="position:absolute;direction:ltr;right:0;width:50px;text-align:left">`+
+				`<p style="width:auto">y</p></div></div>`)),
+			"120")
+		// AND AN `ltr` CONTAINING BLOCK IS UNCHANGED -- its own inline-start
+		// IS its left border already, the control that pins which side the
+		// fix must leave alone (an unconditional swap, rather than one keyed
+		// to the containing block's own `direction`, would move this too).
+		check("and an ltr containing block's own left border is unchanged",
+			fmt.Sprint(firstX(`<div style="position:relative;width:200px;`+
+				`border-left:10px solid;border-right:30px solid">`+
+				`<div style="position:absolute;left:0;width:50px;text-align:left">`+
+				`<p style="width:auto">y</p></div></div>`)),
+			"7.5")
 	}
 	// AND AN INLINE-BLOCK IS LAID OUT AND DRAWN (D944): its text was never
 	// drawn at `width: auto` and drawn two million points off the page at a
