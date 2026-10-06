@@ -2104,3 +2104,49 @@ func TestAFlowRootParagraphContainsItsInlineFloats(t *testing.T) {
 	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 0), 0, "the float at the top")
 	port.AssertEq(t, bsize(frags, r), 6400, "and the paragraph grows to hold it")
 }
+
+func TestAGridBreaksWhereTheRowsFit(t *testing.T) {
+	var cands *port.Cells = port.NewCells()
+	var spans *port.Cells = port.NewCells()
+	port.CellsPush(cands, 2560)
+	port.CellsPush(cands, 2560)
+	port.CellsPush(cands, 2560)
+	port.AssertEq(t, blocklayout.BlGridStop(cands, 3, 0, spans, 0, 0, 6400), 2, "two 40px rows fit a 100px room, the third does not")
+}
+
+func TestAGridBreaksCountingTheGapsBetweenTakenRows(t *testing.T) {
+	var cands *port.Cells = port.NewCells()
+	var spans *port.Cells = port.NewCells()
+	port.CellsPush(cands, 2560)
+	port.CellsPush(cands, 2560)
+	port.CellsPush(cands, 2560)
+	port.AssertEq(t, blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 6400), 2, "the same two rows plus their one 10px gap is 5760, still")
+}
+
+func TestAGridRowThatExactlyFillsTheRoomIsTaken(t *testing.T) {
+	var cands *port.Cells = port.NewCells()
+	var spans *port.Cells = port.NewCells()
+	port.CellsPush(cands, 2560)
+	port.CellsPush(cands, 2560)
+	port.CellsPush(cands, 2560)
+	port.AssertEq(t, blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 5760), 2, "two rows plus their one gap is exactly 5760, taken whole")
+}
+
+func TestASpanningItemForbidsTheLineThatWouldCutIt(t *testing.T) {
+	var cands *port.Cells = port.NewCells()
+	var spans *port.Cells = port.NewCells()
+	port.CellsPush(cands, 2560)
+	port.CellsPush(cands, 2560)
+	port.CellsPush(spans, 0)
+	port.CellsPush(spans, 2)
+	port.AssertEq(t, blocklayout.BlGridLineOk(spans, 1, 1), 0, "line 1 cuts the spanning item")
+	port.AssertEq(t, blocklayout.BlGridLineOk(spans, 1, 2), 1, "line 2 clears it")
+	port.AssertEq(t, blocklayout.BlGridStop(cands, 2, 0, spans, 1, 0, 2560), 0, "0, not 1 -- the blocked line is never taken")
+}
+
+func TestARowTallerThanTheRoomIsStillTakenAtTheTop(t *testing.T) {
+	var cands *port.Cells = port.NewCells()
+	var spans *port.Cells = port.NewCells()
+	port.CellsPush(cands, 7000)
+	port.AssertEq(t, blocklayout.BlGridStop(cands, 1, 0, spans, 0, 0, 6400), 1, "a single 109.375px row in a 100px room still makes progress")
+}

@@ -2499,6 +2499,75 @@ pub(crate) fn bl_flex_col(mut frags: &mut crate::port::Cells, mut links: &mut cr
     br_set(results, frag, bl_margin(bm_at(model, r#box, bm_margin_block_start())), bl_margin(bm_at(model, r#box, bm_margin_block_end())), 0);
     return frag;
 }
+pub fn bl_grid_line_ok(spans: &mut crate::port::Cells, n: i32, r: i32) -> i32 {
+    // DORMANT (P4.11 S1): whether row line `r` is a legal break --
+    // true when no item's row span straddles it. An item occupying
+    // rows `row` through `row+rows-1` forbids every line strictly
+    // BETWEEN its first row and its one-past-last row, since a
+    // fragment boundary there would cut the item in two; `nrows`
+    // itself, and every line at or before an item's own first row,
+    // are always legal. `spans` is (row, rows) per item, two cells
+    // each, `n` of them.
+    let mut i: i32 = 0;
+    while i < n {
+        let row: i32 = crate::port::cells_at(spans, i * 2);
+        let rows: i32 = crate::port::cells_at(spans, (i * 2) + 1);
+        if row < r {
+            if r < (row + rows) {
+                return 0;
+            }
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub(crate) fn bl_grid_force(stop: i32, first: i32, spans: &mut crate::port::Cells, n: i32) -> i32 {
+    // DORMANT (P4.11 S1): forced progress at the page top, and only
+    // across a line that is itself legal -- crossing a spanning item
+    // the room cannot hold is not progress, it is a wrong answer, so
+    // a blocked first line is left unforced for the caller (S2) to
+    // defer the whole grid instead.
+    if stop == first {
+        if first == 0 {
+            if bl_grid_line_ok(spans, n, first + 1) == 1 {
+                return first + 1;
+            }
+        }
+    }
+    return stop;
+}
+pub fn bl_grid_stop(cands: &mut crate::port::Cells, nrows: i32, rgap: i32, spans: &mut crate::port::Cells, n: i32, first: i32, room: i32) -> i32 {
+    // DORMANT (P4.11 S1): the last legal row line at or after
+    // `first` whose rows, and the gaps BETWEEN them, fit `room` --
+    // never a gap after the last row taken. `nrows` is always a
+    // legal line (`bl-grid-line-ok` never blocks it), so a grid that
+    // fits whole answers it; `bl-grid-force` says what happens at
+    // the page top when nothing does.
+    let mut sum: i32 = 0;
+    let mut stop: i32 = first;
+    let mut r: i32 = first;
+    let mut gap: i32 = 0;
+    let mut cum: i32 = 0;
+    while r < nrows {
+        gap = 0;
+        if r > first {
+            gap = rgap;
+        }
+        cum = sum + (crate::port::cells_at(cands, r) + gap);
+        if bl_grid_line_ok(spans, n, r + 1) == 1 {
+            if cum <= room {
+                stop = r + 1;
+                sum = cum;
+            } else {
+                return bl_grid_force(stop, first, spans, n);
+            }
+        } else {
+            sum = cum;
+        }
+        r += 1;
+    }
+    return bl_grid_force(stop, first, spans, n);
+}
 pub(crate) fn bl_grid_track_at(model: &mut crate::port::Cells, gtab: i32, gexp: i32, row: i32) -> i32 {
     // Where row `row`'s track starts in a grid's row table (D973):
     // an explicit row's own, else the implicit row's (D975), which

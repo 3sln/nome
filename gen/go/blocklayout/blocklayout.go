@@ -2687,6 +2687,78 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return frag
 }
 
+func BlGridLineOk(spans *port.Cells, n int32, r int32) int32 {
+	// DORMANT (P4.11 S1): whether row line `r` is a legal break --
+	// true when no item's row span straddles it. An item occupying
+	// rows `row` through `row+rows-1` forbids every line strictly
+	// BETWEEN its first row and its one-past-last row, since a
+	// fragment boundary there would cut the item in two; `nrows`
+	// itself, and every line at or before an item's own first row,
+	// are always legal. `spans` is (row, rows) per item, two cells
+	// each, `n` of them.
+	var i int32 = 0
+	for i < n {
+		var row int32 = port.CellsAt(spans, i*2)
+		var rows int32 = port.CellsAt(spans, (i*2)+1)
+		if row < r {
+			if r < (row + rows) {
+				return 0
+			}
+		}
+		i += 1
+	}
+	return 1
+}
+
+func blGridForce(stop int32, first int32, spans *port.Cells, n int32) int32 {
+	// DORMANT (P4.11 S1): forced progress at the page top, and only
+	// across a line that is itself legal -- crossing a spanning item
+	// the room cannot hold is not progress, it is a wrong answer, so
+	// a blocked first line is left unforced for the caller (S2) to
+	// defer the whole grid instead.
+	if stop == first {
+		if first == 0 {
+			if BlGridLineOk(spans, n, first+1) == 1 {
+				return first + 1
+			}
+		}
+	}
+	return stop
+}
+
+func BlGridStop(cands *port.Cells, nrows int32, rgap int32, spans *port.Cells, n int32, first int32, room int32) int32 {
+	// DORMANT (P4.11 S1): the last legal row line at or after
+	// `first` whose rows, and the gaps BETWEEN them, fit `room` --
+	// never a gap after the last row taken. `nrows` is always a
+	// legal line (`bl-grid-line-ok` never blocks it), so a grid that
+	// fits whole answers it; `bl-grid-force` says what happens at
+	// the page top when nothing does.
+	var sum int32 = 0
+	var stop int32 = first
+	var r int32 = first
+	var gap int32 = 0
+	var cum int32 = 0
+	for r < nrows {
+		gap = 0
+		if r > first {
+			gap = rgap
+		}
+		cum = sum + (port.CellsAt(cands, r) + gap)
+		if BlGridLineOk(spans, n, r+1) == 1 {
+			if cum <= room {
+				stop = r + 1
+				sum = cum
+			} else {
+				return blGridForce(stop, first, spans, n)
+			}
+		} else {
+			sum = cum
+		}
+		r += 1
+	}
+	return blGridForce(stop, first, spans, n)
+}
+
 func blGridTrackAt(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
 	// Where row `row`'s track starts in a grid's row table (D973):
 	// an explicit row's own, else the implicit row's (D975), which

@@ -2488,6 +2488,75 @@ public static class Blocklayout {
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
     }
+    public static int BlGridLineOk(nome.Port.Cells spans, int n, int r) {
+        // DORMANT (P4.11 S1): whether row line `r` is a legal break --
+        // true when no item's row span straddles it. An item occupying
+        // rows `row` through `row+rows-1` forbids every line strictly
+        // BETWEEN its first row and its one-past-last row, since a
+        // fragment boundary there would cut the item in two; `nrows`
+        // itself, and every line at or before an item's own first row,
+        // are always legal. `spans` is (row, rows) per item, two cells
+        // each, `n` of them.
+        int i = 0;
+        while (i < n) {
+            int row = nome.Port.CellsAt(spans, i * 2);
+            int rows = nome.Port.CellsAt(spans, (i * 2) + 1);
+            if (row < r) {
+                if (r < (row + rows)) {
+                    return 0;
+                }
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    internal static int BlGridForce(int stop, int first, nome.Port.Cells spans, int n) {
+        // DORMANT (P4.11 S1): forced progress at the page top, and only
+        // across a line that is itself legal -- crossing a spanning item
+        // the room cannot hold is not progress, it is a wrong answer, so
+        // a blocked first line is left unforced for the caller (S2) to
+        // defer the whole grid instead.
+        if (stop == first) {
+            if (first == 0) {
+                if (BlGridLineOk(spans, n, first + 1) == 1) {
+                    return first + 1;
+                }
+            }
+        }
+        return stop;
+    }
+    public static int BlGridStop(nome.Port.Cells cands, int nrows, int rgap, nome.Port.Cells spans, int n, int first, int room) {
+        // DORMANT (P4.11 S1): the last legal row line at or after
+        // `first` whose rows, and the gaps BETWEEN them, fit `room` --
+        // never a gap after the last row taken. `nrows` is always a
+        // legal line (`bl-grid-line-ok` never blocks it), so a grid that
+        // fits whole answers it; `bl-grid-force` says what happens at
+        // the page top when nothing does.
+        int sum = 0;
+        int stop = first;
+        int r = first;
+        int gap = 0;
+        int cum = 0;
+        while (r < nrows) {
+            gap = 0;
+            if (r > first) {
+                gap = rgap;
+            }
+            cum = sum + (nome.Port.CellsAt(cands, r) + gap);
+            if (BlGridLineOk(spans, n, r + 1) == 1) {
+                if (cum <= room) {
+                    stop = r + 1;
+                    sum = cum;
+                } else {
+                    return BlGridForce(stop, first, spans, n);
+                }
+            } else {
+                sum = cum;
+            }
+            r += 1;
+        }
+        return BlGridForce(stop, first, spans, n);
+    }
     internal static int BlGridTrackAt(nome.Port.Cells model, int gtab, int gexp, int row) {
         // Where row `row`'s track starts in a grid's row table (D973):
         // an explicit row's own, else the implicit row's (D975), which

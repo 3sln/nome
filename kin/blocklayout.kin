@@ -2957,7 +2957,68 @@
 ;; spanning step in its simplest case; then each item goes to its area's
 ;; corner, and one whose height is `auto` and whose `align-self` is
 ;; `stretch`, grid's `normal`, is made as tall as the area. `cands` holds the
-;; row heights. MONOLITHIC, as a flex container is.
+;; row heights. MONOLITHIC, as a flex container is -- `bl-grid-line-ok` and
+;; `bl-grid-stop` below are P4.11's S1, the row-break arithmetic a window
+;; will call once S2 writes it; dormant here, called by nothing yet.
+
+(defn ^:pub ^I32 bl-grid-line-ok [^Cells spans ^I32 n ^I32 r]
+  (comment "DORMANT (P4.11 S1): whether row line `r` is a legal break --")
+  (comment "true when no item's row span straddles it. An item occupying")
+  (comment "rows `row` through `row+rows-1` forbids every line strictly")
+  (comment "BETWEEN its first row and its one-past-last row, since a")
+  (comment "fragment boundary there would cut the item in two; `nrows`")
+  (comment "itself, and every line at or before an item's own first row,")
+  (comment "are always legal. `spans` is (row, rows) per item, two cells")
+  (comment "each, `n` of them.")
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 row (cells-at spans (* i 2))
+                ^I32 rows (cells-at spans (+ (* i 2) 1))]
+            (if (< row r)
+              (if (< r (+ row rows))
+                (return 0))))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^I32 bl-grid-force [^I32 stop ^I32 first ^Cells spans ^I32 n]
+  (comment "DORMANT (P4.11 S1): forced progress at the page top, and only")
+  (comment "across a line that is itself legal -- crossing a spanning item")
+  (comment "the room cannot hold is not progress, it is a wrong answer, so")
+  (comment "a blocked first line is left unforced for the caller (S2) to")
+  (comment "defer the whole grid instead.")
+  (if (== stop first)
+    (if (== first 0)
+      (if (== (bl-grid-line-ok spans n (+ first 1)) 1)
+        (return (+ first 1)))))
+  (return stop))
+
+(defn ^:pub ^I32 bl-grid-stop [^Cells cands ^I32 nrows ^I32 rgap
+                               ^Cells spans ^I32 n
+                               ^I32 first ^I32 room]
+  (comment "DORMANT (P4.11 S1): the last legal row line at or after")
+  (comment "`first` whose rows, and the gaps BETWEEN them, fit `room` --")
+  (comment "never a gap after the last row taken. `nrows` is always a")
+  (comment "legal line (`bl-grid-line-ok` never blocks it), so a grid that")
+  (comment "fits whole answers it; `bl-grid-force` says what happens at")
+  (comment "the page top when nothing does.")
+  (let [^:mut ^I32 sum 0
+        ^:mut ^I32 stop first
+        ^:mut ^I32 r first
+        ^:mut ^I32 gap 0
+        ^:mut ^I32 cum 0]
+    (while (< r nrows)
+      (do (set gap 0)
+          (if (> r first)
+            (set gap rgap))
+          (set cum (+ sum (+ (cells-at cands r) gap)))
+          (if (== (bl-grid-line-ok spans n (+ r 1)) 1)
+            (if (<= cum room)
+              (do (set stop (+ r 1))
+                  (set sum cum))
+              (return (bl-grid-force stop first spans n)))
+            (set sum cum))
+          (set r (+ r 1))))
+    (return (bl-grid-force stop first spans n))))
 
 (defn ^I32 bl-grid-track-at [^Cells model ^I32 gtab ^I32 gexp ^I32 row]
   (comment "Where row `row`'s track starts in a grid's row table (D973):")

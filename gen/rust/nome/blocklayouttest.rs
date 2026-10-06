@@ -2067,3 +2067,49 @@ fn test_a_flow_root_paragraph_contains_its_inline_floats() {
     crate::port::assert_eq(fr_child_block(frags, links, r, 0), 0, "the float at the top");
     crate::port::assert_eq(bsize(frags, r), 6400, "and the paragraph grows to hold it");
 }
+#[test]
+fn test_a_grid_breaks_where_the_rows_fit() {
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(cands, 2560);
+    crate::port::assert_eq(bl_grid_stop(cands, 3, 0, spans, 0, 0, 6400), 2, "two 40px rows fit a 100px room, the third does not");
+}
+#[test]
+fn test_a_grid_breaks_counting_the_gaps_between_taken_rows() {
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(cands, 2560);
+    crate::port::assert_eq(bl_grid_stop(cands, 3, 640, spans, 0, 0, 6400), 2, "the same two rows plus their one 10px gap is 5760, still");
+}
+#[test]
+fn test_a_grid_row_that_exactly_fills_the_room_is_taken() {
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(cands, 2560);
+    crate::port::assert_eq(bl_grid_stop(cands, 3, 640, spans, 0, 0, 5760), 2, "two rows plus their one gap is exactly 5760, taken whole");
+}
+#[test]
+fn test_a_spanning_item_forbids_the_line_that_would_cut_it() {
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(spans, 0);
+    crate::port::cells_push(spans, 2);
+    crate::port::assert_eq(bl_grid_line_ok(spans, 1, 1), 0, "line 1 cuts the spanning item");
+    crate::port::assert_eq(bl_grid_line_ok(spans, 1, 2), 1, "line 2 clears it");
+    crate::port::assert_eq(bl_grid_stop(cands, 2, 0, spans, 1, 0, 2560), 0, "0, not 1 -- the blocked line is never taken");
+}
+#[test]
+fn test_a_row_taller_than_the_room_is_still_taken_at_the_top() {
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(cands, 7000);
+    crate::port::assert_eq(bl_grid_stop(cands, 1, 0, spans, 0, 0, 6400), 1, "a single 109.375px row in a 100px room still makes progress");
+}

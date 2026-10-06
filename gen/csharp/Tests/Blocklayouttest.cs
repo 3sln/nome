@@ -2061,4 +2061,50 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 0, "the float at the top");
         nome.Port.AssertEq(Bsize(frags, r), 6400, "and the paragraph grows to hold it");
     }
+    [Xunit.Fact]
+    public static void TestAGridBreaksWhereTheRowsFit() {
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells spans = nome.Port.NewCells();
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 3, 0, spans, 0, 0, 6400), 2, "two 40px rows fit a 100px room, the third does not");
+    }
+    [Xunit.Fact]
+    public static void TestAGridBreaksCountingTheGapsBetweenTakenRows() {
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells spans = nome.Port.NewCells();
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 6400), 2, "the same two rows plus their one 10px gap is 5760, still");
+    }
+    [Xunit.Fact]
+    public static void TestAGridRowThatExactlyFillsTheRoomIsTaken() {
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells spans = nome.Port.NewCells();
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 5760), 2, "two rows plus their one gap is exactly 5760, taken whole");
+    }
+    [Xunit.Fact]
+    public static void TestASpanningItemForbidsTheLineThatWouldCutIt() {
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells spans = nome.Port.NewCells();
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(spans, 0);
+        nome.Port.CellsPush(spans, 2);
+        nome.Port.AssertEq(Blocklayout.BlGridLineOk(spans, 1, 1), 0, "line 1 cuts the spanning item");
+        nome.Port.AssertEq(Blocklayout.BlGridLineOk(spans, 1, 2), 1, "line 2 clears it");
+        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 2, 0, spans, 1, 0, 2560), 0, "0, not 1 -- the blocked line is never taken");
+    }
+    [Xunit.Fact]
+    public static void TestARowTallerThanTheRoomIsStillTakenAtTheTop() {
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells spans = nome.Port.NewCells();
+        nome.Port.CellsPush(cands, 7000);
+        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 1, 0, spans, 0, 0, 6400), 1, "a single 109.375px row in a 100px room still makes progress");
+    }
 }

@@ -43,7 +43,8 @@
                                       bl-lines-fit bm-min-inline-size bm-max-of bm-push-bounded bm-max-inline-size bl-inline-size bl-inline-offset
                                       bm-align-content bl-baselines
                                       bm-set-baselines bm-set-float bm-count
-                                      bm-set-anchor bm-anchor-line]]
+                                      bm-set-anchor bm-anchor-line
+                                      bl-grid-line-ok bl-grid-stop]]
             [nome.boxtree :refer [bf-count]]
             [nome.display :refer [ot-inline it-flow it-flow-root]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
@@ -2410,3 +2411,52 @@
                                lines heights 64000 (fr-complete))]
       (assert-eq (fr-child-block frags links r 0) 0 "the float at the top")
       (assert-eq (bsize frags r) 6400 "and the paragraph grows to hold it"))))
+
+;; ----------------------------------- grid fragmentation S1 (P4.11, dormant)
+;;
+;; `bl-grid-line-ok` and `bl-grid-stop` are the row-break arithmetic no
+;; caller reaches yet (S2 windows `bl-grid` with them) -- pure functions
+;; over a row-size array (`cands`, as `bl-grid` already builds) and a flat
+;; (row, rows) pair per spanning item (`spans`), so the laws need no box
+;; tree at all. 64 LU per CSS px throughout, matching every other fixture.
+(deftest test-a-grid-breaks-where-the-rows-fit
+  (let [^Cells cands (new-cells) ^Cells spans (new-cells)]
+    (cells-push cands 2560) (cells-push cands 2560) (cells-push cands 2560)
+    (assert-eq (bl-grid-stop cands 3 0 spans 0 0 6400) 2
+               "two 40px rows fit a 100px room, the third does not")))
+
+(deftest test-a-grid-breaks-counting-the-gaps-between-taken-rows
+  (let [^Cells cands (new-cells) ^Cells spans (new-cells)]
+    (cells-push cands 2560) (cells-push cands 2560) (cells-push cands 2560)
+    (assert-eq (bl-grid-stop cands 3 640 spans 0 0 6400) 2
+               "the same two rows plus their one 10px gap is 5760, still")))
+
+;; A GAP COUNTED ONLY BETWEEN ROWS TAKEN, never one trailing the last: the
+;; same three rows and gap exactly fill a 90px room with nothing to spare,
+;; which a gap counted before the first row or after the last would overrun.
+(deftest test-a-grid-row-that-exactly-fills-the-room-is-taken
+  (let [^Cells cands (new-cells) ^Cells spans (new-cells)]
+    (cells-push cands 2560) (cells-push cands 2560) (cells-push cands 2560)
+    (assert-eq (bl-grid-stop cands 3 640 spans 0 0 5760) 2
+               "two rows plus their one gap is exactly 5760, taken whole")))
+
+(deftest test-a-spanning-item-forbids-the-line-that-would-cut-it
+  (let [^Cells cands (new-cells) ^Cells spans (new-cells)]
+    (cells-push cands 2560) (cells-push cands 2560)
+    ;; One item at row 0, spanning 2 rows -- row 0 alone would fit a 40px
+    ;; room (so a line-ok-blind reader answers 1), but line 1 cuts the
+    ;; item in two and is not a legal break; line 2 clears it but its
+    ;; 80px does not fit, so nothing legal fits and this is not the page
+    ;; top's forced-progress case either (that only forces across a line
+    ;; that is ITSELF legal).
+    (cells-push spans 0) (cells-push spans 2)
+    (assert-eq (bl-grid-line-ok spans 1 1) 0 "line 1 cuts the spanning item")
+    (assert-eq (bl-grid-line-ok spans 1 2) 1 "line 2 clears it")
+    (assert-eq (bl-grid-stop cands 2 0 spans 1 0 2560) 0
+               "0, not 1 -- the blocked line is never taken")))
+
+(deftest test-a-row-taller-than-the-room-is-still-taken-at-the-top
+  (let [^Cells cands (new-cells) ^Cells spans (new-cells)]
+    (cells-push cands 7000)
+    (assert-eq (bl-grid-stop cands 1 0 spans 0 0 6400) 1
+               "a single 109.375px row in a 100px room still makes progress")))
