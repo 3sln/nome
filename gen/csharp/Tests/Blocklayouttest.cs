@@ -2068,7 +2068,7 @@ public static class Blocklayouttest {
         nome.Port.CellsPush(cands, 2560);
         nome.Port.CellsPush(cands, 2560);
         nome.Port.CellsPush(cands, 2560);
-        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 3, 0, spans, 0, 0, 6400), 2, "two 40px rows fit a 100px room, the third does not");
+        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 3, 0, spans, 0, 0, 0, 6400, 0), 2, "two 40px rows fit a 100px room, the third does not");
     }
     [Xunit.Fact]
     public static void TestAGridBreaksCountingTheGapsBetweenTakenRows() {
@@ -2077,7 +2077,7 @@ public static class Blocklayouttest {
         nome.Port.CellsPush(cands, 2560);
         nome.Port.CellsPush(cands, 2560);
         nome.Port.CellsPush(cands, 2560);
-        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 6400), 2, "the same two rows plus their one 10px gap is 5760, still");
+        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 0, 6400, 0), 2, "the same two rows plus their one 10px gap is 5760, still");
     }
     [Xunit.Fact]
     public static void TestAGridRowThatExactlyFillsTheRoomIsTaken() {
@@ -2086,7 +2086,7 @@ public static class Blocklayouttest {
         nome.Port.CellsPush(cands, 2560);
         nome.Port.CellsPush(cands, 2560);
         nome.Port.CellsPush(cands, 2560);
-        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 5760), 2, "two rows plus their one gap is exactly 5760, taken whole");
+        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 0, 5760, 0), 2, "two rows plus their one gap is exactly 5760, taken whole");
     }
     [Xunit.Fact]
     public static void TestASpanningItemForbidsTheLineThatWouldCutIt() {
@@ -2096,15 +2096,122 @@ public static class Blocklayouttest {
         nome.Port.CellsPush(cands, 2560);
         nome.Port.CellsPush(spans, 0);
         nome.Port.CellsPush(spans, 2);
-        nome.Port.AssertEq(Blocklayout.BlGridLineOk(spans, 1, 1), 0, "line 1 cuts the spanning item");
-        nome.Port.AssertEq(Blocklayout.BlGridLineOk(spans, 1, 2), 1, "line 2 clears it");
-        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 2, 0, spans, 1, 0, 2560), 0, "0, not 1 -- the blocked line is never taken");
+        nome.Port.AssertEq(Blocklayout.BlGridLineOk(spans, 0, 1, 1), 0, "line 1 cuts the spanning item");
+        nome.Port.AssertEq(Blocklayout.BlGridLineOk(spans, 0, 1, 2), 1, "line 2 clears it");
+        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 2, 0, spans, 0, 1, 0, 2560, 1), 0, "0, not 1 -- the blocked line is never taken");
     }
     [Xunit.Fact]
     public static void TestARowTallerThanTheRoomIsStillTakenAtTheTop() {
         nome.Port.Cells cands = nome.Port.NewCells();
         nome.Port.Cells spans = nome.Port.NewCells();
         nome.Port.CellsPush(cands, 7000);
-        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 1, 0, spans, 0, 0, 6400), 1, "a single 109.375px row in a 100px room still makes progress");
+        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 1, 0, spans, 0, 0, 0, 6400, 1), 1, "a single 109.375px row in a 100px room still makes progress");
+    }
+    [Xunit.Fact]
+    public static void TestARowTallerThanTheRoomBelowOtherContentIsNotForced() {
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells spans = nome.Port.NewCells();
+        nome.Port.CellsPush(cands, 7000);
+        nome.Port.AssertEq(Blocklayout.BlGridStop(cands, 1, 0, spans, 0, 0, 0, 6400, 0), 0, "away from the page top nothing is forced: the grid moves");
+    }
+    internal static int PushGrid(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells kids, int n, int h) {
+        PushBox(boxes, facts, model, 0, n, Lu.LuNone(), 0, 0, 640, 640, 0, 0, 1, 1, 1, 0);
+        nome.Port.CellsSet(boxes, Boxtree.BfInner(), Display.ItGrid());
+        int i = 0;
+        int row = 0;
+        int col = 0;
+        while (i < n) {
+            PushBoxInline(boxes, facts, model, 0, 0, 6400, 0, 0, 0, 0, 0, 1, h, 0);
+            Blocklayout.BmSetGridLines(model, i + 1, col * 6400, row, 1, 6400);
+            PushKid(kids, i + 1);
+            col += 1;
+            if (col == 2) {
+                col = 0;
+                row += 1;
+            }
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int LayGrid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells tokens, int room) {
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        return Blocklayout.BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, nome.Port.NewCells(), nome.Port.NewCells(), tokens, nome.Port.NewCells(), nome.Port.NewCells(), 0, 12800, room, Wm.WmHorizontalTb(), Wm.WmLtr());
+    }
+    [Xunit.Fact]
+    public static void TestAGridLaysOutTheRowsThatFit() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        PushGrid(boxes, facts, model, kids, 6, 2560);
+        int r = LayGrid(frags, links, results, boxes, kids, facts, model, nome.Port.NewCells(), 6400);
+        nome.Port.AssertEq(Bsize(frags, r), 5760, "10px edge and two 40px rows");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 4, "the first two rows' items");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 2, "and the token is ROW 2");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 2), 3200, "row 1 sits below the edge and row 0");
+        nome.Port.AssertEq(Fragment.FrCount(frags), 5, "and no unlinked item fragment is left behind");
+    }
+    [Xunit.Fact]
+    public static void TestAResumedGridLaysOutOnlyItsWindow() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        PushGrid(boxes, facts, model, kids, 6, 2560);
+        nome.Port.CellsPush(tokens, 2);
+        int r = LayGrid(frags, links, results, boxes, kids, facts, model, tokens, 6400);
+        nome.Port.AssertEq(Bsize(frags, r), 3200, "one 40px row and the 10px end edge");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 2, "row 2's items alone");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), Fragment.FrComplete(), "and it finishes");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 0, "at the fragment's top: the rows above are on another page");
+        int c0 = Fragment.FrChild(frags, links, r, 0);
+        nome.Port.AssertEq(Fragment.FrAt(frags, c0, Fragment.FfBox()), 5, "the first item is item 5");
+        nome.Port.AssertEq(Fragment.FrFirstOf(frags, 1), -1, "item 1 has no fragment on this page at all");
+        nome.Port.AssertEq(Fragment.FrCount(frags), 3, "two items and the grid");
+    }
+    [Xunit.Fact]
+    public static void TestAGridNothingOfWhichFitsAnswersItselfWhole() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        PushGrid(boxes, facts, model, kids, 6, 2560);
+        int r = LayGrid(frags, links, results, boxes, kids, facts, model, nome.Port.NewCells(), 2000);
+        nome.Port.AssertEq(Bsize(frags, r), 8960, "both edges and all three rows");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 6, "every item");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), Fragment.FrComplete(), "complete");
+    }
+    [Xunit.Fact]
+    public static void TestAGridAtThePageTopTakesOneRowAnyway() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        PushGrid(boxes, facts, model, kids, 6, 2560);
+        int b = 0;
+        while (b < 7) {
+            nome.Port.CellsPush(tokens, Fragment.FrComplete());
+            b += 1;
+        }
+        nome.Port.CellsPush(tokens, 2000);
+        int r = LayGrid(frags, links, results, boxes, kids, facts, model, tokens, 2000);
+        nome.Port.AssertEq(Bsize(frags, r), 3200, "the start edge and one row, overflowing");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 1, "and row 1 next");
     }
 }

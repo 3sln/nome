@@ -2687,19 +2687,19 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	return frag
 }
 
-func BlGridLineOk(spans *port.Cells, n int32, r int32) int32 {
-	// DORMANT (P4.11 S1): whether row line `r` is a legal break --
-	// true when no item's row span straddles it. An item occupying
-	// rows `row` through `row+rows-1` forbids every line strictly
-	// BETWEEN its first row and its one-past-last row, since a
-	// fragment boundary there would cut the item in two; `nrows`
-	// itself, and every line at or before an item's own first row,
-	// are always legal. `spans` is (row, rows) per item, two cells
-	// each, `n` of them.
+func BlGridLineOk(spans *port.Cells, sbase int32, n int32, r int32) int32 {
+	// P4.11 S1: whether row line `r` is a legal break -- true when
+	// no item's row span straddles it. An item occupying rows `row`
+	// through `row+rows-1` forbids every line strictly BETWEEN its
+	// first row and its one-past-last row, since a fragment boundary
+	// there would cut the item in two; `nrows` itself, and every line
+	// at or before an item's own first row, are always legal. `spans`
+	// is (row, rows) per item, two cells each, `n` of them, from cell
+	// `sbase` on (S2: `bl-grid` writes them on top of `kidbuf`).
 	var i int32 = 0
 	for i < n {
-		var row int32 = port.CellsAt(spans, i*2)
-		var rows int32 = port.CellsAt(spans, (i*2)+1)
+		var row int32 = port.CellsAt(spans, sbase+(i*2))
+		var rows int32 = port.CellsAt(spans, sbase+((i*2)+1))
 		if row < r {
 			if r < (row + rows) {
 				return 0
@@ -2710,15 +2710,18 @@ func BlGridLineOk(spans *port.Cells, n int32, r int32) int32 {
 	return 1
 }
 
-func blGridForce(stop int32, first int32, spans *port.Cells, n int32) int32 {
-	// DORMANT (P4.11 S1): forced progress at the page top, and only
-	// across a line that is itself legal -- crossing a spanning item
-	// the room cannot hold is not progress, it is a wrong answer, so
-	// a blocked first line is left unforced for the caller (S2) to
-	// defer the whole grid instead.
+func blGridForce(stop int32, first int32, spans *port.Cells, sbase int32, n int32, top int32) int32 {
+	// P4.11 S1: forced progress at the page top, and only across a
+	// line that is itself legal -- crossing a spanning item the room
+	// cannot hold is not progress, it is a wrong answer, so a blocked
+	// first line is left unforced for `bl-grid` to take the whole
+	// grid instead. `top` IS THE CALLER'S (S2): S1 read `first == 0`
+	// as the page top, which is wrong both ways -- a resumed grid
+	// (first > 0) is always at the top of its page, and a grid's
+	// first fragment under earlier content is not.
 	if stop == first {
-		if first == 0 {
-			if BlGridLineOk(spans, n, first+1) == 1 {
+		if top == 1 {
+			if BlGridLineOk(spans, sbase, n, first+1) == 1 {
 				return first + 1
 			}
 		}
@@ -2726,13 +2729,13 @@ func blGridForce(stop int32, first int32, spans *port.Cells, n int32) int32 {
 	return stop
 }
 
-func BlGridStop(cands *port.Cells, nrows int32, rgap int32, spans *port.Cells, n int32, first int32, room int32) int32 {
-	// DORMANT (P4.11 S1): the last legal row line at or after
-	// `first` whose rows, and the gaps BETWEEN them, fit `room` --
-	// never a gap after the last row taken. `nrows` is always a
-	// legal line (`bl-grid-line-ok` never blocks it), so a grid that
-	// fits whole answers it; `bl-grid-force` says what happens at
-	// the page top when nothing does.
+func BlGridStop(cands *port.Cells, nrows int32, rgap int32, spans *port.Cells, sbase int32, n int32, first int32, room int32, top int32) int32 {
+	// P4.11 S1: the last legal row line at or after `first` whose
+	// rows, and the gaps BETWEEN them, fit `room` -- never a gap
+	// after the last row taken. `nrows` is always a legal line
+	// (`bl-grid-line-ok` never blocks it), so a grid that fits whole
+	// answers it; `bl-grid-force` says what happens at the page top
+	// (`top` 1) when nothing does.
 	var sum int32 = 0
 	var stop int32 = first
 	var r int32 = first
@@ -2744,19 +2747,19 @@ func BlGridStop(cands *port.Cells, nrows int32, rgap int32, spans *port.Cells, n
 			gap = rgap
 		}
 		cum = sum + (port.CellsAt(cands, r) + gap)
-		if BlGridLineOk(spans, n, r+1) == 1 {
+		if BlGridLineOk(spans, sbase, n, r+1) == 1 {
 			if cum <= room {
 				stop = r + 1
 				sum = cum
 			} else {
-				return blGridForce(stop, first, spans, n)
+				return blGridForce(stop, first, spans, sbase, n, top)
 			}
 		} else {
 			sum = cum
 		}
 		r += 1
 	}
-	return blGridForce(stop, first, spans, n)
+	return blGridForce(stop, first, spans, sbase, n, top)
 }
 
 func blGridTrackAt(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
@@ -2799,15 +2802,24 @@ func blGridRowCollapsed(model *port.Cells, gtab int32, gexp int32, row int32) in
 	return port.CellsAt(model, ((gtab+1)+(gexp*4))+(4+row))
 }
 
-func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, mode int32, dir int32) int32 {
+func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
 	var isize int32 = BlInlineSize(model, box, avail, dir)
 	var inner int32 = blContentAvail(model, box, isize)
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var kmark int32 = port.CellsLen(kidbuf)
 	var rgap int32 = BmAt(model, box, BmCrossGap())
 	var eis int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))
-	var ebs int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()))
-	var ebe int32 = lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()))
+	var resumed int32 = BlResumed(tokens, box)
+	var r0 int32 = BlResume(tokens, box)
+	var ebs int32 = BlEdgeStart(model, brk, box, resumed)
+	var pageroom int32 = BlPageRoom(tokens, boxes)
+	var emarkF int32 = port.CellsLen(frags)
+	var emarkL int32 = port.CellsLen(links)
+	var emarkR int32 = port.CellsLen(results)
+	var stop int32 = 0
+	var ibase int32 = kmark
+	var linked int32 = 0
+	var shift int32 = 0
 	var count int32 = 0
 	var nrows int32 = 0
 	var gtab int32 = BmAt(model, box, BmGridRowtab())
@@ -2992,10 +3004,108 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		}
 		ar += 1
 	}
+	// THE WINDOW (P4.11 S2): the rows from `r0` to the last legal
+	// line whose rows and inner gaps fit the room after the start
+	// edge -- every row, with no room. The items' row spans go on
+	// top of `kidbuf` for `bl-grid-stop` and come off again.
+	stop = nrows
+	if room != lu.LuNone() {
+		var sbase int32 = port.CellsLen(kidbuf)
+		var rowroom int32 = blCloneRoom(model, brk, box, room) - ebs
+		var attop int32 = resumed
+		var si int32 = 0
+		// AT THE PAGE TOP: a continuation always is, and a first
+		// fragment is when it has the whole page's room.
+		if pageroom != lu.LuNone() {
+			if room >= pageroom {
+				attop = 1
+			}
+		}
+		for si < count {
+			var sf int32 = port.CellsAt(kidbuf, kmark+(si*3))
+			var sk int32 = fragment.FrAt(frags, sf, fragment.FfBox())
+			port.CellsPush(kidbuf, BmAt(model, sk, BmGridRow()))
+			port.CellsPush(kidbuf, BmAt(model, sk, BmGridRows()))
+			si += 1
+		}
+		stop = BlGridStop(cands, nrows, rgap, kidbuf, sbase, count, r0, rowroom, attop)
+		port.CellsDrop(kidbuf, sbase)
+	}
+	// NOTHING FITS: the whole rest of the grid, complete. Below other
+	// content that is the grid laid out as if unfragmented, which
+	// the parent's `bl-defer` then moves to the next page whole; at
+	// the top it is a row too tall for any page, or a spanning item
+	// the page cannot hold, and it overflows as monolithic content
+	// does.
+	if stop == r0 {
+		stop = nrows
+	}
+	linked = count
+	var windowed int32 = 0
+	if r0 > 0 {
+		windowed = 1
+	}
+	if stop < nrows {
+		windowed = 1
+	}
+	// A WINDOW LINKS ONLY ITS OWN ITEMS, and an item laid out to
+	// size the rows that is NOT in it must not be left behind as
+	// an unlinked fragment row: `fr-first-of` would find it first
+	// and §2.2.1's state would read the item as on no page. So
+	// everything the sizing pass laid out is dropped and the
+	// window's items are laid out again -- pure, so identically
+	// -- with the row sizes set aside on `kidbuf` meanwhile,
+	// since an item's own layout may use `cands`.
+	if windowed == 1 {
+		var ncands int32 = port.CellsLen(cands)
+		var ci int32 = 0
+		var wk int32 = 0
+		port.CellsDrop(frags, emarkF)
+		port.CellsDrop(links, emarkL)
+		port.CellsDrop(results, emarkR)
+		port.CellsDrop(kidbuf, kmark)
+		for ci < ncands {
+			port.CellsPush(kidbuf, port.CellsAt(cands, ci))
+			ci += 1
+		}
+		ibase = port.CellsLen(kidbuf)
+		linked = 0
+		for wk < n {
+			var wkid int32 = boxtree.BxKid(boxes, kids, box, wk)
+			if adjoin.AfAt(facts, wkid, adjoin.AfFlow()) == 1 {
+				var wrow int32 = BmAt(model, wkid, BmGridRow())
+				if wrow >= r0 {
+					if wrow < stop {
+						var wf int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+						blBuffer(kidbuf, wf, 0, 0)
+						linked += 1
+					}
+				}
+			}
+			wk += 1
+		}
+		port.CellsDrop(cands, 0)
+		ci = 0
+		for ci < ncands {
+			port.CellsPush(cands, port.CellsAt(kidbuf, kmark+ci))
+			ci += 1
+		}
+		// AND THE WINDOW STARTS AT ITS FIRST ROW: everything above
+		// it, the gap before it included -- a gap at a break is
+		// truncated, as a margin is (css-grid-2 §13).
+		var sj int32 = 0
+		for sj < r0 {
+			if blGridRowCollapsed(model, gtab, gexp, sj) == 0 {
+				shift += rgap
+			}
+			shift += port.CellsAt(cands, sj)
+			sj += 1
+		}
+	}
 	// THE ITEMS, each to its area's corner, stretched where it may be.
 	var q int32 = 0
-	for q < count {
-		var fq int32 = port.CellsAt(kidbuf, kmark+(q*3))
+	for q < linked {
+		var fq int32 = port.CellsAt(kidbuf, ibase+(q*3))
 		var kq int32 = fragment.FrAt(frags, fq, fragment.FfBox())
 		var row int32 = BmAt(model, kq, BmGridRow())
 		var rows int32 = BmAt(model, kq, BmGridRows())
@@ -3035,14 +3145,18 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		if al == flexcross.CaCenter() {
 			y += spare / 2
 		}
-		port.CellsSet(kidbuf, (kmark+(q*3))+1, eis+(BmAt(model, kq, BmGridX())+BlMargin(BmAt(model, kq, BmMarginInlineStart()))))
-		port.CellsSet(kidbuf, (kmark+(q*3))+2, ebs+(y+top))
+		port.CellsSet(kidbuf, (ibase+(q*3))+1, eis+(BmAt(model, kq, BmGridX())+BlMargin(BmAt(model, kq, BmMarginInlineStart()))))
+		port.CellsSet(kidbuf, (ibase+(q*3))+2, ebs+((y-shift)+top))
 		q += 1
 	}
+	// THE CONTENT IS THE WINDOW'S ROWS and the gaps between them;
+	// a definite height is the whole grid's, so only an unbroken
+	// grid takes it.
 	var content int32 = 0
-	var rr int32 = 0
+	var rr int32 = r0
 	var seen int32 = 0
-	for rr < nrows {
+	var out int32 = fragment.FrComplete()
+	for rr < stop {
 		content += port.CellsAt(cands, rr)
 		if blGridRowCollapsed(model, gtab, gexp, rr) == 0 {
 			if seen > 0 {
@@ -3052,13 +3166,22 @@ func blGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 		}
 		rr += 1
 	}
-	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
-		if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
-			content = BmAt(model, box, BmBlockSize())
+	if stop < nrows {
+		out = stop
+	}
+	if r0 == 0 {
+		if out == fragment.FrComplete() {
+			if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+				if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+					content = BmAt(model, box, BmBlockSize())
+				}
+			}
 		}
 	}
-	var span int32 = blFlush(links, kidbuf, kmark)
-	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	var span int32 = blFlush(links, kidbuf, ibase)
+	var ebe int32 = blEdgeEnd(model, brk, box, out)
+	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
+	port.CellsDrop(kidbuf, kmark)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
 }
@@ -3067,7 +3190,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	// A FLEX ROW IS ITS OWN ALGORITHM (D946).
 	// AND A GRID IS ITS OWN ALGORITHM TOO (D951).
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItGrid() {
-		return blGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir)
+		return BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, lu.LuNone(), mode, dir)
 	}
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
 		var fdir int32 = BmAt(model, box, BmFlexDir())

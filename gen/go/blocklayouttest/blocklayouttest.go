@@ -6,6 +6,7 @@ package blocklayouttest
 import (
 	"nome/adjoin"
 	"nome/blocklayout"
+	"nome/boxtree"
 	"nome/breaks"
 	"nome/display"
 	"nome/floats"
@@ -2111,7 +2112,7 @@ func TestAGridBreaksWhereTheRowsFit(t *testing.T) {
 	port.CellsPush(cands, 2560)
 	port.CellsPush(cands, 2560)
 	port.CellsPush(cands, 2560)
-	port.AssertEq(t, blocklayout.BlGridStop(cands, 3, 0, spans, 0, 0, 6400), 2, "two 40px rows fit a 100px room, the third does not")
+	port.AssertEq(t, blocklayout.BlGridStop(cands, 3, 0, spans, 0, 0, 0, 6400, 0), 2, "two 40px rows fit a 100px room, the third does not")
 }
 
 func TestAGridBreaksCountingTheGapsBetweenTakenRows(t *testing.T) {
@@ -2120,7 +2121,7 @@ func TestAGridBreaksCountingTheGapsBetweenTakenRows(t *testing.T) {
 	port.CellsPush(cands, 2560)
 	port.CellsPush(cands, 2560)
 	port.CellsPush(cands, 2560)
-	port.AssertEq(t, blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 6400), 2, "the same two rows plus their one 10px gap is 5760, still")
+	port.AssertEq(t, blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 0, 6400, 0), 2, "the same two rows plus their one 10px gap is 5760, still")
 }
 
 func TestAGridRowThatExactlyFillsTheRoomIsTaken(t *testing.T) {
@@ -2129,7 +2130,7 @@ func TestAGridRowThatExactlyFillsTheRoomIsTaken(t *testing.T) {
 	port.CellsPush(cands, 2560)
 	port.CellsPush(cands, 2560)
 	port.CellsPush(cands, 2560)
-	port.AssertEq(t, blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 5760), 2, "two rows plus their one gap is exactly 5760, taken whole")
+	port.AssertEq(t, blocklayout.BlGridStop(cands, 3, 640, spans, 0, 0, 0, 5760, 0), 2, "two rows plus their one gap is exactly 5760, taken whole")
 }
 
 func TestASpanningItemForbidsTheLineThatWouldCutIt(t *testing.T) {
@@ -2139,14 +2140,123 @@ func TestASpanningItemForbidsTheLineThatWouldCutIt(t *testing.T) {
 	port.CellsPush(cands, 2560)
 	port.CellsPush(spans, 0)
 	port.CellsPush(spans, 2)
-	port.AssertEq(t, blocklayout.BlGridLineOk(spans, 1, 1), 0, "line 1 cuts the spanning item")
-	port.AssertEq(t, blocklayout.BlGridLineOk(spans, 1, 2), 1, "line 2 clears it")
-	port.AssertEq(t, blocklayout.BlGridStop(cands, 2, 0, spans, 1, 0, 2560), 0, "0, not 1 -- the blocked line is never taken")
+	port.AssertEq(t, blocklayout.BlGridLineOk(spans, 0, 1, 1), 0, "line 1 cuts the spanning item")
+	port.AssertEq(t, blocklayout.BlGridLineOk(spans, 0, 1, 2), 1, "line 2 clears it")
+	port.AssertEq(t, blocklayout.BlGridStop(cands, 2, 0, spans, 0, 1, 0, 2560, 1), 0, "0, not 1 -- the blocked line is never taken")
 }
 
 func TestARowTallerThanTheRoomIsStillTakenAtTheTop(t *testing.T) {
 	var cands *port.Cells = port.NewCells()
 	var spans *port.Cells = port.NewCells()
 	port.CellsPush(cands, 7000)
-	port.AssertEq(t, blocklayout.BlGridStop(cands, 1, 0, spans, 0, 0, 6400), 1, "a single 109.375px row in a 100px room still makes progress")
+	port.AssertEq(t, blocklayout.BlGridStop(cands, 1, 0, spans, 0, 0, 0, 6400, 1), 1, "a single 109.375px row in a 100px room still makes progress")
+}
+
+func TestARowTallerThanTheRoomBelowOtherContentIsNotForced(t *testing.T) {
+	var cands *port.Cells = port.NewCells()
+	var spans *port.Cells = port.NewCells()
+	port.CellsPush(cands, 7000)
+	port.AssertEq(t, blocklayout.BlGridStop(cands, 1, 0, spans, 0, 0, 0, 6400, 0), 0, "away from the page top nothing is forced: the grid moves")
+}
+
+func pushGrid(boxes *port.Cells, facts *port.Cells, model *port.Cells, kids *port.Cells, n int32, h int32) int32 {
+	pushBox(boxes, facts, model, 0, n, lu.LuNone(), 0, 0, 640, 640, 0, 0, 1, 1, 1, 0)
+	port.CellsSet(boxes, boxtree.BfInner(), display.ItGrid())
+	var i int32 = 0
+	var row int32 = 0
+	var col int32 = 0
+	for i < n {
+		pushBoxInline(boxes, facts, model, 0, 0, 6400, 0, 0, 0, 0, 0, 1, h, 0)
+		blocklayout.BmSetGridLines(model, i+1, col*6400, row, 1, 6400)
+		pushKid(kids, i+1)
+		col += 1
+		if col == 2 {
+			col = 0
+			row += 1
+		}
+		i += 1
+	}
+	return 0
+}
+
+func layGrid(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, tokens *port.Cells, room int32) int32 {
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	return blocklayout.BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, port.NewCells(), port.NewCells(), tokens, port.NewCells(), port.NewCells(), 0, 12800, room, wm.WmHorizontalTb(), wm.WmLtr())
+}
+
+func TestAGridLaysOutTheRowsThatFit(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	pushGrid(boxes, facts, model, kids, 6, 2560)
+	var r int32 = layGrid(frags, links, results, boxes, kids, facts, model, port.NewCells(), 6400)
+	port.AssertEq(t, bsize(frags, r), 5760, "10px edge and two 40px rows")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 4, "the first two rows' items")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 2, "and the token is ROW 2")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 2), 3200, "row 1 sits below the edge and row 0")
+	port.AssertEq(t, fragment.FrCount(frags), 5, "and no unlinked item fragment is left behind")
+}
+
+func TestAResumedGridLaysOutOnlyItsWindow(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	pushGrid(boxes, facts, model, kids, 6, 2560)
+	port.CellsPush(tokens, 2)
+	var r int32 = layGrid(frags, links, results, boxes, kids, facts, model, tokens, 6400)
+	port.AssertEq(t, bsize(frags, r), 3200, "one 40px row and the 10px end edge")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 2, "row 2's items alone")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), fragment.FrComplete(), "and it finishes")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 0), 0, "at the fragment's top: the rows above are on another page")
+	var c0 int32 = fragment.FrChild(frags, links, r, 0)
+	port.AssertEq(t, fragment.FrAt(frags, c0, fragment.FfBox()), 5, "the first item is item 5")
+	port.AssertEq(t, fragment.FrFirstOf(frags, 1), -1, "item 1 has no fragment on this page at all")
+	port.AssertEq(t, fragment.FrCount(frags), 3, "two items and the grid")
+}
+
+func TestAGridNothingOfWhichFitsAnswersItselfWhole(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	pushGrid(boxes, facts, model, kids, 6, 2560)
+	var r int32 = layGrid(frags, links, results, boxes, kids, facts, model, port.NewCells(), 2000)
+	port.AssertEq(t, bsize(frags, r), 8960, "both edges and all three rows")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 6, "every item")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), fragment.FrComplete(), "complete")
+}
+
+func TestAGridAtThePageTopTakesOneRowAnyway(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	pushGrid(boxes, facts, model, kids, 6, 2560)
+	var b int32 = 0
+	for b < 7 {
+		port.CellsPush(tokens, fragment.FrComplete())
+		b += 1
+	}
+	port.CellsPush(tokens, 2000)
+	var r int32 = layGrid(frags, links, results, boxes, kids, facts, model, tokens, 2000)
+	port.AssertEq(t, bsize(frags, r), 3200, "the start edge and one row, overflowing")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 1, "and row 1 next")
 }

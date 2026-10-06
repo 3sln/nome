@@ -2488,19 +2488,19 @@ public static class Blocklayout {
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
     }
-    public static int BlGridLineOk(nome.Port.Cells spans, int n, int r) {
-        // DORMANT (P4.11 S1): whether row line `r` is a legal break --
-        // true when no item's row span straddles it. An item occupying
-        // rows `row` through `row+rows-1` forbids every line strictly
-        // BETWEEN its first row and its one-past-last row, since a
-        // fragment boundary there would cut the item in two; `nrows`
-        // itself, and every line at or before an item's own first row,
-        // are always legal. `spans` is (row, rows) per item, two cells
-        // each, `n` of them.
+    public static int BlGridLineOk(nome.Port.Cells spans, int sbase, int n, int r) {
+        // P4.11 S1: whether row line `r` is a legal break -- true when
+        // no item's row span straddles it. An item occupying rows `row`
+        // through `row+rows-1` forbids every line strictly BETWEEN its
+        // first row and its one-past-last row, since a fragment boundary
+        // there would cut the item in two; `nrows` itself, and every line
+        // at or before an item's own first row, are always legal. `spans`
+        // is (row, rows) per item, two cells each, `n` of them, from cell
+        // `sbase` on (S2: `bl-grid` writes them on top of `kidbuf`).
         int i = 0;
         while (i < n) {
-            int row = nome.Port.CellsAt(spans, i * 2);
-            int rows = nome.Port.CellsAt(spans, (i * 2) + 1);
+            int row = nome.Port.CellsAt(spans, sbase + (i * 2));
+            int rows = nome.Port.CellsAt(spans, sbase + ((i * 2) + 1));
             if (row < r) {
                 if (r < (row + rows)) {
                     return 0;
@@ -2510,28 +2510,31 @@ public static class Blocklayout {
         }
         return 1;
     }
-    internal static int BlGridForce(int stop, int first, nome.Port.Cells spans, int n) {
-        // DORMANT (P4.11 S1): forced progress at the page top, and only
-        // across a line that is itself legal -- crossing a spanning item
-        // the room cannot hold is not progress, it is a wrong answer, so
-        // a blocked first line is left unforced for the caller (S2) to
-        // defer the whole grid instead.
+    internal static int BlGridForce(int stop, int first, nome.Port.Cells spans, int sbase, int n, int top) {
+        // P4.11 S1: forced progress at the page top, and only across a
+        // line that is itself legal -- crossing a spanning item the room
+        // cannot hold is not progress, it is a wrong answer, so a blocked
+        // first line is left unforced for `bl-grid` to take the whole
+        // grid instead. `top` IS THE CALLER'S (S2): S1 read `first == 0`
+        // as the page top, which is wrong both ways -- a resumed grid
+        // (first > 0) is always at the top of its page, and a grid's
+        // first fragment under earlier content is not.
         if (stop == first) {
-            if (first == 0) {
-                if (BlGridLineOk(spans, n, first + 1) == 1) {
+            if (top == 1) {
+                if (BlGridLineOk(spans, sbase, n, first + 1) == 1) {
                     return first + 1;
                 }
             }
         }
         return stop;
     }
-    public static int BlGridStop(nome.Port.Cells cands, int nrows, int rgap, nome.Port.Cells spans, int n, int first, int room) {
-        // DORMANT (P4.11 S1): the last legal row line at or after
-        // `first` whose rows, and the gaps BETWEEN them, fit `room` --
-        // never a gap after the last row taken. `nrows` is always a
-        // legal line (`bl-grid-line-ok` never blocks it), so a grid that
-        // fits whole answers it; `bl-grid-force` says what happens at
-        // the page top when nothing does.
+    public static int BlGridStop(nome.Port.Cells cands, int nrows, int rgap, nome.Port.Cells spans, int sbase, int n, int first, int room, int top) {
+        // P4.11 S1: the last legal row line at or after `first` whose
+        // rows, and the gaps BETWEEN them, fit `room` -- never a gap
+        // after the last row taken. `nrows` is always a legal line
+        // (`bl-grid-line-ok` never blocks it), so a grid that fits whole
+        // answers it; `bl-grid-force` says what happens at the page top
+        // (`top` 1) when nothing does.
         int sum = 0;
         int stop = first;
         int r = first;
@@ -2543,19 +2546,19 @@ public static class Blocklayout {
                 gap = rgap;
             }
             cum = sum + (nome.Port.CellsAt(cands, r) + gap);
-            if (BlGridLineOk(spans, n, r + 1) == 1) {
+            if (BlGridLineOk(spans, sbase, n, r + 1) == 1) {
                 if (cum <= room) {
                     stop = r + 1;
                     sum = cum;
                 } else {
-                    return BlGridForce(stop, first, spans, n);
+                    return BlGridForce(stop, first, spans, sbase, n, top);
                 }
             } else {
                 sum = cum;
             }
             r += 1;
         }
-        return BlGridForce(stop, first, spans, n);
+        return BlGridForce(stop, first, spans, sbase, n, top);
     }
     internal static int BlGridTrackAt(nome.Port.Cells model, int gtab, int gexp, int row) {
         // Where row `row`'s track starts in a grid's row table (D973):
@@ -2594,15 +2597,24 @@ public static class Blocklayout {
         }
         return nome.Port.CellsAt(model, ((gtab + 1) + (gexp * 4)) + (4 + row));
     }
-    internal static int BlGrid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int mode, int dir) {
+    public static int BlGrid(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells struts, nome.Port.Cells kidbuf, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells cands, nome.Port.Cells model, nome.Port.Cells flts, nome.Port.Cells brk, nome.Port.Cells lines, nome.Port.Cells tokens, nome.Port.Cells intr, nome.Port.Cells heights, int box, int avail, int room, int mode, int dir) {
         int isize = BlInlineSize(model, box, avail, dir);
         int inner = BlContentAvail(model, box, isize);
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
         int kmark = nome.Port.CellsLen(kidbuf);
         int rgap = BmAt(model, box, BmCrossGap());
         int eis = Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()));
-        int ebs = Lu.LuClamp(BmAt(model, box, BmEdgesBlockStart()));
-        int ebe = Lu.LuClamp(BmAt(model, box, BmEdgesBlockEnd()));
+        int resumed = BlResumed(tokens, box);
+        int r0 = BlResume(tokens, box);
+        int ebs = BlEdgeStart(model, brk, box, resumed);
+        int pageroom = BlPageRoom(tokens, boxes);
+        int emarkF = nome.Port.CellsLen(frags);
+        int emarkL = nome.Port.CellsLen(links);
+        int emarkR = nome.Port.CellsLen(results);
+        int stop = 0;
+        int ibase = kmark;
+        int linked = 0;
+        int shift = 0;
         int count = 0;
         int nrows = 0;
         int gtab = BmAt(model, box, BmGridRowtab());
@@ -2787,10 +2799,108 @@ public static class Blocklayout {
             }
             ar += 1;
         }
+        // THE WINDOW (P4.11 S2): the rows from `r0` to the last legal
+        // line whose rows and inner gaps fit the room after the start
+        // edge -- every row, with no room. The items' row spans go on
+        // top of `kidbuf` for `bl-grid-stop` and come off again.
+        stop = nrows;
+        if (room != Lu.LuNone()) {
+            int sbase = nome.Port.CellsLen(kidbuf);
+            int rowroom = BlCloneRoom(model, brk, box, room) - ebs;
+            int attop = resumed;
+            int si = 0;
+            // AT THE PAGE TOP: a continuation always is, and a first
+            // fragment is when it has the whole page's room.
+            if (pageroom != Lu.LuNone()) {
+                if (room >= pageroom) {
+                    attop = 1;
+                }
+            }
+            while (si < count) {
+                int sf = nome.Port.CellsAt(kidbuf, kmark + (si * 3));
+                int sk = Fragment.FrAt(frags, sf, Fragment.FfBox());
+                nome.Port.CellsPush(kidbuf, BmAt(model, sk, BmGridRow()));
+                nome.Port.CellsPush(kidbuf, BmAt(model, sk, BmGridRows()));
+                si += 1;
+            }
+            stop = BlGridStop(cands, nrows, rgap, kidbuf, sbase, count, r0, rowroom, attop);
+            nome.Port.CellsDrop(kidbuf, sbase);
+        }
+        // NOTHING FITS: the whole rest of the grid, complete. Below other
+        // content that is the grid laid out as if unfragmented, which
+        // the parent's `bl-defer` then moves to the next page whole; at
+        // the top it is a row too tall for any page, or a spanning item
+        // the page cannot hold, and it overflows as monolithic content
+        // does.
+        if (stop == r0) {
+            stop = nrows;
+        }
+        linked = count;
+        int windowed = 0;
+        if (r0 > 0) {
+            windowed = 1;
+        }
+        if (stop < nrows) {
+            windowed = 1;
+        }
+        // A WINDOW LINKS ONLY ITS OWN ITEMS, and an item laid out to
+        // size the rows that is NOT in it must not be left behind as
+        // an unlinked fragment row: `fr-first-of` would find it first
+        // and §2.2.1's state would read the item as on no page. So
+        // everything the sizing pass laid out is dropped and the
+        // window's items are laid out again -- pure, so identically
+        // -- with the row sizes set aside on `kidbuf` meanwhile,
+        // since an item's own layout may use `cands`.
+        if (windowed == 1) {
+            int ncands = nome.Port.CellsLen(cands);
+            int ci = 0;
+            int wk = 0;
+            nome.Port.CellsDrop(frags, emarkF);
+            nome.Port.CellsDrop(links, emarkL);
+            nome.Port.CellsDrop(results, emarkR);
+            nome.Port.CellsDrop(kidbuf, kmark);
+            while (ci < ncands) {
+                nome.Port.CellsPush(kidbuf, nome.Port.CellsAt(cands, ci));
+                ci += 1;
+            }
+            ibase = nome.Port.CellsLen(kidbuf);
+            linked = 0;
+            while (wk < n) {
+                int wkid = Boxtree.BxKid(boxes, kids, box, wk);
+                if (Adjoin.AfAt(facts, wkid, Adjoin.AfFlow()) == 1) {
+                    int wrow = BmAt(model, wkid, BmGridRow());
+                    if (wrow >= r0) {
+                        if (wrow < stop) {
+                            int wf = BlIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, inner, Lu.LuNone(), -1, Breaks.BkTypePage(), mode, dir);
+                            BlBuffer(kidbuf, wf, 0, 0);
+                            linked += 1;
+                        }
+                    }
+                }
+                wk += 1;
+            }
+            nome.Port.CellsDrop(cands, 0);
+            ci = 0;
+            while (ci < ncands) {
+                nome.Port.CellsPush(cands, nome.Port.CellsAt(kidbuf, kmark + ci));
+                ci += 1;
+            }
+            // AND THE WINDOW STARTS AT ITS FIRST ROW: everything above
+            // it, the gap before it included -- a gap at a break is
+            // truncated, as a margin is (css-grid-2 §13).
+            int sj = 0;
+            while (sj < r0) {
+                if (BlGridRowCollapsed(model, gtab, gexp, sj) == 0) {
+                    shift += rgap;
+                }
+                shift += nome.Port.CellsAt(cands, sj);
+                sj += 1;
+            }
+        }
         // THE ITEMS, each to its area's corner, stretched where it may be.
         int q = 0;
-        while (q < count) {
-            int fq = nome.Port.CellsAt(kidbuf, kmark + (q * 3));
+        while (q < linked) {
+            int fq = nome.Port.CellsAt(kidbuf, ibase + (q * 3));
             int kq = Fragment.FrAt(frags, fq, Fragment.FfBox());
             int row = BmAt(model, kq, BmGridRow());
             int rows = BmAt(model, kq, BmGridRows());
@@ -2830,14 +2940,18 @@ public static class Blocklayout {
             if (al == Flexcross.CaCenter()) {
                 y += spare / 2;
             }
-            nome.Port.CellsSet(kidbuf, (kmark + (q * 3)) + 1, eis + (BmAt(model, kq, BmGridX()) + BlMargin(BmAt(model, kq, BmMarginInlineStart()))));
-            nome.Port.CellsSet(kidbuf, (kmark + (q * 3)) + 2, ebs + (y + top));
+            nome.Port.CellsSet(kidbuf, (ibase + (q * 3)) + 1, eis + (BmAt(model, kq, BmGridX()) + BlMargin(BmAt(model, kq, BmMarginInlineStart()))));
+            nome.Port.CellsSet(kidbuf, (ibase + (q * 3)) + 2, ebs + ((y - shift) + top));
             q += 1;
         }
+        // THE CONTENT IS THE WINDOW'S ROWS and the gaps between them;
+        // a definite height is the whole grid's, so only an unbroken
+        // grid takes it.
         int content = 0;
-        int rr = 0;
+        int rr = r0;
         int seen = 0;
-        while (rr < nrows) {
+        int @out = Fragment.FrComplete();
+        while (rr < stop) {
             content += nome.Port.CellsAt(cands, rr);
             if (BlGridRowCollapsed(model, gtab, gexp, rr) == 0) {
                 if (seen > 0) {
@@ -2847,13 +2961,22 @@ public static class Blocklayout {
             }
             rr += 1;
         }
-        if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
-            if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
-                content = BmAt(model, box, BmBlockSize());
+        if (stop < nrows) {
+            @out = stop;
+        }
+        if (r0 == 0) {
+            if (@out == Fragment.FrComplete()) {
+                if (Adjoin.AfAt(facts, box, Adjoin.AfHeightAuto()) == 0) {
+                    if (Sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0) {
+                        content = BmAt(model, box, BmBlockSize());
+                    }
+                }
             }
         }
-        int span = BlFlush(links, kidbuf, kmark);
-        int frag = Fragment.FrPush(frags, box, isize, ebs + (content + ebe), mode, span, count, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        int span = BlFlush(links, kidbuf, ibase);
+        int ebe = BlEdgeEnd(model, brk, box, @out);
+        int frag = Fragment.FrPush(frags, box, isize, ebs + (content + ebe), mode, span, linked, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), @out);
+        nome.Port.CellsDrop(kidbuf, kmark);
         BrSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0);
         return frag;
     }
@@ -2861,7 +2984,7 @@ public static class Blocklayout {
         // A FLEX ROW IS ITS OWN ALGORITHM (D946).
         // AND A GRID IS ITS OWN ALGORITHM TOO (D951).
         if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItGrid()) {
-            return BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir);
+            return BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, Lu.LuNone(), mode, dir);
         }
         if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) == Display.ItFlex()) {
             int fdir = BmAt(model, box, BmFlexDir());

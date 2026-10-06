@@ -2957,50 +2957,61 @@
 ;; spanning step in its simplest case; then each item goes to its area's
 ;; corner, and one whose height is `auto` and whose `align-self` is
 ;; `stretch`, grid's `normal`, is made as tall as the area. `cands` holds the
-;; row heights. MONOLITHIC, as a flex container is -- `bl-grid-line-ok` and
-;; `bl-grid-stop` below are P4.11's S1, the row-break arithmetic a window
-;; will call once S2 writes it; dormant here, called by nothing yet.
+;; row heights.
+;;
+;; A WINDOW OF ROWS (P4.11 S2): with a room, `bl-grid` lays out only the rows
+;; from the grid's token -- a ROW INDEX, not a child index, SPEC §2.2 -- up to
+;; the last legal line that fits (`bl-grid-stop`), and answers that line as its
+;; own token. Every row is still sized ONCE over every item (linefrag's
+;; `lx-sized-once`, css-grid-2 §13.1's first step), so a row is as tall on its
+;; page as it would be unfragmented. A grid nothing of which fits, below other
+;; content, answers itself WHOLE and complete, which is what lets its parent's
+;; `bl-defer` move it to the next page (`lx-move-whole`'s rule, read for grid).
 
-(defn ^:pub ^I32 bl-grid-line-ok [^Cells spans ^I32 n ^I32 r]
-  (comment "DORMANT (P4.11 S1): whether row line `r` is a legal break --")
-  (comment "true when no item's row span straddles it. An item occupying")
-  (comment "rows `row` through `row+rows-1` forbids every line strictly")
-  (comment "BETWEEN its first row and its one-past-last row, since a")
-  (comment "fragment boundary there would cut the item in two; `nrows`")
-  (comment "itself, and every line at or before an item's own first row,")
-  (comment "are always legal. `spans` is (row, rows) per item, two cells")
-  (comment "each, `n` of them.")
+(defn ^:pub ^I32 bl-grid-line-ok [^Cells spans ^I32 sbase ^I32 n ^I32 r]
+  (comment "P4.11 S1: whether row line `r` is a legal break -- true when")
+  (comment "no item's row span straddles it. An item occupying rows `row`")
+  (comment "through `row+rows-1` forbids every line strictly BETWEEN its")
+  (comment "first row and its one-past-last row, since a fragment boundary")
+  (comment "there would cut the item in two; `nrows` itself, and every line")
+  (comment "at or before an item's own first row, are always legal. `spans`")
+  (comment "is (row, rows) per item, two cells each, `n` of them, from cell")
+  (comment "`sbase` on (S2: `bl-grid` writes them on top of `kidbuf`).")
   (let [^:mut ^I32 i 0]
     (while (< i n)
-      (do (let [^I32 row (cells-at spans (* i 2))
-                ^I32 rows (cells-at spans (+ (* i 2) 1))]
+      (do (let [^I32 row (cells-at spans (+ sbase (* i 2)))
+                ^I32 rows (cells-at spans (+ sbase (+ (* i 2) 1)))]
             (if (< row r)
               (if (< r (+ row rows))
                 (return 0))))
           (set i (+ i 1))))
     (return 1)))
 
-(defn ^I32 bl-grid-force [^I32 stop ^I32 first ^Cells spans ^I32 n]
-  (comment "DORMANT (P4.11 S1): forced progress at the page top, and only")
-  (comment "across a line that is itself legal -- crossing a spanning item")
-  (comment "the room cannot hold is not progress, it is a wrong answer, so")
-  (comment "a blocked first line is left unforced for the caller (S2) to")
-  (comment "defer the whole grid instead.")
+(defn ^I32 bl-grid-force [^I32 stop ^I32 first ^Cells spans ^I32 sbase
+                          ^I32 n ^I32 top]
+  (comment "P4.11 S1: forced progress at the page top, and only across a")
+  (comment "line that is itself legal -- crossing a spanning item the room")
+  (comment "cannot hold is not progress, it is a wrong answer, so a blocked")
+  (comment "first line is left unforced for `bl-grid` to take the whole")
+  (comment "grid instead. `top` IS THE CALLER'S (S2): S1 read `first == 0`")
+  (comment "as the page top, which is wrong both ways -- a resumed grid")
+  (comment "(first > 0) is always at the top of its page, and a grid's")
+  (comment "first fragment under earlier content is not.")
   (if (== stop first)
-    (if (== first 0)
-      (if (== (bl-grid-line-ok spans n (+ first 1)) 1)
+    (if (== top 1)
+      (if (== (bl-grid-line-ok spans sbase n (+ first 1)) 1)
         (return (+ first 1)))))
   (return stop))
 
 (defn ^:pub ^I32 bl-grid-stop [^Cells cands ^I32 nrows ^I32 rgap
-                               ^Cells spans ^I32 n
-                               ^I32 first ^I32 room]
-  (comment "DORMANT (P4.11 S1): the last legal row line at or after")
-  (comment "`first` whose rows, and the gaps BETWEEN them, fit `room` --")
-  (comment "never a gap after the last row taken. `nrows` is always a")
-  (comment "legal line (`bl-grid-line-ok` never blocks it), so a grid that")
-  (comment "fits whole answers it; `bl-grid-force` says what happens at")
-  (comment "the page top when nothing does.")
+                               ^Cells spans ^I32 sbase ^I32 n
+                               ^I32 first ^I32 room ^I32 top]
+  (comment "P4.11 S1: the last legal row line at or after `first` whose")
+  (comment "rows, and the gaps BETWEEN them, fit `room` -- never a gap")
+  (comment "after the last row taken. `nrows` is always a legal line")
+  (comment "(`bl-grid-line-ok` never blocks it), so a grid that fits whole")
+  (comment "answers it; `bl-grid-force` says what happens at the page top")
+  (comment "(`top` 1) when nothing does.")
   (let [^:mut ^I32 sum 0
         ^:mut ^I32 stop first
         ^:mut ^I32 r first
@@ -3011,14 +3022,14 @@
           (if (> r first)
             (set gap rgap))
           (set cum (+ sum (+ (cells-at cands r) gap)))
-          (if (== (bl-grid-line-ok spans n (+ r 1)) 1)
+          (if (== (bl-grid-line-ok spans sbase n (+ r 1)) 1)
             (if (<= cum room)
               (do (set stop (+ r 1))
                   (set sum cum))
-              (return (bl-grid-force stop first spans n)))
+              (return (bl-grid-force stop first spans sbase n top)))
             (set sum cum))
           (set r (+ r 1))))
-    (return (bl-grid-force stop first spans n))))
+    (return (bl-grid-force stop first spans sbase n top))))
 
 (defn ^I32 bl-grid-track-at [^Cells model ^I32 gtab ^I32 gexp ^I32 row]
   (comment "Where row `row`'s track starts in a grid's row table (D973):")
@@ -3052,22 +3063,34 @@
     (return 0))
   (return (cells-at model (+ (+ (+ gtab 1) (* gexp 4)) (+ 4 row)))))
 
-(defn ^I32 bl-grid [^:mut ^Cells frags ^:mut ^Cells links
+(defn ^:pub ^I32 bl-grid [^:mut ^Cells frags ^:mut ^Cells links
                     ^:mut ^Cells results ^:mut ^Cells struts
                     ^:mut ^Cells kidbuf
                     ^Cells boxes ^Cells kids ^Cells facts
                     ^:mut ^Cells cands
                     ^Cells model ^:mut ^Cells flts ^Cells brk ^Cells lines
                     ^Cells tokens ^Cells intr ^Cells heights
-                    ^I32 box ^I32 avail ^I32 mode ^I32 dir]
+                    ^I32 box ^I32 avail ^I32 room ^I32 mode ^I32 dir]
   (let [^I32 isize (bl-inline-size model box avail dir)
         ^I32 inner (bl-content-avail model box isize)
         ^I32 n (bx-at boxes box (bf-count))
         ^I32 kmark (cells-len kidbuf)
         ^I32 rgap (bm-at model box (bm-cross-gap))
         ^I32 eis (lu-clamp (bm-at model box (bm-edges-inline-start)))
-        ^I32 ebs (lu-clamp (bm-at model box (bm-edges-block-start)))
-        ^I32 ebe (lu-clamp (bm-at model box (bm-edges-block-end)))
+        ;; THE WINDOW (P4.11 S2): where this fragment starts -- the token is
+        ;; a ROW index -- and the block-start edge it carries, sliced on a
+        ;; continuation as `bl-layout`'s is (css-break-3 §4.3).
+        ^I32 resumed (bl-resumed tokens box)
+        ^I32 r0 (bl-resume tokens box)
+        ^I32 ebs (bl-edge-start model brk box resumed)
+        ^I32 pageroom (bl-page-room tokens boxes)
+        ^I32 emark-f (cells-len frags)
+        ^I32 emark-l (cells-len links)
+        ^I32 emark-r (cells-len results)
+        ^:mut ^I32 stop 0
+        ^:mut ^I32 ibase kmark
+        ^:mut ^I32 linked 0
+        ^:mut ^I32 shift 0
         ^:mut ^I32 count 0
         ^:mut ^I32 nrows 0
         ^I32 gtab (bm-at model box (bm-grid-rowtab))
@@ -3221,10 +3244,99 @@
             (if (== (bl-grid-row-collapsed model gtab gexp ar) 0)
               (set vr (+ vr 1)))
             (set ar (+ ar 1)))))
+    (comment "THE WINDOW (P4.11 S2): the rows from `r0` to the last legal")
+    (comment "line whose rows and inner gaps fit the room after the start")
+    (comment "edge -- every row, with no room. The items' row spans go on")
+    (comment "top of `kidbuf` for `bl-grid-stop` and come off again.")
+    (set stop nrows)
+    (if (!= room (lu-none))
+      (let [^I32 sbase (cells-len kidbuf)
+            ^I32 rowroom (- (bl-clone-room model brk box room) ebs)
+            ^:mut ^I32 attop resumed
+            ^:mut ^I32 si 0]
+        (comment "AT THE PAGE TOP: a continuation always is, and a first")
+        (comment "fragment is when it has the whole page's room.")
+        (if (!= pageroom (lu-none))
+          (if (>= room pageroom)
+            (set attop 1)))
+        (while (< si count)
+          (do (let [^I32 sf (cells-at kidbuf (+ kmark (* si 3)))
+                    ^I32 sk (fr-at frags sf (ff-box))]
+                (cells-push kidbuf (bm-at model sk (bm-grid-row)))
+                (cells-push kidbuf (bm-at model sk (bm-grid-rows))))
+              (set si (+ si 1))))
+        (set stop (bl-grid-stop cands nrows rgap kidbuf sbase count r0 rowroom
+                                attop))
+        (cells-drop kidbuf sbase)))
+    (comment "NOTHING FITS: the whole rest of the grid, complete. Below other")
+    (comment "content that is the grid laid out as if unfragmented, which")
+    (comment "the parent's `bl-defer` then moves to the next page whole; at")
+    (comment "the top it is a row too tall for any page, or a spanning item")
+    (comment "the page cannot hold, and it overflows as monolithic content")
+    (comment "does.")
+    (if (== stop r0)
+      (set stop nrows))
+    (set linked count)
+    (let [^:mut ^I32 windowed 0]
+      (if (> r0 0)
+        (set windowed 1))
+      (if (< stop nrows)
+        (set windowed 1))
+      (comment "A WINDOW LINKS ONLY ITS OWN ITEMS, and an item laid out to")
+      (comment "size the rows that is NOT in it must not be left behind as")
+      (comment "an unlinked fragment row: `fr-first-of` would find it first")
+      (comment "and §2.2.1's state would read the item as on no page. So")
+      (comment "everything the sizing pass laid out is dropped and the")
+      (comment "window's items are laid out again -- pure, so identically")
+      (comment "-- with the row sizes set aside on `kidbuf` meanwhile,")
+      (comment "since an item's own layout may use `cands`.")
+      (if (== windowed 1)
+        (let [^I32 ncands (cells-len cands)
+              ^:mut ^I32 ci 0
+              ^:mut ^I32 wk 0]
+          (cells-drop frags emark-f)
+          (cells-drop links emark-l)
+          (cells-drop results emark-r)
+          (cells-drop kidbuf kmark)
+          (while (< ci ncands)
+            (do (cells-push kidbuf (cells-at cands ci))
+                (set ci (+ ci 1))))
+          (set ibase (cells-len kidbuf))
+          (set linked 0)
+          (while (< wk n)
+            (do (let [^I32 wkid (bx-kid boxes kids box wk)]
+                  (if (== (af-at facts wkid (af-flow)) 1)
+                    (let [^I32 wrow (bm-at model wkid (bm-grid-row))]
+                      (if (>= wrow r0)
+                        (if (< wrow stop)
+                          (let [^I32 wf (bl-isolated frags links results
+                                                     struts kidbuf boxes kids
+                                                     facts cands model flts
+                                                     brk lines tokens intr
+                                                     heights wkid inner
+                                                     (lu-none) -1
+                                                     (bk-type-page) mode dir)]
+                            (bl-buffer kidbuf wf 0 0)
+                            (set linked (+ linked 1))))))))
+                (set wk (+ wk 1))))
+          (cells-drop cands 0)
+          (set ci 0)
+          (while (< ci ncands)
+            (do (cells-push cands (cells-at kidbuf (+ kmark ci)))
+                (set ci (+ ci 1))))
+          (comment "AND THE WINDOW STARTS AT ITS FIRST ROW: everything above")
+          (comment "it, the gap before it included -- a gap at a break is")
+          (comment "truncated, as a margin is (css-grid-2 §13).")
+          (let [^:mut ^I32 sj 0]
+            (while (< sj r0)
+              (do (if (== (bl-grid-row-collapsed model gtab gexp sj) 0)
+                    (set shift (+ shift rgap)))
+                  (set shift (+ shift (cells-at cands sj)))
+                  (set sj (+ sj 1))))))))
     (comment "THE ITEMS, each to its area's corner, stretched where it may be.")
     (let [^:mut ^I32 q 0]
-      (while (< q count)
-        (do (let [^I32 fq (cells-at kidbuf (+ kmark (* q 3)))
+      (while (< q linked)
+        (do (let [^I32 fq (cells-at kidbuf (+ ibase (* q 3)))
                   ^I32 kq (fr-at frags fq (ff-box))
                   ^I32 row (bm-at model kq (bm-grid-row))
                   ^I32 rows (bm-at model kq (bm-grid-rows))
@@ -3258,29 +3370,40 @@
                   (set y (+ y spare)))
                 (if (== al (ca-center))
                   (set y (+ y (quot spare 2)))))
-              (cells-set kidbuf (+ (+ kmark (* q 3)) 1)
+              (cells-set kidbuf (+ (+ ibase (* q 3)) 1)
                          (+ eis (+ (bm-at model kq (bm-grid-x))
                                    (bl-margin (bm-at model kq
                                                      (bm-margin-inline-start))))))
-              (cells-set kidbuf (+ (+ kmark (* q 3)) 2) (+ ebs (+ y top))))
+              (cells-set kidbuf (+ (+ ibase (* q 3)) 2)
+                         (+ ebs (+ (- y shift) top))))
             (set q (+ q 1)))))
+    (comment "THE CONTENT IS THE WINDOW'S ROWS and the gaps between them;")
+    (comment "a definite height is the whole grid's, so only an unbroken")
+    (comment "grid takes it.")
     (let [^:mut ^I32 content 0
-          ^:mut ^I32 rr 0
-          ^:mut ^I32 seen 0]
-      (while (< rr nrows)
+          ^:mut ^I32 rr r0
+          ^:mut ^I32 seen 0
+          ^:mut ^I32 out (fr-complete)]
+      (while (< rr stop)
         (do (set content (+ content (cells-at cands rr)))
             (if (== (bl-grid-row-collapsed model gtab gexp rr) 0)
               (do (if (> seen 0)
                     (set content (+ content rgap)))
                   (set seen (+ seen 1))))
             (set rr (+ rr 1))))
-      (if (== (af-at facts box (af-height-auto)) 0)
-        (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
-          (set content (bm-at model box (bm-block-size)))))
-      (let [^I32 span (bl-flush links kidbuf kmark)
+      (if (< stop nrows)
+        (set out stop))
+      (if (== r0 0)
+        (if (== out (fr-complete))
+          (if (== (af-at facts box (af-height-auto)) 0)
+            (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+              (set content (bm-at model box (bm-block-size)))))))
+      (let [^I32 span (bl-flush links kidbuf ibase)
+            ^I32 ebe (bl-edge-end model brk box out)
             ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode span
-                               count (fr-no-baseline) (fr-no-baseline)
-                               (fr-complete))]
+                               linked (fr-no-baseline) (fr-no-baseline)
+                               out)]
+        (cells-drop kidbuf kmark)
         (br-set results frag
                 (bl-margin (bm-at model box (bm-margin-block-start)))
                 (bl-margin (bm-at model box (bm-margin-block-end))) 0)
@@ -3299,8 +3422,8 @@
   (comment "AND A GRID IS ITS OWN ALGORITHM TOO (D951).")
   (if (== (bx-at boxes box (bf-inner)) (it-grid))
     (return (bl-grid frags links results struts kidbuf boxes kids facts cands
-                     model flts brk lines tokens intr heights box avail mode
-                     dir)))
+                     model flts brk lines tokens intr heights box avail
+                     (lu-none) mode dir)))
   (if (== (bx-at boxes box (bf-inner)) (it-flex))
     (let [^I32 fdir (bm-at model box (bm-flex-dir))]
       (if (< fdir 2)

@@ -3,6 +3,7 @@
 
 use crate::nome::adjoin::*;
 use crate::nome::blocklayout::*;
+use crate::nome::boxtree::*;
 use crate::nome::breaks::*;
 use crate::nome::display::*;
 use crate::nome::floats::*;
@@ -2074,7 +2075,7 @@ fn test_a_grid_breaks_where_the_rows_fit() {
     crate::port::cells_push(cands, 2560);
     crate::port::cells_push(cands, 2560);
     crate::port::cells_push(cands, 2560);
-    crate::port::assert_eq(bl_grid_stop(cands, 3, 0, spans, 0, 0, 6400), 2, "two 40px rows fit a 100px room, the third does not");
+    crate::port::assert_eq(bl_grid_stop(cands, 3, 0, spans, 0, 0, 0, 6400, 0), 2, "two 40px rows fit a 100px room, the third does not");
 }
 #[test]
 fn test_a_grid_breaks_counting_the_gaps_between_taken_rows() {
@@ -2083,7 +2084,7 @@ fn test_a_grid_breaks_counting_the_gaps_between_taken_rows() {
     crate::port::cells_push(cands, 2560);
     crate::port::cells_push(cands, 2560);
     crate::port::cells_push(cands, 2560);
-    crate::port::assert_eq(bl_grid_stop(cands, 3, 640, spans, 0, 0, 6400), 2, "the same two rows plus their one 10px gap is 5760, still");
+    crate::port::assert_eq(bl_grid_stop(cands, 3, 640, spans, 0, 0, 0, 6400, 0), 2, "the same two rows plus their one 10px gap is 5760, still");
 }
 #[test]
 fn test_a_grid_row_that_exactly_fills_the_room_is_taken() {
@@ -2092,7 +2093,7 @@ fn test_a_grid_row_that_exactly_fills_the_room_is_taken() {
     crate::port::cells_push(cands, 2560);
     crate::port::cells_push(cands, 2560);
     crate::port::cells_push(cands, 2560);
-    crate::port::assert_eq(bl_grid_stop(cands, 3, 640, spans, 0, 0, 5760), 2, "two rows plus their one gap is exactly 5760, taken whole");
+    crate::port::assert_eq(bl_grid_stop(cands, 3, 640, spans, 0, 0, 0, 5760, 0), 2, "two rows plus their one gap is exactly 5760, taken whole");
 }
 #[test]
 fn test_a_spanning_item_forbids_the_line_that_would_cut_it() {
@@ -2102,14 +2103,121 @@ fn test_a_spanning_item_forbids_the_line_that_would_cut_it() {
     crate::port::cells_push(cands, 2560);
     crate::port::cells_push(spans, 0);
     crate::port::cells_push(spans, 2);
-    crate::port::assert_eq(bl_grid_line_ok(spans, 1, 1), 0, "line 1 cuts the spanning item");
-    crate::port::assert_eq(bl_grid_line_ok(spans, 1, 2), 1, "line 2 clears it");
-    crate::port::assert_eq(bl_grid_stop(cands, 2, 0, spans, 1, 0, 2560), 0, "0, not 1 -- the blocked line is never taken");
+    crate::port::assert_eq(bl_grid_line_ok(spans, 0, 1, 1), 0, "line 1 cuts the spanning item");
+    crate::port::assert_eq(bl_grid_line_ok(spans, 0, 1, 2), 1, "line 2 clears it");
+    crate::port::assert_eq(bl_grid_stop(cands, 2, 0, spans, 0, 1, 0, 2560, 1), 0, "0, not 1 -- the blocked line is never taken");
 }
 #[test]
 fn test_a_row_taller_than_the_room_is_still_taken_at_the_top() {
     let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(cands, 7000);
-    crate::port::assert_eq(bl_grid_stop(cands, 1, 0, spans, 0, 0, 6400), 1, "a single 109.375px row in a 100px room still makes progress");
+    crate::port::assert_eq(bl_grid_stop(cands, 1, 0, spans, 0, 0, 0, 6400, 1), 1, "a single 109.375px row in a 100px room still makes progress");
+}
+#[test]
+fn test_a_row_taller_than_the_room_below_other_content_is_not_forced() {
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(cands, 7000);
+    crate::port::assert_eq(bl_grid_stop(cands, 1, 0, spans, 0, 0, 0, 6400, 0), 0, "away from the page top nothing is forced: the grid moves");
+}
+pub(crate) fn push_grid(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, n: i32, h: i32) -> i32 {
+    push_box(boxes, facts, model, 0, n, lu_none(), 0, 0, 640, 640, 0, 0, 1, 1, 1, 0);
+    crate::port::cells_set(boxes, bf_inner(), it_grid());
+    let mut i: i32 = 0;
+    let mut row: i32 = 0;
+    let mut col: i32 = 0;
+    while i < n {
+        push_box_inline(boxes, facts, model, 0, 0, 6400, 0, 0, 0, 0, 0, 1, h, 0);
+        bm_set_grid_lines(model, i + 1, col * 6400, row, 1, 6400);
+        push_kid(kids, i + 1);
+        col += 1;
+        if col == 2 {
+            col = 0;
+            row += 1;
+        }
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn lay_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, tokens: &mut crate::port::Cells, room: i32) -> i32 {
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return bl_grid(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), tokens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 12800, room, wm_horizontal_tb(), wm_ltr());
+}
+#[test]
+fn test_a_grid_lays_out_the_rows_that_fit() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_grid(boxes, facts, model, kids, 6, 2560);
+    let r: i32 = lay_grid(frags, links, results, boxes, kids, facts, model, &mut crate::port::Cells::new(), 6400);
+    crate::port::assert_eq(bsize(frags, r), 5760, "10px edge and two 40px rows");
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 4, "the first two rows' items");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), 2, "and the token is ROW 2");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 2), 3200, "row 1 sits below the edge and row 0");
+    crate::port::assert_eq(fr_count(frags), 5, "and no unlinked item fragment is left behind");
+}
+#[test]
+fn test_a_resumed_grid_lays_out_only_its_window() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_grid(boxes, facts, model, kids, 6, 2560);
+    crate::port::cells_push(tokens, 2);
+    let r: i32 = lay_grid(frags, links, results, boxes, kids, facts, model, tokens, 6400);
+    crate::port::assert_eq(bsize(frags, r), 3200, "one 40px row and the 10px end edge");
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 2, "row 2's items alone");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), fr_complete(), "and it finishes");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 0), 0, "at the fragment's top: the rows above are on another page");
+    let c0: i32 = fr_child(frags, links, r, 0);
+    crate::port::assert_eq(fr_at(frags, c0, ff_box()), 5, "the first item is item 5");
+    crate::port::assert_eq(fr_first_of(frags, 1), -1, "item 1 has no fragment on this page at all");
+    crate::port::assert_eq(fr_count(frags), 3, "two items and the grid");
+}
+#[test]
+fn test_a_grid_nothing_of_which_fits_answers_itself_whole() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_grid(boxes, facts, model, kids, 6, 2560);
+    let r: i32 = lay_grid(frags, links, results, boxes, kids, facts, model, &mut crate::port::Cells::new(), 2000);
+    crate::port::assert_eq(bsize(frags, r), 8960, "both edges and all three rows");
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 6, "every item");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), fr_complete(), "complete");
+}
+#[test]
+fn test_a_grid_at_the_page_top_takes_one_row_anyway() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_grid(boxes, facts, model, kids, 6, 2560);
+    let mut b: i32 = 0;
+    while b < 7 {
+        crate::port::cells_push(tokens, fr_complete());
+        b += 1;
+    }
+    crate::port::cells_push(tokens, 2000);
+    let r: i32 = lay_grid(frags, links, results, boxes, kids, facts, model, tokens, 2000);
+    crate::port::assert_eq(bsize(frags, r), 3200, "the start edge and one row, overflowing");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), 1, "and row 1 next");
 }

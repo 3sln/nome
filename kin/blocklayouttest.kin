@@ -44,9 +44,10 @@
                                       bm-align-content bl-baselines
                                       bm-set-baselines bm-set-float bm-count
                                       bm-set-anchor bm-anchor-line
-                                      bl-grid-line-ok bl-grid-stop]]
-            [nome.boxtree :refer [bf-count]]
-            [nome.display :refer [ot-inline it-flow it-flow-root]]
+                                      bl-grid-line-ok bl-grid-stop bl-grid
+                                      bm-set-grid-lines]]
+            [nome.boxtree :refer [bf-count bf-inner]]
+            [nome.display :refer [ot-inline it-flow it-flow-root it-grid]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
                                  bk-slice bk-clone bk-type-page]]
             [nome.floats :refer [fl-add fl-side-start fl-side-end]]
@@ -56,7 +57,7 @@
                                    ff-count ff-break fr-complete
                                    fr-is-complete fr-resume-at fr-push
                                    fr-attach fr-no-baseline ff-baseline-first
-                                   ff-baseline-last]]
+                                   ff-baseline-last fr-first-of ff-box]]
             [nome.sizing :refer [sz-auto sz-no-max]]
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
@@ -2422,13 +2423,13 @@
 (deftest test-a-grid-breaks-where-the-rows-fit
   (let [^Cells cands (new-cells) ^Cells spans (new-cells)]
     (cells-push cands 2560) (cells-push cands 2560) (cells-push cands 2560)
-    (assert-eq (bl-grid-stop cands 3 0 spans 0 0 6400) 2
+    (assert-eq (bl-grid-stop cands 3 0 spans 0 0 0 6400 0) 2
                "two 40px rows fit a 100px room, the third does not")))
 
 (deftest test-a-grid-breaks-counting-the-gaps-between-taken-rows
   (let [^Cells cands (new-cells) ^Cells spans (new-cells)]
     (cells-push cands 2560) (cells-push cands 2560) (cells-push cands 2560)
-    (assert-eq (bl-grid-stop cands 3 640 spans 0 0 6400) 2
+    (assert-eq (bl-grid-stop cands 3 640 spans 0 0 0 6400 0) 2
                "the same two rows plus their one 10px gap is 5760, still")))
 
 ;; A GAP COUNTED ONLY BETWEEN ROWS TAKEN, never one trailing the last: the
@@ -2437,7 +2438,7 @@
 (deftest test-a-grid-row-that-exactly-fills-the-room-is-taken
   (let [^Cells cands (new-cells) ^Cells spans (new-cells)]
     (cells-push cands 2560) (cells-push cands 2560) (cells-push cands 2560)
-    (assert-eq (bl-grid-stop cands 3 640 spans 0 0 5760) 2
+    (assert-eq (bl-grid-stop cands 3 640 spans 0 0 0 5760 0) 2
                "two rows plus their one gap is exactly 5760, taken whole")))
 
 (deftest test-a-spanning-item-forbids-the-line-that-would-cut-it
@@ -2450,13 +2451,128 @@
     ;; top's forced-progress case either (that only forces across a line
     ;; that is ITSELF legal).
     (cells-push spans 0) (cells-push spans 2)
-    (assert-eq (bl-grid-line-ok spans 1 1) 0 "line 1 cuts the spanning item")
-    (assert-eq (bl-grid-line-ok spans 1 2) 1 "line 2 clears it")
-    (assert-eq (bl-grid-stop cands 2 0 spans 1 0 2560) 0
+    (assert-eq (bl-grid-line-ok spans 0 1 1) 0 "line 1 cuts the spanning item")
+    (assert-eq (bl-grid-line-ok spans 0 1 2) 1 "line 2 clears it")
+    (assert-eq (bl-grid-stop cands 2 0 spans 0 1 0 2560 1) 0
                "0, not 1 -- the blocked line is never taken")))
 
 (deftest test-a-row-taller-than-the-room-is-still-taken-at-the-top
   (let [^Cells cands (new-cells) ^Cells spans (new-cells)]
     (cells-push cands 7000)
-    (assert-eq (bl-grid-stop cands 1 0 spans 0 0 6400) 1
+    (assert-eq (bl-grid-stop cands 1 0 spans 0 0 0 6400 1) 1
                "a single 109.375px row in a 100px room still makes progress")))
+
+(deftest test-a-row-taller-than-the-room-below-other-content-is-not-forced
+  (let [^Cells cands (new-cells) ^Cells spans (new-cells)]
+    (cells-push cands 7000)
+    (assert-eq (bl-grid-stop cands 1 0 spans 0 0 0 6400 0) 0
+               "away from the page top nothing is forced: the grid moves")))
+
+;; ------------------------------------- grid fragmentation S2 (P4.11, dormant)
+;;
+;; `bl-grid` with a room and a token, reached directly: `bl-layout` still
+;; passes `lu-none` until S3. A GRID IS BOX 0, `n` items of `h` each in two
+;; 100px columns -- item `i` at row `i/2` -- with a 10px block-start and
+;; block-end edge, so a continuation's sliced edge is visible in every size.
+(defn ^I32 push-grid [^:mut ^Cells boxes ^:mut ^Cells facts
+                      ^:mut ^Cells model ^:mut ^Cells kids ^I32 n ^I32 h]
+  (push-box boxes facts model 0 n (lu-none) 0 0 640 640 0 0 1 1 1 0)
+  (cells-set boxes (bf-inner) (it-grid))
+  (let [^:mut ^I32 i 0
+        ^:mut ^I32 row 0
+        ^:mut ^I32 col 0]
+    (while (< i n)
+      (do (push-box-inline boxes facts model 0 0 6400 0 0 0 0 0 1 h 0)
+          (bm-set-grid-lines model (+ i 1) (* col 6400) row 1 6400)
+          (push-kid kids (+ i 1))
+          (set col (+ col 1))
+          (if (== col 2)
+            (do (set col 0)
+                (set row (+ row 1))))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 lay-grid [^:mut ^Cells frags ^:mut ^Cells links
+                     ^:mut ^Cells results ^Cells boxes ^Cells kids
+                     ^Cells facts ^Cells model ^Cells tokens ^I32 room]
+  (let [^Cells struts (new-cells)
+        ^Cells kidbuf (new-cells)
+        ^Cells flts (new-cells)]
+    (return (bl-grid frags links results struts kidbuf boxes kids facts
+                     (new-cells) model flts (new-cells) (new-cells) tokens
+                     (new-cells) (new-cells) 0 12800 room
+                     (wm-horizontal-tb) (wm-ltr)))))
+
+;; THE FIRST WINDOW: two 40px rows fit what a 100px room leaves after the
+;; 10px start edge, the third does not -- so four items, a 90px fragment
+;; with no end edge (it did not finish), and row 2 as its token.
+(deftest test-a-grid-lays-out-the-rows-that-fit
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells)]
+    (push-grid boxes facts model kids 6 2560)
+    (let [^I32 r (lay-grid frags links results boxes kids facts model
+                           (new-cells) 6400)]
+      (assert-eq (bsize frags r) 5760 "10px edge and two 40px rows")
+      (assert-eq (fr-at frags r (ff-count)) 4 "the first two rows' items")
+      (assert-eq (fr-at frags r (ff-break)) 2 "and the token is ROW 2")
+      (assert-eq (fr-child-block frags links r 2) 3200
+                 "row 1 sits below the edge and row 0")
+      (assert-eq (fr-count frags) 5
+                 "and no unlinked item fragment is left behind"))))
+
+;; AND THE NEXT ONE starts at row 2, at the top: no start edge, no rows above
+;; it, and only its own two items -- the ones laid out to size the rows and
+;; not in the window are not left in the arena for `fr-first-of` to find.
+(deftest test-a-resumed-grid-lays-out-only-its-window
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells tokens (new-cells)]
+    (push-grid boxes facts model kids 6 2560)
+    (cells-push tokens 2)
+    (let [^I32 r (lay-grid frags links results boxes kids facts model
+                           tokens 6400)]
+      (assert-eq (bsize frags r) 3200 "one 40px row and the 10px end edge")
+      (assert-eq (fr-at frags r (ff-count)) 2 "row 2's items alone")
+      (assert-eq (fr-at frags r (ff-break)) (fr-complete) "and it finishes")
+      (assert-eq (fr-child-block frags links r 0) 0
+                 "at the fragment's top: the rows above are on another page")
+      (let [^I32 c0 (fr-child frags links r 0)]
+        (assert-eq (fr-at frags c0 (ff-box)) 5 "the first item is item 5"))
+      (assert-eq (fr-first-of frags 1) -1
+                 "item 1 has no fragment on this page at all")
+      (assert-eq (fr-count frags) 3 "two items and the grid"))))
+
+;; NOTHING FITS BELOW OTHER CONTENT: the whole grid, complete, as if there
+;; were no room -- which is what lets the parent's `bl-defer` move it.
+(deftest test-a-grid-nothing-of-which-fits-answers-itself-whole
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells)]
+    (push-grid boxes facts model kids 6 2560)
+    (let [^I32 r (lay-grid frags links results boxes kids facts model
+                           (new-cells) 2000)]
+      (assert-eq (bsize frags r) 8960 "both edges and all three rows")
+      (assert-eq (fr-at frags r (ff-count)) 6 "every item")
+      (assert-eq (fr-at frags r (ff-break)) (fr-complete) "complete"))))
+
+;; AND AT THE PAGE TOP ONE ROW IS FORCED: the room is the whole page's,
+;; which the token arena carries one cell past its last box.
+(deftest test-a-grid-at-the-page-top-takes-one-row-anyway
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells tokens (new-cells)]
+    (push-grid boxes facts model kids 6 2560)
+    (let [^:mut ^I32 b 0]
+      (while (< b 7)
+        (do (cells-push tokens (fr-complete))
+            (set b (+ b 1)))))
+    (cells-push tokens 2000)
+    (let [^I32 r (lay-grid frags links results boxes kids facts model
+                           tokens 2000)]
+      (assert-eq (bsize frags r) 3200 "the start edge and one row, overflowing")
+      (assert-eq (fr-at frags r (ff-break)) 1 "and row 1 next"))))
