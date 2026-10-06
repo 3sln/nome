@@ -2070,6 +2070,11 @@
   (comment "deferred float: its parent carries on past it.")
   (if (< token 0)
     (return 0))
+  (comment "NEVER A GRID (P4.11 S3): its token is a ROW index, and a row")
+  (comment "at or past its child count -- more rows than items -- is a")
+  (comment "grid that broke, not one that ended with a float pending.")
+  (if (== (bx-at boxes box (bf-inner)) (it-grid))
+    (return 0))
   (if (>= token (bl-end-token boxes lines box))
     (return 1))
   (return 0))
@@ -3422,8 +3427,8 @@
   (comment "AND A GRID IS ITS OWN ALGORITHM TOO (D951).")
   (if (== (bx-at boxes box (bf-inner)) (it-grid))
     (return (bl-grid frags links results struts kidbuf boxes kids facts cands
-                     model flts brk lines tokens intr heights box avail
-                     (lu-none) mode dir)))
+                     model flts brk lines tokens intr heights box avail room
+                     mode dir)))
   (if (== (bx-at boxes box (bf-inner)) (it-flex))
     (let [^I32 fdir (bm-at model box (bm-flex-dir))]
       (if (< fdir 2)

@@ -816,6 +816,12 @@ This stage owns:
   siblings` does not say that: it says which *boundaries* are class A breaks,
   not how deep in the tree one may be taken. A box that may not be cut says so
   with `break-inside`, which is a property and not a depth.
+  **What a box's cell indexes is the box's own algorithm's**: a block
+  container's is a child index (a paragraph's a line index), and a grid's is a
+  **row index** — the first row of the next fragment's window — not a child
+  index, since a grid breaks between rows and an item is not a row. A grid may
+  have more rows than items, so nothing may read a grid's cell as a child
+  count (D1000).
 
   **Immutability is affordable because layout is bottom-up.** A parent's size
   depends on its children's, so every child is complete before its parent
@@ -1996,6 +2002,12 @@ Carried into `ROADMAP.md` rather than guessed at here.
    css-flexbox-1 and nome does that check: a flex line is a grid row whose min
    track sizing function is content-based, unless its cross size came from a
    definite container size. See `test/flex/FRAGMENT.md`.
+   **What nome breaks today** (D998-D1000): a grid only at a row line no item
+   spans, so an item is never split and stays whole within its row; the rows
+   are sized once, unfragmented, and keep that size on every page. A grid
+   nothing of which fits below other content moves to the next page whole.
+   Row growth (§13.1's third step) waits for items that break inside a row,
+   which needs a corpus with a grid row taller than a page.
 4. **Variable fonts in PDF.** Instancing at subset time is the likely answer;
    it needs to be confirmed against real readers.
 5. **Can projection actually oscillate?** P1.2's model **cannot**: the

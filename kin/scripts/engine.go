@@ -7164,6 +7164,39 @@ func main() {
 				paged(`<div style="height:60px"></div>`+bia+bfl("30px")+
 					`<p>ab</p><p>cd</p><p>ef</p></div>`),
 				" | F0,0 G3200,995 G3200,2275 G0,3555")
+			// --- P4.11 S3: A GRID BREAKS BETWEEN ROWS. Two 100px columns of
+			// 40px rows (2560) on 100px pages: two rows fit a page, and a
+			// third goes to the next, at its top.
+			gi := `<div style="background-color:#00ff00"></div>`
+			grid := func(style, items string) string {
+				return `<div style="display:grid;grid-template-columns:100px 100px;grid-auto-rows:40px` +
+					style + `">` + items + `</div>`
+			}
+			gi4 := gi + gi + gi + gi
+			check("a grid breaks between rows: two rows on page one, the third on page two",
+				paged(grid("", gi4+gi+gi)),
+				"F0,0 F6400,0 F0,2560 F6400,2560 | F0,0 F6400,0")
+			check("and a grid below 50px of content takes the one row that fits",
+				paged(`<div style="height:50px"></div>`+grid("", gi4)),
+				"F0,3200 F6400,3200 | F0,0 F6400,0")
+			check("and a row line an item spans is no break: the grid moves whole",
+				paged(`<div style="height:50px"></div>`+
+					grid("", `<div style="background-color:#00ff00;grid-row:span 2"></div>`+gi4)),
+				" | F0,0 F6400,0 F6400,2560 | F0,0 F6400,0")
+			check("and a grid's own background is filled once per fragment",
+				paged(grid(";background-color:#0000ff", gi4+gi+gi)),
+				"F0,0 F0,0 F6400,0 F0,2560 F6400,2560 | F0,0 F0,0 F6400,0")
+			// AND A ROW TOKEN IS NOT A CHILD INDEX: two items in rows 1 and 4
+			// of one column, so the break after row 2 is a token (2) at the
+			// child count -- which `bl-at-end` read as "ended with a float
+			// pending" and walked on past an unfinished grid. Row 4's item and
+			// the 10px block after the grid are on page two.
+			check("and a grid with more rows than items still breaks between them",
+				paged(`<div style="display:grid;grid-template-columns:100px;grid-auto-rows:40px">`+
+					`<div style="background-color:#00ff00;grid-row:1"></div>`+
+					`<div style="background-color:#00ff00;grid-row:4"></div></div>`+
+					`<div style="height:10px;background-color:#00ff00"></div>`),
+				"F0,0 | F0,2560 F0,5120")
 			// --- D987: A SPLIT PARAGRAPH DRAWS ONLY ITS OWN LINES ON EACH
 			// PAGE. Eight one-word lines of 20px on 100px pages: five, then
 			// three. Until D987 both pages drew all eight, page two from its

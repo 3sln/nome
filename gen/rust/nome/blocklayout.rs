@@ -1700,6 +1700,12 @@ pub(crate) fn bl_at_end(boxes: &mut crate::port::Cells, lines: &mut crate::port:
     if token < 0 {
         return 0;
     }
+    // NEVER A GRID (P4.11 S3): its token is a ROW index, and a row
+    // at or past its child count -- more rows than items -- is a
+    // grid that broke, not one that ended with a float pending.
+    if bx_at(boxes, r#box, bf_inner()) == it_grid() {
+        return 0;
+    }
     if token >= bl_end_token(boxes, lines, r#box) {
         return 1;
     }
@@ -2995,7 +3001,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
     // A FLEX ROW IS ITS OWN ALGORITHM (D946).
     // AND A GRID IS ITS OWN ALGORITHM TOO (D951).
     if bx_at(boxes, r#box, bf_inner()) == it_grid() {
-        return bl_grid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, lu_none(), mode, dir);
+        return bl_grid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, r#box, avail, room, mode, dir);
     }
     if bx_at(boxes, r#box, bf_inner()) == it_flex() {
         let fdir: i32 = bm_at(model, r#box, bm_flex_dir());

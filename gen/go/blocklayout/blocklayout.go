@@ -1867,6 +1867,12 @@ func blAtEnd(boxes *port.Cells, lines *port.Cells, box int32, token int32) int32
 	if token < 0 {
 		return 0
 	}
+	// NEVER A GRID (P4.11 S3): its token is a ROW index, and a row
+	// at or past its child count -- more rows than items -- is a
+	// grid that broke, not one that ended with a float pending.
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItGrid() {
+		return 0
+	}
 	if token >= blEndToken(boxes, lines, box) {
 		return 1
 	}
@@ -3190,7 +3196,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 	// A FLEX ROW IS ITS OWN ALGORITHM (D946).
 	// AND A GRID IS ITS OWN ALGORITHM TOO (D951).
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItGrid() {
-		return BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, lu.LuNone(), mode, dir)
+		return BlGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir)
 	}
 	if boxtree.BxAt(boxes, box, boxtree.BfInner()) == display.ItFlex() {
 		var fdir int32 = BmAt(model, box, BmFlexDir())

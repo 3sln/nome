@@ -1689,6 +1689,12 @@ public final class Blocklayout {
         if (token < 0) {
             return 0;
         }
+        // NEVER A GRID (P4.11 S3): its token is a ROW index, and a row
+        // at or past its child count -- more rows than items -- is a
+        // grid that broke, not one that ended with a float pending.
+        if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itGrid()) {
+            return 0;
+        }
         if (token >= blEndToken(boxes, lines, box)) {
             return 1;
         }
@@ -2984,7 +2990,7 @@ public final class Blocklayout {
         // A FLEX ROW IS ITS OWN ALGORITHM (D946).
         // AND A GRID IS ITS OWN ALGORITHM TOO (D951).
         if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itGrid()) {
-            return blGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, Lu.luNone(), mode, dir);
+            return blGrid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir);
         }
         if (Boxtree.bxAt(boxes, box, Boxtree.bfInner()) == Display.itFlex()) {
             int fdir = bmAt(model, box, bmFlexDir());
