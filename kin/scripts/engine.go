@@ -7345,6 +7345,65 @@ func main() {
 			check("and a multicol container holding text directly keeps it, one block at full width",
 				paged(mc("column-count:2;font:16px A;line-height:20px", `aa bb cc dd ee ff`)),
 				"G0,995")
+			// --- P3.1 (D1005's gap, closed here): TEXT IN AN ANONYMOUS BLOCK IS
+			// LAID OUT AND DRAWN. `bt-build` wraps a run of inline siblings
+			// beside a block one in an anonymous block (CSS 2.1 §9.2.1.1), and
+			// the text pass's `el < 0 -> continue` drew none of it: before the
+			// fix, only `<p>cd</p>` drew (`G0,995`), losing "ab" and "ef".
+			// THE ORDER IS THE BOX TREE'S, NOT THE SOURCE'S: `wrap-run`'s own
+			// anonymous box is `bx-add`ed AFTER the real sibling it runs
+			// beside (a two-pass grouping, D228), so `cd`'s box id is lower
+			// and paints first even though "ab" comes first in the markup --
+			// a pre-existing property of box id order this fix does not
+			// touch, not a position or content defect (every baseline below
+			// is still exactly where §10.8 puts it).
+			check("text in an anonymous block beside a block sibling is drawn",
+				paged(`<div style="font:16px A;line-height:20px">ab<p>cd</p>ef</div>`),
+				"G0,2275 G0,995 G0,3555")
+			// AND BESIDE ANOTHER BLOCK, the same shape with a real block in
+			// place of the paragraph -- same two lines, the control that says
+			// an anonymous block behaves exactly like one its sibling already
+			// is.
+			check("and the same beside a block sibling that is not a paragraph",
+				paged(`<div style="font:16px A;line-height:20px">ab<div>cd</div></div>`),
+				"G0,2275 G0,995")
+			// AND IT TAKES THE ENCLOSING ELEMENT'S `line-height` (CSS 2.1
+			// §9.2.1.1: an anonymous box takes every INHERITED property from
+			// its enclosing non-anonymous box) -- 40px rather than the 20px
+			// above, so the anonymous line and its half-leading are taller:
+			// `ab`'s baseline is 995 + 640 (half the extra 40px-20px leading)
+			// = 1635, and `cd`'s line starts after it at 2560, baseline 3555.
+			check("and it takes the enclosing element's line-height, not a default",
+				paged(`<div style="font:16px A;line-height:40px">ab<p>cd</p></div>`),
+				"G0,3555 G0,1635")
+			// AND `text-align: center` ON THE PARENT APPLIES TO THE ANONYMOUS
+			// LINE TOO, since `text-align` is inherited and the anonymous box
+			// has no declaration of its own to override it with: "ab" and
+			// "cd" are both two characters in the same font and land at the
+			// same centred x, 2602.
+			check("and text-align:center on the parent centres the anonymous line",
+				paged(`<div style="font:16px A;line-height:20px;width:100px;text-align:center">ab<div>cd</div></div>`),
+				"G2602,2275 G2602,995")
+			// AND IT DOES NOT INHERIT THE PARENT'S BACKGROUND OR PADDING,
+			// which are NOT inherited properties (CSS 2.1 §9.2.1.1: "the
+			// non-inherited properties ... are given their initial values"):
+			// ONE fill only (the div's own, `F0,0`), not a second one for the
+			// anonymous block, and "ab" sits at the div's own padded content
+			// edge (640, 10px) rather than 10px further in, which a second,
+			// wrongly-inherited padding would have put it at.
+			check("and it does not inherit the parent's background or padding",
+				paged(`<div style="font:16px A;line-height:20px;width:100px;`+
+					`background-color:#00ff00;padding:10px">ab<p>cd</p></div>`),
+				"F0,0 G640,2915 G640,1635")
+			// AND THE STRUT ITSELF IS THE ENCLOSING ELEMENT'S (§10.8.1 "the
+			// strut of the parent block container element"), not nought: the
+			// anonymous block's only content is a `<span>` in a SMALLER font,
+			// so without the strut nothing else on the line carries the
+			// div's own 40px line-height, and the line would collapse to the
+			// span's own much shorter one.
+			check("and the strut of an anonymous block with smaller content is the enclosing element's",
+				paged(`<div style="font:16px A;line-height:40px"><span style="font:8px A">x</span><p>cd</p></div>`),
+				"G0,3555 G0,1635")
 			// --- D987: A SPLIT PARAGRAPH DRAWS ONLY ITS OWN LINES ON EACH
 			// PAGE. Eight one-word lines of 20px on 100px pages: five, then
 			// three. Until D987 both pages drew all eight, page two from its

@@ -6301,6 +6301,10 @@ impl Document {
             port::cells_push(lines, 0);
             port::cells_push(&mut last_base, -1);
         }
+        // A BOX WITH NO ELEMENT IS ANONYMOUS (CSS 2.1 §9.2.1.1): the nearest
+        // ancestor box's element is what every inherited property below is
+        // asked of instead; see the Go host's `TextPass`.
+        let parent = self.box_parents(e);
         for b in (-1..n).rev() {
             if b + 1 < n {
                 self.inline_block_metrics(b + 1, facts, model, lines, heights, intr,
@@ -6321,9 +6325,18 @@ impl Document {
             if self.face_count() == 0 {
                 continue;
             }
-            let el = self.box_at(e, b, boxtree::bf_el());
+            let mut el = self.box_at(e, b, boxtree::bf_el());
             if el < 0 {
-                continue;
+                // THE BOX ITSELF HAS NO STYLE TO ASK, BUT IT STILL HAS TEXT
+                // (found in D1005): every read below is an INHERITED
+                // property, so the enclosing box's element is the right one
+                // to ask; a NON-inherited one (background, padding, border)
+                // is never reached through `el` and stays at its initial
+                // value.
+                el = self.ancestor_el(e, &parent, b);
+                if el < 0 {
+                    continue;
+                }
             }
             let lh = self.line_height_of(el);
             if lh <= 0 {
@@ -7395,7 +7408,7 @@ impl Document {
     /// AND THE PARENT IS DERIVED RATHER THAN READ, because the box tree carries
     /// none: `bf_first` and `bf_count` address a contiguous run of children, so
     /// one walk over the runs finds every parent. The root's is -1.
-    pub fn paint_boxes(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+    pub fn box_parents(&mut self, e: &Engine) -> Vec<i32> {
         let n = self.box_count(e);
         let mut parent = vec![-1i32; n.max(0) as usize];
         for b in 0..n {
@@ -7407,6 +7420,29 @@ impl Document {
                 }
             }
         }
+        parent
+    }
+
+    /// The element of the nearest ancestor box that has one -- CSS 2.1
+    /// §9.2.1.1: an anonymous box (`bf_el` -1) is not itself styled, so every
+    /// INHERITED property it is asked for reads as the enclosing non-
+    /// anonymous box's computed value, which this walk finds. A box that
+    /// already has an element answers it unchanged.
+    pub fn ancestor_el(&mut self, e: &Engine, parent: &[i32], b: i32) -> i32 {
+        let mut b = b;
+        while b >= 0 {
+            let el = self.box_at(e, b, boxtree::bf_el());
+            if el >= 0 {
+                return el;
+            }
+            b = parent[b as usize];
+        }
+        -1
+    }
+
+    pub fn paint_boxes(&mut self, e: &Engine, out: &mut port::Cells) -> i32 {
+        let n = self.box_count(e);
+        let parent = self.box_parents(e);
         port::cells_drop(out, 0);
         for b in 0..n {
             let el = self.box_at(e, b, boxtree::bf_el());
@@ -8403,8 +8439,17 @@ impl Document {
             para::pa_metric_parents(&mut boxes, &mut kids, &mut self.nodes, &mut parents);
             self.boxes = Some((boxes, kids, root));
         }
+        // AND EACH BOX'S ANCESTOR ELEMENT, for a box with none of its own
+        // (found in D1005): `pa_line_boxes` reads row `box` as the STRUT --
+        // "the paragraph box's own metrics", §10.8 -- so an anonymous
+        // block's row must take the enclosing element's, not nought
+        // throughout.
+        let box_parent = self.box_parents(e);
         for b in 0..n {
             let mut el = self.box_at(e, b, boxtree::bf_el());
+            if el < 0 {
+                el = self.ancestor_el(e, &box_parent, b);
+            }
             if el >= 0 && dom::node_at(&mut self.nodes, el, dom::nf_kind()) == dom::nk_text() {
                 el = dom::node_at(&mut self.nodes, el, dom::nf_parent());
             }

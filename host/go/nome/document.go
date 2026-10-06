@@ -4462,6 +4462,12 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		port.CellsPush(lines, 0)
 		port.CellsPush(lastBase, -1)
 	}
+	// A BOX WITH NO ELEMENT IS ANONYMOUS (CSS 2.1 §9.2.1.1): `bt-build` wraps
+	// a run of inline siblings beside a block one in an anonymous block, and
+	// it takes the nearest ancestor box's element for every inherited
+	// property read below -- `parent` is the same walk `PaintBoxes` makes,
+	// hoisted so both build it once rather than each re-deriving it.
+	parent := boxParents(d.boxes, d.boxKids)
 	// FROM THE LAST BOX TO THE FIRST (D944), which is inside-out: an inline-
 	// block's own paragraphs are numbered after the paragraph it sits in, so
 	// they are broken first -- and the box itself is laid out, and its height
@@ -4488,7 +4494,18 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		}
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
 		if el < 0 {
-			continue
+			// THE BOX ITSELF HAS NO STYLE TO ASK, BUT IT STILL HAS TEXT: an
+			// anonymous block drawn a run short was this skip reading `el < 0`
+			// as "nothing to measure" instead of "ask the enclosing element"
+			// (found in D1005). Every read below is an INHERITED property, so
+			// the enclosing box's element is the right one to ask; a NON-
+			// inherited one (background, padding, border -- `Backgrounds` and
+			// the box model) is never reached through `el` and stays at its
+			// initial value, which is correct and untouched here.
+			el = ancestorEl(d.boxes, parent, b)
+			if el < 0 {
+				continue
+			}
 		}
 		lh := d.lineHeightOf(el)
 		if lh <= 0 {
@@ -5293,23 +5310,46 @@ func (d *Document) lengthWith(ctx *port.Cells, text string) int32 {
 // per box, in box order, and nothing here may skip a box -- an anonymous box gets
 // a row like any other, because it paints a background if it was given one.
 //
-// AND THE PARENT IS DERIVED RATHER THAN READ, because the box tree does not carry
-// one: `bf-first` and `bf-count` address a contiguous run of children, so the
-// parent of every box is found by walking the runs once. The root's is -1.
-func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
-	d.BoxTree(e)
-	n := boxtree.BxCount(d.boxes)
+// boxParents is every box's parent, derived rather than read because the box
+// tree does not carry one: `bf-first` and `bf-count` address a contiguous run
+// of children, so the parent of every box is found by walking the runs once.
+// The root's is -1.
+func boxParents(boxes, kids *port.Cells) []int32 {
+	n := boxtree.BxCount(boxes)
 	parent := make([]int32, n)
 	for i := range parent {
 		parent[i] = -1
 	}
 	for b := int32(0); b < n; b++ {
-		for k := int32(0); k < boxtree.BxAt(d.boxes, b, boxtree.BfCount()); k++ {
-			if kid := boxtree.BxKid(d.boxes, d.boxKids, b, k); kid >= 0 && kid < n {
+		for k := int32(0); k < boxtree.BxAt(boxes, b, boxtree.BfCount()); k++ {
+			if kid := boxtree.BxKid(boxes, kids, b, k); kid >= 0 && kid < n {
 				parent[kid] = b
 			}
 		}
 	}
+	return parent
+}
+
+// ancestorEl is the element of the nearest ancestor box that has one --
+// CSS 2.1 §9.2.1.1: an anonymous box (`bf-el` -1) is not itself styled, so
+// every INHERITED property it is asked for reads as the enclosing
+// non-anonymous box's computed value, which this walk finds. A box that
+// already has an element answers it unchanged; the walk ends at -1 (the
+// root's own parent) same as before if none is found.
+func ancestorEl(boxes *port.Cells, parent []int32, b int32) int32 {
+	for b >= 0 {
+		if el := boxtree.BxAt(boxes, b, boxtree.BfEl()); el >= 0 {
+			return el
+		}
+		b = parent[b]
+	}
+	return -1
+}
+
+func (d *Document) PaintBoxes(e *Engine, out *port.Cells) int32 {
+	d.BoxTree(e)
+	n := boxtree.BxCount(d.boxes)
+	parent := boxParents(d.boxes, d.boxKids)
 	port.CellsDrop(out, 0)
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
@@ -6895,8 +6935,18 @@ func (d *Document) lineMetrics(n int32, fs *faceSet, model *port.Cells) *port.Ce
 	// EACH BOX'S CHAIN PARENT (D935), which the line join hangs its row from.
 	parents := port.NewCells()
 	para.PaMetricParents(d.boxes, d.boxKids, d.Nodes, parents)
+	// AND EACH BOX'S ANCESTOR ELEMENT, for a box with none of its own: `pa-
+	// line-boxes` reads row `box` as the STRUT -- "the paragraph box's own
+	// metrics", §10.8 -- so an anonymous block's row answering nought
+	// throughout (found in D1005) silently dropped its line-height and
+	// baseline rather than taking the enclosing element's, which is what an
+	// inherited property on a box with no style of its own must do.
+	boxParent := boxParents(d.boxes, d.boxKids)
 	for b := int32(0); b < n; b++ {
 		el := boxtree.BxAt(d.boxes, b, boxtree.BfEl())
+		if el < 0 {
+			el = ancestorEl(d.boxes, boxParent, b)
+		}
 		if el >= 0 && dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkText() {
 			el = dom.NodeAt(d.Nodes, el, dom.NfParent())
 		}

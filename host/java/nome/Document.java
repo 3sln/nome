@@ -1318,6 +1318,10 @@ public final class Document {
             nome.Port.cellsPush(lines, 0);
             nome.Port.cellsPush(lastBase, -1);
         }
+        // A BOX WITH NO ELEMENT IS ANONYMOUS (CSS 2.1 §9.2.1.1): the nearest
+        // ancestor box's element is what every inherited property below is
+        // asked of instead; `parent` is the same walk `paintBoxes` makes.
+        int[] parent = boxParents(e);
         for (int b = n - 1; b >= -1; b--) {
             if (b + 1 < n) {
                 inlineBlockMetrics(b + 1, facts, model, lines, heights, intr, lmetrics,
@@ -1335,7 +1339,16 @@ public final class Document {
             }
             int el = boxAt(e, b, nome.Boxtree.bfEl());
             if (el < 0) {
-                continue;
+                // THE BOX ITSELF HAS NO STYLE TO ASK, BUT IT STILL HAS TEXT
+                // (found in D1005): every read below is an INHERITED
+                // property, so the enclosing box's element is the right one
+                // to ask; a NON-inherited one (background, padding, border)
+                // is never reached through `el` and stays at its initial
+                // value.
+                el = ancestorEl(e, parent, b);
+                if (el < 0) {
+                    continue;
+                }
             }
             int lh = lineHeightOf(el);
             if (lh <= 0) {
@@ -2404,7 +2417,7 @@ public final class Document {
      * none: `bfFirst` and `bfCount` address a contiguous run of children, so one
      * walk over the runs finds every parent. The root's is -1.
      */
-    public int paintBoxes(nome.Engine e, nome.Port.Cells out) {
+    private int[] boxParents(nome.Engine e) {
         int n = boxCount(e);
         int[] parent = new int[Math.max(n, 0)];
         java.util.Arrays.fill(parent, -1);
@@ -2417,6 +2430,30 @@ public final class Document {
                 }
             }
         }
+        return parent;
+    }
+
+    /**
+     * The element of the nearest ancestor box that has one -- CSS 2.1
+     * §9.2.1.1: an anonymous box (`bfEl` -1) is not itself styled, so every
+     * INHERITED property it is asked for reads as the enclosing non-anonymous
+     * box's computed value, which this walk finds. A box that already has an
+     * element answers it unchanged.
+     */
+    private int ancestorEl(nome.Engine e, int[] parent, int b) {
+        while (b >= 0) {
+            int el = boxAt(e, b, nome.Boxtree.bfEl());
+            if (el >= 0) {
+                return el;
+            }
+            b = parent[b];
+        }
+        return -1;
+    }
+
+    public int paintBoxes(nome.Engine e, nome.Port.Cells out) {
+        int n = boxCount(e);
+        int[] parent = boxParents(e);
         nome.Port.cellsDrop(out, 0);
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
@@ -5142,8 +5179,17 @@ public final class Document {
         nome.Port.Cells parents = nome.Port.newCells();
         nome.Para.paMetricParents(boxes, boxKids, nodes, parents);
         boolean have = faceCount() > 0;
+        // AND EACH BOX'S ANCESTOR ELEMENT, for a box with none of its own
+        // (found in D1005): `paLineBoxes` reads row `box` as the STRUT --
+        // "the paragraph box's own metrics", §10.8 -- so an anonymous
+        // block's row must take the enclosing element's, not nought
+        // throughout.
+        int[] boxParent = boxParents(e);
         for (int b = 0; b < n; b++) {
             int el = boxAt(e, b, nome.Boxtree.bfEl());
+            if (el < 0) {
+                el = ancestorEl(e, boxParent, b);
+            }
             if (el >= 0 && nome.Dom.nodeAt(nodes, el, nome.Dom.nfKind()) == nome.Dom.nkText()) {
                 el = nome.Dom.nodeAt(nodes, el, nome.Dom.nfParent());
             }
