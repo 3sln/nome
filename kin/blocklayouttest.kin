@@ -49,7 +49,9 @@
                                       bl-grid-container-before
                                       bl-grid-container-after
                                       bl-grid-forced-stop
-                                      bm-set-grid-lines]]
+                                      bm-set-grid-lines
+                                      bm-set-multicol bl-mc-columns
+                                      bl-mc-width bl-content-inline]]
             [nome.boxtree :refer [bf-count bf-inner]]
             [nome.display :refer [ot-inline it-flow it-flow-root it-grid]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
@@ -65,6 +67,7 @@
             [nome.sizing :refer [sz-auto sz-no-max]]
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
+            [nome.multicol :refer [mu-auto]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -517,7 +520,8 @@
 ;; --------------------------------------------------------------- the arenas
 
 (deftest test-the-arenas
-  (assert-eq (bm-stride) 60 "the box model stride is sixty")
+  (assert-eq (bm-stride) 64
+             "the box model stride is sixty-four (P4.9 S1's four multicol cells)")
   ;; A FRESH ROW'S `align-content` IS `stretch` (D960), `ca-stretch`'s 4:
   ;; `normal` is `stretch` in a flex container (css-align-3 §5.3.3), so a
   ;; caller that never sets the cell gets the initial value's behaviour.
@@ -2676,3 +2680,75 @@
       (assert-eq (bl-grid-forced-stop stop 0 items 0 2 (bk-auto)
                                       (bk-type-page))
                  2 "line 1 is blocked, so the forced value has no effect"))))
+
+;; ------------------------- multicol model cells (P4.9 S1, D1003, dormant)
+;;
+;; css-multicol-1 §3.4's arithmetic, now reachable off a box's OWN model row
+;; (`bm-set-multicol`) rather than only through `nome.multicol`'s bare-cells
+;; probe -- and the text-pass hook in `bl-content-inline` that reads it.
+;; Dormant: no host calls `bm-set-multicol` yet (S2 is where one will), so
+;; every box already in a document stays exactly as `bl-content-inline`
+;; treated it before this file changed.
+
+;; §3.4 LINES 01-10 THROUGH THE BOX MODEL: `column-width: auto`, so N is
+;; `column-count` verbatim, and line 11's W follows from it with no gap to
+;; take out.
+(deftest test-a-multicol-boxs-column-count-and-width-with-auto-width
+  (let [^Cells boxes (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)]
+    (push-box boxes facts model 0 0 6400 0 0 0 0 0 0 1 1 0 0)
+    (bm-set-multicol model 0 (mu-auto) 2 0 0)
+    (assert-eq (bl-mc-columns model 0 12800) 2
+               "column-width auto: N is column-count, two")
+    (assert-eq (bl-mc-width model 0 12800) 6400
+               "and W is U/N with no gap to take out")))
+
+;; AND WITH A FIXED `column-width`: `column-count: auto` fits as many
+;; 6400-wide columns as a 1280px gap allows into 19200px (two, with slack
+;; left over), and line 11's W widens past 6400 to use that slack up.
+(deftest test-a-multicol-boxs-column-count-and-width-with-fixed-width
+  (let [^Cells boxes (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)]
+    (push-box boxes facts model 0 0 6400 0 0 0 0 0 0 1 1 0 0)
+    (bm-set-multicol model 0 6400 (mu-auto) 1280 0)
+    (assert-eq (bl-mc-columns model 0 19200) 2
+               "column-count auto: as many 6400px columns as fit with the gap")
+    (assert-eq (bl-mc-width model 0 19200) 8960
+               "and W widens to use the row's own slack")))
+
+;; THE TEXT-PASS HOOK: a kid under a 2-column container breaks at the
+;; COLUMN width, not the container's own content width -- `bl-content-inline`
+;; recurses with `bl-mc-width`'s answer instead of `content` for a multicol
+;; box's children.
+(deftest test-a-multicol-containers-kid-breaks-at-the-column-width
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)]
+    (push-kid kids 1)
+    (push-box boxes facts model 0 1 (lu-none) 0 0 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 1 0 (lu-none) 0 0 0 0 0 0 0 1 0 0)
+    (bm-set-multicol model 0 (mu-auto) 2 0 0)
+    (let [^Cells out (new-cells)]
+      (cells-push out 0) (cells-push out 0)
+      (bl-content-inline model boxes kids 0 12800 (wm-ltr) out)
+      (assert-eq (cells-at out 0) 12800
+                 "the container's own content is unchanged by its columns")
+      (assert-eq (cells-at out 1) 6400
+                 "a kid's content inline under a 2-col container is W"))))
+
+;; AND A PLAIN BOX IS UNTOUCHED: with no `bm-set-multicol` call, every box's
+;; multicol cells are `bm-push`'s defaults -- `mu-auto`/`mu-auto` -- so
+;; `mu-is-multicol` is false and the kid gets the container's own content
+;; width exactly as it always did. This is the law the "default new cells to
+;; 0" mutation fails: a zero `column-width` and a zero `column-count` are
+;; not `mu-auto`, so EVERY box would read as a one-column multicol container.
+(deftest test-a-plain-containers-kid-gets-its-own-content-width
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)]
+    (push-kid kids 1)
+    (push-box boxes facts model 0 1 (lu-none) 0 0 0 0 0 0 0 1 0 0)
+    (push-box boxes facts model 1 0 (lu-none) 0 0 0 0 0 0 0 1 0 0)
+    (let [^Cells out (new-cells)]
+      (cells-push out 0) (cells-push out 0)
+      (bl-content-inline model boxes kids 0 12800 (wm-ltr) out)
+      (assert-eq (cells-at out 1) 12800
+                 "no multicol cells set: the kid gets the container's own content width"))))

@@ -71,6 +71,7 @@
                                    ff-inline-size ff-break ff-box fr-stride
                                    ff-count ff-baseline-first ff-baseline-last
                                    fr-has-baseline fr-deferred]]
+            [nome.multicol :refer [mu-auto mu-count mu-width mu-is-multicol]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot bit-and]]))
 
@@ -86,7 +87,7 @@
 ;; and a host that let them disagree would get a box whose margins collapse by
 ;; one rule and whose size is computed by another.
 
-(defn ^:pub ^I32 bm-stride [] (return 60))
+(defn ^:pub ^I32 bm-stride [] (return 64))
 
 ;; Margins, which may be `auto` -- `nome.sizing`'s not-a-length.
 (defn ^:pub ^I32 bm-margin-block-start [] (return 0))
@@ -285,6 +286,24 @@
 ;; the round's own text stage did not produce (SPEC §2.2.1).
 (defn ^:pub ^I32 bm-anchor-line [] (return 58))
 (defn ^:pub ^I32 bm-anchor-before [] (return 59))
+;; AND A MULTI-COLUMN CONTAINER'S FOUR PROPERTIES (P4.9 multicol-on-the-page
+;; S1): `column-width` and `column-count` as `nome.multicol` takes them --
+;; a length or `mu-auto`, an integer or `mu-auto` -- the resolved
+;; `column-gap` (`normal` already turned into its 1em length by the host),
+;; and `column-fill` as `nome.pagecol`'s `pc-auto`/`pc-balance-last`/
+;; `pc-balance-all`.
+;;
+;; `bm-push` DEFAULTS THE FIRST TWO TO `mu-auto` and not to nought (D1003):
+;; `nome.multicol`'s `mu-is-multicol` reads a width AND a count of `mu-auto`
+;; as `not a multicol container at all`, which is every box before a host
+;; writes these cells -- defaulting either to a real length or count would
+;; make EVERY box in the document a one-column multicol container, which is
+;; the same hazard `bm-float`'s D976 default settled the other way for a
+;; different field.
+(defn ^:pub ^I32 bm-mc-width [] (return 60))
+(defn ^:pub ^I32 bm-mc-count [] (return 61))
+(defn ^:pub ^I32 bm-mc-gap [] (return 62))
+(defn ^:pub ^I32 bm-mc-fill [] (return 63))
 
 (defn ^:pub ^I32 bm-count [^Cells model]
   (return (quot (cells-len model) (bm-stride))))
@@ -660,6 +679,10 @@
     (cells-push model -1)
     (cells-push model -1)
     (cells-push model 0)
+    (cells-push model (mu-auto))
+    (cells-push model (mu-auto))
+    (cells-push model 0)
+    (cells-push model 0)
     (return row)))
 
 (defn ^:pub ^I32 bm-set-grid-lines [^:mut ^Cells model ^I32 box ^I32 cs ^I32 ce
@@ -741,6 +764,19 @@
   (comment "A container's `align-content` (D960).")
   (cells-set model (+ (* box (bm-stride)) (bm-align-content)) align)
   (return box))
+
+(defn ^:pub ^I32 bm-set-multicol [^:mut ^Cells model ^I32 box ^I32 width
+                                  ^I32 count ^I32 gap ^I32 fill]
+  (comment "A multi-column container's four properties (P4.9 S1):")
+  (comment "`column-width`, `column-count`, the resolved `column-gap` and")
+  (comment "`column-fill`, as `bm-mc-width`/`bm-mc-count`/`bm-mc-gap`/")
+  (comment "`bm-mc-fill` read them. Dormant in S1: no host calls this yet.")
+  (let [^I32 at (* box (bm-stride))]
+    (cells-set model (+ at (bm-mc-width)) width)
+    (cells-set model (+ at (bm-mc-count)) count)
+    (cells-set model (+ at (bm-mc-gap)) gap)
+    (cells-set model (+ at (bm-mc-fill)) fill)
+    (return box)))
 
 (defn ^:pub ^I32 bm-push-bordered [^:mut ^Cells model ^I32 mbs ^I32 mbe
                                    ^I32 mis ^I32 mie ^I32 ebs ^I32 ebe
@@ -876,6 +912,22 @@
                           (lu-clamp (bm-at model box (bm-edges-inline-start))))
                   (lu-clamp (bm-at model box (bm-edges-inline-end))))))
 
+(defn ^:pub ^I32 bl-mc-columns [^Cells model ^I32 box ^I32 u]
+  (comment "A multi-column container's used `column-count`, N -- css-")
+  (comment "multicol-1 §3.4's arithmetic (`nome.multicol`'s `mu-count`), `u`")
+  (comment "the content width `box` was given. Zero for a box that is not a")
+  (comment "multicol container at all (`mu-is-multicol`), which every box is")
+  (comment "before a host writes `bm-set-multicol` (P4.9 S1, dormant).")
+  (return (mu-count (bm-at model box (bm-mc-width))
+                    (bm-at model box (bm-mc-count))
+                    (bm-at model box (bm-mc-gap)) u)))
+
+(defn ^:pub ^I32 bl-mc-width [^Cells model ^I32 box ^I32 u]
+  (comment "A multi-column container's used column width, W -- §3.4 line 11")
+  (comment "(`mu-width`), over `bl-mc-columns`' N.")
+  (return (mu-width u (bm-at model box (bm-mc-gap))
+                    (bl-mc-columns model box u))))
+
 (defn ^:pub ^I32 bl-content-inline [^:mut ^Cells model ^Cells boxes
                                     ^Cells kids ^I32 box ^I32 avail ^I32 dir
                                     ^:mut ^Cells out]
@@ -915,13 +967,24 @@
       (set content 0))
     (if (< box (cells-len out))
       (cells-set out box content))
-    (let [^I32 n (bx-at boxes box (bf-count))
-          ^:mut ^I32 k 0]
-      (while (< k n)
-        (do (comment "BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.")
-            (let [^I32 kid (bx-kid boxes kids box k)]
-              (bl-content-inline model boxes kids kid content dir out))
-            (set k (+ k 1)))))
+    (comment "A MULTI-COLUMN CONTAINER'S KIDS BREAK AT THE COLUMN WIDTH (P4.9")
+    (comment "S1): the text pass runs before layout and reads this walk's")
+    (comment "`out`, so a paragraph under a 2-column container has to be")
+    (comment "handed W here rather than the container's own content width --")
+    (comment "`box` itself still keeps `content` in `out` above, since the")
+    (comment "CONTAINER'S border box is not a column's. Dormant: every box is")
+    (comment "`mu-is-multicol` false until a host calls `bm-set-multicol`.")
+    (let [^:mut ^I32 kidavail content]
+      (if (== (mu-is-multicol (bm-at model box (bm-mc-width))
+                              (bm-at model box (bm-mc-count))) 1)
+        (set kidavail (bl-mc-width model box content)))
+      (let [^I32 n (bx-at boxes box (bf-count))
+            ^:mut ^I32 k 0]
+        (while (< k n)
+          (do (comment "BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.")
+              (let [^I32 kid (bx-kid boxes kids box k)]
+                (bl-content-inline model boxes kids kid kidavail dir out))
+              (set k (+ k 1))))))
     (return content)))
 
 (defn ^:pub ^I32 bl-margin [^I32 v]

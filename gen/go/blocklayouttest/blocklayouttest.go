@@ -12,6 +12,7 @@ import (
 	"nome/floats"
 	"nome/fragment"
 	"nome/lu"
+	"nome/multicol"
 	"nome/port"
 	"nome/sizing"
 	"nome/wm"
@@ -475,7 +476,7 @@ func TestLayoutIsAPureFunction(t *testing.T) {
 }
 
 func TestTheArenas(t *testing.T) {
-	port.AssertEq(t, blocklayout.BmStride(), 60, "the box model stride is sixty")
+	port.AssertEq(t, blocklayout.BmStride(), 64, "the box model stride is sixty-four (P4.9 S1's four multicol cells)")
 	var fresh *port.Cells = port.NewCells()
 	var row int32 = blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
 	port.AssertEq(t, blocklayout.BmAt(fresh, row, blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch")
@@ -2353,4 +2354,56 @@ func TestAForcedBreakASpanningItemBlocksIsIgnored(t *testing.T) {
 	var stop int32 = blocklayout.BlGridStop(cands, 2, 0, spans, 0, 2, 0, 6400, 0)
 	port.AssertEq(t, stop, 2, "unforced, both rows still fit the 100px room")
 	port.AssertEq(t, blocklayout.BlGridForcedStop(stop, 0, items, 0, 2, breaks.BkAuto(), breaks.BkTypePage()), 2, "line 1 is blocked, so the forced value has no effect")
+}
+
+func TestAMulticolBoxsColumnCountAndWidthWithAutoWidth(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	pushBox(boxes, facts, model, 0, 0, 6400, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0)
+	blocklayout.BmSetMulticol(model, 0, multicol.MuAuto(), 2, 0, 0)
+	port.AssertEq(t, blocklayout.BlMcColumns(model, 0, 12800), 2, "column-width auto: N is column-count, two")
+	port.AssertEq(t, blocklayout.BlMcWidth(model, 0, 12800), 6400, "and W is U/N with no gap to take out")
+}
+
+func TestAMulticolBoxsColumnCountAndWidthWithFixedWidth(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	pushBox(boxes, facts, model, 0, 0, 6400, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0)
+	blocklayout.BmSetMulticol(model, 0, 6400, multicol.MuAuto(), 1280, 0)
+	port.AssertEq(t, blocklayout.BlMcColumns(model, 0, 19200), 2, "column-count auto: as many 6400px columns as fit with the gap")
+	port.AssertEq(t, blocklayout.BlMcWidth(model, 0, 19200), 8960, "and W widens to use the row's own slack")
+}
+
+func TestAMulticolContainersKidBreaksAtTheColumnWidth(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	pushKid(kids, 1)
+	pushBox(boxes, facts, model, 0, 1, lu.LuNone(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+	pushBox(boxes, facts, model, 1, 0, lu.LuNone(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+	blocklayout.BmSetMulticol(model, 0, multicol.MuAuto(), 2, 0, 0)
+	var out *port.Cells = port.NewCells()
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	blocklayout.BlContentInline(model, boxes, kids, 0, 12800, wm.WmLtr(), out)
+	port.AssertEq(t, port.CellsAt(out, 0), 12800, "the container's own content is unchanged by its columns")
+	port.AssertEq(t, port.CellsAt(out, 1), 6400, "a kid's content inline under a 2-col container is W")
+}
+
+func TestAPlainContainersKidGetsItsOwnContentWidth(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	pushKid(kids, 1)
+	pushBox(boxes, facts, model, 0, 1, lu.LuNone(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+	pushBox(boxes, facts, model, 1, 0, lu.LuNone(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+	var out *port.Cells = port.NewCells()
+	port.CellsPush(out, 0)
+	port.CellsPush(out, 0)
+	blocklayout.BlContentInline(model, boxes, kids, 0, 12800, wm.WmLtr(), out)
+	port.AssertEq(t, port.CellsAt(out, 1), 12800, "no multicol cells set: the kid gets the container's own content width")
 }

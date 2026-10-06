@@ -6,7 +6,7 @@ namespace nome;
 
 public static class Blocklayout {
     public static int BmStride() {
-        return 60;
+        return 64;
     }
     public static int BmMarginBlockStart() {
         return 0;
@@ -160,6 +160,18 @@ public static class Blocklayout {
     }
     public static int BmAnchorBefore() {
         return 59;
+    }
+    public static int BmMcWidth() {
+        return 60;
+    }
+    public static int BmMcCount() {
+        return 61;
+    }
+    public static int BmMcGap() {
+        return 62;
+    }
+    public static int BmMcFill() {
+        return 63;
     }
     public static int BmCount(nome.Port.Cells model) {
         return nome.Port.CellsLen(model) / BmStride();
@@ -562,6 +574,10 @@ public static class Blocklayout {
         nome.Port.CellsPush(model, -1);
         nome.Port.CellsPush(model, -1);
         nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, Multicol.MuAuto());
+        nome.Port.CellsPush(model, Multicol.MuAuto());
+        nome.Port.CellsPush(model, 0);
+        nome.Port.CellsPush(model, 0);
         return row;
     }
     public static int BmSetGridLines(nome.Port.Cells model, int box, int cs, int ce, int rs, int re) {
@@ -636,6 +652,18 @@ public static class Blocklayout {
     public static int BmSetAlignContent(nome.Port.Cells model, int box, int align) {
         // A container's `align-content` (D960).
         nome.Port.CellsSet(model, (box * BmStride()) + BmAlignContent(), align);
+        return box;
+    }
+    public static int BmSetMulticol(nome.Port.Cells model, int box, int width, int count, int gap, int fill) {
+        // A multi-column container's four properties (P4.9 S1):
+        // `column-width`, `column-count`, the resolved `column-gap` and
+        // `column-fill`, as `bm-mc-width`/`bm-mc-count`/`bm-mc-gap`/
+        // `bm-mc-fill` read them. Dormant in S1: no host calls this yet.
+        int at = box * BmStride();
+        nome.Port.CellsSet(model, at + BmMcWidth(), width);
+        nome.Port.CellsSet(model, at + BmMcCount(), count);
+        nome.Port.CellsSet(model, at + BmMcGap(), gap);
+        nome.Port.CellsSet(model, at + BmMcFill(), fill);
         return box;
     }
     public static int BmPushBordered(nome.Port.Cells model, int mbs, int mbe, int mis, int mie, int ebs, int ebe, int eis, int eie, int bsize, int isize, int bbs, int bbe, int bis, int bie) {
@@ -746,6 +774,19 @@ public static class Blocklayout {
         // `sz-inline-mm`.
         return Lu.LuAdd(Lu.LuAdd(Sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, Sizing.SzSize()), Lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), Lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())));
     }
+    public static int BlMcColumns(nome.Port.Cells model, int box, int u) {
+        // A multi-column container's used `column-count`, N -- css-
+        // multicol-1 §3.4's arithmetic (`nome.multicol`'s `mu-count`), `u`
+        // the content width `box` was given. Zero for a box that is not a
+        // multicol container at all (`mu-is-multicol`), which every box is
+        // before a host writes `bm-set-multicol` (P4.9 S1, dormant).
+        return Multicol.MuCount(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount()), BmAt(model, box, BmMcGap()), u);
+    }
+    public static int BlMcWidth(nome.Port.Cells model, int box, int u) {
+        // A multi-column container's used column width, W -- §3.4 line 11
+        // (`mu-width`), over `bl-mc-columns`' N.
+        return Multicol.MuWidth(u, BmAt(model, box, BmMcGap()), BlMcColumns(model, box, u));
+    }
     public static int BlContentInline(nome.Port.Cells model, nome.Port.Cells boxes, nome.Port.Cells kids, int box, int avail, int dir, nome.Port.Cells @out) {
         // Every box's USED CONTENT inline size, into `out` (which the
         // caller has sized to the box count), for `box` and everything
@@ -784,12 +825,23 @@ public static class Blocklayout {
         if (box < nome.Port.CellsLen(@out)) {
             nome.Port.CellsSet(@out, box, content);
         }
+        // A MULTI-COLUMN CONTAINER'S KIDS BREAK AT THE COLUMN WIDTH (P4.9
+        // S1): the text pass runs before layout and reads this walk's
+        // `out`, so a paragraph under a 2-column container has to be
+        // handed W here rather than the container's own content width --
+        // `box` itself still keeps `content` in `out` above, since the
+        // CONTAINER'S border box is not a column's. Dormant: every box is
+        // `mu-is-multicol` false until a host calls `bm-set-multicol`.
+        int kidavail = content;
+        if (Multicol.MuIsMulticol(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount())) == 1) {
+            kidavail = BlMcWidth(model, box, content);
+        }
         int n = Boxtree.BxAt(boxes, box, Boxtree.BfCount());
         int k = 0;
         while (k < n) {
             // BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.
             int kid = Boxtree.BxKid(boxes, kids, box, k);
-            BlContentInline(model, boxes, kids, kid, content, dir, @out);
+            BlContentInline(model, boxes, kids, kid, kidavail, dir, @out);
             k += 1;
         }
         return content;

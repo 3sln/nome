@@ -453,7 +453,7 @@ public static class Blocklayouttest {
     }
     [Xunit.Fact]
     public static void TestTheArenas() {
-        nome.Port.AssertEq(Blocklayout.BmStride(), 60, "the box model stride is sixty");
+        nome.Port.AssertEq(Blocklayout.BmStride(), 64, "the box model stride is sixty-four (P4.9 S1's four multicol cells)");
         nome.Port.Cells fresh = nome.Port.NewCells();
         int row = Blocklayout.BmPush(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
         nome.Port.AssertEq(Blocklayout.BmAt(fresh, row, Blocklayout.BmAlignContent()), 4, "a fresh row's align-content is stretch");
@@ -2307,5 +2307,57 @@ public static class Blocklayouttest {
         int stop = Blocklayout.BlGridStop(cands, 2, 0, spans, 0, 2, 0, 6400, 0);
         nome.Port.AssertEq(stop, 2, "unforced, both rows still fit the 100px room");
         nome.Port.AssertEq(Blocklayout.BlGridForcedStop(stop, 0, items, 0, 2, Breaks.BkAuto(), Breaks.BkTypePage()), 2, "line 1 is blocked, so the forced value has no effect");
+    }
+    [Xunit.Fact]
+    public static void TestAMulticolBoxsColumnCountAndWidthWithAutoWidth() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 0, 6400, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+        Blocklayout.BmSetMulticol(model, 0, Multicol.MuAuto(), 2, 0, 0);
+        nome.Port.AssertEq(Blocklayout.BlMcColumns(model, 0, 12800), 2, "column-width auto: N is column-count, two");
+        nome.Port.AssertEq(Blocklayout.BlMcWidth(model, 0, 12800), 6400, "and W is U/N with no gap to take out");
+    }
+    [Xunit.Fact]
+    public static void TestAMulticolBoxsColumnCountAndWidthWithFixedWidth() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        PushBox(boxes, facts, model, 0, 0, 6400, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+        Blocklayout.BmSetMulticol(model, 0, 6400, Multicol.MuAuto(), 1280, 0);
+        nome.Port.AssertEq(Blocklayout.BlMcColumns(model, 0, 19200), 2, "column-count auto: as many 6400px columns as fit with the gap");
+        nome.Port.AssertEq(Blocklayout.BlMcWidth(model, 0, 19200), 8960, "and W widens to use the row's own slack");
+    }
+    [Xunit.Fact]
+    public static void TestAMulticolContainersKidBreaksAtTheColumnWidth() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        PushKid(kids, 1);
+        PushBox(boxes, facts, model, 0, 1, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 1, 0, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        Blocklayout.BmSetMulticol(model, 0, Multicol.MuAuto(), 2, 0, 0);
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 0);
+        Blocklayout.BlContentInline(model, boxes, kids, 0, 12800, Wm.WmLtr(), @out);
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 0), 12800, "the container's own content is unchanged by its columns");
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 6400, "a kid's content inline under a 2-col container is W");
+    }
+    [Xunit.Fact]
+    public static void TestAPlainContainersKidGetsItsOwnContentWidth() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        PushKid(kids, 1);
+        PushBox(boxes, facts, model, 0, 1, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        PushBox(boxes, facts, model, 1, 0, Lu.LuNone(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.CellsPush(@out, 0);
+        nome.Port.CellsPush(@out, 0);
+        Blocklayout.BlContentInline(model, boxes, kids, 0, 12800, Wm.WmLtr(), @out);
+        nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 12800, "no multicol cells set: the kid gets the container's own content width");
     }
 }

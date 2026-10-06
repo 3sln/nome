@@ -109,6 +109,42 @@
           (set lo (+ mid 1)))))
     (return lo)))
 
+(defn ^:pub ^I32 pc-step [^Cells blocks ^I32 at ^I32 columns ^I32 fill
+                          ^I32 room ^:mut ^Cells scratch ^:mut ^Cells out]
+  (comment "ONE PAGE FRAGMENT of what used to be `pc-fragments`' whole loop")
+  (comment "body, factored out for P4.9's multicol-on-the-page model cells")
+  (comment "(S1): push one 4-cell fragment starting at `at`, with `columns`")
+  (comment "columns and `room` the room THIS fragment has -- `pc-fragments`")
+  (comment "picks `first-room` or `next-room` before calling -- and answer")
+  (comment "where the next fragment starts.")
+  (let [^I32 n (fg-block-count blocks)
+        ^I32 rest (- n at)
+        ^I32 reach (pc-covered blocks at columns room scratch)]
+    (if (>= reach rest)
+      ;; THE LAST FRAGMENT, and the only one with slack in it
+      (let [^:mut ^I32 h room]
+        (do (if (!= fill (pc-auto))
+              (set h (pc-shortest blocks at columns rest room scratch)))
+            (let [^I32 used (fg-fill-from blocks at h h scratch)]
+              (do (cells-push out at)
+                  (cells-push out rest)
+                  (cells-push out h)
+                  (if (< used columns)
+                    (cells-push out used)
+                    (cells-push out columns))))
+            (return n)))
+      ;; A FULL FRAGMENT: it takes what its page holds, and shortening it
+      ;; would move content to the next page, which is a different
+      ;; fragmentation and not a balancing of this one.
+      (let [^:mut ^I32 h room]
+        (do (if (== fill (pc-balance-all))
+              (set h (pc-shortest blocks at columns reach room scratch)))
+            (cells-push out at)
+            (cells-push out reach)
+            (cells-push out h)
+            (cells-push out columns)
+            (return (+ at reach)))))))
+
 (defn ^:pub ^I32 pc-fragments [^Cells blocks ^I32 columns ^I32 fill
                                ^I32 first-room ^I32 next-room
                                ^:mut ^Cells scratch ^:mut ^Cells out]
@@ -123,6 +159,11 @@
   (comment "not decided here: how many columns a container has depends on")
   (comment "its width, and fragmenting it down the page does not change its")
   (comment "width.")
+  (comment "")
+  (comment "THE LOOP BODY IS `pc-step`: one page's worth of this fragment's")
+  (comment "arithmetic, so a caller of `pc-step` alone -- `nome.blocklayout`'s")
+  (comment "multicol dispatch, S2 -- gets exactly one page at a time without")
+  (comment "this function's own loop running ahead of it.")
   (cells-drop out 0)
   (let [^I32 n (fg-block-count blocks)
         ^:mut ^I32 at 0
@@ -139,37 +180,8 @@
       (do (let [^:mut ^I32 room next-room]
             (do (if (== frag 0)
                   (set room first-room))
-                (let [^I32 rest (- n at)
-                      ^I32 reach (pc-covered blocks at columns room scratch)]
-                  (if (>= reach rest)
-                    ;; THE LAST FRAGMENT, and the only one with slack in it
-                    (let [^:mut ^I32 h room]
-                      (do (if (!= fill (pc-auto))
-                            (set h (pc-shortest blocks at columns rest room
-                                                scratch)))
-                          (let [^I32 used (fg-fill-from blocks at h h
-                                                        scratch)]
-                            (do (cells-push out at)
-                                (cells-push out rest)
-                                (cells-push out h)
-                                (if (< used columns)
-                                  (cells-push out used)
-                                  (cells-push out columns))))
-                          (set at n)))
-                    ;; A FULL FRAGMENT: it takes what its page holds, and
-                    ;; shortening it would move content to the next page,
-                    ;; which is a different fragmentation and not a
-                    ;; balancing of this one.
-                    (let [^:mut ^I32 h room]
-                      (do (if (== fill (pc-balance-all))
-                            (set h (pc-shortest blocks at columns reach room
-                                                scratch)))
-                          (cells-push out at)
-                          (cells-push out reach)
-                          (cells-push out h)
-                          (cells-push out columns)
-                          (set at (+ at reach)))))))
-            (set frag (+ frag 1)))))
+                (set at (pc-step blocks at columns fill room scratch out))))
+          (set frag (+ frag 1))))
     (return frag)))
 
 (defn ^:pub ^I32 pc-covered-to [^Cells blocks ^I32 from ^I32 upto

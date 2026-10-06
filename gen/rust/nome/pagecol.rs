@@ -78,6 +78,43 @@ pub fn pc_shortest(blocks: &mut crate::port::Cells, from: i32, columns: i32, wan
     }
     return lo;
 }
+pub fn pc_step(blocks: &mut crate::port::Cells, at: i32, columns: i32, fill: i32, room: i32, mut scratch: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // ONE PAGE FRAGMENT of what used to be `pc-fragments`' whole loop
+    // body, factored out for P4.9's multicol-on-the-page model cells
+    // (S1): push one 4-cell fragment starting at `at`, with `columns`
+    // columns and `room` the room THIS fragment has -- `pc-fragments`
+    // picks `first-room` or `next-room` before calling -- and answer
+    // where the next fragment starts.
+    let n: i32 = fg_block_count(blocks);
+    let rest: i32 = n - at;
+    let reach: i32 = pc_covered(blocks, at, columns, room, scratch);
+    if reach >= rest {
+        let mut h: i32 = room;
+        if fill != pc_auto() {
+            h = pc_shortest(blocks, at, columns, rest, room, scratch);
+        }
+        let used: i32 = fg_fill_from(blocks, at, h, h, scratch);
+        crate::port::cells_push(out, at);
+        crate::port::cells_push(out, rest);
+        crate::port::cells_push(out, h);
+        if used < columns {
+            crate::port::cells_push(out, used);
+        } else {
+            crate::port::cells_push(out, columns);
+        }
+        return n;
+    } else {
+        let mut h: i32 = room;
+        if fill == pc_balance_all() {
+            h = pc_shortest(blocks, at, columns, reach, room, scratch);
+        }
+        crate::port::cells_push(out, at);
+        crate::port::cells_push(out, reach);
+        crate::port::cells_push(out, h);
+        crate::port::cells_push(out, columns);
+        return at + reach;
+    }
+}
 pub fn pc_fragments(blocks: &mut crate::port::Cells, columns: i32, fill: i32, first_room: i32, next_room: i32, mut scratch: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
     // Fragment a multi-column container over pages, into `out`.
     // 
@@ -90,6 +127,11 @@ pub fn pc_fragments(blocks: &mut crate::port::Cells, columns: i32, fill: i32, fi
     // not decided here: how many columns a container has depends on
     // its width, and fragmenting it down the page does not change its
     // width.
+    // 
+    // THE LOOP BODY IS `pc-step`: one page's worth of this fragment's
+    // arithmetic, so a caller of `pc-step` alone -- `nome.blocklayout`'s
+    // multicol dispatch, S2 -- gets exactly one page at a time without
+    // this function's own loop running ahead of it.
     crate::port::cells_drop(out, 0);
     let n: i32 = fg_block_count(blocks);
     let mut at: i32 = 0;
@@ -109,34 +151,7 @@ pub fn pc_fragments(blocks: &mut crate::port::Cells, columns: i32, fill: i32, fi
         if frag == 0 {
             room = first_room;
         }
-        let rest: i32 = n - at;
-        let reach: i32 = pc_covered(blocks, at, columns, room, scratch);
-        if reach >= rest {
-            let mut h: i32 = room;
-            if fill != pc_auto() {
-                h = pc_shortest(blocks, at, columns, rest, room, scratch);
-            }
-            let used: i32 = fg_fill_from(blocks, at, h, h, scratch);
-            crate::port::cells_push(out, at);
-            crate::port::cells_push(out, rest);
-            crate::port::cells_push(out, h);
-            if used < columns {
-                crate::port::cells_push(out, used);
-            } else {
-                crate::port::cells_push(out, columns);
-            }
-            at = n;
-        } else {
-            let mut h: i32 = room;
-            if fill == pc_balance_all() {
-                h = pc_shortest(blocks, at, columns, reach, room, scratch);
-            }
-            crate::port::cells_push(out, at);
-            crate::port::cells_push(out, reach);
-            crate::port::cells_push(out, h);
-            crate::port::cells_push(out, columns);
-            at += reach;
-        }
+        at = pc_step(blocks, at, columns, fill, room, scratch, out);
         frag += 1;
     }
     return frag;

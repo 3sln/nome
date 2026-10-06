@@ -13,11 +13,12 @@ use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::gridtrack::*;
 use crate::nome::lu::*;
+use crate::nome::multicol::*;
 use crate::nome::sizing::*;
 use crate::nome::strut::*;
 
 pub fn bm_stride() -> i32 {
-    return 60;
+    return 64;
 }
 pub fn bm_margin_block_start() -> i32 {
     return 0;
@@ -171,6 +172,18 @@ pub fn bm_anchor_line() -> i32 {
 }
 pub fn bm_anchor_before() -> i32 {
     return 59;
+}
+pub fn bm_mc_width() -> i32 {
+    return 60;
+}
+pub fn bm_mc_count() -> i32 {
+    return 61;
+}
+pub fn bm_mc_gap() -> i32 {
+    return 62;
+}
+pub fn bm_mc_fill() -> i32 {
+    return 63;
 }
 pub fn bm_count(model: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(model) / bm_stride();
@@ -573,6 +586,10 @@ pub fn bm_push_bounded(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, m
     crate::port::cells_push(model, -1);
     crate::port::cells_push(model, -1);
     crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, mu_auto());
+    crate::port::cells_push(model, mu_auto());
+    crate::port::cells_push(model, 0);
+    crate::port::cells_push(model, 0);
     return row;
 }
 pub fn bm_set_grid_lines(mut model: &mut crate::port::Cells, r#box: i32, cs: i32, ce: i32, rs: i32, re: i32) -> i32 {
@@ -647,6 +664,18 @@ pub fn bm_set_basis_pct(mut model: &mut crate::port::Cells, r#box: i32, pct: i32
 pub fn bm_set_align_content(mut model: &mut crate::port::Cells, r#box: i32, align: i32) -> i32 {
     // A container's `align-content` (D960).
     crate::port::cells_set(model, (r#box * bm_stride()) + bm_align_content(), align);
+    return r#box;
+}
+pub fn bm_set_multicol(mut model: &mut crate::port::Cells, r#box: i32, width: i32, count: i32, gap: i32, fill: i32) -> i32 {
+    // A multi-column container's four properties (P4.9 S1):
+    // `column-width`, `column-count`, the resolved `column-gap` and
+    // `column-fill`, as `bm-mc-width`/`bm-mc-count`/`bm-mc-gap`/
+    // `bm-mc-fill` read them. Dormant in S1: no host calls this yet.
+    let at: i32 = r#box * bm_stride();
+    crate::port::cells_set(model, at + bm_mc_width(), width);
+    crate::port::cells_set(model, at + bm_mc_count(), count);
+    crate::port::cells_set(model, at + bm_mc_gap(), gap);
+    crate::port::cells_set(model, at + bm_mc_fill(), fill);
     return r#box;
 }
 pub fn bm_push_bordered(mut model: &mut crate::port::Cells, mbs: i32, mbe: i32, mis: i32, mie: i32, ebs: i32, ebe: i32, eis: i32, eie: i32, bsize: i32, isize: i32, bbs: i32, bbe: i32, bis: i32, bie: i32) -> i32 {
@@ -757,6 +786,19 @@ pub fn bl_inline_size(model: &mut crate::port::Cells, r#box: i32, avail: i32, di
     // `sz-inline-mm`.
     return lu_add(lu_add(sz_inline_mm(avail, bm_at(model, r#box, bm_margin_inline_start()), bm_at(model, r#box, bm_margin_inline_end()), bm_at(model, r#box, bm_edges_inline_start()), bm_at(model, r#box, bm_edges_inline_end()), bm_used_inline(model, r#box, avail), bm_at(model, r#box, bm_min_inline_size()), bm_max_of(model, r#box), dir, sz_size()), lu_clamp(bm_at(model, r#box, bm_edges_inline_start()))), lu_clamp(bm_at(model, r#box, bm_edges_inline_end())));
 }
+pub fn bl_mc_columns(model: &mut crate::port::Cells, r#box: i32, u: i32) -> i32 {
+    // A multi-column container's used `column-count`, N -- css-
+    // multicol-1 §3.4's arithmetic (`nome.multicol`'s `mu-count`), `u`
+    // the content width `box` was given. Zero for a box that is not a
+    // multicol container at all (`mu-is-multicol`), which every box is
+    // before a host writes `bm-set-multicol` (P4.9 S1, dormant).
+    return mu_count(bm_at(model, r#box, bm_mc_width()), bm_at(model, r#box, bm_mc_count()), bm_at(model, r#box, bm_mc_gap()), u);
+}
+pub fn bl_mc_width(model: &mut crate::port::Cells, r#box: i32, u: i32) -> i32 {
+    // A multi-column container's used column width, W -- §3.4 line 11
+    // (`mu-width`), over `bl-mc-columns`' N.
+    return mu_width(u, bm_at(model, r#box, bm_mc_gap()), bl_mc_columns(model, r#box, u));
+}
 pub fn bl_content_inline(mut model: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, r#box: i32, avail: i32, dir: i32, mut out: &mut crate::port::Cells) -> i32 {
     // Every box's USED CONTENT inline size, into `out` (which the
     // caller has sized to the box count), for `box` and everything
@@ -795,12 +837,23 @@ pub fn bl_content_inline(mut model: &mut crate::port::Cells, boxes: &mut crate::
     if r#box < crate::port::cells_len(out) {
         crate::port::cells_set(out, r#box, content);
     }
+    // A MULTI-COLUMN CONTAINER'S KIDS BREAK AT THE COLUMN WIDTH (P4.9
+    // S1): the text pass runs before layout and reads this walk's
+    // `out`, so a paragraph under a 2-column container has to be
+    // handed W here rather than the container's own content width --
+    // `box` itself still keeps `content` in `out` above, since the
+    // CONTAINER'S border box is not a column's. Dormant: every box is
+    // `mu-is-multicol` false until a host calls `bm-set-multicol`.
+    let mut kidavail: i32 = content;
+    if mu_is_multicol(bm_at(model, r#box, bm_mc_width()), bm_at(model, r#box, bm_mc_count())) == 1 {
+        kidavail = bl_mc_width(model, r#box, content);
+    }
     let n: i32 = bx_at(boxes, r#box, bf_count());
     let mut k: i32 = 0;
     while k < n {
         // BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.
         let kid: i32 = bx_kid(boxes, kids, r#box, k);
-        bl_content_inline(model, boxes, kids, kid, content, dir, out);
+        bl_content_inline(model, boxes, kids, kid, kidavail, dir, out);
         k += 1;
     }
     return content;

@@ -16,13 +16,14 @@ import (
 	"nome/fragment"
 	"nome/gridtrack"
 	"nome/lu"
+	"nome/multicol"
 	"nome/port"
 	"nome/sizing"
 	"nome/strut"
 )
 
 func BmStride() int32 {
-	return 60
+	return 64
 }
 
 func BmMarginBlockStart() int32 {
@@ -227,6 +228,22 @@ func BmAnchorLine() int32 {
 
 func BmAnchorBefore() int32 {
 	return 59
+}
+
+func BmMcWidth() int32 {
+	return 60
+}
+
+func BmMcCount() int32 {
+	return 61
+}
+
+func BmMcGap() int32 {
+	return 62
+}
+
+func BmMcFill() int32 {
+	return 63
 }
 
 func BmCount(model *port.Cells) int32 {
@@ -651,6 +668,10 @@ func BmPushBounded(model *port.Cells, mbs int32, mbe int32, mis int32, mie int32
 	port.CellsPush(model, -1)
 	port.CellsPush(model, -1)
 	port.CellsPush(model, 0)
+	port.CellsPush(model, multicol.MuAuto())
+	port.CellsPush(model, multicol.MuAuto())
+	port.CellsPush(model, 0)
+	port.CellsPush(model, 0)
 	return row
 }
 
@@ -736,6 +757,19 @@ func BmSetBasisPct(model *port.Cells, box int32, pct int32) int32 {
 func BmSetAlignContent(model *port.Cells, box int32, align int32) int32 {
 	// A container's `align-content` (D960).
 	port.CellsSet(model, (box*BmStride())+BmAlignContent(), align)
+	return box
+}
+
+func BmSetMulticol(model *port.Cells, box int32, width int32, count int32, gap int32, fill int32) int32 {
+	// A multi-column container's four properties (P4.9 S1):
+	// `column-width`, `column-count`, the resolved `column-gap` and
+	// `column-fill`, as `bm-mc-width`/`bm-mc-count`/`bm-mc-gap`/
+	// `bm-mc-fill` read them. Dormant in S1: no host calls this yet.
+	var at int32 = box * BmStride()
+	port.CellsSet(model, at+BmMcWidth(), width)
+	port.CellsSet(model, at+BmMcCount(), count)
+	port.CellsSet(model, at+BmMcGap(), gap)
+	port.CellsSet(model, at+BmMcFill(), fill)
 	return box
 }
 
@@ -862,6 +896,21 @@ func BlInlineSize(model *port.Cells, box int32, avail int32, dir int32) int32 {
 	return lu.LuAdd(lu.LuAdd(sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, sizing.SzSize()), lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))), lu.LuClamp(BmAt(model, box, BmEdgesInlineEnd())))
 }
 
+func BlMcColumns(model *port.Cells, box int32, u int32) int32 {
+	// A multi-column container's used `column-count`, N -- css-
+	// multicol-1 §3.4's arithmetic (`nome.multicol`'s `mu-count`), `u`
+	// the content width `box` was given. Zero for a box that is not a
+	// multicol container at all (`mu-is-multicol`), which every box is
+	// before a host writes `bm-set-multicol` (P4.9 S1, dormant).
+	return multicol.MuCount(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount()), BmAt(model, box, BmMcGap()), u)
+}
+
+func BlMcWidth(model *port.Cells, box int32, u int32) int32 {
+	// A multi-column container's used column width, W -- §3.4 line 11
+	// (`mu-width`), over `bl-mc-columns`' N.
+	return multicol.MuWidth(u, BmAt(model, box, BmMcGap()), BlMcColumns(model, box, u))
+}
+
 func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box int32, avail int32, dir int32, out *port.Cells) int32 {
 	// Every box's USED CONTENT inline size, into `out` (which the
 	// caller has sized to the box count), for `box` and everything
@@ -900,12 +949,23 @@ func BlContentInline(model *port.Cells, boxes *port.Cells, kids *port.Cells, box
 	if box < port.CellsLen(out) {
 		port.CellsSet(out, box, content)
 	}
+	// A MULTI-COLUMN CONTAINER'S KIDS BREAK AT THE COLUMN WIDTH (P4.9
+	// S1): the text pass runs before layout and reads this walk's
+	// `out`, so a paragraph under a 2-column container has to be
+	// handed W here rather than the container's own content width --
+	// `box` itself still keeps `content` in `out` above, since the
+	// CONTAINER'S border box is not a column's. Dormant: every box is
+	// `mu-is-multicol` false until a host calls `bm-set-multicol`.
+	var kidavail int32 = content
+	if multicol.MuIsMulticol(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount())) == 1 {
+		kidavail = BlMcWidth(model, box, content)
+	}
 	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
 	var k int32 = 0
 	for k < n {
 		// BOUND FIRST: Rust refuses `f(boxes, g(boxes))`.
 		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
-		BlContentInline(model, boxes, kids, kid, content, dir, out)
+		BlContentInline(model, boxes, kids, kid, kidavail, dir, out)
 		k += 1
 	}
 	return content

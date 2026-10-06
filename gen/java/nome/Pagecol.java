@@ -79,6 +79,43 @@ public final class Pagecol {
         }
         return lo;
     }
+    public static int pcStep(nome.Port.Cells blocks, int at, int columns, int fill, int room, nome.Port.Cells scratch, nome.Port.Cells out) {
+        // ONE PAGE FRAGMENT of what used to be `pc-fragments`' whole loop
+        // body, factored out for P4.9's multicol-on-the-page model cells
+        // (S1): push one 4-cell fragment starting at `at`, with `columns`
+        // columns and `room` the room THIS fragment has -- `pc-fragments`
+        // picks `first-room` or `next-room` before calling -- and answer
+        // where the next fragment starts.
+        int n = Fragmentainer.fgBlockCount(blocks);
+        int rest = n - at;
+        int reach = pcCovered(blocks, at, columns, room, scratch);
+        if (reach >= rest) {
+            int h = room;
+            if (fill != pcAuto()) {
+                h = pcShortest(blocks, at, columns, rest, room, scratch);
+            }
+            int used = Fragmentainer.fgFillFrom(blocks, at, h, h, scratch);
+            nome.Port.cellsPush(out, at);
+            nome.Port.cellsPush(out, rest);
+            nome.Port.cellsPush(out, h);
+            if (used < columns) {
+                nome.Port.cellsPush(out, used);
+            } else {
+                nome.Port.cellsPush(out, columns);
+            }
+            return n;
+        } else {
+            int h = room;
+            if (fill == pcBalanceAll()) {
+                h = pcShortest(blocks, at, columns, reach, room, scratch);
+            }
+            nome.Port.cellsPush(out, at);
+            nome.Port.cellsPush(out, reach);
+            nome.Port.cellsPush(out, h);
+            nome.Port.cellsPush(out, columns);
+            return at + reach;
+        }
+    }
     public static int pcFragments(nome.Port.Cells blocks, int columns, int fill, int firstRoom, int nextRoom, nome.Port.Cells scratch, nome.Port.Cells out) {
         // Fragment a multi-column container over pages, into `out`.
         // 
@@ -91,6 +128,11 @@ public final class Pagecol {
         // not decided here: how many columns a container has depends on
         // its width, and fragmenting it down the page does not change its
         // width.
+        // 
+        // THE LOOP BODY IS `pc-step`: one page's worth of this fragment's
+        // arithmetic, so a caller of `pc-step` alone -- `nome.blocklayout`'s
+        // multicol dispatch, S2 -- gets exactly one page at a time without
+        // this function's own loop running ahead of it.
         nome.Port.cellsDrop(out, 0);
         int n = Fragmentainer.fgBlockCount(blocks);
         int at = 0;
@@ -110,34 +152,7 @@ public final class Pagecol {
             if (frag == 0) {
                 room = firstRoom;
             }
-            int rest = n - at;
-            int reach = pcCovered(blocks, at, columns, room, scratch);
-            if (reach >= rest) {
-                int h = room;
-                if (fill != pcAuto()) {
-                    h = pcShortest(blocks, at, columns, rest, room, scratch);
-                }
-                int used = Fragmentainer.fgFillFrom(blocks, at, h, h, scratch);
-                nome.Port.cellsPush(out, at);
-                nome.Port.cellsPush(out, rest);
-                nome.Port.cellsPush(out, h);
-                if (used < columns) {
-                    nome.Port.cellsPush(out, used);
-                } else {
-                    nome.Port.cellsPush(out, columns);
-                }
-                at = n;
-            } else {
-                int h = room;
-                if (fill == pcBalanceAll()) {
-                    h = pcShortest(blocks, at, columns, reach, room, scratch);
-                }
-                nome.Port.cellsPush(out, at);
-                nome.Port.cellsPush(out, reach);
-                nome.Port.cellsPush(out, h);
-                nome.Port.cellsPush(out, columns);
-                at += reach;
-            }
+            at = pcStep(blocks, at, columns, fill, room, scratch, out);
             frag += 1;
         }
         return frag;

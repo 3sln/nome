@@ -9,6 +9,7 @@ use crate::nome::display::*;
 use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::lu::*;
+use crate::nome::multicol::*;
 use crate::nome::sizing::*;
 use crate::nome::wm::*;
 
@@ -460,7 +461,7 @@ fn test_layout_is_a_pure_function() {
 }
 #[test]
 fn test_the_arenas() {
-    crate::port::assert_eq(bm_stride(), 60, "the box model stride is sixty");
+    crate::port::assert_eq(bm_stride(), 64, "the box model stride is sixty-four (P4.9 S1's four multicol cells)");
     let fresh: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let row: i32 = bm_push(fresh, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
     crate::port::assert_eq(bm_at(fresh, row, bm_align_content()), 4, "a fresh row's align-content is stretch");
@@ -2314,4 +2315,56 @@ fn test_a_forced_break_a_spanning_item_blocks_is_ignored() {
     let stop: i32 = bl_grid_stop(cands, 2, 0, spans, 0, 2, 0, 6400, 0);
     crate::port::assert_eq(stop, 2, "unforced, both rows still fit the 100px room");
     crate::port::assert_eq(bl_grid_forced_stop(stop, 0, items, 0, 2, bk_auto(), bk_type_page()), 2, "line 1 is blocked, so the forced value has no effect");
+}
+#[test]
+fn test_a_multicol_boxs_column_count_and_width_with_auto_width() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_box(boxes, facts, model, 0, 0, 6400, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+    bm_set_multicol(model, 0, mu_auto(), 2, 0, 0);
+    crate::port::assert_eq(bl_mc_columns(model, 0, 12800), 2, "column-width auto: N is column-count, two");
+    crate::port::assert_eq(bl_mc_width(model, 0, 12800), 6400, "and W is U/N with no gap to take out");
+}
+#[test]
+fn test_a_multicol_boxs_column_count_and_width_with_fixed_width() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_box(boxes, facts, model, 0, 0, 6400, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0);
+    bm_set_multicol(model, 0, 6400, mu_auto(), 1280, 0);
+    crate::port::assert_eq(bl_mc_columns(model, 0, 19200), 2, "column-count auto: as many 6400px columns as fit with the gap");
+    crate::port::assert_eq(bl_mc_width(model, 0, 19200), 8960, "and W widens to use the row's own slack");
+}
+#[test]
+fn test_a_multicol_containers_kid_breaks_at_the_column_width() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_kid(kids, 1);
+    push_box(boxes, facts, model, 0, 1, lu_none(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 1, 0, lu_none(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    bm_set_multicol(model, 0, mu_auto(), 2, 0, 0);
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    bl_content_inline(model, boxes, kids, 0, 12800, wm_ltr(), out);
+    crate::port::assert_eq(crate::port::cells_at(out, 0), 12800, "the container's own content is unchanged by its columns");
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 6400, "a kid's content inline under a 2-col container is W");
+}
+#[test]
+fn test_a_plain_containers_kid_gets_its_own_content_width() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_kid(kids, 1);
+    push_box(boxes, facts, model, 0, 1, lu_none(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    push_box(boxes, facts, model, 1, 0, lu_none(), 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(out, 0);
+    crate::port::cells_push(out, 0);
+    bl_content_inline(model, boxes, kids, 0, 12800, wm_ltr(), out);
+    crate::port::assert_eq(crate::port::cells_at(out, 1), 12800, "no multicol cells set: the kid gets the container's own content width");
 }

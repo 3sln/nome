@@ -89,6 +89,44 @@ func PcShortest(blocks *port.Cells, from int32, columns int32, want int32, top i
 	return lo
 }
 
+func PcStep(blocks *port.Cells, at int32, columns int32, fill int32, room int32, scratch *port.Cells, out *port.Cells) int32 {
+	// ONE PAGE FRAGMENT of what used to be `pc-fragments`' whole loop
+	// body, factored out for P4.9's multicol-on-the-page model cells
+	// (S1): push one 4-cell fragment starting at `at`, with `columns`
+	// columns and `room` the room THIS fragment has -- `pc-fragments`
+	// picks `first-room` or `next-room` before calling -- and answer
+	// where the next fragment starts.
+	var n int32 = fragmentainer.FgBlockCount(blocks)
+	var rest int32 = n - at
+	var reach int32 = PcCovered(blocks, at, columns, room, scratch)
+	if reach >= rest {
+		var h int32 = room
+		if fill != PcAuto() {
+			h = PcShortest(blocks, at, columns, rest, room, scratch)
+		}
+		var used int32 = fragmentainer.FgFillFrom(blocks, at, h, h, scratch)
+		port.CellsPush(out, at)
+		port.CellsPush(out, rest)
+		port.CellsPush(out, h)
+		if used < columns {
+			port.CellsPush(out, used)
+		} else {
+			port.CellsPush(out, columns)
+		}
+		return n
+	} else {
+		var h int32 = room
+		if fill == PcBalanceAll() {
+			h = PcShortest(blocks, at, columns, reach, room, scratch)
+		}
+		port.CellsPush(out, at)
+		port.CellsPush(out, reach)
+		port.CellsPush(out, h)
+		port.CellsPush(out, columns)
+		return at + reach
+	}
+}
+
 func PcFragments(blocks *port.Cells, columns int32, fill int32, firstRoom int32, nextRoom int32, scratch *port.Cells, out *port.Cells) int32 {
 	// Fragment a multi-column container over pages, into `out`.
 	//
@@ -101,6 +139,11 @@ func PcFragments(blocks *port.Cells, columns int32, fill int32, firstRoom int32,
 	// not decided here: how many columns a container has depends on
 	// its width, and fragmenting it down the page does not change its
 	// width.
+	//
+	// THE LOOP BODY IS `pc-step`: one page's worth of this fragment's
+	// arithmetic, so a caller of `pc-step` alone -- `nome.blocklayout`'s
+	// multicol dispatch, S2 -- gets exactly one page at a time without
+	// this function's own loop running ahead of it.
 	port.CellsDrop(out, 0)
 	var n int32 = fragmentainer.FgBlockCount(blocks)
 	var at int32 = 0
@@ -120,34 +163,7 @@ func PcFragments(blocks *port.Cells, columns int32, fill int32, firstRoom int32,
 		if frag == 0 {
 			room = firstRoom
 		}
-		var rest int32 = n - at
-		var reach int32 = PcCovered(blocks, at, columns, room, scratch)
-		if reach >= rest {
-			var h int32 = room
-			if fill != PcAuto() {
-				h = PcShortest(blocks, at, columns, rest, room, scratch)
-			}
-			var used int32 = fragmentainer.FgFillFrom(blocks, at, h, h, scratch)
-			port.CellsPush(out, at)
-			port.CellsPush(out, rest)
-			port.CellsPush(out, h)
-			if used < columns {
-				port.CellsPush(out, used)
-			} else {
-				port.CellsPush(out, columns)
-			}
-			at = n
-		} else {
-			var h int32 = room
-			if fill == PcBalanceAll() {
-				h = PcShortest(blocks, at, columns, reach, room, scratch)
-			}
-			port.CellsPush(out, at)
-			port.CellsPush(out, reach)
-			port.CellsPush(out, h)
-			port.CellsPush(out, columns)
-			at += reach
-		}
+		at = PcStep(blocks, at, columns, fill, room, scratch, out)
 		frag += 1
 	}
 	return frag
