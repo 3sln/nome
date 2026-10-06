@@ -7077,6 +7077,35 @@ func main() {
 			check("and with nothing deferred sibling floats sit side by side",
 				paged(`<div>`+bfl("20px")+`</div><div>`+bfl("10px")+`<p>ab</p></div>`),
 				"F0,0 F3200,0 G6400,995")
+			// --- A `break-inside: avoid` SIBLING STILL DEFERS ITS FLOAT. It is
+			// measured with no room, and a measure pass never defers; the
+			// layout again WITH the room was asked only where a break inside
+			// it was allowed. One that fits is laid out again with the room
+			// too -- nothing in it breaks, since it fits -- so its 50px float
+			// goes to page two and `ab` stays on page one, unnarrowed (it was
+			// `F0,3840 G3200,4835`, the float crossing the page's end).
+			bia := `<div style="break-inside:avoid">`
+			check("a break-inside: avoid sibling's float that would cross the page's end moves on",
+				paged(`<div style="height:60px"></div>`+bia+bfl("50px")+`<p>ab</p></div><p>cd</p>`),
+				"G0,4835 G0,6115 | F0,0")
+			// ... AND THE CONTROL, the same box free to break: unchanged.
+			check("and the same without break-inside, unchanged",
+				paged(`<div style="height:60px"></div><div>`+bfl("50px")+`<p>ab</p></div><p>cd</p>`),
+				"G0,4835 G0,6115 | F0,0")
+			// ... AND HELD BACK BY AN EARLIER DEFERRED FLOAT (D988): its 10px
+			// would fit beside `ab` (it was `F0,3840 G640,4835`), and goes to
+			// page two beside the first.
+			check("and a break-inside: avoid sibling's float held back by an earlier deferred one",
+				paged(`<div style="height:60px"></div><div>`+bfl("50px")+`</div>`+bia+
+					bfl("10px")+`<p>ab</p></div><p>cd</p>`),
+				"G0,4835 G0,6115 | F0,0 F3200,0")
+			// A `break-inside: avoid` SIBLING THAT DOES NOT FIT goes whole to
+			// page two, its float at that page's top with it, the text wrapping
+			// it there.
+			check("and one that does not fit goes whole to the next page, its float with it",
+				paged(`<div style="height:60px"></div>`+bia+bfl("30px")+
+					`<p>ab</p><p>cd</p><p>ef</p></div>`),
+				" | F0,0 G3200,995 G3200,2275 G0,3555")
 			// --- D987: A SPLIT PARAGRAPH DRAWS ONLY ITS OWN LINES ON EACH
 			// PAGE. Eight one-word lines of 20px on 100px pages: five, then
 			// three. Until D987 both pages drew all eight, page two from its

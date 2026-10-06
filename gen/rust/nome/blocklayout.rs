@@ -1505,6 +1505,26 @@ pub(crate) fn bl_inside_ok(brk: &mut crate::port::Cells, kid: i32, room: i32, le
     }
     return 1;
 }
+pub(crate) fn bl_again_ok(brk: &mut crate::port::Cells, kid: i32, room: i32, left: i32, kind: i32, floats: i32) -> i32 {
+    // Whether to lay this child out again against the room that is
+    // left: where `bl-inside-ok` allows a break inside it, or where it
+    // FITS and only its floats ask (`floats`: `bl-floats-over` or
+    // `bl-held-over` set the flag, not `bl-taller` or a forced break).
+    // A child that fits takes no break inside whatever room it is given,
+    // so `break-inside: avoid` is not the question there -- and without
+    // the room its measure pass's floats stand where a room would have
+    // deferred them.
+    if bl_inside_ok(brk, kid, room, left, kind) == 1 {
+        return 1;
+    }
+    if floats == 0 {
+        return 0;
+    }
+    if left <= 0 {
+        return 0;
+    }
+    return 1;
+}
 pub(crate) fn bl_narrows(model: &mut crate::port::Cells, intr: &mut crate::port::Cells, kid: i32, avail: i32, band: i32) -> i32 {
     // Whether this BFC child NARROWS to the band beside a float rather
     // than moving below it, which is what a browser does and what D695
@@ -2983,6 +3003,7 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 // or where a forced break inside it has to be met
                 // (D952).
                 let mut again: i32 = bl_taller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize);
+                let mut floatsonly: i32 = 0;
                 if again == 0 {
                     if kidroom != lu_none() {
                         again = bl_forced_within(boxes, kids, brk, kid, kind);
@@ -2992,15 +3013,17 @@ pub fn bl_layout(mut frags: &mut crate::port::Cells, mut links: &mut crate::port
                 // WOULD HAVE DEFERRED (P3.13 b-lite).
                 if again == 0 {
                     again = bl_floats_over(flts, qmark / 5, kidroom, pageroom);
+                    floatsonly = again;
                 }
                 // OR PLACED ANY WHERE AN EARLIER FLOAT OF THE
                 // CONTEXT WENT ALREADY (rule 6 across siblings).
                 if again == 0 {
                     again = bl_held_over(flts, qmark / 5, kidroom);
+                    floatsonly = again;
                 }
                 if again == 1 {
                     let left: i32 = bl_room_left(struts, inner, kidroom, content, escaping, cleared, kstart);
-                    if bl_inside_ok(brk, kid, kidroom, left, kind) == 1 {
+                    if bl_again_ok(brk, kid, kidroom, left, kind, floatsonly) == 1 {
                         crate::port::cells_drop(frags, fmark);
                         crate::port::cells_drop(results, rmark);
                         crate::port::cells_drop(links, lmark);

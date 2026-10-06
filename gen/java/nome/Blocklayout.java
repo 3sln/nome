@@ -1494,6 +1494,26 @@ public final class Blocklayout {
         }
         return 1;
     }
+    public static int blAgainOk(nome.Port.Cells brk, int kid, int room, int left, int kind, int floats) {
+        // Whether to lay this child out again against the room that is
+        // left: where `bl-inside-ok` allows a break inside it, or where it
+        // FITS and only its floats ask (`floats`: `bl-floats-over` or
+        // `bl-held-over` set the flag, not `bl-taller` or a forced break).
+        // A child that fits takes no break inside whatever room it is given,
+        // so `break-inside: avoid` is not the question there -- and without
+        // the room its measure pass's floats stand where a room would have
+        // deferred them.
+        if (blInsideOk(brk, kid, room, left, kind) == 1) {
+            return 1;
+        }
+        if (floats == 0) {
+            return 0;
+        }
+        if (left <= 0) {
+            return 0;
+        }
+        return 1;
+    }
     public static int blNarrows(nome.Port.Cells model, nome.Port.Cells intr, int kid, int avail, int band) {
         // Whether this BFC child NARROWS to the band beside a float rather
         // than moving below it, which is what a browser does and what D695
@@ -2972,6 +2992,7 @@ public final class Blocklayout {
                     // or where a forced break inside it has to be met
                     // (D952).
                     int again = blTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize);
+                    int floatsonly = 0;
                     if (again == 0) {
                         if (kidroom != Lu.luNone()) {
                             again = blForcedWithin(boxes, kids, brk, kid, kind);
@@ -2981,15 +3002,17 @@ public final class Blocklayout {
                     // WOULD HAVE DEFERRED (P3.13 b-lite).
                     if (again == 0) {
                         again = blFloatsOver(flts, qmark / 5, kidroom, pageroom);
+                        floatsonly = again;
                     }
                     // OR PLACED ANY WHERE AN EARLIER FLOAT OF THE
                     // CONTEXT WENT ALREADY (rule 6 across siblings).
                     if (again == 0) {
                         again = blHeldOver(flts, qmark / 5, kidroom);
+                        floatsonly = again;
                     }
                     if (again == 1) {
                         int left = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart);
-                        if (blInsideOk(brk, kid, kidroom, left, kind) == 1) {
+                        if (blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1) {
                             nome.Port.cellsDrop(frags, fmark);
                             nome.Port.cellsDrop(results, rmark);
                             nome.Port.cellsDrop(links, lmark);

@@ -1659,6 +1659,27 @@ func blInsideOk(brk *port.Cells, kid int32, room int32, left int32, kind int32) 
 	return 1
 }
 
+func blAgainOk(brk *port.Cells, kid int32, room int32, left int32, kind int32, floats int32) int32 {
+	// Whether to lay this child out again against the room that is
+	// left: where `bl-inside-ok` allows a break inside it, or where it
+	// FITS and only its floats ask (`floats`: `bl-floats-over` or
+	// `bl-held-over` set the flag, not `bl-taller` or a forced break).
+	// A child that fits takes no break inside whatever room it is given,
+	// so `break-inside: avoid` is not the question there -- and without
+	// the room its measure pass's floats stand where a room would have
+	// deferred them.
+	if blInsideOk(brk, kid, room, left, kind) == 1 {
+		return 1
+	}
+	if floats == 0 {
+		return 0
+	}
+	if left <= 0 {
+		return 0
+	}
+	return 1
+}
+
 func blNarrows(model *port.Cells, intr *port.Cells, kid int32, avail int32, band int32) int32 {
 	// Whether this BFC child NARROWS to the band beside a float rather
 	// than moving below it, which is what a browser does and what D695
@@ -3174,6 +3195,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				// or where a forced break inside it has to be met
 				// (D952).
 				var again int32 = blTaller(struts, inner, kidroom, content, escaping, cleared, kstart, ksize)
+				var floatsonly int32 = 0
 				if again == 0 {
 					if kidroom != lu.LuNone() {
 						again = blForcedWithin(boxes, kids, brk, kid, kind)
@@ -3183,15 +3205,17 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				// WOULD HAVE DEFERRED (P3.13 b-lite).
 				if again == 0 {
 					again = blFloatsOver(flts, qmark/5, kidroom, pageroom)
+					floatsonly = again
 				}
 				// OR PLACED ANY WHERE AN EARLIER FLOAT OF THE
 				// CONTEXT WENT ALREADY (rule 6 across siblings).
 				if again == 0 {
 					again = blHeldOver(flts, qmark/5, kidroom)
+					floatsonly = again
 				}
 				if again == 1 {
 					var left int32 = blRoomLeft(struts, inner, kidroom, content, escaping, cleared, kstart)
-					if blInsideOk(brk, kid, kidroom, left, kind) == 1 {
+					if blAgainOk(brk, kid, kidroom, left, kind, floatsonly) == 1 {
 						port.CellsDrop(frags, fmark)
 						port.CellsDrop(results, rmark)
 						port.CellsDrop(links, lmark)

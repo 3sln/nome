@@ -1792,6 +1792,24 @@
     (return 0))
   (return 1))
 
+(defn ^I32 bl-again-ok [^Cells brk ^I32 kid ^I32 room ^I32 left ^I32 kind
+                        ^I32 floats]
+  (comment "Whether to lay this child out again against the room that is")
+  (comment "left: where `bl-inside-ok` allows a break inside it, or where it")
+  (comment "FITS and only its floats ask (`floats`: `bl-floats-over` or")
+  (comment "`bl-held-over` set the flag, not `bl-taller` or a forced break).")
+  (comment "A child that fits takes no break inside whatever room it is given,")
+  (comment "so `break-inside: avoid` is not the question there -- and without")
+  (comment "the room its measure pass's floats stand where a room would have")
+  (comment "deferred them.")
+  (if (== (bl-inside-ok brk kid room left kind) 1)
+    (return 1))
+  (if (== floats 0)
+    (return 0))
+  (if (<= left 0)
+    (return 0))
+  (return 1))
+
 (defn ^I32 bl-narrows [^Cells model ^Cells intr ^I32 kid ^I32 avail
                        ^I32 band]
   (comment "Whether this BFC child NARROWS to the band beside a float rather")
@@ -3704,25 +3722,29 @@
                       (comment "(D952).")
                       (let [^:mut ^I32 again (bl-taller struts inner kidroom content
                                                         escaping cleared kstart
-                                                        ksize)]
+                                                        ksize)
+                            ^:mut ^I32 floatsonly 0]
                         (if (== again 0)
                           (if (!= kidroom (lu-none))
                             (set again (bl-forced-within boxes kids brk kid kind))))
                         (comment "AND WHERE THE MEASURE PLACED A FLOAT THE ROOM")
                         (comment "WOULD HAVE DEFERRED (P3.13 b-lite).")
                         (if (== again 0)
-                          (set again (bl-floats-over flts (quot qmark 5)
-                                                     kidroom pageroom)))
+                          (do (set again (bl-floats-over flts (quot qmark 5)
+                                                         kidroom pageroom))
+                              (set floatsonly again)))
                         (comment "OR PLACED ANY WHERE AN EARLIER FLOAT OF THE")
                         (comment "CONTEXT WENT ALREADY (rule 6 across siblings).")
                         (if (== again 0)
-                          (set again (bl-held-over flts (quot qmark 5)
-                                                   kidroom)))
+                          (do (set again (bl-held-over flts (quot qmark 5)
+                                                       kidroom))
+                              (set floatsonly again)))
                       (if (== again 1)
                         (let [^I32 left (bl-room-left struts inner kidroom
                                                       content escaping cleared
                                                       kstart)]
-                          (if (== (bl-inside-ok brk kid kidroom left kind) 1)
+                          (if (== (bl-again-ok brk kid kidroom left kind
+                                               floatsonly) 1)
                             (do (cells-drop frags fmark)
                                 (cells-drop results rmark)
                                 (cells-drop links lmark)
