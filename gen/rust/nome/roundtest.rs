@@ -944,6 +944,7 @@ pub(crate) fn build_doc_fixed(mut nodes: &mut crate::port::Cells, mut disp: &mut
     crate::port::cells_push(fixed, sz_auto());
     crate::port::cells_push(fixed, sz_auto());
     crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, wm_ltr());
     return root;
 }
 pub(crate) fn build_doc_tall(mut nodes: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, n: i32, height: i32, width: i32) -> i32 {
@@ -999,6 +1000,7 @@ pub(crate) fn build_doc_tall(mut nodes: &mut crate::port::Cells, mut disp: &mut 
     crate::port::cells_push(fixed, sz_auto());
     crate::port::cells_push(fixed, sz_auto());
     crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, wm_ltr());
     return root;
 }
 #[test]
@@ -1431,7 +1433,7 @@ fn test_an_auto_fixed_box_is_at_its_static_position() {
     let root: i32 = build_doc_fixed(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, po_auto(), po_auto(), po_auto(), po_auto());
     let rootbox: i32 = rd_boxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, &mut crate::port::Cells::new(), root);
     let pages: i32 = rd_page_frags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm_horizontal_tb(), wm_ltr());
-    crate::port::assert_eq(rd_statics(frags, links, boxes, kids, model, &mut crate::port::Cells::new(), lines, heights, parents, fixed, 0), 1, "one row filled");
+    crate::port::assert_eq(rd_statics(frags, links, boxes, kids, model, &mut crate::port::Cells::new(), lines, heights, facts, parents, fixed, 0), 1, "one row filled");
     crate::port::assert_eq(crate::port::cells_at(fixed, rd_fx_block_hypo()), 3200, "past the 50px block before it");
     crate::port::assert_eq(crate::port::cells_at(fixed, rd_fx_inline_hypo()), 0, "at the root's content edge");
     rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_ltr());
@@ -1505,7 +1507,7 @@ fn test_no_fixed_boxes_is_no_placements() {
     crate::port::assert_eq(pages, 2, "two pages");
     crate::port::assert_eq(rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_ltr()), 0, "and nothing to place on either");
     crate::port::assert_eq(rd_fp_count(placed), 0, "so the arena is empty");
-    crate::port::assert_eq(rd_fx_stride(), 11, "a fixed row is eleven cells");
+    crate::port::assert_eq(rd_fx_stride(), 12, "a fixed row is twelve cells");
 }
 pub(crate) fn build_doc_edged(mut nodes: &mut crate::port::Cells, mut disp: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut brk: &mut crate::port::Cells, mut fixed: &mut crate::port::Cells, n: i32, height: i32, width: i32, edge: i32, istart: i32, iend: i32) -> i32 {
     crate::port::cells_drop(nodes, 0);
@@ -1552,6 +1554,7 @@ pub(crate) fn build_doc_edged(mut nodes: &mut crate::port::Cells, mut disp: &mut
     crate::port::cells_push(fixed, sz_auto());
     crate::port::cells_push(fixed, sz_auto());
     crate::port::cells_push(fixed, sz_auto());
+    crate::port::cells_push(fixed, wm_ltr());
     return root;
 }
 #[test]
@@ -1632,8 +1635,12 @@ fn test_an_over_constrained_fixed_box_follows_the_direction() {
     rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_inline()), 0, "left to right, `right` is the one ignored");
     // AND THE SAME DOCUMENT RIGHT TO LEFT, where `left` is
-    // ignored instead and the box lands against the end edge.
-    rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_rtl());
+    // ignored instead and the box lands against the end edge --
+    // ITS ROW'S OWN `rd-fx-dir` (P3.16 RTL), the static-position
+    // containing block's, and NOT the `dir` passed to `rd-fixed`
+    // below, which stays `ltr` throughout to prove it.
+    crate::port::cells_set(fixed, rd_fx_dir(), wm_rtl());
+    rd_fixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, &mut crate::port::Cells::new(), pages, 12800, 6400, wm_horizontal_tb(), wm_ltr());
     crate::port::assert_eq(rd_fp_at(placed, 0, rd_fp_inline()), 10240, "right to left, the 40px box sits 160px along");
 }
 #[test]

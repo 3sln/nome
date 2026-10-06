@@ -956,6 +956,7 @@ func buildDocFixed(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model
 	port.CellsPush(fixed, sizing.SzAuto())
 	port.CellsPush(fixed, sizing.SzAuto())
 	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, wm.WmLtr())
 	return root
 }
 
@@ -1012,6 +1013,7 @@ func buildDocTall(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model 
 	port.CellsPush(fixed, sizing.SzAuto())
 	port.CellsPush(fixed, sizing.SzAuto())
 	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, wm.WmLtr())
 	return root
 }
 
@@ -1444,7 +1446,7 @@ func TestAnAutoFixedBoxIsAtItsStaticPosition(t *testing.T) {
 	var root int32 = buildDocFixed(nodes, disp, facts, model, brk, fixed, 1, 3200, 2560, positioned.PoAuto(), positioned.PoAuto(), positioned.PoAuto(), positioned.PoAuto())
 	var rootbox int32 = round.RdBoxes(boxes, kids, scratch, fkids, fstack, nodes, slotof, text, disp, port.NewCells(), root)
 	var pages int32 = round.RdPageFrags(frags, links, results, struts, kidbuf, pagefrags, cands, tokens, intr, heights, boxes, kids, facts, model, flts, brk, lines, sizes, rootbox, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
-	port.AssertEq(t, round.RdStatics(frags, links, boxes, kids, model, port.NewCells(), lines, heights, parents, fixed, 0), 1, "one row filled")
+	port.AssertEq(t, round.RdStatics(frags, links, boxes, kids, model, port.NewCells(), lines, heights, facts, parents, fixed, 0), 1, "one row filled")
 	port.AssertEq(t, port.CellsAt(fixed, round.RdFxBlockHypo()), 3200, "past the 50px block before it")
 	port.AssertEq(t, port.CellsAt(fixed, round.RdFxInlineHypo()), 0, "at the root's content edge")
 	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
@@ -1518,7 +1520,7 @@ func TestNoFixedBoxesIsNoPlacements(t *testing.T) {
 	port.AssertEq(t, pages, 2, "two pages")
 	port.AssertEq(t, round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr()), 0, "and nothing to place on either")
 	port.AssertEq(t, round.RdFpCount(placed), 0, "so the arena is empty")
-	port.AssertEq(t, round.RdFxStride(), 11, "a fixed row is eleven cells")
+	port.AssertEq(t, round.RdFxStride(), 12, "a fixed row is twelve cells")
 }
 
 func buildDocEdged(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, fixed *port.Cells, n int32, height int32, width int32, edge int32, istart int32, iend int32) int32 {
@@ -1566,6 +1568,7 @@ func buildDocEdged(nodes *port.Cells, disp *port.Cells, facts *port.Cells, model
 	port.CellsPush(fixed, sizing.SzAuto())
 	port.CellsPush(fixed, sizing.SzAuto())
 	port.CellsPush(fixed, sizing.SzAuto())
+	port.CellsPush(fixed, wm.WmLtr())
 	return root
 }
 
@@ -1646,8 +1649,12 @@ func TestAnOverConstrainedFixedBoxFollowsTheDirection(t *testing.T) {
 	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 0, "left to right, `right` is the one ignored")
 	// AND THE SAME DOCUMENT RIGHT TO LEFT, where `left` is
-	// ignored instead and the box lands against the end edge.
-	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmRtl())
+	// ignored instead and the box lands against the end edge --
+	// ITS ROW'S OWN `rd-fx-dir` (P3.16 RTL), the static-position
+	// containing block's, and NOT the `dir` passed to `rd-fixed`
+	// below, which stays `ltr` throughout to prove it.
+	port.CellsSet(fixed, round.RdFxDir(), wm.WmRtl())
+	round.RdFixed(frags, links, results, struts, kidbuf, placed, fxtokens, cands, poi, pob, boxes, kids, facts, model, flts, brk, lines, intr, heights, fixed, port.NewCells(), pages, 12800, 6400, wm.WmHorizontalTb(), wm.WmLtr())
 	port.AssertEq(t, round.RdFpAt(placed, 0, round.RdFpInline()), 10240, "right to left, the 40px box sits 160px along")
 }
 

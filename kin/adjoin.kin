@@ -25,12 +25,13 @@
             [nome.port :refer [cells-len cells-at cells-push cells-drop
                                cells-set]]
             [nome.boxtree :refer [bx-at bx-kid bf-count]]
+            [nome.wm :refer [wm-ltr]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot]]))
 
 ;; --------------------------------------------------------------- the facts
 
-(defn ^:pub ^I32 af-stride [] (return 12))
+(defn ^:pub ^I32 af-stride [] (return 13))
 
 ;; IN-FLOW is not one property. 8.3.1's own note list says margins of floats
 ;; and of absolutely positioned boxes do not collapse, and both are "not in
@@ -72,6 +73,15 @@
 ;; because nothing was in its way; 8.3.1 asks about the second and 9.5.2
 ;; computes it from the first.
 (defn ^:pub ^I32 af-clear [] (return 11))
+;; THE BOX'S OWN `direction` (P3.16 RTL), read by the static-position ladder
+;; (`nome.round`'s `rd-fx-one`): CSS 2.1 10.3.7/10.6.4 pick `left` or `right`
+;; for the static position by the direction of the element establishing the
+;; STATIC-POSITION CONTAINING BLOCK -- the box's own parent, not the page's
+;; `dir` every caller used to thread through unchanged. `af-push` always
+;; writes `wm-ltr` here; a caller that resolved the cascade corrects it with
+;; `af-set` once it knows the box's own computed value, the same way a late
+;; percentage height does (D883).
+(defn ^:pub ^I32 af-dir [] (return 12))
 
 (defn ^:pub ^I32 af-count [^Cells facts]
   (return (quot (cells-len facts) (af-stride))))
@@ -120,6 +130,7 @@
     (cells-push facts line-box)
     (cells-push facts root)
     (cells-push facts clear)
+    (cells-push facts (wm-ltr))
     (return row)))
 
 ;; ------------------------------------------------- the first of three tests

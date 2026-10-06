@@ -46,7 +46,8 @@
                                     gp-col-span gp-row-span]]
             [nome.gridtrack :refer [gt-auto gt-length gt-resolve gt-definite gt-size gt-base
                                     gt-under-max]]
-            [nome.adjoin :refer [af-at af-flow af-height-auto af-bfc af-root]]
+            [nome.adjoin :refer [af-at af-flow af-height-auto af-bfc af-root
+                                 af-dir]]
             [nome.flexline :refer [fx-resolve fx-collect fx-count fx-hypothetical
                                    fx-extra fx-single-line fx-multi-line]]
             [nome.blocklayout :refer [bl-layout bl-break-at bl-before
@@ -1094,7 +1095,7 @@
 ;; auto one alike; and the block ladder runs last, with the fragment's height as
 ;; the `content` it asks for.
 
-(defn ^:pub ^I32 rd-fx-stride [] (return 11))
+(defn ^:pub ^I32 rd-fx-stride [] (return 12))
 (defn ^:pub ^I32 rd-fx-box [] (return 0))
 (defn ^:pub ^I32 rd-fx-inline-start [] (return 1))
 (defn ^:pub ^I32 rd-fx-inline-end [] (return 2))
@@ -1112,6 +1113,16 @@
 (defn ^:pub ^I32 rd-fx-inline-end-pct [] (return 8))
 (defn ^:pub ^I32 rd-fx-block-start-pct [] (return 9))
 (defn ^:pub ^I32 rd-fx-block-end-pct [] (return 10))
+
+;; AND THE STATIC-POSITION CONTAINING BLOCK'S OWN `direction` (P3.16 RTL):
+;; CSS 2.1 10.3.7/10.6.4's six-rule ladder picks `left` or `right` for the
+;; static position, the auto margins and an over-constrained box by "the
+;; direction of the element establishing the static-position containing
+;; block" -- the box's own PARENT, not the page. `rd-statics` fills this from
+;; `nome.adjoin`'s `af-dir` (the parent's own fact) in the same pass that
+;; fills the two hypothetical positions; a caller with no parent fragment
+;; leaves whatever the row already held.
+(defn ^:pub ^I32 rd-fx-dir [] (return 11))
 
 
 (defn ^:pub ^I32 rd-fx-count [^Cells fixed]
@@ -2744,7 +2755,7 @@
 
 (defn ^:pub ^I32 rd-statics [^Cells frags ^Cells links ^Cells boxes
                              ^Cells kids ^Cells model ^Cells posn
-                             ^Cells lines ^Cells heights
+                             ^Cells lines ^Cells heights ^Cells facts
                              ^:mut ^Cells parents ^:mut ^Cells rows
                              ^I32 contained]
   (comment "Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of")
@@ -2755,6 +2766,10 @@
   (comment "many rows were filled. `parents` is scratch, the D740 index.")
   (comment "`lines`/`heights` are P3.16's: a box among a paragraph's inline")
   (comment "content reads its line instead (`rd-static-in`).")
+  (comment "AND `rd-fx-dir` (P3.16 RTL): the box's PARENT's own `af-dir`, the")
+  (comment "element establishing the static-position containing block --")
+  (comment "never the page's. A box with no parent fragment keeps whatever")
+  (comment "the row already held.")
   (po-parents boxes kids parents)
   (let [^I32 n (rd-fx-count rows)
         ^:mut ^I32 i 0
@@ -2784,7 +2799,9 @@
                           (set sb (- sb (bm-at model cb (bm-border-block-start))))))
                     (let [^I32 at (* i (rd-fx-stride))]
                       (cells-set rows (+ at (rd-fx-inline-hypo)) si)
-                      (cells-set rows (+ at (rd-fx-block-hypo)) sb))
+                      (cells-set rows (+ at (rd-fx-block-hypo)) sb)
+                      (cells-set rows (+ at (rd-fx-dir))
+                                 (af-at facts parent (af-dir))))
                     (set filled (+ filled 1)))))))
           (set i (+ i 1))))
     (return filled)))
@@ -2805,7 +2822,11 @@
   (comment "the containing block's own place for an absolute box (D942).")
   (let [^I32 box (rd-fx-at fixed i (rd-fx-box))
         ^:mut ^I32 rtl 0]
-    (if (!= dir (wm-ltr))
+    (comment "THE LADDER'S OWN `rtl` IS THE STATIC-POSITION CONTAINING")
+    (comment "BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --")
+    (comment "never `dir`, which is the PAGE's and only still used here to")
+    (comment "lay the box's own contents out in its own mode.")
+    (if (!= (rd-fx-at fixed i (rd-fx-dir)) (wm-ltr))
       (set rtl 1))
     (comment "§10.3.7 against the PAGE AREA, which is what `avail` is here:")
     (comment "the same number `rd-page-frags` lays the root out in, because")

@@ -1169,8 +1169,12 @@ public final class Document {
                 case "inline-end": clear = 2; break;
                 case "both": clear = 3; break;
             }
-            nome.Adjoin.afPush(facts, flow, block, bfc, topEdge, bottomEdge,
+            int frow = nome.Adjoin.afPush(facts, flow, block, bfc, topEdge, bottomEdge,
                 heightAuto, heightZero, 1, 0, 0, root, clear);
+            // AND THE BOX'S OWN `direction` (P3.16 RTL), which `rd-statics`
+            // reads off a box's PARENT when it fills `rd-fx-dir` -- the
+            // static-position containing block's own, not the page's.
+            nome.Adjoin.afSet(facts, frow, nome.Adjoin.afDir(), dir);
         }
         return n;
     }
@@ -2007,6 +2011,9 @@ public final class Document {
                 nome.Port.cellsPush(into, nome.Sizing.szPctOf(
                     value(el, prop).trim().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
             }
+            // AND `rd-fx-dir` (P3.16 RTL): a default `rdStatics` overwrites
+            // from the box's own parent once there is a fragment to read.
+            nome.Port.cellsPush(into, nome.Wm.wmLtr());
         }
     }
 

@@ -776,7 +776,7 @@ public final class Round {
         return Fragment.frBoxState(frags, pages, Boxtree.bxCount(boxes), state);
     }
     public static int rdFxStride() {
-        return 11;
+        return 12;
     }
     public static int rdFxBox() {
         return 0;
@@ -810,6 +810,9 @@ public final class Round {
     }
     public static int rdFxBlockEndPct() {
         return 10;
+    }
+    public static int rdFxDir() {
+        return 11;
     }
     public static int rdFxCount(nome.Port.Cells fixed) {
         return nome.Port.cellsLen(fixed) / rdFxStride();
@@ -2461,7 +2464,7 @@ public final class Round {
         int mt = Blocklayout.blMargin(Blocklayout.bmAt(model, box, Blocklayout.bmMarginBlockStart()));
         return Fragment.frChildBlock(frags, links, fp, best) + (Fragment.frAt(frags, prev, Fragment.ffBlockSize()) + rdCollapse(mb, mt));
     }
-    public static int rdStatics(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells posn, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells parents, nome.Port.Cells rows, int contained) {
+    public static int rdStatics(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells model, nome.Port.Cells posn, nome.Port.Cells lines, nome.Port.Cells heights, nome.Port.Cells facts, nome.Port.Cells parents, nome.Port.Cells rows, int contained) {
         // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
         // `rows`: against the nearest positioned ancestor's padding box when
         // `contained` (an absolute box's rows), against the root of the
@@ -2470,6 +2473,10 @@ public final class Round {
         // many rows were filled. `parents` is scratch, the D740 index.
         // `lines`/`heights` are P3.16's: a box among a paragraph's inline
         // content reads its line instead (`rd-static-in`).
+        // AND `rd-fx-dir` (P3.16 RTL): the box's PARENT's own `af-dir`, the
+        // element establishing the static-position containing block --
+        // never the page's. A box with no parent fragment keeps whatever
+        // the row already held.
         Positioned.poParents(boxes, kids, parents);
         int n = rdFxCount(rows);
         int i = 0;
@@ -2502,6 +2509,7 @@ public final class Round {
                     int at = i * rdFxStride();
                     nome.Port.cellsSet(rows, at + rdFxInlineHypo(), si);
                     nome.Port.cellsSet(rows, at + rdFxBlockHypo(), sb);
+                    nome.Port.cellsSet(rows, at + rdFxDir(), Adjoin.afAt(facts, parent, Adjoin.afDir()));
                     filled += 1;
                 }
             }
@@ -2516,7 +2524,11 @@ public final class Round {
         // the containing block's own place for an absolute box (D942).
         int box = rdFxAt(fixed, i, rdFxBox());
         int rtl = 0;
-        if (dir != Wm.wmLtr()) {
+        // THE LADDER'S OWN `rtl` IS THE STATIC-POSITION CONTAINING
+        // BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --
+        // never `dir`, which is the PAGE's and only still used here to
+        // lay the box's own contents out in its own mode.
+        if (rdFxAt(fixed, i, rdFxDir()) != Wm.wmLtr()) {
             rtl = 1;
         }
         // §10.3.7 against the PAGE AREA, which is what `avail` is here:

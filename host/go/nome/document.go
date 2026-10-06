@@ -3839,8 +3839,12 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		case "both":
 			clear = 3
 		}
-		adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge,
+		frow := adjoin.AfPush(facts, flow, block, bfc, topEdge, bottomEdge,
 			heightAuto, heightZero, 1, 0, 0, root, clear)
+		// AND THE BOX'S OWN `direction` (P3.16 RTL), which `rd-statics` reads
+		// off a box's PARENT when it fills `rd-fx-dir` -- the static-position
+		// containing block's own, not the page's.
+		adjoin.AfSet(facts, frow, adjoin.AfDir(), d.dirOf[el])
 	}
 	return n
 }
@@ -3947,6 +3951,9 @@ func (d *Document) positionedRows(fixed, abs, posn, rel, relpct *port.Cells) {
 		for _, prop := range props {
 			port.CellsPush(into, sizing.SzPctOf([]byte(strings.TrimSpace(d.Value(el, prop)))))
 		}
+		// AND `rd-fx-dir` (P3.16 RTL): a default `RdStatics` overwrites from
+		// the box's own parent once there is a fragment to read.
+		port.CellsPush(into, wm.WmLtr())
 	}
 }
 
@@ -8768,14 +8775,14 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		// are laid out, since one may contain an absolute box -- an absolute
 		// box's against its containing block's padding box.
 		round.RdStatics(frags, links, d.boxes, d.boxKids, model, posn, lines,
-			heights, port.NewCells(), fixed, 0)
+			heights, facts, port.NewCells(), fixed, 0)
 		round.RdFixed(frags, links, results, struts, kidbuf, oof, oftok, cands,
 			poi, pob, d.boxes, d.boxKids, facts, model, flts, brk, lines, intr,
 			heights, fixed, sizes, port.CellsLen(pagefrags), m.Inline, m.NextRoom,
 			m.Mode, m.Dir)
 		round.RdPlaceOut(frags, links, oof, placed)
 		round.RdStatics(frags, links, d.boxes, d.boxKids, model, posn, lines,
-			heights, port.NewCells(), abs, 1)
+			heights, facts, port.NewCells(), abs, 1)
 		round.RdAbsolute(frags, links, results, struts, kidbuf, oof, oftok, cands,
 			poi, pob, port.NewCells(), d.boxes, d.boxKids, facts, model, flts, brk,
 			lines, intr, heights, abs, posn, out, m.Inline, m.FirstRoom, m.Mode,

@@ -54,6 +54,7 @@
                                 rd-static-in
                                 rd-fx-inline-hypo rd-fx-block-hypo
                                 rd-fx-block-start-pct rd-fx-inline-start-pct
+                                rd-fx-dir
                                 rd-fp-count rd-fp-at rd-fp-page
                                 rd-fp-box rd-fp-frag rd-fp-inline rd-fp-block
                                 rd-fx-stride rd-deepest rd-spans
@@ -1020,6 +1021,7 @@
     (cells-push fixed (sz-auto))
     (cells-push fixed (sz-auto))
     (cells-push fixed (sz-auto))
+    (cells-push fixed (wm-ltr))
     (return root)))
 
 ;; The same document with a fixed box of THREE children, which is taller than
@@ -1076,6 +1078,7 @@
     (cells-push fixed (sz-auto))
     (cells-push fixed (sz-auto))
     (cells-push fixed (sz-auto))
+    (cells-push fixed (wm-ltr))
     (return root)))
 
 ;; THREE 50px BLOCKS ON 100px PAGES AND A FIXED BOX: two pages, and the box is
@@ -1529,7 +1532,7 @@
                                         sizes rootbox 12800 6400 (wm-horizontal-tb)
                                         (wm-ltr))]
           (assert-eq (rd-statics frags links boxes kids model (new-cells)
-                                 lines heights parents fixed 0) 1
+                                 lines heights facts parents fixed 0) 1
                      "one row filled")
           (assert-eq (cells-at fixed (rd-fx-block-hypo)) 3200
                      "past the 50px block before it")
@@ -1625,7 +1628,7 @@
                                6400 (wm-horizontal-tb) (wm-ltr)) 0
                      "and nothing to place on either")
           (assert-eq (rd-fp-count placed) 0 "so the arena is empty")
-          (assert-eq (rd-fx-stride) 11 "a fixed row is eleven cells"))))))
+          (assert-eq (rd-fx-stride) 12 "a fixed row is twelve cells"))))))
 
 
 ;; The same document again, with EDGES on the fixed box: `edge` units of border
@@ -1678,6 +1681,7 @@
     (cells-push fixed (sz-auto))
     (cells-push fixed (sz-auto))
     (cells-push fixed (sz-auto))
+    (cells-push fixed (wm-ltr))
     (return root)))
 
 ;; A FIXED BOX TALLER THAN THE PAGE AREA IS NOT FRAGMENTED, which is §9.6.1's
@@ -1757,10 +1761,14 @@
           (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 0
                      "left to right, `right` is the one ignored")
           (comment "AND THE SAME DOCUMENT RIGHT TO LEFT, where `left` is")
-          (comment "ignored instead and the box lands against the end edge.")
+          (comment "ignored instead and the box lands against the end edge --")
+          (comment "ITS ROW'S OWN `rd-fx-dir` (P3.16 RTL), the static-position")
+          (comment "containing block's, and NOT the `dir` passed to `rd-fixed`")
+          (comment "below, which stays `ltr` throughout to prove it.")
+          (cells-set fixed (rd-fx-dir) (wm-rtl))
           (rd-fixed frags links results struts kidbuf placed fxtokens cands
                     poi pob boxes kids facts model flts brk lines intr heights
-                    fixed (new-cells) pages 12800 6400 (wm-horizontal-tb) (wm-rtl))
+                    fixed (new-cells) pages 12800 6400 (wm-horizontal-tb) (wm-ltr))
           (assert-eq (rd-fp-at placed 0 (rd-fp-inline)) 10240
                      "right to left, the 40px box sits 160px along"))))))
 

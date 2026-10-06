@@ -837,7 +837,7 @@ func RdBreak(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 }
 
 func RdFxStride() int32 {
-	return 11
+	return 12
 }
 
 func RdFxBox() int32 {
@@ -882,6 +882,10 @@ func RdFxBlockStartPct() int32 {
 
 func RdFxBlockEndPct() int32 {
 	return 10
+}
+
+func RdFxDir() int32 {
+	return 11
 }
 
 func RdFxCount(fixed *port.Cells) int32 {
@@ -2603,7 +2607,7 @@ func RdStaticIn(frags *port.Cells, links *port.Cells, model *port.Cells, lines *
 	return fragment.FrChildBlock(frags, links, fp, best) + (fragment.FrAt(frags, prev, fragment.FfBlockSize()) + rdCollapse(mb, mt))
 }
 
-func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, parents *port.Cells, rows *port.Cells, contained int32) int32 {
+func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *port.Cells, model *port.Cells, posn *port.Cells, lines *port.Cells, heights *port.Cells, facts *port.Cells, parents *port.Cells, rows *port.Cells, contained int32) int32 {
 	// Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
 	// `rows`: against the nearest positioned ancestor's padding box when
 	// `contained` (an absolute box's rows), against the root of the
@@ -2612,6 +2616,10 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 	// many rows were filled. `parents` is scratch, the D740 index.
 	// `lines`/`heights` are P3.16's: a box among a paragraph's inline
 	// content reads its line instead (`rd-static-in`).
+	// AND `rd-fx-dir` (P3.16 RTL): the box's PARENT's own `af-dir`, the
+	// element establishing the static-position containing block --
+	// never the page's. A box with no parent fragment keeps whatever
+	// the row already held.
 	positioned.PoParents(boxes, kids, parents)
 	var n int32 = RdFxCount(rows)
 	var i int32 = 0
@@ -2644,6 +2652,7 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 				var at int32 = i * RdFxStride()
 				port.CellsSet(rows, at+RdFxInlineHypo(), si)
 				port.CellsSet(rows, at+RdFxBlockHypo(), sb)
+				port.CellsSet(rows, at+RdFxDir(), adjoin.AfAt(facts, parent, adjoin.AfDir()))
 				filled += 1
 			}
 		}
@@ -2659,7 +2668,11 @@ func rdFxOne(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	// the containing block's own place for an absolute box (D942).
 	var box int32 = RdFxAt(fixed, i, RdFxBox())
 	var rtl int32 = 0
-	if dir != wm.WmLtr() {
+	// THE LADDER'S OWN `rtl` IS THE STATIC-POSITION CONTAINING
+	// BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --
+	// never `dir`, which is the PAGE's and only still used here to
+	// lay the box's own contents out in its own mode.
+	if RdFxAt(fixed, i, RdFxDir()) != wm.WmLtr() {
 		rtl = 1
 	}
 	// §10.3.7 against the PAGE AREA, which is what `avail` is here:

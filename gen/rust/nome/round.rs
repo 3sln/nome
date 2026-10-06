@@ -793,7 +793,7 @@ pub fn rd_break(mut frags: &mut crate::port::Cells, mut links: &mut crate::port:
     return fr_box_state(frags, pages, bx_count(boxes), state);
 }
 pub fn rd_fx_stride() -> i32 {
-    return 11;
+    return 12;
 }
 pub fn rd_fx_box() -> i32 {
     return 0;
@@ -827,6 +827,9 @@ pub fn rd_fx_block_start_pct() -> i32 {
 }
 pub fn rd_fx_block_end_pct() -> i32 {
     return 10;
+}
+pub fn rd_fx_dir() -> i32 {
+    return 11;
 }
 pub fn rd_fx_count(fixed: &mut crate::port::Cells) -> i32 {
     return crate::port::cells_len(fixed) / rd_fx_stride();
@@ -2478,7 +2481,7 @@ pub fn rd_static_in(frags: &mut crate::port::Cells, links: &mut crate::port::Cel
     let mt: i32 = bl_margin(bm_at(model, r#box, bm_margin_block_start()));
     return fr_child_block(frags, links, fp, best) + (fr_at(frags, prev, ff_block_size()) + rd_collapse(mb, mt));
 }
-pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, posn: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, contained: i32) -> i32 {
+pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, model: &mut crate::port::Cells, posn: &mut crate::port::Cells, lines: &mut crate::port::Cells, heights: &mut crate::port::Cells, facts: &mut crate::port::Cells, mut parents: &mut crate::port::Cells, mut rows: &mut crate::port::Cells, contained: i32) -> i32 {
     // Fill `rd-fx-inline-hypo` and `rd-fx-block-hypo` in every row of
     // `rows`: against the nearest positioned ancestor's padding box when
     // `contained` (an absolute box's rows), against the root of the
@@ -2487,6 +2490,10 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
     // many rows were filled. `parents` is scratch, the D740 index.
     // `lines`/`heights` are P3.16's: a box among a paragraph's inline
     // content reads its line instead (`rd-static-in`).
+    // AND `rd-fx-dir` (P3.16 RTL): the box's PARENT's own `af-dir`, the
+    // element establishing the static-position containing block --
+    // never the page's. A box with no parent fragment keeps whatever
+    // the row already held.
     po_parents(boxes, kids, parents);
     let n: i32 = rd_fx_count(rows);
     let mut i: i32 = 0;
@@ -2519,6 +2526,7 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
                 let at: i32 = i * rd_fx_stride();
                 crate::port::cells_set(rows, at + rd_fx_inline_hypo(), si);
                 crate::port::cells_set(rows, at + rd_fx_block_hypo(), sb);
+                crate::port::cells_set(rows, at + rd_fx_dir(), af_at(facts, parent, af_dir()));
                 filled += 1;
             }
         }
@@ -2533,7 +2541,11 @@ pub(crate) fn rd_fx_one(mut frags: &mut crate::port::Cells, mut links: &mut crat
     // the containing block's own place for an absolute box (D942).
     let r#box: i32 = rd_fx_at(fixed, i, rd_fx_box());
     let mut rtl: i32 = 0;
-    if dir != wm_ltr() {
+    // THE LADDER'S OWN `rtl` IS THE STATIC-POSITION CONTAINING
+    // BLOCK'S `direction` (P3.16 RTL), `rd-statics` filled below --
+    // never `dir`, which is the PAGE's and only still used here to
+    // lay the box's own contents out in its own mode.
+    if rd_fx_at(fixed, i, rd_fx_dir()) != wm_ltr() {
         rtl = 1;
     }
     // §10.3.7 against the PAGE AREA, which is what `avail` is here:

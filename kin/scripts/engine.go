@@ -3066,11 +3066,69 @@ func main() {
 		explicit := `<p>x</p><p>ab<span style="position:absolute;top:10px;left:30px">X</span></p>`
 		check("an explicit offset inside inline content ignores its line",
 			fmt.Sprint(lastX(explicit), explicitFlowTop-yAt(explicit, true)), "22.5 7.5")
-		// NOT CHECKED HERE: right-to-left. `rd-fx-one`'s ladder already
-		// chooses `left` or `right` by the PAGE's own direction (`m.Dir`,
-		// always `ltr` in this harness) and not the containing block's own
-		// -- a pre-existing gap this leaf shares with the block-level
-		// static position, and not one P3.16 opened.
+		// AND RIGHT-TO-LEFT (P3.16's own open item): `rd-fx-one`'s ladder
+		// picked `left` or `right` by the PAGE's own direction (`m.Dir`) and
+		// not the STATIC-POSITION CONTAINING BLOCK's -- the box's own PARENT
+		// -- which `nome.adjoin`'s new `af-dir` fact and `rd-statics` fixing
+		// it into `rd-fx-dir` now carry. Both insets `auto` and an explicit
+		// width throughout, so only the ladder's `hypo`/`rtl` branch is
+		// exercised -- `text-align: left` pins the glyph to the box's own
+		// content edge regardless of `direction`'s default alignment.
+		rtlX := func(body string) string {
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/t/"
+			cfg.Resolver("https", func(u string) resources.Outcome {
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			})
+			pdf := readable(nomeapi.New(cfg).Render(`<html><head><style>`+fontCSS+
+				`body{margin:0;display:contents}p{font:16px A;line-height:20px}`+
+				`</style></head><body>`+body+`</body></html>`,
+				nomeapi.Medium{Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmRtl()}))
+			m := regexp.MustCompile(`1 0 0 1 ([0-9.]+) [0-9.]+ Tm`).FindSubmatch(pdf)
+			if m == nil {
+				return "none"
+			}
+			return string(m[1])
+		}
+		// A POSITIONED ANCESTOR, not merely a `direction`, because an
+		// unpositioned one is not a containing block at all (§10.1) and the
+		// ladder would run against the initial containing block instead --
+		// `width: auto`'s own escape hatch, not this leaf's.
+		check("a block-level absolute box's auto left/right follow its own containing block's direction",
+			fmt.Sprint(firstX(`<div style="position:relative;direction:rtl;width:200px">`+
+				`<div style="position:absolute;width:50px;text-align:left"><p style="width:auto">x</p></div></div>`)),
+			"112.5")
+		check("and an ltr one is unchanged",
+			fmt.Sprint(firstX(`<div style="position:relative;width:200px">`+
+				`<div style="position:absolute;width:50px;text-align:left"><p style="width:auto">x</p></div></div>`)),
+			"0")
+		// AND THE PAGE'S OWN DIRECTION DOES NOT LEAK IN: held at `rtl`
+		// throughout (so whatever ITS OWN separate effect on the page is
+		// stays constant across both), only the CONTAINING BLOCK's own
+		// `direction` -- `ltr` here, `rtl` there -- moves the box, by
+		// exactly the same amount an `ltr`-page document moves it.
+		check("and a direction: rtl page's ltr container is unmoved by the ladder",
+			rtlX(`<div style="position:relative;direction:ltr;width:200px">`+
+				`<div style="position:absolute;width:50px;text-align:left"><p style="width:auto">x</p></div></div>`),
+			"328.125")
+		check("and its rtl container moves the same as on a direction: ltr page",
+			rtlX(`<div style="position:relative;direction:rtl;width:200px">`+
+				`<div style="position:absolute;width:50px;text-align:left"><p style="width:auto">x</p></div></div>`),
+			"440.625")
+		// AND THE INLINE-LEVEL STATIC POSITION (D989) SHARES THE SAME FIX:
+		// `rd-statics` reads `rd-fx-dir` off the SAME box-tree parent either
+		// way, a paragraph here rather than a block. The span is the first
+		// thing on its line, so its anchor's own advance is nought and the
+		// static position is the line's edge exactly.
+		check("and an inline-level one follows its paragraph's direction",
+			fmt.Sprint(firstX(`<div style="position:relative;width:200px"><p style="direction:rtl;margin:0">`+
+				`<span style="position:absolute;width:10px;text-align:left">X</span></p></div>`)),
+			"142.5")
+		check("and an ltr paragraph's is unchanged",
+			fmt.Sprint(firstX(`<div style="position:relative;width:200px"><p style="margin:0">`+
+				`<span style="position:absolute;width:10px;text-align:left">X</span></p></div>`)),
+			"0")
 	}
 	// AND AN INLINE-BLOCK IS LAID OUT AND DRAWN (D944): its text was never
 	// drawn at `width: auto` and drawn two million points off the page at a

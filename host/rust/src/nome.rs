@@ -2702,7 +2702,7 @@ impl Engine {
             let mut pob = port::Cells::new();
             // THE STATIC POSITIONS FIRST (D942); the Go host's comment has the rest.
             round::rd_statics(&mut frags, &mut links, &mut boxes, &mut kids, &mut model,
-                              &mut posn, &mut lines, &mut heights,
+                              &mut posn, &mut lines, &mut heights, &mut facts,
                               &mut port::Cells::new(), &mut fixed, 0);
             round::rd_fixed(&mut frags, &mut links, &mut results, &mut struts,
                             &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,
@@ -2712,7 +2712,7 @@ impl Engine {
                             m.dir);
             round::rd_place_out(&mut frags, &mut links, &mut oof, &mut placed);
             round::rd_statics(&mut frags, &mut links, &mut boxes, &mut kids, &mut model,
-                              &mut posn, &mut lines, &mut heights,
+                              &mut posn, &mut lines, &mut heights, &mut facts,
                               &mut port::Cells::new(), &mut abs, 1);
             round::rd_absolute(&mut frags, &mut links, &mut results, &mut struts,
                                &mut kidbuf, &mut oof, &mut oftok, &mut cands, &mut poi,
@@ -6138,8 +6138,12 @@ impl Document {
                 "both" => clear = 3,
                 _ => {}
             }
-            adjoin::af_push(facts, flow, block, bfc, top_edge, bottom_edge,
-                            height_auto, height_zero, 1, 0, 0, root, clear);
+            let frow = adjoin::af_push(facts, flow, block, bfc, top_edge, bottom_edge,
+                                       height_auto, height_zero, 1, 0, 0, root, clear);
+            // AND THE BOX'S OWN `direction` (P3.16 RTL), which `rd-statics`
+            // reads off a box's PARENT when it fills `rd-fx-dir` -- the
+            // static-position containing block's own, not the page's.
+            adjoin::af_set(facts, frow, adjoin::af_dir(), dir);
         }
         n
     }
@@ -7036,6 +7040,9 @@ impl Document {
                 let v = self.value(el, prop).trim().to_string();
                 row.push(sizing::sz_pct_of(v.as_bytes()));
             }
+            // AND `rd-fx-dir` (P3.16 RTL): a default `rd_statics` overwrites
+            // from the box's own parent once there is a fragment to read.
+            row.push(wm::wm_ltr());
             let into = if pos == "absolute" { &mut *abs } else { &mut *fixed };
             for c in row {
                 port::cells_push(into, c);

@@ -6,10 +6,11 @@ package adjoin
 import (
 	"nome/boxtree"
 	"nome/port"
+	"nome/wm"
 )
 
 func AfStride() int32 {
-	return 12
+	return 13
 }
 
 func AfFlow() int32 {
@@ -58,6 +59,10 @@ func AfRoot() int32 {
 
 func AfClear() int32 {
 	return 11
+}
+
+func AfDir() int32 {
+	return 12
 }
 
 func AfCount(facts *port.Cells) int32 {
@@ -110,6 +115,7 @@ func AfPush(facts *port.Cells, flow int32, block int32, bfc int32, topEdge int32
 	port.CellsPush(facts, lineBox)
 	port.CellsPush(facts, root)
 	port.CellsPush(facts, clear)
+	port.CellsPush(facts, wm.WmLtr())
 	return row
 }
 
