@@ -62,7 +62,7 @@
             [nome.strut :refer [st-push st-append st-value st-reset st-collapse
                                 st-drop-to st-count st-with]]
             [nome.breaks :refer [bk-auto bk-class-a bk-class-b bk-must bk-no
-                                 bk-avoids bk-clone bk-type-page]]
+                                 bk-avoids bk-clone bk-type-page bk-combine]]
             [nome.earlybreak :refer [eb-class-a eb-forced eb-best
                                      eb-offset]]
             [nome.fragment :refer [fr-push fr-attach fr-complete
@@ -3036,6 +3036,119 @@
           (set r (+ r 1))))
     (return (bl-grid-force stop first spans sbase n top))))
 
+;; ------------------------------------- break values inside a grid (P4.11 S4)
+;;
+;; css-grid-2 SS13 rule 1: "The break-before and break-after properties on
+;; grid items are propagated to their grid row. The break-before property on
+;; the first row and the break-after property on the last row are
+;; propagated to the grid container." FORCED VALUES ONLY -- the same
+;; principle `nome.breakprop` states for the general case: an avoid reaches a
+;; break point by the other road, read DOWNWARD from the break
+;; (`bl-inside-ok`, already generic over every box kind including a grid),
+;; not carried UPWARD from a row.
+;;
+;; THIS IS `nome.linefrag`'s ARITHMETIC AND NOT ITS CALL. `lx-line-before`/
+;; `lx-line-after` are the same sweep -- a line's break-before/-after is
+;; every one of its items' combined -- but they take no `sbase`, which means
+;; they want a SELF-CONTAINED arena starting at cell 0. `kidbuf` is shared
+;; scratch space and is not one, which is exactly why S1's `bl-grid-line-ok`
+;; takes an `sbase` instead of calling something that has none. So the rule
+;; is reused and the call is not: `items` is `kidbuf`-shaped the way `spans`
+;; already is, (row, rows, break-before, break-after) four cells an item
+;; from `sbase`, rather than growing `nome.linefrag` a parameter its other
+;; caller (a future flex line, never shared scratch) would not want.
+
+(defn ^:pub ^I32 bl-grid-row-before [^Cells items ^I32 sbase ^I32 n ^I32 row]
+  (comment "An item's `break-before` is propagated to the FIRST row it")
+  (comment "occupies -- the line immediately before it -- combined over")
+  (comment "every item that starts there, same as `lx-line-before`.")
+  (let [^:mut ^I32 v (bk-auto)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (if (== (cells-at items (+ sbase (* i 4))) row)
+            (set v (bk-combine v (cells-at items (+ (+ sbase (* i 4)) 2)))))
+          (set i (+ i 1))))
+    (return v)))
+
+(defn ^:pub ^I32 bl-grid-row-after [^Cells items ^I32 sbase ^I32 n ^I32 row]
+  (comment "And `break-after`, propagated to the LAST row an item occupies")
+  (comment "-- `row + rows - 1` -- the same way.")
+  (let [^:mut ^I32 v (bk-auto)
+        ^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 last (- (+ (cells-at items (+ sbase (* i 4)))
+                               (cells-at items (+ (+ sbase (* i 4)) 1))) 1)]
+            (if (== last row)
+              (set v (bk-combine v (cells-at items (+ (+ sbase (* i 4)) 3))))))
+          (set i (+ i 1))))
+    (return v)))
+
+(defn ^:pub ^I32 bl-grid-container-before [^Cells items ^I32 sbase ^I32 n]
+  (comment "css-grid-2 SS13 rule 1's second sentence: the first row's")
+  (comment "`break-before` is what reaches the grid container itself --")
+  (comment "`lx-container-before`'s rule, a grid always `lx-across-lines`.")
+  (if (== n 0)
+    (return (bk-auto)))
+  (return (bl-grid-row-before items sbase n 0)))
+
+(defn ^:pub ^I32 bl-grid-container-after [^Cells items ^I32 sbase ^I32 n
+                                          ^I32 nrows]
+  (comment "And the last row's `break-after`, the same way.")
+  (if (== n 0)
+    (return (bk-auto)))
+  (return (bl-grid-row-after items sbase n (- nrows 1))))
+
+(defn ^I32 bl-grid-forced [^Cells items ^I32 sbase ^I32 n ^I32 r ^I32 inside
+                          ^I32 kind]
+  (comment "Is line `r` a FORCED break -- the earlier row's `break-after`")
+  (comment "combined with the later row's `break-before`, `nome.breaks`'")
+  (comment "`bk-class-a` asked exactly the way `bl-between` asks it of two")
+  (comment "sibling boxes, a grid row's two ends standing in for them.")
+  (if (== (bk-class-a (bl-grid-row-after items sbase n (- r 1))
+                      (bl-grid-row-before items sbase n r)
+                      inside kind 0)
+         (bk-must))
+    (return 1))
+  (return 0))
+
+(defn ^I32 bl-grid-row-ok [^Cells items ^I32 sbase ^I32 n ^I32 r]
+  (comment "`bl-grid-line-ok`'s own check (S1), read off the SAME 4-cell")
+  (comment "`items` this module already builds for the break values, rather")
+  (comment "than a second scratch block on `kidbuf` beside `spans` -- Rust")
+  (comment "will not borrow the one buffer twice in a single call, which two")
+  (comment "arrays both slicing it would be.")
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (let [^I32 row (cells-at items (+ sbase (* i 4)))
+                ^I32 rows (cells-at items (+ (+ sbase (* i 4)) 1))]
+            (if (< row r)
+              (if (< r (+ row rows))
+                (return 0))))
+          (set i (+ i 1))))
+    (return 1)))
+
+(defn ^:pub ^I32 bl-grid-forced-stop [^I32 stop ^I32 first ^Cells items
+                                      ^I32 sbase ^I32 n ^I32 inside ^I32 kind]
+  (comment "A forced break takes precedence over whatever room allowed --")
+  (comment "the FIRST line at or after `first` and at or before `stop` that")
+  (comment "is both LEGAL and FORCED, stopping the window there even though")
+  (comment "more would fit. A line a spanning item blocks is not a break")
+  (comment "opportunity AT ALL (css-break-3 SS4.1's Class A points are")
+  (comment "BETWEEN siblings, and `bl-grid-row-ok` is where this engine")
+  (comment "draws that line for a grid row) -- so a forced value asking for")
+  (comment "one is simply never honoured there, the same as SS4.3's own rule")
+  (comment "for monolithic content, a forced break inside it `must therefore")
+  (comment "also be ignored`. Walking no further than `stop` is enough: a")
+  (comment "forced line past it is still forced, and the NEXT fragment's own")
+  (comment "call, resuming where `stop` left off, asks again.")
+  (let [^:mut ^I32 r (+ first 1)]
+    (while (<= r stop)
+      (do (if (== (bl-grid-row-ok items sbase n r) 1)
+            (if (== (bl-grid-forced items sbase n r inside kind) 1)
+              (return r)))
+          (set r (+ r 1))))
+    (return stop)))
+
 (defn ^I32 bl-grid-track-at [^Cells model ^I32 gtab ^I32 gexp ^I32 row]
   (comment "Where row `row`'s track starts in a grid's row table (D973):")
   (comment "an explicit row's own, else the implicit row's (D975), which")
@@ -3272,6 +3385,24 @@
               (set si (+ si 1))))
         (set stop (bl-grid-stop cands nrows rgap kidbuf sbase count r0 rowroom
                                 attop))
+        (comment "P4.11 S4: the same items again, this time with their own")
+        (comment "`break-before`/`break-after` beside their span, for a")
+        (comment "forced row break -- a second scratch block rather than a")
+        (comment "wider `spans`, so `bl-grid-line-ok`/`bl-grid-stop`'s own")
+        (comment "shape (and D998/D999's laws) stay exactly as they were.")
+        (let [^I32 fbase (cells-len kidbuf)
+              ^:mut ^I32 fi 0]
+          (while (< fi count)
+            (do (let [^I32 ffrag (cells-at kidbuf (+ kmark (* fi 3)))
+                      ^I32 fkid (fr-at frags ffrag (ff-box))]
+                  (cells-push kidbuf (bm-at model fkid (bm-grid-row)))
+                  (cells-push kidbuf (bm-at model fkid (bm-grid-rows)))
+                  (cells-push kidbuf (bl-break-at brk fkid (bl-before)))
+                  (cells-push kidbuf (bl-break-at brk fkid (bl-after))))
+                (set fi (+ fi 1))))
+          (set stop (bl-grid-forced-stop stop r0 kidbuf fbase count
+                                         (bl-break-at brk box (bl-inside))
+                                         (bk-type-page))))
         (cells-drop kidbuf sbase)))
     (comment "NOTHING FITS: the whole rest of the grid, complete. Below other")
     (comment "content that is the grid laid out as if unfragmented, which")

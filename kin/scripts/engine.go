@@ -7197,6 +7197,39 @@ func main() {
 					`<div style="background-color:#00ff00;grid-row:4"></div></div>`+
 					`<div style="height:10px;background-color:#00ff00"></div>`),
 				"F0,0 | F0,2560 F0,5120")
+			// --- P4.11 S4: BREAK VALUES. An item's `break-before` travels to
+			// its row (css-grid-2 §13 rule 1): the third of four items asks
+			// for one at line 1, which is legal, so the grid breaks exactly
+			// there instead of fitting whole (it was `F0,0 F6400,0 F0,2560
+			// F6400,2560`, unbroken).
+			giForced := `<div style="background-color:#00ff00;grid-row:2;break-before:page"></div>`
+			check("a forced break-before on an item travels to its row",
+				paged(grid("", gi+gi+giForced+gi)),
+				"F0,0 F6400,0 | F0,0 F6400,0")
+			// AND A LINE A SPANNING ITEM BLOCKS IGNORES THE FORCE: the same
+			// `break-after: page`, now on the item beside a `grid-row: span 2`
+			// item, asks for a break at line 1 -- which the span forbids
+			// (S1's `bl-grid-line-ok`). css-break-3 §4.3's rule for
+			// monolithic content applies the same way to a break with no
+			// legal line to land on: it "must therefore also be ignored", so
+			// the grid breaks only where the 120px of rows alone doesn't fit
+			// the 100px page -- after row 1, same as the plain
+			// spanning-item case with no forced value at all.
+			giAfter := `<div style="background-color:#00ff00;break-after:page"></div>`
+			check("and a forced break a spanning item blocks is ignored, the room alone deciding",
+				paged(grid("", `<div style="background-color:#00ff00;grid-row:span 2"></div>`+
+					giAfter+gi+gi+gi)),
+				"F0,0 F6400,0 F6400,2560 | F0,0 F6400,0")
+			// AND `break-inside: avoid` ON THE GRID REFUSES THE ROW BREAK
+			// ENTIRELY (`bl-inside-ok`, already generic over every box kind):
+			// below 50px of content the same four items would break after
+			// one row (it was `F0,3200 F6400,3200 | F0,0 F6400,0`), but
+			// `avoid` means no re-layout against the room left is tried at
+			// all, so the whole grid is deferred to the next page instead,
+			// unbroken there.
+			check("and break-inside: avoid on the grid moves it whole instead of breaking it",
+				paged(`<div style="height:50px"></div>`+grid(";break-inside:avoid", gi4)),
+				" | F0,0 F6400,0 F0,2560 F6400,2560")
 			// --- D987: A SPLIT PARAGRAPH DRAWS ONLY ITS OWN LINES ON EACH
 			// PAGE. Eight one-word lines of 20px on 100px pages: five, then
 			// three. Until D987 both pages drew all eight, page two from its

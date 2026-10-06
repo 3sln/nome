@@ -2260,3 +2260,97 @@ func TestAGridAtThePageTopTakesOneRowAnyway(t *testing.T) {
 	port.AssertEq(t, bsize(frags, r), 3200, "the start edge and one row, overflowing")
 	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 1, "and row 1 next")
 }
+
+func TestAGridRowCombinesEveryItemsBreakBefore(t *testing.T) {
+	var items *port.Cells = port.NewCells()
+	port.CellsPush(items, 0)
+	port.CellsPush(items, 1)
+	port.CellsPush(items, breaks.BkAuto())
+	port.CellsPush(items, breaks.BkAuto())
+	port.CellsPush(items, 0)
+	port.CellsPush(items, 1)
+	port.CellsPush(items, breaks.BkPage())
+	port.CellsPush(items, breaks.BkAuto())
+	port.AssertEq(t, blocklayout.BlGridRowBefore(items, 0, 2, 0), breaks.BkPage(), "row 0's break-before is the forced one of the two")
+	port.AssertEq(t, blocklayout.BlGridRowBefore(items, 0, 2, 1), breaks.BkAuto(), "row 1 has no item on it at all")
+}
+
+func TestASpanningItemsBreakAfterReachesItsLastRow(t *testing.T) {
+	var items *port.Cells = port.NewCells()
+	port.CellsPush(items, 0)
+	port.CellsPush(items, 2)
+	port.CellsPush(items, breaks.BkAuto())
+	port.CellsPush(items, breaks.BkPage())
+	port.AssertEq(t, blocklayout.BlGridRowAfter(items, 0, 1, 0), breaks.BkAuto(), "row 0 is not this item's last row")
+	port.AssertEq(t, blocklayout.BlGridRowAfter(items, 0, 1, 1), breaks.BkPage(), "row 1 is")
+}
+
+func TestOnlyTheFirstAndLastRowsBreakValuesReachTheContainer(t *testing.T) {
+	var items *port.Cells = port.NewCells()
+	port.CellsPush(items, 0)
+	port.CellsPush(items, 1)
+	port.CellsPush(items, breaks.BkAuto())
+	port.CellsPush(items, breaks.BkAuto())
+	port.CellsPush(items, 1)
+	port.CellsPush(items, 1)
+	port.CellsPush(items, breaks.BkPage())
+	port.CellsPush(items, breaks.BkPage())
+	port.CellsPush(items, 2)
+	port.CellsPush(items, 1)
+	port.CellsPush(items, breaks.BkAuto())
+	port.CellsPush(items, breaks.BkAuto())
+	port.AssertEq(t, blocklayout.BlGridContainerBefore(items, 0, 3), breaks.BkAuto(), "row 0's own break-before is auto, and row 1's is not row 0's")
+	port.AssertEq(t, blocklayout.BlGridContainerAfter(items, 0, 3, 3), breaks.BkAuto(), "row 2's own break-after is auto, and row 1's is not row 2's")
+}
+
+func TestAGridWithNoItemsPropagatesNothingToItsContainer(t *testing.T) {
+	var items *port.Cells = port.NewCells()
+	port.AssertEq(t, blocklayout.BlGridContainerBefore(items, 0, 0), breaks.BkAuto(), "no row 0 before")
+	port.AssertEq(t, blocklayout.BlGridContainerAfter(items, 0, 0, 3), breaks.BkAuto(), "no last row after")
+}
+
+func TestAForcedRowBreakStopsTheWindowEvenThoughMoreFits(t *testing.T) {
+	var cands *port.Cells = port.NewCells()
+	var spans *port.Cells = port.NewCells()
+	var items *port.Cells = port.NewCells()
+	port.CellsPush(cands, 2560)
+	port.CellsPush(cands, 2560)
+	port.CellsPush(spans, 0)
+	port.CellsPush(spans, 1)
+	port.CellsPush(spans, 1)
+	port.CellsPush(spans, 1)
+	port.CellsPush(items, 0)
+	port.CellsPush(items, 1)
+	port.CellsPush(items, breaks.BkAuto())
+	port.CellsPush(items, breaks.BkAuto())
+	port.CellsPush(items, 1)
+	port.CellsPush(items, 1)
+	port.CellsPush(items, breaks.BkPage())
+	port.CellsPush(items, breaks.BkAuto())
+	var stop int32 = blocklayout.BlGridStop(cands, 2, 0, spans, 0, 2, 0, 6400, 0)
+	port.AssertEq(t, stop, 2, "unforced, both rows fit the 100px room")
+	port.AssertEq(t, blocklayout.BlGridForcedStop(stop, 0, items, 0, 2, breaks.BkAuto(), breaks.BkTypePage()), 1, "forced, the window stops at row 1 instead")
+}
+
+func TestAForcedBreakASpanningItemBlocksIsIgnored(t *testing.T) {
+	var cands *port.Cells = port.NewCells()
+	var spans *port.Cells = port.NewCells()
+	var items *port.Cells = port.NewCells()
+	port.CellsPush(cands, 2560)
+	port.CellsPush(cands, 2560)
+	port.CellsPush(spans, 0)
+	port.CellsPush(spans, 2)
+	port.CellsPush(spans, 1)
+	port.CellsPush(spans, 1)
+	port.CellsPush(items, 0)
+	port.CellsPush(items, 2)
+	port.CellsPush(items, breaks.BkAuto())
+	port.CellsPush(items, breaks.BkAuto())
+	port.CellsPush(items, 1)
+	port.CellsPush(items, 1)
+	port.CellsPush(items, breaks.BkPage())
+	port.CellsPush(items, breaks.BkAuto())
+	var stop int32 = blocklayout.BlGridStop(cands, 2, 0, spans, 0, 2, 0, 6400, 0)
+	port.AssertEq(t, stop, 2, "unforced, both rows still fit the 100px room")
+	port.AssertEq(t, blocklayout.BlGridForcedStop(stop, 0, items, 0, 2, breaks.BkAuto(), breaks.BkTypePage()), 2, "line 1 is blocked, so the forced value has no effect")
+}

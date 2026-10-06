@@ -2577,6 +2577,103 @@ pub fn bl_grid_stop(cands: &mut crate::port::Cells, nrows: i32, rgap: i32, spans
     }
     return bl_grid_force(stop, first, spans, sbase, n, top);
 }
+pub fn bl_grid_row_before(items: &mut crate::port::Cells, sbase: i32, n: i32, row: i32) -> i32 {
+    // An item's `break-before` is propagated to the FIRST row it
+    // occupies -- the line immediately before it -- combined over
+    // every item that starts there, same as `lx-line-before`.
+    let mut v: i32 = bk_auto();
+    let mut i: i32 = 0;
+    while i < n {
+        if crate::port::cells_at(items, sbase + (i * 4)) == row {
+            v = bk_combine(v, crate::port::cells_at(items, (sbase + (i * 4)) + 2));
+        }
+        i += 1;
+    }
+    return v;
+}
+pub fn bl_grid_row_after(items: &mut crate::port::Cells, sbase: i32, n: i32, row: i32) -> i32 {
+    // And `break-after`, propagated to the LAST row an item occupies
+    // -- `row + rows - 1` -- the same way.
+    let mut v: i32 = bk_auto();
+    let mut i: i32 = 0;
+    while i < n {
+        let last: i32 = (crate::port::cells_at(items, sbase + (i * 4)) + crate::port::cells_at(items, (sbase + (i * 4)) + 1)) - 1;
+        if last == row {
+            v = bk_combine(v, crate::port::cells_at(items, (sbase + (i * 4)) + 3));
+        }
+        i += 1;
+    }
+    return v;
+}
+pub fn bl_grid_container_before(items: &mut crate::port::Cells, sbase: i32, n: i32) -> i32 {
+    // css-grid-2 SS13 rule 1's second sentence: the first row's
+    // `break-before` is what reaches the grid container itself --
+    // `lx-container-before`'s rule, a grid always `lx-across-lines`.
+    if n == 0 {
+        return bk_auto();
+    }
+    return bl_grid_row_before(items, sbase, n, 0);
+}
+pub fn bl_grid_container_after(items: &mut crate::port::Cells, sbase: i32, n: i32, nrows: i32) -> i32 {
+    // And the last row's `break-after`, the same way.
+    if n == 0 {
+        return bk_auto();
+    }
+    return bl_grid_row_after(items, sbase, n, nrows - 1);
+}
+pub(crate) fn bl_grid_forced(items: &mut crate::port::Cells, sbase: i32, n: i32, r: i32, inside: i32, kind: i32) -> i32 {
+    // Is line `r` a FORCED break -- the earlier row's `break-after`
+    // combined with the later row's `break-before`, `nome.breaks`'
+    // `bk-class-a` asked exactly the way `bl-between` asks it of two
+    // sibling boxes, a grid row's two ends standing in for them.
+    if bk_class_a(bl_grid_row_after(items, sbase, n, r - 1), bl_grid_row_before(items, sbase, n, r), inside, kind, 0) == bk_must() {
+        return 1;
+    }
+    return 0;
+}
+pub(crate) fn bl_grid_row_ok(items: &mut crate::port::Cells, sbase: i32, n: i32, r: i32) -> i32 {
+    // `bl-grid-line-ok`'s own check (S1), read off the SAME 4-cell
+    // `items` this module already builds for the break values, rather
+    // than a second scratch block on `kidbuf` beside `spans` -- Rust
+    // will not borrow the one buffer twice in a single call, which two
+    // arrays both slicing it would be.
+    let mut i: i32 = 0;
+    while i < n {
+        let row: i32 = crate::port::cells_at(items, sbase + (i * 4));
+        let rows: i32 = crate::port::cells_at(items, (sbase + (i * 4)) + 1);
+        if row < r {
+            if r < (row + rows) {
+                return 0;
+            }
+        }
+        i += 1;
+    }
+    return 1;
+}
+pub fn bl_grid_forced_stop(stop: i32, first: i32, items: &mut crate::port::Cells, sbase: i32, n: i32, inside: i32, kind: i32) -> i32 {
+    // A forced break takes precedence over whatever room allowed --
+    // the FIRST line at or after `first` and at or before `stop` that
+    // is both LEGAL and FORCED, stopping the window there even though
+    // more would fit. A line a spanning item blocks is not a break
+    // opportunity AT ALL (css-break-3 SS4.1's Class A points are
+    // BETWEEN siblings, and `bl-grid-row-ok` is where this engine
+    // draws that line for a grid row) -- so a forced value asking for
+    // one is simply never honoured there, the same as SS4.3's own rule
+    // for monolithic content, a forced break inside it `must therefore
+    // also be ignored`. Walking no further than `stop` is enough: a
+    // forced line past it is still forced, and the NEXT fragment's own
+    // call, resuming where `stop` left off, asks again.
+    let mut r: i32 = first + 1;
+    while r <= stop {
+        if bl_grid_row_ok(items, sbase, n, r) == 1 {
+            if bl_grid_forced(items, sbase, n, r, inside, kind) == 1 {
+                return r;
+            }
+        }
+        r += 1;
+    }
+    return stop;
+}
 pub(crate) fn bl_grid_track_at(model: &mut crate::port::Cells, gtab: i32, gexp: i32, row: i32) -> i32 {
     // Where row `row`'s track starts in a grid's row table (D973):
     // an explicit row's own, else the implicit row's (D975), which
@@ -2841,6 +2938,23 @@ pub fn bl_grid(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::
             si += 1;
         }
         stop = bl_grid_stop(cands, nrows, rgap, kidbuf, sbase, count, r0, rowroom, attop);
+        // P4.11 S4: the same items again, this time with their own
+        // `break-before`/`break-after` beside their span, for a
+        // forced row break -- a second scratch block rather than a
+        // wider `spans`, so `bl-grid-line-ok`/`bl-grid-stop`'s own
+        // shape (and D998/D999's laws) stay exactly as they were.
+        let fbase: i32 = crate::port::cells_len(kidbuf);
+        let mut fi: i32 = 0;
+        while fi < count {
+            let ffrag: i32 = crate::port::cells_at(kidbuf, kmark + (fi * 3));
+            let fkid: i32 = fr_at(frags, ffrag, ff_box());
+            crate::port::cells_push(kidbuf, bm_at(model, fkid, bm_grid_row()));
+            crate::port::cells_push(kidbuf, bm_at(model, fkid, bm_grid_rows()));
+            crate::port::cells_push(kidbuf, bl_break_at(brk, fkid, bl_before()));
+            crate::port::cells_push(kidbuf, bl_break_at(brk, fkid, bl_after()));
+            fi += 1;
+        }
+        stop = bl_grid_forced_stop(stop, r0, kidbuf, fbase, count, bl_break_at(brk, r#box, bl_inside()), bk_type_page());
         crate::port::cells_drop(kidbuf, sbase);
     }
     // NOTHING FITS: the whole rest of the grid, complete. Below other

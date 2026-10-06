@@ -2221,3 +2221,97 @@ fn test_a_grid_at_the_page_top_takes_one_row_anyway() {
     crate::port::assert_eq(bsize(frags, r), 3200, "the start edge and one row, overflowing");
     crate::port::assert_eq(fr_at(frags, r, ff_break()), 1, "and row 1 next");
 }
+#[test]
+fn test_a_grid_row_combines_every_items_break_before() {
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(items, 0);
+    crate::port::cells_push(items, 1);
+    crate::port::cells_push(items, bk_auto());
+    crate::port::cells_push(items, bk_auto());
+    crate::port::cells_push(items, 0);
+    crate::port::cells_push(items, 1);
+    crate::port::cells_push(items, bk_page());
+    crate::port::cells_push(items, bk_auto());
+    crate::port::assert_eq(bl_grid_row_before(items, 0, 2, 0), bk_page(), "row 0's break-before is the forced one of the two");
+    crate::port::assert_eq(bl_grid_row_before(items, 0, 2, 1), bk_auto(), "row 1 has no item on it at all");
+}
+#[test]
+fn test_a_spanning_items_break_after_reaches_its_last_row() {
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(items, 0);
+    crate::port::cells_push(items, 2);
+    crate::port::cells_push(items, bk_auto());
+    crate::port::cells_push(items, bk_page());
+    crate::port::assert_eq(bl_grid_row_after(items, 0, 1, 0), bk_auto(), "row 0 is not this item's last row");
+    crate::port::assert_eq(bl_grid_row_after(items, 0, 1, 1), bk_page(), "row 1 is");
+}
+#[test]
+fn test_only_the_first_and_last_rows_break_values_reach_the_container() {
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(items, 0);
+    crate::port::cells_push(items, 1);
+    crate::port::cells_push(items, bk_auto());
+    crate::port::cells_push(items, bk_auto());
+    crate::port::cells_push(items, 1);
+    crate::port::cells_push(items, 1);
+    crate::port::cells_push(items, bk_page());
+    crate::port::cells_push(items, bk_page());
+    crate::port::cells_push(items, 2);
+    crate::port::cells_push(items, 1);
+    crate::port::cells_push(items, bk_auto());
+    crate::port::cells_push(items, bk_auto());
+    crate::port::assert_eq(bl_grid_container_before(items, 0, 3), bk_auto(), "row 0's own break-before is auto, and row 1's is not row 0's");
+    crate::port::assert_eq(bl_grid_container_after(items, 0, 3, 3), bk_auto(), "row 2's own break-after is auto, and row 1's is not row 2's");
+}
+#[test]
+fn test_a_grid_with_no_items_propagates_nothing_to_its_container() {
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::assert_eq(bl_grid_container_before(items, 0, 0), bk_auto(), "no row 0 before");
+    crate::port::assert_eq(bl_grid_container_after(items, 0, 0, 3), bk_auto(), "no last row after");
+}
+#[test]
+fn test_a_forced_row_break_stops_the_window_even_though_more_fits() {
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(spans, 0);
+    crate::port::cells_push(spans, 1);
+    crate::port::cells_push(spans, 1);
+    crate::port::cells_push(spans, 1);
+    crate::port::cells_push(items, 0);
+    crate::port::cells_push(items, 1);
+    crate::port::cells_push(items, bk_auto());
+    crate::port::cells_push(items, bk_auto());
+    crate::port::cells_push(items, 1);
+    crate::port::cells_push(items, 1);
+    crate::port::cells_push(items, bk_page());
+    crate::port::cells_push(items, bk_auto());
+    let stop: i32 = bl_grid_stop(cands, 2, 0, spans, 0, 2, 0, 6400, 0);
+    crate::port::assert_eq(stop, 2, "unforced, both rows fit the 100px room");
+    crate::port::assert_eq(bl_grid_forced_stop(stop, 0, items, 0, 2, bk_auto(), bk_type_page()), 1, "forced, the window stops at row 1 instead");
+}
+#[test]
+fn test_a_forced_break_a_spanning_item_blocks_is_ignored() {
+    let cands: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let spans: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let items: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(cands, 2560);
+    crate::port::cells_push(spans, 0);
+    crate::port::cells_push(spans, 2);
+    crate::port::cells_push(spans, 1);
+    crate::port::cells_push(spans, 1);
+    crate::port::cells_push(items, 0);
+    crate::port::cells_push(items, 2);
+    crate::port::cells_push(items, bk_auto());
+    crate::port::cells_push(items, bk_auto());
+    crate::port::cells_push(items, 1);
+    crate::port::cells_push(items, 1);
+    crate::port::cells_push(items, bk_page());
+    crate::port::cells_push(items, bk_auto());
+    let stop: i32 = bl_grid_stop(cands, 2, 0, spans, 0, 2, 0, 6400, 0);
+    crate::port::assert_eq(stop, 2, "unforced, both rows still fit the 100px room");
+    crate::port::assert_eq(bl_grid_forced_stop(stop, 0, items, 0, 2, bk_auto(), bk_type_page()), 2, "line 1 is blocked, so the forced value has no effect");
+}

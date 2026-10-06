@@ -2214,4 +2214,98 @@ public static class Blocklayouttest {
         nome.Port.AssertEq(Bsize(frags, r), 3200, "the start edge and one row, overflowing");
         nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 1, "and row 1 next");
     }
+    [Xunit.Fact]
+    public static void TestAGridRowCombinesEveryItemsBreakBefore() {
+        nome.Port.Cells items = nome.Port.NewCells();
+        nome.Port.CellsPush(items, 0);
+        nome.Port.CellsPush(items, 1);
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.CellsPush(items, 0);
+        nome.Port.CellsPush(items, 1);
+        nome.Port.CellsPush(items, Breaks.BkPage());
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.AssertEq(Blocklayout.BlGridRowBefore(items, 0, 2, 0), Breaks.BkPage(), "row 0's break-before is the forced one of the two");
+        nome.Port.AssertEq(Blocklayout.BlGridRowBefore(items, 0, 2, 1), Breaks.BkAuto(), "row 1 has no item on it at all");
+    }
+    [Xunit.Fact]
+    public static void TestASpanningItemsBreakAfterReachesItsLastRow() {
+        nome.Port.Cells items = nome.Port.NewCells();
+        nome.Port.CellsPush(items, 0);
+        nome.Port.CellsPush(items, 2);
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.CellsPush(items, Breaks.BkPage());
+        nome.Port.AssertEq(Blocklayout.BlGridRowAfter(items, 0, 1, 0), Breaks.BkAuto(), "row 0 is not this item's last row");
+        nome.Port.AssertEq(Blocklayout.BlGridRowAfter(items, 0, 1, 1), Breaks.BkPage(), "row 1 is");
+    }
+    [Xunit.Fact]
+    public static void TestOnlyTheFirstAndLastRowsBreakValuesReachTheContainer() {
+        nome.Port.Cells items = nome.Port.NewCells();
+        nome.Port.CellsPush(items, 0);
+        nome.Port.CellsPush(items, 1);
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.CellsPush(items, 1);
+        nome.Port.CellsPush(items, 1);
+        nome.Port.CellsPush(items, Breaks.BkPage());
+        nome.Port.CellsPush(items, Breaks.BkPage());
+        nome.Port.CellsPush(items, 2);
+        nome.Port.CellsPush(items, 1);
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.AssertEq(Blocklayout.BlGridContainerBefore(items, 0, 3), Breaks.BkAuto(), "row 0's own break-before is auto, and row 1's is not row 0's");
+        nome.Port.AssertEq(Blocklayout.BlGridContainerAfter(items, 0, 3, 3), Breaks.BkAuto(), "row 2's own break-after is auto, and row 1's is not row 2's");
+    }
+    [Xunit.Fact]
+    public static void TestAGridWithNoItemsPropagatesNothingToItsContainer() {
+        nome.Port.Cells items = nome.Port.NewCells();
+        nome.Port.AssertEq(Blocklayout.BlGridContainerBefore(items, 0, 0), Breaks.BkAuto(), "no row 0 before");
+        nome.Port.AssertEq(Blocklayout.BlGridContainerAfter(items, 0, 0, 3), Breaks.BkAuto(), "no last row after");
+    }
+    [Xunit.Fact]
+    public static void TestAForcedRowBreakStopsTheWindowEvenThoughMoreFits() {
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells spans = nome.Port.NewCells();
+        nome.Port.Cells items = nome.Port.NewCells();
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(spans, 0);
+        nome.Port.CellsPush(spans, 1);
+        nome.Port.CellsPush(spans, 1);
+        nome.Port.CellsPush(spans, 1);
+        nome.Port.CellsPush(items, 0);
+        nome.Port.CellsPush(items, 1);
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.CellsPush(items, 1);
+        nome.Port.CellsPush(items, 1);
+        nome.Port.CellsPush(items, Breaks.BkPage());
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        int stop = Blocklayout.BlGridStop(cands, 2, 0, spans, 0, 2, 0, 6400, 0);
+        nome.Port.AssertEq(stop, 2, "unforced, both rows fit the 100px room");
+        nome.Port.AssertEq(Blocklayout.BlGridForcedStop(stop, 0, items, 0, 2, Breaks.BkAuto(), Breaks.BkTypePage()), 1, "forced, the window stops at row 1 instead");
+    }
+    [Xunit.Fact]
+    public static void TestAForcedBreakASpanningItemBlocksIsIgnored() {
+        nome.Port.Cells cands = nome.Port.NewCells();
+        nome.Port.Cells spans = nome.Port.NewCells();
+        nome.Port.Cells items = nome.Port.NewCells();
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(cands, 2560);
+        nome.Port.CellsPush(spans, 0);
+        nome.Port.CellsPush(spans, 2);
+        nome.Port.CellsPush(spans, 1);
+        nome.Port.CellsPush(spans, 1);
+        nome.Port.CellsPush(items, 0);
+        nome.Port.CellsPush(items, 2);
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        nome.Port.CellsPush(items, 1);
+        nome.Port.CellsPush(items, 1);
+        nome.Port.CellsPush(items, Breaks.BkPage());
+        nome.Port.CellsPush(items, Breaks.BkAuto());
+        int stop = Blocklayout.BlGridStop(cands, 2, 0, spans, 0, 2, 0, 6400, 0);
+        nome.Port.AssertEq(stop, 2, "unforced, both rows still fit the 100px room");
+        nome.Port.AssertEq(Blocklayout.BlGridForcedStop(stop, 0, items, 0, 2, Breaks.BkAuto(), Breaks.BkTypePage()), 2, "line 1 is blocked, so the forced value has no effect");
+    }
 }

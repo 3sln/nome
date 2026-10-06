@@ -35,7 +35,7 @@
                                       bm-edges-block-start
                                       bm-at bm-block-size br-stride br-at
                                       br-margin-start br-margin-end
-                                      br-through bl-inside bl-before
+                                      br-through bl-inside bl-before bl-after
                                       bl-orphans bl-widows bl-break-at
                                       bl-token-at bl-resume bl-resumed
                                       bm-inline-of bl-line-count bl-line-first
@@ -45,6 +45,10 @@
                                       bm-set-baselines bm-set-float bm-count
                                       bm-set-anchor bm-anchor-line
                                       bl-grid-line-ok bl-grid-stop bl-grid
+                                      bl-grid-row-before bl-grid-row-after
+                                      bl-grid-container-before
+                                      bl-grid-container-after
+                                      bl-grid-forced-stop
                                       bm-set-grid-lines]]
             [nome.boxtree :refer [bf-count bf-inner]]
             [nome.display :refer [ot-inline it-flow it-flow-root it-grid]]
@@ -2576,3 +2580,99 @@
                            tokens 2000)]
       (assert-eq (bsize frags r) 3200 "the start edge and one row, overflowing")
       (assert-eq (fr-at frags r (ff-break)) 1 "and row 1 next"))))
+
+;; ------------------------------------- grid fragmentation S4 (P4.11, D1000+)
+;;
+;; css-grid-2 §13 rule 1: an item's `break-before`/`break-after` are
+;; propagated to its row, and the first/last row's to the container. `items`
+;; is (row, rows, break-before, break-after), four cells each, built bare --
+;; no box tree, the same choice S1's `spans` made for the same reason.
+
+;; TWO ITEMS ON ROW 0: either one's `break-before` reaches the row, combined.
+(deftest test-a-grid-row-combines-every-items-break-before
+  (let [^Cells items (new-cells)]
+    (cells-push items 0) (cells-push items 1)
+    (cells-push items (bk-auto)) (cells-push items (bk-auto))
+    (cells-push items 0) (cells-push items 1)
+    (cells-push items (bk-page)) (cells-push items (bk-auto))
+    (assert-eq (bl-grid-row-before items 0 2 0) (bk-page)
+               "row 0's break-before is the forced one of the two")
+    (assert-eq (bl-grid-row-before items 0 2 1) (bk-auto)
+               "row 1 has no item on it at all")))
+
+;; A SPANNING ITEM'S `break-after` REACHES ITS LAST ROW, NOT ITS FIRST: row 0
+;; through 1 (rows 2), `break-after: page` -- row 0 sees nothing, row 1 does.
+(deftest test-a-spanning-items-break-after-reaches-its-last-row
+  (let [^Cells items (new-cells)]
+    (cells-push items 0) (cells-push items 2)
+    (cells-push items (bk-auto)) (cells-push items (bk-page))
+    (assert-eq (bl-grid-row-after items 0 1 0) (bk-auto)
+               "row 0 is not this item's last row")
+    (assert-eq (bl-grid-row-after items 0 1 1) (bk-page)
+               "row 1 is")))
+
+;; THE CONTAINER TAKES ONLY ITS OWN EDGE ROWS: three rows, a forced value on
+;; the MIDDLE one does not reach the container either way -- only row 0's
+;; `break-before` and row 2's `break-after` do. This is the law the "fold
+;; every item's value into container" mutation fails: a mutant that drops the
+;; row match folds the middle row's value in too.
+(deftest test-only-the-first-and-last-rows-break-values-reach-the-container
+  (let [^Cells items (new-cells)]
+    (cells-push items 0) (cells-push items 1)
+    (cells-push items (bk-auto)) (cells-push items (bk-auto))
+    (cells-push items 1) (cells-push items 1)
+    (cells-push items (bk-page)) (cells-push items (bk-page))
+    (cells-push items 2) (cells-push items 1)
+    (cells-push items (bk-auto)) (cells-push items (bk-auto))
+    (assert-eq (bl-grid-container-before items 0 3) (bk-auto)
+               "row 0's own break-before is auto, and row 1's is not row 0's")
+    (assert-eq (bl-grid-container-after items 0 3 3) (bk-auto)
+               "row 2's own break-after is auto, and row 1's is not row 2's")))
+
+;; AND WITH NO ITEMS AT ALL, both ends are `bk-auto` -- the empty-corpus edge
+;; S1's own `bl-grid-line-ok` took care to state explicitly for the same
+;; reason.
+(deftest test-a-grid-with-no-items-propagates-nothing-to-its-container
+  (let [^Cells items (new-cells)]
+    (assert-eq (bl-grid-container-before items 0 0) (bk-auto) "no row 0 before")
+    (assert-eq (bl-grid-container-after items 0 0 3) (bk-auto) "no last row after")))
+
+;; A FORCED ROW BREAK STOPS THE WINDOW EARLY, even though more would fit:
+;; two 40px rows, a 100px room (both would fit, S1's own law), but row 1's
+;; item asks `break-before: page` -- legal (no span blocks line 1) -- so the
+;; window stops at row 1 and the second row waits for the next fragment.
+(deftest test-a-forced-row-break-stops-the-window-even-though-more-fits
+  (let [^Cells cands (new-cells) ^Cells spans (new-cells) ^Cells items (new-cells)]
+    (cells-push cands 2560) (cells-push cands 2560)
+    (cells-push spans 0) (cells-push spans 1)
+    (cells-push spans 1) (cells-push spans 1)
+    (cells-push items 0) (cells-push items 1)
+    (cells-push items (bk-auto)) (cells-push items (bk-auto))
+    (cells-push items 1) (cells-push items 1)
+    (cells-push items (bk-page)) (cells-push items (bk-auto))
+    (let [^I32 stop (bl-grid-stop cands 2 0 spans 0 2 0 6400 0)]
+      (assert-eq stop 2 "unforced, both rows fit the 100px room")
+      (assert-eq (bl-grid-forced-stop stop 0 items 0 2 (bk-auto)
+                                      (bk-type-page))
+                 1 "forced, the window stops at row 1 instead"))))
+
+;; AND A LINE A SPANNING ITEM BLOCKS IGNORES THE FORCE: the same forced
+;; `break-before` on row 1, but an item at row 0 spanning 2 rows makes line 1
+;; illegal (S1's `bl-grid-line-ok`) -- css-break-3 §4.3's own rule for
+;; monolithic content, read here for a break with nowhere legal to land: it
+;; "must therefore also be ignored", so the window is whatever the room
+;; alone would answer.
+(deftest test-a-forced-break-a-spanning-item-blocks-is-ignored
+  (let [^Cells cands (new-cells) ^Cells spans (new-cells) ^Cells items (new-cells)]
+    (cells-push cands 2560) (cells-push cands 2560)
+    (cells-push spans 0) (cells-push spans 2)
+    (cells-push spans 1) (cells-push spans 1)
+    (cells-push items 0) (cells-push items 2)
+    (cells-push items (bk-auto)) (cells-push items (bk-auto))
+    (cells-push items 1) (cells-push items 1)
+    (cells-push items (bk-page)) (cells-push items (bk-auto))
+    (let [^I32 stop (bl-grid-stop cands 2 0 spans 0 2 0 6400 0)]
+      (assert-eq stop 2 "unforced, both rows still fit the 100px room")
+      (assert-eq (bl-grid-forced-stop stop 0 items 0 2 (bk-auto)
+                                      (bk-type-page))
+                 2 "line 1 is blocked, so the forced value has no effect"))))

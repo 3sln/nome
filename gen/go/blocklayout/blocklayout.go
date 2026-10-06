@@ -2768,6 +2768,110 @@ func BlGridStop(cands *port.Cells, nrows int32, rgap int32, spans *port.Cells, s
 	return blGridForce(stop, first, spans, sbase, n, top)
 }
 
+func BlGridRowBefore(items *port.Cells, sbase int32, n int32, row int32) int32 {
+	// An item's `break-before` is propagated to the FIRST row it
+	// occupies -- the line immediately before it -- combined over
+	// every item that starts there, same as `lx-line-before`.
+	var v int32 = breaks.BkAuto()
+	var i int32 = 0
+	for i < n {
+		if port.CellsAt(items, sbase+(i*4)) == row {
+			v = breaks.BkCombine(v, port.CellsAt(items, (sbase+(i*4))+2))
+		}
+		i += 1
+	}
+	return v
+}
+
+func BlGridRowAfter(items *port.Cells, sbase int32, n int32, row int32) int32 {
+	// And `break-after`, propagated to the LAST row an item occupies
+	// -- `row + rows - 1` -- the same way.
+	var v int32 = breaks.BkAuto()
+	var i int32 = 0
+	for i < n {
+		var last int32 = (port.CellsAt(items, sbase+(i*4)) + port.CellsAt(items, (sbase+(i*4))+1)) - 1
+		if last == row {
+			v = breaks.BkCombine(v, port.CellsAt(items, (sbase+(i*4))+3))
+		}
+		i += 1
+	}
+	return v
+}
+
+func BlGridContainerBefore(items *port.Cells, sbase int32, n int32) int32 {
+	// css-grid-2 SS13 rule 1's second sentence: the first row's
+	// `break-before` is what reaches the grid container itself --
+	// `lx-container-before`'s rule, a grid always `lx-across-lines`.
+	if n == 0 {
+		return breaks.BkAuto()
+	}
+	return BlGridRowBefore(items, sbase, n, 0)
+}
+
+func BlGridContainerAfter(items *port.Cells, sbase int32, n int32, nrows int32) int32 {
+	// And the last row's `break-after`, the same way.
+	if n == 0 {
+		return breaks.BkAuto()
+	}
+	return BlGridRowAfter(items, sbase, n, nrows-1)
+}
+
+func blGridForced(items *port.Cells, sbase int32, n int32, r int32, inside int32, kind int32) int32 {
+	// Is line `r` a FORCED break -- the earlier row's `break-after`
+	// combined with the later row's `break-before`, `nome.breaks`'
+	// `bk-class-a` asked exactly the way `bl-between` asks it of two
+	// sibling boxes, a grid row's two ends standing in for them.
+	if breaks.BkClassA(BlGridRowAfter(items, sbase, n, r-1), BlGridRowBefore(items, sbase, n, r), inside, kind, 0) == breaks.BkMust() {
+		return 1
+	}
+	return 0
+}
+
+func blGridRowOk(items *port.Cells, sbase int32, n int32, r int32) int32 {
+	// `bl-grid-line-ok`'s own check (S1), read off the SAME 4-cell
+	// `items` this module already builds for the break values, rather
+	// than a second scratch block on `kidbuf` beside `spans` -- Rust
+	// will not borrow the one buffer twice in a single call, which two
+	// arrays both slicing it would be.
+	var i int32 = 0
+	for i < n {
+		var row int32 = port.CellsAt(items, sbase+(i*4))
+		var rows int32 = port.CellsAt(items, (sbase+(i*4))+1)
+		if row < r {
+			if r < (row + rows) {
+				return 0
+			}
+		}
+		i += 1
+	}
+	return 1
+}
+
+func BlGridForcedStop(stop int32, first int32, items *port.Cells, sbase int32, n int32, inside int32, kind int32) int32 {
+	// A forced break takes precedence over whatever room allowed --
+	// the FIRST line at or after `first` and at or before `stop` that
+	// is both LEGAL and FORCED, stopping the window there even though
+	// more would fit. A line a spanning item blocks is not a break
+	// opportunity AT ALL (css-break-3 SS4.1's Class A points are
+	// BETWEEN siblings, and `bl-grid-row-ok` is where this engine
+	// draws that line for a grid row) -- so a forced value asking for
+	// one is simply never honoured there, the same as SS4.3's own rule
+	// for monolithic content, a forced break inside it `must therefore
+	// also be ignored`. Walking no further than `stop` is enough: a
+	// forced line past it is still forced, and the NEXT fragment's own
+	// call, resuming where `stop` left off, asks again.
+	var r int32 = first + 1
+	for r <= stop {
+		if blGridRowOk(items, sbase, n, r) == 1 {
+			if blGridForced(items, sbase, n, r, inside, kind) == 1 {
+				return r
+			}
+		}
+		r += 1
+	}
+	return stop
+}
+
 func blGridTrackAt(model *port.Cells, gtab int32, gexp int32, row int32) int32 {
 	// Where row `row`'s track starts in a grid's row table (D973):
 	// an explicit row's own, else the implicit row's (D975), which
@@ -3035,6 +3139,23 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 			si += 1
 		}
 		stop = BlGridStop(cands, nrows, rgap, kidbuf, sbase, count, r0, rowroom, attop)
+		// P4.11 S4: the same items again, this time with their own
+		// `break-before`/`break-after` beside their span, for a
+		// forced row break -- a second scratch block rather than a
+		// wider `spans`, so `bl-grid-line-ok`/`bl-grid-stop`'s own
+		// shape (and D998/D999's laws) stay exactly as they were.
+		var fbase int32 = port.CellsLen(kidbuf)
+		var fi int32 = 0
+		for fi < count {
+			var ffrag int32 = port.CellsAt(kidbuf, kmark+(fi*3))
+			var fkid int32 = fragment.FrAt(frags, ffrag, fragment.FfBox())
+			port.CellsPush(kidbuf, BmAt(model, fkid, BmGridRow()))
+			port.CellsPush(kidbuf, BmAt(model, fkid, BmGridRows()))
+			port.CellsPush(kidbuf, BlBreakAt(brk, fkid, BlBefore()))
+			port.CellsPush(kidbuf, BlBreakAt(brk, fkid, BlAfter()))
+			fi += 1
+		}
+		stop = BlGridForcedStop(stop, r0, kidbuf, fbase, count, BlBreakAt(brk, box, BlInside()), breaks.BkTypePage())
 		port.CellsDrop(kidbuf, sbase)
 	}
 	// NOTHING FITS: the whole rest of the grid, complete. Below other

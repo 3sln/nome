@@ -2566,6 +2566,103 @@ public static class Blocklayout {
         }
         return BlGridForce(stop, first, spans, sbase, n, top);
     }
+    public static int BlGridRowBefore(nome.Port.Cells items, int sbase, int n, int row) {
+        // An item's `break-before` is propagated to the FIRST row it
+        // occupies -- the line immediately before it -- combined over
+        // every item that starts there, same as `lx-line-before`.
+        int v = Breaks.BkAuto();
+        int i = 0;
+        while (i < n) {
+            if (nome.Port.CellsAt(items, sbase + (i * 4)) == row) {
+                v = Breaks.BkCombine(v, nome.Port.CellsAt(items, (sbase + (i * 4)) + 2));
+            }
+            i += 1;
+        }
+        return v;
+    }
+    public static int BlGridRowAfter(nome.Port.Cells items, int sbase, int n, int row) {
+        // And `break-after`, propagated to the LAST row an item occupies
+        // -- `row + rows - 1` -- the same way.
+        int v = Breaks.BkAuto();
+        int i = 0;
+        while (i < n) {
+            int last = (nome.Port.CellsAt(items, sbase + (i * 4)) + nome.Port.CellsAt(items, (sbase + (i * 4)) + 1)) - 1;
+            if (last == row) {
+                v = Breaks.BkCombine(v, nome.Port.CellsAt(items, (sbase + (i * 4)) + 3));
+            }
+            i += 1;
+        }
+        return v;
+    }
+    public static int BlGridContainerBefore(nome.Port.Cells items, int sbase, int n) {
+        // css-grid-2 SS13 rule 1's second sentence: the first row's
+        // `break-before` is what reaches the grid container itself --
+        // `lx-container-before`'s rule, a grid always `lx-across-lines`.
+        if (n == 0) {
+            return Breaks.BkAuto();
+        }
+        return BlGridRowBefore(items, sbase, n, 0);
+    }
+    public static int BlGridContainerAfter(nome.Port.Cells items, int sbase, int n, int nrows) {
+        // And the last row's `break-after`, the same way.
+        if (n == 0) {
+            return Breaks.BkAuto();
+        }
+        return BlGridRowAfter(items, sbase, n, nrows - 1);
+    }
+    internal static int BlGridForced(nome.Port.Cells items, int sbase, int n, int r, int inside, int kind) {
+        // Is line `r` a FORCED break -- the earlier row's `break-after`
+        // combined with the later row's `break-before`, `nome.breaks`'
+        // `bk-class-a` asked exactly the way `bl-between` asks it of two
+        // sibling boxes, a grid row's two ends standing in for them.
+        if (Breaks.BkClassA(BlGridRowAfter(items, sbase, n, r - 1), BlGridRowBefore(items, sbase, n, r), inside, kind, 0) == Breaks.BkMust()) {
+            return 1;
+        }
+        return 0;
+    }
+    internal static int BlGridRowOk(nome.Port.Cells items, int sbase, int n, int r) {
+        // `bl-grid-line-ok`'s own check (S1), read off the SAME 4-cell
+        // `items` this module already builds for the break values, rather
+        // than a second scratch block on `kidbuf` beside `spans` -- Rust
+        // will not borrow the one buffer twice in a single call, which two
+        // arrays both slicing it would be.
+        int i = 0;
+        while (i < n) {
+            int row = nome.Port.CellsAt(items, sbase + (i * 4));
+            int rows = nome.Port.CellsAt(items, (sbase + (i * 4)) + 1);
+            if (row < r) {
+                if (r < (row + rows)) {
+                    return 0;
+                }
+            }
+            i += 1;
+        }
+        return 1;
+    }
+    public static int BlGridForcedStop(int stop, int first, nome.Port.Cells items, int sbase, int n, int inside, int kind) {
+        // A forced break takes precedence over whatever room allowed --
+        // the FIRST line at or after `first` and at or before `stop` that
+        // is both LEGAL and FORCED, stopping the window there even though
+        // more would fit. A line a spanning item blocks is not a break
+        // opportunity AT ALL (css-break-3 SS4.1's Class A points are
+        // BETWEEN siblings, and `bl-grid-row-ok` is where this engine
+        // draws that line for a grid row) -- so a forced value asking for
+        // one is simply never honoured there, the same as SS4.3's own rule
+        // for monolithic content, a forced break inside it `must therefore
+        // also be ignored`. Walking no further than `stop` is enough: a
+        // forced line past it is still forced, and the NEXT fragment's own
+        // call, resuming where `stop` left off, asks again.
+        int r = first + 1;
+        while (r <= stop) {
+            if (BlGridRowOk(items, sbase, n, r) == 1) {
+                if (BlGridForced(items, sbase, n, r, inside, kind) == 1) {
+                    return r;
+                }
+            }
+            r += 1;
+        }
+        return stop;
+    }
     internal static int BlGridTrackAt(nome.Port.Cells model, int gtab, int gexp, int row) {
         // Where row `row`'s track starts in a grid's row table (D973):
         // an explicit row's own, else the implicit row's (D975), which
@@ -2830,6 +2927,23 @@ public static class Blocklayout {
                 si += 1;
             }
             stop = BlGridStop(cands, nrows, rgap, kidbuf, sbase, count, r0, rowroom, attop);
+            // P4.11 S4: the same items again, this time with their own
+            // `break-before`/`break-after` beside their span, for a
+            // forced row break -- a second scratch block rather than a
+            // wider `spans`, so `bl-grid-line-ok`/`bl-grid-stop`'s own
+            // shape (and D998/D999's laws) stay exactly as they were.
+            int fbase = nome.Port.CellsLen(kidbuf);
+            int fi = 0;
+            while (fi < count) {
+                int ffrag = nome.Port.CellsAt(kidbuf, kmark + (fi * 3));
+                int fkid = Fragment.FrAt(frags, ffrag, Fragment.FfBox());
+                nome.Port.CellsPush(kidbuf, BmAt(model, fkid, BmGridRow()));
+                nome.Port.CellsPush(kidbuf, BmAt(model, fkid, BmGridRows()));
+                nome.Port.CellsPush(kidbuf, BlBreakAt(brk, fkid, BlBefore()));
+                nome.Port.CellsPush(kidbuf, BlBreakAt(brk, fkid, BlAfter()));
+                fi += 1;
+            }
+            stop = BlGridForcedStop(stop, r0, kidbuf, fbase, count, BlBreakAt(brk, box, BlInside()), Breaks.BkTypePage());
             nome.Port.CellsDrop(kidbuf, sbase);
         }
         // NOTHING FITS: the whole rest of the grid, complete. Below other
