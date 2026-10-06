@@ -6101,9 +6101,24 @@ impl Document {
                     }
                 }
                 if !parent_flex_or_grid {
+                    // A FLOAT'S SIDE IS PHYSICAL (CSS 2.1 §9.5.1 / css-writing-modes-4
+                    // §7.5: the keywords always refer to the left/right side of the
+                    // line, relative to the writing mode of the CONTAINING BLOCK, once
+                    // `inline-start`/`inline-end` have already computed to the keyword
+                    // by the box's OWN direction, D751). `bl-flush`'s mirror (D1007)
+                    // undoes `bm-float`'s start/end by the CONTAINER's `af-dir`, so the
+                    // side must be chosen by the containing block's used direction too
+                    // -- a float whose own `direction` differs from its container's got
+                    // the wrong physical side before this, mapped by its own.
+                    let cb_used = if p >= 0 {
+                        wm::wm_used_dir(*self.wm_of.get(&p).unwrap_or(&0),
+                                        *self.dir_of.get(&p).unwrap_or(&0), wm::wm_mixed())
+                    } else {
+                        used
+                    };
                     match fl.as_str() {
-                        "left" => fside = if used == wm::wm_rtl() { 2 } else { 1 },
-                        "right" => fside = if used == wm::wm_rtl() { 1 } else { 2 },
+                        "left" => fside = if cb_used == wm::wm_rtl() { 2 } else { 1 },
+                        "right" => fside = if cb_used == wm::wm_rtl() { 1 } else { 2 },
                         _ => {}
                     }
                 }

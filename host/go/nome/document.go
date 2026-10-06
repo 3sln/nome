@@ -3783,24 +3783,39 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		// `bm-float`'s default, `0`.
 		fside := int32(0)
 		if pos != "absolute" && pos != "fixed" {
+			parent := dom.NodeAt(d.Nodes, el, dom.NfParent())
 			parentFlexOrGrid := false
-			if p := dom.NodeAt(d.Nodes, el, dom.NfParent()); p >= 0 &&
-				dom.NodeAt(d.Nodes, p, dom.NfKind()) == dom.NkElement() {
-				switch strings.TrimSpace(d.Value(p, "display")) {
+			if parent >= 0 && dom.NodeAt(d.Nodes, parent, dom.NfKind()) == dom.NkElement() {
+				switch strings.TrimSpace(d.Value(parent, "display")) {
 				case "flex", "inline-flex", "grid", "inline-grid":
 					parentFlexOrGrid = true
 				}
 			}
 			if !parentFlexOrGrid {
+				// A FLOAT'S SIDE IS PHYSICAL (CSS 2.1 §9.5.1 / css-writing-modes-4
+				// §7.5: "these keywords always refer to the left/right side of
+				// the line, relative to the writing mode of the CONTAINING
+				// BLOCK" once `float: inline-start`/`inline-end` have already
+				// computed to the keyword by the box's OWN direction, D751).
+				// `bm-float`'s start/end is undone by `bl-flush`'s mirror
+				// (D1007), which mirrors by the CONTAINER's `af-dir` -- so the
+				// side must be chosen by the CONTAINING BLOCK's used direction
+				// too, not the float's own: a float whose own `direction`
+				// differs from its container's got the wrong physical side
+				// before this.
+				cbUsed := used
+				if parent >= 0 {
+					cbUsed = wm.WmUsedDir(d.wmOf[parent], d.dirOf[parent], wm.WmMixed())
+				}
 				switch strings.TrimSpace(d.Value(el, "float")) {
 				case "left":
 					fside = 1
-					if used == wm.WmRtl() {
+					if cbUsed == wm.WmRtl() {
 						fside = 2
 					}
 				case "right":
 					fside = 2
-					if used == wm.WmRtl() {
+					if cbUsed == wm.WmRtl() {
 						fside = 1
 					}
 				}

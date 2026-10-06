@@ -7472,6 +7472,23 @@ func main() {
 				paged(rtl("", rb("float:left;width:50px"))), "F0,0")
 			check("and float:right in an rtl container is at the right",
 				paged(rtl("", rb("float:right;width:50px"))), "F9600,0")
+			// AND A FLOAT'S SIDE IS PHYSICAL REGARDLESS OF ITS OWN DIRECTION
+			// (P3.16, a D1007 gap): `float: left` is always physical left,
+			// css-writing-modes-4 §7.5 -- "these keywords always refer to the
+			// left/right side of the line, relative to the writing mode of
+			// the CONTAINING BLOCK", not the float's own. A child whose own
+			// `direction` is `ltr` inside an `rtl` container still floats
+			// left.
+			check("and float:left of an ltr-direction child in an rtl container is still at the left",
+				paged(rtl("", rb("direction:ltr;float:left;width:50px"))), "F0,0")
+			check("and float:right of an ltr-direction child in an rtl container is still at the right",
+				paged(rtl("", rb("direction:ltr;float:right;width:50px"))), "F9600,0")
+			// AND `float: inline-start` (css-logical), WHICH COMPUTES TO THE
+			// KEYWORD BY THE BOX'S OWN DIRECTION (D751) -- inherited `rtl`
+			// here, so it computes to `right`, the same physical side an
+			// explicit `float: right` lands on.
+			check("and float:inline-start in an rtl container is at the right",
+				paged(rtl("", rb("float:inline-start;width:50px"))), "F9600,0")
 			// --- D987: A SPLIT PARAGRAPH DRAWS ONLY ITS OWN LINES ON EACH
 			// PAGE. Eight one-word lines of 20px on 100px pages: five, then
 			// three. Until D987 both pages drew all eight, page two from its

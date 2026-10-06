@@ -1132,9 +1132,24 @@ public final class Document {
                     }
                 }
                 if (!parentFlexOrGrid) {
+                    // A FLOAT'S SIDE IS PHYSICAL (CSS 2.1 §9.5.1 / css-writing-modes-4
+                    // §7.5: the keywords always refer to the left/right side of the
+                    // line, relative to the writing mode of the CONTAINING BLOCK, once
+                    // `inline-start`/`inline-end` have already computed to the keyword
+                    // by the box's OWN direction, D751). `bl-flush`'s mirror (D1007)
+                    // undoes `bm-float`'s start/end by the CONTAINER's `af-dir`, so the
+                    // side must be chosen by the containing block's used direction too
+                    // -- a float whose own `direction` differs from its container's got
+                    // the wrong physical side before this, mapped by its own.
+                    int cbUsed = used;
+                    if (fp >= 0) {
+                        int pmode = wmOfEl.containsKey(fp) ? wmOfEl.get(fp) : 0;
+                        int pdir = dirOfEl.containsKey(fp) ? dirOfEl.get(fp) : 0;
+                        cbUsed = nome.Wm.wmUsedDir(pmode, pdir, nome.Wm.wmMixed());
+                    }
                     switch (fl) {
-                        case "left": fside = (used == nome.Wm.wmRtl()) ? 2 : 1; break;
-                        case "right": fside = (used == nome.Wm.wmRtl()) ? 1 : 2; break;
+                        case "left": fside = (cbUsed == nome.Wm.wmRtl()) ? 2 : 1; break;
+                        case "right": fside = (cbUsed == nome.Wm.wmRtl()) ? 1 : 2; break;
                     }
                 }
             }
