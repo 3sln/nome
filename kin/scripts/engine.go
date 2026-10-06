@@ -3108,23 +3108,40 @@ func main() {
 		// stays constant across both), only the CONTAINING BLOCK's own
 		// `direction` -- `ltr` here, `rtl` there -- moves the box, by
 		// exactly the same amount an `ltr`-page document moves it.
+		// (D1007: that separate effect WAS the leak -- `bl-inline-offset`
+		// solved §10.3.3's over-constrained margin by the PAGE's direction,
+		// so on an `rtl` page the `ltr` container itself sat flush right,
+		// at 328.125pt and 440.625pt. It is solved in the containing
+		// block's frame now, and the `ltr` root keeps the container at the
+		// left: the same 0 and 112.5 as on an `ltr` page.)
 		check("and a direction: rtl page's ltr container is unmoved by the ladder",
 			rtlX(`<div style="position:relative;direction:ltr;width:200px">`+
 				`<div style="position:absolute;width:50px;text-align:left"><p style="width:auto">x</p></div></div>`),
-			"328.125")
+			"0")
 		check("and its rtl container moves the same as on a direction: ltr page",
 			rtlX(`<div style="position:relative;direction:rtl;width:200px">`+
 				`<div style="position:absolute;width:50px;text-align:left"><p style="width:auto">x</p></div></div>`),
-			"440.625")
+			"112.5")
 		// AND THE INLINE-LEVEL STATIC POSITION (D989) SHARES THE SAME FIX:
 		// `rd-statics` reads `rd-fx-dir` off the SAME box-tree parent either
 		// way, a paragraph here rather than a block. The span is the first
 		// thing on its line, so its anchor's own advance is nought and the
 		// static position is the line's edge exactly.
 		check("and an inline-level one follows its paragraph's direction",
-			fmt.Sprint(firstX(`<div style="position:relative;width:200px"><p style="direction:rtl;margin:0">`+
+			fmt.Sprint(firstX(`<div style="position:relative;width:200px"><p style="direction:rtl;margin:0;width:auto">`+
 				`<span style="position:absolute;width:10px;text-align:left">X</span></p></div>`)),
 			"142.5")
+		// AND FROM THE PARAGRAPH'S OWN RIGHT EDGE, NOT THE CONTAINING
+		// BLOCK'S (D1007): this harness's `p` is 400px wide, overflowing the
+		// 200px container, so its right edge -- where an rtl line starts --
+		// is at 400px and the span at 390px, 292.5pt. The row above was
+		// written with that 400px paragraph and read 142.5: the static
+		// position was carried as if the parent's start edge were the
+		// containing block's right edge, true only when the two coincide.
+		check("and from the rtl paragraph's own right edge when it overflows its containing block",
+			fmt.Sprint(firstX(`<div style="position:relative;width:200px"><p style="direction:rtl;margin:0">`+
+				`<span style="position:absolute;width:10px;text-align:left">X</span></p></div>`)),
+			"292.5")
 		check("and an ltr paragraph's is unchanged",
 			fmt.Sprint(firstX(`<div style="position:relative;width:200px"><p style="margin:0">`+
 				`<span style="position:absolute;width:10px;text-align:left">X</span></p></div>`)),
@@ -7404,6 +7421,57 @@ func main() {
 			check("and the strut of an anonymous block with smaller content is the enclosing element's",
 				paged(`<div style="font:16px A;line-height:40px"><span style="font:8px A">x</span><p>cd</p></div>`),
 				"G0,3555 G0,1635")
+			// --- P3.16 (D1007): A BLOCK CHILD IN AN RTL CONTAINER IS PLACED
+			// FROM THE RIGHT. A link's inline offset was the logical one from
+			// the parent's inline-START edge and every host drew it as an x
+			// from the LEFT, so every child of a `direction: rtl` container
+			// drew at the left. `bl-flush` now mirrors each child across its
+			// parent's border box when the parent is `rtl` (`af-dir`), and
+			// `bl-inline-offset` solves §10.3.3 in the CONTAINING BLOCK's
+			// frame. 200px containers; a 64th of a pixel throughout.
+			rb := func(style string) string {
+				return `<div style="height:10px;background-color:#00ff00;` + style + `"></div>`
+			}
+			rtl := func(style, kids string) string {
+				return `<div style="direction:rtl;width:200px` + style + `">` + kids + `</div>`
+			}
+			check("an rtl container places a 100px block child at its right edge",
+				paged(rtl("", rb("width:100px"))), "F6400,0")
+			check("and an ltr container still places it at the left",
+				paged(`<div style="width:200px">`+rb("width:100px")+`</div>`), "F0,0")
+			check("and in an rtl container margin-right:auto puts it at the left",
+				paged(rtl("", rb("width:100px;margin-right:auto"))), "F0,0")
+			check("and in an rtl container margin-left:auto keeps its 20px margin-right",
+				paged(rtl("", rb("width:100px;margin-left:auto;margin-right:20px"))), "F5120,0")
+			// §10.3.3's OVER-CONSTRAINED CASE: "if `direction` is `rtl`,
+			// `margin-left`" is the one ignored -- so 30px from the right,
+			// 70px; the ltr twin keeps its 10px margin-left.
+			check("and an over-constrained child of an rtl container keeps its margin-right",
+				paged(rtl("", rb("width:100px;margin-left:10px;margin-right:30px"))), "F4480,0")
+			check("and the ltr twin keeps its margin-left",
+				paged(`<div style="width:200px">`+rb("width:100px;margin-left:10px;margin-right:30px")+`</div>`), "F640,0")
+			// AN LTR CHILD OF AN RTL CONTAINER: placed by the CONTAINER's
+			// direction (over-constrained, its margin-left is still the one
+			// ignored), its own text by its own -- flush left inside it.
+			check("and an ltr child of an rtl container is placed by the container's direction",
+				paged(rtl("", rb("direction:ltr;width:100px;margin-left:10px;margin-right:30px"))), "F4480,0")
+			check("and its own text runs from its own left edge",
+				paged(rtl("", `<div style="direction:ltr;width:100px;font:16px A;line-height:20px">ab</div>`)),
+				"G6400,995")
+			// FLEX, GRID AND MULTICOL MIRROR THE SAME WAY: a row's main-start,
+			// the first grid column and the first column are on the right.
+			check("and an rtl flex row puts its first item at the right",
+				paged(rtl(";display:flex", rb("width:50px")+rb("width:50px"))), "F9600,0 F6400,0")
+			check("and an rtl grid lays its columns out right to left",
+				paged(rtl(";display:grid;grid-template-columns:50px 100px", rb("")+rb(""))), "F9600,0 F3200,0")
+			check("and an rtl multicol container's first column is on the right",
+				paged(rtl(";column-count:2;column-gap:0", rb("")+rb(""))), "F6400,0 F0,0")
+			// AND A FLOAT: `float: left` in an rtl container is its END float
+			// and lands on the left; `float: right` on the right.
+			check("and float:left in an rtl container is at the left",
+				paged(rtl("", rb("float:left;width:50px"))), "F0,0")
+			check("and float:right in an rtl container is at the right",
+				paged(rtl("", rb("float:right;width:50px"))), "F9600,0")
 			// --- D987: A SPLIT PARAGRAPH DRAWS ONLY ITS OWN LINES ON EACH
 			// PAGE. Eight one-word lines of 20px on 100px pages: five, then
 			// three. Until D987 both pages drew all eight, page two from its

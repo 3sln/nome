@@ -2387,6 +2387,20 @@ public final class Round {
         }
         return sum;
     }
+    public static int rdFrameInline(nome.Port.Cells frags, nome.Port.Cells links, int f, int top) {
+        // The inline size of the fragment `rd-carry` carries `f` up to:
+        // `top`, or for -1 the root of `f`'s tree -- its page fragment.
+        if (top >= 0) {
+            return Fragment.frAt(frags, top, Fragment.ffInlineSize());
+        }
+        int at = f;
+        int up = rdParentFrag(frags, links, f);
+        while (up >= 0) {
+            at = up;
+            up = rdParentFrag(frags, links, at);
+        }
+        return Fragment.frAt(frags, at, Fragment.ffInlineSize());
+    }
     public static int rdCollapse(int a, int b) {
         // Two adjoining margins as one (CSS 2.1 §8.3.1): the larger of two
         // positive ones, the more negative of two negative ones, and the
@@ -2500,10 +2514,33 @@ public final class Round {
                     if (cb >= 0) {
                         top = Fragment.frFirstOf(frags, cb);
                     }
-                    si += rdCarry(frags, links, fp, top, 0);
+                    // THE INLINE CARRY IS LINE-LEFT SINCE D1007 (`bl-flush`
+                    // mirrors an `rtl` box's links), and the ladder reads an
+                    // `rtl` parent's static position as a distance from the
+                    // containing block's RIGHT edge: so for one, the
+                    // start-relative `si` inside the parent is carried as the
+                    // frame's size less the parent's line-left offset in it
+                    // less the parent's own size. Nought when the parent IS
+                    // the containing block, which is every case before D1007.
+                    int carried = rdCarry(frags, links, fp, top, 0);
+                    int prtl = Adjoin.afAt(facts, parent, Adjoin.afDir());
+                    if (prtl != Wm.wmLtr()) {
+                        int frame = rdFrameInline(frags, links, fp, top);
+                        int pw = Fragment.frAt(frags, fp, Fragment.ffInlineSize());
+                        si += (frame - carried) - pw;
+                    } else {
+                        si += carried;
+                    }
                     sb += rdCarry(frags, links, fp, top, 1);
                     if (top >= 0) {
-                        si -= Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart());
+                        // THE BORDER ON THE SIDE THE LADDER MEASURES FROM:
+                        // the containing block's own inline-start one when
+                        // its direction is the parent's, else its end one.
+                        if (Adjoin.afAt(facts, parent, Adjoin.afDir()) == Adjoin.afAt(facts, cb, Adjoin.afDir())) {
+                            si -= Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineStart());
+                        } else {
+                            si -= Blocklayout.bmAt(model, cb, Blocklayout.bmBorderInlineEnd());
+                        }
                         sb -= Blocklayout.bmAt(model, cb, Blocklayout.bmBorderBlockStart());
                     }
                     int at = i * rdFxStride();

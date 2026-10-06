@@ -21,6 +21,7 @@ import (
 	"nome/port"
 	"nome/sizing"
 	"nome/strut"
+	"nome/wm"
 )
 
 func BmStride() int32 {
@@ -991,7 +992,21 @@ func BlMargin(v int32) int32 {
 	return lu.LuClamp(v)
 }
 
-func BlInlineOffset(model *port.Cells, box int32, avail int32, dir int32) int32 {
+func BlFlip(facts *port.Cells, parent int32, kid int32) int32 {
+	// 1 when `kid`'s own `direction` is not its containing block's
+	// (`af-dir`, D997), else 0 -- what `bl-inline-offset` takes (D1007).
+	// The box model's margins are LOGICAL IN THE BOX'S OWN DIRECTION
+	// (each host maps `margin-left` by the element's own used
+	// direction), and a box is placed in its PARENT's: so an `ltr`
+	// child of an `rtl` container has its own start margin on the
+	// container's end side.
+	if adjoin.AfAt(facts, parent, adjoin.AfDir()) == adjoin.AfAt(facts, kid, adjoin.AfDir()) {
+		return 0
+	}
+	return 1
+}
+
+func BlInlineOffset(model *port.Cells, box int32, avail int32, flip int32) int32 {
 	// Where the box's border box starts on the inline axis: the used
 	// margin-start, which 10.3.3 may have solved for or centred -- and
 	// centring is a thing that can only happen once the WIDTH is
@@ -1018,10 +1033,28 @@ func BlInlineOffset(model *port.Cells, box int32, avail int32, dir int32) int32 
 	// same as a non-floated box's. So the margin box is `bl-margin`'s
 	// two margins -- an `auto` one zero, same as the float itself needs
 	// (§9.5.1) -- around `bl-inline-size`'s border box, added plainly.
-	if BmAt(model, box, BmFloat()) == 2 {
-		return lu.LuSub(avail, lu.LuAdd(lu.LuAdd(BlMargin(BmAt(model, box, BmMarginInlineStart())), BlInlineSize(model, box, avail, dir)), BlMargin(BmAt(model, box, BmMarginInlineEnd()))))
+	//
+	// AND IN THE CONTAINING BLOCK'S OWN FRAME (D1007): the offset is
+	// from the PARENT's inline-start edge, which `bl-flush` mirrors to
+	// a physical one for an `rtl` parent -- so 10.3.3's over-constrained
+	// rule, `margin-right` ignored in `ltr` and `margin-left` in `rtl`,
+	// is ALWAYS the parent-frame END margin. For a child of the same
+	// direction that is its own end margin (`wm-ltr` asks `sz-inline-mm`
+	// to solve the second one); for a FLIPPED child (`flip` 1, from
+	// `bl-flip`) its own START margin is the parent's end, so it is that
+	// one solved and its own END margin that is the offset. Before
+	// D1007 this took the PAGE's direction, which solved the wrong
+	// margin on an `rtl` page and ignored the parent's altogether.
+	var adjust int32 = wm.WmLtr()
+	var which int32 = sizing.SzMarginStart()
+	if flip == 1 {
+		adjust = wm.WmRtl()
+		which = sizing.SzMarginEnd()
 	}
-	return sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), dir, sizing.SzMarginStart())
+	if BmAt(model, box, BmFloat()) == 2 {
+		return lu.LuSub(avail, lu.LuAdd(lu.LuAdd(BlMargin(BmAt(model, box, BmMarginInlineStart())), BlInlineSize(model, box, avail, adjust)), BlMargin(BmAt(model, box, BmMarginInlineEnd()))))
+	}
+	return sizing.SzInlineMm(avail, BmAt(model, box, BmMarginInlineStart()), BmAt(model, box, BmMarginInlineEnd()), BmAt(model, box, BmEdgesInlineStart()), BmAt(model, box, BmEdgesInlineEnd()), BmUsedInline(model, box, avail), BmAt(model, box, BmMinInlineSize()), BmMaxOf(model, box), adjust, which)
 }
 
 func blContentAvail(model *port.Cells, box int32, isize int32) int32 {
@@ -1098,17 +1131,36 @@ func blBuffer(kidbuf *port.Cells, frag int32, inlineOffset int32, blockOffset in
 	return 0
 }
 
-func blFlush(links *port.Cells, kidbuf *port.Cells, mark int32) int32 {
+func blFlush(links *port.Cells, kidbuf *port.Cells, mark int32, frags *port.Cells, facts *port.Cells, box int32, isize int32) int32 {
 	// Every child buffered since `mark`, attached in order. Answers the
 	// link row the first one landed on -- the span's start -- or the
 	// arena's end for a box with no children, which is what a span of
 	// zero length wants.
+	//
+	// AND MIRRORED IN AN `rtl` BOX (D1007). Every layout here -- the
+	// block walk, flex, grid, multicol -- buffers a child's inline
+	// offset from `box`'s inline-START edge, and `rd-place-descend`
+	// draws a link's offset from the LINE-LEFT one (`wm-ltr`): the same
+	// edge in `ltr` and the opposite one in `rtl`, so every child of a
+	// `direction: rtl` box drew from the left. So a link holds the
+	// line-left offset, and this is the one place the start-relative
+	// one becomes it: `isize` (`box`'s border box) less the offset less
+	// the child's own inline size. Once, here, rather than in each
+	// layout or in each host, and keyed off the CONTAINING box's
+	// `af-dir` -- a child's own direction places its contents, not it.
 	var span int32 = fragment.FlCount(links)
+	var rtl int32 = 0
 	var at int32 = mark
+	if adjoin.AfAt(facts, box, adjoin.AfDir()) != wm.WmLtr() {
+		rtl = 1
+	}
 	for at < port.CellsLen(kidbuf) {
 		var frag int32 = port.CellsAt(kidbuf, at)
 		var ioff int32 = port.CellsAt(kidbuf, at+1)
 		var boff int32 = port.CellsAt(kidbuf, at+2)
+		if rtl == 1 {
+			ioff = (isize - ioff) - fragment.FrAt(frags, frag, fragment.FfInlineSize())
+		}
 		fragment.FrAttach(links, frag, ioff, boff)
 		at += 3
 	}
@@ -1823,10 +1875,11 @@ func blKid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *po
 	return f
 }
 
-func blKidInline(model *port.Cells, kid int32, avail int32, dir int32) int32 {
+func blKidInline(model *port.Cells, kid int32, avail int32, flip int32) int32 {
 	// Where a child's CONTENT box starts on the inline axis, from its
 	// parent's: the used margin-start and its own inline-start edges.
-	return lu.LuAdd(BlInlineOffset(model, kid, avail, dir), lu.LuClamp(BmAt(model, kid, BmEdgesInlineStart())))
+	// `flip` is `bl-flip`'s, as `bl-inline-offset` takes it.
+	return lu.LuAdd(BlInlineOffset(model, kid, avail, flip), lu.LuClamp(BmAt(model, kid, BmEdgesInlineStart())))
 }
 
 func blFloatWidth(frags *port.Cells, model *port.Cells, kid int32, f int32) int32 {
@@ -2143,12 +2196,12 @@ func blPendPara(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	// into the paragraph's frame and back, as `bl-kid` moves it, and
 	// what was buffered against the paragraph's border box is moved
 	// into `box`'s. Answers how many it placed.
-	var qin int32 = blKidInline(model, para, pavail, dir)
+	var qin int32 = blKidInline(model, para, pavail, BlFlip(facts, box, para))
 	var bmark int32 = port.CellsLen(kidbuf)
 	var psize int32 = BlInlineSize(model, para, pavail, dir)
 	var cavail int32 = blContentAvail(model, para, psize)
 	var total int32 = BlLineCount(lines, para)
-	var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, para, pavail, dir)
+	var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, para, pavail, BlFlip(facts, box, para))
 	var at int32 = bmark
 	floats.FlShift(flts, 0, qin, top)
 	var placed int32 = blInlineFloats(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, para, cavail, 0, total, 0, lu.LuNone(), lu.LuNone(), kind, mode, dir)
@@ -2597,7 +2650,7 @@ func blFlexRow(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 			r += 1
 		}
 	}
-	var span int32 = blFlush(links, kidbuf, kmark)
+	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var ebe int32 = blEdgeEnd(model, brk, box, lout)
 	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), lout)
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
@@ -2891,7 +2944,7 @@ func blFlexCol(frags *port.Cells, links *port.Cells, results *port.Cells, struts
 	if definite == 0 {
 		content = tallest
 	}
-	var span int32 = blFlush(links, kidbuf, kmark)
+	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
 	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
 	return frag
@@ -3509,7 +3562,7 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 			}
 		}
 	}
-	var span int32 = blFlush(links, kidbuf, ibase)
+	var span int32 = blFlush(links, kidbuf, ibase, frags, facts, box, isize)
 	var ebe int32 = blEdgeEnd(model, brk, box, out)
 	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, linked, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
 	port.CellsDrop(kidbuf, kmark)
@@ -3748,7 +3801,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 		var qcol int32 = port.CellsAt(kidbuf, (dbase+(q*3))+1)
 		var qflag int32 = port.CellsAt(kidbuf, (dbase+(q*3))+2)
 		var qms int32 = BrAt(results, qf, BrMarginStart())
-		var qx int32 = (eis + (qcol * (colw + gap))) + BlInlineOffset(model, qkid, colw, dir)
+		var qx int32 = (eis + (qcol * (colw + gap))) + BlInlineOffset(model, qkid, colw, BlFlip(facts, box, qkid))
 		var before int32 = 0
 		if qcol == pcol {
 			before = strut.StCollapse(pend, qms)
@@ -3798,7 +3851,7 @@ func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, strut
 	if windowed == 0 {
 		port.CellsDrop(kidbuf, dbase)
 	}
-	var span int32 = blFlush(links, kidbuf, ibase)
+	var span int32 = blFlush(links, kidbuf, ibase, frags, facts, box, isize)
 	var ebe int32 = blEdgeEnd(model, brk, box, out)
 	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
 	port.CellsDrop(kidbuf, kmark)
@@ -3902,9 +3955,9 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 								floated += pn
 							}
 							if pway == 1 {
-								var pq int32 = blKidInline(model, pkid, pavail, dir)
+								var pq int32 = blKidInline(model, pkid, pavail, BlFlip(facts, box, pkid))
 								var pf int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, pkid, pavail, blPendRoom(kidroom, content), -1, kind, mode, dir, pq, content)
-								var po int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, pkid, pavail, dir)
+								var po int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, pkid, pavail, BlFlip(facts, box, pkid))
 								var pzs int32 = fragment.FrAt(frags, pf, fragment.FfBlockSize())
 								blBuffer(kidbuf, pf, po, content)
 								floated += 1
@@ -3943,14 +3996,14 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 				var lmark int32 = port.CellsLen(links)
 				var bmark int32 = port.CellsLen(kidbuf)
 				var qmark int32 = port.CellsLen(flts)
-				var qin int32 = blKidInline(model, kid, innerAvail, dir)
+				var qin int32 = blKidInline(model, kid, innerAvail, BlFlip(facts, box, kid))
 				var qtop int32 = BlNotAbove(blTopOf(struts, inner, content, escaping, 0, BlAfterBreak(BlMargin(BmAt(model, kid, BmMarginBlockStart())), resumed, attached, BlForced(brk, box, prev, kid, kind))), resumed)
 				var kidfrag int32 = blKid(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, innerAvail, lu.LuNone(), -1, kind, mode, dir, qin, qtop)
 				var kstart int32 = BlAfterBreak(BrAt(results, kidfrag, BrMarginStart()), resumed, attached, BlForced(brk, box, prev, kid, kind))
 				var kend int32 = BrAt(results, kidfrag, BrMarginEnd())
 				var kthrough int32 = BrAt(results, kidfrag, BrThrough())
 				var ksize int32 = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
-				var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, kid, innerAvail, dir)
+				var koff int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + BlInlineOffset(model, kid, innerAvail, BlFlip(facts, box, kid))
 				var cw int32 = adjoin.AfAt(facts, kid, adjoin.AfClear())
 				var cleared int32 = 0
 				if cw > 0 {
@@ -3985,7 +4038,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 						kend = BrAt(results, kidfrag, BrMarginEnd())
 						kthrough = BrAt(results, kidfrag, BrThrough())
 						ksize = fragment.FrAt(frags, kidfrag, fragment.FfBlockSize())
-						koff = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + (floats.FlBandStart(flts, want, want+1) + BlInlineOffset(model, kid, band, dir))
+						koff = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart())) + (floats.FlBandStart(flts, want, want+1) + BlInlineOffset(model, kid, band, BlFlip(facts, box, kid)))
 					} else {
 						var wide int32 = fragment.FrAt(frags, kidfrag, fragment.FfInlineSize())
 						var under int32 = floats.FlFit(flts, want, wide, innerAvail)
@@ -4205,7 +4258,7 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			strut.StAppend(struts, oend, left)
 		}
 	}
-	var span int32 = blFlush(links, kidbuf, kmark)
+	var span int32 = blFlush(links, kidbuf, kmark, frags, facts, box, isize)
 	var endEdge int32 = blPendEdge(boxes, lines, tokens, box, blEdgeEnd(model, brk, box, stopped))
 	var rawSize int32 = blParaSize(boxes, kids, facts, model, lines, heights, box, content, lastborder, lastbottom, topEdge, endEdge, escaping, parafrom, paralines)
 	var bsize int32 = blContain(facts, model, flts, box, rawSize, topEdge, endEdge, emarkQ/5)

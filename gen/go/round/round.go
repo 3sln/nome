@@ -2528,6 +2528,21 @@ func rdCarry(frags *port.Cells, links *port.Cells, f int32, top int32, block int
 	return sum
 }
 
+func rdFrameInline(frags *port.Cells, links *port.Cells, f int32, top int32) int32 {
+	// The inline size of the fragment `rd-carry` carries `f` up to:
+	// `top`, or for -1 the root of `f`'s tree -- its page fragment.
+	if top >= 0 {
+		return fragment.FrAt(frags, top, fragment.FfInlineSize())
+	}
+	var at int32 = f
+	var up int32 = rdParentFrag(frags, links, f)
+	for up >= 0 {
+		at = up
+		up = rdParentFrag(frags, links, at)
+	}
+	return fragment.FrAt(frags, at, fragment.FfInlineSize())
+}
+
 func rdCollapse(a int32, b int32) int32 {
 	// Two adjoining margins as one (CSS 2.1 §8.3.1): the larger of two
 	// positive ones, the more negative of two negative ones, and the
@@ -2643,10 +2658,33 @@ func RdStatics(frags *port.Cells, links *port.Cells, boxes *port.Cells, kids *po
 				if cb >= 0 {
 					top = fragment.FrFirstOf(frags, cb)
 				}
-				si += rdCarry(frags, links, fp, top, 0)
+				// THE INLINE CARRY IS LINE-LEFT SINCE D1007 (`bl-flush`
+				// mirrors an `rtl` box's links), and the ladder reads an
+				// `rtl` parent's static position as a distance from the
+				// containing block's RIGHT edge: so for one, the
+				// start-relative `si` inside the parent is carried as the
+				// frame's size less the parent's line-left offset in it
+				// less the parent's own size. Nought when the parent IS
+				// the containing block, which is every case before D1007.
+				var carried int32 = rdCarry(frags, links, fp, top, 0)
+				var prtl int32 = adjoin.AfAt(facts, parent, adjoin.AfDir())
+				if prtl != wm.WmLtr() {
+					var frame int32 = rdFrameInline(frags, links, fp, top)
+					var pw int32 = fragment.FrAt(frags, fp, fragment.FfInlineSize())
+					si += (frame - carried) - pw
+				} else {
+					si += carried
+				}
 				sb += rdCarry(frags, links, fp, top, 1)
 				if top >= 0 {
-					si -= blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())
+					// THE BORDER ON THE SIDE THE LADDER MEASURES FROM:
+					// the containing block's own inline-start one when
+					// its direction is the parent's, else its end one.
+					if adjoin.AfAt(facts, parent, adjoin.AfDir()) == adjoin.AfAt(facts, cb, adjoin.AfDir()) {
+						si -= blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineStart())
+					} else {
+						si -= blocklayout.BmAt(model, cb, blocklayout.BmBorderInlineEnd())
+					}
 					sb -= blocklayout.BmAt(model, cb, blocklayout.BmBorderBlockStart())
 				}
 				var at int32 = i * RdFxStride()

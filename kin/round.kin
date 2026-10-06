@@ -61,7 +61,7 @@
                                       bm-margin-block-end
                                       bl-in-at bl-in-min bl-in-max
                                       bl-after bm-border-block-start
-                                      bm-border-inline-start bm-stride
+                                      bm-border-inline-start bm-border-inline-end bm-stride
                                       bm-inline-size bl-content-inline
                                       bm-flex-grow bm-flex-shrink bm-flex-basis bm-basis-pct
                                       bm-flex-dir bm-col-gap bm-cross-gap bm-min-inline-size
@@ -1289,7 +1289,8 @@
 ;; through `gm-x` and `gm-y` with the parent's mode and both fragments' physical
 ;; sizes, which measure a block offset from the right where the mode says so.
 ;; The direction is taken as left-to-right: a fragment records its mode and not
-;; its direction.
+;; its direction -- and since D1007 that is exact rather than assumed, because
+;; `bl-flush` mirrors an `rtl` box's links so each holds the LINE-LEFT offset.
 
 (defn ^I32 rd-place-descend [^Cells frags ^Cells links ^I32 f ^I32 page
                              ^I32 x ^I32 y ^I32 area-w ^I32 area-h
@@ -2681,6 +2682,18 @@
           (set at (rd-parent-frag frags links at))))
     (return sum)))
 
+(defn ^I32 rd-frame-inline [^Cells frags ^Cells links ^I32 f ^I32 top]
+  (comment "The inline size of the fragment `rd-carry` carries `f` up to:")
+  (comment "`top`, or for -1 the root of `f`'s tree -- its page fragment.")
+  (if (>= top 0)
+    (return (fr-at frags top (ff-inline-size))))
+  (let [^:mut ^I32 at f
+        ^:mut ^I32 up (rd-parent-frag frags links f)]
+    (while (>= up 0)
+      (do (set at up)
+          (set up (rd-parent-frag frags links at))))
+    (return (fr-at frags at (ff-inline-size)))))
+
 (defn ^I32 rd-collapse [^I32 a ^I32 b]
   (comment "Two adjoining margins as one (CSS 2.1 §8.3.1): the larger of two")
   (comment "positive ones, the more negative of two negative ones, and the")
@@ -2792,10 +2805,30 @@
                       (set cb (po-container parents posn box)))
                     (if (>= cb 0)
                       (set top (fr-first-of frags cb)))
-                    (set si (+ si (rd-carry frags links fp top 0)))
+                    (comment "THE INLINE CARRY IS LINE-LEFT SINCE D1007 (`bl-flush`")
+                    (comment "mirrors an `rtl` box's links), and the ladder reads an")
+                    (comment "`rtl` parent's static position as a distance from the")
+                    (comment "containing block's RIGHT edge: so for one, the")
+                    (comment "start-relative `si` inside the parent is carried as the")
+                    (comment "frame's size less the parent's line-left offset in it")
+                    (comment "less the parent's own size. Nought when the parent IS")
+                    (comment "the containing block, which is every case before D1007.")
+                    (let [^I32 carried (rd-carry frags links fp top 0)
+                          ^I32 prtl (af-at facts parent (af-dir))]
+                      (if (!= prtl (wm-ltr))
+                        (let [^I32 frame (rd-frame-inline frags links fp top)
+                              ^I32 pw (fr-at frags fp (ff-inline-size))]
+                          (set si (+ si (- (- frame carried) pw))))
+                        (set si (+ si carried))))
                     (set sb (+ sb (rd-carry frags links fp top 1)))
                     (if (>= top 0)
-                      (do (set si (- si (bm-at model cb (bm-border-inline-start))))
+                      (do (comment "THE BORDER ON THE SIDE THE LADDER MEASURES FROM:")
+                          (comment "the containing block's own inline-start one when")
+                          (comment "its direction is the parent's, else its end one.")
+                          (if (== (af-at facts parent (af-dir))
+                                  (af-at facts cb (af-dir)))
+                            (set si (- si (bm-at model cb (bm-border-inline-start))))
+                            (set si (- si (bm-at model cb (bm-border-inline-end)))))
                           (set sb (- sb (bm-at model cb (bm-border-block-start))))))
                     (let [^I32 at (* i (rd-fx-stride))]
                       (cells-set rows (+ at (rd-fx-inline-hypo)) si)

@@ -2404,6 +2404,20 @@ pub(crate) fn rd_carry(frags: &mut crate::port::Cells, links: &mut crate::port::
     }
     return sum;
 }
+pub(crate) fn rd_frame_inline(frags: &mut crate::port::Cells, links: &mut crate::port::Cells, f: i32, top: i32) -> i32 {
+    // The inline size of the fragment `rd-carry` carries `f` up to:
+    // `top`, or for -1 the root of `f`'s tree -- its page fragment.
+    if top >= 0 {
+        return fr_at(frags, top, ff_inline_size());
+    }
+    let mut at: i32 = f;
+    let mut up: i32 = rd_parent_frag(frags, links, f);
+    while up >= 0 {
+        at = up;
+        up = rd_parent_frag(frags, links, at);
+    }
+    return fr_at(frags, at, ff_inline_size());
+}
 pub(crate) fn rd_collapse(a: i32, b: i32) -> i32 {
     // Two adjoining margins as one (CSS 2.1 §8.3.1): the larger of two
     // positive ones, the more negative of two negative ones, and the
@@ -2517,10 +2531,33 @@ pub fn rd_statics(frags: &mut crate::port::Cells, links: &mut crate::port::Cells
                 if cb >= 0 {
                     top = fr_first_of(frags, cb);
                 }
-                si += rd_carry(frags, links, fp, top, 0);
+                // THE INLINE CARRY IS LINE-LEFT SINCE D1007 (`bl-flush`
+                // mirrors an `rtl` box's links), and the ladder reads an
+                // `rtl` parent's static position as a distance from the
+                // containing block's RIGHT edge: so for one, the
+                // start-relative `si` inside the parent is carried as the
+                // frame's size less the parent's line-left offset in it
+                // less the parent's own size. Nought when the parent IS
+                // the containing block, which is every case before D1007.
+                let carried: i32 = rd_carry(frags, links, fp, top, 0);
+                let prtl: i32 = af_at(facts, parent, af_dir());
+                if prtl != wm_ltr() {
+                    let frame: i32 = rd_frame_inline(frags, links, fp, top);
+                    let pw: i32 = fr_at(frags, fp, ff_inline_size());
+                    si += (frame - carried) - pw;
+                } else {
+                    si += carried;
+                }
                 sb += rd_carry(frags, links, fp, top, 1);
                 if top >= 0 {
-                    si -= bm_at(model, cb, bm_border_inline_start());
+                    // THE BORDER ON THE SIDE THE LADDER MEASURES FROM:
+                    // the containing block's own inline-start one when
+                    // its direction is the parent's, else its end one.
+                    if af_at(facts, parent, af_dir()) == af_at(facts, cb, af_dir()) {
+                        si -= bm_at(model, cb, bm_border_inline_start());
+                    } else {
+                        si -= bm_at(model, cb, bm_border_inline_end());
+                    }
                     sb -= bm_at(model, cb, bm_border_block_start());
                 }
                 let at: i32 = i * rd_fx_stride();

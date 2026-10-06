@@ -53,12 +53,15 @@
                                  fl-block-end fl-place-block
                                  fl-lowest]]
             [nome.adjoin :refer [af-at af-flow af-clear af-bfc af-push aj-through
+                                 af-dir
                                  af-set af-height-auto af-height-zero
                                  af-min-height-zero
                                  aj-parent-first
                                  aj-last-parent aj-last-in-flow]]
             [nome.sizing :refer [sz-inline sz-auto sz-is-auto sz-size
-                                 sz-margin-start sz-no-max sz-inline-mm]]
+                                 sz-margin-start sz-margin-end sz-no-max
+                                 sz-inline-mm]]
+            [nome.wm :refer [wm-ltr wm-rtl]]
             [nome.strut :refer [st-push st-append st-value st-reset st-collapse
                                 st-drop-to st-count st-with st-collapse]]
             [nome.breaks :refer [bk-auto bk-class-a bk-class-b bk-must bk-no
@@ -1007,7 +1010,19 @@
     (return 0))
   (return (lu-clamp v)))
 
-(defn ^:pub ^I32 bl-inline-offset [^Cells model ^I32 box ^I32 avail ^I32 dir]
+(defn ^:pub ^I32 bl-flip [^Cells facts ^I32 parent ^I32 kid]
+  (comment "1 when `kid`'s own `direction` is not its containing block's")
+  (comment "(`af-dir`, D997), else 0 -- what `bl-inline-offset` takes (D1007).")
+  (comment "The box model's margins are LOGICAL IN THE BOX'S OWN DIRECTION")
+  (comment "(each host maps `margin-left` by the element's own used")
+  (comment "direction), and a box is placed in its PARENT's: so an `ltr`")
+  (comment "child of an `rtl` container has its own start margin on the")
+  (comment "container's end side.")
+  (if (== (af-at facts parent (af-dir)) (af-at facts kid (af-dir)))
+    (return 0))
+  (return 1))
+
+(defn ^:pub ^I32 bl-inline-offset [^Cells model ^I32 box ^I32 avail ^I32 flip]
   (comment "Where the box's border box starts on the inline axis: the used")
   (comment "margin-start, which 10.3.3 may have solved for or centred -- and")
   (comment "centring is a thing that can only happen once the WIDTH is")
@@ -1034,10 +1049,27 @@
   (comment "same as a non-floated box's. So the margin box is `bl-margin`'s")
   (comment "two margins -- an `auto` one zero, same as the float itself needs")
   (comment "(§9.5.1) -- around `bl-inline-size`'s border box, added plainly.")
+  (comment "")
+  (comment "AND IN THE CONTAINING BLOCK'S OWN FRAME (D1007): the offset is")
+  (comment "from the PARENT's inline-start edge, which `bl-flush` mirrors to")
+  (comment "a physical one for an `rtl` parent -- so 10.3.3's over-constrained")
+  (comment "rule, `margin-right` ignored in `ltr` and `margin-left` in `rtl`,")
+  (comment "is ALWAYS the parent-frame END margin. For a child of the same")
+  (comment "direction that is its own end margin (`wm-ltr` asks `sz-inline-mm`")
+  (comment "to solve the second one); for a FLIPPED child (`flip` 1, from")
+  (comment "`bl-flip`) its own START margin is the parent's end, so it is that")
+  (comment "one solved and its own END margin that is the offset. Before")
+  (comment "D1007 this took the PAGE's direction, which solved the wrong")
+  (comment "margin on an `rtl` page and ignored the parent's altogether.")
+  (let [^:mut ^I32 adjust (wm-ltr)
+        ^:mut ^I32 which (sz-margin-start)]
+    (if (== flip 1)
+      (do (set adjust (wm-rtl))
+          (set which (sz-margin-end))))
   (if (== (bm-at model box (bm-float)) 2)
     (return (lu-sub avail (lu-add (lu-add (bl-margin (bm-at model box
                                                              (bm-margin-inline-start)))
-                                          (bl-inline-size model box avail dir))
+                                          (bl-inline-size model box avail adjust))
                                   (bl-margin (bm-at model box
                                                     (bm-margin-inline-end)))))))
   (return (sz-inline-mm avail
@@ -1047,7 +1079,7 @@
                         (bm-at model box (bm-edges-inline-end))
                         (bm-used-inline model box avail)
                         (bm-at model box (bm-min-inline-size))
-                        (bm-max-of model box) dir (sz-margin-start))))
+                        (bm-max-of model box) adjust which))))
 
 ;; ------------------------------------------------------------- the walk
 
@@ -1157,17 +1189,35 @@
   (cells-push kidbuf block-offset)
   (return 0))
 
-(defn ^I32 bl-flush [^:mut ^Cells links ^:mut ^Cells kidbuf ^I32 mark]
+(defn ^I32 bl-flush [^:mut ^Cells links ^:mut ^Cells kidbuf ^I32 mark
+                     ^Cells frags ^Cells facts ^I32 box ^I32 isize]
   (comment "Every child buffered since `mark`, attached in order. Answers the")
   (comment "link row the first one landed on -- the span's start -- or the")
   (comment "arena's end for a box with no children, which is what a span of")
   (comment "zero length wants.")
+  (comment "")
+  (comment "AND MIRRORED IN AN `rtl` BOX (D1007). Every layout here -- the")
+  (comment "block walk, flex, grid, multicol -- buffers a child's inline")
+  (comment "offset from `box`'s inline-START edge, and `rd-place-descend`")
+  (comment "draws a link's offset from the LINE-LEFT one (`wm-ltr`): the same")
+  (comment "edge in `ltr` and the opposite one in `rtl`, so every child of a")
+  (comment "`direction: rtl` box drew from the left. So a link holds the")
+  (comment "line-left offset, and this is the one place the start-relative")
+  (comment "one becomes it: `isize` (`box`'s border box) less the offset less")
+  (comment "the child's own inline size. Once, here, rather than in each")
+  (comment "layout or in each host, and keyed off the CONTAINING box's")
+  (comment "`af-dir` -- a child's own direction places its contents, not it.")
   (let [^I32 span (fl-count links)
+        ^:mut ^I32 rtl 0
         ^:mut ^I32 at mark]
+    (if (!= (af-at facts box (af-dir)) (wm-ltr))
+      (set rtl 1))
     (while (< at (cells-len kidbuf))
       (do (let [^I32 frag (cells-at kidbuf at)
-                ^I32 ioff (cells-at kidbuf (+ at 1))
+                ^:mut ^I32 ioff (cells-at kidbuf (+ at 1))
                 ^I32 boff (cells-at kidbuf (+ at 2))]
+            (if (== rtl 1)
+              (set ioff (- (- isize ioff) (fr-at frags frag (ff-inline-size)))))
             (fr-attach links frag ioff boff))
           (set at (+ at 3))))
     (cells-drop kidbuf mark)
@@ -2022,10 +2072,11 @@
     (fl-shift flts 0 (- 0 dinline) (- 0 dblock))
     (return f)))
 
-(defn ^I32 bl-kid-inline [^Cells model ^I32 kid ^I32 avail ^I32 dir]
+(defn ^I32 bl-kid-inline [^Cells model ^I32 kid ^I32 avail ^I32 flip]
   (comment "Where a child's CONTENT box starts on the inline axis, from its")
   (comment "parent's: the used margin-start and its own inline-start edges.")
-  (return (lu-add (bl-inline-offset model kid avail dir)
+  (comment "`flip` is `bl-flip`'s, as `bl-inline-offset` takes it.")
+  (return (lu-add (bl-inline-offset model kid avail flip)
                   (lu-clamp (bm-at model kid (bm-edges-inline-start))))))
 
 (defn ^I32 bl-float-width [^Cells frags ^Cells model ^I32 kid ^I32 f]
@@ -2411,13 +2462,13 @@
   (comment "into the paragraph's frame and back, as `bl-kid` moves it, and")
   (comment "what was buffered against the paragraph's border box is moved")
   (comment "into `box`'s. Answers how many it placed.")
-  (let [^I32 qin (bl-kid-inline model para pavail dir)
+  (let [^I32 qin (bl-kid-inline model para pavail (bl-flip facts box para))
         ^I32 bmark (cells-len kidbuf)
         ^I32 psize (bl-inline-size model para pavail dir)
         ^I32 cavail (bl-content-avail model para psize)
         ^I32 total (bl-line-count lines para)
         ^I32 koff (+ (lu-clamp (bm-at model box (bm-edges-inline-start)))
-                     (bl-inline-offset model para pavail dir))
+                     (bl-inline-offset model para pavail (bl-flip facts box para)))
         ^:mut ^I32 at bmark]
     (fl-shift flts 0 qin top)
     (let [^I32 placed (bl-inline-floats frags links results struts kidbuf boxes
@@ -2853,7 +2904,7 @@
                                (+ ebs (- content (+ rel (fr-at frags fr
                                                                 (ff-block-size)))))))
                   (set r (+ r 1))))))
-        (let [^I32 span (bl-flush links kidbuf kmark)
+        (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
               ^I32 ebe (bl-edge-end model brk box lout)
               ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode span
                                  linked (fr-no-baseline) (fr-no-baseline)
@@ -3155,7 +3206,7 @@
           (set ls le)))
       (if (== definite 0)
         (set content tallest))
-      (let [^I32 span (bl-flush links kidbuf kmark)
+      (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
             ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode span
                                count (fr-no-baseline) (fr-no-baseline)
                                (fr-complete))]
@@ -3746,7 +3797,7 @@
           (if (== (af-at facts box (af-height-auto)) 0)
             (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
               (set content (bm-at model box (bm-block-size)))))))
-      (let [^I32 span (bl-flush links kidbuf ibase)
+      (let [^I32 span (bl-flush links kidbuf ibase frags facts box isize)
             ^I32 ebe (bl-edge-end model brk box out)
             ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode span
                                linked (fr-no-baseline) (fr-no-baseline)
@@ -4010,7 +4061,7 @@
                   ^I32 qflag (cells-at kidbuf (+ (+ dbase (* q 3)) 2))
                   ^I32 qms (br-at results qf (br-margin-start))
                   ^I32 qx (+ (+ eis (* qcol (+ colw gap)))
-                             (bl-inline-offset model qkid colw dir))
+                             (bl-inline-offset model qkid colw (bl-flip facts box qkid)))
                   ^:mut ^I32 before 0]
               (if (== qcol pcol)
                 (set before (st-collapse pend qms))
@@ -4046,7 +4097,7 @@
             (set content hcap))))
       (if (== windowed 0)
         (cells-drop kidbuf dbase))
-      (let [^I32 span (bl-flush links kidbuf ibase)
+      (let [^I32 span (bl-flush links kidbuf ibase frags facts box isize)
             ^I32 ebe (bl-edge-end model brk box out)
             ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode
                                span count (fr-no-baseline) (fr-no-baseline)
@@ -4216,7 +4267,7 @@
                                 (set floated (+ floated pn))))
                             (if (== pway 1)
                               (let [^I32 pq (bl-kid-inline model pkid pavail
-                                                           dir)
+                                                           (bl-flip facts box pkid))
                                     ^I32 pf (bl-kid frags links results struts
                                                     kidbuf boxes kids facts
                                                     cands model flts brk lines
@@ -4230,7 +4281,7 @@
                                                  (bm-at model box
                                                         (bm-edges-inline-start)))
                                                (bl-inline-offset model pkid
-                                                                 pavail dir))
+                                                                 pavail (bl-flip facts box pkid)))
                                     ^I32 pzs (fr-at frags pf (ff-block-size))]
                                 (bl-buffer kidbuf pf po content)
                                 (set floated (+ floated 1))
@@ -4307,7 +4358,7 @@
                         ^I32 lmark (cells-len links)
                         ^I32 bmark (cells-len kidbuf)
                         ^I32 qmark (cells-len flts)
-                        ^I32 qin (bl-kid-inline model kid inner-avail dir)
+                        ^I32 qin (bl-kid-inline model kid inner-avail (bl-flip facts box kid))
                         ^:mut ^I32 qtop (bl-not-above
                                           (bl-top-of struts inner content
                                                      escaping 0
@@ -4339,7 +4390,7 @@
                           ^:mut ^I32 koff (+ (lu-clamp (bm-at model box
                                                               (bm-edges-inline-start)))
                                              (bl-inline-offset model kid
-                                                               inner-avail dir))]
+                                                               inner-avail (bl-flip facts box kid)))]
                       ;; CLEARANCE FIRST, because it decides whether the
                       ;; child's margins collapse with what is above at
                       ;; all. 9.5.2: a box with `clear` is moved down past
@@ -4468,7 +4519,7 @@
                                                            (bm-edges-inline-start)))
                                           (+ (fl-band-start flts want (+ want 1))
                                              (bl-inline-offset model kid band
-                                                               dir)))))
+                                                               (bl-flip facts box kid))))))
                               (let [^I32 wide (fr-at frags kidfrag
                                                      (ff-inline-size))]
                                 ;; `under` and not `below`: the box's own
@@ -4871,7 +4922,7 @@
           (st-append struts oend left))))
     ;; Bound to a local: Rust refuses to borrow `model` for the edge and for
     ;; the size in one call, which is the same E0499 the strut has to dodge.
-    (let [^I32 span (bl-flush links kidbuf kmark)
+    (let [^I32 span (bl-flush links kidbuf kmark frags facts box isize)
           ^I32 end-edge (bl-pend-edge boxes lines tokens box
                                       (bl-edge-end model brk box stopped))
           ;; AND A FORMATTING CONTEXT'S ROOT HOLDS ITS FLOATS (D978, §10.6.7).

@@ -2387,6 +2387,20 @@ public static class Round {
         }
         return sum;
     }
+    internal static int RdFrameInline(nome.Port.Cells frags, nome.Port.Cells links, int f, int top) {
+        // The inline size of the fragment `rd-carry` carries `f` up to:
+        // `top`, or for -1 the root of `f`'s tree -- its page fragment.
+        if (top >= 0) {
+            return Fragment.FrAt(frags, top, Fragment.FfInlineSize());
+        }
+        int at = f;
+        int up = RdParentFrag(frags, links, f);
+        while (up >= 0) {
+            at = up;
+            up = RdParentFrag(frags, links, at);
+        }
+        return Fragment.FrAt(frags, at, Fragment.FfInlineSize());
+    }
     internal static int RdCollapse(int a, int b) {
         // Two adjoining margins as one (CSS 2.1 §8.3.1): the larger of two
         // positive ones, the more negative of two negative ones, and the
@@ -2500,10 +2514,33 @@ public static class Round {
                     if (cb >= 0) {
                         top = Fragment.FrFirstOf(frags, cb);
                     }
-                    si += RdCarry(frags, links, fp, top, 0);
+                    // THE INLINE CARRY IS LINE-LEFT SINCE D1007 (`bl-flush`
+                    // mirrors an `rtl` box's links), and the ladder reads an
+                    // `rtl` parent's static position as a distance from the
+                    // containing block's RIGHT edge: so for one, the
+                    // start-relative `si` inside the parent is carried as the
+                    // frame's size less the parent's line-left offset in it
+                    // less the parent's own size. Nought when the parent IS
+                    // the containing block, which is every case before D1007.
+                    int carried = RdCarry(frags, links, fp, top, 0);
+                    int prtl = Adjoin.AfAt(facts, parent, Adjoin.AfDir());
+                    if (prtl != Wm.WmLtr()) {
+                        int frame = RdFrameInline(frags, links, fp, top);
+                        int pw = Fragment.FrAt(frags, fp, Fragment.FfInlineSize());
+                        si += (frame - carried) - pw;
+                    } else {
+                        si += carried;
+                    }
                     sb += RdCarry(frags, links, fp, top, 1);
                     if (top >= 0) {
-                        si -= Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart());
+                        // THE BORDER ON THE SIDE THE LADDER MEASURES FROM:
+                        // the containing block's own inline-start one when
+                        // its direction is the parent's, else its end one.
+                        if (Adjoin.AfAt(facts, parent, Adjoin.AfDir()) == Adjoin.AfAt(facts, cb, Adjoin.AfDir())) {
+                            si -= Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineStart());
+                        } else {
+                            si -= Blocklayout.BmAt(model, cb, Blocklayout.BmBorderInlineEnd());
+                        }
                         sb -= Blocklayout.BmAt(model, cb, Blocklayout.BmBorderBlockStart());
                     }
                     int at = i * RdFxStride();
