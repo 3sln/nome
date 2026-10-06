@@ -822,7 +822,10 @@ This stage owns:
   index, since a grid breaks between rows and an item is not a row. A grid may
   have more rows than items, so nothing may read a grid's cell as a child
   count (D1000). A wrapping flex row's is a **line index** the same way —
-  the first flex line of the next fragment's window (D1002).
+  the first flex line of the next fragment's window (D1002). A **multicol
+  container's** is a child index like a block container's (D1004, D1005): its
+  children are poured into columns as atomic blocks, so a fragment's window is
+  a run of children and the token is the first child of the next one.
 
   **Immutability is affordable because layout is bottom-up.** A parent's size
   depends on its children's, so every child is complete before its parent
@@ -2044,3 +2047,25 @@ Carried into `ROADMAP.md` rather than guessed at here.
    intermediate one. Needs a decision against observed behaviour with P6.4's
    implementation in hand — and §2.2.1 is written so that the loop's
    correctness does not depend on which is chosen, only its starting point.
+10. ~~**Multicol on the page**~~ — **decided**, D326/D327, landed D1003-D1005.
+   A multicol container's in-flow children are poured into its columns as
+   **atomic blocks**: a child never splits across two columns (a paragraph
+   splitting across columns is the next leaf, since a `bl-layout` token is
+   immutable and a paragraph's line breaks are not known until the column
+   width is). The column count and width are css-multicol-1 §3.4's;
+   `column-gap: normal` is **1em**. Balancing (`column-fill: balance`, the
+   initial value) is §13.3's smallest height at which the blocks fit, and only
+   the container's **last fragment** is balanced — every earlier one fills its
+   page; `column-fill: auto` fills each column in turn up to a definite block
+   size. Down a column sibling margins collapse as in a block; a column's
+   leading margin adjoins a break and is truncated (css-break-3 §5.2) unless
+   the break was forced or there is none (the first column of the first
+   fragment). A container nothing of which fits below other content moves to
+   the next page whole. A multicol container establishes a block formatting
+   context. **Not yet:** a container whose own content is lines (text directly
+   inside it, with no block sibling) is laid out as one block at its full
+   width; `column-span`, columns overflowing past N, nested multicol, floats,
+   absolute boxes and footnotes in columns, vertical writing modes, a
+   right-to-left container's mirrored column order (no block-level inline
+   offset is mirrored yet), `column-rule` and the break values inside a
+   container (S4, S5).

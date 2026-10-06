@@ -1864,6 +1864,10 @@ public sealed class Document {
             nome.Blocklayout.BmSetBlockBounds(model, row, blo, bhi);
             // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
             FlexCells(el, row, model);
+            // AND THE MULTICOL CELLS (D1005, P4.8 S3); the Go host's comment
+            // has the rest.
+            bool multicol = MulticolCells(el, BoxAt(e, b, nome.Boxtree.BfInner()),
+                BoxAt(e, b, nome.Boxtree.BfOuter()), row, model);
             // AND ITS GRID LINES (D951); the Go host's comment has the rest.
             nome.Blocklayout.BmSetGridLines(model, row, GridLine(el, "grid-column-start"),
                 GridLine(el, "grid-column-end"), GridLine(el, "grid-row-start"),
@@ -1952,6 +1956,11 @@ public sealed class Document {
                 }
             }
             int bfc = nome.Adjoin.AjNewBfc(plain, floated, scrolls, 1 - flow);
+            // AND A MULTICOL CONTAINER ESTABLISHES ONE (css-multicol-1 §2); the
+            // Go host's comment has the rest.
+            if (multicol) {
+                bfc = 1;
+            }
             // AND `clear` (P3.13 S4), which no host set: `af-clear` was always
             // nought, which nobody could see while no float left the flow. Start
             // and end by the used direction, as `float` is above.
@@ -3000,6 +3009,51 @@ public sealed class Document {
             default: ac = nome.Flexcross.CaStretch(); break;
         }
         nome.Blocklayout.BmSetAlignContent(model, row, ac);
+    }
+
+    // MulticolCells writes one box's multicol cells (D1005, P4.8 S3) and
+    // answers whether it is a multicol container; the Go host's
+    // `multicolCells` has the rest.
+    private bool MulticolCells(int el, int inner, int outer, int row, nome.Port.Cells model) {
+        if (inner != nome.Display.ItFlow() && inner != nome.Display.ItFlowRoot()) {
+            return false;
+        }
+        if (inner == nome.Display.ItFlow() && outer == nome.Display.OtInline()) {
+            return false;
+        }
+        int width = nome.Multicol.MuAuto();
+        string v = Value(el, "column-width").Trim();
+        if (v != "" && v != "auto" && !v.Contains("%")) {
+            int w = LengthIn(el, "column-width", v);
+            if (w >= 0) {
+                width = w;
+            }
+        }
+        int count = nome.Multicol.MuAuto();
+        v = Value(el, "column-count").Trim();
+        if (v != "" && v != "auto") {
+            if (int.TryParse(v, out int c) && c >= 1) {
+                count = c;
+            }
+        }
+        if (nome.Multicol.MuIsMulticol(width, count) == 0) {
+            return false;
+        }
+        int gap = LengthIn(el, "column-gap", "1em");
+        v = Value(el, "column-gap").Trim();
+        if (v != "" && v != "normal") {
+            gap = 0;
+            if (!v.Contains("%")) {
+                gap = LengthIn(el, "column-gap", v);
+            }
+        }
+        int fill = nome.Pagecol.PcBalanceLast();
+        switch (Value(el, "column-fill").Trim()) {
+            case "auto": fill = nome.Pagecol.PcAuto(); break;
+            case "balance-all": fill = nome.Pagecol.PcBalanceAll(); break;
+        }
+        nome.Blocklayout.BmSetMulticol(model, row, width, count, gap, fill);
+        return true;
     }
 
     private static string SideName(int px) {

@@ -7273,6 +7273,78 @@ func main() {
 			check("and a flex column stays monolithic",
 				paged(`<div style="height:50px"></div>`+flex(";flex-direction:column", fi+fi)),
 				" | F0,0 F0,2560")
+			// --- P4.8 MULTICOL S3 (D1005): A MULTICOL CONTAINER POURS ITS
+			// CHILDREN INTO COLUMNS, each child an atomic block (D326). A
+			// 200px container with no gap and two columns: W = 100px = 6400.
+			// Before the host read `column-*` every one of these stacked its
+			// children in one column (4 items: `F0,0 F0,2560 | F0,0 F0,2560`).
+			mi := `<div style="height:40px;background-color:#00ff00"></div>`
+			mi4 := mi + mi + mi + mi
+			mc := func(style, items string) string {
+				return `<div style="width:200px;column-gap:0;` + style + `">` + items + `</div>`
+			}
+			check("a two-column container balances four 40px children two to a column",
+				paged(mc("column-count:2", mi4)),
+				"F0,0 F0,2560 F6400,0 F6400,2560")
+			// AND SIX ON A 100px PAGE: the first fragment fills (only the
+			// last is balanced, D327), two a column; the last two balance
+			// one a column on page two.
+			check("and six children fill page one's columns and balance the rest on page two",
+				paged(mc("column-count:2", mi4+mi+mi)),
+				"F0,0 F0,2560 F6400,0 F6400,2560 | F0,0 F6400,0")
+			// AND BELOW 50px OF CONTENT one child a column fits the 50px
+			// left; the other four balance on page two.
+			check("and below 50px of content one child a column fits, the rest balanced on page two",
+				paged(`<div style="height:50px"></div>`+mc("column-count:2", mi4+mi+mi)),
+				"F0,3200 F6400,3200 | F0,0 F0,2560 F6400,0 F6400,2560")
+			// AND `column-fill: auto` WITH A DEFINITE HEIGHT FILLS THE FIRST
+			// COLUMN: two 40px children in an 80px container. The initial
+			// value, `balance`, gives `F0,0 F6400,0`.
+			check("and column-fill: auto fills the first column of a definite-height container",
+				paged(mc("column-count:2;column-fill:auto;height:80px", mi+mi)),
+				"F0,0 F0,2560")
+			check("and column-fill's initial value balances the same container",
+				paged(mc("column-count:2;height:80px", mi+mi)),
+				"F0,0 F6400,0")
+			// AND `column-width` ALONE COUNTS THE COLUMNS (§3.4): 300px of
+			// 100px columns, no gap, is three.
+			check("and column-width alone counts the columns",
+				paged(`<div style="width:300px;column-width:100px;column-gap:0">`+mi+mi+mi+`</div>`),
+				"F0,0 F6400,0 F12800,0")
+			// AND WIDENS THEM TO USE THE SLACK: with a 20px gap only two fit,
+			// each (300 - 20)/2 = 140px, the second at 160px = 10240.
+			check("and column-width with a gap widens two columns to share the slack",
+				paged(`<div style="width:300px;column-width:100px;column-gap:20px">`+mi+mi+`</div>`),
+				"F0,0 F10240,0")
+			// AND `column-gap: normal` IS 1em (css-multicol-1 §4.1): 16px, so
+			// W = (200 - 16)/2 = 92px and the second column starts at 108px.
+			check("and column-gap: normal is 1em",
+				paged(`<div style="width:200px;column-count:2">`+mi+mi+`</div>`),
+				"F0,0 F6912,0")
+			// AND THE CONTAINER'S OWN BACKGROUND is filled once a fragment.
+			check("and a multicol container's own background is filled once per fragment",
+				paged(mc("column-count:2;background-color:#0000ff", mi4+mi+mi)),
+				"F0,0 F0,0 F0,2560 F6400,0 F6400,2560 | F0,0 F0,0 F6400,0")
+			// AND TEXT BREAKS IN ITS COLUMN: two paragraphs, one a column.
+			check("and a paragraph in a column is drawn in that column",
+				paged(mc("column-count:2;font:16px A;line-height:20px", `<div>ab</div><div>cd</div>`)),
+				"G0,995 G6400,995")
+			// AND AN EMPTY MULTICOL CONTAINER ESTABLISHES A BLOCK FORMATTING
+			// CONTEXT (§2), so its own 20px margins do not collapse through it
+			// (CSS 2.1 §8.3.1): the block after it is at 10 + 20 + 20 = 50px,
+			// where a plain empty block's would be at 30px (`F0,0 F0,1920`).
+			check("and an empty multicol container's margins do not collapse through it",
+				paged(`<div style="height:10px;background-color:#00ff00"></div>`+
+					`<div style="column-count:2;margin:20px 0"></div>`+
+					`<div style="height:10px;background-color:#00ff00"></div>`),
+				"F0,0 F0,3200")
+			// AND A CONTAINER WHOSE OWN CONTENT IS LINES (a known gap: lines
+			// do not split across columns yet) stays an ordinary block at its
+			// full 200px, its text kept: one line, where a 100px column would
+			// break it in two (`G0,995 G0,2275`).
+			check("and a multicol container holding text directly keeps it, one block at full width",
+				paged(mc("column-count:2;font:16px A;line-height:20px", `aa bb cc dd ee ff`)),
+				"G0,995")
 			// --- D987: A SPLIT PARAGRAPH DRAWS ONLY ITS OWN LINES ON EACH
 			// PAGE. Eight one-word lines of 20px on 100px pages: five, then
 			// three. Until D987 both pages drew all eight, page two from its

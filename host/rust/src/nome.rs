@@ -50,6 +50,8 @@ use crate::nome::computed;
 use crate::nome::contentlist;
 use crate::nome::stringset;
 use crate::nome::display;
+use crate::nome::multicol;
+use crate::nome::pagecol;
 use crate::nome::displaylist;
 use crate::nome::dlbuild;
 use crate::nome::paint;
@@ -6023,6 +6025,11 @@ impl Document {
             blocklayout::bm_set_block_bounds(model, row, blo, bhi);
             // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
             self.flex_cells(el, row, model);
+            // AND THE MULTICOL CELLS (D1005, P4.8 S3); the Go host's comment
+            // has the rest.
+            let inner = self.box_at(e, b, boxtree::bf_inner());
+            let outer = self.box_at(e, b, boxtree::bf_outer());
+            let multicol = self.multicol_cells(el, inner, outer, row, model);
             // AND ITS GRID LINES (D951); the Go host's comment has the rest.
             let cs = self.grid_line(el, "grid-column-start");
             let ce = self.grid_line(el, "grid-column-end");
@@ -6118,7 +6125,12 @@ impl Document {
                     scrolls = 1;
                 }
             }
-            let bfc = adjoin::aj_new_bfc(plain, floated, scrolls, 1 - flow);
+            let mut bfc = adjoin::aj_new_bfc(plain, floated, scrolls, 1 - flow);
+            // AND A MULTICOL CONTAINER ESTABLISHES ONE (css-multicol-1 §2); the
+            // Go host's comment has the rest.
+            if multicol {
+                bfc = 1;
+            }
             // AND `clear` (P3.13 S4), which no host set: `af-clear` was always
             // nought, which nobody could see while no float left the flow. Start
             // and end by the used direction, as `float` is above.
@@ -7252,6 +7264,54 @@ impl Document {
             _ => flexcross::ca_stretch(),
         };
         blocklayout::bm_set_align_content(model, row, ac);
+    }
+
+    // multicol_cells writes one box's multicol cells (D1005, P4.8 S3) and
+    // answers whether it is a multicol container; the Go host's
+    // `multicolCells` has the rest.
+    fn multicol_cells(&mut self, el: i32, inner: i32, outer: i32, row: i32,
+                       model: &mut port::Cells) -> bool {
+        if inner != display::it_flow() && inner != display::it_flow_root() {
+            return false;
+        }
+        if inner == display::it_flow() && outer == display::ot_inline() {
+            return false;
+        }
+        let mut width = multicol::mu_auto();
+        let v = self.value(el, "column-width").trim().to_string();
+        if !v.is_empty() && v != "auto" && !v.contains('%') {
+            let w = self.length_in(el, "column-width", &v);
+            if w >= 0 {
+                width = w;
+            }
+        }
+        let mut count = multicol::mu_auto();
+        let v = self.value(el, "column-count").trim().to_string();
+        if !v.is_empty() && v != "auto" {
+            if let Ok(c) = v.parse::<i32>() {
+                if c >= 1 {
+                    count = c;
+                }
+            }
+        }
+        if multicol::mu_is_multicol(width, count) == 0 {
+            return false;
+        }
+        let mut gap = self.length_in(el, "column-gap", "1em");
+        let v = self.value(el, "column-gap").trim().to_string();
+        if !v.is_empty() && v != "normal" {
+            gap = 0;
+            if !v.contains('%') {
+                gap = self.length_in(el, "column-gap", &v);
+            }
+        }
+        let fill = match self.value(el, "column-fill").trim() {
+            "auto" => pagecol::pc_auto(),
+            "balance-all" => pagecol::pc_balance_all(),
+            _ => pagecol::pc_balance_last(),
+        };
+        blocklayout::bm_set_multicol(model, row, width, count, gap, fill);
+        true
     }
 
     fn edge_lu(&mut self, el: i32, which: &str, term: i32, mode: i32,

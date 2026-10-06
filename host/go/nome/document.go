@@ -48,6 +48,8 @@ import (
 	"nome/layers"
 	"nome/linebox"
 	"nome/link"
+	"nome/multicol"
+	"nome/pagecol"
 	"nome/lines"
 	// AND AGAIN UNDER A NAME `TextPass`'s `lines` parameter does not shadow.
 	lnk "nome/lines"
@@ -3696,6 +3698,11 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 		// AND THE FLEX CELLS (D946), which no host wrote: every `display: flex`
 		// box was laid out as a block and its items stacked.
 		d.flexCells(el, row, model)
+		// AND THE MULTICOL CELLS (D1005, P4.8 S3), which `bl-multicol` has
+		// read since D1004 and no host wrote: a `column-count: 2` box stacked
+		// its children in one column.
+		multicol := d.multicolCells(el, boxtree.BxAt(d.boxes, b, boxtree.BfInner()),
+			boxtree.BxAt(d.boxes, b, boxtree.BfOuter()), row, model)
 		// AND ITS GRID LINES (D951), as `tg-line` reads them.
 		blocklayout.BmSetGridLines(model, row, d.gridLine(el, "grid-column-start"),
 			d.gridLine(el, "grid-column-end"), d.gridLine(el, "grid-row-start"),
@@ -3817,6 +3824,13 @@ func (d *Document) LayoutFacts(e *Engine, facts, model *port.Cells) int32 {
 			}
 		}
 		bfc := adjoin.AjNewBfc(plain, floated, scrolls, 1-flow)
+		// AND A MULTICOL CONTAINER ESTABLISHES ONE (css-multicol-1 §2), which
+		// `af-bfc` says for every reader of `nome.adjoin`. Unobservable today
+		// (D1005): `bl-multicol` lays its children out isolated, so no margin
+		// escapes it either way, and no BFC root avoids a float yet.
+		if multicol {
+			bfc = 1
+		}
 		// AND `clear` (P3.13 S4), which no host set: `af-clear` was always
 		// nought, which nobody could see while no float left the flow. Start
 		// and end by the used direction, as `float` is above.
@@ -4098,6 +4112,57 @@ func (d *Document) flexCells(el, row int32, model *port.Cells) {
 	// AND `align-content` (D960): how the lines share a definite cross size.
 	blocklayout.BmSetAlignContent(model, row,
 		flexContent(strings.TrimSpace(d.Value(el, "align-content"))))
+}
+
+// multicolCells writes one box's multicol cells (D1005, P4.8 S3) and answers
+// whether it is a multicol container: `column-width` (a length or `auto`),
+// `column-count` (a positive integer or `auto`), `column-gap` (`normal` is 1em,
+// css-multicol-1 §4.1 by way of css-align-3 §8.1) and `column-fill`. Only a
+// BLOCK CONTAINER is one (§2) -- inner `flow` or `flow-root`, not a plain
+// inline box -- and one with both `auto` is not (§3.4), so its cells keep
+// `bm-push`'s `mu-auto` defaults and `bl-layout` never dispatches it. THE FILL
+// CELL IS ALWAYS WRITTEN for a multicol box: its nought default is `pc-auto`,
+// and the initial value is `balance`. A box whose own content is lines is not
+// dispatched by `bl-multicol` (D1004): it stays one block at its full width.
+func (d *Document) multicolCells(el, inner, outer, row int32, model *port.Cells) bool {
+	if inner != display.ItFlow() && inner != display.ItFlowRoot() {
+		return false
+	}
+	if inner == display.ItFlow() && outer == display.OtInline() {
+		return false
+	}
+	width := multicol.MuAuto()
+	if v := strings.TrimSpace(d.Value(el, "column-width")); v != "" && v != "auto" &&
+		!strings.Contains(v, "%") {
+		if w := d.lengthIn(el, "column-width", v); w >= 0 {
+			width = w
+		}
+	}
+	count := multicol.MuAuto()
+	if v := strings.TrimSpace(d.Value(el, "column-count")); v != "" && v != "auto" {
+		if c, err := strconv.Atoi(v); err == nil && c >= 1 {
+			count = int32(c)
+		}
+	}
+	if multicol.MuIsMulticol(width, count) == 0 {
+		return false
+	}
+	gap := d.lengthIn(el, "column-gap", "1em")
+	if v := strings.TrimSpace(d.Value(el, "column-gap")); v != "" && v != "normal" {
+		gap = 0
+		if !strings.Contains(v, "%") {
+			gap = d.lengthIn(el, "column-gap", v)
+		}
+	}
+	fill := pagecol.PcBalanceLast()
+	switch strings.TrimSpace(d.Value(el, "column-fill")) {
+	case "auto":
+		fill = pagecol.PcAuto()
+	case "balance-all":
+		fill = pagecol.PcBalanceAll()
+	}
+	blocklayout.BmSetMulticol(model, row, width, count, gap, fill)
+	return true
 }
 
 // gridJustify is a `justify-self` value as `nome.flexcross` spells it (D963).

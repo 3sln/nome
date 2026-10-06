@@ -1062,6 +1062,10 @@ public final class Document {
             nome.Blocklayout.bmSetBlockBounds(model, row, blo, bhi);
             // AND THE FLEX CELLS (D946); the Go host's comment has the rest.
             flexCells(el, row, model);
+            // AND THE MULTICOL CELLS (D1005, P4.8 S3); the Go host's comment
+            // has the rest.
+            boolean multicol = multicolCells(el, boxAt(e, b, nome.Boxtree.bfInner()),
+                boxAt(e, b, nome.Boxtree.bfOuter()), row, model);
             // AND ITS GRID LINES (D951); the Go host's comment has the rest.
             nome.Blocklayout.bmSetGridLines(model, row, gridLine(el, "grid-column-start"),
                 gridLine(el, "grid-column-end"), gridLine(el, "grid-row-start"),
@@ -1152,6 +1156,11 @@ public final class Document {
                 }
             }
             int bfc = nome.Adjoin.ajNewBfc(plain, floated, scrolls, 1 - flow);
+            // AND A MULTICOL CONTAINER ESTABLISHES ONE (css-multicol-1 §2); the
+            // Go host's comment has the rest.
+            if (multicol) {
+                bfc = 1;
+            }
             // AND `clear` (P3.13 S4), which no host set: `af-clear` was always
             // nought, which nobody could see while no float left the flow. Start
             // and end by the used direction, as `float` is above.
@@ -2217,6 +2226,55 @@ public final class Document {
             default: ac = nome.Flexcross.caStretch();
         }
         nome.Blocklayout.bmSetAlignContent(model, row, ac);
+    }
+
+    // multicolCells writes one box's multicol cells (D1005, P4.8 S3) and
+    // answers whether it is a multicol container; the Go host's
+    // `multicolCells` has the rest.
+    private boolean multicolCells(int el, int inner, int outer, int row, nome.Port.Cells model) {
+        if (inner != nome.Display.itFlow() && inner != nome.Display.itFlowRoot()) {
+            return false;
+        }
+        if (inner == nome.Display.itFlow() && outer == nome.Display.otInline()) {
+            return false;
+        }
+        int width = nome.Multicol.muAuto();
+        String v = value(el, "column-width").trim();
+        if (!v.isEmpty() && !v.equals("auto") && !v.contains("%")) {
+            int w = lengthIn(el, "column-width", v);
+            if (w >= 0) {
+                width = w;
+            }
+        }
+        int count = nome.Multicol.muAuto();
+        v = value(el, "column-count").trim();
+        if (!v.isEmpty() && !v.equals("auto")) {
+            try {
+                int c = Integer.parseInt(v);
+                if (c >= 1) {
+                    count = c;
+                }
+            } catch (NumberFormatException ex) {
+            }
+        }
+        if (nome.Multicol.muIsMulticol(width, count) == 0) {
+            return false;
+        }
+        int gap = lengthIn(el, "column-gap", "1em");
+        v = value(el, "column-gap").trim();
+        if (!v.isEmpty() && !v.equals("normal")) {
+            gap = 0;
+            if (!v.contains("%")) {
+                gap = lengthIn(el, "column-gap", v);
+            }
+        }
+        int fill = nome.Pagecol.pcBalanceLast();
+        switch (value(el, "column-fill").trim()) {
+            case "auto": fill = nome.Pagecol.pcAuto(); break;
+            case "balance-all": fill = nome.Pagecol.pcBalanceAll(); break;
+        }
+        nome.Blocklayout.bmSetMulticol(model, row, width, count, gap, fill);
+        return true;
     }
 
     private static String sideName(int px) {
