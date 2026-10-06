@@ -10,6 +10,7 @@ use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::lu::*;
 use crate::nome::multicol::*;
+use crate::nome::pagecol::*;
 use crate::nome::sizing::*;
 use crate::nome::wm::*;
 
@@ -2367,4 +2368,164 @@ fn test_a_plain_containers_kid_gets_its_own_content_width() {
     crate::port::cells_push(out, 0);
     bl_content_inline(model, boxes, kids, 0, 12800, wm_ltr(), out);
     crate::port::assert_eq(crate::port::cells_at(out, 1), 12800, "no multicol cells set: the kid gets the container's own content width");
+}
+pub(crate) fn push_multicol(mut boxes: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, n: i32, h: i32, gap: i32) -> i32 {
+    push_box(boxes, facts, model, 0, n, lu_none(), 0, 0, 640, 640, 0, 0, 1, 1, 1, 0);
+    bm_set_multicol(model, 0, mu_auto(), 2, gap, pc_balance_last());
+    let mut i: i32 = 0;
+    while i < n {
+        push_box(boxes, facts, model, 0, 0, h, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+        push_kid(kids, i + 1);
+        i += 1;
+    }
+    return 0;
+}
+pub(crate) fn lay_mc(mut frags: &mut crate::port::Cells, mut links: &mut crate::port::Cells, mut results: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, brk: &mut crate::port::Cells, tokens: &mut crate::port::Cells, room: i32) -> i32 {
+    let struts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kidbuf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let flts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    return bl_layout(frags, links, results, struts, kidbuf, boxes, kids, facts, &mut crate::port::Cells::new(), model, flts, brk, &mut crate::port::Cells::new(), tokens, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 0, 12800, room, -1, bk_type_page(), wm_horizontal_tb(), wm_ltr());
+}
+#[test]
+fn test_a_multicol_container_balances_its_kids_into_columns() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_multicol(boxes, facts, model, kids, 4, 2560, 0);
+    let r: i32 = lay_mc(frags, links, results, boxes, kids, facts, model, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), lu_none());
+    crate::port::assert_eq(bsize(frags, r), 6400, "80px columns and both 10px edges");
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 4, "every kid");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), fr_complete(), "complete");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 0), 0, "kid 1 in column 0");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 0), 640, "under the edge");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 1), 0, "kid 2 in column 0");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 1), 3200, "below kid 1");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 2), 6400, "kid 3 in column 1");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 2), 640, "at the column top");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 3), 6400, "kid 4 in column 1");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 3), 3200, "below kid 3");
+    crate::port::assert_eq(fr_count(frags), 5, "four kids and the container");
+}
+#[test]
+fn test_a_multicol_container_fills_the_room_and_stops() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_multicol(boxes, facts, model, kids, 6, 2560, 0);
+    let r: i32 = lay_mc(frags, links, results, boxes, kids, facts, model, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 6400);
+    crate::port::assert_eq(bsize(frags, r), 6400, "the edge and the room's 90px columns");
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 4, "two kids a column");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), 4, "and the token is child 4");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 3), 6400, "kid 4 in column 1");
+    crate::port::assert_eq(fr_count(frags), 5, "and no unlinked kid fragment is left behind");
+}
+#[test]
+fn test_a_resumed_multicol_container_balances_its_last_fragment() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_multicol(boxes, facts, model, kids, 6, 2560, 0);
+    crate::port::cells_push(tokens, 4);
+    let r: i32 = lay_mc(frags, links, results, boxes, kids, facts, model, &mut crate::port::Cells::new(), tokens, 6400);
+    crate::port::assert_eq(bsize(frags, r), 3200, "one 40px row of columns and the end edge");
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 2, "kids 5 and 6");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), fr_complete(), "and it finishes");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 0), 0, "kid 5 in column 0");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 0), 0, "at the fragment's top");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 1), 6400, "kid 6 in column 1");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 1), 0, "at the column top");
+    let c0: i32 = fr_child(frags, links, r, 0);
+    crate::port::assert_eq(fr_at(frags, c0, ff_box()), 5, "the first kid is box 5");
+    crate::port::assert_eq(fr_first_of(frags, 1), -1, "kid 1 has no fragment here");
+    crate::port::assert_eq(fr_count(frags), 3, "two kids and the container");
+}
+#[test]
+fn test_a_middle_multicol_fragment_answers_the_child_it_stopped_at() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_multicol(boxes, facts, model, kids, 10, 2560, 0);
+    crate::port::cells_push(tokens, 4);
+    let r: i32 = lay_mc(frags, links, results, boxes, kids, facts, model, &mut crate::port::Cells::new(), tokens, 6400);
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 4, "four more kids");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), 8, "and the token is child 8");
+}
+#[test]
+fn test_a_forced_column_break_starts_the_next_column() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let brk: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_multicol(boxes, facts, model, kids, 3, 2560, 1280);
+    push_breaks(brk, bk_auto());
+    push_breaks(brk, bk_auto());
+    push_breaks(brk, bk_column());
+    push_breaks(brk, bk_auto());
+    let r: i32 = lay_mc(frags, links, results, boxes, kids, facts, model, brk, &mut crate::port::Cells::new(), lu_none());
+    crate::port::assert_eq(bsize(frags, r), 6400, "80px columns and both edges");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 0), 0, "kid 1 alone in column 0");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 0), 640, "under the edge");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 1), 7040, "kid 2 forced into column 1, a column and a gap along");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 1), 640, "at its top");
+    crate::port::assert_eq(fr_child_inline(frags, links, r, 2), 7040, "kid 3 after it");
+    crate::port::assert_eq(fr_child_block(frags, links, r, 2), 3200, "below kid 2");
+}
+#[test]
+fn test_a_multicol_container_nothing_of_which_fits_answers_itself_whole() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_multicol(boxes, facts, model, kids, 6, 2560, 0);
+    let r: i32 = lay_mc(frags, links, results, boxes, kids, facts, model, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), 2000);
+    crate::port::assert_eq(bsize(frags, r), 8960, "both edges and 120px columns");
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 6, "every kid");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), fr_complete(), "complete");
+}
+#[test]
+fn test_a_multicol_container_at_the_page_top_takes_a_kid_a_column() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let links: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let results: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let tokens: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    push_multicol(boxes, facts, model, kids, 6, 2560, 0);
+    let mut b: i32 = 0;
+    while b < 7 {
+        crate::port::cells_push(tokens, fr_complete());
+        b += 1;
+    }
+    crate::port::cells_push(tokens, 2000);
+    let r: i32 = lay_mc(frags, links, results, boxes, kids, facts, model, &mut crate::port::Cells::new(), tokens, 2000);
+    crate::port::assert_eq(fr_at(frags, r, ff_count()), 2, "one kid a column");
+    crate::port::assert_eq(fr_at(frags, r, ff_break()), 2, "and child 2 next");
+    crate::port::assert_eq(bsize(frags, r), 2000, "the edge and the room's columns");
 }

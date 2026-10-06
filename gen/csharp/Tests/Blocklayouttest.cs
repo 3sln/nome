@@ -2360,4 +2360,164 @@ public static class Blocklayouttest {
         Blocklayout.BlContentInline(model, boxes, kids, 0, 12800, Wm.WmLtr(), @out);
         nome.Port.AssertEq(nome.Port.CellsAt(@out, 1), 12800, "no multicol cells set: the kid gets the container's own content width");
     }
+    internal static int PushMulticol(nome.Port.Cells boxes, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells kids, int n, int h, int gap) {
+        PushBox(boxes, facts, model, 0, n, Lu.LuNone(), 0, 0, 640, 640, 0, 0, 1, 1, 1, 0);
+        Blocklayout.BmSetMulticol(model, 0, Multicol.MuAuto(), 2, gap, Pagecol.PcBalanceLast());
+        int i = 0;
+        while (i < n) {
+            PushBox(boxes, facts, model, 0, 0, h, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0);
+            PushKid(kids, i + 1);
+            i += 1;
+        }
+        return 0;
+    }
+    internal static int LayMc(nome.Port.Cells frags, nome.Port.Cells links, nome.Port.Cells results, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells brk, nome.Port.Cells tokens, int room) {
+        nome.Port.Cells struts = nome.Port.NewCells();
+        nome.Port.Cells kidbuf = nome.Port.NewCells();
+        nome.Port.Cells flts = nome.Port.NewCells();
+        return Blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, nome.Port.NewCells(), model, flts, brk, nome.Port.NewCells(), tokens, nome.Port.NewCells(), nome.Port.NewCells(), 0, 12800, room, -1, Breaks.BkTypePage(), Wm.WmHorizontalTb(), Wm.WmLtr());
+    }
+    [Xunit.Fact]
+    public static void TestAMulticolContainerBalancesItsKidsIntoColumns() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        PushMulticol(boxes, facts, model, kids, 4, 2560, 0);
+        int r = LayMc(frags, links, results, boxes, kids, facts, model, nome.Port.NewCells(), nome.Port.NewCells(), Lu.LuNone());
+        nome.Port.AssertEq(Bsize(frags, r), 6400, "80px columns and both 10px edges");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 4, "every kid");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), Fragment.FrComplete(), "complete");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 0), 0, "kid 1 in column 0");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 640, "under the edge");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 1), 0, "kid 2 in column 0");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 3200, "below kid 1");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 2), 6400, "kid 3 in column 1");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 2), 640, "at the column top");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 3), 6400, "kid 4 in column 1");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 3), 3200, "below kid 3");
+        nome.Port.AssertEq(Fragment.FrCount(frags), 5, "four kids and the container");
+    }
+    [Xunit.Fact]
+    public static void TestAMulticolContainerFillsTheRoomAndStops() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        PushMulticol(boxes, facts, model, kids, 6, 2560, 0);
+        int r = LayMc(frags, links, results, boxes, kids, facts, model, nome.Port.NewCells(), nome.Port.NewCells(), 6400);
+        nome.Port.AssertEq(Bsize(frags, r), 6400, "the edge and the room's 90px columns");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 4, "two kids a column");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 4, "and the token is child 4");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 3), 6400, "kid 4 in column 1");
+        nome.Port.AssertEq(Fragment.FrCount(frags), 5, "and no unlinked kid fragment is left behind");
+    }
+    [Xunit.Fact]
+    public static void TestAResumedMulticolContainerBalancesItsLastFragment() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        PushMulticol(boxes, facts, model, kids, 6, 2560, 0);
+        nome.Port.CellsPush(tokens, 4);
+        int r = LayMc(frags, links, results, boxes, kids, facts, model, nome.Port.NewCells(), tokens, 6400);
+        nome.Port.AssertEq(Bsize(frags, r), 3200, "one 40px row of columns and the end edge");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 2, "kids 5 and 6");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), Fragment.FrComplete(), "and it finishes");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 0), 0, "kid 5 in column 0");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 0, "at the fragment's top");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 1), 6400, "kid 6 in column 1");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 0, "at the column top");
+        int c0 = Fragment.FrChild(frags, links, r, 0);
+        nome.Port.AssertEq(Fragment.FrAt(frags, c0, Fragment.FfBox()), 5, "the first kid is box 5");
+        nome.Port.AssertEq(Fragment.FrFirstOf(frags, 1), -1, "kid 1 has no fragment here");
+        nome.Port.AssertEq(Fragment.FrCount(frags), 3, "two kids and the container");
+    }
+    [Xunit.Fact]
+    public static void TestAMiddleMulticolFragmentAnswersTheChildItStoppedAt() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        PushMulticol(boxes, facts, model, kids, 10, 2560, 0);
+        nome.Port.CellsPush(tokens, 4);
+        int r = LayMc(frags, links, results, boxes, kids, facts, model, nome.Port.NewCells(), tokens, 6400);
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 4, "four more kids");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 8, "and the token is child 8");
+    }
+    [Xunit.Fact]
+    public static void TestAForcedColumnBreakStartsTheNextColumn() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells brk = nome.Port.NewCells();
+        PushMulticol(boxes, facts, model, kids, 3, 2560, 1280);
+        PushBreaks(brk, Breaks.BkAuto());
+        PushBreaks(brk, Breaks.BkAuto());
+        PushBreaks(brk, Breaks.BkColumn());
+        PushBreaks(brk, Breaks.BkAuto());
+        int r = LayMc(frags, links, results, boxes, kids, facts, model, brk, nome.Port.NewCells(), Lu.LuNone());
+        nome.Port.AssertEq(Bsize(frags, r), 6400, "80px columns and both edges");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 0), 0, "kid 1 alone in column 0");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 0), 640, "under the edge");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 1), 7040, "kid 2 forced into column 1, a column and a gap along");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 1), 640, "at its top");
+        nome.Port.AssertEq(Fragment.FrChildInline(frags, links, r, 2), 7040, "kid 3 after it");
+        nome.Port.AssertEq(Fragment.FrChildBlock(frags, links, r, 2), 3200, "below kid 2");
+    }
+    [Xunit.Fact]
+    public static void TestAMulticolContainerNothingOfWhichFitsAnswersItselfWhole() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        PushMulticol(boxes, facts, model, kids, 6, 2560, 0);
+        int r = LayMc(frags, links, results, boxes, kids, facts, model, nome.Port.NewCells(), nome.Port.NewCells(), 2000);
+        nome.Port.AssertEq(Bsize(frags, r), 8960, "both edges and 120px columns");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 6, "every kid");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), Fragment.FrComplete(), "complete");
+    }
+    [Xunit.Fact]
+    public static void TestAMulticolContainerAtThePageTopTakesAKidAColumn() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells links = nome.Port.NewCells();
+        nome.Port.Cells results = nome.Port.NewCells();
+        nome.Port.Cells tokens = nome.Port.NewCells();
+        PushMulticol(boxes, facts, model, kids, 6, 2560, 0);
+        int b = 0;
+        while (b < 7) {
+            nome.Port.CellsPush(tokens, Fragment.FrComplete());
+            b += 1;
+        }
+        nome.Port.CellsPush(tokens, 2000);
+        int r = LayMc(frags, links, results, boxes, kids, facts, model, nome.Port.NewCells(), tokens, 2000);
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfCount()), 2, "one kid a column");
+        nome.Port.AssertEq(Fragment.FrAt(frags, r, Fragment.FfBreak()), 2, "and child 2 next");
+        nome.Port.AssertEq(Bsize(frags, r), 2000, "the edge and the room's columns");
+    }
 }

@@ -55,7 +55,7 @@
             [nome.boxtree :refer [bf-count bf-inner]]
             [nome.display :refer [ot-inline it-flow it-flow-root it-grid]]
             [nome.breaks :refer [bk-auto bk-page bk-avoid bk-avoid-column
-                                 bk-slice bk-clone bk-type-page]]
+                                 bk-slice bk-clone bk-type-page bk-column]]
             [nome.floats :refer [fl-add fl-side-start fl-side-end]]
             [nome.fragment :refer [fr-at fr-count fr-child fr-child-block
                                    fr-child-inline
@@ -68,6 +68,7 @@
             [nome.lu :refer [lu-none]]
             [nome.wm :refer [wm-horizontal-tb wm-ltr]]
             [nome.multicol :refer [mu-auto]]
+            [nome.pagecol :refer [pc-balance-last]]
             [kin.lang :refer [defn return let set while if do comment
                               + - * < > <= >= == !=]]))
 
@@ -2752,3 +2753,178 @@
       (bl-content-inline model boxes kids 0 12800 (wm-ltr) out)
       (assert-eq (cells-at out 1) 12800
                  "no multicol cells set: the kid gets the container's own content width"))))
+
+;; ------------------- a multicol container pours its children (P4.9 S2, D1004)
+;;
+;; `bl-layout` dispatches to `bl-multicol` for a box `bm-set-multicol` made a
+;; multicol container -- dormant, since no host writes the cells yet. A
+;; MULTICOL CONTAINER IS BOX 0, 12800 wide with a 10px block-start and
+;; block-end edge, `column-count: 2`, `column-fill: balance`; its `n` kids are
+;; `h` tall with no margins. So N=2 and, with no gap, W=6400.
+(defn ^I32 push-multicol [^:mut ^Cells boxes ^:mut ^Cells facts
+                          ^:mut ^Cells model ^:mut ^Cells kids ^I32 n ^I32 h
+                          ^I32 gap]
+  (push-box boxes facts model 0 n (lu-none) 0 0 640 640 0 0 1 1 1 0)
+  (bm-set-multicol model 0 (mu-auto) 2 gap (pc-balance-last))
+  (let [^:mut ^I32 i 0]
+    (while (< i n)
+      (do (push-box boxes facts model 0 0 h 0 0 0 0 0 0 0 1 0 0)
+          (push-kid kids (+ i 1))
+          (set i (+ i 1))))
+    (return 0)))
+
+(defn ^I32 lay-mc [^:mut ^Cells frags ^:mut ^Cells links
+                   ^:mut ^Cells results ^Cells boxes ^Cells kids
+                   ^Cells facts ^Cells model ^Cells brk ^Cells tokens
+                   ^I32 room]
+  (let [^Cells struts (new-cells)
+        ^Cells kidbuf (new-cells)
+        ^Cells flts (new-cells)]
+    (return (bl-layout frags links results struts kidbuf boxes kids facts
+                       (new-cells) model flts brk (new-cells) tokens
+                       (new-cells) (new-cells) 0 12800 room -1 (bk-type-page)
+                       (wm-horizontal-tb) (wm-ltr)))))
+
+;; NO ROOM: four 40px kids balance two to a column, 80px tall, and the
+;; container is the columns and both edges. This is the law the `h = room on
+;; the last fragment` mutation fails -- unbalanced, all four would stack in
+;; column 0.
+(deftest test-a-multicol-container-balances-its-kids-into-columns
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells)]
+    (push-multicol boxes facts model kids 4 2560 0)
+    (let [^I32 r (lay-mc frags links results boxes kids facts model
+                         (new-cells) (new-cells) (lu-none))]
+      (assert-eq (bsize frags r) 6400 "80px columns and both 10px edges")
+      (assert-eq (fr-at frags r (ff-count)) 4 "every kid")
+      (assert-eq (fr-at frags r (ff-break)) (fr-complete) "complete")
+      (assert-eq (fr-child-inline frags links r 0) 0 "kid 1 in column 0")
+      (assert-eq (fr-child-block frags links r 0) 640 "under the edge")
+      (assert-eq (fr-child-inline frags links r 1) 0 "kid 2 in column 0")
+      (assert-eq (fr-child-block frags links r 1) 3200 "below kid 1")
+      (assert-eq (fr-child-inline frags links r 2) 6400 "kid 3 in column 1")
+      (assert-eq (fr-child-block frags links r 2) 640 "at the column top")
+      (assert-eq (fr-child-inline frags links r 3) 6400 "kid 4 in column 1")
+      (assert-eq (fr-child-block frags links r 3) 3200 "below kid 3")
+      (assert-eq (fr-count frags) 5 "four kids and the container"))))
+
+;; A 100px ROOM: what the 10px start edge leaves, 90px columns, holds two
+;; kids each -- four of six, a full (unbalanced) fragment with no end edge,
+;; and CHILD 4 as the token. This is the law the `link every sizing-pass kid`
+;; mutation fails: the two kids laid out only to size the flow must not stay.
+(deftest test-a-multicol-container-fills-the-room-and-stops
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells)]
+    (push-multicol boxes facts model kids 6 2560 0)
+    (let [^I32 r (lay-mc frags links results boxes kids facts model
+                         (new-cells) (new-cells) 6400)]
+      (assert-eq (bsize frags r) 6400 "the edge and the room's 90px columns")
+      (assert-eq (fr-at frags r (ff-count)) 4 "two kids a column")
+      (assert-eq (fr-at frags r (ff-break)) 4 "and the token is child 4")
+      (assert-eq (fr-child-inline frags links r 3) 6400 "kid 4 in column 1")
+      (assert-eq (fr-count frags) 5
+                 "and no unlinked kid fragment is left behind"))))
+
+;; AND THE NEXT FRAGMENT starts at child 4, at the page top: no start edge,
+;; the last fragment balanced -- one 40px kid a column -- and only its own two
+;; kids in the arena.
+(deftest test-a-resumed-multicol-container-balances-its-last-fragment
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells tokens (new-cells)]
+    (push-multicol boxes facts model kids 6 2560 0)
+    (cells-push tokens 4)
+    (let [^I32 r (lay-mc frags links results boxes kids facts model
+                         (new-cells) tokens 6400)]
+      (assert-eq (bsize frags r) 3200 "one 40px row of columns and the end edge")
+      (assert-eq (fr-at frags r (ff-count)) 2 "kids 5 and 6")
+      (assert-eq (fr-at frags r (ff-break)) (fr-complete) "and it finishes")
+      (assert-eq (fr-child-inline frags links r 0) 0 "kid 5 in column 0")
+      (assert-eq (fr-child-block frags links r 0) 0 "at the fragment's top")
+      (assert-eq (fr-child-inline frags links r 1) 6400 "kid 6 in column 1")
+      (assert-eq (fr-child-block frags links r 1) 0 "at the column top")
+      (let [^I32 c0 (fr-child frags links r 0)]
+        (assert-eq (fr-at frags c0 (ff-box)) 5 "the first kid is box 5"))
+      (assert-eq (fr-first-of frags 1) -1 "kid 1 has no fragment here")
+      (assert-eq (fr-count frags) 3 "two kids and the container"))))
+
+;; A MIDDLE FRAGMENT'S TOKEN IS WHERE IT STOPPED, not how much it took: ten
+;; kids resumed at child 4 take four more and stop at child 8. This is the
+;; law the `token = count` mutation fails.
+(deftest test-a-middle-multicol-fragment-answers-the-child-it-stopped-at
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells tokens (new-cells)]
+    (push-multicol boxes facts model kids 10 2560 0)
+    (cells-push tokens 4)
+    (let [^I32 r (lay-mc frags links results boxes kids facts model
+                         (new-cells) tokens 6400)]
+      (assert-eq (fr-at frags r (ff-count)) 4 "four more kids")
+      (assert-eq (fr-at frags r (ff-break)) 8 "and the token is child 8"))))
+
+;; `break-before: column` ON KID 2 starts column 1 with it, and kid 3 follows
+;; it there; the balanced height is the taller column's, 80px. With a 20px
+;; gap, W = (12800 + 1280)/2 - 1280 = 5760 and column 1 starts at W + gap.
+;; This is the law the `drop the gap from x` mutation fails.
+(deftest test-a-forced-column-break-starts-the-next-column
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells brk (new-cells)]
+    (push-multicol boxes facts model kids 3 2560 1280)
+    (push-breaks brk (bk-auto))
+    (push-breaks brk (bk-auto))
+    (push-breaks brk (bk-column))
+    (push-breaks brk (bk-auto))
+    (let [^I32 r (lay-mc frags links results boxes kids facts model brk
+                         (new-cells) (lu-none))]
+      (assert-eq (bsize frags r) 6400 "80px columns and both edges")
+      (assert-eq (fr-child-inline frags links r 0) 0 "kid 1 alone in column 0")
+      (assert-eq (fr-child-block frags links r 0) 640 "under the edge")
+      (assert-eq (fr-child-inline frags links r 1) 7040
+                 "kid 2 forced into column 1, a column and a gap along")
+      (assert-eq (fr-child-block frags links r 1) 640 "at its top")
+      (assert-eq (fr-child-inline frags links r 2) 7040 "kid 3 after it")
+      (assert-eq (fr-child-block frags links r 2) 3200 "below kid 2"))))
+
+;; NOTHING FITS BELOW OTHER CONTENT (D999's rule): a 2000-LU room, not the
+;; page's, takes not even one 40px kid after the edge -- so the whole
+;; container, complete and balanced, for the parent's `bl-defer` to move.
+;; This is the law the `remove the at-top rule` mutation fails.
+(deftest test-a-multicol-container-nothing-of-which-fits-answers-itself-whole
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells)]
+    (push-multicol boxes facts model kids 6 2560 0)
+    (let [^I32 r (lay-mc frags links results boxes kids facts model
+                         (new-cells) (new-cells) 2000)]
+      (assert-eq (bsize frags r) 8960 "both edges and 120px columns")
+      (assert-eq (fr-at frags r (ff-count)) 6 "every kid")
+      (assert-eq (fr-at frags r (ff-break)) (fr-complete) "complete"))))
+
+;; AND AT THE PAGE TOP the same room makes progress anyway: the room is the
+;; page's own (one cell past the token arena's last box), so each column
+;; takes one kid, overflowing, and child 2 is next.
+(deftest test-a-multicol-container-at-the-page-top-takes-a-kid-a-column
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells links (new-cells)
+        ^Cells results (new-cells) ^Cells tokens (new-cells)]
+    (push-multicol boxes facts model kids 6 2560 0)
+    (let [^:mut ^I32 b 0]
+      (while (< b 7)
+        (do (cells-push tokens (fr-complete))
+            (set b (+ b 1)))))
+    (cells-push tokens 2000)
+    (let [^I32 r (lay-mc frags links results boxes kids facts model
+                         (new-cells) tokens 2000)]
+      (assert-eq (fr-at frags r (ff-count)) 2 "one kid a column")
+      (assert-eq (fr-at frags r (ff-break)) 2 "and child 2 next")
+      (assert-eq (bsize frags r) 2000 "the edge and the room's columns"))))

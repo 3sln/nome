@@ -17,6 +17,7 @@ import (
 	"nome/gridtrack"
 	"nome/lu"
 	"nome/multicol"
+	"nome/pagecol"
 	"nome/port"
 	"nome/sizing"
 	"nome/strut"
@@ -3516,6 +3517,295 @@ func BlGrid(frags *port.Cells, links *port.Cells, results *port.Cells, struts *p
 	return frag
 }
 
+func BlMulticol(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, mode int32, dir int32) int32 {
+	var isize int32 = BlInlineSize(model, box, avail, dir)
+	var inner int32 = blContentAvail(model, box, isize)
+	var ncol int32 = BlMcColumns(model, box, inner)
+	var colw int32 = BlMcWidth(model, box, inner)
+	var gap int32 = lu.LuClamp(BmAt(model, box, BmMcGap()))
+	var n int32 = boxtree.BxAt(boxes, box, boxtree.BfCount())
+	var kmark int32 = port.CellsLen(kidbuf)
+	var eis int32 = lu.LuClamp(BmAt(model, box, BmEdgesInlineStart()))
+	var resumed int32 = BlResumed(tokens, box)
+	var k0 int32 = BlResume(tokens, box)
+	var ebs int32 = BlEdgeStart(model, brk, box, resumed)
+	var pageroom int32 = BlPageRoom(tokens, boxes)
+	var emarkF int32 = port.CellsLen(frags)
+	var emarkL int32 = port.CellsLen(links)
+	var emarkR int32 = port.CellsLen(results)
+	var m int32 = 0
+	var from int32 = 0
+	var start int32 = 0
+	var count int32 = 0
+	var h int32 = 0
+	var hcap int32 = -1
+	var whole int32 = 0
+	var unlimited int32 = 0
+	var colroom int32 = lu.LuNone()
+	var attop int32 = resumed
+	var ibase int32 = kmark
+	var dbase int32 = kmark
+	var dstart int32 = 0
+	var windowed int32 = 0
+	var tallest int32 = 0
+	var out int32 = fragment.FrComplete()
+	var fill int32 = BmAt(model, box, BmMcFill())
+	var k int32 = 0
+	if ncol < 1 {
+		ncol = 1
+	}
+	// THE SIZING PASS: every in-flow child once, at W, no room. Each
+	// kidbuf row's middle cell holds the CHILD INDEX meanwhile, for
+	// the token -- it becomes the inline offset at placement.
+	for k < n {
+		var kid int32 = boxtree.BxKid(boxes, kids, box, k)
+		if adjoin.AfAt(facts, kid, adjoin.AfFlow()) == 1 {
+			var f int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, kid, colw, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+			blBuffer(kidbuf, f, k, 0)
+			m += 1
+		}
+		k += 1
+	}
+	// THE BLOCKS, on `cands`: height and forced-column flag each;
+	// `from` is the first block at or past the token's child.
+	port.CellsDrop(cands, 0)
+	var bi int32 = 0
+	var prevend int32 = 0
+	var prevkid int32 = -1
+	for bi < m {
+		var bf int32 = port.CellsAt(kidbuf, kmark+(bi*3))
+		var bchild int32 = port.CellsAt(kidbuf, (kmark+(bi*3))+1)
+		var bkid int32 = fragment.FrAt(frags, bf, fragment.FfBox())
+		var bms int32 = BrAt(results, bf, BrMarginStart())
+		var bh int32 = strut.StCollapse(prevend, bms) + fragment.FrAt(frags, bf, fragment.FfBlockSize())
+		var bflag int32 = 0
+		if bh < 0 {
+			bh = 0
+		}
+		if prevkid >= 0 {
+			bflag = BlForced(brk, box, prevkid, bkid, breaks.BkTypeColumn())
+		}
+		port.CellsPush(cands, bh)
+		port.CellsPush(cands, bflag)
+		prevend = BrAt(results, bf, BrMarginEnd())
+		prevkid = bkid
+		if bchild < k0 {
+			from = bi + 1
+		}
+		bi += 1
+	}
+	// THE ROOM: the fragment's, less the start edge; NOTHING FITS
+	// below other content answers the whole container (D999's rule).
+	if adjoin.AfAt(facts, box, adjoin.AfHeightAuto()) == 0 {
+		if sizing.SzIsAuto(BmAt(model, box, BmBlockSize())) == 0 {
+			hcap = lu.LuClamp(BmAt(model, box, BmBlockSize()))
+		}
+	}
+	if room != lu.LuNone() {
+		colroom = blCloneRoom(model, brk, box, room) - ebs
+		if colroom < 0 {
+			colroom = 0
+		}
+		if pageroom != lu.LuNone() {
+			if room >= pageroom {
+				attop = 1
+			}
+		}
+		if attop == 0 {
+			if from < m {
+				if port.CellsAt(cands, from*2) > colroom {
+					whole = 1
+				}
+			}
+		}
+	}
+	if whole == 1 {
+		colroom = lu.LuNone()
+	}
+	if colroom == lu.LuNone() {
+		unlimited = 1
+	}
+	if hcap >= 0 {
+		if colroom == lu.LuNone() {
+			colroom = hcap
+		} else if hcap < colroom {
+			colroom = hcap
+		}
+	}
+	if colroom == lu.LuNone() {
+		colroom = multicol.MuTotal(cands)
+		if fill == pagecol.PcAuto() {
+			fill = pagecol.PcBalanceLast()
+		}
+	}
+	// ONE PAGE FRAGMENT (`pc-step`), its scratch the float arena set
+	// aside on `kidbuf` as `bl-isolated` does, its 4-cell answer
+	// pushed onto `kidbuf` and read straight back.
+	start = from
+	if from < m {
+		var smark int32 = port.CellsLen(kidbuf)
+		var nflts int32 = port.CellsLen(flts)
+		var si int32 = 0
+		for si < nflts {
+			port.CellsPush(kidbuf, port.CellsAt(flts, si))
+			si += 1
+		}
+		port.CellsDrop(flts, 0)
+		var omark int32 = port.CellsLen(kidbuf)
+		var nextblk int32 = pagecol.PcStep(cands, from, ncol, fill, colroom, flts, kidbuf)
+		h = port.CellsAt(kidbuf, omark+2)
+		count = nextblk - from
+		if unlimited == 1 {
+			count = m - from
+		}
+		port.CellsDrop(flts, 0)
+		si = 0
+		for si < nflts {
+			port.CellsPush(flts, port.CellsAt(kidbuf, smark+si))
+			si += 1
+		}
+		port.CellsDrop(kidbuf, smark)
+	}
+	// THE COLUMNS: each window block's child, column and flag, past
+	// the blocks on `cands` -- filled as `fg-fit-to` fills, at `h`.
+	dstart = port.CellsLen(cands)
+	var col int32 = 0
+	var used int32 = 0
+	var aj int32 = 0
+	for aj < count {
+		var blk int32 = start + aj
+		var ah int32 = port.CellsAt(cands, blk*2)
+		var aflag int32 = port.CellsAt(cands, (blk*2)+1)
+		var achild int32 = port.CellsAt(kidbuf, (kmark+(blk*3))+1)
+		if aj > 0 {
+			if aflag == 1 {
+				col += 1
+				used = 0
+			} else if (used + ah) > h {
+				col += 1
+				used = 0
+			}
+		}
+		if col >= ncol {
+			col = ncol - 1
+		}
+		used += ah
+		port.CellsPush(cands, achild)
+		port.CellsPush(cands, col)
+		port.CellsPush(cands, aflag)
+		aj += 1
+	}
+	if (start + count) < m {
+		out = port.CellsAt(kidbuf, (kmark+((start+count)*3))+1)
+	}
+	if from > 0 {
+		windowed = 1
+	}
+	if (start + count) < m {
+		windowed = 1
+	}
+	// A WINDOW LINKS ONLY ITS OWN CHILDREN (D999): drop what the
+	// sizing pass laid out, park the column data on `kidbuf`, and
+	// lay the window's children out again.
+	if windowed == 1 {
+		var ci int32 = 0
+		var wj int32 = 0
+		port.CellsDrop(frags, emarkF)
+		port.CellsDrop(links, emarkL)
+		port.CellsDrop(results, emarkR)
+		port.CellsDrop(kidbuf, kmark)
+		for ci < (count * 3) {
+			port.CellsPush(kidbuf, port.CellsAt(cands, dstart+ci))
+			ci += 1
+		}
+		dbase = kmark
+		ibase = port.CellsLen(kidbuf)
+		for wj < count {
+			var wchild int32 = port.CellsAt(kidbuf, dbase+(wj*3))
+			var wkid int32 = boxtree.BxKid(boxes, kids, box, wchild)
+			var wf int32 = blIsolated(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, wkid, colw, lu.LuNone(), -1, breaks.BkTypePage(), mode, dir)
+			blBuffer(kidbuf, wf, 0, 0)
+			wj += 1
+		}
+	}
+	if windowed == 0 {
+		var di int32 = 0
+		dbase = port.CellsLen(kidbuf)
+		for di < (count * 3) {
+			port.CellsPush(kidbuf, port.CellsAt(cands, dstart+di))
+			di += 1
+		}
+	}
+	// PLACEMENT: column c at c(W + gap); down it, margins collapse,
+	// and its leading one is truncated where it adjoins a break.
+	var pcol int32 = -1
+	var py int32 = 0
+	var pend int32 = 0
+	var q int32 = 0
+	for q < count {
+		var qf int32 = port.CellsAt(kidbuf, ibase+(q*3))
+		var qkid int32 = fragment.FrAt(frags, qf, fragment.FfBox())
+		var qcol int32 = port.CellsAt(kidbuf, (dbase+(q*3))+1)
+		var qflag int32 = port.CellsAt(kidbuf, (dbase+(q*3))+2)
+		var qms int32 = BrAt(results, qf, BrMarginStart())
+		var qx int32 = (eis + (qcol * (colw + gap))) + BlInlineOffset(model, qkid, colw, dir)
+		var before int32 = 0
+		if qcol == pcol {
+			before = strut.StCollapse(pend, qms)
+		} else {
+			py = 0
+			before = qms
+			if qflag == 0 {
+				if qcol > 0 {
+					before = 0
+				} else if resumed == 1 {
+					before = 0
+				}
+			}
+			if before < 0 {
+				before = 0
+			}
+		}
+		py += before
+		port.CellsSet(kidbuf, (ibase+(q*3))+1, qx)
+		port.CellsSet(kidbuf, (ibase+(q*3))+2, ebs+py)
+		py += fragment.FrAt(frags, qf, fragment.FfBlockSize())
+		if py > tallest {
+			tallest = py
+		}
+		pend = BrAt(results, qf, BrMarginEnd())
+		pcol = qcol
+		q += 1
+	}
+	// THE CONTENT IS THE COLUMN HEIGHT -- the tallest column on an
+	// unbalanced last fragment -- and a definite height only an
+	// unbroken container's.
+	var content int32 = h
+	if (start + count) == m {
+		if fill == pagecol.PcAuto() {
+			if hcap < 0 {
+				content = tallest
+			}
+		}
+	}
+	if resumed == 0 {
+		if out == fragment.FrComplete() {
+			if hcap >= 0 {
+				content = hcap
+			}
+		}
+	}
+	if windowed == 0 {
+		port.CellsDrop(kidbuf, dbase)
+	}
+	var span int32 = blFlush(links, kidbuf, ibase)
+	var ebe int32 = blEdgeEnd(model, brk, box, out)
+	var frag int32 = fragment.FrPush(frags, box, isize, ebs+(content+ebe), mode, span, count, fragment.FrNoBaseline(), fragment.FrNoBaseline(), out)
+	port.CellsDrop(kidbuf, kmark)
+	brSet(results, frag, BlMargin(BmAt(model, box, BmMarginBlockStart())), BlMargin(BmAt(model, box, BmMarginBlockEnd())), 0)
+	return frag
+}
+
 func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts *port.Cells, kidbuf *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, cands *port.Cells, model *port.Cells, flts *port.Cells, brk *port.Cells, lines *port.Cells, tokens *port.Cells, intr *port.Cells, heights *port.Cells, box int32, avail int32, room int32, upto int32, kind int32, mode int32, dir int32) int32 {
 	// A FLEX ROW IS ITS OWN ALGORITHM (D946).
 	// AND A GRID IS ITS OWN ALGORITHM TOO (D951).
@@ -3528,6 +3818,15 @@ func BlLayout(frags *port.Cells, links *port.Cells, results *port.Cells, struts 
 			return blFlexRow(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir, fdir)
 		} else {
 			return blFlexCol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, mode, dir, fdir-2)
+		}
+	}
+	// AND A MULTICOL CONTAINER (P4.9 S2), a block container whose
+	// children are poured into columns -- dormant until a host writes
+	// `bm-set-multicol`. A box holding LINES directly is not taken:
+	// its paragraph does not split across columns yet.
+	if multicol.MuIsMulticol(BmAt(model, box, BmMcWidth()), BmAt(model, box, BmMcCount())) == 1 {
+		if BlLineCount(lines, box) == 0 {
+			return BlMulticol(frags, links, results, struts, kidbuf, boxes, kids, facts, cands, model, flts, brk, lines, tokens, intr, heights, box, avail, room, mode, dir)
 		}
 	}
 	// Lay `box` out against an available inline size, and answer its

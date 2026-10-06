@@ -13,6 +13,7 @@ import (
 	"nome/fragment"
 	"nome/lu"
 	"nome/multicol"
+	"nome/pagecol"
 	"nome/port"
 	"nome/sizing"
 	"nome/wm"
@@ -2406,4 +2407,166 @@ func TestAPlainContainersKidGetsItsOwnContentWidth(t *testing.T) {
 	port.CellsPush(out, 0)
 	blocklayout.BlContentInline(model, boxes, kids, 0, 12800, wm.WmLtr(), out)
 	port.AssertEq(t, port.CellsAt(out, 1), 12800, "no multicol cells set: the kid gets the container's own content width")
+}
+
+func pushMulticol(boxes *port.Cells, facts *port.Cells, model *port.Cells, kids *port.Cells, n int32, h int32, gap int32) int32 {
+	pushBox(boxes, facts, model, 0, n, lu.LuNone(), 0, 0, 640, 640, 0, 0, 1, 1, 1, 0)
+	blocklayout.BmSetMulticol(model, 0, multicol.MuAuto(), 2, gap, pagecol.PcBalanceLast())
+	var i int32 = 0
+	for i < n {
+		pushBox(boxes, facts, model, 0, 0, h, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0)
+		pushKid(kids, i+1)
+		i += 1
+	}
+	return 0
+}
+
+func layMc(frags *port.Cells, links *port.Cells, results *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, brk *port.Cells, tokens *port.Cells, room int32) int32 {
+	var struts *port.Cells = port.NewCells()
+	var kidbuf *port.Cells = port.NewCells()
+	var flts *port.Cells = port.NewCells()
+	return blocklayout.BlLayout(frags, links, results, struts, kidbuf, boxes, kids, facts, port.NewCells(), model, flts, brk, port.NewCells(), tokens, port.NewCells(), port.NewCells(), 0, 12800, room, -1, breaks.BkTypePage(), wm.WmHorizontalTb(), wm.WmLtr())
+}
+
+func TestAMulticolContainerBalancesItsKidsIntoColumns(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	pushMulticol(boxes, facts, model, kids, 4, 2560, 0)
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, port.NewCells(), port.NewCells(), lu.LuNone())
+	port.AssertEq(t, bsize(frags, r), 6400, "80px columns and both 10px edges")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 4, "every kid")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), fragment.FrComplete(), "complete")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 0), 0, "kid 1 in column 0")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 0), 640, "under the edge")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 1), 0, "kid 2 in column 0")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 1), 3200, "below kid 1")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 2), 6400, "kid 3 in column 1")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 2), 640, "at the column top")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 3), 6400, "kid 4 in column 1")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 3), 3200, "below kid 3")
+	port.AssertEq(t, fragment.FrCount(frags), 5, "four kids and the container")
+}
+
+func TestAMulticolContainerFillsTheRoomAndStops(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	pushMulticol(boxes, facts, model, kids, 6, 2560, 0)
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, port.NewCells(), port.NewCells(), 6400)
+	port.AssertEq(t, bsize(frags, r), 6400, "the edge and the room's 90px columns")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 4, "two kids a column")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 4, "and the token is child 4")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 3), 6400, "kid 4 in column 1")
+	port.AssertEq(t, fragment.FrCount(frags), 5, "and no unlinked kid fragment is left behind")
+}
+
+func TestAResumedMulticolContainerBalancesItsLastFragment(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	pushMulticol(boxes, facts, model, kids, 6, 2560, 0)
+	port.CellsPush(tokens, 4)
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, port.NewCells(), tokens, 6400)
+	port.AssertEq(t, bsize(frags, r), 3200, "one 40px row of columns and the end edge")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 2, "kids 5 and 6")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), fragment.FrComplete(), "and it finishes")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 0), 0, "kid 5 in column 0")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 0), 0, "at the fragment's top")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 1), 6400, "kid 6 in column 1")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 1), 0, "at the column top")
+	var c0 int32 = fragment.FrChild(frags, links, r, 0)
+	port.AssertEq(t, fragment.FrAt(frags, c0, fragment.FfBox()), 5, "the first kid is box 5")
+	port.AssertEq(t, fragment.FrFirstOf(frags, 1), -1, "kid 1 has no fragment here")
+	port.AssertEq(t, fragment.FrCount(frags), 3, "two kids and the container")
+}
+
+func TestAMiddleMulticolFragmentAnswersTheChildItStoppedAt(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	pushMulticol(boxes, facts, model, kids, 10, 2560, 0)
+	port.CellsPush(tokens, 4)
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, port.NewCells(), tokens, 6400)
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 4, "four more kids")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 8, "and the token is child 8")
+}
+
+func TestAForcedColumnBreakStartsTheNextColumn(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var brk *port.Cells = port.NewCells()
+	pushMulticol(boxes, facts, model, kids, 3, 2560, 1280)
+	pushBreaks(brk, breaks.BkAuto())
+	pushBreaks(brk, breaks.BkAuto())
+	pushBreaks(brk, breaks.BkColumn())
+	pushBreaks(brk, breaks.BkAuto())
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, brk, port.NewCells(), lu.LuNone())
+	port.AssertEq(t, bsize(frags, r), 6400, "80px columns and both edges")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 0), 0, "kid 1 alone in column 0")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 0), 640, "under the edge")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 1), 7040, "kid 2 forced into column 1, a column and a gap along")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 1), 640, "at its top")
+	port.AssertEq(t, fragment.FrChildInline(frags, links, r, 2), 7040, "kid 3 after it")
+	port.AssertEq(t, fragment.FrChildBlock(frags, links, r, 2), 3200, "below kid 2")
+}
+
+func TestAMulticolContainerNothingOfWhichFitsAnswersItselfWhole(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	pushMulticol(boxes, facts, model, kids, 6, 2560, 0)
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, port.NewCells(), port.NewCells(), 2000)
+	port.AssertEq(t, bsize(frags, r), 8960, "both edges and 120px columns")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 6, "every kid")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), fragment.FrComplete(), "complete")
+}
+
+func TestAMulticolContainerAtThePageTopTakesAKidAColumn(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var links *port.Cells = port.NewCells()
+	var results *port.Cells = port.NewCells()
+	var tokens *port.Cells = port.NewCells()
+	pushMulticol(boxes, facts, model, kids, 6, 2560, 0)
+	var b int32 = 0
+	for b < 7 {
+		port.CellsPush(tokens, fragment.FrComplete())
+		b += 1
+	}
+	port.CellsPush(tokens, 2000)
+	var r int32 = layMc(frags, links, results, boxes, kids, facts, model, port.NewCells(), tokens, 2000)
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfCount()), 2, "one kid a column")
+	port.AssertEq(t, fragment.FrAt(frags, r, fragment.FfBreak()), 2, "and child 2 next")
+	port.AssertEq(t, bsize(frags, r), 2000, "the edge and the room's columns")
 }

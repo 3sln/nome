@@ -60,9 +60,10 @@
             [nome.sizing :refer [sz-inline sz-auto sz-is-auto sz-size
                                  sz-margin-start sz-no-max sz-inline-mm]]
             [nome.strut :refer [st-push st-append st-value st-reset st-collapse
-                                st-drop-to st-count st-with]]
+                                st-drop-to st-count st-with st-collapse]]
             [nome.breaks :refer [bk-auto bk-class-a bk-class-b bk-must bk-no
-                                 bk-avoids bk-clone bk-type-page bk-combine]]
+                                 bk-avoids bk-clone bk-type-page bk-combine
+                                 bk-type-column]]
             [nome.earlybreak :refer [eb-class-a eb-forced eb-best
                                      eb-offset]]
             [nome.fragment :refer [fr-push fr-attach fr-complete
@@ -71,7 +72,9 @@
                                    ff-inline-size ff-break ff-box fr-stride
                                    ff-count ff-baseline-first ff-baseline-last
                                    fr-has-baseline fr-deferred]]
-            [nome.multicol :refer [mu-auto mu-count mu-width mu-is-multicol]]
+            [nome.multicol :refer [mu-auto mu-count mu-width mu-is-multicol
+                                   mu-total]]
+            [nome.pagecol :refer [pc-step pc-auto pc-balance-last]]
             [kin.lang :refer [defn declarefn return let set while if comment do
                               + - * < > <= >= == != quot bit-and]]))
 
@@ -3754,6 +3757,306 @@
                 (bl-margin (bm-at model box (bm-margin-block-end))) 0)
         (return frag)))))
 
+;; ------------------------------------------- a multicol container (P4.9 S2)
+;;
+;; css-multicol-1 on the page, first landing (D326's model): the in-flow
+;; children are ATOMIC BLOCKS poured into columns -- a child never splits
+;; across two -- so the whole column arithmetic is `nome.pagecol`'s, asked one
+;; page at a time through `pc-step`. The token stays a CHILD INDEX (SPEC §2.2):
+;; the child the next fragment starts at, exactly as a block's.
+;;
+;; THE SIZING PASS lays every in-flow child out once, at the column width W
+;; and with no room (like the grid's rows, `lx-sized-once`), and turns each
+;; into a `nome.fragmentainer` block: its border box plus the margin collapsed
+;; above it (`st-collapse` of the previous child's end and its own start), and
+;; a flag for a FORCED COLUMN break before it (`bl-forced`, `bk-type-column`,
+;; which a forced page break also answers yes to).
+;;
+;; ONE FRAGMENT PER CALL: `pc-step` from the token's block, against the room
+;; less the start edge (`bl-clone-room`), capped by a definite block size.
+;; With no room at all -- an unpaginated layout, or the parent's measure pass
+;; -- every child is taken: the room is every block's height (`mu-total`) and
+;; `column-fill: auto` balances, since an auto-height container in a
+;; continuous context has nothing to fill sequentially towards. Columns that
+;; would overflow N (§8.1) are parked: a capped, unpaginated container's
+;; surplus stays in its last column.
+;;
+;; NOTHING FITS BELOW OTHER CONTENT (D999's rule): the first block taller than
+;; the room, not at the page top -> the whole container, complete, as the
+;; measure pass laid it, which the parent's `bl-defer` moves to the next page.
+;; At the top the first block overflows its column, as monolithic content
+;; does.
+;;
+;; PLACEMENT DROPS AND RELAYS (D999): a fragment that is not the whole
+;; container drops everything the sizing pass laid out and lays out only its
+;; own children again -- pure, so identically -- so no child of another page
+;; is left as an unlinked fragment for `rd-token-pages` to find first. A
+;; child in column c sits at c(W + gap) from the content box's inline start:
+;; offsets here are LOGICAL, so `direction: rtl`'s mirror is the host's, as
+;; every other inline offset in this file. Down a column the margins collapse
+;; as in a block; a column's leading margin adjoins a break and is truncated
+;; (css-break-3 §5.2) unless that break was forced, or the column is the
+;; first one of the container's first fragment, where there is no break.
+;; DORMANT: no host writes `bm-set-multicol` yet (S3 activates).
+
+(defn ^:pub ^I32 bl-multicol [^:mut ^Cells frags ^:mut ^Cells links
+                              ^:mut ^Cells results ^:mut ^Cells struts
+                              ^:mut ^Cells kidbuf
+                              ^Cells boxes ^Cells kids ^Cells facts
+                              ^:mut ^Cells cands
+                              ^Cells model ^:mut ^Cells flts ^Cells brk
+                              ^Cells lines ^Cells tokens ^Cells intr
+                              ^Cells heights
+                              ^I32 box ^I32 avail ^I32 room ^I32 mode
+                              ^I32 dir]
+  (let [^I32 isize (bl-inline-size model box avail dir)
+        ^I32 inner (bl-content-avail model box isize)
+        ^:mut ^I32 ncol (bl-mc-columns model box inner)
+        ^I32 colw (bl-mc-width model box inner)
+        ^I32 gap (lu-clamp (bm-at model box (bm-mc-gap)))
+        ^I32 n (bx-at boxes box (bf-count))
+        ^I32 kmark (cells-len kidbuf)
+        ^I32 eis (lu-clamp (bm-at model box (bm-edges-inline-start)))
+        ^I32 resumed (bl-resumed tokens box)
+        ^I32 k0 (bl-resume tokens box)
+        ^I32 ebs (bl-edge-start model brk box resumed)
+        ^I32 pageroom (bl-page-room tokens boxes)
+        ^I32 emark-f (cells-len frags)
+        ^I32 emark-l (cells-len links)
+        ^I32 emark-r (cells-len results)
+        ^:mut ^I32 m 0
+        ^:mut ^I32 from 0
+        ^:mut ^I32 start 0
+        ^:mut ^I32 count 0
+        ^:mut ^I32 h 0
+        ^:mut ^I32 hcap -1
+        ^:mut ^I32 whole 0
+        ^:mut ^I32 unlimited 0
+        ^:mut ^I32 colroom (lu-none)
+        ^:mut ^I32 attop resumed
+        ^:mut ^I32 ibase kmark
+        ^:mut ^I32 dbase kmark
+        ^:mut ^I32 dstart 0
+        ^:mut ^I32 windowed 0
+        ^:mut ^I32 tallest 0
+        ^:mut ^I32 out (fr-complete)
+        ^:mut ^I32 fill (bm-at model box (bm-mc-fill))
+        ^:mut ^I32 k 0]
+    (if (< ncol 1)
+      (set ncol 1))
+    (comment "THE SIZING PASS: every in-flow child once, at W, no room. Each")
+    (comment "kidbuf row's middle cell holds the CHILD INDEX meanwhile, for")
+    (comment "the token -- it becomes the inline offset at placement.")
+    (while (< k n)
+      (do (let [^I32 kid (bx-kid boxes kids box k)]
+            (if (== (af-at facts kid (af-flow)) 1)
+              (let [^I32 f (bl-isolated frags links results struts kidbuf boxes
+                                        kids facts cands model flts brk lines
+                                        tokens intr heights kid colw (lu-none)
+                                        -1 (bk-type-page) mode dir)]
+                (bl-buffer kidbuf f k 0)
+                (set m (+ m 1)))))
+          (set k (+ k 1))))
+    (comment "THE BLOCKS, on `cands`: height and forced-column flag each;")
+    (comment "`from` is the first block at or past the token's child.")
+    (cells-drop cands 0)
+    (let [^:mut ^I32 bi 0
+          ^:mut ^I32 prevend 0
+          ^:mut ^I32 prevkid -1]
+      (while (< bi m)
+        (do (let [^I32 bf (cells-at kidbuf (+ kmark (* bi 3)))
+                  ^I32 bchild (cells-at kidbuf (+ (+ kmark (* bi 3)) 1))
+                  ^I32 bkid (fr-at frags bf (ff-box))
+                  ^I32 bms (br-at results bf (br-margin-start))
+                  ^:mut ^I32 bh (+ (st-collapse prevend bms)
+                                   (fr-at frags bf (ff-block-size)))
+                  ^:mut ^I32 bflag 0]
+              (if (< bh 0)
+                (set bh 0))
+              (if (>= prevkid 0)
+                (set bflag (bl-forced brk box prevkid bkid (bk-type-column))))
+              (cells-push cands bh)
+              (cells-push cands bflag)
+              (set prevend (br-at results bf (br-margin-end)))
+              (set prevkid bkid)
+              (if (< bchild k0)
+                (set from (+ bi 1))))
+            (set bi (+ bi 1)))))
+    (comment "THE ROOM: the fragment's, less the start edge; NOTHING FITS")
+    (comment "below other content answers the whole container (D999's rule).")
+    (if (== (af-at facts box (af-height-auto)) 0)
+      (if (== (sz-is-auto (bm-at model box (bm-block-size))) 0)
+        (set hcap (lu-clamp (bm-at model box (bm-block-size))))))
+    (if (!= room (lu-none))
+      (do (set colroom (- (bl-clone-room model brk box room) ebs))
+          (if (< colroom 0)
+            (set colroom 0))
+          (if (!= pageroom (lu-none))
+            (if (>= room pageroom)
+              (set attop 1)))
+          (if (== attop 0)
+            (if (< from m)
+              (if (> (cells-at cands (* from 2)) colroom)
+                (set whole 1))))))
+    (if (== whole 1)
+      (set colroom (lu-none)))
+    (if (== colroom (lu-none))
+      (set unlimited 1))
+    (if (>= hcap 0)
+      (if (== colroom (lu-none))
+        (set colroom hcap)
+        (if (< hcap colroom)
+          (set colroom hcap))))
+    (if (== colroom (lu-none))
+      (do (set colroom (mu-total cands))
+          (if (== fill (pc-auto))
+            (set fill (pc-balance-last)))))
+    (comment "ONE PAGE FRAGMENT (`pc-step`), its scratch the float arena set")
+    (comment "aside on `kidbuf` as `bl-isolated` does, its 4-cell answer")
+    (comment "pushed onto `kidbuf` and read straight back.")
+    (set start from)
+    (if (< from m)
+      (let [^I32 smark (cells-len kidbuf)
+            ^I32 nflts (cells-len flts)
+            ^:mut ^I32 si 0]
+        (while (< si nflts)
+          (do (cells-push kidbuf (cells-at flts si))
+              (set si (+ si 1))))
+        (cells-drop flts 0)
+        (let [^I32 omark (cells-len kidbuf)
+              ^I32 nextblk (pc-step cands from ncol fill colroom flts kidbuf)]
+          (set h (cells-at kidbuf (+ omark 2)))
+          (set count (- nextblk from)))
+        (if (== unlimited 1)
+          (set count (- m from)))
+        (cells-drop flts 0)
+        (set si 0)
+        (while (< si nflts)
+          (do (cells-push flts (cells-at kidbuf (+ smark si)))
+              (set si (+ si 1))))
+        (cells-drop kidbuf smark)))
+    (comment "THE COLUMNS: each window block's child, column and flag, past")
+    (comment "the blocks on `cands` -- filled as `fg-fit-to` fills, at `h`.")
+    (set dstart (cells-len cands))
+    (let [^:mut ^I32 col 0
+          ^:mut ^I32 used 0
+          ^:mut ^I32 aj 0]
+      (while (< aj count)
+        (do (let [^I32 blk (+ start aj)
+                  ^I32 ah (cells-at cands (* blk 2))
+                  ^I32 aflag (cells-at cands (+ (* blk 2) 1))
+                  ^I32 achild (cells-at kidbuf (+ (+ kmark (* blk 3)) 1))]
+              (if (> aj 0)
+                (if (== aflag 1)
+                  (do (set col (+ col 1))
+                      (set used 0))
+                  (if (> (+ used ah) h)
+                    (do (set col (+ col 1))
+                        (set used 0)))))
+              (if (>= col ncol)
+                (set col (- ncol 1)))
+              (set used (+ used ah))
+              (cells-push cands achild)
+              (cells-push cands col)
+              (cells-push cands aflag))
+            (set aj (+ aj 1)))))
+    (if (< (+ start count) m)
+      (set out (cells-at kidbuf (+ (+ kmark (* (+ start count) 3)) 1))))
+    (if (> from 0)
+      (set windowed 1))
+    (if (< (+ start count) m)
+      (set windowed 1))
+    (comment "A WINDOW LINKS ONLY ITS OWN CHILDREN (D999): drop what the")
+    (comment "sizing pass laid out, park the column data on `kidbuf`, and")
+    (comment "lay the window's children out again.")
+    (if (== windowed 1)
+      (let [^:mut ^I32 ci 0
+            ^:mut ^I32 wj 0]
+        (cells-drop frags emark-f)
+        (cells-drop links emark-l)
+        (cells-drop results emark-r)
+        (cells-drop kidbuf kmark)
+        (while (< ci (* count 3))
+          (do (cells-push kidbuf (cells-at cands (+ dstart ci)))
+              (set ci (+ ci 1))))
+        (set dbase kmark)
+        (set ibase (cells-len kidbuf))
+        (while (< wj count)
+          (do (let [^I32 wchild (cells-at kidbuf (+ dbase (* wj 3)))
+                    ^I32 wkid (bx-kid boxes kids box wchild)
+                    ^I32 wf (bl-isolated frags links results struts kidbuf
+                                         boxes kids facts cands model flts brk
+                                         lines tokens intr heights wkid colw
+                                         (lu-none) -1 (bk-type-page) mode
+                                         dir)]
+                (bl-buffer kidbuf wf 0 0))
+              (set wj (+ wj 1))))))
+    (if (== windowed 0)
+      (let [^:mut ^I32 di 0]
+        (set dbase (cells-len kidbuf))
+        (while (< di (* count 3))
+          (do (cells-push kidbuf (cells-at cands (+ dstart di)))
+              (set di (+ di 1))))))
+    (comment "PLACEMENT: column c at c(W + gap); down it, margins collapse,")
+    (comment "and its leading one is truncated where it adjoins a break.")
+    (let [^:mut ^I32 pcol -1
+          ^:mut ^I32 py 0
+          ^:mut ^I32 pend 0
+          ^:mut ^I32 q 0]
+      (while (< q count)
+        (do (let [^I32 qf (cells-at kidbuf (+ ibase (* q 3)))
+                  ^I32 qkid (fr-at frags qf (ff-box))
+                  ^I32 qcol (cells-at kidbuf (+ (+ dbase (* q 3)) 1))
+                  ^I32 qflag (cells-at kidbuf (+ (+ dbase (* q 3)) 2))
+                  ^I32 qms (br-at results qf (br-margin-start))
+                  ^I32 qx (+ (+ eis (* qcol (+ colw gap)))
+                             (bl-inline-offset model qkid colw dir))
+                  ^:mut ^I32 before 0]
+              (if (== qcol pcol)
+                (set before (st-collapse pend qms))
+                (do (set py 0)
+                    (set before qms)
+                    (if (== qflag 0)
+                      (if (> qcol 0)
+                        (set before 0)
+                        (if (== resumed 1)
+                          (set before 0))))
+                    (if (< before 0)
+                      (set before 0))))
+              (set py (+ py before))
+              (cells-set kidbuf (+ (+ ibase (* q 3)) 1) qx)
+              (cells-set kidbuf (+ (+ ibase (* q 3)) 2) (+ ebs py))
+              (set py (+ py (fr-at frags qf (ff-block-size))))
+              (if (> py tallest)
+                (set tallest py))
+              (set pend (br-at results qf (br-margin-end)))
+              (set pcol qcol))
+            (set q (+ q 1)))))
+    (comment "THE CONTENT IS THE COLUMN HEIGHT -- the tallest column on an")
+    (comment "unbalanced last fragment -- and a definite height only an")
+    (comment "unbroken container's.")
+    (let [^:mut ^I32 content h]
+      (if (== (+ start count) m)
+        (if (== fill (pc-auto))
+          (if (< hcap 0)
+            (set content tallest))))
+      (if (== resumed 0)
+        (if (== out (fr-complete))
+          (if (>= hcap 0)
+            (set content hcap))))
+      (if (== windowed 0)
+        (cells-drop kidbuf dbase))
+      (let [^I32 span (bl-flush links kidbuf ibase)
+            ^I32 ebe (bl-edge-end model brk box out)
+            ^I32 frag (fr-push frags box isize (+ ebs (+ content ebe)) mode
+                               span count (fr-no-baseline) (fr-no-baseline)
+                               out)]
+        (cells-drop kidbuf kmark)
+        (br-set results frag
+                (bl-margin (bm-at model box (bm-margin-block-start)))
+                (bl-margin (bm-at model box (bm-margin-block-end))) 0)
+        (return frag)))))
+
 (defn ^:pub ^I32 bl-layout [^:mut ^Cells frags ^:mut ^Cells links
                             ^:mut ^Cells results ^:mut ^Cells struts
                             ^:mut ^Cells kidbuf
@@ -3778,6 +4081,16 @@
         (return (bl-flex-col frags links results struts kidbuf boxes kids facts
                              cands model flts brk lines tokens intr heights box
                              avail mode dir (- fdir 2))))))
+  (comment "AND A MULTICOL CONTAINER (P4.9 S2), a block container whose")
+  (comment "children are poured into columns -- dormant until a host writes")
+  (comment "`bm-set-multicol`. A box holding LINES directly is not taken:")
+  (comment "its paragraph does not split across columns yet.")
+  (if (== (mu-is-multicol (bm-at model box (bm-mc-width))
+                          (bm-at model box (bm-mc-count))) 1)
+    (if (== (bl-line-count lines box) 0)
+      (return (bl-multicol frags links results struts kidbuf boxes kids facts
+                           cands model flts brk lines tokens intr heights box
+                           avail room mode dir))))
   (comment "Lay `box` out against an available inline size, and answer its")
   (comment "fragment row. Its escaping margins land in `results` at the")
   (comment "same row.")
