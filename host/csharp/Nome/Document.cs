@@ -2217,6 +2217,37 @@ public sealed class Document {
             nome.Casemap.CmTransform(tts, cps, owner, tcps, towner);
             cps = tcps;
             owner = towner;
+            // AND EACH CHARACTER'S EMBEDDING LEVEL (bidi S3), UAX #9 over the
+            // gathered text before it is shaped or broken: lines break in
+            // logical order and each is reordered when drawn. The higher-level
+            // protocol is CSS's -- the paragraph's level is its `direction`,
+            // and its own `unicode-bidi` asks for P2/P3 (`plaintext`) or forces
+            // every character to that direction (`bidi-override`, or
+            // `isolate-override`, which on a block container is the same).
+            // A paragraph whose every level is nought keeps EMPTY levels, which
+            // every walk below reads as the identity -- the order it always had.
+            nome.Port.Cells levels = nome.Port.NewCells();
+            {
+                int plevel = TextAlign(el)[1];
+                int plain = 0, forced = 0;
+                switch (Value(el, "unicode-bidi").Trim()) {
+                    case "plaintext": plain = 1; break;
+                    case "bidi-override":
+                    case "isolate-override": forced = 1; break;
+                    default: break;
+                }
+                nome.Para.PaBidiLevels(cps, plevel, plain, forced, levels,
+                    nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+                    nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+                    nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+                bool flat = true;
+                for (int fi = 0; fi < nome.Port.CellsLen(levels) && flat; fi++) {
+                    flat = nome.Port.CellsAt(levels, fi) == 0;
+                }
+                if (flat) {
+                    nome.Port.CellsDrop(levels, 0);
+                }
+            }
             // EACH CHARACTER IN ITS OWN INLINE'S FACE (D898); the Go host's
             // comment has the rest.
             int pface = FaceOf(fset, el);
@@ -2277,11 +2308,24 @@ public sealed class Document {
                 int re = rs;
                 nome.Port.CellsDrop(runCps, 0);
                 while (re < totalCps && nome.Port.CellsAt(chface, re) == rf) {
-                    nome.Port.CellsPush(runCps, nome.Port.CellsAt(cps, re));
                     re++;
                 }
-                nome.Shape.ShShape(FaceBytes(rf), runCps, LatnTag, DfltTag, want,
-                    runPart, norm, work, plan, 0);
+                // AND OF ONE DIRECTION (bidi S3): a run at an odd level is
+                // shaped right to left, which its GSUB and GPOS expect, and
+                // kept in logical order (`ShShapeLogical`), its paired
+                // brackets mirrored first (L4) -- HarfBuzz's own order.
+                re = nome.Para.PaLevelRunEnd(levels, rs, re);
+                int rtlRun = 0;
+                if (nome.Port.CellsLen(levels) > 0 && nome.Port.CellsAt(levels, rs) % 2 == 1) {
+                    rtlRun = 1;
+                    nome.Bidi.BdMirrorBrackets(cps, levels, rs, re, runCps);
+                } else {
+                    for (int rk = rs; rk < re; rk++) {
+                        nome.Port.CellsPush(runCps, nome.Port.CellsAt(cps, rk));
+                    }
+                }
+                nome.Shape.ShShapeLogical(FaceBytes(rf), runCps, LatnTag, DfltTag, want,
+                    runPart, norm, work, plan, rtlRun);
                 int runDen = fsize > 0 ? int.Parse(FaceAt(rf)[1]) : 0;
                 // AND EACH GLYPH CARRIES ITS FACE (D914).
                 nome.Shape.ShAppend(buf, runPart, rs, sizes, runDen, rf);
@@ -2475,10 +2519,13 @@ public sealed class Document {
                     nome.Port.CellsPush(baCells, bandAvail[i]);
                     nome.Port.CellsPush(cumCells, cum[i]);
                 }
-                nome.Para.PaPlaceAtomics(cps, buf, outp, owner, lmetrics, boxes, model, b,
+                // IN VISUAL ORDER (bidi S3), so a box lands where `PaRunOfV`
+                // leaves room for it.
+                nome.Para.PaPlaceAtomicsV(cps, buf, outp, owner, lmetrics, boxes, model, b,
                     nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmEdgesInlineStart()),
                     nome.Blocklayout.BmAt(model, b, nome.Blocklayout.BmEdgesBlockStart()),
-                    ata[0], ata[1], avail, indent, bsCells, baCells, cumCells, lbs,
+                    ata[0], ata[1], avail, indent, bsCells, baCells, cumCells, levels,
+                    nome.Port.NewCells(), nome.Port.NewCells(), lbs,
                     nome.Port.NewCells(), atomics);
             }
             nome.Port.CellsSet(lines, b * nome.Blocklayout.BlLinesStride(), count);
@@ -2540,6 +2587,14 @@ public sealed class Document {
                 // glyphs its characters own, in its own colour; a hidden text
                 // box files none (D889). The Go host's comment has the rest.
                 nome.Port.Cells run = nome.Port.NewCells();
+                // EACH LINE'S GLYPHS IN VISUAL ORDER (bidi S3), L2 over the
+                // line's drawn slice -- once a line, and read by every text box.
+                var vis = new nome.Port.Cells[count];
+                var glevels = nome.Port.NewCells();
+                for (int i = 0; i < count; i++) {
+                    vis[i] = nome.Port.NewCells();
+                    nome.Para.PaVisualGlyphs(buf, cps, outp, i, levels, glevels, vis[i]);
+                }
                 var seen = new System.Collections.Generic.HashSet<int>();
                 for (int k = 0; k < nome.Port.CellsLen(owner); k++) {
                     int tb = nome.Port.CellsAt(owner, k);
@@ -2578,11 +2633,12 @@ public sealed class Document {
                             + nome.Para.PaBoxBaselineOf(outp, owner, lmetrics, b, i, tb, lbs)
                             + cum[i];
                         int lstretch = nome.Para.PaLineStretch(cps, outp, i, ta[0], bandAvail[i], indent);
-                        int ng = nome.Para.PaRunOf(cps, buf, outp, owner, tb, i, lx, ly, lstretch, run);
+                        int ng = nome.Para.PaRunOfV(cps, buf, outp, owner, tb, i, lx, ly, lstretch,
+                            vis[i], run);
                         // AND WHERE A LINK'S TEXT IS (D956); the Go host has the rest.
                         int link = LinkOf(tel, el);
-                        if (link >= 0 && nome.Para.PaRunExtent(cps, buf, outp, owner, tb, i, lx,
-                                lstretch, lext) == 1) {
+                        if (link >= 0 && nome.Para.PaRunExtentV(cps, buf, outp, owner, tb, i, lx,
+                                lstretch, vis[i], lext) == 1) {
                             int asc = nome.Para.PaMetricAt(lmetrics, tb, 0);
                             int desc = nome.Para.PaMetricAt(lmetrics, tb, 1);
                             int lo = nome.Port.CellsAt(lext, 0), hi = nome.Port.CellsAt(lext, 1);
@@ -2590,8 +2646,8 @@ public sealed class Document {
                                 nome.Port.CellsPush(LinkRows, v);
                             }
                         }
-                        if (decs.Count > 0 && nome.Para.PaRunExtent(cps, buf, outp, owner, tb, i, lx,
-                                lstretch, dext) == 1) {
+                        if (decs.Count > 0 && nome.Para.PaRunExtentV(cps, buf, outp, owner, tb, i, lx,
+                                lstretch, vis[i], dext) == 1) {
                             foreach (int[] dec in decs) {
                                 PushStrokes(strokes, dec, dface, dupem, tsize,
                                     nome.Port.CellsAt(dext, 0), nome.Port.CellsAt(dext, 1), ly);

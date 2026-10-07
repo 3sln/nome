@@ -519,6 +519,27 @@
 
 ;; -------------------------------------------------------- the alignment
 
+(defn ^:pub ^I32 pa-line-stretch [^Cells text ^Cells out ^I32 i ^I32 align
+                                  ^I32 avail ^I32 indent]
+  (comment "The width line `i` is stretched to, or -1 when it is not: css-")
+  (comment "text-3 §7.1's `justify`, for every line but a LAST one, which")
+  (comment "§7.3's `text-align-last: auto` draws at the start -- the")
+  (comment "paragraph's last line, and the line before a forced break.")
+  (let [^I32 count (ln-line-count out)
+        ^I32 end (ln-line-end out i)
+        ^:mut ^I32 last 0]
+    (if (== i (- count 1))
+      (set last 1))
+    (if (> end 0)
+      (if (== (cells-at text (- end 1)) 10)
+        (set last 1)))
+    (if (== (ln-align-of align (ln-align-auto) align last) (ln-justify))
+      (do (comment "The first line is `indent` shorter (D888).")
+          (if (== i 0)
+            (return (- avail indent)))
+          (return avail)))
+    (return -1)))
+
 (defn ^:pub ^I32 pa-line-offset [^Cells text ^Cells out ^I32 i ^I32 align
                                  ^I32 rtl ^I32 avail ^I32 indent]
   (comment "How far right of the content box's left edge line `i` starts:")
@@ -543,9 +564,17 @@
           ^:mut ^I32 lead 0]
       (if (== i 0)
         (set lead indent))
-      (let [^I32 off (+ lead (ln-offset a (- avail lead) width))]
+      (let [^I32 off (+ lead (ln-offset a (- avail lead) width))
+            ^I32 stretch (pa-line-stretch text out i align avail indent)
+            ^:mut ^I32 drawn width]
+        (comment "A STRETCHED LINE IS AS WIDE AS IT IS STRETCHED TO, which is")
+        (comment "what its mirror is measured by: measured by its own width a")
+        (comment "right-to-left justified line began its slack in and ran")
+        (comment "past the column's left edge by as much (bidi S3).")
+        (if (>= stretch 0)
+          (set drawn stretch))
         (if (== rtl 1)
-          (return (- (- avail width) off)))
+          (return (- (- avail drawn) off)))
         (return off)))))
 
 ;; ------------------------------------------------ where a paragraph is filed
@@ -1278,27 +1307,6 @@
         ^I32 width (ln-line-width out line)]
     (return (pa-extent-walk text buf owner who from to width x0 stretch vis 1
                             ext))))
-
-(defn ^:pub ^I32 pa-line-stretch [^Cells text ^Cells out ^I32 i ^I32 align
-                                  ^I32 avail ^I32 indent]
-  (comment "The width line `i` is stretched to, or -1 when it is not: css-")
-  (comment "text-3 §7.1's `justify`, for every line but a LAST one, which")
-  (comment "§7.3's `text-align-last: auto` draws at the start -- the")
-  (comment "paragraph's last line, and the line before a forced break.")
-  (let [^I32 count (ln-line-count out)
-        ^I32 end (ln-line-end out i)
-        ^:mut ^I32 last 0]
-    (if (== i (- count 1))
-      (set last 1))
-    (if (> end 0)
-      (if (== (cells-at text (- end 1)) 10)
-        (set last 1)))
-    (if (== (ln-align-of align (ln-align-auto) align last) (ln-justify))
-      (do (comment "The first line is `indent` shorter (D888).")
-          (if (== i 0)
-            (return (- avail indent)))
-          (return avail)))
-    (return -1)))
 
 ;; -------------------------------------------------- what a glyph stands for
 ;;

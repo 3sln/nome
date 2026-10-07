@@ -460,6 +460,31 @@ public final class Para {
         }
         return nome.Port.cellsLen(para);
     }
+    public static int paLineStretch(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int avail, int indent) {
+        // The width line `i` is stretched to, or -1 when it is not: css-
+        // text-3 §7.1's `justify`, for every line but a LAST one, which
+        // §7.3's `text-align-last: auto` draws at the start -- the
+        // paragraph's last line, and the line before a forced break.
+        int count = Lines.lnLineCount(out);
+        int end = Lines.lnLineEnd(out, i);
+        int last = 0;
+        if (i == (count - 1)) {
+            last = 1;
+        }
+        if (end > 0) {
+            if (nome.Port.cellsAt(text, end - 1) == 10) {
+                last = 1;
+            }
+        }
+        if (Lines.lnAlignOf(align, Lines.lnAlignAuto(), align, last) == Lines.lnJustify()) {
+            // The first line is `indent` shorter (D888).
+            if (i == 0) {
+                return avail - indent;
+            }
+            return avail;
+        }
+        return -1;
+    }
     public static int paLineOffset(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int rtl, int avail, int indent) {
         // How far right of the content box's left edge line `i` starts:
         // css-text-3 §7's `text-align`, for a paragraph whose `align` is
@@ -486,8 +511,17 @@ public final class Para {
             lead = indent;
         }
         int off = lead + Lines.lnOffset(a, avail - lead, width);
+        int stretch = paLineStretch(text, out, i, align, avail, indent);
+        int drawn = width;
+        // A STRETCHED LINE IS AS WIDE AS IT IS STRETCHED TO, which is
+        // what its mirror is measured by: measured by its own width a
+        // right-to-left justified line began its slack in and ran
+        // past the column's left edge by as much (bidi S3).
+        if (stretch >= 0) {
+            drawn = stretch;
+        }
         if (rtl == 1) {
-            return (avail - width) - off;
+            return (avail - drawn) - off;
         }
         return off;
     }
@@ -1203,31 +1237,6 @@ public final class Para {
         int to = Lines.lnVisibleEnd(text, from, Lines.lnLineEnd(out, line));
         int width = Lines.lnLineWidth(out, line);
         return paExtentWalk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext);
-    }
-    public static int paLineStretch(nome.Port.Cells text, nome.Port.Cells out, int i, int align, int avail, int indent) {
-        // The width line `i` is stretched to, or -1 when it is not: css-
-        // text-3 §7.1's `justify`, for every line but a LAST one, which
-        // §7.3's `text-align-last: auto` draws at the start -- the
-        // paragraph's last line, and the line before a forced break.
-        int count = Lines.lnLineCount(out);
-        int end = Lines.lnLineEnd(out, i);
-        int last = 0;
-        if (i == (count - 1)) {
-            last = 1;
-        }
-        if (end > 0) {
-            if (nome.Port.cellsAt(text, end - 1) == 10) {
-                last = 1;
-            }
-        }
-        if (Lines.lnAlignOf(align, Lines.lnAlignAuto(), align, last) == Lines.lnJustify()) {
-            // The first line is `indent` shorter (D888).
-            if (i == 0) {
-                return avail - indent;
-            }
-            return avail;
-        }
-        return -1;
     }
     public static int paHasGlyph(nome.Port.Cells uni, int g) {
         int n = nome.Port.cellsLen(uni) / 2;

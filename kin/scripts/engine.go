@@ -7189,6 +7189,117 @@ func main() {
 				fmt.Sprint(pr.Settled(), pr.Rounds() <= 3), "true true")
 		}
 
+		// --- BIDI S3: RIGHT-TO-LEFT TEXT IS DRAWN IN VISUAL ORDER. `glyphsAt`
+		// lists every glyph of the first page as `id@x` (x in LU from the page
+		// area's left), and every fill as `Fx`, in display-list order. The
+		// face is LiberationSansBold (upem 2048) at 32px, so in LU: a 1139,
+		// b 1251, space 569, alef 1397, bet 1311, gimel 981, `(` 682, `1`
+		// 1139; glyph ids a 68, b 69, space 3, alef 1280, bet 1281, gimel
+		// 1282, `(` 11, `)` 12, `1` 20. Every row but one says `text-align:
+		// left`, so a line starts at nought whatever its direction.
+		{
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/t/"
+			cfg.Resolver("https", func(u string) resources.Outcome {
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			})
+			g := nomeapi.New(cfg)
+			glyphsAt := func(body string) string {
+				d := g.Expand(`<html><head><style>` + fontCSS +
+					`body{margin:0;display:contents}` +
+					`p{font:32px A;line-height:40px;width:400px;margin:0}` +
+					`</style></head><body>` + body + `</body></html>`)
+				d.Resolve(g)
+				pr := g.Project(d, nomeapi.Medium{
+					Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+				})
+				if pr.Pages() == 0 {
+					return "no pages"
+				}
+				tape := port.NewCells()
+				pr.DisplayList(g, d, 0, tape)
+				var ops []string
+				for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+					switch displaylist.DlOp(tape, at) {
+					case displaylist.DlFill():
+						pa := displaylist.DlFillPathAt(tape, at)
+						ops = append(ops, fmt.Sprint("F", port.CellsAt(tape, pa+2)))
+					case displaylist.DlGlyphs():
+						for k := int32(0); k < displaylist.DlGlyphCount(tape, at); k++ {
+							ops = append(ops, fmt.Sprint(displaylist.DlGlyphId(tape, at, k), "@",
+								displaylist.DlGlyphX(tape, at, k)))
+						}
+					}
+				}
+				return strings.Join(ops, " ")
+			}
+			const l, rl = `text-align:left`, `direction:rtl;text-align:left`
+			p := func(css, text string) string {
+				return glyphsAt(`<p style="` + css + `">` + text + `</p>`)
+			}
+			// A HEBREW WORD IS DRAWN RIGHT TO LEFT, even in a left-to-right
+			// paragraph: its characters resolve to level one and L2 reverses
+			// them. It was drawn in logical order, alef at the left.
+			check("bidi: a Hebrew word is drawn right to left",
+				p(l, `אבג`), "1282@0 1281@981 1280@2292")
+			// ... AND ONLY THE HEBREW, in a left-to-right paragraph.
+			check("bidi: and Latin before it keeps its place in a left-to-right paragraph",
+				p(l, `ab אבג`), "68@0 69@1139 3@2390 1282@2959 1281@3940 1280@5251")
+			// A RIGHT-TO-LEFT PARAGRAPH puts its first word at the right: the
+			// space between is at the paragraph's level, one.
+			check("bidi: a right-to-left paragraph puts its first word at the right",
+				p(rl, `ab אבג`), "1282@0 1281@981 1280@2292 3@3689 68@4258 69@5397")
+			// ... WHICH `text-align: start` ALIGNS RIGHT: the same order, the
+			// line's 6648 moved to end at 25600.
+			check("bidi: and start-aligned it ends at the right edge",
+				p(`direction:rtl`, `ab אבג`),
+				"1282@18952 1281@19933 1280@21244 3@22641 68@23210 69@24349")
+			// LATIN ALONE IN A RIGHT-TO-LEFT PARAGRAPH IS LEVEL TWO, one run,
+			// and keeps its order -- the guard on every existing rtl row.
+			check("bidi: Latin alone in a right-to-left paragraph keeps its order",
+				p(rl, `ab`), "68@0 69@1139")
+			// EUROPEAN DIGITS AFTER HEBREW are level two, left to right inside
+			// a right-to-left line (W7 leaves them EN, I2 raises them) --
+			// the pair kerned by 113, as it was in logical order.
+			check("bidi: digits keep their order inside a right-to-left line",
+				p(rl, `א 11`), "20@0 20@1026 3@2165 1280@2734")
+			// EACH LINE IS REORDERED ON ITS OWN, after the break: the first
+			// line's bet-alef, the second's bet-gimel, each from nought. A
+			// whole-paragraph reorder, or one that reached past the line's
+			// visible end, draws another order.
+			check("bidi: each line is reordered on its own",
+				p(`width:60px;`+l, `אב גב`), "1281@0 1280@1311 1281@0 1282@1311")
+			// `unicode-bidi: bidi-override` ON THE PARAGRAPH forces every
+			// character to its direction: Latin drawn backwards.
+			check("bidi: bidi-override on the paragraph draws Latin backwards",
+				p(rl+`;unicode-bidi:bidi-override`, `ab`), "69@0 68@1251")
+			// `unicode-bidi: plaintext` takes the paragraph's direction from
+			// its first strong character (P2/P3): bet here, so right to left,
+			// though `direction` says ltr.
+			check("bidi: plaintext takes the direction from the text",
+				p(l+`;unicode-bidi:plaintext`, `אב ab`), "68@0 69@1139 3@2390 1281@2959 1280@4270")
+			// PAIRED BRACKETS ARE MIRRORED (L4) where N0 makes them R: the
+			// glyph drawn at the left is `(`, which is how `)` looks in a
+			// right-to-left run.
+			check("bidi: a right-to-left bracket pair is drawn mirrored",
+				p(rl, `א(ב)`), "11@0 1281@682 12@1993 1280@2675")
+			// AN ATOMIC INLINE IS PLACED IN VISUAL ORDER: bet, the 20px box,
+			// alef -- the box's fill at bet's advance, where it was at
+			// alef's. Listed in paint order: alef's text box, the box,
+			// bet's text box.
+			check("bidi: an atomic inline sits in visual order",
+				p(rl, `א<span style="display:inline-block;width:20px;height:10px;`+
+					`background-color:#00ff00"></span>ב`), "1280@2591 F1311 1281@0")
+			// AND A JUSTIFIED RIGHT-TO-LEFT LINE is stretched in visual
+			// order: its leftmost glyph at nought, its rightmost ending at
+			// the 6400 the paragraph is wide (alef, 1397, at 5003); the last
+			// line is not stretched and ends at the right edge.
+			check("bidi: a justified right-to-left line is stretched in visual order",
+				p(`direction:rtl;text-align:justify;width:100px`, `אב גב גב`),
+				"1281@0 1282@1311 3@2292 1281@3692 1280@5003 1281@4108 1282@5419")
+		}
+
 		// --- P3.13 b-lite: A FLOAT THAT DOES NOT FIT MOVES TO THE NEXT PAGE.
 		// Pages of 100px (6400) here, so a 40px float after 80px of flow
 		// crosses the page's end. Each page reads as its display list: `F`

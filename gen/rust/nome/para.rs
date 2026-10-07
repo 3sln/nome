@@ -474,6 +474,31 @@ pub fn pa_white_space(modes: &mut crate::port::Cells, mut para: &mut crate::port
     }
     return crate::port::cells_len(para);
 }
+pub fn pa_line_stretch(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32) -> i32 {
+    // The width line `i` is stretched to, or -1 when it is not: css-
+    // text-3 §7.1's `justify`, for every line but a LAST one, which
+    // §7.3's `text-align-last: auto` draws at the start -- the
+    // paragraph's last line, and the line before a forced break.
+    let count: i32 = ln_line_count(out);
+    let end: i32 = ln_line_end(out, i);
+    let mut last: i32 = 0;
+    if i == (count - 1) {
+        last = 1;
+    }
+    if end > 0 {
+        if crate::port::cells_at(text, end - 1) == 10 {
+            last = 1;
+        }
+    }
+    if ln_align_of(align, ln_align_auto(), align, last) == ln_justify() {
+        // The first line is `indent` shorter (D888).
+        if i == 0 {
+            return avail - indent;
+        }
+        return avail;
+    }
+    return -1;
+}
 pub fn pa_line_offset(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, rtl: i32, avail: i32, indent: i32) -> i32 {
     // How far right of the content box's left edge line `i` starts:
     // css-text-3 §7's `text-align`, for a paragraph whose `align` is
@@ -500,8 +525,17 @@ pub fn pa_line_offset(text: &mut crate::port::Cells, out: &mut crate::port::Cell
         lead = indent;
     }
     let off: i32 = lead + ln_offset(a, avail - lead, width);
+    let stretch: i32 = pa_line_stretch(text, out, i, align, avail, indent);
+    let mut drawn: i32 = width;
+    // A STRETCHED LINE IS AS WIDE AS IT IS STRETCHED TO, which is
+    // what its mirror is measured by: measured by its own width a
+    // right-to-left justified line began its slack in and ran
+    // past the column's left edge by as much (bidi S3).
+    if stretch >= 0 {
+        drawn = stretch;
+    }
     if rtl == 1 {
-        return (avail - width) - off;
+        return (avail - drawn) - off;
     }
     return off;
 }
@@ -1217,31 +1251,6 @@ pub fn pa_run_extent_v(text: &mut crate::port::Cells, buf: &mut crate::port::Cel
     let to: i32 = ln_visible_end(text, from, ln_line_end(out, line));
     let width: i32 = ln_line_width(out, line);
     return pa_extent_walk(text, buf, owner, who, from, to, width, x0, stretch, vis, 1, ext);
-}
-pub fn pa_line_stretch(text: &mut crate::port::Cells, out: &mut crate::port::Cells, i: i32, align: i32, avail: i32, indent: i32) -> i32 {
-    // The width line `i` is stretched to, or -1 when it is not: css-
-    // text-3 §7.1's `justify`, for every line but a LAST one, which
-    // §7.3's `text-align-last: auto` draws at the start -- the
-    // paragraph's last line, and the line before a forced break.
-    let count: i32 = ln_line_count(out);
-    let end: i32 = ln_line_end(out, i);
-    let mut last: i32 = 0;
-    if i == (count - 1) {
-        last = 1;
-    }
-    if end > 0 {
-        if crate::port::cells_at(text, end - 1) == 10 {
-            last = 1;
-        }
-    }
-    if ln_align_of(align, ln_align_auto(), align, last) == ln_justify() {
-        // The first line is `indent` shorter (D888).
-        if i == 0 {
-            return avail - indent;
-        }
-        return avail;
-    }
-    return -1;
 }
 pub(crate) fn pa_has_glyph(uni: &mut crate::port::Cells, g: i32) -> i32 {
     let n: i32 = crate::port::cells_len(uni) / 2;

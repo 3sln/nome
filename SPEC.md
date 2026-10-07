@@ -787,6 +787,25 @@ This stage owns:
   that lands on one reshapes that stretch rather than slicing it. See
   `test/shape/README.md`.
 
+  **Bidi resolves per paragraph too, and reorders per line.** UAX #9 runs over
+  each P1 paragraph of an inline formatting context's gathered text -- LF, and
+  so `<br>`, is class B, an atomic inline's U+FFFC is ON -- BEFORE it is shaped
+  or broken. The higher-level protocol (HL1) is CSS's: the paragraph's level
+  is its `direction`, `unicode-bidi: plaintext` on the paragraph asks P2/P3
+  per paragraph instead, and `bidi-override` (or `isolate-override`) on it
+  forces every character to that direction; an inline's `unicode-bidi` enters
+  as the virtual controls of css-writing-modes-3 §2.4.2. Lines break in
+  LOGICAL order. A run at an odd level is shaped right to left, which its
+  GSUB and GPOS expect, and stored back in logical order, so the paragraph
+  still slices by character. Each line is then reordered (L2) over the glyphs
+  it DRAWS -- `[start, visible end)`, each glyph at its cluster's level -- so
+  L1's line-end clause holds without a pass of its own and a ligature moves
+  as one. L4 mirrors paired brackets only (`Bidi_Paired_Bracket` is
+  `Bidi_Mirroring_Glyph` for every one of them); other mirrored characters
+  wait on `BidiMirroring.txt`. Justification numbers a line's separators, and
+  a box's extent and an atomic inline's place are measured, in VISUAL order;
+  a stretched line is as wide as it is stretched to, from either edge.
+
   **Normalization comes first and it is not optional.** HarfBuzz normalizes a
   buffer before it applies a single lookup, so `e` followed by U+0301 shapes as
   the one glyph `eacute`; a shaper that skipped it would disagree with every
@@ -1279,6 +1298,13 @@ ports.
 
 Note what is **not** in the table: shaping, layout, and anything that decides
 where a glyph goes.
+
+Bidi sits on the same line as shaping: each character's embedding level, a
+line's visual order and every pen walked over it are kin's (`nome.bidi`,
+`nome.para`); the loop over paragraphs that calls them -- reading the
+paragraph's `direction` and `unicode-bidi`, and splitting the shaper's runs
+by face and by direction -- is the host's, for the reason the loop over
+paragraphs always was (D208).
 
 **DEFLATE is not in the table either, and was.** `nome.inflate` and
 `nome.deflate` implement RFC 1951 and RFC 1950 in kin. The reason is §7:

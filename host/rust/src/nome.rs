@@ -40,6 +40,7 @@ use crate::nome::flexcross;
 use crate::nome::positioned;
 use crate::nome::settle;
 use crate::nome::para;
+use crate::nome::bidi;
 use crate::nome::pdfdl;
 use crate::nome::pagectx;
 use crate::nome::shape;
@@ -6445,6 +6446,40 @@ impl Document {
             casemap::cm_transform(&mut tts, &mut cps, &mut owner, &mut tcps, &mut towner);
             cps = tcps;
             owner = towner;
+            // AND EACH CHARACTER'S EMBEDDING LEVEL (bidi S3), UAX #9 over the
+            // gathered text before it is shaped or broken: lines break in
+            // logical order and each is reordered when drawn. The higher-level
+            // protocol is CSS's -- the paragraph's level is its `direction`,
+            // and its own `unicode-bidi` asks for P2/P3 (`plaintext`) or forces
+            // every character to that direction (`bidi-override`, or
+            // `isolate-override`, which on a block container is the same).
+            // A paragraph whose every level is nought keeps EMPTY levels, which
+            // every walk below reads as the identity -- the order it always had.
+            let mut levels = port::Cells::new();
+            {
+                let (_, plevel) = self.text_align(el);
+                let (mut plain, mut forced) = (0, 0);
+                match self.value(el, "unicode-bidi").trim() {
+                    "plaintext" => plain = 1,
+                    "bidi-override" | "isolate-override" => forced = 1,
+                    _ => {}
+                }
+                para::pa_bidi_levels(&mut cps, plevel, plain, forced, &mut levels,
+                    &mut port::Cells::new(), &mut port::Cells::new(),
+                    &mut port::Cells::new(), &mut port::Cells::new(),
+                    &mut port::Cells::new(), &mut port::Cells::new(),
+                    &mut port::Cells::new(), &mut port::Cells::new(),
+                    &mut port::Cells::new());
+                let mut flat = true;
+                let mut fi = 0;
+                while fi < port::cells_len(&levels) && flat {
+                    flat = port::cells_at(&levels, fi) == 0;
+                    fi += 1;
+                }
+                if flat {
+                    port::cells_drop(&mut levels, 0);
+                }
+            }
             // EACH CHARACTER IN ITS OWN INLINE'S FACE (D898); the Go host's
             // comment has the rest.
             let pface = self.face_of(&mut fset, el);
@@ -6518,12 +6553,25 @@ impl Document {
                 let mut end = start;
                 port::cells_drop(&mut sub, 0);
                 while end < total_cps && port::cells_at(&chface, end) == f {
-                    port::cells_push(&mut sub, port::cells_at(&cps, end));
                     end += 1;
                 }
+                // AND OF ONE DIRECTION (bidi S3): a run at an odd level is
+                // shaped right to left, which its GSUB and GPOS expect, and
+                // kept in logical order (`sh_shape_logical`), its paired
+                // brackets mirrored first (L4) -- HarfBuzz's own order.
+                end = para::pa_level_run_end(&mut levels, start, end);
+                let mut rtl_run = 0;
+                if port::cells_len(&levels) > 0 && port::cells_at(&levels, start) % 2 == 1 {
+                    rtl_run = 1;
+                    bidi::bd_mirror_brackets(&mut cps, &mut levels, start, end, &mut sub);
+                } else {
+                    for k in start..end {
+                        port::cells_push(&mut sub, port::cells_at(&cps, k));
+                    }
+                }
                 let face = self.face_bytes(f as usize);
-                shape::sh_shape(&face, &mut sub, LATN_TAG, DFLT_TAG, &mut want,
-                                &mut part, &mut norm, &mut work, &mut plan, 0);
+                shape::sh_shape_logical(&face, &mut sub, LATN_TAG, DFLT_TAG, &mut want,
+                                &mut part, &mut norm, &mut work, &mut plan, rtl_run);
                 let den = if size > 0 { self.face_at(f as usize).1 } else { 0 };
                 // AND EACH GLYPH CARRIES ITS FACE (D914).
                 shape::sh_append(&mut buf, &mut part, start, &mut sizes, den, f);
@@ -6747,11 +6795,14 @@ impl Document {
                     port::cells_push(&mut cum_cells, cum[idx]);
                 }
                 let (mut boxes, kids, root) = self.boxes.take().unwrap();
-                para::pa_place_atomics(&mut cps, &mut buf, &mut out, &mut owner,
+                // IN VISUAL ORDER (bidi S3), so a box lands where `pa_run_of_v`
+                // leaves room for it.
+                para::pa_place_atomics_v(&mut cps, &mut buf, &mut out, &mut owner,
                                        &mut lmetrics, &mut boxes, model, b, ax0, ay0,
                                        aalign, artl, avail, indent, &mut bs_cells,
-                                       &mut ba_cells, &mut cum_cells, &mut lbs,
-                                       &mut port::Cells::new(), atomics);
+                                       &mut ba_cells, &mut cum_cells, &mut levels,
+                                       &mut port::Cells::new(), &mut port::Cells::new(),
+                                       &mut lbs, &mut port::Cells::new(), atomics);
                 self.boxes = Some((boxes, kids, root));
             }
             // ONE HEIGHT PER LINE, all the same, which is the ONE-FONT boundary:
@@ -6820,6 +6871,14 @@ impl Document {
                 // glyphs its characters own, in its own colour; a hidden text
                 // box files none (D889). The Go host's comment has the rest.
                 let mut run = port::Cells::new();
+                // EACH LINE'S GLYPHS IN VISUAL ORDER (bidi S3), L2 over the
+                // line's drawn slice -- once a line, and read by every text box.
+                let mut vis: Vec<port::Cells> = (0..count).map(|_| port::Cells::new()).collect();
+                let mut glevels = port::Cells::new();
+                for i in 0..count {
+                    para::pa_visual_glyphs(&mut buf, &mut cps, &mut out, i, &mut levels,
+                                           &mut glevels, &mut vis[i as usize]);
+                }
                 let mut seen: Vec<i32> = Vec::new();
                 for k in 0..port::cells_len(&owner) {
                     let tb = port::cells_at(&owner, k);
@@ -6875,14 +6934,15 @@ impl Document {
                         // AND WHAT A JUSTIFIED LINE IS STRETCHED TO (D867).
                         let stretch = para::pa_line_stretch(&mut cps, &mut out, i, align,
                                                             band_avail[i as usize], indent);
-                        let mut nglyphs = para::pa_run_of(&mut cps, &mut buf, &mut out,
+                        let mut nglyphs = para::pa_run_of_v(&mut cps, &mut buf, &mut out,
                                                           &mut owner, tb, i, x0 + off,
                                                           y0 + top + above + cum[i as usize], stretch,
-                                                          &mut run);
+                                                          &mut vis[i as usize], &mut run);
                         // AND WHERE A LINK'S TEXT IS (D956); the Go host has the rest.
                         if link >= 0
-                            && para::pa_run_extent(&mut cps, &mut buf, &mut out, &mut owner,
-                                                   tb, i, x0 + off, stretch, &mut lext) == 1
+                            && para::pa_run_extent_v(&mut cps, &mut buf, &mut out, &mut owner,
+                                                   tb, i, x0 + off, stretch, &mut vis[i as usize],
+                                                   &mut lext) == 1
                         {
                             let asc = para::pa_metric_at(&mut lmetrics, tb, 0);
                             let desc = para::pa_metric_at(&mut lmetrics, tb, 1);
@@ -6893,8 +6953,9 @@ impl Document {
                             }
                         }
                         if !decs.is_empty()
-                            && para::pa_run_extent(&mut cps, &mut buf, &mut out, &mut owner,
-                                                   tb, i, x0 + off, stretch, &mut ext) == 1
+                            && para::pa_run_extent_v(&mut cps, &mut buf, &mut out, &mut owner,
+                                                   tb, i, x0 + off, stretch, &mut vis[i as usize],
+                                                   &mut ext) == 1
                         {
                             let (lo, hi) = (port::cells_at(&ext, 0), port::cells_at(&ext, 1));
                             for dec in &decs {

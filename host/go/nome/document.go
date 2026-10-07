@@ -9,6 +9,7 @@ import (
 	"nome/adjoin"
 	"nome/annot"
 	"nome/background"
+	"nome/bidi"
 	"nome/blocklayout"
 	"nome/border"
 	"nome/clip"
@@ -4602,6 +4603,36 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		tcps, towner := port.NewCells(), port.NewCells()
 		casemap.CmTransform(tts, cps, owner, tcps, towner)
 		cps, owner = tcps, towner
+		// AND EACH CHARACTER'S EMBEDDING LEVEL (bidi S3), UAX #9 over the
+		// gathered text before it is shaped or broken: lines break in
+		// logical order and each is reordered when drawn. The higher-level
+		// protocol is CSS's -- the paragraph's level is its `direction`,
+		// and its own `unicode-bidi` asks for P2/P3 (`plaintext`) or forces
+		// every character to that direction (`bidi-override`, or
+		// `isolate-override`, which on a block container is the same).
+		// A paragraph whose every level is nought keeps EMPTY levels, which
+		// every walk below reads as the identity -- the order it always had.
+		levels := port.NewCells()
+		{
+			_, plevel := d.textAlign(el)
+			plain, forced := int32(0), int32(0)
+			switch strings.TrimSpace(d.Value(el, "unicode-bidi")) {
+			case "plaintext":
+				plain = 1
+			case "bidi-override", "isolate-override":
+				forced = 1
+			}
+			para.PaBidiLevels(cps, plevel, plain, forced, levels, port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+			flat := true
+			for i := int32(0); i < port.CellsLen(levels) && flat; i++ {
+				flat = port.CellsAt(levels, i) == 0
+			}
+			if flat {
+				port.CellsDrop(levels, 0)
+			}
+		}
 		// EACH CHARACTER IN ITS OWN INLINE'S FACE (D898), which `faceOf`
 		// answers from the element's family, weight, style and stretch; an
 		// anonymous box's characters take the paragraph's. `boxFace` is the
@@ -4665,11 +4696,24 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			end := start
 			port.CellsDrop(sub, 0)
 			for end < port.CellsLen(cps) && port.CellsAt(chface, end) == f {
-				port.CellsPush(sub, port.CellsAt(cps, end))
 				end++
 			}
-			shape.ShShape(d.FaceBytes(int(f)), sub, latnTag, dfltTag, want, part,
-				norm, work, plan, 0)
+			// AND OF ONE DIRECTION (bidi S3): a run at an odd level is
+			// shaped right to left, which its GSUB and GPOS expect, and
+			// kept in logical order (`sh-shape-logical`), its paired
+			// brackets mirrored first (L4) -- HarfBuzz's own order.
+			end = para.PaLevelRunEnd(levels, start, end)
+			rtlRun := int32(0)
+			if port.CellsLen(levels) > 0 && port.CellsAt(levels, start)%2 == 1 {
+				rtlRun = 1
+				bidi.BdMirrorBrackets(cps, levels, start, end, sub)
+			} else {
+				for k := start; k < end; k++ {
+					port.CellsPush(sub, port.CellsAt(cps, k))
+				}
+			}
+			shape.ShShapeLogical(d.FaceBytes(int(f)), sub, latnTag, dfltTag, want,
+				part, norm, work, plan, rtlRun)
 			den := int32(0)
 			if psize > 0 {
 				_, den, _ = d.FaceAt(int(f))
@@ -4885,11 +4929,13 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				port.CellsPush(baCells, bandAvail[i])
 				port.CellsPush(cumCells, cum[i])
 			}
-			para.PaPlaceAtomics(cps, buf, out, owner, lmetrics, d.boxes, model, b,
+			// IN VISUAL ORDER (bidi S3), so a box lands where `pa-run-of-v`
+			// leaves room for it.
+			para.PaPlaceAtomicsV(cps, buf, out, owner, lmetrics, d.boxes, model, b,
 				blocklayout.BmAt(model, b, blocklayout.BmEdgesInlineStart()),
 				blocklayout.BmAt(model, b, blocklayout.BmEdgesBlockStart()),
-				align, rtl, avail, indent, bsCells, baCells, cumCells, lbs,
-				port.NewCells(), atomics)
+				align, rtl, avail, indent, bsCells, baCells, cumCells, levels,
+				port.NewCells(), port.NewCells(), lbs, port.NewCells(), atomics)
 		}
 		// ONE HEIGHT PER LINE, each line's own (D896): `pa-line-box-height`
 		// over the boxes on it, which is the paragraph's `line-height` for a
@@ -4978,6 +5024,14 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			// names the paragraph as their owner. A hidden text box files no row
 			// (D889), which makes `visibility` a span's own too.
 			run := port.NewCells()
+			// EACH LINE'S GLYPHS IN VISUAL ORDER (bidi S3), L2 over the
+			// line's drawn slice -- once a line, and read by every text box.
+			vis := make([]*port.Cells, count)
+			glevels := port.NewCells()
+			for i := int32(0); i < count; i++ {
+				vis[i] = port.NewCells()
+				para.PaVisualGlyphs(buf, cps, out, i, levels, glevels, vis[i])
+			}
 			seen := map[int32]bool{}
 			for k := int32(0); k < port.CellsLen(owner); k++ {
 				tb := port.CellsAt(owner, k)
@@ -5024,13 +5078,14 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					ly := y0 + para.PaLineTopOf(out, owner, lmetrics, b, lbs, i) +
 						para.PaBoxBaselineOf(out, owner, lmetrics, b, i, tb, lbs) + cum[i]
 					stretch := para.PaLineStretch(cps, out, i, align, bandAvail[i], indent)
-					n := para.PaRunOf(cps, buf, out, owner, tb, i, lx, ly, stretch, run)
+					n := para.PaRunOfV(cps, buf, out, owner, tb, i, lx, ly, stretch,
+						vis[i], run)
 					// AND WHERE A LINK'S TEXT IS (D956): the pen before its first
 					// glyph and after its last on this line, its own ascent above
 					// the baseline and descent below -- the content area a reader
 					// highlights, one rectangle a text box a line.
-					if a := d.linkOf(tel, el); a >= 0 && para.PaRunExtent(cps, buf, out,
-						owner, tb, i, lx, stretch, lext) == 1 {
+					if a := d.linkOf(tel, el); a >= 0 && para.PaRunExtentV(cps, buf, out,
+						owner, tb, i, lx, stretch, vis[i], lext) == 1 {
 						asc := para.PaMetricAt(lmetrics, tb, 0)
 						desc := para.PaMetricAt(lmetrics, tb, 1)
 						lo, hi := port.CellsAt(lext, 0), port.CellsAt(lext, 1)
@@ -5038,8 +5093,8 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 							port.CellsPush(d.linkRows, v)
 						}
 					}
-					if len(decs) > 0 && para.PaRunExtent(cps, buf, out, owner, tb, i, lx,
-						stretch, ext) == 1 {
+					if len(decs) > 0 && para.PaRunExtentV(cps, buf, out, owner, tb, i, lx,
+						stretch, vis[i], ext) == 1 {
 						for _, dec := range decs {
 							d.pushStrokes(strokes, dec, dface, dupem, tsize,
 								port.CellsAt(ext, 0), port.CellsAt(ext, 1), ly)
