@@ -1293,6 +1293,29 @@ languages; `image` the Rust crate, `ImageSharp`, `javax.imageio` and
 `golang.org/x/image` appear only inside the hand-written layer and are invisible
 to every kin source.
 
+**And the second rule, which decides what the hand-written layer may hold
+at all (D1033): the host owns only what kin cannot express by construction.**
+That is four things, each with its reason:
+
+1. **The stack.** The expansion loop, the expander callbacks, `Provider`
+   and the resolve phase's fetches are the host's, because whoever holds
+   the loop holds the stack, and a host that can block must never see a
+   continuation (§2.0.3, D190, D801). kin keeps the ORDER, as a state
+   machine the host steps (`xd-next`/`xd-apply`).
+2. **Library types.** Codecs, brotli, system fonts, threads (`Task`),
+   clocks and entropy -- the ports in §5.2, for the first rule's reason.
+3. **The embedder's surface.** The public API, `Config`, host strings in
+   and out, and the wasm/C/pod bindings (§8).
+4. **For now, the computed value itself.** `var()` substitution and the
+   cascade's winner text are the host's until the migration reaches them
+   (ROADMAP HK.6); then they move too.
+
+Everything else is §5.1's -- reading a computed value and deciding what it
+means, the font-size chain, building layout and paint arenas, the text pass,
+projection and emission loops, generated content, srcset choice -- and a
+copy of it in four hosts is drift from §5.1, not a host port. See §5.6 for
+the primitives that let it move.
+
 ### 5.1 Ported into kin (pure logic, four identical implementations)
 
 Font file parsing (`sfnt`, `glyf`, `CFF`, `CFF2`, `GSUB`, `GPOS`, `cmap`,
@@ -1327,8 +1350,10 @@ line's visual order and every pen walked over it are kin's (`nome.bidi`,
 `nome.para`); the loop over paragraphs that calls them -- reading the
 paragraph's `direction` and `unicode-bidi`, filling each inline's
 `unicode-bidi` and `direction` for kin to walk, and splitting the shaper's runs
-by face and by direction -- is the host's, for the reason the loop over
-paragraphs always was (D208).
+by face and by direction -- is still in the host, but only because the text
+pass has not moved yet (ROADMAP HK.3). D208's reason for it -- that kin could
+not index into a sheet -- is a capability gap that §5.6 closes, not a line
+(D1033).
 
 **DEFLATE is not in the table either, and was.** `nome.inflate` and
 `nome.deflate` implement RFC 1951 and RFC 1950 in kin. The reason is §7:
@@ -1501,6 +1526,32 @@ spellings live — because a spelling is a fact about how people write things do
 and the core holds numbers.
 
 ---
+
+### 5.6 How host glue moves into kin
+
+D190, D208 and D215 kept work in the host for reasons that were **gaps in
+what kin could express, not principles**: "`nome.lang` has no way to build a
+`Blob` from an arena", and a cascade winner "names a SHEET, which kin has no
+way to index into". `nome.test` already builds blobs and arenas in all four
+targets; that the engine may not is a vocabulary convention. So glue moves
+behind these primitives, every one of them data handed IN by the host -- kin
+still never calls out (§6, D510):
+
+| Primitive | What it is | What it unlocks |
+| --- | --- | --- |
+| Keyword tables | `nome.lang/keywords`, a data emitter that lays a list of words out as a flat table at generate time, and `nome.kwtable`'s `kw-index` | every keyword `switch` in a host; kin has no string literal |
+| The computed-text table | `nome.usedtext`'s slots, each a property row; the host fills a `Blob` of texts and a `Cells` of spans per node and slot from its own `Value`, once per cascade | every style read: keywords, lengths, the font-size chain |
+| `Bytes` | an owned, growable byte buffer that can be viewed as a `Blob` | generated text, the `style` attribute's base, substitution |
+| `Blobs` | a list of immutable blobs, read by shared borrow | sheets (D208), faces, image bytes |
+| A face table | `Blobs` of face bytes plus a row per face | the text pass and its face choice |
+
+**A callback port into the host (`StyleSource`) is not one of them.** It
+would hold a closure the core calls, which §6 forbids; it stays the fallback
+only if the table's measured memory fails at the `NODES` limit.
+
+**The order of the migration is the ROADMAP's track HK**: decoding first,
+because every later item goes through it; then the arena builders, the text
+pass, projection, generated content, substitution and the resolve phase.
 
 ## 6. Concurrency
 

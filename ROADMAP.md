@@ -13060,6 +13060,114 @@ have it.
 
 ---
 
+## Track HK — the host layer moves into kin
+
+**Why this track exists.** A survey at `9cc86eeb` (D1033) found the four
+hand-written hosts at about **42k lines** -- Go 10.9k, Rust 11.0k, Java
+10.4k, C# 10.2k -- and **function-for-function copies of each other**: 169
+functions carry the same name in all four and cover 7.2k of Go's 9.5k
+function lines. 91 of the last 150 commits touched the hosts, changing 15.0k
+host lines against 32.6k lines of `kin/*.kin`, so every two lines of kin cost
+another line of four-way port. About 75% of the Go host is portable once a
+few primitives exist; about 20% is the host's by nature (the expansion loop,
+I/O, the embedder API, codecs). **Most of the host does one job**: it reads
+a computed value as a host string (`Value(el, "prop")`: 112 sites in Go, 109
+in Rust, 113 in Java, 147 in C#), trims it, switches on keywords or hands its
+bytes to a kin parser, and pushes the answer into a kin arena. SPEC §5.1
+already says that work is kin's; the copies are drift. SPEC §5.6 has the
+rule this track works to, and which primitives each item needs.
+
+Each item is a series of one-commit slices, all four hosts in the same
+commit, green on `engine`, `unit`, `limits`, `identity`, `driver`, `check`,
+`harnesses`, `values`, `ua`, `linebox` and `positioned`, with every engine
+row unchanged unless a slice exposes a real disagreement between hosts --
+which is then recorded, not smoothed over. A property a slice moves must
+appear in `test/driver/render/doc.html` so `bb driver --stage=render`
+compares it.
+
+- [~] **HK.0 — The enablers.**
+  - [x] **The decision and the rule** (D1033): SPEC §5.6, this track.
+  - [ ] **Keyword tables** (L1): the `nome.lang/keywords` data
+    emitter turns a list of words into a flat table at generate time, and
+    `nome.kwtable`'s `kw-index` answers which word a span of a `Blob` is
+    (ASCII case-insensitive, white space trimmed). No string literal in
+    engine code, no kin change.
+  - [ ] **The computed-text table** (S1): `nome.usedtext` names the
+    slots (each a property row); each host fills `ut-text` (a `Blob`) and
+    `ut-rows` (a `Cells`, a start and a length per node and slot) from its
+    own `Value` once per cascade, interning identical texts. Data in, no
+    callback (§6, D510).
+  - [ ] **`writer-el` in the table** (for HK.1's lengths): the element a
+    slot's winning declaration was written on, which D208's chain needs.
+  - [ ] **`Bytes`** (L2): an owned, growable byte buffer that can be viewed
+    as a `Blob` -- `new-bytes`, `bytes-push`, `bytes-blob`. Promote
+    `new-cells`/`new-sink` from `nome.test` into the engine vocabulary with
+    a "hoist scratch arenas to function entry" norm.
+  - [ ] **`Blobs`** (L3): a list of immutable blobs -- sheets, faces,
+    images -- read by shared borrow, so Rust's E0499 does not arise. No list
+    of `Cells`: two `&mut` out of one container is the case that breaks.
+  - [ ] **The face table** (S3): `Blobs` of face bytes plus a Cells row per
+    face (upem, kind, descriptor span); the `faceSet` memo maps become dense
+    Cells.
+  - [ ] **Measure the table** with `bb bench` at the `NODES` limit. If
+    memory fails, fill slots per pass rather than per cascade, or fall back
+    to a narrow `StyleSource` port (S2) -- which is a callback and needs its
+    own decision against §6.
+- [ ] **HK.1 — Used-style decoding** (~1.3k Go lines, ~4.7k across four).
+  The highest payoff: every later item goes through it.
+  - [ ] **Inline keywords**: `white-space`, `text-align` with
+    `direction`, `hyphens`, `text-transform` with the `lang` walk,
+    `unicode-bidi` (both `TextPass` switches), and the English test.
+  - [ ] **Box keywords**: `floats`, `outOfFlowPositioned`, `borderStyle`,
+    `colourWord` (via `colornames`), `flexAlign`, `bgRepeatHalf`,
+    `bgSizeHalf`, `opacityOf`, `verticalAlign`, `wmCode`, `dirCode`
+    (and their copies in `kin/scripts/absolute.go`), `breakValues`.
+  - [ ] **Lengths**: `edgeLen`, `sizeLen`, `pctOrSplit`, `lengthIn`,
+    `lengthSplit`, `tabWidth`, `fontSizeOf` (the D208 chain, walked in kin
+    over `writer-el`), and `lineHeightOf` -- retiring its float parse
+    (`strconv.ParseFloat`, `Double.parseDouble`) under its own decision,
+    with fixture rows, because kin's fixed-point number parse differs on
+    edge inputs and SPEC §7 wants it gone anyway.
+- [ ] **HK.2 — Layout and paint arena builders** (~1.9k Go, ~6.8k across
+  four). Needs HK.1 and image intrinsic sizes as a Cells table.
+  - [ ] `LayoutFacts` as one kin function (`lf-build` over facts, model,
+    boxes, the table and config ints) -- the template for the rest.
+  - [ ] `Display`, `positionedRows`, `flexCells`, `multicolCells`,
+    `gridColumns`, `pageGeometry`.
+  - [ ] `PaintBoxes`, `Backgrounds`, `Borders`, `Radii`, `Lattices`,
+    `Images`, `positionAxesOf`.
+- [ ] **HK.3 — The text pass** (~1.25k Go, ~4.5k across four). Needs HK.1
+  and the face table. The biggest function and the busiest: D1022-D1029
+  were each a `TextPass` edit times four. Take it at a quiet point.
+  - [ ] `lineMetrics`, `inlineBlockMetrics`, `decorationsOf`, `pushStrokes`.
+  - [ ] `faceSet`/`faceOf`/`covers`/`faceDrawing` over the face table.
+  - [ ] `TextPass` itself; SPEC §5.2's bidi paragraph then loses its last
+    host clause.
+- [ ] **HK.4 — Projection and emission orchestration** (~630 Go, ~2.2k
+  across four): `Project`, `Emit`, `DisplayList`, `Render`. Needs HK.2,
+  HK.3, `Blobs` for image bytes and a Cells-keyed dedupe for `seenRow`.
+- [ ] **HK.5 — Generated content and markers** (~650 Go, ~2.3k across
+  four): `Generated`, `generate`, `generateSelf`, `generateMarker`,
+  `markerString`, `listItemValue`, `contentNode`, `imageNode`,
+  `represents`, `ChildTextOf`/`textUnder`. Needs HK.1 and `Bytes`.
+- [ ] **HK.6 — Substitution and the computed value** (~1.35k Go, ~5k across
+  four): `substitute.go`, `Resolver.java`, `Resolver.cs` and the Rust
+  equivalent; `Value`, `cascadeAs`, `declaredProperties`, `pseudo*`,
+  `initialText`, `medium`. Needs `Bytes` and `Blobs`; revisits D190's Blob
+  half, D208, D215 and D485 in code as D1033 did in principle. The
+  computed-text table is then filled by kin rather than by four hosts, and
+  `bb cascade`/`bb ua` are the corpora at stake.
+- [ ] **HK.7 — The resolve phase as a kin state machine** (~1.1k of Go's
+  1.9k): `rs-next`/`rs-apply`, shaped like `xd-*` -- which URLs to fetch,
+  srcset/sizes/`image-set` choice, `@import` splicing, `@font-face` source
+  choice, dedupe by URL. The fetch itself stays the host's (§5.3).
+- **Stays in the host** (~2.2k Go): the expansion loop and
+  `Context`/`Provider` (D190's and D801's stack argument, which D1033
+  keeps), the resource registry and I/O, `Config`/`Engine`/the public API,
+  image codecs, brotli, `Task`, and the wasm/c/pod bindings.
+
+---
+
 ## Gate coverage that nothing was holding
 
 `bb scores` protects a gate's coverage by comparing what it prints against the
@@ -14214,6 +14322,7 @@ would rather kin stayed still).
 | [x] | D1030 | A SHAPED FLOAT IS STRIPS OF ORDINARY FLOATS, SO THE SHAPE NEEDS ONE ARENA AND NOT SIX SIGNATURES | P3.13 `shape-outside` S1 (kin only, dormant). D769 measured the obvious wiring -- a shape in the float row, so `fl-band-start`, `fl-band-end`, `fl-band-width`, `fl-place-block`, `fl-place-inline` and `fl-fit` each take the shape rows, their parameters and a scratch arena, rippling through `nome.lines`, `nome.para`, `nome.blocklayout` and every host -- and the leaf asked for it to land with its producer. IT DOES NOT LAND AT ALL. Since D980 every paragraph's bands are DERIVED post-layout by `rd-para-bands`, where the float's boxes are known, and every `nome.floats` reader reads rows of rectangles; so a shaped float becomes ONE-PIXEL STRIPS aligned to the paragraph's content box, each a plain row whose two edges are what the shape takes over that strip (`ex-rec-taken`: §2's clip to the margin box and wrap-on-one-side), neighbours that take the same coalesced. Nothing below learns a shape exists, and the one new arena, `shapes`, reaches one function. EXACT FOR LINES ON THE PIXEL GRID: a strip answers its CLOSED range (`ex-nearest`), the strips a line `[a, b)` strictly overlaps tile it, so their union is `[a, b]` -- the band the module defines; a line off the grid reads up to a pixel outward, §1.3's allowed direction, and a line too narrow for its band drops a strip at a time (`fl-next-bottom`). ONLY LINES WRAP THE SHAPE: later floats, `clear` and a BFC box still meet the margin box `nome.blocklayout` placed. THE RECORD IS PARSED ONCE AND RESOLVED LATE: `ex-parse-outside` reads `<basic-shape> || <shape-box>` from tokens with `abs-length-split`, so a percentage stays `(pct, add)` until the reference box exists (§3.1: a circle's of `sqrt(w^2+h^2)/sqrt(2)`, `closest-side`/`farthest-side` to the box's sides). `shape-margin` is exact where §6.3's sweep stays in the family -- a circle of `r + m`, a rectangle with corners of `m` -- and a BOUND for an ellipse or a polygon (the band over `[from - m, to + m]` outset by `m`: holds the sweep, wider by under `m`), which `bb exclusion` checks against a densely sampled sweep. `bb exclusion` 9890 -> **16339 of 16339** (every record agrees with the shape function it restates, 34 parser cases); `bb unit` **616 laws** (three new tests over a hand-built float); `bb check` gains the probe's record half; engine, limits, identity, driver, harnesses, floats, linebox, positioned green and unchanged |
 | [x] | D1031 | THE GO HOST HANDS EACH FLOAT'S SHAPE OVER, AND circle(50%) WAS NEVER A VALID DECLARATION | P3.13 `shape-outside` S2. `floatShapes` walks the floated boxes after `LayoutFacts`, tokenizes each computed `shape-outside` and calls `ex-parse-outside` in the element's own length context, `shape-margin` in LayoutUnits (a percentage keeps its length part, parked); `Project` hands the arena to `rd-para-bands`. THE FIRST ROW FAILED BEFORE ANY GEOMETRY RAN: the cascade had dropped `circle(50%)` as invalid. css-shapes-1 writes `circle()` as `<radial-size>`, css-images-4 widened that to `<length-percentage>{1,2}` -- but publishes it only as a webref WARNING, so the merge took css-images-3's `<length> \| <length-percentage>{2}`, under which one percentage is no circle at all (and `ellipse(closest-side farthest-side)` no ellipse). `valuegrammar.py` now writes both as the `<shape-radius>` grammar Chrome implements (`test/clip/README.md` already recorded it drawing the two-keyword ellipse); no WPT row in `test/values` names either, and `bb values` and `bb ua` are unchanged. AND CROSSING INSETS MEET rather than vanish -- §3.1 reduces them by Backgrounds 3 §4.5, as `cp-inset` does -- so two that cross across leave a vertical line that still narrows (§2). Fourteen engine rows, every value from the shape: `circle(50%)` on a 100px float gives the five lines beside it 90 / 99 / 100 / 99 / 90px (5760 6336 6400 6336 5760, the ceiling in LayoutUnits); `inset(10px)` 10px earlier than the margin box; a triangle's edge at each line's top; `circle(40%)` + `shape-margin: 10px` equal to `circle(50%)`; `content-box` with padding, and a content-box circle; an unread value wraps the margin box; `float: right` mirrored (310px less the word); an rtl container's `float: left` and `float: right` (D1018); an rtl float's `padding-left` kept physical; and a triangle that leaves no room drops the line a strip at a time to 9px, where the band first holds a character (D709's rule). Ten mutations across `nome.round`, `nome.exclusion` and the host, all red. `bb engine` 1023 -> **1037**, `bb exclusion` **16340**; unit, values, ua, limits, floats, linebox, positioned, identity, check, driver, harnesses green |
 | [x] | D1032 | THE OTHER THREE HOSTS HAND THE SHAPE OVER, AND THE RENDER CORPUS SAYS SO | P3.13 `shape-outside` S3. `float_shapes` (Rust), `floatShapes` (Java) and `FloatShapes` (C#) port the Go host's `floatShapes` line for line -- the same walk, the same `shape-margin` reading, the same `ex-parse-outside` call -- and each `Project` passes the arena to `rd-para-bands` where it passed an empty one since D1030. No kin and no Go change was needed. THE PORT HAD NOTHING TO BE CHECKED AGAINST until the render corpus held a shape, so `test/driver/render/doc.html` gains a 100px `float: left` with `circle(50%)` and `shape-margin: 4px` and a `float: right` with a `content-box` triangle and asymmetric padding beside a wrapping paragraph; all four hosts agree at `bb driver`'s render stage on 27530 integers, and the Rust arm passing an empty arena instead is red there. driver, identity, engine 1037, unit, limits, check, harnesses, linebox, positioned green |
+| [x] | D1033 | THE HOST OWNS ONLY WHAT KIN CANNOT EXPRESS BY CONSTRUCTION, AND D190, D208 AND D215'S BLOB AND SHEET REASONS NO LONGER HOLD | Track HK and SPEC §5's second rule and §5.6. A read-only survey at `9cc86eeb` found the four hosts at about 42k lines (Go 10.9k, Rust 11.0k, Java 10.4k, C# 10.2k) and FUNCTION-FOR-FUNCTION COPIES: 169 functions share a name in all four and cover 7.2k of Go's 9.5k function lines (`TextPass` 776/806/679/673, `LayoutFacts` 342/283/257/255); 91 of the last 150 commits touched the hosts, 15.0k host lines changed against 32.6k of `kin/*.kin`, so every two lines of kin cost one more line of four-way port; and `Value(el, "prop")` is read at 112/109/113/147 sites, which is the host's main job -- read a computed value as a string, trim it, switch on a keyword or hand its bytes to a kin parser, push the answer into a kin arena. About 75% of the Go host is portable, 12% today, 66% behind a narrow primitive; about 20% is the host's by nature. WHY THE OLD REASONS DO NOT HOLD. D190 and D215 said `nome.lang` has no way to build a `Blob` from an arena -- but `nome.test` has had `cells-blob`, `text-blob`, `new-cells` and `new-sink` in all four targets for months, kept test-only by a CONVENTION ("every arena the engine touches comes from the host") that SPEC §5 never stated: its rule is that kin never names a LIBRARY type, and these are nome's. D208 said a cascade winner names a sheet that kin cannot index into -- a missing list-of-blobs, or simply a table of the computed texts handed in, which is what §5.6's first primitive is. Both are capability gaps and close in the vocabulary; D485's complaint that the hand-written halves were uncompared is the same gap seen from the gate side, and a computed-text table is an arena the gates can compare. WHAT STILL HOLDS: D190's and D801's STACK argument -- the expansion loop, the expander callbacks and the fetches are the host's because holding the loop is holding the stack -- plus the library types of §5.2, the embedder's surface, and (until HK.6) substitution itself. A `StyleSource` callback port was considered and is the fallback only: it holds a closure §6 forbids and D510's static link forms cannot configure. Docs only; no gate reaches it. |
 
 ## The flint gate is not always available
 
