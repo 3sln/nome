@@ -2344,6 +2344,29 @@ func RdBandsAt(bands *port.Cells, i int32, field int32) int32 {
 	return port.CellsAt(bands, (i*RdBandsStride())+field)
 }
 
+func rdFloatSide(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, f int32) int32 {
+	// Float `f`'s PHYSICAL side, nought line-left and one line-right
+	// (D1018). `bm-float` is logical -- start or end -- in the
+	// direction of the box whose walk placed it (D1008 encodes it so,
+	// `bl-flush` decodes it so, D1007): its nearest ancestor that is
+	// not inline-level, the walking block for a block float and the
+	// paragraph for an inline one. Read back by THAT box's `af-dir`,
+	// the side is the one the float was drawn on, whatever the
+	// direction of the paragraph it bands.
+	var side int32 = blocklayout.BmAt(model, f, blocklayout.BmFloat()) - 1
+	var p int32 = rdBoxParent(boxes, kids, f)
+	for p >= 0 {
+		if boxtree.BxAt(boxes, p, boxtree.BfOuter()) != display.OtInline() {
+			if adjoin.AfAt(facts, p, adjoin.AfDir()) != wm.WmLtr() {
+				side = 1 - side
+			}
+			return side
+		}
+		p = rdBoxParent(boxes, kids, p)
+	}
+	return side
+}
+
 func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, para int32, pp int32, pbfc int32, out *port.Cells) int32 {
 	// The rows one PLACEMENT `pp` of paragraph `para` contributes: the
 	// floats on its own page, read in its own frame and translated into
@@ -2381,7 +2404,7 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 							var fbx int32 = RdFpAt(placed, fp, RdFpInline())
 							var fby int32 = RdFpAt(placed, fp, RdFpBlock())
 							var ffrag int32 = RdFpAt(placed, fp, RdFpFrag())
-							var side int32 = blocklayout.BmAt(model, f, blocklayout.BmFloat()) - 1
+							var side int32 = rdFloatSide(boxes, kids, facts, model, f)
 							var mis int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineStart()))
 							var mie int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginInlineEnd()))
 							var mbs int32 = blocklayout.BlMargin(blocklayout.BmAt(model, f, blocklayout.BmMarginBlockStart()))
@@ -2517,22 +2540,37 @@ func RdParaBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids 
 	return RdBandsCount(out)
 }
 
-func RdParaFlts(bands *port.Cells, box int32, scratch *port.Cells) int32 {
+func RdParaFlts(bands *port.Cells, box int32, rtl int32, avail int32, scratch *port.Cells) int32 {
 	// One paragraph's float arena, filtered out of `rd-para-bands`'
 	// rows by box id -- `nome.floats`' own five cells per row, ready
 	// for `pa-lines-band` or any other `nome.floats` reader. EMPTY
 	// WHEN NOTHING MATCHES, which is every paragraph today: `bands`
 	// has no rows until something calls `rd-para-bands` from the page
 	// path, and S4 is what does that. Answers how many it copied.
+	//
+	// AND IN THE PARAGRAPH'S OWN DIRECTION (D1018). The rows are
+	// physical -- side and extents both -- and `nome.floats` measures
+	// from the START edge, so a paragraph whose `rtl` is 1 takes each
+	// row mirrored across its content width `avail`, its side swapped
+	// with it. The side was the float's container's logical one, and
+	// the host mirrored only the extents, so an `ltr` paragraph in an
+	// `rtl` container read a `float: left` as an END float at its
+	// left edge -- a band of no width -- and dropped every line below.
 	port.CellsDrop(scratch, 0)
 	var n int32 = RdBandsCount(bands)
 	var i int32 = 0
 	var got int32 = 0
 	for i < n {
 		if RdBandsAt(bands, i, RdBandsPara()) == box {
-			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsSide()))
-			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineStart()))
-			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineEnd()))
+			if rtl == 0 {
+				port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsSide()))
+				port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineStart()))
+				port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineEnd()))
+			} else {
+				port.CellsPush(scratch, 1-RdBandsAt(bands, i, RdBandsSide()))
+				port.CellsPush(scratch, avail-RdBandsAt(bands, i, RdBandsInlineEnd()))
+				port.CellsPush(scratch, avail-RdBandsAt(bands, i, RdBandsInlineStart()))
+			}
 			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsBlockStart()))
 			port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsBlockEnd()))
 			got += 1

@@ -1582,19 +1582,11 @@ public final class Document {
             // asked of a banded paragraph.
             nome.Port.Cells flts = nome.Port.newCells();
             nome.Port.Cells spots = nome.Port.newCells();
-            boolean banded = bands != null && nome.Round.rdParaFlts(bands, b, flts) > 0;
+            boolean banded = bands != null
+                && nome.Round.rdParaFlts(bands, b, textAlign(el)[1], avail, flts) > 0;
             if (banded) {
-                // THE BANDS ARE PHYSICAL (`rdParaBands` reads `placed`), and
-                // `nome.floats` measures from the START edge -- the right one in
-                // right-to-left text -- so each is mirrored across the column.
-                if (textAlign(el)[1] == 1) {
-                    for (int f = 0; f < nome.Port.cellsLen(flts) / 5; f++) {
-                        int lo = nome.Port.cellsAt(flts, f * 5 + 1);
-                        int hi = nome.Port.cellsAt(flts, f * 5 + 2);
-                        nome.Port.cellsSet(flts, f * 5 + 1, avail - hi);
-                        nome.Port.cellsSet(flts, f * 5 + 2, avail - lo);
-                    }
-                }
+                // THE BANDS ARE PHYSICAL; `rdParaFlts` mirrors them, side and
+                // extents, by the paragraph's own direction (D1018).
                 count = nome.Para.paLinesBand(cps, buf, avail, out, indent, flts, spots, 0, lh);
             }
             // AND `hyphens` (D894); the Go host's comment has the rest.

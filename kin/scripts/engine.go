@@ -7764,6 +7764,29 @@ func main() {
 			check("and balanced, a paragraph after a 60px block goes whole to column two at 60px",
 				paged(mc("column-count:2"+mtx, `<div style="height:60px;background-color:#00ff00"></div>`+mp(2, ""))),
 				"F0,0 G6400,995 G6400,2275")
+			// --- A PARAGRAPH WHOSE DIRECTION DIFFERS FROM ITS FLOAT'S
+			// CONTAINER'S (D1018). The bands' side was the float's logical
+			// side in the CONTAINER's direction while their extents were
+			// mirrored by the PARAGRAPH's, so an ltr paragraph in an rtl
+			// container read a `float: left` as an end float at its left
+			// edge and dropped below it (`F0,0 G0,3555`); the mirror case,
+			// an rtl paragraph in an ltr container with `float: right`, did
+			// the same (`F19200,0 G21040,3555`).
+			dfl := func(dir, side, pdir string) string {
+				return `<div style="` + dir + `width:400px` + mtx + `"><div style="float:` + side +
+					`;width:100px;height:40px;background-color:#00ff00"></div><div style="` + pdir + `">aaaaaaaa</div></div>`
+			}
+			check("an ltr paragraph in an rtl container wraps a float:left beside it",
+				paged(dfl("direction:rtl;", "left", "direction:ltr")), "F0,0 G6400,995")
+			check("and an rtl paragraph in an ltr container wraps a float:right beside it",
+				paged(dfl("", "right", "direction:rtl")), "F19200,0 G14640,995")
+			check("and an rtl paragraph in an rtl container beside float:right (the control)",
+				paged(dfl("direction:rtl;", "right", "")), "F19200,0 G14640,995")
+			check("and an ltr paragraph in an ltr container beside float:left (the control)",
+				paged(dfl("", "left", "")), "F0,0 G6400,995")
+			check("and an ltr paragraph in an rtl multicol container wraps its column's float:left",
+				paged(`<div style="direction:rtl;width:400px;column-count:2;column-gap:0`+mtx+`"><div style="float:left;width:100px;height:40px;background-color:#00ff00"></div><div style="direction:ltr">aaaaaaaa</div></div>`),
+				"F12800,0 G19200,995")
 			// --- TEXT DIRECTLY IN A MULTICOL CONTAINER (D1016) is a paragraph
 			// child of it -- an anonymous block -- and breaks across the columns
 			// like one. Six lines balance three a column; it was three

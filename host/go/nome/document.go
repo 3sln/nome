@@ -4771,18 +4771,14 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 		// and the tab re-measure are the un-banded breaker's and are not
 		// asked of a banded paragraph.
 		flts, spots := port.NewCells(), port.NewCells()
-		banded := d.bands != nil && round.RdParaFlts(d.bands, b, flts) > 0
+		_, frtl := d.textAlign(el)
+		banded := d.bands != nil && round.RdParaFlts(d.bands, b, frtl, avail, flts) > 0
 		if banded {
 			// THE BANDS ARE PHYSICAL (`rd-para-bands` reads `placed`), and
 			// `nome.floats` measures from the START edge -- the right one in
-			// right-to-left text -- so each is mirrored across the column.
-			if _, rtl := d.textAlign(el); rtl == 1 {
-				for f := int32(0); f < port.CellsLen(flts)/5; f++ {
-					lo, hi := port.CellsAt(flts, f*5+1), port.CellsAt(flts, f*5+2)
-					port.CellsSet(flts, f*5+1, avail-hi)
-					port.CellsSet(flts, f*5+2, avail-lo)
-				}
-			}
+			// right-to-left text -- so `rd-para-flts` mirrors each across the
+			// column, its side with it, by the paragraph's OWN direction
+			// (D1018).
 			count = para.PaLinesBand(cps, buf, avail, out, indent, flts, spots,
 				0, lh)
 		}

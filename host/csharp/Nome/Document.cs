@@ -2374,19 +2374,11 @@ public sealed class Document {
             // asked of a banded paragraph.
             var flts = nome.Port.NewCells();
             var spots = nome.Port.NewCells();
-            bool banded = Bands != null && nome.Round.RdParaFlts(Bands, b, flts) > 0;
+            bool banded = Bands != null
+                && nome.Round.RdParaFlts(Bands, b, TextAlign(el)[1], avail, flts) > 0;
             if (banded) {
-                // THE BANDS ARE PHYSICAL (`RdParaBands` reads `placed`), and
-                // `nome.floats` measures from the START edge -- the right one in
-                // right-to-left text -- so each is mirrored across the column.
-                if (TextAlign(el)[1] == 1) {
-                    for (int f = 0; f < nome.Port.CellsLen(flts) / 5; f++) {
-                        int lo0 = nome.Port.CellsAt(flts, f * 5 + 1);
-                        int hi0 = nome.Port.CellsAt(flts, f * 5 + 2);
-                        nome.Port.CellsSet(flts, f * 5 + 1, avail - hi0);
-                        nome.Port.CellsSet(flts, f * 5 + 2, avail - lo0);
-                    }
-                }
+                // THE BANDS ARE PHYSICAL; `RdParaFlts` mirrors them, side and
+                // extents, by the paragraph's own direction (D1018).
                 count = nome.Para.PaLinesBand(cps, buf, avail, outp, indent, flts, spots, 0, lh);
             }
             // AND `hyphens` (D894); the Go host's comment has the rest.

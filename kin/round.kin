@@ -2493,6 +2493,26 @@
 (defn ^:pub ^I32 rd-bands-at [^Cells bands ^I32 i ^I32 field]
   (return (cells-at bands (+ (* i (rd-bands-stride)) field))))
 
+(defn ^I32 rd-float-side [^Cells boxes ^Cells kids ^Cells facts ^Cells model
+                          ^I32 f]
+  (comment "Float `f`'s PHYSICAL side, nought line-left and one line-right")
+  (comment "(D1018). `bm-float` is logical -- start or end -- in the")
+  (comment "direction of the box whose walk placed it (D1008 encodes it so,")
+  (comment "`bl-flush` decodes it so, D1007): its nearest ancestor that is")
+  (comment "not inline-level, the walking block for a block float and the")
+  (comment "paragraph for an inline one. Read back by THAT box's `af-dir`,")
+  (comment "the side is the one the float was drawn on, whatever the")
+  (comment "direction of the paragraph it bands.")
+  (let [^:mut ^I32 side (- (bm-at model f (bm-float)) 1)
+        ^:mut ^I32 p (rd-box-parent boxes kids f)]
+    (while (>= p 0)
+      (do (if (!= (bx-at boxes p (bf-outer)) (ot-inline))
+            (do (if (!= (af-at facts p (af-dir)) (wm-ltr))
+                  (set side (- 1 side)))
+                (return side)))
+          (set p (rd-box-parent boxes kids p))))
+    (return side)))
+
 (defn ^I32 rd-para-bands-at [^Cells frags ^Cells placed ^Cells boxes
                             ^Cells kids ^Cells facts ^Cells model
                             ^Cells windows ^I32 para ^I32 pp ^I32 pbfc
@@ -2536,7 +2556,7 @@
                     (let [^I32 fbx (rd-fp-at placed fp (rd-fp-inline))
                           ^I32 fby (rd-fp-at placed fp (rd-fp-block))
                           ^I32 ffrag (rd-fp-at placed fp (rd-fp-frag))
-                          ^I32 side (- (bm-at model f (bm-float)) 1)
+                          ^I32 side (rd-float-side boxes kids facts model f)
                           ^I32 mis (bl-margin (bm-at model f
                                                      (bm-margin-inline-start)))
                           ^I32 mie (bl-margin (bm-at model f
@@ -2652,24 +2672,43 @@
           (set p (+ p 1))))
     (return (rd-bands-count out))))
 
-(defn ^:pub ^I32 rd-para-flts [^Cells bands ^I32 box ^:mut ^Cells scratch]
+(defn ^:pub ^I32 rd-para-flts [^Cells bands ^I32 box ^I32 rtl ^I32 avail
+                               ^:mut ^Cells scratch]
   (comment "One paragraph's float arena, filtered out of `rd-para-bands`'")
   (comment "rows by box id -- `nome.floats`' own five cells per row, ready")
   (comment "for `pa-lines-band` or any other `nome.floats` reader. EMPTY")
   (comment "WHEN NOTHING MATCHES, which is every paragraph today: `bands`")
   (comment "has no rows until something calls `rd-para-bands` from the page")
   (comment "path, and S4 is what does that. Answers how many it copied.")
+  (comment "")
+  (comment "AND IN THE PARAGRAPH'S OWN DIRECTION (D1018). The rows are")
+  (comment "physical -- side and extents both -- and `nome.floats` measures")
+  (comment "from the START edge, so a paragraph whose `rtl` is 1 takes each")
+  (comment "row mirrored across its content width `avail`, its side swapped")
+  (comment "with it. The side was the float's container's logical one, and")
+  (comment "the host mirrored only the extents, so an `ltr` paragraph in an")
+  (comment "`rtl` container read a `float: left` as an END float at its")
+  (comment "left edge -- a band of no width -- and dropped every line below.")
   (cells-drop scratch 0)
   (let [^I32 n (rd-bands-count bands)
         ^:mut ^I32 i 0
         ^:mut ^I32 got 0]
     (while (< i n)
       (do (if (== (rd-bands-at bands i (rd-bands-para)) box)
-            (do (cells-push scratch (rd-bands-at bands i (rd-bands-side)))
-                (cells-push scratch
-                            (rd-bands-at bands i (rd-bands-inline-start)))
-                (cells-push scratch
-                            (rd-bands-at bands i (rd-bands-inline-end)))
+            (do (if (== rtl 0)
+                  (do (cells-push scratch (rd-bands-at bands i (rd-bands-side)))
+                      (cells-push scratch
+                                  (rd-bands-at bands i (rd-bands-inline-start)))
+                      (cells-push scratch
+                                  (rd-bands-at bands i (rd-bands-inline-end))))
+                  (do (cells-push scratch
+                                  (- 1 (rd-bands-at bands i (rd-bands-side))))
+                      (cells-push scratch
+                                  (- avail (rd-bands-at bands i
+                                                        (rd-bands-inline-end))))
+                      (cells-push scratch
+                                  (- avail (rd-bands-at bands i
+                                                        (rd-bands-inline-start))))))
                 (cells-push scratch
                             (rd-bands-at bands i (rd-bands-block-start)))
                 (cells-push scratch

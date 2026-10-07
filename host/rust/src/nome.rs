@@ -6631,21 +6631,12 @@ impl Document {
             // asked of a banded paragraph.
             let mut flts = port::Cells::new();
             let mut spots = port::Cells::new();
+            let (_, frtl) = self.text_align(el);
             let banded = tbands.is_some()
-                && round::rd_para_flts(tbands.as_mut().unwrap(), b, &mut flts) > 0;
+                && round::rd_para_flts(tbands.as_mut().unwrap(), b, frtl, avail, &mut flts) > 0;
             if banded {
-                // THE BANDS ARE PHYSICAL (`rd_para_bands` reads `placed`), and
-                // `nome.floats` measures from the START edge -- the right one in
-                // right-to-left text -- so each is mirrored across the column.
-                let (_, rtl) = self.text_align(el);
-                if rtl == 1 {
-                    for f in 0..(port::cells_len(&flts) / 5) {
-                        let lo = port::cells_at(&flts, f * 5 + 1);
-                        let hi = port::cells_at(&flts, f * 5 + 2);
-                        port::cells_set(&mut flts, f * 5 + 1, avail - hi);
-                        port::cells_set(&mut flts, f * 5 + 2, avail - lo);
-                    }
-                }
+                // THE BANDS ARE PHYSICAL; `rd_para_flts` mirrors them, side
+                // and extents, by the paragraph's own direction (D1018).
                 count = para::pa_lines_band(&mut cps, &mut buf, avail, &mut out, indent,
                                             &mut flts, &mut spots, 0, lh);
             }

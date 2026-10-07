@@ -2209,6 +2209,28 @@ public static class Round {
     public static int RdBandsAt(nome.Port.Cells bands, int i, int field) {
         return nome.Port.CellsAt(bands, (i * RdBandsStride()) + field);
     }
+    internal static int RdFloatSide(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int f) {
+        // Float `f`'s PHYSICAL side, nought line-left and one line-right
+        // (D1018). `bm-float` is logical -- start or end -- in the
+        // direction of the box whose walk placed it (D1008 encodes it so,
+        // `bl-flush` decodes it so, D1007): its nearest ancestor that is
+        // not inline-level, the walking block for a block float and the
+        // paragraph for an inline one. Read back by THAT box's `af-dir`,
+        // the side is the one the float was drawn on, whatever the
+        // direction of the paragraph it bands.
+        int side = Blocklayout.BmAt(model, f, Blocklayout.BmFloat()) - 1;
+        int p = RdBoxParent(boxes, kids, f);
+        while (p >= 0) {
+            if (Boxtree.BxAt(boxes, p, Boxtree.BfOuter()) != Display.OtInline()) {
+                if (Adjoin.AfAt(facts, p, Adjoin.AfDir()) != Wm.WmLtr()) {
+                    side = 1 - side;
+                }
+                return side;
+            }
+            p = RdBoxParent(boxes, kids, p);
+        }
+        return side;
+    }
     internal static int RdParaBandsAt(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells windows, int para, int pp, int pbfc, nome.Port.Cells @out) {
         // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
         // floats on its own page, read in its own frame and translated into
@@ -2246,7 +2268,7 @@ public static class Round {
                                 int fbx = RdFpAt(placed, fp, RdFpInline());
                                 int fby = RdFpAt(placed, fp, RdFpBlock());
                                 int ffrag = RdFpAt(placed, fp, RdFpFrag());
-                                int side = Blocklayout.BmAt(model, f, Blocklayout.BmFloat()) - 1;
+                                int side = RdFloatSide(boxes, kids, facts, model, f);
                                 int mis = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineStart()));
                                 int mie = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginInlineEnd()));
                                 int mbs = Blocklayout.BlMargin(Blocklayout.BmAt(model, f, Blocklayout.BmMarginBlockStart()));
@@ -2379,22 +2401,37 @@ public static class Round {
         }
         return RdBandsCount(@out);
     }
-    public static int RdParaFlts(nome.Port.Cells bands, int box, nome.Port.Cells scratch) {
+    public static int RdParaFlts(nome.Port.Cells bands, int box, int rtl, int avail, nome.Port.Cells scratch) {
         // One paragraph's float arena, filtered out of `rd-para-bands`'
         // rows by box id -- `nome.floats`' own five cells per row, ready
         // for `pa-lines-band` or any other `nome.floats` reader. EMPTY
         // WHEN NOTHING MATCHES, which is every paragraph today: `bands`
         // has no rows until something calls `rd-para-bands` from the page
         // path, and S4 is what does that. Answers how many it copied.
+        // 
+        // AND IN THE PARAGRAPH'S OWN DIRECTION (D1018). The rows are
+        // physical -- side and extents both -- and `nome.floats` measures
+        // from the START edge, so a paragraph whose `rtl` is 1 takes each
+        // row mirrored across its content width `avail`, its side swapped
+        // with it. The side was the float's container's logical one, and
+        // the host mirrored only the extents, so an `ltr` paragraph in an
+        // `rtl` container read a `float: left` as an END float at its
+        // left edge -- a band of no width -- and dropped every line below.
         nome.Port.CellsDrop(scratch, 0);
         int n = RdBandsCount(bands);
         int i = 0;
         int got = 0;
         while (i < n) {
             if (RdBandsAt(bands, i, RdBandsPara()) == box) {
-                nome.Port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsSide()));
-                nome.Port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineStart()));
-                nome.Port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineEnd()));
+                if (rtl == 0) {
+                    nome.Port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsSide()));
+                    nome.Port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineStart()));
+                    nome.Port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsInlineEnd()));
+                } else {
+                    nome.Port.CellsPush(scratch, 1 - RdBandsAt(bands, i, RdBandsSide()));
+                    nome.Port.CellsPush(scratch, avail - RdBandsAt(bands, i, RdBandsInlineEnd()));
+                    nome.Port.CellsPush(scratch, avail - RdBandsAt(bands, i, RdBandsInlineStart()));
+                }
                 nome.Port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsBlockStart()));
                 nome.Port.CellsPush(scratch, RdBandsAt(bands, i, RdBandsBlockEnd()));
                 got += 1;

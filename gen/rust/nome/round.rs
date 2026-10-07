@@ -2226,6 +2226,28 @@ pub fn rd_bands_count(bands: &mut crate::port::Cells) -> i32 {
 pub fn rd_bands_at(bands: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
     return crate::port::cells_at(bands, (i * rd_bands_stride()) + field);
 }
+pub(crate) fn rd_float_side(boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, f: i32) -> i32 {
+    // Float `f`'s PHYSICAL side, nought line-left and one line-right
+    // (D1018). `bm-float` is logical -- start or end -- in the
+    // direction of the box whose walk placed it (D1008 encodes it so,
+    // `bl-flush` decodes it so, D1007): its nearest ancestor that is
+    // not inline-level, the walking block for a block float and the
+    // paragraph for an inline one. Read back by THAT box's `af-dir`,
+    // the side is the one the float was drawn on, whatever the
+    // direction of the paragraph it bands.
+    let mut side: i32 = bm_at(model, f, bm_float()) - 1;
+    let mut p: i32 = rd_box_parent(boxes, kids, f);
+    while p >= 0 {
+        if bx_at(boxes, p, bf_outer()) != ot_inline() {
+            if af_at(facts, p, af_dir()) != wm_ltr() {
+                side = 1 - side;
+            }
+            return side;
+        }
+        p = rd_box_parent(boxes, kids, p);
+    }
+    return side;
+}
 pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, para: i32, pp: i32, pbfc: i32, mut out: &mut crate::port::Cells) -> i32 {
     // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
     // floats on its own page, read in its own frame and translated into
@@ -2263,7 +2285,7 @@ pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crat
                             let fbx: i32 = rd_fp_at(placed, fp, rd_fp_inline());
                             let fby: i32 = rd_fp_at(placed, fp, rd_fp_block());
                             let ffrag: i32 = rd_fp_at(placed, fp, rd_fp_frag());
-                            let side: i32 = bm_at(model, f, bm_float()) - 1;
+                            let side: i32 = rd_float_side(boxes, kids, facts, model, f);
                             let mis: i32 = bl_margin(bm_at(model, f, bm_margin_inline_start()));
                             let mie: i32 = bl_margin(bm_at(model, f, bm_margin_inline_end()));
                             let mbs: i32 = bl_margin(bm_at(model, f, bm_margin_block_start()));
@@ -2396,22 +2418,37 @@ pub fn rd_para_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::C
     }
     return rd_bands_count(out);
 }
-pub fn rd_para_flts(bands: &mut crate::port::Cells, r#box: i32, mut scratch: &mut crate::port::Cells) -> i32 {
+pub fn rd_para_flts(bands: &mut crate::port::Cells, r#box: i32, rtl: i32, avail: i32, mut scratch: &mut crate::port::Cells) -> i32 {
     // One paragraph's float arena, filtered out of `rd-para-bands`'
     // rows by box id -- `nome.floats`' own five cells per row, ready
     // for `pa-lines-band` or any other `nome.floats` reader. EMPTY
     // WHEN NOTHING MATCHES, which is every paragraph today: `bands`
     // has no rows until something calls `rd-para-bands` from the page
     // path, and S4 is what does that. Answers how many it copied.
+    // 
+    // AND IN THE PARAGRAPH'S OWN DIRECTION (D1018). The rows are
+    // physical -- side and extents both -- and `nome.floats` measures
+    // from the START edge, so a paragraph whose `rtl` is 1 takes each
+    // row mirrored across its content width `avail`, its side swapped
+    // with it. The side was the float's container's logical one, and
+    // the host mirrored only the extents, so an `ltr` paragraph in an
+    // `rtl` container read a `float: left` as an END float at its
+    // left edge -- a band of no width -- and dropped every line below.
     crate::port::cells_drop(scratch, 0);
     let n: i32 = rd_bands_count(bands);
     let mut i: i32 = 0;
     let mut got: i32 = 0;
     while i < n {
         if rd_bands_at(bands, i, rd_bands_para()) == r#box {
-            crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_side()));
-            crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_inline_start()));
-            crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_inline_end()));
+            if rtl == 0 {
+                crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_side()));
+                crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_inline_start()));
+                crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_inline_end()));
+            } else {
+                crate::port::cells_push(scratch, 1 - rd_bands_at(bands, i, rd_bands_side()));
+                crate::port::cells_push(scratch, avail - rd_bands_at(bands, i, rd_bands_inline_end()));
+                crate::port::cells_push(scratch, avail - rd_bands_at(bands, i, rd_bands_inline_start()));
+            }
             crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_block_start()));
             crate::port::cells_push(scratch, rd_bands_at(bands, i, rd_bands_block_end()));
             got += 1;

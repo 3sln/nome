@@ -3091,16 +3091,24 @@
                1 "and asking twice answers the same count")
     ;; `rd-para-flts` FILTERS BY BOX, into `nome.floats`' own five cells a
     ;; row -- ready for `pa-lines-band` with no conversion of its own.
-    (assert-eq (rd-para-flts out 7 scratch) 1 "one float for the paragraph")
+    (assert-eq (rd-para-flts out 7 0 0 scratch) 1 "one float for the paragraph")
     (assert-eq (cells-at scratch 0) 0 "the side")
     (assert-eq (cells-at scratch 1) 65 "inline-start")
     (assert-eq (cells-at scratch 2) 125 "inline-end")
     (assert-eq (cells-at scratch 3) 42 "block-start")
     (assert-eq (cells-at scratch 4) 77 "block-end")
+    ;; AND IN AN rtl PARAGRAPH (D1018) the row is mirrored across its
+    ;; content width, extents AND side: a line-left float 65..125 in 300 is
+    ;; an END float 175..235 from the right-hand start edge.
+    (assert-eq (rd-para-flts out 7 1 300 scratch) 1 "one float, rtl")
+    (assert-eq (cells-at scratch 0) 1 "the side swapped")
+    (assert-eq (cells-at scratch 1) 175 "inline-start from the right")
+    (assert-eq (cells-at scratch 2) 235 "inline-end from the right")
+    (assert-eq (cells-at scratch 3) 42 "block-start unchanged")
     ;; AND EMPTY FOR A BOX THAT IS NOT A PARAGRAPH `rd-para-bands` BANDED --
     ;; which is EVERY BOX TODAY, since nothing calls it from the page path
     ;; yet: the old, un-banded text pass runs byte for byte.
-    (assert-eq (rd-para-flts out 3 scratch) 0
+    (assert-eq (rd-para-flts out 3 0 0 scratch) 0
                "a float itself has no bands of its own")
     (assert-eq (cells-len scratch) 0 "and its scratch arena comes back empty")
     ;; S4: THE DIGEST the loop pushes onto the settle state -- nought for a
