@@ -3516,6 +3516,14 @@ public static class Blocklayout {
         if (Adjoin.AfAt(facts, box, Adjoin.AfDir()) != Wm.WmLtr()) {
             rtl = 1;
         }
+        // A COLUMN IS THE FRAGMENTAINER ITS FLOATS SEE: the page-room cell
+        // is the column height while the columns are walked, so a float
+        // that does not fit the rest of a column goes to the next column's
+        // top, and one taller than a column stays and overflows it (D986's
+        // rules, a column for a page).
+        if (h != Lu.LuNone()) {
+            BlTokSet(tokens, nb, h);
+        }
         while (going == 1) {
             int croom = h;
             int fm = Fragment.FrCount(frags);
@@ -3576,11 +3584,11 @@ public static class Blocklayout {
                         }
                     }
                 }
+                // A DEFERRED FLOAT'S MARKER is its own cell too:
+                // the next column's walk places it at its top.
                 if (rb < nb) {
-                    if (rs != Fragment.FrDeferred()) {
-                        if (nome.Port.CellsAt(tokens, rb) != rs) {
-                            BlTokSet(tokens, rb, rs);
-                        }
+                    if (nome.Port.CellsAt(tokens, rb) != rs) {
+                        BlTokSet(tokens, rb, rs);
                     }
                 }
                 r += 1;

@@ -2617,8 +2617,15 @@ impl Engine {
             let mut rplaced = port::Cells::new();
             round::rd_placements(&mut frags, &mut links, &mut pagefrags, &mut sizes,
                                  m.inline, m.next_room, &mut rplaced);
+            // READ THROUGH EACH PLACEMENT'S WINDOW (D1015): a paragraph split
+            // across columns has pieces side by side on one page.
+            let mut rwindows = port::Cells::new();
+            round::rd_line_windows(&mut frags, &mut rplaced, &mut lines, &mut heights,
+                                   &mut model, &mut brk, &mut port::Cells::new(),
+                                   &mut rwindows);
             round::rd_para_bands(&mut frags, &mut rplaced, &mut boxes, &mut kids,
-                                 &mut facts, &mut model, &mut lines, &mut bands);
+                                 &mut facts, &mut model, &mut lines, &mut rwindows,
+                                 &mut bands);
             round::rd_push_band_digests(&mut bands, boxtree::bx_count(&mut boxes),
                                         &mut state);
             if width == 0 {

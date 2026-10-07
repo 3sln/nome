@@ -2493,9 +2493,102 @@
 (defn ^:pub ^I32 rd-bands-at [^Cells bands ^I32 i ^I32 field]
   (return (cells-at bands (+ (* i (rd-bands-stride)) field))))
 
+(defn ^I32 rd-para-bands-at [^Cells frags ^Cells placed ^Cells boxes
+                            ^Cells kids ^Cells facts ^Cells model
+                            ^Cells windows ^I32 para ^I32 pp ^I32 pbfc
+                            ^:mut ^Cells out]
+  (comment "The rows one PLACEMENT `pp` of paragraph `para` contributes: the")
+  (comment "floats on its own page, read in its own frame and translated into")
+  (comment "the WHOLE paragraph's content box, where its text was broken.")
+  (comment "")
+  (comment "A SPLIT PARAGRAPH IS READ PLACEMENT BY PLACEMENT (D1015): a")
+  (comment "column's piece of it sits elsewhere on the same page as the")
+  (comment "previous column's, so the float beside one is not beside the")
+  (comment "other. Through its window (D987, `rd-line-windows`), placement")
+  (comment "`pp`'s block offset y is the whole box's y + shift, a float is")
+  (comment "kept only where it meets the window's band of lines, clipped to")
+  (comment "it, and only where it meets the piece's content box across the")
+  (comment "inline axis -- a float entirely beside a piece cannot shorten a")
+  (comment "line of it (`fl-band-*` would read a start float past the end, or")
+  (comment "an end float before the start, as filling the whole line).")
+  (let [^I32 ppage (rd-fp-at placed pp (rd-fp-page))
+        ^I32 pfrag (rd-fp-at placed pp (rd-fp-frag))
+        ^I32 pbx (rd-fp-at placed pp (rd-fp-inline))
+        ^I32 pby (rd-fp-at placed pp (rd-fp-block))
+        ^I32 eb (bm-at model para (bm-edges-block-start))
+        ^I32 pcx (+ pbx (bm-at model para (bm-edges-inline-start)))
+        ^I32 pcy (+ (+ pby (rd-lw-at windows pp (rd-lw-shift))) eb)
+        ^I32 pwidth (- (fr-at frags pfrag (ff-inline-size))
+                       (+ (bm-at model para (bm-edges-inline-start))
+                          (bm-at model para (bm-edges-inline-end))))
+        ^I32 windowed (rd-lw-at windows pp (rd-lw-to))
+        ^I32 nboxes (bx-count boxes)
+        ^I32 pheight (- (fr-at frags pfrag (ff-block-size))
+                        (+ eb (bm-at model para (bm-edges-block-end))))
+        ^:mut ^I32 f 0]
+    (while (< f nboxes)
+      (do (if (== (rd-is-float facts model f) 1)
+            (if (== (rd-precedes boxes kids f para) 1)
+             (if (== (rd-bfc-of boxes kids facts f) pbfc)
+              (let [^I32 fp (rd-first-placement placed f)]
+                (if (>= fp 0)
+                  (if (== (rd-fp-at placed fp (rd-fp-page)) ppage)
+                    (let [^I32 fbx (rd-fp-at placed fp (rd-fp-inline))
+                          ^I32 fby (rd-fp-at placed fp (rd-fp-block))
+                          ^I32 ffrag (rd-fp-at placed fp (rd-fp-frag))
+                          ^I32 side (- (bm-at model f (bm-float)) 1)
+                          ^I32 mis (bl-margin (bm-at model f
+                                                     (bm-margin-inline-start)))
+                          ^I32 mie (bl-margin (bm-at model f
+                                                     (bm-margin-inline-end)))
+                          ^I32 mbs (bl-margin (bm-at model f
+                                                     (bm-margin-block-start)))
+                          ^I32 mbe (bl-margin (bm-at model f
+                                                     (bm-margin-block-end)))
+                          ^I32 fw (fr-at frags ffrag (ff-inline-size))
+                          ^I32 fh (fr-at frags ffrag (ff-block-size))
+                          ^I32 is (- (- fbx mis) pcx)
+                          ^I32 ie (- (+ (+ fbx fw) mie) pcx)
+                          ^:mut ^I32 bs (- (- fby mbs) pcy)
+                          ^:mut ^I32 be (- (+ (+ fby fh) mbe) pcy)
+                          ^:mut ^I32 keep 0]
+                      (if (!= bs be)
+                        (if (> ie 0)
+                          (if (< is pwidth)
+                            (set keep 1))))
+                      (if (< windowed 0)
+                        (if (== keep 1)
+                          (do (if (<= be 0)
+                                (set keep 0))
+                              (if (>= bs pheight)
+                                (set keep 0)))))
+                      (if (>= windowed 0)
+                        (if (== keep 1)
+                          (let [^I32 low (rd-lw-at windows pp (rd-lw-low))
+                                ^I32 high (rd-lw-at windows pp (rd-lw-high))]
+                            (if (<= be 0)
+                              (set keep 0))
+                            (if (!= low (lu-none))
+                              (if (< bs (- low eb))
+                                (set bs (- low eb))))
+                            (if (!= high (- 0 (lu-none)))
+                              (if (> be (- high eb))
+                                (set be (- high eb))))
+                            (if (>= bs be)
+                              (set keep 0)))))
+                      (if (== keep 1)
+                        (do (cells-push out para)
+                            (cells-push out side)
+                            (cells-push out is)
+                            (cells-push out ie)
+                            (cells-push out bs)
+                            (cells-push out be))))))))))
+          (set f (+ f 1))))
+    (return 0)))
+
 (defn ^I32 rd-para-bands-one [^Cells frags ^Cells placed ^Cells boxes
                              ^Cells kids ^Cells facts ^Cells model
-                             ^I32 para ^:mut ^Cells out]
+                             ^Cells windows ^I32 para ^:mut ^Cells out]
   (comment "One paragraph's rows, appended to `out` -- see `rd-para-bands`")
   (comment "for the arena `out` ends up holding.")
   (comment "")
@@ -2519,72 +2612,43 @@
   (comment "and `f < para` alone would drop exactly the floats the paragraph")
   (comment "places. A float after the paragraph that is not inside it is")
   (comment "still dropped.")
-  (let [^I32 pp (rd-first-placement placed para)]
-    (if (< pp 0)
-      (return 0))
-    (let [^I32 ppage (rd-fp-at placed pp (rd-fp-page))
-          ^I32 pfrag (rd-fp-at placed pp (rd-fp-frag))
-          ^I32 pbx (rd-fp-at placed pp (rd-fp-inline))
-          ^I32 pby (rd-fp-at placed pp (rd-fp-block))
-          ^I32 pcx (+ pbx (bm-at model para (bm-edges-inline-start)))
-          ^I32 pcy (+ pby (bm-at model para (bm-edges-block-start)))
-          ^:mut ^I32 pbfc para
-          ^I32 nboxes (bx-count boxes)
-          ^I32 pheight (- (fr-at frags pfrag (ff-block-size))
-                          (+ (bm-at model para (bm-edges-block-start))
-                             (bm-at model para (bm-edges-block-end))))
-          ^:mut ^I32 f 0]
-      (if (== (af-at facts para (af-bfc)) 0)
-        (set pbfc (rd-bfc-of boxes kids facts para)))
-      (while (< f nboxes)
-        (do (if (== (rd-is-float facts model f) 1)
-              (if (== (rd-precedes boxes kids f para) 1)
-               (if (== (rd-bfc-of boxes kids facts f) pbfc)
-                (let [^I32 fp (rd-first-placement placed f)]
-                  (if (>= fp 0)
-                    (if (== (rd-fp-at placed fp (rd-fp-page)) ppage)
-                      (let [^I32 fbx (rd-fp-at placed fp (rd-fp-inline))
-                            ^I32 fby (rd-fp-at placed fp (rd-fp-block))
-                            ^I32 ffrag (rd-fp-at placed fp (rd-fp-frag))
-                            ^I32 side (- (bm-at model f (bm-float)) 1)
-                            ^I32 mis (bl-margin (bm-at model f
-                                                       (bm-margin-inline-start)))
-                            ^I32 mie (bl-margin (bm-at model f
-                                                       (bm-margin-inline-end)))
-                            ^I32 mbs (bl-margin (bm-at model f
-                                                       (bm-margin-block-start)))
-                            ^I32 mbe (bl-margin (bm-at model f
-                                                       (bm-margin-block-end)))
-                            ^I32 fw (fr-at frags ffrag (ff-inline-size))
-                            ^I32 fh (fr-at frags ffrag (ff-block-size))
-                            ^I32 is (- (- fbx mis) pcx)
-                            ^I32 ie (- (+ (+ fbx fw) mie) pcx)
-                            ^I32 bs (- (- fby mbs) pcy)
-                            ^I32 be (- (+ (+ fby fh) mbe) pcy)]
-                        (if (!= bs be)
-                          (if (> be 0)
-                            (if (< bs pheight)
-                              (do (cells-push out para)
-                                  (cells-push out side)
-                                  (cells-push out is)
-                                  (cells-push out ie)
-                                  (cells-push out bs)
-                                  (cells-push out be))))))))))))
-            (set f (+ f 1)))))
+  (comment "")
+  (comment "EVERY PLACEMENT WITH A WINDOW, and the first one always: a")
+  (comment "paragraph that did not break has one placement and no window, and")
+  (comment "a later placement with none is one no window arena describes.")
+  (let [^I32 n (rd-fp-count placed)
+        ^:mut ^I32 pbfc para
+        ^:mut ^I32 seen 0
+        ^:mut ^I32 pp 0]
+    (if (== (af-at facts para (af-bfc)) 0)
+      (set pbfc (rd-bfc-of boxes kids facts para)))
+    (while (< pp n)
+      (do (if (== (rd-fp-at placed pp (rd-fp-box)) para)
+            (do (if (== seen 0)
+                  (rd-para-bands-at frags placed boxes kids facts model windows
+                                    para pp pbfc out)
+                  (if (>= (rd-lw-at windows pp (rd-lw-to)) 0)
+                    (rd-para-bands-at frags placed boxes kids facts model
+                                      windows para pp pbfc out)))
+                (set seen 1)))
+          (set pp (+ pp 1))))
     (return 0)))
 
 (defn ^:pub ^I32 rd-para-bands [^Cells frags ^Cells placed ^Cells boxes
                                 ^Cells kids ^Cells facts ^Cells model
-                                ^Cells lines ^:mut ^Cells out]
-  (comment "Every paragraph's float bands, post-layout and dormant (P3.13")
-  (comment "S3) -- see the design note above `rd-box-parent` for the arena")
-  (comment "`out` holds. Answers the row count.")
+                                ^Cells lines ^Cells windows ^:mut ^Cells out]
+  (comment "Every paragraph's float bands, post-layout (P3.13 S3) -- see the")
+  (comment "design note above `rd-box-parent` for the arena `out` holds.")
+  (comment "`windows` is `rd-line-windows`' for the same `placed` (an empty")
+  (comment "one reads every paragraph at its first placement only). Answers")
+  (comment "the row count.")
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
         ^:mut ^I32 p 0]
     (while (< p n)
       (do (if (> (bl-line-count lines p) 0)
-            (rd-para-bands-one frags placed boxes kids facts model p out))
+            (rd-para-bands-one frags placed boxes kids facts model windows p
+                               out))
           (set p (+ p 1))))
     (return (rd-bands-count out))))
 

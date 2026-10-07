@@ -4030,6 +4030,13 @@
         ^:mut ^I32 rtl 0]
     (if (!= (af-at facts box (af-dir)) (wm-ltr))
       (set rtl 1))
+    (comment "A COLUMN IS THE FRAGMENTAINER ITS FLOATS SEE: the page-room cell")
+    (comment "is the column height while the columns are walked, so a float")
+    (comment "that does not fit the rest of a column goes to the next column's")
+    (comment "top, and one taller than a column stays and overflows it (D986's")
+    (comment "rules, a column for a page).")
+    (if (!= h (lu-none))
+      (bl-tok-set tokens nb h))
     (while (== going 1)
       (let [^:mut ^I32 croom h
             ^I32 fm (fr-count frags)]
@@ -4087,10 +4094,11 @@
                                                   (bk-type-column) 0)
                                   (bk-no))
                             (set illegal 1))))))
+                  (comment "A DEFERRED FLOAT'S MARKER is its own cell too:")
+                  (comment "the next column's walk places it at its top.")
                   (if (< rb nb)
-                    (if (!= rs (fr-deferred))
-                      (if (!= (cells-at tokens rb) rs)
-                        (bl-tok-set tokens rb rs)))))
+                    (if (!= (cells-at tokens rb) rs)
+                      (bl-tok-set tokens rb rs))))
                 (set r (+ r 1))))
           (cells-drop links (* cfirst (fl-stride)))
           (cells-drop frags (* cf (fr-stride)))

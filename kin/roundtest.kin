@@ -2989,6 +2989,7 @@
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells placed (new-cells)
         ^Cells lines (new-cells) ^Cells out (new-cells)
+        ^Cells nowin (new-cells)
         ^Cells scratch (new-cells)]
     ;; kids: root's [1,2] at 0, containerA's [3,4,6,7,8] at 2, containerB's
     ;; [5] at 7.
@@ -3072,7 +3073,7 @@
               (do (cells-push lines 3) (cells-push lines 0))
               (do (cells-push lines 0) (cells-push lines 0)))
             (set b (+ b 1)))))
-    (assert-eq (rd-para-bands frags placed boxes kids facts model lines out)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin out)
                1 "only the float beside the paragraph survives every filter")
     (assert-eq (rd-bands-at out 0 (rd-bands-para)) 7 "tagged with the paragraph")
     (assert-eq (rd-bands-at out 0 (rd-bands-side)) 0 "the start side")
@@ -3086,7 +3087,7 @@
     (assert-eq (rd-bands-at out 0 (rd-bands-block-end)) 77 "")
     ;; AND ASKING TWICE ANSWERS THE SAME, the same law `rd-placements` keeps:
     ;; the arena is cleared first and not appended to.
-    (assert-eq (rd-para-bands frags placed boxes kids facts model lines out)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin out)
                1 "and asking twice answers the same count")
     ;; `rd-para-flts` FILTERS BY BOX, into `nome.floats`' own five cells a
     ;; row -- ready for `pa-lines-band` with no conversion of its own.
@@ -3108,14 +3109,14 @@
     (assert-eq (rd-bands-digest out 3) 0 "no bands digest to nought")
     (assert-eq (rd-bands-digest out 7) 926610 "and bands do not")
     (let [^Cells again (new-cells)]
-      (rd-para-bands frags placed boxes kids facts model lines again)
+      (rd-para-bands frags placed boxes kids facts model lines nowin again)
       (assert-eq (rd-bands-same out again) 1 "the same rows twice are the same"))
     (assert-eq (rd-bands-same out scratch) 0 "and not as an empty one")
     ;; AND A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT IS NOT
     ;; BANDED (S4 review): layout already kept its border box clear of the
     ;; float, so its lines would be narrowed twice.
     (af-set facts 7 (af-bfc) 1)
-    (assert-eq (rd-para-bands frags placed boxes kids facts model lines out)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin out)
                0 "a paragraph that roots its own context gets no bands")))
 
 ;; INLINE FLOATS S2: A PARAGRAPH IS BANDED BY THE FLOATS INSIDE IT. A root
@@ -3129,7 +3130,8 @@
   (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells placed (new-cells)
-        ^Cells lines (new-cells) ^Cells out (new-cells)]
+        ^Cells lines (new-cells) ^Cells out (new-cells)
+        ^Cells nowin (new-cells)]
     ;; kids: root's [1,2] at 0, the paragraph's [3,5] at 2, the inline
     ;; box's [4] at 4, the inline-block's [6] at 5.
     (cells-push kids 1) (cells-push kids 2)
@@ -3193,7 +3195,7 @@
             (set b (+ b 1)))))
     ;; AN ORDINARY PARAGRAPH: the float before it AND its own, not the
     ;; inline-block's (that one's root is the inline-block).
-    (assert-eq (rd-para-bands frags placed boxes kids facts model lines out)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin out)
                2 "the float before it and the one inside it")
     (assert-eq (rd-bands-at out 0 (rd-bands-side)) 0 "the outside float first")
     (assert-eq (rd-bands-at out 1 (rd-bands-para)) 2 "tagged with the paragraph")
@@ -3203,7 +3205,7 @@
     ;; A PARAGRAPH THAT ROOTS ITS OWN CONTEXT: only its own float -- not the
     ;; outside one layout already kept it clear of.
     (af-set facts 2 (af-bfc) 1)
-    (assert-eq (rd-para-bands frags placed boxes kids facts model lines out)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin out)
                1 "a flow-root paragraph is banded by its own float only")
     (assert-eq (rd-bands-at out 0 (rd-bands-side)) 1 "the end float inside it")
     (assert-eq (rd-bands-at out 0 (rd-bands-inline-start)) 250 "")

@@ -2766,6 +2766,7 @@ fn test_rd_para_bands_filters_by_order_page_bfc_and_overlap() {
     let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nowin: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(kids, 1);
     crate::port::cells_push(kids, 2);
@@ -2858,14 +2859,14 @@ fn test_rd_para_bands_filters_by_order_page_bfc_and_overlap() {
         }
         b += 1;
     }
-    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, out), 1, "only the float beside the paragraph survives every filter");
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "only the float beside the paragraph survives every filter");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_para()), 7, "tagged with the paragraph");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_side()), 0, "the start side");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_start()), 65, "the float's margin, not its border, edge");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_end()), 125, "");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_block_start()), 42, "");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_block_end()), 77, "");
-    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, out), 1, "and asking twice answers the same count");
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "and asking twice answers the same count");
     crate::port::assert_eq(rd_para_flts(out, 7, scratch), 1, "one float for the paragraph");
     crate::port::assert_eq(crate::port::cells_at(scratch, 0), 0, "the side");
     crate::port::assert_eq(crate::port::cells_at(scratch, 1), 65, "inline-start");
@@ -2877,11 +2878,11 @@ fn test_rd_para_bands_filters_by_order_page_bfc_and_overlap() {
     crate::port::assert_eq(rd_bands_digest(out, 3), 0, "no bands digest to nought");
     crate::port::assert_eq(rd_bands_digest(out, 7), 926610, "and bands do not");
     let again: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, again);
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, again);
     crate::port::assert_eq(rd_bands_same(out, again), 1, "the same rows twice are the same");
     crate::port::assert_eq(rd_bands_same(out, scratch), 0, "and not as an empty one");
     af_set(facts, 7, af_bfc(), 1);
-    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, out), 0, "a paragraph that roots its own context gets no bands");
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 0, "a paragraph that roots its own context gets no bands");
 }
 #[test]
 fn test_rd_para_bands_own_floats() {
@@ -2893,6 +2894,7 @@ fn test_rd_para_bands_own_floats() {
     let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nowin: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(kids, 1);
     crate::port::cells_push(kids, 2);
     crate::port::cells_push(kids, 3);
@@ -2962,14 +2964,14 @@ fn test_rd_para_bands_own_floats() {
         }
         b += 1;
     }
-    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, out), 2, "the float before it and the one inside it");
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 2, "the float before it and the one inside it");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_side()), 0, "the outside float first");
     crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_para()), 2, "tagged with the paragraph");
     crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_side()), 1, "its own end float");
     crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_inline_start()), 250, "");
     crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_block_start()), 10, "");
     af_set(facts, 2, af_bfc(), 1);
-    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, out), 1, "a flow-root paragraph is banded by its own float only");
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "a flow-root paragraph is banded by its own float only");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_side()), 1, "the end float inside it");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_start()), 250, "");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_end()), 300, "");

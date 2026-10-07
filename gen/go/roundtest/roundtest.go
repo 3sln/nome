@@ -2783,6 +2783,7 @@ func TestRdParaBandsFiltersByOrderPageBfcAndOverlap(t *testing.T) {
 	var placed *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
+	var nowin *port.Cells = port.NewCells()
 	var scratch *port.Cells = port.NewCells()
 	port.CellsPush(kids, 1)
 	port.CellsPush(kids, 2)
@@ -2875,14 +2876,14 @@ func TestRdParaBandsFiltersByOrderPageBfcAndOverlap(t *testing.T) {
 		}
 		b += 1
 	}
-	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, out), 1, "only the float beside the paragraph survives every filter")
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "only the float beside the paragraph survives every filter")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsPara()), 7, "tagged with the paragraph")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsSide()), 0, "the start side")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineStart()), 65, "the float's margin, not its border, edge")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineEnd()), 125, "")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsBlockStart()), 42, "")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsBlockEnd()), 77, "")
-	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, out), 1, "and asking twice answers the same count")
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "and asking twice answers the same count")
 	port.AssertEq(t, round.RdParaFlts(out, 7, scratch), 1, "one float for the paragraph")
 	port.AssertEq(t, port.CellsAt(scratch, 0), 0, "the side")
 	port.AssertEq(t, port.CellsAt(scratch, 1), 65, "inline-start")
@@ -2894,11 +2895,11 @@ func TestRdParaBandsFiltersByOrderPageBfcAndOverlap(t *testing.T) {
 	port.AssertEq(t, round.RdBandsDigest(out, 3), 0, "no bands digest to nought")
 	port.AssertEq(t, round.RdBandsDigest(out, 7), 926610, "and bands do not")
 	var again *port.Cells = port.NewCells()
-	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, again)
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, again)
 	port.AssertEq(t, round.RdBandsSame(out, again), 1, "the same rows twice are the same")
 	port.AssertEq(t, round.RdBandsSame(out, scratch), 0, "and not as an empty one")
 	adjoin.AfSet(facts, 7, adjoin.AfBfc(), 1)
-	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, out), 0, "a paragraph that roots its own context gets no bands")
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 0, "a paragraph that roots its own context gets no bands")
 }
 
 func TestRdParaBandsOwnFloats(t *testing.T) {
@@ -2910,6 +2911,7 @@ func TestRdParaBandsOwnFloats(t *testing.T) {
 	var placed *port.Cells = port.NewCells()
 	var lines *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
+	var nowin *port.Cells = port.NewCells()
 	port.CellsPush(kids, 1)
 	port.CellsPush(kids, 2)
 	port.CellsPush(kids, 3)
@@ -2979,14 +2981,14 @@ func TestRdParaBandsOwnFloats(t *testing.T) {
 		}
 		b += 1
 	}
-	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, out), 2, "the float before it and the one inside it")
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 2, "the float before it and the one inside it")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsSide()), 0, "the outside float first")
 	port.AssertEq(t, round.RdBandsAt(out, 1, round.RdBandsPara()), 2, "tagged with the paragraph")
 	port.AssertEq(t, round.RdBandsAt(out, 1, round.RdBandsSide()), 1, "its own end float")
 	port.AssertEq(t, round.RdBandsAt(out, 1, round.RdBandsInlineStart()), 250, "")
 	port.AssertEq(t, round.RdBandsAt(out, 1, round.RdBandsBlockStart()), 10, "")
 	adjoin.AfSet(facts, 2, adjoin.AfBfc(), 1)
-	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, out), 1, "a flow-root paragraph is banded by its own float only")
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "a flow-root paragraph is banded by its own float only")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsSide()), 1, "the end float inside it")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineStart()), 250, "")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineEnd()), 300, "")

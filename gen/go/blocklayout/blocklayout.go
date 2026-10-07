@@ -3748,6 +3748,14 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 	if adjoin.AfAt(facts, box, adjoin.AfDir()) != wm.WmLtr() {
 		rtl = 1
 	}
+	// A COLUMN IS THE FRAGMENTAINER ITS FLOATS SEE: the page-room cell
+	// is the column height while the columns are walked, so a float
+	// that does not fit the rest of a column goes to the next column's
+	// top, and one taller than a column stays and overflows it (D986's
+	// rules, a column for a page).
+	if h != lu.LuNone() {
+		BlTokSet(tokens, nb, h)
+	}
 	for going == 1 {
 		var croom int32 = h
 		var fm int32 = fragment.FrCount(frags)
@@ -3808,11 +3816,11 @@ func blMcRun(frags *port.Cells, links *port.Cells, results *port.Cells, struts *
 					}
 				}
 			}
+			// A DEFERRED FLOAT'S MARKER is its own cell too:
+			// the next column's walk places it at its top.
 			if rb < nb {
-				if rs != fragment.FrDeferred() {
-					if port.CellsAt(tokens, rb) != rs {
-						BlTokSet(tokens, rb, rs)
-					}
+				if port.CellsAt(tokens, rb) != rs {
+					BlTokSet(tokens, rb, rs)
 				}
 			}
 			r += 1

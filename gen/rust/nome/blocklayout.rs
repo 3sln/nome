@@ -3530,6 +3530,14 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
     if af_at(facts, r#box, af_dir()) != wm_ltr() {
         rtl = 1;
     }
+    // A COLUMN IS THE FRAGMENTAINER ITS FLOATS SEE: the page-room cell
+    // is the column height while the columns are walked, so a float
+    // that does not fit the rest of a column goes to the next column's
+    // top, and one taller than a column stays and overflows it (D986's
+    // rules, a column for a page).
+    if h != lu_none() {
+        bl_tok_set(tokens, nb, h);
+    }
     while going == 1 {
         let mut croom: i32 = h;
         let fm: i32 = fr_count(frags);
@@ -3590,11 +3598,11 @@ pub(crate) fn bl_mc_run(mut frags: &mut crate::port::Cells, mut links: &mut crat
                     }
                 }
             }
+            // A DEFERRED FLOAT'S MARKER is its own cell too:
+            // the next column's walk places it at its top.
             if rb < nb {
-                if rs != fr_deferred() {
-                    if crate::port::cells_at(tokens, rb) != rs {
-                        bl_tok_set(tokens, rb, rs);
-                    }
+                if crate::port::cells_at(tokens, rb) != rs {
+                    bl_tok_set(tokens, rb, rs);
                 }
             }
             r += 1;

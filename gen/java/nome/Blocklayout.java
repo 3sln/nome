@@ -3516,6 +3516,14 @@ public final class Blocklayout {
         if (Adjoin.afAt(facts, box, Adjoin.afDir()) != Wm.wmLtr()) {
             rtl = 1;
         }
+        // A COLUMN IS THE FRAGMENTAINER ITS FLOATS SEE: the page-room cell
+        // is the column height while the columns are walked, so a float
+        // that does not fit the rest of a column goes to the next column's
+        // top, and one taller than a column stays and overflows it (D986's
+        // rules, a column for a page).
+        if (h != Lu.luNone()) {
+            blTokSet(tokens, nb, h);
+        }
         while (going == 1) {
             int croom = h;
             int fm = Fragment.frCount(frags);
@@ -3576,11 +3584,11 @@ public final class Blocklayout {
                         }
                     }
                 }
+                // A DEFERRED FLOAT'S MARKER is its own cell too:
+                // the next column's walk places it at its top.
                 if (rb < nb) {
-                    if (rs != Fragment.frDeferred()) {
-                        if (nome.Port.cellsAt(tokens, rb) != rs) {
-                            blTokSet(tokens, rb, rs);
-                        }
+                    if (nome.Port.cellsAt(tokens, rb) != rs) {
+                        blTokSet(tokens, rb, rs);
                     }
                 }
                 r += 1;

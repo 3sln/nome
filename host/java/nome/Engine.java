@@ -538,8 +538,13 @@ public final class Engine {
             nome.Port.Cells rplaced = nome.Port.newCells();
             nome.Round.rdPlacements(frags, links, pagefrags, sizes, m.inline,
                 m.nextRoom, rplaced);
+            // READ THROUGH EACH PLACEMENT'S WINDOW (D1015): a paragraph split
+            // across columns has pieces side by side on one page.
+            nome.Port.Cells rwindows = nome.Port.newCells();
+            nome.Round.rdLineWindows(frags, rplaced, lines, heights, model, brk,
+                nome.Port.newCells(), rwindows);
             nome.Round.rdParaBands(frags, rplaced, d.boxesArena(), d.boxKidsArena(),
-                facts, model, lines, bands);
+                facts, model, lines, rwindows, bands);
             nome.Round.rdPushBandDigests(bands, nome.Boxtree.bxCount(d.boxesArena()),
                 state);
             if (width == 0) {

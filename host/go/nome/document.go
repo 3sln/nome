@@ -8822,8 +8822,13 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		rplaced := port.NewCells()
 		round.RdPlacements(frags, links, pagefrags, sizes, m.Inline, m.NextRoom,
 			rplaced)
+		// READ THROUGH EACH PLACEMENT'S WINDOW (D1015): a paragraph split
+		// across columns has pieces side by side on one page.
+		rwindows := port.NewCells()
+		round.RdLineWindows(frags, rplaced, lines, heights, model, brk,
+			port.NewCells(), rwindows)
 		round.RdParaBands(frags, rplaced, d.boxes, d.boxKids, facts, model, lines,
-			bands)
+			rwindows, bands)
 		round.RdPushBandDigests(bands, boxtree.BxCount(d.boxes), state)
 		if width == 0 {
 			width = port.CellsLen(state)

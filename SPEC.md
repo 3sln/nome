@@ -2050,7 +2050,7 @@ Carried into `ROADMAP.md` rather than guessed at here.
    intermediate one. Needs a decision against observed behaviour with P6.4's
    implementation in hand — and §2.2.1 is written so that the loop's
    correctness does not depend on which is chosen, only its starting point.
-10. ~~**Multicol on the page**~~ — **decided**, D326/D327/D330, landed D1003-D1005, D1011 and D1014.
+10. ~~**Multicol on the page**~~ — **decided**, D326/D327/D330, landed D1003-D1005, D1011, D1014 and D1015.
    **A column is a fragmentainer filled as a page is** (D1014): the
    container's in-flow content is laid out column by column by the block walk
    itself, against a room of the column height, so a paragraph breaks between
@@ -2091,9 +2091,16 @@ Carried into `ROADMAP.md` rather than guessed at here.
    fragment its own), mirrored with the columns in `rtl`, and painted just
    above the container's border — after its own border, before anything
    inside it. Only `solid` is drawn; a computed width of nought (`none`,
-   `hidden`, or `0`) draws none. **Not yet:** a container
+   `hidden`, or `0`) draws none. **A column is also the fragmentainer its
+   floats see** (D1015): a float is placed in its column and its column's
+   text wraps it; one whose margin box would end past the column goes to the
+   next column's top (from the last column, the next page's), one taller
+   than a column stays and overflows it, and every later float of the
+   container's formatting context in that column follows a deferred one
+   (§9.5.1 rule 6). A paragraph split across columns or pages is banded
+   piece by piece, each by the floats beside that piece. **Not yet:** a container
    whose own content is lines (text directly inside it, with no block
    sibling) is laid out as one block at its full width; `column-span`,
-   columns overflowing past N, nested multicol, floats, absolute boxes and
+   columns overflowing past N, nested multicol, absolute boxes and
    footnotes in columns, vertical writing modes (no rules there either),
    and non-solid column rules (drawn as nothing).

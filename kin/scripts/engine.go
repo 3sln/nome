@@ -7641,6 +7641,87 @@ func main() {
 			check("and a padded block holding a paragraph breaks across the columns with it",
 				paged(mc("column-count:2"+mtx, `<div style="padding:10px 0;background-color:#0000ff">`+mp(4, "")+`</div>`)),
 				"F0,0 F6400,0 G0,1635 G0,2915 G6400,995 G6400,2275")
+			// --- FLOATS IN COLUMNS (D1015). A column is the fragmentainer its
+			// floats see: a float is placed in its column, text in the column
+			// wraps it, one that does not fit the rest of a column goes to the
+			// next column's top (D986, a column for a page), and a later float
+			// of the context follows it there (D988). `mfl` is a 20px-wide
+			// float, so a 64px word still fits beside it in a 100px column.
+			// Before this a deferred float's marker never reached the next
+			// column and the float was lost.
+			mfl := func(w, h string) string {
+				return `<div style="float:left;width:` + w + `;height:` + h + `;background-color:#00ff00"></div>`
+			}
+			check("a float in a column is placed there and the column's text wraps it",
+				paged(mc("column-count:2"+mtx, mfl("20px", "40px")+mp(6, ""))),
+				"F0,0 G1280,995 G1280,2275 G0,3555 G6400,995 G6400,2275 G6400,3555")
+			check("and so is an inline float in a column's paragraph",
+				paged(mc("column-count:2"+mtx, `<div><span style="float:left;width:20px;height:40px;background-color:#00ff00"></span>`+
+					strings.TrimSpace(strings.Repeat("aaaaaaaa ", 6))+`</div>`)),
+				"F0,0 G1280,995 G1280,2275 G0,3555 G6400,995 G6400,2275 G6400,3555")
+			// AND BALANCED, a float in the middle of column one: three lines,
+			// the float at 60px, and the next paragraph's first two lines
+			// beside it.
+			check("and a float between two paragraphs in balanced columns",
+				paged(mc("column-count:2"+mtx, mp(3, "")+mfl("20px", "40px")+mp(3, ""))),
+				"F0,3840 G0,995 G0,2275 G0,3555 G1280,4835 G1280,6115 G6400,995")
+			// A FLOAT TOO TALL FOR THE REST OF COLUMN ONE goes to column two's
+			// top (60px columns; at 40px it would end at 80px), the paragraph
+			// after it staying behind unnarrowed and its lines in column two
+			// wrapping the float. It was lost: `G0,995 G0,2275 G0,3555 G6400,995 G6400,2275`.
+			check("a float that does not fit the rest of a column moves to the next column's top",
+				paged(mc("column-count:2;column-fill:auto;height:60px"+mtx, mp(2, "")+mfl("20px", "40px")+mp(3, "orphans:1"))),
+				"F6400,0 G0,995 G0,2275 G0,3555 G7680,995 G7680,2275")
+			// ... AN INLINE ONE TOO, anchored after the first word of a full
+			// line, so at the next line's top: 60px, past the column's end.
+			// It was lost too (the same text, no `F`).
+			check("and so does an inline float",
+				paged(mc("column-count:2;column-fill:auto;height:60px"+mtx, mp(2, "")+
+					`<div style="orphans:1">aaaaaaaa <span style="float:left;width:20px;height:40px;background-color:#00ff00"></span>aaaaaaaa aaaaaaaa</div>`)),
+				"F6400,0 G0,995 G0,2275 G0,3555 G7680,995 G7680,2275")
+			// ... AND A LATER FLOAT FOLLOWS IT (§9.5.1 rule 6, D988), though
+			// its 10px would fit at 40px: side by side at column two's top.
+			// Both were lost (`G0,995 G0,2275 G0,3555`).
+			check("and a later float follows a float deferred to the next column",
+				paged(mc("column-count:2;column-fill:auto;height:60px"+mtx, mp(2, "")+mfl("20px", "40px")+mfl("20px", "10px")+mp(1, ""))),
+				"F6400,0 F7680,0 G0,995 G0,2275 G0,3555")
+			// BALANCED WITH A DEFERRED FLOAT: 60px columns would leave one
+			// orphan line of the second paragraph in column one, so the search
+			// settles at 80px, both paragraphs in column one and the 60px float
+			// at column two's top -- and the second paragraph, in column one,
+			// is not narrowed by a float in column two. It was lost
+			// (`G0,995 G0,2275 G0,3555 G0,4835`).
+			check("and balanced columns keep a float that moves to column two",
+				paged(mc("column-count:2"+mtx, mp(2, "")+mfl("20px", "60px")+mp(2, ""))),
+				"F6400,0 G0,995 G0,2275 G0,3555 G0,4835")
+			// A FLOAT TALLER THAN A COLUMN stays where it is and overflows it
+			// (D986's taller-than-a-page rule, a column for a page): 80px in
+			// 60px columns, at 40px in column one. Only the line beside it
+			// there is narrowed -- the paragraph's lines in column two lie
+			// within the float's block range in the paragraph's own frame, but
+			// not beside it.
+			check("a float taller than a column overflows it in place, narrowing only its own column's lines",
+				paged(mc("column-count:3;width:300px;column-fill:auto;height:60px"+mtx, mp(2, "")+mfl("20px", "80px")+mp(6, "orphans:1"))),
+				"F0,2560 G0,995 G0,2275 G1280,3555 G6400,995 G6400,2275 G6400,3555 G12800,995 G12800,2275")
+			// A FLOAT THAT DOES NOT FIT THE LAST COLUMN goes to the next page,
+			// as from a page's own flow -- the control: the page's own
+			// deferral already carried this one.
+			check("and a float that does not fit the last column goes to the next page",
+				paged(mc("column-count:2"+mtx, mp(5, "")+mp(4, "")+mfl("20px", "40px")+mp(1, ""))),
+				"G0,995 G0,2275 G0,3555 G0,4835 G0,6115 G6400,995 G6400,2275 G6400,3555 G6400,4835 G6400,6115 | F0,0")
+			// IN AN rtl CONTAINER column one is on the right, and a right
+			// float sits at its right edge (180px), the first two lines of the
+			// right-aligned paragraph 20px left of the third's.
+			check("and an rtl container's float stays in the right-hand first column",
+				paged(`<div style="direction:rtl;width:200px;column-gap:0;column-count:2`+mtx+`"><div style="float:right;width:20px;height:40px;background-color:#00ff00"></div>`+mp(6, "")+`</div>`),
+				"F11520,0 G6960,995 G6960,2275 G8240,3555 G1840,995 G1840,2275 G1840,3555")
+			// AND ON THE PAGE: a paragraph that CONTINUES on the next page
+			// wraps a float deferred there (bands are read placement by
+			// placement now, not at the first only). It was `F0,0 G0,995`.
+			// The first three rows here, and the rtl row, passed before too.
+			check("and a paragraph continued on the next page wraps a float deferred there",
+				paged(`<div style="width:100px`+mtx+`"><div style="height:40px"></div>`+mp(2, "")+mfl("20px", "40px")+mp(2, "")+`</div>`),
+				"G0,3555 G0,4835 G0,6115 | F0,0 G1280,995")
 			// --- P3.1 (D1005's gap, closed here): TEXT IN AN ANONYMOUS BLOCK IS
 			// LAID OUT AND DRAWN. `bt-build` wraps a run of inline siblings
 			// beside a block one in an anonymous block (CSS 2.1 §9.2.1.1), and

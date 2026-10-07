@@ -2753,6 +2753,7 @@ public static class Roundtest {
         nome.Port.Cells placed = nome.Port.NewCells();
         nome.Port.Cells lines = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells nowin = nome.Port.NewCells();
         nome.Port.Cells scratch = nome.Port.NewCells();
         nome.Port.CellsPush(kids, 1);
         nome.Port.CellsPush(kids, 2);
@@ -2845,14 +2846,14 @@ public static class Roundtest {
             }
             b += 1;
         }
-        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, @out), 1, "only the float beside the paragraph survives every filter");
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, @out), 1, "only the float beside the paragraph survives every filter");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsPara()), 7, "tagged with the paragraph");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsSide()), 0, "the start side");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineStart()), 65, "the float's margin, not its border, edge");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineEnd()), 125, "");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsBlockStart()), 42, "");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsBlockEnd()), 77, "");
-        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, @out), 1, "and asking twice answers the same count");
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, @out), 1, "and asking twice answers the same count");
         nome.Port.AssertEq(Round.RdParaFlts(@out, 7, scratch), 1, "one float for the paragraph");
         nome.Port.AssertEq(nome.Port.CellsAt(scratch, 0), 0, "the side");
         nome.Port.AssertEq(nome.Port.CellsAt(scratch, 1), 65, "inline-start");
@@ -2864,11 +2865,11 @@ public static class Roundtest {
         nome.Port.AssertEq(Round.RdBandsDigest(@out, 3), 0, "no bands digest to nought");
         nome.Port.AssertEq(Round.RdBandsDigest(@out, 7), 926610, "and bands do not");
         nome.Port.Cells again = nome.Port.NewCells();
-        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, again);
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, again);
         nome.Port.AssertEq(Round.RdBandsSame(@out, again), 1, "the same rows twice are the same");
         nome.Port.AssertEq(Round.RdBandsSame(@out, scratch), 0, "and not as an empty one");
         Adjoin.AfSet(facts, 7, Adjoin.AfBfc(), 1);
-        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, @out), 0, "a paragraph that roots its own context gets no bands");
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, @out), 0, "a paragraph that roots its own context gets no bands");
     }
     [Xunit.Fact]
     public static void TestRdParaBandsOwnFloats() {
@@ -2880,6 +2881,7 @@ public static class Roundtest {
         nome.Port.Cells placed = nome.Port.NewCells();
         nome.Port.Cells lines = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells nowin = nome.Port.NewCells();
         nome.Port.CellsPush(kids, 1);
         nome.Port.CellsPush(kids, 2);
         nome.Port.CellsPush(kids, 3);
@@ -2949,14 +2951,14 @@ public static class Roundtest {
             }
             b += 1;
         }
-        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, @out), 2, "the float before it and the one inside it");
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, @out), 2, "the float before it and the one inside it");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsSide()), 0, "the outside float first");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsPara()), 2, "tagged with the paragraph");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsSide()), 1, "its own end float");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsInlineStart()), 250, "");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsBlockStart()), 10, "");
         Adjoin.AfSet(facts, 2, Adjoin.AfBfc(), 1);
-        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, @out), 1, "a flow-root paragraph is banded by its own float only");
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, @out), 1, "a flow-root paragraph is banded by its own float only");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsSide()), 1, "the end float inside it");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineStart()), 250, "");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineEnd()), 300, "");

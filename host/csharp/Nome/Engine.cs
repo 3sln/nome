@@ -675,8 +675,13 @@ public sealed class Engine {
             nome.Port.Cells rplaced = nome.Port.NewCells();
             nome.Round.RdPlacements(frags, links, pagefrags, sizes, m.Inline,
                 m.NextRoom, rplaced);
+            // READ THROUGH EACH PLACEMENT'S WINDOW (D1015): a paragraph split
+            // across columns has pieces side by side on one page.
+            nome.Port.Cells rwindows = nome.Port.NewCells();
+            nome.Round.RdLineWindows(frags, rplaced, lines, heights, model, brk,
+                nome.Port.NewCells(), rwindows);
             nome.Round.RdParaBands(frags, rplaced, d.BoxesArena(), d.BoxKidsArena(),
-                facts, model, lines, bands);
+                facts, model, lines, rwindows, bands);
             nome.Round.RdPushBandDigests(bands, nome.Boxtree.BxCount(d.BoxesArena()),
                 state);
             if (width == 0) {

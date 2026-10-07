@@ -2226,7 +2226,112 @@ pub fn rd_bands_count(bands: &mut crate::port::Cells) -> i32 {
 pub fn rd_bands_at(bands: &mut crate::port::Cells, i: i32, field: i32) -> i32 {
     return crate::port::cells_at(bands, (i * rd_bands_stride()) + field);
 }
-pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, para: i32, mut out: &mut crate::port::Cells) -> i32 {
+pub(crate) fn rd_para_bands_at(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, para: i32, pp: i32, pbfc: i32, mut out: &mut crate::port::Cells) -> i32 {
+    // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
+    // floats on its own page, read in its own frame and translated into
+    // the WHOLE paragraph's content box, where its text was broken.
+    // 
+    // A SPLIT PARAGRAPH IS READ PLACEMENT BY PLACEMENT (D1015): a
+    // column's piece of it sits elsewhere on the same page as the
+    // previous column's, so the float beside one is not beside the
+    // other. Through its window (D987, `rd-line-windows`), placement
+    // `pp`'s block offset y is the whole box's y + shift, a float is
+    // kept only where it meets the window's band of lines, clipped to
+    // it, and only where it meets the piece's content box across the
+    // inline axis -- a float entirely beside a piece cannot shorten a
+    // line of it (`fl-band-*` would read a start float past the end, or
+    // an end float before the start, as filling the whole line).
+    let ppage: i32 = rd_fp_at(placed, pp, rd_fp_page());
+    let pfrag: i32 = rd_fp_at(placed, pp, rd_fp_frag());
+    let pbx: i32 = rd_fp_at(placed, pp, rd_fp_inline());
+    let pby: i32 = rd_fp_at(placed, pp, rd_fp_block());
+    let eb: i32 = bm_at(model, para, bm_edges_block_start());
+    let pcx: i32 = pbx + bm_at(model, para, bm_edges_inline_start());
+    let pcy: i32 = (pby + rd_lw_at(windows, pp, rd_lw_shift())) + eb;
+    let pwidth: i32 = fr_at(frags, pfrag, ff_inline_size()) - (bm_at(model, para, bm_edges_inline_start()) + bm_at(model, para, bm_edges_inline_end()));
+    let windowed: i32 = rd_lw_at(windows, pp, rd_lw_to());
+    let nboxes: i32 = bx_count(boxes);
+    let pheight: i32 = fr_at(frags, pfrag, ff_block_size()) - (eb + bm_at(model, para, bm_edges_block_end()));
+    let mut f: i32 = 0;
+    while f < nboxes {
+        if rd_is_float(facts, model, f) == 1 {
+            if rd_precedes(boxes, kids, f, para) == 1 {
+                if rd_bfc_of(boxes, kids, facts, f) == pbfc {
+                    let fp: i32 = rd_first_placement(placed, f);
+                    if fp >= 0 {
+                        if rd_fp_at(placed, fp, rd_fp_page()) == ppage {
+                            let fbx: i32 = rd_fp_at(placed, fp, rd_fp_inline());
+                            let fby: i32 = rd_fp_at(placed, fp, rd_fp_block());
+                            let ffrag: i32 = rd_fp_at(placed, fp, rd_fp_frag());
+                            let side: i32 = bm_at(model, f, bm_float()) - 1;
+                            let mis: i32 = bl_margin(bm_at(model, f, bm_margin_inline_start()));
+                            let mie: i32 = bl_margin(bm_at(model, f, bm_margin_inline_end()));
+                            let mbs: i32 = bl_margin(bm_at(model, f, bm_margin_block_start()));
+                            let mbe: i32 = bl_margin(bm_at(model, f, bm_margin_block_end()));
+                            let fw: i32 = fr_at(frags, ffrag, ff_inline_size());
+                            let fh: i32 = fr_at(frags, ffrag, ff_block_size());
+                            let is: i32 = (fbx - mis) - pcx;
+                            let ie: i32 = ((fbx + fw) + mie) - pcx;
+                            let mut bs: i32 = (fby - mbs) - pcy;
+                            let mut be: i32 = ((fby + fh) + mbe) - pcy;
+                            let mut keep: i32 = 0;
+                            if bs != be {
+                                if ie > 0 {
+                                    if is < pwidth {
+                                        keep = 1;
+                                    }
+                                }
+                            }
+                            if windowed < 0 {
+                                if keep == 1 {
+                                    if be <= 0 {
+                                        keep = 0;
+                                    }
+                                    if bs >= pheight {
+                                        keep = 0;
+                                    }
+                                }
+                            }
+                            if windowed >= 0 {
+                                if keep == 1 {
+                                    let low: i32 = rd_lw_at(windows, pp, rd_lw_low());
+                                    let high: i32 = rd_lw_at(windows, pp, rd_lw_high());
+                                    if be <= 0 {
+                                        keep = 0;
+                                    }
+                                    if low != lu_none() {
+                                        if bs < (low - eb) {
+                                            bs = low - eb;
+                                        }
+                                    }
+                                    if high != (0 - lu_none()) {
+                                        if be > (high - eb) {
+                                            be = high - eb;
+                                        }
+                                    }
+                                    if bs >= be {
+                                        keep = 0;
+                                    }
+                                }
+                            }
+                            if keep == 1 {
+                                crate::port::cells_push(out, para);
+                                crate::port::cells_push(out, side);
+                                crate::port::cells_push(out, is);
+                                crate::port::cells_push(out, ie);
+                                crate::port::cells_push(out, bs);
+                                crate::port::cells_push(out, be);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        f += 1;
+    }
+    return 0;
+}
+pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, windows: &mut crate::port::Cells, para: i32, mut out: &mut crate::port::Cells) -> i32 {
     // One paragraph's rows, appended to `out` -- see `rd-para-bands`
     // for the arena `out` ends up holding.
     // 
@@ -2250,75 +2355,42 @@ pub(crate) fn rd_para_bands_one(frags: &mut crate::port::Cells, placed: &mut cra
     // and `f < para` alone would drop exactly the floats the paragraph
     // places. A float after the paragraph that is not inside it is
     // still dropped.
-    let pp: i32 = rd_first_placement(placed, para);
-    if pp < 0 {
-        return 0;
-    }
-    let ppage: i32 = rd_fp_at(placed, pp, rd_fp_page());
-    let pfrag: i32 = rd_fp_at(placed, pp, rd_fp_frag());
-    let pbx: i32 = rd_fp_at(placed, pp, rd_fp_inline());
-    let pby: i32 = rd_fp_at(placed, pp, rd_fp_block());
-    let pcx: i32 = pbx + bm_at(model, para, bm_edges_inline_start());
-    let pcy: i32 = pby + bm_at(model, para, bm_edges_block_start());
+    // 
+    // EVERY PLACEMENT WITH A WINDOW, and the first one always: a
+    // paragraph that did not break has one placement and no window, and
+    // a later placement with none is one no window arena describes.
+    let n: i32 = rd_fp_count(placed);
     let mut pbfc: i32 = para;
-    let nboxes: i32 = bx_count(boxes);
-    let pheight: i32 = fr_at(frags, pfrag, ff_block_size()) - (bm_at(model, para, bm_edges_block_start()) + bm_at(model, para, bm_edges_block_end()));
-    let mut f: i32 = 0;
+    let mut seen: i32 = 0;
+    let mut pp: i32 = 0;
     if af_at(facts, para, af_bfc()) == 0 {
         pbfc = rd_bfc_of(boxes, kids, facts, para);
     }
-    while f < nboxes {
-        if rd_is_float(facts, model, f) == 1 {
-            if rd_precedes(boxes, kids, f, para) == 1 {
-                if rd_bfc_of(boxes, kids, facts, f) == pbfc {
-                    let fp: i32 = rd_first_placement(placed, f);
-                    if fp >= 0 {
-                        if rd_fp_at(placed, fp, rd_fp_page()) == ppage {
-                            let fbx: i32 = rd_fp_at(placed, fp, rd_fp_inline());
-                            let fby: i32 = rd_fp_at(placed, fp, rd_fp_block());
-                            let ffrag: i32 = rd_fp_at(placed, fp, rd_fp_frag());
-                            let side: i32 = bm_at(model, f, bm_float()) - 1;
-                            let mis: i32 = bl_margin(bm_at(model, f, bm_margin_inline_start()));
-                            let mie: i32 = bl_margin(bm_at(model, f, bm_margin_inline_end()));
-                            let mbs: i32 = bl_margin(bm_at(model, f, bm_margin_block_start()));
-                            let mbe: i32 = bl_margin(bm_at(model, f, bm_margin_block_end()));
-                            let fw: i32 = fr_at(frags, ffrag, ff_inline_size());
-                            let fh: i32 = fr_at(frags, ffrag, ff_block_size());
-                            let is: i32 = (fbx - mis) - pcx;
-                            let ie: i32 = ((fbx + fw) + mie) - pcx;
-                            let bs: i32 = (fby - mbs) - pcy;
-                            let be: i32 = ((fby + fh) + mbe) - pcy;
-                            if bs != be {
-                                if be > 0 {
-                                    if bs < pheight {
-                                        crate::port::cells_push(out, para);
-                                        crate::port::cells_push(out, side);
-                                        crate::port::cells_push(out, is);
-                                        crate::port::cells_push(out, ie);
-                                        crate::port::cells_push(out, bs);
-                                        crate::port::cells_push(out, be);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+    while pp < n {
+        if rd_fp_at(placed, pp, rd_fp_box()) == para {
+            if seen == 0 {
+                rd_para_bands_at(frags, placed, boxes, kids, facts, model, windows, para, pp, pbfc, out);
+            } else if rd_lw_at(windows, pp, rd_lw_to()) >= 0 {
+                rd_para_bands_at(frags, placed, boxes, kids, facts, model, windows, para, pp, pbfc, out);
             }
+            seen = 1;
         }
-        f += 1;
+        pp += 1;
     }
     return 0;
 }
-pub fn rd_para_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
-    // Every paragraph's float bands, post-layout and dormant (P3.13
-    // S3) -- see the design note above `rd-box-parent` for the arena
-    // `out` holds. Answers the row count.
+pub fn rd_para_bands(frags: &mut crate::port::Cells, placed: &mut crate::port::Cells, boxes: &mut crate::port::Cells, kids: &mut crate::port::Cells, facts: &mut crate::port::Cells, model: &mut crate::port::Cells, lines: &mut crate::port::Cells, windows: &mut crate::port::Cells, mut out: &mut crate::port::Cells) -> i32 {
+    // Every paragraph's float bands, post-layout (P3.13 S3) -- see the
+    // design note above `rd-box-parent` for the arena `out` holds.
+    // `windows` is `rd-line-windows`' for the same `placed` (an empty
+    // one reads every paragraph at its first placement only). Answers
+    // the row count.
     crate::port::cells_drop(out, 0);
     let n: i32 = bx_count(boxes);
     let mut p: i32 = 0;
     while p < n {
         if bl_line_count(lines, p) > 0 {
-            rd_para_bands_one(frags, placed, boxes, kids, facts, model, p, out);
+            rd_para_bands_one(frags, placed, boxes, kids, facts, model, windows, p, out);
         }
         p += 1;
     }

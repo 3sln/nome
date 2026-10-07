@@ -2209,7 +2209,112 @@ public final class Round {
     public static int rdBandsAt(nome.Port.Cells bands, int i, int field) {
         return nome.Port.cellsAt(bands, (i * rdBandsStride()) + field);
     }
-    public static int rdParaBandsOne(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, int para, nome.Port.Cells out) {
+    public static int rdParaBandsAt(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells windows, int para, int pp, int pbfc, nome.Port.Cells out) {
+        // The rows one PLACEMENT `pp` of paragraph `para` contributes: the
+        // floats on its own page, read in its own frame and translated into
+        // the WHOLE paragraph's content box, where its text was broken.
+        // 
+        // A SPLIT PARAGRAPH IS READ PLACEMENT BY PLACEMENT (D1015): a
+        // column's piece of it sits elsewhere on the same page as the
+        // previous column's, so the float beside one is not beside the
+        // other. Through its window (D987, `rd-line-windows`), placement
+        // `pp`'s block offset y is the whole box's y + shift, a float is
+        // kept only where it meets the window's band of lines, clipped to
+        // it, and only where it meets the piece's content box across the
+        // inline axis -- a float entirely beside a piece cannot shorten a
+        // line of it (`fl-band-*` would read a start float past the end, or
+        // an end float before the start, as filling the whole line).
+        int ppage = rdFpAt(placed, pp, rdFpPage());
+        int pfrag = rdFpAt(placed, pp, rdFpFrag());
+        int pbx = rdFpAt(placed, pp, rdFpInline());
+        int pby = rdFpAt(placed, pp, rdFpBlock());
+        int eb = Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart());
+        int pcx = pbx + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart());
+        int pcy = (pby + rdLwAt(windows, pp, rdLwShift())) + eb;
+        int pwidth = Fragment.frAt(frags, pfrag, Fragment.ffInlineSize()) - (Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineEnd()));
+        int windowed = rdLwAt(windows, pp, rdLwTo());
+        int nboxes = Boxtree.bxCount(boxes);
+        int pheight = Fragment.frAt(frags, pfrag, Fragment.ffBlockSize()) - (eb + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockEnd()));
+        int f = 0;
+        while (f < nboxes) {
+            if (rdIsFloat(facts, model, f) == 1) {
+                if (rdPrecedes(boxes, kids, f, para) == 1) {
+                    if (rdBfcOf(boxes, kids, facts, f) == pbfc) {
+                        int fp = rdFirstPlacement(placed, f);
+                        if (fp >= 0) {
+                            if (rdFpAt(placed, fp, rdFpPage()) == ppage) {
+                                int fbx = rdFpAt(placed, fp, rdFpInline());
+                                int fby = rdFpAt(placed, fp, rdFpBlock());
+                                int ffrag = rdFpAt(placed, fp, rdFpFrag());
+                                int side = Blocklayout.bmAt(model, f, Blocklayout.bmFloat()) - 1;
+                                int mis = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginInlineStart()));
+                                int mie = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginInlineEnd()));
+                                int mbs = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginBlockStart()));
+                                int mbe = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginBlockEnd()));
+                                int fw = Fragment.frAt(frags, ffrag, Fragment.ffInlineSize());
+                                int fh = Fragment.frAt(frags, ffrag, Fragment.ffBlockSize());
+                                int is = (fbx - mis) - pcx;
+                                int ie = ((fbx + fw) + mie) - pcx;
+                                int bs = (fby - mbs) - pcy;
+                                int be = ((fby + fh) + mbe) - pcy;
+                                int keep = 0;
+                                if (bs != be) {
+                                    if (ie > 0) {
+                                        if (is < pwidth) {
+                                            keep = 1;
+                                        }
+                                    }
+                                }
+                                if (windowed < 0) {
+                                    if (keep == 1) {
+                                        if (be <= 0) {
+                                            keep = 0;
+                                        }
+                                        if (bs >= pheight) {
+                                            keep = 0;
+                                        }
+                                    }
+                                }
+                                if (windowed >= 0) {
+                                    if (keep == 1) {
+                                        int low = rdLwAt(windows, pp, rdLwLow());
+                                        int high = rdLwAt(windows, pp, rdLwHigh());
+                                        if (be <= 0) {
+                                            keep = 0;
+                                        }
+                                        if (low != Lu.luNone()) {
+                                            if (bs < (low - eb)) {
+                                                bs = low - eb;
+                                            }
+                                        }
+                                        if (high != (0 - Lu.luNone())) {
+                                            if (be > (high - eb)) {
+                                                be = high - eb;
+                                            }
+                                        }
+                                        if (bs >= be) {
+                                            keep = 0;
+                                        }
+                                    }
+                                }
+                                if (keep == 1) {
+                                    nome.Port.cellsPush(out, para);
+                                    nome.Port.cellsPush(out, side);
+                                    nome.Port.cellsPush(out, is);
+                                    nome.Port.cellsPush(out, ie);
+                                    nome.Port.cellsPush(out, bs);
+                                    nome.Port.cellsPush(out, be);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            f += 1;
+        }
+        return 0;
+    }
+    public static int rdParaBandsOne(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells windows, int para, nome.Port.Cells out) {
         // One paragraph's rows, appended to `out` -- see `rd-para-bands`
         // for the arena `out` ends up holding.
         // 
@@ -2233,75 +2338,42 @@ public final class Round {
         // and `f < para` alone would drop exactly the floats the paragraph
         // places. A float after the paragraph that is not inside it is
         // still dropped.
-        int pp = rdFirstPlacement(placed, para);
-        if (pp < 0) {
-            return 0;
-        }
-        int ppage = rdFpAt(placed, pp, rdFpPage());
-        int pfrag = rdFpAt(placed, pp, rdFpFrag());
-        int pbx = rdFpAt(placed, pp, rdFpInline());
-        int pby = rdFpAt(placed, pp, rdFpBlock());
-        int pcx = pbx + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesInlineStart());
-        int pcy = pby + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart());
+        // 
+        // EVERY PLACEMENT WITH A WINDOW, and the first one always: a
+        // paragraph that did not break has one placement and no window, and
+        // a later placement with none is one no window arena describes.
+        int n = rdFpCount(placed);
         int pbfc = para;
-        int nboxes = Boxtree.bxCount(boxes);
-        int pheight = Fragment.frAt(frags, pfrag, Fragment.ffBlockSize()) - (Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockStart()) + Blocklayout.bmAt(model, para, Blocklayout.bmEdgesBlockEnd()));
-        int f = 0;
+        int seen = 0;
+        int pp = 0;
         if (Adjoin.afAt(facts, para, Adjoin.afBfc()) == 0) {
             pbfc = rdBfcOf(boxes, kids, facts, para);
         }
-        while (f < nboxes) {
-            if (rdIsFloat(facts, model, f) == 1) {
-                if (rdPrecedes(boxes, kids, f, para) == 1) {
-                    if (rdBfcOf(boxes, kids, facts, f) == pbfc) {
-                        int fp = rdFirstPlacement(placed, f);
-                        if (fp >= 0) {
-                            if (rdFpAt(placed, fp, rdFpPage()) == ppage) {
-                                int fbx = rdFpAt(placed, fp, rdFpInline());
-                                int fby = rdFpAt(placed, fp, rdFpBlock());
-                                int ffrag = rdFpAt(placed, fp, rdFpFrag());
-                                int side = Blocklayout.bmAt(model, f, Blocklayout.bmFloat()) - 1;
-                                int mis = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginInlineStart()));
-                                int mie = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginInlineEnd()));
-                                int mbs = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginBlockStart()));
-                                int mbe = Blocklayout.blMargin(Blocklayout.bmAt(model, f, Blocklayout.bmMarginBlockEnd()));
-                                int fw = Fragment.frAt(frags, ffrag, Fragment.ffInlineSize());
-                                int fh = Fragment.frAt(frags, ffrag, Fragment.ffBlockSize());
-                                int is = (fbx - mis) - pcx;
-                                int ie = ((fbx + fw) + mie) - pcx;
-                                int bs = (fby - mbs) - pcy;
-                                int be = ((fby + fh) + mbe) - pcy;
-                                if (bs != be) {
-                                    if (be > 0) {
-                                        if (bs < pheight) {
-                                            nome.Port.cellsPush(out, para);
-                                            nome.Port.cellsPush(out, side);
-                                            nome.Port.cellsPush(out, is);
-                                            nome.Port.cellsPush(out, ie);
-                                            nome.Port.cellsPush(out, bs);
-                                            nome.Port.cellsPush(out, be);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
+        while (pp < n) {
+            if (rdFpAt(placed, pp, rdFpBox()) == para) {
+                if (seen == 0) {
+                    rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, para, pp, pbfc, out);
+                } else if (rdLwAt(windows, pp, rdLwTo()) >= 0) {
+                    rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, para, pp, pbfc, out);
                 }
+                seen = 1;
             }
-            f += 1;
+            pp += 1;
         }
         return 0;
     }
-    public static int rdParaBands(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells out) {
-        // Every paragraph's float bands, post-layout and dormant (P3.13
-        // S3) -- see the design note above `rd-box-parent` for the arena
-        // `out` holds. Answers the row count.
+    public static int rdParaBands(nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells lines, nome.Port.Cells windows, nome.Port.Cells out) {
+        // Every paragraph's float bands, post-layout (P3.13 S3) -- see the
+        // design note above `rd-box-parent` for the arena `out` holds.
+        // `windows` is `rd-line-windows`' for the same `placed` (an empty
+        // one reads every paragraph at its first placement only). Answers
+        // the row count.
         nome.Port.cellsDrop(out, 0);
         int n = Boxtree.bxCount(boxes);
         int p = 0;
         while (p < n) {
             if (Blocklayout.blLineCount(lines, p) > 0) {
-                rdParaBandsOne(frags, placed, boxes, kids, facts, model, p, out);
+                rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, p, out);
             }
             p += 1;
         }
