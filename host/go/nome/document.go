@@ -14,6 +14,7 @@ import (
 	"nome/border"
 	"nome/clip"
 	"nome/radius"
+	"nome/script"
 	"nome/bookmark"
 	"nome/boxtree"
 	"nome/breaks"
@@ -4415,11 +4416,9 @@ func flexAlign(v string) int32 {
 	return flexcross.CaStretch()
 }
 
-// The two OpenType tags the one-font boundary uses. `latn` and `dflt` are what
-// `bb lines` shapes with, and naming them here keeps the boundary in one place --
-// a paragraph in another script is `nome.script`'s question and is not asked yet.
+// The OpenType LANGUAGE tag every run is shaped with, `dflt`. The SCRIPT tag is
+// each run's own (script S2): `sc-ot-tag` of the script `pa-script-runs` gave it.
 const (
-	latnTag = int32('l')<<24 | int32('a')<<16 | int32('t')<<8 | int32('n')
 	dfltTag = int32('d')<<24 | int32('f')<<16 | int32('l')<<8 | int32('t')
 )
 
@@ -4670,6 +4669,15 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 				port.CellsDrop(levels, 0)
 			}
 		}
+		// AND EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer over the
+		// transformed text: `scripts` holds (end, ICU script) pairs, and a
+		// shaping run ends at a script boundary as well as at a face or a
+		// level one, so each run is shaped with ITS script's OpenType tag
+		// -- Arabic as `arab`, which is what joins it.
+		scripts := port.NewCells()
+		para.PaScriptRuns(cps, port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+			port.NewCells(), port.NewCells(), scripts)
 		// EACH CHARACTER IN ITS OWN INLINE'S FACE (D898), which `faceOf`
 		// answers from the element's family, weight, style and stretch; an
 		// anonymous box's characters take the paragraph's. `boxFace` is the
@@ -4740,6 +4748,16 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			// kept in logical order (`sh-shape-logical`), its paired
 			// brackets mirrored first (L4) -- HarfBuzz's own order.
 			end = para.PaLevelRunEnd(levels, start, end)
+			// AND OF ONE SCRIPT (script S2), shaped with that script's tag;
+			// joining sees only its own run (cross-run context is parked).
+			end = para.PaScriptRunEnd(scripts, start, end)
+			tag := script.ScTagDflt()
+			for k := int32(0); k+1 < port.CellsLen(scripts); k += 2 {
+				if port.CellsAt(scripts, k) > start {
+					tag = script.ScOtTag(port.CellsAt(scripts, k+1))
+					break
+				}
+			}
 			rtlRun := int32(0)
 			if port.CellsLen(levels) > 0 && port.CellsAt(levels, start)%2 == 1 {
 				rtlRun = 1
@@ -4749,7 +4767,7 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 					port.CellsPush(sub, port.CellsAt(cps, k))
 				}
 			}
-			shape.ShShapeLogical(d.FaceBytes(int(f)), sub, latnTag, dfltTag, want,
+			shape.ShShapeLogical(d.FaceBytes(int(f)), sub, tag, dfltTag, want,
 				part, norm, work, plan, rtlRun)
 			den := int32(0)
 			if psize > 0 {

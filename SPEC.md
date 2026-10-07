@@ -818,6 +818,17 @@ This stage owns:
   text decoration's stroke and a link's rectangle are drawn once PER
   VISUALLY CONTIGUOUS PIECE of the box's glyphs, not once across the gap.
 
+  **A shaping run is one face, one direction and one SCRIPT.** Script runs are
+  itemized once per paragraph, after `text-transform`, by Blink's
+  ScriptRunIterator (Common and Inherited take their neighbour's script,
+  paired brackets their opener's), and a run the shaper sees ends at the
+  first of a face, a level-parity or a script boundary. Each run is shaped
+  with ITS script's OpenType tag (`sc-ot-tag`: the ISO 15924 name lower-cased,
+  `DFLT` for Common), so Arabic reaches the joining shaper as `arab` and
+  Common digits in a Hebrew run are shaped as `hebr`. Joining sees only its
+  own run: a joiner whose level or face differs from its neighbour's ends the
+  run, and context across a run's edge is not carried (parked).
+
   **Normalization comes first and it is not optional.** HarfBuzz normalizes a
   buffer before it applies a single lookup, so `e` followed by U+0301 shapes as
   the one glyph `eacute`; a shaper that skipped it would disagree with every

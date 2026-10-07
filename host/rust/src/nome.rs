@@ -40,6 +40,7 @@ use crate::nome::flexcross;
 use crate::nome::positioned;
 use crate::nome::settle;
 use crate::nome::para;
+use crate::nome::script;
 use crate::nome::bidi;
 use crate::nome::pdfdl;
 use crate::nome::pagectx;
@@ -844,11 +845,8 @@ fn decode_image(bytes: &[u8]) -> (String, i32, i32) {
     }
 }
 
-/// The two OpenType tags the one-font boundary uses. `latn` and `dflt` are what
-/// `bb lines` shapes with; a paragraph in another script is `nome.script`'s
-/// question and is not asked yet.
-const LATN_TAG: i32 = (b'l' as i32) << 24 | (b'a' as i32) << 16
-    | (b't' as i32) << 8 | (b'n' as i32);
+/// The OpenType LANGUAGE tag every run is shaped with, `dflt`. The SCRIPT tag is
+/// each run's own (script S2): `sc-ot-tag` of the script `pa-script-runs` gave it.
 const DFLT_TAG: i32 = (b'd' as i32) << 24 | (b'f' as i32) << 16
     | (b'l' as i32) << 8 | (b't' as i32);
 
@@ -6519,6 +6517,24 @@ impl Document {
                     port::cells_drop(&mut levels, 0);
                 }
             }
+            // AND EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer over the
+            // transformed text: `scripts` holds (end, ICU script) pairs, and a
+            // shaping run ends at a script boundary as well as at a face or a
+            // level one, so each run is shaped with ITS script's OpenType tag
+            // -- Arabic as `arab`, which is what joins it.
+            let mut scripts = port::Cells::new();
+            let mut sr_meta = port::Cells::new();
+            let mut sr_setoff = port::Cells::new();
+            let mut sr_setpool = port::Cells::new();
+            let mut sr_hanset = port::Cells::new();
+            let mut sr_cur = port::Cells::new();
+            let mut sr_nxt = port::Cells::new();
+            let mut sr_ahd = port::Cells::new();
+            let mut sr_brackets = port::Cells::new();
+            let mut sr_st = port::Cells::new();
+            para::pa_script_runs(&mut cps, &mut sr_meta, &mut sr_setoff,
+                &mut sr_setpool, &mut sr_hanset, &mut sr_cur, &mut sr_nxt,
+                &mut sr_ahd, &mut sr_brackets, &mut sr_st, &mut scripts);
             // EACH CHARACTER IN ITS OWN INLINE'S FACE (D898); the Go host's
             // comment has the rest.
             let pface = self.face_of(&mut fset, el);
@@ -6599,6 +6615,18 @@ impl Document {
                 // kept in logical order (`sh_shape_logical`), its paired
                 // brackets mirrored first (L4) -- HarfBuzz's own order.
                 end = para::pa_level_run_end(&mut levels, start, end);
+                // AND OF ONE SCRIPT (script S2), shaped with that script's tag;
+                // joining sees only its own run (cross-run context is parked).
+                end = para::pa_script_run_end(&mut scripts, start, end);
+                let mut tag = script::sc_tag_dflt();
+                let mut k = 0;
+                while k + 1 < port::cells_len(&scripts) {
+                    if port::cells_at(&scripts, k) > start {
+                        tag = script::sc_ot_tag(port::cells_at(&scripts, k + 1));
+                        break;
+                    }
+                    k += 2;
+                }
                 let mut rtl_run = 0;
                 if port::cells_len(&levels) > 0 && port::cells_at(&levels, start) % 2 == 1 {
                     rtl_run = 1;
@@ -6609,7 +6637,7 @@ impl Document {
                     }
                 }
                 let face = self.face_bytes(f as usize);
-                shape::sh_shape_logical(&face, &mut sub, LATN_TAG, DFLT_TAG, &mut want,
+                shape::sh_shape_logical(&face, &mut sub, tag, DFLT_TAG, &mut want,
                                 &mut part, &mut norm, &mut work, &mut plan, rtl_run);
                 let den = if size > 0 { self.face_at(f as usize).1 } else { 0 };
                 // AND EACH GLYPH CARRIES ITS FACE (D914).

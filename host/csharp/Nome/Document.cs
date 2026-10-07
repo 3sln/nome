@@ -2017,8 +2017,9 @@ public sealed class Document {
         return n;
     }
 
-    /// The two OpenType tags the one-font boundary uses.
-    private const int LatnTag = ('l' << 24) | ('a' << 16) | ('t' << 8) | 'n';
+    /// The OpenType LANGUAGE tag every run is shaped with, `dflt`. The SCRIPT
+    /// tag is each run's own (script S2): `ScOtTag` of the script
+    /// `PaScriptRuns` gave it.
     private const int DfltTag = ('d' << 24) | ('f' << 16) | ('l' << 8) | 't';
 
     /// <summary>SPEC 2.2's TEXT stage: every inline formatting context broken into
@@ -2277,6 +2278,16 @@ public sealed class Document {
                     nome.Port.CellsDrop(levels, 0);
                 }
             }
+            // AND EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer over the
+            // transformed text: `scripts` holds (end, ICU script) pairs, and a
+            // shaping run ends at a script boundary as well as at a face or a
+            // level one, so each run is shaped with ITS script's OpenType tag
+            // -- Arabic as `arab`, which is what joins it.
+            var scripts = nome.Port.NewCells();
+            nome.Para.PaScriptRuns(cps, nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(),
+                nome.Port.NewCells(), scripts);
             // EACH CHARACTER IN ITS OWN INLINE'S FACE (D898); the Go host's
             // comment has the rest.
             int pface = FaceOf(fset, el);
@@ -2344,6 +2355,16 @@ public sealed class Document {
                 // kept in logical order (`ShShapeLogical`), its paired
                 // brackets mirrored first (L4) -- HarfBuzz's own order.
                 re = nome.Para.PaLevelRunEnd(levels, rs, re);
+                // AND OF ONE SCRIPT (script S2), shaped with that script's tag;
+                // joining sees only its own run (cross-run context is parked).
+                re = nome.Para.PaScriptRunEnd(scripts, rs, re);
+                int tag = nome.Script.ScTagDflt();
+                for (int rk = 0; rk + 1 < nome.Port.CellsLen(scripts); rk += 2) {
+                    if (nome.Port.CellsAt(scripts, rk) > rs) {
+                        tag = nome.Script.ScOtTag(nome.Port.CellsAt(scripts, rk + 1));
+                        break;
+                    }
+                }
                 int rtlRun = 0;
                 if (nome.Port.CellsLen(levels) > 0 && nome.Port.CellsAt(levels, rs) % 2 == 1) {
                     rtlRun = 1;
@@ -2353,7 +2374,7 @@ public sealed class Document {
                         nome.Port.CellsPush(runCps, nome.Port.CellsAt(cps, rk));
                     }
                 }
-                nome.Shape.ShShapeLogical(FaceBytes(rf), runCps, LatnTag, DfltTag, want,
+                nome.Shape.ShShapeLogical(FaceBytes(rf), runCps, tag, DfltTag, want,
                     runPart, norm, work, plan, rtlRun);
                 int runDen = fsize > 0 ? int.Parse(FaceAt(rf)[1]) : 0;
                 // AND EACH GLYPH CARRIES ITS FACE (D914).

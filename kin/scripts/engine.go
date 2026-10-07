@@ -7261,9 +7261,12 @@ func main() {
 				p(rl, `ab`), "68@0 69@1139")
 			// EUROPEAN DIGITS AFTER HEBREW are level two, left to right inside
 			// a right-to-left line (W7 leaves them EN, I2 raises them) --
-			// the pair kerned by 113, as it was in logical order.
+			// and, being Common, in the Hebrew script run (script S2), so
+			// shaped as `hebr`, where Liberation does not kern `11` (it was
+			// kerned by 113 when every run was `latn`; `hb-shape` on the
+			// whole string agrees: 1139 each).
 			check("bidi: digits keep their order inside a right-to-left line",
-				p(rl, `א 11`), "20@0 20@1026 3@2165 1280@2734")
+				p(rl, `א 11`), "20@0 20@1139 3@2278 1280@2847")
 			// EACH LINE IS REORDERED ON ITS OWN, after the break: the first
 			// line's bet-alef, the second's bet-gimel, each from nought. A
 			// whole-paragraph reorder, or one that reached past the line's
@@ -7450,6 +7453,100 @@ func main() {
 			check("bidi: and an ltr control still draws a single link rectangle",
 				fmt.Sprint(bytes.Count(dtDoc(`<p>ab <a href="x">cd</a></p>`),
 					[]byte("/Subtype /Link"))), "1")
+		}
+
+		// --- SCRIPT S2: A RUN IS SHAPED WITH ITS OWN SCRIPT'S TAG. Each
+		// shaping run ends at a face, a level AND a script boundary and is
+		// shaped with `sc-ot-tag` of its script -- it was `latn` for every
+		// run, so the Arabic shaper never saw Arabic and face B drew every
+		// letter isolated (beh 10 with its dot 214 at 840, alef 4, lam 58,
+		// each listed below as the row's old value). Face B is the Noto Sans
+		// Arabic subset, upem 1000, at 32px: an advance in LU is its font
+		// units times 2.048, each rounded. Listed `id@x` like `glyphsAt`;
+		// every expected value is `hb-shape --font-file=test/fonts/
+		// NotoSansArabicSubset.ttf --script=arab --direction=rtl`, whose
+		// glyphs are in visual order. Beh: isolated 10 (993), final 11
+		// (1093), medial 12 (343), initial 14 (269); final alef 5 (291).
+		{
+			cfg := nomeapi.NewConfig()
+			cfg.BaseURL = "https://example.org/t/"
+			cfg.Resolver("https", func(u string) resources.Outcome {
+				if strings.HasSuffix(u, "/ar.ttf") {
+					return resources.Outcome{Kind: resources.Found, Bytes: arabic}
+				}
+				return resources.Outcome{Kind: resources.Found, Bytes: realFont}
+			})
+			g := nomeapi.New(cfg)
+			arGlyphs := func(css, text string) string {
+				d := g.Expand(`<html><head><style>` + fontCSS +
+					`@font-face{font-family:B;src:url(ar.ttf)}` +
+					`body{margin:0;display:contents}` +
+					`p{font:32px B;line-height:40px;width:400px;margin:0;text-align:left}` +
+					`</style></head><body><p style="` + css + `">` + text + `</p></body></html>`)
+				d.Resolve(g)
+				pr := g.Project(d, nomeapi.Medium{
+					Inline: 40800, FirstRoom: 52800, NextRoom: 52800,
+					Mode: wm.WmHorizontalTb(), Dir: wm.WmLtr(),
+				})
+				if pr.Pages() == 0 {
+					return "no pages"
+				}
+				tape := port.NewCells()
+				pr.DisplayList(g, d, 0, tape)
+				var ops []string
+				for at := int32(0); at < port.CellsLen(tape); at = displaylist.DlNext(tape, at) {
+					if displaylist.DlOp(tape, at) == displaylist.DlGlyphs() {
+						for k := int32(0); k < displaylist.DlGlyphCount(tape, at); k++ {
+							ops = append(ops, fmt.Sprint(displaylist.DlGlyphId(tape, at, k), "@",
+								displaylist.DlGlyphX(tape, at, k)))
+						}
+					}
+				}
+				return strings.Join(ops, " ")
+			}
+			// TWO BEHS JOIN: final at the left, initial at the right, each
+			// dot moved to its own form's anchor. Was `214@840 10@0 214@2874
+			// 10@2034`, two isolated.
+			check("script: two behs join, final and initial",
+				arGlyphs(``, "\u0628\u0628"), "214@793 11@0 214@2301 14@2238")
+			// THREE: final, medial, initial.
+			check("script: three behs join, final, medial and initial",
+				arGlyphs(``, "\u0628\u0628\u0628"),
+				"214@793 11@0 214@2431 12@2238 214@3003 14@2940")
+			// ALEF JOINS ONLY TO ITS RIGHT: beh-alef join (initial beh, final
+			// alef), and the beh after alef stands isolated.
+			check("script: alef breaks the join after it",
+				arGlyphs(``, "\u0628\u0627\u0628"),
+				"214@840 10@0 5@2034 214@2693 14@2630")
+			// A SPACE IS COMMON and stays in the Arabic run, but does not
+			// join: two isolated behs, as they always were -- a guard.
+			check("script: a space between two behs leaves both isolated",
+				arGlyphs(``, "\u0628 \u0628"),
+				"214@840 10@0 1@2034 214@3406 10@2566")
+			// A ZERO-WIDTH JOINER makes a lone beh initial. In a
+			// right-to-left paragraph, where the joiner's level is the
+			// beh's: in a left-to-right one it resolves to level nought and
+			// ends the run, so the beh never sees it (parked, with every
+			// other joining context across a run's edge). `hb-shape` also
+			// lists the joiner itself, `1@0` at no advance: hidden, so never
+			// drawn.
+			check("script: a zero-width joiner after a beh makes it initial",
+				arGlyphs(`direction:rtl`, "\u0628\u200d"), "214@63 14@0")
+			// LAM-ALEF: `rlig` substitutes both (6, 63; without `rlig` they
+			// are 5 and 62). Was `4@0 58@487`.
+			check("script: lam-alef takes its required ligature forms",
+				arGlyphs(``, "\u0644\u0627"), "6@0 63@743")
+			// GUARDS: Latin in face A is shaped as before, as `latn`.
+			check("script: Latin in face A is unchanged",
+				arGlyphs(`font-family:A`, `ab`), "68@0 69@1139")
+			// A SCRIPT BOUNDARY ALONE ENDS A RUN: a left-to-right
+			// `bidi-override` puts every character at level nought, and face
+			// A draws both, so only the script splits `א` from `a11` --
+			// Hebrew, then Latin, whose `11` kerns (1026) as `latn` and not
+			// as `hebr` (1139), the Hebrew run's tag.
+			check("script: a script boundary alone ends a shaping run",
+				arGlyphs(`font-family:A;direction:ltr;unicode-bidi:bidi-override`,
+					"\u05d0a11"), "1280@0 68@1397 20@2536 20@3562")
 		}
 
 		// --- P3.13 b-lite: A FLOAT THAT DOES NOT FIT MOVES TO THE NEXT PAGE.

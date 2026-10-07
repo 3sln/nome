@@ -1217,9 +1217,9 @@ public final class Document {
         return n;
     }
 
-    /** The two OpenType tags the one-font boundary uses. */
-    private static final int LATN_TAG =
-        ('l' << 24) | ('a' << 16) | ('t' << 8) | 'n';
+    /** The OpenType LANGUAGE tag every run is shaped with, `dflt`. The SCRIPT
+     * tag is each run's own (script S2): `scOtTag` of the script
+     * `paScriptRuns` gave it. */
     private static final int DFLT_TAG =
         ('d' << 24) | ('f' << 16) | ('l' << 8) | 't';
 
@@ -1485,6 +1485,16 @@ public final class Document {
                     nome.Port.cellsDrop(levels, 0);
                 }
             }
+            // AND EACH CHARACTER'S SCRIPT (script S2), Blink's itemizer over the
+            // transformed text: `scripts` holds (end, ICU script) pairs, and a
+            // shaping run ends at a script boundary as well as at a face or a
+            // level one, so each run is shaped with ITS script's OpenType tag
+            // -- Arabic as `arab`, which is what joins it.
+            nome.Port.Cells scripts = nome.Port.newCells();
+            nome.Para.paScriptRuns(cps, nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+                nome.Port.newCells(), scripts);
             // EACH CHARACTER IN ITS OWN INLINE'S FACE (D898); the Go host's
             // comment has the rest.
             int pface = faceOf(fset, el);
@@ -1552,6 +1562,16 @@ public final class Document {
                 // kept in logical order (`shShapeLogical`), its paired
                 // brackets mirrored first (L4) -- HarfBuzz's own order.
                 end = nome.Para.paLevelRunEnd(levels, start, end);
+                // AND OF ONE SCRIPT (script S2), shaped with that script's tag;
+                // joining sees only its own run (cross-run context is parked).
+                end = nome.Para.paScriptRunEnd(scripts, start, end);
+                int tag = nome.Script.scTagDflt();
+                for (int k = 0; k + 1 < nome.Port.cellsLen(scripts); k += 2) {
+                    if (nome.Port.cellsAt(scripts, k) > start) {
+                        tag = nome.Script.scOtTag(nome.Port.cellsAt(scripts, k + 1));
+                        break;
+                    }
+                }
                 int rtlRun = 0;
                 if (nome.Port.cellsLen(levels) > 0 && nome.Port.cellsAt(levels, start) % 2 == 1) {
                     rtlRun = 1;
@@ -1561,7 +1581,7 @@ public final class Document {
                         nome.Port.cellsPush(sub, nome.Port.cellsAt(cps, k));
                     }
                 }
-                nome.Shape.shShapeLogical(faceBytes(f), sub, LATN_TAG, DFLT_TAG, want,
+                nome.Shape.shShapeLogical(faceBytes(f), sub, tag, DFLT_TAG, want,
                     part, norm, work, plan, rtlRun);
                 int den = fsize > 0 ? Integer.parseInt(faceAt(f)[1]) : 0;
                 // AND EACH GLYPH CARRIES ITS FACE (D914).
