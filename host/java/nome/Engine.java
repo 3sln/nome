@@ -544,7 +544,7 @@ public final class Engine {
             nome.Round.rdLineWindows(frags, rplaced, lines, heights, model, brk,
                 nome.Port.newCells(), rwindows);
             nome.Round.rdParaBands(frags, rplaced, d.boxesArena(), d.boxKidsArena(),
-                facts, model, lines, rwindows, bands);
+                facts, model, lines, rwindows, nome.Port.newCells(), bands);
             nome.Round.rdPushBandDigests(bands, nome.Boxtree.bxCount(d.boxesArena()),
                 state);
             if (width == 0) {

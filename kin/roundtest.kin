@@ -24,6 +24,10 @@
             [nome.dom :refer [new-node append-child nk-document nk-element
                               nk-text]]
             [nome.adjoin :refer [af-push af-set af-bfc]]
+            [nome.floats :refer [fl-band-start fl-band-end]]
+            [nome.exclusion :refer [ex-fn-box ex-fn-inset ex-fn-circle
+                                    ex-fn-polygon ex-ref-margin ex-ref-content
+                                    ex-ref-padding ex-radius-length]]
             [nome.sizing :refer [sz-auto]]
             [nome.blocklayout :refer [bm-push bm-stride bm-edges-inline-start
                                       bm-edges-inline-end
@@ -2990,6 +2994,7 @@
         ^Cells frags (new-cells) ^Cells placed (new-cells)
         ^Cells lines (new-cells) ^Cells out (new-cells)
         ^Cells nowin (new-cells)
+        ^Cells noshape (new-cells)
         ^Cells scratch (new-cells)]
     ;; kids: root's [1,2] at 0, containerA's [3,4,6,7,8] at 2, containerB's
     ;; [5] at 7.
@@ -3073,7 +3078,7 @@
               (do (cells-push lines 3) (cells-push lines 0))
               (do (cells-push lines 0) (cells-push lines 0)))
             (set b (+ b 1)))))
-    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin out)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin noshape out)
                1 "only the float beside the paragraph survives every filter")
     (assert-eq (rd-bands-at out 0 (rd-bands-para)) 7 "tagged with the paragraph")
     (assert-eq (rd-bands-at out 0 (rd-bands-side)) 0 "the start side")
@@ -3087,7 +3092,7 @@
     (assert-eq (rd-bands-at out 0 (rd-bands-block-end)) 77 "")
     ;; AND ASKING TWICE ANSWERS THE SAME, the same law `rd-placements` keeps:
     ;; the arena is cleared first and not appended to.
-    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin out)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin noshape out)
                1 "and asking twice answers the same count")
     ;; `rd-para-flts` FILTERS BY BOX, into `nome.floats`' own five cells a
     ;; row -- ready for `pa-lines-band` with no conversion of its own.
@@ -3117,14 +3122,14 @@
     (assert-eq (rd-bands-digest out 3) 0 "no bands digest to nought")
     (assert-eq (rd-bands-digest out 7) 926610 "and bands do not")
     (let [^Cells again (new-cells)]
-      (rd-para-bands frags placed boxes kids facts model lines nowin again)
+      (rd-para-bands frags placed boxes kids facts model lines nowin noshape again)
       (assert-eq (rd-bands-same out again) 1 "the same rows twice are the same"))
     (assert-eq (rd-bands-same out scratch) 0 "and not as an empty one")
     ;; AND A PARAGRAPH THAT IS ITSELF A FORMATTING-CONTEXT ROOT IS NOT
     ;; BANDED (S4 review): layout already kept its border box clear of the
     ;; float, so its lines would be narrowed twice.
     (af-set facts 7 (af-bfc) 1)
-    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin out)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin noshape out)
                0 "a paragraph that roots its own context gets no bands")))
 
 ;; INLINE FLOATS S2: A PARAGRAPH IS BANDED BY THE FLOATS INSIDE IT. A root
@@ -3139,7 +3144,8 @@
         ^Cells facts (new-cells) ^Cells model (new-cells)
         ^Cells frags (new-cells) ^Cells placed (new-cells)
         ^Cells lines (new-cells) ^Cells out (new-cells)
-        ^Cells nowin (new-cells)]
+        ^Cells nowin (new-cells)
+        ^Cells noshape (new-cells)]
     ;; kids: root's [1,2] at 0, the paragraph's [3,5] at 2, the inline
     ;; box's [4] at 4, the inline-block's [6] at 5.
     (cells-push kids 1) (cells-push kids 2)
@@ -3203,7 +3209,7 @@
             (set b (+ b 1)))))
     ;; AN ORDINARY PARAGRAPH: the float before it AND its own, not the
     ;; inline-block's (that one's root is the inline-block).
-    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin out)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin noshape out)
                2 "the float before it and the one inside it")
     (assert-eq (rd-bands-at out 0 (rd-bands-side)) 0 "the outside float first")
     (assert-eq (rd-bands-at out 1 (rd-bands-para)) 2 "tagged with the paragraph")
@@ -3213,11 +3219,189 @@
     ;; A PARAGRAPH THAT ROOTS ITS OWN CONTEXT: only its own float -- not the
     ;; outside one layout already kept it clear of.
     (af-set facts 2 (af-bfc) 1)
-    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin out)
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin noshape out)
                1 "a flow-root paragraph is banded by its own float only")
     (assert-eq (rd-bands-at out 0 (rd-bands-side)) 1 "the end float inside it")
     (assert-eq (rd-bands-at out 0 (rd-bands-inline-start)) 250 "")
     (assert-eq (rd-bands-at out 0 (rd-bands-inline-end)) 300 "")))
+
+;; ------------------------------------------ a float's shape (D1030)
+;;
+;; ONE FLOAT AND ONE PARAGRAPH, both at the page's top-left, the float 100px
+;; (6400) square and the paragraph 400px wide: what changes from case to
+;; case is the float's record in `shapes`, which a host builds with
+;; `ex-parse-outside` and this builds by hand. Every answer is read the way
+;; a line reads it -- `rd-para-flts` and `fl-band-*` over a 20px line --
+;; and derived from the shape's geometry: a circle of 50% is of radius 50px
+;; about (50, 50), so the line `[0, 20)` meets it at the row 30px from its
+;; centre and its edge there is `50 + sqrt(50^2 - 30^2) = 90px`.
+
+(defn ^I32 rsh-fixture [^:mut ^Cells boxes ^:mut ^Cells kids ^:mut ^Cells facts
+                        ^:mut ^Cells model ^:mut ^Cells frags
+                        ^:mut ^Cells placed ^:mut ^Cells lines ^I32 side
+                        ^I32 x ^I32 edges]
+  (comment "The root (0), the float (1) at `x` with `edges` of padding all")
+  (comment "round its 100px border box, and the paragraph (2).")
+  (cells-push kids 1) (cells-push kids 2)
+  (rpb-box boxes 0 2)
+  (rpb-box boxes -1 0)
+  (rpb-box boxes -1 0)
+  (af-push facts 1 1 1 0 0 0 0 0 0 0 1 0)
+  (af-push facts 0 1 0 0 0 0 0 0 0 0 0 0)
+  (af-push facts 1 1 0 0 0 0 0 0 0 0 0 0)
+  (bm-push model 0 0 0 0 0 0 0 0 0 0)
+  (bm-push model 0 0 0 0 edges edges edges edges 6400 6400)
+  (bm-set-float model 1 side)
+  (bm-push model 0 0 0 0 0 0 0 0 12800 25600)
+  (let [^I32 nb (wm-horizontal-tb)]
+    (fr-push frags 0 0 0 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+             (fr-complete))
+    (fr-push frags 1 6400 6400 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+             (fr-complete))
+    (fr-push frags 2 25600 12800 nb 0 0 (fr-no-baseline) (fr-no-baseline)
+             (fr-complete)))
+  (cells-push placed 0) (cells-push placed 1) (cells-push placed 1)
+  (cells-push placed x) (cells-push placed 0)
+  (cells-push placed 0) (cells-push placed 2) (cells-push placed 2)
+  (cells-push placed 0) (cells-push placed 0)
+  (cells-push lines 0) (cells-push lines 0)
+  (cells-push lines 0) (cells-push lines 0)
+  (cells-push lines 3) (cells-push lines 0)
+  (return 0))
+
+(defn ^I32 rsh-head [^:mut ^Cells shapes ^I32 fn-kind ^I32 refbox
+                     ^I32 margin ^I32 count]
+  (cells-drop shapes 0)
+  (cells-push shapes 1)
+  (cells-push shapes fn-kind)
+  (cells-push shapes refbox)
+  (cells-push shapes margin)
+  (cells-push shapes count)
+  (return 0))
+
+(defn ^I32 rsh-pair [^:mut ^Cells shapes ^I32 pct ^I32 add]
+  (cells-push shapes pct)
+  (cells-push shapes add)
+  (return 0))
+
+(defn ^I32 rsh-circle [^:mut ^Cells shapes ^I32 pct ^I32 margin]
+  (comment "`circle(pct)` about the centre, of the margin box.")
+  (rsh-head shapes (ex-fn-circle) (ex-ref-margin) margin 7)
+  (cells-push shapes (ex-radius-length))
+  (rsh-pair shapes pct 0)
+  (rsh-pair shapes 3200 0)
+  (rsh-pair shapes 3200 0)
+  (return 0))
+
+(deftest test-rd-para-bands-shapes-narrow-each-line
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells placed (new-cells)
+        ^Cells lines (new-cells) ^Cells out (new-cells)
+        ^Cells nowin (new-cells) ^Cells shapes (new-cells)
+        ^Cells scratch (new-cells)]
+    (rsh-fixture boxes kids facts model frags placed lines 1 0 0)
+    ;; THE CONTROL: no record, one row, the margin box.
+    (assert-eq (rd-para-bands frags placed boxes kids facts model lines nowin
+                              shapes out)
+               1 "with no shape the float is one row")
+    (rd-para-flts out 2 0 25600 scratch)
+    (assert-eq (fl-band-start scratch 0 1280) 6400 "its margin box")
+    ;; `circle(50%)`: 90px at the first line, 50 + sqrt(50^2 - 10^2) =
+    ;; 98.99, CEILED in LayoutUnits to 6336, at the second, the whole 100px
+    ;; at the third, which holds the centre, and nothing below the float.
+    (rsh-circle shapes 3200 0)
+    (rd-para-bands frags placed boxes kids facts model lines nowin shapes out)
+    (rd-para-flts out 2 0 25600 scratch)
+    (assert-eq (fl-band-start scratch 0 1280) 5760 "the first line at 90px")
+    (assert-eq (fl-band-start scratch 1280 2560) 6336 "the second near 99px")
+    (assert-eq (fl-band-start scratch 2560 3840) 6400 "the third at 100px")
+    (assert-eq (fl-band-start scratch 3840 5120) 6336 "the fourth as the second")
+    (assert-eq (fl-band-start scratch 5120 6400) 5760 "the fifth as the first")
+    (assert-eq (fl-band-start scratch 6400 7680) 0 "and nothing below it")
+    ;; A STRIP A PIXEL TALL, and the first is the circle's at the row 1px
+    ;; down: 50 + ceil(sqrt(3200^2 - 3136^2)) / 64.
+    (assert-eq (rd-bands-at out 0 (rd-bands-inline-end)) 3837 "the first strip")
+    (assert-eq (rd-bands-at out 0 (rd-bands-block-start)) 0 "")
+    (assert-eq (rd-bands-at out 0 (rd-bands-block-end)) 64 "one pixel tall")
+    ;; AND STRIPS THAT TAKE THE SAME ARE ONE ROW: the rows about the
+    ;; centre all take the whole 100px, so fewer than a hundred rows.
+    (assert-that (< (rd-bands-count out) 100) "neighbours coalesce")
+    ;; `shape-margin` GROWS IT: `circle(40%)` is 26.46px either side at the
+    ;; first line's row, and with a 10px margin it is the 50% circle again.
+    (rsh-circle shapes 2560 0)
+    (rd-para-bands frags placed boxes kids facts model lines nowin shapes out)
+    (rd-para-flts out 2 0 25600 scratch)
+    (assert-eq (fl-band-start scratch 0 1280) 4894 "circle(40%), 76.46px")
+    (rsh-circle shapes 2560 640)
+    (rd-para-bands frags placed boxes kids facts model lines nowin shapes out)
+    (rd-para-flts out 2 0 25600 scratch)
+    (assert-eq (fl-band-start scratch 0 1280) 5760 "and a 10px margin, 90px")
+    ;; `inset(10px)`: 10px in from every side, so 90px where it reaches and
+    ;; nothing in the 10px above it.
+    (rsh-head shapes (ex-fn-inset) (ex-ref-margin) 0 8)
+    (rsh-pair shapes 0 640) (rsh-pair shapes 0 640)
+    (rsh-pair shapes 0 640) (rsh-pair shapes 0 640)
+    (rd-para-bands frags placed boxes kids facts model lines nowin shapes out)
+    (rd-para-flts out 2 0 25600 scratch)
+    (assert-eq (fl-band-start scratch 0 1280) 5760 "inset(10px), 90px")
+    (assert-eq (fl-band-start scratch 0 640) 0 "and nothing above it")
+    ;; A TRIANGLE, `polygon(0 0, 100% 0, 0 100%)`: its edge at a line's TOP.
+    (rsh-head shapes (ex-fn-polygon) (ex-ref-margin) 0 12)
+    (rsh-pair shapes 0 0) (rsh-pair shapes 0 0)
+    (rsh-pair shapes 6400 0) (rsh-pair shapes 0 0)
+    (rsh-pair shapes 0 0) (rsh-pair shapes 6400 0)
+    (rd-para-bands frags placed boxes kids facts model lines nowin shapes out)
+    (rd-para-flts out 2 0 25600 scratch)
+    (assert-eq (fl-band-start scratch 0 1280) 6400 "the triangle's top")
+    (assert-eq (fl-band-start scratch 1280 2560) 5120 "and 20px less a line")))
+
+(deftest test-rd-para-bands-shapes-reference-boxes-and-sides
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells placed (new-cells)
+        ^Cells lines (new-cells) ^Cells out (new-cells)
+        ^Cells nowin (new-cells) ^Cells shapes (new-cells)
+        ^Cells scratch (new-cells)]
+    ;; A 10px PADDING ALL ROUND, so `content-box` is `inset(10px)` of the
+    ;; border box and `padding-box` is the border box itself.
+    (rsh-fixture boxes kids facts model frags placed lines 1 0 640)
+    (rsh-head shapes (ex-fn-box) (ex-ref-content) 0 0)
+    (rd-para-bands frags placed boxes kids facts model lines nowin shapes out)
+    (rd-para-flts out 2 0 25600 scratch)
+    (assert-eq (fl-band-start scratch 0 1280) 5760 "content-box, 90px")
+    (assert-eq (fl-band-start scratch 0 640) 0 "and nothing in the padding")
+    (rsh-head shapes (ex-fn-box) (ex-ref-padding) 0 0)
+    (rd-para-bands frags placed boxes kids facts model lines nowin shapes out)
+    (rd-para-flts out 2 0 25600 scratch)
+    (assert-eq (fl-band-start scratch 0 640) 6400 "padding-box, the whole box")
+    ;; A CIRCLE OF THE CONTENT BOX is 40px about the same centre: 76.46px.
+    (rsh-head shapes (ex-fn-circle) (ex-ref-content) 0 7)
+    (cells-push shapes (ex-radius-length))
+    (rsh-pair shapes 3200 0)
+    (rsh-pair shapes 3200 0)
+    (rsh-pair shapes 3200 0)
+    (rd-para-bands frags placed boxes kids facts model lines nowin shapes out)
+    (rd-para-flts out 2 0 25600 scratch)
+    (assert-eq (fl-band-start scratch 0 1280) 4894 "a content-box circle")))
+
+(deftest test-rd-para-bands-shapes-on-the-end-side
+  (let [^Cells boxes (new-cells) ^Cells kids (new-cells)
+        ^Cells facts (new-cells) ^Cells model (new-cells)
+        ^Cells frags (new-cells) ^Cells placed (new-cells)
+        ^Cells lines (new-cells) ^Cells out (new-cells)
+        ^Cells nowin (new-cells) ^Cells shapes (new-cells)
+        ^Cells scratch (new-cells)]
+    ;; AN END FLOAT AT 300px: the line stops where the circle begins, 10px
+    ;; into its margin box, and the take runs to the margin box's far edge.
+    (rsh-fixture boxes kids facts model frags placed lines 2 19200 0)
+    (rsh-circle shapes 3200 0)
+    (rd-para-bands frags placed boxes kids facts model lines nowin shapes out)
+    (rd-para-flts out 2 0 25600 scratch)
+    (assert-eq (fl-band-end scratch 0 1280 25600) 19840 "310px")
+    (assert-eq (fl-band-end scratch 2560 3840 25600) 19200 "300px at the middle")
+    (assert-eq (rd-bands-at out 0 (rd-bands-side)) 1 "the end side")
+    (assert-eq (rd-bands-at out 0 (rd-bands-inline-end)) 25600 "the far edge")))
 
 ;; THE NEXT PAGE'S TOKEN IS EACH BOX'S LAST ROW ON THIS ONE (D1013): a paragraph
 ;; that stopped at the foot of one column and finished in the next has both rows

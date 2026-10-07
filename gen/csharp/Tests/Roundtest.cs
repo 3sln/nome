@@ -2754,6 +2754,7 @@ public static class Roundtest {
         nome.Port.Cells lines = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         nome.Port.Cells nowin = nome.Port.NewCells();
+        nome.Port.Cells noshape = nome.Port.NewCells();
         nome.Port.Cells scratch = nome.Port.NewCells();
         nome.Port.CellsPush(kids, 1);
         nome.Port.CellsPush(kids, 2);
@@ -2846,14 +2847,14 @@ public static class Roundtest {
             }
             b += 1;
         }
-        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, @out), 1, "only the float beside the paragraph survives every filter");
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, @out), 1, "only the float beside the paragraph survives every filter");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsPara()), 7, "tagged with the paragraph");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsSide()), 0, "the start side");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineStart()), 65, "the float's margin, not its border, edge");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineEnd()), 125, "");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsBlockStart()), 42, "");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsBlockEnd()), 77, "");
-        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, @out), 1, "and asking twice answers the same count");
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, @out), 1, "and asking twice answers the same count");
         nome.Port.AssertEq(Round.RdParaFlts(@out, 7, 0, 0, scratch), 1, "one float for the paragraph");
         nome.Port.AssertEq(nome.Port.CellsAt(scratch, 0), 0, "the side");
         nome.Port.AssertEq(nome.Port.CellsAt(scratch, 1), 65, "inline-start");
@@ -2870,11 +2871,11 @@ public static class Roundtest {
         nome.Port.AssertEq(Round.RdBandsDigest(@out, 3), 0, "no bands digest to nought");
         nome.Port.AssertEq(Round.RdBandsDigest(@out, 7), 926610, "and bands do not");
         nome.Port.Cells again = nome.Port.NewCells();
-        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, again);
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, again);
         nome.Port.AssertEq(Round.RdBandsSame(@out, again), 1, "the same rows twice are the same");
         nome.Port.AssertEq(Round.RdBandsSame(@out, scratch), 0, "and not as an empty one");
         Adjoin.AfSet(facts, 7, Adjoin.AfBfc(), 1);
-        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, @out), 0, "a paragraph that roots its own context gets no bands");
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, @out), 0, "a paragraph that roots its own context gets no bands");
     }
     [Xunit.Fact]
     public static void TestRdParaBandsOwnFloats() {
@@ -2887,6 +2888,7 @@ public static class Roundtest {
         nome.Port.Cells lines = nome.Port.NewCells();
         nome.Port.Cells @out = nome.Port.NewCells();
         nome.Port.Cells nowin = nome.Port.NewCells();
+        nome.Port.Cells noshape = nome.Port.NewCells();
         nome.Port.CellsPush(kids, 1);
         nome.Port.CellsPush(kids, 2);
         nome.Port.CellsPush(kids, 3);
@@ -2956,17 +2958,190 @@ public static class Roundtest {
             }
             b += 1;
         }
-        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, @out), 2, "the float before it and the one inside it");
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, @out), 2, "the float before it and the one inside it");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsSide()), 0, "the outside float first");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsPara()), 2, "tagged with the paragraph");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsSide()), 1, "its own end float");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsInlineStart()), 250, "");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 1, Round.RdBandsBlockStart()), 10, "");
         Adjoin.AfSet(facts, 2, Adjoin.AfBfc(), 1);
-        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, @out), 1, "a flow-root paragraph is banded by its own float only");
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, @out), 1, "a flow-root paragraph is banded by its own float only");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsSide()), 1, "the end float inside it");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineStart()), 250, "");
         nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineEnd()), 300, "");
+    }
+    internal static int RshFixture(nome.Port.Cells boxes, nome.Port.Cells kids, nome.Port.Cells facts, nome.Port.Cells model, nome.Port.Cells frags, nome.Port.Cells placed, nome.Port.Cells lines, int side, int x, int edges) {
+        // The root (0), the float (1) at `x` with `edges` of padding all
+        // round its 100px border box, and the paragraph (2).
+        nome.Port.CellsPush(kids, 1);
+        nome.Port.CellsPush(kids, 2);
+        RpbBox(boxes, 0, 2);
+        RpbBox(boxes, -1, 0);
+        RpbBox(boxes, -1, 0);
+        Adjoin.AfPush(facts, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0);
+        Adjoin.AfPush(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, edges, edges, edges, edges, 6400, 6400);
+        Blocklayout.BmSetFloat(model, 1, side);
+        Blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 12800, 25600);
+        int nb = Wm.WmHorizontalTb();
+        Fragment.FrPush(frags, 0, 0, 0, nb, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Fragment.FrPush(frags, 1, 6400, 6400, nb, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        Fragment.FrPush(frags, 2, 25600, 12800, nb, 0, 0, Fragment.FrNoBaseline(), Fragment.FrNoBaseline(), Fragment.FrComplete());
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 1);
+        nome.Port.CellsPush(placed, 1);
+        nome.Port.CellsPush(placed, x);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 2);
+        nome.Port.CellsPush(placed, 2);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(placed, 0);
+        nome.Port.CellsPush(lines, 0);
+        nome.Port.CellsPush(lines, 0);
+        nome.Port.CellsPush(lines, 0);
+        nome.Port.CellsPush(lines, 0);
+        nome.Port.CellsPush(lines, 3);
+        nome.Port.CellsPush(lines, 0);
+        return 0;
+    }
+    internal static int RshHead(nome.Port.Cells shapes, int fnKind, int refbox, int margin, int count) {
+        nome.Port.CellsDrop(shapes, 0);
+        nome.Port.CellsPush(shapes, 1);
+        nome.Port.CellsPush(shapes, fnKind);
+        nome.Port.CellsPush(shapes, refbox);
+        nome.Port.CellsPush(shapes, margin);
+        nome.Port.CellsPush(shapes, count);
+        return 0;
+    }
+    internal static int RshPair(nome.Port.Cells shapes, int pct, int add) {
+        nome.Port.CellsPush(shapes, pct);
+        nome.Port.CellsPush(shapes, add);
+        return 0;
+    }
+    internal static int RshCircle(nome.Port.Cells shapes, int pct, int margin) {
+        // `circle(pct)` about the centre, of the margin box.
+        RshHead(shapes, Exclusion.ExFnCircle(), Exclusion.ExRefMargin(), margin, 7);
+        nome.Port.CellsPush(shapes, Exclusion.ExRadiusLength());
+        RshPair(shapes, pct, 0);
+        RshPair(shapes, 3200, 0);
+        RshPair(shapes, 3200, 0);
+        return 0;
+    }
+    [Xunit.Fact]
+    public static void TestRdParaBandsShapesNarrowEachLine() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells nowin = nome.Port.NewCells();
+        nome.Port.Cells shapes = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        RshFixture(boxes, kids, facts, model, frags, placed, lines, 1, 0, 0);
+        nome.Port.AssertEq(Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, @out), 1, "with no shape the float is one row");
+        Round.RdParaFlts(@out, 2, 0, 25600, scratch);
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 0, 1280), 6400, "its margin box");
+        RshCircle(shapes, 3200, 0);
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, @out);
+        Round.RdParaFlts(@out, 2, 0, 25600, scratch);
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 0, 1280), 5760, "the first line at 90px");
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 1280, 2560), 6336, "the second near 99px");
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 2560, 3840), 6400, "the third at 100px");
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 3840, 5120), 6336, "the fourth as the second");
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 5120, 6400), 5760, "the fifth as the first");
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 6400, 7680), 0, "and nothing below it");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineEnd()), 3837, "the first strip");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsBlockStart()), 0, "");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsBlockEnd()), 64, "one pixel tall");
+        nome.Port.AssertThat(Round.RdBandsCount(@out) < 100, "neighbours coalesce");
+        RshCircle(shapes, 2560, 0);
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, @out);
+        Round.RdParaFlts(@out, 2, 0, 25600, scratch);
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 0, 1280), 4894, "circle(40%), 76.46px");
+        RshCircle(shapes, 2560, 640);
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, @out);
+        Round.RdParaFlts(@out, 2, 0, 25600, scratch);
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 0, 1280), 5760, "and a 10px margin, 90px");
+        RshHead(shapes, Exclusion.ExFnInset(), Exclusion.ExRefMargin(), 0, 8);
+        RshPair(shapes, 0, 640);
+        RshPair(shapes, 0, 640);
+        RshPair(shapes, 0, 640);
+        RshPair(shapes, 0, 640);
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, @out);
+        Round.RdParaFlts(@out, 2, 0, 25600, scratch);
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 0, 1280), 5760, "inset(10px), 90px");
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 0, 640), 0, "and nothing above it");
+        RshHead(shapes, Exclusion.ExFnPolygon(), Exclusion.ExRefMargin(), 0, 12);
+        RshPair(shapes, 0, 0);
+        RshPair(shapes, 0, 0);
+        RshPair(shapes, 6400, 0);
+        RshPair(shapes, 0, 0);
+        RshPair(shapes, 0, 0);
+        RshPair(shapes, 6400, 0);
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, @out);
+        Round.RdParaFlts(@out, 2, 0, 25600, scratch);
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 0, 1280), 6400, "the triangle's top");
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 1280, 2560), 5120, "and 20px less a line");
+    }
+    [Xunit.Fact]
+    public static void TestRdParaBandsShapesReferenceBoxesAndSides() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells nowin = nome.Port.NewCells();
+        nome.Port.Cells shapes = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        RshFixture(boxes, kids, facts, model, frags, placed, lines, 1, 0, 640);
+        RshHead(shapes, Exclusion.ExFnBox(), Exclusion.ExRefContent(), 0, 0);
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, @out);
+        Round.RdParaFlts(@out, 2, 0, 25600, scratch);
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 0, 1280), 5760, "content-box, 90px");
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 0, 640), 0, "and nothing in the padding");
+        RshHead(shapes, Exclusion.ExFnBox(), Exclusion.ExRefPadding(), 0, 0);
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, @out);
+        Round.RdParaFlts(@out, 2, 0, 25600, scratch);
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 0, 640), 6400, "padding-box, the whole box");
+        RshHead(shapes, Exclusion.ExFnCircle(), Exclusion.ExRefContent(), 0, 7);
+        nome.Port.CellsPush(shapes, Exclusion.ExRadiusLength());
+        RshPair(shapes, 3200, 0);
+        RshPair(shapes, 3200, 0);
+        RshPair(shapes, 3200, 0);
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, @out);
+        Round.RdParaFlts(@out, 2, 0, 25600, scratch);
+        nome.Port.AssertEq(Floats.FlBandStart(scratch, 0, 1280), 4894, "a content-box circle");
+    }
+    [Xunit.Fact]
+    public static void TestRdParaBandsShapesOnTheEndSide() {
+        nome.Port.Cells boxes = nome.Port.NewCells();
+        nome.Port.Cells kids = nome.Port.NewCells();
+        nome.Port.Cells facts = nome.Port.NewCells();
+        nome.Port.Cells model = nome.Port.NewCells();
+        nome.Port.Cells frags = nome.Port.NewCells();
+        nome.Port.Cells placed = nome.Port.NewCells();
+        nome.Port.Cells lines = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells nowin = nome.Port.NewCells();
+        nome.Port.Cells shapes = nome.Port.NewCells();
+        nome.Port.Cells scratch = nome.Port.NewCells();
+        RshFixture(boxes, kids, facts, model, frags, placed, lines, 2, 19200, 0);
+        RshCircle(shapes, 3200, 0);
+        Round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, @out);
+        Round.RdParaFlts(@out, 2, 0, 25600, scratch);
+        nome.Port.AssertEq(Floats.FlBandEnd(scratch, 0, 1280, 25600), 19840, "310px");
+        nome.Port.AssertEq(Floats.FlBandEnd(scratch, 2560, 3840, 25600), 19200, "300px at the middle");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsSide()), 1, "the end side");
+        nome.Port.AssertEq(Round.RdBandsAt(@out, 0, Round.RdBandsInlineEnd()), 25600, "the far edge");
     }
     [Xunit.Fact]
     public static void TestAFinishedRowUndoesAnEarlierStopOnTheSamePage() {

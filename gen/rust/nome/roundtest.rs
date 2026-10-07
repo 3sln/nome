@@ -7,6 +7,8 @@ use crate::nome::boxtree::*;
 use crate::nome::breaks::*;
 use crate::nome::display::*;
 use crate::nome::dom::*;
+use crate::nome::exclusion::*;
+use crate::nome::floats::*;
 use crate::nome::fragment::*;
 use crate::nome::fragmentainer::*;
 use crate::nome::impose::*;
@@ -2767,6 +2769,7 @@ fn test_rd_para_bands_filters_by_order_page_bfc_and_overlap() {
     let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nowin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let noshape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(kids, 1);
     crate::port::cells_push(kids, 2);
@@ -2859,14 +2862,14 @@ fn test_rd_para_bands_filters_by_order_page_bfc_and_overlap() {
         }
         b += 1;
     }
-    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "only the float beside the paragraph survives every filter");
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 1, "only the float beside the paragraph survives every filter");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_para()), 7, "tagged with the paragraph");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_side()), 0, "the start side");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_start()), 65, "the float's margin, not its border, edge");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_end()), 125, "");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_block_start()), 42, "");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_block_end()), 77, "");
-    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "and asking twice answers the same count");
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 1, "and asking twice answers the same count");
     crate::port::assert_eq(rd_para_flts(out, 7, 0, 0, scratch), 1, "one float for the paragraph");
     crate::port::assert_eq(crate::port::cells_at(scratch, 0), 0, "the side");
     crate::port::assert_eq(crate::port::cells_at(scratch, 1), 65, "inline-start");
@@ -2883,11 +2886,11 @@ fn test_rd_para_bands_filters_by_order_page_bfc_and_overlap() {
     crate::port::assert_eq(rd_bands_digest(out, 3), 0, "no bands digest to nought");
     crate::port::assert_eq(rd_bands_digest(out, 7), 926610, "and bands do not");
     let again: &mut crate::port::Cells = &mut crate::port::Cells::new();
-    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, again);
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, again);
     crate::port::assert_eq(rd_bands_same(out, again), 1, "the same rows twice are the same");
     crate::port::assert_eq(rd_bands_same(out, scratch), 0, "and not as an empty one");
     af_set(facts, 7, af_bfc(), 1);
-    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 0, "a paragraph that roots its own context gets no bands");
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 0, "a paragraph that roots its own context gets no bands");
 }
 #[test]
 fn test_rd_para_bands_own_floats() {
@@ -2900,6 +2903,7 @@ fn test_rd_para_bands_own_floats() {
     let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
     let nowin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let noshape: &mut crate::port::Cells = &mut crate::port::Cells::new();
     crate::port::cells_push(kids, 1);
     crate::port::cells_push(kids, 2);
     crate::port::cells_push(kids, 3);
@@ -2969,17 +2973,190 @@ fn test_rd_para_bands_own_floats() {
         }
         b += 1;
     }
-    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 2, "the float before it and the one inside it");
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 2, "the float before it and the one inside it");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_side()), 0, "the outside float first");
     crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_para()), 2, "tagged with the paragraph");
     crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_side()), 1, "its own end float");
     crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_inline_start()), 250, "");
     crate::port::assert_eq(rd_bands_at(out, 1, rd_bands_block_start()), 10, "");
     af_set(facts, 2, af_bfc(), 1);
-    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "a flow-root paragraph is banded by its own float only");
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 1, "a flow-root paragraph is banded by its own float only");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_side()), 1, "the end float inside it");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_start()), 250, "");
     crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_end()), 300, "");
+}
+pub(crate) fn rsh_fixture(mut boxes: &mut crate::port::Cells, mut kids: &mut crate::port::Cells, mut facts: &mut crate::port::Cells, mut model: &mut crate::port::Cells, mut frags: &mut crate::port::Cells, mut placed: &mut crate::port::Cells, mut lines: &mut crate::port::Cells, side: i32, x: i32, edges: i32) -> i32 {
+    // The root (0), the float (1) at `x` with `edges` of padding all
+    // round its 100px border box, and the paragraph (2).
+    crate::port::cells_push(kids, 1);
+    crate::port::cells_push(kids, 2);
+    rpb_box(boxes, 0, 2);
+    rpb_box(boxes, -1, 0);
+    rpb_box(boxes, -1, 0);
+    af_push(facts, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0);
+    af_push(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    af_push(facts, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    bm_push(model, 0, 0, 0, 0, edges, edges, edges, edges, 6400, 6400);
+    bm_set_float(model, 1, side);
+    bm_push(model, 0, 0, 0, 0, 0, 0, 0, 0, 12800, 25600);
+    let nb: i32 = wm_horizontal_tb();
+    fr_push(frags, 0, 0, 0, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 1, 6400, 6400, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    fr_push(frags, 2, 25600, 12800, nb, 0, 0, fr_no_baseline(), fr_no_baseline(), fr_complete());
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 1);
+    crate::port::cells_push(placed, 1);
+    crate::port::cells_push(placed, x);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 2);
+    crate::port::cells_push(placed, 2);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(placed, 0);
+    crate::port::cells_push(lines, 0);
+    crate::port::cells_push(lines, 0);
+    crate::port::cells_push(lines, 0);
+    crate::port::cells_push(lines, 0);
+    crate::port::cells_push(lines, 3);
+    crate::port::cells_push(lines, 0);
+    return 0;
+}
+pub(crate) fn rsh_head(mut shapes: &mut crate::port::Cells, fn_kind: i32, refbox: i32, margin: i32, count: i32) -> i32 {
+    crate::port::cells_drop(shapes, 0);
+    crate::port::cells_push(shapes, 1);
+    crate::port::cells_push(shapes, fn_kind);
+    crate::port::cells_push(shapes, refbox);
+    crate::port::cells_push(shapes, margin);
+    crate::port::cells_push(shapes, count);
+    return 0;
+}
+pub(crate) fn rsh_pair(mut shapes: &mut crate::port::Cells, pct: i32, add: i32) -> i32 {
+    crate::port::cells_push(shapes, pct);
+    crate::port::cells_push(shapes, add);
+    return 0;
+}
+pub(crate) fn rsh_circle(mut shapes: &mut crate::port::Cells, pct: i32, margin: i32) -> i32 {
+    // `circle(pct)` about the centre, of the margin box.
+    rsh_head(shapes, ex_fn_circle(), ex_ref_margin(), margin, 7);
+    crate::port::cells_push(shapes, ex_radius_length());
+    rsh_pair(shapes, pct, 0);
+    rsh_pair(shapes, 3200, 0);
+    rsh_pair(shapes, 3200, 0);
+    return 0;
+}
+#[test]
+fn test_rd_para_bands_shapes_narrow_each_line() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nowin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rsh_fixture(boxes, kids, facts, model, frags, placed, lines, 1, 0, 0);
+    crate::port::assert_eq(rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out), 1, "with no shape the float is one row");
+    rd_para_flts(out, 2, 0, 25600, scratch);
+    crate::port::assert_eq(fl_band_start(scratch, 0, 1280), 6400, "its margin box");
+    rsh_circle(shapes, 3200, 0);
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out);
+    rd_para_flts(out, 2, 0, 25600, scratch);
+    crate::port::assert_eq(fl_band_start(scratch, 0, 1280), 5760, "the first line at 90px");
+    crate::port::assert_eq(fl_band_start(scratch, 1280, 2560), 6336, "the second near 99px");
+    crate::port::assert_eq(fl_band_start(scratch, 2560, 3840), 6400, "the third at 100px");
+    crate::port::assert_eq(fl_band_start(scratch, 3840, 5120), 6336, "the fourth as the second");
+    crate::port::assert_eq(fl_band_start(scratch, 5120, 6400), 5760, "the fifth as the first");
+    crate::port::assert_eq(fl_band_start(scratch, 6400, 7680), 0, "and nothing below it");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_end()), 3837, "the first strip");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_block_start()), 0, "");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_block_end()), 64, "one pixel tall");
+    crate::port::assert_that(rd_bands_count(out) < 100, "neighbours coalesce");
+    rsh_circle(shapes, 2560, 0);
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out);
+    rd_para_flts(out, 2, 0, 25600, scratch);
+    crate::port::assert_eq(fl_band_start(scratch, 0, 1280), 4894, "circle(40%), 76.46px");
+    rsh_circle(shapes, 2560, 640);
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out);
+    rd_para_flts(out, 2, 0, 25600, scratch);
+    crate::port::assert_eq(fl_band_start(scratch, 0, 1280), 5760, "and a 10px margin, 90px");
+    rsh_head(shapes, ex_fn_inset(), ex_ref_margin(), 0, 8);
+    rsh_pair(shapes, 0, 640);
+    rsh_pair(shapes, 0, 640);
+    rsh_pair(shapes, 0, 640);
+    rsh_pair(shapes, 0, 640);
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out);
+    rd_para_flts(out, 2, 0, 25600, scratch);
+    crate::port::assert_eq(fl_band_start(scratch, 0, 1280), 5760, "inset(10px), 90px");
+    crate::port::assert_eq(fl_band_start(scratch, 0, 640), 0, "and nothing above it");
+    rsh_head(shapes, ex_fn_polygon(), ex_ref_margin(), 0, 12);
+    rsh_pair(shapes, 0, 0);
+    rsh_pair(shapes, 0, 0);
+    rsh_pair(shapes, 6400, 0);
+    rsh_pair(shapes, 0, 0);
+    rsh_pair(shapes, 0, 0);
+    rsh_pair(shapes, 6400, 0);
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out);
+    rd_para_flts(out, 2, 0, 25600, scratch);
+    crate::port::assert_eq(fl_band_start(scratch, 0, 1280), 6400, "the triangle's top");
+    crate::port::assert_eq(fl_band_start(scratch, 1280, 2560), 5120, "and 20px less a line");
+}
+#[test]
+fn test_rd_para_bands_shapes_reference_boxes_and_sides() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nowin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rsh_fixture(boxes, kids, facts, model, frags, placed, lines, 1, 0, 640);
+    rsh_head(shapes, ex_fn_box(), ex_ref_content(), 0, 0);
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out);
+    rd_para_flts(out, 2, 0, 25600, scratch);
+    crate::port::assert_eq(fl_band_start(scratch, 0, 1280), 5760, "content-box, 90px");
+    crate::port::assert_eq(fl_band_start(scratch, 0, 640), 0, "and nothing in the padding");
+    rsh_head(shapes, ex_fn_box(), ex_ref_padding(), 0, 0);
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out);
+    rd_para_flts(out, 2, 0, 25600, scratch);
+    crate::port::assert_eq(fl_band_start(scratch, 0, 640), 6400, "padding-box, the whole box");
+    rsh_head(shapes, ex_fn_circle(), ex_ref_content(), 0, 7);
+    crate::port::cells_push(shapes, ex_radius_length());
+    rsh_pair(shapes, 3200, 0);
+    rsh_pair(shapes, 3200, 0);
+    rsh_pair(shapes, 3200, 0);
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out);
+    rd_para_flts(out, 2, 0, 25600, scratch);
+    crate::port::assert_eq(fl_band_start(scratch, 0, 1280), 4894, "a content-box circle");
+}
+#[test]
+fn test_rd_para_bands_shapes_on_the_end_side() {
+    let boxes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let kids: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let facts: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let model: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let frags: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let placed: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let lines: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let nowin: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let shapes: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let scratch: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    rsh_fixture(boxes, kids, facts, model, frags, placed, lines, 2, 19200, 0);
+    rsh_circle(shapes, 3200, 0);
+    rd_para_bands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out);
+    rd_para_flts(out, 2, 0, 25600, scratch);
+    crate::port::assert_eq(fl_band_end(scratch, 0, 1280, 25600), 19840, "310px");
+    crate::port::assert_eq(fl_band_end(scratch, 2560, 3840, 25600), 19200, "300px at the middle");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_side()), 1, "the end side");
+    crate::port::assert_eq(rd_bands_at(out, 0, rd_bands_inline_end()), 25600, "the far edge");
 }
 #[test]
 fn test_a_finished_row_undoes_an_earlier_stop_on_the_same_page() {

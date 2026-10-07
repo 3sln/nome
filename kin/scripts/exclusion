@@ -28,7 +28,10 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/nome-exclusion.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 ./kin/scripts/emit > /dev/null
-for m in exclusion floats radius lu limits cells; do
+# EVERY MODULE, derived as `engine` derives them (D487): the record parser
+# (D1030) reaches `nome.cssvalues`, whose own requires a hand-kept list would
+# have to learn.
+for m in $(ls gen/go); do
   mkdir -p "$work/$m"
   cp "gen/go/$m/$m.go" "$work/$m/"
 done

@@ -615,6 +615,853 @@ public final class Exclusion {
         }
         return exRoundBand(out, work, from, to, Lu.luSub(bstart, margin), Lu.luAdd(bend, margin), Lu.luSub(istart, margin), Lu.luAdd(iend, margin));
     }
+    public static int exFnBox() {
+        return 0;
+    }
+    public static int exFnInset() {
+        return 1;
+    }
+    public static int exFnCircle() {
+        return 2;
+    }
+    public static int exFnEllipse() {
+        return 3;
+    }
+    public static int exFnPolygon() {
+        return 4;
+    }
+    public static int exRefContent() {
+        return 0;
+    }
+    public static int exRefPadding() {
+        return 1;
+    }
+    public static int exRefBorder() {
+        return 2;
+    }
+    public static int exRefMargin() {
+        return 3;
+    }
+    public static int exRadiusLength() {
+        return 0;
+    }
+    public static int exRadiusClosest() {
+        return 1;
+    }
+    public static int exRadiusFarthest() {
+        return 2;
+    }
+    public static int exRecBox() {
+        return 0;
+    }
+    public static int exRecFn() {
+        return 1;
+    }
+    public static int exRecRef() {
+        return 2;
+    }
+    public static int exRecMargin() {
+        return 3;
+    }
+    public static int exRecCount() {
+        return 4;
+    }
+    public static int exRecHead() {
+        return 5;
+    }
+    public static int exTk(nome.Port.Cells toks, int i) {
+        return nome.Port.cellsAt(toks, i * 3);
+    }
+    public static int exTat(nome.Port.Cells toks, int i) {
+        return nome.Port.cellsAt(toks, (i * 3) + 1);
+    }
+    public static int exTspan(nome.Port.Cells toks, int i) {
+        return nome.Port.cellsAt(toks, (i * 3) + 2);
+    }
+    public static int exQuiet(int kind) {
+        // A token that says nothing here -- white space or a comment.
+        if (kind == Csstokens.ctWhitespace()) {
+            return 1;
+        }
+        if (kind == Csstokens.ctComment()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int exRider(int kind) {
+        // A token that rides beside the one before it: a dimension's unit,
+        // a number's integer flag, a hash's id flag.
+        if (kind == Csstokens.ctUnit()) {
+            return 1;
+        }
+        if (kind == Csstokens.ctInteger()) {
+            return 1;
+        }
+        if (kind == Csstokens.ctHashId()) {
+            return 1;
+        }
+        return 0;
+    }
+    public static int exNext(nome.Port.Cells toks, int i, int end) {
+        // The first token at or after `i` that says something, or `end`.
+        int k = i;
+        while (k < end) {
+            if (exQuiet(exTk(toks, k)) == 0) {
+                if (exRider(exTk(toks, k)) == 0) {
+                    return k;
+                }
+            }
+            k += 1;
+        }
+        return end;
+    }
+    public static int exLower(int c) {
+        if (c >= 65) {
+            if (c <= 90) {
+                return c + 32;
+            }
+        }
+        return c;
+    }
+    public static int exKw(byte[] b, int at, int span, int size, int c0, int c1, int c2, int c3) {
+        // Whether `size` bytes at `at` begin `c0 c1 c2 c3` in any case --
+        // a keyword told apart from the others this parser knows by its
+        // length and its first four letters, `tg-word`'s test. Letters
+        // past `size` are not asked, so `at` passes nought for two.
+        if (span != size) {
+            return 0;
+        }
+        if (exLower(nome.Port.blobU8(b, at)) != c0) {
+            return 0;
+        }
+        if (exLower(nome.Port.blobU8(b, at + 1)) != c1) {
+            return 0;
+        }
+        if (size > 2) {
+            if (exLower(nome.Port.blobU8(b, at + 2)) != c2) {
+                return 0;
+            }
+        }
+        if (size > 3) {
+            if (exLower(nome.Port.blobU8(b, at + 3)) != c3) {
+                return 0;
+            }
+        }
+        return 1;
+    }
+    public static int exClose(nome.Port.Cells toks, int i, int end) {
+        // The `)` that closes the function or parenthesis at `i`, or -1.
+        int depth = 0;
+        int k = i;
+        while (k < end) {
+            int kind = exTk(toks, k);
+            if (kind == Csstokens.ctFunction()) {
+                depth += 1;
+            }
+            if (kind == Csstokens.ctLparen()) {
+                depth += 1;
+            }
+            if (kind == Csstokens.ctRparen()) {
+                depth -= 1;
+                if (depth == 0) {
+                    return k;
+                }
+            }
+            k += 1;
+        }
+        return -1;
+    }
+    public static int exLp(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // One `<length-percentage>` at token `i`, pushed as its pair --
+        // the percentage in 64ths of one and the length added to it --
+        // answering the token after it, or -1. A `calc()` runs to its
+        // own `)`, anything else is the token and its riders.
+        if (i >= end) {
+            return -1;
+        }
+        int kind = exTk(toks, i);
+        int stop = -1;
+        if (kind == Csstokens.ctFunction()) {
+            int shut = exClose(toks, i, end);
+            if (shut >= 0) {
+                stop = shut + 1;
+            }
+        }
+        if (kind == Csstokens.ctDimension()) {
+            stop = i + 1;
+        }
+        // A BARE ZERO IS A LENGTH (css-values-4 §6.1.2), and the only
+        // number that is: `abs-length` reads lengths with units.
+        if (kind == Csstokens.ctNumber()) {
+            if (Cssvalues.numberValue(b, exTat(toks, i), exTspan(toks, i)) == 0) {
+                nome.Port.cellsPush(out, 0);
+                nome.Port.cellsPush(out, 0);
+                return i + 1;
+            } else {
+                return -1;
+            }
+        }
+        if (kind == Csstokens.ctPercentage()) {
+            stop = i + 1;
+        }
+        if (stop < 0) {
+            return -1;
+        }
+        int going = 1;
+        while (going == 1) {
+            if (stop < end) {
+                if (exRider(exTk(toks, stop)) == 1) {
+                    stop += 1;
+                } else {
+                    going = 0;
+                }
+            } else {
+                going = 0;
+            }
+        }
+        if (Cssvalues.absLengthSplit(prog, ops, stack, ctx, b, toks, i * 3, stop * 3, out) == 1) {
+            return stop;
+        }
+        return -1;
+    }
+    public static int exAxisX() {
+        return 1;
+    }
+    public static int exAxisY() {
+        return 2;
+    }
+    public static int exPosWord(byte[] b, nome.Port.Cells toks, int i, nome.Port.Cells out) {
+        // A `<position>` keyword at `i` pushed as its pair, answering
+        // which axis it names -- `ex-axis-x`, `ex-axis-y`, 3 for `center`
+        // which names either -- or nought for a word that is none.
+        int at = exTat(toks, i);
+        int span = exTspan(toks, i);
+        if (exKw(b, at, span, 4, 108, 101, 102, 116) == 1) {
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            return exAxisX();
+        }
+        if (exKw(b, at, span, 5, 114, 105, 103, 104) == 1) {
+            nome.Port.cellsPush(out, 6400);
+            nome.Port.cellsPush(out, 0);
+            return exAxisX();
+        }
+        if (exKw(b, at, span, 3, 116, 111, 112, 0) == 1) {
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 0);
+            return exAxisY();
+        }
+        if (exKw(b, at, span, 6, 98, 111, 116, 116) == 1) {
+            nome.Port.cellsPush(out, 6400);
+            nome.Port.cellsPush(out, 0);
+            return exAxisY();
+        }
+        if (exKw(b, at, span, 6, 99, 101, 110, 116) == 1) {
+            nome.Port.cellsPush(out, 3200);
+            nome.Port.cellsPush(out, 0);
+            return 3;
+        }
+        return 0;
+    }
+    public static int exSwapPairs(nome.Port.Cells out, int at) {
+        // Swap the two pairs at `at` -- an `x y` written `y x`.
+        int a0 = nome.Port.cellsAt(out, at);
+        int a1 = nome.Port.cellsAt(out, at + 1);
+        nome.Port.cellsSet(out, at, nome.Port.cellsAt(out, at + 2));
+        nome.Port.cellsSet(out, at + 1, nome.Port.cellsAt(out, at + 3));
+        nome.Port.cellsSet(out, at + 2, a0);
+        nome.Port.cellsSet(out, at + 3, a1);
+        return 0;
+    }
+    public static int exPosition(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // A `<position>` of one or two values, pushed as two pairs, x
+        // then y; answers 1, or nought for one this does not read. One
+        // value is the other axis's `center`; two are `x y` unless a
+        // keyword says they are the other way round (`top left`).
+        int base = nome.Port.cellsLen(out);
+        int got = 0;
+        int a0 = 0;
+        int a1 = 0;
+        int p = exNext(toks, i, end);
+        while (p < end) {
+            if (got >= 2) {
+                return 0;
+            }
+            int axis = 3;
+            int after = -1;
+            if (exTk(toks, p) == Csstokens.ctIdent()) {
+                axis = exPosWord(b, toks, p, out);
+                if (axis != 0) {
+                    after = p + 1;
+                }
+            } else {
+                after = exLp(b, toks, p, end, ctx, prog, ops, stack, out);
+            }
+            if (after < 0) {
+                return 0;
+            }
+            if (got == 0) {
+                a0 = axis;
+            } else {
+                a1 = axis;
+            }
+            got += 1;
+            p = exNext(toks, after, end);
+        }
+        if (got == 0) {
+            return 0;
+        }
+        if (got == 1) {
+            nome.Port.cellsPush(out, 3200);
+            nome.Port.cellsPush(out, 0);
+            if (a0 == exAxisY()) {
+                exSwapPairs(out, base);
+            }
+            return 1;
+        }
+        if (a0 == a1) {
+            if (a0 != 3) {
+                return 0;
+            }
+        }
+        if (a0 == exAxisY()) {
+            exSwapPairs(out, base);
+        } else if (a1 == exAxisX()) {
+            exSwapPairs(out, base);
+        }
+        return 1;
+    }
+    public static int exRadius(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // A `<shape-radius>` -- its mode and its pair -- answering the
+        // token after it, or -1.
+        if (i >= end) {
+            return -1;
+        }
+        if (exTk(toks, i) == Csstokens.ctIdent()) {
+            int at = exTat(toks, i);
+            int span = exTspan(toks, i);
+            if (exKw(b, at, span, 12, 99, 108, 111, 115) == 1) {
+                nome.Port.cellsPush(out, exRadiusClosest());
+                nome.Port.cellsPush(out, 0);
+                nome.Port.cellsPush(out, 0);
+                return i + 1;
+            }
+            if (exKw(b, at, span, 13, 102, 97, 114, 116) == 1) {
+                nome.Port.cellsPush(out, exRadiusFarthest());
+                nome.Port.cellsPush(out, 0);
+                nome.Port.cellsPush(out, 0);
+                return i + 1;
+            }
+            return -1;
+        }
+        nome.Port.cellsPush(out, exRadiusLength());
+        return exLp(b, toks, i, end, ctx, prog, ops, stack, out);
+    }
+    public static int exIsAt(byte[] b, nome.Port.Cells toks, int i) {
+        if (exTk(toks, i) != Csstokens.ctIdent()) {
+            return 0;
+        }
+        return exKw(b, exTat(toks, i), exTspan(toks, i), 2, 97, 116, 0, 0);
+    }
+    public static int exRoundArgs(byte[] b, nome.Port.Cells toks, int i, int end, int radii, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // `circle()` (`radii` 1) and `ellipse()` (2): radii, then an
+        // optional `at <position>`. No radius is `closest-side`, no
+        // position the centre. Answers 1, or nought.
+        int p = exNext(toks, i, end);
+        int r = 0;
+        if (p < end) {
+            if (exIsAt(b, toks, p) == 0) {
+                while (r < radii) {
+                    p = exRadius(b, toks, p, end, ctx, prog, ops, stack, out);
+                    if (p < 0) {
+                        return 0;
+                    }
+                    p = exNext(toks, p, end);
+                    r += 1;
+                }
+            }
+        }
+        if (r == 0) {
+            while (r < radii) {
+                nome.Port.cellsPush(out, exRadiusClosest());
+                nome.Port.cellsPush(out, 0);
+                nome.Port.cellsPush(out, 0);
+                r += 1;
+            }
+        }
+        if (p >= end) {
+            nome.Port.cellsPush(out, 3200);
+            nome.Port.cellsPush(out, 0);
+            nome.Port.cellsPush(out, 3200);
+            nome.Port.cellsPush(out, 0);
+            return 1;
+        }
+        if (exIsAt(b, toks, p) == 0) {
+            return 0;
+        }
+        return exPosition(b, toks, p + 1, end, ctx, prog, ops, stack, out);
+    }
+    public static int exInsetArgs(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // `inset()`: one to four lengths, `margin`'s way -- top, right,
+        // bottom, left, each missing one its opposite's -- and an optional
+        // `round`, read past and not kept (see above).
+        int base = nome.Port.cellsLen(out);
+        int got = 0;
+        int p = exNext(toks, i, end);
+        int going = 1;
+        while (going == 1) {
+            if (p < end) {
+                if (exTk(toks, p) == Csstokens.ctIdent()) {
+                    if (exKw(b, exTat(toks, p), exTspan(toks, p), 5, 114, 111, 117, 110) == 1) {
+                        going = 0;
+                    } else {
+                        return 0;
+                    }
+                } else {
+                    if (got >= 4) {
+                        return 0;
+                    }
+                    p = exLp(b, toks, p, end, ctx, prog, ops, stack, out);
+                    if (p < 0) {
+                        return 0;
+                    }
+                    got += 1;
+                    p = exNext(toks, p, end);
+                }
+            } else {
+                going = 0;
+            }
+        }
+        if (got == 0) {
+            return 0;
+        }
+        // A MISSING SIDE IS ITS OPPOSITE: right from top, bottom from
+        // top, left from right.
+        if (got < 2) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(out, base));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(out, base + 1));
+        }
+        if (got < 3) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(out, base));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(out, base + 1));
+        }
+        if (got < 4) {
+            nome.Port.cellsPush(out, nome.Port.cellsAt(out, base + 2));
+            nome.Port.cellsPush(out, nome.Port.cellsAt(out, base + 3));
+        }
+        return 1;
+    }
+    public static int exPolygonArgs(byte[] b, nome.Port.Cells toks, int i, int end, nome.Port.Cells ctx, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells out) {
+        // `polygon()`: an optional fill rule and a comma, which a band
+        // does not need -- the extent of a polygon over a slab is the same
+        // under either rule -- then `x y` pairs separated by commas.
+        int p = exNext(toks, i, end);
+        int got = 0;
+        if (p < end) {
+            if (exTk(toks, p) == Csstokens.ctIdent()) {
+                if (exKw(b, exTat(toks, p), exTspan(toks, p), 7, 110, 111, 110, 122) == 0) {
+                    if (exKw(b, exTat(toks, p), exTspan(toks, p), 7, 101, 118, 101, 110) == 0) {
+                        return 0;
+                    }
+                }
+                p = exNext(toks, p + 1, end);
+                if (p >= end) {
+                    return 0;
+                }
+                if (exTk(toks, p) != Csstokens.ctComma()) {
+                    return 0;
+                }
+                p = exNext(toks, p + 1, end);
+            }
+        }
+        while (p < end) {
+            p = exLp(b, toks, p, end, ctx, prog, ops, stack, out);
+            if (p < 0) {
+                return 0;
+            }
+            p = exNext(toks, p, end);
+            p = exLp(b, toks, p, end, ctx, prog, ops, stack, out);
+            if (p < 0) {
+                return 0;
+            }
+            got += 1;
+            p = exNext(toks, p, end);
+            if (p < end) {
+                if (exTk(toks, p) != Csstokens.ctComma()) {
+                    return 0;
+                }
+                p = exNext(toks, p + 1, end);
+                if (p >= end) {
+                    return 0;
+                }
+            }
+        }
+        if (got == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int exRefWord(byte[] b, int at, int span) {
+        // Which `<shape-box>` a word is, or -1.
+        if (exKw(b, at, span, 10, 109, 97, 114, 103) == 1) {
+            return exRefMargin();
+        }
+        if (exKw(b, at, span, 10, 98, 111, 114, 100) == 1) {
+            return exRefBorder();
+        }
+        if (exKw(b, at, span, 11, 112, 97, 100, 100) == 1) {
+            return exRefPadding();
+        }
+        if (exKw(b, at, span, 11, 99, 111, 110, 116) == 1) {
+            return exRefContent();
+        }
+        return -1;
+    }
+    public static int exFnWord(byte[] b, int at, int span) {
+        // Which basic shape a function token is -- its span holds the
+        // `(` -- or -1.
+        if (exKw(b, at, span, 6, 105, 110, 115, 101) == 1) {
+            return exFnInset();
+        }
+        if (exKw(b, at, span, 7, 99, 105, 114, 99) == 1) {
+            return exFnCircle();
+        }
+        if (exKw(b, at, span, 8, 101, 108, 108, 105) == 1) {
+            return exFnEllipse();
+        }
+        if (exKw(b, at, span, 8, 112, 111, 108, 121) == 1) {
+            return exFnPolygon();
+        }
+        return -1;
+    }
+    public static int exParseOutside(nome.Port.Cells out, nome.Port.Cells prog, nome.Port.Cells ops, nome.Port.Cells stack, nome.Port.Cells ctx, byte[] b, nome.Port.Cells toks, int box, int margin) {
+        // A computed `shape-outside` -- `<basic-shape> || <shape-box>` --
+        // appended to `out` as box `box`'s record, with `margin` its used
+        // `shape-margin`. Answers 1, or nought with `out` as it was: for
+        // `none`, for a value this does not read, and for one that is not
+        // a value at all. `toks` is `css-tokenize`'s over `b`, `ctx` the
+        // element's `ctx-fill`, `prog` `ops` `stack` its scratch.
+        int start = nome.Port.cellsLen(out);
+        int n = nome.Port.cellsLen(toks) / 3;
+        int shapefn = -1;
+        int refbox = -1;
+        int i = exNext(toks, 0, n);
+        nome.Port.cellsPush(out, box);
+        nome.Port.cellsPush(out, exFnBox());
+        nome.Port.cellsPush(out, exRefMargin());
+        if (margin < 0) {
+            nome.Port.cellsPush(out, 0);
+        } else {
+            nome.Port.cellsPush(out, margin);
+        }
+        nome.Port.cellsPush(out, 0);
+        while (i < n) {
+            int kind = exTk(toks, i);
+            int at = exTat(toks, i);
+            int span = exTspan(toks, i);
+            int after = -1;
+            if (kind == Csstokens.ctIdent()) {
+                if (refbox < 0) {
+                    refbox = exRefWord(b, at, span);
+                    if (refbox >= 0) {
+                        after = i + 1;
+                    }
+                }
+            }
+            if (kind == Csstokens.ctFunction()) {
+                if (shapefn < 0) {
+                    int shut = exClose(toks, i, n);
+                    int which = exFnWord(b, at, span);
+                    int ok = 0;
+                    if (shut >= 0) {
+                        if (which == exFnInset()) {
+                            ok = exInsetArgs(b, toks, i + 1, shut, ctx, prog, ops, stack, out);
+                        }
+                        if (which == exFnCircle()) {
+                            ok = exRoundArgs(b, toks, i + 1, shut, 1, ctx, prog, ops, stack, out);
+                        }
+                        if (which == exFnEllipse()) {
+                            ok = exRoundArgs(b, toks, i + 1, shut, 2, ctx, prog, ops, stack, out);
+                        }
+                        if (which == exFnPolygon()) {
+                            ok = exPolygonArgs(b, toks, i + 1, shut, ctx, prog, ops, stack, out);
+                        }
+                    }
+                    if (ok == 1) {
+                        shapefn = which;
+                        after = shut + 1;
+                    }
+                }
+            }
+            if (after < 0) {
+                nome.Port.cellsDrop(out, start);
+                return 0;
+            }
+            i = exNext(toks, after, n);
+        }
+        if (shapefn < 0) {
+            if (refbox < 0) {
+                nome.Port.cellsDrop(out, start);
+                return 0;
+            }
+        }
+        if (shapefn >= 0) {
+            nome.Port.cellsSet(out, start + exRecFn(), shapefn);
+        }
+        if (refbox >= 0) {
+            nome.Port.cellsSet(out, start + exRecRef(), refbox);
+        }
+        nome.Port.cellsSet(out, start + exRecCount(), nome.Port.cellsLen(out) - (start + exRecHead()));
+        return 1;
+    }
+    public static int exRecFind(nome.Port.Cells shapes, int box) {
+        // Where box `box`'s record begins in `shapes`, or -1 for a box
+        // with none -- every box, for an empty arena.
+        int n = nome.Port.cellsLen(shapes);
+        int at = 0;
+        while ((at + exRecHead()) < (n + 1)) {
+            if (nome.Port.cellsAt(shapes, at) == box) {
+                return at;
+            }
+            at += exRecHead() + nome.Port.cellsAt(shapes, at + exRecCount());
+        }
+        return -1;
+    }
+    public static int exRecAt(nome.Port.Cells shapes, int at, int field) {
+        return nome.Port.cellsAt(shapes, at + field);
+    }
+    public static int exRes(int pct, int add, int basis) {
+        // A pair resolved against its basis: `pct` 64ths of a percent of
+        // it, and `add`.
+        return Lu.luAdd(Lu.luScale(basis, pct, 6400), add);
+    }
+    public static int exVal(nome.Port.Cells shapes, int at, int k) {
+        return nome.Port.cellsAt(shapes, (at + exRecHead()) + k);
+    }
+    public static int exPick(int covers, int lo, int hi, int which) {
+        // `which` 0 answers whether the band is covered at all, 1 its
+        // inline start, 2 its inline end -- three questions of one
+        // computation, because kin cannot answer two numbers and a caller
+        // here has no arena to answer them into.
+        if (which == 0) {
+            return covers;
+        }
+        if (which == 1) {
+            return lo;
+        }
+        return hi;
+    }
+    public static int exRectSpan(int x0, int y0, int x1, int y1, int m, int from, int to, int which) {
+        // A rectangle swept by a disc of radius `m` -- §6.3's margin on a
+        // box, whose corners become quarter circles of exactly `m` -- over
+        // the band, as `ex-pick` asks. With no margin it is
+        // `ex-rect-band`. Rows the rectangle covers take its extent
+        // outset by `m`; a row `d` above or below it takes the outset of
+        // the corner circle at `d`, which is nothing from `d = m` on.
+        if (x0 > x1) {
+            return 0;
+        }
+        if (m <= 0) {
+            return exPick(exCovers(from, to, y0, y1), x0, x1, which);
+        }
+        int d = 0;
+        if (to <= y0) {
+            d = Lu.luSub(y0, to);
+        } else if (from >= y1) {
+            d = Lu.luSub(from, y1);
+        }
+        if (d >= m) {
+            return 0;
+        }
+        int half = exEllipseHalf(m, m, d);
+        return exPick(1, Lu.luSub(x0, half), Lu.luAdd(x1, half), which);
+    }
+    public static int exOvalSpan(int cx, int cy, int rx, int ry, int from, int to, int which) {
+        // `ex-ellipse-band` as `ex-pick` asks, in the record's physical
+        // terms -- x across, y down -- with the same tests in the same
+        // order, which the gate holds the two to.
+        if (rx < 0) {
+            return 0;
+        }
+        if (exCovers(from, to, Lu.luSub(cy, ry), Lu.luAdd(cy, ry)) == 0) {
+            return 0;
+        }
+        int dy = Lu.luSub(exNearest(from, to, cy), cy);
+        int half = exEllipseHalf(ry, rx, dy);
+        return exPick(1, Lu.luSub(cx, half), Lu.luAdd(cx, half), which);
+    }
+    public static int exVx(nome.Port.Cells shapes, int at, int v, int rx, int rw) {
+        return Lu.luAdd(rx, exRes(exVal(shapes, at, v * 4), exVal(shapes, at, (v * 4) + 1), rw));
+    }
+    public static int exVy(nome.Port.Cells shapes, int at, int v, int ry, int rh) {
+        return Lu.luAdd(ry, exRes(exVal(shapes, at, (v * 4) + 2), exVal(shapes, at, (v * 4) + 3), rh));
+    }
+    public static int exPolySpan(nome.Port.Cells shapes, int at, int rx, int ry, int rw, int rh, int from, int to, int which) {
+        // `ex-polygon-band` over a record's vertices, resolved as they
+        // are read -- the same walk, every edge at its own two clamped
+        // ends, and the gate holds the two to the same answers.
+        int n = exRecAt(shapes, at, exRecCount()) / 4;
+        if (n < 2) {
+            return 0;
+        }
+        int bs = exVy(shapes, at, 0, ry, rh);
+        int be = exVy(shapes, at, 0, ry, rh);
+        int v = 1;
+        while (v < n) {
+            bs = Lu.luMin(bs, exVy(shapes, at, v, ry, rh));
+            be = Lu.luMax(be, exVy(shapes, at, v, ry, rh));
+            v += 1;
+        }
+        if (exCovers(from, to, bs, be) == 0) {
+            return 0;
+        }
+        int lo = 0;
+        int hi = 0;
+        int any = 0;
+        int e = 0;
+        while (e < n) {
+            int nx = (e + 1) % n;
+            int b0 = exVy(shapes, at, e, ry, rh);
+            int i0 = exVx(shapes, at, e, rx, rw);
+            int b1 = exVy(shapes, at, nx, ry, rh);
+            int i1 = exVx(shapes, at, nx, rx, rw);
+            int elo = Lu.luMax(Lu.luMin(b0, b1), from);
+            int ehi = Lu.luMin(Lu.luMax(b0, b1), to);
+            if (elo <= ehi) {
+                int ai = exEdgeAt(b0, i0, b1, i1, elo);
+                int bi = exEdgeAt(b0, i0, b1, i1, ehi);
+                if (any == 0) {
+                    lo = Lu.luMin(ai, bi);
+                    hi = Lu.luMax(ai, bi);
+                    any = 1;
+                } else {
+                    lo = Lu.luMin(lo, Lu.luMin(ai, bi));
+                    hi = Lu.luMax(hi, Lu.luMax(ai, bi));
+                }
+            }
+            e += 1;
+        }
+        return exPick(any, lo, hi, which);
+    }
+    public static int exAxisRadius(int mode, int pct, int add, int basis, int c, int lo, int hi) {
+        // One radius of an ellipse along one axis: §3.1's `closest-side`
+        // and `farthest-side` measure from the centre to the reference
+        // box's two sides on THAT axis; a percentage is of that axis's
+        // size.
+        int near = Lu.luMax(Lu.luSub(c, lo), 0);
+        int far = Lu.luMax(Lu.luSub(hi, c), 0);
+        if (mode == exRadiusClosest()) {
+            return Lu.luMin(near, far);
+        }
+        if (mode == exRadiusFarthest()) {
+            return Lu.luMax(near, far);
+        }
+        return exRes(pct, add, basis);
+    }
+    public static int exRecSpan(nome.Port.Cells shapes, int at, int rx, int ry, int rw, int rh, int from, int to, int which) {
+        // The float area record `at` describes over the band, as
+        // `ex-pick` asks -- its reference box at (`rx`, `ry`), `rw` by
+        // `rh`, in whatever frame the band is in, and BEFORE §2's clip and
+        // take, which `ex-rec-taken` adds.
+        // 
+        // THE MARGIN IS EXACT WHERE §6.3's SWEEP IS A SHAPE OF THE SAME
+        // FAMILY: a circle of `r + m`, a rectangle with corners of `m`
+        // (`ex-margin-exact`). For an ELLIPSE and a POLYGON it is a BOUND:
+        // a point within `m` of the shape is in a row within `m` of the
+        // band and within `m` across of the shape there, so the band of the
+        // shape over `[from - m, to + m]` outset by `m` holds the sweep. It
+        // is exact at the shape's widest rows and wider by under `m`
+        // elsewhere -- wider, never narrower, which is the direction §1.3
+        // allows; constructing the true offset curve is the leaf that stays
+        // open.
+        int shapefn = exRecAt(shapes, at, exRecFn());
+        int m = Lu.luMax(exRecAt(shapes, at, exRecMargin()), 0);
+        if (shapefn == exFnBox()) {
+            return exRectSpan(rx, ry, Lu.luAdd(rx, rw), Lu.luAdd(ry, rh), m, from, to, which);
+        }
+        if (shapefn == exFnInset()) {
+            int t = exRes(exVal(shapes, at, 0), exVal(shapes, at, 1), rh);
+            int r = exRes(exVal(shapes, at, 2), exVal(shapes, at, 3), rw);
+            int bt = exRes(exVal(shapes, at, 4), exVal(shapes, at, 5), rh);
+            int l = exRes(exVal(shapes, at, 6), exVal(shapes, at, 7), rw);
+            // INSETS THAT CROSS ENCLOSE NOTHING, and the float area is
+            // empty: §3.1 `a pair of insets in either dimension that add
+            // up to more than the used dimension ... define a shape
+            // enclosing no area`.
+            if (Lu.luAdd(t, bt) > rh) {
+                return 0;
+            }
+            return exRectSpan(Lu.luAdd(rx, l), Lu.luAdd(ry, t), Lu.luSub(Lu.luAdd(rx, rw), r), Lu.luSub(Lu.luAdd(ry, rh), bt), m, from, to, which);
+        }
+        if (shapefn == exFnCircle()) {
+            int cx = Lu.luAdd(rx, exRes(exVal(shapes, at, 3), exVal(shapes, at, 4), rw));
+            int cy = Lu.luAdd(ry, exRes(exVal(shapes, at, 5), exVal(shapes, at, 6), rh));
+            int mode = exVal(shapes, at, 0);
+            int rad = 0;
+            // A CIRCLE'S PERCENTAGE IS OF `sqrt(w^2 + h^2) / sqrt(2)`
+            // (§3.1), and its sides are all four of the box's.
+            if (mode == exRadiusLength()) {
+                long sq = ((((long) rw) * ((long) rw)) + (((long) rh) * ((long) rh))) / ((long) 2);
+                rad = exRes(exVal(shapes, at, 1), exVal(shapes, at, 2), Lu.luRoot(sq));
+            } else {
+                int hx = exAxisRadius(mode, 0, 0, rw, cx, rx, Lu.luAdd(rx, rw));
+                int hy = exAxisRadius(mode, 0, 0, rh, cy, ry, Lu.luAdd(ry, rh));
+                if (mode == exRadiusClosest()) {
+                    rad = Lu.luMin(hx, hy);
+                } else {
+                    rad = Lu.luMax(hx, hy);
+                }
+            }
+            if (rad < 0) {
+                return 0;
+            }
+            rad = Lu.luAdd(rad, m);
+            return exOvalSpan(cx, cy, rad, rad, from, to, which);
+        }
+        int lo2 = 0;
+        int hi2 = 0;
+        int any2 = 0;
+        int wfrom = Lu.luSub(from, m);
+        int wto = Lu.luAdd(to, m);
+        if (shapefn == exFnEllipse()) {
+            int ex = Lu.luAdd(rx, exRes(exVal(shapes, at, 6), exVal(shapes, at, 7), rw));
+            int ey = Lu.luAdd(ry, exRes(exVal(shapes, at, 8), exVal(shapes, at, 9), rh));
+            int erx = exAxisRadius(exVal(shapes, at, 0), exVal(shapes, at, 1), exVal(shapes, at, 2), rw, ex, rx, Lu.luAdd(rx, rw));
+            int ery = exAxisRadius(exVal(shapes, at, 3), exVal(shapes, at, 4), exVal(shapes, at, 5), rh, ey, ry, Lu.luAdd(ry, rh));
+            if (ery < 0) {
+                return 0;
+            }
+            any2 = exOvalSpan(ex, ey, erx, ery, wfrom, wto, 0);
+            lo2 = exOvalSpan(ex, ey, erx, ery, wfrom, wto, 1);
+            hi2 = exOvalSpan(ex, ey, erx, ery, wfrom, wto, 2);
+        }
+        if (shapefn == exFnPolygon()) {
+            any2 = exPolySpan(shapes, at, rx, ry, rw, rh, wfrom, wto, 0);
+            lo2 = exPolySpan(shapes, at, rx, ry, rw, rh, wfrom, wto, 1);
+            hi2 = exPolySpan(shapes, at, rx, ry, rw, rh, wfrom, wto, 2);
+        }
+        return exPick(any2, Lu.luSub(lo2, m), Lu.luAdd(hi2, m), which);
+    }
+    public static int exRecTaken(nome.Port.Cells shapes, int at, int side, int rx, int ry, int rw, int rh, int mstart, int mend, int from, int to, int which) {
+        // What the float record `at` describes TAKES over the band, as
+        // `ex-pick` asks: `ex-rec-span` clipped to the margin box's
+        // inline extent `[mstart, mend]` (`ex-clip`) and widened to its own
+        // side's edge (`ex-taken`) -- the two numbers a `nome.floats` row
+        // holds. The block half of the clip is the caller's: it asks only
+        // about bands inside the margin box.
+        if (exRecSpan(shapes, at, rx, ry, rw, rh, from, to, 0) == 0) {
+            return 0;
+        }
+        int s = Lu.luMax(exRecSpan(shapes, at, rx, ry, rw, rh, from, to, 1), mstart);
+        int e = Lu.luMin(exRecSpan(shapes, at, rx, ry, rw, rh, from, to, 2), mend);
+        if (s > e) {
+            return 0;
+        }
+        if (side == exSideStart()) {
+            return exPick(1, mstart, e, which);
+        }
+        return exPick(1, s, mend, which);
+    }
     public static int probe(nome.Port.Cells out, nome.Port.Cells work, nome.Port.Cells pts) {
         // Through the identity gate: every shape over bands that walk
         // past both of its ends, a polygon whose vertices are not
@@ -749,6 +1596,83 @@ public final class Exclusion {
             mg += 419;
         }
         acc = (acc * 31) + (exKinds() + 1);
+        // AND A FLOAT'S RECORDS (D1030): every basic shape, a margin on
+        // each, both sides of the take, over bands walking past both of
+        // the reference box's ends -- percentages resolved against a box
+        // that is not a multiple of anything.
+        int kind = 0;
+        while (kind < 5) {
+            nome.Port.cellsDrop(pts, 0);
+            nome.Port.cellsPush(pts, 4);
+            nome.Port.cellsPush(pts, kind);
+            nome.Port.cellsPush(pts, exRefMargin());
+            nome.Port.cellsPush(pts, (kind % 2) * 333);
+            if (kind == exFnBox()) {
+                nome.Port.cellsPush(pts, 0);
+            }
+            if (kind == exFnInset()) {
+                nome.Port.cellsPush(pts, 8);
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 640);
+                nome.Port.cellsPush(pts, 1300);
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 211);
+                nome.Port.cellsPush(pts, 777);
+                nome.Port.cellsPush(pts, 64);
+            }
+            if (kind == exFnCircle()) {
+                nome.Port.cellsPush(pts, 7);
+                nome.Port.cellsPush(pts, exRadiusClosest());
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 2100);
+                nome.Port.cellsPush(pts, 50);
+                nome.Port.cellsPush(pts, 3200);
+                nome.Port.cellsPush(pts, -90);
+            }
+            if (kind == exFnEllipse()) {
+                nome.Port.cellsPush(pts, 10);
+                nome.Port.cellsPush(pts, exRadiusLength());
+                nome.Port.cellsPush(pts, 1900);
+                nome.Port.cellsPush(pts, 17);
+                nome.Port.cellsPush(pts, exRadiusFarthest());
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 3200);
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 4000);
+                nome.Port.cellsPush(pts, 0);
+            }
+            if (kind == exFnPolygon()) {
+                nome.Port.cellsPush(pts, 12);
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 100);
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 300);
+                nome.Port.cellsPush(pts, 6400);
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 4100);
+                nome.Port.cellsPush(pts, 9);
+                nome.Port.cellsPush(pts, 1700);
+                nome.Port.cellsPush(pts, 0);
+                nome.Port.cellsPush(pts, 6400);
+                nome.Port.cellsPush(pts, -600);
+            }
+            acc = (acc * 31) + (exRecFind(pts, 4) + 1);
+            int rb = -900;
+            while (rb <= 7500) {
+                int w = 0;
+                while (w < 3) {
+                    acc = (acc * 31) + (exRecSpan(pts, 0, 70, -30, 6211, 5003, rb, rb + 517, w) + 1);
+                    acc = (acc * 31) + (exRecTaken(pts, 0, exSideStart(), 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, w) + 1);
+                    acc = (acc * 31) + (exRecTaken(pts, 0, exSideEnd(), 70, -30, 6211, 5003, 0, 6400, rb, rb + 517, w) + 1);
+                    w += 1;
+                }
+                rb += 293;
+            }
+            kind += 1;
+        }
         return acc;
     }
 }

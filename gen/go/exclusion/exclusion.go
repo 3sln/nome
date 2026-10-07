@@ -4,6 +4,8 @@
 package exclusion
 
 import (
+	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/lu"
 	"nome/port"
 )
@@ -650,6 +652,907 @@ func ExMarginBand(out *port.Cells, work *port.Cells, radii *port.Cells, from int
 	return ExRoundBand(out, work, from, to, lu.LuSub(bstart, margin), lu.LuAdd(bend, margin), lu.LuSub(istart, margin), lu.LuAdd(iend, margin))
 }
 
+func ExFnBox() int32 {
+	return 0
+}
+
+func ExFnInset() int32 {
+	return 1
+}
+
+func ExFnCircle() int32 {
+	return 2
+}
+
+func ExFnEllipse() int32 {
+	return 3
+}
+
+func ExFnPolygon() int32 {
+	return 4
+}
+
+func ExRefContent() int32 {
+	return 0
+}
+
+func ExRefPadding() int32 {
+	return 1
+}
+
+func ExRefBorder() int32 {
+	return 2
+}
+
+func ExRefMargin() int32 {
+	return 3
+}
+
+func ExRadiusLength() int32 {
+	return 0
+}
+
+func ExRadiusClosest() int32 {
+	return 1
+}
+
+func ExRadiusFarthest() int32 {
+	return 2
+}
+
+func ExRecBox() int32 {
+	return 0
+}
+
+func ExRecFn() int32 {
+	return 1
+}
+
+func ExRecRef() int32 {
+	return 2
+}
+
+func ExRecMargin() int32 {
+	return 3
+}
+
+func ExRecCount() int32 {
+	return 4
+}
+
+func ExRecHead() int32 {
+	return 5
+}
+
+func exTk(toks *port.Cells, i int32) int32 {
+	return port.CellsAt(toks, i*3)
+}
+
+func exTat(toks *port.Cells, i int32) int32 {
+	return port.CellsAt(toks, (i*3)+1)
+}
+
+func exTspan(toks *port.Cells, i int32) int32 {
+	return port.CellsAt(toks, (i*3)+2)
+}
+
+func exQuiet(kind int32) int32 {
+	// A token that says nothing here -- white space or a comment.
+	if kind == csstokens.CtWhitespace() {
+		return 1
+	}
+	if kind == csstokens.CtComment() {
+		return 1
+	}
+	return 0
+}
+
+func exRider(kind int32) int32 {
+	// A token that rides beside the one before it: a dimension's unit,
+	// a number's integer flag, a hash's id flag.
+	if kind == csstokens.CtUnit() {
+		return 1
+	}
+	if kind == csstokens.CtInteger() {
+		return 1
+	}
+	if kind == csstokens.CtHashId() {
+		return 1
+	}
+	return 0
+}
+
+func exNext(toks *port.Cells, i int32, end int32) int32 {
+	// The first token at or after `i` that says something, or `end`.
+	var k int32 = i
+	for k < end {
+		if exQuiet(exTk(toks, k)) == 0 {
+			if exRider(exTk(toks, k)) == 0 {
+				return k
+			}
+		}
+		k += 1
+	}
+	return end
+}
+
+func exLower(c int32) int32 {
+	if c >= 65 {
+		if c <= 90 {
+			return c + 32
+		}
+	}
+	return c
+}
+
+func exKw(b []byte, at int32, span int32, size int32, c0 int32, c1 int32, c2 int32, c3 int32) int32 {
+	// Whether `size` bytes at `at` begin `c0 c1 c2 c3` in any case --
+	// a keyword told apart from the others this parser knows by its
+	// length and its first four letters, `tg-word`'s test. Letters
+	// past `size` are not asked, so `at` passes nought for two.
+	if span != size {
+		return 0
+	}
+	if exLower(port.BlobU8(b, at)) != c0 {
+		return 0
+	}
+	if exLower(port.BlobU8(b, at+1)) != c1 {
+		return 0
+	}
+	if size > 2 {
+		if exLower(port.BlobU8(b, at+2)) != c2 {
+			return 0
+		}
+	}
+	if size > 3 {
+		if exLower(port.BlobU8(b, at+3)) != c3 {
+			return 0
+		}
+	}
+	return 1
+}
+
+func exClose(toks *port.Cells, i int32, end int32) int32 {
+	// The `)` that closes the function or parenthesis at `i`, or -1.
+	var depth int32 = 0
+	var k int32 = i
+	for k < end {
+		var kind int32 = exTk(toks, k)
+		if kind == csstokens.CtFunction() {
+			depth += 1
+		}
+		if kind == csstokens.CtLparen() {
+			depth += 1
+		}
+		if kind == csstokens.CtRparen() {
+			depth -= 1
+			if depth == 0 {
+				return k
+			}
+		}
+		k += 1
+	}
+	return -1
+}
+
+func exLp(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, out *port.Cells) int32 {
+	// One `<length-percentage>` at token `i`, pushed as its pair --
+	// the percentage in 64ths of one and the length added to it --
+	// answering the token after it, or -1. A `calc()` runs to its
+	// own `)`, anything else is the token and its riders.
+	if i >= end {
+		return -1
+	}
+	var kind int32 = exTk(toks, i)
+	var stop int32 = -1
+	if kind == csstokens.CtFunction() {
+		var shut int32 = exClose(toks, i, end)
+		if shut >= 0 {
+			stop = shut + 1
+		}
+	}
+	if kind == csstokens.CtDimension() {
+		stop = i + 1
+	}
+	// A BARE ZERO IS A LENGTH (css-values-4 §6.1.2), and the only
+	// number that is: `abs-length` reads lengths with units.
+	if kind == csstokens.CtNumber() {
+		if cssvalues.NumberValue(b, exTat(toks, i), exTspan(toks, i)) == 0 {
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+			return i + 1
+		} else {
+			return -1
+		}
+	}
+	if kind == csstokens.CtPercentage() {
+		stop = i + 1
+	}
+	if stop < 0 {
+		return -1
+	}
+	var going int32 = 1
+	for going == 1 {
+		if stop < end {
+			if exRider(exTk(toks, stop)) == 1 {
+				stop += 1
+			} else {
+				going = 0
+			}
+		} else {
+			going = 0
+		}
+	}
+	if cssvalues.AbsLengthSplit(prog, ops, stack, ctx, b, toks, i*3, stop*3, out) == 1 {
+		return stop
+	}
+	return -1
+}
+
+func exAxisX() int32 {
+	return 1
+}
+
+func exAxisY() int32 {
+	return 2
+}
+
+func exPosWord(b []byte, toks *port.Cells, i int32, out *port.Cells) int32 {
+	// A `<position>` keyword at `i` pushed as its pair, answering
+	// which axis it names -- `ex-axis-x`, `ex-axis-y`, 3 for `center`
+	// which names either -- or nought for a word that is none.
+	var at int32 = exTat(toks, i)
+	var span int32 = exTspan(toks, i)
+	if exKw(b, at, span, 4, 108, 101, 102, 116) == 1 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return exAxisX()
+	}
+	if exKw(b, at, span, 5, 114, 105, 103, 104) == 1 {
+		port.CellsPush(out, 6400)
+		port.CellsPush(out, 0)
+		return exAxisX()
+	}
+	if exKw(b, at, span, 3, 116, 111, 112, 0) == 1 {
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 0)
+		return exAxisY()
+	}
+	if exKw(b, at, span, 6, 98, 111, 116, 116) == 1 {
+		port.CellsPush(out, 6400)
+		port.CellsPush(out, 0)
+		return exAxisY()
+	}
+	if exKw(b, at, span, 6, 99, 101, 110, 116) == 1 {
+		port.CellsPush(out, 3200)
+		port.CellsPush(out, 0)
+		return 3
+	}
+	return 0
+}
+
+func exSwapPairs(out *port.Cells, at int32) int32 {
+	// Swap the two pairs at `at` -- an `x y` written `y x`.
+	var a0 int32 = port.CellsAt(out, at)
+	var a1 int32 = port.CellsAt(out, at+1)
+	port.CellsSet(out, at, port.CellsAt(out, at+2))
+	port.CellsSet(out, at+1, port.CellsAt(out, at+3))
+	port.CellsSet(out, at+2, a0)
+	port.CellsSet(out, at+3, a1)
+	return 0
+}
+
+func exPosition(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, out *port.Cells) int32 {
+	// A `<position>` of one or two values, pushed as two pairs, x
+	// then y; answers 1, or nought for one this does not read. One
+	// value is the other axis's `center`; two are `x y` unless a
+	// keyword says they are the other way round (`top left`).
+	var base int32 = port.CellsLen(out)
+	var got int32 = 0
+	var a0 int32 = 0
+	var a1 int32 = 0
+	var p int32 = exNext(toks, i, end)
+	for p < end {
+		if got >= 2 {
+			return 0
+		}
+		var axis int32 = 3
+		var after int32 = -1
+		if exTk(toks, p) == csstokens.CtIdent() {
+			axis = exPosWord(b, toks, p, out)
+			if axis != 0 {
+				after = p + 1
+			}
+		} else {
+			after = exLp(b, toks, p, end, ctx, prog, ops, stack, out)
+		}
+		if after < 0 {
+			return 0
+		}
+		if got == 0 {
+			a0 = axis
+		} else {
+			a1 = axis
+		}
+		got += 1
+		p = exNext(toks, after, end)
+	}
+	if got == 0 {
+		return 0
+	}
+	if got == 1 {
+		port.CellsPush(out, 3200)
+		port.CellsPush(out, 0)
+		if a0 == exAxisY() {
+			exSwapPairs(out, base)
+		}
+		return 1
+	}
+	if a0 == a1 {
+		if a0 != 3 {
+			return 0
+		}
+	}
+	if a0 == exAxisY() {
+		exSwapPairs(out, base)
+	} else if a1 == exAxisX() {
+		exSwapPairs(out, base)
+	}
+	return 1
+}
+
+func exRadius(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, out *port.Cells) int32 {
+	// A `<shape-radius>` -- its mode and its pair -- answering the
+	// token after it, or -1.
+	if i >= end {
+		return -1
+	}
+	if exTk(toks, i) == csstokens.CtIdent() {
+		var at int32 = exTat(toks, i)
+		var span int32 = exTspan(toks, i)
+		if exKw(b, at, span, 12, 99, 108, 111, 115) == 1 {
+			port.CellsPush(out, ExRadiusClosest())
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+			return i + 1
+		}
+		if exKw(b, at, span, 13, 102, 97, 114, 116) == 1 {
+			port.CellsPush(out, ExRadiusFarthest())
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+			return i + 1
+		}
+		return -1
+	}
+	port.CellsPush(out, ExRadiusLength())
+	return exLp(b, toks, i, end, ctx, prog, ops, stack, out)
+}
+
+func exIsAt(b []byte, toks *port.Cells, i int32) int32 {
+	if exTk(toks, i) != csstokens.CtIdent() {
+		return 0
+	}
+	return exKw(b, exTat(toks, i), exTspan(toks, i), 2, 97, 116, 0, 0)
+}
+
+func exRoundArgs(b []byte, toks *port.Cells, i int32, end int32, radii int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, out *port.Cells) int32 {
+	// `circle()` (`radii` 1) and `ellipse()` (2): radii, then an
+	// optional `at <position>`. No radius is `closest-side`, no
+	// position the centre. Answers 1, or nought.
+	var p int32 = exNext(toks, i, end)
+	var r int32 = 0
+	if p < end {
+		if exIsAt(b, toks, p) == 0 {
+			for r < radii {
+				p = exRadius(b, toks, p, end, ctx, prog, ops, stack, out)
+				if p < 0 {
+					return 0
+				}
+				p = exNext(toks, p, end)
+				r += 1
+			}
+		}
+	}
+	if r == 0 {
+		for r < radii {
+			port.CellsPush(out, ExRadiusClosest())
+			port.CellsPush(out, 0)
+			port.CellsPush(out, 0)
+			r += 1
+		}
+	}
+	if p >= end {
+		port.CellsPush(out, 3200)
+		port.CellsPush(out, 0)
+		port.CellsPush(out, 3200)
+		port.CellsPush(out, 0)
+		return 1
+	}
+	if exIsAt(b, toks, p) == 0 {
+		return 0
+	}
+	return exPosition(b, toks, p+1, end, ctx, prog, ops, stack, out)
+}
+
+func exInsetArgs(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, out *port.Cells) int32 {
+	// `inset()`: one to four lengths, `margin`'s way -- top, right,
+	// bottom, left, each missing one its opposite's -- and an optional
+	// `round`, read past and not kept (see above).
+	var base int32 = port.CellsLen(out)
+	var got int32 = 0
+	var p int32 = exNext(toks, i, end)
+	var going int32 = 1
+	for going == 1 {
+		if p < end {
+			if exTk(toks, p) == csstokens.CtIdent() {
+				if exKw(b, exTat(toks, p), exTspan(toks, p), 5, 114, 111, 117, 110) == 1 {
+					going = 0
+				} else {
+					return 0
+				}
+			} else {
+				if got >= 4 {
+					return 0
+				}
+				p = exLp(b, toks, p, end, ctx, prog, ops, stack, out)
+				if p < 0 {
+					return 0
+				}
+				got += 1
+				p = exNext(toks, p, end)
+			}
+		} else {
+			going = 0
+		}
+	}
+	if got == 0 {
+		return 0
+	}
+	// A MISSING SIDE IS ITS OPPOSITE: right from top, bottom from
+	// top, left from right.
+	if got < 2 {
+		port.CellsPush(out, port.CellsAt(out, base))
+		port.CellsPush(out, port.CellsAt(out, base+1))
+	}
+	if got < 3 {
+		port.CellsPush(out, port.CellsAt(out, base))
+		port.CellsPush(out, port.CellsAt(out, base+1))
+	}
+	if got < 4 {
+		port.CellsPush(out, port.CellsAt(out, base+2))
+		port.CellsPush(out, port.CellsAt(out, base+3))
+	}
+	return 1
+}
+
+func exPolygonArgs(b []byte, toks *port.Cells, i int32, end int32, ctx *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, out *port.Cells) int32 {
+	// `polygon()`: an optional fill rule and a comma, which a band
+	// does not need -- the extent of a polygon over a slab is the same
+	// under either rule -- then `x y` pairs separated by commas.
+	var p int32 = exNext(toks, i, end)
+	var got int32 = 0
+	if p < end {
+		if exTk(toks, p) == csstokens.CtIdent() {
+			if exKw(b, exTat(toks, p), exTspan(toks, p), 7, 110, 111, 110, 122) == 0 {
+				if exKw(b, exTat(toks, p), exTspan(toks, p), 7, 101, 118, 101, 110) == 0 {
+					return 0
+				}
+			}
+			p = exNext(toks, p+1, end)
+			if p >= end {
+				return 0
+			}
+			if exTk(toks, p) != csstokens.CtComma() {
+				return 0
+			}
+			p = exNext(toks, p+1, end)
+		}
+	}
+	for p < end {
+		p = exLp(b, toks, p, end, ctx, prog, ops, stack, out)
+		if p < 0 {
+			return 0
+		}
+		p = exNext(toks, p, end)
+		p = exLp(b, toks, p, end, ctx, prog, ops, stack, out)
+		if p < 0 {
+			return 0
+		}
+		got += 1
+		p = exNext(toks, p, end)
+		if p < end {
+			if exTk(toks, p) != csstokens.CtComma() {
+				return 0
+			}
+			p = exNext(toks, p+1, end)
+			if p >= end {
+				return 0
+			}
+		}
+	}
+	if got == 0 {
+		return 0
+	}
+	return 1
+}
+
+func exRefWord(b []byte, at int32, span int32) int32 {
+	// Which `<shape-box>` a word is, or -1.
+	if exKw(b, at, span, 10, 109, 97, 114, 103) == 1 {
+		return ExRefMargin()
+	}
+	if exKw(b, at, span, 10, 98, 111, 114, 100) == 1 {
+		return ExRefBorder()
+	}
+	if exKw(b, at, span, 11, 112, 97, 100, 100) == 1 {
+		return ExRefPadding()
+	}
+	if exKw(b, at, span, 11, 99, 111, 110, 116) == 1 {
+		return ExRefContent()
+	}
+	return -1
+}
+
+func exFnWord(b []byte, at int32, span int32) int32 {
+	// Which basic shape a function token is -- its span holds the
+	// `(` -- or -1.
+	if exKw(b, at, span, 6, 105, 110, 115, 101) == 1 {
+		return ExFnInset()
+	}
+	if exKw(b, at, span, 7, 99, 105, 114, 99) == 1 {
+		return ExFnCircle()
+	}
+	if exKw(b, at, span, 8, 101, 108, 108, 105) == 1 {
+		return ExFnEllipse()
+	}
+	if exKw(b, at, span, 8, 112, 111, 108, 121) == 1 {
+		return ExFnPolygon()
+	}
+	return -1
+}
+
+func ExParseOutside(out *port.Cells, prog *port.Cells, ops *port.Cells, stack *port.Cells, ctx *port.Cells, b []byte, toks *port.Cells, box int32, margin int32) int32 {
+	// A computed `shape-outside` -- `<basic-shape> || <shape-box>` --
+	// appended to `out` as box `box`'s record, with `margin` its used
+	// `shape-margin`. Answers 1, or nought with `out` as it was: for
+	// `none`, for a value this does not read, and for one that is not
+	// a value at all. `toks` is `css-tokenize`'s over `b`, `ctx` the
+	// element's `ctx-fill`, `prog` `ops` `stack` its scratch.
+	var start int32 = port.CellsLen(out)
+	var n int32 = port.CellsLen(toks) / 3
+	var shapefn int32 = -1
+	var refbox int32 = -1
+	var i int32 = exNext(toks, 0, n)
+	port.CellsPush(out, box)
+	port.CellsPush(out, ExFnBox())
+	port.CellsPush(out, ExRefMargin())
+	if margin < 0 {
+		port.CellsPush(out, 0)
+	} else {
+		port.CellsPush(out, margin)
+	}
+	port.CellsPush(out, 0)
+	for i < n {
+		var kind int32 = exTk(toks, i)
+		var at int32 = exTat(toks, i)
+		var span int32 = exTspan(toks, i)
+		var after int32 = -1
+		if kind == csstokens.CtIdent() {
+			if refbox < 0 {
+				refbox = exRefWord(b, at, span)
+				if refbox >= 0 {
+					after = i + 1
+				}
+			}
+		}
+		if kind == csstokens.CtFunction() {
+			if shapefn < 0 {
+				var shut int32 = exClose(toks, i, n)
+				var which int32 = exFnWord(b, at, span)
+				var ok int32 = 0
+				if shut >= 0 {
+					if which == ExFnInset() {
+						ok = exInsetArgs(b, toks, i+1, shut, ctx, prog, ops, stack, out)
+					}
+					if which == ExFnCircle() {
+						ok = exRoundArgs(b, toks, i+1, shut, 1, ctx, prog, ops, stack, out)
+					}
+					if which == ExFnEllipse() {
+						ok = exRoundArgs(b, toks, i+1, shut, 2, ctx, prog, ops, stack, out)
+					}
+					if which == ExFnPolygon() {
+						ok = exPolygonArgs(b, toks, i+1, shut, ctx, prog, ops, stack, out)
+					}
+				}
+				if ok == 1 {
+					shapefn = which
+					after = shut + 1
+				}
+			}
+		}
+		if after < 0 {
+			port.CellsDrop(out, start)
+			return 0
+		}
+		i = exNext(toks, after, n)
+	}
+	if shapefn < 0 {
+		if refbox < 0 {
+			port.CellsDrop(out, start)
+			return 0
+		}
+	}
+	if shapefn >= 0 {
+		port.CellsSet(out, start+ExRecFn(), shapefn)
+	}
+	if refbox >= 0 {
+		port.CellsSet(out, start+ExRecRef(), refbox)
+	}
+	port.CellsSet(out, start+ExRecCount(), port.CellsLen(out)-(start+ExRecHead()))
+	return 1
+}
+
+func ExRecFind(shapes *port.Cells, box int32) int32 {
+	// Where box `box`'s record begins in `shapes`, or -1 for a box
+	// with none -- every box, for an empty arena.
+	var n int32 = port.CellsLen(shapes)
+	var at int32 = 0
+	for (at + ExRecHead()) < (n + 1) {
+		if port.CellsAt(shapes, at) == box {
+			return at
+		}
+		at += ExRecHead() + port.CellsAt(shapes, at+ExRecCount())
+	}
+	return -1
+}
+
+func ExRecAt(shapes *port.Cells, at int32, field int32) int32 {
+	return port.CellsAt(shapes, at+field)
+}
+
+func exRes(pct int32, add int32, basis int32) int32 {
+	// A pair resolved against its basis: `pct` 64ths of a percent of
+	// it, and `add`.
+	return lu.LuAdd(lu.LuScale(basis, pct, 6400), add)
+}
+
+func exVal(shapes *port.Cells, at int32, k int32) int32 {
+	return port.CellsAt(shapes, (at+ExRecHead())+k)
+}
+
+func exPick(covers int32, lo int32, hi int32, which int32) int32 {
+	// `which` 0 answers whether the band is covered at all, 1 its
+	// inline start, 2 its inline end -- three questions of one
+	// computation, because kin cannot answer two numbers and a caller
+	// here has no arena to answer them into.
+	if which == 0 {
+		return covers
+	}
+	if which == 1 {
+		return lo
+	}
+	return hi
+}
+
+func ExRectSpan(x0 int32, y0 int32, x1 int32, y1 int32, m int32, from int32, to int32, which int32) int32 {
+	// A rectangle swept by a disc of radius `m` -- §6.3's margin on a
+	// box, whose corners become quarter circles of exactly `m` -- over
+	// the band, as `ex-pick` asks. With no margin it is
+	// `ex-rect-band`. Rows the rectangle covers take its extent
+	// outset by `m`; a row `d` above or below it takes the outset of
+	// the corner circle at `d`, which is nothing from `d = m` on.
+	if x0 > x1 {
+		return 0
+	}
+	if m <= 0 {
+		return exPick(ExCovers(from, to, y0, y1), x0, x1, which)
+	}
+	var d int32 = 0
+	if to <= y0 {
+		d = lu.LuSub(y0, to)
+	} else if from >= y1 {
+		d = lu.LuSub(from, y1)
+	}
+	if d >= m {
+		return 0
+	}
+	var half int32 = ExEllipseHalf(m, m, d)
+	return exPick(1, lu.LuSub(x0, half), lu.LuAdd(x1, half), which)
+}
+
+func ExOvalSpan(cx int32, cy int32, rx int32, ry int32, from int32, to int32, which int32) int32 {
+	// `ex-ellipse-band` as `ex-pick` asks, in the record's physical
+	// terms -- x across, y down -- with the same tests in the same
+	// order, which the gate holds the two to.
+	if rx < 0 {
+		return 0
+	}
+	if ExCovers(from, to, lu.LuSub(cy, ry), lu.LuAdd(cy, ry)) == 0 {
+		return 0
+	}
+	var dy int32 = lu.LuSub(ExNearest(from, to, cy), cy)
+	var half int32 = ExEllipseHalf(ry, rx, dy)
+	return exPick(1, lu.LuSub(cx, half), lu.LuAdd(cx, half), which)
+}
+
+func exVx(shapes *port.Cells, at int32, v int32, rx int32, rw int32) int32 {
+	return lu.LuAdd(rx, exRes(exVal(shapes, at, v*4), exVal(shapes, at, (v*4)+1), rw))
+}
+
+func exVy(shapes *port.Cells, at int32, v int32, ry int32, rh int32) int32 {
+	return lu.LuAdd(ry, exRes(exVal(shapes, at, (v*4)+2), exVal(shapes, at, (v*4)+3), rh))
+}
+
+func exPolySpan(shapes *port.Cells, at int32, rx int32, ry int32, rw int32, rh int32, from int32, to int32, which int32) int32 {
+	// `ex-polygon-band` over a record's vertices, resolved as they
+	// are read -- the same walk, every edge at its own two clamped
+	// ends, and the gate holds the two to the same answers.
+	var n int32 = ExRecAt(shapes, at, ExRecCount()) / 4
+	if n < 2 {
+		return 0
+	}
+	var bs int32 = exVy(shapes, at, 0, ry, rh)
+	var be int32 = exVy(shapes, at, 0, ry, rh)
+	var v int32 = 1
+	for v < n {
+		bs = lu.LuMin(bs, exVy(shapes, at, v, ry, rh))
+		be = lu.LuMax(be, exVy(shapes, at, v, ry, rh))
+		v += 1
+	}
+	if ExCovers(from, to, bs, be) == 0 {
+		return 0
+	}
+	var lo int32 = 0
+	var hi int32 = 0
+	var any int32 = 0
+	var e int32 = 0
+	for e < n {
+		var nx int32 = (e + 1) % n
+		var b0 int32 = exVy(shapes, at, e, ry, rh)
+		var i0 int32 = exVx(shapes, at, e, rx, rw)
+		var b1 int32 = exVy(shapes, at, nx, ry, rh)
+		var i1 int32 = exVx(shapes, at, nx, rx, rw)
+		var elo int32 = lu.LuMax(lu.LuMin(b0, b1), from)
+		var ehi int32 = lu.LuMin(lu.LuMax(b0, b1), to)
+		if elo <= ehi {
+			var ai int32 = exEdgeAt(b0, i0, b1, i1, elo)
+			var bi int32 = exEdgeAt(b0, i0, b1, i1, ehi)
+			if any == 0 {
+				lo = lu.LuMin(ai, bi)
+				hi = lu.LuMax(ai, bi)
+				any = 1
+			} else {
+				lo = lu.LuMin(lo, lu.LuMin(ai, bi))
+				hi = lu.LuMax(hi, lu.LuMax(ai, bi))
+			}
+		}
+		e += 1
+	}
+	return exPick(any, lo, hi, which)
+}
+
+func exAxisRadius(mode int32, pct int32, add int32, basis int32, c int32, lo int32, hi int32) int32 {
+	// One radius of an ellipse along one axis: §3.1's `closest-side`
+	// and `farthest-side` measure from the centre to the reference
+	// box's two sides on THAT axis; a percentage is of that axis's
+	// size.
+	var near int32 = lu.LuMax(lu.LuSub(c, lo), 0)
+	var far int32 = lu.LuMax(lu.LuSub(hi, c), 0)
+	if mode == ExRadiusClosest() {
+		return lu.LuMin(near, far)
+	}
+	if mode == ExRadiusFarthest() {
+		return lu.LuMax(near, far)
+	}
+	return exRes(pct, add, basis)
+}
+
+func ExRecSpan(shapes *port.Cells, at int32, rx int32, ry int32, rw int32, rh int32, from int32, to int32, which int32) int32 {
+	// The float area record `at` describes over the band, as
+	// `ex-pick` asks -- its reference box at (`rx`, `ry`), `rw` by
+	// `rh`, in whatever frame the band is in, and BEFORE §2's clip and
+	// take, which `ex-rec-taken` adds.
+	//
+	// THE MARGIN IS EXACT WHERE §6.3's SWEEP IS A SHAPE OF THE SAME
+	// FAMILY: a circle of `r + m`, a rectangle with corners of `m`
+	// (`ex-margin-exact`). For an ELLIPSE and a POLYGON it is a BOUND:
+	// a point within `m` of the shape is in a row within `m` of the
+	// band and within `m` across of the shape there, so the band of the
+	// shape over `[from - m, to + m]` outset by `m` holds the sweep. It
+	// is exact at the shape's widest rows and wider by under `m`
+	// elsewhere -- wider, never narrower, which is the direction §1.3
+	// allows; constructing the true offset curve is the leaf that stays
+	// open.
+	var shapefn int32 = ExRecAt(shapes, at, ExRecFn())
+	var m int32 = lu.LuMax(ExRecAt(shapes, at, ExRecMargin()), 0)
+	if shapefn == ExFnBox() {
+		return ExRectSpan(rx, ry, lu.LuAdd(rx, rw), lu.LuAdd(ry, rh), m, from, to, which)
+	}
+	if shapefn == ExFnInset() {
+		var t int32 = exRes(exVal(shapes, at, 0), exVal(shapes, at, 1), rh)
+		var r int32 = exRes(exVal(shapes, at, 2), exVal(shapes, at, 3), rw)
+		var bt int32 = exRes(exVal(shapes, at, 4), exVal(shapes, at, 5), rh)
+		var l int32 = exRes(exVal(shapes, at, 6), exVal(shapes, at, 7), rw)
+		// INSETS THAT CROSS ENCLOSE NOTHING, and the float area is
+		// empty: §3.1 `a pair of insets in either dimension that add
+		// up to more than the used dimension ... define a shape
+		// enclosing no area`.
+		if lu.LuAdd(t, bt) > rh {
+			return 0
+		}
+		return ExRectSpan(lu.LuAdd(rx, l), lu.LuAdd(ry, t), lu.LuSub(lu.LuAdd(rx, rw), r), lu.LuSub(lu.LuAdd(ry, rh), bt), m, from, to, which)
+	}
+	if shapefn == ExFnCircle() {
+		var cx int32 = lu.LuAdd(rx, exRes(exVal(shapes, at, 3), exVal(shapes, at, 4), rw))
+		var cy int32 = lu.LuAdd(ry, exRes(exVal(shapes, at, 5), exVal(shapes, at, 6), rh))
+		var mode int32 = exVal(shapes, at, 0)
+		var rad int32 = 0
+		// A CIRCLE'S PERCENTAGE IS OF `sqrt(w^2 + h^2) / sqrt(2)`
+		// (§3.1), and its sides are all four of the box's.
+		if mode == ExRadiusLength() {
+			var sq int64 = ((int64(rw) * int64(rw)) + (int64(rh) * int64(rh))) / int64(2)
+			rad = exRes(exVal(shapes, at, 1), exVal(shapes, at, 2), lu.LuRoot(sq))
+		} else {
+			var hx int32 = exAxisRadius(mode, 0, 0, rw, cx, rx, lu.LuAdd(rx, rw))
+			var hy int32 = exAxisRadius(mode, 0, 0, rh, cy, ry, lu.LuAdd(ry, rh))
+			if mode == ExRadiusClosest() {
+				rad = lu.LuMin(hx, hy)
+			} else {
+				rad = lu.LuMax(hx, hy)
+			}
+		}
+		if rad < 0 {
+			return 0
+		}
+		rad = lu.LuAdd(rad, m)
+		return ExOvalSpan(cx, cy, rad, rad, from, to, which)
+	}
+	var lo2 int32 = 0
+	var hi2 int32 = 0
+	var any2 int32 = 0
+	var wfrom int32 = lu.LuSub(from, m)
+	var wto int32 = lu.LuAdd(to, m)
+	if shapefn == ExFnEllipse() {
+		var ex int32 = lu.LuAdd(rx, exRes(exVal(shapes, at, 6), exVal(shapes, at, 7), rw))
+		var ey int32 = lu.LuAdd(ry, exRes(exVal(shapes, at, 8), exVal(shapes, at, 9), rh))
+		var erx int32 = exAxisRadius(exVal(shapes, at, 0), exVal(shapes, at, 1), exVal(shapes, at, 2), rw, ex, rx, lu.LuAdd(rx, rw))
+		var ery int32 = exAxisRadius(exVal(shapes, at, 3), exVal(shapes, at, 4), exVal(shapes, at, 5), rh, ey, ry, lu.LuAdd(ry, rh))
+		if ery < 0 {
+			return 0
+		}
+		any2 = ExOvalSpan(ex, ey, erx, ery, wfrom, wto, 0)
+		lo2 = ExOvalSpan(ex, ey, erx, ery, wfrom, wto, 1)
+		hi2 = ExOvalSpan(ex, ey, erx, ery, wfrom, wto, 2)
+	}
+	if shapefn == ExFnPolygon() {
+		any2 = exPolySpan(shapes, at, rx, ry, rw, rh, wfrom, wto, 0)
+		lo2 = exPolySpan(shapes, at, rx, ry, rw, rh, wfrom, wto, 1)
+		hi2 = exPolySpan(shapes, at, rx, ry, rw, rh, wfrom, wto, 2)
+	}
+	return exPick(any2, lu.LuSub(lo2, m), lu.LuAdd(hi2, m), which)
+}
+
+func ExRecTaken(shapes *port.Cells, at int32, side int32, rx int32, ry int32, rw int32, rh int32, mstart int32, mend int32, from int32, to int32, which int32) int32 {
+	// What the float record `at` describes TAKES over the band, as
+	// `ex-pick` asks: `ex-rec-span` clipped to the margin box's
+	// inline extent `[mstart, mend]` (`ex-clip`) and widened to its own
+	// side's edge (`ex-taken`) -- the two numbers a `nome.floats` row
+	// holds. The block half of the clip is the caller's: it asks only
+	// about bands inside the margin box.
+	if ExRecSpan(shapes, at, rx, ry, rw, rh, from, to, 0) == 0 {
+		return 0
+	}
+	var s int32 = lu.LuMax(ExRecSpan(shapes, at, rx, ry, rw, rh, from, to, 1), mstart)
+	var e int32 = lu.LuMin(ExRecSpan(shapes, at, rx, ry, rw, rh, from, to, 2), mend)
+	if s > e {
+		return 0
+	}
+	if side == ExSideStart() {
+		return exPick(1, mstart, e, which)
+	}
+	return exPick(1, s, mend, which)
+}
+
 func Probe(out *port.Cells, work *port.Cells, pts *port.Cells) int32 {
 	// Through the identity gate: every shape over bands that walk
 	// past both of its ends, a polygon whose vertices are not
@@ -784,5 +1687,82 @@ func Probe(out *port.Cells, work *port.Cells, pts *port.Cells) int32 {
 		mg += 419
 	}
 	acc = (acc * 31) + (ExKinds() + 1)
+	// AND A FLOAT'S RECORDS (D1030): every basic shape, a margin on
+	// each, both sides of the take, over bands walking past both of
+	// the reference box's ends -- percentages resolved against a box
+	// that is not a multiple of anything.
+	var kind int32 = 0
+	for kind < 5 {
+		port.CellsDrop(pts, 0)
+		port.CellsPush(pts, 4)
+		port.CellsPush(pts, kind)
+		port.CellsPush(pts, ExRefMargin())
+		port.CellsPush(pts, (kind%2)*333)
+		if kind == ExFnBox() {
+			port.CellsPush(pts, 0)
+		}
+		if kind == ExFnInset() {
+			port.CellsPush(pts, 8)
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 640)
+			port.CellsPush(pts, 1300)
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 211)
+			port.CellsPush(pts, 777)
+			port.CellsPush(pts, 64)
+		}
+		if kind == ExFnCircle() {
+			port.CellsPush(pts, 7)
+			port.CellsPush(pts, ExRadiusClosest())
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 2100)
+			port.CellsPush(pts, 50)
+			port.CellsPush(pts, 3200)
+			port.CellsPush(pts, -90)
+		}
+		if kind == ExFnEllipse() {
+			port.CellsPush(pts, 10)
+			port.CellsPush(pts, ExRadiusLength())
+			port.CellsPush(pts, 1900)
+			port.CellsPush(pts, 17)
+			port.CellsPush(pts, ExRadiusFarthest())
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 3200)
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 4000)
+			port.CellsPush(pts, 0)
+		}
+		if kind == ExFnPolygon() {
+			port.CellsPush(pts, 12)
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 100)
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 300)
+			port.CellsPush(pts, 6400)
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 4100)
+			port.CellsPush(pts, 9)
+			port.CellsPush(pts, 1700)
+			port.CellsPush(pts, 0)
+			port.CellsPush(pts, 6400)
+			port.CellsPush(pts, -600)
+		}
+		acc = (acc * 31) + (ExRecFind(pts, 4) + 1)
+		var rb int32 = -900
+		for rb <= 7500 {
+			var w int32 = 0
+			for w < 3 {
+				acc = (acc * 31) + (ExRecSpan(pts, 0, 70, -30, 6211, 5003, rb, rb+517, w) + 1)
+				acc = (acc * 31) + (ExRecTaken(pts, 0, ExSideStart(), 70, -30, 6211, 5003, 0, 6400, rb, rb+517, w) + 1)
+				acc = (acc * 31) + (ExRecTaken(pts, 0, ExSideEnd(), 70, -30, 6211, 5003, 0, 6400, rb, rb+517, w) + 1)
+				w += 1
+			}
+			rb += 293
+		}
+		kind += 1
+	}
 	return acc
 }

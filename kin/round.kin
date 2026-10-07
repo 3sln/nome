@@ -74,7 +74,11 @@
                                       bl-edge-end bl-content-avail
                                       bl-mc-columns bl-mc-width bm-mc-gap
                                       bm-anchor-line bm-anchor-before
-                                      bm-min-block bm-max-block]]
+                                      bm-min-block bm-max-block
+                                      bm-border-block-end]]
+            [nome.exclusion :refer [ex-rec-find ex-rec-at ex-rec-ref
+                                    ex-rec-taken ex-ref-margin ex-ref-border
+                                    ex-ref-padding]]
             [nome.flexcross :refer [ca-stretch ca-flex-end ca-center]]
             [nome.flexmain :refer [mn-spread]]
             [nome.positioned :refer [po-inline po-block po-start po-size
@@ -91,7 +95,8 @@
                                    fr-push fr-no-baseline ff-mode]]
             [nome.geom :refer [gm-width gm-height gm-x gm-y]]
             [nome.limits :refer [lk-pages]]
-            [nome.lu :refer [lu-none lu-add lu-scale lu-clamp]]
+            [nome.lu :refer [lu-none lu-add lu-scale lu-clamp lu-one lu-min
+                             lu-max]]
             [nome.sizing :refer [sz-auto sz-is-auto sz-no-max]]
             [nome.breaks :refer [bk-type-page bk-forces bk-auto bk-combine
                                  bk-left bk-right bk-recto bk-verso]]
@@ -2513,10 +2518,119 @@
           (set p (rd-box-parent boxes kids p))))
     (return side)))
 
+(defn ^I32 if-rtl [^Cells facts ^I32 f]
+  (comment "1 when box `f`'s own direction is not left to right.")
+  (if (!= (af-at facts f (af-dir)) (wm-ltr))
+    (return 1))
+  (return 0))
+
+(defn ^I32 rd-shape-strips [^Cells shapes ^I32 at ^Cells model ^Cells facts
+                            ^I32 f ^I32 para ^I32 side ^I32 is ^I32 ie
+                            ^I32 fbs ^I32 fbe ^I32 bs ^I32 be ^I32 bx ^I32 by
+                            ^I32 fw ^I32 fh ^I32 pwidth ^:mut ^Cells out]
+  (comment "A float with a `shape-outside` (D1030), as the rows a band reads:")
+  (comment "its float area cut into STRIPS one CSS pixel tall, aligned to the")
+  (comment "paragraph's content box, each strip a row whose two inline edges")
+  (comment "are what the shape takes over that strip (`ex-rec-taken`), and")
+  (comment "neighbours that take the same coalesced into one row.")
+  (comment "")
+  (comment "STRIPS AND NOT A SHAPE IN THE ROW, which is the threading decision")
+  (comment "the leaf measured at D769: a row that carried a shape would need")
+  (comment "`fl-band-start`, `fl-band-end`, `fl-band-width` and their three")
+  (comment "callers to take the shape arenas, and `nome.lines`, `nome.para`,")
+  (comment "`nome.blocklayout` and the hosts with them. Rows of rectangles")
+  (comment "are what every `nome.floats` reader already reads, so the shape")
+  (comment "is applied HERE, once, where the float's boxes are known, and")
+  (comment "nothing below learns a shape exists.")
+  (comment "")
+  (comment "AND IT IS EXACT FOR A LINE ON THE PIXEL GRID. A strip's extent is")
+  (comment "the shape's over its CLOSED range (`ex-nearest`), and the rows a")
+  (comment "line `[a, b)` overlaps strictly are the strips that tile it; so")
+  (comment "the union of their ranges is `[a, b]` itself whenever `a` and `b`")
+  (comment "are whole pixels -- the band the shape module answers. A line off")
+  (comment "the grid is read up to a pixel further either way: outward, the")
+  (comment "direction §1.3 allows. And a line too wide for its band drops to")
+  (comment "the next strip's bottom (`fl-next-bottom`), a pixel at a time.")
+  (comment "")
+  (comment "ONLY THE BANDS. A shape does not move the float or any other: a")
+  (comment "later float, a `clear` and a box that establishes a formatting")
+  (comment "context still meet the margin box, which `nome.blocklayout`")
+  (comment "placed and which css-shapes-1 leaves alone -- the shape is a")
+  (comment "float AREA, and only line boxes wrap around a float area.")
+  (let [^I32 refkind (ex-rec-at shapes at (ex-rec-ref))
+        ^I32 rtl (if-rtl facts f)
+        ^I32 bis (bm-at model f (bm-border-inline-start))
+        ^I32 bie (bm-at model f (bm-border-inline-end))
+        ^I32 bbs (bm-at model f (bm-border-block-start))
+        ^I32 bbe (bm-at model f (bm-border-block-end))
+        ^I32 pis (- (bm-at model f (bm-edges-inline-start)) bis)
+        ^I32 pie (- (bm-at model f (bm-edges-inline-end)) bie)
+        ^I32 pbs (- (bm-at model f (bm-edges-block-start)) bbs)
+        ^I32 pbe (- (bm-at model f (bm-edges-block-end)) bbe)
+        ^:mut ^I32 left 0
+        ^:mut ^I32 right 0
+        ^:mut ^I32 rx bx
+        ^:mut ^I32 ry by
+        ^:mut ^I32 rw fw
+        ^:mut ^I32 rh fh
+        ^:mut ^I32 last -1
+        ^:mut ^I32 s 0]
+    (comment "THE REFERENCE BOX, PHYSICAL: `nome.blocklayout`'s edges are")
+    (comment "the float's own logical ones, so an `rtl` float's start is its")
+    (comment "right.")
+    (if (== rtl 1)
+      (do (set left bie) (set right bis))
+      (do (set left bis) (set right bie)))
+    (if (== refkind (ex-ref-margin))
+      (do (set rx is) (set ry fbs) (set rw (- ie is)) (set rh (- fbe fbs))))
+    (if (< refkind (ex-ref-border))
+      (do (set rx (+ rx left))
+          (set ry (+ ry bbs))
+          (set rw (- rw (+ left right)))
+          (set rh (- rh (+ bbs bbe)))))
+    (if (== rtl 1)
+      (do (set left pie) (set right pis))
+      (do (set left pis) (set right pie)))
+    (if (< refkind (ex-ref-padding))
+      (do (set rx (+ rx left))
+          (set ry (+ ry pbs))
+          (set rw (- rw (+ left right)))
+          (set rh (- rh (+ pbs pbe)))))
+    (set s (* (quot bs (lu-one)) (lu-one)))
+    (if (> s bs)
+      (set s (- s (lu-one))))
+    (while (< s be)
+      (do (let [^I32 lo (lu-max s bs)
+                ^I32 hi (lu-min (+ s (lu-one)) be)]
+            (if (== (ex-rec-taken shapes at side rx ry rw rh is ie lo hi 0) 1)
+              (let [^I32 ts (ex-rec-taken shapes at side rx ry rw rh is ie
+                                          lo hi 1)
+                    ^I32 te (ex-rec-taken shapes at side rx ry rw rh is ie
+                                          lo hi 2)
+                    ^:mut ^I32 joined 0]
+                (if (> te 0)
+                  (if (< ts pwidth)
+                    (do (if (>= last 0)
+                          (if (== (cells-at out (+ last 2)) ts)
+                            (if (== (cells-at out (+ last 3)) te)
+                              (if (== (cells-at out (+ last 5)) lo)
+                                (do (cells-set out (+ last 5) hi)
+                                    (set joined 1))))))
+                        (if (== joined 0)
+                          (do (set last (cells-len out))
+                              (cells-push out para)
+                              (cells-push out side)
+                              (cells-push out ts)
+                              (cells-push out te)
+                              (cells-push out lo)
+                              (cells-push out hi)))))))))
+          (set s (+ s (lu-one)))))
+    (return 0)))
+
 (defn ^I32 rd-para-bands-at [^Cells frags ^Cells placed ^Cells boxes
                             ^Cells kids ^Cells facts ^Cells model
-                            ^Cells windows ^I32 para ^I32 pp ^I32 pbfc
-                            ^:mut ^Cells out]
+                            ^Cells windows ^Cells shapes ^I32 para ^I32 pp
+                            ^I32 pbfc ^:mut ^Cells out]
   (comment "The rows one PLACEMENT `pp` of paragraph `para` contributes: the")
   (comment "floats on its own page, read in its own frame and translated into")
   (comment "the WHOLE paragraph's content box, where its text was broken.")
@@ -2597,18 +2711,27 @@
                             (if (>= bs be)
                               (set keep 0)))))
                       (if (== keep 1)
-                        (do (cells-push out para)
-                            (cells-push out side)
-                            (cells-push out is)
-                            (cells-push out ie)
-                            (cells-push out bs)
-                            (cells-push out be))))))))))
+                        (let [^I32 shaped (ex-rec-find shapes f)]
+                          (if (< shaped 0)
+                            (do (cells-push out para)
+                                (cells-push out side)
+                                (cells-push out is)
+                                (cells-push out ie)
+                                (cells-push out bs)
+                                (cells-push out be))
+                            (rd-shape-strips shapes shaped model facts f para
+                                             side is ie
+                                             (- (- fby mbs) pcy)
+                                             (- (+ (+ fby fh) mbe) pcy)
+                                             bs be (- fbx pcx) (- fby pcy)
+                                             fw fh pwidth out)))))))))))
           (set f (+ f 1))))
     (return 0)))
 
 (defn ^I32 rd-para-bands-one [^Cells frags ^Cells placed ^Cells boxes
                              ^Cells kids ^Cells facts ^Cells model
-                             ^Cells windows ^I32 para ^:mut ^Cells out]
+                             ^Cells windows ^Cells shapes ^I32 para
+                             ^:mut ^Cells out]
   (comment "One paragraph's rows, appended to `out` -- see `rd-para-bands`")
   (comment "for the arena `out` ends up holding.")
   (comment "")
@@ -2646,29 +2769,35 @@
       (do (if (== (rd-fp-at placed pp (rd-fp-box)) para)
             (do (if (== seen 0)
                   (rd-para-bands-at frags placed boxes kids facts model windows
-                                    para pp pbfc out)
+                                    shapes para pp pbfc out)
                   (if (>= (rd-lw-at windows pp (rd-lw-to)) 0)
                     (rd-para-bands-at frags placed boxes kids facts model
-                                      windows para pp pbfc out)))
+                                      windows shapes para pp pbfc out)))
                 (set seen 1)))
           (set pp (+ pp 1))))
     (return 0)))
 
 (defn ^:pub ^I32 rd-para-bands [^Cells frags ^Cells placed ^Cells boxes
                                 ^Cells kids ^Cells facts ^Cells model
-                                ^Cells lines ^Cells windows ^:mut ^Cells out]
+                                ^Cells lines ^Cells windows ^Cells shapes
+                                ^:mut ^Cells out]
   (comment "Every paragraph's float bands, post-layout (P3.13 S3) -- see the")
   (comment "design note above `rd-box-parent` for the arena `out` holds.")
   (comment "`windows` is `rd-line-windows`' for the same `placed` (an empty")
   (comment "one reads every paragraph at its first placement only). Answers")
   (comment "the row count.")
+  (comment "")
+  (comment "`shapes` is the floats' `shape-outside` records, one a float that")
+  (comment "has one (`ex-parse-outside`, D1030): such a float is not one row")
+  (comment "but the strips `rd-shape-strips` cuts its float area into. EMPTY")
+  (comment "IS THE OLD PATH, row for row.")
   (cells-drop out 0)
   (let [^I32 n (bx-count boxes)
         ^:mut ^I32 p 0]
     (while (< p n)
       (do (if (> (bl-line-count lines p) 0)
-            (rd-para-bands-one frags placed boxes kids facts model windows p
-                               out))
+            (rd-para-bands-one frags placed boxes kids facts model windows
+                               shapes p out))
           (set p (+ p 1))))
     (return (rd-bands-count out))))
 

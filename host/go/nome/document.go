@@ -8976,7 +8976,7 @@ func (e *Engine) Project(d *Document, m Medium) *Projection {
 		round.RdLineWindows(frags, rplaced, lines, heights, model, brk,
 			port.NewCells(), rwindows)
 		round.RdParaBands(frags, rplaced, d.boxes, d.boxKids, facts, model, lines,
-			rwindows, bands)
+			rwindows, port.NewCells(), bands)
 		round.RdPushBandDigests(bands, boxtree.BxCount(d.boxes), state)
 		if width == 0 {
 			width = port.CellsLen(state)

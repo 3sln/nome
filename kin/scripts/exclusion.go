@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 
+	"nome/csstokens"
+	"nome/cssvalues"
 	"nome/exclusion"
 	"nome/floats"
 	"nome/port"
@@ -843,6 +845,292 @@ func main() {
 	port.CellsDrop(out, 0)
 	says(exclusion.ExTaken(aux, out, exclusion.ExSideStart(), 0, 100) == 0,
 		"an empty band was taken")
+
+	// ----------------------------- a float's RECORD, and what it resolves to
+	//
+	// D1030: `ex-parse-outside` reads a computed `shape-outside` into a record
+	// and `ex-rec-span` answers bands of it with the reference box known. THE
+	// RECORD'S BANDS ARE THE SHAPES' OWN BANDS: a record whose values are all
+	// lengths (no percentage) over a reference box at the origin must answer
+	// exactly what `ex-ellipse-band`, `ex-rect-band`, `ex-polygon-band` and
+	// `ex-margin-band` answer for the same shape -- the oracle above already
+	// holds those to the geometry, so agreement holds the records to it too.
+	{
+		rec := port.NewCells()
+		head := func(fn, ref, margin int32, vals ...int32) {
+			port.CellsDrop(rec, 0)
+			for _, v := range append([]int32{1, fn, ref, margin, int32(len(vals))}, vals...) {
+				port.CellsPush(rec, v)
+			}
+		}
+		span := func(from, to int32) (int32, int32, bool) {
+			if exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, from, to, 0) == 0 {
+				return 0, 0, false
+			}
+			return exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, from, to, 1),
+				exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, from, to, 2), true
+		}
+		agree := func(what string, ref func(from, to int32) int32) {
+			for from := int32(-700); from <= 7100; from += 97 {
+				for _, h := range []int32{1, 64, 640, 1280} {
+					to := from + h
+					lo, hi, ok := span(from, to)
+					n := ref(from, to)
+					rl, rh, rok := band()
+					good := ok == rok && n == map[bool]int32{true: 1, false: 0}[rok]
+					if ok && rok {
+						good = good && lo == rl && hi == rh
+					}
+					says(good, fmt.Sprintf("%s over [%d, %d]: record %v %d..%d, shape %v %d..%d",
+						what, from, to, ok, lo, hi, rok, rl, rh))
+				}
+			}
+		}
+		for _, c := range [][4]int32{{3200, 3200, 3200, 0}, {1000, 2500, 900, 0},
+			{1000, 2500, 900, 333}, {0, 0, 2000, 64}} {
+			cx, cy, r, m := c[0], c[1], c[2], c[3]
+			head(exclusion.ExFnCircle(), exclusion.ExRefMargin(), m,
+				exclusion.ExRadiusLength(), 0, r, 0, cx, 0, cy)
+			agree("a circle record", func(from, to int32) int32 {
+				return exclusion.ExEllipseBand(out, from, to, cy, cx, r+m, r+m)
+			})
+		}
+		for _, c := range [][4]int32{{3200, 3000, 1700, 911}, {500, 6000, 0, 400}} {
+			cx, cy, rx, ry := c[0], c[1], c[2], c[3]
+			head(exclusion.ExFnEllipse(), exclusion.ExRefMargin(), 0,
+				exclusion.ExRadiusLength(), 0, rx, exclusion.ExRadiusLength(), 0, ry,
+				0, cx, 0, cy)
+			agree("an ellipse record", func(from, to int32) int32 {
+				return exclusion.ExEllipseBand(out, from, to, cy, cx, ry, rx)
+			})
+		}
+		head(exclusion.ExFnBox(), exclusion.ExRefMargin(), 0)
+		agree("a box record", func(from, to int32) int32 {
+			return exclusion.ExRectBand(out, from, to, 0, 6400, 0, 6400)
+		})
+		head(exclusion.ExFnInset(), exclusion.ExRefMargin(), 0,
+			0, 640, 0, 1280, 0, 1920, 0, 2560)
+		agree("an inset record", func(from, to int32) int32 {
+			return exclusion.ExRectBand(out, from, to, 640, 6400-1920, 2560, 6400-1280)
+		})
+		for _, m := range []int32{1, 333, 640} {
+			head(exclusion.ExFnInset(), exclusion.ExRefMargin(), m,
+				0, 640, 0, 1280, 0, 1920, 0, 2560)
+			agree("an inset record with a margin", func(from, to int32) int32 {
+				return exclusion.ExMarginBand(out, aux, port.NewCells(), from, to,
+					640, 6400-1920, 2560, 6400-1280, m)
+			})
+		}
+		for _, poly := range [][][2]int32{
+			{{0, 0}, {6400, 0}, {0, 6400}},
+			{{3200, 0}, {6400, 3200}, {3200, 6400}, {0, 3200}},
+			{{100, 300}, {4300, 2600}, {2100, 3900}, {1700, -600}},
+		} {
+			var vals []int32
+			port.CellsDrop(pts, 0)
+			for _, v := range poly {
+				vals = append(vals, 0, v[0], 0, v[1])
+				port.CellsPush(pts, v[1])
+				port.CellsPush(pts, v[0])
+			}
+			head(exclusion.ExFnPolygon(), exclusion.ExRefMargin(), 0, vals...)
+			agree("a polygon record", func(from, to int32) int32 {
+				return exclusion.ExPolygonBand(out, pts, from, to)
+			})
+		}
+
+		// A MARGIN ON AN ELLIPSE OR A POLYGON IS A BOUND, and the bound must
+		// HOLD the sweep: every point within `m` of the shape's edge, sampled
+		// densely, lies inside the band of every row it reaches -- and the
+		// bound is no wider than the widest such point by more than `m`.
+		sweep := func(what string, edge [][2]float64, m int32) {
+			for from := int32(-900); from <= 7300; from += 131 {
+				to := from + 640
+				lo, hi, ok := span(from, to)
+				wlo, whi := math.Inf(1), math.Inf(-1)
+				for _, q := range edge {
+					for _, y := range []float64{float64(from), float64(to), q[1]} {
+						if y < float64(from) || y > float64(to) {
+							continue
+						}
+						d := math.Abs(y - q[1])
+						if d > float64(m) {
+							continue
+						}
+						w := math.Sqrt(float64(m)*float64(m) - d*d)
+						wlo = math.Min(wlo, q[0]-w)
+						whi = math.Max(whi, q[0]+w)
+					}
+				}
+				if math.IsInf(wlo, 1) {
+					continue
+				}
+				says(ok && float64(lo) <= wlo+1e-6 && float64(hi) >= whi-1e-6,
+					fmt.Sprintf("%s's margin bound over [%d, %d] is %v %d..%d, the sweep %.2f..%.2f",
+						what, from, to, ok, lo, hi, wlo, whi))
+				says(ok && float64(lo) >= wlo-float64(m)-2 && float64(hi) <= whi+float64(m)+2,
+					fmt.Sprintf("%s's margin bound over [%d, %d] is wider than m past the sweep", what, from, to))
+			}
+		}
+		{
+			var edge [][2]float64
+			for k := 0; k < 4000; k++ {
+				t := 2 * math.Pi * float64(k) / 4000
+				edge = append(edge, [2]float64{3200 + 1700*math.Cos(t), 3000 + 911*math.Sin(t)})
+			}
+			head(exclusion.ExFnEllipse(), exclusion.ExRefMargin(), 400,
+				exclusion.ExRadiusLength(), 0, 1700, exclusion.ExRadiusLength(), 0, 911,
+				0, 3200, 0, 3000)
+			sweep("an ellipse", edge, 400)
+			poly := [][2]float64{{0, 0}, {6400, 0}, {0, 6400}}
+			edge = nil
+			for i := range poly {
+				a, b := poly[i], poly[(i+1)%len(poly)]
+				for k := 0; k <= 2000; k++ {
+					f := float64(k) / 2000
+					edge = append(edge, [2]float64{a[0] + (b[0]-a[0])*f, a[1] + (b[1]-a[1])*f})
+				}
+			}
+			head(exclusion.ExFnPolygon(), exclusion.ExRefMargin(), 640,
+				0, 0, 0, 0, 0, 6400, 0, 0, 0, 0, 0, 6400)
+			sweep("a triangle", edge, 640)
+		}
+
+		// PERCENTAGES ARE OF THE REFERENCE BOX (§3.1): a circle's of
+		// `sqrt(w^2 + h^2) / sqrt(2)`, an ellipse's and a position's of their
+		// own axis; and `closest-side` / `farthest-side` measure to the box's
+		// sides. A 100px by 50px box at (64, 128).
+		radiusOf := func() int32 {
+			// the half-width at the centre row is the inline radius
+			_, hi, _ := func() (int32, int32, bool) {
+				cy := int32(128 + 1600)
+				return 0, exclusion.ExRecSpan(rec, 0, 64, 128, 6400, 3200, cy, cy, 2), true
+			}()
+			return hi
+		}
+		head(exclusion.ExFnCircle(), exclusion.ExRefMargin(), 0,
+			exclusion.ExRadiusLength(), 6400, 0, 3200, 0, 3200, 0)
+		says(radiusOf() == 64+3200+int32(math.Floor(math.Sqrt((6400*6400+3200*3200)/2.0))),
+			fmt.Sprint("circle(100%) is the box's diagonal over root two, got ", radiusOf()))
+		head(exclusion.ExFnCircle(), exclusion.ExRefMargin(), 0,
+			exclusion.ExRadiusClosest(), 0, 0, 3200, 0, 3200, 0)
+		says(radiusOf() == 64+3200+1600, fmt.Sprint("closest-side is the nearer side, got ", radiusOf()))
+		head(exclusion.ExFnCircle(), exclusion.ExRefMargin(), 0,
+			exclusion.ExRadiusFarthest(), 0, 0, 1600, 0, 3200, 0)
+		says(radiusOf() == 64+1600+4800, fmt.Sprint("farthest-side is the further side, got ", radiusOf()))
+		head(exclusion.ExFnEllipse(), exclusion.ExRefMargin(), 0,
+			exclusion.ExRadiusLength(), 1600, 0, exclusion.ExRadiusClosest(), 0, 0,
+			3200, 0, 3200, 0)
+		says(radiusOf() == 64+3200+1600, fmt.Sprint("ellipse(25% ...) is of the width, got ", radiusOf()))
+
+		// AND WHAT A FLOAT TAKES: clipped to its margin box, one side only.
+		head(exclusion.ExFnCircle(), exclusion.ExRefMargin(), 640,
+			exclusion.ExRadiusLength(), 0, 3200, 0, 3200, 0, 3200)
+		says(exclusion.ExRecTaken(rec, 0, exclusion.ExSideStart(), 0, 0, 6400, 6400,
+			0, 6400, 3000, 3400, 2) == 6400, "a margin grew a shape past its margin box")
+		says(exclusion.ExRecTaken(rec, 0, exclusion.ExSideStart(), 0, 0, 6400, 6400,
+			0, 6400, 3000, 3400, 1) == 0, "a start float's take did not start at its margin box")
+		says(exclusion.ExRecTaken(rec, 0, exclusion.ExSideEnd(), 0, 0, 6400, 6400,
+			0, 6400, 3000, 3400, 2) == 6400, "an end float's take did not end at its margin box")
+		head(exclusion.ExFnCircle(), exclusion.ExRefMargin(), 0,
+			exclusion.ExRadiusLength(), 0, 1000, 0, 3200, 0, 3200)
+		says(exclusion.ExRecTaken(rec, 0, exclusion.ExSideEnd(), 0, 0, 6400, 6400,
+			0, 6400, 3000, 3400, 1) == 2200, "an end float's take is not the shape's start")
+		says(exclusion.ExRecTaken(rec, 0, exclusion.ExSideEnd(), 0, 0, 6400, 6400,
+			0, 6400, 100, 200, 0) == 0, "a band the shape misses was taken")
+		head(exclusion.ExFnInset(), exclusion.ExRefMargin(), 0,
+			0, 0, 4000, 0, 0, 0, 4000, 0)
+		says(exclusion.ExRecSpan(rec, 0, 0, 0, 6400, 6400, 0, 6400, 0) == 0,
+			"insets that cross enclosed an area")
+
+		// --------------------------------------------------- and the parser
+		ctx := port.NewCells()
+		parse := func(src string, margin int32) []int32 {
+			b := []byte(src)
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, b)
+			cssvalues.CtxFill(ctx, 1024, 1024, 0, 0, 0, 0, 51200, 38400, 0)
+			got := port.NewCells()
+			port.CellsPush(got, 99)
+			if exclusion.ExParseOutside(got, port.NewCells(), port.NewCells(),
+				port.NewCells(), ctx, b, toks, 7, margin) == 0 {
+				says(port.CellsLen(got) == 1, "a refused value left cells behind: "+src)
+				return nil
+			}
+			var vals []int32
+			for i := int32(1); i < port.CellsLen(got); i++ {
+				vals = append(vals, port.CellsAt(got, i))
+			}
+			return vals
+		}
+		C, E, I, P, B := exclusion.ExFnCircle(), exclusion.ExFnEllipse(),
+			exclusion.ExFnInset(), exclusion.ExFnPolygon(), exclusion.ExFnBox()
+		M, BO, PA, CO := exclusion.ExRefMargin(), exclusion.ExRefBorder(),
+			exclusion.ExRefPadding(), exclusion.ExRefContent()
+		L, CL, FA := exclusion.ExRadiusLength(), exclusion.ExRadiusClosest(),
+			exclusion.ExRadiusFarthest()
+		for _, c := range []struct {
+			src    string
+			margin int32
+			want   []int32
+		}{
+			{"circle(50%)", 0, []int32{7, C, M, 0, 7, L, 3200, 0, 3200, 0, 3200, 0}},
+			{"circle()", 640, []int32{7, C, M, 640, 7, CL, 0, 0, 3200, 0, 3200, 0}},
+			{"circle(10px at left top)", 0, []int32{7, C, M, 0, 7, L, 0, 640, 0, 0, 0, 0}},
+			{"circle(at top left)", 0, []int32{7, C, M, 0, 7, CL, 0, 0, 0, 0, 0, 0}},
+			{"circle(at bottom center)", 0, []int32{7, C, M, 0, 7, CL, 0, 0, 3200, 0, 6400, 0}},
+			{"circle(at right 1em)", 0, []int32{7, C, M, 0, 7, CL, 0, 0, 6400, 0, 0, 1024}},
+			{"circle(farthest-side at 30%)", 0, []int32{7, C, M, 0, 7, FA, 0, 0, 1920, 0, 3200, 0}},
+			{"CIRCLE(calc(50% + 10px)) Border-Box", 0, []int32{7, C, BO, 0, 7, L, 3200, 640, 3200, 0, 3200, 0}},
+			{"padding-box circle(1px)", 0, []int32{7, C, PA, 0, 7, L, 0, 64, 3200, 0, 3200, 0}},
+			{"ellipse(20px 30% at top)", 0, []int32{7, E, M, 0, 10, L, 0, 1280, L, 1920, 0, 3200, 0, 0, 0}},
+			{"ellipse(closest-side farthest-side)", 0, []int32{7, E, M, 0, 10, CL, 0, 0, FA, 0, 0, 3200, 0, 3200, 0}},
+			{"inset(10px)", 0, []int32{7, I, M, 0, 8, 0, 640, 0, 640, 0, 640, 0, 640}},
+			{"inset(10px 20%)", 0, []int32{7, I, M, 0, 8, 0, 640, 1280, 0, 0, 640, 1280, 0}},
+			{"inset(1px 2px 3px)", 0, []int32{7, I, M, 0, 8, 0, 64, 0, 128, 0, 192, 0, 128}},
+			{"inset(1px 2px 3px 4px round 5px)", 0, []int32{7, I, M, 0, 8, 0, 64, 0, 128, 0, 192, 0, 256}},
+			{"polygon(0 0, 100% 0, 0 100%)", 0, []int32{7, P, M, 0, 12, 0, 0, 0, 0, 6400, 0, 0, 0, 0, 0, 6400, 0}},
+			{"polygon(evenodd, 1px 2px, 3px 4px)", 0, []int32{7, P, M, 0, 8, 0, 64, 0, 128, 0, 192, 0, 256}},
+			{"content-box", 0, []int32{7, B, CO, 0, 0}},
+			{"margin-box", -5, []int32{7, B, M, 0, 0}},
+			{"none", 0, nil},
+			{"circle(10px 20px)", 0, nil},
+			{"circle(at left right)", 0, nil},
+			{"circle(at 1px 2px 3px)", 0, nil},
+			{"ellipse(10px)", 0, nil},
+			{"inset()", 0, nil},
+			{"inset(1px 2px 3px 4px 5px)", 0, nil},
+			{"polygon(0 0, 10px)", 0, nil},
+			{"polygon(0 0,)", 0, nil},
+			{"polygon(sideways, 0 0)", 0, nil},
+			{"circle() ellipse()", 0, nil},
+			{"content-box border-box", 0, nil},
+			{"url(a.png)", 0, nil},
+			{"xywh(0 0 10px 10px)", 0, nil},
+			{"circle(red)", 0, nil},
+		} {
+			got := parse(c.src, c.margin)
+			says(fmt.Sprint(got) == fmt.Sprint(c.want),
+				fmt.Sprintf("parsing `%s`: got %v, want %v", c.src, got, c.want))
+		}
+		// AND THE RECORDS FOLLOW ONE ANOTHER: three floats, found by box.
+		shapes := port.NewCells()
+		for _, v := range []struct {
+			box int32
+			src string
+		}{{3, "circle(1px)"}, {5, "none"}, {8, "polygon(0 0, 1px 1px, 0 1px)"}, {9, "content-box"}} {
+			b := []byte(v.src)
+			toks := port.NewCells()
+			csstokens.CssTokenize(toks, b)
+			exclusion.ExParseOutside(shapes, port.NewCells(), port.NewCells(),
+				port.NewCells(), ctx, b, toks, v.box, 0)
+		}
+		says(exclusion.ExRecFind(shapes, 3) == 0, "the first record was not found at 0")
+		says(exclusion.ExRecFind(shapes, 5) == -1, "a box with `none` had a record")
+		says(exclusion.ExRecFind(shapes, 8) == 12, "the second record was not found after the first")
+		says(exclusion.ExRecFind(shapes, 9) == 29, "the third record was not found after the second")
+		says(exclusion.ExRecFind(port.NewCells(), 3) == -1, "an empty arena had a record")
+	}
 
 	// ------------------------------- and what the vendored specification says
 	for _, c := range []struct {

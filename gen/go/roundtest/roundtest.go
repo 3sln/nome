@@ -10,6 +10,8 @@ import (
 	"nome/breaks"
 	"nome/display"
 	"nome/dom"
+	"nome/exclusion"
+	"nome/floats"
 	"nome/fragment"
 	"nome/fragmentainer"
 	"nome/impose"
@@ -2784,6 +2786,7 @@ func TestRdParaBandsFiltersByOrderPageBfcAndOverlap(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	var nowin *port.Cells = port.NewCells()
+	var noshape *port.Cells = port.NewCells()
 	var scratch *port.Cells = port.NewCells()
 	port.CellsPush(kids, 1)
 	port.CellsPush(kids, 2)
@@ -2876,14 +2879,14 @@ func TestRdParaBandsFiltersByOrderPageBfcAndOverlap(t *testing.T) {
 		}
 		b += 1
 	}
-	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "only the float beside the paragraph survives every filter")
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 1, "only the float beside the paragraph survives every filter")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsPara()), 7, "tagged with the paragraph")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsSide()), 0, "the start side")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineStart()), 65, "the float's margin, not its border, edge")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineEnd()), 125, "")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsBlockStart()), 42, "")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsBlockEnd()), 77, "")
-	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "and asking twice answers the same count")
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 1, "and asking twice answers the same count")
 	port.AssertEq(t, round.RdParaFlts(out, 7, 0, 0, scratch), 1, "one float for the paragraph")
 	port.AssertEq(t, port.CellsAt(scratch, 0), 0, "the side")
 	port.AssertEq(t, port.CellsAt(scratch, 1), 65, "inline-start")
@@ -2900,11 +2903,11 @@ func TestRdParaBandsFiltersByOrderPageBfcAndOverlap(t *testing.T) {
 	port.AssertEq(t, round.RdBandsDigest(out, 3), 0, "no bands digest to nought")
 	port.AssertEq(t, round.RdBandsDigest(out, 7), 926610, "and bands do not")
 	var again *port.Cells = port.NewCells()
-	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, again)
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, again)
 	port.AssertEq(t, round.RdBandsSame(out, again), 1, "the same rows twice are the same")
 	port.AssertEq(t, round.RdBandsSame(out, scratch), 0, "and not as an empty one")
 	adjoin.AfSet(facts, 7, adjoin.AfBfc(), 1)
-	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 0, "a paragraph that roots its own context gets no bands")
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 0, "a paragraph that roots its own context gets no bands")
 }
 
 func TestRdParaBandsOwnFloats(t *testing.T) {
@@ -2917,6 +2920,7 @@ func TestRdParaBandsOwnFloats(t *testing.T) {
 	var lines *port.Cells = port.NewCells()
 	var out *port.Cells = port.NewCells()
 	var nowin *port.Cells = port.NewCells()
+	var noshape *port.Cells = port.NewCells()
 	port.CellsPush(kids, 1)
 	port.CellsPush(kids, 2)
 	port.CellsPush(kids, 3)
@@ -2986,17 +2990,194 @@ func TestRdParaBandsOwnFloats(t *testing.T) {
 		}
 		b += 1
 	}
-	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 2, "the float before it and the one inside it")
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 2, "the float before it and the one inside it")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsSide()), 0, "the outside float first")
 	port.AssertEq(t, round.RdBandsAt(out, 1, round.RdBandsPara()), 2, "tagged with the paragraph")
 	port.AssertEq(t, round.RdBandsAt(out, 1, round.RdBandsSide()), 1, "its own end float")
 	port.AssertEq(t, round.RdBandsAt(out, 1, round.RdBandsInlineStart()), 250, "")
 	port.AssertEq(t, round.RdBandsAt(out, 1, round.RdBandsBlockStart()), 10, "")
 	adjoin.AfSet(facts, 2, adjoin.AfBfc(), 1)
-	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, out), 1, "a flow-root paragraph is banded by its own float only")
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, noshape, out), 1, "a flow-root paragraph is banded by its own float only")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsSide()), 1, "the end float inside it")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineStart()), 250, "")
 	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineEnd()), 300, "")
+}
+
+func rshFixture(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, frags *port.Cells, placed *port.Cells, lines *port.Cells, side int32, x int32, edges int32) int32 {
+	// The root (0), the float (1) at `x` with `edges` of padding all
+	// round its 100px border box, and the paragraph (2).
+	port.CellsPush(kids, 1)
+	port.CellsPush(kids, 2)
+	rpbBox(boxes, 0, 2)
+	rpbBox(boxes, -1, 0)
+	rpbBox(boxes, -1, 0)
+	adjoin.AfPush(facts, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0)
+	adjoin.AfPush(facts, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	adjoin.AfPush(facts, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+	blocklayout.BmPush(model, 0, 0, 0, 0, edges, edges, edges, edges, 6400, 6400)
+	blocklayout.BmSetFloat(model, 1, side)
+	blocklayout.BmPush(model, 0, 0, 0, 0, 0, 0, 0, 0, 12800, 25600)
+	var nb int32 = wm.WmHorizontalTb()
+	fragment.FrPush(frags, 0, 0, 0, nb, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	fragment.FrPush(frags, 1, 6400, 6400, nb, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	fragment.FrPush(frags, 2, 25600, 12800, nb, 0, 0, fragment.FrNoBaseline(), fragment.FrNoBaseline(), fragment.FrComplete())
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 1)
+	port.CellsPush(placed, 1)
+	port.CellsPush(placed, x)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 2)
+	port.CellsPush(placed, 2)
+	port.CellsPush(placed, 0)
+	port.CellsPush(placed, 0)
+	port.CellsPush(lines, 0)
+	port.CellsPush(lines, 0)
+	port.CellsPush(lines, 0)
+	port.CellsPush(lines, 0)
+	port.CellsPush(lines, 3)
+	port.CellsPush(lines, 0)
+	return 0
+}
+
+func rshHead(shapes *port.Cells, fnKind int32, refbox int32, margin int32, count int32) int32 {
+	port.CellsDrop(shapes, 0)
+	port.CellsPush(shapes, 1)
+	port.CellsPush(shapes, fnKind)
+	port.CellsPush(shapes, refbox)
+	port.CellsPush(shapes, margin)
+	port.CellsPush(shapes, count)
+	return 0
+}
+
+func rshPair(shapes *port.Cells, pct int32, add int32) int32 {
+	port.CellsPush(shapes, pct)
+	port.CellsPush(shapes, add)
+	return 0
+}
+
+func rshCircle(shapes *port.Cells, pct int32, margin int32) int32 {
+	// `circle(pct)` about the centre, of the margin box.
+	rshHead(shapes, exclusion.ExFnCircle(), exclusion.ExRefMargin(), margin, 7)
+	port.CellsPush(shapes, exclusion.ExRadiusLength())
+	rshPair(shapes, pct, 0)
+	rshPair(shapes, 3200, 0)
+	rshPair(shapes, 3200, 0)
+	return 0
+}
+
+func TestRdParaBandsShapesNarrowEachLine(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var nowin *port.Cells = port.NewCells()
+	var shapes *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	rshFixture(boxes, kids, facts, model, frags, placed, lines, 1, 0, 0)
+	port.AssertEq(t, round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out), 1, "with no shape the float is one row")
+	round.RdParaFlts(out, 2, 0, 25600, scratch)
+	port.AssertEq(t, floats.FlBandStart(scratch, 0, 1280), 6400, "its margin box")
+	rshCircle(shapes, 3200, 0)
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out)
+	round.RdParaFlts(out, 2, 0, 25600, scratch)
+	port.AssertEq(t, floats.FlBandStart(scratch, 0, 1280), 5760, "the first line at 90px")
+	port.AssertEq(t, floats.FlBandStart(scratch, 1280, 2560), 6336, "the second near 99px")
+	port.AssertEq(t, floats.FlBandStart(scratch, 2560, 3840), 6400, "the third at 100px")
+	port.AssertEq(t, floats.FlBandStart(scratch, 3840, 5120), 6336, "the fourth as the second")
+	port.AssertEq(t, floats.FlBandStart(scratch, 5120, 6400), 5760, "the fifth as the first")
+	port.AssertEq(t, floats.FlBandStart(scratch, 6400, 7680), 0, "and nothing below it")
+	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineEnd()), 3837, "the first strip")
+	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsBlockStart()), 0, "")
+	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsBlockEnd()), 64, "one pixel tall")
+	port.AssertThat(t, round.RdBandsCount(out) < 100, "neighbours coalesce")
+	rshCircle(shapes, 2560, 0)
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out)
+	round.RdParaFlts(out, 2, 0, 25600, scratch)
+	port.AssertEq(t, floats.FlBandStart(scratch, 0, 1280), 4894, "circle(40%), 76.46px")
+	rshCircle(shapes, 2560, 640)
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out)
+	round.RdParaFlts(out, 2, 0, 25600, scratch)
+	port.AssertEq(t, floats.FlBandStart(scratch, 0, 1280), 5760, "and a 10px margin, 90px")
+	rshHead(shapes, exclusion.ExFnInset(), exclusion.ExRefMargin(), 0, 8)
+	rshPair(shapes, 0, 640)
+	rshPair(shapes, 0, 640)
+	rshPair(shapes, 0, 640)
+	rshPair(shapes, 0, 640)
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out)
+	round.RdParaFlts(out, 2, 0, 25600, scratch)
+	port.AssertEq(t, floats.FlBandStart(scratch, 0, 1280), 5760, "inset(10px), 90px")
+	port.AssertEq(t, floats.FlBandStart(scratch, 0, 640), 0, "and nothing above it")
+	rshHead(shapes, exclusion.ExFnPolygon(), exclusion.ExRefMargin(), 0, 12)
+	rshPair(shapes, 0, 0)
+	rshPair(shapes, 0, 0)
+	rshPair(shapes, 6400, 0)
+	rshPair(shapes, 0, 0)
+	rshPair(shapes, 0, 0)
+	rshPair(shapes, 6400, 0)
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out)
+	round.RdParaFlts(out, 2, 0, 25600, scratch)
+	port.AssertEq(t, floats.FlBandStart(scratch, 0, 1280), 6400, "the triangle's top")
+	port.AssertEq(t, floats.FlBandStart(scratch, 1280, 2560), 5120, "and 20px less a line")
+}
+
+func TestRdParaBandsShapesReferenceBoxesAndSides(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var nowin *port.Cells = port.NewCells()
+	var shapes *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	rshFixture(boxes, kids, facts, model, frags, placed, lines, 1, 0, 640)
+	rshHead(shapes, exclusion.ExFnBox(), exclusion.ExRefContent(), 0, 0)
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out)
+	round.RdParaFlts(out, 2, 0, 25600, scratch)
+	port.AssertEq(t, floats.FlBandStart(scratch, 0, 1280), 5760, "content-box, 90px")
+	port.AssertEq(t, floats.FlBandStart(scratch, 0, 640), 0, "and nothing in the padding")
+	rshHead(shapes, exclusion.ExFnBox(), exclusion.ExRefPadding(), 0, 0)
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out)
+	round.RdParaFlts(out, 2, 0, 25600, scratch)
+	port.AssertEq(t, floats.FlBandStart(scratch, 0, 640), 6400, "padding-box, the whole box")
+	rshHead(shapes, exclusion.ExFnCircle(), exclusion.ExRefContent(), 0, 7)
+	port.CellsPush(shapes, exclusion.ExRadiusLength())
+	rshPair(shapes, 3200, 0)
+	rshPair(shapes, 3200, 0)
+	rshPair(shapes, 3200, 0)
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out)
+	round.RdParaFlts(out, 2, 0, 25600, scratch)
+	port.AssertEq(t, floats.FlBandStart(scratch, 0, 1280), 4894, "a content-box circle")
+}
+
+func TestRdParaBandsShapesOnTheEndSide(t *testing.T) {
+	var boxes *port.Cells = port.NewCells()
+	var kids *port.Cells = port.NewCells()
+	var facts *port.Cells = port.NewCells()
+	var model *port.Cells = port.NewCells()
+	var frags *port.Cells = port.NewCells()
+	var placed *port.Cells = port.NewCells()
+	var lines *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var nowin *port.Cells = port.NewCells()
+	var shapes *port.Cells = port.NewCells()
+	var scratch *port.Cells = port.NewCells()
+	rshFixture(boxes, kids, facts, model, frags, placed, lines, 2, 19200, 0)
+	rshCircle(shapes, 3200, 0)
+	round.RdParaBands(frags, placed, boxes, kids, facts, model, lines, nowin, shapes, out)
+	round.RdParaFlts(out, 2, 0, 25600, scratch)
+	port.AssertEq(t, floats.FlBandEnd(scratch, 0, 1280, 25600), 19840, "310px")
+	port.AssertEq(t, floats.FlBandEnd(scratch, 2560, 3840, 25600), 19200, "300px at the middle")
+	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsSide()), 1, "the end side")
+	port.AssertEq(t, round.RdBandsAt(out, 0, round.RdBandsInlineEnd()), 25600, "the far edge")
 }
 
 func TestAFinishedRowUndoesAnEarlierStopOnTheSamePage(t *testing.T) {

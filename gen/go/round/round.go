@@ -9,6 +9,7 @@ import (
 	"nome/boxtree"
 	"nome/breaks"
 	"nome/display"
+	"nome/exclusion"
 	"nome/flexcross"
 	"nome/flexline"
 	"nome/flexmain"
@@ -2367,7 +2368,138 @@ func rdFloatSide(boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *
 	return side
 }
 
-func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, para int32, pp int32, pbfc int32, out *port.Cells) int32 {
+func ifRtl(facts *port.Cells, f int32) int32 {
+	// 1 when box `f`'s own direction is not left to right.
+	if adjoin.AfAt(facts, f, adjoin.AfDir()) != wm.WmLtr() {
+		return 1
+	}
+	return 0
+}
+
+func rdShapeStrips(shapes *port.Cells, at int32, model *port.Cells, facts *port.Cells, f int32, para int32, side int32, is int32, ie int32, fbs int32, fbe int32, bs int32, be int32, bx int32, by int32, fw int32, fh int32, pwidth int32, out *port.Cells) int32 {
+	// A float with a `shape-outside` (D1030), as the rows a band reads:
+	// its float area cut into STRIPS one CSS pixel tall, aligned to the
+	// paragraph's content box, each strip a row whose two inline edges
+	// are what the shape takes over that strip (`ex-rec-taken`), and
+	// neighbours that take the same coalesced into one row.
+	//
+	// STRIPS AND NOT A SHAPE IN THE ROW, which is the threading decision
+	// the leaf measured at D769: a row that carried a shape would need
+	// `fl-band-start`, `fl-band-end`, `fl-band-width` and their three
+	// callers to take the shape arenas, and `nome.lines`, `nome.para`,
+	// `nome.blocklayout` and the hosts with them. Rows of rectangles
+	// are what every `nome.floats` reader already reads, so the shape
+	// is applied HERE, once, where the float's boxes are known, and
+	// nothing below learns a shape exists.
+	//
+	// AND IT IS EXACT FOR A LINE ON THE PIXEL GRID. A strip's extent is
+	// the shape's over its CLOSED range (`ex-nearest`), and the rows a
+	// line `[a, b)` overlaps strictly are the strips that tile it; so
+	// the union of their ranges is `[a, b]` itself whenever `a` and `b`
+	// are whole pixels -- the band the shape module answers. A line off
+	// the grid is read up to a pixel further either way: outward, the
+	// direction §1.3 allows. And a line too wide for its band drops to
+	// the next strip's bottom (`fl-next-bottom`), a pixel at a time.
+	//
+	// ONLY THE BANDS. A shape does not move the float or any other: a
+	// later float, a `clear` and a box that establishes a formatting
+	// context still meet the margin box, which `nome.blocklayout`
+	// placed and which css-shapes-1 leaves alone -- the shape is a
+	// float AREA, and only line boxes wrap around a float area.
+	var refkind int32 = exclusion.ExRecAt(shapes, at, exclusion.ExRecRef())
+	var rtl int32 = ifRtl(facts, f)
+	var bis int32 = blocklayout.BmAt(model, f, blocklayout.BmBorderInlineStart())
+	var bie int32 = blocklayout.BmAt(model, f, blocklayout.BmBorderInlineEnd())
+	var bbs int32 = blocklayout.BmAt(model, f, blocklayout.BmBorderBlockStart())
+	var bbe int32 = blocklayout.BmAt(model, f, blocklayout.BmBorderBlockEnd())
+	var pis int32 = blocklayout.BmAt(model, f, blocklayout.BmEdgesInlineStart()) - bis
+	var pie int32 = blocklayout.BmAt(model, f, blocklayout.BmEdgesInlineEnd()) - bie
+	var pbs int32 = blocklayout.BmAt(model, f, blocklayout.BmEdgesBlockStart()) - bbs
+	var pbe int32 = blocklayout.BmAt(model, f, blocklayout.BmEdgesBlockEnd()) - bbe
+	var left int32 = 0
+	var right int32 = 0
+	var rx int32 = bx
+	var ry int32 = by
+	var rw int32 = fw
+	var rh int32 = fh
+	var last int32 = -1
+	var s int32 = 0
+	// THE REFERENCE BOX, PHYSICAL: `nome.blocklayout`'s edges are
+	// the float's own logical ones, so an `rtl` float's start is its
+	// right.
+	if rtl == 1 {
+		left = bie
+		right = bis
+	} else {
+		left = bis
+		right = bie
+	}
+	if refkind == exclusion.ExRefMargin() {
+		rx = is
+		ry = fbs
+		rw = ie - is
+		rh = fbe - fbs
+	}
+	if refkind < exclusion.ExRefBorder() {
+		rx += left
+		ry += bbs
+		rw -= left + right
+		rh -= bbs + bbe
+	}
+	if rtl == 1 {
+		left = pie
+		right = pis
+	} else {
+		left = pis
+		right = pie
+	}
+	if refkind < exclusion.ExRefPadding() {
+		rx += left
+		ry += pbs
+		rw -= left + right
+		rh -= pbs + pbe
+	}
+	s = (bs / lu.LuOne()) * lu.LuOne()
+	if s > bs {
+		s -= lu.LuOne()
+	}
+	for s < be {
+		var lo int32 = lu.LuMax(s, bs)
+		var hi int32 = lu.LuMin(s+lu.LuOne(), be)
+		if exclusion.ExRecTaken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 0) == 1 {
+			var ts int32 = exclusion.ExRecTaken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 1)
+			var te int32 = exclusion.ExRecTaken(shapes, at, side, rx, ry, rw, rh, is, ie, lo, hi, 2)
+			var joined int32 = 0
+			if te > 0 {
+				if ts < pwidth {
+					if last >= 0 {
+						if port.CellsAt(out, last+2) == ts {
+							if port.CellsAt(out, last+3) == te {
+								if port.CellsAt(out, last+5) == lo {
+									port.CellsSet(out, last+5, hi)
+									joined = 1
+								}
+							}
+						}
+					}
+					if joined == 0 {
+						last = port.CellsLen(out)
+						port.CellsPush(out, para)
+						port.CellsPush(out, side)
+						port.CellsPush(out, ts)
+						port.CellsPush(out, te)
+						port.CellsPush(out, lo)
+						port.CellsPush(out, hi)
+					}
+				}
+			}
+		}
+		s += lu.LuOne()
+	}
+	return 0
+}
+
+func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, para int32, pp int32, pbfc int32, out *port.Cells) int32 {
 	// The rows one PLACEMENT `pp` of paragraph `para` contributes: the
 	// floats on its own page, read in its own frame and translated into
 	// the WHOLE paragraph's content box, where its text was broken.
@@ -2456,12 +2588,17 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 								}
 							}
 							if keep == 1 {
-								port.CellsPush(out, para)
-								port.CellsPush(out, side)
-								port.CellsPush(out, is)
-								port.CellsPush(out, ie)
-								port.CellsPush(out, bs)
-								port.CellsPush(out, be)
+								var shaped int32 = exclusion.ExRecFind(shapes, f)
+								if shaped < 0 {
+									port.CellsPush(out, para)
+									port.CellsPush(out, side)
+									port.CellsPush(out, is)
+									port.CellsPush(out, ie)
+									port.CellsPush(out, bs)
+									port.CellsPush(out, be)
+								} else {
+									rdShapeStrips(shapes, shaped, model, facts, f, para, side, is, ie, (fby-mbs)-pcy, ((fby+fh)+mbe)-pcy, bs, be, fbx-pcx, fby-pcy, fw, fh, pwidth, out)
+								}
 							}
 						}
 					}
@@ -2473,7 +2610,7 @@ func rdParaBandsAt(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kid
 	return 0
 }
 
-func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, para int32, out *port.Cells) int32 {
+func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, windows *port.Cells, shapes *port.Cells, para int32, out *port.Cells) int32 {
 	// One paragraph's rows, appended to `out` -- see `rd-para-bands`
 	// for the arena `out` ends up holding.
 	//
@@ -2511,9 +2648,9 @@ func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, ki
 	for pp < n {
 		if RdFpAt(placed, pp, RdFpBox()) == para {
 			if seen == 0 {
-				rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, para, pp, pbfc, out)
+				rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, out)
 			} else if RdLwAt(windows, pp, RdLwTo()) >= 0 {
-				rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, para, pp, pbfc, out)
+				rdParaBandsAt(frags, placed, boxes, kids, facts, model, windows, shapes, para, pp, pbfc, out)
 			}
 			seen = 1
 		}
@@ -2522,18 +2659,23 @@ func rdParaBandsOne(frags *port.Cells, placed *port.Cells, boxes *port.Cells, ki
 	return 0
 }
 
-func RdParaBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, windows *port.Cells, out *port.Cells) int32 {
+func RdParaBands(frags *port.Cells, placed *port.Cells, boxes *port.Cells, kids *port.Cells, facts *port.Cells, model *port.Cells, lines *port.Cells, windows *port.Cells, shapes *port.Cells, out *port.Cells) int32 {
 	// Every paragraph's float bands, post-layout (P3.13 S3) -- see the
 	// design note above `rd-box-parent` for the arena `out` holds.
 	// `windows` is `rd-line-windows`' for the same `placed` (an empty
 	// one reads every paragraph at its first placement only). Answers
 	// the row count.
+	//
+	// `shapes` is the floats' `shape-outside` records, one a float that
+	// has one (`ex-parse-outside`, D1030): such a float is not one row
+	// but the strips `rd-shape-strips` cuts its float area into. EMPTY
+	// IS THE OLD PATH, row for row.
 	port.CellsDrop(out, 0)
 	var n int32 = boxtree.BxCount(boxes)
 	var p int32 = 0
 	for p < n {
 		if blocklayout.BlLineCount(lines, p) > 0 {
-			rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, p, out)
+			rdParaBandsOne(frags, placed, boxes, kids, facts, model, windows, shapes, p, out)
 		}
 		p += 1
 	}

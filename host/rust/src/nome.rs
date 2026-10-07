@@ -2624,7 +2624,7 @@ impl Engine {
                                    &mut rwindows);
             round::rd_para_bands(&mut frags, &mut rplaced, &mut boxes, &mut kids,
                                  &mut facts, &mut model, &mut lines, &mut rwindows,
-                                 &mut bands);
+                                 &mut port::Cells::new(), &mut bands);
             round::rd_push_band_digests(&mut bands, boxtree::bx_count(&mut boxes),
                                         &mut state);
             if width == 0 {
