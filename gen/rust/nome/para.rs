@@ -918,11 +918,29 @@ pub fn pa_line_top(out: &mut crate::port::Cells, line_height: i32, line: i32) ->
     }
     return lu_mul(pa_line_height(line_height), line);
 }
-pub fn pa_bidi_levels(text: &mut crate::port::Cells, para_level: i32, plaintext: i32, forced: i32, mut levels: &mut crate::port::Cells, mut types: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut sub: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut original: &mut crate::port::Cells, mut explicit: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut seq: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells) -> i32 {
+pub(crate) fn pa_forces(forced: i32, free: &mut crate::port::Cells, i: i32) -> i32 {
+    // Whether the paragraph's override reaches character `i`: `free`
+    // empty is every character.
+    if forced == 0 {
+        return 0;
+    }
+    if crate::port::cells_len(free) == 0 {
+        return 1;
+    }
+    if crate::port::cells_at(free, i) == 0 {
+        return 0;
+    }
+    return 1;
+}
+pub fn pa_bidi_levels(text: &mut crate::port::Cells, para_level: i32, plaintext: i32, forced: i32, free: &mut crate::port::Cells, mut levels: &mut crate::port::Cells, mut types: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut sub: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut original: &mut crate::port::Cells, mut explicit: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut seq: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells) -> i32 {
     // Each character's resolved embedding level onto `levels`, one cell
     // a character of `text`. `para-level` is 0 or 1; `plaintext` and
-    // `forced` (bidi-override) are 0 or 1. Every other arena is
-    // scratch. Answers how many UAX #9 paragraphs the text held.
+    // `forced` (bidi-override) are 0 or 1. `free` says which
+    // characters `forced` reaches, one cell a character, nought for one
+    // it does not (bidi S4: a control `pa-bidi-levels-inline` added, or
+    // a character inside an inline whose own `unicode-bidi` shields it);
+    // EMPTY `free` is every character. Every other arena is scratch.
+    // Answers how many UAX #9 paragraphs the text held.
     crate::port::cells_drop(levels, 0);
     crate::port::cells_drop(types, 0);
     let n: i32 = crate::port::cells_len(text);
@@ -947,7 +965,7 @@ pub fn pa_bidi_levels(text: &mut crate::port::Cells, para_level: i32, plaintext:
         while j < to {
             let cp: i32 = crate::port::cells_at(text, j);
             let mut t: i32 = bc_class(cp);
-            if forced == 1 {
+            if pa_forces(forced, free, j) == 1 {
                 if t != bc_b() {
                     if t != bc_bn() {
                         if (para_level % 2) == 1 {
@@ -1003,6 +1021,295 @@ pub fn pa_level_run_end(levels: &mut crate::port::Cells, from: i32, to: i32) -> 
     }
     return to;
 }
+pub fn pa_ub_normal() -> i32 {
+    return 0;
+}
+pub fn pa_ub_embed() -> i32 {
+    return 1;
+}
+pub fn pa_ub_isolate() -> i32 {
+    return 2;
+}
+pub fn pa_ub_bidi_override() -> i32 {
+    return 3;
+}
+pub fn pa_ub_isolate_override() -> i32 {
+    return 4;
+}
+pub fn pa_ub_plaintext() -> i32 {
+    return 5;
+}
+pub(crate) fn pa_bidi_kind(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, r#box: i32) -> i32 {
+    // Box `box`'s `unicode-bidi` from `ubidi`, which holds two cells a
+    // box -- the kind (`pa-ub-`) and 1 for `direction: rtl` -- or
+    // normal where it is not an inline's own: a block's is the
+    // paragraph's, read by the caller; an atomic inline's applies inside
+    // it; a text or anonymous box has none of its own.
+    if r#box < 0 {
+        return 0;
+    }
+    if r#box >= bx_count(boxes) {
+        return 0;
+    }
+    if ((r#box * 2) + 1) >= crate::port::cells_len(ubidi) {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_outer()) != ot_inline() {
+        return 0;
+    }
+    if bx_at(boxes, r#box, bf_inner()) != it_flow() {
+        return 0;
+    }
+    let el: i32 = bx_at(boxes, r#box, bf_el());
+    if el < 0 {
+        return 0;
+    }
+    if node_at(nodes, el, nf_kind()) != nk_element() {
+        return 0;
+    }
+    return crate::port::cells_at(ubidi, r#box * 2);
+}
+pub(crate) fn pa_bidi_chain(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, parents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, para_box: i32, r#box: i32, mut chain: &mut crate::port::Cells) -> i32 {
+    // The inlines from box `box` up to the paragraph's box `para-box`
+    // whose `unicode-bidi` is not normal, OUTERMOST FIRST, onto
+    // `chain`. `parents` is `pa-metric-parents`' answer, whose first
+    // half is each box's parent plus one. Answers how many.
+    crate::port::cells_drop(chain, 0);
+    let mut b: i32 = r#box;
+    let mut depth: i32 = 0;
+    while depth < 64 {
+        if b < 0 {
+            depth = 64;
+        } else if b == para_box {
+            depth = 64;
+        } else {
+            if pa_bidi_kind(boxes, nodes, ubidi, b) != 0 {
+                crate::port::cells_push(chain, b);
+            }
+            if b < crate::port::cells_len(parents) {
+                b = crate::port::cells_at(parents, b) - 1;
+            } else {
+                b = -1;
+            }
+            depth += 1;
+        }
+    }
+    let mut lo: i32 = 0;
+    let mut hi: i32 = crate::port::cells_len(chain) - 1;
+    while lo < hi {
+        let t: i32 = crate::port::cells_at(chain, lo);
+        crate::port::cells_set(chain, lo, crate::port::cells_at(chain, hi));
+        crate::port::cells_set(chain, hi, t);
+        lo += 1;
+        hi -= 1;
+    }
+    return crate::port::cells_len(chain);
+}
+pub(crate) fn pa_bidi_push(mut vtext: &mut crate::port::Cells, mut free: &mut crate::port::Cells, cp: i32, iso: i32) -> i32 {
+    // One control onto the virtual text, out of the override's reach.
+    // Answers `iso`.
+    crate::port::cells_push(vtext, cp);
+    crate::port::cells_push(free, 0);
+    return iso;
+}
+pub(crate) fn pa_bidi_open(ubidi: &mut crate::port::Cells, kind: i32, r#box: i32, mut vtext: &mut crate::port::Cells, mut free: &mut crate::port::Cells) -> i32 {
+    // Box `box`'s opening controls onto the virtual text, each
+    // outside the paragraph's override. Answers 1 when one of them is
+    // an isolate initiator.
+    let rtl: i32 = crate::port::cells_at(ubidi, (r#box * 2) + 1);
+    if kind == pa_ub_plaintext() {
+        return pa_bidi_push(vtext, free, 8296, 1);
+    }
+    if kind == pa_ub_isolate() {
+        return pa_bidi_push(vtext, free, 8294 + rtl, 1);
+    }
+    if kind == pa_ub_isolate_override() {
+        pa_bidi_push(vtext, free, 8294 + rtl, 1);
+        return pa_bidi_push(vtext, free, 8237 + rtl, 1);
+    }
+    if kind == pa_ub_embed() {
+        return pa_bidi_push(vtext, free, 8234 + rtl, 0);
+    }
+    if kind == pa_ub_bidi_override() {
+        return pa_bidi_push(vtext, free, 8237 + rtl, 0);
+    }
+    return 0;
+}
+pub(crate) fn pa_bidi_close(kind: i32, mut vtext: &mut crate::port::Cells, mut free: &mut crate::port::Cells) -> i32 {
+    // And its closing ones: PDF for an embedding or override, PDI for
+    // an isolate, both (PDF first) for `isolate-override`. Answers 1
+    // when one of them is a PDI.
+    if kind == pa_ub_isolate_override() {
+        pa_bidi_push(vtext, free, 8236, 0);
+        return pa_bidi_push(vtext, free, 8297, 1);
+    }
+    if kind == pa_ub_embed() {
+        return pa_bidi_push(vtext, free, 8236, 0);
+    }
+    if kind == pa_ub_bidi_override() {
+        return pa_bidi_push(vtext, free, 8236, 0);
+    }
+    if kind == pa_ub_normal() {
+        return 0;
+    }
+    return pa_bidi_push(vtext, free, 8297, 1);
+}
+pub(crate) fn pa_bidi_close_to(boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, keep: i32, mut open: &mut crate::port::Cells, mut vtext: &mut crate::port::Cells, mut free: &mut crate::port::Cells) -> i32 {
+    // Closes `open`'s inlines past its first `keep`, innermost first.
+    // Answers 1 when an isolate was closed.
+    let mut k: i32 = crate::port::cells_len(open) - 1;
+    let mut iso: i32 = 0;
+    while k >= keep {
+        if pa_bidi_close(pa_bidi_kind(boxes, nodes, ubidi, crate::port::cells_at(open, k)), vtext, free) == 1 {
+            iso = 1;
+        }
+        k -= 1;
+    }
+    if keep < crate::port::cells_len(open) {
+        crate::port::cells_drop(open, keep);
+    }
+    return iso;
+}
+pub fn pa_bidi_levels_inline(text: &mut crate::port::Cells, owner: &mut crate::port::Cells, boxes: &mut crate::port::Cells, nodes: &mut crate::port::Cells, parents: &mut crate::port::Cells, ubidi: &mut crate::port::Cells, para_box: i32, para_level: i32, plaintext: i32, forced: i32, mut levels: &mut crate::port::Cells, mut vtext: &mut crate::port::Cells, mut vmap: &mut crate::port::Cells, mut free: &mut crate::port::Cells, mut open: &mut crate::port::Cells, mut chain: &mut crate::port::Cells, mut vlevels: &mut crate::port::Cells, mut types: &mut crate::port::Cells, mut ranges: &mut crate::port::Cells, mut sub: &mut crate::port::Cells, mut cps: &mut crate::port::Cells, mut original: &mut crate::port::Cells, mut explicit: &mut crate::port::Cells, mut stack: &mut crate::port::Cells, mut seq: &mut crate::port::Cells, mut pairs: &mut crate::port::Cells) -> i32 {
+    // `pa-bidi-levels` with each character's inlines (bidi S4):
+    // `owner` is each character's box, `ubidi` two cells a box (the
+    // `pa-ub-` kind of its `unicode-bidi` and 1 for rtl), `parents`
+    // `pa-metric-parents`' answer and `para-box` the paragraph's box.
+    // `levels` is one level a character and then, when an isolate's
+    // control was added, one barrier a character (see above); EMPTY
+    // when every level is nought. The paragraph's own override
+    // (`forced`) reaches only characters in no such inline, since each
+    // control resets the override status. Answers the paragraph count.
+    crate::port::cells_drop(vtext, 0);
+    crate::port::cells_drop(vmap, 0);
+    crate::port::cells_drop(free, 0);
+    crate::port::cells_drop(open, 0);
+    let n: i32 = crate::port::cells_len(text);
+    let mut i: i32 = 0;
+    let mut iso: i32 = 0;
+    while i < n {
+        let cp: i32 = crate::port::cells_at(text, i);
+        let mut p: i32 = 0;
+        if bc_class(cp) == bc_b() {
+            crate::port::cells_drop(chain, 0);
+        } else if i < crate::port::cells_len(owner) {
+            pa_bidi_chain(boxes, nodes, parents, ubidi, para_box, crate::port::cells_at(owner, i), chain);
+        } else {
+            crate::port::cells_drop(chain, 0);
+        }
+        let mut going: i32 = 1;
+        while going == 1 {
+            if p < crate::port::cells_len(open) {
+                if p < crate::port::cells_len(chain) {
+                    if crate::port::cells_at(open, p) == crate::port::cells_at(chain, p) {
+                        p += 1;
+                    } else {
+                        going = 0;
+                    }
+                } else {
+                    going = 0;
+                }
+            } else {
+                going = 0;
+            }
+        }
+        if pa_bidi_close_to(boxes, nodes, ubidi, p, open, vtext, free) == 1 {
+            iso = 1;
+        }
+        while p < crate::port::cells_len(chain) {
+            let r#box: i32 = crate::port::cells_at(chain, p);
+            let bkind: i32 = pa_bidi_kind(boxes, nodes, ubidi, r#box);
+            if pa_bidi_open(ubidi, bkind, r#box, vtext, free) == 1 {
+                iso = 1;
+            }
+            crate::port::cells_push(open, r#box);
+            p += 1;
+        }
+        crate::port::cells_push(vmap, crate::port::cells_len(vtext));
+        crate::port::cells_push(vtext, cp);
+        if crate::port::cells_len(open) == 0 {
+            crate::port::cells_push(free, 1);
+        } else {
+            crate::port::cells_push(free, 0);
+        }
+        i += 1;
+    }
+    if pa_bidi_close_to(boxes, nodes, ubidi, 0, open, vtext, free) == 1 {
+        iso = 1;
+    }
+    let count: i32 = pa_bidi_levels(vtext, para_level, plaintext, forced, free, vlevels, types, ranges, sub, cps, original, explicit, stack, seq, pairs);
+    let mut j: i32 = 0;
+    let mut flat: i32 = 1;
+    crate::port::cells_drop(levels, 0);
+    while j < n {
+        let l: i32 = crate::port::cells_at(vlevels, crate::port::cells_at(vmap, j));
+        crate::port::cells_push(levels, l);
+        if l != 0 {
+            flat = 0;
+        }
+        j += 1;
+    }
+    if flat == 1 {
+        crate::port::cells_drop(levels, 0);
+        return count;
+    }
+    if iso == 1 {
+        j = 0;
+        while j < n {
+            let mut k: i32 = 0;
+            let mut low: i32 = -1;
+            if j > 0 {
+                k = crate::port::cells_at(vmap, j - 1) + 1;
+            }
+            while k < crate::port::cells_at(vmap, j) {
+                let c: i32 = crate::port::cells_at(vtext, k);
+                if c >= 8294 {
+                    if c <= 8297 {
+                        let v: i32 = crate::port::cells_at(vlevels, k);
+                        if low < 0 {
+                            low = v;
+                        } else if v < low {
+                            low = v;
+                        }
+                    }
+                }
+                k += 1;
+            }
+            crate::port::cells_push(levels, low);
+            j += 1;
+        }
+    }
+    return count;
+}
+pub(crate) fn pa_gap_before(buf: &mut crate::port::Cells, text: &mut crate::port::Cells, levels: &mut crate::port::Cells, first: i32, g: i32) -> i32 {
+    // The barrier before glyph `g` of a line starting at glyph
+    // `first`: the lowest isolate-control level `pa-bidi-levels-inline`
+    // recorded over the characters since the glyph before, or -1 --
+    // and -1 when `levels` carries no barriers, or at the line's first
+    // glyph, where a barrier separates nothing.
+    let n: i32 = crate::port::cells_len(text);
+    if crate::port::cells_len(levels) < (2 * n) {
+        return -1;
+    }
+    if g <= first {
+        return -1;
+    }
+    let mut c: i32 = sh_cluster_at(buf, g - 1) + 1;
+    let to: i32 = sh_cluster_at(buf, g);
+    let mut low: i32 = -1;
+    while c <= to {
+        let v: i32 = crate::port::cells_at(levels, n + c);
+        if v >= 0 {
+            if low < 0 {
+                low = v;
+            } else if v < low {
+                low = v;
+            }
+        }
+        c += 1;
+    }
+    return low;
+}
 pub fn pa_visual_glyphs(buf: &mut crate::port::Cells, text: &mut crate::port::Cells, out: &mut crate::port::Cells, line: i32, levels: &mut crate::port::Cells, mut glevels: &mut crate::port::Cells, mut vis: &mut crate::port::Cells) -> i32 {
     // Line `line`'s drawn glyphs in VISUAL order, as glyph indices onto
     // `vis` -- UAX #9's L2 over the glyphs. Answers how many.
@@ -1038,19 +1345,50 @@ pub fn pa_visual_glyphs(buf: &mut crate::port::Cells, text: &mut crate::port::Ce
         return last - first;
     }
     // INDEXED FROM THE LINE'S FIRST GLYPH, so a line costs its own
-    // length and not the paragraph's.
+    // length and not the paragraph's. AN ISOLATE'S BARRIER (bidi
+    // S4) is one more entry before the glyph it precedes, at the
+    // isolate controls' level: `glevels` is the `m` levels and then
+    // what each entry is, a glyph or -1, and the barriers are dropped
+    // from the order once it is made.
+    let mut m: i32 = 0;
     g = first;
     while g < last {
+        if pa_gap_before(buf, text, levels, first, g) >= 0 {
+            m += 1;
+        }
+        m += 1;
+        g += 1;
+    }
+    g = first;
+    while g < last {
+        let gap: i32 = pa_gap_before(buf, text, levels, first, g);
+        if gap >= 0 {
+            crate::port::cells_push(glevels, gap);
+        }
         crate::port::cells_push(glevels, crate::port::cells_at(levels, sh_cluster_at(buf, g)));
         g += 1;
     }
-    let m: i32 = bd_reorder(glevels, vis, 0, last - first);
+    g = first;
+    while g < last {
+        if pa_gap_before(buf, text, levels, first, g) >= 0 {
+            crate::port::cells_push(glevels, -1);
+        }
+        crate::port::cells_push(glevels, g);
+        g += 1;
+    }
+    bd_reorder(glevels, vis, 0, m);
     let mut v: i32 = 0;
+    let mut w: i32 = 0;
     while v < m {
-        crate::port::cells_set(vis, v, first + crate::port::cells_at(vis, v));
+        let at: i32 = crate::port::cells_at(glevels, m + crate::port::cells_at(vis, v));
+        if at >= 0 {
+            crate::port::cells_set(vis, w, at);
+            w += 1;
+        }
         v += 1;
     }
-    return m;
+    crate::port::cells_drop(vis, w);
+    return w;
 }
 pub(crate) fn pa_step(vis: &mut crate::port::Cells, ordered: i32, first: i32, k: i32) -> i32 {
     // The `k`th glyph a walk visits: `vis`'s, or the next in the

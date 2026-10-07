@@ -1707,9 +1707,26 @@
 
 (defn ^I32 bidi-levels [^Cells text ^I32 plevel ^I32 plaintext
                         ^I32 forced ^:mut ^Cells levels]
-  (return (pa-bidi-levels text plevel plaintext forced levels (new-cells)
+  (return (pa-bidi-levels text plevel plaintext forced (new-cells) levels
+                          (new-cells)
                           (new-cells) (new-cells) (new-cells) (new-cells)
                           (new-cells) (new-cells) (new-cells) (new-cells))))
+
+(deftest test-an-isolate-barrier-keeps-two-runs-apart
+  (comment "bidi S4: alef at 1 and b at 2 touch and reverse together, unless")
+  (comment "the levels carry a barrier -- an LRI at nought between them.")
+  (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)
+        ^Cells levels (new-cells) ^Cells gl (new-cells) ^Cells vis (new-cells)]
+    (cells-push text 1488) (cells-push text 98)
+    (cells-push levels 1) (cells-push levels 2)
+    (shape-evenly buf text 10)
+    (pa-lines text buf 1000 out)
+    (assert-eq (pa-visual-glyphs buf text out 0 levels gl vis) 2 "two glyphs")
+    (assert-eq (cells-at vis 0) 1 "without a barrier b is drawn first")
+    (cells-push levels -1) (cells-push levels 0)
+    (assert-eq (pa-visual-glyphs buf text out 0 levels gl vis) 2 "still two")
+    (assert-eq (cells-at vis 0) 0 "with one alef stays first")
+    (assert-eq (cells-at vis 1) 1 "and b second")))
 
 (deftest test-a-right-to-left-word-is-drawn-backwards
   (let [^Cells text (new-cells) ^Cells buf (new-cells) ^Cells out (new-cells)

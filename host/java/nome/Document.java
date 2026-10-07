@@ -1351,6 +1351,30 @@ public final class Document {
         // ancestor box's element is what every inherited property below is
         // asked of instead; `parent` is the same walk `paintBoxes` makes.
         int[] parent = boxParents(e);
+        // AND EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), two
+        // cells a box, with every box's parent; see the Go host's `TextPass`.
+        nome.Port.Cells bparents = nome.Port.newCells(), ubidi = nome.Port.newCells();
+        nome.Para.paMetricParents(boxes, boxKids, nodes, bparents);
+        for (int ub = 0; ub < n; ub++) {
+            int kind = nome.Para.paUbNormal(), rtl = 0;
+            int uel = nome.Boxtree.bxAt(boxes, ub, nome.Boxtree.bfEl());
+            if (uel >= 0 && nome.Boxtree.bxAt(boxes, ub, nome.Boxtree.bfOuter()) == nome.Display.otInline()
+                    && nome.Dom.nodeAt(nodes, uel, nome.Dom.nfKind()) == nome.Dom.nkElement()) {
+                switch (value(uel, "unicode-bidi").trim()) {
+                    case "embed": kind = nome.Para.paUbEmbed(); break;
+                    case "isolate": kind = nome.Para.paUbIsolate(); break;
+                    case "bidi-override": kind = nome.Para.paUbBidiOverride(); break;
+                    case "isolate-override": kind = nome.Para.paUbIsolateOverride(); break;
+                    case "plaintext": kind = nome.Para.paUbPlaintext(); break;
+                    default: break;
+                }
+                if (value(uel, "direction").trim().equals("rtl")) {
+                    rtl = 1;
+                }
+            }
+            nome.Port.cellsPush(ubidi, kind);
+            nome.Port.cellsPush(ubidi, rtl);
+        }
         for (int b = n - 1; b >= -1; b--) {
             if (b + 1 < n) {
                 inlineBlockMetrics(b + 1, facts, model, lines, heights, intr, lmetrics,
@@ -1444,7 +1468,12 @@ public final class Document {
                     case "isolate-override": forced = 1; break;
                     default: break;
                 }
-                nome.Para.paBidiLevels(cps, plevel, plain, forced, levels,
+                // AND EACH INLINE'S OWN `unicode-bidi` (bidi S4), as virtual
+                // explicit controls mapped back to the text.
+                nome.Para.paBidiLevelsInline(cps, owner, boxes, nodes, bparents, ubidi,
+                    b, plevel, plain, forced, levels,
+                    nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
+                    nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
                     nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
                     nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells(),
                     nome.Port.newCells(), nome.Port.newCells(), nome.Port.newCells());

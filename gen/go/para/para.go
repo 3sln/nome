@@ -962,11 +962,30 @@ func PaLineTop(out *port.Cells, lineHeight int32, line int32) int32 {
 	return lu.LuMul(PaLineHeight(lineHeight), line)
 }
 
-func PaBidiLevels(text *port.Cells, paraLevel int32, plaintext int32, forced int32, levels *port.Cells, types *port.Cells, ranges *port.Cells, sub *port.Cells, cps *port.Cells, original *port.Cells, explicit *port.Cells, stack *port.Cells, seq *port.Cells, pairs *port.Cells) int32 {
+func paForces(forced int32, free *port.Cells, i int32) int32 {
+	// Whether the paragraph's override reaches character `i`: `free`
+	// empty is every character.
+	if forced == 0 {
+		return 0
+	}
+	if port.CellsLen(free) == 0 {
+		return 1
+	}
+	if port.CellsAt(free, i) == 0 {
+		return 0
+	}
+	return 1
+}
+
+func PaBidiLevels(text *port.Cells, paraLevel int32, plaintext int32, forced int32, free *port.Cells, levels *port.Cells, types *port.Cells, ranges *port.Cells, sub *port.Cells, cps *port.Cells, original *port.Cells, explicit *port.Cells, stack *port.Cells, seq *port.Cells, pairs *port.Cells) int32 {
 	// Each character's resolved embedding level onto `levels`, one cell
 	// a character of `text`. `para-level` is 0 or 1; `plaintext` and
-	// `forced` (bidi-override) are 0 or 1. Every other arena is
-	// scratch. Answers how many UAX #9 paragraphs the text held.
+	// `forced` (bidi-override) are 0 or 1. `free` says which
+	// characters `forced` reaches, one cell a character, nought for one
+	// it does not (bidi S4: a control `pa-bidi-levels-inline` added, or
+	// a character inside an inline whose own `unicode-bidi` shields it);
+	// EMPTY `free` is every character. Every other arena is scratch.
+	// Answers how many UAX #9 paragraphs the text held.
 	port.CellsDrop(levels, 0)
 	port.CellsDrop(types, 0)
 	var n int32 = port.CellsLen(text)
@@ -991,7 +1010,7 @@ func PaBidiLevels(text *port.Cells, paraLevel int32, plaintext int32, forced int
 		for j < to {
 			var cp int32 = port.CellsAt(text, j)
 			var t int32 = bidi.BcClass(cp)
-			if forced == 1 {
+			if paForces(forced, free, j) == 1 {
 				if t != bidi.BcB() {
 					if t != bidi.BcBn() {
 						if (paraLevel % 2) == 1 {
@@ -1049,6 +1068,309 @@ func PaLevelRunEnd(levels *port.Cells, from int32, to int32) int32 {
 	return to
 }
 
+func PaUbNormal() int32 {
+	return 0
+}
+
+func PaUbEmbed() int32 {
+	return 1
+}
+
+func PaUbIsolate() int32 {
+	return 2
+}
+
+func PaUbBidiOverride() int32 {
+	return 3
+}
+
+func PaUbIsolateOverride() int32 {
+	return 4
+}
+
+func PaUbPlaintext() int32 {
+	return 5
+}
+
+func paBidiKind(boxes *port.Cells, nodes *port.Cells, ubidi *port.Cells, box int32) int32 {
+	// Box `box`'s `unicode-bidi` from `ubidi`, which holds two cells a
+	// box -- the kind (`pa-ub-`) and 1 for `direction: rtl` -- or
+	// normal where it is not an inline's own: a block's is the
+	// paragraph's, read by the caller; an atomic inline's applies inside
+	// it; a text or anonymous box has none of its own.
+	if box < 0 {
+		return 0
+	}
+	if box >= boxtree.BxCount(boxes) {
+		return 0
+	}
+	if ((box * 2) + 1) >= port.CellsLen(ubidi) {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfOuter()) != display.OtInline() {
+		return 0
+	}
+	if boxtree.BxAt(boxes, box, boxtree.BfInner()) != display.ItFlow() {
+		return 0
+	}
+	var el int32 = boxtree.BxAt(boxes, box, boxtree.BfEl())
+	if el < 0 {
+		return 0
+	}
+	if dom.NodeAt(nodes, el, dom.NfKind()) != dom.NkElement() {
+		return 0
+	}
+	return port.CellsAt(ubidi, box*2)
+}
+
+func paBidiChain(boxes *port.Cells, nodes *port.Cells, parents *port.Cells, ubidi *port.Cells, paraBox int32, box int32, chain *port.Cells) int32 {
+	// The inlines from box `box` up to the paragraph's box `para-box`
+	// whose `unicode-bidi` is not normal, OUTERMOST FIRST, onto
+	// `chain`. `parents` is `pa-metric-parents`' answer, whose first
+	// half is each box's parent plus one. Answers how many.
+	port.CellsDrop(chain, 0)
+	var b int32 = box
+	var depth int32 = 0
+	for depth < 64 {
+		if b < 0 {
+			depth = 64
+		} else if b == paraBox {
+			depth = 64
+		} else {
+			if paBidiKind(boxes, nodes, ubidi, b) != 0 {
+				port.CellsPush(chain, b)
+			}
+			if b < port.CellsLen(parents) {
+				b = port.CellsAt(parents, b) - 1
+			} else {
+				b = -1
+			}
+			depth += 1
+		}
+	}
+	var lo int32 = 0
+	var hi int32 = port.CellsLen(chain) - 1
+	for lo < hi {
+		var t int32 = port.CellsAt(chain, lo)
+		port.CellsSet(chain, lo, port.CellsAt(chain, hi))
+		port.CellsSet(chain, hi, t)
+		lo += 1
+		hi -= 1
+	}
+	return port.CellsLen(chain)
+}
+
+func paBidiPush(vtext *port.Cells, free *port.Cells, cp int32, iso int32) int32 {
+	// One control onto the virtual text, out of the override's reach.
+	// Answers `iso`.
+	port.CellsPush(vtext, cp)
+	port.CellsPush(free, 0)
+	return iso
+}
+
+func paBidiOpen(ubidi *port.Cells, kind int32, box int32, vtext *port.Cells, free *port.Cells) int32 {
+	// Box `box`'s opening controls onto the virtual text, each
+	// outside the paragraph's override. Answers 1 when one of them is
+	// an isolate initiator.
+	var rtl int32 = port.CellsAt(ubidi, (box*2)+1)
+	if kind == PaUbPlaintext() {
+		return paBidiPush(vtext, free, 8296, 1)
+	}
+	if kind == PaUbIsolate() {
+		return paBidiPush(vtext, free, 8294+rtl, 1)
+	}
+	if kind == PaUbIsolateOverride() {
+		paBidiPush(vtext, free, 8294+rtl, 1)
+		return paBidiPush(vtext, free, 8237+rtl, 1)
+	}
+	if kind == PaUbEmbed() {
+		return paBidiPush(vtext, free, 8234+rtl, 0)
+	}
+	if kind == PaUbBidiOverride() {
+		return paBidiPush(vtext, free, 8237+rtl, 0)
+	}
+	return 0
+}
+
+func paBidiClose(kind int32, vtext *port.Cells, free *port.Cells) int32 {
+	// And its closing ones: PDF for an embedding or override, PDI for
+	// an isolate, both (PDF first) for `isolate-override`. Answers 1
+	// when one of them is a PDI.
+	if kind == PaUbIsolateOverride() {
+		paBidiPush(vtext, free, 8236, 0)
+		return paBidiPush(vtext, free, 8297, 1)
+	}
+	if kind == PaUbEmbed() {
+		return paBidiPush(vtext, free, 8236, 0)
+	}
+	if kind == PaUbBidiOverride() {
+		return paBidiPush(vtext, free, 8236, 0)
+	}
+	if kind == PaUbNormal() {
+		return 0
+	}
+	return paBidiPush(vtext, free, 8297, 1)
+}
+
+func paBidiCloseTo(boxes *port.Cells, nodes *port.Cells, ubidi *port.Cells, keep int32, open *port.Cells, vtext *port.Cells, free *port.Cells) int32 {
+	// Closes `open`'s inlines past its first `keep`, innermost first.
+	// Answers 1 when an isolate was closed.
+	var k int32 = port.CellsLen(open) - 1
+	var iso int32 = 0
+	for k >= keep {
+		if paBidiClose(paBidiKind(boxes, nodes, ubidi, port.CellsAt(open, k)), vtext, free) == 1 {
+			iso = 1
+		}
+		k -= 1
+	}
+	if keep < port.CellsLen(open) {
+		port.CellsDrop(open, keep)
+	}
+	return iso
+}
+
+func PaBidiLevelsInline(text *port.Cells, owner *port.Cells, boxes *port.Cells, nodes *port.Cells, parents *port.Cells, ubidi *port.Cells, paraBox int32, paraLevel int32, plaintext int32, forced int32, levels *port.Cells, vtext *port.Cells, vmap *port.Cells, free *port.Cells, open *port.Cells, chain *port.Cells, vlevels *port.Cells, types *port.Cells, ranges *port.Cells, sub *port.Cells, cps *port.Cells, original *port.Cells, explicit *port.Cells, stack *port.Cells, seq *port.Cells, pairs *port.Cells) int32 {
+	// `pa-bidi-levels` with each character's inlines (bidi S4):
+	// `owner` is each character's box, `ubidi` two cells a box (the
+	// `pa-ub-` kind of its `unicode-bidi` and 1 for rtl), `parents`
+	// `pa-metric-parents`' answer and `para-box` the paragraph's box.
+	// `levels` is one level a character and then, when an isolate's
+	// control was added, one barrier a character (see above); EMPTY
+	// when every level is nought. The paragraph's own override
+	// (`forced`) reaches only characters in no such inline, since each
+	// control resets the override status. Answers the paragraph count.
+	port.CellsDrop(vtext, 0)
+	port.CellsDrop(vmap, 0)
+	port.CellsDrop(free, 0)
+	port.CellsDrop(open, 0)
+	var n int32 = port.CellsLen(text)
+	var i int32 = 0
+	var iso int32 = 0
+	for i < n {
+		var cp int32 = port.CellsAt(text, i)
+		var p int32 = 0
+		if bidi.BcClass(cp) == bidi.BcB() {
+			port.CellsDrop(chain, 0)
+		} else if i < port.CellsLen(owner) {
+			paBidiChain(boxes, nodes, parents, ubidi, paraBox, port.CellsAt(owner, i), chain)
+		} else {
+			port.CellsDrop(chain, 0)
+		}
+		var going int32 = 1
+		for going == 1 {
+			if p < port.CellsLen(open) {
+				if p < port.CellsLen(chain) {
+					if port.CellsAt(open, p) == port.CellsAt(chain, p) {
+						p += 1
+					} else {
+						going = 0
+					}
+				} else {
+					going = 0
+				}
+			} else {
+				going = 0
+			}
+		}
+		if paBidiCloseTo(boxes, nodes, ubidi, p, open, vtext, free) == 1 {
+			iso = 1
+		}
+		for p < port.CellsLen(chain) {
+			var box int32 = port.CellsAt(chain, p)
+			var bkind int32 = paBidiKind(boxes, nodes, ubidi, box)
+			if paBidiOpen(ubidi, bkind, box, vtext, free) == 1 {
+				iso = 1
+			}
+			port.CellsPush(open, box)
+			p += 1
+		}
+		port.CellsPush(vmap, port.CellsLen(vtext))
+		port.CellsPush(vtext, cp)
+		if port.CellsLen(open) == 0 {
+			port.CellsPush(free, 1)
+		} else {
+			port.CellsPush(free, 0)
+		}
+		i += 1
+	}
+	if paBidiCloseTo(boxes, nodes, ubidi, 0, open, vtext, free) == 1 {
+		iso = 1
+	}
+	var count int32 = PaBidiLevels(vtext, paraLevel, plaintext, forced, free, vlevels, types, ranges, sub, cps, original, explicit, stack, seq, pairs)
+	var j int32 = 0
+	var flat int32 = 1
+	port.CellsDrop(levels, 0)
+	for j < n {
+		var l int32 = port.CellsAt(vlevels, port.CellsAt(vmap, j))
+		port.CellsPush(levels, l)
+		if l != 0 {
+			flat = 0
+		}
+		j += 1
+	}
+	if flat == 1 {
+		port.CellsDrop(levels, 0)
+		return count
+	}
+	if iso == 1 {
+		j = 0
+		for j < n {
+			var k int32 = 0
+			var low int32 = -1
+			if j > 0 {
+				k = port.CellsAt(vmap, j-1) + 1
+			}
+			for k < port.CellsAt(vmap, j) {
+				var c int32 = port.CellsAt(vtext, k)
+				if c >= 8294 {
+					if c <= 8297 {
+						var v int32 = port.CellsAt(vlevels, k)
+						if low < 0 {
+							low = v
+						} else if v < low {
+							low = v
+						}
+					}
+				}
+				k += 1
+			}
+			port.CellsPush(levels, low)
+			j += 1
+		}
+	}
+	return count
+}
+
+func paGapBefore(buf *port.Cells, text *port.Cells, levels *port.Cells, first int32, g int32) int32 {
+	// The barrier before glyph `g` of a line starting at glyph
+	// `first`: the lowest isolate-control level `pa-bidi-levels-inline`
+	// recorded over the characters since the glyph before, or -1 --
+	// and -1 when `levels` carries no barriers, or at the line's first
+	// glyph, where a barrier separates nothing.
+	var n int32 = port.CellsLen(text)
+	if port.CellsLen(levels) < (2 * n) {
+		return -1
+	}
+	if g <= first {
+		return -1
+	}
+	var c int32 = shape.ShClusterAt(buf, g-1) + 1
+	var to int32 = shape.ShClusterAt(buf, g)
+	var low int32 = -1
+	for c <= to {
+		var v int32 = port.CellsAt(levels, n+c)
+		if v >= 0 {
+			if low < 0 {
+				low = v
+			} else if v < low {
+				low = v
+			}
+		}
+		c += 1
+	}
+	return low
+}
+
 func PaVisualGlyphs(buf *port.Cells, text *port.Cells, out *port.Cells, line int32, levels *port.Cells, glevels *port.Cells, vis *port.Cells) int32 {
 	// Line `line`'s drawn glyphs in VISUAL order, as glyph indices onto
 	// `vis` -- UAX #9's L2 over the glyphs. Answers how many.
@@ -1084,19 +1406,50 @@ func PaVisualGlyphs(buf *port.Cells, text *port.Cells, out *port.Cells, line int
 		return last - first
 	}
 	// INDEXED FROM THE LINE'S FIRST GLYPH, so a line costs its own
-	// length and not the paragraph's.
+	// length and not the paragraph's. AN ISOLATE'S BARRIER (bidi
+	// S4) is one more entry before the glyph it precedes, at the
+	// isolate controls' level: `glevels` is the `m` levels and then
+	// what each entry is, a glyph or -1, and the barriers are dropped
+	// from the order once it is made.
+	var m int32 = 0
 	g = first
 	for g < last {
+		if paGapBefore(buf, text, levels, first, g) >= 0 {
+			m += 1
+		}
+		m += 1
+		g += 1
+	}
+	g = first
+	for g < last {
+		var gap int32 = paGapBefore(buf, text, levels, first, g)
+		if gap >= 0 {
+			port.CellsPush(glevels, gap)
+		}
 		port.CellsPush(glevels, port.CellsAt(levels, shape.ShClusterAt(buf, g)))
 		g += 1
 	}
-	var m int32 = bidi.BdReorder(glevels, vis, 0, last-first)
+	g = first
+	for g < last {
+		if paGapBefore(buf, text, levels, first, g) >= 0 {
+			port.CellsPush(glevels, -1)
+		}
+		port.CellsPush(glevels, g)
+		g += 1
+	}
+	bidi.BdReorder(glevels, vis, 0, m)
 	var v int32 = 0
+	var w int32 = 0
 	for v < m {
-		port.CellsSet(vis, v, first+port.CellsAt(vis, v))
+		var at int32 = port.CellsAt(glevels, m+port.CellsAt(vis, v))
+		if at >= 0 {
+			port.CellsSet(vis, w, at)
+			w += 1
+		}
 		v += 1
 	}
-	return m
+	port.CellsDrop(vis, w)
+	return w
 }
 
 func paStep(vis *port.Cells, ordered int32, first int32, k int32) int32 {

@@ -904,11 +904,29 @@ public static class Para {
         }
         return Lu.LuMul(PaLineHeight(lineHeight), line);
     }
-    public static int PaBidiLevels(nome.Port.Cells text, int paraLevel, int plaintext, int forced, nome.Port.Cells levels, nome.Port.Cells types, nome.Port.Cells ranges, nome.Port.Cells sub, nome.Port.Cells cps, nome.Port.Cells original, nome.Port.Cells @explicit, nome.Port.Cells stack, nome.Port.Cells seq, nome.Port.Cells pairs) {
+    internal static int PaForces(int forced, nome.Port.Cells free, int i) {
+        // Whether the paragraph's override reaches character `i`: `free`
+        // empty is every character.
+        if (forced == 0) {
+            return 0;
+        }
+        if (nome.Port.CellsLen(free) == 0) {
+            return 1;
+        }
+        if (nome.Port.CellsAt(free, i) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    public static int PaBidiLevels(nome.Port.Cells text, int paraLevel, int plaintext, int forced, nome.Port.Cells free, nome.Port.Cells levels, nome.Port.Cells types, nome.Port.Cells ranges, nome.Port.Cells sub, nome.Port.Cells cps, nome.Port.Cells original, nome.Port.Cells @explicit, nome.Port.Cells stack, nome.Port.Cells seq, nome.Port.Cells pairs) {
         // Each character's resolved embedding level onto `levels`, one cell
         // a character of `text`. `para-level` is 0 or 1; `plaintext` and
-        // `forced` (bidi-override) are 0 or 1. Every other arena is
-        // scratch. Answers how many UAX #9 paragraphs the text held.
+        // `forced` (bidi-override) are 0 or 1. `free` says which
+        // characters `forced` reaches, one cell a character, nought for one
+        // it does not (bidi S4: a control `pa-bidi-levels-inline` added, or
+        // a character inside an inline whose own `unicode-bidi` shields it);
+        // EMPTY `free` is every character. Every other arena is scratch.
+        // Answers how many UAX #9 paragraphs the text held.
         nome.Port.CellsDrop(levels, 0);
         nome.Port.CellsDrop(types, 0);
         int n = nome.Port.CellsLen(text);
@@ -933,7 +951,7 @@ public static class Para {
             while (j < to) {
                 int cp = nome.Port.CellsAt(text, j);
                 int t = Bidi.BcClass(cp);
-                if (forced == 1) {
+                if (PaForces(forced, free, j) == 1) {
                     if (t != Bidi.BcB()) {
                         if (t != Bidi.BcBn()) {
                             if ((paraLevel % 2) == 1) {
@@ -989,6 +1007,295 @@ public static class Para {
         }
         return to;
     }
+    public static int PaUbNormal() {
+        return 0;
+    }
+    public static int PaUbEmbed() {
+        return 1;
+    }
+    public static int PaUbIsolate() {
+        return 2;
+    }
+    public static int PaUbBidiOverride() {
+        return 3;
+    }
+    public static int PaUbIsolateOverride() {
+        return 4;
+    }
+    public static int PaUbPlaintext() {
+        return 5;
+    }
+    internal static int PaBidiKind(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells ubidi, int box) {
+        // Box `box`'s `unicode-bidi` from `ubidi`, which holds two cells a
+        // box -- the kind (`pa-ub-`) and 1 for `direction: rtl` -- or
+        // normal where it is not an inline's own: a block's is the
+        // paragraph's, read by the caller; an atomic inline's applies inside
+        // it; a text or anonymous box has none of its own.
+        if (box < 0) {
+            return 0;
+        }
+        if (box >= Boxtree.BxCount(boxes)) {
+            return 0;
+        }
+        if (((box * 2) + 1) >= nome.Port.CellsLen(ubidi)) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfOuter()) != Display.OtInline()) {
+            return 0;
+        }
+        if (Boxtree.BxAt(boxes, box, Boxtree.BfInner()) != Display.ItFlow()) {
+            return 0;
+        }
+        int el = Boxtree.BxAt(boxes, box, Boxtree.BfEl());
+        if (el < 0) {
+            return 0;
+        }
+        if (Dom.NodeAt(nodes, el, Dom.NfKind()) != Dom.NkElement()) {
+            return 0;
+        }
+        return nome.Port.CellsAt(ubidi, box * 2);
+    }
+    internal static int PaBidiChain(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells parents, nome.Port.Cells ubidi, int paraBox, int box, nome.Port.Cells chain) {
+        // The inlines from box `box` up to the paragraph's box `para-box`
+        // whose `unicode-bidi` is not normal, OUTERMOST FIRST, onto
+        // `chain`. `parents` is `pa-metric-parents`' answer, whose first
+        // half is each box's parent plus one. Answers how many.
+        nome.Port.CellsDrop(chain, 0);
+        int b = box;
+        int depth = 0;
+        while (depth < 64) {
+            if (b < 0) {
+                depth = 64;
+            } else if (b == paraBox) {
+                depth = 64;
+            } else {
+                if (PaBidiKind(boxes, nodes, ubidi, b) != 0) {
+                    nome.Port.CellsPush(chain, b);
+                }
+                if (b < nome.Port.CellsLen(parents)) {
+                    b = nome.Port.CellsAt(parents, b) - 1;
+                } else {
+                    b = -1;
+                }
+                depth += 1;
+            }
+        }
+        int lo = 0;
+        int hi = nome.Port.CellsLen(chain) - 1;
+        while (lo < hi) {
+            int t = nome.Port.CellsAt(chain, lo);
+            nome.Port.CellsSet(chain, lo, nome.Port.CellsAt(chain, hi));
+            nome.Port.CellsSet(chain, hi, t);
+            lo += 1;
+            hi -= 1;
+        }
+        return nome.Port.CellsLen(chain);
+    }
+    internal static int PaBidiPush(nome.Port.Cells vtext, nome.Port.Cells free, int cp, int iso) {
+        // One control onto the virtual text, out of the override's reach.
+        // Answers `iso`.
+        nome.Port.CellsPush(vtext, cp);
+        nome.Port.CellsPush(free, 0);
+        return iso;
+    }
+    internal static int PaBidiOpen(nome.Port.Cells ubidi, int kind, int box, nome.Port.Cells vtext, nome.Port.Cells free) {
+        // Box `box`'s opening controls onto the virtual text, each
+        // outside the paragraph's override. Answers 1 when one of them is
+        // an isolate initiator.
+        int rtl = nome.Port.CellsAt(ubidi, (box * 2) + 1);
+        if (kind == PaUbPlaintext()) {
+            return PaBidiPush(vtext, free, 8296, 1);
+        }
+        if (kind == PaUbIsolate()) {
+            return PaBidiPush(vtext, free, 8294 + rtl, 1);
+        }
+        if (kind == PaUbIsolateOverride()) {
+            PaBidiPush(vtext, free, 8294 + rtl, 1);
+            return PaBidiPush(vtext, free, 8237 + rtl, 1);
+        }
+        if (kind == PaUbEmbed()) {
+            return PaBidiPush(vtext, free, 8234 + rtl, 0);
+        }
+        if (kind == PaUbBidiOverride()) {
+            return PaBidiPush(vtext, free, 8237 + rtl, 0);
+        }
+        return 0;
+    }
+    internal static int PaBidiClose(int kind, nome.Port.Cells vtext, nome.Port.Cells free) {
+        // And its closing ones: PDF for an embedding or override, PDI for
+        // an isolate, both (PDF first) for `isolate-override`. Answers 1
+        // when one of them is a PDI.
+        if (kind == PaUbIsolateOverride()) {
+            PaBidiPush(vtext, free, 8236, 0);
+            return PaBidiPush(vtext, free, 8297, 1);
+        }
+        if (kind == PaUbEmbed()) {
+            return PaBidiPush(vtext, free, 8236, 0);
+        }
+        if (kind == PaUbBidiOverride()) {
+            return PaBidiPush(vtext, free, 8236, 0);
+        }
+        if (kind == PaUbNormal()) {
+            return 0;
+        }
+        return PaBidiPush(vtext, free, 8297, 1);
+    }
+    internal static int PaBidiCloseTo(nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells ubidi, int keep, nome.Port.Cells open, nome.Port.Cells vtext, nome.Port.Cells free) {
+        // Closes `open`'s inlines past its first `keep`, innermost first.
+        // Answers 1 when an isolate was closed.
+        int k = nome.Port.CellsLen(open) - 1;
+        int iso = 0;
+        while (k >= keep) {
+            if (PaBidiClose(PaBidiKind(boxes, nodes, ubidi, nome.Port.CellsAt(open, k)), vtext, free) == 1) {
+                iso = 1;
+            }
+            k -= 1;
+        }
+        if (keep < nome.Port.CellsLen(open)) {
+            nome.Port.CellsDrop(open, keep);
+        }
+        return iso;
+    }
+    public static int PaBidiLevelsInline(nome.Port.Cells text, nome.Port.Cells owner, nome.Port.Cells boxes, nome.Port.Cells nodes, nome.Port.Cells parents, nome.Port.Cells ubidi, int paraBox, int paraLevel, int plaintext, int forced, nome.Port.Cells levels, nome.Port.Cells vtext, nome.Port.Cells vmap, nome.Port.Cells free, nome.Port.Cells open, nome.Port.Cells chain, nome.Port.Cells vlevels, nome.Port.Cells types, nome.Port.Cells ranges, nome.Port.Cells sub, nome.Port.Cells cps, nome.Port.Cells original, nome.Port.Cells @explicit, nome.Port.Cells stack, nome.Port.Cells seq, nome.Port.Cells pairs) {
+        // `pa-bidi-levels` with each character's inlines (bidi S4):
+        // `owner` is each character's box, `ubidi` two cells a box (the
+        // `pa-ub-` kind of its `unicode-bidi` and 1 for rtl), `parents`
+        // `pa-metric-parents`' answer and `para-box` the paragraph's box.
+        // `levels` is one level a character and then, when an isolate's
+        // control was added, one barrier a character (see above); EMPTY
+        // when every level is nought. The paragraph's own override
+        // (`forced`) reaches only characters in no such inline, since each
+        // control resets the override status. Answers the paragraph count.
+        nome.Port.CellsDrop(vtext, 0);
+        nome.Port.CellsDrop(vmap, 0);
+        nome.Port.CellsDrop(free, 0);
+        nome.Port.CellsDrop(open, 0);
+        int n = nome.Port.CellsLen(text);
+        int i = 0;
+        int iso = 0;
+        while (i < n) {
+            int cp = nome.Port.CellsAt(text, i);
+            int p = 0;
+            if (Bidi.BcClass(cp) == Bidi.BcB()) {
+                nome.Port.CellsDrop(chain, 0);
+            } else if (i < nome.Port.CellsLen(owner)) {
+                PaBidiChain(boxes, nodes, parents, ubidi, paraBox, nome.Port.CellsAt(owner, i), chain);
+            } else {
+                nome.Port.CellsDrop(chain, 0);
+            }
+            int going = 1;
+            while (going == 1) {
+                if (p < nome.Port.CellsLen(open)) {
+                    if (p < nome.Port.CellsLen(chain)) {
+                        if (nome.Port.CellsAt(open, p) == nome.Port.CellsAt(chain, p)) {
+                            p += 1;
+                        } else {
+                            going = 0;
+                        }
+                    } else {
+                        going = 0;
+                    }
+                } else {
+                    going = 0;
+                }
+            }
+            if (PaBidiCloseTo(boxes, nodes, ubidi, p, open, vtext, free) == 1) {
+                iso = 1;
+            }
+            while (p < nome.Port.CellsLen(chain)) {
+                int box = nome.Port.CellsAt(chain, p);
+                int bkind = PaBidiKind(boxes, nodes, ubidi, box);
+                if (PaBidiOpen(ubidi, bkind, box, vtext, free) == 1) {
+                    iso = 1;
+                }
+                nome.Port.CellsPush(open, box);
+                p += 1;
+            }
+            nome.Port.CellsPush(vmap, nome.Port.CellsLen(vtext));
+            nome.Port.CellsPush(vtext, cp);
+            if (nome.Port.CellsLen(open) == 0) {
+                nome.Port.CellsPush(free, 1);
+            } else {
+                nome.Port.CellsPush(free, 0);
+            }
+            i += 1;
+        }
+        if (PaBidiCloseTo(boxes, nodes, ubidi, 0, open, vtext, free) == 1) {
+            iso = 1;
+        }
+        int count = PaBidiLevels(vtext, paraLevel, plaintext, forced, free, vlevels, types, ranges, sub, cps, original, @explicit, stack, seq, pairs);
+        int j = 0;
+        int flat = 1;
+        nome.Port.CellsDrop(levels, 0);
+        while (j < n) {
+            int l = nome.Port.CellsAt(vlevels, nome.Port.CellsAt(vmap, j));
+            nome.Port.CellsPush(levels, l);
+            if (l != 0) {
+                flat = 0;
+            }
+            j += 1;
+        }
+        if (flat == 1) {
+            nome.Port.CellsDrop(levels, 0);
+            return count;
+        }
+        if (iso == 1) {
+            j = 0;
+            while (j < n) {
+                int k = 0;
+                int low = -1;
+                if (j > 0) {
+                    k = nome.Port.CellsAt(vmap, j - 1) + 1;
+                }
+                while (k < nome.Port.CellsAt(vmap, j)) {
+                    int c = nome.Port.CellsAt(vtext, k);
+                    if (c >= 8294) {
+                        if (c <= 8297) {
+                            int v = nome.Port.CellsAt(vlevels, k);
+                            if (low < 0) {
+                                low = v;
+                            } else if (v < low) {
+                                low = v;
+                            }
+                        }
+                    }
+                    k += 1;
+                }
+                nome.Port.CellsPush(levels, low);
+                j += 1;
+            }
+        }
+        return count;
+    }
+    internal static int PaGapBefore(nome.Port.Cells buf, nome.Port.Cells text, nome.Port.Cells levels, int first, int g) {
+        // The barrier before glyph `g` of a line starting at glyph
+        // `first`: the lowest isolate-control level `pa-bidi-levels-inline`
+        // recorded over the characters since the glyph before, or -1 --
+        // and -1 when `levels` carries no barriers, or at the line's first
+        // glyph, where a barrier separates nothing.
+        int n = nome.Port.CellsLen(text);
+        if (nome.Port.CellsLen(levels) < (2 * n)) {
+            return -1;
+        }
+        if (g <= first) {
+            return -1;
+        }
+        int c = Shape.ShClusterAt(buf, g - 1) + 1;
+        int to = Shape.ShClusterAt(buf, g);
+        int low = -1;
+        while (c <= to) {
+            int v = nome.Port.CellsAt(levels, n + c);
+            if (v >= 0) {
+                if (low < 0) {
+                    low = v;
+                } else if (v < low) {
+                    low = v;
+                }
+            }
+            c += 1;
+        }
+        return low;
+    }
     public static int PaVisualGlyphs(nome.Port.Cells buf, nome.Port.Cells text, nome.Port.Cells @out, int line, nome.Port.Cells levels, nome.Port.Cells glevels, nome.Port.Cells vis) {
         // Line `line`'s drawn glyphs in VISUAL order, as glyph indices onto
         // `vis` -- UAX #9's L2 over the glyphs. Answers how many.
@@ -1024,19 +1331,50 @@ public static class Para {
             return last - first;
         }
         // INDEXED FROM THE LINE'S FIRST GLYPH, so a line costs its own
-        // length and not the paragraph's.
+        // length and not the paragraph's. AN ISOLATE'S BARRIER (bidi
+        // S4) is one more entry before the glyph it precedes, at the
+        // isolate controls' level: `glevels` is the `m` levels and then
+        // what each entry is, a glyph or -1, and the barriers are dropped
+        // from the order once it is made.
+        int m = 0;
         g = first;
         while (g < last) {
+            if (PaGapBefore(buf, text, levels, first, g) >= 0) {
+                m += 1;
+            }
+            m += 1;
+            g += 1;
+        }
+        g = first;
+        while (g < last) {
+            int gap = PaGapBefore(buf, text, levels, first, g);
+            if (gap >= 0) {
+                nome.Port.CellsPush(glevels, gap);
+            }
             nome.Port.CellsPush(glevels, nome.Port.CellsAt(levels, Shape.ShClusterAt(buf, g)));
             g += 1;
         }
-        int m = Bidi.BdReorder(glevels, vis, 0, last - first);
+        g = first;
+        while (g < last) {
+            if (PaGapBefore(buf, text, levels, first, g) >= 0) {
+                nome.Port.CellsPush(glevels, -1);
+            }
+            nome.Port.CellsPush(glevels, g);
+            g += 1;
+        }
+        Bidi.BdReorder(glevels, vis, 0, m);
         int v = 0;
+        int w = 0;
         while (v < m) {
-            nome.Port.CellsSet(vis, v, first + nome.Port.CellsAt(vis, v));
+            int at = nome.Port.CellsAt(glevels, m + nome.Port.CellsAt(vis, v));
+            if (at >= 0) {
+                nome.Port.CellsSet(vis, w, at);
+                w += 1;
+            }
             v += 1;
         }
-        return m;
+        nome.Port.CellsDrop(vis, w);
+        return w;
     }
     internal static int PaStep(nome.Port.Cells vis, int ordered, int first, int k) {
         // The `k`th glyph a walk visits: `vis`'s, or the next in the

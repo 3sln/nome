@@ -1507,7 +1507,31 @@ public static class Paratest {
         nome.Port.AssertEq(Para.PaAnchorBefore(buf, none, 3), 0, "and no lines, nothing");
     }
     internal static int BidiLevels(nome.Port.Cells text, int plevel, int plaintext, int forced, nome.Port.Cells levels) {
-        return Para.PaBidiLevels(text, plevel, plaintext, forced, levels, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+        return Para.PaBidiLevels(text, plevel, plaintext, forced, nome.Port.NewCells(), levels, nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells(), nome.Port.NewCells());
+    }
+    [Xunit.Fact]
+    public static void TestAnIsolateBarrierKeepsTwoRunsApart() {
+        // bidi S4: alef at 1 and b at 2 touch and reverse together, unless
+        // the levels carry a barrier -- an LRI at nought between them.
+        nome.Port.Cells text = nome.Port.NewCells();
+        nome.Port.Cells buf = nome.Port.NewCells();
+        nome.Port.Cells @out = nome.Port.NewCells();
+        nome.Port.Cells levels = nome.Port.NewCells();
+        nome.Port.Cells gl = nome.Port.NewCells();
+        nome.Port.Cells vis = nome.Port.NewCells();
+        nome.Port.CellsPush(text, 1488);
+        nome.Port.CellsPush(text, 98);
+        nome.Port.CellsPush(levels, 1);
+        nome.Port.CellsPush(levels, 2);
+        ShapeEvenly(buf, text, 10);
+        Para.PaLines(text, buf, 1000, @out);
+        nome.Port.AssertEq(Para.PaVisualGlyphs(buf, text, @out, 0, levels, gl, vis), 2, "two glyphs");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 0), 1, "without a barrier b is drawn first");
+        nome.Port.CellsPush(levels, -1);
+        nome.Port.CellsPush(levels, 0);
+        nome.Port.AssertEq(Para.PaVisualGlyphs(buf, text, @out, 0, levels, gl, vis), 2, "still two");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 0), 0, "with one alef stays first");
+        nome.Port.AssertEq(nome.Port.CellsAt(vis, 1), 1, "and b second");
     }
     [Xunit.Fact]
     public static void TestARightToLeftWordIsDrawnBackwards() {

@@ -6349,6 +6349,36 @@ impl Document {
         // ancestor box's element is what every inherited property below is
         // asked of instead; see the Go host's `TextPass`.
         let parent = self.box_parents(e);
+        // AND EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), two
+        // cells a box, with every box's parent; see the Go host's `TextPass`.
+        let mut bparents = port::Cells::new();
+        let mut ubidi = port::Cells::new();
+        {
+            let (mut boxes, mut kids, root) = self.boxes.take().unwrap();
+            para::pa_metric_parents(&mut boxes, &mut kids, &mut self.nodes,
+                                    &mut bparents);
+            self.boxes = Some((boxes, kids, root));
+        }
+        for ub in 0..n {
+            let (mut kind, mut rtl) = (para::pa_ub_normal(), 0);
+            let uel = self.box_at(e, ub, boxtree::bf_el());
+            if uel >= 0 && self.box_at(e, ub, boxtree::bf_outer()) == display::ot_inline()
+                && dom::node_at(&mut self.nodes, uel, dom::nf_kind()) == dom::nk_element() {
+                match self.value(uel, "unicode-bidi").trim() {
+                    "embed" => kind = para::pa_ub_embed(),
+                    "isolate" => kind = para::pa_ub_isolate(),
+                    "bidi-override" => kind = para::pa_ub_bidi_override(),
+                    "isolate-override" => kind = para::pa_ub_isolate_override(),
+                    "plaintext" => kind = para::pa_ub_plaintext(),
+                    _ => {}
+                }
+                if self.value(uel, "direction").trim() == "rtl" {
+                    rtl = 1;
+                }
+            }
+            port::cells_push(&mut ubidi, kind);
+            port::cells_push(&mut ubidi, rtl);
+        }
         for b in (-1..n).rev() {
             if b + 1 < n {
                 self.inline_block_metrics(b + 1, facts, model, lines, heights, intr,
@@ -6464,12 +6494,21 @@ impl Document {
                     "bidi-override" | "isolate-override" => forced = 1,
                     _ => {}
                 }
-                para::pa_bidi_levels(&mut cps, plevel, plain, forced, &mut levels,
+                // AND EACH INLINE'S OWN `unicode-bidi` (bidi S4), as virtual
+                // explicit controls mapped back to the text.
+                let (mut boxes, kids, root) = self.boxes.take().unwrap();
+                para::pa_bidi_levels_inline(&mut cps, &mut owner, &mut boxes,
+                    &mut self.nodes, &mut bparents, &mut ubidi, b, plevel, plain,
+                    forced, &mut levels,
+                    &mut port::Cells::new(), &mut port::Cells::new(),
+                    &mut port::Cells::new(), &mut port::Cells::new(),
+                    &mut port::Cells::new(), &mut port::Cells::new(),
                     &mut port::Cells::new(), &mut port::Cells::new(),
                     &mut port::Cells::new(), &mut port::Cells::new(),
                     &mut port::Cells::new(), &mut port::Cells::new(),
                     &mut port::Cells::new(), &mut port::Cells::new(),
                     &mut port::Cells::new());
+                self.boxes = Some((boxes, kids, root));
                 let mut flat = true;
                 let mut fi = 0;
                 while fi < port::cells_len(&levels) && flat {

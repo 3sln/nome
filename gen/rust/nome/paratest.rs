@@ -1520,7 +1520,31 @@ fn test_an_anchor_is_its_line_and_what_precedes_it() {
     crate::port::assert_eq(pa_anchor_before(buf, none, 3), 0, "and no lines, nothing");
 }
 pub(crate) fn bidi_levels(text: &mut crate::port::Cells, plevel: i32, plaintext: i32, forced: i32, mut levels: &mut crate::port::Cells) -> i32 {
-    return pa_bidi_levels(text, plevel, plaintext, forced, levels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+    return pa_bidi_levels(text, plevel, plaintext, forced, &mut crate::port::Cells::new(), levels, &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new(), &mut crate::port::Cells::new());
+}
+#[test]
+fn test_an_isolate_barrier_keeps_two_runs_apart() {
+    // bidi S4: alef at 1 and b at 2 touch and reverse together, unless
+    // the levels carry a barrier -- an LRI at nought between them.
+    let text: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let buf: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let out: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let levels: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let gl: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    let vis: &mut crate::port::Cells = &mut crate::port::Cells::new();
+    crate::port::cells_push(text, 1488);
+    crate::port::cells_push(text, 98);
+    crate::port::cells_push(levels, 1);
+    crate::port::cells_push(levels, 2);
+    shape_evenly(buf, text, 10);
+    pa_lines(text, buf, 1000, out);
+    crate::port::assert_eq(pa_visual_glyphs(buf, text, out, 0, levels, gl, vis), 2, "two glyphs");
+    crate::port::assert_eq(crate::port::cells_at(vis, 0), 1, "without a barrier b is drawn first");
+    crate::port::cells_push(levels, -1);
+    crate::port::cells_push(levels, 0);
+    crate::port::assert_eq(pa_visual_glyphs(buf, text, out, 0, levels, gl, vis), 2, "still two");
+    crate::port::assert_eq(crate::port::cells_at(vis, 0), 0, "with one alef stays first");
+    crate::port::assert_eq(crate::port::cells_at(vis, 1), 1, "and b second");
 }
 #[test]
 fn test_a_right_to_left_word_is_drawn_backwards() {

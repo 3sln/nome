@@ -984,8 +984,19 @@
 ;; §3.4's order of operations: `pa-visual-glyphs` answers one line's glyphs in
 ;; visual order, and the `-v` walks below draw them so.
 
+(defn ^I32 pa-forces [^I32 forced ^Cells free ^I32 i]
+  (comment "Whether the paragraph's override reaches character `i`: `free`")
+  (comment "empty is every character.")
+  (if (== forced 0)
+    (return 0))
+  (if (== (cells-len free) 0)
+    (return 1))
+  (if (== (cells-at free i) 0)
+    (return 0))
+  (return 1))
+
 (defn ^:pub ^I32 pa-bidi-levels [^Cells text ^I32 para-level ^I32 plaintext
-                                 ^I32 forced ^:mut ^Cells levels
+                                 ^I32 forced ^Cells free ^:mut ^Cells levels
                                  ^:mut ^Cells types ^:mut ^Cells ranges
                                  ^:mut ^Cells sub ^:mut ^Cells cps
                                  ^:mut ^Cells original ^:mut ^Cells explicit
@@ -993,8 +1004,12 @@
                                  ^:mut ^Cells pairs]
   (comment "Each character's resolved embedding level onto `levels`, one cell")
   (comment "a character of `text`. `para-level` is 0 or 1; `plaintext` and")
-  (comment "`forced` (bidi-override) are 0 or 1. Every other arena is")
-  (comment "scratch. Answers how many UAX #9 paragraphs the text held.")
+  (comment "`forced` (bidi-override) are 0 or 1. `free` says which")
+  (comment "characters `forced` reaches, one cell a character, nought for one")
+  (comment "it does not (bidi S4: a control `pa-bidi-levels-inline` added, or")
+  (comment "a character inside an inline whose own `unicode-bidi` shields it);")
+  (comment "EMPTY `free` is every character. Every other arena is scratch.")
+  (comment "Answers how many UAX #9 paragraphs the text held.")
   (cells-drop levels 0)
   (cells-drop types 0)
   (let [^I32 n (cells-len text)
@@ -1018,7 +1033,7 @@
         (while (< j to)
           (do (let [^I32 cp (cells-at text j)
                     ^:mut ^I32 t (bc-class cp)]
-                (if (== forced 1)
+                (if (== (pa-forces forced free j) 1)
                   (if (!= t (bc-b))
                     (if (!= t (bc-bn))
                       (if (== (rem para-level 2) 1)
@@ -1060,6 +1075,281 @@
           (set i (+ i 1))))
     (return to)))
 
+;; ------------------------------------------- inline `unicode-bidi` (bidi S4)
+;;
+;; AN INLINE'S `unicode-bidi` IS A PAIR OF EXPLICIT CONTROLS round its content,
+;; css-writing-modes-3 §2.4.2: `embed` is LRE/RLE ... PDF, `isolate` LRI/RLI
+;; ... PDI, `bidi-override` LRO/RLO ... PDF, `isolate-override` LRI LRO ...
+;; PDF PDI (RLI RLO for rtl), and `plaintext` FSI ... PDI; `normal` is
+;; nothing, so an inline's `direction` alone has no effect. The controls go
+;; into a VIRTUAL sequence beside the text -- where the chain of such inlines
+;; changes between two characters, the old one's tail is closed innermost
+;; first and the new one's opened outermost first -- which is resolved and
+;; whose levels are mapped back. THE TEXT AND ITS CLUSTERS ARE NEVER EDITED:
+;; the shaper, the line breaker and every walk see the characters they always
+;; did.
+;;
+;; A PARAGRAPH SEPARATOR CLOSES EVERY OPEN CONTROL BEFORE IT and the next
+;; character opens them again, which is §2.4.2's "an inline box broken across
+;; a bidi paragraph boundary" -- X8 would end them anyway, but without the
+;; reopening the next paragraph's text would be outside its own inline.
+;;
+;; AND AN ISOLATE'S CONTROLS ARE CHARACTERS IN THE LINE: X9 removes the
+;; embeddings and overrides, never the isolate initiators and PDI, which keep a
+;; level and take part in L2. So the levels carry, after one cell a character,
+;; one more a character -- the LOWEST level of the isolate controls just before
+;; it, or -1 -- and `pa-visual-glyphs` reorders with those barriers in place.
+;; Without them `א<bdi>b</bdi>` in a left-to-right paragraph reverses to `b א`,
+;; because alef (1) and b (2) touch once the level-0 LRI between them is gone.
+
+(defn ^:pub ^I32 pa-ub-normal [] (return 0))
+(defn ^:pub ^I32 pa-ub-embed [] (return 1))
+(defn ^:pub ^I32 pa-ub-isolate [] (return 2))
+(defn ^:pub ^I32 pa-ub-bidi-override [] (return 3))
+(defn ^:pub ^I32 pa-ub-isolate-override [] (return 4))
+(defn ^:pub ^I32 pa-ub-plaintext [] (return 5))
+
+(defn ^I32 pa-bidi-kind [^Cells boxes ^Cells nodes ^Cells ubidi ^I32 box]
+  (comment "Box `box`'s `unicode-bidi` from `ubidi`, which holds two cells a")
+  (comment "box -- the kind (`pa-ub-`) and 1 for `direction: rtl` -- or")
+  (comment "normal where it is not an inline's own: a block's is the")
+  (comment "paragraph's, read by the caller; an atomic inline's applies inside")
+  (comment "it; a text or anonymous box has none of its own.")
+  (if (< box 0)
+    (return 0))
+  (if (>= box (bx-count boxes))
+    (return 0))
+  (if (>= (+ (* box 2) 1) (cells-len ubidi))
+    (return 0))
+  (if (!= (bx-at boxes box (bf-outer)) (ot-inline))
+    (return 0))
+  (if (!= (bx-at boxes box (bf-inner)) (it-flow))
+    (return 0))
+  (let [^I32 el (bx-at boxes box (bf-el))]
+    (if (< el 0)
+      (return 0))
+    (if (!= (node-at nodes el (nf-kind)) (nk-element))
+      (return 0))
+    (return (cells-at ubidi (* box 2)))))
+
+(defn ^I32 pa-bidi-chain [^Cells boxes ^Cells nodes ^Cells parents
+                          ^Cells ubidi ^I32 para-box ^I32 box
+                          ^:mut ^Cells chain]
+  (comment "The inlines from box `box` up to the paragraph's box `para-box`")
+  (comment "whose `unicode-bidi` is not normal, OUTERMOST FIRST, onto")
+  (comment "`chain`. `parents` is `pa-metric-parents`' answer, whose first")
+  (comment "half is each box's parent plus one. Answers how many.")
+  (cells-drop chain 0)
+  (let [^:mut ^I32 b box
+        ^:mut ^I32 depth 0]
+    (while (< depth 64)
+      (do (if (< b 0)
+            (set depth 64)
+            (if (== b para-box)
+              (set depth 64)
+              (do (if (!= (pa-bidi-kind boxes nodes ubidi b) 0)
+                    (cells-push chain b))
+                  (if (< b (cells-len parents))
+                    (set b (- (cells-at parents b) 1))
+                    (set b -1))
+                  (set depth (+ depth 1))))))))
+  (let [^:mut ^I32 lo 0
+        ^:mut ^I32 hi (- (cells-len chain) 1)]
+    (while (< lo hi)
+      (do (let [^I32 t (cells-at chain lo)]
+            (cells-set chain lo (cells-at chain hi))
+            (cells-set chain hi t))
+          (set lo (+ lo 1))
+          (set hi (- hi 1)))))
+  (return (cells-len chain)))
+
+(defn ^I32 pa-bidi-push [^:mut ^Cells vtext ^:mut ^Cells free ^I32 cp
+                         ^I32 iso]
+  (comment "One control onto the virtual text, out of the override's reach.")
+  (comment "Answers `iso`.")
+  (cells-push vtext cp)
+  (cells-push free 0)
+  (return iso))
+
+(defn ^I32 pa-bidi-open [^Cells ubidi ^I32 kind ^I32 box ^:mut ^Cells vtext
+                         ^:mut ^Cells free]
+  (comment "Box `box`'s opening controls onto the virtual text, each")
+  (comment "outside the paragraph's override. Answers 1 when one of them is")
+  (comment "an isolate initiator.")
+  (let [^I32 rtl (cells-at ubidi (+ (* box 2) 1))]
+    (if (== kind (pa-ub-plaintext))
+      (return (pa-bidi-push vtext free 8296 1)))
+    (if (== kind (pa-ub-isolate))
+      (return (pa-bidi-push vtext free (+ 8294 rtl) 1)))
+    (if (== kind (pa-ub-isolate-override))
+      (do (pa-bidi-push vtext free (+ 8294 rtl) 1)
+          (return (pa-bidi-push vtext free (+ 8237 rtl) 1))))
+    (if (== kind (pa-ub-embed))
+      (return (pa-bidi-push vtext free (+ 8234 rtl) 0)))
+    (if (== kind (pa-ub-bidi-override))
+      (return (pa-bidi-push vtext free (+ 8237 rtl) 0)))
+    (return 0)))
+
+(defn ^I32 pa-bidi-close [^I32 kind ^:mut ^Cells vtext ^:mut ^Cells free]
+  (comment "And its closing ones: PDF for an embedding or override, PDI for")
+  (comment "an isolate, both (PDF first) for `isolate-override`. Answers 1")
+  (comment "when one of them is a PDI.")
+  (if (== kind (pa-ub-isolate-override))
+    (do (pa-bidi-push vtext free 8236 0)
+        (return (pa-bidi-push vtext free 8297 1))))
+  (if (== kind (pa-ub-embed))
+    (return (pa-bidi-push vtext free 8236 0)))
+  (if (== kind (pa-ub-bidi-override))
+    (return (pa-bidi-push vtext free 8236 0)))
+  (if (== kind (pa-ub-normal))
+    (return 0))
+  (return (pa-bidi-push vtext free 8297 1)))
+
+(defn ^I32 pa-bidi-close-to [^Cells boxes ^Cells nodes ^Cells ubidi ^I32 keep
+                             ^:mut ^Cells open ^:mut ^Cells vtext
+                             ^:mut ^Cells free]
+  (comment "Closes `open`'s inlines past its first `keep`, innermost first.")
+  (comment "Answers 1 when an isolate was closed.")
+  (let [^:mut ^I32 k (- (cells-len open) 1)
+        ^:mut ^I32 iso 0]
+    (while (>= k keep)
+      (do (if (== (pa-bidi-close (pa-bidi-kind boxes nodes ubidi
+                                                (cells-at open k))
+                                 vtext free) 1)
+            (set iso 1))
+          (set k (- k 1))))
+    (if (< keep (cells-len open))
+      (cells-drop open keep))
+    (return iso)))
+
+(defn ^:pub ^I32 pa-bidi-levels-inline [^Cells text ^Cells owner
+                                        ^Cells boxes ^Cells nodes
+                                        ^Cells parents ^Cells ubidi
+                                        ^I32 para-box ^I32 para-level
+                                        ^I32 plaintext ^I32 forced
+                                        ^:mut ^Cells levels
+                                        ^:mut ^Cells vtext ^:mut ^Cells vmap
+                                        ^:mut ^Cells free ^:mut ^Cells open
+                                        ^:mut ^Cells chain
+                                        ^:mut ^Cells vlevels
+                                        ^:mut ^Cells types ^:mut ^Cells ranges
+                                        ^:mut ^Cells sub ^:mut ^Cells cps
+                                        ^:mut ^Cells original
+                                        ^:mut ^Cells explicit
+                                        ^:mut ^Cells stack ^:mut ^Cells seq
+                                        ^:mut ^Cells pairs]
+  (comment "`pa-bidi-levels` with each character's inlines (bidi S4):")
+  (comment "`owner` is each character's box, `ubidi` two cells a box (the")
+  (comment "`pa-ub-` kind of its `unicode-bidi` and 1 for rtl), `parents`")
+  (comment "`pa-metric-parents`' answer and `para-box` the paragraph's box.")
+  (comment "`levels` is one level a character and then, when an isolate's")
+  (comment "control was added, one barrier a character (see above); EMPTY")
+  (comment "when every level is nought. The paragraph's own override")
+  (comment "(`forced`) reaches only characters in no such inline, since each")
+  (comment "control resets the override status. Answers the paragraph count.")
+  (cells-drop vtext 0)
+  (cells-drop vmap 0)
+  (cells-drop free 0)
+  (cells-drop open 0)
+  (let [^I32 n (cells-len text)
+        ^:mut ^I32 i 0
+        ^:mut ^I32 iso 0]
+    (while (< i n)
+      (do (let [^I32 cp (cells-at text i)
+                ^:mut ^I32 p 0]
+            (if (== (bc-class cp) (bc-b))
+              (cells-drop chain 0)
+              (if (< i (cells-len owner))
+                (pa-bidi-chain boxes nodes parents ubidi para-box
+                               (cells-at owner i) chain)
+                (cells-drop chain 0)))
+            (let [^:mut ^I32 going 1]
+              (while (== going 1)
+                (if (< p (cells-len open))
+                  (if (< p (cells-len chain))
+                    (if (== (cells-at open p) (cells-at chain p))
+                      (set p (+ p 1))
+                      (set going 0))
+                    (set going 0))
+                  (set going 0))))
+            (if (== (pa-bidi-close-to boxes nodes ubidi p open vtext free) 1)
+              (set iso 1))
+            (while (< p (cells-len chain))
+              (do (let [^I32 box (cells-at chain p)
+                        ^I32 bkind (pa-bidi-kind boxes nodes ubidi box)]
+                    (if (== (pa-bidi-open ubidi bkind box vtext free) 1)
+                      (set iso 1))
+                    (cells-push open box))
+                  (set p (+ p 1))))
+            (cells-push vmap (cells-len vtext))
+            (cells-push vtext cp)
+            (if (== (cells-len open) 0)
+              (cells-push free 1)
+              (cells-push free 0)))
+          (set i (+ i 1))))
+    (if (== (pa-bidi-close-to boxes nodes ubidi 0 open vtext free) 1)
+      (set iso 1))
+    (let [^I32 count (pa-bidi-levels vtext para-level plaintext forced free
+                                     vlevels types ranges sub cps original
+                                     explicit stack seq pairs)
+          ^:mut ^I32 j 0
+          ^:mut ^I32 flat 1]
+      (cells-drop levels 0)
+      (while (< j n)
+        (do (let [^I32 l (cells-at vlevels (cells-at vmap j))]
+              (cells-push levels l)
+              (if (!= l 0)
+                (set flat 0)))
+            (set j (+ j 1))))
+      (if (== flat 1)
+        (do (cells-drop levels 0)
+            (return count)))
+      (if (== iso 1)
+        (do (set j 0)
+            (while (< j n)
+              (do (let [^:mut ^I32 k 0
+                        ^:mut ^I32 low -1]
+                    (if (> j 0)
+                      (set k (+ (cells-at vmap (- j 1)) 1)))
+                    (while (< k (cells-at vmap j))
+                      (do (let [^I32 c (cells-at vtext k)]
+                            (if (>= c 8294)
+                              (if (<= c 8297)
+                                (let [^I32 v (cells-at vlevels k)]
+                                  (if (< low 0)
+                                    (set low v)
+                                    (if (< v low)
+                                      (set low v)))))))
+                          (set k (+ k 1))))
+                    (cells-push levels low))
+                  (set j (+ j 1))))))
+      (return count))))
+
+(defn ^I32 pa-gap-before [^Cells buf ^Cells text ^Cells levels ^I32 first
+                          ^I32 g]
+  (comment "The barrier before glyph `g` of a line starting at glyph")
+  (comment "`first`: the lowest isolate-control level `pa-bidi-levels-inline`")
+  (comment "recorded over the characters since the glyph before, or -1 --")
+  (comment "and -1 when `levels` carries no barriers, or at the line's first")
+  (comment "glyph, where a barrier separates nothing.")
+  (let [^I32 n (cells-len text)]
+    (if (< (cells-len levels) (* 2 n))
+      (return -1))
+    (if (<= g first)
+      (return -1))
+    (let [^:mut ^I32 c (+ (sh-cluster-at buf (- g 1)) 1)
+          ^I32 to (sh-cluster-at buf g)
+          ^:mut ^I32 low -1]
+      (while (<= c to)
+        (do (let [^I32 v (cells-at levels (+ n c))]
+              (if (>= v 0)
+                (if (< low 0)
+                  (set low v)
+                  (if (< v low)
+                    (set low v)))))
+            (set c (+ c 1))))
+      (return low))))
+
 (defn ^:pub ^I32 pa-visual-glyphs [^Cells buf ^Cells text ^Cells out
                                    ^I32 line ^Cells levels
                                    ^:mut ^Cells glevels ^:mut ^Cells vis]
@@ -1094,17 +1384,43 @@
                   (set g (+ g 1))))
             (return (- last first))))
       (comment "INDEXED FROM THE LINE'S FIRST GLYPH, so a line costs its own")
-      (comment "length and not the paragraph's.")
-      (set g first)
-      (while (< g last)
-        (do (cells-push glevels (cells-at levels (sh-cluster-at buf g)))
-            (set g (+ g 1))))
-      (let [^I32 m (bd-reorder glevels vis 0 (- last first))
-            ^:mut ^I32 v 0]
-        (while (< v m)
-          (do (cells-set vis v (+ first (cells-at vis v)))
-              (set v (+ v 1))))
-        (return m)))))
+      (comment "length and not the paragraph's. AN ISOLATE'S BARRIER (bidi")
+      (comment "S4) is one more entry before the glyph it precedes, at the")
+      (comment "isolate controls' level: `glevels` is the `m` levels and then")
+      (comment "what each entry is, a glyph or -1, and the barriers are dropped")
+      (comment "from the order once it is made.")
+      (let [^:mut ^I32 m 0]
+        (set g first)
+        (while (< g last)
+          (do (if (>= (pa-gap-before buf text levels first g) 0)
+                (set m (+ m 1)))
+              (set m (+ m 1))
+              (set g (+ g 1))))
+        (set g first)
+        (while (< g last)
+          (do (let [^I32 gap (pa-gap-before buf text levels first g)]
+                (if (>= gap 0)
+                  (cells-push glevels gap)))
+              (cells-push glevels (cells-at levels (sh-cluster-at buf g)))
+              (set g (+ g 1))))
+        (set g first)
+        (while (< g last)
+          (do (if (>= (pa-gap-before buf text levels first g) 0)
+                (cells-push glevels -1))
+              (cells-push glevels g)
+              (set g (+ g 1))))
+        (bd-reorder glevels vis 0 m)
+        (let [^:mut ^I32 v 0
+              ^:mut ^I32 w 0]
+          (while (< v m)
+            (do (let [^I32 at (cells-at glevels (+ m (cells-at vis v)))]
+                  (if (>= at 0)
+                    (do (cells-set vis w at)
+                        (set w (+ w 1)))))
+                (set v (+ v 1))))
+          (cells-drop vis w)
+          (return w))))))
+
 
 (defn ^I32 pa-step [^Cells vis ^I32 ordered ^I32 first ^I32 k]
   (comment "The `k`th glyph a walk visits: `vis`'s, or the next in the")

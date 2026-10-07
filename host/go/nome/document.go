@@ -4509,6 +4509,37 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 	// property read below -- `parent` is the same walk `PaintBoxes` makes,
 	// hoisted so both build it once rather than each re-deriving it.
 	parent := boxParents(d.boxes, d.boxKids)
+	// AND EVERY INLINE'S `unicode-bidi` AND `direction` (bidi S4), two cells
+	// a box, with every box's parent: `pa-bidi-levels-inline` walks each
+	// character's inlines up to its paragraph and adds the controls they
+	// stand for. Only an element's inline box is asked; kin decides again
+	// which boxes the cells apply to.
+	bparents, ubidi := port.NewCells(), port.NewCells()
+	para.PaMetricParents(d.boxes, d.boxKids, d.Nodes, bparents)
+	for b := int32(0); b < n; b++ {
+		kind, rtl := para.PaUbNormal(), int32(0)
+		if el := boxtree.BxAt(d.boxes, b, boxtree.BfEl()); el >= 0 &&
+			boxtree.BxAt(d.boxes, b, boxtree.BfOuter()) == display.OtInline() &&
+			dom.NodeAt(d.Nodes, el, dom.NfKind()) == dom.NkElement() {
+			switch strings.TrimSpace(d.Value(el, "unicode-bidi")) {
+			case "embed":
+				kind = para.PaUbEmbed()
+			case "isolate":
+				kind = para.PaUbIsolate()
+			case "bidi-override":
+				kind = para.PaUbBidiOverride()
+			case "isolate-override":
+				kind = para.PaUbIsolateOverride()
+			case "plaintext":
+				kind = para.PaUbPlaintext()
+			}
+			if strings.TrimSpace(d.Value(el, "direction")) == "rtl" {
+				rtl = 1
+			}
+		}
+		port.CellsPush(ubidi, kind)
+		port.CellsPush(ubidi, rtl)
+	}
 	// FROM THE LAST BOX TO THE FIRST (D944), which is inside-out: an inline-
 	// block's own paragraphs are numbered after the paragraph it sits in, so
 	// they are broken first -- and the box itself is laid out, and its height
@@ -4622,9 +4653,15 @@ func (d *Document) TextPass(e *Engine, facts, model, lines, heights,
 			case "bidi-override", "isolate-override":
 				forced = 1
 			}
-			para.PaBidiLevels(cps, plevel, plain, forced, levels, port.NewCells(),
+			// AND EACH INLINE'S OWN `unicode-bidi` (bidi S4), as the
+			// explicit controls css-writing-modes-3 §2.4.2 makes it, added
+			// to a virtual copy of the text and mapped back.
+			para.PaBidiLevelsInline(cps, owner, d.boxes, d.Nodes, bparents, ubidi,
+				b, plevel, plain, forced, levels, port.NewCells(), port.NewCells(),
 				port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
-				port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+				port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(),
+				port.NewCells())
 			flat := true
 			for i := int32(0); i < port.CellsLen(levels) && flat; i++ {
 				flat = port.CellsAt(levels, i) == 0

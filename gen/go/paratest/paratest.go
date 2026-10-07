@@ -1541,7 +1541,31 @@ func TestAnAnchorIsItsLineAndWhatPrecedesIt(t *testing.T) {
 }
 
 func bidiLevels(text *port.Cells, plevel int32, plaintext int32, forced int32, levels *port.Cells) int32 {
-	return para.PaBidiLevels(text, plevel, plaintext, forced, levels, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+	return para.PaBidiLevels(text, plevel, plaintext, forced, port.NewCells(), levels, port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells(), port.NewCells())
+}
+
+func TestAnIsolateBarrierKeepsTwoRunsApart(t *testing.T) {
+	// bidi S4: alef at 1 and b at 2 touch and reverse together, unless
+	// the levels carry a barrier -- an LRI at nought between them.
+	var text *port.Cells = port.NewCells()
+	var buf *port.Cells = port.NewCells()
+	var out *port.Cells = port.NewCells()
+	var levels *port.Cells = port.NewCells()
+	var gl *port.Cells = port.NewCells()
+	var vis *port.Cells = port.NewCells()
+	port.CellsPush(text, 1488)
+	port.CellsPush(text, 98)
+	port.CellsPush(levels, 1)
+	port.CellsPush(levels, 2)
+	shapeEvenly(buf, text, 10)
+	para.PaLines(text, buf, 1000, out)
+	port.AssertEq(t, para.PaVisualGlyphs(buf, text, out, 0, levels, gl, vis), 2, "two glyphs")
+	port.AssertEq(t, port.CellsAt(vis, 0), 1, "without a barrier b is drawn first")
+	port.CellsPush(levels, -1)
+	port.CellsPush(levels, 0)
+	port.AssertEq(t, para.PaVisualGlyphs(buf, text, out, 0, levels, gl, vis), 2, "still two")
+	port.AssertEq(t, port.CellsAt(vis, 0), 0, "with one alef stays first")
+	port.AssertEq(t, port.CellsAt(vis, 1), 1, "and b second")
 }
 
 func TestARightToLeftWordIsDrawnBackwards(t *testing.T) {

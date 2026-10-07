@@ -7298,6 +7298,81 @@ func main() {
 			check("bidi: a justified right-to-left line is stretched in visual order",
 				p(`direction:rtl;text-align:justify;width:100px`, `אב גב גב`),
 				"1281@0 1282@1311 3@2292 1281@3692 1280@5003 1281@4108 1282@5419")
+			// --- bidi S4: `unicode-bidi` ON AN INLINE is the explicit
+			// controls css-writing-modes-3 §2.4.2 makes it, added to a
+			// virtual copy of the text. Each row lists its text boxes in
+			// paint order (alef's, the span's, gimel's).
+			span := func(css, text string) string {
+				return `<span style="` + css + `">` + text + `</span>`
+			}
+			// AN ISOLATE IS ONE NEUTRAL TO ITS NEIGHBOURS: between alef and
+			// gimel it resolves R, so the line is one right-to-left run and
+			// `b` sits between them as drawn -- gimel, b, alef. It was alef,
+			// b, gimel: `unicode-bidi` on an inline was read by nothing.
+			check("bidi: an isolate between two Hebrew letters joins their run",
+				p(l, `א`+span(`unicode-bidi:isolate`, `b`)+`ג`), "1280@2232 69@981 1282@0")
+			// `bidi-override` ON AN INLINE is RLO ... PDF: its Latin drawn
+			// backwards, the text after it in place.
+			check("bidi: bidi-override on an inline draws its Latin backwards",
+				p(l, span(`direction:rtl;unicode-bidi:bidi-override`, `ab`)+` c`),
+				"69@0 68@1251 3@2390 70@2959")
+			// EMBED AND ISOLATE DIFFER AT THE BOUNDARY: after RLE the hyphen
+			// sees the embedding's level-one eos and resolves R, so it moves
+			// with alef; an RLI is a neutral itself and the hyphen, between
+			// alef and the paragraph's end, resolves L and stays put.
+			check("bidi: a neutral before an rtl embedding takes its direction",
+				p(l, `א-`+span(`direction:rtl;unicode-bidi:embed`, `ב`)),
+				"16@1311 1280@1993 1281@0")
+			check("bidi: a neutral before an rtl isolate does not",
+				p(l, `א-`+span(`direction:rtl;unicode-bidi:isolate`, `ב`)),
+				"1280@0 16@1397 1281@2079")
+			// `direction` ALONE ON AN INLINE DOES NOTHING (css-writing-modes-3
+			// §2.4.2: `normal` adds no control), so this is `א-ב` as text.
+			check("bidi: direction on an inline with unicode-bidi normal has no effect",
+				p(l, `א-`+span(`direction:rtl`, `ב`)), "16@1311 1280@1993 1281@0")
+			// NESTED: an ltr isolate inside an rtl one keeps `-c` in its own
+			// order (the hyphen at sos L), where without the inner isolate
+			// it resolves R between bet and c and is drawn after c.
+			check("bidi: a nested isolate resolves on its own",
+				p(l, `a`+span(`direction:rtl;unicode-bidi:isolate`,
+					`ב`+span(`direction:ltr;unicode-bidi:isolate`, `-c`))),
+				"68@0 1281@2960 16@1139 70@1821")
+			// AN ISOLATE'S CONTROLS ARE CHARACTERS OF THE LINE: on the first
+			// line the LRI, at level nought, keeps alef (1) and b (2) apart,
+			// so alef stays at the left; each paragraph closes the isolate
+			// before its `<br>` and the next opens it again.
+			check("bidi: an isolate's control separates the runs either side of it",
+				p(l, `א`+span(`unicode-bidi:isolate`, `b<br>c`)+`ג`),
+				"1280@0 69@1397 70@0 1282@1139")
+			// ... AND THE SECOND PARAGRAPH IS STILL INSIDE THE INLINE: the
+			// rtl isolate reopened after the `<br>` puts the hyphen at R
+			// before its end, drawn left of b.
+			check("bidi: an isolate broken by a paragraph reopens after it",
+				p(l, span(`direction:rtl;unicode-bidi:isolate`, `א<br>b-`)+`c`),
+				"1280@0 16@0 69@682 70@1933")
+			// A SOFT WRAP INSIDE AN ISOLATE: each line reordered on its own
+			// with the controls' level (one, between two R) joining the run.
+			check("bidi: an isolate wrapped across two lines",
+				p(`width:60px;`+l, `א`+span(`unicode-bidi:isolate`, `b c`)+`ג`),
+				"1280@1251 69@0 70@981 1282@0")
+			// THE UA SHEET'S `bdi` IS `isolate`, and `bdo` `isolate-override`
+			// (its `dir` attribute is not mapped: `:dir()` is not supported).
+			check("bidi: bdi isolates",
+				p(l, `א<bdi>b</bdi>ג`), "1280@2232 69@981 1282@0")
+			check("bidi: bdo overrides",
+				p(l, `<bdo style="direction:rtl">ab</bdo> c`), "69@0 68@1251 3@2390 70@2959")
+			// `plaintext` ON AN INLINE is FSI ... PDI: bet makes it rtl.
+			check("bidi: plaintext on an inline takes its direction from its text",
+				p(l, `a `+span(`unicode-bidi:plaintext`, `ב c`)),
+				"68@0 3@1139 70@1708 3@2847 1281@3416")
+			check("bidi: isolate-override on an inline",
+				p(l, `a `+span(`direction:rtl;unicode-bidi:isolate-override`, `bc`)+` d`),
+				"68@0 3@1139 70@1708 69@2847 3@4098 71@4667")
+			// THE PARAGRAPH'S OVERRIDE STOPS AT AN INLINE'S CONTROL, which
+			// resets the override status: `a` forced R, `bc` left to right.
+			check("bidi: a paragraph's override does not reach into an isolate",
+				p(rl+`;unicode-bidi:bidi-override`, `a`+span(`direction:ltr;unicode-bidi:isolate`, `bc`)),
+				"68@2390 69@0 70@1251")
 		}
 
 		// --- P3.13 b-lite: A FLOAT THAT DOES NOT FIT MOVES TO THE NEXT PAGE.

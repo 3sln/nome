@@ -793,8 +793,16 @@ This stage owns:
   or broken. The higher-level protocol (HL1) is CSS's: the paragraph's level
   is its `direction`, `unicode-bidi: plaintext` on the paragraph asks P2/P3
   per paragraph instead, and `bidi-override` (or `isolate-override`) on it
-  forces every character to that direction; an inline's `unicode-bidi` enters
-  as the virtual controls of css-writing-modes-3 §2.4.2. Lines break in
+  forces every character outside an inline's own controls to that
+  direction. An INLINE's `unicode-bidi` enters as the explicit controls of
+  css-writing-modes-3 §2.4.2 (LRE/RLE, LRI/RLI, LRO/RLO, both for
+  `isolate-override`, FSI for `plaintext`, closed by PDF/PDI; `normal`, and
+  so `direction` alone, adds nothing), inserted where a character's chain of
+  inlines differs from the one before into a VIRTUAL copy of the text whose
+  levels are mapped back -- the text and its clusters are never edited. A
+  paragraph separator closes every open control and the next character
+  reopens it. Isolate controls are not removed by X9, so their level stands
+  between the characters either side when a line is reordered. Lines break in
   LOGICAL order. A run at an odd level is shaped right to left, which its
   GSUB and GPOS expect, and stored back in logical order, so the paragraph
   still slices by character. Each line is then reordered (L2) over the glyphs
@@ -1302,7 +1310,8 @@ where a glyph goes.
 Bidi sits on the same line as shaping: each character's embedding level, a
 line's visual order and every pen walked over it are kin's (`nome.bidi`,
 `nome.para`); the loop over paragraphs that calls them -- reading the
-paragraph's `direction` and `unicode-bidi`, and splitting the shaper's runs
+paragraph's `direction` and `unicode-bidi`, filling each inline's
+`unicode-bidi` and `direction` for kin to walk, and splitting the shaper's runs
 by face and by direction -- is the host's, for the reason the loop over
 paragraphs always was (D208).
 
