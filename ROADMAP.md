@@ -6641,6 +6641,43 @@ is worth looking at.
     - [ ] **Deriving those facts** — each of the eleven is a question for the
       cascade, for the box tree plus computed style, or for float resolution
       (P3.13). This module reads them.
+      - **TRIAGED 2026-10-07, NOT S/M.** 8 of 11 are wired; all four hosts
+        push the same three as placeholders — `af-push`'s `min-height-zero
+        clearance line-box` trio is `1 0 0` in every host's call (Go
+        `host/go/nome/document.go:3886`, and the matching line in
+        `nome.rs`/`Document.java`/`Document.cs`). But investigation shows
+        this is not "wire 3 facts in 4 hosts":
+        - `af-min-height-zero` is ALREADY corrected at runtime —
+          `bm-resolve-blocks` (`kin/blocklayout.kin:524`) calls `(af-set
+          facts box (af-min-height-zero) 0)` once `bm-min-block` resolves
+          above zero. The host's `1` is only the pre-resolution default
+          and is already overwritten before `aj-through` reads it. Nothing
+          to fix here; the hardcoding is cosmetic.
+        - `af-clearance`'s only reader, `aj-reaches-parent-bottom`, is
+          never called from `bl-layout` — the D268 consequence it answers
+          (a cleared, collapsed-through box's margin stopping at its
+          siblings rather than reaching the parent) is unwired into the
+          strut/`br-through` propagation. The boolean itself (`cleared`)
+          IS already computed locally in `bl-layout` around its
+          `fl-clear`/`hyp` logic (~line 4660) but is never persisted via
+          `af-set`. Fixing this is a `kin/blocklayout.kin` change (persist
+          `cleared`, then gate the escaping bottom margin on
+          `aj-reaches-parent-bottom`), not a host-side fact push, and
+          touches the same strut code D1015–D1018 were each careful,
+          multi-gate efforts around.
+        - `af-line-box` has NO computation anywhere: nothing in any host
+          or in kin calls `zl-ignored` (confirmed — it has zero callers
+          outside `kin/linebox.kin`'s own tests). Filling it needs the
+          same per-line 5-bit classification the zero-height-line-box
+          item below asks for, built once from data kin's own line/para
+          layout already holds. This fact and that item are one piece of
+          work, not two.
+        Net: mostly a `kin` change entangled with core strut/line-height
+        logic, re-verified against the full engine corpus and the
+        pagecol/multicol/fragmentainer/positioned gates — bigger, and
+        differently shaped, than "wire facts in four hosts". Left for a
+        follow-up that does it once in kin alongside the item below;
+        moved on to the next Phase 3 item per this pass's instructions.
     - [x] **Where the collapsed margin then goes** — P3.5d. §8.3.1's last
       paragraphs are positions rather than relations, so they belong to the
       layout that places things, and `bl-layout` implements both: a box
@@ -6660,6 +6697,29 @@ is worth looking at.
       - [ ] **Reporting the five** stays the host's: each is a fact about the
         line's inline content — the text on it, its `white-space`, the box
         model of the inline boxes it holds, and what kind of boxes they are —
+        - **TRIAGED 2026-10-07, NOT S/M.** Confirmed today's behaviour by
+          grep, not just reading: `zl-ignored` is defined and gated (`bb
+          linebox` 264/264, green) but has zero callers anywhere in the
+          four hosts or in kin's own `blocklayout.kin`/`para.kin` — nobody
+          builds the 5-bit set (text, preserved white space, inline
+          elements with non-zero margin/padding/border, other in-flow
+          content, trailing preserved newline) for any line, ever. Its
+          only named consumer, `af-line-box`, is likewise never set to
+          anything but the hardcoded `0` every host pushes (see the
+          "Deriving those facts" triage above — same gap, same fix).
+          Wiring this for real needs the classification built INSIDE
+          kin's own line/paragraph construction, where the text,
+          white-space and inline-box data already live (not re-derived
+          host-side per language), and then threading both of §9.4.2's
+          consequences — zero-height for internal positioning, and
+          non-existence for `af-line-box` and for widow/orphan line
+          counting — through `bl-layout`. That is a core line-box-height
+          change needing re-verification against the full engine corpus
+          and the pagecol/multicol/fragmentainer/positioned gates, not a
+          per-host fact-reporting task. Recommend one follow-up item that
+          implements the classification once in kin and feeds both this
+          and `af-line-box` from it. Left open; moved on per this pass's
+          instructions.
         and none of them is in this module. `af-line-box` is filled by whoever
         knows them, and it asks this rather than repeating the list.
   - [x] **Self-collapsing blocks** — answered by P3.5b's `aj-through`, which
@@ -7010,6 +7070,23 @@ is worth looking at.
   - [ ] **The higher-level protocol.** UAX #9 allows one in place of P2/P3,
     and CSS `direction` and `unicode-bidi` are it — so block layout will
     pass the paragraph level in rather than have it inferred.
+    - **TRIAGED 2026-10-07, NOT S/M.** `bd-resolve` already takes an
+      explicit `para` level — the mechanism this item wants exists at the
+      module boundary. What is missing is the caller: `nome.bidi` has NO
+      caller anywhere in `kin/boxtree.kin`, `kin/round.kin` or
+      `kin/blocklayout.kin`, and none of the four hosts call it either
+      (grep for `bd-resolve`/`BdResolve`/etc. outside `bidi.kin` and its
+      own generated bindings finds nothing). Today, CSS `direction` only
+      reaches BLOCK-level placement — float side, box placement, the
+      static-position ladder, `af-dir` — never character-level bidi
+      reordering; there is no L2 visual-reorder integration in the engine
+      at all. Making this item's own example rows true (visual
+      positions/run order reflecting a paragraph's level) requires
+      building that integration from nothing — wiring `nome.bidi` into
+      text shaping/line breaking across the engine and four hosts — which
+      is a foundational feature, not a one-line "read `direction` instead
+      of auto-detecting". Left for its own item/phase; moved on to the
+      next Phase 3 item per this pass's instructions.
 - [x] **P3.8a — Script itemization** (UAX #24) — `kin/script.kin`,
   `kin/sctable.kin`, `bb script` — **3,342,444 of 3,342,444**: three tables
   against the UCD files they came from for every one of the 1114112 code
